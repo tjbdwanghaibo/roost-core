@@ -1,57 +1,55 @@
 # Chunk 同步与原生 PhysX
 
-**当前：20 人 CrowdScene（71 个动态刚体、立体地形、XYZ AOI、20Hz 同步）只由正式物理房间服务承载，Unity 经 Gate 连接；验收宿主只保留原生 PhysX 与 Unity 的数值对照。** 下方较早的 50 人、平地与 crowd 宿主段落是演进记录，当前入口见文末“验证宿主收敛为正式服务”与 [物理房间 service](PHYSICS-ROOM-SERVICE.md)。
+Roost 的服务器物理由三个包组成。`infra/physics/physx` 是可选的原生 PhysX 后端；`gameplay/physics` 用固定步长推进世界，把每一拍的结果交给 Nest 提交；`framework/sync/chunksync` 把已提交的状态按区域编码成基线和增量发给客户端。
 
-**当前 UGC 扩展**：运动学平台/转轮、弹簧抓取、铰链马达、关卡版本与 SHA-256 加载、Unity 有界预测/纠偏已接入正式物理房间服务（内容握手与 `grab_target` 由 `wiring/physicsroom.PlayerIngress` 处理，本机入口 `physicsroom-local game --level`），现行契约与验证边界见 [物理房间 service](PHYSICS-ROOM-SERVICE.md#unity-ugc-多人闯关运动抓取关卡与预测)。Room 当前使用 RP2 私有确认、RC2 字段增量与 34 字节完整量化对象；Comparison 无损对照仍用 RC1、70 字节。native ABI 2，升级须同步服务和客户端。
+这篇讲这三个包本身：怎么构建原生库，怎么推进世界和提交结果，同步协议有哪些契约，以及怎么用 Unity 对照原生 PhysX 的数值。要开多人物理房间、接 Gate，读[物理房间 service](PHYSICS-ROOM-SERVICE.md)，它就建在这三个包上。
 
-状态：2026-10-24 本地可运行首版已实施，生产接线与扩展边界见下文。基线 ee3aa6d1。用户授权 core 直接接入原生 PhysX，本地 Unity 6000.3.12f1 新工程作左右对照；不运行 Unity Server。
-
-## 范围与边界
-
-- infra/physics/physx：可选 CPU 原生后端，薄 C ABI、批量命令与快照，资源由原生层拥有。非物理工程不需要 PhysX。
-- framework/sync/chunksync：按区域聚合的版本化基线与增量。稳定对象 ID、跨区原子应用、显式帧序、可靠传输断开后重建基线，不按任意字节拆对象。
-- gameplay/physics：单世界执行权、固定步长、输入与结果交接。不得在 Nest handler 持锁期间推进 PhysX，不把 CPU 模拟放入 io 池。
-- 本地独立 Unity 工程：左侧只显示服务器状态，右侧独立 Unity PhysX；相同输入、场景参数与 Tick，记录同 Tick 误差，不能把画面延迟当成物理误差。
-
-50×50 米、20 胶囊、一个半径 2 米球、围墙，25 米 Chunk。全部 Chunk 共用一个物理世界。物理 50Hz，发送 20Hz 或每拍；20Hz 合并只允许合并绝对物理状态，不丢弃可靠业务事件。
-
-## 实施顺序
-
-1. 钉住官方 SDK 版本、验证 macOS 原生构建与球体/胶囊碰撞；保留可复跑构建脚本，不提交依赖二进制。
-2. 提供正式可选后端与 Chunk 协议，验证基线、迁移、删除、失序拒绝、断线重建。
-3. 接入 Nest 与物理执行生命周期，增加正式展示宿主和 Unity 工程生成/导入入口。
-4. 本机真实通信、Unity 编译/运行检查、物理回归与同 Tick 对比。Linux 构建/运行未执行时明确标注。
-
-## 正确性要求
-
-原生句柄不保留 Go 指针；关闭与 Step 串行；输入限额、非有限数拒绝、原生调用失败明确返回。物理世界有单一写入者，发布结果不可变。所有客户端使用独立帧游标，失败发送不能推进游标。重连必须新基线。网络包有明确上限。
-
-坐标采用米、Y 向上；胶囊轴和旋转显式映射。场景参数版本必须匹配。原生 PhysX 与 Unity 集成不是同一实现，不承诺跨平台确定性。先验证完整精度，再比较量化。
-
-当前动态物理演示不持久化逐拍位置，不提供 UGC 编辑存储、跨机物理世界迁移、动态刚体跨物理世界碰撞或经济事务。原生模拟是不可回滚外部状态；物理结果提交失败时停止该运行，不能继续模拟并伪称事务回滚成功。
-
-## 验证记录
-
-实际命令与结果见文末。CBM 工作树索引失败（worker exit=1），旧 main 图谱为 2026-10-14；相关入口已按当前工作树源码核实，不把旧图谱当成本轮覆盖。
-
-## 当前实现（2026-10-24）
-
-已落地上述三个 core 包、`cmd/physics-viewer` 验证宿主（2026-10-26 起只保留对照部分，位于 `scripts/physics/comparison-host`）与可复制创建的 Unity 工程源码。现有 Nest / EntitySync 行为未改，Chunk 是独立的新协议，不给旧 EntitySync 载荷套假格式。
-
-### 原生构建
-
-采用官方 PhysX **4.1.2**，源码分支 4.1，固定 NVIDIA 上游提交 [a2c0428acab643e60618c681b501e86f7fd558cc](https://github.com/NVIDIAGameWorks/PhysX/commit/a2c0428acab643e60618c681b501e86f7fd558cc)（属于第三方仓库，并非 Roost 提交）。5.4.2 与 5.1.2 的公开源码构建包未包含 Mac 平台 CMake 文件；未将未验证的 5.x Linux 配置作为 Mac 构建使用。4.1 的 Mac 构建文件原为 x86_64，本轮脚本明确适配 arm64、deployment target 11.0，并把 `V4SplatElement` 模板改用已有的常量 lane 分支，解决新 clang 对未选中分支的 lane 参数检查。未改物理求解算法。
-
-第三方旧代码的 `-Werror` / `-Weverything` 不沿用为现代编译器门禁，其他 warning 仍保留；这不是忽略业务测试。native 基础落球与推球行为有实际回归。依赖源码和编译产物不入 Git，构建输出包含 NVIDIA 许可证。当前上游版本较旧，本轮不是对其安全维护状态或跨平台一致性的背书。
-
-需要 CMake、Ninja、C/C++ 编译器、Python 3、Git、Go 和 CGO。构建：
+## 最短路径
 
 ```sh
 scripts/physics/build-native.sh
 scripts/physics/run-viewer-server.sh -send-hz 20
 ```
 
-本机隔离工具与依赖复用方式（不改系统 Python；`DEPS` 是放隔离依赖的目录，例如 `<工作区>/.physics-deps`）：
+第一条拉取并编译 PhysX。第二条构建并启动对照宿主，监听 `127.0.0.1:19091`。然后用 Unity 打开对照工程的 `Assets/Scenes/PhysicsComparison.unity` 并 Play。对照工程怎么创建，见“与 Unity 对照数值”。
+
+## 包和工具
+
+| 位置 | 作用 |
+| --- | --- |
+| `infra/physics/physx` | 可选的 CPU 原生后端。薄 C ABI，批量命令和快照，原生资源由原生层持有。不用物理的工程不需要它。 |
+| `gameplay/physics` | 单世界执行权、固定步长、输入与结果交接，内置场景与地形，AOI 视图和量化编码。 |
+| `framework/sync/chunksync` | 按区域聚合的版本化基线与增量。对象 ID 稳定，跨区更新原子应用，帧序显式，可靠连接断开后重建基线，不按任意字节拆对象。 |
+| `service/physicsroom`、`wiring/physicsroom` | 正式的物理房间服务，见[物理房间 service](PHYSICS-ROOM-SERVICE.md)。 |
+| `scripts/physics/comparison-host` | 原生 PhysX 与 Unity 的数值对照宿主，只监听 loopback，只 import core 包。 |
+| `client/physics-viewer` | Unity 客户端源码。`scripts/physics/create-viewer.sh` 把它复制成一个独立工程。 |
+
+Chunk 是一套独立的协议，和 EntitySync 没有关系。它的载荷不能交给 EntitySync 的 `SyncReceiver`。
+
+## 构建原生库
+
+### 准备
+
+需要 CMake、Ninja、C/C++ 编译器、Python 3、Git、Go 和 CGO。
+
+```sh
+scripts/physics/build-native.sh
+```
+
+脚本做的事：
+
+1. 克隆官方 PhysX 4.1.2（分支 4.1），并检查提交必须是 NVIDIA 上游的 [a2c0428acab643e60618c681b501e86f7fd558cc](https://github.com/NVIDIAGameWorks/PhysX/commit/a2c0428acab643e60618c681b501e86f7fd558cc)。这是第三方仓库的提交，不属于 Roost。
+2. 给现代编译器和 Apple Silicon 打补丁，不改物理求解算法。
+3. 编译出 `infra/physics/physx/lib/libroost_physx.dylib`（Linux 上是 `.so`），并把 NVIDIA 许可证复制到同目录的 `PhysX-LICENSE.md`。
+
+依赖源码和编译产物不进 Git。
+
+| 环境变量 | 作用 | 默认值 |
+| --- | --- | --- |
+| `ROOST_PHYSICS_DEPS` | 放 PhysX 源码和中间构建的目录 | 仓库根下的 `artifacts/physics-deps` |
+| `ROOST_BUILD_JOBS` | 并行编译数 | `4` |
+
+想用一套隔离的构建工具、又不改系统 Python，可以这样跑。`DEPS` 是放隔离依赖的目录，例如 `<工作区>/.physics-deps`：
 
 ```sh
 PATH="$DEPS/build-tools/bin:$PATH" \
@@ -59,146 +57,355 @@ ROOST_PHYSICS_DEPS="$DEPS" \
 scripts/physics/build-native.sh
 ```
 
-默认构建无 PhysX 依赖；尝试创建物理世界返回 `ErrUnavailable`。启用 `-tags physx` 且 CGO 可用才链接原生库。运行时须保留动态库或按部署方式配置动态库搜索路径。原生 Step 在 Nest short/long/io worker 上被拒绝；本轮执行器在独立 goroutine 上推进，等待 Nest 的提交结果也在执行器上。原生 worker 缺省验证为 1，不替业务开启 GOMAXPROCS 个线程。
+### 补丁内容
 
-### 世界与事务
+选 4.1 是因为 5.4.2 和 5.1.2 的公开源码构建包里没有 Mac 平台的 CMake 文件。4.1 的补丁有三处：
 
-本轮世界运行期静态创建，后端支持地面/墙、胶囊、球；动态创建删除、Raycast、碰撞业务事件、资源 cooking 不属于已完成 API。
+- Mac 和 Linux 的 CMake 配置去掉第三方旧代码的 `-Werror` 和 `-Weverything`。其他 warning 照常保留。
+- 在 arm64 Mac 上，把原来的 x86_64 构建改成 arm64，deployment target 改为 11.0。
+- `V4SplatElement` 模板改走同一函数里已有的常量 lane 分支。新版 clang 会检查未选中分支的 lane 参数，不改会编译失败。
 
-`StateDAO.Accept` 在 undo/memory handler 内接受物理帧，检查 epoch、连续 Tick、ID 与有限数，复制固定值状态并登记回滚。成功回复后执行器向网络发布。Nest 拒绝会停止 Run，不能继续前进或悄悄跳拍。单位是米、Y 向上，胶囊沿 X 的原生 shape 显式旋转为 Y。通用 RunConfig 接受业务输入回调和固定步长，Snapshot 接受 Chunk 尺寸；20 胶囊输入仅由对照宿主选择。CPU 过载时执行器放慢模拟时钟，不无限追帧；因此不能仅凭 Tick×dt 声称真实墙钟吞吐达标。
+### 在 Go 里启用
 
-### 同步契约
+- 默认构建不依赖 PhysX。这时 `physx.New` 和 `World` 的各个方法（`Close` 除外，它什么也不做）都返回 `ErrUnavailable`，`Version()` 返回 `"unavailable"`。
+- 加 `-tags physx` 并且 CGO 可用，才会链接原生库。
+- 运行时要能找到动态库：保留库文件，或者按部署方式配置动态库搜索路径。
+- `physx.New` 会检查原生库的 ABI 版本（`rp_abi_version`），当前是 3。不一致时返回 `physx: native ABI mismatch; rebuild native library`。原生库和 Go 程序要一起重建，没有旧 ABI 的兼容层。
+- `physx.Version()` 返回 `PhysX 4.1.2 / a2c0428acab643e60618c681b501e86f7fd558cc`。
 
-RC v1 基线清空对象表，增量包含删除和按 Chunk 聚合的绝对对象值。对象 ID 稳定，跨块更新覆盖唯一归属，整帧验证完成才替换 Replica。每连接单独 Cursor，发送整包成功才 Commit；失败断开，重连重新基线。单快照/包上限 1 MiB、对象数上限 16384，内存复制前检查预算，不任意切分。
+## 创建世界并推进
 
-该历史基线对象载荷固定 53 字节（当前 70 字节，扩展字段见物理房间 service），包含局部 float32 位置、旋转、速度、角速度与休眠状态。相同对象值不重复发送，但本场景仍发送 Tick 元信息用于比较。尚未实现量化、字段 mask 或资源 CDN，不把这些设计项描述为已经节省的流量。
+### API
 
-20Hz 合并的是物理结果的绝对状态；每个连接从自己已成功发送的对象表计算变化。不是丢弃已经生成的可靠增量。50Hz 选项同样由发送定时器取最新已提交快照，调度迟到时可合并，因此表示发送上限，不保证“一拍一包”。
+| 签名 | 说明 |
+| --- | --- |
+| `New(gravity float32, workers int) (*World, error)` | 创建世界。`workers` 是原生 CPU 线程数，取 1 到 64。物理房间服务和对照宿主都用 1。 |
+| `(*World) Add(Body) error` | 加入刚体。每个世界最多 16384 个，ID 不能重复。 |
+| `(*World) Step(dt float32, commands []Command) ([]State, error)` | 推进一步，返回全部非静态刚体的状态。`dt` 在 (0, 0.1] 秒内，`commands` 最多 16384 条。 |
+| `(*World) SetPose(id uint64, position Vec3, rotation Quat, velocity, angularVelocity Vec3) error` | 把一个动态刚体直接放到指定位姿和速度，用于传送和重生。休眠体会被唤醒。只能由房间执行器或可信业务调用，不能来自玩家输入。它不处理关节，被关节连着的刚体由调用方决定拒绝还是先 `RemoveJoint`。 |
+| `(*World) AddJoint(Joint) error` | 加入关节，`Distance`（有界弹簧绳）或 `Hinge`（绕锚点局部 X 轴）。每个世界最多 1024 个。 |
+| `(*World) RemoveJoint(uint64) error` | 删除关节。 |
+| `(*World) Close()` | 释放原生资源。必须在所属执行器结束之后调用。 |
+| `Version() string` | 原生库版本。 |
 
-宿主当前只允许 loopback，复用 RS v2 包头与独立消息 ID `0x50485901`。没有接入生产 Gate、鉴权或玩家 AOI：验收观察者观看整个 50×50 场地，订阅全部四个 Chunk。对象可跨块，四块仍共享一个原生物理 Scene。不能把本轮结果冒充 1000 玩家 AOI 验收。
+| 错误 | 含义 |
+| --- | --- |
+| `ErrUnavailable` | 没有用 `-tags physx` 和 CGO 构建。 |
+| `ErrClosed` | 世界已经 `Close`。 |
+| `ErrPoseTarget` | `SetPose` 的目标是静态、运动学刚体或未知 ID。世界没有被改动。 |
 
-### Unity 项目与复跑
+### 刚体与命令
 
-本机项目 `<工作区>/roost-physics-viewer`，场景 `Assets/Scenes/PhysicsComparison.unity`，打开后 Play。创建新副本与自动验证：
+坐标单位是米，Y 轴向上。
+
+| `Body` 字段 | 说明 |
+| --- | --- |
+| `ID` | 非零。不同世界可以复用同一个 ID。 |
+| `Shape` | `Box`、`Capsule`、`Sphere`。 |
+| `Motion` | `MotionDefault`、`Static`、`Dynamic`、`Kinematic`。`MotionDefault` 时 Box 为静态，其余为动态。新关卡建议显式指定。 |
+| `Position` | 坐标绝对值不超过 1e6。 |
+| `Rotation` | 四元数。零值表示单位旋转；非零值必须是单位四元数，否则拒绝。静态碰撞体也按这个姿态创建。 |
+| `Dimensions` | Box 是三轴半尺寸；Capsule 是（半径，半高）；Sphere 是半径。 |
+| `Mass` | 非静态刚体必须大于 0。 |
+
+PhysX 的胶囊沿 X 轴。原生层把胶囊 shape 的局部姿态转到 Y 轴，所以 actor 的姿态和 Unity 一致。
+
+`Command` 是一拍的输入：
+
+| 字段 | 说明 |
+| --- | --- |
+| `ID` | 目标刚体。不能是静态刚体，同一拍里每个 ID 最多一条。 |
+| `Acceleration` | 期望加速度。 |
+| `Jump` | 跳跃请求。原生层用一次向下射线判定是否站在支撑物上。 |
+| `Target`、`Position`、`Rotation` | 只用于运动学刚体，运动学刚体也必须用它们驱动。由可信的关卡驱动填写，不能来自玩家输入。 |
+
+`State` 带回 `ID`、`Position`、`Rotation`、`Velocity`、`AngularVelocity`、`Sleeping`。`InputGeneration`、`InputSequence`、`InputActive`、`Teleports` 由物理房间填写，不进原生层。
+
+### 刚体的固定参数
+
+这些参数在原生层写死，不依赖 SDK 默认值。Unity 对照场景要用同样的值。
+
+| 参数 | 值 |
+| --- | --- |
+| 材质静摩擦 / 动摩擦 / 弹性 | 0.6 / 0.6 / 0.1 |
+| 线阻尼 / 角阻尼 | 0 / 0.05 |
+| 最大角速度 | 50 |
+| 最大脱离速度 | 10 |
+| 休眠阈值 | 0.005 |
+| 求解迭代（位置 / 速度） | 6 / 1 |
+| CCD | 场景、非运动学动态刚体和非 trigger 接触对都开启 |
+| 非运动学胶囊 | 锁住三轴转动，并设为无限转动惯量（PhysX 里用零值表示） |
+
+胶囊只锁转动不够。接触求解仍会按有限转动惯量把一部分摩擦冲量分给随后被锁掉的角速度，切向冲量就会偏小。所以两者都要设。
+
+CCD 也要三处一起开。默认 filter shader 只给接触对离散检测，原生层用自己的 shader 给非 trigger 接触对加上 CCD。
+
+### 线程规则
+
+- `New`、`Add`、`Step`、`SetPose`、`AddJoint`、`RemoveJoint` 在 Nest 的 short 或 long worker 上调用会返回错误。`Close` 在那里调用会 panic。
+- `Step` 在 io worker 上调用也会返回错误。CPU 模拟不放进 io 池。
+- 同一个 `World` 的操作在内部用锁串行，关闭和 `Step` 不会交错。
+- 原生句柄不保留 Go 指针。
+- 一个进程可以有多个世界。进程级的 Foundation/PxPhysics 是共享的，创建和释放在一把锁下串行，保护引用计数。各世界的模拟可以并发。
+
+## 用固定步长推进并提交
+
+物理世界只有一个写入者：物理执行 goroutine。它调用 `physics.Run`：
+
+```go
+func Run(ctx context.Context, w *physx.World, config RunConfig, commit Commit) error
+type Commit func(context.Context, Frame) error
+```
+
+| `RunConfig` 字段 | 说明 |
+| --- | --- |
+| `Epoch` | 必须非零。用来区分连接代际。 |
+| `Step` | 固定步长，取 (0, 100ms]。内置场景用 `physics.StepSeconds`（0.02 秒，即 50Hz）。 |
+| `Input func(uint64) []physx.Command` | 每拍取输入。在物理执行器上运行，不能直接修改 Entity。 |
+| `BeforeStep func(uint64) error` | 每拍推进前的可信机制维护。返回错误会停止运行。 |
+
+`Run` 的行为：
+
+- Tick 从 1 开始，每拍依次调用 `BeforeStep`、`Input`、`Step`、`commit`。
+- `commit` 返回错误，`Run` 就返回，不会跳过这一拍继续推进。
+- 宿主调度落后时不追赶积压。模拟时钟会放慢，Tick 和固定 dt 仍然一致。
+- 等 Nest 提交发生在物理执行器上，业务 worker 不等 PhysX。
+
+### 在 Nest 里接受一帧
+
+`commit` 里用 `StateDAO.Accept` 接受这一帧。调用方在所属 Entity 的 Guard 内、`rollback=undo` 的 handler 里调用它。`Accept` 检查：
+
+| 检查 | 失败时的错误 |
+| --- | --- |
+| `Epoch`、`Tick` 非零，状态数不超过 16384 | `physics: invalid frame` |
+| 和上一帧同一个 Epoch，且 Tick 正好加 1 | `physics: out-of-order result` |
+| ID 非零且不重复 | `physics: duplicate body` |
+| 位置、旋转、速度、角速度都是有限数 | `physics: non-finite result` |
+| 旋转四元数的模平方在 [0.5, 1.5] 内 | `physics: invalid rotation` |
+| 当前在 Nest undo 事务里 | `physics: StateDAO requires Nest undo transaction` |
+
+通过后它复制这帧的状态并登记回滚。`StateDAO` 只保存瞬态物理事实，不落库。`Snapshot()` 返回一份副本。`InitialFrame(epoch, bodies)` 生成刚体刚创建、还没推进时的基线。
+
+Nest 成功提交、Guard 释放之后，执行器才把这帧交给网络。发布出去的结果不可变。
+
+**原生模拟是不可回滚的外部状态。** Nest 拒绝提交时要停止这次运行，不能继续模拟，也不能当作已经回滚。
+
+## Chunk 同步协议
+
+### 发送和接收
+
+快照是 `chunksync.Snapshot{Epoch, Tick, Objects}`，每个对象是 `Object{ID, Chunk, Data}`，`Chunk` 是区域坐标 `Key{X, Z}`。
+
+发送方每条可靠连接一个 `Cursor`：
+
+1. `Plan(s)` 或 `PlanFields(s, layout)` 算出这次要发的包。这一步不推进游标。
+2. 把 `Plan.Data` 整包写出去。
+3. 写成功后 `Commit(plan)`。
+
+写失败就关闭连接，或者重发同一个 Plan。Plan、发送、Commit 要串行执行。`Cursor` 不能按值复制后分开用，两份副本会共享内部的基线表。
+
+接收方用 `Replica.Apply` 或 `Replica.ApplyFields`。整帧验证通过后才替换副本，失败不会留下半帧状态。
+
+### 契约
+
+- 基线清空接收方的对象表。增量包含删除，以及按 Chunk 聚合的绝对对象值。
+- 第一次发送、Epoch 变了、字段布局变了，都会发新基线。
+- Tick 倒退时 `Plan` 返回 `ErrSequence`。
+- 对象 ID 稳定。一个对象只属于一个 Chunk，跨 Chunk 移动时新归属覆盖旧归属。
+- 值没变的对象不重复发送。
+- 每条连接有自己的游标。断线重连用新游标，从新基线开始。
+
+| 限制 | 值 |
+| --- | --- |
+| 单个快照或单个包 | `MaxPayload` = 1 MiB（`1 << 20`）。在复制内存之前检查。 |
+| 对象数 | 16384 |
+| 包头 | 至少 36 字节 |
+
+超过上限直接失败，不会把对象拆开分包。
+
+### 两种格式
+
+| 格式 | 发送 / 接收 | 内容 | 使用者 |
+| --- | --- | --- | --- |
+| RC1 | `Plan` / `Apply` | 变化对象的完整载荷 | 对照宿主，载荷由 `physics.Snapshot` 生成，每个对象 70 字节 |
+| RC2 | `PlanFields` / `ApplyFields` | 按字段位图只发变化的字段 | 物理房间，载荷由 `physics.QuantizedSnapshot` 生成，完整对象 34 字节 |
+
+`physics.Snapshot(f, chunkSize)` 生成的 70 字节无损载荷，全部小端：
+
+| 偏移 | 内容 |
+| --- | --- |
+| 0–11 | 位置，3 个 float32。X、Z 是相对所在 Chunk 原点的局部坐标，Y 是绝对值。 |
+| 12–27 | 旋转，4 个 float32 |
+| 28–39 | 线速度，3 个 float32 |
+| 40–51 | 角速度，3 个 float32 |
+| 52 | 休眠，1 字节 |
+| 53–60 | 实际采样的输入序号，uint64 |
+| 61 | 输入有效标志，1 字节 |
+| 62–69 | 成员代际，uint64 |
+
+量化格式的字段布局是 `QuantizedLayout()`，即位置 8、旋转 7、线速度 12、角速度 6、休眠 1 字节。它固定使用 25m Chunk，位置、线速度、角速度的步长都是 0.01。物理房间在 RC2 前面再加一个 20 字节的 RP3 私有帧头，详见[物理房间 service](PHYSICS-ROOM-SERVICE.md)。服务器始终用完整精度模拟，量化只用于网络表示。
+
+### 发送频率
+
+物理按 50Hz 求解。发送定时器每次取最新的已提交快照，每条连接拿它和自己上次成功发出的对象表比较，算出变化。
+
+所以 20Hz 发送合并的是物理结果的绝对状态，不会丢掉已经生成的可靠增量。50Hz 选项也一样，调度迟到时会合并，它是发送上限，不保证一拍一包。不可丢的业务事件不能走这种合并。
+
+## 按距离筛选可见对象
+
+每次 Nest 成功提交后，用这一帧建一个 `SpatialFrame`。它同时冻结快照和空间索引，各连接共享只读。
+
+| 函数 | 说明 |
+| --- | --- |
+| `NewSpatialFrame(f Frame, chunkSize, blockSize float32) (*SpatialFrame, error)` | RC1 快照加空间索引。 |
+| `NewQuantizedSpatialFrame(f Frame, blockSize float32) (*SpatialFrame, error)` | 量化快照加空间索引。AOI 仍按原始权威坐标判断。 |
+| `(*SpatialFrame) Visible(observer uint64, radius, margin float64, previous map[uint64]bool) (chunksync.Snapshot, map[uint64]bool, error)` | 返回观察者这一帧的可见快照和新的可见集合。 |
+| `(*SpatialFrame) VisibleInto(objects []chunksync.Object, selected map[uint64]bool, observer uint64, radius, margin float64, previous map[uint64]bool) (chunksync.Snapshot, map[uint64]bool, error)` | 同 `Visible`，复用调用方交回的存储。`selected` 必须是已经不用的旧视野，不能是 `previous`。 |
+
+筛选规则：
+
+- 先按 XZ 平面的 Block 粗筛，再按 XYZ 中心距离精筛。楼层高度差计入距离。
+- 新对象进入 `radius` 才可见，已可见的对象保留到 `radius+margin` 之外才离开。
+- 观察者自己始终可见。观察者不在这一帧里时返回 `physics: missing observer`。
+- Block 和 Chunk 是两个独立的尺寸：Block 只用于 AOI 查询，Chunk 只用于协议分组。
+
+| 参数检查 | 失败时的错误 |
+| --- | --- |
+| `blockSize` 至少 1m 且是有限数 | `physics: invalid AOI block size` |
+| `radius` > 0，`margin` ≥ 0，`radius+margin` ≤ 1000 | `physics: invalid AOI radius` |
+| 单次查询最多扫描 4096 个 Block | `physics: AOI query exceeds block budget` |
+
+物理房间服务默认 `Radius` 12、`Margin` 2、Block 10m。
+
+把可见快照交给连接的 `Cursor` 之后：进入或重新进入的对象发完整对象，离开的对象发删除。滞留判断以上次成功发出的可见集合为准，写失败时不提交游标，也不更新视野。观察者移动、对象移动、跨 Chunk 同时发生时，都用同一帧的坐标。重连时重建基线，不沿用旧连接的可见集合。
+
+网络上看不见的对象仍然在原生世界里参与碰撞。
+
+## 内置场景
+
+| 场景 | 内容 |
+| --- | --- |
+| `ComparisonScene()` | 50×50 米平地，四面 4m 高的围墙。20 个胶囊（ID 1–20，半径 0.4m、总高 2m、质量 10），出生在半径 12m 的圆周上。一个大球（ID 21，半径 2m、质量 80）在中心。 |
+| `CrowdScene()` | 立体地形上 71 个动态刚体：ID 1–50 是胶囊（半径 0.4m、质量 10，出生在半径 10m 的圆周上），51–70 是玩家控制的小球（半径 0.5m、质量 5），71 是大球（半径 2m、质量 80）。 |
+
+`ComparisonScene` 用 25m Chunk，正好四块。四块共享一个原生物理世界，对象可以跨块。
+
+### 输入带
+
+两个场景都没有运动随机数。
+
+- `Commands(tick)` 是对照场景的输入带。施力只由 ID、tick 和四个阶段决定，每 150 拍换一个方向：朝中心、切向、反向、另一切向。
+- `CrowdCommands(tick)` 只生成胶囊的输入，同样是四阶段规则。小球的输入来自各自的网络连接。物理房间服务不运行胶囊的自动移动，NPC 行为由业务加。
+
+Epoch 用随机数生成，只用来区分连接代际，不参与模拟。不要为了“固定种子”把 Epoch 固定下来，那会破坏流的身份隔离。以后加入随机业务输入时，生成一份带种子的公共输入带给两端用，不要让 Go 和 Unity 各用各的随机数生成器。
+
+### 地形
+
+`CrowdScene` 的静态几何只有一个来源：`gameplay/physics/terrain.json`。Go 用 embed 读取它创建静态碰撞体，ID 从 1001 起。Unity 从同一份 JSON 创建显示网格，新建工程时它会被复制到 `Assets/Roost/Resources/PhysicsTerrain.json`。
+
+地形包括地面、12m 高的围墙、4m 低平台、6m 高平台、约 21.8° 的连接坡道、12 级台阶、高架窄桥和护栏、桥下通道、低顶隧道、柱阵、台座和 15° 侧坡。桥下和平台下留有可通行的空间。
+
+- 全部是解析 box 几何，不需要网格 cooking。
+- 每个 box 只能绕 Z 轴倾斜（`tilt_degrees`）。
+- 出生点按 box 顶面和物体的投影半径抬高，避免生成在平台或坡道内部。之后的运动全部由原生碰撞决定，不逐拍贴地。
+- 加速度输入只有水平分量。垂直位移来自重力、坡面和碰撞。
+
+改地形时要同时更新 Unity 工程里的 `PhysicsTerrain.json`，只改 Unity 外观会让两边的碰撞世界不一致。
+
+## 与 Unity 对照数值
+
+对照宿主跑一个初态确定的世界：`ComparisonScene` 加固定输入带 `Commands`。它等第一个订阅建立后才开始推进，把整个场景广播给只做旁观的 Unity。Unity 左侧显示服务器状态，右侧用相同的输入、场景参数和 Tick 独立跑 Unity PhysX，按同一个 Tick 记录误差。
+
+### 创建 Unity 工程
+
+需要 Unity 6000.3.12f1。编辑器路径用 `UNITY_EDITOR` 环境变量覆盖。
 
 ```sh
 scripts/physics/create-viewer.sh /绝对路径/新Unity工程
+```
+
+源码在 core 里维护，创建出来的是一个独立工程。不给路径时创建在仓库同级目录的 `roost-physics-viewer`。脚本拒绝覆盖已有目录。打开 `Assets/Scenes/PhysicsComparison.unity` 并 Play。
+
+已有工程要手动同步 `client/physics-viewer/*.cs`、`client/physics-viewer/Editor/ViewerProject.cs`、地形资源，以及脚本复制到 `Assets/Roost/Client` 的 `client/dotnet/Roost.Client` 文件，并在 `Packages/manifest.json` 的 dependencies 里加入 `"com.unity.modules.jsonserialize": "1.0.0"`。新建脚本已经包含这些。客户端的详细行为见[客户端说明](../../client/physics-viewer/README.md)。
+
+### 对照宿主
+
+`scripts/physics/run-viewer-server.sh` 构建并启动宿主，参数原样传给它。原生库还没构建时脚本直接退出。
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-listen` | `127.0.0.1:19091` | 只接受 loopback 地址。 |
+| `-send-hz` | `20` | 只能是 20 或 50。 |
+| `-duration` | `0` | 可选的运行时长，0 表示一直运行。 |
+
+宿主复用 RS v2 包头，消息 ID 是 `0x50485901`，载荷是 RC1、25m Chunk。原生世界用 1 个 worker。退出时打印 `ticks=…`、`physics_mean_us`、`physics_max_us`。
+
+### 批处理验收
+
+```sh
 scripts/physics/verify-viewer.sh /绝对路径/Unity工程 20
 scripts/physics/verify-viewer.sh /绝对路径/Unity工程 50
 ```
 
-详细行为见 [客户端说明](../../client/physics-viewer/README.md)。源码在 core 内维护，新工程是显式复制的独立工程；未覆盖用户已有工程。
+脚本构建并启动宿主（运行 90 秒），再用 Unity 批处理调用 `ViewerProject.VerifyConnection`，日志里出现 `ROOST_VIEWER_TCP_PHYSICS_PASS` 算通过。它独占 19091 端口，不会停止已有进程。
 
-### 已执行验证
+只编译成功或通信成功，不说明两端数值一致。要看同 Tick 误差。
 
-- macOS arm64 动态库实际构建；`file` 确认为 arm64。
-- `go test -race -tags physx -count=2 ./infra/physics/physx ./framework/sync/chunksync ./gameplay/physics ./cmd/physics-viewer`：通过。包含落球接地、胶囊推球、多世界生命周期、业务 worker 禁止模拟、Chunk 迁移/删除/失序/截断、Nest 回滚与连续帧。
-- `go vet -tags physx`（上述包）：通过。
-- `go build ./...`：通过（普通无原生依赖构建）。
-- `go test -count=1 .`：通过；首次沙箱下 robotdemo 因监听 EPERM 失败，放开本地测试所需权限后实际运行通过，未改测试绕过。
-- Unity 6000.3.12f1：实际创建场景、编译、Play Mode 下接收 TCP、独立物理和渲染导图通过；20/50Hz 记录见[功能对比证据](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/chunk-physx-20261024/README.md)。仅编译或通信成功不代表数值一致。
-- Linux 原生编译/运行、生产 Gate、多观察者、大数据 Chunk、长稳及容量上限未验证。
-- CBM 最终刷新仍被共享后台协调状态阻止：`a pre-coordination or unverified CBM generation is active`。没有停止其他项目的服务，未宣称新代码已入索引。
+### 测服务器资源
 
-### 偏差诊断与修复（2026-10-25）
-
-本场景没有运动随机数：20 个出生位置是固定圆周，施力由 ID、tick 和四阶段输入带唯一决定。epoch 使用随机数仅用于区分连接代际，不参与模拟；不要为了“固定种子”把 epoch 固定，破坏流身份隔离。新增同一构建两次 600 拍逐状态比较，验证固定场景可复跑。未来加入随机业务输入时应生成一份带种子的公共输入带，避免 Go 与 Unity 各自使用不同 PRNG。
-
-确认并修复：
-
-1. **禁转胶囊接触摩擦不正确**。原先只设置 angular lock，接触求解仍使用有限转动惯量，摩擦冲量部分分配给随后被锁掉的角速度。首次接地（tick 7）两端竖直速度相同，但服务端水平速度 -0.864197m/s、Unity -0.718265m/s。原生胶囊设置三轴无限转动惯量（PhysX 用零值表示），保留锁标志；修后 -0.718262m/s。回归直接检查首次滑动接触的切向冲量等于 μ × 法向冲量，不把某次 Unity 输出硬编码成通过条件。
-2. **CCD 开关不完整**。scene、body 开启 CCD，但默认 filter shader 只给离散接触对；新增 shader 为非 trigger 接触对启用 CCD。薄墙测试旧实现球从 x=-2 穿到 +2，修后被阻挡。它不是此次低速接地偏差的主因。
-3. **对照条件对齐**。Unity 按原生顺序创建球和胶囊；两端显式使用最大角速度 50、最大脱离速度 10、休眠阈值 .005，避免依赖不同的默认设置。
-
-修后并不承诺跨宿主逐位确定性。当前同 tick 对照前 88 拍误差不超过 0.01mm，约 tick 89 多刚体接触开始放大差异；接触生成、求解与编译浮点路径的具体剩余差异尚未逐项隔离。服务器权威状态同步仍是正式方向，客户端纯本地模拟用于展示对照，不可据此改成只同步输入。
-
-问题记录、修前失败/修后通过、Unity CSV 与服务器 CPU/流量实测统一保存在[本轮证据](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/chunk-physx-20261025/README.md)。没有创建重复历史 bug 目录。
-
-### 50 客户端控制场景（2026-10-25）
-
-> 2026-10-26 起 crowd 宿主、`measure-crowd.py` 与 `verify-crowd.sh` 已删除：多人控制、输入 TTL、AOI 与 Chunk 由正式物理房间服务承担，见文末。本节与下一节是当时的实现记录。
-
-`physics-viewer -scenario crowd` 保留同一 50×50m 围场和 25m Chunk，创建 101 个动态刚体：ID 1..50 为自动施力的胶囊，51..100 是半径 .5m、质量 5 的小球，101 是半径 2m、质量 80 的自由大球。每个胶囊半径 .4m、总高度 2m、质量 10。小球从半径 18m 圆周出发，胶囊半径 10m；没有随机运动采样。
-
-50 条独立 TCP 连接分别绑定槽号 1..50，控制 ID=50+槽号的小球。控制端每秒 20 条加速度输入，50Hz 物理执行器取最新合法输入，仍通过原有 Nest/StateDAO 成功提交后发布 Chunk 状态。输入邮箱不是可回滚的业务世界，连接只能提交期望加速度，不能提交位置；正式物理状态始终由执行器独占。连接断开清除输入，超过 250ms 未更新不再施力（保留真实惯性），不把失联当作瞬移停球。
-
-当前为本地验收协议：crowd 连接首先发大端 uint32 槽号，0 是只读旁观者；控制报文是 seq:uint32、ax:float32、az:float32，均为大端，共 12 字节。序号必须递增、加速度有限且模长不超过 20m/s²；重复占槽/非法输入关闭连接。服务器最多 64 条连接；控制开始要等 50 个槽各自首个输入。握手/后续读取超时 2 秒，写超时 1 秒。此协议只用于现有 loopback 宿主，不是帐号鉴权或生产 Gate 协议，不提供输入确认/重传或端到端控制延迟承诺。comparison 模式仍使用原有无上行对照协议。
-
-最初全场基准中，所有控制客户端完整接收 101 个对象；当前默认已启用下文 AOI，复跑全场需指定 `-aoi-radius 0`。控制是持续状态而非离散事件，因此输入邮箱可以仅保留最新值；不可照搬到开火/交易等不可丢事件。小球输入依据各客户端序号的固定四阶段规则，网络到达时刻可能影响应用在哪一拍，不宣称跨次网络测试完全确定。
-
-Unity 新增 `Assets/Scenes/Crowd.unity`，只显示服务器权威状态：橙色胶囊、彩色小球、黄色大球。没有伪造第二套“同输入”本地物理对照；原 `PhysicsComparison.unity` 保留。创建或自动验证见 `scripts/physics/verify-crowd.sh`；先向已有 Unity 工程同步 `client/physics-viewer/*.cs` 及 `Editor/ViewerProject.cs`。新建工程由 create-viewer.sh 复制全部源文件。
-
-资源复跑（无需 Unity）：
+先单独构建宿主，排除编译耗时，再测量：
 
 ```sh
-GOWORK=off go build -tags physx -o artifacts/physics-viewer ./cmd/physics-viewer
-python3 scripts/physics/measure-crowd.py --seconds 60 --hz 20 --output artifacts/crowd-20
-python3 scripts/physics/measure-crowd.py --seconds 60 --hz 50 --output artifacts/crowd-50
+GOWORK=off go build -tags physx -o artifacts/physics-comparison-host ./scripts/physics/comparison-host
+python3 scripts/physics/measure-server.py --server artifacts/physics-comparison-host --seconds 60 --hz 20 --output <输出目录>
 ```
 
-视觉验收：`scripts/physics/verify-crowd.sh /absolute/unity/project`。该轮同时运行 Unity，其资源数值不能混入上面的性能样本。数据与边界见 [50 客户端报告](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/chunk-physx-crowd-20261025/README.md)。
+脚本启动一个宿主、接一个接收客户端，不包含 Unity 编辑器的 CPU。CPU 是服务器进程（全部 Go 和原生线程）的 user+system 时间除以墙钟时间，100% 等于一个核。字节数是 RS v2 应用层字节，不含以太网和 TCP 开销。`--seconds` 至少 10，`--port` 默认 19092。
 
-### Crowd AOI（2026-10-25，当前默认）
+### 对齐两端
 
-控制连接默认以自己小球的**当前已提交权威 XYZ 位置**为中心，12m 内进入、14m 外离开，自己始终可见。`-aoi-radius 12 -aoi-margin 2` 可配置，`-aoi-radius 0` 恢复全场基准。槽号 0 的只读 Unity 旁观仍看全场，不计入控制客户端性能测试；它只是本地诊断权限，不是生产帐号权限。
+- Unity 按原生层的顺序创建球和胶囊。
+- 两端都显式设置最大角速度 50、最大脱离速度 10、休眠阈值 0.005，不依赖各自的默认值。
+- 先比较完整精度，再比较量化后的值。
+- 按同一个 Tick 比较，不要把画面延迟当成物理误差。
 
-每次 Nest 成功提交后，`SpatialFrame` 同时冻结物理快照和 10m Block 索引，各连接共享只读视图。网络发送阶段查询邻近 Block，再按中心距离精确筛选；独立的 25m Chunk 仍只承担分组编码，两种尺寸不混用。索引按已提交完整物理帧构建，不改变既有 Entity Interest 的实现，也不另引入异步位置消息。原生物理仍模拟全部 71 个动态对象，不能因网络不可见就移除碰撞体。
+## 正式运行：物理房间服务
 
-连接以**上次成功发送的可见集合**判断滞留区，得到完整的当前可见快照后交给既有 Cursor。进入/重新进入发送完整对象，离开生成 delete；失败写出不提交 Cursor 或视野。观察者移动、对象移动及跨块同时发生时，全部使用同一帧坐标，避免混用两拍坐标。重连重建基线，不沿用旧连接的滞留集合。
+20 人 CrowdScene（71 个动态刚体、立体地形、XYZ AOI、20Hz 同步）只由物理房间服务承载，Unity 经 Gate 连接。本机入口是 `wiring/physicsroom/cmd/physicsroom-local`，它的 `physicsroom`、`game`、`gate` 三个子命令都用正式 Mod 装配。启动方式见[物理房间 service](PHYSICS-ROOM-SERVICE.md)里的“本机三进程”一节。
 
-按中心距离而非包围体表面判定，没有遮挡剔除或“最多 N 个对象”的硬截断；密集聚集仍可能看到全场。查询半径/缓冲与 Block 尺寸有有限值检查，Block 至少 1m、单次最多扫描 4096 格，异常配置明确失败。
+房间服务在这三个包上加了 UGC 能力：运动学平台和转轮、弹簧抓取、铰链马达、关卡版本与 SHA-256 加载，以及 Unity 的有界预测与纠偏。内容握手和输入里的 `grab_target` 由 `wiring/physicsroom.PlayerIngress` 处理，用 `physicsroom-local game --level <关卡.json>` 加载自定义关卡。
 
-`measure-crowd.py` 默认跟随以上配置，每包检查自己存在、ID 合法、对象距离不超过退出半径，并统计平均/最大可见数量和进出/重入。确定性回归把 Block 查询与全量距离扫描逐对象对照，另覆盖负坐标、观察者移动、跨 Chunk、滞留与重入后的 Replica 结果。没有放宽序号和对象状态校验来适配 AOI。
+| 链路 | 帧格式 |
+| --- | --- |
+| 物理房间 | RP3 私有帧头（只含接收成员自己的输入确认）+ RC2 字段增量，完整量化对象 34 字节 |
+| 对照宿主 | RC1，70 字节无损对象 |
 
-实测与复跑命令见 [AOI 报告](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/chunk-physx-aoi-20261025/README.md)。此前 101 对象全可见报告为历史基准；当前 71 对象全场对照可用 `--aoi-radius 0`，不等同于复现历史人数。
+多人负载直接对正式服务测量，见 `wiring/physicsroom` 的 `TestMultiRoomReplicationLoad`。`CrowdCommands` 仍是 `gameplay/physics` 的确定性回归输入。
 
+## 跑测试
 
-### 当前场景：20 人 / 20Hz / 立体地形（2026-10-25）
+先构建原生库，然后：
 
-维护者指定后续以 20Hz 同步、20 个控制客户端继续。保留 50 个胶囊 NPC 与一个大球，所以动态对象为 71 个：1..50 胶囊、51..70 玩家球、71 大球。物理求解仍为 50Hz。此前 50 人/101 对象结果是历史基准，不再作为当前场景的启动配置；没有同时维护一条旧人数兼容路径。
+```sh
+go test -race -tags physx -count=2 ./infra/physics/physx ./framework/sync/chunksync ./gameplay/physics
+go vet -tags physx ./infra/physics/physx ./framework/sync/chunksync ./gameplay/physics
+```
 
-地形唯一来源是 `gameplay/physics/terrain.json`，Go embed 后创建静态碰撞体，Unity 从相同 JSON 资源创建显示网格。包含地面/围墙、4m 低平台、6m 高平台、约 21.8° 连接坡道、12 级台阶、高架窄桥/护栏、桥下通道、低顶隧道、柱阵、台座与 15° 侧坡。均为解析 box 几何，不引入网格 cooking 依赖。桥下与平台下保留可通行空间，没有用实心大方块把整个空间填满。
+覆盖落球接地、胶囊推球、多世界生命周期、业务 worker 禁止模拟、Chunk 迁移、删除、失序和截断、Nest 回滚与连续帧。不带 `-tags physx` 也能跑，但原生相关的用例不会编译进来。
 
-`physx.Body.Rotation` 新增可选单位四元数，零值表示单位旋转；非有限数/非单位旋转明确拒绝。原生创建接口改为 `rp_add_pose`，静态碰撞体使用该姿态，避免只旋转显示网格。旧动态库与新 Go 宿主不得混用，需一并重建；未保留旧 ABI 适配。InitialFrame 同样保留动态刚体的初始旋转。
+## 限制
 
-部分玩家从两个平台出发，其余分散于外圈；胶囊按所在地形顶面抬高初始位置。地形配置仅使用绕 Z 轴的坡度，出生点按 box 顶面和物体投影半径取高度，避免生成在平台或坡道内部；后续全部运动由原生碰撞决定，不逐拍贴地。加速度输入仍是水平控制，重力、斜坡和碰撞带来垂直位移，不伪造 y 方向动画。
-
-AOI 继续用 XZ Block 作为候选粗筛，精筛改为 XYZ 欧氏距离；楼层差计入 12/14m 半径。它不做墙体遮挡或按楼层 ID 隔离，不能把“3D 距离”当成视线可见性。每帧仍只创建一次只读空间索引。
-
-已增加旋转坡道落球、不同高度对象的 AOI 滞留、场景元数据与服务器人口一致性回归。当前实测与视觉证据见 [20 人 3D 报告](../performance/benchmarks/chunk-physx-3d-20261025/README.md)。默认仅验证 20Hz，不再为本轮追加 50Hz 档。
-
-围墙随立体地形升至 12m，Unity 使用半透明材质以便观察内部。初轮 4m 围墙低于 6m 平台，出现越墙坠落，该轮数据已标记无效；回归逐拍检查完整世界，网络客户端也检查可见对象是否越界或坠落。已有 Unity 项目需补 `com.unity.modules.jsonserialize: 1.0.0`，并同步 Resources/PhysicsTerrain.json；新建脚本已包含该依赖。
-
-### 阶段交付与平台边界（2026-10-25）
-
-本阶段可以作为可选物理基础能力和独立 Chunk 同步协议提交。启用需要 `physx` build tag、CGO 和对应平台的原生库；默认 Go 构建不依赖 PhysX。macOS ARM64 已做真实物理、20 人 20Hz 网络压测和 Unity 显示验证；Linux 有链接配置但尚未完成原生构建及运行验收，Windows 不在本轮范围。
-
-已具备球体/胶囊与静态旋转 box 碰撞、固定步长世界、Nest 提交瞬态结果、XYZ 距离 AOI、Chunk 全量/变化对象/删除与重入，以及 Unity 二进制解码展示。尚不包含生产 Gate 装配、UGC 编辑持久化、Raycast、碰撞业务事件或运行期刚体增删接口；不能将本地宿主验收等同于这些能力已完成。
-
-提交前重新执行默认 `go build ./...`、四个相关包的默认测试、`-race -tags physx -count=2` 和带 tag 的 vet，均通过。Unity 与独立 60 秒性能结果沿用同一代码的已保存证据，没有重复压测或把编译测试阶段的资源占用混入性能数据。CBM 再次刷新仍为 worker exit=1，本轮源码检查不依赖旧索引。
-
-根目录 `go test -count=1 .` 已通过，包含真实示例运行；首次沙箱禁止本地监听，获准后复跑。文档的 PhysX 第三方提交改为明确指向 NVIDIA 仓库的链接，未修改提交号门禁。
-
-### 后续房间 service 方向与本轮补验（2026-10-25）
-
-维护者确定后续将物理碰撞房间封装为独立 service。本轮没有提前增加 service 包、注册路由或生产 Gate 接线。复用现有 PhysX 世界与 Chunk 协议，房间级封装应明确：
-
-- 一个房间一个 Scene/World、固定步长执行权、输入队列和已提交快照；body ID 可以在不同房间复用。进程级 Foundation/PxPhysics 共享，创建和释放必须串行保护其引用计数，各 Scene 模拟可并发。
-- 创建房间后分配唯一代际；加入/退出由已认证会话控制，RoomID/代际必须参与输入与出站路由，不能沿用本地宿主的裸槽位授权。切房、重连重建 Chunk 基线。
-- 停房顺序为停止准入、取消模拟、等待 Run 和已接纳的提交/发送退出，再 Close 世界；超时不能提前释放仍在使用的原生句柄。提交失败只停止所属房间，不能继续推进不可回滚的物理世界。
-- service 对房间数、原生 worker 总数、每房人数/刚体/输入/出站预算设上限；不能无限地为每个房间增加线程。容量上限要用后续实际多房间服务负载另测。
-- 生产 Gate 装配、Raycast、碰撞业务事件和运行期增删尚未实现，不能作为“已验证”交付。Linux 实跑按维护者要求暂缓。
-
-补验发现并修复了并发开关房间时 PxPhysics 单例引用计数竞争。此前单房间验收没有覆盖此问题；这次以 8 个并发房间反复创建、模拟、销毁，重复使用 body ID 并校验不同房间轨迹，另验证房间提交失败隔离、取消退出，以及 Chunk 任意截断位置不产生半帧状态。证据见 [多房间补验](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/physics-rooms-20261025/README.md)。这属于底层多世界能力验证，并不意味着房间 service 已经实现。
-
-### 物理房间服务已实施（2026-10-25）
-
-上述“后续 service”现已落地为 service/physicsroom 和 wiring/physicsroom，包含固定 owner RPC、进程/房间/成员代际、预算、Nest 提交适配与 Gate Relay。现行接口和验证边界以 [物理房间 service](PHYSICS-ROOM-SERVICE.md) 为准；此前单房间/多世界报告保留为各自阶段证据，不等同于多房间服务容量验证。后续 Linux 原生功能验证已补，见物理房间 service 的 UGC 小节；Raycast 公开接口、碰撞业务事件与运行期增删仍未实施。
-
-### 验证宿主收敛为正式服务（2026-10-26）
-
-维护者 2026-10-26：“viewer 我希望是加一个 service，是不是已经有 service 了，如果逻辑已经重合了就不需要这个了。” 逐项核对后，`cmd/physics-viewer` 的 room、physics-service、gate-room、crowd 四个场景与正式服务重合，已删除；它还把 wiring/gate、NATS driver 引进按目录属于 core 层的 `cmd/`，使根包 `TestCoreDependencyBoundary` / `TestCoreContractsDoNotLinkDrivers` 变红（引入提交 ce49b3c3）。
-
-- 只保留正式服务不提供的数值对照：`scripts/physics/comparison-host`（单个确定初态世界、固定输入带、首个订阅后才推进、整场景广播），只 import core 包。`scripts/physics/run-viewer-server.sh`、`verify-viewer.sh` 改为构建它，输出 `artifacts/physics-comparison-host`；`measure-server.py` 用 `--server` 指向这个二进制。
-- 20 人 CrowdScene 的运行、Unity `Room.unity` 的移动与跳跃改由正式物理房间服务承担：`wiring/physicsroom/cmd/physicsroom-local` 的 physicsroom / game / gate 三个 App 服务，全部用正式 Mod 装配。用法与验证见 [物理房间 service §本机三进程](PHYSICS-ROOM-SERVICE.md#本机三进程正式装配2026-10-26)。
-- Crowd.unity 的 slot 0 全场旁观、胶囊 NPC 的固定施力带、50 / 20 条原始 TCP 控制连接的压测不再有宿主：前两者不是房间服务能力（NPC 行为由业务加）；多人负载改为对正式服务直接测量（`wiring/physicsroom` 的 `TestMultiRoomReplicationLoad`，见物理房间 service）；`CrowdCommands` 仍是 gameplay/physics 的确定性回归输入。
+- 原生 PhysX 和 Unity 的物理集成不是同一个实现，不保证跨平台或跨宿主逐位确定。对照场景前约 88 拍的同 Tick 误差在 0.01mm 以内，大约从第 89 拍多刚体接触开始差异放大。正式方向是服务器权威状态同步，不要据此改成只同步输入。
+- 对照工程右侧在首个基线之后不接受纠正。中途重连初始化恢复不了求解器内部的接触缓存，不能当作从初态同跑的确定性试验。
+- 原生模拟不能回滚。Nest 提交失败时这次运行会停止，不会继续推进。
+- CPU 过载时模拟时钟会放慢。不能只凭 Tick×dt 判断墙钟吞吐是否达标。
+- 不持久化逐拍位置，`StateDAO` 不落库。
+- 没有删除刚体的接口，也没有公开的 Raycast、碰撞业务事件和资源 cooking。场景在建世界时一次加好。
+- 不提供 UGC 编辑存储、跨机器的物理世界迁移、跨物理世界的动态刚体碰撞或经济事务。
+- AOI 按中心距离判断，不按包围体表面。没有遮挡剔除，不按楼层隔离，也没有“最多 N 个对象”的截断。密集聚集时仍可能看到全场。
+- 发送合并只适用于绝对状态。开火、交易这类不可丢的事件要走可靠的业务通道。
+- 对照宿主只监听 loopback，没有接入 Gate、账号鉴权或玩家 AOI。不要拿它的结果当成多人容量验收。
+- 对照场景的消息 ID 绑定当前的场景和物理参数。改场景或参数时，两端要一起换消息 ID 或者加协商，不能静默混用。
+- 原生 ABI、RP3 帧头和关卡 schema 都不兼容旧版本。升级时先停旧服务，用 `scripts/physics/build-native.sh` 重建原生库，重建 Go 程序，重新发布关卡，再同步 Unity 工程的全部 viewer 源码。只更新一侧，旧客户端会在第一帧报帧格式错误。
+- 构建脚本只为 macOS（含 arm64 补丁）和 Linux 准备了配置，Windows 没有。
+- PhysX 4.1.2 上游比较旧。这里不对它的安全维护状态做任何保证。

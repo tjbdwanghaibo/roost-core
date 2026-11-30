@@ -110,7 +110,7 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 
 ## effect 消费者并发（2026-11-05 晚）
 
-维护者决定 A（effect 消费者进程内按实体并发，契约见 [impl/03 effect 消费者进程内并发](../../../framework/impl/03-dataengine.md#effect-消费者进程内并发)）与 B（`dataengine.outbox.workers` 缺省 2 → 8；2026-11-06 维护者定为正式缺省）实施后的同机对照。
+维护者决定 A（effect 消费者进程内按实体并发，契约见 [impl/03 effect 消费者进程内并发](../../../framework/impl/03-dataengine.md#effect-消费者的进程内并发)）与 B（`dataengine.outbox.workers` 缺省 2 → 8；2026-11-06 维护者定为正式缺省）实施后的同机对照。
 
 - 环境同上（私有 `scripts/mirror-local.sh`，偏移 36000；一个 alliance 实例）。本机这段时间负载很高：1 分钟 load average 10～72（多数在 16～42），`Join` 吞吐的轮间差别大于改动本身，只作量级参考。
 - 探针：上面的重试版（128 / 256 并发，每级新玩家 `Join` → `Leave` → 守卫已存在 `Join` → `Leave`，每段 12 s），本轮在探针里加了每秒一次的采样：`alliance-member-changed` 消费者的 ok + duplicate 计数（`/metrics`）、outbox 积压、JetStream 消费者的 `num_pending + num_ack_pending`；各级跑完后再观察 90 s（第 4、5 对 30 s）不再写入的尾段。

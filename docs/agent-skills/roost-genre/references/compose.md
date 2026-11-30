@@ -231,7 +231,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 - **要和已装模块联动时先找现成的事件**：看各模块的 `game/event/<模块>.go`（README 的“实体事件”一节），在自己的组件上写 `//roost:listen` 方法；不改发布方，不另写登记表。
 - 13 类玩法本身不是可安装的模块（没有 `roost module add slg` 这种命令）。每类的夹具是“装几个现成模块 + 手写模块没覆盖的部分”，装了哪些写在 `scripts/test-<玩法>-generated.sh` 的 `genre_modules` 里，选模块时可以照着看；夹具与 game-demo 不能直接装进别的工程。
 
-**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”、[能力清单“明确没有 / 不适合的”](../../../framework/CAPABILITIES.md#明确没有--不适合的)、已知限制；再看[附录 B](#附录-b边界速查)。这些算冲突：
+**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”、[能力清单“明确没有 / 不适合的”](../../../framework/CAPABILITIES.md#框架没有或不适合的需求)、已知限制；再看[附录 B](#附录-b边界速查)。这些算冲突：
 
 - 要的量、频率、一致性超出写明的范围（例如要“永久防重”，而货币的去重窗口只留最近 128 次）；
 - 要的行为模块明确不做（例如要全服唯一的名字，而档案模块不查重）；
@@ -259,7 +259,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 | 需求 | 接入方式 | 做法 |
 | --- | --- | --- |
 | 按请求交互、很少推送、不需要长期在线；或开房间、一局打完就散（卡牌、回合、休闲、房间合作） | **嵌入 TCP**（缺省） | `project new -template game` 缺省就是这样，玩家 TCP 嵌在 game 里 |
-| 长期在线、持续推送（同屏 / 大地图、实时同步、频繁世界广播：MMO、SLG 大地图） | **独立 Gate** | 装完登录链路（第 8 步）后 `"$ROOST" add gate`：生成 Gate 服务、game 一侧的接线与配置（关掉 game 的嵌入 TCP），Gate 接管原来给客户端的端口；之后 `"$ROOST" project doctor` 的 `gate:*` 检查这套接法。参数以 `"$ROOST" help gate` 与 [GATEWAY §2](../../../framework/GATEWAY.md#2-正式接入方式) 为准 |
+| 长期在线、持续推送（同屏 / 大地图、实时同步、频繁世界广播：MMO、SLG 大地图） | **独立 Gate** | 装完登录链路（第 8 步）后 `"$ROOST" add gate`：生成 Gate 服务、game 一侧的接线与配置（关掉 game 的嵌入 TCP），Gate 接管原来给客户端的端口；之后 `"$ROOST" project doctor` 的 `gate:*` 检查这套接法。参数以 `"$ROOST" help gate` 与 [GATEWAY §2](../../../framework/GATEWAY.md#2-选择和装配接入方式) 为准 |
 
 - 业余模式按上表定；专业模式进决策单。
 - 不要用 `project new -services game,gate` 造 Gate：那只会多一个名叫 gate 的普通业务服务。
@@ -820,7 +820,7 @@ make dev-stop && make dev-down
 | 改状态只在 Nest handler 里 | 一条请求是一笔事务；状态只经生成的 setter 改；回滚统一走 DAO | 同上 |
 | 同一个实体上的协作直接调组件 | 依赖的组件在同一个实体上时直接调（同一把锁、同一笔事务）；不在同一个实体上用多实体 handler；跨进程用 Remote / RPC / Saga | [Remote](../../../framework/guide/05-remote-mirror.md)、[Saga](../../../framework/guide/06-saga.md) |
 | handler 里不等待 | 不等网络、磁盘或另一个 Nest 请求；不自开 goroutine 访问实体 | [Nest 三池与 Await](../../../framework/NEST-AWAIT.md) |
-| 落盘交给 DataEngine | 不自己写库。请求返回的错误分清“明确被拒”与“结果未知”，结果未知不能当成没发生 | [DataEngine](../../../framework/guide/03-dataengine.md)、[回复错误判别](../../../framework/guide/02-nest-entity.md#6-回复错误判别是否可能已提交能否重试) |
+| 落盘交给 DataEngine | 不自己写库。请求返回的错误分清“明确被拒”与“结果未知”，结果未知不能当成没发生 | [DataEngine](../../../framework/guide/03-dataengine.md)、[回复错误判别](../../../framework/guide/02-nest-entity.md#6-判断回复错误是否已提交能否重试) |
 | “只做一次”记在自己的状态里 | 首次发放、每日领取、订单到账：先判自己状态里的事实，再发放 | 第 9 步 |
 | 客户端看到的是已提交的状态 | 给客户端看的字段标 `sync`，提交后由 Sync 下发；协议推送只用于通知 | [Sync](../../../framework/guide/04-sync.md) |
 | 时间用业务时间 | handler 最后一个参数 `nowUnixMilli`；“今天”用业务日；随时间恢复的数值惰性结算；到点要做的事用实体的持久定时器 | [时间](../../../framework/guide/10-time.md) |
@@ -903,7 +903,7 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
 不另建“全服单例实体”：ID 怎么定、多进程共库会不会写成两份、创建顺序，World 已经解决了。确实需要时按冲突向用户说明理由。
 
 - 全部 Mod 先启动（manager 在这一步 Start），之后才执行 `Service.Init`（World 在那里建出或载入）。所以 **manager 的 Start 里不能用 World**。
-- 起服就载入本服已有的某类实体：实体注解写 `preload=startup`（可加 `preload_order=<N>`，小的先）；它只载入已存在的文档，不创建实体。要一直在内存里写 `lifetime=resident`（隐含预加载，框架拒绝只从内存卸载它），在报告里写明内存估算。规则见 [Nest 与实体“起服预加载与按服分库”](../../../framework/guide/02-nest-entity.md#起服预加载与按服分库v1470-起)。
+- 起服就载入本服已有的某类实体：实体注解写 `preload=startup`（可加 `preload_order=<N>`，小的先）；它只载入已存在的文档，不创建实体。要一直在内存里写 `lifetime=resident`（隐含预加载，框架拒绝只从内存卸载它），在报告里写明内存估算。规则见 [Nest 与实体“起服预加载与按服分库”](../../../framework/guide/02-nest-entity.md#起服预加载)。
 - DAO 的 `dbscope`：归某一个服的本地实体用 `dbscope=sid`（`add dao --entity` 的缺省）；各服共享的（Remote 托管实体、跨服共享的配置性数据）才用 `dbscope=global`；预加载要求每个 DAO 都是 `sid`。拿不准按 sid，并写明换服 / 合服时怎么搬。
 
 ### A4. 配置表：数值写进 configs/table，两端共用一份

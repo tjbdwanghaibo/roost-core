@@ -1,7 +1,7 @@
 # 同实体普通事务排在异步完成之后：红绿与开销对照（2026-10-29）
 
 维护者 2026-10-29 决定 A：同一实体上每笔事务对外可见的效果（回复、AfterCommit）按提交序，包括跟在异步完成事务（saga 原生步骤）
-后面的 strict / async / memory 事务。设计与不变量见 [NEST_PIPELINED_COMMIT §11](../../../framework/NEST_PIPELINED_COMMIT.md#11-phase-2-实现异步完成)。
+后面的 strict / async / memory 事务。设计与不变量见 [NEST_PIPELINED_COMMIT“异步完成”](../../../framework/NEST_PIPELINED_COMMIT.md#异步完成)。
 基线 `13390a8c`。macOS / Apple M5 / Go 1.27.3，默认 GOMAXPROCS（10）；机器有常驻后台负载（loadavg 约 2.5～6）。
 
 ## 红绿

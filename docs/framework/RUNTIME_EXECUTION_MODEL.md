@@ -1,9 +1,10 @@
 # Roost 业务执行模型
 
-本文定义 Roost 在不引入业务 Runtime 门面的前提下，承接玩家请求、Entity
-互斥、跨 Entity 命令和基础设施依赖的生产级模型。
+这篇讲一个玩家请求在 Roost 里怎么走：从接入层进来，经过 Nest 给 Entity 加锁，最后落到业务 Component。它规定了 handler 能改什么、外部 I/O 放在哪里、业务依赖怎么拿到。写新的 handler、接入新协议或者改动 Nest、wiring、codegen 之前读它。
 
-## 目标链路
+这套模型不引入业务 Runtime 门面，普通请求处理只靠 Nest、生成代码和注入的依赖。
+
+## 请求经过的链路
 
 ```text
 player transport
@@ -15,50 +16,93 @@ player transport
   -> component
 ```
 
-接入层只负责认证、会话、限流、协议转换和响应。Nest 是唯一可变 Entity
-命令入口：它定位 Entity、按确定顺序加锁、执行 handler、回滚并记录指标。
-业务 handler 只依赖其声明的 Entity capability 和显式注入的只读服务。
+接入层只做认证、会话、限流、协议转换和响应。
 
-## 强制边界
+Nest 是修改 Entity 的唯一命令入口。它负责定位 Entity、按确定的顺序加锁、执行 handler、出错时回滚，并记录指标。
 
-1. Handler 会修改的每个 Entity 都必须出现在 handler 的 Entity 参数中。
-2. Handler、Entity 和 Component 不得通过 EntityManager 临时取得另一个 Entity
-   并修改它。
-3. 跨服务操作在锁外使用 Saga、Outbox 或其他应用编排；外部 I/O 不得在
-   Entity mutex 内执行。
-4. 业务依赖通过构造函数注入。`app.Registry` 只在进程装配阶段使用，不得成为
-   业务 Service Locator。
-5. 普通请求处理不定义 `PlayerRuntime`、`BagRuntime` 等门面。Runtime 名称只保留
-   给具有独立生命周期、调度循环和资源所有权的 Scene、Battle、Replication
-   等引擎。
+业务 handler 只依赖两样东西：它声明的 Entity capability，以及显式注入的只读服务。
 
-## 慢查询与长业务
+## 写 handler 的规则
 
-实体 Kind 在初始化时选择短/长业务池，三池共享声明 ID 顺序。业务 handler 通过 `return nest.Await(work, resume)` 释放当前执行段，在 I/O 池查询，再以重新加锁的实体参数执行 resume。首版无跨段事务，只支持无回滚 memory handler；新目标用 WithResumeTargets 声明。Cast 不得扩大当前段目标，I/O 不得取得 Guard。完整例子和失败语义见 [三池与 Await](NEST-AWAIT.md)。
+1. handler 会修改的每个 Entity，都要出现在 handler 的 Entity 参数里。
+2. handler、Entity 和 Component 不能通过 EntityManager 临时拿到另一个 Entity 再去改它。
+3. 跨服务的操作放到锁外，用 Saga、Outbox 或别的应用编排来做。外部 I/O 不能在 Entity mutex 里执行。
+4. 业务依赖通过构造函数注入。`app.Registry` 只在进程装配阶段使用，不要把它当成业务里的 Service Locator。
+5. 普通请求处理不要定义 `PlayerRuntime`、`BagRuntime` 这类门面。Runtime 这个名字只留给有独立生命周期、调度循环和资源所有权的引擎，比如 Scene、Battle、Replication。
 
-## Framework、Infra、Wiring 与 Codegen 的职责
+## 处理慢查询和长业务
 
-- `framework/nest` 提供实例化 Client、调度、Entity锁、回滚、背压和观测。
-- `infra/network/gateway` 提供接入与Gate/Game传输能力。
-- `wiring/nest`、`wiring/gate` 装配配置、依赖和生命周期；领域运行实现归 `service/`。
-- `codegen/` 生成handler adapter、强类型Sender和endpoint binder；业务不访问全局Nest实例。
+Nest 有三个池：短业务池、长业务池和 I/O 池。每个实体 Kind 在初始化时选择走短业务池还是长业务池。三个池共用同一套声明 ID 顺序，同一个实体上的消息不会因为走了不同的池而互相越过。
 
-## 唯一生产入口
+handler 里遇到慢查询，写 `return nest.Await(work, resume)`：
 
-生产代码只使用 `NewEngine`、`nest.Client`、`//roost:nest target=...` 和注入式
-Sender。全局 `InitNest`/`nest.Nest` 与 codegen 包级 Send/Sync 已删除，不提供
-V1/V2 双实现；异步入队错误必须回到接入层处理。
+- 当前执行段先结束，释放实体锁。
+- `work` 在 I/O 池里执行查询。
+- 框架重新给实体加锁，再用这些实体参数调用 `resume`。
 
-## 发布门槛
+查询之后才知道恢复段要用哪些实体时，用 `WithResumeTargets` 声明新目标。
 
-- 运行时、Wiring 和 Codegen 必须通过 `go test ./...`、`go test -race ./...` 与
-  `go vet ./...`。
-- 入队失败、Context 取消、停止期间调用、重复启动/停止和 Entity 类型错误必须有
-  确定性测试。
-- Codegen 必须有 golden/compile 测试覆盖单 Entity、多 Entity、分组 Entity、
-  多返回值和当前 marker。
-- Nest 热路径保留基准，变更不得引入无界 goroutine、无界队列。普通 handler 继续使用生成适配器；显式 Await 的匿名变参恢复使用签名检查与反射调用，此便利接口的成本应单独测量，不能宣称零开销。
+使用时注意：
 
-## 单仓发布
+- 只有不带回滚的 memory handler 能用 `Await`。
+- `Cast` 不能扩大当前执行段的目标范围。
+- I/O 池里的代码不能取得 Guard。
 
-运行时、wiring、codegen 已并入一个模块，由同一个 roost-core tag 交付。应用升级该版本并重新生成代码；本地联调的 replace 不进入发布清单。生成器与运行时最低版本由清单和兼容测试共同检查。
+完整例子和失败时的行为见 [Nest 三池与 Await](NEST-AWAIT.md)。
+
+## 各层的分工
+
+| 位置 | 负责什么 |
+| --- | --- |
+| `framework/nest` | 实例化的 Client、调度、Entity 锁、回滚、背压和观测 |
+| `infra/network/gateway` | 接入，以及 Gate 和 Game 之间的传输 |
+| `wiring/nest`、`wiring/gate` | 装配配置、依赖和生命周期。领域上的运行实现放在 `service/` |
+| `codegen/` | 生成 handler adapter、强类型 Sender 和 endpoint binder |
+
+业务代码不访问全局的 Nest 实例。
+
+## 生产代码使用的入口
+
+生产代码只用这几样：
+
+- `NewEngine`
+- `nest.Client`
+- `//roost:nest target=...` 生成标记
+- 注入的 Sender
+
+全局的 `InitNest`、`nest.Nest`，以及 codegen 生成的包级 Send/Sync 都已经删除。只有这一套实现，没有新旧两版并存。
+
+异步入队失败时，错误要返回给接入层处理。
+
+## 改动运行时、wiring 或 codegen 后要过的检查
+
+运行时、wiring 和 codegen 都要通过下面三条命令：
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
+下面这些情况要有确定性的测试：
+
+- 入队失败
+- Context 取消
+- 停止期间的调用
+- 重复启动或重复停止
+- Entity 类型错误
+
+codegen 要有 golden/compile 测试，覆盖单 Entity、多 Entity、分组 Entity、多返回值，以及当前在用的生成标记。
+
+Nest 热路径保留基准测试。改动不能引入无界的 goroutine 或无界的队列。
+
+## 升级版本
+
+运行时、wiring 和 codegen 在同一个模块里，用同一个 roost-core tag 发布。应用升级到新版本后要重新生成代码。
+
+本地联调时用的 `replace` 不要带进发布。生成器要求的最低运行时版本由清单和兼容测试一起检查。
+
+## 限制
+
+- `Await` 的两段之间没有事务，只能用在不带回滚的 memory handler 里。需要事务的持久写入继续走普通的持久事务 handler。
+- 普通 handler 用生成的适配器调用。`Await` 的 `resume` 是匿名的变参回调，框架用签名检查和反射来调用它，有额外开销，不是零成本。在意这部分成本就单独测一下。

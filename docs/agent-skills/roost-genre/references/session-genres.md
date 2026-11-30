@@ -34,6 +34,6 @@
 
 - 房间玩法的身份围栏全部交给 room：新命令经 `Room().Authorize`，合作的最后一条回执重放只核对代际与连接、不要求在线；重启后全员断线，客户端先 `RoomReconnect`。
 - 不把最后一条回执说成永久幂等账本；不把 Room 上的玩法 JSON 当作安全的全员公开视图。接入层必须从鉴权会话选择 Player、从服务端 Session 取连接标识。
-- 网络验收：真实 TCP / PB Robot 覆盖回合对战终态、合作三关领奖、种植 / 帮助 / 到期收获及重试；房间玩法的 Robot 每条新连接先 `RoomReconnect` 接管席位。合作 `cmd/robot` 要两份环境变量票据和两人的席位代际（`-epoch` / `-peer-epoch`），见 [Robot](../../../framework/ROBOT.md#完整业务样板)。
+- 网络验收：真实 TCP / PB Robot 覆盖回合对战终态、合作三关领奖、种植 / 帮助 / 到期收获及重试；房间玩法的 Robot 每条新连接先 `RoomReconnect` 接管席位。合作 `cmd/robot` 要两份环境变量票据和两人的席位代际（`-epoch` / `-peer-epoch`），见 [Robot](../../../framework/ROBOT.md)。
 - 真实依赖档：回合 PvP `ROOST_TURN_PVP_REAL=1`（turn 期限跨进程冷加载、离线只补一次，再用 `-recipe turn-pvp` 经真实 Gate / NATS / Mongo / WAL 验证 SIGKILL 重启）；合作 / 经营 `ROOST_COOP_ROGUELIKE_REAL=1` / `ROOST_SOCIAL_SIM_REAL=1`（Sender → 真实 Mongo / WAL 崩溃恢复，不含 TCP / 登录 / Gate）。不把分开通过的网络档与存储档说成联合链。
 - 三类都没有容量数据。

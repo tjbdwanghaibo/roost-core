@@ -1,73 +1,116 @@
-# 配置、数据表与热更：实现与维护
+# 配置、数据表与热更：实现
 
-适用版本：当前 main 与最新发布版本（之后未发版变化见 [CHANGELOG](../../../CHANGELOG.md)）；源码目录最初按 v1.24.0 提取、之后随改动维护，链接由根包文档门禁保证存在，缺漏以源码为准。[设计与使用](../guide/07-config.md)
+这篇写给要改配置相关代码的人。它说明进程配置、配置文件叠加、数据表重载、功能开关和代码热更分别在哪里实现，以及改动时必须守住的约束。
 
-## 如何阅读
+服务器地址、连接超时是进程配置。怪物血量、掉落表是游戏数据。两者的加载和更新规则不同。第一次接入先读[使用篇](../guide/07-config.md)。准备改代码时，先读第 2、3 节的约束，再按第 4 节找源码。第 5 节的测试目录用来找已有用例，不用从头读完。
 
-服务器地址、连接超时是进程配置；怪物血量、掉落表是游戏数据。两者的加载和更新规则不同。
+## 1. 涉及的包
 
-第一次接入先读本页顶部的“设计与使用”。准备修改代码时，先看下面的约束与流程，再展开源码目录；测试清单用于找到已有用例，不要求从头读完。
-
-## 1. 实现边界
-
-`framework/configdata`、`infra/base/featureflag`、`framework/hotcode`、`internal/configschema`、`internal/configfile`。下面从同一工作树的源码与测试声明提取，排除 testdata；是可复核的定位索引，不把出现一个名字视为行为已经测试通过。
+| 包 | 负责 |
+| --- | --- |
+| `framework/configdata` | 数据表的不可变快照，加载、校验、重载、回滚，以及运维命令 |
+| `framework/configdata/rules` | 表规则的声明和检查器，加载层与 tablegen 共用 |
+| `infra/base/featureflag` | 功能开关 |
+| `framework/hotcode` | 代码热更：替换点注册与插件加载 |
+| `internal/configschema` | 服务配置的声明、检查、严格类型解析和配置文件生成 |
+| `internal/configfile` | 服务配置文件的多文件叠加 |
 
 ## 2. 必须保持的契约
 
-1. 配置声明、读取、生成与 doctor 同源。
-2. 异步准入捕获快照；同步链保持代际。
-3. 热更失败恢复此前真实视图；敏感值不泄露。
-4. 重载结果说明逐成员变化：`Snapshot` 在 finalize 时按成员记下与 `Hash` 同源的内容摘要和表行数，`Compare` 比较两代；`ReloadWithChanges` / `RollbackWithChanges` 与 `ReloadOutcome.Changes` 携带它。内容完全没变的重载**仍发布新版本号**（维护者 2026-10-18 决定 B；监听者依赖每次重载都跑，例如 featureflag 用重载恢复 GM 的进程内覆盖），日志以 Warn 写“no table changed”，configdata Mod 计 `configdata.reload.total{result="unchanged"}`。
-5. 配置文件的多文件叠加（`config.includes`，[设计 §1.1](../guide/07-config.md#把配置拆成多个文件)）只在 `internal/configfile` 实现：App 的 `loadServiceConfig` 经 `configfile.Read` 把叠加结果放进 App 的 viper 文件层（缺省值与 `server_type` / `--sid` 的 `Set` 不受影响，入口文件缺失时返回 viper 原始错误、开发启动照旧退回缺省值）；`app.LoadConfigFile` / `wiring/dataengine.LoadDatabaseMapFile` 经 `configfile.Load`；codegen 的 `roost config check` 与 doctor 经 `readServiceConfig` → `configfile.ReadYAML`（叠加结果渲染成 YAML，k8s Secret 示例原样读）。入口没写 `config.includes` 时三条路径都与此前逐字节相同（`Read` 直接 `ReadInConfig`，`ReadYAML` 返回文件原文）。叠加经 viper 的 `AllSettings`（与 cube 相同），所以 `~` / `{}` 在叠加里没有效果；`Layers.Origins` 记录每个叶子键最后取值的文件，`Annotate`（App 检查错误）与 `Describe`（doctor / config check 的问题文本）按错误里的 `config: <键>` 补来源。新增读服务配置文件的入口必须经这三者之一，不另写叠加。生成器（codegen 层）因此 import `internal/configfile`：根包依赖边界测试把它列为与 `internal/configschema`、`configdata/rules` 并列的共享例外，`TestSharedConfigRulesStayALeaf` 守住它只依赖标准库与 viper / yaml.v3、不 import 本模块任何包。
-6. 运维命令只有一处注册：wiring/configdata 的 Mod 在 Provide 时调用 `RegisterAdminCommands` 挂到 App 的 admin 注册表（缺 admin 能力时 Provide 失败），业务工程不再手写重载命令。
+1. 配置的声明、运行时读取、生成和 doctor 用同一份来源。
+2. 异步准入时捕获快照。同步调用链保持同一代数据。
+3. 热更失败时恢复到此前真实生效的视图。敏感值不泄露。
+4. 每次重载都说明各成员的变化，见下面“重载结果”。
+5. 配置文件的多文件叠加只有一处实现，见下面“配置文件叠加”。
+6. 运维命令只注册一处，见下面“运维命令”。
 
-## 3. 并发、失败与恢复的修改检查
+### 重载结果
 
-修改前沿正式调用入口确认拥有者、锁/事务作用域、准入点和释放点。明确拒绝、已经接纳、结果未知、持久确认、投影完成分别给出错误与收尾责任。改变公开类型、配置或线格式时，同时更新生成器、调用方与使用篇，避免同一 tag 的实现和文档产生两套契约。
+`Snapshot` 在 finalize 时按成员记下内容摘要和表行数。摘要与 `Hash` 同源。`Compare` 比较两代快照。`ReloadWithChanges`、`RollbackWithChanges` 和 `ReloadOutcome.Changes` 都带着这份变化。
 
-若修复并发问题，用可控 barrier/时钟构造修前失败，不能用 sleep 概率通过代替因果证据。停机测试要检查在途回调和依赖释放；持久测试要检查恢复后数据与重复输入。外部系统的真实故障证据单列。
+内容完全没变的重载**仍然发布新版本号**。监听者依赖每次重载都跑一遍，例如 featureflag 用重载恢复 GM 在进程内的临时覆盖。这种情况下：
 
-## 4. 文件、类型与职责定位
+- 日志以 Warn 级别写“no table changed”。
+- configdata Mod 计一次 `configdata.reload.total{result="unchanged"}`。
+
+### 配置文件叠加
+
+`config.includes` 的叠加只在 `internal/configfile` 实现。规则见使用篇的“把配置拆成多个文件”一节。读服务配置文件的入口有三条，都经过这个包：
+
+| 入口 | 调用 | 行为 |
+| --- | --- | --- |
+| App 的 `loadServiceConfig` | `configfile.Read` | 叠加结果放进 App 的 viper 文件层。缺省值和 `server_type` / `--sid` 的 `Set` 不受影响。入口文件缺失时返回 viper 的原始错误，开发启动照旧退回缺省值 |
+| `app.LoadConfigFile`、`wiring/dataengine.LoadDatabaseMapFile` | `configfile.Load` | 规则与 App 启动时相同，读进一个新的 viper |
+| codegen 的 `roost config check` 和 doctor，经 `readServiceConfig` | `configfile.ReadYAML` | 叠加结果渲染成 YAML。k8s Secret 示例原样读 |
+
+实现要点：
+
+- 入口没写 `config.includes` 时，三条路径的结果和没有叠加功能时逐字节相同。`Read` 直接调用 `ReadInConfig`，`ReadYAML` 返回文件原文。
+- 叠加经过 viper 的 `AllSettings`，与 cube 相同。
+- `Layers.Origins` 记录每个叶子键最后取值的文件。`Annotate` 给 App 的检查错误补来源，`Describe` 给 doctor 和 config check 的问题文本补来源。两者都按错误里的 `config: <键>` 查找。
+- 新增读服务配置文件的入口，必须经过 `Read`、`Load`、`ReadYAML` 之一，不要另写叠加。
+
+codegen 层因此会 import `internal/configfile`。根包的依赖边界测试把它列为共享例外，与 `internal/configschema`、`configdata/rules` 并列。`TestSharedConfigRulesStayALeaf` 保证它只依赖标准库和 viper / yaml.v3，不 import 本模块的任何包。
+
+### 运维命令
+
+wiring/configdata 的 Mod 在 Provide 时调用 `RegisterAdminCommands`，把命令挂到 App 的 admin 注册表。缺少 admin 能力时 Provide 失败。业务工程不用再手写重载命令。
+
+| 命令 | 参数 | 作用 |
+| --- | --- | --- |
+| `configdata.reload` | `reason?`、`dry_run?` | 重新读取 `config_data.dir` 下的数据并发布。回答 `version`、`previous`、`hash`、`changed` 和 `changes`。`dry_run` 只构建和校验，不发布 |
+| `configdata.rollback` | `reason?` | 回到上一代，回答同样的字段。只保留一级 |
+| `configdata.status` | 无 | 当前版本、hash、加载时间、数据目录与各表行数 |
+
+`reason` 写进日志，不进指标标签，空时为 `admin`。
+
+## 3. 修改并发、失败与恢复逻辑
+
+改之前，沿正式调用入口确认这几件事：
+
+- 谁拥有这份状态。
+- 锁或事务的作用域。
+- 准入点和释放点。
+
+明确拒绝、已经接纳、结果未知、持久确认、投影完成，这几种结果要分别给出错误和收尾责任。
+
+改了公开类型、配置或线格式，要同时更新生成器、调用方和使用篇。否则同一个 tag 的实现和文档会出现两套契约。
+
+修并发问题时，用可控的 barrier 或时钟构造出修复前的失败。不要靠 sleep 让测试碰巧通过。停机测试要检查在途回调和依赖释放。持久化测试要检查恢复后的数据和重复输入。
+
+## 4. 源码定位
 
 <details>
-<summary>需要定位代码时，展开源码文件与类型目录</summary>
+<summary>展开源码文件与类型目录</summary>
 
 ### configdata
 
-8 个实现文件、4 个测试文件。
-
-| 源码 | 导出类型（定位用） |
+| 源码 | 导出类型与内容 |
 | --- | --- |
 | [admin.go](../../../framework/configdata/admin.go) | `ReloadCommand`；`RegisterAdminCommands`（`configdata.reload` / `rollback` / `status`） |
 | [auto.go](../../../framework/configdata/auto.go) | `AutoOption` |
 | [changes.go](../../../framework/configdata/changes.go) | `MemberChange`、`Changes`；`Compare` |
 | [configdata.go](../../../framework/configdata/configdata.go) | `Name`、`Snapshot`、`Table`、`BuildContext`、`IndexDef`、`TableDef`、`ObjectDef`、`CustomDef`、`Registry`、`ReloadEvent`、`ReloadListener`、`ReloadHook`、`Store`、`ReloadStage`、`ReloadOutcome`、`ReloadResult` |
-| [doc.go](../../../framework/configdata/doc.go) | 函数/方法或内部实现；见源码 |
+| [doc.go](../../../framework/configdata/doc.go) | 包说明 |
 | [external.go](../../../framework/configdata/external.go) | `ExternalOption` |
 | [fieldrules.go](../../../framework/configdata/fieldrules.go) | `FieldRule`、`RuleError` |
-| [keyspelling.go](../../../framework/configdata/keyspelling.go) | 函数/方法或内部实现；见源码 |
+| [keyspelling.go](../../../framework/configdata/keyspelling.go) | 数据文件键名的大小写拼写核对，没有导出类型 |
 
 ### configdata/rules
 
-1 个实现文件、1 个测试文件。
-
-| 源码 | 导出类型（定位用） |
+| 源码 | 导出类型 |
 | --- | --- |
 | [rules.go](../../../framework/configdata/rules/rules.go) | `Rule`、`Error` |
 
 ### featureflag
 
-1 个实现文件、1 个测试文件。
-
-| 源码 | 导出类型（定位用） |
+| 源码 | 导出类型 |
 | --- | --- |
 | [flags.go](../../../infra/base/featureflag/flags.go) | `Flag`、`Store` |
 
 ### hotcode
 
-4 个实现文件、4 个测试文件。
-
-| 源码 | 导出类型（定位用） |
+| 源码 | 导出类型 |
 | --- | --- |
 | [admin.go](../../../framework/hotcode/admin.go) | `RevertCommand`、`LoadPluginCommand` |
 | [plugin.go](../../../framework/hotcode/plugin.go) | `Bundle` |
@@ -76,43 +119,39 @@
 
 ### internal/configschema
 
-5 个实现文件、1 个测试文件。
-
-| 源码 | 导出类型（定位用） |
+| 源码 | 导出类型与内容 |
 | --- | --- |
 | [check.go](../../../internal/configschema/check.go) | `Source` |
-| [guard.go](../../../internal/configschema/guard.go) | 函数/方法或内部实现；见源码 |
-| [parse.go](../../../internal/configschema/parse.go) | 函数/方法或内部实现；见源码 |
+| [guard.go](../../../internal/configschema/guard.go) | 声明与读取一致的源码守卫：`GoPackages`、`UndeclaredReads`、`UnreadFields` |
+| [parse.go](../../../internal/configschema/parse.go) | 严格类型解析：`ParseBool`、`ParseDuration`、`ParseInt`、`ParseFloat`、`ParseString`、`ParseStrings` |
 | [schema.go](../../../internal/configschema/schema.go) | `Kind`、`Key`、`Schema`、`Validator` |
-| [yaml.go](../../../internal/configschema/yaml.go) | 函数/方法或内部实现；见源码 |
+| [yaml.go](../../../internal/configschema/yaml.go) | 生成配置文件：`Schema.StarterYAML`、`Schema.ReferenceYAML` |
 
 ### internal/configfile
 
-1 个实现文件、1 个测试文件。
-
-| 源码 | 导出类型（定位用） |
+| 源码 | 导出类型 |
 | --- | --- |
 | [configfile.go](../../../internal/configfile/configfile.go) | `Layers`；`Read`、`Load`、`ReadYAML`、`IncludesKey` |
 
 </details>
 
-## 5. 回归入口
+## 5. 回归测试
 
-下列名字由当前测试源码提取，仅证明存在对应回归入口。执行时以 go test 的实际 PASS/FAIL/SKIP 为准；未启用的真实资源测试不能算通过。常用筛选方向：`Test.*Config`、`Test.*Reload`、`Test.*Rollback`、`Test.*Secret`。
+下面列出各测试文件和其中的代表用例，方便你找到已有的回归入口。常用的 `-run` 筛选方向：`Test.*Config`、`Test.*Reload`、`Test.*Rollback`、`Test.*Secret`。结果以 go test 实际输出的 PASS / FAIL / SKIP 为准。需要真实资源、默认不启用的测试，跳过时不算通过。
 
 <details>
-<summary>准备验证改动时，展开测试目录</summary>
+<summary>展开测试目录</summary>
 
 ### configdata
 
-- [auto_test.go](../../../framework/configdata/auto_test.go)：`TestRegisterAutoTableDerivesMappingFromTags`、`TestRegisterAutoTableRefValidation`、`TestRegisterAutoTableUserValidateRunsAfterRefs`、`TestRegisterAutoTableTagMistakesFailAtRegistration`、`TestInferTableName`；其余 19 项见文件
+- [auto_test.go](../../../framework/configdata/auto_test.go)：`TestRegisterAutoTableDerivesMappingFromTags`、`TestRegisterAutoTableRefValidation`、`TestRegisterAutoTableUserValidateRunsAfterRefs`、`TestRegisterAutoTableTagMistakesFailAtRegistration`、`TestInferTableName`，以及文件里的其他用例
 - [admin_test.go](../../../framework/configdata/admin_test.go)：`TestAdminCommandsReloadReportChangesAndStatus`
-- [configdata_test.go](../../../framework/configdata/configdata_test.go)：`TestReloadReportsWhichTablesChanged`、`TestStoreLoadReloadAndActiveSnapshot`、`TestReloadFailureKeepsOldSnapshot`、`TestDryRunBuildsSnapshotWithoutPublishing`、`TestRollbackRestoresPreviousPublishedSnapshot`、`TestReloadListenerRollbackKeepsOldSnapshot`；其余 15 项见文件
-- [reload_commit_test.go](../../../framework/configdata/reload_commit_test.go)：`TestFailedCommitDoesNotRollBackAnotherStorePublication`、`TestListenerPanicFailsReloadAndKeepsStateConsistent`、`TestBeforeApplyFailureRollsBackOnlyPreparedListeners`、`TestAfterApplyFailureRollsBackAllPreparedInReverse`、`TestFirstLoadFailureSkipsRollbackCallbacks`；其余 11 项见文件
+- [configdata_test.go](../../../framework/configdata/configdata_test.go)：`TestReloadReportsWhichTablesChanged`、`TestStoreLoadReloadAndActiveSnapshot`、`TestReloadFailureKeepsOldSnapshot`、`TestDryRunBuildsSnapshotWithoutPublishing`、`TestRollbackRestoresPreviousPublishedSnapshot`、`TestReloadListenerRollbackKeepsOldSnapshot`，以及文件里的其他用例
+- [reload_commit_test.go](../../../framework/configdata/reload_commit_test.go)：`TestFailedCommitDoesNotRollBackAnotherStorePublication`、`TestListenerPanicFailsReloadAndKeepsStateConsistent`、`TestBeforeApplyFailureRollsBackOnlyPreparedListeners`、`TestAfterApplyFailureRollsBackAllPreparedInReverse`、`TestFirstLoadFailureSkipsRollbackCallbacks`，以及文件里的其他用例
 
 ### configdata/rules
 
-- [rules_test.go](../../../framework/configdata/rules/rules_test.go)：`TestCheckNamesTableRowKeyFieldAndRule`、`TestCheckObjectHasNoRowNumber`、`TestDocumentRefusesVanishingAndAmbiguousData`、`TestRuleValidateRejectsBadDeclarations`、`TestCheckKeysRejectsCaseVariants`；其余 2 项见文件
+- [rules_test.go](../../../framework/configdata/rules/rules_test.go)：`TestCheckNamesTableRowKeyFieldAndRule`、`TestCheckObjectHasNoRowNumber`、`TestDocumentRefusesVanishingAndAmbiguousData`、`TestRuleValidateRejectsBadDeclarations`、`TestCheckKeysRejectsCaseVariants`，以及文件里的其他用例
 
 ### featureflag
 
@@ -123,7 +162,7 @@
 - [admin_test.go](../../../framework/hotcode/admin_test.go)：`TestRegisterAdminCommandsTargetsInstanceRegistry`
 - [plugin_guards_test.go](../../../framework/hotcode/plugin_guards_test.go)：`TestLoadPluginRefusesEmptyAndNonSharedObjectPaths`
 - [plugin_stub_guards_test.go](../../../framework/hotcode/plugin_stub_guards_test.go)：`TestLoadPluginReportsUnsupportedPlatforms`
-- [registry_test.go](../../../framework/hotcode/registry_test.go)：`TestRegistryReplaceResolveAndRevert`、`TestRegistryRejectsSignatureMismatch`、`TestRegistryRefusesNamelessNonFunctionAndDuplicatePoints`、`TestHotcodeEntryPointsRefuseMissingRegistryPathsAndPoints`、`TestConcurrentReplaceAndRevertLeaveAConsistentPoint`；其余 3 项见文件
+- [registry_test.go](../../../framework/hotcode/registry_test.go)：`TestRegistryReplaceResolveAndRevert`、`TestRegistryRejectsSignatureMismatch`、`TestRegistryRefusesNamelessNonFunctionAndDuplicatePoints`、`TestHotcodeEntryPointsRefuseMissingRegistryPathsAndPoints`、`TestConcurrentReplaceAndRevertLeaveAConsistentPoint`，以及文件里的其他用例
 
 ### hotcode/plugintest
 
@@ -133,15 +172,27 @@
 
 ### internal/configschema
 
-- [schema_test.go](../../../internal/configschema/schema_test.go)：`TestDecodeAppliesDefaultsAndReadsValues`、`TestDecodeReportsEveryBadKeyByName`、`TestDecodeRunsValidateConfigOnlyAfterDeclarationsPass`、`TestProductionSecrets`、`TestDataSchemaChecksLikeTheStruct`；其余 7 项见文件
+- [schema_test.go](../../../internal/configschema/schema_test.go)：`TestDecodeAppliesDefaultsAndReadsValues`、`TestDecodeReportsEveryBadKeyByName`、`TestDecodeRunsValidateConfigOnlyAfterDeclarationsPass`、`TestProductionSecrets`、`TestDataSchemaChecksLikeTheStruct`，以及文件里的其他用例
 
 ### internal/configfile
 
-- [configfile_test.go](../../../internal/configfile/configfile_test.go)：`TestIncludesLayerInListedOrderAndTheEntryWins`、`TestIncludePathsResolveAgainstTheEntryDirectory`、`TestMapsMergeDeeplyListsAndScalarsReplace`、`TestNestedIncludesAreRejected`、`TestMissingOrMalformedIncludeNamesTheFileAndTheEntry`、`TestIncludesKeyIsNotInTheResult`；其余 8 项见文件
-- App 侧：[config_contract_test.go](../../../framework/app/config_contract_test.go) 的 `TestCheckConfigLayersTheEntryFilesIncludes`、`TestCheckConfigNamesTheIncludeAWrongValueCameFrom`、`TestConfigIncludesMissingFileFailsAndSidFlagStillWins`；工具侧：`wiring/dataengine` 的 `TestToolsReadTheSameDatabaseMapping`、codegen 的 `TestConfigCheckReadsTheEntryFilesIncludes`
+- [configfile_test.go](../../../internal/configfile/configfile_test.go)：`TestIncludesLayerInListedOrderAndTheEntryWins`、`TestIncludePathsResolveAgainstTheEntryDirectory`、`TestMapsMergeDeeplyListsAndScalarsReplace`、`TestNestedIncludesAreRejected`、`TestMissingOrMalformedIncludeNamesTheFileAndTheEntry`、`TestIncludesKeyIsNotInTheResult`，以及文件里的其他用例
+- App 侧：[config_contract_test.go](../../../framework/app/config_contract_test.go) 的 `TestCheckConfigLayersTheEntryFilesIncludes`、`TestCheckConfigNamesTheIncludeAWrongValueCameFrom`、`TestConfigIncludesMissingFileFailsAndSidFlagStillWins`
+- 工具侧：`wiring/dataengine` 的 `TestToolsReadTheSameDatabaseMapping`，codegen 的 `TestConfigCheckReadsTheEntryFilesIncludes`
 
 </details>
 
-## 6. 验收与运维
+## 6. 改完之后
 
-改动后运行受影响包测试；跨包行为变更跑全仓测试，并发相关补 race，生成器相关验证重生成无漂移及正式消费工程。命令与发布记录见 维护手册。没有新测量不能改容量承诺，性能结论以 [性能报告](../../performance/README.md) 为准。
+- 跑受影响包的测试。
+- 跨包的行为变化跑全仓测试。
+- 涉及并发的，加跑 race。
+- 涉及生成器的，确认重新生成没有漂移，并在正式的消费工程里验证。
+
+没有新的测量，不要改容量承诺。性能结论以[性能报告](../../performance/README.md)为准。
+
+## 7. 限制
+
+- 内容完全没变的重载也会分配新版本号。要判断内容是否变化，看 `Changes` 和 `Snapshot.Hash`，不要看版本号。
+- 重载读的是 `config_data.dir` 下的 JSON。只改了 CSV 时重载会报告“no table changed”，先运行 `roost generate` 再重载。
+- `config.includes` 叠加里把值写成 `~` 或 `{}` 不起作用，删不掉前面文件里的键。原因是叠加经过 viper 的 `AllSettings`。
