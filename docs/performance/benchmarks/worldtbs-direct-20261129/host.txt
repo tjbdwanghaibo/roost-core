@@ -1,0 +1,7 @@
+go version go1.27.3 darwin/arm64
+79d0467b2075
+Darwin 25.5.0 arm64
+Apple M5
+10
+12:42  up 56 days, 20:52, 5 users, load averages: 1.63 2.23 1.90
+12:47  up 56 days, 20:58, 5 users, load averages: 2.19 2.41 2.10

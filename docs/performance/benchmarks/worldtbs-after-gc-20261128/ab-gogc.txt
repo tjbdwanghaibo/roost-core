@@ -1,0 +1,76 @@
+### after C=1 GOGC=off
+pair  0 | stock p50=12.04 p95=15.08 p99=20.04 thr=528766 | named p50=11.67 p95=14.71 p99=20.50 thr=631578 | lean p50=11.75 p95=14.92 p99=21.88 thr=711128
+pair  1 | stock p50=12.00 p95=15.71 p99=22.83 thr=527707 | named p50=11.79 p95=15.67 p99=22.29 thr=630327 | lean p50=11.50 p95=14.83 p99=21.75 thr=707339
+pair  2 | stock p50=11.71 p95=14.83 p99=22.50 thr=530808 | named p50=11.71 p95=15.00 p99=24.67 thr=628773 | lean p50=11.67 p95=14.92 p99=21.08 thr=707703
+pair  3 | stock p50=11.96 p95=15.08 p99=23.21 thr=526506 | named p50=11.83 p95=15.12 p99=19.58 thr=625322 | lean p50=11.67 p95=15.08 p99=21.96 thr=704277
+pair  4 | stock p50=11.62 p95=15.08 p99=20.08 thr=525610 | named p50=11.96 p95=15.04 p99=20.58 thr=629943 | lean p50=11.83 p95=14.83 p99=22.46 thr=702861
+pair  5 | stock p50=12.04 p95=15.62 p99=23.25 thr=525531 | named p50=12.08 p95=15.62 p99=21.12 thr=627107 | lean p50=11.79 p95=15.17 p99=23.92 thr=709236
+pair  6 | stock p50=12.17 p95=15.46 p99=20.50 thr=528225 | named p50=11.96 p95=15.29 p99=20.00 thr=627236 | lean p50=11.92 p95=15.58 p99=23.12 thr=705055
+pair  7 | stock p50=11.96 p95=15.25 p99=21.92 thr=532170 | named p50=11.75 p95=17.04 p99=37.04 thr=608348 | lean p50=11.58 p95=14.92 p99=21.38 thr=701035
+pair  8 | stock p50=12.00 p95=14.67 p99=18.54 thr=532569 | named p50=11.75 p95=15.04 p99=22.21 thr=621670 | lean p50=11.96 p95=15.08 p99=22.92 thr=705471
+pair  9 | stock p50=12.08 p95=15.25 p99=22.12 thr=529282 | named p50=11.88 p95=15.54 p99=21.38 thr=618975 | lean p50=11.71 p95=15.04 p99=22.00 thr=710087
+pair 10 | stock p50=12.08 p95=15.42 p99=19.46 thr=527080 | named p50=12.04 p95=15.54 p99=22.00 thr=613041 | lean p50=12.08 p95=15.62 p99=21.25 thr=709079
+pair 11 | stock p50=12.12 p95=15.92 p99=26.46 thr=520035 | named p50=11.75 p95=14.83 p99=23.08 thr=620679 | lean p50=12.00 p95=15.33 p99=20.54 thr=681610
+scene=after C=1 Z=2 P=2 city=128 gap=0us GOGC=off pairs=12 formal obs/process=640
+stock    median of per-process: p50=12.02 p95=15.25 p99=22.02 mean=12.34 µs, throughput=527966 lines/s
+named    median of per-process: p50=11.81 p95=15.21 p99=21.69 mean=12.18 µs, throughput=626214 lines/s
+  vs stock: paired p95 Δ median +0.02 µs (+0.14%), slower in 6/12; paired p50 Δ median -0.21 µs; throughput +18.76%
+lean     median of per-process: p50=11.77 p95=15.06 p99=21.92 mean=12.12 µs, throughput=706405 lines/s
+  vs stock: paired p95 Δ median -0.19 µs (-1.24%), slower in 4/12; paired p50 Δ median -0.25 µs; throughput +33.74%
+### after C=2 GOGC=off
+pair  0 | stock p50=11.88 p95=15.08 p99=20.29 thr=518026 | named p50=11.75 p95=15.25 p99=20.96 thr=617011 | lean p50=11.62 p95=14.71 p99=20.50 thr=700439
+pair  1 | stock p50=11.83 p95=15.62 p99=20.38 thr=515731 | named p50=11.67 p95=14.83 p99=21.08 thr=619646 | lean p50=11.79 p95=14.71 p99=21.33 thr=696148
+pair  2 | stock p50=12.04 p95=15.42 p99=22.21 thr=515629 | named p50=11.79 p95=15.79 p99=22.54 thr=616500 | lean p50=11.83 p95=15.58 p99=28.12 thr=700719
+pair  3 | stock p50=12.12 p95=15.00 p99=20.46 thr=517767 | named p50=11.88 p95=14.88 p99=22.88 thr=608567 | lean p50=11.79 p95=15.04 p99=21.17 thr=688249
+pair  4 | stock p50=12.04 p95=15.21 p99=19.92 thr=515941 | named p50=11.88 p95=14.75 p99=22.58 thr=614419 | lean p50=11.71 p95=14.92 p99=19.88 thr=694237
+pair  5 | stock p50=12.00 p95=14.88 p99=17.33 thr=518644 | named p50=11.71 p95=14.92 p99=22.04 thr=608107 | lean p50=11.58 p95=14.71 p99=22.00 thr=692582
+pair  6 | stock p50=12.17 p95=15.42 p99=21.96 thr=518996 | named p50=11.79 p95=14.83 p99=18.46 thr=613300 | lean p50=11.75 p95=16.83 p99=33.96 thr=676368
+pair  7 | stock p50=12.00 p95=15.54 p99=21.29 thr=513159 | named p50=11.58 p95=14.83 p99=20.38 thr=613002 | lean p50=11.67 p95=14.88 p99=21.38 thr=702051
+pair  8 | stock p50=12.12 p95=15.12 p99=22.42 thr=515965 | named p50=11.75 p95=14.88 p99=18.71 thr=612349 | lean p50=11.58 p95=15.25 p99=20.38 thr=693681
+pair  9 | stock p50=11.96 p95=14.96 p99=22.62 thr=517934 | named p50=11.92 p95=15.04 p99=19.04 thr=614647 | lean p50=11.75 p95=15.08 p99=20.38 thr=696639
+pair 10 | stock p50=12.04 p95=15.12 p99=21.00 thr=518387 | named p50=11.79 p95=15.12 p99=21.67 thr=613326 | lean p50=11.46 p95=14.88 p99=20.62 thr=694738
+pair 11 | stock p50=12.04 p95=15.42 p99=25.83 thr=519035 | named p50=11.46 p95=14.58 p99=17.75 thr=615612 | lean p50=11.96 p95=15.92 p99=23.79 thr=694236
+scene=after C=2 Z=2 P=2 city=128 gap=0us GOGC=off pairs=12 formal obs/process=640
+stock    median of per-process: p50=12.04 p95=15.17 p99=21.15 mean=12.31 µs, throughput=517850 lines/s
+named    median of per-process: p50=11.77 p95=14.88 p99=21.02 mean=12.08 µs, throughput=613873 lines/s
+  vs stock: paired p95 Δ median -0.19 µs (-1.24%), slower in 4/12; paired p50 Δ median -0.25 µs; throughput +18.68%
+lean     median of per-process: p50=11.73 p95=14.98 p99=21.25 mean=12.08 µs, throughput=694487 lines/s
+  vs stock: paired p95 Δ median -0.06 µs (-0.42%), slower in 6/12; paired p50 Δ median -0.33 µs; throughput +34.47%
+### after C=1 GOGC=200
+pair  0 | stock p50=11.17 p95=15.08 p99=27.04 thr=555593 | named p50=11.17 p95=15.50 p99=20.29 thr=663245 | lean p50=11.25 p95=15.67 p99=40.88 thr=737256
+pair  1 | stock p50=11.04 p95=14.54 p99=30.12 thr=548780 | named p50=11.08 p95=15.38 p99=36.12 thr=667621 | lean p50=11.21 p95=16.25 p99=30.92 thr=741308
+pair  2 | stock p50=11.17 p95=14.92 p99=43.29 thr=548201 | named p50=11.29 p95=15.83 p99=42.71 thr=649047 | lean p50=11.12 p95=15.33 p99=38.25 thr=736246
+pair  3 | stock p50=10.96 p95=15.92 p99=41.75 thr=555875 | named p50=11.12 p95=15.58 p99=42.71 thr=650982 | lean p50=11.25 p95=15.46 p99=43.12 thr=741023
+pair  4 | stock p50=11.17 p95=15.00 p99=53.38 thr=558003 | named p50=11.25 p95=15.83 p99=45.25 thr=661425 | lean p50=11.04 p95=15.25 p99=53.67 thr=756968
+pair  5 | stock p50=11.08 p95=15.88 p99=36.00 thr=555126 | named p50=11.33 p95=16.29 p99=47.04 thr=658114 | lean p50=11.04 p95=16.42 p99=43.21 thr=754333
+pair  6 | stock p50=11.17 p95=15.25 p99=31.17 thr=554256 | named p50=11.12 p95=14.67 p99=32.04 thr=666493 | lean p50=11.21 p95=15.58 p99=40.50 thr=735996
+pair  7 | stock p50=10.96 p95=15.17 p99=38.21 thr=551030 | named p50=10.92 p95=15.12 p99=42.79 thr=659445 | lean p50=11.33 p95=15.04 p99=36.25 thr=729992
+pair  8 | stock p50=11.08 p95=16.08 p99=32.71 thr=553858 | named p50=11.21 p95=15.96 p99=40.67 thr=651082 | lean p50=11.17 p95=15.58 p99=34.88 thr=731924
+pair  9 | stock p50=11.12 p95=14.46 p99=29.71 thr=554169 | named p50=11.21 p95=14.54 p99=39.96 thr=662865 | lean p50=11.29 p95=15.42 p99=45.62 thr=742078
+pair 10 | stock p50=11.17 p95=14.67 p99=40.75 thr=553213 | named p50=11.04 p95=14.96 p99=36.08 thr=661491 | lean p50=11.38 p95=15.46 p99=41.21 thr=745482
+pair 11 | stock p50=11.21 p95=15.21 p99=28.71 thr=553470 | named p50=11.04 p95=16.79 p99=55.29 thr=665099 | lean p50=11.29 p95=15.50 p99=47.83 thr=742629
+scene=after C=1 Z=2 P=2 city=128 gap=0us GOGC=200 pairs=12 formal obs/process=640
+stock    median of per-process: p50=11.15 p95=15.12 p99=34.35 mean=12.05 µs, throughput=554014 lines/s
+named    median of per-process: p50=11.15 p95=15.54 p99=41.69 mean=12.15 µs, throughput=661458 lines/s
+  vs stock: paired p95 Δ median +0.35 µs (+2.31%), slower in 8/12; paired p50 Δ median +0.06 µs; throughput +19.47%
+lean     median of per-process: p50=11.23 p95=15.48 p99=41.04 mean=12.14 µs, throughput=741165 lines/s
+  vs stock: paired p95 Δ median +0.37 µs (+2.49%), slower in 9/12; paired p50 Δ median +0.08 µs; throughput +34.04%
+### after C=2 GOGC=200
+pair  0 | stock p50=11.33 p95=14.75 p99=42.00 thr=536247 | named p50=11.50 p95=15.29 p99=44.04 thr=650650 | lean p50=11.50 p95=15.92 p99=47.21 thr=737070
+pair  1 | stock p50=11.12 p95=15.58 p99=42.58 thr=538745 | named p50=11.42 p95=15.38 p99=43.17 thr=651437 | lean p50=11.50 p95=15.25 p99=44.42 thr=727379
+pair  2 | stock p50=11.12 p95=15.62 p99=37.71 thr=536846 | named p50=11.21 p95=15.17 p99=45.71 thr=644733 | lean p50=11.29 p95=15.58 p99=45.88 thr=737504
+pair  3 | stock p50=11.04 p95=16.00 p99=40.58 thr=539853 | named p50=11.12 p95=15.21 p99=41.42 thr=648352 | lean p50=11.17 p95=16.21 p99=38.88 thr=731012
+pair  4 | stock p50=11.08 p95=15.17 p99=42.42 thr=536583 | named p50=11.29 p95=15.25 p99=40.79 thr=651139 | lean p50=11.42 p95=17.00 p99=58.00 thr=728323
+pair  5 | stock p50=11.00 p95=14.58 p99=36.21 thr=534076 | named p50=11.17 p95=15.54 p99=37.58 thr=651784 | lean p50=11.62 p95=17.67 p99=48.04 thr=726226
+pair  6 | stock p50=11.12 p95=15.12 p99=40.83 thr=537215 | named p50=11.33 p95=15.79 p99=49.92 thr=643901 | lean p50=11.58 p95=17.12 p99=55.92 thr=717759
+pair  7 | stock p50=11.12 p95=15.12 p99=31.42 thr=540951 | named p50=11.29 p95=15.46 p99=38.21 thr=652093 | lean p50=11.50 p95=16.21 p99=39.46 thr=736162
+pair  8 | stock p50=11.25 p95=15.96 p99=30.62 thr=536951 | named p50=11.38 p95=15.58 p99=37.54 thr=650527 | lean p50=11.67 p95=15.79 p99=60.08 thr=730160
+pair  9 | stock p50=11.29 p95=15.17 p99=31.79 thr=539378 | named p50=11.33 p95=15.88 p99=38.62 thr=654567 | lean p50=11.54 p95=15.75 p99=40.83 thr=732982
+pair 10 | stock p50=11.00 p95=14.79 p99=32.38 thr=537426 | named p50=11.46 p95=15.38 p99=42.12 thr=645522 | lean p50=11.33 p95=15.67 p99=36.12 thr=728448
+pair 11 | stock p50=11.00 p95=15.62 p99=44.54 thr=537394 | named p50=11.12 p95=15.38 p99=46.50 thr=651538 | lean p50=11.50 p95=15.62 p99=38.79 thr=730635
+scene=after C=2 Z=2 P=2 city=128 gap=0us GOGC=200 pairs=12 formal obs/process=640
+stock    median of per-process: p50=11.12 p95=15.17 p99=39.15 mean=12.13 µs, throughput=537305 lines/s
+named    median of per-process: p50=11.31 p95=15.38 p99=41.77 mean=12.22 µs, throughput=650894 lines/s
+  vs stock: paired p95 Δ median +0.21 µs (+1.38%), slower in 7/12; paired p50 Δ median +0.17 µs; throughput +21.03%
+lean     median of per-process: p50=11.50 p95=15.85 p99=45.15 mean=12.38 µs, throughput=730397 lines/s
+  vs stock: paired p95 Δ median +0.73 µs (+4.88%), slower in 8/12; paired p50 Δ median +0.35 µs; throughput +35.93%

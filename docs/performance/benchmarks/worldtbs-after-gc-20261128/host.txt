@@ -1,0 +1,4 @@
+Darwin 25.5.0 arm64
+Apple M5
+10
+21:44  up 56 days,  5:55, 4 users, load averages: 2.81 2.63 2.28

@@ -1,0 +1,78 @@
+// Package worldcampaign 把已经确定参战范围的业务命令交给核心回合引擎，不负责发现接敌或推进时钟。
+package worldcampaign
+
+import (
+	"fmt"
+
+	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+)
+
+// Campaign 由服务端显式创建、复用和关闭。一份账本配一个引擎；安装模块不会启动任何战役。
+type Campaign struct {
+	*worldtbs.Engine // 用于 Agenda.Dispatch；恢复时用原单 Submit。先 Close 引擎，再关账本。
+	store            worldtbs.SnapshotStore
+	ruleID           string
+}
+
+func New(cfg worldtbs.Config, store worldtbs.SnapshotStore) (*Campaign, error) {
+	engine, err := worldtbs.NewEngine(cfg, store)
+	if err != nil {
+		return nil, err
+	}
+	return &Campaign{Engine: engine, store: store, ruleID: cfg.RuleID}, nil
+}
+
+// Front 是一条小型活动战线的常驻命令：键是仍在场的部队，值是当前目标，0 表示只在场不出手。
+// 留在表中的命令跨回合有效。撤退调 Withdraw；换目标覆盖值。调用方在同一个战役所有者下串行改令、封盘。
+type Front map[worldtbs.UnitID]worldtbs.UnitID
+
+// Withdraw 同时取消撤退者的出手和别人对它的追击；以后重入也不会复活旧命令。
+func (f Front) Withdraw(id worldtbs.UnitID) {
+	delete(f, id)
+	for source, target := range f {
+		if target == id {
+			f[source] = 0
+		}
+	}
+}
+
+// Seal 在可信逻辑时钟要求推进时封盘，id 是业务为本次封盘分配的不重复稳定键。
+// 只看本战线；不再有有效战线时返回 nil,nil，调用方应撤掉唤醒。封盘后保存原单以供重放。
+func (c *Campaign) Seal(id string, round uint64, front Front) (*worldtbs.Plan, error) {
+	if round == 0 || len(front) > worldtbs.MaxMembers {
+		return nil, fmt.Errorf("无效逻辑回合或战线人数：%d / %d", round, len(front))
+	}
+	units := make(map[worldtbs.UnitID]worldtbs.Unit, len(front))
+	for id := range front {
+		u, ok := c.store.Lookup(id)
+		if !ok {
+			return nil, fmt.Errorf("战线成员 %d 没有权威快照", id)
+		}
+		units[id] = u
+	}
+	p := worldtbs.Plan{ID: id, Round: round, RuleID: c.ruleID}
+	active := make(map[worldtbs.UnitID]bool)
+	for source, target := range front {
+		s, t := units[source], units[target]
+		if target == 0 || t.ID == 0 || s.HP == 0 || t.HP == 0 {
+			continue // 未领令、目标已撤退、任一端已阵亡：不沿用旧攻击线。
+		}
+		active[source], active[target] = true, true
+		p.Orders = append(p.Orders, worldtbs.Order{Phase: worldtbs.Clash, Line: uint64(source), Slot: 1, Source: source, Target: target})
+	}
+	if len(p.Orders) == 0 {
+		return nil, nil
+	}
+	for id := range active {
+		u := units[id]
+		if round <= u.Round {
+			return nil, fmt.Errorf("部队 %d 已结算到第 %d 轮，不能另封第 %d 轮", id, u.Round, round)
+		}
+		p.Members = append(p.Members, worldtbs.Member{ID: id, Zone: u.Zone, Epoch: u.Epoch})
+	}
+	p, err := worldtbs.NormalizePlan(p)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
