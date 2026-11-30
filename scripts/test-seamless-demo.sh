@@ -383,7 +383,7 @@ done
 # 阈值用 loadtest 缺省的 16s（按一两个游戏进程定：最慢的机器人 7～10s 的两倍）。本演练起 5 个游戏进程；
 # saga 中写 Player 的步骤按发起方的 sid 确切路由（维护者 2026-11-11 方案 ③），只投给属主进程的 durable，
 # 不再在另外 4 个进程上各拒一次、按 nak 退避重投（11-10 时每步约 +3.75s、合计约 22s，p95 27.9～30.4s，
-# 当时临时放宽到 40s）。路由后实测 p95 5.0s，见 docs/maintenance/evidence/saga-step-sid-route-20261111/README.md。
+# 当时临时放宽到 40s）。路由后实测 p95 5.0s。
 if ! go run -mod=mod ./cmd/loadtest -endpoint "127.0.0.1:$(p 7003)" -game-ops "127.0.0.1:$(p 9100)" -server-id 1003 -count 2 -account-nats "$nats_url" -nats-prefix cwdemo \
 	-report "$out/loadtest-1003.json" >"$out/loadtest-1003.log" 2>&1; then
 	echo "seamless: the demo robots failed on the ordinary scene (sid 1003); see $out/loadtest-1003.log" >&2

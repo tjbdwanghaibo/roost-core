@@ -781,8 +781,7 @@ var playerPrivateFields = []string{"profile_private", "bag", "attribute_base", "
 //   - 队友（队伍关系视野，站得再远也看得见）：team，与 near 同样的字段；队友同时站在主视野里也还是 team（字段相同、
 //     team 优先），不是两个层级的并集，走近走远不换视图；本人在队伍里也还是缺省视图（缺省视图包含 team 的全部字段）。
 //
-// 改等级与经验（AddExp）之后：本人的增量带 level 与 exp，别人的增量只带 level。别人收到的全量比本人的小（字节写日志，
-// 修前修后对照见 docs/maintenance/evidence/sync-views-codec-20261110）。
+// 改等级与经验（AddExp）之后：本人的增量带 level 与 exp，别人的增量只带 level。别人收到的全量比本人的小（字节写日志）。
 func TestEachObserverGetsOnlyItsViewOfAPlayer(t *testing.T) {
 	recorder := newSceneRecorder()
 	scene, err := newScene(recorder, nil, gamescene.DefaultConfig())

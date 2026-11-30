@@ -1,3 +1,0 @@
-		c.resendPresence()
-		c.mu.Lock()
-		fn := c.h.reconnected

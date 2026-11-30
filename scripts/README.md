@@ -8,7 +8,7 @@ Remote 正式业务验收：加载隔离环境的 `ROOST_DATAENGINE_IT_MONGO_URI
 
 | 路径 | 做什么 | 谁在用 |
 | --- | --- | --- |
-| `release.sh <version> [--min-core] [--dry-run]` | 一条命令发版：前置检查 → 改 `framework-release.yaml`、归档 CHANGELOG `[Unreleased]`、功能版追加 upgrade-compat 矩阵（`--min-core` 时连同生成物最低 core 与 compat minimum lane）→ 提交 → `pretag.sh` → push main 并核对 → tag 并核对 → 生成 game-demo 对 tag build/vet。纯文本部分在 `release-lib.sh`，自检 `release_test.sh` | 维护者发版（[维护手册 §5](../docs/maintenance/README.md#5-发版)）；根包 `TestReleaseScriptSelfTest` 每次跑自检 |
+| `release.sh <version> [--min-core] [--dry-run]` | 一条命令发版：前置检查 → 改 `framework-release.yaml`、归档 CHANGELOG `[Unreleased]`、功能版追加 upgrade-compat 矩阵（`--min-core` 时连同生成物最低 core 与 compat minimum lane）→ 提交 → `pretag.sh` → push main 并核对 → tag 并核对 → 生成 game-demo 对 tag build/vet。纯文本部分在 `release-lib.sh`，自检 `release_test.sh` | 维护者发版（维护手册 §5）；根包 `TestReleaseScriptSelfTest` 每次跑自检 |
 | `pretag.sh <version>` | 发版前的门禁：tag 与 module 主版本一致、tag 未存在、无 replace、工作树干净、`GOWORK=off` 下 build/vet/tidy/test 全过、发布清单声明的版本等于要打的 tag；并行跑十个玩法纵切脚本 `test-<玩法>-generated.sh` 的缺省模式、MMORPG 多地图 TCP `test-mmorpg-scenes.sh` 与三个离线生成器专项 `test-heartbeat-generated.sh` / `test-level-generated.sh` / `test-sync-modes-generated.sh`（`ROOST_PRETAG_GENRE_JOBS` 调并发，缺省 4） | `release.sh` 在打 tag 之前调用（也可单独跑）；`.github/workflows/release.yml` 在 tag 之后再校验一次清单 |
 | `gapmap.sh [--max N] [--group G] [pkg...]` | 覆盖率采样：按包回退断言看测试是否真的会红，产出 `gapmap-report.md`；`--group framework\|infra\|codegen\|rest` 只取样一组（按目录前缀分，其余目录都归 rest） | `.github/workflows/nightly-gapmap.yml`（四组 matrix 并行） |
 | `gapmap/` | 上面那个脚本的 Python 部件（`classscan.py`、`revertsample.py`；`merge.py` 把各组报告合成一份 `gapmap-report.md`，缺组时写明并以 1 退出） | `gapmap.sh`、nightly-gapmap 的 merge job |

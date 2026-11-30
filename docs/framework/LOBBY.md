@@ -1,6 +1,6 @@
 # 大厅服 lobby
 
-开房间场景（房主的客户端就是 host）的大厅服，现行契约。方案与决定见 [FEATURE-2026-11-16-lobby-relay](../maintenance/FEATURE-2026-11-16-lobby-relay.md) §4.2、§4.3、§4.6.4 第 7 步、§4.6.5、§4.7.1。
+开房间场景（房主的客户端就是 host）的大厅服，现行契约。方案与决定见 FEATURE-2026-11-16-lobby-relay §4.2、§4.3、§4.6.4 第 7 步、§4.6.5、§4.7.1。
 
 代码：`service/lobby`（业务与 HTTP 接口）、`wiring/lobby`（Mod 与 Server）、`service/relay/token`（relay 令牌，lobby 签发、relay 校验）。
 
@@ -61,8 +61,8 @@
   - 房主离开：目录里的房主不变，由 relay 走换 host（方案 §4.6.1）；新房主经 `room.host_changed` 报告回来。lobby 同时清掉他的 `connected`，换完 host 后他不再是房主，席位按没开局的规则让出（已开始的房间也不给主动离开的人留座）。
   - 房间还没被 relay 报告过（房主从没连上）时，房主一离开就关房。
   - 不在房间里的人调 leave 是空操作。
-  - 房间已关闭或过了寿命时 leave 照 §3“过期”答 `room_not_found`，不复活、不续命房间。三份 SDK 的高层离开（Go `Client.Leave`、C# `LeaveAsync`、TS `leave()`）把这个答复当离开成功：房间已经不在，人自然不在里面；结果里的“房间已不在”标志（Go `LeaveResult.RoomGone`、C# `RelayLeaveResult.RoomGone`、TS `roomGone`）为 true，正常离开为 false，调用方分得出两者（维护者 2026-11-18）。最常见的是房间里最后一个人离开——SDK 先在 relay 上发 `Leave` 帧，relay 随即关房并报 `room.closed`，lobby 的 leave 晚到一步。只调 lobby 接口（`LobbyClient` 的 leave）的仍拿到 `room_not_found`（2026-11-17，[证据](../maintenance/evidence/leave-last-member-20261117/README.md)）。
-  - **在途报告不撤销离开**：离开的人记进房间记录的 `leaving` 名单，直到 relay 报他的 `room.member_left`（任何原因）或他重新 join。在这之前，relay 在他离开前发出、晚到 lobby 的在线名单不会把他补回目录，也不会把留在目录里的房主重新记成连上过；新的报告里他仍在线，lobby 再发一次 `leave` 命令（2026-11-17，[证据](../maintenance/evidence/lobby-leave-stale-report-20261117/README.md)）。
+  - 房间已关闭或过了寿命时 leave 照 §3“过期”答 `room_not_found`，不复活、不续命房间。三份 SDK 的高层离开（Go `Client.Leave`、C# `LeaveAsync`、TS `leave()`）把这个答复当离开成功：房间已经不在，人自然不在里面；结果里的“房间已不在”标志（Go `LeaveResult.RoomGone`、C# `RelayLeaveResult.RoomGone`、TS `roomGone`）为 true，正常离开为 false，调用方分得出两者（维护者 2026-11-18）。最常见的是房间里最后一个人离开——SDK 先在 relay 上发 `Leave` 帧，relay 随即关房并报 `room.closed`，lobby 的 leave 晚到一步。只调 lobby 接口（`LobbyClient` 的 leave）的仍拿到 `room_not_found`（2026-11-17，证据）。
+  - **在途报告不撤销离开**：离开的人记进房间记录的 `leaving` 名单，直到 relay 报他的 `room.member_left`（任何原因）或他重新 join。在这之前，relay 在他离开前发出、晚到 lobby 的在线名单不会把他补回目录，也不会把留在目录里的房主重新记成连上过；新的报告里他仍在线，lobby 再发一次 `leave` 命令（2026-11-17，证据）。
 - **被踢**：房主在 relay 上踢人后，relay 报 `room.member_left`、原因 `kicked`；lobby 把账号记进房间记录的被踢名单 `kicked`、让出它的席位。名单随房间记录一起过期。之后这个账号 join 答 `kicked`，relay 的验权也拒绝它（§5.2），手里没过期的令牌也用不了。lobby 的名单是权威；relay 本地也记一份，房间存续期间有效，同一个 relay 上被踢的人再连直接收到 `Closed{kicked}`，relay 重启后房间本身就没了（重启即丢房，§5.2 验权），旧令牌连进来是 `Closed{room_not_found}`（方案 §4.4、§6 第 11 条）。
 - **令牌角色**：按 Redis 里的当前房主填，房主拿 `host`，其他人拿 `member`。lobby 与 relay 短暂不一致时以 relay 为准：房间建好以后，relay 不信令牌里的角色（方案 §4.6.5）。
 
@@ -109,7 +109,7 @@ gt2 由 account 签发（`IssueGameToken`，寿命 `account.games.<游戏>.token
 - **Redis Cluster**：记录与索引在同一个脚本里，`key_prefix` 要带 hash tag，例如 `roost:{party}:lobby`。
 - **过期**：
   - relay 不再报告（崩溃、房间关闭）时，房间在最后一条报告之后 `room_ttl` 内不在了：列表看不到，join、leave、改状态答 `room_not_found`，验权答 `room_not_found`。
-  - **只有 relay 的报告续命**：建房与每一条被接受的报告把 `alive_until_unix_ms` 设为此刻加 `room_ttl`。join（含断线重连的幂等 join）、leave、改状态也写记录、重置键的 PX，但不改寿命；过了寿命的记录等键自己过期。原因：relay 崩溃后，按 SDK 重连策略反复 join 的客户端曾让房间一直留在目录、一直列在大厅里，直到它们放弃重连（2026-11-17 多进程演练里续了 87 秒；[证据](../maintenance/evidence/lobby-relay-multiprocess-20261117/README.md)）。
+  - **只有 relay 的报告续命**：建房与每一条被接受的报告把 `alive_until_unix_ms` 设为此刻加 `room_ttl`。join（含断线重连的幂等 join）、leave、改状态也写记录、重置键的 PX，但不改寿命；过了寿命的记录等键自己过期。原因：relay 崩溃后，按 SDK 重连策略反复 join 的客户端曾让房间一直留在目录、一直列在大厅里，直到它们放弃重连（2026-11-17 多进程演练里续了 87 秒；证据）。
   - 寿命按处理请求的 lobby 的系统时间比较，多个 lobby 实例之间的时钟差直接算进寿命。
   - 迟到的报告不会让过期的房间复活：Update 遇到不存在的房间直接返回。
   - 房间号是 64 位随机数，从不复用。所以列表读到记录已经不在的索引项时，直接删掉它。

@@ -46,7 +46,7 @@ func init() {
 	}
 }
 
-// ---- 真实时钟下的等待（2026-11-10 统一整治，见 docs/maintenance/evidence/cellworld-clock-cleanup-20261110）----
+// ---- 真实时钟下的等待（2026-11-10 统一整治）----
 //
 // 本包的集成用例跑在真实时钟上：心跳驱动按系统时间醒来、迟到的拍不补跑，消息经真实 goroutine 投递。所以用例里
 //   - 等异步结论一律“等结论成立、有期限、超时打诊断”（eventually / waitFor / waitView / waitSettled），不写“sleep 固定

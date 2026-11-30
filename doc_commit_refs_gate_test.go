@@ -36,6 +36,7 @@ var commitTokenRE = regexp.MustCompile("`([0-9a-f]{7,40})`")
 var documentedCommitExemptions = map[string]string{}
 
 // docCommitIncident 是本门禁要抓的那一次：该提交的 KNOWN-LIMITS 写着 rebase 前的 `b717fd14`。
+// 这份文件后来不再随仓库发布；自检按历史提交读取，不依赖工作树里有它。
 const (
 	docCommitIncidentRev  = "cac62833"
 	docCommitIncidentFile = "docs/maintenance/KNOWN-LIMITS.md"

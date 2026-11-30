@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 交出实体（单个玩家换服的源服一侧，docs/maintenance/FEATURE-2026-11-11-player-rehome.md §3.2）。
+// 交出实体（单个玩家换服的源服一侧）。
 //
 // 把一个实体的写权交给另一个进程之前，本进程要做到两件事：自己写过的都已经在库里、而且不会再被重放；从此不再写它。
 // HandOffEntity 的前半段就是运维卸载（entity_unload.go，屏障、排空、卸载都用它的同一套入口），差别有三处：

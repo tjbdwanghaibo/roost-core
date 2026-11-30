@@ -20,7 +20,7 @@ import (
 //
 //	玩家走一步单独一帧 ≤ 32 字节，同一帧里每多一个走了一步的玩家 ≤ 22 字节，怪走一步单独一帧 ≤ 32 字节。
 //
-// 修前（帧协议 1 / 信封 v2）分别是 140、108、146 字节（证据 docs/maintenance/evidence/sync-delta-bytes-20261110）。
+// 修前（帧协议 1 / 信封 v2）分别是 140、108、146 字节。
 const (
 	playerStepFrameLimit  = 32
 	extraStepObjectLimit  = 22

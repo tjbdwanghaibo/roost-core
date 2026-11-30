@@ -22,8 +22,8 @@ import (
 const conflictMarkerPattern = `^(<<<<<<<|>>>>>>>)( |$)|^=======$`
 
 // conflictIncidentCommit 是真实出过事的提交；历史里有它时，扫描它必须报出那份接力清单。
-// conflictIncidentFile 是该文件在那个提交里的路径：docs/review 目录后来已移入 Git 历史（现行文档不再有它，
-// 见 docs/maintenance/DOCUMENTS.md 的固定提交 9d955fb0），自检只按提交读取，不依赖工作树里存在它。
+// conflictIncidentFile 是该文件在那个提交里的路径：docs/review 目录后来已移入 Git 历史（现行文档不再有它），
+// 自检只按提交读取，不依赖工作树里存在它。
 const (
 	conflictIncidentCommit = "0aa2e1b9"
 	conflictIncidentFile   = "docs/review/REMAINING-REVIEW-HANDOFF-2026-10-05.md"

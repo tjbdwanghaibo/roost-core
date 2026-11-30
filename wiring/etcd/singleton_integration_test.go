@@ -22,7 +22,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
-// SingletonStore 在真实 etcd 上的语义（docs/maintenance/FEATURE-2026-11-16-singleton-etcd.md §8）：抢锁、续锁、换值、释放、
+// SingletonStore 在真实 etcd 上的语义：抢锁、续锁、换值、释放、
 // ttl = 0、回复丢失后重做、租约过期后续锁失败、续租失败不算续上、Get 多键与缺键、ctx 截止时间。每个用例自己起一个单节点
 // etcd（PATH 上的 etcd，用例结束即杀掉），不碰共享环境。
 //

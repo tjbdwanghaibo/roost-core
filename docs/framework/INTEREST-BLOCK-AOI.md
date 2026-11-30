@@ -75,12 +75,12 @@ return spatialComponent.SetObservedBlocks(observedBlocks)
 
 Interest按视野归并（每个空间视野的距离与块覆盖、每个关系视野、self，D19），不新增入口服务、另一套ID调度器或常驻AOI线程池。
 
-- 登记侧锁（`registry.mu`，2026-10-21 由原 `queueMu` 与 `viewMu` 合并，[单写者重构](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/REFACTOR-2026-10-21-interest-single-writer.md)）保护视野登记表、已登记目标与代际号、主视野限速、有序日志与事实预算。全部写入口（Queue*、Enter / Leave / Show / Hide / Move、视野操作、SetObserverView）只取它，追加一条日志，不获取AOI计算锁。
+- 登记侧锁（`registry.mu`，2026-10-21 由原 `queueMu` 与 `viewMu` 合并，单写者重构）保护视野登记表、已登记目标与代际号、主视野限速、有序日志与事实预算。全部写入口（Queue*、Enter / Leave / Show / Hide / Move、视野操作、SetObserverView）只取它，追加一条日志，不获取AOI计算锁。
 - `mu` 是应用侧锁：只有应用方（ApplySync 在政策阶段里，ApplyAsync 在应用线程里，另有显式 `Apply` 与诊断读）按日志顺序执行条目、做事实的批次应用、结算与订阅归并。`BandLayer` 等业务回调维持串行调用，不要求业务突然改成并发安全。
 - 只允许 `mu → registry.mu`，不能反向获取。应用方与诊断读需要登记侧的日志与计数时，只经 `takeLog` / `requeue` / `releaseFacts` / `backlog` / `drainSnapshot` 在 `registry.mu` 内取值快照，释放后不再回读 registry 字段（2026-10-22 审查 RV-20261022-03：Drain 诊断曾在锁外读 `facts`）。Leave / Hide / 再次放置给目标换代际号：被它们越过的未确认位置事实确认后作废；已就绪的事实在日志里排在前面，先应用。
 - 已抽取、已应用未结算的事实仍占队列预算（`MaxQueuedFacts`），不能用隐藏的第二条队列绕过容量；Flush 停摆（两种模式）或应用线程落后（ApplyAsync）时 `Queue*` 返回 `ErrInterestQueueFull`。积压量、应用耗时、结算等待见指标 `entitysync_interest_fact_backlog` / `entitysync_interest_apply_duration` / `entitysync_interest_settle_delay`。
 
-`BatchSize` 默认1024，是每轮就绪事实的软上限：到了上限之后在第一个前缀边界停（已取用的 Nest 提交全部结束之后），同一提交的多条事实不会被切开，一步因此可能多出交错进来的条目；部分就绪的提交整笔等（[单写者方案 §11.2](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/REFACTOR-2026-10-21-interest-single-writer.md#112-批次切点之后同一提交的后续事实越过排在它前面的命令2026-10-22产品缺陷本重构引入已修维护者-2026-10-22-决定-a纯前缀切开)）；事实总数由 `MaxQueuedFacts`（默认65536）限制。会检查待确认前缀后面的其他ID，避免一个未确认事务饿死无关实体；同ID后续事实不得越过前驱。批次剩余就绪工作：ApplySync 留给下一次政策阶段（调 `Manager.WakeSync`，on_change 下尽快再来一轮）；ApplyAsync 由应用线程立即继续，队里有未确认事实时按 1ms 起、最长 8ms 退避轮询提交门（periodic 下提交确认没有通知），应用完一批调 `Manager.WakeSync`，on_change 下尽快结算。抽取时在同一个短队列锁内固定框架原子提交门的结果，避免业务刚补齐后半段并提交、政策却只处理已抽出的前半段。
+`BatchSize` 默认1024，是每轮就绪事实的软上限：到了上限之后在第一个前缀边界停（已取用的 Nest 提交全部结束之后），同一提交的多条事实不会被切开，一步因此可能多出交错进来的条目；部分就绪的提交整笔等（单写者方案 §11.2）；事实总数由 `MaxQueuedFacts`（默认65536）限制。会检查待确认前缀后面的其他ID，避免一个未确认事务饿死无关实体；同ID后续事实不得越过前驱。批次剩余就绪工作：ApplySync 留给下一次政策阶段（调 `Manager.WakeSync`，on_change 下尽快再来一轮）；ApplyAsync 由应用线程立即继续，队里有未确认事实时按 1ms 起、最长 8ms 退避轮询提交门（periodic 下提交确认没有通知），应用完一批调 `Manager.WakeSync`，on_change 下尽快结算。抽取时在同一个短队列锁内固定框架原子提交门的结果，避免业务刚补齐后半段并提交、政策却只处理已抽出的前半段。
 
 直接Enter/Watch/Show/Move/MoveView/Hide/Leave/Unwatch/SetObserverView与批次由同一协调锁串行。业务持Entity锁时使用Queue*、SpatialComponent或视野操作，不同步等待直接生命周期操作或AOI计算。
 
@@ -114,7 +114,7 @@ AOICluster 的 `MaxVisible` 在所有区域候选中统一选择最近 N 个，�
 - 观察者移动：到所有目标的距离都变了，只完整重排它自己。
 - `AddSubject` / `AddObserver` 对已存在 ID 的移动同样遵守此规则；未设容量时不做这项工作。
 
-代价（2026-10-17，`BenchmarkClusterFlushRandomWalkCapped`：1000 目标、100 观察者、每观察者约 45 个候选、上限 16、每步全部目标移动）：每步 5.8ms → 10.7ms，分配 13.1k → 14.5k；对每个看得见目标的观察者都完整重排的做法为 62ms；不设容量的 `BenchmarkClusterFlushRandomWalk` 无差异（[样本](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/aoi-cluster-reselect-20261017)）。修前的数字低，是因为同档移动根本不重选。容量层没有滞回：两个目标在第 N 名附近来回交换时每次移动都会产生 Leave/Enter，同一负载 97 步的 Enter 数 25012 → 28918（+15.6%）；维护者 2026-10-17 决定不加滞回（[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md)）：抖动与重排代价只在候选数超过 N 时出现，不设 `MaxVisible` 或把 N 设在常规候选数之上时两者都没有；容量用作人群聚集时的带宽保护阀，N 按“正常场景达不到、聚集时限住带宽”来取。这是 Cluster 的容量规则，单区域 AOI 的 `MaxVisible` 只在未入选目标进入或移动时淘汰严格更远的成员（`evictFarther`，同距保留在位者），入选目标远离不会让其他目标补位，二者不能互相推断。
+代价（2026-10-17，`BenchmarkClusterFlushRandomWalkCapped`：1000 目标、100 观察者、每观察者约 45 个候选、上限 16、每步全部目标移动）：每步 5.8ms → 10.7ms，分配 13.1k → 14.5k；对每个看得见目标的观察者都完整重排的做法为 62ms；不设容量的 `BenchmarkClusterFlushRandomWalk` 无差异（[样本](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/aoi-cluster-reselect-20261017)）。修前的数字低，是因为同档移动根本不重选。容量层没有滞回：两个目标在第 N 名附近来回交换时每次移动都会产生 Leave/Enter，同一负载 97 步的 Enter 数 25012 → 28918（+15.6%）；维护者 2026-10-17 决定不加滞回（KNOWN-LIMITS）：抖动与重排代价只在候选数超过 N 时出现，不设 `MaxVisible` 或把 N 设在常规候选数之上时两者都没有；容量用作人群聚集时的带宽保护阀，N 按“正常场景达不到、聚集时限住带宽”来取。这是 Cluster 的容量规则，单区域 AOI 的 `MaxVisible` 只在未入选目标进入或移动时淘汰严格更远的成员（`evictFarther`，同距保留在位者），入选目标远离不会让其他目标补位，二者不能互相推断。
 
 ## 5. BeObservedEntity：唯一位置，多块可见
 

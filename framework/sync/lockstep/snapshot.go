@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 快照恢复（设计见 docs/maintenance/FEATURE-2026-10-20-lockstep-snapshot-recovery.md）。
+// 快照恢复。
 //
 // 落后的会话仍只发 OpCatchup(from)；走追帧还是走全量快照由服务端按 MatchConfig.Recovery 判定。
 // 快照来源是业务的 SnapshotProvider，框架只负责调用、校验大小与帧号、在多个恢复中的会话之间共享、

@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/entity"
 )
 
-// roost add saga -native 的回执部分（设计 docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md §5.1，决定 2A）：
+// roost add saga -native 的回执部分：
 // 原生步骤的回执放在被改的实体里。add saga 给实体的主 DAO 加一个字段、给实体加一个适配文件，之后两样都归业务：
 //
 //	db/def/<entity>.go（实体主 DAO 的定义）            加 SagaReceipts map[string][]byte（persist、不同步）

@@ -1,6 +1,6 @@
 # 静态 Player 跨机迁移参考流程
 
-本篇是把一个 game sid（连同绑定在它上面的全部静态 Player）从一台机器搬到另一台的参考流程，维护者 2026-10-15 决定按此执行（[DESIGN-TODO D5](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-TODO.md#d5-静态-player-跨机迁移的参考流程)）。每一步写明用到的现有能力与检查点；检查工具是 game-demo 模板里的 [cmd/sidmove](../../demo/cmd/sidmove/main.go.tmpl)。框架级的“迁移 Player”命令（ops 管理面的 drain-and-move，自动执行并处理部分完成）是上线后评估的候选，尚未实施。
+本篇是把一个 game sid（连同绑定在它上面的全部静态 Player）从一台机器搬到另一台的参考流程，维护者 2026-10-15 决定按此执行（DESIGN-TODO D5）。每一步写明用到的现有能力与检查点；检查工具是 game-demo 模板里的 [cmd/sidmove](../../demo/cmd/sidmove/main.go.tmpl)。框架级的“迁移 Player”命令（ops 管理面的 drain-and-move，自动执行并处理部分完成）是上线后评估的候选，尚未实施。
 
 ## 1. 先说清“迁移”的对象
 
@@ -71,7 +71,7 @@ go run ./cmd/sidmove players -mongo "$URI" -config configs/service/config.game.y
 
 ## 5. 改 DAO 库名映射
 
-DAO 标记的 `db=` 是逻辑库名，物理库名由 `dataengine.databases`（或 `kitdataengine.WithDatabaseResolver`）决定（[DESIGN-TODO D9](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-TODO.md#d9-dao-库名不随配置_id-是编码后的-entityid) 修订版 A，[设计与使用](guide/03-dataengine.md#3-投影与幂等)）。WAL 只记逻辑名、投影时才换算，所以**改映射等于把数据搬到另一个库**，与搬机同一套停写纪律：
+DAO 标记的 `db=` 是逻辑库名，物理库名由 `dataengine.databases`（或 `kitdataengine.WithDatabaseResolver`）决定（DESIGN-TODO D9 修订版 A，[设计与使用](guide/03-dataengine.md#3-投影与幂等)）。WAL 只记逻辑名、投影时才换算，所以**改映射等于把数据搬到另一个库**，与搬机同一套停写纪律：
 
 | 步骤 | 做什么 | 检查点 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ DAO 标记的 `db=` 是逻辑库名，物理库名由 `dataengine.databases`（�
 
 ## 6. 合服：把服 A 并入服 B
 
-别名合服（[DESIGN-TODO D15](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-TODO.md#d15-合服把一个服并入另一个服)，设计与实施记录见 [FEATURE-2026-10-20-server-merge-alias](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-20-server-merge-alias.md)）：A 的角色身份（PlayerID、`Role.ServerID`、slot、名字）一律不变，account 在 A 的服务器记录上写 `MergedInto = B`，此后会话里的承载服（`Role.ServingServerID`、`ServerIDClaim`）是 B，Gate 与嵌入 TCP 都把 A 的角色连到 B 的 game；B 的 game 进程、配置与代码不变，进程仍只认自己的 sid。原服在 `OriginServerIDClaim`，显示规则由业务决定。
+别名合服（DESIGN-TODO D15，设计与实施记录见 FEATURE-2026-10-20-server-merge-alias）：A 的角色身份（PlayerID、`Role.ServerID`、slot、名字）一律不变，account 在 A 的服务器记录上写 `MergedInto = B`，此后会话里的承载服（`Role.ServingServerID`、`ServerIDClaim`）是 B，Gate 与嵌入 TCP 都把 A 的角色连到 B 的 game；B 的 game 进程、配置与代码不变，进程仍只认自己的 sid。原服在 `OriginServerIDClaim`，显示规则由业务决定。
 
 合服是停服窗口内的**离线**操作，A、B 都停机。工具：game-demo 的 `cmd/accountctl`（account 记录）与 `cmd/sidmerge`（跟着 sid 走的数据，逻辑在 [wiring/sidmerge](../../wiring/sidmerge/sidmerge.go)）；`roost project doctor` 的 `merge-readiness` 只读打印同一份清单。
 
@@ -139,17 +139,17 @@ DAO 标记的 `db=` 是逻辑库名，物理库名由 `dataengine.databases`（�
 - “同一 Mongo” 按 URI 的主机列表 + 副本集名比较：同一集群换主机名写会被判为不同而拒绝（偏保守）。
 - saga 记录不带“属于哪个 sid”，检查的是整个 saga 存储：同一存储里还在运行的其他服的 saga 也会让检查不通过。
 - 在途换服由 account 的 `MergeServer` 检查（`sidmerge` 不连 account）：以 A 为来源或目标的在途换服一个都不能有，角色存储没有在途索引时也拒绝（证明不了）。检查一次读出在途索引的全集（同一时刻的快照，不按偏移翻页；Redis 上是一条 `ZRANGEBYSCORE`），读的那一刻已在途的一个都不漏，读完之前了结的按角色记录剔除。检查在写之前做一次、不与写原子：检查之后才落下的发起由提交时的拒绝（目标服已并走）与期限中止兜底。
-- 剩余边界与尚未确认项见 [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#合服d15)。
+- 剩余边界与尚未确认项见 KNOWN-LIMITS。
 
 ## 7. 单个玩家换服（account 一侧）
 
-把一个角色从它绑定的服改绑到另一个服（方案 [FEATURE-2026-11-11-player-rehome](../maintenance/FEATURE-2026-11-11-player-rehome.md)，其中第 6 节的决定按推荐项先实施、待维护者确认）。本节是 **account 一侧**的现行契约：绑定、换服状态、四个接口、运维工具（[service/account/transfer.go](../../service/account/transfer.go)、`transfer_test.go`）。
+把一个角色从它绑定的服改绑到另一个服（方案 FEATURE-2026-11-11-player-rehome，其中第 6 节的决定按推荐项先实施、待维护者确认）。本节是 **account 一侧**的现行契约：绑定、换服状态、四个接口、运维工具（[service/account/transfer.go](../../service/account/transfer.go)、`transfer_test.go`）。
 
-游戏侧由业务模块 [rehome](../../modules/README.md) 接上（2026-11-11）：源服打“离开中”标记（从此在写闸门拒绝这名玩家新的请求）→ 记意图 → account 发起 → 断开会话并等在途的请求执行完 → 复核检查、离开钩子 → DataEngine“交出实体”（之后拒写）→ 搬档（v1.47.0 起 Player 的 DAO 是 `dbscope=sid`：把他的文档从源服的库复制到目标服的库）→ account 提交 → 删源服库里的那几份 → 目标服首次进入时到达；提交 / 中止的结论按 account 带回的**当前绑定**判定（承载服、绑定代数、在途的换服），不按单个错误码——应答丢失之后重发得到的 stale 或“中止成功”不说明那个 ID 当年提交了没有；每一步失败的去向与崩溃恢复见[换服方案](../maintenance/FEATURE-2026-11-11-player-rehome.md)。game-demo 已装上它：`PlayerOwners` 实现驻留与迁出表，saga 步骤按当前绑定准入，登录先过进入前检查，GM 命令 `gm.player.rehome`。
+游戏侧由业务模块 [rehome](../../modules/README.md) 接上（2026-11-11）：源服打“离开中”标记（从此在写闸门拒绝这名玩家新的请求）→ 记意图 → account 发起 → 断开会话并等在途的请求执行完 → 复核检查、离开钩子 → DataEngine“交出实体”（之后拒写）→ 搬档（v1.47.0 起 Player 的 DAO 是 `dbscope=sid`：把他的文档从源服的库复制到目标服的库）→ account 提交 → 删源服库里的那几份 → 目标服首次进入时到达；提交 / 中止的结论按 account 带回的**当前绑定**判定（承载服、绑定代数、在途的换服），不按单个错误码——应答丢失之后重发得到的 stale 或“中止成功”不说明那个 ID 当年提交了没有；每一步失败的去向与崩溃恢复见换服方案。game-demo 已装上它：`PlayerOwners` 实现驻留与迁出表，saga 步骤按当前绑定准入，登录先过进入前检查，GM 命令 `gm.player.rehome`。
 
-**本机真实进程已验**：`scripts/test-demo-rehome.sh` 使用嵌入式玩家 TCP，启动 account、两个 game（1000 / 1001）、alliance 等正式协作者，覆盖六个 SIGKILL 点各两轮及 checkpoint 负对照，核对 account / 玩家入口唯一归属、计数 / 资产与 WAL 恢复。该档不包含独立 Gate。`scripts/test-rehome-preload-cluster.sh`（2026-11-18）补另外两条路径：Player 起服预加载（`preload=startup`）的工程由预加载的准入检查否决 account 绑在别处的旧档（不加载、不再列库，旧档补搬到目标库后删除）；account 走 Redis Cluster 时 `key_prefix` 不带 hash tag 在 Mod 初始化被拒，源服从不启动的在途换服由 account 进程的清扫按期限中止（[证据](../maintenance/evidence/rehome-leftovers-20261118/README.md)）。game-demo 的 Player 不能改成预加载：alliance 也加载 Player，预加载要写 `service=game`，而 game-demo 在 Player 上有 saga 原生步骤（`alliance_credit`），生成器不允许原生步骤落在指定了 service 的 kind 上。
+**本机真实进程已验**：`scripts/test-demo-rehome.sh` 使用嵌入式玩家 TCP，启动 account、两个 game（1000 / 1001）、alliance 等正式协作者，覆盖六个 SIGKILL 点各两轮及 checkpoint 负对照，核对 account / 玩家入口唯一归属、计数 / 资产与 WAL 恢复。该档不包含独立 Gate。`scripts/test-rehome-preload-cluster.sh`（2026-11-18）补另外两条路径：Player 起服预加载（`preload=startup`）的工程由预加载的准入检查否决 account 绑在别处的旧档（不加载、不再列库，旧档补搬到目标库后删除）；account 走 Redis Cluster 时 `key_prefix` 不带 hash tag 在 Mod 初始化被拒，源服从不启动的在途换服由 account 进程的清扫按期限中止（证据）。game-demo 的 Player 不能改成预加载：alliance 也加载 Player，预加载要写 `service=game`，而 game-demo 在 Player 上有 saga 原生步骤（`alliance_credit`），生成器不允许原生步骤落在指定了 service 的 kind 上。
 
-**源服重启之后不等登录**（D7 A / D8 A，2026-11-17）：rehome 的恢复循环（`game/modules/rehome/rehome_recover.go`，由 rehome manager 在 Background 里起）做两件事——起服核对本服库里的玩家：account 把他绑在别的服的（提交之后、删源档之前崩溃留下的旧档）不加载，按已迁走落定（立屏障、补搬确认、按版本删本服的；目标服已有别的版本时保留并记 Error）；之后定期按 account 的在途索引（`ListRoleTransfers`）把本服发起、还没做完的换服接着做，过了期限的提交被拒绝、按没换成收尾。真实进程演练的六个 SIGKILL 点重启后都不登录，等 account 绑定与 Mongo 给出结果，见[D7 / D8 证据](../maintenance/evidence/r2-rehome-d7-d8-20261117/README.md)；2026-11-14 那轮（committed 点保留旧源档、前四点经登录续做）见[换服证据](../maintenance/evidence/rehome-20261114/README.md)。
+**源服重启之后不等登录**（D7 A / D8 A，2026-11-17）：rehome 的恢复循环（`game/modules/rehome/rehome_recover.go`，由 rehome manager 在 Background 里起）做两件事——起服核对本服库里的玩家：account 把他绑在别的服的（提交之后、删源档之前崩溃留下的旧档）不加载，按已迁走落定（立屏障、补搬确认、按版本删本服的；目标服已有别的版本时保留并记 Error）；之后定期按 account 的在途索引（`ListRoleTransfers`）把本服发起、还没做完的换服接着做，过了期限的提交被拒绝、按没换成收尾。真实进程演练的六个 SIGKILL 点重启后都不登录，等 account 绑定与 Mongo 给出结果，见D7 / D8 证据；2026-11-14 那轮（committed 点保留旧源档、前四点经登录续做）见换服证据。
 
 ### 7.1 模型
 
@@ -239,4 +239,4 @@ go run ./cmd/accountctl transfer-role abort  -player 1000001 -id <ID> -note "源
 - 换服 ID 仍由调用方保证不复用，但“已中止的换服不被重放复活”不再依赖它：过期的 Begin 由 `TransferSeq` 挡住。account 按 ID 只认在途的那一次与最近了结的那一次——调用方拿一个早已了结的 ID、带着**当前**的代数与序号重新发起，会被当作一次新的换服受理；重发一个早已被别的了结覆盖掉的 ID 的 Abort（当前没有换服在途时），会被当作“中止一个没发起过的 ID”再记一次（即使它当年是提交的）。
 - account 只负责绑定，不负责搬玩家 DAO。只调 account 改绑而不执行游戏侧搬档，目标物理库里可能没有玩家数据；rehome 在 v1.47.0 的完整流程中负责 dbscope=sid 文档复制与条件删除，可去的服仍由业务规则限定。
 - 独立 Gate 的会话 claims 已由激活通知交给 Game（`GameDependencies.OnActivated`，login 联动）；claims 只是认证时的快照，恢复/准入仍核对 account 当前绑定，不能拿快照作持续写授权。
-- 其余见 [KNOWN-LIMITS“单个角色换服”](../maintenance/KNOWN-LIMITS.md#单个角色换服account-一侧)。
+- 其余见 KNOWN-LIMITS“单个角色换服”。

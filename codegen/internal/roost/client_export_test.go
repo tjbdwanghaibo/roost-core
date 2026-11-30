@@ -15,10 +15,9 @@ import (
 	"testing"
 )
 
-// client_export（维护者 2026-11-17，docs/maintenance/FEATURE-2026-11-17-client-export.md；TS 见
-// FEATURE-2026-11-18-ts-gate-client.md）的回归用例。单测用假的 protoc（shell 脚本：--version 答指定版本，--csharp_out 把
+// client_export 的回归用例。单测用假的 protoc（shell 脚本：--version 答指定版本，--csharp_out 把
 // proto 原文写成 .cs，--es_out 先问插件 --version 再把 proto 原文写成 *_pb.ts）与假的 protoc-gen-es；真 protoc 31.1 的
-// C# 编译验收见 docs/maintenance/evidence/client-export-20261117/，TS 的真实工具链见 TestClientExportTSWithTheRealToolchain。
+// C# 编译另行验收过，TS 的真实工具链见 TestClientExportTSWithTheRealToolchain。
 
 // TestSDKGoogleProtobufVersionMatchesCodecs：生成器核对 protoc 用的 Google.Protobuf 版本必须就是 C# SDK 锁定的那个。
 func TestSDKGoogleProtobufVersionMatchesCodecs(t *testing.T) {

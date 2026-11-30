@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 联盟服务阶段 5：真实依赖端到端（docs/maintenance/FEATURE-2026-11-04-alliance-service.md §7 阶段 5）。
+# 联盟服务阶段 5：真实依赖端到端。
 #
 # 生成当前检出的 game-demo，编译二进制与 accountctl，把 scripts/testdata/alliance-e2e/*_test.go.txt 复制进生成工程的
 # e2e/ 后运行。用例用生成的二进制起真实进程（alliance 两个实例、game 两个进程与 game 依赖的九个托管服务），经生成的

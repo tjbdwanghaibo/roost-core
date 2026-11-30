@@ -90,7 +90,7 @@ client.OnMemberPresence(p => { });               // 房主：成员的前台状�
 
   **不 Pump 的后果**（加载场景卡住主线程、切后台时浏览器停了 Unity 的循环）：不发心跳、不判超时、不重连。成员超过 relay 的 `idle_timeout`（缺省 30s）没有帧就被 relay 断开（`Closed{idle_timeout}`）；房主受 `host_idle_timeout`（缺省 2s）约束，主线程卡住超过 2s 就被断开、进入宽限期（缺省 5s），宽限期内恢复 `Pump` 并重连回来仍是房主（成员收到 `OnHostResumed`），否则 relay 换 host。恢复 `Pump` 之后先收到 `Disconnected{Reconnecting}`，按 `ReconnectAttempts` 重连回来（`ReconnectAttempts` 为 0 时只收到最后一条 `Disconnected`，要自己 `RejoinAsync`）；`ConnectAsync` 的连接超时同样只在 `Pump` 时检查。
 
-  实测见 [unity-webgl-smoke](../unity-webgl-smoke/README.md#实测结果) 与 [证据](../../../docs/maintenance/evidence/sdk-webgl-a1-20261118/README.md)（2026-11-17 修前的实测见 [C1 证据](../../../docs/maintenance/evidence/c1-csharp-websocket-20261117/README.md)）。Unity 编辑器（Mono）上 TCP 与 WebSocket 都实测可用；桌面播放器没有跑。
+  实测见 [unity-webgl-smoke](../unity-webgl-smoke/README.md#实测结果) 与 证据（2026-11-17 修前的实测见 C1 证据）。Unity 编辑器（Mono）上 TCP 与 WebSocket 都实测可用；桌面播放器没有跑。
 
 ## 测试
 

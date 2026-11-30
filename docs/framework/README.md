@@ -2,7 +2,7 @@
 
 DataEngine 更新粒度与验证：[递归增量持久化](DATAENGINE-INCREMENTAL-PERSISTENCE.md)。
 
-本目录描述当前 main；最新发布版本与之后未发版的变化见 [CHANGELOG](../../CHANGELOG.md)，各功能版本的升级要求见 [docs/release](../release/README.md)。设计篇写职责、使用、状态与限制；实现篇给出契约、逐包源码和回归入口。
+本目录描述当前 main；最新发布版本与之后未发版的变化见 [CHANGELOG](../../CHANGELOG.md)。设计篇写职责、使用、状态与限制；实现篇给出契约、逐包源码和回归入口。
 
 第一次接触框架，请先读 [入门手册](../GETTING-STARTED.md)。要按需求找“core 有没有这项能力、怎么接入、有没有现成参考”，查[能力清单](CAPABILITIES.md)。下面每组先读“设计与使用”；只有需要定位或修改代码时才打开实现篇的源码/测试目录。
 
@@ -81,10 +81,10 @@ DataEngine 更新粒度与验证：[递归增量持久化](DATAENGINE-INCREMENTA
 
 ## 维护入口
 
-- [维护、升级、故障处理](../maintenance/README.md)
-- [文档目录与维护规则](../maintenance/DOCUMENTS.md)
-- [历史文档一致性核对（v1.24 基线）](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/CONSISTENCY.md)
-- [已知限制与待验证能力](../maintenance/KNOWN-LIMITS.md)
+- 维护、升级、故障处理
+- 文档目录与维护规则
+- 历史文档一致性核对（v1.24 基线）
+- 已知限制与待验证能力
 - [性能报告与复跑](../performance/README.md)
 - [全部 Go 包映射](PACKAGES.md)
 - [游戏 Skill 专项手册](../skill/README.md)
@@ -108,9 +108,9 @@ DataEngine 更新粒度与验证：[递归增量持久化](DATAENGINE-INCREMENTA
 
 [物理房间 service](PHYSICS-ROOM-SERVICE.md)：固定 owner 的瞬态房间、Nest 提交、Chunk 与 Gate 接线及容量/生命周期边界。
 
-开房间联机（房主客户端做 host，可以不带 game）：[大厅服 lobby](LOBBY.md)（HTTP 建房 / 列房 / 加入，Redis 房间目录，签 relay 令牌）与 [relay 转发服](RELAY.md)（TCP / WebSocket，只读帧头、不解析载荷，换 host）。生成工程用 `roost add lobby`、`roost add relay` 或 `roost project new -template lobby` 托管它们（`roost help lobby`）；方案见 [FEATURE-2026-11-16-lobby-relay](../maintenance/FEATURE-2026-11-16-lobby-relay.md)。
+开房间联机（房主客户端做 host，可以不带 game）：[大厅服 lobby](LOBBY.md)（HTTP 建房 / 列房 / 加入，Redis 房间目录，签 relay 令牌）与 [relay 转发服](RELAY.md)（TCP / WebSocket，只读帧头、不解析载荷，换 host）。生成工程用 `roost add lobby`、`roost add relay` 或 `roost project new -template lobby` 托管它们（`roost help lobby`）；方案见 FEATURE-2026-11-16-lobby-relay。
 
-[可编辑地形底座（gameplay/terrain）](../../gameplay/terrain/README.md)：2.5D 高度场的块坐标（世界单位厘米）、原始地形包格式与读写、地形视图（原始块 + 覆盖块）的并发契约与整数定点查询，以及笔刷（抬高 / 降低 / 整平 / 改材质）的纯整数计算；`TerrainChunk` 实体、编辑事务与同步在 game-demo 模板里（[方案](../maintenance/FEATURE-2026-11-08-editable-terrain.md)第 12、14 节）。
+[可编辑地形底座（gameplay/terrain）](../../gameplay/terrain/README.md)：2.5D 高度场的块坐标（世界单位厘米）、原始地形包格式与读写、地形视图（原始块 + 覆盖块）的并发契约与整数定点查询，以及笔刷（抬高 / 降低 / 整平 / 改材质）的纯整数计算；`TerrainChunk` 实体、编辑事务与同步在 game-demo 模板里（方案第 12、14 节）。
 
 三类新增玩法：[回合 PvP、合作 Roguelike、异步社交经营](SESSION-GENRES.md)，各有正式生成工程，可运行场景分别为 10、10、9 个（含公共 Robot 网络用例）；边界与命令见手册。
 

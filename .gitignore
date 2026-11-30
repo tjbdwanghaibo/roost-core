@@ -10,6 +10,9 @@ gapmap-report.md
 # Raw logs, profiles, test binaries and local consumer workspaces.
 # Portable reviewed evidence is tracked under docs/performance/benchmarks/.
 /artifacts/
+# 维护记录和发布过程文档只留在本机，不进远端。
+/docs/maintenance/
+/docs/release/
 
 # Locally built tool; use go run ./cmd/glsvet for the source entry.
 /glsvet

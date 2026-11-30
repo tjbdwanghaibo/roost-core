@@ -1,6 +1,6 @@
 # M-15 登录潮：Base 进入路径超时的根因与修复（2026-11-15）
 
-[性能入口](../../../maintenance/evidence/v147-performance-preparation-20261114/README.md)的 `s11-cellworld-robot` 段：`scripts/test-seamless-demo.sh`，ROBOT_ONLY + CAPACITY，1000 人、60 秒、active 5%、预热 30 秒；机器人爬坡每 100ms 20 人（约 5 秒登完）。macOS arm64 本机（10 核，load 约 4～8），私有镜像环境偏移 18000。每轮约 4 分钟。原始输出（机器人报告、各进程日志、前后指标）在检出目录 `artifacts/perf/v147-remaining/lb-*/`，不入库；本目录只放摘要与脚本：
+性能入口的 `s11-cellworld-robot` 段：`scripts/test-seamless-demo.sh`，ROBOT_ONLY + CAPACITY，1000 人、60 秒、active 5%、预热 30 秒；机器人爬坡每 100ms 20 人（约 5 秒登完）。macOS arm64 本机（10 核，load 约 4～8），私有镜像环境偏移 18000。每轮约 4 分钟。原始输出（机器人报告、各进程日志、前后指标）在检出目录 `artifacts/perf/v147-remaining/lb-*/`，不入库；本目录只放摘要与脚本：
 
 - [runs-summary.txt](runs-summary.txt)：每轮的机器人结论、失败分类、Base 每名玩家的进入时序（`enter-timing.py`）与 Base 指标；
 - [burst-series-*.txt](burst-series-baseline.txt)：登录潮期间每 0.5 秒采一次的 Base 指标（`metrics-sampler.sh` + `burst-series.py`）：在线连接、World 上 `handlerRecordEnter` 的完成数与平均锁持有、WAL fsync 次数与平均耗时、请求超时数、Nest 各池等待数；

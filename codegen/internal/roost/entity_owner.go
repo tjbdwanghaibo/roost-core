@@ -13,8 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/servicerpc"
 )
 
-// 实体归属服务（//roost:entity service=<name>，维护者 2026-11-04 决定，见
-// docs/maintenance/FEATURE-2026-11-04-alliance-service.md §2.10 第 1 项）在工程层的规则：
+// 实体归属服务（//roost:entity service=<name>）在工程层的规则：
 //
 //   - 归属只在实体标记上声明一次；service= 必须是 roost.yaml 声明的业务服务，并且它带 Nest（handler 要在那里
 //     注册）；remote=managed 的 kind 的归属服务还要有 remote_entity（写准入在那里）。生成前检查，报错写实体与服务名。

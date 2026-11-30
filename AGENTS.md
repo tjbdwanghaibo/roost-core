@@ -1,6 +1,6 @@
 # 仓库维护入口
 
-版本只看 [CHANGELOG](CHANGELOG.md)：最上面的已归档段是最新发布版本，`[Unreleased]` 是 main 上未发版的变化；各功能版本的升级要求见 [docs/release](docs/release/README.md)，发版用 `scripts/release.sh`（[维护手册 §5](docs/maintenance/README.md#5-发版)）。生成物最低 core 见 `codegen/internal/roost/manifest.go` 的 `minimumVersions`。修改前阅读 [维护手册](docs/maintenance/README.md)、[模块目录](docs/framework/README.md) 和 [已知限制](docs/maintenance/KNOWN-LIMITS.md)。设计与实现的现行说明在docs/framework；历史维护过程资料已迁入 Git 历史；`docs/agent-skills/roost-genre` 只维护当前生成游戏的 skill，不恢复旧维护流水账。
+版本只看 [CHANGELOG](CHANGELOG.md)：最上面的已归档段是最新发布版本，`[Unreleased]` 是 main 上未发版的变化；发版用 `scripts/release.sh`。生成物最低 core 见 `codegen/internal/roost/manifest.go` 的 `minimumVersions`。修改前阅读 维护手册、[模块目录](docs/framework/README.md) 和 已知限制。设计与实现的现行说明在docs/framework；历史维护过程资料已迁入 Git 历史；`docs/agent-skills/roost-genre` 只维护当前生成游戏的 skill，不恢复旧维护流水账。
 
 DAO / 嵌套类型的每个生成字段必须显式声明稳定 `store` 键（推荐数字短键）；`dao:"-"` 排除字段例外，nocoll / nopersist 仍需声明。定义不写 `bson`，它仅由生成物用于编码。变更 store 必须检查生成期 WARN，并按 [tag 手册](codegen/docs/TAGS.zh-CN.md) 处理 schema / 数据 / 字符串字段消费者；不得为绕过告警删除生成基线或隐式重编号。
 
@@ -12,7 +12,7 @@ DAO 字段的 `persist` 和 `sync` 分别默认开启，写 `map=...` 或只写�
 
 按玩法生成或验证工程时读取仓内 [roost-genre](docs/agent-skills/roost-genre/SKILL.md) 及其 `references/`。这是 agent 的游戏接入流程，随框架 tag 发布；不是 `gameplay/skill` 游戏内技能系统。本机安装只保留指向检出仓库的入口，不维护第二份正文。
 
-- 权威说明：[按玩法学习与验收](docs/framework/README.md#学习文档按游戏场景学框架)、[已知限制](docs/maintenance/KNOWN-LIMITS.md)。覆盖 SLG、MOBA、MMORPG、卡牌 RPG、塔防、生存撤离、自走棋、放置、合成、派对房间，以及[回合 PvP / 合作 Roguelike / 异步社交经营](docs/framework/SESSION-GENRES.md)。
+- 权威说明：[按玩法学习与验收](docs/framework/README.md#学习文档按游戏场景学框架)、已知限制。覆盖 SLG、MOBA、MMORPG、卡牌 RPG、塔防、生存撤离、自走棋、放置、合成、派对房间，以及[回合 PvP / 合作 Roguelike / 异步社交经营](docs/framework/SESSION-GENRES.md)。
 - 按需求定制服务逻辑（不是照搬某类玩法）时：先查[能力清单](docs/framework/CAPABILITIES.md)，新工程可用 `roost project new -recipe casual|turn-pvp` 创建组合；现成的业务单元用 `roost module list / plan / add / verify` 安装（[modules](modules/README.md)，以 `roost module list` 为准），其余用 `roost add …` 手写；流程见 skill 的[按需求组合](docs/agent-skills/roost-genre/references/compose.md)。模块装进工程后是业务代码，不是生成物。
 - 生成器只生成框架骨架；玩法参考来自 `scripts/testdata/<genre>/`。完整参考工程沿用 `-template game-demo`，源码在 [demo](demo/README.md)，不另建一套重复的完整 demo。
 - 先确认目标 tag / main：skill 命令、夹具、CLI 与运行依赖必须属于同一版本。派对房间 v1.33.2 / v1.34.0 / v1.34.1 的接线不同；以目标检出的 `scripts/test-party-room-generated.sh` 为准，不把最新命令套到旧夹具。

@@ -185,7 +185,7 @@ func (b *Bus) refuseWithdrawnRPC(replySubject, method string) {
 }
 
 // CloseIngress 关闭这个总线的全部外部输入并在 ctx 内排空，是 App 停机的第一步（app.IngressCloser，由拥有总线的
-// NatsMod 转调；App 生命周期方案 docs/maintenance/FEATURE-2026-11-04-app-lifecycle.md）：
+// NatsMod 转调）：
 //
 //  1. 之后 HandleRpc 拒绝：这时注册的 handler 不会再被关闭。
 //  2. 对全部已注册的 RPC 方法做 WithdrawRpc 的三步：之后到达的请求答 errcode.CodeRetryable 或 no responders（JetStream

@@ -1,6 +1,6 @@
 # cellworld v2.5：跨 Base 的队伍面板（2026-11-04）
 
-无缝大世界原型第 4 项 = A 的修前 / 修后输出，说明见 [FEATURE §13](../../../maintenance/FEATURE-2026-11-03-seamless-world.md#13-v25跨-base-的队伍面板第-4-项--a2026-11-04)。同机 macOS（Apple M5），`GOWORK=off`。
+无缝大世界原型第 4 项 = A 的修前 / 修后输出，说明见 FEATURE §13。同机 macOS（Apple M5），`GOWORK=off`。
 
 | 文件 | 内容 |
 | --- | --- |

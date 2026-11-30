@@ -2,7 +2,7 @@
 
 本文约束两条流水线：roost-core 仓库自身的框架验收与发布（工作流在仓库根 `.github/workflows/`），以及由生成器生成的业务项目流水线。目标是一次提交使用固定依赖图、一次发布只构建一组不可变制品，并能通过 Shell、Docker 和 Kubernetes 三种方式安全交付。
 
-框架是单模块：core、wiring、skill、框架服务与生成器随同一个 tag 发布，不再有多仓发布顺序。本地发版是一条命令 `scripts/release.sh vX.Y.Z`（前置检查、版本号与 CHANGELOG 归档、`scripts/pretag.sh`、push 与 tag 核对、tag 后 game-demo 消费验证），见[维护手册 §5](../../docs/maintenance/README.md#5-发版)；维护者约定不等待 GitHub CI，本地验收线见同一手册 §3。
+框架是单模块：core、wiring、skill、框架服务与生成器随同一个 tag 发布，不再有多仓发布顺序。本地发版是一条命令 `scripts/release.sh vX.Y.Z`（前置检查、版本号与 CHANGELOG 归档、`scripts/pretag.sh`、push 与 tag 核对、tag 后 game-demo 消费验证），见维护手册 §5；维护者约定不等待 GitHub CI，本地验收线见同一手册 §3。
 
 ## 职责边界
 

@@ -12,10 +12,7 @@
 // game/entities/alliance_member); its RPC is internal/rpc/alliance. No
 // alliance write records an effect: whatever follows a write (the member's
 // notice, finishing a guard on another instance, the enemy's side of a war)
-// is the service layer's, after the write answered. The design is
-// docs/maintenance/FEATURE-2026-11-04-alliance-service.md in roost-core
-// (§2.2 entities, §2.3 the four answers, §2.5 one player one alliance, §2.5B
-// no effects).
+// is the service layer's, after the write answered.
 package alliancerule
 
 import (

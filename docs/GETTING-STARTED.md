@@ -2,7 +2,7 @@
 
 这份文档适合第一次接触 Roost 的开发者。你不需要先理解分布式事务、WAL 或所有 Go 类型。先知道一条游戏请求如何完成，再按需要阅读模块文档。
 
-这里的“入门”不替代 Go 语言基础：至少需要能阅读结构体、接口、函数、错误返回和 goroutine。已发布版本与之后未发版的变化见 [CHANGELOG](../CHANGELOG.md)：最上面的已归档段是最新发布版本，`[Unreleased]` 是 main 上未发版的变化；功能版本的发布说明在 [docs/release](release/README.md)。正式支持范围是 macOS 和 Linux。
+这里的“入门”不替代 Go 语言基础：至少需要能阅读结构体、接口、函数、错误返回和 goroutine。已发布版本与之后未发版的变化见 [CHANGELOG](../CHANGELOG.md)：最上面的已归档段是最新发布版本，`[Unreleased]` 是 main 上未发版的变化。正式支持范围是 macOS 和 Linux。
 
 ## 1. Roost 帮你解决什么
 
@@ -119,12 +119,12 @@ GOWORK=off go run ./fireball
 | 接账号、邮件、聊天、排行 | [Service](framework/guide/09-services.md) |
 | 把数据库、总线等能力装进进程 | [Wiring](framework/guide/13-wiring.md) |
 | 写技能效果或接战斗世界 | [游戏 Skill](framework/guide/08-skill.md) |
-| 升级、停止服务、排查故障 | [维护手册](maintenance/README.md) |
+| 升级、停止服务、排查故障 | 维护手册 |
 
 ## 7. 阅读实现文档的方法
 
 先看“必须保持的契约”和流程说明，带着一个具体问题再展开源码或测试目录。例如想知道持久字段写入为什么被拒绝，就查 DataEngine/Nest 对应的实现入口，而不是从所有测试文件的第一行开始读。
 
-源码表回答“在哪里”，测试表回答“有哪些现成回归入口”。是否已运行、在哪个平台运行、还有哪些限制，则看对应条目的 [CHANGELOG](../CHANGELOG.md) 与[发布说明](release/README.md)（v1.32.0 及以前的功能版本另有 VALIDATION 验收记录）和 [已知边界](maintenance/KNOWN-LIMITS.md)。不能把一张很长的表理解成全部能力已验证。
+源码表回答“在哪里”，测试表回答“有哪些现成回归入口”。是否已运行、在哪个平台运行、还有哪些限制，则看对应条目的 [CHANGELOG](../CHANGELOG.md) 与发布说明（v1.32.0 及以前的功能版本另有 VALIDATION 验收记录）和 已知边界。不能把一张很长的表理解成全部能力已验证。
 
 [返回文档首页](README.md) · [完整模块目录](framework/README.md)

@@ -1152,7 +1152,7 @@ func TestTerrainChunksOverTheirLimitShrinkTheView(t *testing.T) {
 func measuring(t *testing.T) {
 	t.Helper()
 	if os.Getenv("ROOST_TERRAIN_MEASURE") == "" {
-		t.Skip("ROOST_TERRAIN_MEASURE not set (measurements, see docs/maintenance/evidence/terrain-quota-20261108)")
+		t.Skip("ROOST_TERRAIN_MEASURE not set")
 	}
 }
 

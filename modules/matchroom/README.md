@@ -44,7 +44,7 @@ roomID, err := rooms.Open(ctx, matchID, []int64{playerA, playerB}) // 返回房�
 - **房号空间**：工程里别的代码若直接调 `room.Open` 自己分配房号，必须用同一个 `_room_id_sequence`，或用经过论证互不重叠的号段，否则会撞号。
 - **断线与在线状态**：断线保留席位、重连用 room 的 `Epoch` 与连接校验、连接关了自动标成断线、重启之后全部断线直到成员重连——这些都是 room 的行为，本模块没有另做。掉线保留多久、房内广播都没有。
 - **前提**：依赖 `room`；业务服务要有 `nest` 与 `mongo` 两个 Mod；进程要有正数的 `sid`。只在拥有这间 Room 的那个 game 进程里有效。
-- **已知限制**：[KNOWN-LIMITS“R7 匹配模块的当前边界”](../../docs/maintenance/KNOWN-LIMITS.md)（映射不自动清理、不跨服）与“room 的边界”。
+- **已知限制**：KNOWN-LIMITS“R7 匹配模块的当前边界”（映射不自动清理、不跨服）与“room 的边界”。
 
 ## 复用方式
 

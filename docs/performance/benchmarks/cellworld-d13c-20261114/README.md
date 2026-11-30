@@ -10,7 +10,7 @@
 
 ## M-15：Robot 千人复跑（2026-11-15，A + D + C 之后，同机对照 main）
 
-[性能入口](../../../maintenance/evidence/v147-performance-preparation-20261114/README.md)的 `s11-cellworld-robot` 段（`scripts/test-seamless-demo.sh`，ROBOT_ONLY + CAPACITY，1000 人、60 秒、active 5%、预热 30 秒），macOS 本机，load 约 3.5～4.1。先跑 feat/v148（含 D13 C），再在同一台机器上跑 main `603dd139`（v1.47.0 + 最低 core，无 D13 C）作对照。原始输出在各自检出的 `artifacts/perf/v147-remaining/s11-cellworld-robot-{v148,main603}/`（不入库）。两次都按阈值判失败（error_rate 门槛 0）。
+性能入口的 `s11-cellworld-robot` 段（`scripts/test-seamless-demo.sh`，ROBOT_ONLY + CAPACITY，1000 人、60 秒、active 5%、预热 30 秒），macOS 本机，load 约 3.5～4.1。先跑 feat/v148（含 D13 C），再在同一台机器上跑 main `603dd139`（v1.47.0 + 最低 core，无 D13 C）作对照。原始输出在各自检出的 `artifacts/perf/v147-remaining/s11-cellworld-robot-{v148,main603}/`（不入库）。两次都按阈值判失败（error_rate 门槛 0）。
 
 | 指标 | main（无 C） | feat/v148（有 C） |
 | --- | --- | --- |

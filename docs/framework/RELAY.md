@@ -1,6 +1,6 @@
 # 转发服 relay
 
-开房间场景（房主的客户端就是 host）的转发服，现行契约。方案与决定见 [FEATURE-2026-11-16-lobby-relay](../maintenance/FEATURE-2026-11-16-lobby-relay.md) §4.3、§4.4、§4.6、§4.7.1、§4.7.4、§6 第 11 条；大厅一侧见 [LOBBY](LOBBY.md)。
+开房间场景（房主的客户端就是 host）的转发服，现行契约。方案与决定见 FEATURE-2026-11-16-lobby-relay §4.3、§4.4、§4.6、§4.7.1、§4.7.4、§6 第 11 条；大厅一侧见 [LOBBY](LOBBY.md)。
 
 代码：`service/relay`（转发核心）、`wiring/relay`（Mod 与 Server）、`client/wire/relay.go`（帧头编码，客户端 SDK 共用）、`service/relay/token`（relay 令牌，lobby 签发、relay 校验）。
 
@@ -250,4 +250,4 @@ relay **没有按 IP 的连接限额**，也不读 `X-Forwarded-For`：WebSocket
 - relay 选人时不看前台状态（交接 C2 的选项 3，维护者 2026-11-17 定这一轮不做）：房主来不及声明候选顺序就掉线时，兜底仍是槽位最小的在线成员；前台优先只经房主声明的 `Successors` 生效。
 - lobby 不可用时新连接与重连都进不来（失败即关闭，方案 §4.3）；已连上的不受影响。
 - 座位（账号 → 槽位）在房间存续期间只增不减（被踢的除外）：一个房间里进出过的不同账号越多，表越大；人数由 lobby 的席位与令牌限住，实际很小。
-- relay 进程重启即丢房（维护者 2026-11-17）：旧进程上的房间不在新进程上重建。房主拿着还没过期的 host 令牌（或经 lobby 重新 join 拿的新令牌）连新进程请求建房，lobby 验权见房间已被 relay 报告过，答 `room_not_found`，连接收到 `Closed{lobby_rejected}`；成员的旧令牌对应的房间不存在，收到 `Closed{room_not_found}`；SDK 都不再重连。lobby 的目录在最后一条报告之后 `room_ttl` 内消失。只有房主、还没被 relay 报告过的房间（房主刚建、还没连上）不受影响。2026-11-17 多进程演练里，此前的“重建”会让比房主早到的成员被关在外面、报告序号从 1 重数（[证据](../maintenance/evidence/lobby-relay-multiprocess-20261117/README.md)）。
+- relay 进程重启即丢房（维护者 2026-11-17）：旧进程上的房间不在新进程上重建。房主拿着还没过期的 host 令牌（或经 lobby 重新 join 拿的新令牌）连新进程请求建房，lobby 验权见房间已被 relay 报告过，答 `room_not_found`，连接收到 `Closed{lobby_rejected}`；成员的旧令牌对应的房间不存在，收到 `Closed{room_not_found}`；SDK 都不再重连。lobby 的目录在最后一条报告之后 `room_ttl` 内消失。只有房主、还没被 relay 报告过的房间（房主刚建、还没连上）不受影响。2026-11-17 多进程演练里，此前的“重建”会让比房主早到的成员被关在外面、报告序号从 1 重数（证据）。

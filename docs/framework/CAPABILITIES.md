@@ -2,7 +2,7 @@
 
 本页是 roost-core **当前 main** 的能力索引，给要用 core 做游戏服务端的 agent 或工程师查用：按需求条目查表 → 看“怎么接入” → 读“文档”列里的现行契约。每条只有一两句，不重述契约；[CHANGELOG](../../CHANGELOG.md) 的 `[Unreleased]` 是 main 上未发版的变化，也算在内。
 
-限制、未验证范围与性能数字以 [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md) 和 [性能报告](../performance/README.md) 为准，本页不抄数字；两处说法不一致时以它们和对应 guide 为准。第一次接触框架先读[入门手册](../GETTING-STARTED.md)与[模块目录](README.md)。
+限制、未验证范围与性能数字以 KNOWN-LIMITS 和 [性能报告](../performance/README.md) 为准，本页不抄数字；两处说法不一致时以它们和对应 guide 为准。第一次接触框架先读[入门手册](../GETTING-STARTED.md)与[模块目录](README.md)。
 
 “状态”一列只用五个词：
 
@@ -28,7 +28,7 @@
 | 代码热补丁 | 以 Go plugin 加载补丁包替换登记过的补丁点，可回退 | 包 `framework/hotcode`；运维命令 `hotcode.*`（命令清单未逐项核对） | 正式。受目标平台与工具链约束，Linux 插件实机未验收 | [配置 §6](guide/07-config.md#6-维护) |
 | 观测与运维面 | 健康 / 就绪探针、指标导出、管理命令入口、周期统计 | Mod `ops`（`/healthz`、`/readyz`、`/metrics`、`/admin/execute`）与 `statslog`；业务指标直接调 `infra/observe/metrics` 的包级函数 | 正式。指标 label 只放有界枚举；`/readyz` 的 Degraded 仍就绪 | [观测](guide/11-observability.md)、[指标清单](OBSERVABILITY.md) |
 | GM / 运维命令 | 业务命令登记进 App 的 admin 命令表，经 ops 的 HTTP 端点执行，带 token 与审计日志 | 命令表 `app.ModAdmin`（包 `infra/observe/admin`）；配置 `ops.admin_enabled`；框架自带 `entity.kick`、`entity.unload`、`configdata.*`、`remote_entity.empty_claims` | 正式。不是人工审批系统；改档写成业务自己的 GM handler | [观测 §5](guide/11-observability.md#5-管理与安全)、[demo GM](../../demo/WALKTHROUGH.md#gm-运维面admin-命令不是另一个-http-服务) |
-| 业务 HTTP 路由 | 类型化 HTTP 路由（JSON / raw、gzip、错误映射），给支付回调、运营后台用 | `roost add webroute <name>`，标记 `//roost:web`；Mod `web`；服务 `Init` 里 `kitweb.RegisterRoutes(registry, &web.Service{})` | 正式。web Mod 不做鉴权；绑非回环地址要显式 `web.allow_public_addr: true` | [命令参考 §11](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#11-webroute)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#业务-http-路由与配置检查) |
+| 业务 HTTP 路由 | 类型化 HTTP 路由（JSON / raw、gzip、错误映射），给支付回调、运营后台用 | `roost add webroute <name>`，标记 `//roost:web`；Mod `web`；服务 `Init` 里 `kitweb.RegisterRoutes(registry, &web.Service{})` | 正式。web Mod 不做鉴权；绑非回环地址要显式 `web.allow_public_addr: true` | [命令参考 §11](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#11-webroute)、KNOWN-LIMITS |
 | 错误码 | 全工程唯一的错误码，生成期查重并导出 CSV | `roost add errcode <name>`；`errcode.Define(code, name, message)`；编号空间 `roost.yaml` 的 `ids.errcode` | 正式 | [命令参考 §12](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#12-errcode) |
 | 部署生成物 | Shell / systemd、Docker、Kubernetes 三套部署基线与 CI 工作流 | `roost project sync` 生成；`make cicd-check`、`make deploy-shell`、`make deploy-docker`、`make deploy-k8s` | 正式（生成基线）。跨机 HA、断电未验收；带 WAL 的服务用 StatefulSet 与独占卷 | [项目生成器 §17](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md#17-生产部署生成物)、[CI/CD](../../codegen/docs/CI_CD_IMPLEMENTATION.zh-CN.md) |
 | 本地开发依赖 | 一条命令起 Mongo 副本集、NATS、Redis 并运行服务 | 生成工程的 `make dev-up`、`make run SERVICE=game` | 正式（开发用） | [项目生成器 §11](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md#11-启动和本地依赖) |
@@ -47,8 +47,8 @@
 | 多实体事务与锁序 | 一条消息锁多个实体，一起提交或一起回滚（转账、交易、组队领奖） | handler 开头写多个 Entity 参数，或 `target=` / `targets=`；锁档用 marker 的 `category=`（`entity.EntityCategoryWorld`、`PlayerScoped`、`Player`、`Other`） | 正式。只能访问已声明的目标，按锁档与 ID 顺序取锁；handler 内同步 Nest 请求被拒 | [Nest 与实体 §2](guide/02-nest-entity.md#2-锁与实体)、[demo 锁档](../../demo/WALKTHROUGH.md#实体锁档与跨实体事务) |
 | 查询后续行（Await） | handler 里发起外部查询，结果回来后在实体锁下继续；查询后才知道的新目标重新准入 | `framework/nest` 的 Await 与 `WithResumeTargets` | 正式 | [三池与 Await](NEST-AWAIT.md) |
 | 三池调度 | short / long 两个业务池加 io 池，按实体 kind 分流长短业务 | entity marker 的 `businessPool=short` 或 `long`；容量键 `nest.short.queue_capacity` | 正式。short 池内不得阻塞等待 | [三池与 Await](NEST-AWAIT.md#三种执行资源) |
-| 实体生命周期 | 登录加载、首次创建、销毁、删档 | `roost generate` 在每个实体包产出 `lifecycle_gen.go`（`<entity>.LifecycleFromRegistry`；Get / Create / GetOrCreate / Destroy，实现是 core 的 `wiring/entitylifecycle`）；登录端点 `roost add endpoint <name> --handler <domain> --lifecycle <Entity>` | 正式。删档后同一 ID 不可重建；直接 Create 必须用新发的 ID | [Nest 与实体 §2](guide/02-nest-entity.md#2-锁与实体)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#删档后同-id-重建d10) |
-| 冷加载 | 访问不在内存的实体时由 io 池从库加载，上线后新增的 DAO 按初值补空 | 自动；不在 getter 里做 I/O | 正式。旧 schema 与未来 schema 都拒绝加载 | [DataEngine §4](guide/03-dataengine.md#4-冷加载与-schema)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#新建实体落库与缺失-dao-补空r15维护者-2026-10-30) |
+| 实体生命周期 | 登录加载、首次创建、销毁、删档 | `roost generate` 在每个实体包产出 `lifecycle_gen.go`（`<entity>.LifecycleFromRegistry`；Get / Create / GetOrCreate / Destroy，实现是 core 的 `wiring/entitylifecycle`）；登录端点 `roost add endpoint <name> --handler <domain> --lifecycle <Entity>` | 正式。删档后同一 ID 不可重建；直接 Create 必须用新发的 ID | [Nest 与实体 §2](guide/02-nest-entity.md#2-锁与实体)、KNOWN-LIMITS |
+| 冷加载 | 访问不在内存的实体时由 io 池从库加载，上线后新增的 DAO 按初值补空 | 自动；不在 getter 里做 I/O | 正式。旧 schema 与未来 schema 都拒绝加载 | [DataEngine §4](guide/03-dataengine.md#4-冷加载与-schema)、KNOWN-LIMITS |
 | 实体归属服务 | 声明某类实体只由一个服务写，别的服务经 RPC 写 | marker `//roost:entity service=<服务名>`，改后先 `roost project sync` 再 `roost generate` | 正式。未声明时任何带 Nest 的服务都能写 | [项目生成器 §6.w](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md#6w-实体归属服务roostentity-servicename) |
 | 单实体运维 | 踢下线、把一个实体从内存卸载后按库重载 | ops 命令 `entity.kick`、`entity.unload` | 正式。不是改档入口；运行期不得直接改权威集合 | [DataEngine 单实体运维](guide/03-dataengine.md#单实体运维命令d16) |
 
@@ -62,11 +62,11 @@
 | 增量持久化 | 只写变化的字段路径，嵌套 struct / map / list 逐路径 `$set` / `$unset` | 自动（由生成的 setter 驱动） | 正式。完整替换的边界见文档 | [递归增量持久化](DATAENGINE-INCREMENTAL-PERSISTENCE.md) |
 | effect（事务性 outbox） | 事务里发出的事件与实体修改同一条 WAL 记录，提交后可靠送到消费者 | `roost add effect <topic> -consumer <service>`；handler 里调生成的 `Emit<Topic>(key, event)`；消费端 `kitdataengine.SubscribeEffects` | 正式。reliable 至少一次、按 EffectID 至多一次生效；`-delivery best_effort` 至多一次；同 Key 有序 | [DataEngine §3](guide/03-dataengine.md#3-投影与幂等)、[demo 事件链](../../demo/WALKTHROUGH.md#事件链升级--奖励邮件事务性-outbox) |
 | 逻辑库名与分库 | DAO 写逻辑库名，物理库由部署映射；可按 sid 分库 | `//roost:dao coll=<集合> db=<逻辑库> dbscope=sid` 或 `global`；配置 `dataengine.databases` 或 `kitdataengine.WithDatabaseResolver` | 正式。改映射等于搬数据，要先排空 WAL | [DataEngine §3](guide/03-dataengine.md#3-投影与幂等)、[改库名映射](PLAYER-MIGRATION.md#5-改-dao-库名映射) |
-| store 键 | 字段在库里的稳定键，与 Go 字段名解耦 | 字段 tag `store:"<键>"`（推荐数字短键） | 正式。改键等于改数据格式，要提升 schema 并离线迁移 | [tag 手册 §3](../../codegen/docs/TAGS.zh-CN.md#3-dao持久客户端同步与服务端视图)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#dao-持久键d13) |
+| store 键 | 字段在库里的稳定键，与 Go 字段名解耦 | 字段 tag `store:"<键>"`（推荐数字短键） | 正式。改键等于改数据格式，要提升 schema 并离线迁移 | [tag 手册 §3](../../codegen/docs/TAGS.zh-CN.md#3-dao持久客户端同步与服务端视图)、KNOWN-LIMITS |
 | schema 版本 | 运行时只认当前 schema，读到旧版或更新版都拒绝 | `//roost:dao … schema=<N>` | 正式。没有自动迁移，没有在线双读 | [schema 变更手册 §1](SCHEMA-MIGRATION.md#1-现行规则运行时只认当前-schema) |
 | schema 离线迁移示例 | 停写 → 备份 → 转换 → 校验 → 切换 → 回退的执行器与命令行 | game-demo 的 `db/migrations/` 与 `cmd/schemamigrate`；公共件 `infra/storage/migration` | 参考实现（demo）。`roost add migration` 骨架未实施 | [schema 变更手册](SCHEMA-MIGRATION.md)、[demo 持久 schema](../../demo/WALKTHROUGH.md#持久-schema) |
 | 按 sid 搬机 | 把一个 game sid 连同数据搬到另一台机器的参考流程与检查工具 | 流程文档；game-demo 的 `cmd/sidmove` | 参考实现（demo）。以已落库数据为准；单玩家改绑另用 rehome 模块（断线重连，不是热迁移） | [Player 迁移](PLAYER-MIGRATION.md) |
-| 合服（别名合服） | 把服 A 并入服 B：account 记录别名，数据按清单离线迁移 | `wiring/sidmerge`；`service/account` 的 `MergeServer`；game-demo 的 `cmd/sidmerge`、`cmd/accountctl merge-server` | 正式（工具与流程）。持久总线消息只列清单不检查积压；saga 要全部终态 | [Player 迁移 §6](PLAYER-MIGRATION.md#6-合服把服-a-并入服-b)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#合服d15) |
+| 合服（别名合服） | 把服 A 并入服 B：account 记录别名，数据按清单离线迁移 | `wiring/sidmerge`；`service/account` 的 `MergeServer`；game-demo 的 `cmd/sidmerge`、`cmd/accountctl merge-server` | 正式（工具与流程）。持久总线消息只列清单不检查积压；saga 要全部终态 | [Player 迁移 §6](PLAYER-MIGRATION.md#6-合服把服-a-并入服-b)、KNOWN-LIMITS |
 
 ## 同步
 
@@ -74,7 +74,7 @@
 | --- | --- | --- | --- | --- |
 | 自身视图 self_sync | 玩家收到自己 Player 的状态变化（金币、道具），首帧全量、之后增量 | `roost.yaml` 的 `access.player.self_sync: true`（需要 tcp 传输）后 `roost project sync`；字段写 `dao:"persist,sync"`；包 `wiring/selfsync` | 正式。跟不上就断开，重连从全量开始；一个 Nest 只有一个 EntitySync 观察者 | [Sync 自身视图](guide/04-sync.md#玩家只看自己自身视图)、[PLAYER-ACCESS §7](PLAYER-ACCESS.md#7-玩家看自己的状态self_sync) |
 | 组同步 sync_groups | 房间、队伍的状态推给成员，与自身视图共用一条连接 | `roost.yaml` 的 `access.player.sync_groups: [<实体包名>]`（需要 self_sync）；handler 里调 `SyncGroup.Join`、`Leave`、`Disband` | 正式。成员关系不持久，进程重启后在重连的 handler 里再 Join | [Sync 按组同步](guide/04-sync.md#房间队伍按组同步与自身视图同一条连接)、[Entity Sync Groups](ENTITY_SYNC.md#按组同步与-self_sync-共用连接groups) |
-| Interest 视野 | 把“谁看见谁”归并成订阅：空间视野（视点 + 半径）与关系视野（联盟、队伍等显式集合），玩家与视野多对多 | `framework/sync/entitysync/policy` 的 `Interest`：`DefineSpatialView`、`DefineRelationView`、`AttachView`；手写接线，没有生成器命令 | 正式。缺省应用模式每玩家至多 9 个视野，更多改用异步应用；视野变化由业务在提交之后调用 | [Sync 视野](guide/04-sync.md#谁看见谁视野viewd19)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#广播与-aoi) |
+| Interest 视野 | 把“谁看见谁”归并成订阅：空间视野（视点 + 半径）与关系视野（联盟、队伍等显式集合），玩家与视野多对多 | `framework/sync/entitysync/policy` 的 `Interest`：`DefineSpatialView`、`DefineRelationView`、`AttachView`；手写接线，没有生成器命令 | 正式。缺省应用模式每玩家至多 9 个视野，更多改用异步应用；视野变化由业务在提交之后调用 | [Sync 视野](guide/04-sync.md#谁看见谁视野viewd19)、KNOWN-LIMITS |
 | AOI / Block AOI | 按距离的进入、离开与分档；按块的多块可见、并行观察者计算 | `policy.AOI`；Block AOI 用手写的空间组件，不需要代码生成 | 正式。容量与性能验证范围见文档 | [Block AOI](INTEREST-BLOCK-AOI.md)、[性能报告](../performance/GATE-AOI.md) |
 | 同步视图与 LOD | 同一实体对不同观察者下发不同字段集（本人 / 附近 / 队友 / 远处）；按距离档与拉远层换视图 | 实体的 packer 按 DAO 字段名声明视图（`dataengine.NewSyncViewSet`）；`InterestConfig` 的 `ViewSets`、`BandLayer`；`AOIConfig.LODs`；优先级 `entity.MergeSyncViewPriorities` | 正式。可见性由业务层声明，框架不认识字段；缺声明的视图在构造时拒绝 | [demo 同步视图](../../demo/README.md#同步视图谁看见哪些字段)、[Sync 视野](guide/04-sync.md#谁看见谁视野viewd19) |
 | on_change 与 periodic | 提交后汇总变化立即发送，或按周期合并；可设合批窗口；可按实体类型混用两种节奏 | 配置 `sync.entity.mode`、`interval`、`on_change_batch_window`；`entitysync.ManagerConfig.TypeSchedules` | 正式。on_change 不是每个 setter 都发包；首次全量、恢复与 remove 走即时路径 | [Sync §3](guide/04-sync.md#3-periodic-与-on_change)、[按类型的节奏](ENTITY_SYNC.md#按实体类型的同步节奏2026-11-09) |
@@ -82,7 +82,7 @@
 | 按命名空间分开计 | 一类对象（如地形块）有自己的持有上限与快照预算，不挤占玩家、怪物的额度 | `entitysync.ManagerConfig.Namespaces` | 正式 | [Entity Sync Namespaces](ENTITY_SYNC.md#按命名空间分开计namespaces) |
 | 超额降级 | 会话持有对象超过上限时暂缓多出的对象，不关会话、不断开 | 自动；上限 `Limits.MaxObjects` | 正式。不保证超额部分立即可见 | [Entity Sync 超额降级](ENTITY_SYNC.md#超额降级会话持有对象超过上限) |
 | 背压与慢消费者 | 出站有界；一条连接收不下就断开，重连后全量或追帧 | 自动；嵌入 TCP 配置段 `player_access.tcp` | 正式。Push 返回成功只表示本地接纳 | [Sync §4](guide/04-sync.md#4-背压与恢复)、[Gate 慢消费者](GATEWAY.md#慢消费者跟不上就断开) |
-| Lockstep 帧同步 | 服务器收集输入、按帧广播、保留历史；落后的会话追帧或收快照恢复；hash 分歧检测 | `framework/sync/lockstep` 的 `Match`（`MatchConfig.Recovery`）；经 player TCP 或独立 Gate 发送 | 正式。不替业务保证跨引擎确定性；独立 Gate 下大快照慢链路的边界见 KNOWN-LIMITS | [Sync §6](guide/04-sync.md#6-lockstep)、[MOBA 手册](MOBA-INTEGRATION.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#lockstep) |
+| Lockstep 帧同步 | 服务器收集输入、按帧广播、保留历史；落后的会话追帧或收快照恢复；hash 分歧检测 | `framework/sync/lockstep` 的 `Match`（`MatchConfig.Recovery`）；经 player TCP 或独立 Gate 发送 | 正式。不替业务保证跨引擎确定性；独立 Gate 下大快照慢链路的边界见 KNOWN-LIMITS | [Sync §6](guide/04-sync.md#6-lockstep)、[MOBA 手册](MOBA-INTEGRATION.md)、KNOWN-LIMITS |
 | SyncBus 服务间广播 | 服务之间发布、订阅带版本的状态消息 | Mod `syncbus`（`wiring/syncbus`，依赖 nats）；配置段 `syncbus` | 正式。定位是可丢广播，要最终一致须业务自建版本缺口检测与快照对账 | [Sync §5](guide/04-sync.md#syncbus-的定位与丢失兜底) |
 | 在线广播（PB push） | 向指定玩家、某个 Game 的在线连接或全部在线连接推一条 PB 消息 | `infra/network/gateway` 的 `BroadcastSender`；嵌入 TCP 的 `PushPlayer` / `PushSession` | 正式。Game 只能广播自己拥有的连接；统计按连接，不是精确在线人数 | [Gate §4](GATEWAY.md#4-synclockstep-与广播) |
 | Chunk 同步 | 按区域聚合的版本化基线与增量（给物理对象等高频状态） | `framework/sync/chunksync` | 正式（随可选物理后端使用） | [Chunk 与物理](CHUNK-PHYSICS.md) |
@@ -91,11 +91,11 @@
 
 | 能力 | 一句话说明 | 怎么接入 | 状态与主要边界 | 文档 |
 | --- | --- | --- | --- | --- |
-| Remote 托管实体 | 多个进程共用的实体（公会、联盟、队伍）有唯一的写入负责人与版本 | marker `category=entity.EntityCategoryRemote remote=managed`，嵌入 `*entity.RemoteEntityBase`，服务装 Mod `remote_entity` | 正式。独占 owner 不取写许可；共享模式每次写取分布式锁；容量数字见 KNOWN-LIMITS | [Remote 与 Mirror](guide/05-remote-mirror.md)、[Remote 协议](REMOTE_ENTITY.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#remote) |
+| Remote 托管实体 | 多个进程共用的实体（公会、联盟、队伍）有唯一的写入负责人与版本 | marker `category=entity.EntityCategoryRemote remote=managed`，嵌入 `*entity.RemoteEntityBase`，服务装 Mod `remote_entity` | 正式。独占 owner 不取写许可；共享模式每次写取分布式锁；容量数字见 KNOWN-LIMITS | [Remote 与 Mirror](guide/05-remote-mirror.md)、[Remote 协议](REMOTE_ENTITY.md)、KNOWN-LIMITS |
 | Mirror 只读快照 | 非 owner 进程读共享实体的快照；Player handler 可带一个 Remote 引用只读 | 标记 `//roost:mirror`；只读进程装 Mod `remote_mirror`；handler 请求里带 `remote` tag 的 `RemoteViewRef` 字段 | 正式。是快照语义，不是线性一致读；`snapshots=none` 的 kind 不能被 Mirror 读 | [Remote 与 Mirror §6](guide/05-remote-mirror.md#6-普通-entity-写入--remote-view-读取) |
 | 路由 RPC 与实体归属 | 对已有实体的 RPC 自动发往它的 owner 进程，owner 变了按改投重试 | 方法标 `//roost:rpc route`；归属服务 `wiring/remoteentity.WithRouteKinds(...)`，别的服务 `WithForeignKinds(...)`；骨架 `roost add rpc <name> -service <svc> -entity-service` | 正式。路由登记带过期，只增不减等边界见 KNOWN-LIMITS；同一实体的请求逐个处理 | [Service §2A](guide/09-services.md#2a-路由-rpc-与改投)、[路由登记](REMOTE_ENTITY.md#路由登记) |
 | 普通 Bus RPC | 工程自己的跨进程服务：手写接口，生成传输与装配两半 | `roost add rpc <name> -service <svc>`；调用方在 `roost.yaml` 写 `services.<caller>.uses_rpcs: [<name>]` 后 `roost project sync` | 正式。调用方不传期限时接收端自己限时；回复按 `servicerpc.Classify` 分类 | [项目生成器 §6.x](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md#6x-本工程自己的跨进程服务roost-add-rpc)、[命令参考 §13](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#13-servicerpc接口先行的跨进程服务) |
-| Saga 长事务 | 跨实体、跨服务的多步流程，失败按倒序补偿；按业务键查结果 | `roost add saga <name> -service <svc> -steps a,b -native a,b -entity <E> -component <C>`；服务 `Init` 里 `StartSteps`；handler 里 `EmitStart` | 正式。不是跨服务 ACID，也不是瞬时原子交易；依赖 NATS JetStream；补偿可能需要人工介入；业务键只在保留期内唯一 | [Saga](guide/06-saga.md)、[Saga 契约](SAGA.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#saga) |
+| Saga 长事务 | 跨实体、跨服务的多步流程，失败按倒序补偿；按业务键查结果 | `roost add saga <name> -service <svc> -steps a,b -native a,b -entity <E> -component <C>`；服务 `Init` 里 `StartSteps`；handler 里 `EmitStart` | 正式。不是跨服务 ACID，也不是瞬时原子交易；依赖 NATS JetStream；补偿可能需要人工介入；业务键只在保留期内唯一 | [Saga](guide/06-saga.md)、[Saga 契约](SAGA.md)、KNOWN-LIMITS |
 | Saga 步骤按 sid 确切路由 | 只能在某个 sid 上执行的步骤（改玩家实体的原生步骤）直接投给那个 sid 的进程，不再多个进程争抢后交接；属主发现玩家不绑定本服或正在换服时把步骤退回协调器，退回不算重试 | `roost add saga <name> ... -routed <step>`；启动时 `StartRequest.Route = saga.SidRoute(sid)` 且必须带截止 `DeadlineAt`；步骤登记 `WithSidRoute()`，属主核对用 `WithAdmit` 返回 `BounceStep` / `RejectStep` | 正式（v1.44.0）。一笔 saga 只有一个路由地址（两名不同服玩家互改的 saga 表达不了）；补偿方向没有截止，等到属主收下；每个 sid 每条流多一组 durable；没有路由键的旧消息直接拒绝 | [Saga 契约“按 sid 确切路由”](SAGA.md#按-sid-确切路由路由步骤维护者-2026-11-11-方案-③) |
 | effect 跨服务通知 | 一个服务事务里发事件，另一个服务可靠消费（升级 → 发邮件） | 见“持久化”的 effect 行；`-consumer` 选消费服务 | 正式 | [DataEngine §3](guide/03-dataengine.md#3-投影与幂等) |
 | 服务发现 | 进程登记与查找，给 Gate / Game 与托管服务用 | Mod `etcd`（`wiring/etcd`） | 正式。发现只是候选，身份由单实例锁核对 | [Gate §2](GATEWAY.md#2-正式接入方式) |
@@ -106,11 +106,11 @@
 | --- | --- | --- | --- | --- |
 | 业务时钟 | 业务时间与系统时间分开；一条消息里业务时间冻结一次；可整体偏移用于测试 | handler 约定参数 `nowUnix` / `nowUnixMilli`（由生成的分发包装填，Sender 不带时间）；Nest 之外用 `app.BusinessClock(registry)`；配置 `time.logic_offset` | 正式。生产偏移必须为 0；运行中不允许倒退 | [时间 §1A](guide/10-time.md#1a-业务时间一律取自-ctxd22-1) |
 | 业务日与时区 | “哪一天”按部署配置的业务时区与每日重置时刻算 | `app.BusinessCalendar(registry)` 或 `clock.BusinessDay(t)`、`clock.NextDayStart(t)`；配置 `time.business_timezone`、`time.business_day_start` | 正式。两个键各服务必须相同；每日重置推荐惰性重置 | [时间 §2A](guide/10-time.md#2a-业务时区与业务日) |
-| 实体持久定时器 | 到点在实体自己的 Nest 锁内触发，随实体落库，重启不丢 | `roost add timer --entity <Entity>`；类型与回调写在 `game/entities/<entity>/<component>_handlers.go` | 正式。离线实体不准点，加载后只补触发一次，补算由业务按 `Fire` 做；Remote 托管与 noPersist 实体不支持 | [时间 §4](guide/10-time.md#4-按实体的持久定时器)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#按实体的持久定时器d11) |
-| 实体心跳 | 在线周期推进（回复、冷却、逻辑帧），跑在实体自己的锁内 | `roost add heartbeat --entity <Entity>`；登记写在 `heartbeat_beats.go` | 正式。只有 50ms～60s 十个档位；不持久、不追帧，回调按 `Beat.Elapsed` 推进 | [时间 §4A](guide/10-time.md#4a-实体心跳周期推进)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#实体心跳d20-第-1-期) |
-| 行为与 actionflow | 控制实体行为的逻辑都经“动作”：取代、冲突、冻结 | `roost add behavior --entity <Entity>`（没有心跳宿主时一并加上） | 正式。runner 不随事务回滚，handler 最后一步才发起动作 | [时间 §4C](guide/10-time.md#4c-行为控制behavior取代冲突与冻结)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#行为控制d21) |
+| 实体持久定时器 | 到点在实体自己的 Nest 锁内触发，随实体落库，重启不丢 | `roost add timer --entity <Entity>`；类型与回调写在 `game/entities/<entity>/<component>_handlers.go` | 正式。离线实体不准点，加载后只补触发一次，补算由业务按 `Fire` 做；Remote 托管与 noPersist 实体不支持 | [时间 §4](guide/10-time.md#4-按实体的持久定时器)、KNOWN-LIMITS |
+| 实体心跳 | 在线周期推进（回复、冷却、逻辑帧），跑在实体自己的锁内 | `roost add heartbeat --entity <Entity>`；登记写在 `heartbeat_beats.go` | 正式。只有 50ms～60s 十个档位；不持久、不追帧，回调按 `Beat.Elapsed` 推进 | [时间 §4A](guide/10-time.md#4a-实体心跳周期推进)、KNOWN-LIMITS |
+| 行为与 actionflow | 控制实体行为的逻辑都经“动作”：取代、冲突、冻结 | `roost add behavior --entity <Entity>`（没有心跳宿主时一并加上） | 正式。runner 不随事务回滚，handler 最后一步才发起动作 | [时间 §4C](guide/10-time.md#4c-行为控制behavior取代冲突与冻结)、KNOWN-LIMITS |
 | AI | 策略驱动的 AI，挂在行为组件的心跳上 | `roost add behavior --entity <Entity> --ai` | 正式。无观察者暂停 AI 只有设计 | [时间 §4C](guide/10-time.md#4c-行为控制behavior取代冲突与冻结) |
-| 移动 | 位置、朝向、路径或跟随，由心跳推进，接 AOI | 包 `gameplay/movement`（`MapBasic`、`Move`）；手写接线，参考 game-demo 的 `game/actor` | 正式 | [时间 §4B](guide/10-time.md#4b-移动与动作心跳驱动)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#移动与动作d20-第-2-期) |
+| 移动 | 位置、朝向、路径或跟随，由心跳推进，接 AOI | 包 `gameplay/movement`（`MapBasic`、`Move`）；手写接线，参考 game-demo 的 `game/actor` | 正式 | [时间 §4B](guide/10-time.md#4b-移动与动作心跳驱动)、KNOWN-LIMITS |
 | 场景时间域 | 一个场景里的倍速、慢放、时停 | `roost add timedomain --entity <Scene>` | 正式。只做场景级，全局业务时间不变速 | [时间 §4D](guide/10-time.md#4d-场景时间域变速) |
 | 通用 Scheduler | 宿主驱动的定时调度器，同期限顺序确定 | 包 `infra/base/timer`；按实体使用时直接用上面的实体定时器 | 正式。不提供独立事务，持久化由宿主负责 | [时间 §3](guide/10-time.md#3-scheduler) |
 
@@ -121,17 +121,17 @@
 | 玩家协议边界 | 已认证玩家的协议注册表与类型化绑定，与传输无关 | `roost add access player --service <svc>` | 正式。access 名只支持 player | [玩家协议教程](PLAYER-ACCESS.md) |
 | 协议与消息号 | 从 Go 定义生成 Proto、PB、消息号、绑定与 Robot 协议表 | `roost add protocol <name> --group <g> --handler <domain>`；标记 `//roost:protocol`、`//roost:msg` | 正式。支持请求 / 响应、客户端 push、服务端通知 | [命令参考 §7](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#7-protocol-生成器) |
 | 端点（协议 → Nest） | 把协议请求映射到生成的 Nest Sender，手写入口与自动转交分开 | `roost add endpoint <name> --handler <group>`（可加 `--protocol`、`--nest-handler`、`--target`、`--lifecycle`）；controller 分组文件 `game/controllers/<group>.go` 由协议存根和 endpoint 按需新建 | 正式。玩家身份只取自已认证连接，业务时间不从请求取 | [玩家协议教程 §3](PLAYER-ACCESS.md#3-controller把协议转换成业务调用) |
-| 嵌入 player TCP | Game 进程内的有界 TCP 接入：帧协议、连接上限、防重放、有界出站 | `roost add transport tcp`；实现 `internal/access/player/tcp/auth.go` 后 `roost config enable player-tcp` | 正式。`auth.go` 默认拒绝，生产鉴权要自己实现 | [player TCP](../../codegen/docs/PLAYER_ACCESS_TCP.zh-CN.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#嵌入-tcp-出站) |
+| 嵌入 player TCP | Game 进程内的有界 TCP 接入：帧协议、连接上限、防重放、有界出站 | `roost add transport tcp`；实现 `internal/access/player/tcp/auth.go` 后 `roost config enable player-tcp` | 正式。`auth.go` 默认拒绝，生产鉴权要自己实现 | [player TCP](../../codegen/docs/PLAYER_ACCESS_TCP.zh-CN.md)、KNOWN-LIMITS |
 | 独立 Gate | 客户端连 Gate，Gate 经 NATS 转发到 Game；PB、Sync、Lockstep 与广播都经它 | `roost add gate`（生成 Gate 服务、game 一侧的 Game Ingress 接线与配置，参数固定）；手写接线是 Gate 进程装 `wiring/gate.NewGateMod(options)`，Game 装生成的 `player/tcp.NewIngressMod(options)` | 正式。信任边界是内网加 Gate 的客户端鉴权；只做过单机真实进程演练，跨机未验收 | [Gate](GATEWAY.md)、[Gate 实现契约](GATEWAY-IMPLEMENTATION.md) |
-| WebSocket 接入 | 服务端的玩家接入层（嵌入 TCP 或独立 Gate）开 WebSocket 监听，每条二进制消息一个 RS v2 帧；握手、票据、路由、出站预算与 TCP 相同 | 服务端：`roost add transport websocket`，配置写 `player_access.{tcp,gate}.websocket.addr` 才开；手工接线 `gateway.TCPConfig.WebSocket`。客户端：C# `Roost.Client`（`ConnectionOptions.WebSocketUrl`；Unity WebGL 经 Unity 包的 `RoostPlatform.Configure` 开 `PumpDriven` 并换成包里的浏览器桥接）与 TS `@roost/client/gate`（浏览器）能经 WebSocket 连；C++ 只连 TCP；Go `robot` 的 `ws` 拨号器没有对玩家接入跑过 | 正式（服务端 v1.54.0 起）；C# 与 TS 客户端的 WebSocket 在 main 上未发版（CHANGELOG `[Unreleased]`）。Origin 白名单为空时同源也拒绝；TLS 由前置负载均衡终结；七层负载均衡后写 `websocket.trusted_proxies` 才按 `X-Forwarded-For` 的客户端地址计数，不写时按负载均衡一个 IP 计数（relay 没有按 IP 限额）。WebGL 上不 `Pump` 就不发心跳，超过 `idle_timeout` 被断开；Safari、Firefox、移动浏览器没测 | [Gate §6](GATEWAY.md#6-websocket-接入)、[客户端手册](../../client/README.md#c-经-websocket-连玩家接入含-unity-webgl)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#websocket-接入2026-11-17) |
+| WebSocket 接入 | 服务端的玩家接入层（嵌入 TCP 或独立 Gate）开 WebSocket 监听，每条二进制消息一个 RS v2 帧；握手、票据、路由、出站预算与 TCP 相同 | 服务端：`roost add transport websocket`，配置写 `player_access.{tcp,gate}.websocket.addr` 才开；手工接线 `gateway.TCPConfig.WebSocket`。客户端：C# `Roost.Client`（`ConnectionOptions.WebSocketUrl`；Unity WebGL 经 Unity 包的 `RoostPlatform.Configure` 开 `PumpDriven` 并换成包里的浏览器桥接）与 TS `@roost/client/gate`（浏览器）能经 WebSocket 连；C++ 只连 TCP；Go `robot` 的 `ws` 拨号器没有对玩家接入跑过 | 正式（服务端 v1.54.0 起）；C# 与 TS 客户端的 WebSocket 在 main 上未发版（CHANGELOG `[Unreleased]`）。Origin 白名单为空时同源也拒绝；TLS 由前置负载均衡终结；七层负载均衡后写 `websocket.trusted_proxies` 才按 `X-Forwarded-For` 的客户端地址计数，不写时按负载均衡一个 IP 计数（relay 没有按 IP 限额）。WebGL 上不 `Pump` 就不发心跳，超过 `idle_timeout` 被断开；Safari、Firefox、移动浏览器没测 | [Gate §6](GATEWAY.md#6-websocket-接入)、[客户端手册](../../client/README.md#c-经-websocket-连玩家接入含-unity-webgl)、KNOWN-LIMITS |
 | KCP / UDP / QUIC | 生成这三种传输的装配函数 | `roost.yaml` 的 `features` 加 `nettransport-kcp`、`nettransport-udp`、`nettransport-quic` 后 `roost project sync` | 正式（只到装配函数）。玩家接入层只提供 TCP 与 WebSocket；监听、握手鉴权、Session 绑定由宿主自写 | [项目生成器 §16](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md#16-帧同步-transport-预设)、[MOBA 手册](MOBA-INTEGRATION.md) |
-| 开房间 SDK（lobby + relay） | lobby 调用、relay 连接、心跳与重连、换 host（转交、候选、快照）；TS 另有 Web 端房主辅助 `WebHost` | Go `client/relay`（只连 TCP）、C# `client/dotnet/Roost.Client.Relay`（TCP 或 WebSocket；Unity WebGL 开 `PumpDriven`）、TS `@roost/client/relay` 与 `/web`（`client/ts`，浏览器 WebSocket；2026-11-18 起原 `@roost/relay-client` 改名并入） | 正式（v1.54.0 起，C# 的 `PumpDriven` v1.55.0 起）。Web 端只在内置浏览器面板演练过；C# SDK 在 Unity WebGL 构建里通过、Editor 在 relay 写期限修复前跑过，桌面与移动 Player 没跑 | [客户端“开房间 SDK”](../../client/README.md#开房间-sdklobby--relay)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#开房间-sdk2026-11-17) |
-| 配置表导出给客户端 | 同一份 `configs/schema` + `configs/table` 产出客户端的 JSON 与 C# 读取代码（加载时核对哈希与规则）、数据版本号；字段 / 表按端分组、竖排键值表、index、`#` 注释行 | `roost.yaml` 的 `client_export.config`（只要配置时加 `client_export.protocol: false`）；客户端 `roost client sync --config-code-to … --config-data-to …` | 正式（v1.54.0 起）。schema 包以外的具名类型与底层不是标量的具名类型不支持，parser 字段在客户端是字符串，数据版本不做运行时核对；导出的 C# 没在 Unity 里跑过 | [命令参考 §2.2](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#22-配置表导出给客户端client_exportconfig)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#配置表导出给客户端2026-11-17) |
-| TS 客户端 SDK（网页连 game） | 浏览器经 WebSocket 连玩家接入（嵌入 TCP 或独立 Gate）：带连接代号的握手、心跳、超时、自动重连、请求 / 应答、推送、校时；protobuf-es 收发业务 PB；服务端导出 TS 协议（`*_pb.ts`、消息号、错误码） | `client/ts` 的 `@roost/client/gate`、`@roost/client/protobuf`（不发 npm，`npm pack` 或 `file:` 引用）；服务端 `client_export.languages` 加 `ts`（要 protoc 31.1 与 protoc-gen-es 2.17.0，开发机装 node 22+），客户端 `roost client sync --lang ts` | main 上未发版（CHANGELOG `[Unreleased]`）。只在 Chromium 内核的内置浏览器面板冒烟过；自身视图同步、配置表 TS 读取、Lockstep、小游戏传输还没有；后台页面冻结后靠重连 | [client/ts](../../client/ts/README.md)、[客户端手册](../../client/README.md#ts-经-websocket-连玩家接入网页)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#ts-经-websocket-连玩家接入2026-11-18) |
+| 开房间 SDK（lobby + relay） | lobby 调用、relay 连接、心跳与重连、换 host（转交、候选、快照）；TS 另有 Web 端房主辅助 `WebHost` | Go `client/relay`（只连 TCP）、C# `client/dotnet/Roost.Client.Relay`（TCP 或 WebSocket；Unity WebGL 开 `PumpDriven`）、TS `@roost/client/relay` 与 `/web`（`client/ts`，浏览器 WebSocket；2026-11-18 起原 `@roost/relay-client` 改名并入） | 正式（v1.54.0 起，C# 的 `PumpDriven` v1.55.0 起）。Web 端只在内置浏览器面板演练过；C# SDK 在 Unity WebGL 构建里通过、Editor 在 relay 写期限修复前跑过，桌面与移动 Player 没跑 | [客户端“开房间 SDK”](../../client/README.md#开房间-sdklobby--relay)、KNOWN-LIMITS |
+| 配置表导出给客户端 | 同一份 `configs/schema` + `configs/table` 产出客户端的 JSON 与 C# 读取代码（加载时核对哈希与规则）、数据版本号；字段 / 表按端分组、竖排键值表、index、`#` 注释行 | `roost.yaml` 的 `client_export.config`（只要配置时加 `client_export.protocol: false`）；客户端 `roost client sync --config-code-to … --config-data-to …` | 正式（v1.54.0 起）。schema 包以外的具名类型与底层不是标量的具名类型不支持，parser 字段在客户端是字符串，数据版本不做运行时核对；导出的 C# 没在 Unity 里跑过 | [命令参考 §2.2](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#22-配置表导出给客户端client_exportconfig)、KNOWN-LIMITS |
+| TS 客户端 SDK（网页连 game） | 浏览器经 WebSocket 连玩家接入（嵌入 TCP 或独立 Gate）：带连接代号的握手、心跳、超时、自动重连、请求 / 应答、推送、校时；protobuf-es 收发业务 PB；服务端导出 TS 协议（`*_pb.ts`、消息号、错误码） | `client/ts` 的 `@roost/client/gate`、`@roost/client/protobuf`（不发 npm，`npm pack` 或 `file:` 引用）；服务端 `client_export.languages` 加 `ts`（要 protoc 31.1 与 protoc-gen-es 2.17.0，开发机装 node 22+），客户端 `roost client sync --lang ts` | main 上未发版（CHANGELOG `[Unreleased]`）。只在 Chromium 内核的内置浏览器面板冒烟过；自身视图同步、配置表 TS 读取、Lockstep、小游戏传输还没有；后台页面冻结后靠重连 | [client/ts](../../client/ts/README.md)、[客户端手册](../../client/README.md#ts-经-websocket-连玩家接入网页)、KNOWN-LIMITS |
 | C# 客户端 SDK 与 Unity 适配 | 连玩家接入走 TCP 或 WebSocket、请求关联、EntitySync 接收、Lockstep、地形 SDK；Unity 主线程适配（缺省托管路线，可选原生路线） | `client/dotnet/Roost.Client`、`client/unity` | 正式。真实 Unity / Godot / Unreal 全矩阵未验收 | [客户端](../../client/README.md)、[网络体验](NETWORK-EXPERIENCE.md) |
-| C++ 客户端 | C++17 网络核心与 C ABI，覆盖 PB、EntitySync、Lockstep、场景时间域 | `client/cpp` | 正式。只连 TCP：TLS / WebSocket / UDP / KCP 传输未实现；已实跑的平台与未验收的平台见手册 | [native 手册](../../client/cpp/README.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#native-客户端2026-11-01) |
+| C++ 客户端 | C++17 网络核心与 C ABI，覆盖 PB、EntitySync、Lockstep、场景时间域 | `client/cpp` | 正式。只连 TCP：TLS / WebSocket / UDP / KCP 传输未实现；已实跑的平台与未验收的平台见手册 | [native 手册](../../client/cpp/README.md)、KNOWN-LIMITS |
 | 校时、插值与预测 | Gate 校时、客户端有界插值与输入预测、阶段诊断 | 客户端 `NetworkClock` 等，按业务显式启用 | 正式。验证范围见文档 | [网络体验](NETWORK-EXPERIENCE.md) |
-| Robot | 走正式协议的机器人：功能验收、重连重试断言、负载 | 包 `robot`；`roost generate` 产出 `loadtest/protocol/registry_gen.go`；生成工程的 `cmd/robot` | 正式。没有业务 PB 就没有业务 Robot；默认玩法验收用替身鉴权与提交器 | [Robot](ROBOT.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#robot-推广验收的范围2026-11-01) |
+| Robot | 走正式协议的机器人：功能验收、重连重试断言、负载 | 包 `robot`；`roost generate` 产出 `loadtest/protocol/registry_gen.go`；生成工程的 `cmd/robot` | 正式。没有业务 PB 就没有业务 Robot；默认玩法验收用替身鉴权与提交器 | [Robot](ROBOT.md)、KNOWN-LIMITS |
 
 ## 通用玩法包
 
@@ -145,12 +145,12 @@
 | actionflow | 动作与任务的运行契约：动作组、取代、延后变更 | `roost add behavior --entity <Entity>`；包 `gameplay/actionflow` | 正式。由拥有它的实体串行调用，不引入第二个锁域 | [时间 §4C](guide/10-time.md#4c-行为控制behavior取代冲突与冻结) |
 | movement | 实体在地图上的位置与移动 | 包 `gameplay/movement`；手写接线 | 正式 | [时间 §4B](guide/10-time.md#4b-移动与动作心跳驱动) |
 | heartbeat | 按实体的心跳驱动，是移动、行为、周期效果的底层 | `roost add heartbeat --entity <Entity>`；包 `gameplay/heartbeat`；Mod `heartbeat` | 正式。Remote 托管实体只在拥有方跳，共享模式下不允许挂载 | [时间 §4A](guide/10-time.md#4a-实体心跳周期推进) |
-| state | 实体的状态位（定身、缴械、无敌等），按来源计数，可作门控 | `roost add behavior --entity <Entity> --state` 生成 `states.go` 的目录声明；Set / Gate 接线由业务写；包 `gameplay/state` | 正式。不是状态机 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#行为控制d21)、[demo 怪物](../../demo/WALKTHROUGH.md#怪物巡逻定身与状态门控d21) |
+| state | 实体的状态位（定身、缴械、无敌等），按来源计数，可作门控 | `roost add behavior --entity <Entity> --state` 生成 `states.go` 的目录声明；Set / Gate 接线由业务写；包 `gameplay/state` | 正式。不是状态机 | KNOWN-LIMITS、[demo 怪物](../../demo/WALKTHROUGH.md#怪物巡逻定身与状态门控d21) |
 | timedomain | 场景 / 房间级的时间域 | `roost add timedomain --entity <Scene>`；包 `gameplay/timedomain` | 正式 | [时间 §4D](guide/10-time.md#4d-场景时间域变速) |
-| level | 配置驱动的关卡组件：多阶段、事件 / 条件 / 动作、变量作用域 | 包 `gameplay/level`；手写装配（没有 add 命令），可运行消费者见 `scripts/testdata/level` 与 `scripts/test-level-generated.sh` | 正式。有预算上限、没有容量承诺；示例动作是能力替身，不提供完整闯关或永久奖励 | [LevelComponent](LEVEL-COMPONENT.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#通用-levelcomponent-首版边界) |
+| level | 配置驱动的关卡组件：多阶段、事件 / 条件 / 动作、变量作用域 | 包 `gameplay/level`；手写装配（没有 add 命令），可运行消费者见 `scripts/testdata/level` 与 `scripts/test-level-generated.sh` | 正式。有预算上限、没有容量承诺；示例动作是能力替身，不提供完整闯关或永久奖励 | [LevelComponent](LEVEL-COMPONENT.md)、KNOWN-LIMITS |
 | cellworld | 固定网格分区，Cell / Ghost 与 Base Player 分工；共享写授权、故障恢复、死亡结算与稳定出生槽 | 包 `gameplay/cellworld`，`roost module add cellworld` 装配 Runtime；game-demo 配置 `scene.partition.enabled: true` | 正式（固定拓扑）。一个进程一个 Cell、可信内网；没有动态拆格、一进程多 Cell、跨多个 Cell 的原子战斗结算。千人容量的 50ms 指标尚未通过；Linux / 跨机 / Redis HA 未验收 | [包 README](../../gameplay/cellworld/README.md)、[正式模块](../../modules/cellworld/README.md)、[验收报告](../performance/CELLWORLD.md) |
-| terrain | 可编辑地形底座：2.5D 高度场的块坐标、地形包读写、视图与整数定点查询、笔刷、行走判定 | 包 `gameplay/terrain`（纯逻辑，不依赖 Nest / DataEngine）；块实体、编辑事务、同步与建筑在 game-demo | 正式（底座，v1.43.0 起）。不支持洞穴与流体模拟；Unity、跨机与容量验收后置 | [包 README](../../gameplay/terrain/README.md)、[地形进度](../maintenance/TERRAIN-STATUS.md) |
-| physics | 固定步长的原生物理模拟与已提交结果交接 | 包 `gameplay/physics`、`infra/physics/physx`；构建加 `-tags physx` | 正式（可选后端）。模拟器是物理状态的唯一权威，提交失败后停止而不回滚；平台与容量边界见文档 | [Chunk 与物理](CHUNK-PHYSICS.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#ugc-物理闯关) |
+| terrain | 可编辑地形底座：2.5D 高度场的块坐标、地形包读写、视图与整数定点查询、笔刷、行走判定 | 包 `gameplay/terrain`（纯逻辑，不依赖 Nest / DataEngine）；块实体、编辑事务、同步与建筑在 game-demo | 正式（底座，v1.43.0 起）。不支持洞穴与流体模拟；Unity、跨机与容量验收后置 | [包 README](../../gameplay/terrain/README.md)、地形进度 |
+| physics | 固定步长的原生物理模拟与已提交结果交接 | 包 `gameplay/physics`、`infra/physics/physx`；构建加 `-tags physx` | 正式（可选后端）。模拟器是物理状态的唯一权威，提交失败后停止而不回滚；平台与容量边界见文档 | [Chunk 与物理](CHUNK-PHYSICS.md)、KNOWN-LIMITS |
 
 ## 领域服务
 
@@ -164,13 +164,13 @@
 | directory | 全局名字目录：预留 → 提交 → 释放的两阶段占名 | 嵌入能力，不在九个托管服务里：`wiring/directory.NewMod(normalize, reporter)`，`app.Lookup[directory.Directory]` | 正式。同一 owner 重复预留幂等，所以不是互斥锁 | [Service §4](guide/09-services.md#4-关键业务边界) |
 | global | 静态角色 / 区服路由绑定 | `uses: [global]`；包 `service/global` | 正式。global 本身不迁移 Player；单玩家改绑由 account/rehome 流程承担 | [Service §1](guide/09-services.md#1-实际目录归属) |
 | mail | 邮件信封、邮箱、三段式领取；全服 / 单服 / 公会广播邮件按登录拉取合并 | `uses: [mail]`；广播用 `mail.NewLazyBroadcast`，登录端点调 `PullBroadcasts` | 正式。广播缺省拒绝，要配置投递策略；未过期的全局邮件有条数上界 | [Service §1B](guide/09-services.md#1b-mail-全服邮件)、[demo 邮件](../../demo/WALKTHROUGH.md#邮件列表与领附件客户端这一半) |
-| match | 排队、分组、原子成局、取消；按分区分键；弹性人数成局 | `uses: [match]`；包 `service/match` | 正式。已结束记录只保留固定时长；没有存储原生补位；分区容量见 KNOWN-LIMITS | [Service §4](guide/09-services.md#4-关键业务边界)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#框架服务与-game-demo) |
+| match | 排队、分组、原子成局、取消；按分区分键；弹性人数成局 | `uses: [match]`；包 `service/match` | 正式。已结束记录只保留固定时长；没有存储原生补位；分区容量见 KNOWN-LIMITS | [Service §4](guide/09-services.md#4-关键业务边界)、KNOWN-LIMITS |
 | platform | 渠道边缘：凭证换会话、支付回调换恰好一次发货 | `uses: [platform]`；包 `service/platform` | 正式。验签由接入方提供，且必要而不充分；订单是仅插入的持久记录 | [通用服务](../../wiring/SERVICES.md#包) |
 | rank | 榜单提交与分页查询，带幂等 | `uses: [rank]`；包 `service/rank` | 正式 | [通用服务](../../wiring/SERVICES.md#包)、[demo 排行榜](../../demo/WALKTHROUGH.md#排行榜rank-服务与领奖账本同一个准入) |
 | session | 一次运行（副本、试炼）的记录：幂等进入、每 owner 一个活动运行、资源恰好释放一次 | `uses: [session]`；资源释放由业务的 `Releaser` 协作者实现 | 正式。与网络连接、登录令牌、Sync 会话是不同的身份；不模拟场景或战斗 | [Service §1A](guide/09-services.md#1a-session-运行会话)、[demo 副本](../../demo/WALKTHROUGH.md#跨服务game--session-副本) |
-| lobby | 开房间场景的大厅：凭游戏账号 token 建房 / 列房 / 加入 / 离开 / 改状态，Redis 房间目录，选 relay、签房间令牌，记被踢名单、答 relay 的验权 | 托管服务 `framework: lobby`（`roost add lobby`，或 `project new -template lobby`）；包 `service/lobby` | 正式（v1.54.0 起）。直接面向客户端（HTTP），业务服务不能 `uses`；不需要 game 服务 | [LOBBY](LOBBY.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#大厅-lobby-与转发-relay2026-11-17) |
-| relay | 房主的客户端做 host 的转发：只读帧头，游戏 / 房间两种通道，限额，换 host 与快照转存，每条连接向 lobby 验权 | 托管服务 `framework: relay`（`roost add relay`）；包 `service/relay` | 正式（v1.54.0 起）。不解析载荷、不托管玩法逻辑；进程崩溃房间丢失；多进程演练只做过单机，跨机与容量未验 | [RELAY](RELAY.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#大厅-lobby-与转发-relay2026-11-17) |
-| physicsroom | 固定 owner 的瞬态物理房间：创建、加入、输入、帧提交到 Nest | `wiring/physicsroom.NewMod` 或 `NewEntityHostMod`，Game 侧 `NewClientMod`；构建加 `-tags physx` | 正式（可选）。不在九个托管服务里；没有物理跨机接管；容量不是上限结论 | [物理房间](PHYSICS-ROOM-SERVICE.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#ugc-物理闯关) |
+| lobby | 开房间场景的大厅：凭游戏账号 token 建房 / 列房 / 加入 / 离开 / 改状态，Redis 房间目录，选 relay、签房间令牌，记被踢名单、答 relay 的验权 | 托管服务 `framework: lobby`（`roost add lobby`，或 `project new -template lobby`）；包 `service/lobby` | 正式（v1.54.0 起）。直接面向客户端（HTTP），业务服务不能 `uses`；不需要 game 服务 | [LOBBY](LOBBY.md)、KNOWN-LIMITS |
+| relay | 房主的客户端做 host 的转发：只读帧头，游戏 / 房间两种通道，限额，换 host 与快照转存，每条连接向 lobby 验权 | 托管服务 `framework: relay`（`roost add relay`）；包 `service/relay` | 正式（v1.54.0 起）。不解析载荷、不托管玩法逻辑；进程崩溃房间丢失；多进程演练只做过单机，跨机与容量未验 | [RELAY](RELAY.md)、KNOWN-LIMITS |
+| physicsroom | 固定 owner 的瞬态物理房间：创建、加入、输入、帧提交到 Nest | `wiring/physicsroom.NewMod` 或 `NewEntityHostMod`，Game 侧 `NewClientMod`；构建加 `-tags physx` | 正式（可选）。不在九个托管服务里；没有物理跨机接管；容量不是上限结论 | [物理房间](PHYSICS-ROOM-SERVICE.md)、KNOWN-LIMITS |
 
 ## 生成器命令
 
@@ -188,7 +188,7 @@ CLI 入口 `codegen/cmd/roost`。骨架文件归业务、只建一次，之后 `
 | `roost add mod` | 给服务装一个 Wiring Mod，自动补依赖 | `roost add mod <name> -service <svc>` | 正式 | 同上 |
 | `roost add access` | 玩家协议边界 | `roost add access player --service <svc>` | 正式 | 同上 |
 | `roost add transport` | 嵌入 player TCP；在其上开 WebSocket 监听 | `roost add transport tcp`、`roost add transport websocket` | 正式。tcp 要求先有 access player，websocket 要求先有 tcp，且写了 `websocket.addr` 才开 | 同上 |
-| `roost add gate` | 独立 Gate 服务与 game 一侧的接线 | `roost add gate [<名字>]` | 正式（v1.51.0 起）。Gate 参数固定；只认 account 票据 | [Gate §2](GATEWAY.md#2-正式接入方式)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#玩家接入方式2026-11-16) |
+| `roost add gate` | 独立 Gate 服务与 game 一侧的接线 | `roost add gate [<名字>]` | 正式（v1.51.0 起）。Gate 参数固定；只认 account 票据 | [Gate §2](GATEWAY.md#2-正式接入方式)、KNOWN-LIMITS |
 | `roost add lobby` / `relay` | 开房间的托管大厅与转发服务 | `roost add lobby [<名字>]`、`roost add relay [<名字>]`；只开房间的新工程用 `project new -template lobby` | 正式（v1.54.0 起）。没有托管 account 时一并声明 | [LOBBY](LOBBY.md)、[RELAY](RELAY.md) |
 | `roost add protocol` | 协议定义骨架并分配消息号 | `roost add protocol <name> --group <g> --handler <domain>` | 正式 | 同上 |
 | `roost add entity` | Entity 骨架并分配 kind | `roost add entity <name>` | 正式 | 同上 |
@@ -262,7 +262,7 @@ CLI 入口 `codegen/cmd/roost`。骨架文件归业务、只建一次，之后 `
 
 ### 13 类玩法纵切
 
-每类一个脚本：用正式 CLI 生成骨架，拷入 `scripts/testdata/<玩法>/` 的业务夹具，跑场景断言、build、vet、ID 与生成漂移检查。缺省模式离线、用替身提交器；`ROOST_<玩法>_REAL=1` 才验证真实依赖与崩溃恢复。批量入口 `python3 scripts/test-genres-generated.py --out <新目录>`。场景数、证明与不证明什么见 [KNOWN-LIMITS“游戏接入验收”](../maintenance/KNOWN-LIMITS.md#游戏接入验收)；选型与逐步命令见 [roost-genre skill](../agent-skills/roost-genre/SKILL.md#2-玩法选型)。
+每类一个脚本：用正式 CLI 生成骨架，拷入 `scripts/testdata/<玩法>/` 的业务夹具，跑场景断言、build、vet、ID 与生成漂移检查。缺省模式离线、用替身提交器；`ROOST_<玩法>_REAL=1` 才验证真实依赖与崩溃恢复。批量入口 `python3 scripts/test-genres-generated.py --out <新目录>`。场景数、证明与不证明什么见 KNOWN-LIMITS“游戏接入验收”；选型与逐步命令见 [roost-genre skill](../agent-skills/roost-genre/SKILL.md#2-玩法选型)。
 
 | 能力 | 一句话说明 | 怎么接入 | 状态与主要边界 | 文档 |
 | --- | --- | --- | --- | --- |
@@ -294,7 +294,7 @@ CLI 入口 `codegen/cmd/roost`。骨架文件归业务、只建一次，之后 `
 | 聊天 | game 调 chat 发布、推送与读取；demo 用的就是 chat 业务模块，只在登录时加在线名单并发公告 | `roost module add chat`（demo 生成时已装） | 现成模块 | [聊天](../../demo/WALKTHROUGH.md#跨服务game--chat-聊天) |
 | 副本 | session 的一次运行，进入、通关、领奖 | `game/dungeon` | 参考实现（demo） | [副本](../../demo/WALKTHROUGH.md#跨服务game--session-副本) |
 | 送礼 saga | 扣 → 送，失败补偿；原生步骤带准入 | `saga/gift_item/` | 参考实现（demo） | [送礼 saga](../../demo/WALKTHROUGH.md#跨域事务送礼-sagadebit--deliver失败补偿) |
-| 公会 = alliance 服务 | 独立进程独占联盟实体，写走路由 RPC 或 saga，game 读 Mirror | `internal/rpc/alliance/`、`internal/service/alliance/`、`game/modules/alliance/` | alliance 模块；demo 只留规则与 PlayerOwners 启动适配，边界见 KNOWN-LIMITS“Remote” | [公会](../../demo/WALKTHROUGH.md#跨服务公会--alliance-服务写走-rpc-或-saga读走-mirror)、[联盟服务方案](../maintenance/FEATURE-2026-11-04-alliance-service.md) |
+| 公会 = alliance 服务 | 独立进程独占联盟实体，写走路由 RPC 或 saga，game 读 Mirror | `internal/rpc/alliance/`、`internal/service/alliance/`、`game/modules/alliance/` | alliance 模块；demo 只留规则与 PlayerOwners 启动适配，边界见 KNOWN-LIMITS“Remote” | [公会](../../demo/WALKTHROUGH.md#跨服务公会--alliance-服务写走-rpc-或-saga读走-mirror)、联盟服务方案 |
 | 地图 Scene | Scene 是一个实体，子系统各自带锁 | `game/scene`、`internal/service/game/scene.go` | 参考实现（demo） | [地图](../../demo/WALKTHROUGH.md#地图scene-是一个实体它的-system-各自带锁) |
 | 移动 | 客户端发目标，服务端在实体心跳里走 | `game/actor` | 参考实现（demo） | [移动](../../demo/WALKTHROUGH.md#移动客户端发目标服务端在实体自己的心跳里走d20) |
 | 怪物 | 巡逻、定身与状态门控 | Monster 实体 + 行为组件 | 参考实现（demo） | [怪物](../../demo/WALKTHROUGH.md#怪物巡逻定身与状态门控d21) |
@@ -313,7 +313,7 @@ CLI 入口 `codegen/cmd/roost`。骨架文件归业务、只建一次，之后 `
 | 机器人压测 | 走真实凭据的机器人，同时是回归测试 | `cmd/loadtest`、`make loadtest` | 参考实现（demo） | [压测](../../demo/WALKTHROUGH.md#机器人压测--回归测试) |
 | 实体锁档与跨实体事务 | 锁档怎样定、多实体事务怎样写 | 实体 marker 的 category | 参考实现（demo） | [锁档](../../demo/WALKTHROUGH.md#实体锁档与跨实体事务) |
 | schema 迁移与 sid 搬机 | 离线迁移示例与搬机检查工具 | `cmd/schemamigrate`、`cmd/sidmove` | 参考实现（demo） | [持久 schema](../../demo/WALKTHROUGH.md#持久-schema)、[搬 sid](../../demo/WALKTHROUGH.md#把一个-sid-搬到另一台机器) |
-| 可编辑地形与建筑 | 地形包、玩家笔刷编辑与同步、高度场上的行走与寻路、水位、建筑是普通同步实体 | `game/terrainmap/`、`game/entities/terrain_chunk/`、`game/entities/building/`、`cmd/terrainpack`（缺省关闭） | 参考实现（demo）。编辑与建筑的 WAL 崩溃恢复已验；Unity、跨机与容量验收后置 | [可编辑地形](../../demo/README.md#可编辑地形p1)、[水与建筑](../../demo/README.md#水与建筑p4)、[地形进度](../maintenance/TERRAIN-STATUS.md) |
+| 可编辑地形与建筑 | 地形包、玩家笔刷编辑与同步、高度场上的行走与寻路、水位、建筑是普通同步实体 | `game/terrainmap/`、`game/entities/terrain_chunk/`、`game/entities/building/`、`cmd/terrainpack`（缺省关闭） | 参考实现（demo）。编辑与建筑的 WAL 崩溃恢复已验；Unity、跨机与容量验收后置 | [可编辑地形](../../demo/README.md#可编辑地形p1)、[水与建筑](../../demo/README.md#水与建筑p4)、地形进度 |
 | 分区场景 | cellworld 接进场景，多进程分格 | 配置 `scene.partition`（缺省关闭）；演练 `scripts/test-seamless-demo.sh` | 固定拓扑，容量见验收报告 | [分区场景](../../demo/README.md#分区场景cellworld) |
 
 ## 明确没有 / 不适合的
@@ -322,27 +322,27 @@ CLI 入口 `codegen/cmd/roost`。骨架文件归业务、只建一次，之后 `
 
 | 需求或类型 | 结论 | 是哪条限制 | 出处 |
 | --- | --- | --- | --- |
-| 把其余玩法夹具与 game-demo 拆成模块 | 大部分已实现 | 13 类玩法夹具已是“装模块 + 只写模块没覆盖的部分”（各脚本的 `genre_modules`）；game-demo 已部分使用模块，CellWorld 的业务适配一部分在模块、其余留在 demo（维护者 2026-11-18 定）；现行模块与联动以模块目录为准 | [业务模块方案](../maintenance/FEATURE-2026-11-10-business-modules.md) |
-| 业务模块的卸载 | 不做 | 分配过的号与存储键不回收；要去掉一个模块时按 `roost.yaml` 的 `modules.<name>` 归属清单手工删 | [业务模块方案“决定一览”](../maintenance/FEATURE-2026-11-10-business-modules.md#决定一览) |
+| 把其余玩法夹具与 game-demo 拆成模块 | 大部分已实现 | 13 类玩法夹具已是“装模块 + 只写模块没覆盖的部分”（各脚本的 `genre_modules`）；game-demo 已部分使用模块，CellWorld 的业务适配一部分在模块、其余留在 demo（维护者 2026-11-18 定）；现行模块与联动以模块目录为准 | 业务模块方案 |
+| 业务模块的卸载 | 不做 | 分配过的号与存储键不回收；要去掉一个模块时按 `roost.yaml` 的 `modules.<name>` 归属清单手工删 | 业务模块方案“决定一览” |
 | FPS / 动作射击 | 不建议 | 心跳档位最短 50ms；没有延迟补偿与命中回溯，没有通用客户端预测；玩家接入只有 TCP / WebSocket（可靠有序流） | [skill §6](../agent-skills/roost-genre/SKILL.md#6-不适合--暂缓的类型) |
-| 无缝开放世界（多进程分区） | 固定分区可做，容量未达标 | cellworld 是固定网格、一个进程一个 Cell；没有动态拆格、一进程多 Cell、跨多个 Cell 的原子战斗结算；千人 / 50ms 未通过 | [skill §6](../agent-skills/roost-genre/SKILL.md#6-不适合--暂缓的类型)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#cellworld-固定分区v1470) |
+| 无缝开放世界（多进程分区） | 固定分区可做，容量未达标 | cellworld 是固定网格、一个进程一个 Cell；没有动态拆格、一进程多 Cell、跨多个 Cell 的原子战斗结算；千人 / 50ms 未通过 | [skill §6](../agent-skills/roost-genre/SKILL.md#6-不适合--暂缓的类型)、KNOWN-LIMITS |
 | 状态同步的 MOBA / RTS | 暂缓 | 阵营或单位视野挂接几十个，必须用异步应用并自行压测；没有纵切与容量数据 | [skill §6](../agent-skills/roost-genre/SKILL.md#6-不适合--暂缓的类型)、[Sync 视野](guide/04-sync.md#谁看见谁视野viewd19) |
-| 单个玩家换服（改绑 sid） | 已实现，断线重连，不是无缝迁移 | 模块 `rehome` 加 account 的换服接口与 DataEngine 的交出实体；macOS 单机真实进程演练通过，独立 Gate、Linux、跨机没验；两个服必须把同一逻辑库映射到同一个 Mongo 与前缀（搬档的前提）；game-demo 拦住了对战座位与匹配中的玩家，旧锁步匹配票据与副本 run 不拦，地形与建筑留在原服 | [换服方案](../maintenance/FEATURE-2026-11-11-player-rehome.md)、[PLAYER-MIGRATION §7](PLAYER-MIGRATION.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#单个玩家换服rehome既定设计) |
+| 单个玩家换服（改绑 sid） | 已实现，断线重连，不是无缝迁移 | 模块 `rehome` 加 account 的换服接口与 DataEngine 的交出实体；macOS 单机真实进程演练通过，独立 Gate、Linux、跨机没验；两个服必须把同一逻辑库映射到同一个 Mongo 与前缀（搬档的前提）；game-demo 拦住了对战座位与匹配中的玩家，旧锁步匹配票据与副本 run 不拦，地形与建筑留在原服 | 换服方案、[PLAYER-MIGRATION §7](PLAYER-MIGRATION.md)、KNOWN-LIMITS |
 | 玩家接入的 UDP / KCP / QUIC 监听 | 没有 | 只生成装配函数；监听、握手鉴权、Session 绑定宿主自写 | [项目生成器 §16](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md#16-帧同步-transport-预设)、[Gate §4](GATEWAY.md#4-synclockstep-与广播) |
 | 高于 20Hz 的实体心跳、固定步长逻辑帧 | 没有 | 心跳只有 50ms～60s 十档，不追帧 | [时间 §4A](guide/10-time.md#4a-实体心跳周期推进)、[派对房间 §8](PARTY-ROOM-INTEGRATION.md#8-框架没有什么) |
-| 离线实体定时器准点 | 没有 | 未加载的实体到期不唤醒，加载后补触发一次；必须准点的由业务发消息 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#按实体的持久定时器d11) |
-| Remote 托管或 noPersist 实体的持久定时器 | 没有 | `roost add timer` 拒绝 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#按实体的持久定时器d11)、[DESIGN-TODO](../maintenance/DESIGN-TODO.md#未排期候选) |
-| DAO 自动 schema 迁移、在线双读、迁移骨架命令 | 没有 | 运行时只认当前 schema；离线迁移按手册 | [schema 变更手册](SCHEMA-MIGRATION.md)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#平台与外部验证) |
-| SyncBus 可靠投递与框架级对账 | 没有 | 定位是可丢广播；最终一致由业务自建对账 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#广播与-aoi) |
+| 离线实体定时器准点 | 没有 | 未加载的实体到期不唤醒，加载后补触发一次；必须准点的由业务发消息 | KNOWN-LIMITS |
+| Remote 托管或 noPersist 实体的持久定时器 | 没有 | `roost add timer` 拒绝 | KNOWN-LIMITS、DESIGN-TODO |
+| DAO 自动 schema 迁移、在线双读、迁移骨架命令 | 没有 | 运行时只认当前 schema；离线迁移按手册 | [schema 变更手册](SCHEMA-MIGRATION.md)、KNOWN-LIMITS |
+| SyncBus 可靠投递与框架级对账 | 没有 | 定位是可丢广播；最终一致由业务自建对账 | KNOWN-LIMITS |
 | 跨服瞬时原子交易 | 不支持 | Saga 是持久步骤状态机加补偿，不是跨服务 ACID | [Saga §1](guide/06-saga.md#1-模型) |
-| 按观察者过滤可见性（隐身、相位、阵营保密） | 没有 | 按需求触发的候选，未实施 | [DESIGN-TODO](../maintenance/DESIGN-TODO.md#按需求触发的功能) |
-| 无观察者暂停 AI | 只有设计 | 设计稿保留，未实施 | [AI 方案](../maintenance/FEATURE-2026-10-22-ai-idle-without-observers.md) |
-| 匹配的存储原生补位、房间跨机接管 | 没有 | 补位只有业务层写法；房间没有跨机接管 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#框架服务与-game-demo)、[派对房间 §8](PARTY-ROOM-INTEGRATION.md#8-框架没有什么) |
-| 运行期直接改 Mongo 权威文档、框架级改档与整档恢复 | 不支持 | 加载着的实体以内存为权威；在线改档写业务 GM handler，整档恢复走离线流程 | [DataEngine §3](guide/03-dataengine.md#3-投影与幂等)、[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#运行期改档与单实体运维d16) |
+| 按观察者过滤可见性（隐身、相位、阵营保密） | 没有 | 按需求触发的候选，未实施 | DESIGN-TODO |
+| 无观察者暂停 AI | 只有设计 | 设计稿保留，未实施 | AI 方案 |
+| 匹配的存储原生补位、房间跨机接管 | 没有 | 补位只有业务层写法；房间没有跨机接管 | KNOWN-LIMITS、[派对房间 §8](PARTY-ROOM-INTEGRATION.md#8-框架没有什么) |
+| 运行期直接改 Mongo 权威文档、框架级改档与整档恢复 | 不支持 | 加载着的实体以内存为权威；在线改档写业务 GM handler，整档恢复走离线流程 | [DataEngine §3](guide/03-dataengine.md#3-投影与幂等)、KNOWN-LIMITS |
 | 名字的敏感词过滤、改名收费与次数限制 | 需手写业务 | 模块 naming 只做长度与字符检查、全服唯一的两阶段占名与改名状态机；敏感词、收费、限次属于工程 | [naming 模块](../../modules/naming/README.md) |
-| 物理：网格烘焙、运行期刚体增删、公开碰撞事件、物理跨机接管 | 没有 | UGC 物理只有有限基础几何与轨迹描述 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#ugc-物理闯关) |
-| 跨机 HA、断电、真实 Unity / Godot / Unreal 全矩阵 | 未验收 | 本机集群与 loopback 不证明这些 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#平台与外部验证)、[外部验证](../maintenance/EXTERNAL-VERIFICATION.md) |
-| Windows 服务端 | 不保证 | 非框架保证平台，只保证编译与 CLI 兼容 | [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#平台与外部验证) |
+| 物理：网格烘焙、运行期刚体增删、公开碰撞事件、物理跨机接管 | 没有 | UGC 物理只有有限基础几何与轨迹描述 | KNOWN-LIMITS |
+| 跨机 HA、断电、真实 Unity / Godot / Unreal 全矩阵 | 未验收 | 本机集群与 loopback 不证明这些 | KNOWN-LIMITS、外部验证 |
+| Windows 服务端 | 不保证 | 非框架保证平台，只保证编译与 CLI 兼容 | KNOWN-LIMITS |
 
 ## 需求条目 → 能力
 
@@ -369,7 +369,7 @@ CLI 入口 `codegen/cmd/roost`。骨架文件归业务、只建一次，之后 `
 | 附近的人、视野 | Interest 视野 + AOI + 同步视图与 LOD | game-demo“兴趣”“同步视图” |
 | 帧同步对战 | Lockstep | MOBA 夹具；game-demo“lockstep 战斗” |
 | 回合制对战 | 房间实体 + 多实体事务 + 持久回合定时器 | 回合 PvP 夹具；卡牌 RPG 夹具的回合定时器 |
-| 断线重连 | 自身视图重连全量、组同步保留成员关系、Lockstep 追帧或快照恢复；座位与连接代际接管需手写业务 | 派对房间、自走棋、回合 PvP 夹具；[KNOWN-LIMITS“同一 SessionID 的重连”](../maintenance/KNOWN-LIMITS.md#同一-sessionid-的重连) |
+| 断线重连 | 自身视图重连全量、组同步保留成员关系、Lockstep 追帧或快照恢复；座位与连接代际接管需手写业务 | 派对房间、自走棋、回合 PvP 夹具；KNOWN-LIMITS“同一 SessionID 的重连” |
 | 排行榜 | 现成模块 leaderboard（`roost module add leaderboard`）：总分榜前 N 名与自己的名次；多个榜、赛季奖励照 rank 服务手写 | 模块 leaderboard；game-demo“排行榜” |
 | 邮件列表、领附件 | 现成模块 mailbox（`roost module add mailbox`，连同 wallet）：列表与领取；金币附件内置，道具附件装了 bag 就有，别的奖励种类登记进去 | 模块 mailbox；game-demo“邮件” |
 | 全服邮件、补偿邮件 | mail 服务的广播邮件；GM 命令发单人补偿 | game-demo“邮件”“GM 运维面” |

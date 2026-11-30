@@ -1,6 +1,6 @@
 # cellworld v1 原型测量（2026-11-03）
 
-原型量级数据，不是容量保证。设计与解读见 [无缝大世界方案 §6](../../../maintenance/FEATURE-2026-11-03-seamless-world.md#6-v1-实测结果与已知缺口2026-11-03)。
+原型量级数据，不是容量保证。设计与解读见 无缝大世界方案 §6。
 
 - 分支 `feat/seamless-world-prototype`，代码基线 3b2d862f（测量代码随后提交）；Go 1.27.3 darwin/arm64，Apple M5 10 核，macOS；机器有常驻后台负载（两轮开始时 load average 5.1 / 9.0），swap 已用约 3.4G。
 - 拓扑：单机，1 个 nats-server 2.14.5（core NATS，无 JetStream）、4 个 Cell 子进程（2×2 网格，每格 500m×500m，G=30m，H=2m，视野 25m，20Hz）、父进程 1 个 Base 带 40 个玩家（5 m/s 随机游走，每 2s 换向）。

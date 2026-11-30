@@ -12,8 +12,7 @@
 // reservation's deadline and the enemy's side of a war are the RPC service's,
 // after the write answered (plan §2.5B).
 //
-// The alliance plan (docs/maintenance/FEATURE-2026-11-04-alliance-service.md
-// in roost-core): this service is the game's alliance. Game processes write
+// This service is the game's alliance. Game processes write
 // alliances only through its RPC (directly, or as a alliance saga's step) and read
 // them through Remote mirrors; they have no Remote write runtime.
 package alliance

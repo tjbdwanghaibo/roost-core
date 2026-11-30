@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/hoptrace"
 )
 
-// 按实体分片的并行投影（设计：docs/maintenance/FEATURE-2026-10-27-projector-entity-parallel.md）。
+// 按实体分片的并行投影。
 //
 // 一轮回放读到的记录按冲突键分成互不相干的连通分量；分量数 ≥ 2 时分给至多 ProjectionWorkers 条通道并发投影，
 // 每条通道内按 WAL 顺序合批。同一分量只在一条通道里，所以写同一文档（及共享回执、协调文档、effect 顺序类）

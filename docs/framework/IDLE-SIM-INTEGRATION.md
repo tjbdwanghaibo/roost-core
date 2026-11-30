@@ -190,7 +190,7 @@ func resolveUnknown(ctx context.Context, client nest.Client, playerEntityID int6
 | 被拒命令的公共检查（`refuse`） | 存档与定时器不变 | 另加：wallet 余额、bag 宝石、checkin 次数都不变 |
 | `TestIdleSimRealCrashRecovery` | WAL 6 条未投影；最终金币 129、`State.Gems == 8` | 7 条（多一次 enter 建档）；最终 `Wallet.Coins == 134`（checkin 第 1 天 10 代替 5）、`Bag().Count(1101) == 8`、checkin `Total == 1` |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 1B 证据](../maintenance/evidence/r9-1b-20261117/README.md)。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 1B 证据。
 
 ### 4. 时间为什么这样结算
 
@@ -279,4 +279,4 @@ ROOST_IDLE_SIM_REAL=1 bash scripts/test-idle-sim-generated.sh
 
 尚未实施或验收：工序依赖 / 运输 / 雇员、自动循环生产、经营活动日历、配置迁移、真实客户端 / 鉴权 / 支付 / 广告、跨服市场、容量与长稳（均不因此算框架缺陷）。
 
-本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要，不为每一轮另建报告。
+本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要，不为每一轮另建报告。

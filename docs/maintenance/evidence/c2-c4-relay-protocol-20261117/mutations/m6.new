@@ -1,2 +1,0 @@
-	default:
-		method = c.opts.Compressor

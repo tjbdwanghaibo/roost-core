@@ -40,7 +40,7 @@
 | 背包、装备与属性 | Player 组件、嵌套 DAO、Nest rollback | [EquipItem](../../modules/equipment/files/game/handler/equipment_equip.go.tmpl)：背包扣新装备、换装、归还旧装备、刷新属性同事务 | 格数、绑定、强化与数值；派生属性不能成为另一份权威 |
 | 技能与配置 | `gameplay/skill`、configdata、不可变 Program | [技能指南](guide/08-skill.md)、[配置指南](guide/07-config.md)；Parse → Compile → Host → Runtime | Host 的权威副作用、配置版本、跨 tick 状态与恢复；Skill Runtime 不自动进入 Nest undo |
 | 匹配、聊天与战斗房间 | match / chat / session、Lockstep | game-demo 正式机器人执行聊天、组队匹配、房间战斗和状态同步（`cmd/loadtest`） | MMORPG 世界状态同步不必采用 Lockstep；按具体玩法选择 |
-| 公会与跨服读取 | 实体服务（Remote 托管 `service=`、路由 RPC）、Mirror、Saga | demo 的 alliance 服务与 game 侧公会（[WALKTHROUGH](../../demo/WALKTHROUGH.md#跨服务公会--alliance-服务写走-rpc-或-saga读走-mirror)）；[Remote 指南](guide/05-remote-mirror.md)；真实进程端到端 `scripts/test-alliance-e2e.sh`（私有依赖，手动跑，见 [联盟服务方案 §7 阶段 5](../maintenance/FEATURE-2026-11-04-alliance-service.md#7-实施记录)） | 公会权限、命名、成员与跨服观察政策；Mirror 是快照，不授予写权 |
+| 公会与跨服读取 | 实体服务（Remote 托管 `service=`、路由 RPC）、Mirror、Saga | demo 的 alliance 服务与 game 侧公会（[WALKTHROUGH](../../demo/WALKTHROUGH.md#跨服务公会--alliance-服务写走-rpc-或-saga读走-mirror)）；[Remote 指南](guide/05-remote-mirror.md)；真实进程端到端 `scripts/test-alliance-e2e.sh`（私有依赖，手动跑，见 联盟服务方案 §7 阶段 5） | 公会权限、命名、成员与跨服观察政策；Mirror 是快照，不授予写权 |
 | 跨 sid 赠礼与补偿 | Saga 原生步骤、事务性 effect、邮件 | `roost module add gift`；[gift 模块](../../modules/gift/README.md)；§13 的双 sid 脚本 | 收件人路由、补偿、人工收口与重试期限；Saga 不是跨服瞬时原子交易 |
 | 邮件、支付、活动与排行 | mail / platform / activity / rank、持久业务账本 | demo 真实端点与 `scripts/test-demo-generated.sh` | 订单与领奖身份、赛季、补发政策；服务的有限去重环不替代长期资产账本 |
 | 重启、搬服和观测 | 文件 WAL、Mongo、readiness、排空、schema、静态 sid 单实例 | [搬服](PLAYER-MIGRATION.md)、[schema](SCHEMA-MIGRATION.md)、[观测](OBSERVABILITY.md) | 部署容量、恢复目标、监控接收与运维；不删除 WAL 绕过恢复错误 |
@@ -122,7 +122,7 @@ func confirmTrade(ctx context.Context, client nest.Client, tradeID, sellerID, bu
 
 #### 4.5 装了哪些模块、哪些留手写（R9，2026-11-17）
 
-按[玩法模块化方案](../maintenance/PLAN-2026-11-17-r9-genre-modules.md) 3.11 与维护者 Q5 A，本轮只换玩家经济，世界玩法留手写：
+按玩法模块化方案 3.11 与维护者 Q5 A，本轮只换玩家经济，世界玩法留手写：
 
 | 夹具里的块 | 现在 | 说明 |
 | --- | --- | --- |
@@ -146,7 +146,7 @@ func confirmTrade(ctx context.Context, client nest.Client, tradeID, sellerID, bu
 | `CombatCooldownReplayLootAndQuest`、`RobotBusiness` | `Player.QuestKills == 1`；拾取后 `Items == 4`、领奖后 `Gold == 55`（重放不变） | task 永久任务 201 的进度 == 1；bag 的 3001 == 4；wallet == 55；另加“领奖事实已记（`Claimed[201]`）”；未击杀时领奖被拒是 task 的 `task_incomplete` |
 | `TestMMORPGRealPersistenceAcrossProcesses`、`TestMMORPGRealCrashRecovery` | 种子直接写 `Gold` / `Items`；视图读 DAO 字段 | 种子经 `Wallet().Add` / `Bag().Add`；视图读模块状态；DAO 持久字节里含 wallet / bag / task 状态，崩溃屏障与三进程逐字节比对不变；未投影 WAL 仍 16 条；写入子进程另断言领奖事实已记 |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 2B 证据](../maintenance/evidence/r9-2b-20261117/README.md)。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 2B 证据。
 
 ### 5. 地图切换与断线重连怎样接
 
@@ -184,7 +184,7 @@ sid A 的玩家 → 本地 Nest 扣物品 / 记意图 → Saga / outbox
               → 失败时补偿原玩家；结果未知先查询 / 恢复，不盲目再扣
 ```
 
-生成器入口：`roost add saga <name> -service <service> -steps <s1,s2,...> [-native <step,...> -entity <Entity> -component <Component>]` 与 `roost add effect <topic> -consumer <service>`，细节见 `roost help saga`、`roost help effect` 与 [Saga 指南](guide/06-saga.md)。步骤只执行本步骤声明的实体事务，持锁期间不同步访问另一个服务；原生步骤按 sid 分片时加 `WithAdmit` 准入（命令只在拥有该实体的进程执行，见 demo 赠礼 saga）。正式实现的容量见 [KNOWN-LIMITS“Saga”](../maintenance/KNOWN-LIMITS.md#saga)与[最新实测](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/SAGA-CHECKPOINT-20261018.md)（优化过程见 [SAGA-OPT](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/SAGA-OPT-20261018.md)）。
+生成器入口：`roost add saga <name> -service <service> -steps <s1,s2,...> [-native <step,...> -entity <Entity> -component <Component>]` 与 `roost add effect <topic> -consumer <service>`，细节见 `roost help saga`、`roost help effect` 与 [Saga 指南](guide/06-saga.md)。步骤只执行本步骤声明的实体事务，持锁期间不同步访问另一个服务；原生步骤按 sid 分片时加 `WithAdmit` 准入（命令只在拥有该实体的进程执行，见 demo 赠礼 saga）。正式实现的容量见 KNOWN-LIMITS“Saga”与[最新实测](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/SAGA-CHECKPOINT-20261018.md)（优化过程见 [SAGA-OPT](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/SAGA-OPT-20261018.md)）。
 
 Remote / Mirror 用于公会等跨服实体：读镜像不代表拥有写权，写走正式 owner / lease / fence 路径。game-demo 把公会放进独立的 alliance 服务：game 只装只读 Mirror，只改公会的操作（入会、退会）是一次路由 RPC，同时改玩家背包的操作（建盟扣费、捐献、领奖）是 Saga——Player 一侧原生步骤，公会一侧 Mongo 步骤调 RPC、请求号取命令的 `IdempotencyKey`。
 
@@ -210,7 +210,7 @@ SLG 的[跨服联盟活动链路](SLG-INTEGRATION.md#7-跨服联盟活动权限�
 | 提交成功等于 Mongo 已落库 | 缺省 async 的边界是写进 WAL 文件（fsync 由组提交稍后完成），strict 才等 fsync，两者都不等 Mongo；需要 Mongo 可见时用 DataEngine 的 Flush / 投影等待契约 |
 | 连接关闭或 ctx 超时就等于请求撤销 | 已准入的事务可能仍完成；先识别结果未知，再按业务身份查询或恢复 |
 | Skill Runtime 放进组件就自动回滚 | Host 副作用与 Runtime 状态需要业务设计一致的持久边界；本例 DAO 战斗没有接持久技能 Host |
-| 多个 map server 分区就能做无缝大世界 | 当前已有固定 Cell 分区、Ghost 与角色跨格/交互（Player 留在 Base），业务适配见 game-demo/cellworld；动态拆格、任意跨 Cell 原子战斗与目标千人/50ms 容量未通过。本 MMORPG 纵切仍是同进程地图，不自动装入 CellWorld，思路与方案见[无缝大世界方案](../maintenance/FEATURE-2026-11-03-seamless-world.md) |
+| 多个 map server 分区就能做无缝大世界 | 当前已有固定 Cell 分区、Ghost 与角色跨格/交互（Player 留在 Base），业务适配见 game-demo/cellworld；动态拆格、任意跨 Cell 原子战斗与目标千人/50ms 容量未通过。本 MMORPG 纵切仍是同进程地图，不自动装入 CellWorld，思路与方案见无缝大世界方案 |
 | 框架有 Lockstep，所以 MMO 必须帧同步 | 开放世界可做服务器权威状态同步；竞技副本可单独选 Lockstep |
 | 真实 TCP 场景通过就说明容量合格 | 功能与容量分开；玩家密度、带宽、分位时延、跨机故障和长稳需要目标负载证据 |
 
@@ -231,7 +231,7 @@ SLG 手册的[通用接入原则](SLG-INTEGRATION.md#9-通用接入原则)（定
 | `scripts/test-mmorpg-scenes.sh` 与 demo 场景回归 | 无外部依赖 | §12 |
 | `scripts/test-mmorpg-cross-sid.sh` | 已启动的双 sid game-demo 与隔离 Mongo / NATS / Redis / etcd | §13 |
 
-`scripts/test-mmorpg-generated.sh` 的缺省模式与 `scripts/test-mmorpg-scenes.sh` 由 `scripts/pretag.sh` 每次发版跑（根包 `TestGeneratedScriptsAreInPretag` 防止漏掉，手册点名的脚本也在它的检查范围内），前者并把真实依赖用例复制进工程只编译（`go vet`）；前者的真实依赖模式与 `scripts/test-mmorpg-cross-sid.sh` 不挂在 `dataengine-env.sh test`、不在门禁里，改相关生成器或 demo 场景接入时手动跑；本部分是 MMORPG 验收范围的完整说明，[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要。
+`scripts/test-mmorpg-generated.sh` 的缺省模式与 `scripts/test-mmorpg-scenes.sh` 由 `scripts/pretag.sh` 每次发版跑（根包 `TestGeneratedScriptsAreInPretag` 防止漏掉，手册点名的脚本也在它的检查范围内），前者并把真实依赖用例复制进工程只编译（`go vet`）；前者的真实依赖模式与 `scripts/test-mmorpg-cross-sid.sh` 不挂在 `dataengine-env.sh test`、不在门禁里，改相关生成器或 demo 场景接入时手动跑；本部分是 MMORPG 验收范围的完整说明，KNOWN-LIMITS 的游戏接入验收表只列一行摘要。
 
 ### 10. 业务纵切
 

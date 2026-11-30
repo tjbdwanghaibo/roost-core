@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// 别名合服（DESIGN-TODO D15，设计 docs/maintenance/FEATURE-2026-10-20-server-merge-alias.md）。
+// 别名合服。
 //
 // 把服 A 并入服 B：角色身份（PlayerID、Role.ServerID、slot、名字）一律不变，account 在 A 的服务器记录上
 // 写 MergedInto = B，此后 A 的角色由 B 的 game 进程承载。“承载服”只在本文件的 servingServer 一处解析，

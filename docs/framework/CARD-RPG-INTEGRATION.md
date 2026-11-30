@@ -185,7 +185,7 @@ func playAndClaim(ctx context.Context, client nest.Client, playerEntityID, runID
 | 全部 Nest 场景 | 建档 `Sync_CardInit(key)` 写 `Profile` 与资产 | enter 的 `Sync_EnterInit`；初始卡组与资产由 `OnCardEnterFirst` 写，战斗密钥用 `crypto/rand` |
 | `TestCardRPGRealCrashRecovery` | 屏障记 `Profile` 的 Gems / Gold / Dust / Energy；重启后新价格 `Rules` 重放 `seq=1` 得 `Version == "cards-v1"` | 屏障记模块状态（bag 钻石 / 尘、wallet、stamina 存值）与抽卡回执；重启后卡池热更涨价到 99，重放 `draw-1` 等于屏障里的回执、金币不变；领奖后金币 +8、尘 +1、gacha 回执仍 1 条；未投影 WAL 仍 7 条 |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 1C 证据](../maintenance/evidence/r9-1c-20261117/README.md)。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 1C 证据。
 
 ### 4. 配置为什么要按值捕获
 
@@ -304,4 +304,4 @@ ROOST_CARD_RPG_REAL=1 bash scripts/test-card-rpg-generated.sh
 
 尚未实施或验收：一模板一张卡之外的正式卡牌实例、卡池 / 概率发布、经济、英雄与技能内容、完整 Skill Host（本例只用纯 `combat.ResolveDamage`，Skill Runtime 不在 DAO 回滚域）、充值 / 邮件 / 活动 / 排行的卡牌接线、PvP / 跨服、客户端协议与公网认证、容量与长稳（均不因此算框架缺陷）。
 
-本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要，不为每一轮另建报告。
+本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要，不为每一轮另建报告。

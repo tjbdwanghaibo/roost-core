@@ -2,7 +2,7 @@
 
 这里是 `roost module add` 安装的业务模块源码。模块是一个现成的业务单元：状态结构体、组件、Nest handler、协议、错误码和场景测试。安装时把源码写进工程，之后归工程所有，`project sync` / `upgrade` 不改写。
 
-它不是生成器输出。生成器（`roost generate`、`roost add`）只产出框架骨架；模块是业务代码，只是提前写好、验收过。设计与取舍见[业务模块与配方方案](../docs/maintenance/FEATURE-2026-11-10-business-modules.md)。
+它不是生成器输出。生成器（`roost generate`、`roost add`）只产出框架骨架；模块是业务代码，只是提前写好、验收过。设计与取舍见业务模块与配方方案。
 
 普通商店购买、任务领奖在一笔 Player Nest 事务里完成，不使用 Saga；充值到账用 purchase 的订单与补发游标。只有多个独立提交方必须协调与补偿的复杂交易才用 Saga，本地多实体事务能覆盖的也不引入 Saga。
 
@@ -107,7 +107,7 @@
 | notice + gm | 运维命令统一登记、操作者 / 备注校验与执行前后审计 | 4 |
 | terrain + monster | 关图清本图怪物；失败保留资源与事实供重试 | 2 |
 
-42 个模块、47 条带验证的联动（2026-11-12 那一轮的数；之后另加了模块，2026-11-17 加了 account_auth 与 portal + login 联动，以 `roost module list` 为准）；场景数与验收见[本轮修复记录](../docs/maintenance/evidence/module-fixes-20261112/README.md)。Scene / Terrain 控制器的启动时序已修复，并通过单机真实依赖与 TCP 接入验收。
+42 个模块、47 条带验证的联动（2026-11-12 那一轮的数；之后另加了模块，2026-11-17 加了 account_auth 与 portal + login 联动，以 `roost module list` 为准）；场景数与验收见本轮修复记录。Scene / Terrain 控制器的启动时序已修复，并通过单机真实依赖与 TCP 接入验收。
 
 以 `roost module list` 的输出为准。一个新工程装 `enter` 加需要的业务模块，就有了登录后的第一条请求、客户端可见的状态和业务本身。再装 `login portal`（连带 `account_auth`），客户端就能从渠道身份经 HTTP 登录、拿区服清单与推荐、换进服票据，握手后由游戏服告知要不要先新建，新建（带角色名）之后进入游戏；入口在托管 account 的进程上监听。不带 game 的开房间工程（`-template lobby`）只装 `portal`（连带 `account_auth`）：客户端经 `/portal/login` 带 `game` 拿游戏账号 token 去大厅。
 
@@ -361,7 +361,7 @@ verify:
 - **持久级别**（维护者 2026-11-18）：模块里不用 `durability=strict`。写 handler 用缺省 async——标记只写 `//roost:nest rollback=undo`（或裸 `//roost:nest`），不写 durability；只读 handler 写 `durability=memory`；回复后马上对外部系统做确认的写用 `durability=pipelined`（等 fsync 才回复、实体锁在入队后先放；purchase 的 `PurchaseGrant`、mailbox 的 `handlerMailboxClaimReward`），saga 步骤以及 saga 步骤直接调到、结论要先持久再交给协调器的写也用 pipelined（alliance：原生步骤 `AllianceDebit` / `AllianceCredit`，联盟服务一侧的建盟、捐赠、守卫预约、领奖与撤销领奖）。工程写了非空的 `nest.pipelined.allowlist` 时要把这些 handler 列进去（生成配置是 `[]` = 全部允许；框架只自动补 saga 原生步骤）。`strict` 仍是框架能力，工程自己的 handler 可以显式选择。async 的含义（[Nest §4](../docs/framework/guide/02-nest-entity.md#4-提交与回复)）：回复时这笔事务已整条写进本进程的 WAL 文件（在操作系统页缓存里），还没 fsync，组提交在 `dataengine.wal.group_commit_interval`（不写取 10ms）内刷盘。代价与兜底：
   - 进程崩溃（kill -9、panic、OOM）不丢已回复的修改，重启后从 WAL 恢复；整机掉电、内核崩溃、虚机被强停时，最后一个组提交间隔内已经回复的修改可能丢失。WAL 只丢尾部：丢了一笔就不会留下它之后的提交，一笔事务里的几个实体一起丢或一起在。
   - 兜底是 WAL 恢复加模块已有的业务幂等键（请求键、回执、账本、序号与游标）：调用方用同一个键重试，丢掉的那笔重新执行一次，而不是执行两次。
-  - 回复之后紧接着对外部系统做的确认（让别的服务标记已领、删掉队列里的快照、登记占用）在掉电时可能比 async 的本地修改“活得久”：这类写用 pipelined。purchase（删待发快照）与 mailbox（`CommitClaim`）已这样做（维护者 2026-11-18，[证据](../docs/maintenance/evidence/purchase-mailbox-durable-ack-20261118/README.md)）。其余还有这种依赖的模块在自己 README 的“一致性”里写明（naming、rehome；gacha 的已展示结果），风险汇总与 2026-11-18 的核对见[证据](../docs/maintenance/evidence/modules-async-20261118/README.md)。
+  - 回复之后紧接着对外部系统做的确认（让别的服务标记已领、删掉队列里的快照、登记占用）在掉电时可能比 async 的本地修改“活得久”：这类写用 pipelined。purchase（删待发快照）与 mailbox（`CommitClaim`）已这样做（维护者 2026-11-18，证据）。其余还有这种依赖的模块在自己 README 的“一致性”里写明（naming、rehome；gacha 的已展示结果），风险汇总与 2026-11-18 的核对见证据。
   - Remote 托管实体（alliance、facebook、team 的 Team）上的 async 写不等 Remote 投影结论就回复，别的进程读到它要等投影；saga 相关的 pipelined 写在 Remote 实体上走 strict 路径，回复仍在 Remote 持久结论之后。
 - **回滚统一走 DAO**：组件不保存事务会改的状态，不登记 undo。
 - **业务时间**：handler 的最后一个参数写 `nowUnixMilli int64`，由 Nest 填这条消息冻结的业务时间；测试用 `clock.SetSource` 拨。
@@ -401,7 +401,7 @@ roost project new arena -module example.com/studio/arena -recipe turn-pvp
 
 `event.EnterFirst` 由 `game/modules/login/enter_first.go` 的 `GrantFirstEnter` 在原来的 `firstEnter` 之后发布，监听执行完才写初始化标记。监听在同一把 Player 锁内，只改该玩家 DAO，禁止 I/O / 发消息，失败返回错误交给 Nest 整笔回滚。不要把它与事务外、失败只记录日志的 `game/modules/login.OnEntered` 混用。
 
-配方验收入口：`GOWORK=off go test -count=1 -run '^TestRecipe' -timeout 15m ./codegen/internal/roost`。生成两个自定义 module/service 的工程，配方场景分别 7 / 6 条（真实 TCP + Robot 传输 + PB + Nest，以及休闲配方首次发放/回滚），再做模块 verify、build、vet 与漂移检查；Account 使用真实服务与内存存储，邮件/排行客户端及持久提交是替身。两份配方另有单机真实进程登录演练；边界与复跑见[记录](../docs/maintenance/evidence/recipes-login-20261112/README.md)。没有把这次登录演练算作全玩法、自身 Sync 解码或跨机故障验收。
+配方验收入口：`GOWORK=off go test -count=1 -run '^TestRecipe' -timeout 15m ./codegen/internal/roost`。生成两个自定义 module/service 的工程，配方场景分别 7 / 6 条（真实 TCP + Robot 传输 + PB + Nest，以及休闲配方首次发放/回滚），再做模块 verify、build、vet 与漂移检查；Account 使用真实服务与内存存储，邮件/排行客户端及持久提交是替身。两份配方另有单机真实进程登录演练；边界与复跑见记录。没有把这次登录演练算作全玩法、自身 Sync 解码或跨机故障验收。
 
 ## 模块的持久定时器
 

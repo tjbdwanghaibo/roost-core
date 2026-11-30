@@ -101,12 +101,12 @@ DESIGN-TODO D20～D22 的生成器接入（维护者 2026-10-21 要求）。[add
 
 ## 2G. 实体归属服务（service=）
 
-联盟服务方案阶段 2 第 1 项（[FEATURE-2026-11-04-alliance-service §2.10](../../maintenance/FEATURE-2026-11-04-alliance-service.md#210-生成器最小增量决定-3)，维护者 2026-11-04 决定：声明在实体标记、未声明的 kind 保持现行为）。
+联盟服务方案阶段 2 第 1 项（FEATURE-2026-11-04-alliance-service §2.10，维护者 2026-11-04 决定：声明在实体标记、未声明的 kind 保持现行为）。
 
 - **一次扫描**：[entityowner/owner.go](../../../codegen/internal/entityowner/owner.go) 的 `Scan` 读 `game/entities/*/*.go` 的 `//roost:entity`（经 `marker.Entity` 词表，`service` 是其中一个键），返回声明了 `service=` 的实体（结构体名、kind 常量、服务、是否 `remote=managed`、包目录、位置）；`DirOwners` 按包目录给出归属，同包两个服务时拒绝（handler 目标按包解析）。nest 生成器与 roost 命令共用它。
 - **handler 拆分**：[nest/owner.go](../../../codegen/internal/nest/owner.go) 的 `fileOwner` 按目标参数类型的限定符经源文件 import 找到包目录、查归属；一个 handler 两个服务、同文件归属不一致、方法 handler / 原生步骤锁住归属 kind 时拒绝。有归属的文件由 `generateOwnedHandlers` 生成 `Register<File>NestHandlersOn(mgr *nest.NestMgr) error`（实例级 `RegisterHandlerWithMeta`，不经 `sync.Once`、不进包级表与 hotcode 登记），不进 `internal/registry/nest_gen.go` 的 `RegisterNestHandlers`。`generateOwnership` 写 `internal/registry/ownership_gen.go`：`entityOwners`（kind → 服务）、`ownedNestHandlers`（服务 → 注册函数）、`ForeignKinds(service)`、`NewOwnedNestHandlersMod(service)`（`DependsOn` nest，Provide 时从 `mods.ModNest` 取引擎注册——全部 Provide 先于任何 Start，所以早于引擎启动）。没有任何声明时删除该文件，工程回到原生成形状。
 - **工程层**：[roost/entity_owner.go](../../../codegen/internal/roost/entity_owner.go)。`validateEntityOwners`（服务存在、不是托管框架服务、带 nest，`remote=managed` 时带 remote_entity）；`withEntityOwners` 让 `renderProject` 知道哪些服务拥有 kind，`serviceModConstructors` 给它们追加 `registry.NewOwnedNestHandlersMod("<service>")`（停机预算按同一份列表多计一个 Mod）；`checkEntityOwnersBeforeGenerate` 在 `runGenerators` 之前校验，并在 bootstrap 与归属不一致时要求先 `roost project sync`；`addEntityLifecycle` 缺省取归属服务、拒绝别的服务；doctor 的 `checkEntityOwnerUse`（`entity-owner`）按源码文本查归属 handler 的 `New<X>Sender` 是否出现在别的服务的代码里（`internal/service/<name>/`、该服务拥有的 `internal/rpc/<rpc>/`、`internal/access/player/` 与 `game/controllers/` 归 `access.player.service`；`game/` 下的共用代码看不出调用方，不查）。
-- **运行期守卫在框架**：别的服务的进程先写到新实体会把它认领走（[方案 §1.2](../../maintenance/FEATURE-2026-11-04-alliance-service.md#12-remote-写准入独占模式本来就不经-redis-锁)），由阶段 1 的 Remote Manager 外来 kind 守卫拒绝（`entity.ErrRemoteKindNotOwned`）。生成器只交出列表：`ForeignKinds` 只含 `remote=managed` 的归属 kind（`remoteKindOwners`；RemoteEntityMod 的 Init 要求它们是已注册的 Remote 托管 kind），`withEntityOwners` 记下 `ownedRemote`，`renderModConstructor` 给每个服务自己的 `remote_entity` 加 `kitremoteentity.WithForeignKinds(registry.ForeignKinds("<service>")...)`（`shared_mods` 里的 remote_entity 不知道服务，不加），`checkEntityOwnersBeforeGenerate` 按同一规则核对 bootstrap。
+- **运行期守卫在框架**：别的服务的进程先写到新实体会把它认领走（方案 §1.2），由阶段 1 的 Remote Manager 外来 kind 守卫拒绝（`entity.ErrRemoteKindNotOwned`）。生成器只交出列表：`ForeignKinds` 只含 `remote=managed` 的归属 kind（`remoteKindOwners`；RemoteEntityMod 的 Init 要求它们是已注册的 Remote 托管 kind），`withEntityOwners` 记下 `ownedRemote`，`renderModConstructor` 给每个服务自己的 `remote_entity` 加 `kitremoteentity.WithForeignKinds(registry.ForeignKinds("<service>")...)`（`shared_mods` 里的 remote_entity 不知道服务，不加），`checkEntityOwnersBeforeGenerate` 按同一规则核对 bootstrap。
 - **已知限制**：归属 handler 不登记 hotcode（实例注册表没有补丁名登记）；doctor 是文本判据，只证明写了、不证明运行时走到。
 
 回归：[nest/owner_test.go](../../../codegen/internal/nest/owner_test.go)（`TestOwnedKindHandlersRegisterOnlyOnTheOwningService`：修前 aggregate 里仍有 `RegisterJoinGuildNestHandlers()`，报 “handler of an owned kind must not be registered in every process”；`TestHandlerAcrossTwoOwningServicesIsRejected` 修前 `got <nil>`）、[roost/entity_owner_test.go](../../../codegen/internal/roost/entity_owner_test.go)（`TestGenerateRejectsAnEntityOwnedByAnUndeclaredService` 修前 “generate accepted service=aliance”；`TestEntityOwnerScopesHandlersLifecycleAndDoctor` 修前 “generate with a stale bootstrap must ask for project sync, got <nil>”，并对生成工程跑 build / vet）。
@@ -132,7 +132,7 @@ DESIGN-TODO D20～D22 的生成器接入（维护者 2026-10-21 要求）。[add
 
 ## 2H1. 本地实体起服预加载与 DAO 缺省 dbscope=sid（v1.47.0）
 
-维护者 2026-11-13（计划 [PLAN-2026-11-13-v147-layout-preload](../../maintenance/PLAN-2026-11-13-v147-layout-preload.md) §3～4）。设计与使用见 [guide/02“起服预加载与按服分库”](../guide/02-nest-entity.md#起服预加载与按服分库v1470-起)。
+维护者 2026-11-13（计划 PLAN-2026-11-13-v147-layout-preload §3～4）。设计与使用见 [guide/02“起服预加载与按服分库”](../guide/02-nest-entity.md#起服预加载与按服分库v1470-起)。
 
 - **注解**：`marker.Entity` 加 `preload_order` 键。[entityowner/owner.go](../../../codegen/internal/entityowner/owner.go) 的 `scanFile` 校验（`Owned` 加 `Order`、`NoPersist`，`MaxPreloadOrder = 1000`）：`preload_order` 必须同写 `preload=startup`、是 0～1000 的整数、不能写在 `remote=managed` 上；本地实体的 `preload=startup` 不能用在 `nopersist` 或 lifetime 为 ephemeral / runtime_rebuild 的实体上。`Scan` 只返回声明了 `service=` 的（归属表与原来一样），`LocalPreloads(gameDir)` 返回全部本地预加载（含没写 `service=` 的）。实体生成器 [parse.go](../../../codegen/internal/entity/parse.go) 把 `Preload` / `PreloadOrder` 读进 `EntityDef`，[gen.go](../../../codegen/internal/entity/gen.go) 在非零时生成 `LoadPriority: N`；[remote_dao_scope.go](../../../codegen/internal/entity/remote_dao_scope.go) 的 `validateLocalPreloadDaoScopes` 要求预加载实体的每个 DAO 文件声明 `dbscope=sid`（`declaredDaoScope` 读注解或 `DbScope()` 的返回值，`serverScopedDaoFile` 是它的包装）。
 - **生成物**：[nest/preload.go](../../../codegen/internal/nest/preload.go) 生成 `internal/registry/preload_gen.go`：`localPreloadOwners`（kind → 服务，没写 `service=` 的为空串）与 `LocalPreloadKinds(service)`（本服务拥有的加上未归属的）；没有本地预加载时删掉这个文件。
@@ -742,4 +742,4 @@ DESIGN-TODO D20～D22 的生成器接入（维护者 2026-10-21 要求）。[add
 
 ## 6. 验收与运维
 
-改动后运行受影响包测试；跨包行为变更跑全仓测试，并发相关补 race，生成器相关验证重生成无漂移及正式消费工程。命令与发布记录见 [维护手册](../../maintenance/README.md)；改生成模板要重新生成 game-demo 跑 build / vet / test，并保证 `go generate ./...` 后工作区无漂移。没有新测量不能改容量承诺，性能结论以 [性能报告](../../performance/README.md) 为准。
+改动后运行受影响包测试；跨包行为变更跑全仓测试，并发相关补 race，生成器相关验证重生成无漂移及正式消费工程。命令与发布记录见 维护手册；改生成模板要重新生成 game-demo 跑 build / vet / test，并保证 `go generate ./...` 后工作区无漂移。没有新测量不能改容量承诺，性能结论以 [性能报告](../../performance/README.md) 为准。

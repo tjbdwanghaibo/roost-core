@@ -2,9 +2,7 @@
 // alliance or a player's alliance guard. The service owns the Alliance and
 // AllianceMember entities (remote=managed, service=alliance, one writer
 // each); game processes call it (uses_rpcs: [alliance]), and read alliances
-// through Remote mirrors (game/entities/alliance AllianceMirror; the alliance
-// plan, docs/maintenance/FEATURE-2026-11-04-alliance-service.md in
-// roost-core).
+// through Remote mirrors (game/entities/alliance AllianceMirror).
 //
 // roost add rpc -entity-service scaffolded it; roost servicerpc generates the
 // transport (alliance_rpc_gen.go: the routed BusClient, the handlers that run

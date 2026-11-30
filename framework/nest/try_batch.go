@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 批量作业（设计见 docs/maintenance/FEATURE-2026-10-21-nest-batch-heartbeat.md）：一个 Nest
+// 批量作业：一个 Nest
 // 作业带一批互不相干的单目标投递，worker 逐个目标在该目标自己的 Guard 作用域与事务里执行。为心跳设计：按批付请求
 // 上下文、当前消息登记、准入与指标，逐目标付事务与实体锁。
 //

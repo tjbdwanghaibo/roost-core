@@ -10,7 +10,7 @@
 
 本类型选择**一局一个权威实体**：八名玩家的商店、经济、阵容和共享卡池都放在同一个对局房间里，所有玩家的操作由它的 Nest 锁串行裁决；战斗由服务器在阶段切换时用冻结的阵容算出结果。不需要给每张卡建 Remote 实体，也不需要 Lockstep 的实时输入广播。
 
-R9（2026-11-17）起本夹具按“装模块 + 只写模块没覆盖的部分”组装（[R9 方案 §3.9](../maintenance/PLAN-2026-11-17-r9-genre-modules.md#39-自走棋auto-chess)）：对局房间就是 **room** 模块的 `Room` 实体（容量 8；席位、代际与连接、在线、断线接管），排名奖励走 **wallet**，建档走 **enter**；共享卡池与商店、经济、合星、阶段推进、确定性战斗与排名仍是手写的玩法核心（shop 模块是“金币买道具”，不是共享卡池；turn 模块是顺序回合，不适合八人同时准备）。
+R9（2026-11-17）起本夹具按“装模块 + 只写模块没覆盖的部分”组装（R9 方案 §3.9）：对局房间就是 **room** 模块的 `Room` 实体（容量 8；席位、代际与连接、在线、断线接管），排名奖励走 **wallet**，建档走 **enter**；共享卡池与商店、经济、合星、阶段推进、确定性战斗与排名仍是手写的玩法核心（shop 模块是“金币买道具”，不是共享卡池；turn 模块是顺序回合，不适合八人同时准备）。
 
 ### 2. 模块分工：自走棋里的状态归谁
 
@@ -195,7 +195,7 @@ func claim(ctx context.Context, client nest.Client, matchID, playerEntityID int6
 | `MergeSellAndPoolConservation` 等 4 条规则场景 | `Apply(玩家, 命令, 时刻)` | 多一个参数“room 报告的在线状态”，规则场景传 true；状态里不再有每席的 `Epoch` / `Connected` |
 | `TestAutoChessRealCrashRecovery` | WAL 42 条未投影；命令都带 `Epoch: 1` | 50 条（多 8 次 `RoomJoin`）；命令带各席入座时 room 分配的代际；另断言冷加载后 room 席位与代际都在、全员断线，同一连接、同一代际的命令重放仍得原回执，全员断线不妨碍阶段推进到终局 |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 1D 证据](../maintenance/evidence/r9-1d-20261117/README.md)。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 1D 证据。
 
 ### 4. 配置与随机为什么在成局时冻结
 
@@ -247,7 +247,7 @@ sequenceDiagram
 - **每张卡一个实体**：共享卡池的一致性靠“一局一个锁”最简单；拆成许多实体后买卡要跨实体事务，锁序和死锁都要自己处理。
 - **名单监听要放行普通房**：`OnChessJoining` 只拦 `ChessState` 非空的房；把普通房也拦住，room 模块自带的 34 条场景（用的就是普通房）在 `module verify` 里会失败。
 - **连接标识必须来自服务端 Session**：`room.ConnectionKey(session)`；从客户端 PB 里取或用玩家号代替，旧连接就能操作新席位（room README“连接标识必须可信”）。
-- **测试里的全局定时器时钟**：夹具调 `room.TimerDriver.SetClock`（Room 的定时器驱动是包级的），`SetClock(nil)` 撤不掉；同一测试进程里先跑本玩法再跑别的 Room 定时器场景（例如再装 turn）会读到这只时钟。脚本与 `module verify` 按 `-run` 分开跑，不受影响（[说明](../maintenance/evidence/room-authorize-20261117/README.md)）。
+- **测试里的全局定时器时钟**：夹具调 `room.TimerDriver.SetClock`（Room 的定时器驱动是包级的），`SetClock(nil)` 撤不掉；同一测试进程里先跑本玩法再跑别的 Room 定时器场景（例如再装 turn）会读到这只时钟。脚本与 `module verify` 按 `-run` 分开跑，不受影响（说明）。
 - **定时器回调只改本实体**：回调里只经组件 API 操作本房间的期限，不另建调度器、不直接改节点 map；需要 Player 一起变化的事交给多实体 handler（[SLG §6](SLG-INTEGRATION.md#6-定时器回调能做什么)）。
 - **handler 里不发同步 Nest 请求**：已知参与者一次传给多实体 Sender；handler 内的同步请求被框架拒绝（`ErrSyncInHandler`）。
 - **锁目标要能被识别**：不写 `target` / `targets` 时，Nest 生成器把类型名含 `Entity` 的参数推断为锁目标（本例 `IChessMatchEntity` / `IChessPlayerEntity`），找不到时 `roost generate` 报错并点名 handler（见 [Nest 生成器](../../codegen/docs/NEST_RUNTIME.zh-CN.md)）。
@@ -297,4 +297,4 @@ ROOST_AUTO_CHESS_REAL=1 bash scripts/test-auto-chess-generated.sh
 
 尚未实施或验收：真实匹配 / 取消 / 候补、入场扣费、经真实 TCP / Gate 的断线订阅、公网客户端与观战协议、装备 / 羁绊 / 选秀、自动奖励投递、赛季 MMR、长期归档、跨 sid 奖励（应经 Remote / Saga 回原服）、权威宿主 HA、容量与长稳（均不因此算框架缺陷）。
 
-本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要，不为每一轮另建报告。
+本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要，不为每一轮另建报告。

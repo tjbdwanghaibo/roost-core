@@ -1,6 +1,6 @@
 # cellworld v2.2（game-demo 接入分区 Scene）证据，2026-11-03
 
-分支 `feat/seamless-world-prototype`，macOS（Apple M5）同机。说明见 [无缝大世界方案 §10](../../../maintenance/FEATURE-2026-11-03-seamless-world.md#10-v22demo-接入分区-scene2026-11-03)。
+分支 `feat/seamless-world-prototype`，macOS（Apple M5）同机。说明见 无缝大世界方案 §10。
 
 | 文件 | 内容 |
 | --- | --- |

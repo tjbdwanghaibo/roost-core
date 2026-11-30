@@ -144,7 +144,7 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 
 ## effect 持久性与守卫自愈（2026-11-05 晚）
 
-维护者 2026-11-05 的改动（[方案 §2.5A](../../../maintenance/FEATURE-2026-11-04-alliance-service.md#25a-守卫是名单的缓存惰性自愈2026-11-05)）：effect 加 `best_effort`，alliance 服务去掉收尾用的可靠 effect（同实例 Join / Leave 不再产生 effect；成员通知与预约期限改为 best_effort；跨实例收尾改为直接调用 + 惰性自愈），守卫 `AllianceMember` 声明 `snapshots=none`。
+维护者 2026-11-05 的改动（方案 §2.5A）：effect 加 `best_effort`，alliance 服务去掉收尾用的可靠 effect（同实例 Join / Leave 不再产生 effect；成员通知与预约期限改为 best_effort；跨实例收尾改为直接调用 + 惰性自愈），守卫 `AllianceMember` 声明 `snapshots=none`。
 
 - 环境同上（私有 `scripts/mirror-local.sh`，偏移 36000）。1 分钟 load average 7～11、5 分钟 10～19。
 - 检出：修前 = `86658aa3`（消费者按实体并发、outbox 8 之后）；修后 = 本分支 `665bab68`。修前 / 修后交替 3 轮，每轮每侧三项：
@@ -188,7 +188,7 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 
 ## 联盟不用 effect（2026-11-05 晚）
 
-维护者 2026-11-05 晚的决定（[方案 §2.5B](../../../maintenance/FEATURE-2026-11-04-alliance-service.md#25b-联盟不用-effect2026-11-05-晚)）：联盟全部不用 effect——成员通知由服务层写成功后直接发，预约期限改为持有守卫的进程里的到期回调（删除 `AllianceShard`），跨实例宣战改为宣战方事务里的持久“等确认”+ 直接调用对方 `AcknowledgeWar`。
+维护者 2026-11-05 晚的决定（方案 §2.5B）：联盟全部不用 effect——成员通知由服务层写成功后直接发，预约期限改为持有守卫的进程里的到期回调（删除 `AllianceShard`），跨实例宣战改为宣战方事务里的持久“等确认”+ 直接调用对方 `AcknowledgeWar`。
 
 - 环境同上（私有 `scripts/mirror-local.sh`，偏移 36000），机器同时有别的负载：1 分钟 load average 起跑 5～13、跑完 26～47。
 - 检出：修前 = `4998e9d1`（上一节之后，成员通知 / 预约期限是 best_effort effect、预约期限的宿主是 `AllianceShard`）；修后 = 分支 `feat/alliance-no-effect`。交替 3 轮，每轮每侧四项：
@@ -217,14 +217,14 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 结论：
 
 1. **跨实例入会不再在一个 shard 上排成一条线**：p50 降到约十分之一；64 并发成功次数约 3 倍。修前 64 并发的失败是 `ReserveGuard` 在 shard 上排队超过 3 s。
-2. **修后跨实例的失败与 16 并发吞吐的抖动是 Remote outbox 代发的问题，不是本改动引入**（2026-11-06 已修，见[下节](#outbox-写者自己先发2026-11-06)）：别的进程代发了写者的提交，写者进程的 tracker 停在 Applied，写等到 3 s 超时，延迟收尾持写门到 `finalize_projection_timeout`（30 s），同一联盟 / 守卫随后约 30 s 的写全部超时（[KNOWN-LIMITS](../../../maintenance/KNOWN-LIMITS.md) 对应条，含证据与可选修法）。修前同一现象出现在跨实例 `Leave`（3 轮里 2 轮有约 3 s 的请求，其中 1 轮 11 次失败），修后跨实例写不再被 shard 限速，`Join` 也碰到。（单实例的 t 轮里另有一种现象：修前 2 轮各有一次 128 个 `handlerAllianceRemove` 同时 3 s 超时，是全体一次、不是逐实体持续约 30 s，重试后成功；2026-11-06 查明，见[单实例全体同时超时](#单实例全体同时超时2026-11-06)。）
+2. **修后跨实例的失败与 16 并发吞吐的抖动是 Remote outbox 代发的问题，不是本改动引入**（2026-11-06 已修，见[下节](#outbox-写者自己先发2026-11-06)）：别的进程代发了写者的提交，写者进程的 tracker 停在 Applied，写等到 3 s 超时，延迟收尾持写门到 `finalize_projection_timeout`（30 s），同一联盟 / 守卫随后约 30 s 的写全部超时（KNOWN-LIMITS 对应条，含证据与可选修法）。修前同一现象出现在跨实例 `Leave`（3 轮里 2 轮有约 3 s 的请求，其中 1 轮 11 次失败），修后跨实例写不再被 shard 限速，`Join` 也碰到。（单实例的 t 轮里另有一种现象：修前 2 轮各有一次 128 个 `handlerAllianceRemove` 同时 3 s 超时，是全体一次、不是逐实体持续约 30 s，重试后成功；2026-11-06 查明，见[单实例全体同时超时](#单实例全体同时超时2026-11-06)。）
 3. **同实例命令数不变**（修前这条路径已不写 effect）。**同实例重试版吞吐修后偏低、未确认原因**：6 轮新玩家 `Join` 128 并发修前 296～435（中位约 374）、修后 238～410（中位约 296），`Leave` 128 并发约 380 → 约 300；但同实例路径的代码差别只有“写成功后发一条 core NATS 通知”替代“提交器发 best_effort effect”，Mongo 命令数相同，修后连纯 Mongo 的 `mark_published` 均值也慢约 12%（18.3 → 20.5 ms），更像同机负载差异；要在安静的机器上再比。
 
 证据（未提交）：`artifacts/perf/runs/{m,x,y,t}-{before,after}-<轮>/`、`artifacts/perf/runs/inv-1/`（延迟收尾日志）、`artifacts/perf/runs/q-after-1/`（goroutine 栈），探针 `artifacts/probe/`（`joincross_test.go.txt` 加了 `JOINCROSS_CONC`、`JOINCROSS_QUIT`）。
 
 ## outbox 写者自己先发（2026-11-06）
 
-改动：Remote outbox 只立即发布本进程写的提交，别的进程写的提交过了宽限期（`remote_entity.outbox_takeover_grace`，缺省等于 `finalize_projection_timeout` 30 s）才代发（[REMOTE_ENTITY“outbox 发布归属”](../../../framework/REMOTE_ENTITY.md#outbox-发布归属)，[KNOWN-LIMITS](../../../maintenance/KNOWN-LIMITS.md) 原“跨实例写偶发 3 s 超时”条）。修前 = `f57cfb85`，修后 = 本改动；同机、同一私有 mirror-local 环境、同一探针（跨实例 `TestJoinCross`：两个 alliance 实例，守卫在 3000、联盟在 3001，每个 worker 24 次；同实例 `TestJoinScaleRetry` 128 并发 12 s，可重试时退避重试），每轮先修后、再修前，交替 3 轮。机器有长期后台负载、swap 已用约 14 GB，每轮记 1 分钟 load average（探针开始时）。
+改动：Remote outbox 只立即发布本进程写的提交，别的进程写的提交过了宽限期（`remote_entity.outbox_takeover_grace`，缺省等于 `finalize_projection_timeout` 30 s）才代发（[REMOTE_ENTITY“outbox 发布归属”](../../../framework/REMOTE_ENTITY.md#outbox-发布归属)，KNOWN-LIMITS 原“跨实例写偶发 3 s 超时”条）。修前 = `f57cfb85`，修后 = 本改动；同机、同一私有 mirror-local 环境、同一探针（跨实例 `TestJoinCross`：两个 alliance 实例，守卫在 3000、联盟在 3001，每个 worker 24 次；同实例 `TestJoinScaleRetry` 128 并发 12 s，可重试时退避重试），每轮先修后、再修前，交替 3 轮。机器有长期后台负载、swap 已用约 14 GB，每轮记 1 分钟 load average（探针开始时）。
 
 跨实例（成功次/秒 · p50 · p99；失败 / 总数）：
 

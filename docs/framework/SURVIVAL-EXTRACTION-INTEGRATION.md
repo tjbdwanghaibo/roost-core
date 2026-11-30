@@ -10,7 +10,7 @@
 
 本类型选择**服务器权威探险**：一个探险房间拥有名单、公共资源点、每名玩家的位置 / 生命 / 背包、制作与撤离读条、死亡掉落和期限；玩家命令都在这个房间的 Nest 锁内裁决，客户端不上报坐标、背包或伤害。局内物品只在房间内改变归属，永久资产只在入场扣费与撤离兑付两个多实体事务里跨到 Player。
 
-R9（2026-11-17）起本夹具按“装模块 + 只写模块没覆盖的部分”组装（[R9 方案 §3.8](../maintenance/PLAN-2026-11-17-r9-genre-modules.md#38-生存撤离survival-extraction)）：探险房间就是 **room** 模块的 `Room` 实体（席位、代际与连接、在线），永久金币走 **wallet**，带出的药剂按件进 **bag**，建档与初始金币走 **enter**；采集、制作、伤害、掉落、读条与兑付规则仍是手写的玩法核心。
+R9（2026-11-17）起本夹具按“装模块 + 只写模块没覆盖的部分”组装（R9 方案 §3.8）：探险房间就是 **room** 模块的 `Room` 实体（席位、代际与连接、在线），永久金币走 **wallet**，带出的药剂按件进 **bag**，建档与初始金币走 **enter**；采集、制作、伤害、掉落、读条与兑付规则仍是手写的玩法核心。
 
 ### 2. 模块分工：生存撤离里的状态归谁
 
@@ -195,7 +195,7 @@ func claim(ctx context.Context, client nest.Client, playerID, raidID int64) (int
 | `ConfigurationSnapshotPreservesPricesAndDuration` 等 4 条规则场景 | `Rules.Prices` 四项（含药剂） | 三项（木材、矿石、食物）；`Apply` 多一个参数“room 报告的在线状态”，规则场景传 true |
 | `TestSurvivalExtractionRealCrashRecovery` | WAL 20 条未投影；冷加载后直接续局；最终金币 100 / 99 / 98 / 98 | 24 条（多 4 次 `RoomJoin`）；冷加载后断言 room 席位与代际都在、全员断线，断线时的新命令被拒，四人各 `RoomReconnect` 换连接后续局；最终金币 95 / 99 / 98 / 98，玩家 0 的药剂进了背包（1 件）；第三个进程里换连接之前的旧代际命令按代际围栏被拒、改按新代际查回执 |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 1D 证据](../maintenance/evidence/r9-1d-20261117/README.md)。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 1D 证据。
 
 ### 4. 配置为什么要按值捕获
 
@@ -253,7 +253,7 @@ sequenceDiagram
 
 存储格式要分两层看：
 
-- **DAO 持久键**：`survival_state` / `survival_wake_timer`（以及模块的 `wallet` / `bag` / `enter` / `seats` 等）这些 `store` 键就是 Mongo 里的键（[DESIGN-TODO D13](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-TODO.md#d13-dao-持久键的来源与水合时的键集合校验)）。以后改 Go 字段名要保留原 `store` 键；改了 `store` 键或删字段时，库里的旧键不再加载、下一次整文档写回即丢失，`roost generate` 与加载时只打 WARN。要改就先离线迁移（[schema 变更手册 §1](SCHEMA-MIGRATION.md#1-现行规则运行时只认当前-schema)）。
+- **DAO 持久键**：`survival_state` / `survival_wake_timer`（以及模块的 `wallet` / `bag` / `enter` / `seats` 等）这些 `store` 键就是 Mongo 里的键（DESIGN-TODO D13）。以后改 Go 字段名要保留原 `store` 键；改了 `store` 键或删字段时，库里的旧键不再加载、下一次整文档写回即丢失，`roost generate` 与加载时只打 WARN。要改就先离线迁移（[schema 变更手册 §1](SCHEMA-MIGRATION.md#1-现行规则运行时只认当前-schema)）。
 - **业务 JSON**：`SurvivalState` 里的 `Schema=1` 是业务格式版本，加载时拒绝未知字段、尾随数据、超过 256 KiB 的状态以及违反守恒的物资账。改业务格式同样要离线迁移并配套代码，只改 DAO 字段的 `_schema` 不等于迁移了 JSON 内容。
 
 ### 9. 接入时容易踩的问题
@@ -265,7 +265,7 @@ sequenceDiagram
 - **兑付要道具表**：药剂进 bag 要进程已装载 `configs/data`（bag 自带的道具表）；没装载、或另开的 Store 把它顶掉（第 4 节）时 `Bag().Add` 答 `bag_item_invalid`，整笔兑付回滚。
 - **handler 里不发同步 Nest 请求**：已知参与者一次传给多实体 Sender；handler 内的同步请求被框架拒绝（`ErrSyncInHandler`）。
 - **实体创建与业务初始化分开**：启用 DataEngine 后，普通持久实体事务外 `Create` 会补 strict 提交；Nest 内随本事务提交。没有 DataEngine 的离线夹具只建内存。初始金币由 enter 的首次初始化事务（`EnterFirst` 监听）发，首次入场是房间上的 `Joined` 事实；Remote 新建规则见 [DataEngine](guide/03-dataengine.md)。
-- **测试里的全局定时器时钟**：夹具调 `room.TimerDriver.SetClock`（Room 的定时器驱动是包级的），`SetClock(nil)` 撤不掉；同一测试进程里先跑本玩法再跑别的 Room 定时器场景（例如再装 turn）会读到这只时钟。脚本与 `module verify` 按 `-run` 分开跑，不受影响（[说明](../maintenance/evidence/room-authorize-20261117/README.md)）。
+- **测试里的全局定时器时钟**：夹具调 `room.TimerDriver.SetClock`（Room 的定时器驱动是包级的），`SetClock(nil)` 撤不掉；同一测试进程里先跑本玩法再跑别的 Room 定时器场景（例如再装 turn）会读到这只时钟。脚本与 `module verify` 按 `-run` 分开跑，不受影响（说明）。
 
 ### 10. 练习
 
@@ -310,4 +310,4 @@ ROOST_SURVIVAL_EXTRACTION_REAL=1 bash scripts/test-survival-extraction-generated
 
 地图、物资、配方、伤害和价格缺少默认实现，不自动构成框架缺陷；合法接口调用下出现丢期限、重复扣费 / 到账、物资凭空增减、状态越权或生成物编译失败，则应在公共实现中修复。本夹具在当前 main 上没有触发框架或生成器缺陷。当前存储是教学规模：每席账本 128 条、单个状态至多 256 KiB 整体提交、加载时整段校验，没有生产吞吐或延迟承诺。
 
-尚未实施或验收：真实客户端与公网鉴权、经真实 TCP / Gate 的断线订阅、匹配与队友补位、开放世界地图与 AOI / 视野、命中 / 物理移动 / 反作弊、PvP 与队友伤害、完整 Skill Host、局外逐件仓库与装备携入携出、自动结算、长期归档、跨 sid 兑付与权威 HA（均不因此算框架缺陷）。本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要，不为每一轮另建报告。
+尚未实施或验收：真实客户端与公网鉴权、经真实 TCP / Gate 的断线订阅、匹配与队友补位、开放世界地图与 AOI / 视野、命中 / 物理移动 / 反作弊、PvP 与队友伤害、完整 Skill Host、局外逐件仓库与装备携入携出、自动结算、长期归档、跨 sid 兑付与权威 HA（均不因此算框架缺陷）。本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要，不为每一轮另建报告。

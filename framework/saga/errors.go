@@ -22,7 +22,7 @@ var (
 	// 所以它的含义是“现在没建立”，不是“永远不会建立”；同一请求重试得到“已存在”）。已存在的 saga 照常推进。
 	ErrBackpressure = errors.New("saga: backpressure, retry later")
 
-	// 以下是协调器（分区事件日志）的错误，设计见 docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md §2.1。
+	// 以下是协调器（分区事件日志）的错误。
 
 	// ErrStartUnconfirmed：启动（或 Resume / Compensate）意图已经持久进入分区输入，但在调用方 ctx 内没等到所有者的判定。
 	// 结果未知，不是失败：意图仍在流里，所有者会处理它；用同一请求重试是安全的（同一意图按启动摘要判“已存在”）。

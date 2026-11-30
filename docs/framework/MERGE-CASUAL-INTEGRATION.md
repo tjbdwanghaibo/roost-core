@@ -185,7 +185,7 @@ func resolveUnknown(ctx context.Context, client nest.Client, playerEntityID int6
 | `RobotBusiness` | 出售后 `State.Gold` 加 2 | `Wallet.Coins` 加 2（经 Nest 锁内读） |
 | `TestMergeCasualRealCrashRecovery` | WAL 6 条未投影；判负后 `State.Energy == 10`；最终 `State.Gold` = 屏障金币 + 30 | 7 条（多一次 enter 建档）；判负后 `Stamina().Current == 100`；最终 `Wallet.Coins` = 屏障金币 + 30；屏障里的视图按记下的那一刻（`At`）重算体力再比对 |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 1B 证据](../maintenance/evidence/r9-1b-20261117/README.md)。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 1B 证据。
 
 ### 4. 配置为什么在首登时冻结
 
@@ -308,4 +308,4 @@ ROOST_MERGE_CASUAL_REAL=1 bash scripts/test-merge-casual-generated.sh
 
 尚未实施或验收：登录票的持久分配、真实广告平台（签名协议、订单查询、撤销）、内购、客户端预测与冲突提示、公网鉴权与限流、跑酷 / 物理关卡判分、容量与长稳（均不因此算框架缺陷）。
 
-本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要，不为每一轮另建报告。
+本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要，不为每一轮另建报告。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# saga 正式实现（JetStream 协调器）的压测一轮：设计 docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md §12。
+# saga 正式实现（JetStream 协调器）的压测一轮。
 # 取代已删除的 saga-scan.sh（Redis / Mongo 协调器）与原型目录 saga-jslog-proto/ 的 run-perf.sh。
 #
 # 用法：

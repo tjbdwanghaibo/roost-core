@@ -55,7 +55,7 @@ codegen 的其他模板是 `fmt.Sprintf` 出来的字符串字面量。demo 的�
 | `services/<托管服务>/` | 托管框架服务的手写代码（v1.47.0 起）：account / chat / session / platform 的 collaborators、登录与充值渠道 |
 | `game/managers/managers.go` | game 服务的 manager 登记点（demo 没有 manager，空列表） |
 | `game/entities/<实体>/lifecycle_gen.go`、`game/entities/world/singleton.go`、`game/entities/scene/singleton.go` | 实体的建 / 读 / 删入口（生成，core 的 `wiring/entitylifecycle`）；World 与场景单例 |
-| `internal/rpc/alliance/`、`internal/service/alliance/`、`game/modules/alliancerule/`、`game/entities/alliance*/` | 由 [alliance 模块](../modules/alliance/README.md) 提供的联盟服务（[联盟服务方案](../docs/maintenance/FEATURE-2026-11-04-alliance-service.md)）：独立的 alliance 进程独占 Alliance / AllianceMember（Remote 托管、`service=alliance`），对已有实体的写走路由 RPC（发往实体的 owner；Alliance 起服预加载并登记路由），建盟走随机路由，请求回执与改动同事务；守卫是名单的缓存、跨实例收尾丢了由下一个请求自愈（联盟不产生任何 effect：成员通知由服务层写成功后直接发，预约期限是持有守卫的进程里的到期回调，跨实例宣战是宣战方事务里的持久“等确认”标记 + 直接调用对方 `AcknowledgeWar`），守卫 `snapshots=none` 不发 Remote 快照；运维命令 `alliance.info` / `alliance.guard` / `alliance.transfer` / `alliance.stop_founding` |
+| `internal/rpc/alliance/`、`internal/service/alliance/`、`game/modules/alliancerule/`、`game/entities/alliance*/` | 由 [alliance 模块](../modules/alliance/README.md) 提供的联盟服务（联盟服务方案）：独立的 alliance 进程独占 Alliance / AllianceMember（Remote 托管、`service=alliance`），对已有实体的写走路由 RPC（发往实体的 owner；Alliance 起服预加载并登记路由），建盟走随机路由，请求回执与改动同事务；守卫是名单的缓存、跨实例收尾丢了由下一个请求自愈（联盟不产生任何 effect：成员通知由服务层写成功后直接发，预约期限是持有守卫的进程里的到期回调，跨实例宣战是宣战方事务里的持久“等确认”标记 + 直接调用对方 `AcknowledgeWar`），守卫 `snapshots=none` 不发 Remote 快照；运维命令 `alliance.info` / `alliance.guard` / `alliance.transfer` / `alliance.stop_founding` |
 | `game/modules/alliance/`、`game/controllers/alliance.go`、`saga/alliance_*/`、`internal/service/<game>/alliance.go` | alliance 模块的 game 侧：demo 只覆盖货币规则并适配 PlayerOwners，game 只读联盟的 Mirror（`game/entities/alliance/mirror.go`），玩家所在公会是自己的副本 `PlayerDao.Alliance.ID`，入会 / 退会一次 RPC，建盟扣费 / 捐献 / 领奖各一个 saga（Player 原生步骤 + 调 RPC 的 Mongo 步骤），接收成员变化通知推给在线玩家；见 [WALKTHROUGH](WALKTHROUGH.md#跨服务公会--alliance-服务写走-rpc-或-saga读走-mirror) |
 | `game/terrainmap/`、`game/entities/terrain_chunk/`、`game/entities/building/`、`configs/schema/building*.go`、`internal/service/<game>/terrain.go`、`terrain_sync.go`、`building_sync.go`、`building_config.go`、`game/controllers/player_terrain_edit.go`、`cmd/terrainpack` | 可编辑地形（P1 / P2 单格、P3 普通场景的移动与寻路，缺省关闭）：地形包、被改过的块的实体、启动装入、玩家笔刷编辑与地形同步、高度场上的行走与寻路、P4 水位区域与普通场景的建筑，见[可编辑地形](#可编辑地形p1)、[玩家编辑与同步](#玩家编辑与同步p2)、[移动与寻路](#移动与寻路p3)、[水与建筑](#水与建筑p4) |
 | `internal/access/player/tcp/`、`game/modules/login/`、`services/account/`、`cmd/accountctl/main.go` | 登录鉴权。不在本目录里：握手的认证器、account 的协作者（开发登录、玩家号计数器）与 `accountctl` 来自 [login 业务模块](../modules/login/README.md)；本目录只带覆盖用的渠道入口 `services/account/login_channels.go`（demo 渠道，凭据 `demo:<open_id>`）、多登记四个命令的 `cmd/accountctl/operator.go` 与两份对照测试 |
@@ -194,7 +194,7 @@ go run ./cmd/loadtest -count 6 -account-nats nats://127.0.0.1:14222
 客户端按（命名空间, 视图键, 编码, schema）注册解码器（C# `EntityViews.RegisterDao`、C++ `register_dao`）时，`player`、`monster`、
 `building` 要各注册 `near` 与 `team`（同一个 DAO 同步 PB 解码器）；本人仍是 `default`。回归：`TestEachObserverGetsOnlyItsViewOfAPlayer`（本人 / 附近的人 / 远处的队友 / 身边的队友各自收到的字段与视图键，
 改等级经验之后只有本人收到 exp）。证据见
-[sync-views-codec](../docs/maintenance/evidence/sync-views-codec-20261110/README.md)。
+sync-views-codec。
 
 ## 分区场景（CellWorld）
 
@@ -253,7 +253,7 @@ scene:
 ## 可编辑地形（P1）
 
 缺省没有地形：不配 `scene.terrain.pack`，game 的其余功能一切照旧。配上之后，game 进程在启动时装入一张可编辑地形
-（[可编辑地形方案 §12](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#12-p1-实体接入实施结果2026-11-08)，
+（可编辑地形方案 §12，
 框架部分是 [gameplay/terrain](../gameplay/terrain/README.md)）：原始地形来自一个只读的地形包，被改过的 64m 块各是一个持久的
 `TerrainChunk` 实体（`db/def/terrain_chunk.go`），装入时覆盖原始块；从没改过的块不建实体、不读库。
 
@@ -286,7 +286,7 @@ scene:
   正好是缺省地形包的 16 × 16 块；`spawn_x` / `spawns` 要落在新的世界里）。开地形的分区场景的主视野是游戏尺度（P5：与开地形的
   普通场景同一份 `TerrainView`，32m、最近 128 个），客户端看到的只来自 witness，所以还要 `view_radius` ≥ 6720（离开上限，
   加载配置时查）、`ghost_band` ≥ `view_radius` + `hysteresis`，例如 `view_radius: 6800`、`hysteresis: 200`、`ghost_band: 7000`
-  （[方案 §30.5](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#305-分区场景的主视野放大到游戏尺度)）。
+  （方案 §30.5）。
 - **查询**：能力 `<game>.terrain`（`*terrainmap.Map`）的 `Height` / `Material` / `IsWater` / `Probe`，世界坐标是厘米；
   不取锁，可以在 Nest handler 里调。块没装（不在本进程范围、或它的记录装不进来）答 `terrain.ErrNotLoaded`。
 - **改块**：内部写入口 `Map.Edit`（一组采样点的高度与材质；一块一笔 strict 事务，handler `TerrainEdit`），提交后才进视图；
@@ -300,7 +300,7 @@ scene:
 
 ### 玩家编辑与同步（P2）
 
-单格（[方案 §14](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#14-p2-服务端单格实施结果2026-11-08)）：玩家连在
+单格（方案 §14）：玩家连在
 自己所在格的 game 进程上；分区场景的跨格编辑见下面的 P5。
 
 - **协议**：`TerrainEdit`（msgid 10038，`protocol/def/terrain_edit.go`）：编辑序号 `Seq`（见下面“幂等”）、操作（1 抬高 /
@@ -311,13 +311,13 @@ scene:
 - **校验**（`terrainmap.DefaultPolicy`，`Map.SetPolicy` 可换；不是配置键，与客户端笔刷 UI 一起定）：半径 ≤ 16m、至多 4 块、
   强度 ≤ 50（5m）、高度夹在 `[0, 16383]`；领地 / 权限与建筑占位是钩子 `terrainmap.Rules`（缺省都放行，`Map.SetRules` 装）。拒绝时
   什么都不写，业务码 100052～100059（`internal/errors/terrain.go`）。
-- **编辑配额**（维护者 2026-11-08，取代每秒 2 次；[方案 §17](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#17-编辑配额与材质守卫-500-实施结果2026-11-08)）：
+- **编辑配额**（维护者 2026-11-08，取代每秒 2 次；方案 §17）：
   每人每秒 270 个改动点（`Policy.EditPointsPerSecond`）。一次编辑的点数是它会改变的高度点数 + 材质点数（事务之前在视图上算，
   共享边点只算一次，一个点两者都改算 2），至少 20（`MinEditPoints`）；令牌桶容量 270，桶满时可以透支一次，所以 r=16m 笔刷
   （约 650～800 点）、整平 / 地基照样能做，做完等补满（r=16m 约 2～3 秒一笔）。不够时整笔拒绝（`terrain_rate`），不部分执行。
   重复请求、续号查询、被领地 / 建筑占位 / 序号窗口拒绝的只计 20 点。270 档已按维护者决定落地；方案 §17 的 300 档带宽数字是历史结果，
   270 档临时测量也是历史证据，本次没有重跑压测，不把它视为最终容量验收。
-- **幂等**（T01/T02，[方案 §20](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#20-编辑请求身份与判重t01t02d182026-11-09)）：
+- **幂等**（T01/T02，方案 §20）：
   一次编辑的身份是（玩家 ID, 编辑序号），原样比较、不混合不截断。客户端按玩家单调递增地取序号（新编辑 = 上一次 + 1，可以跳号），
   结果未知时用同一序号重发；不知道上一次用到哪里时（会话开始、重装、换设备）先发 `Seq = 0` 查 `last_seq`，从 `last_seq + 1` 开始。
   判重在玩家的编辑账本 `TerrainEditor`（kind 12，集合 `terrain_editors`：已应用的最大序号 + 它下面 64 个序号的位图）里，
@@ -344,15 +344,15 @@ scene:
   相同的两个请求都执行、拒绝零写入、改动点数配额、多块回滚连同账本不变、整字段守卫）与 `TestTerrainLastSeqTellsAClientWhereToContinue`；
   `TestTerrainEditLedgerRealMongo` 在真实 Mongo 上验证账本落库与重启后的重放；
   `terrain_sync_test.go` 走真实 TCP（客户端收到全量与增量、断线重连后逐点一致、视野满 64 块不断开会话、视野上限配大于 64 时收紧到最近的 64 块）；
-  `ROOST_TERRAIN_MEASURE=1` 时跑字节与耗时测量（[P2 实测](../docs/maintenance/evidence/terrain-p2-20261108/README.md)、
-  [材质改列表后重测](../docs/maintenance/evidence/terrain-materials-list-20261108/README.md)、
-  [编辑配额与材质守卫 500](../docs/maintenance/evidence/terrain-quota-20261108/README.md)）。
+  `ROOST_TERRAIN_MEASURE=1` 时跑字节与耗时测量（P2 实测、
+  材质改列表后重测、
+  编辑配额与材质守卫 500）。
 - **升级**：`TerrainChunkDao` 是 schema 2（`Materials` 从 `[]byte` 改成 `[]uint16`，store 键 4 不变）。项目未上线，不迁移：
   schema 1 的记录按 `ErrSchemaMismatch` 拒绝（启动装入时这块按损坏不装入），升级前清空 `terrain_chunks`。
 
 ### 分区场景：Ghost 副本与邻格可见（P3）
 
-[方案 §21](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#21-p3-ghost-副本t05d192026-11-09)；实现在
+方案 §21；实现在
 `internal/service/<game>/terrain_partition.go`，协议是 `gameplay/terrain` 的 `Replicator`（[包说明“块副本”](../gameplay/terrain/README.md#块副本p3replicago)）。
 开地形的分区场景（`scene.partition` + `scene.terrain.pack`，`cell_size` 是 6400 的整数倍）自动接上，没有新的配置键。
 
@@ -377,12 +377,12 @@ scene:
 - **测试**：`terrain_partition_test.go`（三个进程：两个格 + 一个只做 Base，真实 TCP 客户端）：边界编辑到邻格 Ghost 与别的进程的
   客户端、小编辑是增量、玩家走远订阅跟着走、推送全丢由续期补齐、旧消息倒序重放不回退、重启补齐、D13 撤回、单格入口改别的格的块仍拒绝。
   真实多进程（真实 NATS / Mongo / Redis，kill -9 格进程）：仓库的 `ROOST_SEAMLESS_TERRAIN=1 scripts/test-seamless-demo.sh`
-  （[演练证据](../docs/maintenance/evidence/terrain-partition-drill-20261110/README.md)）。
+  （演练证据）。
 - **升级**：CellWorld 内网格式 v12，旧消息明确拒绝；PlayerDao schema 5，先停旧进程并按当前 schema 重建或离线迁移，不能新旧节点混跑。
 
 ### 移动与寻路（P3）
 
-开了地形的**普通场景**（不分区）上，玩家与怪的服务端行走、寻路和落点按高度场判定（[方案 §22](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#22-p3-移动与寻路实施结果2026-11-09)）；
+开了地形的**普通场景**（不分区）上，玩家与怪的服务端行走、寻路和落点按高度场判定（方案 §22）；
 分区场景的格内积分按同一套规则判定（见下面“分区场景”）。不开地形时一切与之前相同（`TestWithoutASurfaceTheMapIsTheFlatGrid` 与原有移动用例）。
 
 - **接线**：服务 Init 在地形同步就绪后调 `installSurface`，把 `terrainmap.Map.Walker()`（`terrain.DefaultWalkRules`，建筑占位取
@@ -398,19 +398,19 @@ scene:
 - **同步窗口与纠偏**：TerrainChunk 每秒同步一次、玩家位置变化即发，客户端最多晚约 1 秒看到地形改动；服务端行走总按最新地形，
   客户端预测与服务端不同时以收到的位置为准，新块到达后两边按同一规则一致（`terrain_move_test.go`：挖在前方、挖在脚下、抬地、
   陡坑困住后填平）。
-- **场景大小**（[方案 §23](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#23-普通场景取地形图大小实施结果2026-11-09)）：开了地形的普通场景，世界就是
+- **场景大小**（方案 §23）：开了地形的普通场景，世界就是
   地形图（`gamescene.TerrainConfig(meta.Bounds())`）：场景实体的地面、场景同步的 AOI 与行走边界都是整张图，地图外的目标、瞬移、落点一律拒绝；
   出生点 (500, 500) 不变。服务 Init 先装地形、再按 `sceneWorld` 建场景（`scene.EnsureWorldScene`，game/entities/scene/singleton.go，带上地图）。
   普通场景能放下的地形图至多 2048m 见方的面积（如 32 × 32、64 × 16 块；方案 §29，维护者口径“一个进程至少撑住 2048m × 2048m”），
   更大的图（如 33 × 32 块、1w 方图）在打开地形包后、装入任何块前拒绝，进程启动失败——大地图用分区场景。整张 2048m 平地装入约 10ms、
   视图约 12MiB（每块都改过时另有约 18MiB 的块实体），见方案 §29。demo 缺省包仍是 16 × 16 块。不开地形、分区场景的场景实体仍是 `gamescene.DefaultConfig`（1000 × 1000）。
-- **主视野尺度**（[方案 §29](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#29-游戏尺度参数视野-32m单进程-2048m同步-128-个2026-11-10)，
+- **主视野尺度**（方案 §29，
   取代 §28 的 30m / 64 个）：主视野的尺度是场景配置 `gamescene.Config.View`。开了地形的普通场景按游戏尺度（`TerrainView`）：进入 32m、
   离开 35.2m，客户端（`scene_view`）可要 16～64m、步长 3.2m，“最近 128 个”，会话上限 164（名额 + 自身 / 场景 / 队友 3 + 留给关系视野的 33），
   AOI 块边长 32m（`TerrainBlockSize`；1m 块在这个视野下超过观察者块预算 1024，构造被拒）；玩家、怪、建筑同一个视野，建筑按占地中心进出，
   站在建筑旁边看得见它。不开地形的场景与分区场景仍是 demo 尺度（`DefaultView`：进入 1.2m、离开 1.5m、客户端 0.6～2.7m、1m 块、最近 64 个、
   会话 100）。128 个同时走时一个观察者约 18.6KB/s（增量字节压缩前 73.5KB/s），在每观察者 50KB/s 的预算内，见方案 §29.6。
-- **分区场景**（跨格移动，[方案 §24](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#24-p3-跨格移动按地形判定t06-剩余2026-11-09)）：托管格的进程把
+- **分区场景**（跨格移动，方案 §24）：托管格的进程把
   `partitionSurface`（同一个 `Map.Walker()`，范围夹到分区世界）装成 cellworld 的地面钩子 `NodeConfig.Surface`：角色每拍沿位移逐点
   走，进入新的 1m 节点问 `Step`，被挡时玩家停下（速度清零，等下一个移动输入）、怪原路折回；交接之前走出本格的那一段读本进程视图里
   邻格块的 Ghost 副本，块没装入时停下、不猜平地；交接之后由新格按自己的视图判定。只做 Base、不开地形的进程不装。分区场景的刷怪点、
@@ -420,8 +420,8 @@ scene:
 
 ### 水与建筑（P4）
 
-[方案 §25](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#25-p4-水与建筑实施结果2026-11-10)；建筑的数据模型、配置表与同步见
-[方案 §27](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#27-建筑实体化与同步2026-11-10)。
+方案 §25；建筑的数据模型、配置表与同步见
+方案 §27。
 
 - **水位**：地形包（格式版本 2）里除了全局水位线 `WaterLevel`，还可以按块对齐的矩形区域配水位（`terrain.Meta.WaterRegions`，
   `terrainpack -water-region minX,minY,maxX,maxY,level` 可重复，块坐标、半开区间）。一个块只有一个水位：在区域里取区域的，否则取全局的。
@@ -459,7 +459,7 @@ scene:
   设参数，按 `GX` / `GY` / `Facing` / `Foundation` 摆放。整平改的地形照常走地形块的同步（可编辑地形里只有地形块有自己的订阅与节奏）。
   **主视野尺度**：建筑按占地中心进视野；开地形的普通场景主视野是游戏尺度（进入 32m、离开 35.2m、客户端最大 64m、最近 128 个，见上面
   “主视野尺度”），站在建筑旁边看得见它（keep 从外面看）。名额不按类型分（维护者按推荐），密集处客户端开大视野时远处的玩家 / 怪会被近处的建筑挤掉，
-  见[方案 §28](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#28-开地形场景的主视野尺度2026-11-10)、§29。
+  见方案 §28、§29。
 - **重启与换版**：建筑（集合 `buildings`）、块的占地、账本的建筑数（`terrain_editors` schema 2）都随 DataEngine 落库，重启后
   原样读回，启动时对账（`ReconcileBuildings`）核对建筑与块的占地，并核对配置（配置 ID 没了或宽高变了计 `misconfigured`、保留不改）；
   核对通过的建筑在场景启动后进场景主视野。原始地形换版（D13）时块的地形改动照旧丢弃，建筑与占地保留：
@@ -479,10 +479,10 @@ scene:
 
 ### 跨格编辑与分区场景的建筑（P5）
 
-[方案 §30](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#30-p5-跨格编辑分区场景的建筑与游戏尺度的分区视野t082026-11-10)。
+方案 §30。
 分区场景里玩家连在自己的 Base 上，块只归包含它的格写：
 
-- **跨格拒绝**（维护者 2026-11-10，[方案 §30.10](../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#3010-跨格笔刷直接拒绝维护者-2026-11-10撤回-301-的拆分)）：笔刷覆盖的块归两个及以上的格时答
+- **跨格拒绝**（维护者 2026-11-10，方案 §30.10）：笔刷覆盖的块归两个及以上的格时答
   `terrain_cross_cell`（100070），占地跨格答 `building_cross_cell`（100069），都在预扣配额与发号之前：什么都没写、不扣配额、不占序号。玩法层靠地形设计避开。
 - **转发**：Base 校验参数、按笔刷覆盖的点数（`Brush.Footprint`）预扣配额、调权限钩子，在玩家面向客户端的账本（`TerrainEditor`）里
   发号（handler `TerrainEditIssue`：过期 / 超前答 `terrain_seq`），再整份交给写这些块的那个格（`terrainmap.Map.RelayBrush` 等）：本进程托管的格直接执行，
@@ -511,7 +511,7 @@ scene:
    cd /tmp/planet && go build ./... && go vet ./... && go test ./...
    ```
 
-   模板用到尚未发版的 roost-core API 时，生成工程要用 `go.work`（或临时 `replace`）指向本仓库工作树才能编译，不能只用已发布 tag；发版后按[维护手册 §5](../docs/maintenance/README.md#5-发版)对着 tag 重新生成验证。
+   模板用到尚未发版的 roost-core API 时，生成工程要用 `go.work`（或临时 `replace`）指向本仓库工作树才能编译，不能只用已发布 tag；发版后按维护手册 §5对着 tag 重新生成验证。
    生成后再跑 `roost id check` 与 `roost generate --check`，确认 demo 留下的是一份干净的生成态。
 3. 根包 `TestExamplesRun` 另外编译并实际运行独立 examples 模块中的示例。
 

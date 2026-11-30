@@ -357,7 +357,7 @@ $env:ROOST_SYNC_SOAK_DURATION='30m'
 go test ./... -run TestProtocolSoak -count=1 -timeout 35m
 ```
 
-单模块随同一 tag 发布，之后升级业务服务与客户端。Skill 的包路径是 `github.com/tjbdwanghaibo/roost-core/gameplay/skill`。生产模块只依赖语义版本；相对 `replace` 仅存在于 `gameplay/skill/integration/sync-e2e` 与 `gameplay/skill/examples` 两个独立测试模块。发版流程见[维护手册 §5](../maintenance/README.md#5-发版)。
+单模块随同一 tag 发布，之后升级业务服务与客户端。Skill 的包路径是 `github.com/tjbdwanghaibo/roost-core/gameplay/skill`。生产模块只依赖语义版本；相对 `replace` 仅存在于 `gameplay/skill/integration/sync-e2e` 与 `gameplay/skill/examples` 两个独立测试模块。发版流程见维护手册 §5。
 
 ## 12. 当前生产基线补充
 

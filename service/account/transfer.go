@@ -11,8 +11,8 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// 单个角色换服：把一个角色从它绑定的服改绑到另一个服（设计 docs/maintenance/FEATURE-2026-11-11-player-rehome.md
-// §3.1，现行说明 docs/framework/PLAYER-MIGRATION.md“单个玩家换服（account 一侧）”）。
+// 单个角色换服：把一个角色从它绑定的服改绑到另一个服
+// （说明见 docs/framework/PLAYER-MIGRATION.md“单个玩家换服（account 一侧）”）。
 //
 // account 只管绑定：Role.ServerID、slot、BindEpoch。停写、交出实体、到达这些游戏侧的步骤不在这里；
 // 调用方（源服进程，或运维的 accountctl）保证 Commit 之前源服已经不再写这个玩家。

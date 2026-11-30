@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/nettransport"
 )
 
-// 本文件是 Lockstep 快照恢复的接线样例（设计见 docs/maintenance/FEATURE-2026-10-20-lockstep-snapshot-recovery.md §8）：
+// 本文件是 Lockstep 快照恢复的接线样例：
 //
 //  1. 房间 owner（唯一驱动 Match 的 goroutine）每切一帧，先让服务器参考模拟应用这一帧，
 //     每 checkpointEvery 帧把参考状态编码成一份不可变检查点，经原子指针发布；

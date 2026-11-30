@@ -1,6 +1,6 @@
 # @roost/client：浏览器 TS SDK
 
-一个包、按子路径导入（维护者 2026-11-18 D1，方案 [FEATURE-2026-11-18-ts-gate-client](../../docs/maintenance/FEATURE-2026-11-18-ts-gate-client.md)）：
+一个包、按子路径导入（维护者 2026-11-18 D1，方案 FEATURE-2026-11-18-ts-gate-client）：
 
 | 子路径 | 做什么 | 运行时依赖 |
 |---|---|---|
@@ -192,7 +192,7 @@ ROOST_TS_FULL=1 ROOST_PROTOC=<protoc 31.1> ./scripts/test-client-ts.sh   # 另�
 
 需要本机 Go 工具链。relay 与 web 子路径的自动用例只在 node 里跑，没有在真实浏览器里跑过；gate 子路径跑过浏览器冒烟（见最后一节）。
 
-Go 集成（`infra/network/gateway`，`ROOST_TS_GATE_DRIVER` 指向 `test/gate-driver.mjs`）：`TestTheTSClientWorksOverWebSocket` 连真实玩家接入，`…ThroughAStandaloneGate` 经独立 Gate；两项都核对请求 / 应答、推送、校时、页面冻结超过 `idle_timeout` 后自动重连且连接代号递增。`test/mutate.mjs`、`test/mutate-integration.sh` 是变异检查（改坏一处、用例必须变红），证据见 [evidence/ts-gate-client-r1-20261118](../../docs/maintenance/evidence/ts-gate-client-r1-20261118/README.md)。
+Go 集成（`infra/network/gateway`，`ROOST_TS_GATE_DRIVER` 指向 `test/gate-driver.mjs`）：`TestTheTSClientWorksOverWebSocket` 连真实玩家接入，`…ThroughAStandaloneGate` 经独立 Gate；两项都核对请求 / 应答、推送、校时、页面冻结超过 `idle_timeout` 后自动重连且连接代号递增。`test/mutate.mjs`、`test/mutate-integration.sh` 是变异检查（改坏一处、用例必须变红），证据见 evidence/ts-gate-client-r1-20261118。
 
 ## 浏览器演示
 

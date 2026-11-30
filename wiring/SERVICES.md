@@ -100,7 +100,7 @@ REDIS_ADDR=127.0.0.1:6379 go test -race -tags integration ./wiring/integration/
 go generate ./...
 ```
 
-`-check` 给 CI 用：生成并逐字节比对，任何差异非零退出（它曾经只跑拒绝规则、不比对生成物，于是永远退出 0，见 [codegen 历史变更记录](../docs/release/history/codegen-CHANGELOG.md)）：
+`-check` 给 CI 用：生成并逐字节比对，任何差异非零退出（它曾经只跑拒绝规则、不比对生成物，于是永远退出 0，见 codegen 历史变更记录）：
 
 ```bash
 go run ./codegen/cmd/servicerpc -dir ./service/mail -check

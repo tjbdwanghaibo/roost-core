@@ -120,10 +120,7 @@ def tracked_markdown():
 
 
 # 按原貌保留、链接无法再修的历史文档（与根包 doc_links_gate_test.go 的 docLinkExemptSources 同一份清单，新增须写理由）。
-EXEMPT_SOURCES = {
-    # 2026-11-12 模块日志审查的证据：链接指向 2026-11-15 game/modules 搬家之前的模板路径；历史证据不改原文。
-    'docs/maintenance/evidence/module-logging-20261112/README.md',
-}
+EXEMPT_SOURCES = set()
 
 
 def main():

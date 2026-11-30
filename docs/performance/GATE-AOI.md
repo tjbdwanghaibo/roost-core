@@ -1,6 +1,6 @@
 # Gate、Nest 与 Block AOI 性能验证
 
-最新复验（2026-10-12）：快8、慢8、GOMAXPROCS=0（本机实际10）重档先后在约6分钟、12分25秒失败；诊断确认Nest自动抓全栈的330ms STW放大Gate超时。移除自动抓栈后，同参数完整15分钟通过，Sync提交→客户端P99为18.66ms，零消息/HB拒绝、零outbound失败；长尾仍保留。详见[本轮报告](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/REVIEW-20261012.md)。历史失败不被新通过样本覆盖，初始延迟尚未唯一归因。功能验证见[发布验收范围](../release/v1.25.0-VALIDATION.md)。
+最新复验（2026-10-12）：快8、慢8、GOMAXPROCS=0（本机实际10）重档先后在约6分钟、12分25秒失败；诊断确认Nest自动抓全栈的330ms STW放大Gate超时。移除自动抓栈后，同参数完整15分钟通过，Sync提交→客户端P99为18.66ms，零消息/HB拒绝、零outbound失败；长尾仍保留。详见[本轮报告](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/REVIEW-20261012.md)。历史失败不被新通过样本覆盖，初始延迟尚未唯一归因。功能验证见发布验收范围。
 
 ## 2026-10-09：Block AOI 改前样本
 
@@ -93,7 +93,7 @@ Stop 收尾修复（已实施）：原有 WaitGroup 的准入/完成责任不变
 
 两轮负载与本轮私有NATS/监控均已退出；没有操作共享服务。本次只补性能证据和现行说明，未改生产逻辑、提交、推送、合并或发布。
 
-发布状态（2026-10-09）：维护者接受重档失败，v1.25.0已发布，tag提交487052dd；pretag与远端真实tag的game-demo消费工程build/vet/test全部通过。main已包含本轮实现。按维护者最新要求，本轮不继续分析重档原因。发布验收见[记录](../release/v1.25.0-IMPLEMENTATION.md)；上文未提交/未发布为当时历史状态。
+发布状态（2026-10-09）：维护者接受重档失败，v1.25.0已发布，tag提交487052dd；pretag与远端真实tag的game-demo消费工程build/vet/test全部通过。main已包含本轮实现。按维护者最新要求，本轮不继续分析重档原因。发布验收见记录；上文未提交/未发布为当时历史状态。
 
 
 2026-10-15 复测：v1.27 代码按上面 4 并行度重档配置（快 worker 改名为 short worker，`ROOST_NEST_GAME_SHORT_WORKERS=4`）把时长改为 30 分钟，跑满 1800 秒通过，业务 P99 18.64ms、>50ms 0.236%、拒绝 0。期间多项改动叠加，又只有单次样本，不能据此说明上述首错的根因，见 [2026-10-15 性能四项 §4](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/PERF-ROUND-20261015.md#4-aoi-4-并行度重档复测)。

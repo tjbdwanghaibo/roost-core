@@ -80,7 +80,7 @@ demo 演示接法，玩法不要求进入公共框架；也不要把 demo 自己
 | 已领奖的局能否再次发奖、示例排行榜能否被正常重放多加分 | 规则与实现分开。窗口由业务定义，但既然 demo 声称窗口内只发一次，就必须正确持久记账；示例误用短期去重导致多计分是 demo 问题。 |
 | 玩家身份、Remote 所有权、锁、回滚、WAL 提交门与同步可见性 | 框架已经声明的保证，合法调用下违约要提框架问题；业务仍须选择正确的身份来源、事务边界和结果未知处理。 |
 | 活动累计分被较旧的 RPC 回复覆盖 | demo 并发接法问题；公共协调器的权威值可以正确而本地结算索引错误，需要在示例写索引的位置修复。 |
-| 每个玩家的建造 / 行军到期都能自动执行 | 通用 Scheduler 可用，持久字段、加载重建和 Tick 接入仍由业务负责；按实体接入骨架已由 [D11](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-TODO.md#d11-按实体的持久定时器接入) 实施，离线准点唤醒等维护者明确留给业务的部分仍不归框架负责。 |
+| 每个玩家的建造 / 行军到期都能自动执行 | 通用 Scheduler 可用，持久字段、加载重建和 Tick 接入仍由业务负责；按实体接入骨架已由 D11 实施，离线准点唤醒等维护者明确留给业务的部分仍不归框架负责。 |
 
 本机 demo 跑通说明这些示例路径能组合运行，不证明所有部署模式、远端故障和整套 SLG 玩法都已验收。
 
@@ -144,7 +144,7 @@ MailboxClaim 端点 ─ ReserveClaim(mailID, "")        ─▶ mail 服务：交
 ```
 
 确认排在本地持久之后（发放是 pipelined，回复即已 fsync）：若发放用 async、回复后就确认，整机掉电丢了发放、邮件却已领，附件再也领不到（2026-11-18，
-[证据](../docs/maintenance/evidence/purchase-mailbox-durable-ack-20261118/README.md)）。
+证据）。
 
 - **附件是（种类，号，数量）**：线上格式 `{"type":"item","id":1002,"amount":1}`，金币是 `{"type":"coins","amount":100}`
   （`game/modules/mailbox/mailbox.go`）。种类是登记点：金币内置，经 wallet 模块到账；道具（`item`）由 mailbox 与 bag 的联动登记
@@ -302,10 +302,10 @@ FinishDungeon 端点 ─ Finish(playerID, runID, succeeded|failed, outcome) ─�
 
 ## 跨服务：公会 = alliance 服务（写走 RPC 或 saga，读走 Mirror）
 
-这条链路来自 [alliance 模块](../modules/alliance/README.md)，demo 只保留货币规则、PlayerOwners 启动适配和运维脚本。公会由独立的 alliance 服务独占（[联盟服务方案](../docs/maintenance/FEATURE-2026-11-04-alliance-service.md)）：`Alliance`（联盟）与
+这条链路来自 [alliance 模块](../modules/alliance/README.md)，demo 只保留货币规则、PlayerOwners 启动适配和运维脚本。公会由独立的 alliance 服务独占（联盟服务方案）：`Alliance`（联盟）与
 `AllianceMember`（每个玩家的成员守卫）是 Remote 托管实体、`service=alliance`，只有 alliance 进程能认领、能写。game 进程装着
 `remote_entity`，但只为它自己拥有的一种 Remote 实体——分区场景的组队 `Team`（`service=game`，无缝大世界原型，见
-[方案 §14](../docs/maintenance/FEATURE-2026-11-03-seamless-world.md#14-合入-main2026-11-04)）；联盟两种 kind 对它是“别的服务的”
+方案 §14）；联盟两种 kind 对它是“别的服务的”
 （生成的 `ForeignKinds`），它的 Remote 运行时对它们拒绝认领与写（`entity.ErrRemoteKindNotOwned`），读经同一个 Mod 提供的 Mirror。
 `uses_rpcs: [alliance]` 让它拿到生成的 `rpcalliance` ClientMod（路由查找经 `RouteSource`）。所以 game 改公会只有两条路：
 
@@ -361,7 +361,7 @@ alliance 服务不产生、不消费任何 effect（2026-11-05 晚起）：守�
 排一个到期回调（预约成功时排、收尾时撤），到点做同样的自愈；进程重启丢了它，就退回“下一个碰到守卫的请求自愈”。跨实例宣战：宣战方在
 自己的事务里记下“等对方确认”，答复后服务直接调对方的 `AcknowledgeWar`（按请求号幂等），拿到最终答复才条件清掉标记；没拿到按退避重试，
 进程重启时启动扫描补发（后台跑、不挡起服，每页 8 个联盟并发读：每个读都要向所有权记录取一次写许可，逐个读时 1 万个联盟约 3 分钟才扫完，[基准页](../docs/performance/benchmarks/alliance-warscan-20261106/README.md)）；
-扫描之后每分钟再跑一次，只读本进程还没接手的联盟（运行中迁入的、新建的），所以迁移检查与 fencing 之间提交的宣战随联盟迁走后由新 owner 接着问（[联盟服务方案 §2.5B](../docs/maintenance/FEATURE-2026-11-04-alliance-service.md#25b-联盟不用-effect2026-11-05-晚)）。
+扫描之后每分钟再跑一次，只读本进程还没接手的联盟（运行中迁入的、新建的），所以迁移检查与 fencing 之间提交的宣战随联盟迁走后由新 owner 接着问（联盟服务方案 §2.5B）。
 
 多实例：`sh deploy/dev/second-alliance.sh start` 在同一台机器上起第二个 alliance（sid 1001、ops 9210）。建盟经队列组分到两个实例，
 每个联盟归接到它的实例；其余调用经路由登记找到 owner。缩容一台：在它的 ops 上 ① `alliance.stop_founding`（退出 `Found` 的队列组，
@@ -958,7 +958,7 @@ servertime 模块：`ServertimeSync` 拉、进入游戏时推 `ServertimeNow`（
   登录模块的 `login_elsewhere`。保留 `player_elsewhere` 是为了不改老路的应答；要统一成一个码得改协议的约定，没有做。
 - **告知会在驻留表之外装载 Player**：对进服票据握手、已经有档的玩家，`EnterStatus` 要读“建成了没有”，这一步经 lifecycle 装载他的档，
   不经驻留表的 `Serve`。它排在进入前检查之后（只对本服承载、不在换服的会话发生），随后的 `EnterGame` 会照常 `Serve`。握手之后不进入
-  就断开的玩家，这份内存副本没有驻留记录，闲置卸载扫不到它，要到进程重启才释放。记录在 [已知限制](../docs/maintenance/KNOWN-LIMITS.md)。
+  就断开的玩家，这份内存副本没有驻留记录，闲置卸载扫不到它，要到进程重启才释放。记录在 已知限制。
 - 新链路的真实进程演练是 `scripts/test-demo-login.sh`（`make dev-run`、curl 三步、`-login portal` 新号与老号、总线登录）。
 - 独立 Gate 部署下的差别（Gate 与 Game Ingress 各认证一次）见 login 模块 README 的“边界”；demo 缺省用嵌入 TCP。生成器不生成 Gate
   进程，仓库的演练工具给了两个小程序：`scripts/testdata/demo-drill/ingress.go.txt`（与本工程 `main.go` 相同，只是

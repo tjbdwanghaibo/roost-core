@@ -72,7 +72,7 @@ ROOST_PERF_POLICY=async ROOST_PERF_OUTPUT=/tmp/persist-nest-async.json \
 
 ### 保留的失败样本
 
-首次正式 Nest async / 1000 Entity / 10 万请求在最终内存版本检查失败。最小复核在 v1.38.0 和当前源码均得到 `coins=11000 transfers=1000 version=1002; want ... version=1001`，确认压测仍沿用初始版本 1，遗漏创建本身的持久提交。修复只把 wallet、inventory、Mongo 三处期望统一为已有 `seededVersion=2`，不变更业务执行或降低校验。详见[RV-20261102-02](../maintenance/CORE-REVIEW.md#rv-20261102-02正式-dataengine-压测使用过时的初始版本)。失败轮没有生成完整结果，不纳入通过样本或 TPS 对比。最小复核输出：[旧版](benchmarks/persist-paths/nest-baseline-red.txt)、[当前](benchmarks/persist-paths/nest-current-red.txt)；末尾的 PASS 来自脚本清理阶段，压力用例与脚本整体均退出失败。
+首次正式 Nest async / 1000 Entity / 10 万请求在最终内存版本检查失败。最小复核在 v1.38.0 和当前源码均得到 `coins=11000 transfers=1000 version=1002; want ... version=1001`，确认压测仍沿用初始版本 1，遗漏创建本身的持久提交。修复只把 wallet、inventory、Mongo 三处期望统一为已有 `seededVersion=2`，不变更业务执行或降低校验。详见RV-20261102-02。失败轮没有生成完整结果，不纳入通过样本或 TPS 对比。最小复核输出：[旧版](benchmarks/persist-paths/nest-baseline-red.txt)、[当前](benchmarks/persist-paths/nest-current-red.txt)；末尾的 PASS 来自脚本清理阶段，压力用例与脚本整体均退出失败。
 
 ### 正式 Nest 多实体三策略新旧对照
 

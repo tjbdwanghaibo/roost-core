@@ -18,7 +18,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/marker"
 )
 
-// 实体事件的监听登记（docs/maintenance/FEATURE-2026-11-16-tx-event.md §2.3、§4）。
+// 实体事件的监听登记。
 //
 // 事件是 <模块>/game/event 里导出的结构体，事件名就是结构体名。实体方法、实体包里定义的组件的方法、实体挂载的
 // 组件包里组件类型的方法，标了 //roost:listen [priority=N] 就是监听：签名固定为一个按值传入的 game/event 结构体参数、

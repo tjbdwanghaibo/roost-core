@@ -55,5 +55,5 @@
 
 - `roost module verify servertime`：12 条场景（`^TestServertime`，包 `./game/modules/servertime` 7 条、`./game/controllers` 5 条）。覆盖：普通时刻、重置瞬间与前后各 1 毫秒、凌晨 5 点重置、业务时区不是 UTC、夏令时切换日不是 24 小时、`Now()` 跟随业务时钟偏移、`Day` 与 `clock.BusinessDay` 一致；同步应答带快照并回显 `ClientTick`、快照取自应答那一刻、缺上下文或请求时拒绝、`ServertimePushNow` 把快照发给指定玩家、传输不可用时报告错误。
 - enter 联动另有 3 条（`^TestWithServertimeEnter`）：进入时推送、没有传输时照常进入、推送失败照常进入。
-- 上述模块场景用内存传输。`scripts/test-demo-login.sh` 的 casual + naming 阶段另经真实 Robot TCP 验证嵌入 TCP、双 Gate 上的 `ServertimeNow`、时间字段与 `EnterGame` 应答顺序；无故障演练中推送先于应答。game `SIGKILL` 重启后旧连接请求失败，重新握手进入再次收到时间推送；这不承诺所有部署下的连接保留或推送可靠性。见[登录线证据](../../docs/maintenance/evidence/v147-login-20261114.md)。
+- 上述模块场景用内存传输。`scripts/test-demo-login.sh` 的 casual + naming 阶段另经真实 Robot TCP 验证嵌入 TCP、双 Gate 上的 `ServertimeNow`、时间字段与 `EnterGame` 应答顺序；无故障演练中推送先于应答。game `SIGKILL` 重启后旧连接请求失败，重新握手进入再次收到时间推送；这不承诺所有部署下的连接保留或推送可靠性。见登录线证据。
 - 与 checkin 等模块的一致性仍按“同一个 `clock.BusinessDay`”核对，没有调它们的 handler 对比。

@@ -354,7 +354,7 @@ go test ./gameplay/skill -run TestAllFixturesParseCompileInspectAndRun -count=1
 go test ./gameplay/skill/... -count=1
 ```
 
-checkpoint 只接受当前格式版本（`RuntimeCheckpointVersion`），旧版本拒绝恢复；单模块同一 tag 发布，升级先停旧再起新。各次格式与命名变化（Spawn / Summon 改名、衍生物记录分区、源文档 digest 规范化等）见根目录 [CHANGELOG](../../CHANGELOG.md)；生产门槛见[已知限制](../../docs/maintenance/KNOWN-LIMITS.md)。
+checkpoint 只接受当前格式版本（`RuntimeCheckpointVersion`），旧版本拒绝恢复；单模块同一 tag 发布，升级先停旧再起新。各次格式与命名变化（Spawn / Summon 改名、衍生物记录分区、源文档 digest 规范化等）见根目录 [CHANGELOG](../../CHANGELOG.md)；生产门槛见已知限制。
 
 ### 单仓中的依赖关系
 

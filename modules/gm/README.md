@@ -127,4 +127,4 @@ GM 命令是给运维、客服用的可信操作（加币、发补偿邮件、�
 
 场景是离线的：直接对 admin 命令表执行，不经真实的 ops HTTP；联动场景里的提交器、mail RPC、chat 服务、account 与实体交出都是替身。仓库一侧另有专项测试 `TestModuleGMScenariosAndMutations`（先单装再增量装 wallet、bag、profile、mailbox、rehome 五组联动；notice 的联动只由 `roost module verify` 覆盖），它不属于 `roost module verify`。
 
-真实入口另跑 [scripts/test-operations-real.sh](../../scripts/test-operations-real.sh)：生成当前 game-demo，ops HTTP 检查审计字段后调用跨进程 mail，玩家 TCP 领取；再经 `gm.player.rehome` 交出真实 DataEngine 实体到另一 sid，核对 account 最终绑定、源文档删除和资产不变。在目标进程重发同一邮件 `request_id` 得到同一个 mail ID，已领附件不能再次发奖。使用私有 Mongo/NATS/etcd 与用例自己的 AOF Redis；不替代完整 GM 命令矩阵、Q4 故障窗口或长稳。[2026-11-14 证据](../../docs/maintenance/evidence/operations-real-20261114/README.md)。
+真实入口另跑 [scripts/test-operations-real.sh](../../scripts/test-operations-real.sh)：生成当前 game-demo，ops HTTP 检查审计字段后调用跨进程 mail，玩家 TCP 领取；再经 `gm.player.rehome` 交出真实 DataEngine 实体到另一 sid，核对 account 最终绑定、源文档删除和资产不变。在目标进程重发同一邮件 `request_id` 得到同一个 mail ID，已领附件不能再次发奖。使用私有 Mongo/NATS/etcd 与用例自己的 AOF Redis；不替代完整 GM 命令矩阵、Q4 故障窗口或长稳。2026-11-14 证据。

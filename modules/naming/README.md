@@ -56,7 +56,7 @@
 - **可信写入原语仍然存在**：`ProfileComponent.Rename` 与 DAO 的 setter 是事务内的字段写入，不保证唯一。装了本模块的工程里，业务改名一律走 `Rename` 入口，不要直接调它们。
 - **前提**：依赖 `profile`（连带 `enter`）；业务服务要有 `nest` 与 `directory` 两个 Mod（Directory 用 Redis）。所有 game sid 必须共用同一套目录前缀与同一个 Redis，不同游戏不能共用前缀。目录调用都在 controller 里、Nest 事务之外。
 - **人工处理在途记录**时要同时核对 Player 与 Directory，不能只删一边。
-- **已知限制**：[KNOWN-LIMITS“场景模块的边界”](../../docs/maintenance/KNOWN-LIMITS.md)里提到 naming 的共享占名依赖 Directory，真实 Redis 故障的联合验证没有做。
+- **已知限制**：KNOWN-LIMITS“场景模块的边界”里提到 naming 的共享占名依赖 Directory，真实 Redis 故障的联合验证没有做。
 
 ## 复用方式
 
@@ -80,7 +80,7 @@
 - `roost module verify naming`：15 条场景，都在 `game/controllers`。
 - 离线：Directory 用真实的实现加内存 versionstore，Nest 用真实引擎加替身提交器。
 - 覆盖：唯一性与重放、只释放旧名、目录提交应答丢失、档案提交失败（两个名字都保留待重试）、档案回包丢失、释放失败后恢复、同一玩家不同请求互斥、同一请求并发重试幂等、过期凭据重试、旧 Sender 被拒、旧端点走统一入口、非法输入与被拒的受理不写任何东西、迟到的清理不误删重新取得的名字、等待目录时不占 Nest worker、释放应答丢失且旧名已被别人取得时仍能完成。
-- `scripts/test-demo-login.sh` 的 casual + naming 阶段使用真实 HTTP / Robot TCP、Redis Directory、Mongo / WAL：新建占名、两服同名拒绝、失败后仍需新建、换名释放旧名、完成回执重放、game `SIGKILL` 后重连恢复。见[登录线证据](../../docs/maintenance/evidence/v147-login-20261114.md)。
+- `scripts/test-demo-login.sh` 的 casual + naming 阶段使用真实 HTTP / Robot TCP、Redis Directory、Mongo / WAL：新建占名、两服同名拒绝、失败后仍需新建、换名释放旧名、完成回执重放、game `SIGKILL` 后重连恢复。见登录线证据。
 - 没有验证：真实 Redis 故障与命名各中间阶段崩溃的联合恢复、跨机、长期稳定性。
 
 ## 阶段表

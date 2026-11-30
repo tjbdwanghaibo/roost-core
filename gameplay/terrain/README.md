@@ -1,6 +1,6 @@
 # terrain：可编辑地形的底座（P1 框架部分 + P2 笔刷 + P3 行走与寻路、块副本 + P4 区域水位）
 
-[可编辑地形方案](../../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md) P1 的框架部分：块坐标、原始地形包（base pack）的读写、内存中的地形视图与整数定点查询。纯逻辑加文件 I/O，不依赖 Nest / DataEngine / entitysync。P2 加了笔刷（`brush.go`：抬高 / 降低 / 整平 / 改材质的纯整数计算，见下文“笔刷”）。P3 加了行走规则与寻路（`walk.go`：坡度 / 台阶 / 下落 / 游泳的判定与高度场 A*，见下文“行走与寻路”）。被玩家改过的块（`TerrainChunk` 实体、持久化、同步、重启一致）由上层接入，本包只接收它们的数据作为覆盖块。实测数字见证据目录：[P1](../../docs/maintenance/evidence/terrain-p1-20261108/README.md)、[P2](../../docs/maintenance/evidence/terrain-p2-20261108/README.md)。
+可编辑地形方案 P1 的框架部分：块坐标、原始地形包（base pack）的读写、内存中的地形视图与整数定点查询。纯逻辑加文件 I/O，不依赖 Nest / DataEngine / entitysync。P2 加了笔刷（`brush.go`：抬高 / 降低 / 整平 / 改材质的纯整数计算，见下文“笔刷”）。P3 加了行走规则与寻路（`walk.go`：坡度 / 台阶 / 下落 / 游泳的判定与高度场 A*，见下文“行走与寻路”）。被玩家改过的块（`TerrainChunk` 实体、持久化、同步、重启一致）由上层接入，本包只接收它们的数据作为覆盖块。实测数字见证据目录：P1、P2。
 
 ## 坐标与块
 
@@ -108,14 +108,14 @@ Height = HeightBase + (num·HeightStep + S²/2) / S²                        // 
 - **整平**：`diff = Target − cur`，`step = sign(diff)·⌊(|diff|·w + 32768)/65536⌋`，新高度 `cur + step`（不越过 `Target`；`Target` 必须在 `[Bedrock, Ceiling]` 内）。常数衰减即整块压到 `Target`，同一个常数整平做两次，第二次没有变化。
 - **改材质**：覆盖的点材质改成 `Material`，不看衰减；不动高度。
 - **输出**：`Apply` 返回每块改了值的点（`PointChange{Index, Height, Material}`，下标按升序），值没变的点不出现；`ChunkChange.HeightChanges` 是这块改了高度的点数（上层的整字段守卫按它判断）。
-- **只数不改**：`View.BrushChanges(b, limits)` 返回把 `b` 用在视图当前数据上会改变值的高度点数与材质点数（算法同 `Apply`，每个采样点只算一次，一个点两者都变算 2）。不复制块数据（装入的块不可变）、只读、可并发；覆盖到没装的块报 `ErrNotLoaded`。结果是读到时的快照，上层拿它在事务之前估算改动量（game-demo 的每玩家改动点数配额，[方案 §17](../../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#17-编辑配额与材质守卫-500-实施结果2026-11-08)）。
+- **只数不改**：`View.BrushChanges(b, limits)` 返回把 `b` 用在视图当前数据上会改变值的高度点数与材质点数（算法同 `Apply`，每个采样点只算一次，一个点两者都变算 2）。不复制块数据（装入的块不可变）、只读、可并发；覆盖到没装的块报 `ErrNotLoaded`。结果是读到时的快照，上层拿它在事务之前估算改动量（game-demo 的每玩家改动点数配额，方案 §17）。
 - **每块的改动上限**：`Footprint(meta)` 是每块被覆盖的采样点数，只看几何：一次笔刷只改一个字段，所以它是这块改动点数的上限，没装这些块的进程（分区场景转发编辑的 Base）按它预扣配额（仍在用）。
 
 **金样**：[client/spec/terrain-brush.json](../../client/spec/terrain-brush.json)——`ISqrt` 表、三种衰减的权重表、17 个笔刷（四种操作 × 三种衰减、块边界、四块交点、夹到基岩 / 上限、整平幂等、地图边缘）在 `terrain-golden.pack` 原始块上的结果：每例覆盖的块、每块改了的点数与 SHA-256（逐点 `index u16 LE, height u16 LE, material u8` 按下标升序），点数不超过 40 时列出全部点。`TestClientBrushGolden` 核对；改算法时 `go test ./gameplay/terrain -run TestClientBrushGolden -update`（不重写包）。
 
 ## 行走与寻路（P3，`walk.go`，客户端预测须同算）
 
-移动与寻路共用一套判定（[方案 §22](../../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#22-p3-移动与寻路实施结果2026-11-09)），全是整数、只读视图、不取锁、不分配（`Step`），可以在 Nest short 池里调用。
+移动与寻路共用一套判定（方案 §22），全是整数、只读视图、不取锁、不分配（`Step`），可以在 Nest short 池里调用。
 
 - **节点**：1m 采样点 `(gx, gy)`；世界坐标 `p` 属于最近的采样点（`Walker.Cell`，四舍五入；在地图 / `Bounds` 里时夹到可用节点范围）。节点的地面高度就是采样点高度（只读本块，没有插值）。
 - **站立高度**：普通节点是地面；水深（节点所属块的水位线 − 地面，与 `View.WaterDepth` 同一来源）超过 `WadeDepth` 的是游泳节点，站立高度取水面（那块的水位线），速度 `SwimSpeed`‰（0 = 不能游泳：深水不可进入，站在里面的可以走出来）。
@@ -136,7 +136,7 @@ Height = HeightBase + (num·HeightStep + S²/2) / S²                        // 
 
 ## 块副本（P3，`replica.go`）
 
-块只归包含它的格的进程（拥有者）写；别的进程要看它（邻格的 Ghost 带、把玩家附近的块同步给本进程的客户端）时放一份只读副本，由 `Replicator` 维护（[方案 §21](../../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#21-p3-ghost-副本t05d192026-11-09)）。与传输无关：`ReplicatorConfig.Send` 是“非阻塞地把一段字节发给某个 sid”，至多一次、可能丢失 / 重复 / 乱序（game-demo 用 cellworld 的扩展消息，线上格式 v7）。
+块只归包含它的格的进程（拥有者）写；别的进程要看它（邻格的 Ghost 带、把玩家附近的块同步给本进程的客户端）时放一份只读副本，由 `Replicator` 维护（方案 §21）。与传输无关：`ReplicatorConfig.Send` 是“非阻塞地把一段字节发给某个 sid”，至多一次、可能丢失 / 重复 / 乱序（game-demo 用 cellworld 的扩展消息，线上格式 v7）。
 
 - **订阅兼补齐**：副本按拥有者（`OwnerOf`）分组，把想要的块（`Want`）连同本地持有的版本（`ReplicaStore.Held`：0 原始块、≥ 1 覆盖块版本、−1 显示不了）发给拥有者，每 `Renew`（缺省 1s）重发一次；拥有者记下订阅（租约 `Lease`，缺省 3 × Renew），只答版本不同的块（覆盖块发整块，原始块发“原始块”）。推送丢了、任一边重启（拥有者的订阅表丢了），至多一个 Renew 后对齐。本进程自己写的块不订阅。
 - **订阅上限**：一份订阅是一条消息（整份替换拥有者记下的那一份），一路对同一个拥有者至多 `MaxSubscriptionChunks` = 32768 块（接收端的解码上限；一个格 48 × 48 块时 10 倍余量），按拥有者分别算，重复的、地图外的、没有拥有者的、本进程自己写的块不计。超过时 `Want` 返回 `ErrSubscriptionTooLarge`、这一次 `Want` 整份不生效（计 `WantsRejected`）：之前接受的订阅照常续期，不会发出接收端解不了的消息；调用方缩小范围后再调。没有分片订阅。
@@ -144,7 +144,7 @@ Height = HeightBase + (num·HeightStep + S²/2) / S²                        // 
 - **顺序**：副本只认比本地新的版本（`Apply` 对旧版本答 `ErrStaleOverlay`，计 `Stale`）；每条状态都是整块，丢中间版本也没关系。
 - **代际**：每条消息带发件进程原始地形包的 `BaseRevision`，与本进程不同的整条丢弃（计 `BaseRevisionDrops`；拥有者不答，副本不收）。版本只在同一 `BaseRevision` 内比较：换版时拥有者把旧记录重置为 Version 0（D13），换版前的推送带旧 `BaseRevision`、到换版后的进程一律丢弃，不会把丢弃的覆盖块装回来。同一 `BaseRevision` 内“同一个版本只对应一份内容”的前提是拥有者只推送持久的版本（改块事务 strict，提交后回调在 WAL 落盘之后）。
 - **只认拥有者**：一块的状态只接受 `OwnerOf(块)` 发来的（计 `WrongOwner`），拥有者只答自己 `Owns` 的块。
-- **拥有者装不进的块**：拥有者自己的视图装不进的块（原始块坏了、持久记录装不进来）按“原始块”答复与推送（计 `Unloaded`；[方案 §31.9](../../docs/maintenance/FEATURE-2026-11-08-editable-terrain.md#319-确认来源就绪标记317-③-a2026-11-10) N4，维护者 2026-11-14 定 A）：这块对谁都只能按原始地形包显示，副本拿到说法后续期不再要。副本自己装不装进视图由存放处决定（game-demo 的 Ghost 带不装进视图、只给客户端就绪标记）。
+- **拥有者装不进的块**：拥有者自己的视图装不进的块（原始块坏了、持久记录装不进来）按“原始块”答复与推送（计 `Unloaded`；方案 §31.9 N4，维护者 2026-11-14 定 A）：这块对谁都只能按原始地形包显示，副本拿到说法后续期不再要。副本自己装不装进视图由存放处决定（game-demo 的 Ghost 带不装进视图、只给客户端就绪标记）。
 - **并发**：订阅表、想要的块只在 `Run` 的 goroutine 上读写；`Want` / `Changed` / `Deliver` 不等 `Run`、任何 goroutine 可调（`Changed` / `Deliver` 只是短锁 + 非阻塞信号；`Want` 先在调用方的 goroutine 上按拥有者分组、排序、查上限，所以 `OwnerOf` 要能并发调用——只读的分区表）；`ReplicaStore` 的三个方法都在 Run 的 goroutine 上调用（解压、读包在这里做）。
 - **占位记录（P5，可选）**：拥有者可以给每块附一份不透明的占位记录（`ReplicatorConfig.Lots`：修订号 + 至多 1024 个 int64；game-demo 是块上的建筑占地，服务端索引、不同步给客户端）。存放处同时实现 `ReplicaLotStore`（`HeldLots` / `ApplyLots`）的那一路订阅时附上持有的占位修订号，拥有者的答复与推送带上当前记录；占位与块数据各有版本，只差占位时答复不带块数据。占位修订号同样只进不退（`ApplyLots` 对旧的答 `ErrStaleOverlay`，计 `LotsStale`）。不实现它的那一路与 v1 行为相同（不带占位记录）。邻格的 Ghost 带用它让行走判定看见邻格的建筑。
 - **线上格式 v2**（P5）：订阅加“要占位记录”与持有的占位修订号，块状态每条加标志字节（带占位记录 / 不带块数据）与占位记录。v1 的消息按坏消息丢弃（未上线不兼容，升级须先停旧进程）。

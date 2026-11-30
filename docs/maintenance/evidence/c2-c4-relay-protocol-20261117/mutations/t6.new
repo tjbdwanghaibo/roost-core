@@ -1,1 +1,0 @@
-    if (this.client.hostRole !== "host" || this.presence.size === 0) return;

@@ -105,7 +105,7 @@ func TestIdleTierWithoutPlayersAndWakeOnApproach(t *testing.T) {
 // 每段的实际时长差（输入一跳的延迟抖动）会累积成位置漂移，漂出 W 后玩家就真的连续在外面了。闭环时每次在 W 外的时长约
 // 是走 50 再回来（250ms）加两倍控制延迟（witness 一跳、测试轮询、输入一跳；位置按心跳实际经过的时间积分，负载下还可能
 // 赶上一拍被夹到 1s 的经过时间），所以本用例的 IdleAfter 取生产默认 2s，与这段延迟相称；300ms 的用例滞后只够 50ms 的
-// 余量（见 docs/maintenance/evidence/cellworld-realclock-flakes-20261110）。滞后的另一面（连续 IdleAfter 没人才降）由
+// 余量。滞后的另一面（连续 IdleAfter 没人才降）由
 // 用例结尾的降档与 TestIdleTierWithoutPlayersAndWakeOnApproach 覆盖。
 func TestIdleTierNoFlappingAtWakeEdge(t *testing.T) {
 	const idleAfter = 2 * time.Second

@@ -1,6 +1,6 @@
 # 第二类 M 系列正式测量第一批：S1 微基准与 S2 心跳投递（2026-11-19）
 
-计划与命令见 [remaining §3](../../../maintenance/evidence/known-limits-remaining-20261114/remaining.md#3-m空闲机器上的运行序列)。维护者 11-18 定的顺序：第三类（已完成）→ 第二类 S1..S14（M-15、M-19 已做，S12 = E-3 已做）→ 第四类 Colima Linux。本批只做 S1、S2。
+计划与命令见 remaining §3。维护者 11-18 定的顺序：第三类（已完成）→ 第二类 S1..S14（M-15、M-19 已做，S12 = E-3 已做）→ 第四类 Colima Linux。本批只做 S1、S2。
 
 ## 环境与前提
 
@@ -14,7 +14,7 @@
 
 ### M-2（No.3）移动每拍分配
 
-`go test ./gameplay/movement -run '^$' -bench MoveBeatAllocations -benchmem -count 6`，原始 `m2-move-beat.txt`，与 11-18（[perf-compressed-20261118](../../../maintenance/evidence/perf-compressed-20261118/README.md)）用 benchstat 对比：
+`go test ./gameplay/movement -run '^$' -bench MoveBeatAllocations -benchmem -count 6`，原始 `m2-move-beat.txt`，与 11-18（perf-compressed-20261118）用 benchstat 对比：
 
 | 子项 | 11-18 sec/op | 本次 sec/op | B/op | allocs/op |
 | --- | --- | --- | --- | --- |
@@ -55,7 +55,7 @@
 
 ### M-5 = E-1（No.22）：跳过
 
-M-5 就是 E-1，已在第三类第一批归因（[category3-anomalies-20261118 §1](../../../maintenance/evidence/category3-anomalies-20261118/README.md)）：`BenchmarkAOIBatchRecompute/dense=false/coverage=false/workers=4` 在 `SetObserverLimit` 合入后慢约 6～7%，去掉移动路径上 `observer.limited` 的三处判断即消失，串行 `workers=1` 同样的判断无差异，归为代码布局敏感；不改。本批不重跑。
+M-5 就是 E-1，已在第三类第一批归因（category3-anomalies-20261118 §1）：`BenchmarkAOIBatchRecompute/dense=false/coverage=false/workers=4` 在 `SetObserverLimit` 合入后慢约 6～7%，去掉移动路径上 `observer.limited` 的三处判断即消失，串行 `workers=1` 同样的判断无差异，归为代码布局敏感；不改。本批不重跑。
 
 ## S2 心跳投递：M-1（No.1①③、No.2）
 
