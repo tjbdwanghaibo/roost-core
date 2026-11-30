@@ -1,18 +1,32 @@
-# itemuse：按服务端配置使用自己的物品
+# itemuse
 
-`ItemUse` 把**扣背包 → 执行用法 → 记成交回执**放在同一个 Player 的 Nest 事务。道具号决定用法；客户端不能指定玩家、效果、奖励组、概率、经验或产物。丢弃仍走 `BagDiscard`；抽卡、任务领奖以及独立 `reward.Roll` 的协议和行为不变。
+让玩家使用背包里的道具。每种道具用了之后发生什么，由服务端的一张用法表决定。扣道具、执行效果、记下结果在同一笔 Player 事务里完成。开宝箱、吃经验书这类“消耗道具换一个效果”的功能用它。
 
-## 安装与配表
+```sh
+roost module add itemuse
+```
 
-| 命令 | 可执行哪些配置 |
-|---|---|
-| `roost module add itemuse` | 自动安装 `bag`，可执行工程注册的本地效果。没有注册的效果拒绝，不会仅扣掉物品。 |
-| `roost module add itemuse reward` | 另启用 `reward.group`：每个箱子抽一次并实际入包。 |
-| `roost module add itemuse profile` | 另启用 `profile.exp`：调用当前玩家 `Profile().AddExp`；`enter` 是 profile 本身的依赖。 |
+依赖 [bag](../bag/README.md)，安装时会一并装上。没有别的模块依赖它。它和 [reward](../reward/README.md)、[profile](../profile/README.md) 有联动，见[安装](#安装)。
 
-两座桥可同时安装，也可后装。无需 `quota`、`wallet` 或全量模块组。模块声明玩家 TCP 接入与本人同步；运行时使用工程已有的认证和持久化设施。
+工程需要 `nest` Mod 和 `config` 特性。模块装在名为 `Player` 的实体上。安装时会打开玩家 TCP 接入和自身视图，认证和持久化用工程里已有的。
 
-在 `configs/table/item.csv` 定义输入和奖励物品。在 `configs/table/item_use.csv` 为**可以使用**的输入加一行，再执行 `roost generate`：
+## 安装
+
+模块本身只提供“按用法表使用道具”这条链路，具体效果要另外注册。两个联动各带一个现成的效果：
+
+| 命令 | 装上之后能用的效果 |
+| --- | --- |
+| `roost module add itemuse` | 只有工程自己注册的效果，见[增加自己的效果](#增加自己的效果) |
+| `roost module add itemuse reward` | 多一个 `reward.group`：开箱。每个箱子抽一次奖励组，抽到的道具进背包 |
+| `roost module add itemuse profile` | 多一个 `profile.exp`：给当前玩家加经验。会连带装上 profile 依赖的 enter |
+
+两个联动可以一起装，也可以以后再装。
+
+用法表里写了一个没有注册的效果时，使用请求会被拒绝，道具不会被扣。
+
+## 配置道具用法
+
+输入道具和奖励道具都定义在 `configs/table/item.csv`。能使用的道具，在 `configs/table/item_use.csv` 里各加一行，然后运行 `roost generate`：
 
 ```csv
 id,effect,arg,max_batch
@@ -20,35 +34,107 @@ id,effect,arg,max_batch
 1001,profile.exp,25,32
 ```
 
-- 第一行让 `1003` 打开奖励组 `1`。`arg` 是 `reward_group.csv` 的组号，条目定义在 `reward_entry.csv`。例如组行 `1,0,false`，条目行 `1,1,1002,2,0,0,fixed`，表示每箱给 `1002 × 2`。开两箱扣两个 `1003`，入包四个 `1002`，结果清单只含一项。组号不存在或条目无效是失败，不是无奖。
-- 第二行让每本 `1001` 给 25 经验，用两本得 50；`Applied=50`。装备、金币等没有用法的物品不因背包中有数量就可使用。删除用法或从 `item.csv` 下架物品会阻止新的使用，不擦除已经成功的回执。
-- 以上 ID 仅是可替换的联装示例。运行时不依赖它们；两座桥都未装时，这两条示例用途都不生效。每次请求读固定的配置快照。
+| 列 | 含义 | 取值 |
+| --- | --- | --- |
+| `id` | 可以使用的道具号，要在 `item.csv` 里存在 | 必填，唯一，至少 1 |
+| `effect` | 效果名，对应服务端注册的一个效果 | 必填 |
+| `arg` | 传给效果的参数，含义由效果决定 | 至少 1 |
+| `max_batch` | 一次请求最多用几个 | 1 到 32 |
 
-## 客户端和服务端 API
+上面两行是模块自带的示例，道具号可以换成你自己的。
 
-客户端消息只有 `pb.ItemUseRequest{Sequence: 1, ItemID: 1003, Count: 2}`；应使用工程生成的 **ItemUse 消息号**发送，玩家身份来自认证会话。控制器 `HandleItemUse(ctx, req)` 经过生成的 Nest Sender。成功时 `Code=0`，`Sequence/ItemID/Count/Left` 是成交时的序号、输入、消费量和剩余量，`Effect/Applied/Items` 是当时的效果名、效果数值及实际入包清单。`Items` 按物品号升序，每项是 `{ItemID, Count}`；开箱 `Applied=0`，经验书 `Items` 为空。余额及档案的**当前值**以自身同步视图为准。
+第一行让 `1003` 打开奖励组 `1`。`arg` 是 `reward_group.csv` 的组号，条目定义在 `reward_entry.csv`。例如组行是 `1,0,false`，条目行是 `1,1,1002,2,0,0,fixed`，每箱固定给 2 个 `1002`。开两箱会扣 2 个 `1003`，进背包 4 个 `1002`，结果清单只有一项。组号不存在或条目无效时请求失败，不会当成“没抽到”。
+
+第二行让每本 `1001` 给 25 经验。用两本加 50 经验，应答里的 `Applied` 是 50。
+
+两个联动都没装时，这两行对应的效果没有注册，使用会被拒绝。
+
+没有用法行的道具不能使用，背包里有也不行，比如装备和金币。删掉用法行，或者把道具从 `item.csv` 下架之后，新的使用请求会被拒绝。最后一笔成功的结果还在，重发那个序号仍然返回当时的结果。
+
+一次请求从头到尾读同一份配置快照。
+
+## 用法
+
+### 让客户端使用道具
+
+模块自带协议 `ItemUse`。请求只带序号、道具号和数量。玩家身份取自登录会话，效果、奖励组、概率、经验和产物都由服务端配置决定，客户端指定不了。消息号是安装时分配的，发送时用工程生成的协议定义，不要写死数字。
+
+| 消息 | 字段 |
+| --- | --- |
+| `ItemUseRequest` | `Sequence`、`ItemID`、`Count` |
+| `ItemUseResponse` | `Code`、`Reason`、`Sequence`、`ItemID`、`Count`、`Left`、`Effect`、`Applied`、`Items` |
+| `ItemUseGrant` | `ItemID`、`Count` |
+
+例如 `pb.ItemUseRequest{Sequence: 1, ItemID: 1003, Count: 2}`。应答各字段的含义：
+
+| 字段 | 含义 |
+| --- | --- |
+| `Code`、`Reason` | 成功时 `Code` 为 0。失败时是错误码和原因 |
+| `Sequence`、`ItemID`、`Count` | 这一笔的序号、输入道具号和消耗数量 |
+| `Left` | 成交时这种道具还剩几个 |
+| `Effect` | 成交时的效果名 |
+| `Applied` | 效果数值。开箱是 0，经验书是加的经验 |
+| `Items` | 实际进背包的道具清单，按道具号升序，每项是一个 `ItemUseGrant`。经验书为空 |
+
+应答是成交那一刻的记录。背包数量和档案的当前值，以自身视图同步过来的为准。
+
+服务端的端点是 `game/controllers` 里的 `HandleItemUse(ctx, req)`，它经生成的 Sender 把请求交给 Nest handler `handlerItemUse`。
+
+### 序号和重发
+
+每个玩家有一个**序号**，所有道具共用。它是一个 `int64`，初值 0，只增不减。服务端只保留最后一笔成功请求的**回执**，也就是那一笔的参数和实际结果。
+
+- 新请求的 `Sequence` 必须等于 `Itemuse.Sequence + 1`。`Itemuse.Sequence` 会同步给玩家本人，第一笔发 1。服务端代码里用 `p.Dao().GetItemuse().GetSequence()` 读它。
+- 一次只发一笔新请求。超时、断线或者不知道结果时，先用原序号、原道具号、原数量重发。
+- 重发的序号等于最后成功的序号时，服务端直接返回回执。这时不查配置，不查库存，不重新抽取，不触发监听，也不再发货。
+- 同一个序号换了道具号或数量，返回 `itemuse_conflict`。
+- 序号小于最后成功的序号、跳号、不是正数，或者序号已经用尽，返回 `itemuse_sequence`。这样的请求不会被当成新请求执行。
+- 多端同时操作撞了序号时，重新读自己的 `Itemuse.Sequence` 再决定下一步。不要给旧操作直接换一个新序号重发。
+- 服务端代替玩家使用道具时也用这一个序号，不要另起计数器。
+
+### 请求失败之后
+
+请求被拒绝，或者持久提交被拒绝时，扣掉的道具、效果、回执和序号一起回滚。
+
+失败的请求没有留下任何奖励结果。改好配置或腾出背包之后，可以用同一个序号重试。随机奖励会重新抽，结果可能和上次不同。
+
+随机奖励组一个都没抽中算成功：箱子照扣，回执里记一份空清单，序号前移。重发只会拿到这份空清单，不会再抽一次。
+
+### 从服务端别处使用道具
+
+不在该玩家事务里的地方，用生成的 Sender：
 
 ```go
-// 工程外层 Nest 调用方（不在该 Player 的另一个 handler 中）：
-// import sender "<工程 module>/game/handler/syncsender"，pb "<工程 module>/protocol/pb"
+// import sender "<工程 module>/game/handler/syncsender"
+// import pb "<工程 module>/protocol/pb"
 r, err := sender.NewItemUseSender(engine).Sync_ItemUse(ctx, playerEntityID,
-    &pb.ItemUseRequest{Sequence: seq, ItemID: itemID, Count: count})
-// 这里的 playerEntityID 是完整 entity ID；只有事务成功返回时才能确认 r。
+	&pb.ItemUseRequest{Sequence: seq, ItemID: itemID, Count: count})
 ```
 
-已经在该 Player 的 `rollback=undo` 持久 Nest handler 内，用 `r, err := p.ItemUse().Use(seq, itemID, count)`（返回 `view.ItemUseResult, error`），不要再同步派一条新消息。**向外返回错误**，否则调用方吞错等同于自己选择提交不完整的事务。入口先检查当前事务和该 Player **实例**的 guard，不自行取锁；无事务、拿着另一实例的锁、同一次效果/监听内递归使用都拒绝。服务端若代替客户端下单，同样使用这一个玩家序号流，不能另起无关计数器。
+`playerEntityID` 是完整实体号。`err` 为 `nil` 时，`r` 才是成交结果。
 
-## 序号、重放与失败
+### 在玩家自己的 handler 里使用道具
 
-- 每个 Player、所有使用道具共用一个 `int64` 高水位。新请求必须是 **本人同步字段 `Itemuse.Sequence + 1`**（初值 0，第一笔发 1）。服务端读取 `p.Dao().GetItemuse().GetSequence()`。已有系统的旁观/其他玩家视图不要白名单此字段。完整 `ItemuseReceipt` 是 `nosync`，不广播给客户端。
-- 一次只发起一笔新操作。超时、断线或结果不明，先重发**原序号、原物品、原数量**。等于最后成功序号时只读回执，不查配置、不查库存、不抽取、不触发监听、不再发货；相同序号换参数报 `itemuse_conflict`。小于高水位、跳号、非正数或序号耗尽时报 `itemuse_sequence`；窗口外的请求**绝不当新单执行**。多端发生冲突时重新读取本人状态，不要盲目给旧操作换新号。
-- 业务明确拒绝/持久提交器明确拒绝：库存、效果、回执与高水位一起回滚。**失败尝试没有承诺任何奖励清单**，可以在修正配置/腾出空间后用原序号重试，可能得到不同的随机结果。合法随机组全未命中是正常成功：仍消耗箱子、记录空清单并前移序号，不能借空奖免费重抽。需要在空间不足时也锁定一次预览结果的玩法应先创建持久订单；本模块不做开奖预览或跨事务待领。
-- 非法物品号/数量或超过行批量：`itemuse_request`。缺行、缺桥、奖励组错误或不可用：`itemuse_rule`。超效果预算：`itemuse_limit`。非法事务/重入：`itemuse_guard`。`bag_short`、`bag_stack_full`、`bag_kinds_full`、`bag_item_invalid`、Profile 和监听器拒绝向外传播；控制器按工程 `errcode` 约定返回 `Code/Reason`，未编码的内部错误不把原因透给客户端。使用 `errors.Is` 或生成业务码，不硬编码安装分配的数值。
-- 普通请求采用框架默认 `async` 持久级别，与 Bag 一致：回复成功表示提交器已接受，不等于机器突然断电也已 fsync。遇到传输中断或提交结论未知，不能宣称一定回滚；重连后仍用原序号和参数对账。
+已经在该 Player 的 `rollback=undo` 持久 Nest handler 里时，直接调组件，不要再同步发一条消息：
 
-## 扩展可信效果
+```go
+r, err := p.ItemUse().Use(seq, itemID, count)
+if err != nil {
+	return err // 错误要原样返回，让整笔事务回滚
+}
+```
 
-在会被工程链接的服务端包（最简单是在 `game/components/itemuse/` 增加一个文件）一次登记。下例是**工程接入示例，不是随基础模块自动启用的效果**：
+`Use` 返回 `view.ItemUseResult`，字段是 `Sequence`、`ItemID`、`Count`、`Left`、`Effect`、`Applied`、`Items`，含义和协议应答相同。`Items` 的元素是 `view.ItemUseGrant{ItemID, Count}`。
+
+**不要吞掉 `Use` 返回的错误。** 这时道具可能已经在事务里扣过，吞掉错误等于提交一笔不完整的事务。
+
+`Use` 自己不取锁。调用时要在 `rollback=undo` 的 Nest 事务里，并且持有这个 Player 实例的锁。没有事务、拿的是另一个实例的锁、在效果或监听里又调了一次 `Use`，都返回 `itemuse_guard`。
+
+模块自带的 `handlerItemUse` 把目标参数声明成 `view.IItemUseEntity`。
+
+### 增加自己的效果
+
+在会被工程链接的服务端包里注册一次。最简单的做法是在 `game/components/itemuse/` 下加一个文件：
 
 ```go
 package itemuse
@@ -56,23 +142,98 @@ package itemuse
 import "<工程 module>/game/view"
 
 func init() {
-    RegisterEffect("craft.token", func(_ view.PlayerEntity, outputID, count int64, out *Output) (int64, error) {
-        // CSV: 8200,craft.token,8300,8；每消耗一件 8200，提议入包一件 8300。
-        // 8300 要列在 item.csv，不能被设计成能反向兑换自己的凭证。
-        return 0, out.Grant(outputID, count)
-    })
+	RegisterEffect("craft.token", func(_ view.PlayerEntity, outputID, count int64, out *Output) (int64, error) {
+		// 每消耗一件输入道具，提出入包一件 outputID
+		return 0, out.Grant(outputID, count)
+	})
 }
 ```
 
-`RegisterEffect(name, Effect)` 不允许重复注册或覆盖。`arg` 与 `count` 已为正；扩展负责自身参数含义、乘法上界、准入和经济闭环。所有效果都在同一 Player 上同步执行：用该玩家的 DAO/组件修改可回滚状态，物品通过 `out.Grant` 提议，业务错误必须返回。禁止保留传入指针、直接外发通知、操作其他玩家、另开事务、吞错、反向复兑或用监听器补发同一笔。自定义 Go 实现是**受信代码，不是沙箱**；有外部副作用的业务需单独设计事务型投递。
+再在 `item_use.csv` 里加一行 `8200,craft.token,8300,8`。这样每消耗一件 `8200`，进背包一件 `8300`。`8300` 要列在 `item.csv` 里，并且不要让它能再换回 `8200`。
 
-| 约束 | 行为 |
-|---|---|
-| 批量 | 每行 `max_batch` 取 `1..32`，请求最多 32 件；开箱即使误配更大也硬限 **4 箱**。一次不会按物品件数展开结果。 |
-| 开箱代价 | 最多调用 4 次 `reward.Roll`；每次按 reward 自身规则最多 256 条、64 次加权抽取。合并后最多 **32 种，整单合计 999,999 件**。先用剩余额度比较再累加。禁止直接返还本次输入，也不允许开箱组产出另一个当前有 `reward.group` 用法的箱子，避免循环开箱。 |
-| 经验/效果数值 | 每次 `Applied` 在 `0..1,000,000`。经验桥先按总额上限除以批量再乘；真实 `Profile.AddExp` 继续检查已有经验和等级溢出，并执行真实升级监听。 |
-| 存储 | 一条永不倒退的持久高水位与一份有界私有回执。没有每日次数、限时配额、概率保底、跨服交易、永久回执历史或已过期业务的自动重试。 |
+这个例子要你自己接入，装基础模块不会带上它。
 
-## 如何验证
+| 接口 | 说明 |
+| --- | --- |
+| `RegisterEffect(name string, apply Effect)` | 在 `init` 里注册一个效果。名字以小写字母开头，后面只能是小写字母、数字、`_` 和 `.`，最长 48 个字符。名字不合规、`apply` 为 `nil` 或者重复注册都会 panic，已注册的效果不能覆盖 |
+| `Effect` | `func(player view.PlayerEntity, arg, count int64, out *Output) (applied int64, err error)`。`arg` 来自用法表，`count` 是这次使用的数量，两者传进来时都已经是正数。返回的 `applied` 是实际生效的数值 |
+| `(*Output).Grant(itemID, count int64) error` | 提出要进背包的道具。同一种道具多次提出会合并。道具号或数量不是正数、超出种类或件数上限时返回 `itemuse_limit` |
 
-`roost module verify` 运行当前已安装模块与联动的清单场景。只重跑道具消费并查竞态：`go test -race -count=1 ./game/handler -run '^(TestItemUse|TestWithItemuse)'`。基础 8 个场景，reward 桥 4 个，profile 桥 3 个。测试使用临时配置、真实 Player/Bag/Sender、进程内 Nest 与替身提交器，覆盖存档重建、热更后重放、参数冲突、窗口和批量边界、库存不足、缺桥、并发、真实奖励入包、真实升级监听与失败后重试。它们不需要外部数据库；不代表已通过真实 WAL、网络客户端或多进程恢复测试。
+效果和扣道具在同一个 Player 上同步执行，写的时候按下面的规则来：
+
+- 只通过传入的这个玩家的 DAO 和组件改状态，这些修改可以回滚。
+- 要发的道具用 `out.Grant` 提出，由 `Use` 统一放进背包。
+- 业务错误要返回，不要吞掉。
+- 不要保存传入的指针，不要操作其他玩家，不要另开事务，不要直接向外发通知。
+- 不要用监听器给同一笔使用补发东西。
+- 参数的含义、乘法会不会溢出、谁能用、产物能不能换回输入道具，由你的效果自己把关。
+
+## 数据
+
+| 字段 | 内容 | 落库 | 下发给客户端 |
+| --- | --- | --- | --- |
+| `PlayerDao.Itemuse`（`ItemUseState{Sequence}`） | 最后一笔成功请求的序号 | 是 | 是，只有玩家本人可见 |
+| `PlayerDao.ItemuseReceipt`（`ItemUseReceipt{ItemID, Count, Left, Effect, Applied, Grants}`） | 最后一笔成功请求的参数和实际结果 | 是 | 否 |
+
+如果你的工程另有给旁观者或其他玩家看的视图，不要把 `Itemuse` 加进它的字段白名单。
+
+## 错误码
+
+| 码 | 含义 |
+| --- | --- |
+| `itemuse_guard` | 不在 `rollback=undo` 的 Nest 事务里，没有持有这个 Player 实例的锁，或者在效果、监听里递归使用 |
+| `itemuse_sequence` | 序号小于最后成功的序号、跳号、不是正数，或者序号已经用尽 |
+| `itemuse_conflict` | 重发最后成功的序号，但道具号或数量和当时不同 |
+| `itemuse_request` | 请求为空，道具号或数量不合法，数量超过 32 或超过这一行的 `max_batch` |
+| `itemuse_rule` | 道具没有用法行或用法行不合法，道具不在 `item.csv` 里，效果没有注册，奖励组出错，或者产物不被允许 |
+| `itemuse_limit` | 超出效果的上限，见[限制](#限制)里的数量上限 |
+
+背包的 `bag_short`、`bag_stack_full`、`bag_kinds_full`、`bag_item_invalid`，以及 profile 和监听器返回的错误，会原样向外传。
+
+端点按工程的 `errcode` 约定把错误填进应答的 `Code` 和 `Reason`。没有编码的内部错误不会把原因透给客户端。
+
+错误码的数值是安装时分配的。服务端用 `errors.Is` 判断，比如 `errors.Is(err, apperrors.ErrItemUseSequence)`，客户端用生成的业务码，都不要写死数字。
+
+## 和其他模块配合
+
+- 装了 reward：多一个效果 `reward.group`。每个箱子单独调一次 `reward.Roll`，结果合并成一份清单，和扣箱子在同一笔事务里进背包。背包放不下时整笔回滚。
+- 装了 profile：多一个效果 `profile.exp`。在同一笔事务里调当前玩家的 `Profile().AddExp`，加的经验是 `arg × 数量`。`AddExp` 照常检查经验和等级溢出，照常触发升级监听。它或监听拒绝时，扣掉的书一起回滚。
+- 丢弃道具仍然用 bag 的 `BagDiscard` 协议。
+
+## 限制
+
+数量上限：
+
+| 项目 | 上限 | 超出时 |
+| --- | --- | --- |
+| 一次请求的数量 | 这一行的 `max_batch`，最大 32（`itemuse.MaxBatch`） | `itemuse_request` |
+| 一次开箱的箱数 | 4（reward 联动里的 `itemuse.MaxBoxBatch`）。`max_batch` 配得更大，一次也只能开 4 箱 | `itemuse_limit` |
+| 每箱的抽取 | 每箱调一次 `reward.Roll`，按 reward 自己的规则，每组最多 256 行条目、64 次加权抽取 | 奖励组不合法时返回 `itemuse_rule` |
+| 一次使用产出的道具种类 | 32 种（`itemuse.MaxGrantKinds`） | `itemuse_limit` |
+| 一次使用产出的道具件数 | 所有种类合计 999,999 件（`itemuse.MaxGrantCount`） | `itemuse_limit` |
+| 效果数值 `Applied` | 0 到 1,000,000（`itemuse.MaxEffectUnits`）。经验书的 `arg × 数量` 也按这个上限算 | `itemuse_limit` |
+
+其他限制：
+
+- 只保留最后一笔成功请求的回执。更早的序号重发会返回 `itemuse_sequence`，查不到当时的结果。模块没有使用历史，要对账请自己记流水。
+- 失败的请求不保留抽取结果。背包满导致开箱失败后再重试，抽到的东西可能不同。要先锁定结果再领取的玩法，比如开奖预览或待领取，请先建自己的持久订单。
+- 产物里不能有这次使用的输入道具，否则返回 `itemuse_rule`。
+- 开箱的奖励组不能产出另一个用法是 `reward.group` 的道具，否则返回 `itemuse_rule`。这是为了防止箱子开出箱子形成循环。
+- 没有每日次数、限时配额、概率保底和跨服交易，失败的请求也不会自动重试。需要的话在你自己的效果或 handler 里做。
+- 一次使用只能改使用者自己这一个 Player。效果里有外部副作用时，要单独设计事务型的投递。
+- 自己写的效果是受信代码，不在沙箱里运行。上面的写法规则靠你自己遵守，模块拦不住。
+- 请求用框架默认的 `async` 持久级别，和 bag 一样。回复成功表示提交器已经接受，整机突然掉电时这一笔可能还没落盘。连接中断或者不知道提交结果时，重连后用原序号和原参数重发来对账。
+
+## 测试
+
+```sh
+roost module verify itemuse
+```
+
+只重跑道具使用的用例并检查竞态：
+
+```sh
+go test -race -count=1 ./game/handler -run '^(TestItemUse|TestWithItemuse)'
+```
+
+用例使用临时配置、真实的 Player、Bag 和 Sender，以及进程内的 Nest。提交器是替身，不需要外部数据库。用例不经过真实的 WAL、网络客户端和多进程恢复。

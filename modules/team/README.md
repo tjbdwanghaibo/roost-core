@@ -1,74 +1,242 @@
-# team：可跨 game 进程的队伍——建队、邀请、入队、离队、解散，成员表与玩家引用同一笔事务
+# team
 
-队伍是一个 Remote 共享权威实体（Team，实体标记 `remote=managed ownership=shared`，生来共享、不能退出共享，见 [共享 kind](../../docs/framework/REMOTE_ENTITY.md#共享-kindownershipshared)）：成员表只有一份，放在 Team 上，多个 game 进程都能在事务里读写它；每名玩家身上只存“我在哪支队伍”的引用。邀请经被邀请人的 Facebook（依赖的 [facebook](../facebook/README.md) 模块，同样是共享 Remote 实体）投递，被邀请人连在哪个 game 上、在不在线都收得到。
+给玩家组队：建队、邀请、入队、离队、解散。队伍是一个跨 game 进程共享的 Remote 实体 Team，成员表只有一份，放在 Team 上。玩家身上只记“我在哪支队伍”，这条引用和成员表在同一笔事务里提交。
 
-## 能力
+```sh
+roost module add team
+```
 
-- **客户端协议**（`protocol/def/team.go`，七个请求加一个推送；原六个请求的应答是 `TeamResponse{Code, Reason, Info}`，`Info` 是 `TeamView{TeamID, Leader, Revision, Members}`）
-  - `TeamCreate`（`TeamCreateRequest{}`）：自己当队长建一支队。已经在队伍里时返回现有队伍，不再建。
-  - `TeamInvite`（`TeamInviteRequest{Invitee}`）：队长邀请一名玩家，`Invitee` 是玩家号。
-  - `TeamAccept`（`TeamAcceptRequest{TeamID}`）：被邀请的人入队，`TeamID` 是完整实体号。
-  - `TeamLeave`（`TeamLeaveRequest{}`）：离队。队长离队时队长交给玩家号最小的成员；最后一人离开后队伍留下一个空壳，号不复用。
-  - `TeamDisband`（`TeamDisbandRequest{}`）：队长解散队伍，清空成员与邀请。
-  - `TeamInfo`（`TeamInfoRequest{}`）：读自己所在的队伍。
-  - `TeamInvites`：查本人 Facebook 收件箱里的有效队伍邀请（收件箱各来源合计最多 64 条，别的 game 投来的也在）；逐条经 Nest 核对共享 Team 权威，过滤已过期、已接受、已解散、已满员、匹配冻结的邀请。一次权威查询失败就返回错误码，不伪装完整列表。
-  - `TeamInvited`：邀请提交后经 `facebook.Deliver` 记进被邀请人的 Facebook 收件箱，并告知全部 game 进程；被邀请人连着的那个进程推送 `{TeamID, Inviter, ExpireAtUnixMilli}`。投递失败不撤销权威邀请。
-  - 操作人与所在服的 sid 都来自认证会话和本服务配置，客户端不能指定。
-- **服务端入口**
-  - Player 上的 Team 组件（逻辑、类型号 `team.CompTypeTeam` 与工厂登记在 `game/components/team/team.go`，对外接口 `view.Team`；handler 收生成的 `view.ITeamEntity`，经 `Team()` 取得）：`TeamID() int64`、`Create(target, sid)`、`Accept(target, sid, now)`、`Invite(target, invitee, now)`、`Leave(target, disband)`、`Info(target)`。除 `TeamID()` 外都同时修改 Team 与 Player，调用方的事务必须同时声明两者。
-  - Team 实体（`game/entities/team/entity.go`，直接挂 `teamroster.CompTypeTeamRoster`）上的成员表组件 TeamRoster（`game/components/teamroster/teamroster.go`，类型号与工厂登记也在那里；handler 收 `view.TeamEntity`，经 `TeamRoster()` 取得）：`Info() view.TeamSnapshot`（`{TeamID, Leader, Revision, Members, SIDs}`，锁内读出的值拷贝）、`IsMember(id)`、`HoldMatch(key)` / `ReleaseMatch(key)`（匹配期间冻结名单，见“联动”）。
-  - Nest handler（`game/handler/`，参数是 `view.TeamEntity` 与 `view.ITeamEntity`）：`handlerPlayerTeam`（只读本人的队伍号：`sender.NewPlayerTeamSender(client).Sync_PlayerTeam(ctx, playerEntityID)`）、`handlerTeamCreate`、`handlerTeamInvite`、`handlerTeamAccept`、`handlerTeamLeave`、`handlerTeamInfo`（后五个都是 `[Team, Player]` 两个实体的事务，`rollback=undo`（持久级别取缺省 async），例如 `sender.NewTeamCreateSender(client).MultiSync_TeamCreate(ctx, teamEntityID, playerEntityID, sid)`）。
-  - Controller（`game/controllers/team.go`）：七个 `HandleTeam…` 端点；建队准备（从 Mongo 的 `_team_id_sequence` 集合取号、创建空的 Remote 实体、`ClaimRemoteOwnership` 认领）发生在事务之外。Team 声明为共享 kind，认领的那一条插入就是共享记录，不经过建队进程独占的中间态，也不再切共享；认领答出非共享记录（本进程的登记没有声明共享）时建队报错。
-- **实体事件**（`game/event/team.go`，在 Player 上发布；别的模块在自己的组件或 Player 的方法上标 `//roost:listen [priority=N]` 监听，`roost generate` 按优先级排好顺序）
-  - 拦截事件 `event.TeamJoining{TeamID}`（`game/components/team/team.go` 的 `checkJoin`）：建队与入队的事务内准入检查，先于任何写入。监听返回错误就拒绝这次入队；只做检查、不改状态、不做 I/O。现在的监听：matchmaking 20、team 的 rehome 联动 10（沿用改成事件之前按名字字母序的顺序）。
-  - `event.TeamChanged`（`game/components/team/changed.go`）：队伍关系变化时发布，字段是变化前后两份 `view.TeamSnapshot` 的值拷贝（`TeamID/Leader/Revision/Members/SIDs` 与 `Before…`，`team.ChangedSnapshots(ev)` 还原成两份快照）和 `Refresh`；`Refresh` 为真表示只是当前玩家核对了一次（`TeamInfo` 等），不是名单变了。在同一笔事务里，监听出错整笔回滚；监听里不能做 I/O，要发通知得用提交后的机制。
-- **状态**（`db/def/team.go`）
-  - `TeamDao`（集合 `team`，主库）：`Leader`、`Members`（玩家号 → 所在服 sid）、`Invites`（玩家号 → 过期时刻）、`MatchKey`、`Revision`。只落库。
-  - `PlayerDao.Team`（`TeamState{TeamID}`）：只落库、不同步。客户端查自己的队伍用 `TeamInfo`，查邀请用 `TeamInvites`。收到的邀请记在被邀请人的 Facebook 上（facebook 模块的 `FacebookDao.Invites`），只用于发现，不是接受邀请的权威。
-- **配置**：没有配置表。规则是 `game/components/teamroster/teamroster.go` 里的三个常量，归工程所有：`MaxMembers = 8`、`MaxInvites = 64`、`InviteMillis = 60000`（邀请 60 秒有效）。
-- **错误码**（`internal/errors/team.go`）：`team_invalid`、`team_missing`（不在这支队伍 / 队伍不存在）、`team_exists`（已经在别的队伍）、`team_not_leader`、`team_not_invited`（没被邀请或邀请已过期）、`team_full`、`team_invites_full`、`team_blocked`（队伍正在匹配中被冻结、与换服互斥等）。
+依赖 [facebook](../facebook/README.md)，装 team 时会一起装上。邀请经被邀请人的 Facebook 收件箱投递，所以被邀请人连在哪个 game 上、在不在线都能收到。matchmaking 依赖 team，用它做整队排队。
 
-**日志**：建队、邀请、加入、离开 / 解散确认；返回快照时记录队长、版本和成员，错误补 player_id。离队 Sender 不返回新队长，因此不另查快照伪称本次交接结果。 玩家成功操作使用框架 `slog.InfoContext`（无 ctx 时 `Info`），非玩家低频运维 / 生命周期使用 `Debug`。记录位于 `game/controllers/team.go`；成功日志仅在提交返回后写，幂等确认可能重复，不能当资产流水。
+装之前要知道：
 
-## 能力边界
+- 需要 nest 和 remote_entity 两个 Mod。缺 remote_entity 时安装器会自动补上。
+- 运行时需要 Mongo、Redis 和 NATS。服务配置里的 sid 必须是正数，否则进程起不来。
+- 玩家侧的入口要求 Player 已经建好。新工程通常先装 enter，要鉴权再装 login，通过 `EnterGame` 建好 Player 后再发组队请求。
 
-- **通知范围**：邀请提交之后记进被邀请人的 Facebook 收件箱（任何 game 都能写），再广播告知全部 game 进程，被邀请人连着的那个推 `TeamInvited`；离线的被邀请人登录后用 `TeamInvites` 查到。投递在邀请的事务之后，确保收件箱、记录、广播或推送失败只记 Debug，调用方邀请已经成交；重试邀请可再次投递，可能重复推送，客户端按 TeamID 合并。普通 NATS 的广播至多一次，丢了由 `TeamInvites` 补查。没有成员变化推送。
-- **不做的事**：没有踢人、主动转让队长、申请入队、拒绝邀请、队伍聊天。查询不预留席位，接受时仍须核对 Team 当前权威。
-- **数量上限**：一支队至多 8 人；同时有效的邀请至多 64 份（过期的邀请在下一次邀请时清掉）；邀请 60 秒后过期，恰好到期那一刻就算过期。邀请不占座位，接受时才检查容量。一名玩家同一时刻只能在一支队伍里。
-- **一致性**
-  - 建队、入队、离队、解散都在一笔 `[Team, Player]` 事务里：成员表的变化与操作者本人的引用一起提交或回滚。
-  - 重复请求是安全的：已是成员时再 `TeamAccept`、已建成时再 `TeamCreate`，都不改事实、返回现状。
-  - 解散与队长离队**不会**在同一笔事务里改其他成员的档：其他成员身上的引用是惰性清除的，在他们下一次 `TeamInfo` / `TeamLeave` 核对权威成员表时清掉。没核对之前，残留的引用会保守地挡住换服（装了 rehome 时）。
-  - 建队的准备阶段在事务之外：取号成功但事务没成、或并发的首次建队，可能留下建到一半的空实体（共享的空认领，不卡任何人）；持久号不复用。
-- **前提**：依赖 facebook 模块（安装时一起装上）；需要 nest 与 remote_entity 两个 Mod（安装时自动补上 remote_entity）；运行时需要 Mongo、Redis、NATS；服务配置里的 sid 必须为正。玩家侧入口要求 Player 已经建好（通常先装 enter）。
-- **已知限制**（详见 `docs/maintenance/KNOWN-LIMITS.md`）：“team 的边界”一条——当前只验收了离线的 Nest 事务与生成的 Remote 提交格式，真实 Redis / Mongo / NATS、独立 Gate、跨进程的队伍都没有验收。
+只在一个进程里存在、不用落库的临时小队，用 room 更轻。上百人的团体用 alliance。
 
-## 复用方式
+## 客户端的组队流程
 
-- **需求正好是它**：`roost module add team`。新工程通常先装 enter（要鉴权再装 login），通过 `EnterGame` 建好 Player 后再请求这些端点。流程：`TeamCreate` → 队长 `TeamInvite` → 被邀请方接收 `TeamInvited` 或查询 `TeamInvites` → `TeamAccept`；其他成员操作前先 `TeamInfo`。
-- **需求多一点**
-  - 改人数、邀请数、邀请时长：改 `game/components/teamroster/teamroster.go` 顶部的三个常量。
-  - 加入队条件（等级、冷却、正在副本里不能入队）：在自己的组件上监听 `event.TeamJoining`（只读）。
-  - 名单变了要更新别的东西（队友视野分组、缓存）：在自己的组件或 Player 上监听 `event.TeamChanged`；通知用提交后的机制发，不在监听里做 I/O。
-  - 加踢人 / 转让队长：照 `game/components/teamroster/teamroster.go` 里 `Leave` 的写法加方法（记得推进 `Revision`、检查 `MatchKey`），再加协议与 `[Team, Player]` 的 handler。被踢的人的引用同样只能惰性清除。
-  - 不要改 `TeamDao` 的 store 键与集合名、`EntityCategoryRemote` 的实体类别（它保证锁序先于 Player）、实体标记上的 `ownership=shared`（去掉后建队认领出的是建队进程独占的队伍，别的 game 写它被 fence，建队直接报错）、建队时“先取号建空实体并认领、再进事务”的次序。
-- **别的模块 / 业务代码要用它**
-  - 读某名玩家的队伍号（事务外）：`id, err := sender.NewPlayerTeamSender(client).Sync_PlayerTeam(ctx, playerEntityID)`。
-  - 在自己的事务里要整队名单：handler 的目标参数写 `view.TeamEntity`，调 `target.TeamRoster().Info()`，名单与各成员的 sid 都在返回的 `view.TeamSnapshot` 里。
-  - 要在一段时间内冻结名单（排队、进副本）：同一笔事务里调 `HoldMatch(key)`，结束后用同一个 `key` 调 `ReleaseMatch(key)`；冻结期间邀请、入队、离队、解散都答 `team_blocked`。
-- **不适合直接用的情形**：只在单个进程内存在、不需要落库的临时小队（那用 room 更轻）；上百人的团队或公会（用 alliance）；需要实时名单推送的队伍界面（要自己加通知）。值得借鉴的是“共享权威只有一份成员表，玩家只存引用，引用惰性核对”的做法，以及用准入钩子让两个模块互相挡住对方（见 rehome 联动）。
+1. 队长发 `TeamCreate` 建队。
+2. 队长发 `TeamInvite`，带上对方的玩家号。
+3. 被邀请人收到推送 `TeamInvited`。离线或没收到推送的，登录后发 `TeamInvites` 查。
+4. 被邀请人发 `TeamAccept`，带上推送或查询里的 `TeamID`。
 
-## 联动
+其他成员做操作之前，先发 `TeamInfo` 拿到当前名单。操作人和所在服的 sid 都取自认证会话和本服务配置，客户端指定不了。
 
-- facebook（team 依赖它，不是 `with/`）：邀请提交之后 `facebook.Deliver` 记进被邀请人的 Facebook 并告知全部 game 进程；`init` 里 `facebook.OnInvite(team.EntityKindTeam, …)` 登记推 `TeamInvited` 的处理；`TeamInvites` 经 `facebook.Invites` 读收件箱。代码在 `game/controllers/team.go`。
-- `team/with/rehome`：两个方向的事务内检查——在队伍里时拒绝换服（team 组件监听 `event.RehomeApplying`，priority 10，答 `team_blocked`），换服意图未清除时拒绝建队与入队（team 组件监听 `event.TeamJoining`，priority 10）。2 条场景。
-- matchmaking（依赖 team，不是 `with/`）：在 `[Team, []Player]` 事务里用 `HoldMatch` 冻结名单、保存每名成员的排队意图，确定终态后用同一个键 `ReleaseMatch`；另外 matchmaking 组件监听 `event.TeamJoining`（priority 20）：排队中的玩家不能建队或入队。
-- 别的模块没有 `with/team` 目录。game-demo 用 `event.TeamChanged` 更新分区场景的队伍视野缓存（那段代码在 demo，不在模块里）。
+## 客户端协议
 
-## 验证范围
+定义在 `protocol/def/team.go`。前六个请求的应答都是 `TeamResponse{Code, Reason, Info}`，`Info` 是 `TeamView{TeamID, Leader, Revision, Members}`。
 
-- `roost module verify team`：32 条场景（`^TestTeam`，包 `./game/handler` 24 条、`./game/controllers` 8 条）。覆盖：建队与入队同一笔事务、准入失败回滚建队与双方成员、同一条提交记录同时含 Remote 的变化与 Player 的变化、重复接受与重复建队不改事实、必须有邀请、邀请恰好到期即失效、只有队长能邀请与解散、容量在接受时检查、邀请有界且可续期、过期邀请释放名额、队长交给最小号成员、最后一人离开留下不可复用的空壳、解散后其他人的引用在读权威时清除、不能加入第二支队、快照自有集合、并发接受被串行化、离队 / 解散被拒时双方恢复、非法 sid、外人不能读或改名单、投影钩子失败整笔回滚；端点要求已认证玩家、拒绝空请求、拒绝错误类型的实体号与非法被邀请人、Controller 使用实体运行时的 lifecycle、建队认领一步就是共享记录（Team 声明了共享 kind、不调切共享、认领答出独占记录时建队报错）。
-- 邀请投递：查询只认收件箱里的队伍邀请并过滤权威已失效的；收件箱记不上时照样告知在线的被邀请人，推送失败不改变邀请，不在本进程的不推、不冷加载；别的 game 广播来的告知走同一个推送。收件箱自身的回滚、过期、容量与迟到告知在 facebook 模块的场景里。
-- rehome 联动另有 2 条（`^TestWithTeamRehome`）。
-- 上述模块场景用真实 Nest 引擎与生成的 DAO / Sender，提交器、Remote 外部锁与权威回执是内存替身。另有 `scripts/test-social-real.sh` 的 `TestAllianceE2ESocialTeam`：私有 Mongo / Redis / NATS 上两个 game sid 共享同一 Team，经真实玩家 TCP 建队、邀请、跨进程接受；toxiproxy 丢接受回包与 80±20ms 下行延迟下重连重试，核对双方同一成员表 / 版本、队长转移，以及跨 sid 整队匹配拒绝后无意图。本场景用已知 TeamID 接受；跨 game 的邀请投递另由 `TestAllianceE2ESocialTeamInvite` 验（A 在 game 1000 邀请连在 game 1001 的 B：B 收到推送、查得到并接受；离线的 C 再登录后查到并接受）。两条都不验证独立 Gate、容量或持续压力；#154 归属决定不因本场景关闭。证据见 B-7 报告。
-- 仓库侧的安装验收是 `codegen/internal/roost` 里的 `TestModuleTeamGenerated`（含缺少 remote_entity 时自动补齐、重复安装不改文件）。
+| 消息 | 请求 | 作用 |
+| --- | --- | --- |
+| `TeamCreate` | `TeamCreateRequest{}` | 自己当队长建一支队。已经在队伍里时返回现有队伍，不再建 |
+| `TeamInvite` | `TeamInviteRequest{Invitee}` | 队长邀请一名玩家。`Invitee` 是玩家号 |
+| `TeamAccept` | `TeamAcceptRequest{TeamID}` | 被邀请的人入队。`TeamID` 是队伍的完整实体号。已经是成员时返回现状 |
+| `TeamLeave` | `TeamLeaveRequest{}` | 离队。队长离队时，队长交给玩家号最小的成员 |
+| `TeamDisband` | `TeamDisbandRequest{}` | 队长解散队伍，清空成员和邀请 |
+| `TeamInfo` | `TeamInfoRequest{}` | 读自己所在的队伍 |
+| `TeamInvites` | `TeamInvitesRequest{}` | 查自己收到的有效队伍邀请，应答是 `TeamInvitesResponse{Code, Reason, Invites}` |
+| `TeamInvited` | 服务端推送 | 收到一份邀请，内容是 `TeamInvitedPush{TeamID, Inviter, ExpireAtUnixMilli}` |
+
+`TeamInvites` 的每一项和推送是同一个形状 `TeamInvitedPush`，客户端只处理一种。
+
+### 邀请的投递和查询
+
+邀请提交之后，服务端调 `facebook.Deliver` 把它记进被邀请人的 Facebook 收件箱，再告知全部 game 进程。被邀请人连着的那个进程推送 `TeamInvited`，别的进程什么都不做。
+
+投递在邀请的事务之后。收件箱、广播或推送任何一步失败都只记 Debug 日志，邀请照样成立，队长收到的应答也不变。队长再发一次同样的邀请会重新投递，被邀请人可能收到重复推送，客户端按 `TeamID` 合并。
+
+`TeamInvites` 先读本人的收件箱，收件箱里别的 game 投来的也在。然后逐条到 Team 上核对当前状态，过滤掉已过期、已接受、已解散、已满员和正在匹配中被冻结的邀请，队伍不存在的直接跳过。其余任何一条核对失败，整个请求返回错误码，不会返回不完整的列表。
+
+查询不预留席位。`TeamAccept` 时会再核对一次 Team 的当前状态。
+
+## 在服务端用队伍
+
+### 读一名玩家的队伍号
+
+在事务之外，用生成的 Sender：
+
+```go
+teamID, err := sender.NewPlayerTeamSender(client).Sync_PlayerTeam(ctx, playerEntityID)
+```
+
+返回 0 表示不在队伍里。
+
+### 在自己的事务里读整队名单
+
+handler 的目标参数写成 `view.TeamEntity`，然后调：
+
+```go
+snapshot := target.TeamRoster().Info()
+```
+
+返回的 `view.TeamSnapshot{TeamID, Leader, Revision, Members, SIDs}` 是锁内读出的值拷贝。`SIDs` 记着每名成员所在服的 sid。
+
+### 冻结名单
+
+排队、进副本这类需要名单在一段时间内不变的场景，在同一笔事务里调 `HoldMatch(key)`，结束后用同一个 `key` 调 `ReleaseMatch(key)`。冻结期间，邀请、入队、离队和解散都返回 `team_blocked`。`ReleaseMatch` 只解开同一个 `key` 的冻结，迟到的收尾解不开下一轮的名单。
+
+### Player 上的 Team 组件
+
+逻辑、类型号 `team.CompTypeTeam` 和工厂登记在 `game/components/team/team.go`，对外接口是 `view.Team`。handler 收生成的 `view.ITeamEntity`，经 `Team()` 拿到它。
+
+| 方法 | 作用 |
+| --- | --- |
+| `TeamID() int64` | 本人的队伍号，0 表示没有 |
+| `Create(target TeamEntity, sid int32) (TeamSnapshot, error)` | 建队 |
+| `Accept(target TeamEntity, sid int32, now int64) (TeamSnapshot, error)` | 入队 |
+| `Invite(target TeamEntity, invitee, now int64) (TeamInvitation, error)` | 邀请 |
+| `Leave(target TeamEntity, disband bool) error` | 离队，`disband` 为真时解散 |
+| `Info(target TeamEntity) (TeamSnapshot, error)` | 读队伍，同时核对本人的引用 |
+
+除 `TeamID()` 以外，这些方法都同时修改 Team 和 Player。调用它们的事务要同时声明这两个实体。
+
+### Team 上的 TeamRoster 组件
+
+成员表组件在 `game/components/teamroster/teamroster.go`，类型号 `teamroster.CompTypeTeamRoster` 和工厂登记也在那里。Team 实体（`game/entities/team/entity.go`）直接挂这个组件。handler 收 `view.TeamEntity`，经 `TeamRoster()` 拿到它。别的模块常用的是这几个：
+
+| 方法 | 作用 |
+| --- | --- |
+| `Info() TeamSnapshot` | 当前名单的值拷贝 |
+| `IsMember(id int64) bool` | 是不是成员 |
+| `HoldMatch(key string) error` | 冻结名单 |
+| `ReleaseMatch(key string) error` | 用同一个 `key` 解除冻结 |
+
+`view.TeamRoster` 上还有 `InviteExpiry`、`PendingInvitation`、`Found`、`Invite`、`Accept`、`Leave`、`Disband`，由 Team 组件和自带的 handler 使用。
+
+### Nest handler
+
+在 `game/handler/` 下。除 `handlerPlayerTeam` 和 `handlerTeamInvitation` 以外，都是 `[Team, Player]` 两个实体的事务，`rollback=undo`，持久级别用缺省的 async。`nowUnixMilli` 是业务时间，由生成的代码在执行时填入，Sender 调用时不用传。
+
+| handler | 参数 | 生成的 Sender 调用 |
+| --- | --- | --- |
+| `handlerPlayerTeam` | `view.ITeamEntity` | `NewPlayerTeamSender(client).Sync_PlayerTeam(ctx, playerEntityID)` |
+| `handlerTeamCreate` | `view.TeamEntity`, `view.ITeamEntity`, `sid` | `NewTeamCreateSender(client).MultiSync_TeamCreate(ctx, teamEntityID, playerEntityID, sid)` |
+| `handlerTeamInvite` | `view.TeamEntity`, `view.ITeamEntity`, `invitee`, `nowUnixMilli` | `NewTeamInviteSender(client).MultiSync_TeamInvite(ctx, teamEntityID, playerEntityID, invitee)` |
+| `handlerTeamAccept` | `view.TeamEntity`, `view.ITeamEntity`, `sid`, `nowUnixMilli` | `NewTeamAcceptSender(client).MultiSync_TeamAccept(ctx, teamEntityID, playerEntityID, sid)` |
+| `handlerTeamLeave` | `view.TeamEntity`, `view.ITeamEntity`, `disband` | `NewTeamLeaveSender(client).MultiSync_TeamLeave(ctx, teamEntityID, playerEntityID, disband)` |
+| `handlerTeamInfo` | `view.TeamEntity`, `view.ITeamEntity` | `NewTeamInfoSender(client).MultiSync_TeamInfo(ctx, teamEntityID, playerEntityID)` |
+| `handlerTeamInvitation` | `view.TeamEntity`, `invitee`, `nowUnixMilli` | `NewTeamInvitationSender(client).Sync_TeamInvitation(ctx, teamEntityID, invitee)` |
+
+`handlerTeamInvitation` 只读 Team，`durability=memory`，供 `TeamInvites` 逐条核对邀请。
+
+### Controller 和建队的两个阶段
+
+`game/controllers/team.go` 里有七个 `HandleTeam…` 端点，对应七个请求。
+
+建队分两步。第一步在事务之外：从 Mongo 的 `_team_id_sequence` 集合取一个号，创建空的 Remote 实体，再调 `ClaimRemoteOwnership` 认领。Team 声明为共享 kind，认领插入的那一条就是共享记录，没有建队进程独占的中间状态。第二步才进 `[Team, Player]` 事务写成员表和玩家引用。
+
+认领答回来的如果不是共享记录，说明本进程没有把 Team 登记为共享 kind，建队直接报错。
+
+## 事件
+
+定义在 `game/event/team.go`，在 Player 上发布。在自己的组件或 Player 的方法上标 `//roost:listen [priority=N]` 监听，`roost generate` 会按优先级排好调用顺序。
+
+| 事件 | 什么时候发布 | 监听能做什么 |
+| --- | --- | --- |
+| `event.TeamJoining{TeamID}` | 建队、入队之前，先于任何写入 | 只做检查。返回错误就拒绝这次建队或入队，整笔事务什么都没写。不改状态，不做 I/O |
+| `event.TeamChanged` | 队伍关系变化（建队、入队、离队、解散）或本人核对一次时 | 只改同一个 Player，不做 I/O。返回错误时整笔事务回滚 |
+
+`TeamJoining` 由 `game/components/team/team.go` 的 `checkJoin` 发布。现有的监听是 matchmaking（priority 20）和 team 的 rehome 联动（priority 10）。
+
+`TeamChanged` 由 `game/components/team/changed.go` 发布。字段是变化前后两份 `view.TeamSnapshot` 的值拷贝：`TeamID`、`Leader`、`Revision`、`Members`、`SIDs`，以及对应的 `Before…` 字段，外加 `Refresh`。`team.ChangedSnapshots(ev)` 能把它还原成两份快照。`Refresh` 为真表示只是本人核对了一次，比如发了 `TeamInfo`，名单没有变，不要向全队重发通知。
+
+监听里要发通知，用提交后的机制发。
+
+## 改规则
+
+没有配置表。规则是 `game/components/teamroster/teamroster.go` 顶部的三个常量，装进工程后归工程所有，直接改：
+
+| 常量 | 缺省值 | 含义 |
+| --- | --- | --- |
+| `MaxMembers` | `8` | 一支队的人数上限 |
+| `MaxInvites` | `64` | 一支队同时有效的邀请上限 |
+| `InviteMillis` | `60000` | 邀请的有效期，毫秒 |
+
+邀请不占座位，接受时才检查容量。过期的邀请在下一次邀请时清掉，恰好到期那一刻就算过期。
+
+## 扩展
+
+- 加入队条件，比如等级、冷却、正在副本里不能入队：在自己的组件上监听 `event.TeamJoining`，只读。
+- 名单变了要更新别的东西，比如队友视野分组、缓存：在自己的组件或 Player 上监听 `event.TeamChanged`。
+- 加踢人或转让队长：照 `teamroster.go` 里 `Leave` 的写法加方法，记得推进 `Revision`、检查 `MatchKey`，再加协议和 `[Team, Player]` 的 handler。被踢的人身上的引用同样只能惰性清除。
+
+下面这些不要改：
+
+- `TeamDao` 的 store 键和集合名。
+- Team 的实体类别 `EntityCategoryRemote`。它保证 Team 的锁序排在 Player 之前。
+- 实体标记上的 `ownership=shared`。去掉后建队认领出的是建队进程独占的队伍，别的 game 写它会被 fence，建队会直接报错。
+- 建队的次序：先取号、建空实体并认领，再进事务。
+
+## 数据
+
+定义在 `db/def/team.go`。
+
+| 字段 | 内容 | 落库 | 下发给客户端 |
+| --- | --- | --- | --- |
+| `TeamDao.Leader` | 队长的玩家号，0 表示队伍已解散或已空 | 是 | 否 |
+| `TeamDao.Members` | 玩家号到所在服 sid | 是 | 否 |
+| `TeamDao.Invites` | 玩家号到邀请的过期时刻 | 是 | 否 |
+| `TeamDao.MatchKey` | 冻结名单的键，空表示没有冻结 | 是 | 否 |
+| `TeamDao.Revision` | 版本，每次名单变化加 1 | 是 | 否 |
+| `PlayerDao.Team`（`TeamState{TeamID}`） | 本人所在队伍的完整实体号 | 是 | 否 |
+
+`TeamDao` 存在主库的 `team` 集合。客户端查自己的队伍用 `TeamInfo`，查邀请用 `TeamInvites`。
+
+收到的邀请记在被邀请人的 Facebook 上，也就是 facebook 模块的 `FacebookDao.Invites`。这份记录只用来发现邀请，接受时以 Team 上的记录为准。
+
+## 错误码
+
+定义在 `internal/errors/team.go`。
+
+| 码 | 含义 |
+| --- | --- |
+| `team_invalid` | 操作不合法，比如玩家号、队伍实体号、sid 或冻结键不对 |
+| `team_missing` | 不在这支队伍里，或者队伍不存在 |
+| `team_exists` | 已经在别的队伍里 |
+| `team_not_leader` | 只有队长能做这个操作 |
+| `team_not_invited` | 没被邀请，或者邀请已过期 |
+| `team_full` | 队伍满员 |
+| `team_invites_full` | 有效邀请数到了上限 |
+| `team_blocked` | 被挡住了，比如队伍正在匹配中被冻结，或者和换服冲突 |
+
+## 日志
+
+日志写在 `game/controllers/team.go`。建队、邀请、加入、离开和解散成功后，用 `slog.InfoContext` 记一条。建队、邀请和加入返回快照，日志里带队长、版本和成员。内部错误记 Error，带 `player_id`。邀请的投递和推送失败只记 Debug。
+
+离队的 Sender 不返回新队长，所以离队日志里没有新队长。成功日志在提交返回之后才写，重试同一个请求时可能记两次，不能当资产流水用。
+
+## 和其他模块配合
+
+- facebook：team 依赖它。邀请提交后经 `facebook.Deliver` 投递；`init` 里用 `facebook.OnInvite(team.EntityKindTeam, …)` 登记推送 `TeamInvited` 的处理；`TeamInvites` 经 `facebook.Invites` 读收件箱。代码在 `game/controllers/team.go`。
+- rehome：两个都装着时，多一组事务内的互相检查。在队伍里时不能换服，team 组件监听 `event.RehomeApplying`（priority 10），返回 `team_blocked`。换服意图没清掉之前不能建队或入队，team 组件监听 `event.TeamJoining`（priority 10）。
+- matchmaking：依赖 team。它在 `[Team, []Player]` 事务里用 `HoldMatch` 冻结名单，记下每名成员的排队意图，确定结果后用同一个键 `ReleaseMatch`。它还监听 `event.TeamJoining`（priority 20），排队中的玩家不能建队或入队。
+- game-demo 用 `event.TeamChanged` 更新分区场景的队伍视野缓存。这段代码在 demo 里，不在模块里。
+
+## 测试
+
+```sh
+roost module verify team
+```
+
+模块自带的用例用真实的 Nest 引擎和生成的 DAO、Sender。提交器、Remote 的外部锁和权威回执是内存替身。装了 rehome 时，同一条命令会把 `team+rehome` 的联动用例单独列出来跑。
+
+在私有的 Mongo、Redis、NATS 上跑两个 game 进程、经真实 TCP 建队、跨进程邀请和接受的用例，入口是 `scripts/test-social-real.sh`。
+
+## 限制
+
+- 解散和队长离队不会在同一笔事务里改其他成员的档。其他成员身上的引用在他们下一次 `TeamInfo` 或 `TeamLeave` 时才清掉。其他成员的客户端在做组队操作前，先发一次 `TeamInfo`。
+- 装了 rehome 时，还没清掉的旧引用会挡住换服。玩家发一次 `TeamInfo` 就能解开。
+- 建队取号成功但事务没成，或者两个请求并发首次建队，会留下一个空的 Team。它是共享的空认领，不挡任何人。队伍号不复用。
+- 最后一人离开后，队伍留下一个空壳，号不复用。
+- 一名玩家同一时刻只能在一支队伍里。
+- 邀请的投递不在邀请的事务里。收件箱没记上时邀请照样有效，在线的被邀请人照样收到推送，但 `TeamInvites` 查不到它。让队长重发一次邀请即可。
+- 广播走普通 NATS 时至多送达一次。被邀请人没收到推送时，用 `TeamInvites` 补查。
+- 收件箱各来源合计最多 64 条，记满时新来源的邀请记不进去。
+- 没有成员变化的推送。需要实时名单的队伍界面，要自己在提交后发通知。
+- 没有踢人、主动转让队长、申请入队、拒绝邀请和队伍聊天。需要的话照“扩展”一节自己加。
+- Team 是共享 kind，每次读写都要拿一次分布式锁和写许可，比独占实体慢。不能把它改回独占。
+- 共享 kind 是进程级的登记。不同二进制对 Team 的声明不一致时，没声明的一方首次写会插入独占记录。同一个工程用同一份生成代码时不会出现。
+- 独立 Gate 部署、容量和持续压力没有测试覆盖。上线前要自己压测。

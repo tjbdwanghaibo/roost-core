@@ -307,7 +307,7 @@ scene:
   2 降低 / 3 整平 / 4 改材质）、中心（厘米）、半径（厘米）、衰减（0 常数 / 1 线性 / 2 平滑）、强度（高度原始值，1 = 10cm）、
   整平目标、材质；答复是各块的新版本、`duplicate`（这个序号已经生效过，这次没有再改）与 `last_seq`（服务端已应用的最大序号）。
   `Seq = 0` 是续号查询：只答 `last_seq`，不编辑。改动本身经同步流到达。
-  笔刷的整数算法见 [gameplay/terrain“笔刷”](../gameplay/terrain/README.md#笔刷p2brushgo客户端须逐位相同)，客户端可同算做预测。
+  笔刷的整数算法见 [gameplay/terrain“用笔刷改地形”](../gameplay/terrain/README.md)，客户端可同算做预测。
 - **校验**（`terrainmap.DefaultPolicy`，`Map.SetPolicy` 可换；不是配置键，与客户端笔刷 UI 一起定）：半径 ≤ 16m、至多 4 块、
   强度 ≤ 50（5m）、高度夹在 `[0, 16383]`；领地 / 权限与建筑占位是钩子 `terrainmap.Rules`（缺省都放行，`Map.SetRules` 装）。拒绝时
   什么都不写，业务码 100052～100059（`internal/errors/terrain.go`）。
@@ -353,7 +353,7 @@ scene:
 ### 分区场景：Ghost 副本与邻格可见（P3）
 
 方案 §21；实现在
-`internal/service/<game>/terrain_partition.go`，协议是 `gameplay/terrain` 的 `Replicator`（[包说明“块副本”](../gameplay/terrain/README.md#块副本p3replicago)）。
+`internal/service/<game>/terrain_partition.go`，协议是 `gameplay/terrain` 的 `Replicator`（[包说明“在进程之间复制块”](../gameplay/terrain/README.md)）。
 开地形的分区场景（`scene.partition` + `scene.terrain.pack`，`cell_size` 是 6400 的整数倍）自动接上，没有新的配置键。
 
 - **Ghost 带跟随邻格**：一块只归包含它的格的进程写。邻格改了本格 Ghost 带里的块，写它的进程在改块事务提交之后经 cellworld

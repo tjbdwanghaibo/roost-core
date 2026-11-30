@@ -160,13 +160,13 @@
 | --- | --- | --- | --- | --- |
 | account | 渠道身份验证、会话令牌、选角与建角计划、别名合服 | `uses: [account]`；包 `service/account` | 正式。身份验证、玩家号分配、名字校验没有默认实现；一个账号一区服一角色；一套 account 可服务多个游戏，账号号按游戏分开（v1.56.0 起） | [Service §4](guide/09-services.md#4-关键业务边界)、[demo account](../../demo/WALKTHROUGH.md#account-这一侧与-accountctl) |
 | activity | 跨服活动协调：活动组、窗口、进度账本、带确认的结果投递 | `uses: [activity]`；包 `service/activity` | 正式。无法恢复的投递走人工管理流程收口 | [Service §4](guide/09-services.md#4-关键业务边界)、[SLG 手册](SLG-INTEGRATION.md) |
-| chat | 频道消息的发布、历史与保留 | `uses: [chat]`；包 `service/chat` | 正式。频道策略是协作者；系统消息只能经服务端签发的令牌发 | [通用服务](../../wiring/SERVICES.md#包)、[demo 聊天](../../demo/WALKTHROUGH.md#跨服务game--chat-聊天) |
+| chat | 频道消息的发布、历史与保留 | `uses: [chat]`；包 `service/chat` | 正式。频道策略是协作者；系统消息只能经服务端签发的令牌发 | [通用服务](../../wiring/SERVICES.md)、[demo 聊天](../../demo/WALKTHROUGH.md#跨服务game--chat-聊天) |
 | directory | 全局名字目录：预留 → 提交 → 释放的两阶段占名 | 嵌入能力，不在九个托管服务里：`wiring/directory.NewMod(normalize, reporter)`，`app.Lookup[directory.Directory]` | 正式。同一 owner 重复预留幂等，所以不是互斥锁 | [Service §4](guide/09-services.md#4-关键业务边界) |
 | global | 静态角色 / 区服路由绑定 | `uses: [global]`；包 `service/global` | 正式。global 本身不迁移 Player；单玩家改绑由 account/rehome 流程承担 | [Service §1](guide/09-services.md#1-实际目录归属) |
 | mail | 邮件信封、邮箱、三段式领取；全服 / 单服 / 公会广播邮件按登录拉取合并 | `uses: [mail]`；广播用 `mail.NewLazyBroadcast`，登录端点调 `PullBroadcasts` | 正式。广播缺省拒绝，要配置投递策略；未过期的全局邮件有条数上界 | [Service §1B](guide/09-services.md#1b-mail-全服邮件)、[demo 邮件](../../demo/WALKTHROUGH.md#邮件列表与领附件客户端这一半) |
 | match | 排队、分组、原子成局、取消；按分区分键；弹性人数成局 | `uses: [match]`；包 `service/match` | 正式。已结束记录只保留固定时长；没有存储原生补位；分区容量见 KNOWN-LIMITS | [Service §4](guide/09-services.md#4-关键业务边界)、KNOWN-LIMITS |
-| platform | 渠道边缘：凭证换会话、支付回调换恰好一次发货 | `uses: [platform]`；包 `service/platform` | 正式。验签由接入方提供，且必要而不充分；订单是仅插入的持久记录 | [通用服务](../../wiring/SERVICES.md#包) |
-| rank | 榜单提交与分页查询，带幂等 | `uses: [rank]`；包 `service/rank` | 正式 | [通用服务](../../wiring/SERVICES.md#包)、[demo 排行榜](../../demo/WALKTHROUGH.md#排行榜rank-服务与领奖账本同一个准入) |
+| platform | 渠道边缘：凭证换会话、支付回调换恰好一次发货 | `uses: [platform]`；包 `service/platform` | 正式。验签由接入方提供，且必要而不充分；订单是仅插入的持久记录 | [通用服务](../../wiring/SERVICES.md) |
+| rank | 榜单提交与分页查询，带幂等 | `uses: [rank]`；包 `service/rank` | 正式 | [通用服务](../../wiring/SERVICES.md)、[demo 排行榜](../../demo/WALKTHROUGH.md#排行榜rank-服务与领奖账本同一个准入) |
 | session | 一次运行（副本、试炼）的记录：幂等进入、每 owner 一个活动运行、资源恰好释放一次 | `uses: [session]`；资源释放由业务的 `Releaser` 协作者实现 | 正式。与网络连接、登录令牌、Sync 会话是不同的身份；不模拟场景或战斗 | [Service §1A](guide/09-services.md#1a-session-运行会话)、[demo 副本](../../demo/WALKTHROUGH.md#跨服务game--session-副本) |
 | lobby | 开房间场景的大厅：凭游戏账号 token 建房 / 列房 / 加入 / 离开 / 改状态，Redis 房间目录，选 relay、签房间令牌，记被踢名单、答 relay 的验权 | 托管服务 `framework: lobby`（`roost add lobby`，或 `project new -template lobby`）；包 `service/lobby` | 正式（v1.54.0 起）。直接面向客户端（HTTP），业务服务不能 `uses`；不需要 game 服务 | [LOBBY](LOBBY.md)、KNOWN-LIMITS |
 | relay | 房主的客户端做 host 的转发：只读帧头，游戏 / 房间两种通道，限额，换 host 与快照转存，每条连接向 lobby 验权 | 托管服务 `framework: relay`（`roost add relay`）；包 `service/relay` | 正式（v1.54.0 起）。不解析载荷、不托管玩法逻辑；进程崩溃房间丢失；多进程演练只做过单机，跨机与容量未验 | [RELAY](RELAY.md)、KNOWN-LIMITS |
