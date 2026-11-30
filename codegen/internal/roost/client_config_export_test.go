@@ -17,7 +17,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/tablegen"
 )
 
-// client_export.config（配置表导出给客户端，维护者 2026-11-17，docs/maintenance/FEATURE-2026-11-17-client-config-export.md）
+// client_export.config（配置表导出给客户端）
 // 的回归用例。夹具：两张普通表（monster 带只给服务端的 drop_seed、只给客户端的 model、scene_id 上的 index、数组与字典字段、
 // parser 字段、具名类型 Rank 上的 index）、一张竖排键值表（balance）、一张 side=c 的表（tip）。C# 的编译与运行见 TestClientConfigCSharpRuntime
 // （本机有 dotnet 时随 go test 运行，没有时 SKIP；设 ROOST_REQUIRE_DOTNET=1 时缺 dotnet 直接失败）。

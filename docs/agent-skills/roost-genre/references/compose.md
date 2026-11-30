@@ -231,7 +231,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 - **要和已装模块联动时先找现成的事件**：看各模块的 `game/event/<模块>.go`（README 的“实体事件”一节），在自己的组件上写 `//roost:listen` 方法；不改发布方，不另写登记表。
 - 13 类玩法本身不是可安装的模块（没有 `roost module add slg` 这种命令）。每类的夹具是“装几个现成模块 + 手写模块没覆盖的部分”，装了哪些写在 `scripts/test-<玩法>-generated.sh` 的 `genre_modules` 里，选模块时可以照着看；夹具与 game-demo 不能直接装进别的工程。
 
-**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”、[能力清单“明确没有 / 不适合的”](../../../framework/CAPABILITIES.md#明确没有--不适合的)、[已知限制](../../../maintenance/KNOWN-LIMITS.md)；再看[附录 B](#附录-b边界速查)。这些算冲突：
+**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”、[能力清单“明确没有 / 不适合的”](../../../framework/CAPABILITIES.md#明确没有--不适合的)、已知限制；再看[附录 B](#附录-b边界速查)。这些算冲突：
 
 - 要的量、频率、一致性超出写明的范围（例如要“永久防重”，而货币的去重窗口只留最近 128 次）；
 - 要的行为模块明确不做（例如要全服唯一的名字，而档案模块不查重）；
@@ -994,7 +994,7 @@ func init() {
 - **lobby + relay 的多进程演练只在单机做过**（account、lobby、两个 relay 与 Go SDK 玩家进程）：跨机、两个 lobby 实例、容量没有验证；relay 进程崩溃时房间丢失。
 - **独立 Gate 没有跨机验证**。
 - 登录链路的单机真实脚本是 `scripts/test-demo-login.sh`（game-demo 加 casual + naming 阶段：双 account、双 game 服、双 Gate、重启后重连）；跨机与别的配方不在范围内。
-- 细节与出处：[modules/README](../../../../modules/README.md)、[命令参考“业务模块”](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#业务模块roost-module)、[KNOWN-LIMITS](../../../maintenance/KNOWN-LIMITS.md)“业务模块”。
+- 细节与出处：[modules/README](../../../../modules/README.md)、[命令参考“业务模块”](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#业务模块roost-module)、KNOWN-LIMITS“业务模块”。
 
 ## 附录 C：维护者用本地检出时
 

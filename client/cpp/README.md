@@ -1,6 +1,6 @@
 # Roost native 客户端
 
-发送顺序修复 RV-20261101-03：网络线程在与请求准入相同的 mutex 内选择下一包并为心跳取号，实际编码与 socket 操作仍在锁外；保留请求 handle、取消和响应关联，不关闭 Gate 的递增序号校验。[原审查](https://github.com/tjbdwanghaibo/roost-core/blob/30f9261bea91016c365f8c1f4d35d42752f2d48d/docs/maintenance/COMMIT-REVIEW.md)在 main `c31e65cc` 受控插桩复现 `(0,1) → (0,3) → (42,2)`；这不是自然触发频率测量。新增 `native_sequence` CTest 以独立应用线程提交 500 个请求、1ms 心跳，对端逐包验证严格递增，并保留全部响应/错误断言；本机 macOS ARM64 七组 CTest 通过。
+发送顺序修复 RV-20261101-03：网络线程在与请求准入相同的 mutex 内选择下一包并为心跳取号，实际编码与 socket 操作仍在锁外；保留请求 handle、取消和响应关联，不关闭 Gate 的递增序号校验。原审查在 main `c31e65cc` 受控插桩复现 `(0,1) → (0,3) → (42,2)`；这不是自然触发频率测量。新增 `native_sequence` CTest 以独立应用线程提交 500 个请求、1ms 心跳，对端逐包验证严格递增，并保留全部响应/错误断言；本机 macOS ARM64 七组 CTest 通过。
 
 C++17 客户端覆盖当前 Core 的 TCP/RS v2、业务 PB、EntitySync、Lockstep 和场景时间域。Unity、UE 与其他宿主复用网络核心，业务状态只在消费线程应用。功能实现与平台验收分开：原 C# 客户端保留，平台状态见末表。
 
@@ -143,7 +143,7 @@ ROOST_GATE_CPP=1 ROOST_PROTOBUF_PREFIX=/path/to/protobuf bash scripts/test-gate-
 DYLD_LIBRARY_PATH=/tmp/roost-client-build dotnet run --project client/cpp/tests/managed/NativeInterop.csproj
 ```
 
-2026-11-14 补验（macOS arm64、Protobuf 36.2）：`ROOST_PROTOBUF_TESTS=ON` 的 8 项 ctest 全过。Gate 脚本的 C++ 档同时验证生成业务 PB / DAO 同步链路，以及同一 SessionID 先连 A、后连 B、旧 Bind 迟到的接管：旧连接没有 READY、新连接在迟到前后都能请求。夹具通过管道等待实际握手与回包，不用固定等待猜先后。两个 Gate 与 Game 在同一 Go 测试进程中，各有独立真实 NATS 连接；C++ 是另一个进程，不代表跨机验收。详情见[补验证据](../../docs/maintenance/evidence/known-limits-remaining-20261114/native-acceptance.md)。
+2026-11-14 补验（macOS arm64、Protobuf 36.2）：`ROOST_PROTOBUF_TESTS=ON` 的 8 项 ctest 全过。Gate 脚本的 C++ 档同时验证生成业务 PB / DAO 同步链路，以及同一 SessionID 先连 A、后连 B、旧 Bind 迟到的接管：旧连接没有 READY、新连接在迟到前后都能请求。夹具通过管道等待实际握手与回包，不用固定等待猜先后。两个 Gate 与 Game 在同一 Go 测试进程中，各有独立真实 NATS 连接；C++ 是另一个进程，不代表跨机验收。详情见补验证据。
 
 2026-11-01 本轮（macOS arm64、AppleClang 21、Protobuf 31.1、.NET 10）：
 

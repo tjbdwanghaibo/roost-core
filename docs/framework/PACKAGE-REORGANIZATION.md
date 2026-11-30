@@ -25,4 +25,4 @@ Gate 是独立接入服务，Game 是业务进程，均与 `gameplay` 目录名�
 
 ## 迁移历史
 
-旧 import 与包名的迁移已交付，不保留旧路径别名。升级记录见 [v1.25.0](../release/v1.25.0-NOTES.md)，旧目录映射与实施证据见[固定历史方案](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/framework/PACKAGE-REORGANIZATION.md)。该方案不再代表待实施工作。
+旧 import 与包名的迁移已交付，不保留旧路径别名。升级记录见 v1.25.0，旧目录映射与实施证据见[固定历史方案](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/framework/PACKAGE-REORGANIZATION.md)。该方案不再代表待实施工作。

@@ -39,9 +39,9 @@
 
 RV-20261101-05 补齐回执原位修改：v1.37.0 的正式 Nest 探针中，builder 改写既有回执后拒绝创建，外层吞错仍返回 `err=nil`，committer 收到 `failed-build`。修复后的 `TestFailedBuildReceiptPayload` 覆盖吞错、同值、传播、嵌套、成功创建及同摘要 AddReceipt 无操作六种场景；失败路径不提交回执或 mutation、不发布实体，成功路径保留新 payload。此问题与 RV-20261101-01 同源：追加集合检查边界，可原位修改的登记检查代次；以后新增持久登记更新 API 必须核对失败创建边界，不能只检查集合长度。验证使用记录型 committer，不代替真实 WAL/Mongo 恢复实验。
 
-2026-11-01 本机验证：`GOWORK=off go test -race ./framework/nest ./framework/saga ./wiring/saga -count=1`、根包 `go test -count=1 .`、全仓 `go build ./...`、上述三包 `go vet` 均通过。原报告见 [review 5f65332f](https://github.com/tjbdwanghaibo/roost-core/blob/5f65332f/docs/maintenance/COMMIT-REVIEW.md)，不把报告分支的历史待修复状态混入当前限制。
+2026-11-01 本机验证：`GOWORK=off go test -race ./framework/nest ./framework/saga ./wiring/saga -count=1`、根包 `go test -count=1 .`、全仓 `go build ./...`、上述三包 `go vet` 均通过。原报告见 review 5f65332f，不把报告分支的历史待修复状态混入当前限制。
 
-RV-20261101-01 的修前证据（main `c31e65cc`）：handler 把自身 DAO 从 1 写到 5，失败 builder 再改为 77，业务吞掉错误后请求 err=nil、内存和提交记录均为 77。[原审查](https://github.com/tjbdwanghaibo/roost-core/blob/30f9261bea91016c365f8c1f4d35d42752f2d48d/docs/maintenance/COMMIT-REVIEW.md)。修后 [failed_create_review_test.go](../../../framework/nest/failed_create_review_test.go) 返回预期错误、恢复为 1、没有提交 mutation 或发布新实体；Nest 原有创建成功/自身失败/外部副作用回归与 race 通过。记录型 committer 验证的是提交边界，未扩大为真实 Mongo 崩溃恢复证明。
+RV-20261101-01 的修前证据（main `c31e65cc`）：handler 把自身 DAO 从 1 写到 5，失败 builder 再改为 77，业务吞掉错误后请求 err=nil、内存和提交记录均为 77。原审查。修后 [failed_create_review_test.go](../../../framework/nest/failed_create_review_test.go) 返回预期错误、恢复为 1、没有提交 mutation 或发布新实体；Nest 原有创建成功/自身失败/外部副作用回归与 race 通过。记录型 committer 验证的是提交边界，未扩大为真实 Mongo 崩溃恢复证明。
 
 修改前沿正式调用入口确认拥有者、锁/事务作用域、准入点和释放点。明确拒绝、已经接纳、结果未知、持久确认、投影完成分别给出错误与收尾责任。改变公开类型、配置或线格式时，同时更新生成器、调用方与使用篇，避免同一 tag 的实现和文档产生两套契约。
 
@@ -59,7 +59,7 @@ worker 循环（`work`）在循环顶部持锁：结束一项工作（`finishJob
 
 Guard 作用域（`entity.guardScopes`）与当前派发消息（`nest.currentNestDispatchMsgs`）两张按 goroutine 登记的表是 `goroutine.LocalMap`：按 goroutine ID 分 64 片、每片一把读写锁，与 fctx 的请求上下文表同一做法。不要换回 `sync.Map`：worker 的 goroutine ID 固定、每条消息先存后删，`sync.Map` 在同一内部节点上的 Store / Delete 争用会让空闲 P 偷活空转（方案 D 实验 §5）。
 
-**批量作业**（[try_batch.go](../../../framework/nest/try_batch.go)，`NestMgr.DispatchTryBatch`，D20 选项 C，设计 [FEATURE-2026-10-21-nest-batch-heartbeat](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-21-nest-batch-heartbeat.md)）。Nest 侧入口与派发队列支持无条件存在（没有批量作业时，`take` 只多一次“批量链是否为空”的判断）；心跳是否用它由 `heartbeat.delivery` 决定，缺省用（维护者 2026-10-21 先合入、缺省关闭，2026-10-22 决定 B 改为缺省开启）。上面的 worker 同锁取下一项与分片登记表对全部消息生效。必须保持：
+**批量作业**（[try_batch.go](../../../framework/nest/try_batch.go)，`NestMgr.DispatchTryBatch`，D20 选项 C，设计 FEATURE-2026-10-21-nest-batch-heartbeat）。Nest 侧入口与派发队列支持无条件存在（没有批量作业时，`take` 只多一次“批量链是否为空”的判断）；心跳是否用它由 `heartbeat.delivery` 决定，缺省用（维护者 2026-10-21 先合入、缺省关闭，2026-10-22 决定 B 改为缺省开启）。上面的 worker 同锁取下一项与分片登记表对全部消息生效。必须保持：
 
 1. 准入（`admitTryBatch`）占一个名额、不写 `tails`；就绪后进通道的 `tryBatches`，`take` 在普通作业与批量作业之间交替（`preferOrdinary`），不与普通作业共用一条 FIFO。
 2. 同 ID 顺序在 `q.mu` 下逐组安排（`prepareTryBatchGroupLocked`，一组 `tryBatchGroup` = 4 个；2026-10-22 前为 8，为压低普通消息 p99 改小，`TestTryBatchParametersAreTheMeasuredDefaults` 钉住，依据见 [性能报告 §3F](../../performance/NEST-BATCH-HEARTBEAT-20261021.md#3f-维护者-2026-10-22-决定-b-与参数测量)）：`tails[id]` 有登记（含已准入未执行）→ `convertTryBatchTargetLocked` 当场建一条与 `Dispatch` 相同的 `MsgTypeSingle` 消息、走 `admitLocked` 排在冲突作业之后；否则把 `claims[i]` 写进 `tails[id]` 认领，**认领先于 `TryRequireEntity`**。执行时实体锁 / 锁组取不到同样转单目标（先挂在认领后面）。一组结束在同一次持锁里转换取锁失败的目标、`releaseTryBatchClaimsLocked` 撤销认领（与作业结束共用 `releaseIDsLocked` 唤醒后继），再安排下一组。只有转单目标被 `admitLocked` 拒绝、目标不在内存、fence、取消、handler 不存在才交回调用方。引擎已 fence 时不转单目标（`convertTryBatchTargetLocked` 返回 `errTryBatchFenced`，交回 `ErrNestFenced`）：转成的作业只会被开始检查拒绝；这覆盖同组前面的目标取锁失败、收尾时才转换，而同组后面的目标已经 fence 了引擎的情况。
@@ -303,7 +303,7 @@ Guard 作用域（`entity.guardScopes`）与当前派发消息（`nest.currentNe
 
 ## 6. 验收与运维
 
-改动后运行受影响包测试；跨包行为变更跑全仓测试，并发相关补 race，生成器相关验证重生成无漂移及正式消费工程。命令与发布记录见 [维护手册](../../maintenance/README.md)。没有新测量不能改容量承诺，性能结论以 [性能报告](../../performance/README.md) 为准。
+改动后运行受影响包测试；跨包行为变更跑全仓测试，并发相关补 race，生成器相关验证重生成无漂移及正式消费工程。命令与发布记录见 维护手册。没有新测量不能改容量承诺，性能结论以 [性能报告](../../performance/README.md) 为准。
 
 
 ### 排队对象的紧凑布局

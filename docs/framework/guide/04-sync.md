@@ -14,7 +14,7 @@
 
 ## 1. 子系统分工
 
-当前主线将同步流、对局和空间区域分别命名为 `StreamID`、`lockstep.Match`、`AreaID`。这是随 v1.26.0 发布的源码 API 调整（不留旧别名），升级映射与验证见[维护记录](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/ACCESS-SYNC-FOLLOWUPS.md)。流标识只在连接/同步上下文内有意义，Entity Sync 当前填入 1；不要把它当地图或副本 ID。
+当前主线将同步流、对局和空间区域分别命名为 `StreamID`、`lockstep.Match`、`AreaID`。这是随 v1.26.0 发布的源码 API 调整（不留旧别名），升级映射与验证见维护记录。流标识只在连接/同步上下文内有意义，Entity Sync 当前填入 1；不要把它当地图或副本 ID。
 
 entitysync 维护 subject、session、subscription、profile 与每会话帧；policy 提供 Direct/Group/Interest/AOI 的可见关系。frame 定义帧格式，nettransport 负责发送能力与背压。syncbus/mirror 是服务间复制，syncstream 是带基线/增量与 journal 的流。lockstep 传输输入、帧与校验，不替业务保证跨引擎确定性。
 
@@ -89,7 +89,7 @@ var playerViews, _ = dataengine.NewSyncViewSet(db.PlayerDaoSyncFields(),
 
 **视野操作不进 Nest、不排队**（维护者 2026-10-20 决定）：定义、修改、成员变更、挂接都是直接调用，参数当场校验并写进登记表，不等待空间计算，可以在业务线程里调用。它们不走提交门：事务里决定的视野变化（入盟、放眼、组队）由业务在**提交之后**调用。位置不同：它是 DAO 驱动的事实，`QueueMove(e, at)` / `QueueSpatial(e, at, blocks)` 仍走提交门，提交确认后移动目标并带上跟随它的视野，回滚不移动。
 
-**调用只登记、按调用顺序生效**（单写者，2026-10-21，[重构方案](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/REFACTOR-2026-10-21-interest-single-writer.md)）：Interest 的全部写入口——`Enter` / `Watch` / `Leave` / `Unwatch` / `Show` / `Hide` / `Move` / `MoveView` / `SetObserverView` / `Resubscribe`、视野操作、`QueueMove` / `QueueSpatial` / `QueueObservedBlocks`——只取一把登记侧短锁：校验参数、改登记事实、追加一条有序日志，错误当场返回，**不做 AOI 计算，不等 AOI 批次**，可以在 Nest 快池的 handler 与提交后回调里直接调用。日志由唯一的应用方按调用顺序执行（同步模式在 Manager Flush 的政策阶段，异步模式在 Interest 的应用线程），所以先调用的先生效对全部入口成立：一条已提交、还没应用的移动之后的 `Leave` → `Enter`、`Hide` → `Show` 或再次 `Enter`，结果与“先应用移动、再做之后的操作”相同。还没确认的移动被同一目标之后的撤除 / 再次放置越过时，它确认后作废（目标的代际号已换），不会把目标或跟随视野拖回去。效果在下一次结算可见（同步模式：下一次 Flush；异步模式：应用线程走到之后的 Flush）。政策阶段里被拒的订阅交给 `InterestConfig.OnRefusal`（在政策阶段调用，只能记日志）。被拒的 pair 按原因等待：超过每 subject 订阅者上限（`ManagerConfig.MaxSubscribersPerSubject`，缺省 1024，典型是大联盟互见）的进入该实体的等空位队列，没有空位时每次结算只查一次空位、不再重说，有观察者离开（remove 交付）后的下一次 Flush 按入队先后订阅上，只在进入队列时报告一次；其他原因的进入重试表，每次结算重说。玩家看自己（self）是钉住的订阅，不受这个上限。`Apply()` 是“在调用方线程排空并结算”，给测试、工具和离线驱动用，会等正在进行的一步，**不在快池上调用**；`Visible` / `Seen` / `ViewVisible` / `ObservedBlocks` 是诊断读，同样取应用侧锁、先执行已登记的条目。`Leave` 之后同一次结算里又被持有的 pair（断线重连、顶号：业务在中间关闭 / 重开了会话或注销 / 重新登记了目标）重新说给 Manager，客户端收到一次全量。
+**调用只登记、按调用顺序生效**（单写者，2026-10-21，重构方案）：Interest 的全部写入口——`Enter` / `Watch` / `Leave` / `Unwatch` / `Show` / `Hide` / `Move` / `MoveView` / `SetObserverView` / `Resubscribe`、视野操作、`QueueMove` / `QueueSpatial` / `QueueObservedBlocks`——只取一把登记侧短锁：校验参数、改登记事实、追加一条有序日志，错误当场返回，**不做 AOI 计算，不等 AOI 批次**，可以在 Nest 快池的 handler 与提交后回调里直接调用。日志由唯一的应用方按调用顺序执行（同步模式在 Manager Flush 的政策阶段，异步模式在 Interest 的应用线程），所以先调用的先生效对全部入口成立：一条已提交、还没应用的移动之后的 `Leave` → `Enter`、`Hide` → `Show` 或再次 `Enter`，结果与“先应用移动、再做之后的操作”相同。还没确认的移动被同一目标之后的撤除 / 再次放置越过时，它确认后作废（目标的代际号已换），不会把目标或跟随视野拖回去。效果在下一次结算可见（同步模式：下一次 Flush；异步模式：应用线程走到之后的 Flush）。政策阶段里被拒的订阅交给 `InterestConfig.OnRefusal`（在政策阶段调用，只能记日志）。被拒的 pair 按原因等待：超过每 subject 订阅者上限（`ManagerConfig.MaxSubscribersPerSubject`，缺省 1024，典型是大联盟互见）的进入该实体的等空位队列，没有空位时每次结算只查一次空位、不再重说，有观察者离开（remove 交付）后的下一次 Flush 按入队先后订阅上，只在进入队列时报告一次；其他原因的进入重试表，每次结算重说。玩家看自己（self）是钉住的订阅，不受这个上限。`Apply()` 是“在调用方线程排空并结算”，给测试、工具和离线驱动用，会等正在进行的一步，**不在快池上调用**；`Visible` / `Seen` / `ViewVisible` / `ObservedBlocks` 是诊断读，同样取应用侧锁、先执行已登记的条目。`Leave` 之后同一次结算里又被持有的 pair（断线重连、顶号：业务在中间关闭 / 重开了会话或注销 / 重新登记了目标）重新说给 Manager，客户端收到一次全量。
 
 **上限**：`MaxVisible` 与 `MaxObserverBlocks` 按每个空间视野计；`MaxViewsPerPlayer`（含主视野与关系视野；缺省 ApplySync 9、ApplyAsync 64，ApplySync 下显式超过 9 拒绝构造，见下“两种应用模式”）与 `MaxPlayersPerView`（缺省 4096）超出时 `AttachView` / `Enter` / `Watch` 返回 `ErrViewLimit`，计 `entitysync_interest_view_limit_rejected_total{reason="views_per_player"|"players_per_view"}`；`MaxSpatialViews`（缺省 8192，维护者 2026-10-22）限制一个 Interest 经 `DefineSpatialView` 定义的空间视野总数：挂没挂接都算、不含主视野，因为每个空间视野都是 AOI 观察者，定义了没挂接的（忘了 `RemoveView` 的眼位、单位视野）也照样参与每次移动的计算，而 `MaxViewsPerPlayer` 只数挂接。超出时 `DefineSpatialView` 返回 `ErrSpatialViewLimit`、计 `reason="spatial_views"`，`RemoveView` 归还名额；缺省取自 D19 实测（1000 玩家各 8 个空间视野时 ApplySync 的 Flush 约半个同步周期），视野更多的玩法（RTS，ApplyAsync）按自己的密度压测后调大；启动期按 `worstObserverBlocks × MaxViewsPerPlayer` 核算一个玩家的块预算，超过 `MaxPlayerBlocks`（缺省 `1024 × 64`）拒绝构造（`ErrInterestBudget`）。一个会话持有的目标还受 Manager 的 `Limits.MaxObjects`（缺省 100；某个命名空间单独计时见下“按命名空间分开计”）约束：超出时**不关会话**（2026-11-08 起，维护者决定 D17“超额降级：减少同步对象，不断开”；此前是关闭会话并断开玩家）：Manager 暂缓放不下的新对象（按 Profile 优先级、实体 ID 排序，钉住的 self 永远在前），通知 Interest；Interest 收紧这名玩家空间视野的可见上限、从最远的开始退订，腾出的位置换成最近的暂缓对象，最终可见集是最近的 N 个；拥挤散去后按冷却（1 秒起、失败加倍至 32 秒）逐档放宽回 `MaxVisible`。期间 `CheckHealth` 降级、计 `entitysync_over_limit_*` 与 `entitysync_interest_over_limit_total`，细节见 [Entity Sync 生产契约“超额降级”](../ENTITY_SYNC.md#超额降级会话持有对象超过上限)。这只是兜底：仍要设 `MaxVisible`，并让“各空间视野的 `MaxVisible` 之和 + 关系视野与自身可能带来的目标数”不大于 `MaxObjects`，一个玩家挂很多视野时一并调大 `MaxObjects`，否则玩家会在边界上反复少看几个。game-demo 主视野取 64（自身、场景实体、队友另占 3，见 `sceneMaxVisible`）。
 
@@ -100,7 +100,7 @@ var playerViews, _ = dataengine.NewSyncViewSet(db.PlayerDaoSyncFields(),
 - **小块小视野**（4000×4000、块 20、视野 30、5 万实体、每 tick 500 次移动）：单视野、+4、+16 视野 Nest 57～60 ms、direct 50 ms。
 - **共享关系视野正常**：联盟 1000 人、每人可见约 1042，Nest 66 ms、direct 50 ms，与单视野同量级。
 - **两种应用模式对照**（2026-10-21，原场景两轮单机对照，原始样本 [benchmarks/d19-multiview-20261021](https://github.com/tjbdwanghaibo/roost-core/tree/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/d19-multiview-20261021)）：ApplySync 的 Flush 均值 4 / 8 / 16 个额外视野时 15 / 25～27 / 46～47 ms（16 视野只在放宽上限的诊断构建里测），8 视野约半个周期、帧数满，16 视野贴着 50 ms 周期开始丢 tick——这是上限取主视野 + 8 的依据；ApplyAsync 的 Flush 10 / 17 / 35 ms。改值→客户端 P99：ApplySync 65 / 80～88 / 144～150 ms，ApplyAsync 59 / 73～82 / 130～138 ms，direct 49～52 / 56～61 / 69～90 ms。本夹具的改值均匀分布在周期里，ApplySync 的延迟没有比 ApplyAsync 低（它的好处是提交后下一次 Flush 必定可见、没有额外线程）。小块小视野场景 +4 / +8 视野两种模式 P99 都在 53～56 ms、Flush 不超过 7 ms。
-- **剩余差距**：ApplyAsync 比 direct 多约一个同步周期——Manager 按自己的周期结算，截止前几毫秒才应用完的事实要等下一周期；维护者 2026-10-21 决定接受（不加“Flush 前等应用线程”、不做周期对齐）。一个玩家要挂十几个空间视野的玩法（RTS、大量眼位 / 召唤物）用 ApplyAsync，并先按自己的密度压测（[KNOWN-LIMITS“广播与 AOI”](../../maintenance/KNOWN-LIMITS.md#广播与-aoi)）。
+- **剩余差距**：ApplyAsync 比 direct 多约一个同步周期——Manager 按自己的周期结算，截止前几毫秒才应用完的事实要等下一周期；维护者 2026-10-21 决定接受（不加“Flush 前等应用线程”、不做周期对齐）。一个玩家要挂十几个空间视野的玩法（RTS、大量眼位 / 召唤物）用 ApplyAsync，并先按自己的密度压测（KNOWN-LIMITS“广播与 AOI”）。
 
 **排队事实的两种应用模式**（维护者 2026-10-21 决定，由业务按游戏类型选，`InterestConfig.ApplyMode`）：`QueueMove` / `QueueSpatial` / `QueueObservedBlocks` 两种模式都只在业务线程（Nest worker）上入队，不做 AOI 计算；区别只在于已确认的事实在哪里、何时应用到 AOI。
 
@@ -123,7 +123,7 @@ var playerViews, _ = dataengine.NewSyncViewSet(db.PlayerDaoSyncFields(),
 
 MOBA 一行 2026-10-22 改正（原写 ApplySync，见学习分支 `learn/main-review-20261021` KNOWN-LIMITS 第 11 条）：阵营共享视野的写法（`TestCampViewsShareEveryUnitsSightWithTheWholeCamp`）是每个单位一个空间视野、挂给全阵营，一个玩家的挂接数 = 阵营单位数，远超 ApplySync 的 9；同一 Interest 的空间视野总数还受 `MaxSpatialViews`（缺省 8192）约束。确定性玩法（帧同步、回放逐帧一致）本来就不该用心跳移动 + 状态同步，见 [guide/10-time §4B“逐拍移动适合谁”](10-time.md#4b-移动与动作心跳驱动)。
 
-选择指引：先数一个玩家同时挂接的视野——主视野、队伍 / 公会 / 联盟等关系视野、召唤物 / 眼位 / 单位的空间视野。加起来不超过 9 用缺省 ApplySync（提交后的下一次 Flush 必定可见、没有额外线程）；可能超过 9 用 ApplyAsync，并按自己的密度压测。两种模式的语义逐项相同：只有提交后的事实生效（回滚 / 拒绝的永远不被看见），全部入口按调用顺序生效，内容与它带来的进出视野在同一帧（发布屏障在结算之后才释放），`Drain` 等到在途条目全部应用并结算，`Interest.Close` 释放全部屏障（ApplyAsync 先停应用线程）。直接调用（`Enter` / `Move` / `SetObserverView`……，不经提交门）与排队事实进同一条日志，由所选模式的应用方执行，视野上限同样按模式检查。积压与延迟看 `entitysync_interest_fact_backlog` / `entitysync_interest_apply_duration` / `entitysync_interest_settle_delay`，ApplySync 的预算看 `entitysync.interest.policy_duration` / `settle_duration` / `log_backlog` / `budget_stop.total`（`log_backlog` 持续不为 0、`budget_stop` 与 Flush 次数同阶 = 每个周期都排不完，可见性在滞后，考虑减少视野或改用 ApplyAsync；规则见 [单写者方案 §12](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/REFACTOR-2026-10-21-interest-single-writer.md#12-applysync-预算把结算也算进去2026-10-22维护者决定-a)），队列满（`MaxQueuedFacts`，计入已应用未结算的事实）时 `Queue*` 返回 `ErrInterestQueueFull`。实现见 [impl/04-sync §2E](../impl/04-sync.md#2e-interest-的视野d19在-d14-上扩展)，实测见上方“两种应用模式对照”；当时的决定与原始表固定在[整理前记录](https://github.com/tjbdwanghaibo/roost-core/blob/3fddb51ea19dcd66451fd0ce8c80dcdf6b04be45/docs/maintenance/DESIGN-TODO.md#两种应用模式2026-10-21维护者决定)。
+选择指引：先数一个玩家同时挂接的视野——主视野、队伍 / 公会 / 联盟等关系视野、召唤物 / 眼位 / 单位的空间视野。加起来不超过 9 用缺省 ApplySync（提交后的下一次 Flush 必定可见、没有额外线程）；可能超过 9 用 ApplyAsync，并按自己的密度压测。两种模式的语义逐项相同：只有提交后的事实生效（回滚 / 拒绝的永远不被看见），全部入口按调用顺序生效，内容与它带来的进出视野在同一帧（发布屏障在结算之后才释放），`Drain` 等到在途条目全部应用并结算，`Interest.Close` 释放全部屏障（ApplyAsync 先停应用线程）。直接调用（`Enter` / `Move` / `SetObserverView`……，不经提交门）与排队事实进同一条日志，由所选模式的应用方执行，视野上限同样按模式检查。积压与延迟看 `entitysync_interest_fact_backlog` / `entitysync_interest_apply_duration` / `entitysync_interest_settle_delay`，ApplySync 的预算看 `entitysync.interest.policy_duration` / `settle_duration` / `log_backlog` / `budget_stop.total`（`log_backlog` 持续不为 0、`budget_stop` 与 Flush 次数同阶 = 每个周期都排不完，可见性在滞后，考虑减少视野或改用 ApplyAsync；规则见 单写者方案 §12），队列满（`MaxQueuedFacts`，计入已应用未结算的事实）时 `Queue*` 返回 `ErrInterestQueueFull`。实现见 [impl/04-sync §2E](../impl/04-sync.md#2e-interest-的视野d19在-d14-上扩展)，实测见上方“两种应用模式对照”；当时的决定与原始表固定在整理前记录。
 
 **视野参数**（D14 B1）。每个空间视野有自己的 `ObserverView{LOD, Radius}`，零值是缺省视野：
 
@@ -204,7 +204,7 @@ sync:
 
 ## 4. 背压与恢复
 
-状态全量、增量、remove 走可靠有序通道。Push 返回 nil 仅表示传输接纳；ErrRetryLater 保持脏状态等待重试。两种玩家接入都是有界异步出站：嵌入 TCP 的 `PushSync*` / `PushLockstep*` 只进入该连接的出站队列，独立 Gate 走 Game 有序出站口；读得太慢的客户端被关闭，不会拖住同一次 Flush / Tick 里排在它后面的会话；整个进程的出站驻留预算（独立 Gate 下 Game Ingress 与嵌入 TCP 各一个）耗尽时推送被拒、不关连接，Sync 下一轮从被拒的会话开始重试没交付到的内容（[GATEWAY §4 嵌入 TCP 的出站](../GATEWAY.md#嵌入-tcp-的出站)）。Manager 因编码失败（持有对象超过 `MaxObjects`、单实体超过帧上限）关掉玩家的会话时没有连接拒收任何东西，框架同样断开该玩家（`selfsync.DisconnectLostPlayer`，计 `player.sync.session_lost_disconnect.total{reason}`；维护者 2026-10-22 决定 A），客户端重连、从全量开始；原因持续时会反复重连，不做额外的防风暴（[KNOWN-LIMITS](../../maintenance/KNOWN-LIMITS.md)）。基线缺口、epoch 切换或未知对象必须请求/等待全量恢复，客户端不继续在错误基线上应用 delta。会话替换与旧异步回调必须按代际核对。
+状态全量、增量、remove 走可靠有序通道。Push 返回 nil 仅表示传输接纳；ErrRetryLater 保持脏状态等待重试。两种玩家接入都是有界异步出站：嵌入 TCP 的 `PushSync*` / `PushLockstep*` 只进入该连接的出站队列，独立 Gate 走 Game 有序出站口；读得太慢的客户端被关闭，不会拖住同一次 Flush / Tick 里排在它后面的会话；整个进程的出站驻留预算（独立 Gate 下 Game Ingress 与嵌入 TCP 各一个）耗尽时推送被拒、不关连接，Sync 下一轮从被拒的会话开始重试没交付到的内容（[GATEWAY §4 嵌入 TCP 的出站](../GATEWAY.md#嵌入-tcp-的出站)）。Manager 因编码失败（持有对象超过 `MaxObjects`、单实体超过帧上限）关掉玩家的会话时没有连接拒收任何东西，框架同样断开该玩家（`selfsync.DisconnectLostPlayer`，计 `player.sync.session_lost_disconnect.total{reason}`；维护者 2026-10-22 决定 A），客户端重连、从全量开始；原因持续时会反复重连，不做额外的防风暴（KNOWN-LIMITS）。基线缺口、epoch 切换或未知对象必须请求/等待全量恢复，客户端不继续在错误基线上应用 delta。会话替换与旧异步回调必须按代际核对。
 
 ### 停机排空（Drain）卡住时看什么
 
@@ -247,7 +247,7 @@ r.applied[msg.Key] = msg.Version
 
 消息本身携带整体状态（而不是增量）时，缺口不会算错，只需“版本更大才覆盖”加第 3 步的周期对账。对账周期、摘要的分页与限流、权威方的快照负载都由业务按数据量决定。
 
-框架级对账（订阅端检测到缺口或投递耗尽时自动向发布端请求快照，复用 Remote 快照 / Entity Sync 全量机制，并提供指标与告警）是**下一阶段候选**，尚未实施；需要先确认哪些业务在 SyncBus 上承载需要最终一致的状态，再定义快照请求协议、限流与发布端负载上限（[DESIGN-TODO D2](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-TODO.md#d2-syncbus-有限投递的兜底)）。
+框架级对账（订阅端检测到缺口或投递耗尽时自动向发布端请求快照，复用 Remote 快照 / Entity Sync 全量机制，并提供指标与告警）是**下一阶段候选**，尚未实施；需要先确认哪些业务在 SyncBus 上承载需要最终一致的状态，再定义快照请求协议、限流与发布端负载上限（DESIGN-TODO D2）。
 
 syncstream 碎片 TTL 在新多片输入时清扫，不是独立定时器。FileJournal 直接并发 Append 可合批，但单一 History.Record 的写锁串行化不能据此承诺每业务记录减少 fsync。订阅停止、回调排空、journal 生命周期须一起关闭。
 
@@ -269,7 +269,7 @@ syncstream 碎片 TTL 在新多片输入时清扫，不是独立定时器。File
 
 ### 落后的会话怎样回来：追帧、快照或自动
 
-客户端发现缺帧（冗余补不上）后只发一种请求 `OpCatchup(from)`；走追帧还是走全量快照由服务端按 `MatchConfig.Recovery` 判定，客户端从收到的第一条下行消息知道结果（C7 历史页、CA 快照分块或 C9 失败通知）。快照恢复是 2026-10-20 实施的 DESIGN-TODO D1 方案 B，设计、各期偏差与证据见[功能设计](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-20-lockstep-snapshot-recovery.md)。
+客户端发现缺帧（冗余补不上）后只发一种请求 `OpCatchup(from)`；走追帧还是走全量快照由服务端按 `MatchConfig.Recovery` 判定，客户端从收到的第一条下行消息知道结果（C7 历史页、CA 快照分块或 C9 失败通知）。快照恢复是 2026-10-20 实施的 DESIGN-TODO D1 方案 B，设计、各期偏差与证据见功能设计。
 
 | `Recovery` | 行为 |
 | --- | --- |
@@ -312,7 +312,7 @@ syncstream 碎片 TTL 在新多片输入时清扫，不是独立定时器。File
 - 调用线程：Match 在自己起的 goroutine 上调用，不是调用 `Tick` 的协程，也不是 Nest worker；`Tick` 只非阻塞地收结果、从不等 Provider。实现可以阻塞，但必须响应 ctx（`FetchTimeout`）；不响应时 Match 到期按超时计失败、不再等它，下一 Tick 可能再发起一次（“同一局至多一次在途”只对遵守 ctx 的实现成立）。实现必须并发安全，不得直接读房间 owner 独占的模拟状态；panic 被 recover、按取快照失败处理并记 ERROR 日志。
 - 检查点写法（推荐）：房间 owner 每切一帧照常推进服务器参考模拟，每 K 帧把参考状态编码成不可变的 `Snapshot`、经 `atomic.Pointer` 发布；Provider 只读最新发布的一份，不在请求范围内就返回 `ErrSnapshotUnavailable`。完整可运行的样例是 [example_snapshot_test.go](../../../framework/sync/lockstep/example_snapshot_test.go) 的 `Example_snapshotRecovery`（随 `go test ./...` 运行并核对输出）；检查点缓存是样例里的业务代码，框架不导出。另一种合法写法是 Provider 把请求投进 owner 的邮箱、在 ctx 内等回复（owner 的 `Tick` 从不等 Provider，不会互等）。业务形态的样例见 MOBA 夹具的 `ArenaCheckpoints`（[MOBA 手册 §5.7](../MOBA-INTEGRATION.md#57-重连宿主代际与交接)）。
 - 窗口下限：配了快照后，窗口不再决定“断线多久还能回来”，但仍须覆盖 `max(AutoCatchupMaxFrames, K + 取快照延迟对应的帧数 + 余量)`；窗口短于检查点间隔时，最新检查点可能已早于 `MinFrame`，取快照一直是 `ErrSnapshotUnavailable`。`NewMatch` 不检查这一项（K 是业务的）。缺省窗口仍是 3600 帧，没有随快照缩短。
-- 已提交门（`MatchConfig.CommittedFrame func() FrameID`，2026-10-20）：给“先切帧、后提交、提交后才广播”的宿主用——实时广播由宿主暂存、权威提交成功才发，而追帧页与快照分块由 Match 的后台 goroutine 直接经可靠通道发出，`Tick` 刚切出的帧在提交前就已在历史里，没有这道门就会被发出去。配置后追帧页只覆盖 `<= min(最新帧, CommittedFrame())` 的帧，游标已越过它的会话本 Tick 不发页、保留恢复状态；取快照的 `MaxFrame` 取同一个值；空闲的恢复会话一旦落进本 Tick 冗余包的覆盖范围就切回实时（之后收的是宿主提交后才发的广播）。nil（缺省）表示切出即提交，行为不变。回调在调用 `Tick` 的协程上调用、只在有恢复中的会话时调用，不得阻塞。宿主的提交落后切帧超过 `RedundancyDepth - 1` 帧时，恢复中的会话会一直经可靠通道逐页跟随、不切回实时。检查点也只能在提交成功后发布。样例是 MOBA 夹具的 `RecoverRoomWithSnapshots`（[MOBA 手册 §5.7](../MOBA-INTEGRATION.md#57-重连宿主代际与交接)，设计见 [FEATURE §15](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-20-lockstep-snapshot-recovery.md#15-room-接入已提交门2026-10-20)）。
+- 已提交门（`MatchConfig.CommittedFrame func() FrameID`，2026-10-20）：给“先切帧、后提交、提交后才广播”的宿主用——实时广播由宿主暂存、权威提交成功才发，而追帧页与快照分块由 Match 的后台 goroutine 直接经可靠通道发出，`Tick` 刚切出的帧在提交前就已在历史里，没有这道门就会被发出去。配置后追帧页只覆盖 `<= min(最新帧, CommittedFrame())` 的帧，游标已越过它的会话本 Tick 不发页、保留恢复状态；取快照的 `MaxFrame` 取同一个值；空闲的恢复会话一旦落进本 Tick 冗余包的覆盖范围就切回实时（之后收的是宿主提交后才发的广播）。nil（缺省）表示切出即提交，行为不变。回调在调用 `Tick` 的协程上调用、只在有恢复中的会话时调用，不得阻塞。宿主的提交落后切帧超过 `RedundancyDepth - 1` 帧时，恢复中的会话会一直经可靠通道逐页跟随、不切回实时。检查点也只能在提交成功后发布。样例是 MOBA 夹具的 `RecoverRoomWithSnapshots`（[MOBA 手册 §5.7](../MOBA-INTEGRATION.md#57-重连宿主代际与交接)，设计见 FEATURE §15）。
 
 **下发、续帧与钉住**：
 
@@ -404,7 +404,7 @@ catchup 模式下保留窗口越短越省内存，也越容易让慢追帧失效
 
 生成 game-demo 的战斗房间（`demo/internal/service/game/battle.go.tmpl`，2026-10-20 维护者决定）也经 `TCPSender`：`battleLinks` 在嵌入 TCP 下把追帧接到 `Runtime.TCPRuntime.PushLockstepSessionWritten`，实时帧经 `battleLiveLane` 只准入、单个接收者发送失败只记 Debug（冗余帧或追帧补上）。10102 推送的是 Lockstep 包本身（flags=5，不带 PB 包装与 battle id），按接入层 SessionID 寻址：座位在第一条 `BattleInput` 到达的连接上加入（换连接则换一个新的 Lockstep 会话 ID），没说过话的座位不收帧，晚加入的座位靠追帧补齐。回归 `TestABattleCatchUpOverEmbeddedTCPFollowsTheLinkInsteadOfOverflowingIt` 在生成工程 `internal/service/game` 里，与上面包内用例同一场景。
 
-仍只准入的路径（[KNOWN-LIMITS](../../maintenance/KNOWN-LIMITS.md)“Lockstep 追帧链路背压（独立 Gate）”，维护者 2026-10-20 决定暂不做）：
+仍只准入的路径（KNOWN-LIMITS“Lockstep 追帧链路背压（独立 Gate）”，维护者 2026-10-20 决定暂不做）：
 
 - 独立 Gate（`wiring/gate.Transport`）：两条通道都经 `GameIngress.PushBound` 进 Game 侧有界队列，再经 NATS 交给 Gate 侧队列与 `WritePacket`；`SendReliable` 返回 nil 只表示 Game 本地准入，追帧同样不随链路放慢。慢链路上 Game 侧队列满时准入返回 `ErrReliableBackpressure`（计一次追帧失败，每 Tick 一次），Gate 侧队列满或积压超过 `outbound.max_age`（默认 250ms）时 Gate 关闭连接。要等写出需要 Gate 在 socket 写出后再回执，是协议改动，等有具体游戏使用“Lockstep + 独立 Gate”时再做。game-demo 换成独立 Gate 部署（`accessplayertcp.NewIngressMod`）时没有 `TCPRuntime`，`battleLinks` 让追帧页也只准入。
 - 独立 Gate 上的快照：`gate.Transport` 不实现 `ReliablePacer`，快照按 `UnpacedBytesPerTick`（缺省 16 KiB，30Hz 下约 492 KB/s）固定节流，这个预算就是发送速率。toxiproxy 演练（[2026-10-20 §3](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/LOCKSTEP-SNAPSHOT-DRILL-20261020.md#3-独立-gate63-风险-1-实测成立)，30Hz、缺省参数）：1 MiB / 256 KB/s 恢复；1 MiB / 64 KB/s 与 4 MiB / 256 KB/s 每次连接都在同一位置被 Gate 断开、重连后从头再传，三次都没恢复。
@@ -421,4 +421,4 @@ C# 客户端提供 TCP、Sync receiver、Lockstep codec/assembler，Unity 提供
 
 ## 源码与核对范围
 
-当前设计的关键结论、纠正的旧口径及验证限制见 [文档—代码核对表](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/CONSISTENCY.md)。本篇不以测试数量证明全部路径正确；具体默认值与导出 API 以对应源码声明为准。
+当前设计的关键结论、纠正的旧口径及验证限制见 文档—代码核对表。本篇不以测试数量证明全部路径正确；具体默认值与导出 API 以对应源码声明为准。

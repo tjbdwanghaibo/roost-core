@@ -1,3 +1,0 @@
---- PASS: TestRealRelayReportsCommandsAndAdvertisement (2.04s)
-PASS
-ok  	github.com/tjbdwanghaibo/roost-core/wiring/relay	3.665s

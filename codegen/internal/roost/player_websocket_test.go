@@ -14,8 +14,7 @@ import (
 
 // access.player.transports 含 websocket 时，生成的嵌入 TCP Mod（configFromViper）与独立 Gate Mod 把
 // player_access.tcp.websocket.* / player_access.gate.websocket.* 透传进 gateway.TCPConfig.WebSocket，doctor 的
-// config-schema 认识这些键；不含 websocket 时 server_gen.go 里没有任何 WebSocket 字样（逐字节不变的对照见
-// docs/maintenance/evidence/lobby-relay-ws-20261117）。websocket 只能跟着 tcp 声明。
+// config-schema 认识这些键；不含 websocket 时 server_gen.go 里没有任何 WebSocket 字样。websocket 只能跟着 tcp 声明。
 func TestPlayerWebSocketTransportPassesItsKeysThrough(t *testing.T) {
 	plain := gateManifestNamed("gate", "game")
 	webSocket := gateManifestNamed("gate", "game")

@@ -16,8 +16,8 @@ type Delivery string
 const (
 	// DeliveryDispatch 每拍一条单目标 nest.Client.Dispatch。
 	DeliveryDispatch Delivery = "dispatch"
-	// DeliveryBatch 按 64 拍一批交给 Nest 批量作业（nest.TryBatchDispatcher，设计见
-	// docs/maintenance/FEATURE-2026-10-21-nest-batch-heartbeat.md）。Remote 托管实体的拍仍单目标 Dispatch。缺省。
+	// DeliveryBatch 按 64 拍一批交给 Nest 批量作业（nest.TryBatchDispatcher）。
+	// Remote 托管实体的拍仍单目标 Dispatch。缺省。
 	DeliveryBatch Delivery = "batch"
 	// DefaultDelivery 是空值（Config.Delivery 未设、配置值为空串）对应的投递方式；wiring/heartbeat 的
 	// heartbeat.delivery 声明缺省与它相同。批量方式要求 Bind 的客户端实现 nest.TryBatchDispatcher（*nest.NestMgr 实现；
@@ -153,8 +153,8 @@ func (p dispatchDeliverer) deliverBatch(ctx context.Context, batch []*beatTicket
 	}
 }
 
-// batchDeliverer（DeliveryBatch）按 beatBatchSize 个一批交给 Nest 批量作业（nest.NestMgr.DispatchTryBatch，设计见
-// docs/maintenance/FEATURE-2026-10-21-nest-batch-heartbeat.md）：每拍仍在实体自己的 Guard 作用域与事务里执行；
+// batchDeliverer（DeliveryBatch）按 beatBatchSize 个一批交给 Nest 批量作业（nest.NestMgr.DispatchTryBatch）：
+// 每拍仍在实体自己的 Guard 作用域与事务里执行；
 // 同 ID 有已准入未完成的消息时 Nest 当场把这一拍转成单目标作业排在它后面（不跳拍），只有准入被拒、目标不在内存等
 // 才交回（Driver.handBack，下一格开头按跳拍 / 丢弃处理）。Remote 托管实体的拍逐个单目标 Dispatch：它的写要在
 // I/O 池取得 Remote 写批次，批量作业不接受。只由驱动 goroutine 调用。

@@ -2,7 +2,7 @@
 
 Roost 是通用游戏服务器框架。业务采用 ECS：Entity 组合组件与 DAO，Nest 调度业务 handler，DataEngine 持久化变更，Sync 按会话与 Interest 同步 Entity 状态。
 
-版本与变化见 [CHANGELOG](CHANGELOG.md)（最上面的已归档段是最新发布版本，`[Unreleased]` 是 main 上未发版的变化）；功能版本的升级要求、行为变化与迁移见 [docs/release](docs/release/README.md) 里对应版本的发布说明，跨版本升级按其清单执行。
+版本与变化见 [CHANGELOG](CHANGELOG.md)（最上面的已归档段是最新发布版本，`[Unreleased]` 是 main 上未发版的变化）。升级要求和行为变化写在各版本的条目里。
 
 ## 阅读入口
 
@@ -12,8 +12,8 @@ Roost 是通用游戏服务器框架。业务采用 ECS：Entity 组合组件与
 - [生成器](codegen/README.md)与 [game-demo 模板](demo/README.md)：建工程、生成代码、本地实跑。
 - [模块设计与实现](docs/framework/README.md)：Nest、Entity、DataEngine、Sync、Remote 与周边能力。
 - [全包源码索引](docs/framework/PACKAGES.md)：当前目录与职责。
-- [维护手册](docs/maintenance/README.md)：修改、验证、升级、故障与发布。
-- [已知限制](docs/maintenance/KNOWN-LIMITS.md)与 [性能证据](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/STABLE-v1.24.0.md)：区分已验证行为和待验收项。
+- 维护手册：修改、验证、升级、故障与发布。
+- 已知限制与 [性能证据](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/STABLE-v1.24.0.md)：区分已验证行为和待验收项。
 
 ## 目录
 

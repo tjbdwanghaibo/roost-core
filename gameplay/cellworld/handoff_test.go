@@ -98,7 +98,7 @@ func TestHandoffMovesRealAndLeavesGhost(t *testing.T) {
 // 玩家照常走；位置按心跳实际经过的时间积分，负载下还可能赶上一拍被夹到上限（max(1s, Period)）的经过时间。所以本用例的
 // H 取 900（G 相应取 2000，满足 R + H ≤ G）：换向点离交接线 840，400/s 下约 2.1s，盖过一拍上限（400）加上控制延迟。
 // 承诺与 H 的取值无关——越界不超过 H 就不交接；H=100 时换向余量只有 40（100ms），控制延迟一长玩家就真的走出了迟滞带
-// （此时交接是正确行为），见 docs/maintenance/evidence/cellworld-realclock-flakes-20261110。
+// （此时交接是正确行为）。
 func TestHandoffHysteresisAbsorbsJitter(t *testing.T) {
 	spec, _ := loopbackSpec(t, 2, 1)
 	spec.grid = worldGridBand(t, 2, 1, 2000, 900)

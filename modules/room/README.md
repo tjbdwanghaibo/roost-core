@@ -49,7 +49,7 @@ Join / Reconnect / View 的应答带 `RoomInfo{RoomID, Capacity, HostID, Epoch, 
 - **连接标识必须可信**：来自服务端 Session（直连 TCP 与 Gate 代理都提供）。自定义接入适配器要给每条物理连接一个唯一、不复用的标识，不能用账号的 SessionID 代替，否则旧连接能操作新席位。
 - **客户端要保存 `RoomID` 与 `Epoch`**：换了连接之后只能 `RoomReconnect`，不能靠重复 `RoomJoin` 接管旧席位。客户端丢了本地 `Epoch` 的恢复途径要业务另加受信入口。
 - **前提**：业务服务要有 `nest` Mod；有协议所以要玩家 TCP 接入（安装时代办骨架）。鉴权与启用监听仍归工程。一间房只属于一个 game 进程，不提供跨节点接管。
-- **已知限制**：[KNOWN-LIMITS“room 的边界”](../../docs/maintenance/KNOWN-LIMITS.md)。
+- **已知限制**：KNOWN-LIMITS“room 的边界”。
 
 ## 复用方式
 
@@ -75,6 +75,6 @@ Join / Reconnect / View 的应答带 `RoomInfo{RoomID, Capacity, HostID, Epoch, 
 - 覆盖：容量、幂等、座位复用、房主交接、关闭终态、CAS 竞争、旧连接的请求与关闭事件、PB 编解码、成员权限、`Authorize` 的代际 / 连接 / 在线围栏（房间未开、不在座、零代际、别人的代际或连接、空连接、换连接之后新旧交叉、断线、重启后原连接、关房；被拒不改状态，`TestRoomAuthorizeChecksGenerationConnectionAndPresence`）、BSON 往返恢复、代际上限，以及 Join / Reconnect / Leave / Close 提交失败后的完整回滚；加载失败不会建出空实体。
 - 断线订阅与重启（D24）：经真实控制器、生成的 Sender 与 Nest——连接关了席位自动断线（座位与房主不变）、Join 提交之前就关了的连接登记时补上、丢掉的关闭事件由补扫补上、离开之后不再登记（`TestRoomClosedConnectionMarksTheSeatOffline`，接入层是替身）；登记随提交（RV-20261116-01，三条）——旧 Join 的回包迟到不覆盖新 Reconnect 的登记、旧 Leave 的回包迟到不撤同玩家新 Join 的登记、同步等待被取消而 Join 照样提交时照样登记（`TestRoomPresence*`，提交器替身可在提交里停住）；`Presence` 自身——一条连接坐在多间房各断一次、撤掉的不再断、失败重试与三次放弃、停了退订、提交后回调乱序时代际单调与墓碑过期（`game/modules/room`）；manager 起停与缺能力时拒绝启动（`game/managers`）；从持久字节重新装载之后全部断线、成员换连接重连才在线、旧连接的重放被拒，离开 / 重连被拒提交时在线标记一起回滚（`game/handler`）。没有经真实 TCP / Gate 的断线与真实进程 kill -9 重启。
 - 安装器另测实体号避让、已有文件冲突、生成失败回滚、重复安装与业务文件保留。
-- 真实联合验收（2026-11-14）：`ROOST_TURN_PVP_REAL=1 bash scripts/test-turn-pvp-generated.sh` 的正式配方经真实 account / match、独立 Gate / NATS / Game Ingress、Mongo / 文件 WAL 验证名单入房、重连代际、关闭，以及 SIGKILL 后冷加载与顺序回合恢复。模块原 22 条计数不变；[证据和边界](../../docs/maintenance/evidence/turn-real-20261114/README.md)。
+- 真实联合验收（2026-11-14）：`ROOST_TURN_PVP_REAL=1 bash scripts/test-turn-pvp-generated.sh` 的正式配方经真实 account / match、独立 Gate / NATS / Game Ingress、Mongo / 文件 WAL 验证名单入房、重连代际、关闭，以及 SIGKILL 后冷加载与顺序回合恢复。模块原 22 条计数不变；证据和边界。
 
 只读声明：RoomView 成员快照 使用 `//roost:nest durability=memory`，仍在正式 Nest 实体锁内执行，不取持久状态回滚快照、不写 WAL。裸 `//roost:nest` 的默认值是 state / async，不能与 memory 混同；带状态推进、回执写入或引用校正的入口保持写事务声明。

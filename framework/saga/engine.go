@@ -18,7 +18,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// engine.go 是协调器的外观（设计 docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md）：协调器的权威是
+// engine.go 是协调器的外观：协调器的权威是
 // JetStream 分区事件日志，状态在分区所有者的内存里，快照是 KV 清单 + 对象存储正文。参与方（原生 / Mongo 步骤）把结果直接发回
 // 命令所属分区（step_consumer.go）。
 //

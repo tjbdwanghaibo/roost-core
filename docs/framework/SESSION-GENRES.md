@@ -128,7 +128,7 @@ go run ./cmd/robot -endpoint 127.0.0.1:7000 -room <已分配的新房间ID> -epo
 
 后者生成正式 `-recipe turn-pvp`：真实 portal/account 登录、MatchEnqueue/MatchStatus 成局、RoomJoin、TurnStart/End/View 经独立 Gate → NATS → Game Ingress → Nest/DAO；第 2 回合收到确认后 SIGKILL game，离线跨过多个期限，再用同一 WAL / Mongo 重启。新连接带旧 Epoch 被拒，RoomReconnect 增加 Epoch，持久序号可重放；超时只补一次，之后完成并关闭房间。`TestTurnRecipeRealLifecycle` 的 seed / recover 各实际执行一次。**纵切与配方从 R9 起是同一套 Room / Turn 模型**：配方只有顺序回合，纵切在其上加了伤害、胜负与命中奖励；两者证据仍分别计数。
 
-`ROOST_TURN_PVP_PORT_SHIFT`（默认 35000）、`ROOST_TURN_PVP_ETCD_PORT`（57779）可隔离端口；脚本只清理自己的生成工程、数据及进程，日志在 `ROOST_TURN_PVP_OUT`。这是 macOS 单机功能验收，无跨机接管、断电或容量结论。game-demo 另有 `scripts/test-demo-turn.sh` 实跑 Makefile 的三个 dev-smoke 场景及 Gate 下的 turn Robot，见 [验收记录](../maintenance/evidence/turn-real-20261114/README.md)。
+`ROOST_TURN_PVP_PORT_SHIFT`（默认 35000）、`ROOST_TURN_PVP_ETCD_PORT`（57779）可隔离端口；脚本只清理自己的生成工程、数据及进程，日志在 `ROOST_TURN_PVP_OUT`。这是 macOS 单机功能验收，无跨机接管、断电或容量结论。game-demo 另有 `scripts/test-demo-turn.sh` 实跑 Makefile 的三个 dev-smoke 场景及 Gate 下的 turn Robot，见 验收记录。
 
 ## 合作与经营的 WAL-only 真实档
 
@@ -147,4 +147,4 @@ GOWORK=off GOFLAGS=-p=2 ROOST_SOCIAL_SIM_REAL=1 bash scripts/test-social-sim-gen
 | `TestCoopRoguelikeRealCrashRecovery` | 第二关只有一人投票（9 条 WAL 记录；R9 前 GameRoom 版 7 条）；三关完成后第一人已领奖（13 条；R9 前 11 条） | 固定路线种子、阶段、半票、席位代际及回执不变；冷加载后全员断线，原连接重放得原回执，`RoomReconnect` 后继续到双方各 10 金币；同请求重试只返回原结果、新序号重复领奖拒绝；第三进程继续保持终态 |
 | `TestSocialSimRealCrashRecovery` | 加好友、种植、好友帮助后尚未成熟（6 条）；主人收获已确认（7 条） | 好友关系与 ReadyAt 不变，离线两小时加载不自动发收益；仅主人显式收获一次 5 金币，帮助不会再次提前，访客不能领；第三进程保持 Harvests=1、钱包 5/0 |
 
-完整证据和复跑见 [B5 验收记录](../maintenance/evidence/session-real-20261114/README.md) 与 [R9 1A 证据](../maintenance/evidence/r9-1a-20261117/README.md)。这些真实测试直接调用正式 Sender，不包含 TCP/PB、真实登录、Gate、NATS、跨服访问者授权或客户端引擎。各脚本先执行的既有 TCP Robot 使用替身提交器，不能与本段拼称为同一条网络与存储联合链。没有新增社交经营自动 timer，成熟仍按持久 ReadyAt 在 harvest 时判定；不承诺永久回执账本、回复未知、断电、跨机或容量。
+完整证据和复跑见 B5 验收记录 与 R9 1A 证据。这些真实测试直接调用正式 Sender，不包含 TCP/PB、真实登录、Gate、NATS、跨服访问者授权或客户端引擎。各脚本先执行的既有 TCP Robot 使用替身提交器，不能与本段拼称为同一条网络与存储联合链。没有新增社交经营自动 timer，成熟仍按持久 ReadyAt 在 harvest 时判定；不承诺永久回执账本、回复未知、断电、跨机或容量。

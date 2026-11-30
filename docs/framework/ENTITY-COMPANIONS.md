@@ -64,4 +64,4 @@ V1 不在 pipelined handler 中受理合分（该提交模型会在结果确定�
 go test -race ./internal/companioncontract ./framework/entity ./framework/nest ./framework/remoteentity
 ```
 
-[SLG 主堡跨服方案](../maintenance/FEATURE-2026-11-19-activity-player-cross-server.md)是潜在使用者。本次没有把已有 `PlayerDao.Activity` 自动拆库，没有安装新的活动玩法，也没有将生来共享的 Facebook 变成本地独占实体。
+SLG 主堡跨服方案是潜在使用者。本次没有把已有 `PlayerDao.Activity` 自动拆库，没有安装新的活动玩法，也没有将生来共享的 Facebook 变成本地独占实体。

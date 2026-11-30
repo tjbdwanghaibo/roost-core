@@ -263,7 +263,7 @@ func deliverAward(ctx context.Context, origin nest.Client, seat int, award moba.
 | `KCPRobotMatchSettlementAndClientResult` | 客户端收到的 PB `Gold` 来自 `Player.Gold` | 来自 `MOBAProfile` 读的 `Wallet().Balance()`（断言的数值不变） |
 | `TestMOBARealSettlementAcrossProcesses`（REAL）、`TestMOBARealCrossSIDHostRouting`（ROUTING） | 冷加载 / 原服重投后 `Gold` 10 | 冷加载 / 原服重投后 `Wallet.Coins` 10 |
 
-原夹具的金币上限（`Gold > 1000000-10` 拒绝）换成 wallet 的溢出检查；战绩上限（`Wins` / `Losses` 100 万）与 `MobaRewards` 64 局上限不变。变异证明（结算 / 原服奖励不入 wallet、无胜者也发、wallet 余额 undo 不还原、战绩查询不读 wallet，对应场景变红，恢复后变绿；其中两条在真实 Mongo / NATS 上）记在 [R9 2D 证据](../maintenance/evidence/r9-2d-20261117/README.md)。
+原夹具的金币上限（`Gold > 1000000-10` 拒绝）换成 wallet 的溢出检查；战绩上限（`Wins` / `Losses` 100 万）与 `MobaRewards` 64 局上限不变。变异证明（结算 / 原服奖励不入 wallet、无胜者也发、wallet 余额 undo 不还原、战绩查询不读 wallet，对应场景变红，恢复后变绿；其中两条在真实 Mongo / NATS 上）记在 R9 2D 证据。
 
 ### 5. 一场对局怎样连接这些模块
 
@@ -398,7 +398,7 @@ Room 里的 Match 把 `HistoryRetainFrames` 设为 `lockstep.MinHistoryRetainFra
 
 框架 2026-10-20 起支持快照恢复（Match 配 `SnapshotProvider` 后越界改发服务器参考模拟的检查点，[指南](guide/04-sync.md#落后的会话怎样回来追帧快照或自动)），十客户端 KCP 场景直接驱动 Match 验收（§4.4）。**Room 已接入（2026-10-20，维护者决定接入）**：用 `RecoverRoomWithSnapshots(record, persist, wire, moba.RoomSnapshots{Reliable, Checkpoints})` 建房间（`RecoverRoom` 不变，仍无可靠通道）。难点在于 Room 的广播要等权威提交成功后才发（§5.6），而追帧页与快照分块由 Match 的后台 goroutine 直接经可靠通道发出，Match 历史的头部又总有一帧刚切出、还没提交——不加约束就会发出尚未提交的帧。所以 Room 的 Match 配了已提交门 `MatchConfig.CommittedFrame`（= 已提交帧数）：追帧页只读到已提交帧，取快照的上界也是它；检查点只取权威提交返回的参考状态（`saved.Reference`，每 16 帧发布一份，重建后先发布已提交头部）。客户端的 `OpCatchup(from)` 经 `HostEndpoint` 的 `catchup` 操作交给 Match。
 
-分工：窗口内（最近 64 帧）的缺口走追帧页；越过窗口走快照、从检查点帧 +1 续帧，不走持久补帧——持久补帧要客户端从已有的帧一直重算到头部，丢了本地状态的客户端只能从第 1 帧重算，夹具的日志也是每帧整段重写、上限 600 帧；快照按状态大小一次到位。`replay` 保留给用 `RecoverRoom` 的宿主、没有快照能力的客户端（收到快照分块即终止，业务让它改用 `replay` 从第 1 帧重算）以及审计、回放与延迟观战。设计与论证见[设计 §15](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-20-lockstep-snapshot-recovery.md#15-room-接入已提交门2026-10-20)。
+分工：窗口内（最近 64 帧）的缺口走追帧页；越过窗口走快照、从检查点帧 +1 续帧，不走持久补帧——持久补帧要客户端从已有的帧一直重算到头部，丢了本地状态的客户端只能从第 1 帧重算，夹具的日志也是每帧整段重写、上限 600 帧；快照按状态大小一次到位。`replay` 保留给用 `RecoverRoom` 的宿主、没有快照能力的客户端（收到快照分块即终止，业务让它改用 `replay` 从第 1 帧重算）以及审计、回放与延迟观战。设计与论证见设计 §15。
 
 `HostEndpoint` 用十个固定绑定槽：新 SessionID 绑定替换旧的，旧连接的输入被拒，旧连接迟到的 disconnect 不拆新绑定。
 
@@ -408,14 +408,14 @@ Room 里的 Match 把 `HistoryRetainFrames` 设为 `lockstep.MinHistoryRetainFra
 
 #### 5.8 原服奖励：逐人回执
 
-5v5 以 Round ID 为结算身份。权威终态生成每名成员的 `Award`；Player 原服**回查权威终态**取得 Award、核对是本服成员后调用 `Sync_MOBAAward`，在 Player 事务里同时写资产（wallet 的 `Add`，不用 `Apply`：wallet 回执窗口只有最近 128 次，“这一局发过没有”由 `MobaRewards` 永久回执保证）、战绩和回执，然后向权威确认这个 seat。同一回执重放返回成功但不再计奖，同一局换胜者、摘要或玩家被拒。原服可能在到账后、确认前崩溃，恢复后用同一 Award 重投，所以跨服奖励逐人完成，**不承诺十名玩家同时到账**；`MOBAAward` 已用 `durability=pipelined`，确认在落盘之后：到账记录入队后先放 Player 锁，fsync 之后才回复，所以向权威确认 seat 时这笔到账已经持久，整机掉电也不会出现“seat 已确认、到账却丢了”（维护者 2026-11-18 定 B，见 [证据](../maintenance/evidence/testdata-async-20261118/README.md#8-两步投递改-pipelined2026-11-18)；回复多等一次组提交 fsync）。要求提交器支持 pipelined（`Enqueue` / `DurableLSN`，正式 DataEngine 的 Projector 支持），工程写了非空 `nest.pipelined.allowlist` 时把它列进去（生成工程缺省 `allowlist: []` 即全部允许）；要有业务调度者扫描未确认的 seat 继续投递（夹具由测试驱动投递，没有常驻调度服务）。每名 Player 样例最多 64 场回执，满了拒绝新奖、保留旧证据。局内金币与局外奖励分开。
+5v5 以 Round ID 为结算身份。权威终态生成每名成员的 `Award`；Player 原服**回查权威终态**取得 Award、核对是本服成员后调用 `Sync_MOBAAward`，在 Player 事务里同时写资产（wallet 的 `Add`，不用 `Apply`：wallet 回执窗口只有最近 128 次，“这一局发过没有”由 `MobaRewards` 永久回执保证）、战绩和回执，然后向权威确认这个 seat。同一回执重放返回成功但不再计奖，同一局换胜者、摘要或玩家被拒。原服可能在到账后、确认前崩溃，恢复后用同一 Award 重投，所以跨服奖励逐人完成，**不承诺十名玩家同时到账**；`MOBAAward` 已用 `durability=pipelined`，确认在落盘之后：到账记录入队后先放 Player 锁，fsync 之后才回复，所以向权威确认 seat 时这笔到账已经持久，整机掉电也不会出现“seat 已确认、到账却丢了”（维护者 2026-11-18 定 B，见 证据；回复多等一次组提交 fsync）。要求提交器支持 pipelined（`Enqueue` / `DurableLSN`，正式 DataEngine 的 Projector 支持），工程写了非空 `nest.pipelined.allowlist` 时把它列进去（生成工程缺省 `allowlist: []` 即全部允许）；要有业务调度者扫描未确认的 seat 继续投递（夹具由测试驱动投递，没有常驻调度服务）。每名 Player 样例最多 64 场回执，满了拒绝新奖、保留旧证据。局内金币与局外奖励分开。
 
 ### 6. 网络、恢复和反作弊边界
 
 - **历史窗口**：`HistoryRetainFrames` 缺省自动保留 3600 帧（60Hz 下 60 秒），按“允许断线秒数 × 逻辑帧率”自行配置（[指南：历史保留窗口](guide/04-sync.md#长局如何控制内存历史保留窗口)）。起点早于窗口时按 `MatchConfig.Recovery` 处理（[指南：越界的处理](guide/04-sync.md#越界的处理按恢复方式区分)）：没配快照来源（catchup）返回 `ErrCatchupUnservable` 并经可靠通道通知客户端终止本场；配了 `SnapshotProvider`（零值即 auto）改发服务器参考模拟的检查点快照，客户端恢复后从检查点帧 +1 续帧。双英雄与十客户端追帧场景用缺省窗口，600 帧小于它，客户端能从帧 1 追帧；十客户端快照场景把窗口设为 64 帧、配 Arena 检查点，验证越界经快照回来；5v5 的 Room 把窗口设为 64 帧，用 `RecoverRoomWithSnapshots` 建时越界经已提交检查点快照恢复，用 `RecoverRoom` 建时更早的帧由业务持久日志补（§5.7）。更长的对局要么调大窗口，要么配快照来源，要么由业务设计检查点 / 输入日志；已裁掉的帧本身补不回来。
 - **活动对局恢复**：双英雄入门只验证逻辑快照与恢复后的连续性。5v5 夹具把输入帧日志与参考快照提交（async）到固定权威的 Round，再广播；恢复的是已回复（写进 WAL 文件）的帧（真实进程 SIGKILL 演练见 §11），宿主没提交成功的输入要由客户端重发。框架本身没有活动对局持久化的默认实现。
 - **分歧**：`ReportHash` 发现同帧分歧，`NoMajority` 明确表示没有多数。相同的 hash 不证明客户端没有作弊；参考模拟、服务器准入、权限、配置版本、随机种子与输入审计要按实际对局方案确定。
-- **传输与追帧背压**：追帧的限速依赖可靠通道在链路慢时让发送变慢——KCP / QUIC 窗口满了就阻塞；嵌入 TCP 用 `lockstep.TCPSender`，可靠通道等写出、实时通道只准入（[指南：经嵌入 TCP 追帧](guide/04-sync.md#经嵌入-tcp-追帧随链路放慢)）。生成 game-demo 的战斗房间同样经 `TCPSender`（2026-10-20）。独立 Gate 两条通道都只做准入，追帧不随链路放慢（维护者 2026-10-20 决定暂不做，需 Gate 写出回执），见 [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md)“Lockstep 追帧链路背压（独立 Gate）”。快照分块走同一条可靠通道：嵌入 TCP / KCP / QUIC 随链路放慢，限速链路上 4 MiB 快照也能传完；独立 Gate 按 `UnpacedBytesPerTick` 固定节流，快照大、链路慢时会被 Gate 断开并在每次重连后从头重传，配置建议见[指南](guide/04-sync.md#经嵌入-tcp-追帧随链路放慢)与[限速链路演练](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/LOCKSTEP-SNAPSHOT-DRILL-20261020.md)。
+- **传输与追帧背压**：追帧的限速依赖可靠通道在链路慢时让发送变慢——KCP / QUIC 窗口满了就阻塞；嵌入 TCP 用 `lockstep.TCPSender`，可靠通道等写出、实时通道只准入（[指南：经嵌入 TCP 追帧](guide/04-sync.md#经嵌入-tcp-追帧随链路放慢)）。生成 game-demo 的战斗房间同样经 `TCPSender`（2026-10-20）。独立 Gate 两条通道都只做准入，追帧不随链路放慢（维护者 2026-10-20 决定暂不做，需 Gate 写出回执），见 KNOWN-LIMITS“Lockstep 追帧链路背压（独立 Gate）”。快照分块走同一条可靠通道：嵌入 TCP / KCP / QUIC 随链路放慢，限速链路上 4 MiB 快照也能传完；独立 Gate 按 `UnpacedBytesPerTick` 固定节流，快照大、链路慢时会被 Gate 断开并在每次重连后从头重传，配置建议见[指南](guide/04-sync.md#经嵌入-tcp-追帧随链路放慢)与[限速链路演练](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/LOCKSTEP-SNAPSHOT-DRILL-20261020.md)。
 - **KCP 的支持范围**：`nettransport` 提供 KCP 传输（`ListenKCP` / `DialKCP` / `KCPTransport`），`roost project new ... -features nettransport-kcp` 只生成装配函数（`roost help replication`）；监听、握手鉴权、密钥与 Session 绑定由宿主自己写。玩家接入层（player TCP、独立 Gate）只走 TCP，Gate 不提供 UDP / KCP 承诺（[GATEWAY §4](GATEWAY.md#4-synclockstep-与广播)）。本例 KCP 会话用固定测试密钥与固定绑定，不是真实账号鉴权。
 - **容量与平台**：本机 KCP / TCP 回归不代表 5v5 目标负载、真实客户端引擎、移动网络或跨数据中心。Tick 预算、分位延迟、密集技能、断线长稳及回放存储要另测。
 
@@ -453,7 +453,7 @@ Room 里的 Match 把 `HistoryRetainFrames` 设为 `lockstep.MinHistoryRetainFra
 | 再加 `ROOST_MOBA_ROUTING=1`（必须与 `ROOST_MOBA_REAL=1` 同用） | 隔离 Mongo 副本集 + 隔离 NATS | §11 |
 | `go test -race -count=1 ./framework/sync/lockstep ./framework/sync/nettransport` | 无外部依赖 | §12 |
 
-第一项（缺省模式）由 `scripts/pretag.sh` 每次发版跑（根包 `TestGeneratedScriptsAreInPretag` 防止漏掉），并把真实依赖用例复制进工程只编译（`go vet`）；第二、三项不挂在 `dataengine-env.sh test`、不在门禁里，改 `game` 模板、`add dao` / `add entity`、多实体 Sender 生成或 Lockstep 时手动跑；四条真实依赖用例都登记在根包 `integration_coverage_test.go`。本部分是 MOBA 验收范围的完整说明，[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要。
+第一项（缺省模式）由 `scripts/pretag.sh` 每次发版跑（根包 `TestGeneratedScriptsAreInPretag` 防止漏掉），并把真实依赖用例复制进工程只编译（`go vet`）；第二、三项不挂在 `dataengine-env.sh test`、不在门禁里，改 `game` 模板、`add dao` / `add entity`、多实体 Sender 生成或 Lockstep 时手动跑；四条真实依赖用例都登记在根包 `integration_coverage_test.go`。本部分是 MOBA 验收范围的完整说明，KNOWN-LIMITS 的游戏接入验收表只列一行摘要。
 
 ### 10. 业务纵切
 
@@ -490,7 +490,7 @@ ROOST_MOBA_REAL=1 ROOST_MOBA_ROUTING=1 bash scripts/test-moba-generated.sh
 - 证明：已回复（写进 WAL 文件）的对局记录在进程 SIGKILL 后、未投影进 Mongo 的情况下仍能恢复——20 帧与参考摘要与崩溃前一致；比赛目录对新的候选 ID 返回原 Round（不另开一局）；`resume` 把 Epoch 从 1 推到 2，旧代际的帧被拒；`RecoverRoomWithSnapshots`（可靠通道、已提交门、检查点，§5.7）按已提交帧重建 Match，十个新会话续打第 21～40 帧，广播 200 个、可靠通道 0 个（没有会话请求追帧）、客户端摘要逐帧与服务器一致；成员与静态 sid 不变。
 - 不证明：提交在途或结果未知时的崩溃（SIGKILL 发生在所有提交都已回复之后）；断电、fsync 失效或 WAL 损坏；宿主与权威分属不同进程时的崩溃（这里 Room 与权威同进程）；重启后 Mongo 投影内容（只经 Nest 读取核对）。
 
-**`TestMOBARealActiveRoundSnapshotRecoveryAfterSIGKILL`**（[active/snapshot_test.go](../../scripts/testdata/moba/active/snapshot_test.go)）：SIGKILL 后经快照恢复的演练（[设计 §15.6](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-20-lockstep-snapshot-recovery.md#156-实施结果2026-10-20) 维护者决定②）。子进程同样用文件 WAL（帧提交 async）、关掉后台投影，建局后提交 100 帧十人输入，断言已投影为 0、未投影记录数恰为“建局留下的记录数 + 100”（每帧一条，实测 23 + 100 = 123）后写出就绪标记，父进程 SIGKILL 它。父进程用同一 WAL 与本次唯一库冷加载，核对 100 帧与崩溃前的权威摘要，`resume` 换到 Epoch 2，用 `RecoverRoomWithSnapshots` 重建 Room（重建后发布的检查点就是冷加载出的第 100 帧已提交状态，Match 窗口从第 37 帧起）。两个客户端的起点都早于窗口：席位 2 随宿主一起丢了本地状态、从第 1 帧请求，席位 8 停在第 20 帧、从第 21 帧请求；其余八人照常输入。下行通道是在发送那一刻核对的记录器（`committedLog`），快照分块在后台发送 goroutine 上挡 8 个 Tick（模拟慢链路，不卡 Tick），分块发完时头部已走出冗余包的覆盖范围，续帧必须经已提交门下的追帧页。
+**`TestMOBARealActiveRoundSnapshotRecoveryAfterSIGKILL`**（[active/snapshot_test.go](../../scripts/testdata/moba/active/snapshot_test.go)）：SIGKILL 后经快照恢复的演练（设计 §15.6 维护者决定②）。子进程同样用文件 WAL（帧提交 async）、关掉后台投影，建局后提交 100 帧十人输入，断言已投影为 0、未投影记录数恰为“建局留下的记录数 + 100”（每帧一条，实测 23 + 100 = 123）后写出就绪标记，父进程 SIGKILL 它。父进程用同一 WAL 与本次唯一库冷加载，核对 100 帧与崩溃前的权威摘要，`resume` 换到 Epoch 2，用 `RecoverRoomWithSnapshots` 重建 Room（重建后发布的检查点就是冷加载出的第 100 帧已提交状态，Match 窗口从第 37 帧起）。两个客户端的起点都早于窗口：席位 2 随宿主一起丢了本地状态、从第 1 帧请求，席位 8 停在第 20 帧、从第 21 帧请求；其余八人照常输入。下行通道是在发送那一刻核对的记录器（`committedLog`），快照分块在后台发送 goroutine 上挡 8 个 Tick（模拟慢链路，不卡 Tick），分块发完时头部已走出冗余包的覆盖范围，续帧必须经已提交门下的追帧页。
 
 - 证明：两人都恰好恢复一次、快照帧是第 100 帧、恢复出的状态与 SIGKILL 前的权威摘要一致，两人共用一次取快照（`Served() == 1`）；从第 101 帧经追帧页（实测共 16 帧）续到头部后回到实时，再照常输入 3 帧，局末两人与权威记录同摘要；全程可靠通道与广播上每个包在发送时都不超过已提交帧，发出的最大帧就是最终已提交帧；指标增量与实际一致：`lockstep.snapshot.total{reason=out_of_window}` +2、`lockstep.snapshot.bytes.total` 等于两人收到的快照数据字节（实测 2886）、`lockstep.snapshot.failed.total` 与 `lockstep.catchup.unservable.total` +0、`lockstep.catchup.frames.total` 等于可靠通道上发出的页帧数、`lockstep.frame.total` 等于重建喂入的 100 帧加新切的帧。用 `RecoverRoom` 重建时同一请求报 `lockstep match: no reliable sender for catch-up`；临时让已提交门失效（`servableHead` 直接取最新帧）时报 `session 502 was sent frame 109 while 108 was committed`。
 - 不证明：KCP 等真实客户端传输（下行是记录器，KCP 只在 §10 的替身权威场景）；宿主与权威分属不同进程、宿主交接与快照恢复同时发生；提交在途或结果未知时的崩溃、断电与 WAL 损坏；大快照与限速链路（Arena 快照几 KB、一块）。

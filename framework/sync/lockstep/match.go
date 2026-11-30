@@ -171,7 +171,6 @@ type MatchConfig struct {
 	// Datagrams 决定，宿主须自己把实时广播挡到提交之后。
 	// 在调用 Tick 的协程上调用，只在有恢复中的会话时调用，不得阻塞；返回值大于最新帧时按最新帧处理。
 	// 宿主提交落后切帧超过 RedundancyDepth-1 帧时，恢复中的会话一直经可靠通道逐页跟随，不切回实时广播。
-	// 设计见 docs/maintenance/FEATURE-2026-10-20-lockstep-snapshot-recovery.md §15。
 	CommittedFrame func() FrameID
 }
 

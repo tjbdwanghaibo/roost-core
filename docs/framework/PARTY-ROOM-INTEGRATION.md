@@ -192,7 +192,7 @@ handler 的最后一个参数 `nowUnixMilli` 是约定名的业务时间参数�
 | 全部 Nest 场景、`TestPartyGameRealCrashRecovery` | 建档 `Sync_PartyPlayerInit` 置 `Initialized`，领奖查它 | enter 的 `Sync_EnterInit`，领奖查 `Enter().Built()` |
 | `TestPartyGameRealCrashRecovery` | 冷加载与第三进程核对 `Player.Coins` | 核对 `Wallet.Coins`（同样的数）；WAL 未投影仍 12 条（建档仍是每人一笔记录）；另把 `dbscope=sid` 的 `<库>_0` 也删掉（原来漏删） |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 2A 证据](../maintenance/evidence/r9-2a-20261117/README.md)。没有场景覆盖“未建档的人领奖”与“领奖越过 100 万上限”（改前的 `Initialized` 与 `Coins` 上限同样没有），这两处的变异是绿的，证据里记为未覆盖。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 2A 证据。没有场景覆盖“未建档的人领奖”与“领奖越过 100 万上限”（改前的 `Initialized` 与 `Coins` 上限同样没有），这两处的变异是绿的，证据里记为未覆盖。
 
 ### 4. 房间的两个驱动：心跳与持久期限
 
@@ -202,7 +202,7 @@ handler 的最后一个参数 `nowUnixMilli` 是约定名的业务时间参数�
 
 硬期限是持久实体定时器（[时间 §4](guide/10-time.md#4-按实体的持久定时器)）：开局登记在 `State.Deadline`，节点 ID 记进 `WakeTimer`，结算时删除。它不依赖心跳，实体不在内存时由驱动在加载后补触发一次；回调核对节点 ID 与期限后同样 `Advance(fire.Now)`。
 
-`SaveRoom` 是房间唯一的写入口：写回 `State` 与 `Board`，并让心跳与期限跟阶段一致（`playing` 时心跳在跳、期限在登记，其余都停）。三个调用方（handler、心跳、定时器）不各自管理驱动，回滚时 DAO、心跳启停与定时器增删一起作废（[KNOWN-LIMITS 实体心跳](../maintenance/KNOWN-LIMITS.md#实体心跳d20-第-1-期) 里 `Reg.Close` 不随事务回滚，本例只用 `Start` / `Stop`）。
+`SaveRoom` 是房间唯一的写入口：写回 `State` 与 `Board`，并让心跳与期限跟阶段一致（`playing` 时心跳在跳、期限在登记，其余都停）。三个调用方（handler、心跳、定时器）不各自管理驱动，回滚时 DAO、心跳启停与定时器增删一起作废（KNOWN-LIMITS 实体心跳 里 `Reg.Close` 不随事务回滚，本例只用 `Start` / `Stop`）。
 
 ### 5. 房间内同步：SyncGroup
 
@@ -228,7 +228,7 @@ handler 的最后一个参数 `nowUnixMilli` 是约定名的业务时间参数�
 
 ### 6A. 补位（业务层写法）
 
-匹配房间开局后有人主动离开、仍在可补位阶段时，后来的玩家优先补进这个房间，而不是另开一局。core 没有补位 API；维护者 2026-10-31 选定业务层写法（[FEATURE-2026-10-31 第 3 节](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-31-match-flexible-grouping.md#3-第二阶段中途补位backfill待维护者选择)方案 B，零框架改动），只用 `service/match` 的弹性成局与它的两条契约（同一 requestID 排队幂等、同一票集合只成一局）。代码：规则 [backfill.go.txt](../../scripts/testdata/party-room/backfill.go.txt)（`game/modules/partyroom`）、handler `PartyBackfillOffer` / `PartyBackfill`（[handlers.go.txt](../../scripts/testdata/party-room/handlers.go.txt)）、宿主与匹配循环 [backfill_match.go.txt](../../scripts/testdata/party-room/backfill_match.go.txt)（`game/modules/partymatch`）。
+匹配房间开局后有人主动离开、仍在可补位阶段时，后来的玩家优先补进这个房间，而不是另开一局。core 没有补位 API；维护者 2026-10-31 选定业务层写法（FEATURE-2026-10-31 第 3 节方案 B，零框架改动），只用 `service/match` 的弹性成局与它的两条契约（同一 requestID 排队幂等、同一票集合只成一局）。代码：规则 [backfill.go.txt](../../scripts/testdata/party-room/backfill.go.txt)（`game/modules/partyroom`）、handler `PartyBackfillOffer` / `PartyBackfill`（[handlers.go.txt](../../scripts/testdata/party-room/handlers.go.txt)）、宿主与匹配循环 [backfill_match.go.txt](../../scripts/testdata/party-room/backfill_match.go.txt)（`game/modules/partymatch`）。
 
 **流程**：
 
@@ -279,11 +279,11 @@ handler 的最后一个参数 `nowUnixMilli` 是约定名的业务时间参数�
 | 没有什么 | 现状与出处 | 业务怎么办 |
 | --- | --- | --- |
 | 高于 20Hz 的服务端权威模拟 | 心跳档位固定 50ms～60s 十档，最短 50ms（`gameplay/heartbeat/tier.go` 的 `Periods`；[时间 §4A](guide/10-time.md#4a-实体心跳周期推进)） | 抢答、回合制、计时类派对游戏够用；动作 / 物理对抗类用 Lockstep（[MOBA](MOBA-INTEGRATION.md)）或物理房间（[PHYSICS-ROOM-SERVICE](PHYSICS-ROOM-SERVICE.md)） |
-| 固定步长、追帧 | 心跳是可变步长：上一拍没跑完就跳拍、不补发、不追帧，`Elapsed` 夹在 `[0, max(1s, 档位)]`（[时间 §4A](guide/10-time.md#4a-实体心跳周期推进)、[KNOWN-LIMITS 实体心跳](../maintenance/KNOWN-LIMITS.md#实体心跳d20-第-1-期)） | 规则按时间戳与事件顺序写（本例 `Advance`），不要按“第几拍”累加 |
+| 固定步长、追帧 | 心跳是可变步长：上一拍没跑完就跳拍、不补发、不追帧，`Elapsed` 夹在 `[0, max(1s, 档位)]`（[时间 §4A](guide/10-time.md#4a-实体心跳周期推进)、KNOWN-LIMITS 实体心跳） | 规则按时间戳与事件顺序写（本例 `Advance`），不要按“第几拍”累加 |
 | UDP / KCP 玩家接入 | 玩家接入层（嵌入 TCP、独立 Gate）只提供 TCP；`-features nettransport-kcp` 等只生成装配函数，监听、握手鉴权与 Session 绑定由宿主自己写（[MOBA §2](MOBA-INTEGRATION.md#2-模块分工对局里的状态归谁)、[GATEWAY](GATEWAY.md)） | 派对房间的输入频率低，TCP 足够；要 UDP 自己写接入 |
 | 房间跨机接管 / HA | 房间是普通本地实体，属于开房的进程；进程崩溃后只能由同一份 WAL / Mongo 冷加载恢复（第 13 节），没有自动迁到别的机器继续跑。本纵切的 Player 绑定固定 sid；rehome 可断线改绑但不迁移派对房间（[guide/09 §4](guide/09-services.md#4-关键业务边界)） | 短局可接受“崩溃 → 冷加载 → 硬期限结算”；需要跨机接管要另做 Remote 托管或宿主交接（MOBA 的宿主交接是写法参考） |
 | 跨服务广播的可靠送达 | SyncBus 定位为可丢广播：普通 NATS 至多一次，JetStream 有限重投（[guide/04 §5](guide/04-sync.md#syncbus-的定位与丢失兜底)） | 房间内同步不走 SyncBus；跨服务的房间事件（大厅列表、好友在玩）要业务对账 |
-| 存储原生补位 | 弹性人数成局**已提供**（`Queue.MinSize` / `FillAfterSeconds`，“够 M 人、最早一张票等满 T 就开”，[guide/09 §4](guide/09-services.md#4-关键业务边界)）；补位按业务层写法（第 6A 节，维护者 2026-10-31 选方案 B）；由存储扣空位、保证不超员的原生补位（[FEATURE-2026-10-31 第 3 节](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-31-match-flexible-grouping.md#3-第二阶段中途补位backfill待维护者选择)方案 A）未提供 | 房间票 + 玩家票在补位队列里弹性成局，进房 handler 按座位拒绝超员（第 6A 节）；多个玩法都要框架保证不超员时再做方案 A |
+| 存储原生补位 | 弹性人数成局**已提供**（`Queue.MinSize` / `FillAfterSeconds`，“够 M 人、最早一张票等满 T 就开”，[guide/09 §4](guide/09-services.md#4-关键业务边界)）；补位按业务层写法（第 6A 节，维护者 2026-10-31 选方案 B）；由存储扣空位、保证不超员的原生补位（FEATURE-2026-10-31 第 3 节方案 A）未提供 | 房间票 + 玩家票在补位队列里弹性成局，进房 handler 按座位拒绝超员（第 6A 节）；多个玩法都要框架保证不超员时再做方案 A |
 | 房间码、大厅列表 | 没有房间码服务与房间列表 | directory 做短码；大厅列表自己维护（可丢、可重建） |
 | 掉线托管、AI 补位、观战 | 没有 | 业务规则；观战者可以只加入 Group 的成员、不占座位 |
 
@@ -336,10 +336,10 @@ ROOST_PARTY_ROOM_REAL=1 bash scripts/test-party-room-generated.sh
 2026-10-31 本机实测（私有单节点 Mongo 副本集）：通过，崩溃时 12 条未投影记录，脚本全程约 19 秒。对照：把 `onHeartbeatInit` 里按阶段启动心跳的一行去掉后跑一次，用例在冷加载核对处失败（`cold load lost the room: beat=false`），所以“冷加载后心跳重新启动”确实由业务的 `onHeartbeatInit` 完成。
 
 - **证明**：已回复的输入与房间状态（业务命令 async，写进 WAL 文件即回复）在进程 SIGKILL 后可从未投影 WAL 恢复；心跳不持久，冷加载后按持久阶段重新启动、离线期间错过的回合在第一拍里一次结算；跨进程重试不重复发奖；删档后房间不再加载。
-- **不证明**：提交在途 / 结果未知时的崩溃、磁盘断电、WAL 损坏；期限定时器的冷加载补触发（由塔防等纵切与 entitytimer 包测试覆盖）；Entity Sync 在恢复后的重新登记（本用例把同步组装到 self_sync 的 Manager 上只为承接连接 handler 的 `Join`，不推送；改用同步组入口后的真实依赖模式 2026-11-02 在 Linux（v1.37.1）上通过，见 [Linux 验收续报](../maintenance/LINUX-FUNCTIONAL-20261102.md)）；多进程 / 跨机、Redis / NATS；三个逻辑玩家不是三台客户端，容量与长稳未测。
+- **不证明**：提交在途 / 结果未知时的崩溃、磁盘断电、WAL 损坏；期限定时器的冷加载补触发（由塔防等纵切与 entitytimer 包测试覆盖）；Entity Sync 在恢复后的重新登记（本用例把同步组装到 self_sync 的 Manager 上只为承接连接 handler 的 `Join`，不推送；改用同步组入口后的真实依赖模式 2026-11-02 在 Linux（v1.37.1）上通过，见 Linux 验收续报）；多进程 / 跨机、Redis / NATS；三个逻辑玩家不是三台客户端，容量与长稳未测。
 
 ### 14. 结论怎样给
 
-派对玩法、计分、房间码与大厅缺少默认实现，不自动构成框架缺陷；合法接口调用下出现丢输入、重复发奖、记分板泄露 State 字段、回滚后仍推出去、心跳或定时器在结算后残留、生成物编译失败，则应在公共实现中修复。本夹具没有触发框架或生成器缺陷；第 8 节列的是框架没有的能力，房间内同步的剩余边界见第 5 节与 [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 表下房间内同步一条。100ms 档位与 30 秒期限是样例，不构成延迟或吞吐承诺。
+派对玩法、计分、房间码与大厅缺少默认实现，不自动构成框架缺陷；合法接口调用下出现丢输入、重复发奖、记分板泄露 State 字段、回滚后仍推出去、心跳或定时器在结算后残留、生成物编译失败，则应在公共实现中修复。本夹具没有触发框架或生成器缺陷；第 8 节列的是框架没有的能力，房间内同步的剩余边界见第 5 节与 KNOWN-LIMITS 表下房间内同步一条。100ms 档位与 30 秒期限是样例，不构成延迟或吞吐承诺。
 
-尚未实施或验收：正式客户端与公网鉴权、接入层到 `Connect` 的票号签发、房间码短码服务、大厅列表、存储原生补位（业务层补位见第 6A 节）、掉线托管与 AI 补位、观战、跨 sid 发奖、房间跨机接管、房间数量与推送带宽的容量（均不因此算框架缺陷）。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要。
+尚未实施或验收：正式客户端与公网鉴权、接入层到 `Connect` 的票号签发、房间码短码服务、大厅列表、存储原生补位（业务层补位见第 6A 节）、掉线托管与 AI 补位、观战、跨 sid 发奖、房间跨机接管、房间数量与推送带宽的容量（均不因此算框架缺陷）。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要。

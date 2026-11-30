@@ -2,7 +2,7 @@
 
 roost-core 的项目脚手架与代码生成工具链（模块路径 `github.com/tjbdwanghaibo/roost-core/codegen/…`，game-demo 模板在 [`../demo/`](../demo/README.md)）。独立的 roost-codegen 仓库已归档，生成器随 roost-core 同一 tag 发布。
 
-它用源码里的标记注释（`//roost:dao`、`//roost:nest` 等）驱动一组 Go 代码生成器，把持久化、同步、协议、配置表这些"写错就丢数据"的样板代码变成可重复生成、可 CI 校验的产物。生成物在运行期依赖 roost-core 的 `dataengine`、`entity`、`nest`、`safemap` 等包；生成器运行前会校验框架兼容下限。版本与升级记录以根目录 [CHANGELOG](../CHANGELOG.md) 和仓库 tag 为准（合仓前的生成器历史见 [codegen 历史变更记录](../docs/release/history/codegen-CHANGELOG.md)）。
+它用源码里的标记注释（`//roost:dao`、`//roost:nest` 等）驱动一组 Go 代码生成器，把持久化、同步、协议、配置表这些"写错就丢数据"的样板代码变成可重复生成、可 CI 校验的产物。生成物在运行期依赖 roost-core 的 `dataengine`、`entity`、`nest`、`safemap` 等包；生成器运行前会校验框架兼容下限。版本与升级记录以根目录 [CHANGELOG](../CHANGELOG.md) 和仓库 tag 为准（合仓前的生成器历史见 codegen 历史变更记录）。
 
 ## 文档分工
 

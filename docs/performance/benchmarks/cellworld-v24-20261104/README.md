@@ -1,6 +1,6 @@
 # cellworld v2.4：战斗面板放 Cell（2026-11-04）
 
-无缝大世界原型第 3 项 = A 的修前 / 修后输出，说明见 [FEATURE §12.2](../../../maintenance/FEATURE-2026-11-03-seamless-world.md#122-第-3-项实施结果)。同机 macOS（Apple M5），`GOWORK=off`。
+无缝大世界原型第 3 项 = A 的修前 / 修后输出，说明见 FEATURE §12.2。同机 macOS（Apple M5），`GOWORK=off`。
 
 | 文件 | 内容 |
 | --- | --- |

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// JetStreamLog 是把 JetStream 流当作权威事件日志所需的原语（Saga 协调器用，设计见
-// docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md §3.2）。实现只在 driver 包里，接口不带 nats.go 的类型。
+// JetStreamLog 是把 JetStream 流当作权威事件日志所需的原语（Saga 协调器用）。
+// 实现只在 driver 包里，接口不带 nats.go 的类型。
 //
 // 前提：服务端 nats-server ≥ MinLogServerVersion，流为 R3 文件存储；收到 PubAck 即视为不丢（整集群同时断电不在范围）。
 //
@@ -86,7 +86,7 @@ const LogBatchMaxMessages = 1000
 var (
 	// ErrLogWrongLastSequence：期望序号检查没通过，这次没有写入。10071 是序号真的不符；10164 是服务端在 R>1 下还有同一个
 	// 期望序号过滤的提案在处理——包括同一写者上一次已经回了 PubAck 的提案（服务端先回 ack、后清处理中标记，单写者背靠背发布
-	// 约 40 万次出现 1 次，见 docs/maintenance/evidence/saga-fence-busy-20261107）。调用方要读 LastMsg 区分：最后一条序号
+	// 约 40 万次出现 1 次）。调用方要读 LastMsg 区分：最后一条序号
 	// 仍等于 fence.LastSeq = 没有别的写入，可以原样重发；已前进且不是自己的 = 被别的写者隔离。
 	ErrLogWrongLastSequence = errors.New("nats log: wrong last sequence")
 	// ErrLogDuplicateBatch：原子批里的 MsgID 已在去重窗口内（10201）——之前某次发送已经整批落库，这次没有写入。

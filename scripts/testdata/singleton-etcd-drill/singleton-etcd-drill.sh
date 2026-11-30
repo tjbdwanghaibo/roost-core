@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 单实例锁存 etcd 的单机真实进程演练（docs/maintenance/FEATURE-2026-11-16-singleton-etcd.md §8，沿用 2026-10-05 单实例锁演练的做法）：
+# 单实例锁存 etcd 的单机真实进程演练（沿用 2026-10-05 单实例锁演练的做法）：
 # -template game 生成工程（game 带 DataEngine，singleton.enabled: true，锁经 kitetcd.SingletonStore 存在私有 etcd），
 # 真实 NATS / Redis / Mongo（私有 mirror-local）与本脚本自起的私有 etcd。依次验证：
 #

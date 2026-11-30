@@ -15,8 +15,7 @@ import (
 )
 
 // saga.* 的声明（维护者决定）。缺省值与 coresaga.DefaultOptions 相同（TestSagaDeclaredDefaultsMatchCoreDefaults），
-// 写 0 或负数拒绝；要缺省就不写这个键。协调器的权威是 JetStream 分区事件日志（设计
-// docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md §9）。
+// 写 0 或负数拒绝；要缺省就不写这个键。协调器的权威是 JetStream 分区事件日志。
 
 // stepBudgetConfig 是一个步骤的超时与重试预算：saga.step_defaults 与 saga.steps.<type>.<step> 共用。
 // 没写的字段不覆盖（定义里的值、step_defaults、框架缺省依次生效）；段下没有声明的字段报错。

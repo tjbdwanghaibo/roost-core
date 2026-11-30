@@ -35,8 +35,7 @@ func counterValue(name string, labels metrics.Labels) int64 {
 
 // underLimitGolden 是 underLimitScenario 全部帧的 SHA-256：从不超出持有上限的会话，帧逐字节与以前相同。
 // 最初取自超额降级之前的实现（b4699758）；2026-11-10 换帧协议 2 / 信封 v3 时重取：同一场景在旧格式（cf89e081）与
-// 新格式下逐帧解出的结构（帧时钟、对象操作与引用、每个更新的身份、版本、mask 与载荷）逐项相同，只有编码变了
-// （证据 docs/maintenance/evidence/sync-delta-bytes-20261110）。
+// 新格式下逐帧解出的结构（帧时钟、对象操作与引用、每个更新的身份、版本、mask 与载荷）逐项相同，只有编码变了。
 const underLimitGolden = "328e339f3a74ad7fe05d3121799dd7c0c458c28537888bf41d7a32803b378d99"
 
 // underLimitScenario 跑一段从不超出持有上限的交付：多会话、两类上限（含满额时同 tick 的 remove + create 替换）、

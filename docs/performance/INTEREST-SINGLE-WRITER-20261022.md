@@ -1,6 +1,6 @@
 # Interest 单写者重构前后对比（2026-10-22）
 
-方案与验证计划见 [REFACTOR-2026-10-21-interest-single-writer §6](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/REFACTOR-2026-10-21-interest-single-writer.md#6-性能预期与验证压测之后由维护者统一安排)。随仓样本在 [benchmarks/interest-single-writer-20261022](benchmarks/interest-single-writer-20261022/)。
+方案与验证计划见 REFACTOR-2026-10-21-interest-single-writer §6。随仓样本在 [benchmarks/interest-single-writer-20261022](benchmarks/interest-single-writer-20261022/)。
 
 ## 结论
 
@@ -22,7 +22,7 @@
 
 - 改前 `494134ae`（方案基线），改后 `11988df8`（main，含不稳定用例的修复 `d3a4486d`：异步模式已执行未结算的命令计入 Drain）。两边的 sync-aoi 是同一份源码（`494134ae..11988df8` 没有改 `scripts/perf/sync-aoi`），加上 `6cffbc03` 的夹具修正；ApplySync 16 视野超过 `SyncApplyMaxExtraViews`（8），两边都用只把它改成 16 的诊断构建（与 D19 历史表同一做法），未入库。
 - 机器：Apple M5（10 核）、32 GB、macOS / arm64、go1.27.2；sync-aoi 每个进程 GOMAXPROCS 4。
-- sync-aoi：原场景 `-players=1000 -entities=10000 -hz=20 -dirty=1 -visible=50`，`-views-per-player` 0 / 4 / 8 / 16 × `-apply-mode sync|async` × Nest / direct（`-nest=false`）；小块场景另加 `-world=4000 -block=20 -enter-radius=30 -leave-radius=36 -move-amplitude=10 -entities=50000`，4 / 8 视野。每次 200 个测量 tick（约 15 秒）。每个配置 2 轮，轮内轮转、base / after 先后按轮交替；每次运行前等 10 秒没有外来 go 进程，运行中每 2 秒检查并采样服务端 / 客户端进程 CPU（`ps` 累计 CPU 时间，含预热），采到外来进程就作废重跑（本组没有作废）。脚本 [run-aoi.sh](benchmarks/interest-single-writer-20261022/run-aoi.sh)、汇总 [agg-aoi.py](benchmarks/interest-single-writer-20261022/agg-aoi.py)，口径与 [D19“两种应用模式”](https://github.com/tjbdwanghaibo/roost-core/blob/3fddb51ea19dcd66451fd0ce8c80dcdf6b04be45/docs/maintenance/DESIGN-TODO.md#两种应用模式2026-10-21维护者决定) 的表相同（改值→客户端 = `state_change_to_client_ms`；Flush 均值 = `FlushDuration / FlushCalls`；政策阶段每 tick P95；压测线程每 tick P50 = `interest.Move` + `Apply`）。
+- sync-aoi：原场景 `-players=1000 -entities=10000 -hz=20 -dirty=1 -visible=50`，`-views-per-player` 0 / 4 / 8 / 16 × `-apply-mode sync|async` × Nest / direct（`-nest=false`）；小块场景另加 `-world=4000 -block=20 -enter-radius=30 -leave-radius=36 -move-amplitude=10 -entities=50000`，4 / 8 视野。每次 200 个测量 tick（约 15 秒）。每个配置 2 轮，轮内轮转、base / after 先后按轮交替；每次运行前等 10 秒没有外来 go 进程，运行中每 2 秒检查并采样服务端 / 客户端进程 CPU（`ps` 累计 CPU 时间，含预热），采到外来进程就作废重跑（本组没有作废）。脚本 [run-aoi.sh](benchmarks/interest-single-writer-20261022/run-aoi.sh)、汇总 [agg-aoi.py](benchmarks/interest-single-writer-20261022/agg-aoi.py)，口径与 D19“两种应用模式” 的表相同（改值→客户端 = `state_change_to_client_ms`；Flush 均值 = `FlushDuration / FlushCalls`；政策阶段每 tick P95；压测线程每 tick P50 = `interest.Move` + `Apply`）。
 - sync-aoi 进程以非零码退出是它自己的 50ms 延迟门槛（`50ms latency gate failed; reports retained`），报告完整，按正常样本处理；每次运行的 `manager_last_error` 都是停机时的 `sync admission ... context canceled`（两边相同）。
 - policy 基准：`go test -c` 出两个测试二进制，`-bench . -benchmem -count=1` base / after 交替 10 遍（[run-policy.sh](benchmarks/interest-single-writer-20261022/run-policy.sh)）。方案 §6 第 1 项要求另加的两条基准写成压测专用文件 [extra_bench_test.go.txt](benchmarks/interest-single-writer-20261022/extra_bench_test.go.txt)（只用两边都有的 API，编进两边的测试二进制，未入库为测试）：
   - `BenchmarkXDirectCallUnderPolicy`：1000 个玩家，后台一直“提交 200 条移动 + Flush”，业务 goroutine 上逐次计时一次 `SetObserverView` 或一对 `Enter` + `Leave`，报均值、p99、最大；
@@ -128,7 +128,7 @@ D19“两种应用模式”的历史表（2026-10-21，`b6ef5573`，同一夹具
 
 读法：这个规模下 AOI 批次很小，改前只有第 1 次出现进场景 handler 均值 8ms（与改前“直接调用可能等一个 AOI 批次”一致），另两次与改后同量级，**不能据此下结论**。登录往返主要花在账号登录与建角色链路上（TCP 分发均值约 100ms，两边相同）。game 进程的 `nest_dispatch_cost` 只有计数 / 总和 / 最大，没有直方图，拿不到服务端 P99；压测端直方图是 2 的幂桶，只能看量级。
 
-**规模上限是 demo 的配置**：100 个机器人时 100 个复制会话全部因 `frame: object limit exceeded` 被关闭，200 个时 128 个被关闭、另有 72 个在 `connect` 失败（2026-10-22 后补：当次 game 指标 `player_tcp_connection_rejected_total{reason="per_ip"} 72`，是单 IP 连接上限 128，见 KNOWN-LIMITS）——所有玩家挤在同一出生点，加上附近的怪超过 Manager `Limits.MaxObjects`（缺省 100），demo 的空间视野又没有设 `MaxVisible`。两边都会这样（Manager 未改）。已记入 [KNOWN-LIMITS“game-demo 的移动、怪物与场景时间”](../maintenance/KNOWN-LIMITS.md#game-demo-的移动怪物与场景时间d20-第-3-期)，是 demo 配置的产品选择；维护者 2026-10-22 按推荐给主视野设了 `MaxVisible` 64。
+**规模上限是 demo 的配置**：100 个机器人时 100 个复制会话全部因 `frame: object limit exceeded` 被关闭，200 个时 128 个被关闭、另有 72 个在 `connect` 失败（2026-10-22 后补：当次 game 指标 `player_tcp_connection_rejected_total{reason="per_ip"} 72`，是单 IP 连接上限 128，见 KNOWN-LIMITS）——所有玩家挤在同一出生点，加上附近的怪超过 Manager `Limits.MaxObjects`（缺省 100），demo 的空间视野又没有设 `MaxVisible`。两边都会这样（Manager 未改）。已记入 KNOWN-LIMITS“game-demo 的移动、怪物与场景时间”，是 demo 配置的产品选择；维护者 2026-10-22 按推荐给主视野设了 `MaxVisible` 64。
 
 **不能证明的**：
 
@@ -138,7 +138,7 @@ D19“两种应用模式”的历史表（2026-10-21，`b6ef5573`，同一夹具
 
 ## 7. ApplySync 预算计入结算（待补测：今晚）
 
-§4 发现 16 视野 ApplySync 的政策阶段 P95 38ms：预算只在两步之间检查，检查后还有一整步与结算。维护者 2026-10-22 决定 A（预算把结算也算进去，按单位估计下一步，预计超出就停），实现与规则见 [REFACTOR §12](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/REFACTOR-2026-10-21-interest-single-writer.md#12-applysync-预算把结算也算进去2026-10-22维护者决定-a)，代码提交 `be49684b`（改前 `bb7a734f`）。维护者同日要求先处理代码、压测放到今晚；**2026-10-22 晚已补测，结果见 §7.1**（标题保留以免外部链接失效）。
+§4 发现 16 视野 ApplySync 的政策阶段 P95 38ms：预算只在两步之间检查，检查后还有一整步与结算。维护者 2026-10-22 决定 A（预算把结算也算进去，按单位估计下一步，预计超出就停），实现与规则见 REFACTOR §12，代码提交 `be49684b`（改前 `bb7a734f`）。维护者同日要求先处理代码、压测放到今晚；**2026-10-22 晚已补测，结果见 §7.1**（标题保留以免外部链接失效）。
 
 **预期**（不符合时如实记录，不改结论）：16 视野 ApplySync 政策阶段 P95 与 Flush 均值落到预算（25ms）附近、帧数与 Flush 次数接近满额；`entitysync.interest.log_backlog` 与 `budget_stop` 不为 0（AOI 可见性滞后一两个周期，改值→客户端 P99 可能不降反升）；0 / 8 视野不退化（预算内本来就做得完，`budget_stop` 应为 0 或零星）。
 

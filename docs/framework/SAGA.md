@@ -3,7 +3,7 @@
 Saga 用于跨越多个独立事务域的业务流程。单个 Nest handler、同一 MongoDB
 事务或 `RemoteWriteBatch` 能覆盖的操作不应使用 Saga。
 
-设计与取舍：[DESIGN-2026-10-28-saga-jetstream-authority](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md)
+设计与取舍：DESIGN-2026-10-28-saga-jetstream-authority
 （维护者 2026-10-28 决定：协调器权威只保留 JetStream，Redis 权威、Store Service 与 `saga.redis.*` 在第 4 批删除）。
 实现入口见 [impl/06](impl/06-saga.md)，使用见 [guide/06](guide/06-saga.md)。
 
@@ -234,7 +234,7 @@ return left, step.Complete(true, "")
 
 只能在某个 sid 上执行的步骤（改的是绑定在那个 sid 上的实体，例如 demo 赠礼的扣款 / 退款、公会 saga 的玩家步骤）声明为**路由步骤**，命令直接投给
 属主 sid，不再由同一服务的全部进程争抢一个共享 durable。此前的做法（共享 durable + 非属主 `WithAdmit` 拒绝 nak + 经总线交接给属主）让结果要等
-原消息按 nak 退避（250ms 起倍增）轮到属主才发布：5 个 game 进程时每个原生步骤约多 3.75s（[证据](../maintenance/evidence/perf-terrain-acceptance-20261110/README.md#第-2-轮无缝演练最后一步的-p95已定位)）。
+原消息按 nak 退避（250ms 起倍增）轮到属主才发布：5 个 game 进程时每个原生步骤约多 3.75s（证据）。
 
 - **声明**：定义里 `Step.Routed = true`（`roost add saga ... -routed <step>` 生成；正向与补偿同一个声明）。有路由步骤的定义，启动时必须带
   `StartRequest.Route`（按 sid 路由用 `saga.SidRoute(属主 sid)`；生成的 `EmitStart` / `Start` 因此多一个 `route` 参数）。**没有 Route 的启动被拒绝**

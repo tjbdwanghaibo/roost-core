@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// 别名合服的单元契约（docs/maintenance/FEATURE-2026-10-20-server-merge-alias.md §8）：角色身份不变，
+// 别名合服的单元契约：角色身份不变，
 // 承载服由 account 唯一的解析点给出，记录只有一跳。存储缺省是 Memory；ROOST_REVIEW3_BACKEND=redis 且
 // ROOST_REVIEW_REDIS 指向隔离 Redis 时（CI service-redis job）走真实 Redis（pendingContractService，唯一前缀、
 // 结束删除）。并发交错那一条要在写之间插入动作，固定用 Memory 包一层。

@@ -15,8 +15,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/tablegen"
 )
 
-// 配置表导出给客户端（roost.yaml 的 client_export.config，维护者 2026-11-17，见
-// docs/maintenance/FEATURE-2026-11-17-client-config-export.md）。声明了它的工程，roost generate 每次从
+// 配置表导出给客户端（roost.yaml 的 client_export.config）。声明了它的工程，roost generate 每次从
 // configs/schema 与 configs/table 算出客户端投影（tablegen.ClientExport），整份写进 <dir>：
 //
 //	data/<表>.json        只含客户端字段的数据（普通表 {"rows":[...]}，object / kv 单个对象）

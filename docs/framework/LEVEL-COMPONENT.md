@@ -99,6 +99,6 @@ flow  *level.LevelComponent  `comp:"CompTypeLevel"`
 
 每次有效写操作先复制状态，在草稿上完整执行成功后才替换 DAO；即使 handler 吞掉组件返回的错误也不会泄漏半个事件。复制和整状态序列化适合有界流程，尚无大规模吞吐承诺；不要每个物理接触点都建持久流程事件，可先由宿主汇聚语义事实。
 
-已验证的入口：包级 race 回归覆盖配置、两种玩法、两种回滚模式、提交拒绝、版本恢复、定时器取消／重设、心跳迟到、重入／旧代际拒绝、事件重试和回执、公开投影与预算；生成消费者覆盖真实工厂、DAO 装配、生成 Sender、Nest 回滚、到期终局、动作回执和关闭。物理房间作为宿主的验证（真实 PhysX、Nest 提交、Gate / NATS 三进程、Unity 批处理客户端，macOS ARM64）见 [PHYSICS-ROOM-SERVICE](PHYSICS-ROOM-SERVICE.md#关卡流程区域检查点重生与流程视图2026-11-19) 与[证据](../maintenance/evidence/physx-level-actions-20261119/README.md)。Unity 里的实际试玩、网络弱网、多人完整玩法与容量仍需各自验收。
+已验证的入口：包级 race 回归覆盖配置、两种玩法、两种回滚模式、提交拒绝、版本恢复、定时器取消／重设、心跳迟到、重入／旧代际拒绝、事件重试和回执、公开投影与预算；生成消费者覆盖真实工厂、DAO 装配、生成 Sender、Nest 回滚、到期终局、动作回执和关闭。物理房间作为宿主的验证（真实 PhysX、Nest 提交、Gate / NATS 三进程、Unity 批处理客户端，macOS ARM64）见 [PHYSICS-ROOM-SERVICE](PHYSICS-ROOM-SERVICE.md#关卡流程区域检查点重生与流程视图2026-11-19) 与证据。Unity 里的实际试玩、网络弱网、多人完整玩法与容量仍需各自验收。
 
 本轮检查（2026-10-26）：`go test -race -count=1 ./gameplay/level`、`bash scripts/test-level-generated.sh`、`go test -count=1 .`、全仓 `go build ./...` 与 `go vet ./...` 通过。全仓 `go test ./...` 未通过：Lockstep 的 `TestASnapshotOverEmbeddedTCPFollowsTheLinkAndKeepsOtherSessionsLive` 在本机 Linux 出现停读未溢出与快照未完成，和 [此前 main 对照记录](PHYSICS-ROOM-SERVICE.md#共享索引与多房间测量2026-10-26)相同；没有修改该用例或将全仓检查记为通过。

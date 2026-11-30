@@ -128,7 +128,7 @@ SLG 行军或建造可以用 typed 节点保存任务身份与期限；宿主须
 
 所有跑在 Nest 业务池上的实体周期逻辑——移动、actionflow / AI 的 tick、周期性伤害与回复、冷却推进、房间或场景实体自己的逻辑帧——都以 `gameplay/heartbeat` 为底层（DESIGN-TODO D20，维护者 2026-10-21 定方案，第 1 期已实施）。不要再写“服务 goroutine 每 N 秒给实体发一条消息”的循环。
 
-**它是什么**：驱动把到期的登记按 64 个一批交给 Nest 批量作业（缺省，`heartbeat.delivery: batch`，维护者 2026-10-22 决定；同一实体有已准入、还没执行完的消息时这一拍排在它后面，Remote 托管实体仍每拍一条单目标消息；配置 `heartbeat.delivery: dispatch` 时每个到期的登记投一条单目标 Nest 消息。批量方式进程 CPU 低得多，但同一快池上普通业务消息的 p99 高一些，取舍见 [KNOWN-LIMITS“实体心跳”](../../maintenance/KNOWN-LIMITS.md#实体心跳d20-第-1-期)），框架注册的心跳 handler 在**实体自己的 Nest worker 上、实体锁与事务内**调用回调，与该实体的其他消息串行；快池实体在快池、慢池实体在慢池（Nest 按实体种类分流）。所以回调里能做的事与普通 handler 相同：改 DAO、记 effect、`QueueMove`，Sync 冻结与提交门照常成立。回调只做内存计算和入队，**不阻塞、不做 I/O、不 `Dispatch` / `Request`**（快池规则）；返回错误时本拍事务回滚。
+**它是什么**：驱动把到期的登记按 64 个一批交给 Nest 批量作业（缺省，`heartbeat.delivery: batch`，维护者 2026-10-22 决定；同一实体有已准入、还没执行完的消息时这一拍排在它后面，Remote 托管实体仍每拍一条单目标消息；配置 `heartbeat.delivery: dispatch` 时每个到期的登记投一条单目标 Nest 消息。批量方式进程 CPU 低得多，但同一快池上普通业务消息的 p99 高一些，取舍见 KNOWN-LIMITS“实体心跳”），框架注册的心跳 handler 在**实体自己的 Nest worker 上、实体锁与事务内**调用回调，与该实体的其他消息串行；快池实体在快池、慢池实体在慢池（Nest 按实体种类分流）。所以回调里能做的事与普通 handler 相同：改 DAO、记 effect、`QueueMove`，Sync 冻结与提交门照常成立。回调只做内存计算和入队，**不阻塞、不做 I/O、不 `Dispatch` / `Request`**（快池规则）；返回错误时本拍事务回滚。
 
 **用法**：一个 Nest 引擎一个驱动，写成包级变量；组件取宿主、登记、按自己的状态启停；进程装配用 `wiring/heartbeat`。
 
@@ -271,7 +271,7 @@ return err
 - **SLG 行军不要逐拍移动**。行军是“起点 + 速度 + 出发时刻”（加路径）就能算出任意时刻位置的直线 / 折线运动：位置按需现算（谁问谁算，客户端也按同一公式插值），到达用按实体的持久定时器（[§4](#4-按实体的持久定时器)，离线也准点、可持久），不挂移动心跳。只有大地图 AOI 需要服务端位置（谁的视野看得见这支部队）时，才给行军加一个 1～2Hz 的心跳，每拍按公式算出位置写 `QueueMove`，而不是用 `MoveTo` 每拍推进。成千上万支行军逐拍移动，消息数与 AOI 计算都白白翻几倍。
 - **心跳的 `Elapsed` 是可变步长**：它是本拍与上一拍之间实际经过的业务时间，随驱动迟到、掉拍、快池排队而变（不追帧，掉拍后下一拍一次走完），同一输入在两次运行里的中间位置不同。MMO / SLG 的状态同步只要结果大致一致，这没有问题；需要确定性（帧同步、回放逐帧一致、客户端预测与服务端逐帧对账）的玩法——MOBA、格斗、RTS 帧同步——不要用心跳移动，走 Lockstep（[guide/04-sync §6](04-sync.md#6-lockstep)）：按固定帧号推进，模拟只取决于输入序列。技能推进的确定性另见 §4E（按 tick 推进、与驱动节奏无关）。
 
-边界见 [KNOWN-LIMITS“移动与动作”](../../maintenance/KNOWN-LIMITS.md#移动与动作d20-第-2-期)，实现契约见 [impl/10-time §2C](../impl/10-time.md#2c-移动与动作的心跳驱动)。
+边界见 KNOWN-LIMITS“移动与动作”，实现契约见 [impl/10-time §2C](../impl/10-time.md#2c-移动与动作的心跳驱动)。
 
 ## 4C. 行为控制：Behavior、取代、冲突与冻结
 
@@ -379,7 +379,7 @@ m.gate, _ = state.Gate(m.states, m.behavior, logError,
 
 **生成工程的入口**：`roost add behavior --entity <Entity> [--ai] [--state]` 生成 `BehaviorComponent`：在 `OnInitFinish` 用实体的心跳宿主构造 `Behavior`（`--ai` 时先构造 `ai.NewBeatController` 作 `Observer`，`Context` 钩子给出 `ActionList`）。业务文件只建一次：`behavior_actions.go`（动作种类、组、注册表、跨组冲突、`timeDomain()`、`onBehaviorReady`、示例动作 `ExampleAction`）、`--ai` 的 `behavior_strategy.go`（示例策略）、`--state` 的 `states.go`（`state.NewCatalog` 声明；Set / Gate 接线由业务写）与 `game/handler/<entity>_behavior.go`（发起示例动作 / 设定示例策略的 Nest handler）。没有心跳宿主时一并加上（同 §4A）。AI 不设策略不跳，示例策略要在 `onBehaviorReady` 或 handler 里 `SetStrategy`。
 
-边界见 [KNOWN-LIMITS“行为控制”](../../maintenance/KNOWN-LIMITS.md#行为控制d21)，实现契约见 [impl/10-time §2D](../impl/10-time.md#2d-行为控制behavior取代冲突冻结与状态)。
+边界见 KNOWN-LIMITS“行为控制”，实现契约见 [impl/10-time §2D](../impl/10-time.md#2d-行为控制behavior取代冲突冻结与状态)。
 
 ## 4D. 场景时间域（变速）
 
@@ -504,4 +504,4 @@ err = combat.DriveBuffs(combatcomponent.BuffDriveConfig{Clock: SkillClock, Now: 
 
 ## 源码与核对范围
 
-当前设计的关键结论、纠正的旧口径及验证限制见 [文档—代码核对表](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/CONSISTENCY.md)。本篇不以测试数量证明全部路径正确；具体默认值与导出 API 以对应源码声明为准。
+当前设计的关键结论、纠正的旧口径及验证限制见 文档—代码核对表。本篇不以测试数量证明全部路径正确；具体默认值与导出 API 以对应源码声明为准。

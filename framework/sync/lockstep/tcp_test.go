@@ -139,8 +139,7 @@ type deepLink struct {
 // 攒满 depth 停读后接收窗口重开也小于一个 MSS，发送端的糊涂窗口规避只靠持续定时器探测，退避到 10 秒以上时服务器的
 // 一次写超过 write_timeout、Gate 关连接——Linux 上这个子例偶发 `closed=true` 失败（约 67 秒，五轮一败），链路
 // “慢”变成了链路“停”，测的不再是“随链路放慢”。真实网络的 MSS（约 1460 字节）远小于接收窗口，不进入这种状态。
-// 审查在 Linux 上只改这个值的对照五轮全过（docs/maintenance/evidence/linux-followup-20261102/buffer-control.log）；
-// 本机实验见 docs/maintenance/evidence/lockstep-deep-link-20261107。
+// 在 Linux 上只改这个值的对照五轮全过。
 const deepLinkReadBuffer = slowReadBuffer
 
 // linkProgress 是深缓冲链路各跳的进度，失败时打出来区分“服务器写不出”（中转那一跳停住）与“客户端没读”。

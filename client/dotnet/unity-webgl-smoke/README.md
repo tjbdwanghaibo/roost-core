@@ -70,21 +70,21 @@ ROOST_GATEPEER_BIN=/tmp/gatepeer node client/dotnet/unity-webgl-smoke/serve-gate
 "$UNITY7" -batchmode -nographics -projectPath /tmp/roost-gate-smoke -executeMethod GateSmokeEditor.RunInEditor -logFile /tmp/gate-editor.log
 ```
 
-实测见[证据](../../../docs/maintenance/evidence/csharp-gate-ws-20261118/README.md)。
+实测见证据。
 
 ## 实测结果
 
-2026-11-18 GateSmoke（连玩家接入），详见[证据](../../../docs/maintenance/evidence/csharp-gate-ws-20261118/README.md)：
+2026-11-18 GateSmoke（连玩家接入），详见证据：
 
 - **WebGL**（6000.7.0b7，`--managed-only` 托管包，Claude 内置浏览器面板）：`SMOKE PASS held 100s connected, heartbeat round trips 6, handshake 95ms`。对端 `idle_timeout` 是缺省的 90s。
 - **编辑器**（6000.7.0b7 batchmode，`ClientWebSocket` + `PumpDriven`）：`SMOKE PASS held 100s connected, heartbeat round trips 6, handshake 193ms`。
 
-2026-11-18（WebGL A1 之后），详见 [证据](../../../docs/maintenance/evidence/sdk-webgl-a1-20261118/README.md)：
+2026-11-18（WebGL A1 之后），详见 证据：
 
 - **WebGL（6000.7.0b7，浏览器，`PumpDriven` 开）**：两次 `SMOKE PASS`（停 45s、60s 都没有断线，Rtt 非 0；成员离开 `RoomGone` 为 false，最后一人离开 `RoomGone` 为 true）。探针照旧 6 个不完成——平台限制没变，`PumpDriven` 不依赖它们。同一个构建以 `pump=0` 打开，照旧卡在第一个 lobby 请求（修前的调度）。
 - 编辑器与桌面播放器这一轮没有重跑。
 
-2026-11-17（修前），详见 [C1 证据](../../../docs/maintenance/evidence/c1-csharp-websocket-20261117/README.md)：
+2026-11-17（修前），详见 C1 证据：
 
 - **编辑器（6000.3.12f1，Mono，macOS）**：探针全部完成（在线程池线程上）；tcp `SMOKE PASS`；ws 13 次里 8 次 `SMOKE PASS`，5 次成员在心跳整 10 秒点被 relay 关掉连接——原因在 relay 的 WebSocket 写期限（证据里有分析，尚未确定性复现），不是 SDK 或 Unity 的问题。
 - **WebGL（6000.7.0b7，浏览器）**：探针里 `Task.Run`、`Task.Delay`、`SemaphoreSlim.WaitAsync(超时)`、`CancelAfter`、`ConfigureAwait(false)` 之后的续行、`ThreadPool.QueueUserWorkItem` **全部没有完成**，只有回到 Unity 上下文的 `await` 完成；`bridge: ok`（jslib + `BrowserRelayTransport` 在浏览器里能连 relay、收发）；端到端卡在第一步（`HttpClient` 的请求已经答 200，但续行没有回来）。结论：**SDK 现有的调度（后台读循环、心跳、`ConfigureAwait(false)`）在 WebGL 上跑不起来**，换传输解决不了，要改调度，见证据里的工作量估计。

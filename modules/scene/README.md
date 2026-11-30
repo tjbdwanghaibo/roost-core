@@ -56,7 +56,7 @@
 
 ## 能力边界
 
-- **启动顺序**：`access.player` 在 Provide 阶段构造控制器，Scene 的 Start 完成开图后才发布 Manager。控制器只保存 Registry 与已提供的 Nest，在处理请求时查 Manager；就绪前请求明确失败，不提前开图、不缓存缺失结果。正式停止顺序仍由 App / modulehost 管理。2026-11-13 已验证真实生成工程启动，见[修复验收 §7](../../docs/maintenance/evidence/module-fixes-20261112/README.md#7-scene--terrain-启动时序修复2026-11-13)。
+- **启动顺序**：`access.player` 在 Provide 阶段构造控制器，Scene 的 Start 完成开图后才发布 Manager。控制器只保存 Registry 与已提供的 Nest，在处理请求时查 Manager；就绪前请求明确失败，不提前开图、不缓存缺失结果。正式停止顺序仍由 App / modulehost 管理。2026-11-13 已验证真实生成工程启动，见修复验收 §7。
 
 - **只管本进程**：Scene 是进程内的实体，成员、视野、时间域都是进程内权威。不做跨 game 进程切图、全服同图成员、分布式容量；跨服迁移要另做所有权交接。进程重启后场景要用同样的配置重新 `Open`，在线成员与时间域不恢复。
 - **数量上限**（都写在 `game/modules/scene/scene.go` 与 `service/runtime.go`）：一个进程至多 128 张图（`MaxScenes`）；每张图容量 1～10000；每张图至多 64 个静态区域、256 个静态交互对象；交互对象的半径不超过视距、文本不超过 512 字节；每个观察者视野里至多 128 个实体（`MaxVisible: 128`）；一次 `SceneChange` 至多涉及两张图。

@@ -1,6 +1,6 @@
 # Saga 长事务：实现与维护
 
-适用版本：当前 main 与最新发布版本（JetStream 协调器，saga 第 4 批起；之后未发版变化见 [CHANGELOG](../../../CHANGELOG.md)）；源码目录随改动维护，链接由根包文档门禁保证存在，缺漏以源码为准。[设计与使用](../guide/06-saga.md) · 对外契约 [SAGA.md](../SAGA.md) · 实施设计 [DESIGN-2026-10-28](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md)
+适用版本：当前 main 与最新发布版本（JetStream 协调器，saga 第 4 批起；之后未发版变化见 [CHANGELOG](../../../CHANGELOG.md)）；源码目录随改动维护，链接由根包文档门禁保证存在，缺漏以源码为准。[设计与使用](../guide/06-saga.md) · 对外契约 [SAGA.md](../SAGA.md) · 实施设计 DESIGN-2026-10-28
 
 ## 如何阅读
 
@@ -8,7 +8,7 @@
 
 `WaitTerminal` 首次权威查询取得 Lifecycle 后登记只接受该轮事件的等待者，再补查一次，覆盖查询与登记之间的终态。初次未找到记录或所有者暂不可用时按 200ms 间隔重查；尚未绑定时不采纳旧 follower 的终态。补查发现换轮返回 `ErrLifecycleChanged`，已绑定记录消失返回 `ErrNotFound`；不自动换轮。同轮 Resume 仍按已知 Version 过滤旧终态，取消始终注销等待者。不使用冷副本推断当前轮，也不新增按生命周期无限增长的终态缓存。
 
-RV-20261101-02 的修前证据（main `c31e65cc`）：等待 NEWLIFE v2 却返回 OLDLIFE v10 Completed。[原审查](https://github.com/tjbdwanghaibo/roost-core/blob/30f9261bea91016c365f8c1f4d35d42752f2d48d/docs/maintenance/COMMIT-REVIEW.md)与 [terminal_lifecycle_test.go](../../../framework/saga/terminal_lifecycle_test.go) 保留复现。修后探针及 Saga / wiring/saga 的 race 通过，另覆盖旧轮先到/后到、登记间隙完成、换轮、初次不存在、查询暂不可用和取消；这是受控查询与观察者验证，不等同于真实 JetStream 长时间积压测试。
+RV-20261101-02 的修前证据（main `c31e65cc`）：等待 NEWLIFE v2 却返回 OLDLIFE v10 Completed。原审查与 [terminal_lifecycle_test.go](../../../framework/saga/terminal_lifecycle_test.go) 保留复现。修后探针及 Saga / wiring/saga 的 race 通过，另覆盖旧轮先到/后到、登记间隙完成、换轮、初次不存在、查询暂不可用和取消；这是受控查询与观察者验证，不等同于真实 JetStream 长时间积压测试。
 
 有些操作需要多个服务分几步完成，例如先扣道具，再创建跨服活动记录。Saga记录这些步骤，并在失败时按业务定义执行补偿。
 
@@ -83,7 +83,7 @@ RV-20261101-02 的修前证据（main `c31e65cc`）：等待 NEWLIFE v2 却返�
 
 ## 5. 回归入口
 
-下列名字由当前测试源码提取，仅证明存在对应回归入口。执行时以 go test 的实际 PASS/FAIL/SKIP 为准；未启用的真实资源测试不能算通过。第 4 批的迁移映射（每个删除的用例由哪个保留用例覆盖）见 [设计 §13.3](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md#133-第-4-批实施记录)。
+下列名字由当前测试源码提取，仅证明存在对应回归入口。执行时以 go test 的实际 PASS/FAIL/SKIP 为准；未启用的真实资源测试不能算通过。第 4 批的迁移映射（每个删除的用例由哪个保留用例覆盖）见 设计 §13.3。
 
 <details>
 <summary>准备验证改动时，展开测试目录</summary>
@@ -119,4 +119,4 @@ RV-20261101-02 的修前证据（main `c31e65cc`）：等待 NEWLIFE v2 却返�
 
 ## 6. 验收与运维
 
-改动后运行受影响包测试；跨包行为变更跑全仓测试，并发相关补 race，生成器相关验证重生成无漂移及正式消费工程。真实协调器用例在私有三节点集群上跑（`ROOST_NATS_CLUSTER_ROOT=<私有目录> bash scripts/nats-cluster.sh start|test|stop|clean`），不要用共享的 nats-server。命令与发布记录见 [维护手册](../../maintenance/README.md)。没有新测量不能改容量承诺，性能结论以 [性能报告](../../performance/README.md) 为准（正式实现的性能验收在第 7 批，入口 `scripts/perf/saga-js-scan.sh` 已就绪、尚未跑正式一轮）。
+改动后运行受影响包测试；跨包行为变更跑全仓测试，并发相关补 race，生成器相关验证重生成无漂移及正式消费工程。真实协调器用例在私有三节点集群上跑（`ROOST_NATS_CLUSTER_ROOT=<私有目录> bash scripts/nats-cluster.sh start|test|stop|clean`），不要用共享的 nats-server。命令与发布记录见 维护手册。没有新测量不能改容量承诺，性能结论以 [性能报告](../../performance/README.md) 为准（正式实现的性能验收在第 7 批，入口 `scripts/perf/saga-js-scan.sh` 已就绪、尚未跑正式一轮）。

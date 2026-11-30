@@ -1,4 +1,4 @@
-// Package sidmerge 是别名合服（DESIGN-TODO D15，设计 docs/maintenance/FEATURE-2026-10-20-server-merge-alias.md）
+// Package sidmerge 是别名合服
 // 的离线数据工具：合服前的检查、按 sid 独占数据的迁移与回退、合服清单。game-demo 的 cmd/sidmerge 是它的命令行，
 // roost project doctor 的 merge-readiness 读它的清单。
 //

@@ -185,9 +185,9 @@ func claim(ctx context.Context, client nest.Client, playerID, roomID int64) (int
 | 全部 Nest 场景 | 建档 `Sync_TowerPlayerInit` 置 `Initialized` | enter 的 `Sync_EnterInit`，领奖查 `Enter().Built()` |
 | `TestTowerDefenseRealCrashRecovery` | WAL 19 条未投影 | 23 条（多 4 次 `RoomJoin`）；另断言冷加载后 room 席位与代际都在、在线状态为空（全员断线），同一连接、同一代际的命令重放仍得原回执 |
 
-变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 [R9 批 0 证据](../maintenance/evidence/r9-batch0-20261117/README.md)。
+变异证明（把模块调用去掉或改错，对应场景变红，恢复后变绿）记在 R9 批 0 证据。
 
-同日稍后，room 补了公开入口 `Room().Authorize`（代际 + 连接 + 在线），塔防的新命令改经它：断线席位的新命令由 room 拒绝（`room_stale_epoch`，原来是 `Apply` 里的规则错误），`ReadyDisconnectAndOldConnection` 的断言（被拒且状态、定时器不变）不变；重放与查回执仍是塔防自己那一支（第 5 节）。[证据](../maintenance/evidence/room-authorize-20261117/README.md)。
+同日稍后，room 补了公开入口 `Room().Authorize`（代际 + 连接 + 在线），塔防的新命令改经它：断线席位的新命令由 room 拒绝（`room_stale_epoch`，原来是 `Apply` 里的规则错误），`ReadyDisconnectAndOldConnection` 的断言（被拒且状态、定时器不变）不变；重放与查回执仍是塔防自己那一支（第 5 节）。证据。
 
 ### 4. 配置为什么要按值捕获
 
@@ -233,7 +233,7 @@ sequenceDiagram
 
 存储格式要分两层看：
 
-- **DAO 持久键**：`tower_state` / `tower_wake_timer`（以及模块的 `wallet` / `enter` / room 的数字键）这些 `store` 键就是 Mongo 里的键（[DESIGN-TODO D13](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-TODO.md#d13-dao-持久键的来源与水合时的键集合校验)）。以后改 Go 字段名要保留原 `store` 键；改了 `store` 键或删字段时，库里的旧键不再加载、下一次整文档写回即丢失，`roost generate` 与加载时只打 WARN。要改就先离线迁移（[schema 变更手册 §1](SCHEMA-MIGRATION.md#1-现行规则运行时只认当前-schema)）。
+- **DAO 持久键**：`tower_state` / `tower_wake_timer`（以及模块的 `wallet` / `enter` / room 的数字键）这些 `store` 键就是 Mongo 里的键（DESIGN-TODO D13）。以后改 Go 字段名要保留原 `store` 键；改了 `store` 键或删字段时，库里的旧键不再加载、下一次整文档写回即丢失，`roost generate` 与加载时只打 WARN。要改就先离线迁移（[schema 变更手册 §1](SCHEMA-MIGRATION.md#1-现行规则运行时只认当前-schema)）。
 - **业务 JSON**：`TowerState` 里的 `Schema=1` 是业务格式版本，加载时拒绝未知字段、尾随数据、超过 256 KiB 的状态以及与 BFS 不一致的路径。改业务格式同样要离线迁移并配套代码，只改 DAO 字段的 `_schema` 不等于迁移了 JSON 内容。
 
 ### 8. 接入时容易踩的问题
@@ -290,4 +290,4 @@ ROOST_TOWER_DEFENSE_REAL=1 bash scripts/test-tower-defense-generated.sh
 
 地图、塔、怪物、经济和波次缺少默认实现，不自动构成框架缺陷；合法接口调用下出现丢期限、重复扣费 / 发奖、状态越权或生成物编译失败，则应在公共实现中修复。本夹具在当前 main 上没有触发框架或生成器缺陷。当前存储是教学规模：每席账本 128 条、单个状态至多 256 KiB 整体提交、加载时整段校验；500ms 步长不构成延迟或吞吐承诺。
 
-尚未实施或验收：正式客户端与公网鉴权、匹配与中途补位、会话票签发服务、共享资金防恶意消耗、投票拆塔、完整 Skill Host 与状态效果、多路导航与动态改道、Boss 内容、战斗广播、自动派奖、房间归档、跨 sid 奖励与权威 HA（均不因此算框架缺陷）。本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要，不为每一轮另建报告。
+尚未实施或验收：正式客户端与公网鉴权、匹配与中途补位、会话票签发服务、共享资金防恶意消耗、投票拆塔、完整 Skill Host 与状态效果、多路导航与动态改道、Boss 内容、战斗广播、自动派奖、房间归档、跨 sid 奖励与权威 HA（均不因此算框架缺陷）。本机功能、跨机故障和长稳分别给结论；缺少实际证据的继续保留为未验收项。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要，不为每一轮另建报告。

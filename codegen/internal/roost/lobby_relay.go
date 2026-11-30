@@ -16,7 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 大厅 lobby 与转发 relay（方案 docs/maintenance/FEATURE-2026-11-16-lobby-relay.md §4.5）。
+// 大厅 lobby 与转发 relay。
 //
 // 两者都是 frameworkCatalog 里的 Direct 托管服务：services.<name>.framework: lobby / relay，直接面向客户端，没有总线客户端。
 // 生成器为它们做的事：

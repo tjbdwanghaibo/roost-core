@@ -116,7 +116,7 @@ Manager 维护每个 session lifetime 的 subjects 反向索引，Hold/Ready/Clo
 
 **线上怎么区分两路。** 同一条玩家连接、同一个推送编号（`msgid.MsgSelfSync`）、同一个会话、同一个 epoch：一帧里可以同时有玩家自己与房间两个对象，客户端按每个更新自带的 `Namespace`（实体标记的 `syncNamespace`）与 `Profile.Key` 分流——自身视图是 Player 的命名空间 + `self`，组视图是组实体的命名空间 + `GroupsConfig.Profile.Key`。只用一个 `entitysync.Decoder`；重连后的 Full 同时带回两路（`wiring/selfsync` 的 `TestGroupsShareTheSelfSyncConnection` 走真实 TCP）。
 
-取舍与确认过程见 [FEATURE-2026-10-31-room-sync-groups](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/FEATURE-2026-10-31-room-sync-groups.md)。
+取舍与确认过程见 FEATURE-2026-10-31-room-sync-groups。
 
 **限制。** 离线成员每个政策阶段被复查一次（一次 `SubscribeStamped` 失败返回），代价与“有离线成员的组”的成员数成正比；成员关系不持久；`Groups` 只能装在 self_sync 的 Manager 上（会话归自身视图），没打开 self_sync 的进程用 `Group` 并自己开关会话。`GroupsConfig.Profile.Key` 必填：组视图的字段权限由 packer 按视图键决定。
 
@@ -138,7 +138,7 @@ Epoch 在一个 Manager 内单调递增、跨会话 ID 共享：每次 `OpenSess
 
 **客户端**：增量信封不能单独解码，必须用有状态的 `entitysync.Decoder`（每连接一个）：`Decode(frameBytes)` 先过 `frame.Receiver` 的流校验（epoch、tick、基线），再按对象表解每个信封，返回 `ReceivedFrame`（对象的 `SubjectID`、每组件的 `SubjectSyncUpdate` 与线上字节数）。旧 epoch 或已收过的 tick 返回 `ErrStaleFrame`（跳过即可）；其他错误之后 Decoder 只接受新的全量。全量帧先清空旧对象。C# 是 `SubjectUpdate.Decode(data, baseline)`（`EntityViews` 自动传上一次的更新），C++ 是 `roost::sync_receiver`（按它的对象表传基线）。
 
-DAO 同步 PB 的增量补丁不再带 `entity_id`（生成的 `MarshalSyncDelta` / `MarshalSyncChanges`），只有全量带；`ApplySync*` 在增量上接受缺省的 0，带了不同的 ID 照旧拒绝（[DAO-SYNC-PROTOBUF](DAO-SYNC-PROTOBUF.md)）。一步移动的典型字节（game-demo 主视野，玩家或怪走一步、只改 pos_x）：帧头 10 + 对象头 4 + 组件头 4 + 信封 4 + DAO 补丁 8 = 30 字节，同一帧每多一个对象 20 字节；修前是 140 / 108 字节。逐字节拆解与前后对照见 [sync-delta-bytes 证据](../maintenance/evidence/sync-delta-bytes-20261110/README.md)。
+DAO 同步 PB 的增量补丁不再带 `entity_id`（生成的 `MarshalSyncDelta` / `MarshalSyncChanges`），只有全量带；`ApplySync*` 在增量上接受缺省的 0，带了不同的 ID 照旧拒绝（[DAO-SYNC-PROTOBUF](DAO-SYNC-PROTOBUF.md)）。一步移动的典型字节（game-demo 主视野，玩家或怪走一步、只改 pos_x）：帧头 10 + 对象头 4 + 组件头 4 + 信封 4 + DAO 补丁 8 = 30 字节，同一帧每多一个对象 20 字节；修前是 140 / 108 字节。逐字节拆解与前后对照见 sync-delta-bytes 证据。
 
 组帧以**完整 EntitySync 更新包**为最小单元，一个外层帧可装多个完整实体包。对象数量或字节上限不足时，将下一个实体包整体放入下一帧；不会截断 payload。单包超过硬上限明确失败。Transport 可选实现 `FrameSizeLimiter` 声明最大帧大小，AsyncTransport 适配器自动转发单消息限制；自定义包装需扣除自身头部开销并转发能力。
 

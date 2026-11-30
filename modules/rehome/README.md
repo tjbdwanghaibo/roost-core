@@ -107,7 +107,7 @@
 - **受理之后中止也会断开会话**。客户端在受理之后唯一的信号就是断线后重新选角。
 - **运维绕过模块直接用 `accountctl` 换服**时没有记意图：目标服不做到达（不起冷却、不跑到达钩子）。
 - **前提**：业务服务要 `uses: [account]`、有 `nest` Mod、有玩家 TCP 接入；缺省实现还按能力名取玩家 TCP 传输（断开会话）与 DataEngine Mod（交出实体）。没装 `enter` 的工程要自己在加载 Player 之前调 `Admit`、进入之后调 `Arrive`，否则换走的玩家仍能进旧服、目标服不做到达。一次换服涉及源服、目标服两个 game 进程与 account；模块的每个入口只在本进程内生效。
-- **已知限制**：[KNOWN-LIMITS“单个玩家换服（模块 rehome 与 game-demo 接线）”与“单个角色换服（account 一侧）”](../../docs/maintenance/KNOWN-LIMITS.md)；设计与取舍见[换服方案](../../docs/maintenance/FEATURE-2026-11-11-player-rehome.md)，account 一侧的接口与运维手册见 [PLAYER-MIGRATION §7](../../docs/framework/PLAYER-MIGRATION.md)。
+- **已知限制**：KNOWN-LIMITS“单个玩家换服（模块 rehome 与 game-demo 接线）”与“单个角色换服（account 一侧）”；设计与取舍见换服方案，account 一侧的接口与运维手册见 [PLAYER-MIGRATION §7](../../docs/framework/PLAYER-MIGRATION.md)。
 
 ## 复用方式
 
@@ -150,5 +150,5 @@
 - `roost module verify rehome`：64 条场景（`game/modules/rehome` 47、`game/handler` 8、`game/controllers` 7、`game/managers` 2）；与 `enter` 的联动 5 条，与 `gm` 的联动 4 条。
 - **上述模块场景是离线的**：account 是真实的 `service/account` 服务但存储在进程内；Nest 是真实的引擎加替身提交器；玩家传输与 DataEngine 是只记事件的替身，所以“断开会话”“交出实体”与“搬档”都没有经过真实实现（搬档的 DataEngine 一侧另有框架单测与真实 Mongo 副本集上的 `TestRealMongoLocalPreloadAndCopyAcrossServers`）；两个服共用同一个进程内的 account 与同一份玩家档。没有 NATS、Redis、Mongo。
 - 覆盖：整条顺序、各种拒绝不写任何东西、发起被拒清意图、发起结果未知用中止拿结论、离开钩子与交出失败时中止、提交结果未知重发直到有结论、提交被拒转中止、搬档失败先重做（提交应答丢失、结果未知时重做得到确定结果照常换服）、一直失败才中止并删掉目标库里可能已写入的副本（中止时 account 答已在别处提交的，按没搬过补搬，不凭这份清单删本服的档）、中止时删目标副本、删除失败重试、补搬冲突时保留源档、撤屏障忙时重试、迁出表一人一行、`Binding` 先表后 account、离开中的玩家在闸门被拒、排空等待先前的请求、排空不完中止、复核不过中止、应答丢失后按当前绑定落定、对不上的绑定继续问、`Admit` 的三种回答、换回来的玩家重新放行、源服重启后续做（登录触发；恢复循环不等登录：在途的接着做完、过了期限的被拒后按没换成收尾、提交后未删的旧档起服核对时删掉、目标服已有别的版本时保留、正在换回本服的不落定、account 问不到时预加载失败）、到达只做一次、意图对账、GM 入口。
-- **真实进程**：`scripts/test-demo-rehome.sh` 在 macOS ARM64 的私有 Mongo 副本集 / Redis / NATS / etcd 上连续两遍通过（2026-11-14）：生成 game-demo 的 account、两个 game 与正式协作者，受理、断开排空、离开钩子、真实 HandOffEntity、account 提交、删除源档六点之后分别 SIGKILL 源服，原 WAL 重启；前四点经登录续做。核对 account 单一绑定、玩家入口拒绝、背包 / 钱包与扣款去重、Mongo 到达次数 1、源档删除及最终 WAL 排空；提交后删除前的 Q4 窗口明确保留旧源档，不宣称全部写入入口都被隔离。另压住最后 LeaveScene 投影之后的 checkpoint，观察到等待、放行后交出；详见[演练证据](../../docs/maintenance/evidence/rehome-20261114/README.md)。2026-11-17（D7 A / D8 A）起脚本改为六个点重启后都不登录：在途四点与 checkpoint 由恢复循环续做，committed 点由起服核对删掉源档，私有 mirror-local 上连续两遍 7 / 7 通过，见 [R2 证据](../../docs/maintenance/evidence/r2-rehome-d7-d8-20261117/README.md)。
+- **真实进程**：`scripts/test-demo-rehome.sh` 在 macOS ARM64 的私有 Mongo 副本集 / Redis / NATS / etcd 上连续两遍通过（2026-11-14）：生成 game-demo 的 account、两个 game 与正式协作者，受理、断开排空、离开钩子、真实 HandOffEntity、account 提交、删除源档六点之后分别 SIGKILL 源服，原 WAL 重启；前四点经登录续做。核对 account 单一绑定、玩家入口拒绝、背包 / 钱包与扣款去重、Mongo 到达次数 1、源档删除及最终 WAL 排空；提交后删除前的 Q4 窗口明确保留旧源档，不宣称全部写入入口都被隔离。另压住最后 LeaveScene 投影之后的 checkpoint，观察到等待、放行后交出；详见演练证据。2026-11-17（D7 A / D8 A）起脚本改为六个点重启后都不登录：在途四点与 checkpoint 由恢复循环续做，committed 点由起服核对删掉源档，私有 mirror-local 上连续两遍 7 / 7 通过，见 R2 证据。
 - **没有验证**：独立 Gate 部署、account 长时间不可用、Linux / 跨机 / 物理断电；Player 预加载工程的准入检查路径只有离线场景（演练用的 game-demo 不预加载 Player）。

@@ -1,4 +1,4 @@
-// Package terrain 是可编辑地形的底座（方案 docs/maintenance/FEATURE-2026-11-08-editable-terrain.md 的 P1 框架部分）：
+// Package terrain 是可编辑地形的底座：
 // 2.5D 高度场的坐标与块、原始地形包（base pack）的读写、内存中的地形视图与整数定点查询。
 //
 // 本包只有纯逻辑与文件 I/O，不依赖 Nest / DataEngine / entitysync。被玩家改过的块（TerrainChunk 实体、持久化、

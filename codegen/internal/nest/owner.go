@@ -25,8 +25,7 @@ import (
 //     internal/registry/ownership_gen.go 按服务列出它们，并给出一个 Mod：归属服务的 bootstrap 装它，Provide 时
 //     （Nest Mod 已构造引擎、全部 Provide 先于任何 Start）注册到本进程的引擎实例。别的服务不注册，发过去的
 //     消息得到“handler 未注册”。未声明归属的 handler 照旧进包级 RegisterNestHandlers，所有进程都有。
-//  2. ForeignKinds(service)：别的服务拥有的 kind，供 Remote Manager 在认领与写许可前拒绝（运行期守卫在框架里，
-//     见 docs/maintenance/FEATURE-2026-11-04-alliance-service.md §2.10 第 1 项）。
+//  2. ForeignKinds(service)：别的服务拥有的 kind，供 Remote Manager 在认领与写许可前拒绝（运行期守卫在框架里）。
 //  3. RouteKinds(service) / PreloadKinds(service)：本服务拥有的 Remote 托管 kind（实体加载后在 Redis 登记路由）与
 //     其中声明了 preload=startup 的 kind（起服预加载），同一次扫描交给本服务的 Remote Mod（方案 §2.7、§2.10 第 2 项）。
 //

@@ -938,7 +938,7 @@ func moduleProjectDigest(t *testing.T, root string) string {
 }
 
 // 在生成工程上真实安装两个模块：依赖先装、号不相撞、重复安装无变化、模块自带场景与工程级检查全部通过。
-// 这是第 2 期的验收（docs/maintenance/FEATURE-2026-11-10-business-modules.md 第 11.12 节）。
+// 这是第 2 期的验收。
 func TestModulesInstallOntoAGeneratedProjectAndVerify(t *testing.T) {
 	if testing.Short() {
 		t.Skip("generates a project and runs go build / vet / test in it")

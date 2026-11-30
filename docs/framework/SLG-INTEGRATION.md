@@ -134,7 +134,7 @@ func buildResearchAndClaim(ctx context.Context, client nest.Client, playerEntity
 
 **原服奖励为什么不用 `Wallet().Apply`**：2C 第一版（`17952d07`）曾把到账改成 `Apply(业务键)`、删掉 Player 永久回执，判重只剩 wallet 最近 128 次带键加减的窗口。原服还没记 Delivered 就重投、而这期间这名玩家又有超过 128 笔带键入账时，旧回执被淘汰，金币会再发一次——新增的回归在那一版上是红的（`coins=199, want 189`）。维护者 2026-11-17 决定恢复永久回执、入账改回 `Wallet().Add`（与 §9“长期幂等靠实体上的持久事实”及 wallet README“要长期只发一次由调用方记事实并改用 `Add`”一致）。内部核对 handler `AllianceWallet` 因此去掉了 2C 第一版加的 `key` 参数，返回 `{Home, Coins, Receipts}`（`Receipts` 是永久回执的 JSON）。
 
-变异证明（去掉退款、扣费不走 wallet、收益不入 wallet、wallet 余额 undo 不还原、去掉永久回执检查，对应场景变红，恢复后变绿）记在 [R9 2C 证据](../maintenance/evidence/r9-2c-20261117/README.md)（含“维护者决定后的修正”一节）。
+变异证明（去掉退款、扣费不走 wallet、收益不入 wallet、wallet 余额 undo 不还原、去掉永久回执检查，对应场景变红，恢复后变绿）记在 R9 2C 证据（含“维护者决定后的修正”一节）。
 
 夹具的联盟业务包放在 `game/modules/alliance/`，与 alliance 模块（R9 Q4 选 A，本轮不装）装进来的同名文件同路径：工程以后要装 alliance 模块，先把这个教学包改名（例如 `game/modules/slgalliance/`）。
 
@@ -227,7 +227,7 @@ sequenceDiagram
 | 贡献补报 | 联盟意图 + `activity.Coordinator.ApplyProgress` | `drain` 在条件更新之外调用 RPC，成功才标记已报；回复丢失时用原 `Key + 玩家 + 战果身份` 重试，协调器按请求身份去重。意图存在超过协调器的 `ReservationTTL` 即停止自动补报、转人工对账，不换身份重加：补报截止**必须**等于协调器配置的 `ReservationTTL`（去重只在这段时间内有效，晚于它补报会把同一战果计两次）。夹具里二者取同一个值——`newAlliance` 的 `reservationTTL` 参数传协调器配置用的 `coordinatorReservationTTL`（本例 1 小时），零值与 `activity.New` 一样按 `activity.DefaultReservationTTL`（30 分钟）；照抄默认配置时截止就是 30 分钟 |
 | 活动阶段 | 本服业务时间线 + 协调器 expected 集合 | `freeze` 后 `phase` 要求全部意图已报才 `NotifyPhase`，否则结算会截断未报的战果；一个服通知时活动仍是 collecting，两个服都通知后完成。本例 expected 固定为 1000 / 1001 |
 | 原服奖励义务 | 按 sid 分开的业务 `versionstore` 记录 | `receive` 核对投递的目标 sid、窗口、完成原因与冻结状态，从冻结的意图算出本服玩家积分，按窗口写不可变清单；写成功才 ACK。重投返回原记录、不提升版本；同窗口清单变化被拒 |
-| Player 金币到账 | 原服 Player DAO：手写的永久到账回执 `SLGReceipts` + wallet 余额，生成 Sender `Sync_AllianceCredit` → Nest（pipelined）→ 查回执，没有才 `Wallet().Add(金额)` | 余额与永久回执同一事务；同窗口同金额返回当前余额、不再加钱，改金额与错服被拒；满 128 条拒新身份、不淘汰旧身份。义务账本与 Player 是两个存储，没有跨存储原子事务：`deliverPending` 先到账、再标记完成，中间崩溃时恢复会重投同一身份，由 Player 永久回执去重（`AllianceCredit` 已用 `durability=pipelined`，确认在落盘之后：到账记录入队后先放 Player 锁，fsync 之后才回复，所以标完成时这笔到账已经持久，整机掉电也不会出现“义务已标完成、到账却丢了”；维护者 2026-11-18 定 B，见 [证据](../maintenance/evidence/testdata-async-20261118/README.md#8-两步投递改-pipelined2026-11-18)。要求提交器支持 pipelined（`Enqueue` / `DurableLSN`，正式 DataEngine 的 Projector 支持），工程写了非空 `nest.pipelined.allowlist` 时把它列进去，生成工程缺省 `allowlist: []` 即全部允许）——重投隔多久、这名玩家期间又有多少笔 wallet 带键入账都不影响（不用 wallet 的 `Apply`：它的回执窗口只保留最近 128 次带键加减，§3.5） |
+| Player 金币到账 | 原服 Player DAO：手写的永久到账回执 `SLGReceipts` + wallet 余额，生成 Sender `Sync_AllianceCredit` → Nest（pipelined）→ 查回执，没有才 `Wallet().Add(金额)` | 余额与永久回执同一事务；同窗口同金额返回当前余额、不再加钱，改金额与错服被拒；满 128 条拒新身份、不淘汰旧身份。义务账本与 Player 是两个存储，没有跨存储原子事务：`deliverPending` 先到账、再标记完成，中间崩溃时恢复会重投同一身份，由 Player 永久回执去重（`AllianceCredit` 已用 `durability=pipelined`，确认在落盘之后：到账记录入队后先放 Player 锁，fsync 之后才回复，所以标完成时这笔到账已经持久，整机掉电也不会出现“义务已标完成、到账却丢了”；维护者 2026-11-18 定 B，见 证据。要求提交器支持 pipelined（`Enqueue` / `DurableLSN`，正式 DataEngine 的 Projector 支持），工程写了非空 `nest.pipelined.allowlist` 时把它列进去，生成工程缺省 `allowlist: []` 即全部允许）——重投隔多久、这名玩家期间又有多少笔 wallet 带键入账都不影响（不用 wallet 的 `Apply`：它的回执窗口只保留最近 128 次带键加减，§3.5） |
 
 **奖励义务不是金币到账**：协调器 ACK 只表示原服已持久接收“谁应得多少”的义务；ACK 之后 `OwedDispatches` 为空，恢复必须从原服义务账本找工作（`deliverPending` 按窗口 / 玩家排序，一次最多 1～128 个窗口），不能靠协调器的索引或内存待发列表。本例是受信任的内部调用，不是公网领奖接口；常驻补发调度、义务归档、邮件附件与 Saga 资产协作仍要业务接入。
 
@@ -352,7 +352,7 @@ func casAlliance(ctx context.Context, client nest.Client, allianceEntityID int64
 | 排行 / 结算榜写累计快照且只增不减；业务窗口与榜单窗口要核对，测试要覆盖乱序到达的回复 | 延迟到达的旧回复会用较低的累计值覆盖新值，结果未知的重放也可能晚于窗口切换到达；只测顺序调用发现不了 | `TestActivityBoardKeepsTheLatestCumulativeScore`（[activity_test](../../demo/internal/service/game/activity_test.go.tmpl)） |
 | 测试夹具按实际消费与队列压力建立，不假设固定字节数能填满内核缓冲；把测试不稳与运行时缺陷分开定位 | 不同系统的 TCP 缓冲自动调优不同，固定字节数在一台机器上能填满、在另一台上不能 | `TestALiveBroadcastOverEmbeddedTCPNeverWaitsForAStalledConnection`（`framework/sync/lockstep/tcp_test.go`）、`TestAConnectionThatCannotTakeAPushIsClosedAndTheOthersKeepIt`（`infra/network/gateway/tcp_test.go`） |
 
-未解决问题与剩余限制在 [KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md)，已修复问题的经过见 [CHANGELOG](../../CHANGELOG.md)；框架契约以当前源码和指南为准。
+未解决问题与剩余限制在 KNOWN-LIMITS，已修复问题的经过见 [CHANGELOG](../../CHANGELOG.md)；框架契约以当前源码和指南为准。
 
 ### 10. 练习
 
@@ -406,7 +406,7 @@ bash scripts/test-remote-generated.sh
 - 第二套经正式 DAO / Entity / Nest 与文件 WAL / Mongo 跑三个进程阶段。
 - 第三套覆盖 Remote 的正式提交和 Mirror 接法。
 
-D12 的框架胶水：原生步骤加 Mongo 步骤经正式 Mod（`wiring/saga` 的 `Steps`）由上面第一套的生成工程用例 `TestGeneratedSagaNativeStepsAndEffectConsumer` 覆盖（`wiring/saga` 原来的 `TestRealSteps*` 已在 saga JetStream 切换第 4 批删除，见[设计 §13.3](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/DESIGN-2026-10-28-saga-jetstream-authority.md#133-第-4-批实施记录)）；框架层另有 integration 标签测试 `framework/saga` 的 `TestRealJetStreamNativeStepsEndToEnd`（真实 Nest + WAL 参与方的正向、补偿与重投回放）、`TestRealJetStreamParticipantKill9`（参与方 kill -9 后 Mongo 余额恰好一次），`wiring/dataengine` 的 `TestRealSubscribeEffectsDeliversEachEffectOnce`，需要真实 Mongo 与三节点 NATS JetStream。每条脚本和测试都要检查退出状态、实际执行与 skip，不把编译通过或未设置门变量时的跳过算作功能通过。
+D12 的框架胶水：原生步骤加 Mongo 步骤经正式 Mod（`wiring/saga` 的 `Steps`）由上面第一套的生成工程用例 `TestGeneratedSagaNativeStepsAndEffectConsumer` 覆盖（`wiring/saga` 原来的 `TestRealSteps*` 已在 saga JetStream 切换第 4 批删除，见设计 §13.3）；框架层另有 integration 标签测试 `framework/saga` 的 `TestRealJetStreamNativeStepsEndToEnd`（真实 Nest + WAL 参与方的正向、补偿与重投回放）、`TestRealJetStreamParticipantKill9`（参与方 kill -9 后 Mongo 余额恰好一次），`wiring/dataengine` 的 `TestRealSubscribeEffectsDeliversEachEffectOnce`，需要真实 Mongo 与三节点 NATS JetStream。每条脚本和测试都要检查退出状态、实际执行与 skip，不把编译通过或未设置门变量时的跳过算作功能通过。
 
 ### 13. 完整 demo 场景
 
@@ -414,6 +414,6 @@ D12 的框架胶水：原生步骤加 Mongo 步骤经正式 Mod（`wiring/saga` 
 
 ### 14. 结论怎样给
 
-业务命名、经济、战斗和赛季政策等规则缺少默认实现，不自动构成框架缺陷；合法接口调用下出现丢期限、错误取消、重复提交、状态越权或生成物编译失败，则应在公共实现或 demo 接法中修复。维护者已接受的边界（离线实体不被定时器准点唤醒、Remote 托管实体不支持定时器等）见 [已知限制](../maintenance/KNOWN-LIMITS.md)。
+业务命名、经济、战斗和赛季政策等规则缺少默认实现，不自动构成框架缺陷；合法接口调用下出现丢期限、错误取消、重复提交、状态越权或生成物编译失败，则应在公共实现或 demo 接法中修复。维护者已接受的边界（离线实体不被定时器准点唤醒、Remote 托管实体不支持定时器等）见 已知限制。
 
-本机功能、Cluster、跨机故障和长稳分别给结论；数据中心断电、跨机网络分区、目标规模或客户端引擎缺少实际证据时，继续保留为未验收项。本部分是本游戏验收范围的完整说明；[KNOWN-LIMITS](../maintenance/KNOWN-LIMITS.md#游戏接入验收) 的游戏接入验收表只列一行摘要，不为每一轮另建报告。
+本机功能、Cluster、跨机故障和长稳分别给结论；数据中心断电、跨机网络分区、目标规模或客户端引擎缺少实际证据时，继续保留为未验收项。本部分是本游戏验收范围的完整说明；KNOWN-LIMITS 的游戏接入验收表只列一行摘要，不为每一轮另建报告。

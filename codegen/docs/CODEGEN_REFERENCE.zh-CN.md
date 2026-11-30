@@ -560,7 +560,7 @@ roost module verify               # 模块自带场景 + build / vet / id check 
 
 模块的状态为什么是“主 DAO 下的嵌套结构体”而不是独立 DAO：嵌套结构体的子字段变化已按路径增量同步与落库，默认的自身视图打包照常工作，玩家仍是一份文档；独立 DAO 在同步上要改生成器与客户端。同步与否按顶层字段决定，所以既有客户端可见状态又有服务端账本的模块写两个字段。一个 DAO 最多 64 个顶层字段（脏位与同步掩码是 `uint64`），第 65 个在生成期拒绝；每个模块只占一到两个。
 
-怎么写一个模块、清单字段与模板占位见 [modules/README](../../modules/README.md)；设计与分期见[业务模块方案](../../docs/maintenance/FEATURE-2026-11-10-business-modules.md)。回归：`go test ./codegen/internal/roost -run 'TestModule|TestAppendDaoFields|TestTenModuleStructs'`、`scripts/test-modules-generated.sh`（在发版门禁里）。
+怎么写一个模块、清单字段与模板占位见 [modules/README](../../modules/README.md)；设计与分期见业务模块方案。回归：`go test ./codegen/internal/roost -run 'TestModule|TestAppendDaoFields|TestTenModuleStructs'`、`scripts/test-modules-generated.sh`（在发版门禁里）。
 
 ## 4. DAO 生成器
 
@@ -1036,7 +1036,7 @@ JSON 键以显式 `json` 标签为准，省略标签时沿用 Go 字段名（与
 
 ### 9.2 按端分组、竖排键值表、index 与注释行
 
-配置表导出给客户端的 tablegen 部分（维护者 2026-11-17，[需求与决定](../../docs/maintenance/FEATURE-2026-11-17-client-config-export.md) 决定 1、2、5、6）。不用这些写法的工程，重新生成后 `gen_table_config.go` 只有 CSV 转换部分变化：横排表的 `Convert<Type>CSV` 改用共用的 `tablegenReadCSV`（跳过 `#` 注释行，记下每条记录在文件里的行号），解析辅助函数的类型约束加宽、多一个 `tablegenParseBool`（为具名类型）；注册、加载与访问器逐字节相同。
+配置表导出给客户端的 tablegen 部分（维护者 2026-11-17，需求与决定 决定 1、2、5、6）。不用这些写法的工程，重新生成后 `gen_table_config.go` 只有 CSV 转换部分变化：横排表的 `Convert<Type>CSV` 改用共用的 `tablegenReadCSV`（跳过 `#` 注释行，记下每条记录在文件里的行号），解析辅助函数的类型约束加宽、多一个 `tablegenParseBool`（为具名类型）；注册、加载与访问器逐字节相同。
 
 ```go
 //roost:table name=monster key=ID

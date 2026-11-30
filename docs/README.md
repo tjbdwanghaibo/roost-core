@@ -2,7 +2,7 @@
 
 生成游戏的 agent skill：[roost-genre](agent-skills/roost-genre/SKILL.md)；游戏内技能系统：[Skill 手册](skill/README.md)。两者用途不同。
 
-版本：已发布版本与未发版的变化见 [CHANGELOG](../CHANGELOG.md)（最上面的已归档段是最新发布版本，`[Unreleased]` 是未发版变化）；功能版本的发布说明与升级清单在 [docs/release](release/README.md)。
+版本：已发布版本与未发版的变化见 [CHANGELOG](../CHANGELOG.md)（最上面的已归档段是最新发布版本，`[Unreleased]` 是未发版变化）。
 
 第一次接触先读 [第一次认识和使用 Roost](GETTING-STARTED.md)：用一次购买道具解释三大核心，并运行一个不需要数据库的示例。
 
@@ -15,9 +15,9 @@
 | 跑完整示例工程 | [game-demo 模板](../demo/README.md) · [功能逐项说明](../demo/WALKTHROUGH.md) |
 | 写技能 / 接战斗 | [Skill 文档导航](skill/README.md) |
 | 处理回复错误（能否重试） | [回复错误判别](framework/guide/02-nest-entity.md#6-回复错误判别是否可能已提交能否重试) |
-| 修改代码、升级、排障、发版 | [维护手册](maintenance/README.md) · [已知限制](maintenance/KNOWN-LIMITS.md) · [外部验证清单](maintenance/EXTERNAL-VERIFICATION.md) |
+| 修改代码、升级、排障、发版 | 维护手册 · 已知限制 · 外部验证清单 |
 | 性能结论与复跑 | [性能报告与复跑](performance/README.md) |
-| 某类文档放在哪、怎么维护 | [文档目录与维护规则](maintenance/DOCUMENTS.md)：各目录的权威内容、收敛规则，及已删除资料的固定提交追溯 |
+| 某类文档放在哪、怎么维护 | 文档目录与维护规则：各目录的权威内容、收敛规则，及已删除资料的固定提交追溯 |
 
 ## 专题
 
@@ -27,6 +27,5 @@
 
 ## 历史
 
-- [v1.25.0 发布说明](release/v1.25.0-NOTES.md)（[实现与验证](release/v1.25.0-IMPLEMENTATION.md) · [功能验收](release/v1.25.0-VALIDATION.md)）· [v1.24.1 发布说明](release/v1.24.1-NOTES.md) · [v1.24.0 发布说明](release/v1.24.0-NOTES.md)
-- 合仓前 codegen / kit / service 的变更记录：[docs/release/history](release/history/codegen-CHANGELOG.md)（只读）
+- v1.25.0 发布说明（实现与验证 · 功能验收）· v1.24.1 发布说明 · v1.24.0 发布说明
 - 开发过程资料（旧 RR、bugfix、review、feature、USER_GUIDE、TROUBLESHOOTING）：[v1.24.1 清理前的 docs（固定提交）](https://github.com/tjbdwanghaibo/roost-core/tree/9d955fb0df35f082dfc9be24c2f3a4524d437067/docs)

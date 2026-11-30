@@ -636,7 +636,7 @@ func TestOnChangePanicDuringSettlementDoesNotReplay(t *testing.T) {
 // 操作 × 节点状态组合：Tick 期间对处在每种状态的目标做改期 / 取消 / 不操作，触发中的回调返回 0 / 负 / 正，
 // 操作分别在外层回调里直接做和在重入 Tick 触发的回调里做。断言本次 Tick 后目标的期限（或不存在）、
 // 本次 Tick 里目标触发的次数、操作返回值、持久化钩子视图与调度器一致、收尾不变量；再在期望期限前后各
-// Tick 一次，确认目标恰好按该期限触发一次。行为表见 docs/maintenance/REFACTOR-2026-10-17-timer-scheduler.md §2.2。
+// Tick 一次，确认目标恰好按该期限触发一次。
 func TestOperationsOnEveryNodeStateDuringTick(t *testing.T) {
 	const absent = time.Duration(-1)
 	base := time.Unix(100, 0)
@@ -821,7 +821,7 @@ func TestOperationsOnEveryNodeStateDuringTick(t *testing.T) {
 //
 // 操作：改期 (+1m) / 取消 / Tick 到 +10m / 不操作。断言与回调位置的矩阵相同：本次 Tick 后目标的期限（或不存在）
 // 与触发次数、操作返回值、钩子视图与调度器一致且不收到不持有的删除、每个分配过的 ID 都经过 upsert、收尾不变量，
-// 再在期望期限前后各 Tick 一次。行为表见 docs/maintenance/REFACTOR-2026-10-17-timer-scheduler.md §2.2、§9。
+// 再在期望期限前后各 Tick 一次。
 func TestHookOperationsOnEveryNodeStateItCanSee(t *testing.T) {
 	const absent = time.Duration(-1)
 	base := time.Unix(100, 0)

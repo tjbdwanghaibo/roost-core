@@ -1,6 +1,6 @@
 # 超过每 subject 订阅者上限后的重试：修前修后证据（2026-11-19）
 
-方案与实施结果：[FEATURE-2026-11-19-sync-overcap-retry](../../../maintenance/FEATURE-2026-11-19-sync-overcap-retry.md)。
+方案与实施结果：FEATURE-2026-11-19-sync-overcap-retry。
 
 - 机器：Apple M5（10 核）、32 GB、macOS；同机另有其他会话的负载（Unity 编辑器、另一个 agent 的测试），开始时 loadavg 4～6，守卫基准顺序跑时一度到 22～32，见 `host.txt`。
 - 修前 = `e7ae5ceb`（只改了基准：联盟基准上限随人数提高、新增超上限基准）；修后 = `f4117a45`（批 2 + 批 3）。两侧都用 `go test -c` 编出的测试二进制，在 policy 包目录运行。

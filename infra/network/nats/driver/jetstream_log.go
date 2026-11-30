@@ -23,7 +23,7 @@ import (
 //
 // 原子批量按 ADR-50 手写头：Nats-Batch-Id / Nats-Batch-Sequence（从 1 起）/ 末条 Nats-Batch-Commit: 1，非末条用核心
 // publish、末条用 request 取服务端的批确认——nats.go v1.53.1 没有原子批量的高层 API。语义依据（私有三节点 R3 实测）见
-// docs/maintenance/PROPOSAL-2026-10-27-saga-jetstream-log.md §2 与本包 jetstream_log_real_integration_test.go。
+// 本包 jetstream_log_real_integration_test.go。
 type JetStreamLogClient struct {
 	js     gojs.JetStream
 	client *Client

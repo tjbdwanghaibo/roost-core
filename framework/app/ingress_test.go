@@ -1,4 +1,4 @@
-// 停机第一步关外部输入（App 生命周期方案 docs/maintenance/FEATURE-2026-11-04-app-lifecycle.md）：
+// 停机第一步关外部输入：
 // 停机开始之后到达的请求不再进 handler、答“没执行”；已进 handler 的答完才停业务与依赖；
 // 等在途不占某个 Mod 的停机份额。
 

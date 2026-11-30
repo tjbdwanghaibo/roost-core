@@ -24,7 +24,6 @@ import (
 
 // 业务模块（roost module）：一个业务单元的清单与模板，源码在仓库 modules/<name>/。
 // 生成器只产出框架骨架；模块是业务代码，由安装器写进工程，写入后归工程所有。
-// 方案见 docs/maintenance/FEATURE-2026-11-10-business-modules.md。
 
 // ModuleSpec 是 modules/<name>/module.yaml。未知键在解码时拒绝。
 type ModuleSpec struct {

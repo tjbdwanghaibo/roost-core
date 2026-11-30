@@ -176,4 +176,4 @@ go run ./cmd/accountctl unban -account 17 -note "申诉通过"
 - account 一侧（开发令牌、渠道缺省全拒、计数器）的场景在 account_auth 里。
 - `cmd/accountctl` 的子命令在内存存储上跑，连接旗标只验到“读对了”；真正去连 Redis 的那一段（`openService`）没有被场景执行。
 - 与 enter 的联动里游戏服的档是内存替身；新建与进入的事务在 enter 模块自己的场景里验证。
-- 模块单测使用离线替身；真实进程入口是 `scripts/test-demo-login.sh`，先运行 game-demo 的 `make dev-run`、三步登录与两种机器人登录，再生成 casual + naming 验证两 account、两 game sid、两 Gate 与重启恢复。`DEMO_LOGIN_MODULES_ONLY=1` 可只复跑后者；见[登录线证据](../../docs/maintenance/evidence/v147-login-20261114.md)。跨机没有跑。
+- 模块单测使用离线替身；真实进程入口是 `scripts/test-demo-login.sh`，先运行 game-demo 的 `make dev-run`、三步登录与两种机器人登录，再生成 casual + naming 验证两 account、两 game sid、两 Gate 与重启恢复。`DEMO_LOGIN_MODULES_ONLY=1` 可只复跑后者；见登录线证据。跨机没有跑。

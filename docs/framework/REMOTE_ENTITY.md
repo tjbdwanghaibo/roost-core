@@ -96,7 +96,7 @@ Durability 1/2/3（async / strict / 随 strict 路径提交的 pipelined）的 W
 
 ## 共享 kind（ownership=shared）
 
-维护者 2026-11-18 定（[证据](../maintenance/evidence/remote-shared-kind-20261118/README.md)）。共享是运行期的所有权状态，原来只能由 owner 在认领之后用 `EnterRemoteSharedMode` 切过去：伴生实体（facebook，每名玩家一个、任何 game 都要写）因此要在业务里“认领 → 切共享”两步，两个进程并发首写时输的一方被 fence，赢的一方在两步之间崩溃时别的进程没有时限地写不进来。kind 级声明把“这类实体生来共享”写在实体上：
+维护者 2026-11-18 定（证据）。共享是运行期的所有权状态，原来只能由 owner 在认领之后用 `EnterRemoteSharedMode` 切过去：伴生实体（facebook，每名玩家一个、任何 game 都要写）因此要在业务里“认领 → 切共享”两步，两个进程并发首写时输的一方被 fence，赢的一方在两步之间崩溃时别的进程没有时限地写不进来。kind 级声明把“这类实体生来共享”写在实体上：
 
 - **声明**：`//roost:entity … remote=managed ownership=shared`（缺省 `exclusive`；`shared` 只能写在 `remote=managed` 上，生成期拒绝其余写法）。生成的 `register<Entity>Entity` 在登记 builder 的同一个 once 里调 `entity.DeclareRemoteSharedKind(kind)`；运行期判据是 `entity.RemoteKindShared(kind)`，只在登记过该 kind 的进程里成立——认领只发生在会构建实例的进程里，它们都登记了它。
 - **首写认领一条插入就是共享**：写准入的首写认领与 `ClaimRemoteOwnership` 共用 `claimOwnership`，持久权威下调 `ClaimAuthorityState(ctx, id, owner, shared=true)`：一条 `InsertOne` 写出 `_owner_shared=true`、两个代际都是 1 的第一代记录，没有独占的中间态；owner 字段只是第一个认领者，共享模式下不参与写准入（`GrantWrite` 不看 owner）。准入随后照常走共享路径（分布式锁 + 写许可）。
@@ -106,13 +106,13 @@ Durability 1/2/3（async / strict / 随 strict 路径提交的 pipelined）的 W
 - **不能退出共享**：`LeaveRemoteSharedMode` 对共享 kind 直接返回 `ErrRemoteOwnerTransition`（不取锁、不改记录）——退回独占就又是“只有 owner 能写、别的进程被 fence”。`TransferRemoteOwnership` 不变（只有记录上的 owner 能转，转完仍是共享；共享实体不进 `ListOwnedRemoteEntities`，缩容 / 迁移不枚举它）。
 - **非持久所有权存储**（Redis marker 等自行 `SetOwnershipStore` 的装配）没有一条原子写出共享记录的认领，认领共享 kind 返回 `ErrRemoteWriteCapabilityDisabled`；正式装配都是 Mongo 持久权威。
 - **未声明的 kind** 行为不变：首写认领仍是独占，切共享仍由 owner `EnterRemoteSharedMode`。
-- **使用者**：facebook 模块的 Facebook（每名玩家的收件箱，`Ensure` 只装进内存，第一次投递时认领）；team 模块的 Team（2026-11-18，[证据](../maintenance/evidence/team-shared-kind-20261118/README.md)：建队在取号、`Create` 之后调 `ClaimRemoteOwnership`，一条插入就是共享记录，不再 `EnterRemoteSharedMode`；认领答出非共享记录时建队报错）。
+- **使用者**：facebook 模块的 Facebook（每名玩家的收件箱，`Ensure` 只装进内存，第一次投递时认领）；team 模块的 Team（2026-11-18，证据：建队在取号、`Create` 之后调 `ClaimRemoteOwnership`，一条插入就是共享记录，不再 `EnterRemoteSharedMode`；认领答出非共享记录时建队报错）。
 - **代价**：共享 kind 的每次读写都是共享准入（分布式锁 + 一次 `GrantWrite`），没有独占实体的稳定持有快路径；只给“多个进程都要写、没有天然 owner”的实体用。
 - **回归**：[write_admission_test.go](../../framework/remoteentity/write_admission_test.go) 的 `TestSharedKindFirstWritesFromTwoProcessesBothSucceed`（两个进程都缓存了“没有记录”后先后首写：先插入的记录直接共享、代际 1，后到的插入读回共享记录照常写，两边读到对方修改；另 8 组真正并发的首写都成功）、`TestSharedKindClaimerCrashLeavesOthersWriting`（首写进程认领后不提交就消失，别的进程与同 sid 重启的进程照常读写）、`TestSharedKindOwnershipOperations`（`ClaimRemoteOwnership` 一条插入就共享、别的进程再调答出同一条记录；退出共享被拒；不存在的实体不认领；非持久存储拒绝）；真实 Mongo 副本集与真实 Redis 上的 [ownership_redis_integration_test.go](../../framework/remoteentity/ownership_redis_integration_test.go) `TestRealSharedKindFirstWritesFromTwoProcesses`（12 个实体各两进程并发首写 + 同 sid 重启读写）。去掉共享插入、去掉读回共享记录的接受、去掉退出共享的拒绝，各自变红。
 
 ## 实体归属守卫
 
-独占模式下没有所有权记录的实体由**第一个写它的进程**认领（写准入里的 `ClaimAuthorityState`；“写它”指以它为声明目标进入写准入，只读请求也算，前提是实体存在——本进程内存里有实例或权威里读得到，不存在时不认领，见[独占写准入](#独占写准入)）。实体归某个服务写（例如联盟服务独占全部 Alliance，见[联盟服务方案](../maintenance/FEATURE-2026-11-04-alliance-service.md#210-生成器最小增量决定-3)）时，别的服务的进程一旦先写到一个新实体就会把它认领走。守卫（2026-11-04）：
+独占模式下没有所有权记录的实体由**第一个写它的进程**认领（写准入里的 `ClaimAuthorityState`；“写它”指以它为声明目标进入写准入，只读请求也算，前提是实体存在——本进程内存里有实例或权威里读得到，不存在时不认领，见[独占写准入](#独占写准入)）。实体归某个服务写（例如联盟服务独占全部 Alliance，见联盟服务方案）时，别的服务的进程一旦先写到一个新实体就会把它认领走。守卫（2026-11-04）：
 
 - **声明**：`coreremote.Config.ForeignKinds []entity.EntityKind` 列出“声明归属于别的服务”的 kind；wiring 经 `wiring/remoteentity.WithForeignKinds(kinds...)` 传入（生成工程由实体注解 `service=<name>` 推出，阶段 2），Mod Init 时校验一次：每个 kind 都必须是已注册的 Remote 托管 kind。不写 YAML 键，不在两处声明。
 - **拒绝点**：`PrepareRemoteWriteBatch` 在写额度、wrapper 与任何所有权读写之前整批检查，批里有一个 foreign kind 整批拒绝；`ClaimRemoteOwnership`、`EnterRemoteSharedMode`、`LeaveRemoteSharedMode`、`TransferRemoteOwnership` 在 `beginOwnershipTransition` 里同样先拒绝。返回 `entity.ErrRemoteKindNotOwned`（包裹 `ErrRemoteWriteCapabilityDisabled`，不可重试），计 `remote_entity.foreign_kind_rejected_total`。权威里不会留下这个进程的所有权记录。
@@ -121,7 +121,7 @@ Durability 1/2/3（async / strict / 随 strict 路径提交的 pipelined）的 W
 
 ## 路由登记
 
-实体服务有多个实例时（[联盟服务方案 2.7](../maintenance/FEATURE-2026-11-04-alliance-service.md#27-分片接管与迁移决定-2)），owner 在 Redis 登记一份带过期的“实体 ID → owner sid + 所有权代际”，调用方的路由 RPC 按它找 owner（[guide/09“路由 RPC 与改投”](guide/09-services.md#2a-路由-rpc-与改投)）。它只是路由提示：写准入永远只看所有权记录（独占稳定持有时看本进程对它的缓存，见[独占写准入](#独占写准入)）与版本 / 代际，不读登记。实现：`framework/remoteentity` 的 `route_store.go`（键、值、三个脚本、查找）与 `route.go`（Manager 上的登记、续期、前置检查与预加载）。
+实体服务有多个实例时（联盟服务方案 2.7），owner 在 Redis 登记一份带过期的“实体 ID → owner sid + 所有权代际”，调用方的路由 RPC 按它找 owner（[guide/09“路由 RPC 与改投”](guide/09-services.md#2a-路由-rpc-与改投)）。它只是路由提示：写准入永远只看所有权记录（独占稳定持有时看本进程对它的缓存，见[独占写准入](#独占写准入)）与版本 / 代际，不读登记。实现：`framework/remoteentity` 的 `route_store.go`（键、值、三个脚本、查找）与 `route.go`（Manager 上的登记、续期、前置检查与预加载）。
 
 - **哪些 kind**：`coreremote.Config.RouteKinds`，wiring 经 `wiring/remoteentity.WithRouteKinds(kinds...)` 传入（生成工程是声明了 `service=<本服务>` 的 Remote 托管 kind），Mod Init 校验一次：已注册的 Remote 托管 kind、不在 `WithForeignKinds` 里。不写 YAML 键；不传时没有登记，行为与没有这项功能时逐字相同。
 - **键与值**：键 `<remote_entity.snapshot_l2_key_prefix>:remote_entity:route:<完整 Entity ID>`（前缀为空时没有前缀与冒号，与 L2 快照键同一规则，不带 hash tag，Redis Cluster 下按键分散）；值 `<owner sid>:<MarkerEpoch>`。MarkerEpoch 每次所有权变更加一，同 sid 崩溃重启时不变。

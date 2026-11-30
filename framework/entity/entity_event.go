@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 )
 
-// 实体事件：同一实体、同一笔事务内的同步通知 / 拦截（方案见 docs/maintenance/FEATURE-2026-11-16-tx-event.md）。
+// 实体事件：同一实体、同一笔事务内的同步通知 / 拦截。
 //
 // 契约：
 //   - 监听只由生成代码在 init 里经 RegisterEventListener 登记；登记表在第一次 Publish 时冻结，之后只读、不加锁。

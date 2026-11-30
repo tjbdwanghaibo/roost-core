@@ -62,7 +62,7 @@ RuntimeFailure 是进程级不能继续安全写入的信号；失败回调包�
 
 ### 4.1 停机第一步：关外部输入
 
-不变量：**任何外部输入，在它用到的依赖停止之前，已经关闭准入并排空。** 关闭之后到达的请求得到确定的“没执行、可重试”（`errcode.CodeRetryable`）或 no responders，关闭之前已经接受的答完再往下走。App 统一做，模块与生成模板不各自实现（[方案](../../maintenance/FEATURE-2026-11-04-app-lifecycle.md)）：
+不变量：**任何外部输入，在它用到的依赖停止之前，已经关闭准入并排空。** 关闭之后到达的请求得到确定的“没执行、可重试”（`errcode.CodeRetryable`）或 no responders，关闭之前已经接受的答完再往下走。App 统一做，模块与生成模板不各自实现（方案）：
 
 - 拥有外部输入的 Mod / Service 实现 `app.IngressCloser`（`CloseIngress(ctx)`：关准入、幂等，在 ctx 内等已接受的处理完；ctx 先结束返回 ctx 错误、可再调；只停“接收”，出向能力留到它的 Stop）。运行中才建立的输入（`Service.Init` 里订阅的消费者）经 `app.AddIngress(registry, name, closer)` 登记；第一步开始之后再登记被拒。
 - App 在 `service.stopping` 之后、`Service.Shutdown` 与任何 Mod 停止之前**并发**调用全部 `CloseIngress`（已 Start 的 Mod、Init 已返回的 Service、Registry 登记的），在同一个停机预算内等它们返回。任何一个没排空（ctx 错误、到期不返回、panic）按停机不完整处理：不调 `Shutdown`、不停 Mod、不放锁。等在途的时间花在总预算里，不占某个 Mod 的停机份额。
@@ -79,4 +79,4 @@ ConfigSchema 声明键和约束，Validator 负责跨字段条件。--check-conf
 
 ## 源码与核对范围
 
-当前设计的关键结论、纠正的旧口径及验证限制见 [文档—代码核对表](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/maintenance/CONSISTENCY.md)。本篇不以测试数量证明全部路径正确；具体默认值与导出 API 以对应源码声明为准。
+当前设计的关键结论、纠正的旧口径及验证限制见 文档—代码核对表。本篇不以测试数量证明全部路径正确；具体默认值与导出 API 以对应源码声明为准。

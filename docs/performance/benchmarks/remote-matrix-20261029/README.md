@@ -1,6 +1,6 @@
 # Remote 故障矩阵与生成工程验收：v1.31.0 发布后补跑（2026-10-29）
 
-v1.31.0 发布验收 V10（故障矩阵）与生成工程 Remote 验收没有执行（见 [v1.31.0-VALIDATION](../../../release/v1.31.0-VALIDATION.md#v10-addendum)）。本目录是发布后补跑的结果摘要。
+v1.31.0 发布验收 V10（故障矩阵）与生成工程 Remote 验收没有执行（见 v1.31.0-VALIDATION）。本目录是发布后补跑的结果摘要。
 这是本机单机证据，不扩大为跨机或生产保证。
 
 - 被测代码：main `5c85223c`（`env-head.txt`）。与 tag `v1.31.0` 相比，`framework/remoteentity`、`framework/nest`、`framework/dataengine`、`wiring/dataengine`、`infra/storage`、`codegen/internal/entity` 与矩阵脚本逐字相同；之后的代码改动（saga JetStream 日志、chunksync / physicsroom）不在 Remote 链路上。
@@ -41,7 +41,7 @@ v1.31.0 发布验收 V10（故障矩阵）与生成工程 Remote 验收没有执
 - 这些格覆盖 v1.31.0 之后 Remote 链路改动（投影器按实体并行、删除 lease fence 的 Remote 分支、DataEngine 启动排空有界、Redis `EvalDurable` / DistLock / `IScript` 删除、
   Nest 按 handler 异步完成与同实体按提交序、remote-entity 停止用例合并）经过的正式路径，但业务格只有 2 个实体，投影器按实体并行只是被走到，不是被压到；
   启动排空的 60s 上限没有被这些故障触发（故障都在几秒内恢复）。负载下的 Remote 回归仍要靠 `scripts/perf/remote.sh`，本次没有跑。
-- 跨机、Linux、掉电与磁盘故障不由这些用例证明（[EXTERNAL-VERIFICATION](../../../maintenance/EXTERNAL-VERIFICATION.md) E01～E28）。
+- 跨机、Linux、掉电与磁盘故障不由这些用例证明（EXTERNAL-VERIFICATION E01～E28）。
 
 ## 收尾核对
 

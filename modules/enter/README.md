@@ -131,4 +131,4 @@
 - 新建与进入的事务（`game/handler`）用真实的 Nest 加替身提交器（不落盘，可以拒绝提交来验证回滚），覆盖首次初始化、重复进入、提交被拒后补做、新建恰好一次、并发新建、名字钩子拒绝什么都不写。
 - 骨架与事务外的登记点（`game/modules/login`）是纯函数级的场景；两个实体事件的场景（监听拿到冻结的业务时间、`EnterFirst` 的监听出错时两条路都整笔回滚）在 `game/handler`，测试在自己的 `init` 里直接 `entity.RegisterEventListener`。
 - `EnterStatus`（`game/controllers/enter.go`）用玩家传输的替身，验证推送内容、拒绝后断开、判断不了时不推。
-- 模块自己的场景使用离线持久层；`scripts/test-demo-login.sh` 另外生成 casual + naming，通过真实 HTTP / Robot TCP、Redis Directory、Mongo / WAL 验证新建与进入、两服唯一命名、双 Gate、game 重启后首次金币与购买回执不重复。范围与复跑命令见[登录线证据](../../docs/maintenance/evidence/v147-login-20261114.md)。
+- 模块自己的场景使用离线持久层；`scripts/test-demo-login.sh` 另外生成 casual + naming，通过真实 HTTP / Robot TCP、Redis Directory、Mongo / WAL 验证新建与进入、两服唯一命名、双 Gate、game 重启后首次金币与购买回执不重复。范围与复跑命令见登录线证据。

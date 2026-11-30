@@ -214,8 +214,7 @@ jobs:
             exit 1
           fi
 
-  # Windows 只保证编译与 CLI 兼容（维护者 2026-10-08 / 2026-10-14：支持保证范围是
-  # macOS / Linux，见 docs/maintenance/KNOWN-LIMITS.md“Windows”行）。完整 go test 在
+  # Windows 只保证编译与 CLI 兼容（正式支持范围是 macOS / Linux）。完整 go test 在
   # Windows 上的失败来自平台差异而不是框架缺陷：打开中的文件不能改名或删除（nestwal
   # 损坏记录检查、日志轮转、statslog 文件句柄），checkout 的 CRLF 让 gofmt 门禁与
   # kitconfig schema 比对把行尾当成差异。所以这里只编译（含测试文件，-run '^$' 不执行

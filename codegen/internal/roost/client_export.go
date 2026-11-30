@@ -23,8 +23,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/protocol"
 )
 
-// 前后端公共协议目录（roost.yaml 的 client_export，维护者 2026-11-17，见
-// docs/maintenance/FEATURE-2026-11-17-client-export.md；TS 见 FEATURE-2026-11-18-ts-gate-client.md）。声明了它的工程，
+// 前后端公共协议目录（roost.yaml 的 client_export）。声明了它的工程，
 // roost generate 每次把客户端要的协议产物整份写进 <dir>：proto 副本、protoc 生成的 C#（csharp）与 protoc-gen-es 生成的
 // TS（ts）、Go 生成的消息号 / 错误码 / DAO 补丁应用代码和 manifest.json。没声明的工程不跑这一步，生成结果与之前逐字节相同；
 // 只声明 csharp 的工程与加入 ts 之前相同。

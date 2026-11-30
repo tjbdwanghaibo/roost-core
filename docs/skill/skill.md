@@ -146,4 +146,4 @@ operation、召唤物（`OwnedEntityRuntimeHost`）。后六列写在 `environme
 - Host 开发：[施法语义与战斗接入](skill-casting-and-combat.md)
 - 同步开发：[Visual 与数据同步生产指南](visual-sync-production-guide.md)
 - 框架维护：[实现学习手册](skill-implementation-guide.md)
-- 发布人员：[生产门槛](../maintenance/KNOWN-LIMITS.md)
+- 发布人员：生产门槛

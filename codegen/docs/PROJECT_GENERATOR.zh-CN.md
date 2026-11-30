@@ -494,8 +494,8 @@ bootstrap 在 game 进程装配 `rpcGuild.NewMod(rpcGuild.New())`，在 gate 装
 恢复已完成）才在总线上注册 handler，恢复期间的请求得到 no responders。请求回执（requestID → 结果）放在被改的实体里、与业务修改
 同一事务提交，骨架只在注释里写出 handler 的顺序。
 
-多实例时，对已有实体的方法标 `//roost:rpc route`（联盟服务方案 2026-11-04 路由决定，[§2.3](../../docs/maintenance/FEATURE-2026-11-04-alliance-service.md#23-写rpc-契约)、
-[§2.7](../../docs/maintenance/FEATURE-2026-11-04-alliance-service.md#27-分片接管与迁移决定-2)）：路由键缺省是方法里名为 `target` 的 `int64`
+多实例时，对已有实体的方法标 `//roost:rpc route`（联盟服务方案 2026-11-04 路由决定，§2.3、
+§2.7）：路由键缺省是方法里名为 `target` 的 `int64`
 参数，取**完整 Entity ID**（kind 在 ID 里，`roost id entity` 换算）；用别的参数时写 `//roost:rpc route=<param>`。骨架的 `target` 就是完整 Entity ID。
 
     // Join 加入联盟 target。
@@ -777,7 +777,7 @@ kubectl apply -f deploy/k8s/secret.game.local.yaml
 kubectl apply -k deploy/k8s
 ```
 
-有 WAL 的工作负载固定单副本并使用独占 PVC。直接提高 replicas 会复用 SID，可能形成双 writer；扩容必须为新实例分配唯一 SID 和存储身份。升级、回退与故障处理见[维护手册](../../docs/maintenance/README.md)，WAL 目录与单写约束见 [Nest 事务与 WAL](../../docs/framework/NEST_TRANSACTION_WAL.md)。
+有 WAL 的工作负载固定单副本并使用独占 PVC。直接提高 replicas 会复用 SID，可能形成双 writer；扩容必须为新实例分配唯一 SID 和存储身份。升级、回退与故障处理见维护手册，WAL 目录与单写约束见 [Nest 事务与 WAL](../../docs/framework/NEST_TRANSACTION_WAL.md)。
 
 ## 18. 生成项目里的文档
 

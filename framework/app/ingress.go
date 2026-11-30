@@ -13,7 +13,7 @@ import (
 // 消费者投递、运维命令。
 //
 // App 停机的第一步（service.stopping 之后、Service.Shutdown 与任何 Mod 停止之前）并发调用全部 CloseIngress：
-// 任何外部输入在它用到的依赖停止之前已经关闭准入并排空（App 生命周期方案，docs/maintenance/FEATURE-2026-11-04-app-lifecycle.md）。
+// 任何外部输入在它用到的依赖停止之前已经关闭准入并排空。
 //
 // 契约（三步停机的前两步）：
 //   - 关准入，幂等：之后到达的输入不进处理，答复确定的“没执行、可重试”（总线 RPC 答 errcode.CodeRetryable 或 no

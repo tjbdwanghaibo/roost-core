@@ -81,7 +81,7 @@ def main():
         # 对照：SDK 源码照旧触发；只改文档两边都不跑；共同对端两边都跑；整跑触发项照旧整跑。
         expect(["client/ts/src/gate/connection.ts"], scope="affected", run_ts="1", run_dotnet="0")
         expect(["client/dotnet/Roost.Client/Connection.cs"], scope="affected", run_ts="0", run_dotnet="1")
-        expect(["docs/maintenance/README.md"], scope="affected", run_ts="0", run_dotnet="0")
+        expect(["docs/framework/README.md"], scope="affected", run_ts="0", run_dotnet="0")
         expect(["client/spec/packets.json"], scope="affected", run_ts="1", run_dotnet="1")
         expect(["scripts/pretag-scope.py"], scope="full", run_ts="1", run_dotnet="1")
     if failures:

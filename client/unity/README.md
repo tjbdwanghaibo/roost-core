@@ -29,7 +29,7 @@ await client.Connection.ConnectAsync(ticketProvider);    // 在主线程上
 | `Runtime/UnityWebRequestLobbyHttp.cs` | lobby 的 `ILobbyHttp` 经 `UnityWebRequest`（主线程上发，答复在主线程完成）；其他平台也能用 |
 | `Runtime/Roost.Client.Relay.dll` | 开房间 C# SDK，与 `Roost.Client.dll` 一起由 `build-unity.py` 放进包；`Roost.Unity` 引用两者 |
 
-完整示例、不 `Pump` 的后果与验证见[客户端手册“C# 经 WebSocket 连玩家接入”](../README.md#c-经-websocket-连玩家接入含-unity-webgl)。`--managed-only` 打出的包够 WebGL 用：`unity-webgl-smoke` 的 GateSmoke 与 RelaySmoke 都只用包里的桥接，2026-11-18 的 WebGL 实跑见[证据](../../docs/maintenance/evidence/unity-webgl-bridge-20261118/README.md)。包里原生绑定的 C# 源码在 WebGL 上也参与编译，只要不调用原生路线就不会去找原生库。
+完整示例、不 `Pump` 的后果与验证见[客户端手册“C# 经 WebSocket 连玩家接入”](../README.md#c-经-websocket-连玩家接入含-unity-webgl)。`--managed-only` 打出的包够 WebGL 用：`unity-webgl-smoke` 的 GateSmoke 与 RelaySmoke 都只用包里的桥接，2026-11-18 的 WebGL 实跑见证据。包里原生绑定的 C# 源码在 WebGL 上也参与编译，只要不调用原生路线就不会去找原生库。
 
 ## 原生路线
 
