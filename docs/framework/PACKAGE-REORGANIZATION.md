@@ -1,6 +1,10 @@
 # 包目录与职责边界
 
-目录分类已完成。全包入口见 [PACKAGES](PACKAGES.md)，逐模块契约见 [框架目录](README.md)。仓库与 Go module 仍叫 roost-core。
+这篇说明 roost-core 的顶层目录各管什么，以及新代码该放进哪个目录。加功能、找某个机制在哪个包，或者拿不准一段代码该归 `service` 还是 `wiring` 时读它。
+
+仓库和 Go module 都叫 roost-core。全部包的入口见 [PACKAGES](PACKAGES.md)，每个模块的契约见[框架目录](README.md)。
+
+## 顶层目录
 
 | 目录 | 职责 |
 | --- | --- |
@@ -13,16 +17,34 @@
 | demo | game-demo 的可读模板，复用正式模块，不另建框架实现 |
 | client、robot | 客户端协议、SDK 与场景验证消费者 |
 
-## Service 与 Wiring
+## 区分 Service 和 service 目录
 
-`framework/app.Service` 是进程生命周期接口；`service/<领域>` 是领域功能，两者不重复。`service/session` 的 Run 表示副本、试炼等有期限运行，与网络 socket、Gate Binding、Sync Session 不同。进入、附着资源、结束与释放由领域契约负责，资源释放的业务实现必须幂等。
+`framework/app.Service` 是进程生命周期接口。`service/<领域>` 放的是领域功能。两者各管一件事，不重复。
 
-Wiring 负责把正式功能接到 App，包括配置读取、能力发布、启动与排空；算法、并发状态机与存储实现留在其所属模块。基建可以按接口与 driver 隔离，核心三大模块保持局部聚集，不为每层接口新建包。
+`service/session` 里的 Run 表示一次有期限的运行，比如一次副本或一次试炼。它和网络 socket、Gate Binding、Sync Session 是不同的东西。
 
-## Gate
+进入、附着资源、结束和释放都由领域契约负责。资源释放的业务实现必须幂等。
 
-Gate 是独立接入服务，Game 是业务进程，均与 `gameplay` 目录名不同。Gate/Game 的运行实现归 `infra/network/gateway`，App 接线归 `wiring/gate`，协议分发生成由 codegen 负责。详见 [Gate](GATEWAY.md)。
+## 决定代码放进 wiring 还是所属模块
 
-## 迁移历史
+Wiring 负责把正式功能接到 App 上：读取配置、发布能力、启动和排空。
 
-旧 import 与包名的迁移已交付，不保留旧路径别名。升级记录见 v1.25.0，旧目录映射与实施证据见[固定历史方案](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/framework/PACKAGE-REORGANIZATION.md)。该方案不再代表待实施工作。
+算法、并发状态机和存储实现留在它们所属的模块里，不放进 wiring。
+
+基础设施可以按接口和 driver 拆开。Nest、DataEngine、Sync 这三大核心模块要保持局部聚集，不为每一层接口单独建包。
+
+## 找 Gate 和 Game 的代码
+
+Gate 是独立的接入服务，Game 是跑业务的进程。别把 Game 和 `gameplay` 目录弄混，`gameplay` 只放玩法能力。
+
+| 部分 | 位置 |
+| --- | --- |
+| Gate/Game 的运行实现 | `infra/network/gateway` |
+| App 接线 | `wiring/gate` |
+| 协议分发代码生成 | codegen |
+
+Gate 的用法见 [Gate](GATEWAY.md)。
+
+## 限制
+
+- 目录在 v1.25.0 改成现在的分类，旧的 import 路径和包名没有保留别名。从更早的版本升级时，按[历史方案](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/framework/PACKAGE-REORGANIZATION.md)里的旧目录对应关系改 import。那份方案只用来查旧路径，里面列的工作都已经完成。

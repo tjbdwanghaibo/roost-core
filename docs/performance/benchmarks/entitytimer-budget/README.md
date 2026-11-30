@@ -2,7 +2,7 @@
 
 2026-11-09，macOS ARM64 / Apple M5，GOMAXPROCS 未覆盖（基准后缀 10）。基线 `f5736ea2`，修改版为本目录证据同批提交的工作树。
 
-正式执行入口仍为 Nest Dispatch；没有另造 worker、事务执行器或公共转发层。持久定时器与 heartbeat 的差异和预算配置见 [时间手册](../../../framework/guide/10-time.md#与-heartbeat-的分工及共同执行链)。
+正式执行入口仍为 Nest Dispatch；没有另造 worker、事务执行器或公共转发层。持久定时器与 heartbeat 的差异和预算配置见 [时间手册](../../../framework/guide/10-time.md#和-heartbeat-怎么分工)。
 
 ## 正确性
 

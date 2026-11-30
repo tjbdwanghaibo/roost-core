@@ -82,7 +82,7 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 | 业务要自己补 | 战斗公式、射程、视线、反作弊；组队 / 交易 / 掉落规则；技能 Host 副作用与持久边界；寻路；副本准入与容量；公会命名与权限；切图失败的重试驱动 | MMO §3 |
 | 缺省模式不证明 | 无 WAL / Mongo。真实依赖档 `ROOST_MMORPG_REAL=1`（隔离 Mongo）：正常停机与 SIGKILL 后经投递循环恢复；`scripts/test-mmorpg-cross-sid.sh` 双服赠礼（Mongo + NATS）；game-demo `make dev-up && make dev-run && make dev-smoke` | MMO §11、§13 |
 
-玩家读取公会加成、资料这类允许快照语义的功能，用 [Remote 指南 §6](../../../framework/guide/05-remote-mirror.md#6-普通-entity-写入--remote-view-读取) 的“普通 Player + Remote View”链路；视图是预取时的快照，不能授权扣公会资源、审批成员，handler 要校验当前归属与引用一致。
+玩家读取公会加成、资料这类允许快照语义的功能，用 [Remote 指南 §6](../../../framework/guide/05-remote-mirror.md#7-写普通-entity读-remote-view) 的“普通 Player + Remote View”链路；视图是预取时的快照，不能授权扣公会资源、审批成员，handler 要校验当前归属与引用一致。
 
 **常见坑**（MMO §7）：
 

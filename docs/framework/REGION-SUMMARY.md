@@ -1,10 +1,12 @@
-# 普通地图的可选区域层：公开对象或计数
+# 普通地图的区域层
 
-同一远区互斥选择 `Detail`（逐个公开地标）或 `Count`（每个非空矩形一个数）；`Off` 撤两种来源。原近景、自身与队伍来源不动。默认 `scene.Config.RegionSummary == nil`，无额外视图、对象、索引或订阅。不改 hosted game-demo、Cell/Ghost、地形、物理或 c4。
+区域层让玩家把镜头拉远时，仍能看到远处几片区域里的公开对象：要么逐个看到公开地标，要么每片区域只看到一个数。它由 `gameplay/regionsummary` 实现，挂在普通地图已有的 Interest 和同步管理器上，不另开一套 AOI。做大地图缩放、战略视图这类功能时读这篇。
 
-## 在真实地图上打开
+区域层默认关闭。`scene.Config.RegionSummary` 为 `nil` 时，地图不会多出任何视图、对象、索引或订阅。
 
-已安装 `scene` 的工程：`scene/service.Manager.Open → Scene → NewSpace`。`actor.Body` 经 `movement.MapBasic` 走原有提交后的进场、移动与离场；`Space` 复用同一 Interest/Manager 向 `gameplay/regionsummary` 投影。`publicLandmarkID` 是业务已登记的公开地标。
+## 最短用法
+
+下面的代码假设工程已经装了 `scene` 模块，`publicLandmarkID` 是业务登记过的公开地标：
 
 ```go
 cfg := scene.DefaultConfig() // 半开世界 [0,1000) × [0,1000)
@@ -27,19 +29,87 @@ if err := space.SetRegionMode(observer, regionsummary.Count); err != nil { retur
 return space.SetRegionMode(observer, regionsummary.Off)
 ```
 
-- 冻结 1–64 个图内、不相交的半开矩形和 `Public` 允许条件。业务必须允许对所有获准成员公开入选源的**身份、详情和数量**。`DetailProfile` 应由每种入选源的 packer 执行真实白名单（Player 可用 `OnSceneFields`），拒绝 default/self/组合键。需要战争迷雾、动态阵营或只能知道总数时，不启用此方案。
-- 两个非零 ViewID 由本图专用，统计 SubjectID 在整个 Manager（含分线）中预留。按业务授权，不按客户端 LOD 授权。无主视野拒绝；目标视图满时保留原模式。离图解除、再进图重新授权。关闭投影后再关 Interest，等待旧 Remove/退役后才能复用 marker ID。
-- 普通 `Space.Nearby` 排除**仅**由专用层带来的对象。`OrdinarySeen` 与本地图切换、Close 串行：宿主显式 Close 后为空；宿主破坏所有权契约（提前移除或同号重定义专用视图、提前关 Interest）使投影失败关闭时，退回整张 Interest 的 `Seen`，附近聊天 / AI 候选不因投影停用而整图变空。通用 `SeenWithoutViews` 要求调用方保证查询期间被排除的视图不被移除或同号重定义。
+调用链是 `scene/service.Manager.Open → Scene → NewSpace`。`actor.Body` 通过 `movement.MapBasic` 走原有的提交后进场、移动和离场，`Space` 用同一个 Interest 和 Manager 把这些变化投影到区域层。
 
-## 客户端消费与一致性边界
+## 配置区域
 
-沿用 entitysync 解码器。`region_count` / `default` / codec 1 的 payload 是标准 protobuf `UInt64Value`，Full、Delta 都**替换**为绝对数；Remove 删除图标，新会话 Full 清旧镜像。源 ID、位置和私有字段不上摘要线，客户端使用同一份公开 marker ID → 矩形表。最后一个源退出发 Remove；区域内移动不标脏。无新帧或 UI。
+`regionsummary.Config` 在开图时冻结，之后不能改。
 
-容量、快照、拆帧预算仍生效，不保证跨区域或跨帧原子显示。可用 `ManagerConfig.Namespaces["region_count"]` 单列预算。主 AOI 或其它来源仍持有的详情不会因为切换而节省。
+| 字段 | 含义 |
+| --- | --- |
+| `View` | 计数层的视图号。非零，本图专用 |
+| `DetailView` | 详情层的视图号。非零，本图专用，和 `View` 不同 |
+| `DetailProfile` | 详情层下发的字段档位。不能是 default、self 或组合键 |
+| `Areas` | 1–64 个区域。每个是图内的半开矩形，互不相交。区域之间的空隙不计数 |
+| `Public` | 判断一个对象能不能进入区域层。必填。用固定的业务规则，不要查实时 DAO 或做 AOI 判断 |
 
-## 固定样例与轻型验证
+每个 `Area` 有一个 `SubjectID`，它就是客户端看到的区域标记号。它必须大于 0，各区域之间不能重复，还要在整个 Manager 里预留，分线也算在内。不要拿某个入选对象的 ID 当它。客户端用同一份“标记号 → 矩形”的静态表来摆图标。
 
-`go test -p=2 -race -count=3 -v ./gameplay/regionsummary`。固定 1 个观察者、1 个近处对象、两区各 32 个远处公开地标和 1 个未允许对象；详情载荷为一个标量。Transport 计完整 entitysync 帧（不含 TCP/TLS/Gate）；Manager.AuditStats 与 Decoder 的实际镜像核对。
+`DetailProfile` 下发什么，由每种入选对象的 packer 决定。packer 要对这个档位执行真正的字段白名单，Player 可以用 `OnSceneFields`。
+
+配置不合法时开图失败，不会留下预留的视图或标记。
+
+## 切换模式
+
+`Space.SetRegionMode(observer, mode)` 选择一个观察者看到哪一层：
+
+| 模式 | 看到的内容 |
+| --- | --- |
+| `regionsummary.Off` | 两层都不挂。只剩近景、自身、队伍这些原有来源 |
+| `regionsummary.Detail` | 区域内每个入选对象，按 `DetailProfile` 下发 |
+| `regionsummary.Count` | 同一批对象，每个非空区域一个数 |
+
+同一片远区只能二选一：选 `Detail` 就撤掉计数，选 `Count` 就撤掉详情。近景、自身和队伍来源不受切换影响。地图没有配置区域层时，`Off` 直接返回成功，其他模式返回错误。
+
+授权规则：
+
+- 由业务授权决定能不能打开，不按客户端的 LOD 级别授权。
+- 观察者没有主视野时拒绝。
+- 目标视图已满时拒绝，观察者保持原来的模式。
+- 观察者离图时自动解除。再进图要重新授权。
+
+## 在普通查询里排除区域层
+
+`Space.Nearby` 用于附近聊天和 AI 候选。它会排除**仅**由区域层带来的对象。一个地标如果同时被近景、自身或队伍来源持有，仍会出现在结果里。
+
+开了区域层的地图，`Nearby` 走 `OrdinarySeen`。它和本图的模式切换、Close 串行执行：
+
+- 宿主显式 Close 之后，返回空。
+- 宿主破坏了所有权约定，投影因此失败关闭时，退回整张 Interest 的 `Seen`。附近聊天和 AI 候选不会因此整图变空。破坏约定包括提前移除专用视图、用同号重新定义专用视图、提前关闭 Interest。
+
+如果你直接调用通用的 `Interest.SeenWithoutViews`，要自己保证查询期间被排除的视图不会被移除或同号重定义。
+
+## 关闭地图
+
+`Space.Close` 已经按下面的顺序关闭。如果你直接用 `regionsummary.New` 把区域层挂到自己的 Interest 上，要自己按这个顺序关：
+
+1. 先关区域层投影。
+2. 再关 Interest。
+3. 等旧的 Remove 和退役完成，才能复用标记号。
+
+## 客户端解码
+
+客户端沿用 entitysync 的解码器。区域层没有新的帧格式，也不带 UI。
+
+| 项 | 内容 |
+| --- | --- |
+| 命名空间 | `region_count` |
+| 档位 | `default` |
+| codec | 1 |
+| payload | 标准 protobuf `UInt64Value` |
+| Full / Delta | 都是绝对数，直接替换旧值 |
+| Remove | 区域里最后一个对象离开时发送，客户端删掉图标 |
+| 新会话 | Full 清掉旧镜像 |
+
+摘要线上只有数量。对象 ID、位置和私有字段都不会发出去。对象在同一区域内移动不会标脏。
+
+## 设置同步预算
+
+区域层沿用 entitysync 的容量、快照和拆帧预算。想给它单独一份预算，配置 `ManagerConfig.Namespaces["region_count"]`。
+
+## 数据量对比
+
+下面是 `gameplay/regionsummary` 测试里一个固定样例的结果：1 个观察者、1 个近处对象，两片区域各有 32 个远处公开地标，另有 1 个不允许入选的对象。详情载荷是一个标量。字节数是完整的 entitysync 帧，不含 TCP、TLS 和 Gate。订阅数用 `Manager.AuditStats` 和解码器的实际镜像核对过。
 
 | 同一远区的表示 | 首屏字节 | 帧 | 实际订阅数 |
 | --- | ---: | ---: | ---: |
@@ -48,6 +118,32 @@ return space.SetRegionMode(observer, regionsummary.Off)
 | 专用 Detail | 2,955 | 1 | 65 |
 | 专用 Count | 109 | 1 | 3 |
 
-前两组帧逐字节相等；后两组是不同信息量的表示，不是无损压缩。另一个含自身/近景/队伍重叠的同会话 Detail→Count 用了 112 B，独占远区个体消失，切回后无 marker 残留。内部移动、私有移动、满额拒绝各无额外帧；另验跨区、删除、新会话基线、并发关闭查询。
+前两行的帧逐字节相同，说明只配置不打开没有额外开销。后两行是信息量不同的两种表示，`Count` 丢掉了个体信息，不是无损压缩。
 
-从本检出构建 `roost`，`project new … -template game --skip-deps`、`module add scenespace`，go.mod replace 到本检出。安装工程运行 `go test -p=2 -race -count=3 -run '^TestSceneSpace' ./game/modules/scene`；4 项均通过，含真实 `Enter/QueueMove/Forget/SetRegionMode` 与解码器，以及移动的提交后发布晚于 `Forget` 时不把已离开对象重新计进区域层（两者分属不同实体的提交后回调，互不保序）。未跑千人负载、TCP/Gate、引擎 UI，不外推线上容量。
+同一个会话里，带自身、近景和队伍重叠的场景从 Detail 切到 Count 用了 112 字节。只靠详情层看到的远处个体消失，切回 Detail 后没有残留标记。区域内移动、不允许入选的对象移动、满额拒绝都不产生额外帧。
+
+## 运行测试
+
+框架包的测试：
+
+```sh
+go test -p=2 -race -count=3 -v ./gameplay/regionsummary
+```
+
+生成的工程里，用 `roost project new … -template game` 建工程，`roost module add scenespace` 装模块，然后运行：
+
+```sh
+go test -p=2 -race -count=3 -run '^TestSceneSpace' ./game/modules/scene
+```
+
+这组测试用真实的 `Enter`、`QueueMove`、`Forget`、`SetRegionMode` 和解码器。其中一项覆盖这种情况：移动的提交后发布晚于 `Forget` 到达时，已经离开的对象不会被重新计进区域层。这两个回调属于不同实体，彼此不保证顺序。
+
+## 限制
+
+- 入选对象的身份、详情和数量会对地图上所有获准的观察者公开。需要战争迷雾、动态阵营，或者只允许知道总数时，不要用区域层。
+- 切换模式只省掉区域层自己的订阅。主 AOI 或其他来源仍持有的详情对象，切到 Count 也不会减少。
+- 区域层不放大原有的 AOI 半径，也不替代任何对象的视图。
+- 容量、快照和拆帧预算照常生效。多个区域之间、多帧之间的显示不保证原子。
+- 区域配置在开图时冻结，改区域要重新开图。
+- 启用区域层不影响 hosted game-demo、Cell/Ghost、地形和物理。
+- 上面的数据量来自一个小的固定样例。没有做过千人负载、TCP/Gate 链路和引擎 UI 的测量，不要据此推算线上容量。

@@ -1,55 +1,167 @@
 # 网络体验：时间、调度、预测与诊断
 
-本轮范围：沿正式 Gate、EntitySync、C# / native 客户端补齐网络时间估计、有界插值、连接级状态调度及输入预测接口。保留 handler 提交后的 on_change 和周期兜底；不引入全世界固定帧循环，不改变 WAL、Remote、Saga 的持久化契约。PVS、命中回溯和全局确定性回滚不在本轮范围。
+这篇讲怎么在 Gate、EntitySync 和 C# / native 客户端上改善实时手感：诊断延迟花在哪一段，估计服务器时间并平滑插值，限制每个连接的状态发送字节，以及做客户端输入预测。这些能力都是可选的，默认不开。做移动、物理这类对手感敏感的玩法，或者排查“同步慢”时读这篇。
 
-## 实施契约
+服务端的同步方式不变：handler 提交后照常走 on_change 或周期 tick，没有全世界统一的固定帧循环。
 
-1. **诊断**：复用服务端 SyncTrace 的 session/lifetime/epoch/tick，客户端记录应用与展示阶段。环形容量固定，明确覆盖计数；不采集业务 payload，不直接相减不同机器未经校准的时间。应用延迟与展示年龄分别报告。
-2. **校时与插值**：Gate 在鉴权后的控制通道处理有界时钟探测，不经过 Nest 业务 handler；客户端以本地单调时钟测往返，接收服务端采样时间，拒绝异常/过旧样本，限速修正时钟。插值缓冲与权威 EntityViews 分离，只有表现层选择使用，不延迟资产/删除等业务回调。默认不开启自动探测。
-3. **发送调度**：Manager 的可选连接预算在组帧前按完整 subject 单元选取，和 Profile 授权选择分开；等待时间防止低优先级永久饥饿。删除优先。没有交付的订阅不推进基线；若全局内容版本已提交，该订阅转为当前全量恢复，禁止保留失效 delta 或拼接跳版本增量。预算是允许超额以保证进度的软预算，硬帧/队列上限仍有效。默认关闭。
-4. **预测**：共享客户端能力只管理有界输入历史、确认和重放；业务提供复制状态及纯模拟函数，权威状态、预测状态与显示状态分离。重放不做持久化/RPC/发奖，副作用由业务按输入序号去重。既有物理 viewer 的最新输入邮箱语义保留，不能改成每条输入都在服务器执行一次。
+## 最短用法
 
-## 验证要求
+在服务端打开同步阶段诊断：
 
-- 校时覆盖对称延迟、异常 RTT、倒退输入时间、时钟微调及重连重置；明确非对称链路的偏移不确定性。
-- 插值覆盖乱序/重复、容量、抖动、停顿、状态过期与重置，禁止无界外推。
-- 调度覆盖慢/快连接隔离、连续改变、延后恢复、删除/重订阅、重试、基线与最终值一致，运行 race。
-- 预测覆盖确认、重放、历史溢出、旧确认和清理；实际接入已有物理 viewer，不只增加离线工具类。
-- 正式 Gate 控制协议和客户端通过真实回环网络核对；原有客户端与 Sync 回归必须通过。实际测量和环境限制在完成后记录，不能提前标记为通过。
+```go
+trace, err := entitysync.NewSyncTrace(4096)
+if err != nil {
+    return err
+}
+cfg.Trace = trace // cfg 是 entitysync.ManagerConfig
+```
 
-## 正式接入
+在 C# 客户端低频探测一次 Gate 时间：
 
-### 诊断
+```csharp
+var clock = new NetworkClock();
+client.ProbeClock(sample => clock.Observe(sample), error => Console.WriteLine(error));
+```
 
-`ManagerConfig.Trace = entitysync.NewSyncTrace(...)` 记录提交就绪、捕获、选择、编码及传输准入；构造函数返回 `(trace, error)`。`TCPConfig.WriteTrace = gateway.NewTCPWriteTrace(...)` 记录真实 socket 写尝试。两个环都需定期 `Drain`，返回的覆盖计数是累计值。默认 nil 不启用。
+## 默认状态
 
-TCP 写记录包含 PlayerID、连接 nonce、message ID、sequence、Sync epoch/tick、实际写入字节、失败标记及耗时。耗时包含 writeMu 等待，不含入队前/出站队列等待；只说明本机写调用完成，不说明远端 ACK、解码或显示完成。通过玩家/业务路由/连接代际/epoch/tick 关联 SyncTrace；不同 Manager 的流要由业务路由区分，不能只按 tick 合并。
+| 能力 | 在哪里打开 | 默认 |
+| --- | --- | --- |
+| 服务端同步阶段记录 | `ManagerConfig.Trace = entitysync.NewSyncTrace(...)` | nil，不记录 |
+| Gate socket 写记录 | `TCPConfig.WriteTrace = gateway.NewTCPWriteTrace(...)` | nil，不记录 |
+| 客户端应用记录 | C# `EntityViews.Trace`，C++ `entity_views.trace` | null / nullptr，不记录 |
+| Gate 校时探针 | 客户端显式调用 `ProbeClock` / `probe_clock` | 不自动探测；Gate 端跟随 `HeartbeatEnabled` |
+| 表现插值 | 业务自己用 `SnapshotBuffer<T>` / `snapshot_buffer<T>` | 不参与权威应用 |
+| 连接发送预算 | `ManagerConfig.SendBudget` | `MaxBytes` 为 0，关闭 |
+| 输入预测 | 业务自己用 `PredictionHistory<T>` / `prediction_history<Input>` | 不参与服务端 |
 
-C# `EntityViews.Trace` / C++ `entity_views.trace` 在成功应用帧后记录 Apply。显示层自行记录 `ClientStage.Present` / `client_stage::present`，用同一个 epoch/tick；插值显示要由业务明确选择所代表的快照。`ClientTrace.Drain()` 和 `client_trace.drain()` 消费有界环，`Overwritten` / `overwritten()` 表示丢失的诊断记录。C++ 指针由调用方持有，必须比 views 活得久。
+## 诊断延迟
 
-这条链路用于定位阶段，不提供自动跨机精确延迟报表。各机的 UTC、客户端单调时钟以及 Game 场景时间不同；未校准时只比较各自阶段耗时，不能直接相减。当前没有单独拆出 native 工作线程到 Pump 的排队耗时。
+诊断链路把一帧状态从服务端提交到客户端展示的各个阶段串起来。服务端、Gate 和客户端各有一个固定容量的环形记录。记录满了会覆盖旧条目，并累计覆盖次数。记录里不保存业务 payload。
 
-### 校时与表现
+### 记录服务端同步阶段
 
-已认证 RS ID=0、flags=0、payload=`RCN1`（4 字节）请求，回复沿用 sequence，载荷为 `RCN1` + 接收 UTC Unix 纳秒 int64 + 写入队列前 UTC Unix 纳秒 int64，总共 20 字节，均为大端。空 payload 仍是心跳；鉴权前仍把首包解释为票据。此控制功能沿用 `HeartbeatEnabled` 和每连接请求限速，不调用业务 handler。关闭心跳也关闭校时探针。
+`entitysync.NewSyncTrace(capacity)` 返回 `(*SyncTrace, error)`，容量范围是 1 到 1048576。挂到 `ManagerConfig.Trace` 后，Manager 会记录提交就绪、捕获、选择、编码和传输准入这几个阶段。每条记录带 session、lifetime、epoch、tick。
 
-三类入口：
+### 记录 Gate 的 socket 写
 
-- C#：`GameClient.ProbeClock(completed, failed)` 在 Pump 回调，底层也可用 `Connection.ProbeClockAsync()`。
-- Unity native：`NativeGameClient.ProbeClock(completed, failed, timeoutMilliseconds)`，回调在 Pump。
-- C++：`game_client.probe_clock(...)` 返回解析后的 `clock_sample`；低层 `client.clock_probe` / C ABI `roost_clock_probe` 返回普通 RESPONSE/REQUEST_FAILED 事件。
+`gateway.NewTCPWriteTrace(capacity)` 返回 `(*TCPWriteTrace, error)`，容量范围同样是 1 到 1048576。挂到 `TCPConfig.WriteTrace` 后，Gate 每次真实的 socket 写尝试记一条：
 
-由业务以低频发探针，不按每个 handler 或每个渲染帧发送。断线/换服重置估计器；旧连接完成不能更新新连接时钟。控制样本来自 **Gate UTC**，只有 Game 使用同一已校准时间域时才能交给 `SceneTimeDomain.Now`。Sync 的 tick 是每连接递增帧号，尤其 on_change 模式下，**不能用 tick × 50ms 推算服务器时间**。场景应另同步权威时间戳/时间锚点。
+| 字段 | 含义 |
+| --- | --- |
+| `At` | 写调用结束时的 Unix 纳秒，只适合同机比较 |
+| `PlayerID` | 玩家 |
+| `Connection` | 连接 nonce |
+| `MessageID`、`Sequence` | 消息 ID 和请求序号 |
+| `Kind` | 载荷类型 |
+| `Epoch`、`Tick` | 从 Sync 帧头取出的 epoch 和 tick，只用于诊断 |
+| `Bytes` | 实际写入的字节 |
+| `Failed` | 写失败 |
+| `Duration` | 写耗时 |
 
-`NetworkClock` / `network_clock` 默认拒绝超过 2 秒的探针和明显高 RTT 异常样本，修正速率为每秒最多 0.05 秒，输出不倒退。`Uncertainty` 包含 RTT 一半和未完成修正量，只是估计，不是非对称网络/时钟漂移的精确误差保证；长时间断流要重新探测。
+`Duration` 包含等待 `writeMu` 的时间，不含入队前和出站队列里的等待。它只说明本机的写调用完成了，说明不了远端已经 ACK、解码或显示。
 
-`SnapshotBuffer<T>` / `snapshot_buffer<T>` 默认最多 32 个表现快照，延迟在 50～200ms 内按到达间隔和抖动调整；参数由业务按体验选定，不是统一要求。拒绝倒序/重复快照，延迟增大时显示时间不倒放，断流保持最新权威值，不无界外推。删除、换 epoch、重生、传送时清空缓冲。它不延迟 EntityViews 的资产、全量/增量、删除回调；显示延迟需与“同步应用 P99≤50ms”分开统计。
+### 记录客户端应用和展示
 
-### 连接发送预算
+C# `EntityViews.Trace` 和 C++ `entity_views.trace` 在一帧成功应用后记录 Apply 阶段。展示阶段由显示层自己记录：C# 用 `ClientStage.Present`，C++ 用 `client_stage::present`，epoch 和 tick 用同一帧的值。如果显示的是插值结果，由业务决定这次展示代表哪一个快照。
+
+`ClientTrace` / `client_trace` 默认容量 1024。C++ 的 `client_trace` 指针由调用方持有，生命周期必须长于 views。
+
+### 取出记录
+
+| 环 | 取出 | 覆盖计数 |
+| --- | --- | --- |
+| `SyncTrace` | `Drain()` 返回记录和累计覆盖数 | 返回值的第二项 |
+| `TCPWriteTrace` | `Drain()` 返回记录和累计覆盖数 | 返回值的第二项 |
+| C# `ClientTrace` | `Drain()` | `Overwritten` |
+| C++ `client_trace` | `drain()` | `overwritten()` |
+
+每个环都要定期取出。覆盖计数是累计值，非零表示有诊断记录丢了，不表示那个阶段没有发生。
+
+### 把三段记录对上
+
+用玩家、业务路由、连接代际、epoch 和 tick 关联 SyncTrace、Gate 写记录和客户端记录。同一个连接上如果有多个 Manager 的流，要靠业务路由区分，只按 tick 合并会串。
+
+各台机器的 UTC、客户端的单调时钟和 Game 的场景时间是不同的时间域。没有校准时，只比较每台机器上各自阶段的耗时，不要把不同机器的时间戳直接相减。应用延迟和展示年龄分开报告。
+
+## 估计服务器时间
+
+客户端通过 Gate 的控制通道发探针，用本地单调时钟测往返，再用 `NetworkClock` 平滑修正时钟。探针不经过 Nest 业务 handler。
+
+### 协议
+
+探针复用心跳帧，只在鉴权之后有效。鉴权前的首包仍按票据解释。
+
+| 项 | 内容 |
+| --- | --- |
+| 请求 | message ID = 0，flags = 0，payload = `RCN1`（4 字节） |
+| 回复 | 沿用请求的 sequence |
+| 回复载荷 | `RCN1` + Gate 收到请求时的 UTC Unix 纳秒（int64）+ 写入发送队列前的 UTC Unix 纳秒（int64），共 20 字节，大端 |
+| 空 payload | 仍是普通心跳 |
+| 开关 | 跟随 `HeartbeatEnabled`，关掉心跳也就关掉了校时 |
+| 限流 | 和普通请求一样消耗每连接的请求令牌 |
+| 非法帧 | 心跳关闭时发送、flags 不为 0，或 payload 既不为空也不是 `RCN1`，Gate 按帧错误断开连接 |
+
+### 客户端入口
+
+| 客户端 | 入口 | 回调或结果 |
+| --- | --- | --- |
+| C# | `GameClient.ProbeClock(received, failed)` | 回调在 Pump 中执行 |
+| C# 底层 | `Connection.ProbeClockAsync()` | 返回 `Task<ClockSample>` |
+| Unity native | `NativeGameClient.ProbeClock(completed, failed, timeoutMilliseconds)` | 回调在 Pump 中执行 |
+| C++ | `game_client.probe_clock(...)` | 回调拿到解析后的 `clock_sample` |
+| C++ 底层 | `client.clock_probe(...)` | 普通的 RESPONSE / REQUEST_FAILED 事件 |
+| C ABI | `roost_clock_probe` | 普通的 RESPONSE / REQUEST_FAILED 事件 |
+
+### 平滑时钟
+
+`NetworkClock` / `network_clock` 消费探针样本，输出估计的 Gate 时间：
+
+| 参数或属性 | 默认 | 说明 |
+| --- | --- | --- |
+| `maxRoundTrip` / `max_rtt` | 2 秒 | 往返超过它的样本拒绝 |
+| `slewRate` / `slew` | 0.05 | 每过 1 秒最多修正 0.05 秒，输出不倒退 |
+| 高 RTT 过滤 | | 已有样本后，RTT 超过 max(50ms, 上次 RTT × 3) 的样本拒绝 |
+| `Uncertainty` / `uncertainty()` | | RTT 的一半加上尚未完成的修正量 |
+| `Reset()` / `reset()` | | 断线、重连、换服时调用 |
+
+时间倒退、处理时间为负这类异常样本同样会被拒绝。`Observe` / `observe` 返回 false 表示这条样本没被采用。
+
+### 使用规则
+
+- 业务按低频发探针。不要每个 handler 或每个渲染帧都发。
+- 断线和换服时重置估计器。旧连接上迟到的探针结果不能更新新连接的时钟。
+- 长时间没有数据后要重新探测。
+- 探针给的是 **Gate UTC**。只有 Game 和 Gate 在同一个已校准的时间域时，才能把它交给 `SceneTimeDomain.Now`。
+- 场景时间要另外同步权威时间戳或时间锚点。Sync 的 tick 是每个连接自增的帧号，on_change 模式下尤其如此，**不能用 tick × 50ms 推算服务器时间**。
+
+## 平滑显示
+
+`SnapshotBuffer<T>` / `snapshot_buffer<T>` 是给位姿这类表现数据用的插值缓冲。它和权威的 EntityViews 分开：EntityViews 照常立即应用资产、全量、增量和删除回调，插值缓冲只影响显示层。
+
+| 构造参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `capacity` | 32 | 最多保留的快照数，范围 2 到 65536 |
+| `minimumDelay` / `minimum` | 0.05 秒 | 显示延迟下限 |
+| `maximumDelay` / `maximum` | 0.2 秒 | 显示延迟上限 |
+
+这些值是默认值，由业务按体验调整。缓冲的行为：
+
+- 显示延迟在上下限之间，按快照的到达间隔和抖动自动调整。
+- 倒序和重复的快照会被拒绝。
+- 延迟变大时，显示时间不会倒放。
+- 收包停顿时保持最新的权威值，不做无界外推。
+- 实体删除、换 epoch、重生、传送时要调用 `Clear()` / `clear()` 清空缓冲。
+
+统计时把显示延迟和同步应用延迟分开，后者是“同步应用 P99≤50ms”这类指标的口径。
+
+## 限制每个连接的发送量
+
+`ManagerConfig.SendBudget` 给每个连接设一个状态发送的软预算。被挡住的低优先级状态延后发送，等待太久的会被提到前面，避免永远饿着。
 
 ```go
 cfg.SendBudget = entitysync.SendBudget{
-    MaxBytes: 32 << 10, // 每个连接每 Interval 的状态软预算，示意值，需按业务测量
+    MaxBytes: 32 << 10, // 每个连接每个 Interval 的状态软预算，示意值，按业务实测调整
     MaxWait:  250 * time.Millisecond,
     Priority: map[entity.SyncProfile]int{
         {Key: "combat"}: -1,
@@ -57,25 +169,103 @@ cfg.SendBudget = entitysync.SendBudget{
 }
 ```
 
-零字节值关闭。预算范围是本 Manager 的 session 状态流，不是跨多个 Manager、PB、Lockstep 的全 TCP 带宽上限。Interval 在 periodic 和 on_change 都是同一个连接窗口，即时 Flush 不增加额度；空闲不积攒额度，新 lifetime 重置。选择按完整 subject 估算大小，真正尝试 Push 时按实际帧字节计费；编码失败、取消前未尝试以及失效会话不扣。RetryLater 已尝试则计费，下一窗口恢复，避免重试绕过限流。
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `MaxBytes` | 0，关闭 | 每个连接在一个 `Interval` 内可尝试发送的状态字节，软上限 |
+| `MaxWait` | 250ms | 等待超过它之后，最早等待的项优先 |
+| `Priority` | 空 | 按 `SyncProfile` 排发送顺序，数值越小越先发 |
 
-每窗口首个完整大对象可超过软值，remove 不受限制，帧头可能造成少量超额。MaxWait 后最早等待者优先，不保证过载下有固定交付期限。`Priority` 仅决定已授权视图的发送顺序，不替代 `ProfilePriorities` 的字段权限选择。冷创建先受原有 SnapshotBudget 的候选计划限制，再与本预算组合，不额外占一条发送通道。被挡更新改为欠当前全量；此策略可能增加全量字节，适合限制低优先级状态，不能期待降低任意负载的总带宽。诊断看 `Counters().SendDeferred` 和 `send_budget_wait`。
+### 预算怎么算
 
-### 预测
+- 范围是本 Manager 的 session 状态流。它不是整条 TCP 的带宽上限，管不到别的 Manager、PB 和 Lockstep。
+- periodic 和 on_change 模式下，`Interval` 都是同一个连接窗口。即时 Flush 不增加额度。
+- 空闲不攒额度。新的 lifetime 重置额度。
+- 选择时按完整 subject 估算大小。真正尝试 Push 时按实际帧字节计费。
+- 编码失败、取消前没有尝试、会话已失效，这几种不扣额度。
+- 已尝试但返回 RetryLater 的照样计费，下一窗口恢复。这样重试绕不过限流。
 
-`PredictionHistory<T>` / `prediction_history<Input>` 管理递增输入序号、ACK、有界历史和纯函数 Replay。容量默认 128，溢出后 Held，直到 ACK 覆盖丢失范围才恢复预测；不能默默对不完整历史继续重放。输入必须是值或不可变对象，引用状态的 clone 必须深复制。ACK 是业务服务器确认的输入序号，不是网络请求 seq 或 Sync tick。
+### 软预算的超额
 
-物理 viewer 已改用正式 PredictionHistory，保留原来的 32 条历史、250ms 预测范围、单次 jump、最新输入邮箱及碰撞模拟接口。邮箱合并语义仍由 viewer 按本地时间段重放，不调用通用 Replay 把每条输入误作服务器执行了一帧。不宣称不同 PhysX 版本/平台确定性一致。
+- 每个窗口的第一个完整大对象可以超过 `MaxBytes`，保证总有进度。
+- remove 不受预算限制，删除总是优先发。
+- 帧头可能带来少量超额。
+- 硬性的帧上限和队列上限照常生效。
 
-viewer 的 SparsePosePlayback 同时接入 SnapshotBuffer，32 个样本、20～200ms 自适应延迟；使用真实物理 tick × 20ms 的样本时间，从最新到达样本推算表现时间，不把它冒充经过 Gate UTC 校准的单向延迟。重复/旧 tick 不重置插值，完整重同步重建 playback；播放头不超过最后可显示样本，服务器长暂停恢复后仍可继续插值。固定 20Hz 到达轨迹加抖动、60Hz 展示的 600 帧验证检查不倒放、不超过最新权威位置和最终进度；这是逻辑验证，不是 Unity 渲染 FPS 压测。
+### 被挡的更新怎么恢复
 
-## 本轮验证（2026-11-01，macOS ARM64）
+没有交付的订阅不推进基线。如果期间全局内容版本已经提交，这个订阅转成欠当前全量，下一窗口从当前状态重建。不会保留已失效的 delta，也不会把跳过版本的增量拼起来。
 
-- Go EntitySync/Gate 功能及 race：通过。包含连接隔离、跳过 delta 后最新 Full、重复 on_change、remove、RetryLater、大对象进度、新连接额度、优先级等待和冷预算组合。
-- C# SDK 金样及真实回环：通过；新增校时异常样本、单调修正、插值/抖动/容量/停顿、预测 ACK/溢出和诊断环测试。
-- `TestClientSDKAgainstGeneratedPlayerTCP`：通过，正式生成工程上的 Gate 校时、PB、Sync、Lockstep。
-- Native CTest 7 组通过，包含独立应用线程的 500 次请求和 1ms 心跳顺序回归。此前 Unity 使用的托管/native 双连接回环通过，包含校时请求及重连后回调；本次插值跟进未重跑 Unity Player 构建。
-- 物理 viewer 既有 packed body、playback、prediction 测试：通过。
-- 全仓 `go build ./...`、受影响包 `go vet`、根包规范门禁：通过。
+这个策略可能增加全量字节。它适合压低低优先级状态的发送频率，不会降低任意负载下的总带宽。
 
-以上是功能证据，不是新的容量或带宽提升报告；本轮未做生产负载、跨机时钟误差、Linux/移动设备/UE 实跑。native 新导出函数要求库、头文件、托管绑定一起重新构建；不使用旧动态库搭配新客户端。
+### 和其他选择规则的关系
+
+- `Priority` 只决定已授权视图的发送顺序。字段权限的选择仍由 `ProfilePriorities` 决定，两者互不替代。
+- 冷创建先受原有 `SnapshotBudget` 的候选计划限制，再和发送预算组合，不额外占一条发送通道。
+
+### 观察效果
+
+- `Counters().SendDeferred`：被预算延后的次数。同一订阅重试会重复计数。
+- SyncTrace 的 `send_budget_wait` 阶段：每次被延后时，这个订阅已经等了多久。
+
+## 客户端输入预测
+
+`PredictionHistory<T>` / `prediction_history<Input>` 管理递增的输入序号、ACK、有界历史和纯函数重放。业务提供复制状态的函数和纯模拟函数，权威状态、预测状态和显示状态各自分开。
+
+| API | C# | C++ |
+| --- | --- | --- |
+| 构造 | `new PredictionHistory<T>(capacity = 128)` | `prediction_history<Input>(capacity = 128)` |
+| 记录输入 | `Record(sequence, input)` | `record(sequence, input)` |
+| 处理 ACK | `Acknowledge(sequence, out lastInput)` | `acknowledge(sequence, last)` |
+| 重放 | `Replay(authority, clone, simulate)` | `replay(authority, clone, simulate)` |
+| 是否暂停预测 | `Held` | `held()` |
+
+使用规则：
+
+- ACK 是业务服务器确认的输入序号，不是网络请求的 seq，也不是 Sync tick。
+- 历史溢出后进入 Held 状态。直到 ACK 覆盖了丢失的范围才恢复预测，不会对不完整的历史继续重放。
+- 输入必须是值或不可变对象。clone 引用状态时要深复制。
+- 重放里不做持久化、不发 RPC、不发奖。副作用由业务按输入序号去重。
+
+### 物理 viewer 里的用法
+
+[物理 viewer](../../client/physics-viewer/README.md) 的输入预测用的就是 `PredictionHistory`，保留了原来的 32 条历史、250ms 预测范围、单次 jump、最新输入邮箱和碰撞模拟接口。
+
+物理 viewer 的服务器按“最新输入邮箱”合并输入，不是每条输入都在服务器上执行一帧。所以 viewer 按本地时间段重放，不调用通用的 `Replay`。接入时不要把它改成每条输入都在服务器执行一次。
+
+viewer 的 `SparsePosePlayback` 用 `SnapshotBuffer` 平滑显示，32 个样本，延迟在 20～200ms 之间自适应：
+
+- 样本时间是物理 tick × 20ms，表现时间从最新到达的样本推算。这不是经过 Gate UTC 校准的单向延迟。
+- 重复或旧的 tick 不会重置插值。完整重同步会重建 playback。
+- 播放头不会超过最后一个可显示的样本。服务器长时间暂停后恢复，插值能继续。
+
+## 自己跑测试
+
+Go 侧的发送预算、Gate 校时和写记录：
+
+```sh
+GOWORK=off go test -race -count=1 -run 'SendBudget' ./framework/sync/entitysync
+GOWORK=off go test -race -count=1 -run 'ClockProbe|TCPWriteTrace' ./infra/network/gateway
+```
+
+C# SDK 自测，以及在真实生成工程上跑 Gate 校时、PB、Sync 和 Lockstep：
+
+```sh
+dotnet run --project client/dotnet/Roost.Client.Tests -- client/spec/packets.json
+GOWORK=off go test -count=1 -timeout 10m -run '^TestClientSDKAgainstGeneratedPlayerTCP$' ./codegen/internal/roost
+```
+
+`scripts/test-client-dotnet.sh` 会跑这两步，同时跑其他客户端测试。
+
+C++ 用 `-DROOST_BUILD_TESTS=ON` 构建 `client/cpp` 后用 CTest 跑，其中 `network_experience` 覆盖校时、插值、预测和诊断环。构建方法见 [C++ 客户端说明](../../client/cpp/README.md)。
+
+## 限制
+
+- 诊断链路只用来定位阶段，不会自动生成跨机的精确延迟报表。
+- 客户端诊断没有单独拆出 native 工作线程到 Pump 的排队耗时。
+- `Uncertainty` 只是估计。非对称链路下的时钟偏移和时钟漂移没有精确误差保证。
+- 跨机时钟误差、生产负载，以及 Linux、移动设备、UE 上没有实测数据。物理 viewer 的插值只做过逻辑验证，没有做 Unity 渲染帧率压测。
+- 不保证不同 PhysX 版本或不同平台的模拟结果一致，客户端预测是近似的。
+- 发送预算在过载时不保证固定的交付期限。
+- 没有 PVS、命中回溯和全局确定性回滚。
+- 这些能力不改变 WAL、Remote、Saga 的持久化契约。
+- native 库新增了导出函数（如 `roost_clock_probe`）。升级时要把动态库、头文件和托管绑定一起重新构建，不要用旧动态库配新客户端。

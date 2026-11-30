@@ -1,6 +1,6 @@
 # 物理房间长稳、RSS 与原生内存（2026-10-29，macOS ARM64）
 
-结论见 [PHYSICS-ROOM-SERVICE §长稳、RSS 与原生内存](../../../framework/PHYSICS-ROOM-SERVICE.md#长稳rss-与原生内存2026-10-29macos-arm64)。
+结论见 [PHYSICS-ROOM-SERVICE §长稳、RSS 与原生内存](../../../framework/PHYSICS-ROOM-SERVICE.md#长稳与内存)。
 
 环境：Apple M5（10 核），macOS 26.5.2（25F84），Go 1.27.3，GOMAXPROCS=10，PhysX 4.1.2 ABI 2 arm64 动态库。负载：`TestPhysicsRoomSoak`，机关场景 8 房间 × 20 逻辑客户端（每房 83 个非静态刚体），直接调用 Service，不含 Gate/NATS/TCP。Linux 未测。
 
@@ -16,4 +16,4 @@
 
 交替测量用 [physicsroom-alloc-20261029](../physicsroom-alloc-20261029/README.md) 的 `measure.sh` 与 `summ.py`。vmmap 会挂起目标进程约 0.4～0.5 秒，`soak*-proc.tsv` 里 `vmmap_ms` 非空的时刻对应的测试窗口物理均频偏低，判断频率时排除。
 
-提交号：测量跑在 rebase 进 main 之前的等价提交上，上表已换成 main 上的对应提交（物理房间依赖的代码逐字相同，见 [PHYSICS-ROOM-SERVICE §Go 分配 profile 与削减](../../../framework/PHYSICS-ROOM-SERVICE.md#go-分配-profile-与削减2026-10-29macos-arm64) 的说明）；pprof 文件名保留 rebase 前的前缀 0b8e20ff / 0d6be921。
+提交号：测量跑在 rebase 进 main 之前的等价提交上，上表已换成 main 上的对应提交（物理房间依赖的代码逐字相同，见 [PHYSICS-ROOM-SERVICE“Go 分配”](../../../framework/PHYSICS-ROOM-SERVICE.md#go-分配) 的说明）；pprof 文件名保留 rebase 前的前缀 0b8e20ff / 0d6be921。

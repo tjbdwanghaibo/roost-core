@@ -100,7 +100,7 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 | 业务要自己补 | 行军公式、战争迷雾 / 侦察授权、联盟权限 / 成员上限、名称唯一、战斗算法、赛季规则、加速 / 取消的退款政策 | SLG §4、§8 |
 | 缺省模式不证明 | 无 WAL / Mongo，离线恢复用 DAO 序列化 + 手动投递 Tick，不是真实重载。真实依赖档 `ROOST_SLG_REAL=1`（隔离 Mongo 副本集、Redis、NATS）：协调器重启、原服 SIGKILL 后冷加载补完、Remote owner 交接 | SLG §11、§12.1 |
 
-玩家读取联盟加成、资料这类允许快照语义的功能，用 [Remote 指南 §6](../../../framework/guide/05-remote-mirror.md#6-普通-entity-写入--remote-view-读取) 的“普通 Player + Remote View”链路：请求 DTO 放在共用包，字段声明 `remote:"view.XxxSnapshot,consistency=monotonic,required"`，`roost generate` 生成访问器；视图是预取时的快照，不能授权扣联盟资源、审批成员，handler 要校验当前归属与引用一致。
+玩家读取联盟加成、资料这类允许快照语义的功能，用 [Remote 指南 §6](../../../framework/guide/05-remote-mirror.md#7-写普通-entity读-remote-view) 的“普通 Player + Remote View”链路：请求 DTO 放在共用包，字段声明 `remote:"view.XxxSnapshot,consistency=monotonic,required"`，`roost generate` 生成访问器；视图是预取时的快照，不能授权扣联盟资源、审批成员，handler 要校验当前归属与引用一致。
 
 **常见坑**：
 

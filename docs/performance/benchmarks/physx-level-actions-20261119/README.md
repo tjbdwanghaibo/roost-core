@@ -1,6 +1,6 @@
 # 物理房间带关卡流程的成本与长稳（2026-11-19，macOS ARM64）
 
-结论见 [PHYSICS-ROOM-SERVICE §流程的成本](../../../framework/PHYSICS-ROOM-SERVICE.md#流程的成本2026-11-19macos-arm64)；功能与逐批证据见 physx-level-actions 证据。
+结论见 [PHYSICS-ROOM-SERVICE §流程的成本](../../../framework/PHYSICS-ROOM-SERVICE.md#流程的成本)；功能与逐批证据见 physx-level-actions 证据。
 
 环境：Apple M5（10 核），macOS 26.5.2（25F84），Go 1.27.3，GOMAXPROCS=10，PhysX 4.1.2 arm64。负载：`wiring/physicsroom` 的 `TestMultiRoomReplicationLoad` 与 `TestPhysicsRoomSoak`，真实 Room / PhysX / EntityHost / Nest，每房 20 个逻辑客户端按 Relay 节奏（响应后等 50ms）提交输入并 Poll，不含 Gate / NATS / TCP。Linux 未测。
 

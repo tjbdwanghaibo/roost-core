@@ -259,7 +259,7 @@ roost add rpc guild -service game
 | --- | --- |
 | `saga/<name>/definition.go` | `Type` / `Version`、步骤主题常量 `Topic<Step>` / `Topic<Step>Compensation`、`Definition()` / `Definitions()`、`Register(engine)`、`EmitStart`、`Start`、`Lookup(ctx, engine, businessKey)`（发起方按自己给 `EmitStart` 的业务键查结果，`saga.ErrNotFound` = 还没开始；业务键取能交还给客户端的值，例如请求号）（不再生成 `Subscribe<Step>` 辅助：步骤消费者只有 `steps.go` 一种写法） |
 | `saga/<name>/steps.go` | `StepsGroup = "<service>-<name>"`（durable 前缀，上线后不要改名）、`StepDeps`、`State` + `EncodeState` / `DecodeState`、每步正向与补偿的步骤体、`RegisterSteps(steps, deps)`（按 `-steps` 顺序与主题常量登记：`-native` 的 `Steps.Native`，其余 `Steps.Mongo`；`WithAdmit` 留空并注释多进程分片要补）、`StartSteps(ctx, registry, deps)`；注释写明单进程容量 |
-| `game/handler/<name>_<step>.go`、`<name>_<step>_compensation.go` | 每个 `-native` 步骤两个 Nest handler：`func handler<Name><Step>(target view.I<Component>Entity, step saga.NativeStep) error`（组件挂在几种实体上时 `//roost:nest` 带 `target=<实体>`；生成在实体包里的定时器等基础设施组件没有 Holder，参数是 `view.<Entity>Entity`），`//roost:nest rollback=undo durability=pipelined`，事务里 `step.Complete`，业务拒绝也提交。生成的注册走 `saga.MustRegisterNativeStepHandler`：saga 原生步骤是 Nest pipelined 白名单的标准用户，框架启动时自动把它们补进 `nest.pipelined.allowlist`（写了名单时）并只为它们打开 Nest 异步完成（按 handler 生效，没有开关配置），配置不用写。原生步骤保持 `durability=pipelined`（推荐写法；[SAGA §原生步骤的提交方式](../../docs/framework/SAGA.md#原生步骤的提交方式维护者-2026-10-29-决定)） |
+| `game/handler/<name>_<step>.go`、`<name>_<step>_compensation.go` | 每个 `-native` 步骤两个 Nest handler：`func handler<Name><Step>(target view.I<Component>Entity, step saga.NativeStep) error`（组件挂在几种实体上时 `//roost:nest` 带 `target=<实体>`；生成在实体包里的定时器等基础设施组件没有 Holder，参数是 `view.<Entity>Entity`），`//roost:nest rollback=undo durability=pipelined`，事务里 `step.Complete`，业务拒绝也提交。生成的注册走 `saga.MustRegisterNativeStepHandler`：saga 原生步骤是 Nest pipelined 白名单的标准用户，框架启动时自动把它们补进 `nest.pipelined.allowlist`（写了名单时）并只为它们打开 Nest 异步完成（按 handler 生效，没有开关配置），配置不用写。原生步骤保持 `durability=pipelined`（推荐写法；[SAGA §原生步骤的提交方式](../../docs/framework/SAGA.md#原生步骤的提交方式)） |
 
 `-native` 保序解析，必须是 `-steps` 的子集、不能重复；锁目标 `-entity` / `-component` 与 `add handler` 相同（工程只有一个 Entity 时 `-entity` 可省），跑步骤的服务要有 nest Mod，与已有 Nest handler 同名时拒绝。骨架默认拒绝（`... is not implemented`），写完业务前 saga 不报告成功。服务的 `Init` / `Shutdown` 不改写：next 提示给出 `steps, err := <name>.StartSteps(context.Background(), registry, <name>.StepDeps{})` 与 `steps.Drain(ctx)` 两行，doctor 的 `saga-steps:<name>` 在没有服务调用 `StartSteps` / `RegisterSteps`（或所在包没有 `Steps.Drain(ctx)`）时 WARN。
 
@@ -351,7 +351,7 @@ PlayerSelfSync.EntitySyncSetup())`、`accessplayertcp.NewMod().WithSelfSync(Play
 （`SyncGroup = selfsync.MustNewGroups(...)`，视图键缺省是实体包名，改成 packer 认识的那个），bootstrap 把它交给
 `PlayerSelfSync` 的 `Config.Groups`。实体标记要 `sync=true`；generate / doctor 检查实体存在、标记、声明文件。成员关系由业务 handler
 调 `SyncGroup.Join / Leave / Disband`（事务内提交后生效），生成器不出成员规则。回归 `TestSyncGroups*`（self_sync_test.go）；
-运行时契约见 [ENTITY_SYNC 按组同步](../../docs/framework/ENTITY_SYNC.md#按组同步与-self_sync-共用连接groups)。
+运行时契约见 [ENTITY_SYNC 按组同步](../../docs/framework/ENTITY_SYNC.md#组视图groups)。
 
 ### PB 请求与响应直接接入 Nest
 
@@ -871,14 +871,14 @@ func handlerQuery(player view.PlayerEntity) (PlayerView, error) { return PlayerV
 | `target` / `targets` | 实体名 / 逗号分隔的实体名 | 锁目标，按个数取开头的参数；不写时把类型名含 `Entity` 的参数（及其切片）推断为锁目标 |
 | `rollback` | `state`、`undo` | 全状态快照或生成 setter 的逆操作；热路径推荐 `undo` |
 | `durability` | `memory`、`async`、`strict`、`pipelined` | 内存、WAL admission、严格提交、流水线持久确认（受运行时准入约束） |
-| `completion` | `async` | 只能配 `durability=pipelined`：异步完成（`HandlerMeta.AsyncCompletion`）。Enqueue 之后作业结束，同一实体的下一条消息不等这条持久，回复与 AfterCommit 在持久后按提交序由完成池执行；AfterCommit 不带请求上下文、不持实体锁、不能同步等同一实体的 Nest 请求。热点单例实体上的同步写用它，见 [NEST_PIPELINED_COMMIT §12](../../docs/framework/NEST_PIPELINED_COMMIT.md#12-热点单例实体的写吞吐2026-11-15) |
+| `completion` | `async` | 只能配 `durability=pipelined`：异步完成（`HandlerMeta.AsyncCompletion`）。Enqueue 之后作业结束，同一实体的下一条消息不等这条持久，回复与 AfterCommit 在持久后按提交序由完成池执行；AfterCommit 不带请求上下文、不持实体锁、不能同步等同一实体的 Nest 请求。热点单例实体上的同步写用它，见 [NEST_PIPELINED_COMMIT“选择持久级别”](../../docs/framework/NEST_PIPELINED_COMMIT.md#选择持久级别) |
 | `sync` | flag | 生成同步 Sender |
 
 未声明时默认 `rollback=state durability=async`，业务修改先进入 Nest WAL；生成器写出的骨架与示例都用缺省 async、不写 durability（维护者 2026-11-18）。`strict` 仍是运行时支持的取值（返回前确认 WAL fsync）；只有明确不持久化的 handler 才显式写 `durability=memory`。
 
 第一个或多个 Entity 接口参数是锁目标；`[]IEntity` 表示实体组。既没写 `target(s)`、参数类型名也不含 `Entity` 时找不到锁目标，`roost generate` 报 `//roost:nest found no entity parameter` 并点名 handler（以前静默跳过该函数、成功退出，还把此前生成的 Sender 当孤儿删除）。进入 handler 前目标已按全局顺序加锁，业务层不要重复加锁。生成 `<source>_nest_gen.go`、sender/syncsender 和 bootstrap 注册代码。生成的 `sender` / `syncsender` 包是可注入的 `*Sender` 类型：接入层用 `NewXxxSender(nestClient)` 构造，方法带 `context.Context`、可返回入队错误；不生成包级 Send/Sync，也不读取全局 Nest。sender / syncsender 是 handler 包的子包，签名里的参数与结果类型原样搬进去，所以这些类型不能声明在 handler 包本身（子包看不见它，又不能反向导入 handler 包——handler 会调用 sender，导入成环）：生成器遇到这种类型直接报错 `type X is declared in package handler ... move X to a package the handler imports`，把它移到实体包或其他 handler 已导入的包即可（demo 的结果类型都在实体包里）。执行池（short / long / io）、`businessPool` 与 `SendOptionIO` 见 [Nest 业务执行模型](NEST_RUNTIME.zh-CN.md) 与 [Nest 三池](../../docs/framework/NEST-AWAIT.md)。
 
-DAO 顶层字段可声明 `remoteview:"public,member"`，由 DAO 生成器在 `db/gen_remote_views.go` 生成独立值类型（如 `AlliancePublicSnapshot`、`AllianceMemberSnapshot`）、深拷贝投影、scope/schema 与 BSON 解码器。Remote Entity 生成器把这些视图纳入同一提交/outbox，相关字段变化才更新，实体删除时全部失效；不会替代默认权威 DAO 快照。只允许持久字段，未标字段不进入视图，嵌套投影包含其中的持久字段。完整类型范围、升级和版本水位边界见 [Remote 指南 §6](../../docs/framework/guide/05-remote-mirror.md#6-普通-entity-写入--remote-view-读取)。
+DAO 顶层字段可声明 `remoteview:"public,member"`，由 DAO 生成器在 `db/gen_remote_views.go` 生成独立值类型（如 `AlliancePublicSnapshot`、`AllianceMemberSnapshot`）、深拷贝投影、scope/schema 与 BSON 解码器。Remote Entity 生成器把这些视图纳入同一提交/outbox，相关字段变化才更新，实体删除时全部失效；不会替代默认权威 DAO 快照。只允许持久字段，未标字段不进入视图，嵌套投影包含其中的持久字段。完整类型范围、升级和版本水位边界见 [Remote 指南 §6](../../docs/framework/guide/05-remote-mirror.md#7-写普通-entity读-remote-view)。
 
 Remote read 放在 `game/requests` 等共用包的请求 struct，handler 与 Sender 都引用它：
 
@@ -890,7 +890,7 @@ type QueryRequest struct {
 
 在请求源文件导入 `entity` 和 `view`；由于 tag 不计入 Go 的 import 使用，再声明 `var _ view.PlayerViewMapSnapshot`。生成器按请求声明文件生成 `<source>_remote_nest_gen.go`，不依赖同包有 handler 标记；生成 `RemoteAccess()`、`TargetPlayer()` / `MustTargetPlayer()`，多个 handler 共用同一类型不重复生成。请求放在扫描范围内（正式工程为 `game`），不要放在 handler 包导致 Sender 循环依赖。
 
-支持 `consistency=cached|monotonic|strong`、`tenant`、`policy`、`allow_stale`、`min_version`、`ttl_ms`；scope 来自视图的 `RemoteScope()`，未指定最低版本时使用引用中的 Version。表达式里的请求接收者统一是 `req`。Nest 自动在 I/O 池预取，在业务池的访问器只读取已准备快照；业务不直接调用 Mirror 回源。使用示例、装配和一致性边界见 [Remote 指南 §6](../../docs/framework/guide/05-remote-mirror.md#6-普通-entity-写入--remote-view-读取)。
+支持 `consistency=cached|monotonic|strong`、`tenant`、`policy`、`allow_stale`、`min_version`、`ttl_ms`；scope 来自视图的 `RemoteScope()`，未指定最低版本时使用引用中的 Version。表达式里的请求接收者统一是 `req`。Nest 自动在 I/O 池预取，在业务池的访问器只读取已准备快照；业务不直接调用 Mirror 回源。使用示例、装配和一致性边界见 [Remote 指南 §6](../../docs/framework/guide/05-remote-mirror.md#7-写普通-entity读-remote-view)。
 
 ## 7. Protocol 生成器
 
@@ -1301,7 +1301,7 @@ type Mail interface {
 
 拥有者进程：`mods.RegisterAll(r, OwnerCapabilities(service)...)` 加一个手写的 `func (s *Server) run(ctx context.Context) error`；调用方进程：`mail.NewClientMod()`。两者发布同一个 capability 名，同一进程放不下两份——registry 拒绝第二个，这是想要的行为。工程内的跨进程服务用 `roost add rpc`（见 [项目生成器 §6](PROJECT_GENERATOR.zh-CN.md#6-日常业务脚手架)）。
 
-托管框架服务的协作者骨架（`services/<服务>/collaborators.go`；v1.47.0 之前生成的工程在 `internal/service/<服务>/`）只生成一次、缺省拒绝。mail 的 `Broadcast()` 缺省 `nil`（拒绝 `AudienceBroadcast`）；注释给出内置的“存一份 + 拉取合并”接法：返回 `mail.NewLazyBroadcast(mail.LazyBroadcastConfig{})`（owner Mod 给它 `<mail.key_prefix>:bcast:` 下的 Redis 账本），登录端点调用一次 `Mail.PullBroadcasts(ctx, playerID, mail.BroadcastProfile{Scopes: …, RegisteredAtUnix: Role.CreatedAtUnix})`，公会变化时再调一次；业务条件写在 `LazyBroadcastConfig.Eligible`，撤回用 `Mail.RevokeBroadcast`。game-demo 的 `enter_game` 已经这样调用（没启用时是 no-op）。语义见 [Service 指南 · Mail 全服邮件](../../docs/framework/guide/09-services.md#1b-mail-全服邮件)。
+托管框架服务的协作者骨架（`services/<服务>/collaborators.go`；v1.47.0 之前生成的工程在 `internal/service/<服务>/`）只生成一次、缺省拒绝。mail 的 `Broadcast()` 缺省 `nil`（拒绝 `AudienceBroadcast`）；注释给出内置的“存一份 + 拉取合并”接法：返回 `mail.NewLazyBroadcast(mail.LazyBroadcastConfig{})`（owner Mod 给它 `<mail.key_prefix>:bcast:` 下的 Redis 账本），登录端点调用一次 `Mail.PullBroadcasts(ctx, playerID, mail.BroadcastProfile{Scopes: …, RegisteredAtUnix: Role.CreatedAtUnix})`，公会变化时再调一次；业务条件写在 `LazyBroadcastConfig.Eligible`，撤回用 `Mail.RevokeBroadcast`。game-demo 的 `enter_game` 已经这样调用（没启用时是 no-op）。语义见 [Service 指南 · Mail 全服邮件](../../docs/framework/guide/09-services.md#1b-mail发全服邮件)。
 
 `-check` 用于 CI：先跑全部拒绝规则，再生成并逐字节比对磁盘上的文件，任何差异非零退出，并区分"缺失"（没人跑过生成器）与"不一致"（文件被改过或由另一版本生成器产出）。它不写文件。
 

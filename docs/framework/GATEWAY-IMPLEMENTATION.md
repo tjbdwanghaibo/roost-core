@@ -1,8 +1,16 @@
 # 独立 Gate：实现契约
 
-当前接入、限制与验证入口见 [Gate 手册](GATEWAY.md)。本文保留绑定、通道、发送、资源与停机的实现边界；已完成的评审与实施分期见[历史记录](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/framework/GATEWAY-IMPLEMENTATION.md)。性能与跨机能力只按对应实测范围认定。
+独立 Gate 把客户端的 TCP 连接放在单独的进程里，经 Core NATS 把请求定向送到固定的 Game。这篇讲它内部怎么做：绑定、内部通道、出站、广播、资源上限和停机各自守什么规则。要改 `infra/network/gateway`、`wiring/gate`，调资源上限，或者给 NATS 配 ACL 时读它。
 
-## 2. 正式链路与目录
+只想把工程接成独立 Gate 部署，读 [Gate 手册](GATEWAY.md)就够了。最短的接法是：
+
+- Gate 进程声明 `wiring/gate.NewGateMod(options)`。
+- Game 进程声明生成的 `player/tcp.NewIngressMod(options)`，并关闭本地 player TCP。
+- `options` 从 `gate.DefaultOptions()` 开始，两端都启用 App singleton，接同一个应用命名空间下的 NATS。
+
+## 1. 链路与代码位置
+
+### 1.1 一个请求走过的路
 
 ```text
 客户端 RS v2
@@ -15,204 +23,509 @@
   → Game 每绑定有序出站 → Gate 每连接有序出站 → 客户端
 ```
 
-Gate 不注册游戏 controller，不持 Entity，不运行业务 Nest。Game 接入适配器实现现有 `gateway.Session`，因此 ProtocolRegistry 可以继续使用当前分发接口。所有业务仍进入本地正式 Sender；不能让 Gate、NATS callback 或接入工作协程直接拿 Entity local 锁。
+Gate 不注册游戏 controller，不持有 Entity，不运行业务 Nest。Game 一侧的接入适配器实现现有的 `gateway.Session`，所以 ProtocolRegistry 照常用原来的分发接口。
 
-Nest 三池保持现有契约：short / long 业务池执行 handler；io 池只做允许的前置 I/O、Remote 获取/释放与等待。转发等待不能占用业务池。Gate 的网络执行器属于接入基建，不是另一种 Nest 池。
+所有业务都进入本地的正式 Sender。Gate、NATS callback 和接入工作协程都不能直接拿 Entity local 锁。
 
-| 位置 | 拟定改动 | 边界 |
+Nest 三个池的分工不变：short 和 long 池执行 handler，io 池只做允许的前置 I/O、Remote 获取和释放，以及等待。转发等待不能占业务池。Gate 的网络执行器属于接入基础设施，不是 Nest 的第四种池。
+
+### 1.2 代码位置
+
+| 位置 | 内容 | 边界 |
 | --- | --- | --- |
-| `infra/network/gateway/` | 按 TCP、session、binding、packet、ingress、outbound、NATS adapter 分文件，放运行逻辑和内部信封 | 同一个基础设施包；包含绑定、续期、收发、广播和排空；不依赖业务生成物、Nest、Entity、Wiring |
-| `wiring/gate/` | Gate Mod、Game ingress Mod、Account/发现/App/dispatch/Sync/Lockstep 接线 | 便捷接入两端；配置、依赖注入与生命周期委托；不持运行队列、不实现收发/续期循环 |
-| `infra/network/nats/`、其 `driver/`、`wiring/nats/` | 增加最小可选能力：带 context 的原始请求、实际载荷上限及接收缓冲限制 | driver/runtime 实现能力，Wiring 负责接上现有连接及启停；不建立第二套总线或持久消息系统 |
-| `infra/network/bus/`、`infra/network/servicerpc/`、RPC 生成接线 | MessagePack Codec、默认装配、请求/响应信封及真实 RPC 验收 | 普通结构体直接编解码；RPC 路由、业务错误与持久传输契约继续保持 |
-| `codegen/internal/roost/` | 服务目录、配置声明、Gate/Game 装配和 TCP 生成接线 | 生成器保留业务注册、编码器和配置映射，通用 TCP 只保留一份运行实现 |
-| `framework/sync/` | 接线既有 Transport、SessionLifecycle、错误回调及帧大小上限 | 原帧、profile、AOI、on_change 和 Lockstep 恢复协议继续复用 |
+| `infra/network/gateway/` | 按 TCP、session、binding、packet、ingress、outbound、NATS adapter 分文件，放运行逻辑和内部信封 | 同一个基础设施包，包含绑定、续期、收发、广播和排空；不依赖业务生成物、Nest、Entity、Wiring |
+| `wiring/gate/` | Gate Mod、Game ingress Mod，以及 Account、发现、App、dispatch、Sync、Lockstep 的接线 | 让两端方便接入；只做配置、依赖注入和生命周期委托，不持运行队列，不实现收发和续期循环 |
+| `infra/network/nats/`、其 `driver/`、`wiring/nats/` | 最小的可选能力：带 context 的原始请求、实际载荷上限、接收缓冲上限 | driver 和 runtime 实现能力，Wiring 接上现有连接并管启停；不另建总线或持久消息系统 |
+| `infra/network/bus/`、`infra/network/servicerpc/`、RPC 生成接线 | MessagePack Codec、默认装配、请求和响应信封 | 普通结构体直接编解码；RPC 路由、业务错误和持久传输的契约不变 |
+| `codegen/internal/roost/` | 服务目录、配置声明、Gate 和 Game 装配、TCP 生成接线 | 生成器保留业务注册、编码器和配置映射；通用 TCP 只有一份运行实现 |
+| `framework/sync/` | 接上既有的 Transport、SessionLifecycle、错误回调和帧大小上限 | 原帧、profile、AOI、on_change 和 Lockstep 恢复协议照常复用 |
 
-表中为当前源码位置，目录分类已实施。已有 gateway 搬迁与新 Gate 均纳入本轮，先验收目录/领域/Wiring 重构，再实施 Gate 新行为；目录完成不代替本文 P1～P5 的 Gate 验收。
+`wiring/gate` 的作用是方便接入：业务声明 Mod 和 option，App 负责初始化和关闭，运行状态归模块自己。Gate runtime 用到的认证、发现、incarnation 核对和业务分发都显式注入，不为了拿 Registry 能力反向 import `framework/app` 或 `wiring`。
 
-Wiring 延续 Wiring 的便捷接入初衷，业务声明 Mod/option 后由 App 接好初始化与关闭；模块自己拥有运行状态。Gate runtime 的认证、发现、incarnation 核对和业务分发依赖显式注入，不能为了取得 Registry 能力反向 import framework/app 或 wiring。此轮不另建 service/gate 领域包；连接会话仍归 gateway，service/session 管理的是副本/试炼等运行记录。
+连接会话归 `gateway`。`service/session` 管的是副本、试炼这类运行记录，和连接无关。
 
-先完成 TCP 提取，保留嵌入 Game 与独立 Gate 两种正式部署方式；它们共用同一 TCP 核心，分别接本地 dispatcher 和远端 forwarder。这是部署选择，不是旧实现兼容分支。最终采用启动 option：嵌入 Game 声明原 player TCP Mod；独立 Gate 声明 `wiring/gate.NewGateMod`，Game 声明生成的 `player/tcp.NewIngressMod` 并禁用本地 TCP。两种正式部署复用同一 TCP 核心，生成接线拒绝重复 capability 和启用嵌入监听的冲突组合。
+### 1.3 两种部署
 
-通用 TCP 的 dispatcher 输入和输出均使用原始 payload、MsgID、Seq、PayloadKind。业务 PB 编码和 Response 类型保留在生成接线中；Response 通过 TCPReply 显式交付已编码字节；不能为了提取 TCP，把生成的 ProtocolRegistry 反向引用进 gateway。
+嵌入 Game 和独立 Gate 是两种正式部署，共用同一个 TCP 核心。嵌入时 TCP 接本地 dispatcher，独立时接远端 forwarder。
 
-## 3. 绑定：拥有者、身份和生命周期
+| 部署 | Gate 进程 | Game 进程 |
+| --- | --- | --- |
+| 嵌入 Game | 无 | 声明原来的 player TCP Mod |
+| 独立 Gate | 声明 `wiring/gate.NewGateMod` | 声明生成的 `player/tcp.NewIngressMod`，禁用本地 TCP |
 
-### 3.1 认证和定向路由
+生成接线会拒绝重复提供同一 capability，也拒绝“独立 Gate 同时开着嵌入监听”的组合。
 
-Gate 用真实 Account.ValidateSession 或应用鉴权器得到 PlayerID、SessionID、固定 ServerID；在装配边界转成显式可信 Route，避免每包重新解释 Claims。原始票据只用于绑定认证，不进入日志、指标或后续数据包。
+通用 TCP 的 dispatcher 输入和输出都是原始 payload、MsgID、Seq、PayloadKind。业务 PB 的编码和 Response 类型留在生成接线里，Response 通过 TCPReply 交付已编码的字节。生成的 ProtocolRegistry 不会被反向引用进 `gateway`。
 
-发现仅查找指定 Game ServerID 的可用实例，绝不轮询选择其他区服。生产两端启用现有 App singleton；Bind 校验当前持锁进程身份和 ingress readiness。现有 SingletonLiveness 只有 sid 活性，不能把它当成远端 Token 校验；实施时补最小的 incarnation 匹配能力，由 App 继续拥有锁存储。发现只携带地址/代次候选，不授予实体写权。
+## 2. 绑定
 
-Game 在 Bind 阶段校验真实票据及固定 ServerID，并确认自身已具备安全业务准入条件。普通业务包只引用已确认的绑定身份，不再每包访问 Account。App 失锁沿现有 fail-stop 规则停止准入；Gate 不把请求自动切换到另一个 Game。
+### 2.1 认证和定向路由
 
-### 3.2 身份与状态
+Gate 用真实的 `Account.ValidateSession` 或应用自己的鉴权器，得到 PlayerID、SessionID 和固定的 ServerID。装配边界把它们转成显式的可信 Route，之后每个包不再重新解释 Claims。
 
-绑定身份包含：`PlayerID`、`SessionID`、`GateID`、`GateIncarnation`、`ConnectionNonce`、`GameID`、`GameIncarnation`、`BindID`。字符串/令牌长度必须有限制。ConnectionNonce 在 Gate 接受连接时随机生成；BindID 由目标 Game 在确认绑定时随机生成。外部 Seq 只关联该连接的请求响应，不用于业务去重。
+原始票据只用于绑定时的认证，不进日志、指标，也不随后续数据包发送。
 
-Gate 持有 socket 和本地连接表；Game 持有绑定表与已认证 principal；Game BindID 是两端连接关系的权威标识。Sync 的数值 SessionID 在 Game 按绑定分配，旧生命周期退出前不得复用。保留不同 SessionID 属于同一玩家的能力，不引入全局单点登录。
+发现只查指定 Game ServerID 的可用实例，不会轮询选别的区服。发现结果只是地址和代次的候选，不授予实体写权。
+
+生产环境两端都启用 App singleton。Bind 时用 `app.SingletonIdentityChecker` 核对对端当前持锁进程的身份（incarnation），并检查 ingress 是否 ready。`SingletonLiveness` 只能说明某个 sid 活着，不能拿来核对远端 incarnation。锁存储仍归 App。
+
+Game 在 Bind 阶段自己校验真实票据和固定 ServerID，并确认自己已经可以安全接纳业务。之后普通业务包只引用已确认的绑定身份，不再每包访问 Account。
+
+App 失锁时按现有 fail-stop 规则停止接纳。Gate 不会把请求自动切到另一个 Game。
+
+### 2.2 绑定身份
+
+一条绑定的完整身份是 `gateway.Binding`。`Gate` 和 `Game` 都是 `ProcessIdentity{ServerID, Incarnation}`。
+
+| 字段 | 谁生成 | 限制 |
+| --- | --- | --- |
+| `PlayerID` | 鉴权结果 | 非 0 |
+| `SessionID` | 鉴权结果 | 非空，最长 128 |
+| `Gate` | Gate 进程的 SID 和 incarnation | ServerID 大于 0，Incarnation 16～128 |
+| `ConnectionNonce` | Gate 接受连接时随机生成 | 32 |
+| `Game` | 目标 Game 的 SID 和 incarnation | ServerID 大于 0，Incarnation 16～128 |
+| `BindID` | 目标 Game 确认绑定时随机生成 | 32 |
+
+Bind 携带的票据最长 8192 字节。外部 Seq 只用来把请求和响应对上，不用于业务去重。
+
+Gate 持有 socket 和本地连接表。Game 持有绑定表和已认证的 principal。两端连接关系以 Game 的 BindID 为准。
+
+Sync 的数值 SessionID 由 Game 按绑定分配，旧生命周期退出之前不会复用。同一玩家可以同时有多个不同 SessionID 的连接，框架不做全局单点登录。
+
+### 2.3 状态和替换规则
 
 ```text
 Gate：accepted → authenticating → binding → active → draining → closed
 Game：binding → active → closing → closed
 ```
 
-同一 ConnectionNonce 的 Bind 重试只能返回同一结果；Unbind 后不能用迟到 Bind 复活。终态记录按控制请求有效期、续期窗口和时钟余量保留并有总量上限；过期请求直接拒绝，不为防重放无限保存历史。相同 SessionID 的替换只能在 Game 原子更新绑定时完成，并在外部放行业务前结束；旧 Unbind/Kick/发送错误只关闭自己持有的 BindID。同一 Gate 实例内谁替换谁按 Bind 携带的连接接受序号定（更晚接受者胜出，迟到的旧 Bind 被拒）；跨 Gate 实例按 Bind 携带的客户端连接代号定（`ControlRequest.Generation`，来自认证帧的代号信封），只在两边都带代号、且迟到的 Bind 到达 Game 早于已有绑定被确认时拒绝代号更小的一方，其余情形后完成者胜出，见 [GATEWAY §3](GATEWAY.md#3-绑定与请求结果)。为此绑定记录保存 Bind 到达 Game 的时刻（`receiveControl` 收下请求时，不含控制队列等待）与确认时刻；同一 ConnectionNonce 的重复 Bind 必须带同一个接受序号与连接代号。
+- 同一 ConnectionNonce 的 Bind 重试只返回同一个结果。Unbind 之后，迟到的 Bind 不能把绑定复活。
+- 终态记录（tombstone）的保留时间覆盖控制请求有效期、续期窗口和时钟余量，总数有上限。过期请求直接拒绝，不为防重放无限保存历史。
+- 同一 SessionID 的替换只在 Game 原子更新绑定时发生，并在对外放行业务之前完成。旧的 Unbind、Kick 和发送错误只关闭自己持有的 BindID。
 
-先 Bind 成功，再发外部鉴权 ACK。初始绑定可以存在，但 Sync session 保持 held；Gate 的 ACK 写出并准备接收业务后发送 Activate，才允许 Game 主动推送。Activate 与 ACK 丢失、重复、超时都需幂等；未激活绑定到期清理。需要 EnterGame 才建立订阅的业务继续走原正式 handler，不在 Bind 里偷偷执行登录业务。
+同一 SessionID 的新旧连接按下面的规则定谁胜出：
 
-### 3.3 续期和断线
-
-Bind/Renew/Unbind/Close 都完整匹配代次。Gate 与 Game 用有限租期续期，控制消息有独立小额容量，不能被大量业务包挤掉。租期参数在 P1 配置规格中固定，并通过暂停/断网测试验证；本方案不把任意 TTL 当成已测故障恢复时间。
-
-断线通知用于加快释放；Game 定时核对绑定租期及进程身份，补偿通知丢失。会话退订通过正式 Sync lifecycle 与必要 Nest 调度完成，不能在通知协程修改 Entity。租期失效阻止新的业务准入，不撤销此前已经接纳的事务。新进程/新连接重新认证、Bind 并建立新 Sync epoch；Lockstep 通过现有追帧入口恢复。静态 Player 的搬机仍以落库数据为准。
-
-## 4. 内部通道、预算与执行结果
-
-### 4.1 传输选择
-
-首期采用 **Core NATS 的非持久 request/reply**。复用当前 NATS Assembly；Gate 通道固定单次传输尝试，不受普通 servicerpc 的 JetStream 配置切换影响。客户端写请求不经 JetStream 自动重投，不用共享 service queue 随机选 Game。
-
-维护者已确认首期使用 NATS；性能验证包含实际请求/响应、Sync、Lockstep 和广播，不以空载 Publish 吞吐替代端到端结果。
-
-数据通道增加一份显式版本的 MessagePack 二进制信封，原业务字节放在 `[]byte` 字段；不经 JSON/Base64 双层编码。只接受当前内部版本，未知版本在业务前拒绝，不新增旧格式解码分支。
-
-维护者已选择 MessagePack，并要求内部 Bus RPC 使用相同编码。首期使用 `vmihailenco/msgpack/v5` 对普通 Go 结构体直接编解码，无需 proto 文件、生成方法或必填 tag。默认采用结构体 map 形式，使用导出字段名；现有 JSON tag 不作为 MessagePack 的隐式重命名规则。字段改名属于内部协议变化，配套更新两端和版本。数组模式虽然可省去字段名，但将声明顺序变成协议，本轮不默认启用。
-
-统一的 Codec 负责紧凑整数策略、字节所有权和解码边界，不能让不同调用方各自设置 Encoder 参数。Encoder/Decoder 不在多个 goroutine 间共享可变状态；复用时在 Reset 后重新应用一致策略。反射编解码不代表每次都需要完整扫描字段，但也不能据此宣称性能必然超过 CBOR/Protobuf；以实际类型的 ns/op、B/op、allocs/op 和编码字节数确认。
-
-Bus 的请求体、NatsMsg 外层信封、成功响应体和成功/失败信封全部经过同一个 MessagePack Codec，`[]byte` 使用二进制值，去掉 Base64 开销；servicerpc 和生成 Server/ClientMod 使用相同默认装配。先保留有意义的体/信封分层，不能为减少一次 Marshal 弱化业务错误和传输错误隔离。Bus 共用 Codec，因此调整默认值还会影响普通异步 Bus 消息，验证必须覆盖该路径，不能只改 Gate 或 RPC 客户端。
-
-现有 JetStream RPC 也使用 Bus Codec，需配套验证；改变编码不改变其重投、inbox、TTL 和准入规则。NATS/JetStream 自身定义的 JSON 控制消息仍按官方格式解析，例如 PubAck 识别，不是要删除的旧业务 JSON 兼容路径。Sync/Lockstep 及客户端 PB 格式保持原样，只改变内部信封。
-
-这是一项内部线格式升级：请求和响应都必须有可校验的新格式/版本，两端、生成物与消费工程配套更新。按维护规则先排空需要保留的旧进程/旧持久队列数据，不新增 JSON/MessagePack 双读和自动猜测格式，不自行清空共享 stream 或业务数据。验收覆盖 int64 ID、枚举、nil/empty、嵌套类型、map、原始字节、时间和自定义编解码类型，避免把 JSON 行为直接当成 MessagePack 行为。
-
-接收 callback 只检查总大小、合法来源和信封基本字段，再做有界准入；不能在 NATS callback 等 Nest。Game 每绑定最多一个业务请求在执行，绑定之间可以并行；并发数及总绑定数均有硬上限。等待任务只有取得条目、字节和在途额度后才能启动，完成后归还；不能按唯一 `Forward` 方法名把全部玩家塞进一个顺序 worker。
-
-生产通道的前提是内网可达加连接级账号（维护者 2026-11-05：NATS 只供内部服务，信任边界是内网与 Gate 的客户端鉴权，见 [GATEWAY §2](GATEWAY.md#2-正式接入方式)）；客户端永远不直接连 NATS。subject 包含目标 sid/incarnation 与来源 Gate 或 Game 的命名空间，接收方校验 subject 与信封一致，回信主题限制在约定 inbox 前缀，禁止请求者指定任意业务发布主题——这些在不开 ACL 时防的是误投。需要防内网进程冒充时，可选地按服务身份配置 subject 权限、限制其可发布的来源前缀：NATS 当前 Msg 不暴露已认证发布者身份，只有这样才能把 payload 里的 GateID 当成已鉴权；下面的 ACL 配置与伪造测试验证的就是这一可选加固。
-
-### 4.2 消息和结果
-
-| 消息 | 关键字段/返回 | 责任 |
+| 情形 | 判定依据 | 结果 |
 | --- | --- | --- |
-| Bind / Activate | 进程身份、ConnectionNonce、可信认证证明、目标 Game，Bind 另带连接接受序号与客户端连接代号（没带为 0）；返回 BindID | 确认路由与绑定，控制重复和激活窗口，同一 Gate 内按接受先后、跨 Gate 按连接代号定同一 SessionID 的新旧 |
+| 同一 Gate 实例 | Bind 携带的连接接受序号 `ControlRequest.Admission` | 接受得更晚的连接胜出，迟到的旧 Bind 被拒 |
+| 跨 Gate 实例 | Bind 携带的客户端连接代号 `ControlRequest.Generation`，来自认证帧里的代号信封 | 两边都带了代号，且迟到的 Bind 到达 Game 早于已有绑定被确认时，拒绝代号更小的一方 |
+| 跨 Gate 实例的其他情形 | 完成先后 | 后完成的胜出 |
+
+为了做这个判定，绑定记录保存两个时刻：Bind 到达 Game 的时刻（`receiveControl` 收下请求时，不含控制队列等待），以及确认时刻。同一 ConnectionNonce 的重复 Bind 必须带同一个接受序号和连接代号。连接代号的格式和客户端怎么生成，见 [Gate 手册](GATEWAY.md)的“绑定与请求结果”一节。
+
+### 2.4 激活顺序
+
+1. Bind 成功。
+2. Gate 写出外部鉴权 ACK。此时绑定已经存在，但 Sync session 保持 held。
+3. Gate 的 ACK 写出、准备好接收业务之后，发送 Activate。之后 Game 才可以主动推送。
+
+Activate 和 ACK 的丢失、重复、超时都按幂等处理。一直没激活的绑定到期清理。
+
+需要 EnterGame 才建立订阅的业务，照常走原来的正式 handler。Bind 里不会顺带执行登录业务。
+
+### 2.5 续期和断线
+
+Bind、Renew、Unbind、Close 都要求完整的代次匹配。Gate 和 Game 用有限租期续期。控制消息有自己的小额容量，不会被大量业务包挤掉。
+
+断线通知用来加快释放。通知可能丢，所以 Game 还会定时核对绑定租期和进程身份。
+
+会话退订通过正式的 Sync lifecycle 和必要的 Nest 调度完成，通知协程里不能改 Entity。
+
+租期失效会阻止新的业务进入，但不撤销之前已经接纳的事务。
+
+新进程或新连接要重新认证、Bind，并建立新的 Sync epoch。Lockstep 通过现有的追帧入口恢复。静态 Player 换机器时，以落库数据为准。
+
+## 3. 内部通道
+
+### 3.1 传输
+
+Gate 和 Game 之间用 **Core NATS 的非持久 request/reply**，复用当前的 NATS Assembly。
+
+- Gate 通道每次只尝试一次传输，不受普通 servicerpc 的 JetStream 配置影响。
+- 客户端的写请求不经 JetStream 自动重投。
+- 不用共享的 service queue 随机选 Game。
+
+### 3.2 MessagePack 编码
+
+数据通道的信封是带显式版本号的 MessagePack 二进制格式，原业务字节放在 `[]byte` 字段里，不经 JSON 和 Base64 双层编码。Game 和 Gate 只接受当前内部版本，未知版本在进入业务之前拒绝。
+
+编码库是 `vmihailenco/msgpack/v5`，对普通 Go 结构体直接编解码，不需要 proto 文件、生成方法或必填 tag。
+
+- 用结构体 map 形式，键是导出字段名。
+- 现有的 JSON tag 不会被当成 MessagePack 的字段重命名。
+- 字段改名就是内部协议变化，两端和版本号要一起改。
+- 不默认用数组模式。数组模式省掉字段名，但会把字段声明顺序变成协议。
+
+统一的 Codec（`bus.MessagePackCodec`）负责紧凑整数策略、字节所有权和解码边界，调用方不各自设置 Encoder 参数。Encoder 和 Decoder 不在多个 goroutine 之间共享可变状态，复用时 Reset 后重新应用同样的策略。编解码性能按实际类型的 ns/op、B/op、allocs/op 和编码字节数衡量。
+
+Bus 也用这个 Codec：
+
+- 请求体、NatsMsg 外层信封、成功响应体、成功和失败信封都经过它，`[]byte` 用二进制值，没有 Base64 开销。
+- servicerpc 和生成的 Server / ClientMod 用同一套默认装配。
+- 体和信封仍然分两层，业务错误和传输错误分开。
+- 现有 JetStream RPC 同样用这个 Codec。编码不改变它的重投、inbox、TTL 和准入规则。
+
+所以改 Codec 的默认值会影响普通的异步 Bus 消息和 JetStream RPC，测试要覆盖这些路径，不能只测 Gate 或 RPC 客户端。下面这些类型的 MessagePack 行为和 JSON 不一样，改内部结构体时要单独测：int64 ID、枚举、nil 和空值、嵌套类型、map、原始字节、时间、自定义编解码类型。
+
+NATS 和 JetStream 自己定义的 JSON 控制消息（例如 PubAck）仍按官方格式解析。Sync、Lockstep 和客户端 PB 的格式不变，变的只是内部信封。
+
+### 3.3 接收与并发准入
+
+接收 callback 只检查总大小、来源是否合法、信封的基本字段，然后做有界准入。NATS callback 里不等 Nest。
+
+- Game 上每条绑定同一时刻最多执行一个业务请求，不同绑定之间可以并行。
+- 并发数和总绑定数都有硬上限。
+- 等待中的任务要先拿到条目、字节和在途额度才能启动，完成后归还。
+- 不会因为只有一个 `Forward` 方法名，就把所有玩家塞进同一个顺序 worker。
+
+### 3.4 subject 与信任边界
+
+生产环境的前提是 NATS 只在内网可达，并开连接级账号。NATS 只供内部服务用，信任边界是内网加 Gate 的客户端鉴权。客户端永远不直连 NATS。
+
+内部 subject 的格式：
+
+| 用途 | 格式 |
+| --- | --- |
+| 通道 | `<namespace>.<目标角色>.<目标 SID>.<目标 incarnation>.from.<来源角色>.<来源 SID>.<来源 incarnation>.<通道>` |
+| 回信 inbox 前缀 | `<namespace>.reply.<角色>.<SID>.<incarnation>` |
+
+角色是 `gate`、`game` 或 `system`。Game 订阅 `control` 和 `forward` 通道，Gate 订阅 `outbound`、`close`，以及来自 `game` 和 `system` 的 `broadcast`。
+
+接收方会校验 subject 和信封内容一致，回信主题限定在约定的 inbox 前缀里，请求方不能指定任意业务发布主题。不开 ACL 时，这些检查防的是误投。
+
+要防内网进程冒充，可以按服务身份配置 NATS 的 [subject 授权规则](https://docs.nats.io/learn/security/authorization)，限制每个进程能发布的来源前缀和能订阅的 inbox。NATS 当前的 Msg 不暴露已认证的发布者身份，只有这样，payload 里的 GateID 才算经过鉴权。这是可选加固。
+
+`wiring/gate` 的 ACL 测试用的权限配置如下（namespace `access`，Gate SID 11，Game SID 22），`allow_responses` 只给有限的一次回信权限：
+
+```text
+authorization { users: [
+ {user: gate11, password: fixture, permissions: {
+ publish: ["access.game.*.*.from.gate.11.gate000000000001.control", "access.game.*.*.from.gate.11.gate000000000001.forward"]
+ subscribe: ["access.gate.11.gate000000000001.from.game.*.*.>", "access.reply.gate.11.gate000000000001.*"]
+ allow_responses: {max: 1, expires: 2s}
+ }},
+ {user: game22, password: fixture, permissions: {
+ publish: ["access.gate.*.*.from.game.22.game000000000001.>"]
+ subscribe: ["access.game.22.game000000000001.from.gate.*.*.>", "access.reply.game.22.game000000000001.*"]
+ allow_responses: {max: 1, expires: 2s}
+ }}
+]}
+```
+
+生产环境还要给现有的 Bus、账户 RPC 等声明它们实际需要的权限。这份测试配置不是完整的生产配置。
+
+### 3.5 消息
+
+| 消息 | 关键字段和返回 | 作用 |
+| --- | --- | --- |
+| Bind / Activate | 进程身份、ConnectionNonce、可信认证证明、目标 Game；Bind 另带连接接受序号和客户端连接代号（没带为 0）；返回 BindID | 确认路由和绑定，控制重复和激活窗口；同一 Gate 内按接受先后、跨 Gate 按连接代号定同一 SessionID 的新旧 |
 | Forward | 完整绑定、RequestID、MsgID、外部 Seq、PayloadKind、期限、剩余预算、原字节 | Game 校验后走现有 ProtocolRegistry 和 Sender |
-| Outbound | 完整绑定、每绑定 OutSeq、response/push 类别、MsgID/Seq、PayloadKind、原字节 | Game 统一出站，Gate 完整包入队并返回准入 ACK |
-| Broadcast | 来源进程/权限、BroadcastID、目标 Gate 代次、显式受众、MsgID、PB 字节和期限 | 每 Gate 一份广播，再按本地活动连接有界扇出；返回准入统计 |
+| Outbound | 完整绑定、每绑定 OutSeq、response 或 push 类别、MsgID/Seq、PayloadKind、原字节 | Game 统一出站，Gate 把完整包入队并返回准入 ACK |
+| Broadcast | 来源进程和权限、BroadcastID、目标 Gate 代次、显式受众、MsgID、PB 字节、期限 | 每个 Gate 收一份广播，再按本地活动连接有界扇出；返回准入统计 |
 | Renew / Unbind / Close | 完整绑定、控制请求期限、明确原因 | 幂等清理、到期恢复，不影响新绑定 |
 
-内部结果显式区分 `NotAdmitted`、`Completed`、`Unknown`。Completed 只能表示业务按自身持久策略完成且必要响应已进入发送链路，不承诺客户端收到或 Mongo 已投影。业务错误使用现有业务响应协议；不能把所有错误都伪装成 NotAdmitted。
+### 3.6 执行结果
 
-Forward 返回内部执行状态；客户端业务响应作为 Outbound 的 response 项进入同一条出站顺序，避免 RPC 响应与主动推送走不同通道而互相越序。无响应 Notify 只返回内部完成状态。外部 RS v2 暂不增加通用错误包：业务前失败/传输未知按现有关闭与重连行为处理；需要结果查询的写操作使用原业务幂等 ID 和查询接口。内部 Unknown 进入日志/指标，不能冒充客户端已识别这个状态。
+内部结果分三种：
 
-本通道不承诺所有业务 exactly-once，不为非幂等 handler 自动补持久去重。默认不重发未知 Forward；重复输入验证用具备真实持久幂等能力的业务检查实际写入次数。
+| 结果 | 含义 |
+| --- | --- |
+| `NotAdmitted` | Game 能证明请求没有进入 Nest |
+| `Completed` | 业务按自身的持久策略完成，必要的响应已经进入发送链路。不表示客户端已收到，也不表示 Mongo 已投影 |
+| `Unknown` | Nest 已接纳之后超时，或者回信丢了 |
 
-### 4.3 总预算
+业务错误走现有的业务响应协议，不会全部伪装成 `NotAdmitted`。
 
-Gate 在完成帧读取并准备业务准入时记录本地单调计时与总 deadline；Gate 排队、发现、传输、Game 排队和 Nest 等待均消耗同一预算。信封携带绝对期限与发送时剩余预算，Game 收到后立即设置缩短后的 context，检查期限后才能进入执行。
+Forward 只返回内部执行状态。给客户端的业务响应作为 Outbound 的 response 项，和主动推送走同一条出站顺序，所以 RPC 响应和推送不会互相越序。没有响应的 Notify 只返回内部完成状态。
 
-跨机不能共享 Go 的单调时钟。两端需要有界的时钟偏差配置/监控，Game 对绝对期限扣除保守余量，并与剩余预算、接入最大预算取最小值；后续出队还要扣除本地等待。P5 记录实际时钟偏差；超过允许范围拒绝新绑定/请求，不能仅传一个 remaining_ms 使网络停顿获得额外预算。socket 读半包的超时由 TCP 读期限单独约束。
+外部 RS v2 没有通用错误包。业务前失败或传输结果未知时，按现有的关闭和重连行为处理。需要查结果的写操作，用业务自己的幂等 ID 和查询接口。内部的 `Unknown` 只进日志和指标，客户端不认识这个状态。
 
-Game 能证明未进入 Nest 时才返回 NotAdmitted；Nest 已接纳后超时或回信丢失归入 Unknown，已接纳事务沿原契约提交/恢复。连接取消停止等待，不能证明远端未执行。绑定换代也不能撤销旧代已接纳的扣款操作。
+这个通道不保证所有业务 exactly-once，也不会给非幂等 handler 自动补持久去重。结果未知的 Forward 默认不重发。
 
-## 5. 统一发送与 Sync 保证
+### 3.7 总预算
 
-Game 每绑定使用一个有界有序出站口，所有 PB 响应/主动推送、Sync、Lockstep 进入这里。Game 分配 OutSeq 与队列准入同在一个临界区；Gate 只接受匹配 BindID 且顺序连续的包。重复 OutSeq 不重复写，缺口或超时关闭该绑定，不猜测可以跳过哪个包。不同生产者的入队先后是传输顺序；不额外承诺“业务响应永远早于该 handler 引起的 Sync”。
+Gate 读完一帧、准备做业务准入时，记录本地单调时间和总 deadline。Gate 排队、发现、传输、Game 排队、Nest 等待都消耗这同一份预算。
 
-Gate 每连接只有一个 writer，鉴权 ACK、心跳 ACK 和 Game 出站包共用它。Game 返回的 OutSeq 不作为 RS 外部序列：PB 响应保留请求 Seq，推送序列由 Gate writer 在写出顺序中分配。任何一包写出部分字节后失败都关闭 socket，不按字节截断 Sync entity 包继续发。
+信封里带绝对期限和发送时的剩余预算。Game 收到后立刻据此设置一个缩短的 context，检查期限之后才进入执行：
 
-复用 `nettransport.AsyncTransport` 的可靠队列、字节预算、最大年龄和失败回调。Wiring 通过显式队列接口注入现有实现并转换 SessionID；gateway 不反向 import Framework，适配器不另持队列或复制容量/生命周期状态机。Game 本地队列成功准入后，Sync 可以按现有规则推进帧状态；后台发送必须得到 Gate 有界队列准入 ACK。NATS Publish 返回 nil 只说明本地发布调用成功，不能直接作为 Sync Push 的可靠交付结论。
+- 跨机器不能共享 Go 的单调时钟。Game 对绝对期限先扣掉保守余量 `ClockSkew`，再和剩余预算、接入最大预算 `RequestTimeout` 取最小值。
+- 之后出队还要扣掉本地等待的时间。
+- 只传剩余预算的话，网络停顿的时间不会被扣掉，所以 Game 同时看绝对期限。这要求两端的时钟偏差有界，部署时要监控。
+- socket 读半包的超时由 TCP 读期限单独约束。
 
-Game→Gate ACK 丢失可能已入队：不自动重放写 socket 的包，关闭旧绑定并通过新 epoch 恢复。Gate 入队后 writer 失败、队列过龄、进程退出时通知 Game 关闭该 lifetime；通知失败由租期/核对兜底。旧失败回调不能关闭新 lifetime。Manager 的错误和 SessionLifecycle 接线必须实测，不只增加一个日志回调。
+预算用完时：
 
-队列满不能采用“丢一个 Sync delta、继续发送后续 delta”。可靠 PB、状态帧、Lockstep 帧均按完整包准入；拒绝/后续失败进入相应关闭、全量或追帧恢复。临时基础设施不可用可在未准入时用原 ErrRetryLater 保持 pending；一旦旧链路连续性未知，就必须终止该 lifetime。
+- Game 能证明请求没进 Nest，才返回 `NotAdmitted`。
+- Nest 已接纳之后超时或回信丢失，归为 `Unknown`。已接纳的事务按原契约提交或恢复。
+- 连接取消只停止等待，不能证明远端没执行。
+- 绑定换代也不撤销旧代已经接纳的扣款类操作。
 
-on_change 保持现有正式边界：setter 标脏 → handler 汇总变更 → Guard 内冻结 → 释放全部锁并满足提交水位 → 唤醒 Sync → 出站。20Hz 仍是兜底，不因增加 Gate 改为每个 setter 发包。任何 NATS/socket 写等待都在 Guard 和 Nest 业务 worker 外发生。
+## 4. 出站与 Sync
 
-### 5.1 面向客户端的广播
+### 4.1 Game 每绑定有序出站
 
-**广播属于首期交付范围。** Gate 提供发送能力；业务决定广播内容、权限和受众，不在 Gate 执行公告规则、维护游戏房间或计算 AOI。
+Game 给每条绑定一个有界、有序的出站口。所有 PB 响应、主动推送、Sync 和 Lockstep 都从这里出去。
 
-拟定业务入口为 `Broadcast(ctx, audience, messageID, value)`，生成接线负责把业务 PB 编码一次，再向目标 Gate 发送冻结字节。低层入口接收有大小限制的 immutable payload；这些均为拟定 API，不是当前已存在接口。
+- Game 分配 OutSeq 和队列准入在同一个临界区里完成。
+- Gate 只接受 BindID 匹配、序号连续的包。
+- 重复的 OutSeq 不重复写。出现缺口或超时就关闭这条绑定，不猜测哪个包可以跳过。
+- 不同生产者之间按入队先后传输。框架不保证“业务响应一定早于这个 handler 引起的 Sync”。
 
-| 受众 | 首期语义 | 路由 |
+### 4.2 Gate 每连接一个 writer
+
+Gate 每个连接只有一个 writer，鉴权 ACK、心跳 ACK 和 Game 送来的出站包都由它写。
+
+Game 的 OutSeq 不是 RS 外部序号。PB 响应沿用请求的 Seq，推送序号由 Gate writer 按写出顺序分配。
+
+任何一个包写出部分字节后失败，都会关闭 socket，不会把 Sync entity 包按字节截断后接着发。
+
+### 4.3 复用 AsyncTransport
+
+出站队列复用 `nettransport.AsyncTransport` 的可靠队列、字节预算、最大年龄和失败回调。`wiring/gate.AsyncQueueFactory` 通过 `gateway.ReliableQueue` 接口把现有实现注入进来，并转换 SessionID。`gateway` 不反向 import framework，适配器自己不另持队列，也不复制容量和生命周期状态机。
+
+Game 本地队列准入成功后，Sync 可以按现有规则推进帧状态。后台发送必须拿到 Gate 有界队列的准入 ACK。NATS Publish 返回 nil 只说明本地发布调用成功，不能当成 Sync Push 已可靠送达。
+
+### 4.4 发送失败
+
+- Game→Gate 的 ACK 丢了，包可能已经入队。框架不会自动重写这些包，而是关闭旧绑定，通过新 epoch 恢复。
+- Gate 入队后 writer 失败、队列里的包过龄、进程退出时，通知 Game 关闭这个 lifetime。通知没送到，由租期和定时核对兜底。
+- 旧的失败回调不能关闭新的 lifetime。
+
+队列满时，不会丢掉一个 Sync delta 再接着发后面的 delta。可靠 PB、状态帧、Lockstep 帧都按完整包准入。被拒或之后发送失败，走对应的关闭、全量或追帧恢复。
+
+基础设施暂时不可用、包还没准入时，可以用原来的 `ErrRetryLater` 保持 pending。一旦旧链路的连续性未知，就必须终止这个 lifetime。
+
+### 4.5 on_change
+
+on_change 的流程不变：setter 标脏 → handler 汇总变更 → Guard 内冻结 → 释放全部锁并满足提交水位 → 唤醒 Sync → 出站。
+
+20Hz 仍是兜底，不会因为有了 Gate 就改成每个 setter 发一次包。所有 NATS 和 socket 写等待都发生在 Guard 和 Nest 业务 worker 之外。
+
+## 5. 广播
+
+Gate 提供面向客户端的广播能力。广播什么、谁有权发、发给谁，由业务决定。Gate 不执行公告规则，不维护游戏房间，不计算 AOI。
+
+### 5.1 发送入口
+
+底层入口是 `gateway.BroadcastSender.Send(ctx, id, audience, messageID, payload)`：
+
+- `BroadcastSender` 要填 `Config`、`Identity`、`Role`（`game` 或 `system`）、`Client`，以及返回目标 Gate 列表的 `Gates`。
+- `id` 是 BroadcastID，用 `gateway.NewBroadcastID()` 生成。
+- `payload` 是编码好的 PB 字节，大小受 `MaxPayloadBytes` 限制。
+
+业务把 PB 只编码一次，各 Gate 收到的是同一份冻结字节，不会为每个客户端重新编码。框架目前没有生成按 PB 值广播的 `Broadcast(ctx, audience, messageID, value)` 入口。
+
+### 5.2 受众
+
+| 受众 | 语义 | 路由 |
 | --- | --- | --- |
-| AllOnline | 当前应用/部署命名空间内全部已激活连接 | 发送到本次发现的全部就绪 Gate |
-| GameOnline(ServerID) | 固定区服的已激活连接，可分布在多个 Gate | 首期向就绪 Gate 扇出，各 Gate 按可信绑定 ServerID 筛选 |
-| Players(PlayerIDs) | 指定玩家的全部已激活会话 | 去重玩家列表、限制目标数并分批；首期由各 Gate 查本地连接表 |
+| AllOnline | 当前应用或部署命名空间内全部已激活连接 | 发给这次发现到的全部就绪 Gate |
+| GameOnline(ServerID) | 固定区服的已激活连接，可能分布在多个 Gate | 向就绪 Gate 扇出，各 Gate 按可信绑定的 ServerID 筛选 |
+| Players(PlayerIDs) | 指定玩家的全部已激活会话 | 玩家列表去重、限制目标数（`MaxBroadcastPlayers`）并分批；各 Gate 查本地连接表 |
 
-首期不建设全局在线目录；Players 按全部 Gate 查找允许多花少量控制投递，避免为广播引入每消息中央查询。房间/队伍/公会广播由业务提供明确玩家集合；Game 可按已持有的绑定位置合并到 Gate。需要严格绑定代次或会话范围的调用使用显式 binding 目标，不用 PlayerID 列表猜测旧连接。
+框架没有全局在线目录。Players 会发给全部 Gate 查找，多花一点控制投递，换来广播不需要每条消息查一次中央目录。
 
-每个 Gate 接收一次编码后的广播，快照本地匹配的 active binding，然后按有界批次准入各连接的统一发送队列。快照后新连接不补发本次广播；快照中的旧 binding 关闭/替换时跳过，不能把其投递转到新连接。不同 Gate 的受众快照时刻可能不同；发现后新加入的 Gate 不在这次目标集合内，不承诺集群原子在线快照。
+房间、队伍、公会广播由业务给出明确的玩家集合，Game 可以按已持有的绑定位置合并到各 Gate。需要严格限定绑定代次或会话范围时，用显式的 binding 目标，不用 PlayerID 列表去猜旧连接。
 
-发送到具名 GateID/incarnation 的 NATS subject，逐 Gate 收取准入结果；不能用 queue group 将广播只分配给一个 Gate。发送侧并发 Gate 数、待发广播数/字节、Gate 扇出任务数、快照目标数及去重记录都有硬上限。一个慢连接失败不阻塞或撤销其他连接已经成功的准入；拒绝时报告失败数，持续写阻塞按统一策略关闭该绑定。不为每个目标创建无界 goroutine，也不对每个客户端重新编码 PB。
+### 5.3 每个 Gate 怎样投递
 
-Gate 返回每次本地快照的 `matched/accepted/refused/stale` 计数；发送侧还记录目标 Gate 的 `acknowledged/rejected/unknown`。已准入不等于 socket 已写出，更不等于客户端已处理；部分成功必须显式返回，响应丢失不能把未知当成零投递。只统计 confirmed Gate 的计数，不能把所有 Gate 汇总成精确的全局在线玩家数；同玩家多会话按连接计数。
+每个 Gate 只收一次编码好的广播，对本地匹配的 active binding 做快照，然后分批、有界地放进各连接的统一发送队列。
 
-BroadcastID 由来源进程代次和唯一请求身份组成，同 ID 的重试内容/受众必须一致。Gate 在有界有效期内保存首次准入结果，重复请求返回原结果，不再次投递成功或失败目标；换 ID 表示新的广播。请求过期直接拒绝，去重容量满时先拒绝新任务，不能淘汰仍有效的记录来冒充幂等。Gate 重启不持久保存这些记录，因而不承诺跨重启 exactly-once，也不自动重试未知广播。
+- 快照之后的新连接收不到这次广播。
+- 快照里的旧 binding 关闭或被替换时跳过，不会转投到新连接。
+- 不同 Gate 做快照的时刻可能不同。发现之后才加入的 Gate 不在这次目标里。框架不提供集群级的原子在线快照。
 
-来源权限与受众一起检查：Game 默认只允许广播自己的绑定区服/玩家；跨区服 AllOnline 由明确授权的系统服务发起，并限制在当前应用命名空间。客户端不能通过普通 Forward 调用内部 Broadcast，也不能靠填写 ServerID 获得其他区服的广播权限。
+广播发到具名的 GateID/incarnation subject，逐个 Gate 收准入结果，不用 queue group，否则广播只会落到一个 Gate。
 
-通用 Broadcast 首期只接受 **PB push**，与其他输出共用 socket writer。它在 Gate 准入时确定与其他包的先后，不参与 Game 的 OutSeq 计数，也不承诺不同广播来源之间的全局顺序；有业务顺序要求的消息由 Game 通过原每绑定有序出站口提交。
+发送侧的并发 Gate 数、待发广播数和字节、Gate 扇出任务数、快照目标数、去重记录数都有硬上限。一个慢连接失败不会阻塞或撤销其他连接已经成功的准入。被拒时报告失败数，持续写阻塞按统一策略关闭那条绑定。框架不会为每个目标起无界的 goroutine。
 
-Sync 的 profile/AOI/基线和每绑定 epoch 不同，不能把同一份 delta 广播给任意客户端。Lockstep 的房间帧可复用同一份 C7 payload，并按房间当前 binding 合并 Gate 批次投递，但必须保留每接收者的绑定身份、连续 OutSeq、准入反馈和追帧责任。该优化属于 P3 的 Lockstep 出站接线，不走通用 PB Broadcast；Gate 无须持有 Match 成员真相。
+### 5.4 结果统计
 
-### 5.2 Lockstep 的具体接入位置
+每个 Gate 对自己这次快照返回 `Matched`、`Accepted`、`Refused`、`Stale` 计数（`BroadcastResponse`）。发送侧按目标 Gate 记录结果 `Completed`、`NotAdmitted`、`Unknown`，即确认、拒绝、未知（`BroadcastResult.Gates`）。
 
-Lockstep 与 PB/Entity Sync 共用 Gate、Core NATS 和 MessagePack 信封，不另建 Lockstep Gate 服务。仍需在 P3 单独完成协议入口、会话映射、发送和恢复适配，不能仅因通用 Forward/Outbound 跑通就声明 Lockstep 已接通。
+- 已准入只表示进了发送队列，不等于 socket 已写出，更不等于客户端已处理。
+- 部分成功会显式返回。回信丢失的 Gate 记为 `Unknown`，不能当成零投递。
+- 只统计已确认的 Gate。计数按连接算，同一玩家多个会话分别计数，所以加起来不是精确的全局在线玩家数。
 
-| 当前位置 | 当前责任 | 独立 Gate 的接线 |
+### 5.5 BroadcastID 去重
+
+BroadcastID 由来源进程代次和唯一请求身份组成。用同一个 ID 重试时，内容和受众必须一致，否则被拒。
+
+Gate 在有效期（`BroadcastTTL`）内保存首次准入结果。重复请求返回原结果，不会再次投递，无论原来成功还是失败。换 ID 就是一次新的广播。
+
+请求过期直接拒绝。去重记录满时先拒绝新任务，不会淘汰仍有效的记录来假装幂等。
+
+### 5.6 权限
+
+来源权限和受众一起检查：
+
+- Game 默认只能广播自己的绑定区服或玩家。
+- 跨区服的 AllOnline 由明确授权的系统服务（`system` 角色）发起，并限制在当前应用命名空间内。
+- 客户端不能通过普通 Forward 调用内部 Broadcast，也不能靠填 ServerID 拿到别的区服的广播权限。
+
+### 5.7 与其他输出的顺序
+
+通用 Broadcast 只接受 **PB push**，和其他输出共用 socket writer。它在 Gate 准入时确定和其他包的先后，不参与 Game 的 OutSeq 计数，不同广播来源之间也没有全局顺序。业务上有顺序要求的消息，由 Game 通过每绑定的有序出站口提交。
+
+Sync 的 profile、AOI、基线和每绑定 epoch 各不相同，同一份 delta 不能广播给任意客户端。
+
+Lockstep 的房间帧可以复用同一份 C7 payload，按房间当前的 binding 合并成 Gate 批次投递。但每个接收者的绑定身份、连续 OutSeq、准入反馈和追帧责任都要保留。这属于 Lockstep 的出站接线，不走通用 PB Broadcast，Gate 也不需要持有 Match 成员的真相。
+
+## 6. Lockstep 接入
+
+Lockstep 和 PB、Entity Sync 共用 Gate、Core NATS 和 MessagePack 信封，没有单独的 Lockstep Gate 服务。协议入口、会话映射、发送和恢复各自有接线，通用 Forward / Outbound 能通不等于 Lockstep 接通了。
+
+| 当前位置 | 原有职责 | 独立 Gate 的接线 |
 | --- | --- | --- |
-| [command.go](../../framework/sync/lockstep/command.go) | 原始 Command 编解码；HandleCommand 根据认证 session 处理 Input/Hash/Catchup | Gate 原样转发 flags=4 的字节；Game 校验 PayloadKind 后解码，完整 BindID 映射到当前数值 session，再进入 Match 的串行入口 |
-| [match.go](../../framework/sync/lockstep/match.go) | 席位/旁观者绑定、输入收集、C7 广播、历史追帧 | Match 和成员真相保留在 Game；连接换代通过 Attach/旁观者入口更新，追帧复用当前 History/Catchup |
-| [tcp.go](../../framework/sync/lockstep/tcp.go) | TCPSender 把实时通道接到 PushLockstepSession（只准入）、可靠通道接到 PushLockstepSessionWritten（嵌入 TCP 入队并等写出，追帧随链路放慢） | 独立 Gate 用 [wiring/gate.Transport](../../wiring/gate/transport.go)：两条通道都经 Game 的有序 Gate 出站，只做本地准入，追帧没有链路背压（Gate 没有写出回执，见 KNOWN-LIMITS“Lockstep 追帧链路背压（独立 Gate）”）；resolver/包大小/禁止业务 worker 阻塞契约相同 |
-| [生成 TCP](../../codegen/internal/roost/render_player_tcp.go)、[ProtocolRegistry](../../codegen/internal/roost/render_access.go) | flags=4 上行和 flags=5 推送；显式注册 Lockstep Notify | Gate 保留 RS 头与类型校验；Game 保留路由注册；Gate writer 写出原始 C7/追帧字节 |
+| [command.go](../../framework/sync/lockstep/command.go) | 原始 Command 编解码；HandleCommand 按认证 session 处理 Input / Hash / Catchup | Gate 原样转发 flags=4 的字节；Game 校验 PayloadKind 后解码，把完整 BindID 映射到当前数值 session，再进入 Match 的串行入口 |
+| [match.go](../../framework/sync/lockstep/match.go) | 席位和旁观者绑定、输入收集、C7 广播、历史追帧 | Match 和成员真相留在 Game；连接换代通过 Attach 或旁观者入口更新，追帧复用当前的 History / Catchup |
+| [tcp.go](../../framework/sync/lockstep/tcp.go) | TCPSender 把实时通道接到 PushLockstepSession（只准入），可靠通道接到 PushLockstepSessionWritten（嵌入 TCP 入队并等写出，追帧随链路放慢） | 独立 Gate 用 [wiring/gate.Transport](../../wiring/gate/transport.go)：两条通道都经 Game 的有序 Gate 出站，只做本地准入；resolver、包大小、不阻塞业务 worker 的契约相同 |
+| [生成 TCP](../../codegen/internal/roost/render_player_tcp.go)、[ProtocolRegistry](../../codegen/internal/roost/render_access.go) | flags=4 上行，flags=5 推送；显式注册 Lockstep Notify | Gate 保留 RS 头和类型校验；Game 保留路由注册；Gate writer 写出原始 C7 和追帧字节 |
 
-MessagePack 只编码内部 envelope，不重新编码 Command、C7 或追帧页。实时帧和追帧页首期最终均走 Gate TCP，有界发送且不采用只保留最新帧；不能因为 Match 的实时接口名叫 SendDatagram，就宣称 Gate 首期提供 UDP/KCP。
+MessagePack 只编码内部信封，不重新编码 Command、C7 或追帧页。实时帧和追帧页最终都走 Gate 的 TCP，有界发送，不采用“只保留最新帧”。Match 的实时接口叫 `SendDatagram`，但经 Gate 时走的仍是 TCP。
 
-输入、Attach/Detach、Tick 按 Match 的现有串行拥有者调度；仅每玩家/每连接串行不足以保护多人共享 Match。Tick 驱动保持在业务 worker/Entity 锁之外，出站对本地有界队列准入，后台任务承担 NATS/socket 等待；单个追帧者或慢客户端不能卡住全 Match 的帧推进。
+### 6.1 调度
 
-断线处理先在同一个 Match 串行作用域内核对当前 session 是否仍对应待关闭的 BindID，再执行 Detach；现有 Detach 接受 player，直接用迟到旧断线调用会错误解绑重连后的新 session。重连后的输入、hash 和追帧也必须用新绑定身份，旁观者仍只具有追帧权限。
+输入、Attach / Detach、Tick 都由 Match 现有的串行拥有者调度。多人共享一个 Match，只按玩家或连接串行保护不了它。
 
-新增真实客户端 → Gate → NATS → Game Match 的集成测试，覆盖两 Gate/两 Game、实时帧、Input/Hash/Catchup、旁观者、慢追帧、重连与旧事件、发送故障后的缺口恢复。现有 [e2e_gate_test.go](../../framework/sync/lockstep/e2e_gate_test.go) 是 KCP loopback 的端到端验收测试；文件名中的 gate 不代表独立 Gate service，不能代替这次通路验收。
+Tick 驱动放在业务 worker 和 Entity 锁之外。出站只在本地有界队列准入，NATS 和 socket 的等待交给后台任务。单个追帧的玩家或慢客户端不会卡住整个 Match 的帧推进。
 
-## 6. 资源、配置和停机
+### 6.2 断线和重连
 
-P1 固定以下配置的合法范围、默认值和内存计算；P2 实现保护，P4 用实际测量调参，不先填一个未经测量的“最佳 worker 数”。
+断线时，在同一个 Match 串行作用域里用 `Match.DetachSession(player, session)` 解绑：只有当前 session 仍是这次断线所属的那一个，才会解绑。`Match.Detach(player)` 只看玩家，迟到的旧断线直接调用它，会把重连后的新 session 错误解绑。
 
-| 资源 | 必须限制的维度 | 拒绝/收尾 |
+重连后的输入、hash 和追帧都用新的绑定身份。旁观者仍然只有追帧权限。
+
+### 6.3 测试
+
+独立 Gate 下的 Lockstep 通路测试在 `wiring/gate/lockstep_real_test.go`，走真实客户端 → Gate → NATS → Game Match。[e2e_gate_test.go](../../framework/sync/lockstep/e2e_gate_test.go) 测的是 KCP 回环，和独立 Gate 服务无关。运行方法见“10. 测试”一节。
+
+## 7. 资源与配置
+
+### 7.1 资源上限
+
+| 资源 | 必须限制的维度 | 拒绝和收尾 |
 | --- | --- | --- |
-| TCP | 现有连接/IP/握手/包大小/速率及读写期限 | 超限在业务前拒绝，释放连接与字节 |
-| 绑定 | Game/Gate 总绑定数、未激活绑定数、控制包大小、终态记录数 | 绑定准入失败或过期释放 |
-| 上行 | 每连接在途=1、排队条目/字节；每 Gate 总额；每 Game 分额 | 有界拒绝；一个 Game 故障不能占满其他 Game 的所有额度 |
-| 下行 | 每绑定及进程的条目/驻留字节/在途字节/最大年龄 | 未准入明确返回；已准入后失败终止绑定，不静默丢包 |
-| 广播 | 发送侧与 Gate 的任务/字节/并发上限、目标快照数、有效去重记录数 | 部分成功和未知显式返回；单慢连接隔离，不能重复放大广播或无限驻留 payload |
-| NATS | server MaxPayload、客户端 pending 条目/字节、重连缓冲、inbox 数 | 启动校验；slow-consumer/订阅丢包触发该通道失败和恢复 |
-| 控制面 | Bind/Renew/Close 专用小额预算和超时 | 不与数据面无限争抢；耗尽同样有界失败 |
+| TCP | 现有的连接数、IP、握手、包大小、速率，以及读写期限 | 超限在业务之前拒绝，释放连接和字节 |
+| 绑定 | Game 和 Gate 的总绑定数、未激活绑定数、控制包大小、终态记录数 | 绑定准入失败，或过期后释放 |
+| 上行 | 每连接在途 1 个，排队条目和字节；每 Gate 总额；每 Game 分额 | 有界拒绝；一个 Game 出故障不能占满其他 Game 的额度 |
+| 下行 | 每绑定和每进程的条目、驻留字节、在途字节、最大年龄 | 未准入时明确返回；准入之后失败就终止绑定，不静默丢包 |
+| 广播 | 发送侧和 Gate 的任务、字节、并发上限，快照目标数，有效去重记录数 | 部分成功和未知显式返回；单个慢连接被隔离，不重复放大广播，不无限驻留 payload |
+| NATS | server MaxPayload、客户端 pending 条目和字节、重连缓冲、inbox 数 | 启动时校验；slow consumer 或订阅丢包让该通道失败并恢复 |
+| 控制面 | Bind / Renew / Close 专用的小额预算和超时 | 不和数据面无限争抢；耗尽时同样有界失败 |
 
-外部允许的最大完整业务包必须能装进内部信封；限制计算包含最长合法身份字段、字段名和 MessagePack 开销，并对实际编码长度复核。NATS 上限不足时启动失败，配置或运行日志给出需调整的值；不能暗缩对外包上限。Sync 的 MaxFrameBytes 适配器必须传播有效上限；按完整 entity sync 包分帧，不按裸字节切开。
+### 7.2 包大小
 
-停止顺序：标记 ingress 不再接纳 → Gate 停新握手/新业务 → 在共同预算内等待已接纳操作和可发送结果 → 关闭绑定/socket → 退订通道 → 等实际在途任务退出 → 释放 NATS/其他依赖。排空超时不能先销毁仍被事务或发送任务使用的依赖。readiness 与 singleton 活性分别使用，不能因为仍持锁就判断可以接纳新玩家。
+对外允许的最大完整业务包必须装得进内部信封。上限计算包含最长的合法身份字段、字段名和 MessagePack 开销，并按实际编码长度复核。NATS 上限不够时启动失败，配置检查或运行日志会给出需要调到多少，不会悄悄缩小对外包上限。
 
-指标按阶段区分 Gate 排队/转发、Game 接入/Nest 等待、Game 下行准入、Gate 入队/socket 写出；记录字节水位、最老队列年龄、拒绝/未知/旧代拒绝/续期失败/发送失败/恢复次数。PlayerID、SessionID、BindID 不作为 metrics label，个体关联放受控日志/trace。
+Sync 的 `MaxFrameBytes` 适配器会传出有效上限。分帧按完整的 entity sync 包来，不按裸字节切。
 
-## 9. 已实施接口与默认预算
+### 7.3 运行入口和默认值
 
-运行入口为 `gateway.NewGate`、`NewGameIngress`；便捷接入为 `wiring/gate.NewGateMod` 和生成的 `player/tcp.NewIngressMod`。`wiring/gate.Options` 接上 Authenticator、Ready、固定 SID resolver、OnActive/OnClosed 和依赖；RegisterDiscovery 配合 `etcd.WithoutServiceRegistration`，避免重复登记。
+运行入口是 `gateway.NewGate` 和 `gateway.NewGameIngress`，便捷接入是 `wiring/gate.NewGateMod` 和生成的 `player/tcp.NewIngressMod`。
+
+`wiring/gate.Options` 接上 Authenticator、Ready、固定 SID 的 resolver、OnActive / OnClosed 和依赖。`RegisterDiscovery` 要配合 `etcd.WithoutServiceRegistration`，避免两个 Mod 重复登记。
+
+`gateway.DefaultConfig()` 的默认值：
 
 | 配置 | 默认值 | 含义 |
 | --- | --- | --- |
-| MaxBindings / MaxPayloadBytes | 4096 / 512KiB | 绑定数与完整业务载荷；启动按真实编码验证完整内部信封 |
-| ForwardWorkers / PerGameInFlight | 256 / 128 | Gate 网络执行并发与单 Game 份额；不是 Nest worker |
-| MaxForwardRequests / MaxForwardBytes / PerBindingRequests | 4096 / 64MiB / 8 | 等待和执行中的总驻留预算 |
-| ControlWorkers / MaxControlRequests / MaxControlBytes | 64 / 4096 / 16MiB | Game 控制固定 worker 与含执行中的条目/字节预算；排队不刷新期限 |
-| RequestTimeout / ClockSkew | 3s / 5ms | 接入预算及跨进程保守期限余量 |
-| Lease / RenewInterval | 15s / 5s | 绑定租期与续期调度 |
-| MaxTombstones / TombstoneTTL | 8192 / 30s | 保留有效终态，满时拒绝新 Bind |
-| Outbound.QueueEntries / PerSessionBytes / ResidentBytes | 32 / 2MiB / 128MiB | 既有 AsyncTransport 唯一维护的条目/字节预算 |
-| Outbound.MaxAge / SendTimeout | 250ms / 250ms | 从原准入时间计算，发送持续失败关闭对应 binding |
-| BroadcastWorkers / MaxBroadcastRecords / BroadcastTTL | 8 / 4096 / 30s | 有界广播准入、去重容量和窗口 |
+| Namespace | `roost.access` | NATS subject 和 inbox 的命名空间 |
+| MaxBindings / MaxPayloadBytes | 4096 / 512KiB | 绑定数和完整业务载荷；启动时按真实编码验证完整的内部信封放得下 |
+| ForwardWorkers / PerGameInFlight | 256 / 128 | Gate 网络执行并发和单个 Game 的份额，不是 Nest worker；Game Ingress 也按 ForwardWorkers 启动 forward worker |
+| MaxForwardRequests / MaxForwardBytes / PerBindingRequests | 4096 / 64MiB / 8 | 等待中和执行中合计的驻留预算 |
+| ControlWorkers / MaxControlRequests / MaxControlBytes | 64 / 4096 / 16MiB | Game 控制面的固定 worker，以及含执行中在内的条目和字节预算；排队不刷新期限 |
+| SubscriptionMessages / SubscriptionBytes | 1024 / 16MiB | 每个通道订阅的 pending 上限 |
+| RequestTimeout / ClockSkew | 3s / 5ms | 接入预算，以及跨进程期限的保守余量 |
+| Lease / RenewInterval | 15s / 5s | 绑定租期和续期间隔 |
+| MaxTombstones / TombstoneTTL | 8192 / 30s | 保留有效的终态记录，满了就拒绝新的 Bind |
+| Outbound.MaxSessions / MaxPacketBytes | 4096 / 1MiB | 出站会话数和单包上限 |
+| Outbound.QueueEntries / PerSessionBytes / ResidentBytes | 32 / 2MiB / 128MiB | 既有 AsyncTransport 维护的条目和字节预算，只此一份 |
+| Outbound.MaxAge / SendTimeout | 250ms / 250ms | 从最初准入时算起；发送持续失败时关闭对应 binding |
+| MaxBroadcastPlayers | 4096 | Players 受众的目标数上限 |
+| BroadcastWorkers / MaxBroadcastRecords / BroadcastTTL | 8 / 4096 / 30s | 有界的广播准入、去重容量和去重窗口 |
 
-共享 NATS 的 `ForInbox` 按 namespace/role/SID/incarnation 创建命名句柄，每个前缀一个有界回信订阅（4096 条/16MiB），每前缀最多 65536 个 waiter，一个 Client 最多 16 个前缀。句柄与订阅由共享 Client 生命周期唯一拥有，Mod Stop 不抢占关闭其他能力的 NATS 连接。取消删除 waiter，迟到回信丢弃；无每次 Request 新建订阅、无自动重投。
+`Config.Validate` 会检查这些值之间的关系，例如 `RenewInterval*2+ClockSkew` 必须小于 `Lease`，`TombstoneTTL` 至少是 `Lease+RequestTimeout+ClockSkew`，`PerGameInFlight` 不超过 `ForwardWorkers`。
 
-真实 ACL 测试按 NATS 的 [subject 授权规则](https://docs.nats.io/learn/security/authorization) 限制来源与自身 inbox；`allow_responses` 使用有限一次回信权限。生产还需给现有 Bus/账户 RPC 等声明其实际服务权限，不能把测试 broker 配置照抄为完整生产配置。
+### 7.4 共享 NATS 的回信订阅
+
+共享 NATS Client 的 `ForInbox` 按 namespace、role、SID、incarnation 创建命名句柄。
+
+- 每个前缀一个有界回信订阅，4096 条 / 16MiB。
+- 每个前缀最多 65536 个 waiter。
+- 一个 Client 最多 16 个前缀。
+
+句柄和订阅只归共享 Client 的生命周期管。Mod Stop 不会去关别的能力也在用的 NATS 连接。
+
+请求取消时删除 waiter，迟到的回信直接丢弃。不会每次 Request 新建订阅，也没有自动重投。
+
+## 8. 停机
+
+停止顺序：
+
+1. 标记 ingress 不再接纳。
+2. Gate 停止新握手和新业务。
+3. 在同一份预算内，等已接纳的操作和可发送的结果。
+4. 关闭绑定和 socket。
+5. 退订通道。
+6. 等实际在途的任务退出。
+7. 释放 NATS 和其他依赖。
+
+排空超时时，不会先销毁仍被事务或发送任务用着的依赖。
+
+readiness 和 singleton 活性是两件事。进程还持着锁，不代表可以接纳新玩家。
+
+## 9. 指标
+
+指标按阶段区分：
+
+- Gate 排队和转发
+- Game 接入和 Nest 等待
+- Game 下行准入
+- Gate 入队和 socket 写出
+
+同时记录字节水位、最老队列年龄，以及拒绝、未知、旧代拒绝、续期失败、发送失败、恢复的次数。
+
+PlayerID、SessionID、BindID 不做 metrics label。需要关联到个体时，看受控的日志和 trace。
+
+## 10. 测试
+
+`wiring/gate` 的真实环境测试带 `integration` build tag，需要一个私有的 NATS：
+
+```sh
+ROOST_DATAENGINE_IT_NATS_URL=<私有 NATS 地址> go test -tags integration -count=1 ./wiring/gate/
+```
+
+| 测试 | 额外条件 |
+| --- | --- |
+| 大部分真实 NATS 测试（转发、推送、双 Gate 双 Game、控制容量、故障、Lockstep） | `ROOST_DATAENGINE_IT_NATS_URL` 指向私有 NATS，没设置时跳过 |
+| `TestRealNATSACLRejectsForgedSourceAndForeignInbox` | `PATH` 里有 `nats-server`；测试自己起一个临时 broker 和临时用户，不碰共享 broker |
+| `TestRealGateLockstepCatchupOverASlowLinkDrill` | 除了 `ROOST_DATAENGINE_IT_NATS_URL`，还要设 `ROOST_DATAENGINE_IT_TOXIPROXY_URL` 和 `LS_DRILL_RATES`；这是测量，不是通过与否的断言 |
+| `TestRealGatePhysicsRoomRelay` | 除了 `ROOST_DATAENGINE_IT_NATS_URL`，还要加 build tag `physx` 并开启 cgo |
+
+## 限制
+
+### 请求、出站与事务
+
+- 通道不保证 exactly-once。结果未知的 Forward 不会重发，非幂等 handler 要自己用业务幂等 ID 和查询接口确认结果。
+- 客户端看不到内部的 `Unknown`。RS v2 没有通用错误包，业务前失败和传输未知都按现有的关闭和重连行为处理。
+- 业务响应不一定早于该 handler 引起的 Sync。同一绑定的输出只按入队先后排序。
+- 租期失效和绑定换代都不撤销已经接纳的事务。
+- Game→Gate 的 ACK 丢失后不会重放出站包，而是关闭旧绑定，客户端重连后走全量或追帧恢复。
+- 跨机器的期限判断依赖时钟偏差有界。实际偏差超过 `ClockSkew` 时，Game 算出的剩余预算会不准，部署时要监控时钟。
+- `Lease` 15s 和 `RenewInterval` 5s 是默认值，不是实测得到的故障恢复时间。
+
+### 广播与 Lockstep
+
+- 广播没有集群级原子快照：各 Gate 快照时刻不同，发现之后加入的 Gate 收不到这次广播。
+- 广播去重记录不持久，Gate 重启后丢失，所以不保证跨重启 exactly-once。结果未知的广播不会自动重试。
+- 广播计数按连接算，不能当成精确的全局在线玩家数。
+- 通用 Broadcast 只发 PB push，不同来源的广播之间没有全局顺序。
+- Gate 只提供 TCP，不提供 UDP 或 KCP。Lockstep 的实时帧经 Gate 也走 TCP。
+- 独立 Gate 下 Lockstep 追帧没有链路背压。Gate 不回写出回执，可靠通道只做本地准入，追帧页不会像嵌入 TCP 那样随链路放慢。
+
+### 升级与安全
+
+- 内部线格式只认当前版本，没有新旧格式双读，也不自动猜格式。升级时两端、生成物和消费工程一起更新，需要保留的旧进程和旧持久队列数据要先排空。框架不会替你清空共享 stream 或业务数据。
+- 不开 NATS ACL 时，payload 里自报的 GateID 和 subject 只防误投，不防内网进程冒充。
+- ACL 测试里的权限配置只覆盖 Gate 通道，照抄到生产还缺 Bus、账户 RPC 等服务的权限。

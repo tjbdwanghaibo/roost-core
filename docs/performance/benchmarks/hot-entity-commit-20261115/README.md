@@ -2,7 +2,7 @@
 
 对应 KNOWN-LIMITS 2026-11-15 新增的三条：“热点单例实体的写吞吐”、“游戏尺度与千人”的 M-15 分散失败、“login.notices
 溢出丢弃没有指标”与“登录潮里 30 次 account CreateRole 超时”。设计与契约见
-[NEST_PIPELINED_COMMIT §12](../../../framework/NEST_PIPELINED_COMMIT.md#12-热点单例实体的写吞吐2026-11-15)。
+[NEST_PIPELINED_COMMIT“选择持久级别”](../../../framework/NEST_PIPELINED_COMMIT.md#选择持久级别)。
 
 本机：macOS arm64（10 核，APFS）。同一时段机器上还有其他构建 / 测试在跑，每轮都记了 `sysctl vm.loadavg`（一分钟值），
 负载在下面各表里列出；单轮结果不作容量结论。M-15 原始输出（机器人报告、各进程日志、前后指标）不入库，本目录只放摘要。

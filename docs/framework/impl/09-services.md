@@ -1,44 +1,14 @@
-# 次核心：Service 领域能力：实现与维护
+# Service 领域能力：实现与维护
 
-适用版本：当前 main 与最新发布版本（之后未发版变化见 [CHANGELOG](../../../CHANGELOG.md)）；源码目录最初按 v1.24.0 提取、之后随改动维护，链接由根包文档门禁保证存在，缺漏以源码为准。[设计与使用](../guide/09-services.md)
+账号、邮件、聊天、排行这类能力有自己的数据和接口，可以在本进程里用，也可以拆成单独的进程。这一篇写给要改这些代码的人：代码放在哪里，哪些契约不能破，改完怎么重新生成和回归。
 
-## 如何阅读
+只是接入使用的话，先读[设计与使用](../guide/09-services.md)。
 
-账号、邮件、聊天、排行等能力具有自己的数据和接口。Service篇说明如何在本进程使用它们，或者把它们拆成单独进程。
+## 代码在哪里
 
-第一次接入先读本页顶部的“设计与使用”。准备修改代码时，先看下面的约束与流程，再展开源码目录；测试清单用于找到已有用例，不要求从头读完。
+Service 相关的代码在四个地方：`service`、`infra/network/servicerpc`、`infra/observe/servicemetrics`、`wiring`。
 
-## 1. 实现边界
-
-`service`、`infra/network/servicerpc`、`infra/observe/servicemetrics`、`wiring`。下面从同一工作树的源码与测试声明提取，排除 testdata；是可复核的定位索引，不把出现一个名字视为行为已经测试通过。
-
-## 2. 必须保持的契约
-
-1. 公开接口与 .local 管理接口分开。
-2. 幂等身份跨重试保持，未知结果不当作未执行。
-3. account 身份、玩家号和名字规则是必需协作者。
-4. 领域模型、存储、RPC 传输和周期运行均在 service；Wiring 只构造实例并委托生命周期。
-5. 路由 RPC（[routed.go](../../../infra/network/servicerpc/routed.go)）：`CallRoutedChecked` 按 `BusClient` 自己的路由缓存（30s、LRU 65536）→ `RouteResolver` 找 owner；改投最多一次、改投前清零响应并把缓存改成改投目标；no responders 删缓存、重新查找一次，查到别的 sid 才再发；查找接口答“实体不存在”时不发请求；没有负缓存。`Classify` 只把确定没执行的（no responders、`CodeRetryable`、`CodeRedirect`）归可重试，“实体不存在”归业务拒绝，拿不准的一律结果未知。查找接口的实现（Redis 登记 → 持久所有权记录）、服务端前置检查 `RPCRouteCheck` 与 Remote 写错误到答复的映射 `RPCWriteAnswer` 在 [wiring/remoteentity](../../../wiring/remoteentity/route.go)（infra 不能依赖 framework）。缩容入口 `(*bus.Bus).LeaveRPCQueue` 只退订这个方法的服务级队列组订阅（从 `b.subs` 拿掉，停止时不重复退订），实例主题不动。回归：`routed_test.go`、`rpc_answer_test.go`、`wiring/remoteentity/route_test.go`、`bus/rpc_contract_test.go`；使用见[设计篇 2A](../guide/09-services.md#2a-路由-rpc-与改投)。
-
-6. chat 一个频道的状态是一个 versionstore 键，每次写（发消息、Prune）是一次 compare-and-set。同一进程里对同一频道的写先在 `channelStore.writers`（按频道键的进程内写锁，等待看 ctx，空键不留表）排队再做 compare-and-set，不在存储上互相抢：不排队时并发写同一频道的人越多抢输越多，输满 `versionstore.DefaultMaxAttempts` 次以 conflict 失败（M-15 千人登录潮里世界频道 281 条写成、6391 次抢输，[login-burst-20261115](../../performance/benchmarks/login-burst-20261115/README.md)）。多个 chat 进程之间仍只靠 compare-and-set。回归：[chat_test.go](../../../service/chat/chat_test.go) `TestConcurrentPublishesToOneChannelQueueInsteadOfFightingOverTheWrite`、`TestAQueuedChannelWriteGivesUpAtItsDeadline`。
-
-## 2A. 一个服务的两层实现
-
-以mail为例，[service.go](../../../service/mail/service.go)的New/Send/deliverAndRecord承担领域输入、请求身份、信封和投递结果；存储能力由store/redis_store提供。[mail_mod.go](../../../wiring/mail/mail_mod.go)从配置和Registry接线，生成mail_rpc_assembly_gen.go发布能力、注册Server/ClientMod，不能在Mod里另发一份绕过Send幂等的邮件。全服邮件的内置策略 LazyBroadcast 在 [broadcast.go](../../../service/mail/broadcast.go)：账本是一个 versionstore 文档（分配全局邮件 ID 与登记同一次 CAS），旁边一个只增的版本提示键供读路径 O(1) 判断是否变化；合并（`Mailbox.mergeBroadcasts`）与水位在邮箱的同一次 CAS（`Service.refreshMailbox`）里移动。Mod 只在策略没有自带账本时给它 Redis 账本。
-
-account是当前分层例外：[account_mod.go](../../../wiring/account/account_mod.go)的NewMod要求IdentityVerifier、PlayerIDAllocator、NameValidator及Reporter；[service.go](../../../service/account/service.go)仍在同一kit包承担领域逻辑。prefix通过声明必填，不能静默共用所有项目的默认键。
-
-接口层的参数身份属于可信服务调用边界；外部玩家接入必须把认证连接身份映射到参数。RPC信封还原业务错误不等于自动校验终端玩家权限。
-
-## 3. 并发、失败与恢复的修改检查
-
-修改前沿正式调用入口确认拥有者、锁/事务作用域、准入点和释放点。明确拒绝、已经接纳、结果未知、持久确认、投影完成分别给出错误与收尾责任。改变公开类型、配置或线格式时，同时更新生成器、调用方与使用篇，避免同一 tag 的实现和文档产生两套契约。
-
-若修复并发问题，用可控 barrier/时钟构造修前失败，不能用 sleep 概率通过代替因果证据。停机测试要检查在途回调和依赖释放；持久测试要检查恢复后数据与重复输入。外部系统的真实故障证据单列。
-
-## 4. 源码定位与回归
-
-接口、模型、存储和运行循环都在同一领域包；生成的传输文件为 `*_rpc_gen.go`。接线包保留 Mod、ClientMod 和 `*_rpc_assembly_gen.go`，生成声明指向领域源码，不保留领域类型别名。
+每个领域分成两半。领域包放接口、模型、存储和运行循环，生成的传输文件是 `*_rpc_gen.go`。接线包放 Mod、ClientMod 和 `*_rpc_assembly_gen.go`，生成声明指向领域源码，接线包里不保留领域类型的别名。
 
 | 领域 | 运行实现 | 配置与进程接线 |
 | --- | --- | --- |
@@ -53,9 +23,115 @@ account是当前分层例外：[account_mod.go](../../../wiring/account/account_
 | rank | [rank](../../../service/rank) | [wiring/rank](../../../wiring/rank) |
 | session | [session](../../../service/session) | [wiring/session](../../../wiring/session) |
 
-`service/session` 管理副本/试炼的 Run，不是 Gate 网络连接。Account 和 Platform 的 RegistryBound 协作者检查留在 Wiring；领域包通过明确注入的接口访问业务能力。
+`service/session` 管的是副本和试炼的 Run，和 Gate 的网络连接无关。
 
-改接口后重生成传输与接线两半，并编译实际消费者。运行回归分别验证本地领域行为、Init/Provide/Start/Stop、周期任务与停止所有权；Redis/NATS 集成测试需要真实资源，默认单元测试的跳过不表示真实资源测试通过。
+Account 和 Platform 的协作者如果需要注册表里的能力，就实现 `RegistryBound`，这一步检查留在 Wiring 里。领域包只通过明确注入的接口访问业务能力。
+
+每个包的完整文件和分类见[全包索引](../PACKAGES.md)。
+
+## 必须保持的契约
+
+改任何一个领域，下面几条都不能破：
+
+1. 公开接口和 `.local` 管理接口分开。
+2. 幂等身份在重试之间保持不变。结果未知的请求不能当成没执行。
+3. account 的身份校验、玩家号分配和名字规则是必需的协作者。
+4. 领域模型、存储、RPC 传输和周期运行都放在 service 里。Wiring 只负责构造实例，并把生命周期委托给它。
+
+路由 RPC 和 chat 频道写入还有各自的契约，见下面两节。
+
+### 路由 RPC
+
+路由 RPC 的客户端是 [routed.go](../../../infra/network/servicerpc/routed.go) 里的 `CallRoutedChecked`。它按实体 ID 找到 owner 再发请求，查找顺序是：
+
+1. `BusClient` 自己的路由缓存。条目有效期 30 秒（`RouteCacheTTL`），每个客户端最多 65536 条（`RouteCacheCapacity`），满了按 LRU 淘汰。
+2. 缓存没有时问 `RouteResolver`。
+
+缓存和查找结果都只是路由提示，最终由服务端裁决。各种答复的处理如下：
+
+| 情况 | 客户端做法 |
+| --- | --- |
+| 查找接口答“实体不存在” | 不发请求，原样返回 |
+| 服务端答复改投，并带了另一个 sid | 把缓存改成改投目标，清零响应，改投一次。改投最多一次 |
+| no responders | 删掉这条缓存，重新查找一次。查到别的 sid 才再发，否则原样返回 |
+
+缓存不记“实体不存在”，也就是没有负缓存。
+
+`Classify` 把错误归成四类：
+
+| 类别 | 归入的错误 | 调用方怎么做 |
+| --- | --- | --- |
+| 成功 | 没有错误 | 用响应里的新状态 |
+| 业务拒绝 | 业务错误码，包括“实体不存在” | 不重试 |
+| 可重试 | 确定没执行的：no responders、`CodeRetryable`、`CodeRedirect` | 用同一个 RequestID 重试 |
+| 结果未知 | 其他拿不准的错误，例如超时、取消、传输或解码错误、`CodeInternal` | 用同一个 RequestID 查结果或原样重发 |
+
+Remote 一侧的三块实现在 [wiring/remoteentity](../../../wiring/remoteentity/route.go)，因为 infra 不能依赖 framework：
+
+- 查找接口的实现：先读 Redis 登记，没有再读持久所有权记录。
+- 服务端前置检查 `RPCRouteCheck`。
+- 把 Remote 的写错误映射成答复的 `RPCWriteAnswer`。
+
+缩容的入口是 `(*bus.Bus).LeaveRPCQueue`。它只退订这个方法的服务级队列组订阅，实例主题不动。退订的订阅会从 `b.subs` 里拿掉，停止时不会再退订一次。
+
+相关测试：`infra/network/servicerpc/routed_test.go`、`wiring/remoteentity/rpc_answer_test.go`、`wiring/remoteentity/route_test.go`、`infra/network/bus/rpc_contract_test.go`。怎么在业务里用路由 RPC，见[设计与使用](../guide/09-services.md)里“路由 RPC 与改投”一节。
+
+### chat 频道写入
+
+chat 一个频道的状态存成一个 versionstore 键。每次写（发消息、Prune）都是一次 compare-and-set。
+
+同一进程里，对同一频道的写先在 `channelStore.writers` 排队，轮到了再做 compare-and-set。`writers` 是按频道键的进程内写锁：
+
+- 等待时看 ctx，期限到了返回 ctx 的错误，不写。
+- 没人用的键不留在表里。
+
+排队是为了不在存储上互相抢。不排队时，同时写一个频道的人越多，抢输的越多，输满 `versionstore.DefaultMaxAttempts` 次就以 conflict 失败。在[千人登录潮压测](../../performance/benchmarks/login-burst-20261115/README.md)里，不排队时世界频道写成 281 条，抢输 6391 次。
+
+相关测试在 [chat_test.go](../../../service/chat/chat_test.go)：`TestConcurrentPublishesToOneChannelQueueInsteadOfFightingOverTheWrite`、`TestAQueuedChannelWriteGivesUpAtItsDeadline`。
+
+## 一个服务的两层实现
+
+### mail：领域层和接线层
+
+[service.go](../../../service/mail/service.go) 里的 `New`、`Send`、`deliverAndRecord` 负责领域输入、请求身份、信封和投递结果。存储由 store 和 redis_store 提供。
+
+[mail_mod.go](../../../wiring/mail/mail_mod.go) 从配置和 Registry 接线，用生成的 `mail_rpc_assembly_gen.go` 发布能力，注册 Server 和 ClientMod。不要在 Mod 里另发一份邮件，那样会绕过 `Send` 的幂等。
+
+全服邮件的内置策略是 [broadcast.go](../../../service/mail/broadcast.go) 里的 `LazyBroadcast`：
+
+- 账本是一个 versionstore 文档。分配全局邮件 ID 和登记在同一次 CAS 里完成。
+- 账本旁边有一个只增不减的版本提示键，读路径用它 O(1) 判断账本有没有变化。
+- 合并（`Mailbox.mergeBroadcasts`）和水位在邮箱的同一次 CAS（`Service.refreshMailbox`）里一起移动。
+
+策略没有自带账本时，Mod 才给它一个 Redis 账本。
+
+### account：接线时必须给协作者
+
+account 和其他领域不一样，Mod 不能只靠配置接线。[account_mod.go](../../../wiring/account/account_mod.go) 的 `NewMod` 要求传入 `IdentityVerifier`、`PlayerIDAllocator`、`NameValidator` 和 `Reporter`。领域逻辑仍在 [service.go](../../../service/account/service.go)。
+
+Redis 键前缀 `account.key_prefix` 在声明里是必填的，没有默认值。这样不同项目不会静默共用同一组键。
+
+## 修改并发、失败与恢复相关的代码
+
+动手前，沿正式的调用入口确认这几件事：
+
+- 谁是拥有者。
+- 锁或事务的作用域。
+- 准入点和释放点。
+
+明确拒绝、已经接纳、结果未知、持久确认、投影完成，这五种状态要各自给出错误和收尾责任。
+
+改了公开类型、配置或线格式，要同时更新生成器、调用方和使用篇，免得同一个 tag 的代码和文档说的是两套契约。
+
+修并发问题时，用可控的 barrier 或时钟构造出修复前的失败，不要靠 sleep 碰运气通过。测试的要求：
+
+- 停机测试检查在途回调和依赖的释放。
+- 持久化测试检查恢复后的数据和重复输入。
+- 外部系统真实故障的测试结果单独列出，不和本地测试混在一起。
+
+## 改接口后重新生成与回归
+
+改了接口，要把传输和接线两半都重新生成，并编译真正的消费者：
 
 ```sh
 GOWORK=off go generate ./service/... ./wiring/...
@@ -63,4 +139,16 @@ GOWORK=off go test ./service/... ./wiring/...
 GOWORK=off go test ./codegen/internal/servicerpc ./codegen/internal/roost
 ```
 
-完整文件数量与分类见 [全包索引](../PACKAGES.md)。
+回归要分别覆盖：
+
+- 本地领域行为。
+- Init、Provide、Start、Stop。
+- 周期任务和停止时的所有权。
+
+## 限制
+
+- 接口层参数里的身份只在可信的服务之间成立。外部玩家接入时，你要把认证过的连接身份映射到参数里。
+- RPC 信封能还原业务错误，但不会替你校验终端玩家有没有权限。
+- 路由 RPC 最多改投一次。改投后仍不是 owner，调用返回 `CodeRedirect`，按可重试处理。
+- chat 的排队只在一个进程内有效。多个 chat 进程同时写一个频道时只靠 compare-and-set，抢输满 `versionstore.DefaultMaxAttempts` 次会以 conflict 失败。
+- Redis 和 NATS 集成测试需要真实资源。默认单元测试会跳过它们，跳过不等于通过。

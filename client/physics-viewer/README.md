@@ -73,7 +73,7 @@ core 工程的 `.run/` 提供 Physics Service、Physics Game、Physics Gate 三�
 
 ### Gate + 物理房间服务（当前默认）
 
-本机需要 NATS `127.0.0.1:4222` 与 etcd `127.0.0.1:2379`（App 单实例锁与 Gate 发现 Game；2026-11-16 起锁也存 etcd，不再要 Redis）。GoLand Debug **Physics Stack**（或分别 Debug 三个配置，顺序不限），看到 `physics gate ready` 后 Unity Play。命令行等价写法与配置见 [物理房间 service §本机三进程](../../docs/framework/PHYSICS-ROOM-SERVICE.md#本机三进程正式装配2026-10-26)。
+本机需要 NATS `127.0.0.1:4222` 与 etcd `127.0.0.1:2379`（App 单实例锁与 Gate 发现 Game；2026-11-16 起锁也存 etcd，不再要 Redis）。GoLand Debug **Physics Stack**（或分别 Debug 三个配置，顺序不限），看到 `physics gate ready` 后 Unity Play。命令行等价写法与配置见 [物理房间 service §本机三进程](../../docs/framework/PHYSICS-ROOM-SERVICE.md#本机三进程)。
 
 - Physics Service：`physicsroom` 子命令，sid 7801；EntityHostMod 承载房间执行、PhysX、RoomEntity / Nest，经 NATS 提供 Rooms RPC。
 - Physics Game：`game` 子命令，sid 22；GameIngressMod + PlayerIngress，首个输入时建一个 CrowdScene 房间（寿命 1h，停服时销毁），slot N 控制刚体 50+N，内部 RPC 为 MessagePack。
@@ -90,7 +90,7 @@ Room 场景没有 Rigidbody，也不在客户端调用 Physics.Simulate；Unity 
 
 ## UGC 关卡与本地预测
 
-Gate Room 现在先获取服务器固定的 Level JSON、SHA-256 和认证绑定的 Body ID，再按描述创建 Box/Capsule/Sphere；不再依赖本地 `PhysicsTerrain` 或硬编码对象 ID。`Crowd` / `Comparison` 仍保留原对照用途。UGC 输入与采样确认契约见 [物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md#unity-ugc-多人闯关运动抓取关卡与预测)。
+Gate Room 现在先获取服务器固定的 Level JSON、SHA-256 和认证绑定的 Body ID，再按描述创建 Box/Capsule/Sphere；不再依赖本地 `PhysicsTerrain` 或硬编码对象 ID。`Crowd` / `Comparison` 仍保留原对照用途。UGC 输入与采样确认契约见 [物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md#unity-ugc-多人闯关)。
 
 ```sh
 # 先构建 native（需要 CMake、Ninja、C/C++ 编译器）与本机三进程入口。
@@ -117,17 +117,17 @@ Unity 新工程沿用 `scripts/physics/create-viewer.sh`。已有工程把 `clie
 
 Room 同步使用 RP3 + RC2（2026-11-19 起只认 RP3，见下文“关卡流程”）：每帧只包含自身输入确认，对象先量化再按位置/旋转/速度/角速度/休眠分字段发送。完整对象 34 字节，位置精度 1cm；重新连接、跨 Chunk 或重新可见必须重建完整对象。同步复制 `PackedBodyCodec.cs`、`ChunkReplica.cs`、`CrowdViewer.cs`，服务与客户端先停旧再更新。Comparison 保留 RC1 无损对照，不能用旧 crowd 测速脚本证明 Room 优化收益。
 
-`dotnet run --project client/physics-viewer/tests/Prediction.Tests.csproj` 从仓库根运行，同时验证预测核心和 `tests/packed.json` 的 Go/C# 共享量化金样。协议、实测载荷和测量范围见 [Room 同步压缩](../../docs/framework/PHYSICS-ROOM-SERVICE.md#room-同步压缩与复测2026-10-26)。此核心测试不代替 Unity 编辑器验收。
+`dotnet run --project client/physics-viewer/tests/Prediction.Tests.csproj` 从仓库根运行，同时验证预测核心和 `tests/packed.json` 的 Go/C# 共享量化金样。协议、实测载荷和测量范围见 [Room 同步压缩](../../docs/framework/PHYSICS-ROOM-SERVICE.md#room-同步压缩)。此核心测试不代替 Unity 编辑器验收。
 
 
 分频版本还需同步 `ReplicationPlayback.cs` 和 `LevelViewer.cs`。Room 使用 RP3，34 字节对象状态位标明展示档/轨迹档；展示档速度不是物理测量值。客户端按对象采样 tick 插值，远处规则平台/转轮读取 Level.Motions 并用服务器姿态校准，停收帧后停止外推。近处对象保留高频状态，动态马达或抓取物不使用固定轨迹。完整参数、关闭对照与统计见 [接收者分频](../../docs/framework/PHYSICS-ROOM-SERVICE.md#按接收者分频字段裁剪与轨迹显示)。C# 核心测试包含 `tests/motion.json` 的 Go/C# 相位金样和稀疏插值；Unity 编辑器与移动网络仍须复验。
 
 
-多房间服务测量入口为 `ROOST_PHYSICS_LOAD=1 go test -tags physx -run '^TestMultiRoomReplicationLoad$' -count=1 -timeout=2m -v ./wiring/physicsroom`。它运行真实 Room/PhysX/Nest 和独立逻辑客户端，不启动 Unity 或 Gate/TCP；不能当作真实玩家容量。场景、原始统计含义和共享索引基准见 [服务测量](../../docs/framework/PHYSICS-ROOM-SERVICE.md#共享索引与多房间测量2026-10-26)。
+多房间服务测量入口为 `ROOST_PHYSICS_LOAD=1 go test -tags physx -run '^TestMultiRoomReplicationLoad$' -count=1 -timeout=2m -v ./wiring/physicsroom`。它运行真实 Room/PhysX/Nest 和独立逻辑客户端，不启动 Unity 或 Gate/TCP；不能当作真实玩家容量。场景、原始统计含义和共享索引基准见 [服务测量](../../docs/framework/PHYSICS-ROOM-SERVICE.md#多房间负载测量)。
 
 ## 关卡流程：重生、检查点与 HUD（2026-11-19）
 
-带流程的关卡（`export-level` 导出的示例就是）在客户端多三样东西，服务端契约见 [物理房间 service §关卡流程](../../docs/framework/PHYSICS-ROOM-SERVICE.md#关卡流程区域检查点重生与流程视图2026-11-19)：
+带流程的关卡（`export-level` 导出的示例就是）在客户端多三样东西，服务端契约见 [物理房间 service §关卡流程](../../docs/framework/PHYSICS-ROOM-SERVICE.md#关卡流程区域检查点与重生)：
 
 - **传送。** 帧里对象的状态字节 bit3 表示这一帧位置不连续。`ChunkReplica` 读成 `Teleported`；`SparsePosePlayback.Sample` 收到它就把对象直接放到新位置，不从旧位置插过去；自己的刚体被传送时，`InputPrediction.Reconcile` 丢弃已确认的历史、这一帧不拿旧输入外推，之后按下的输入照常重放。示例关卡里走出地面掉下去，约 1 秒后回到最近的检查点（没经过检查点就回起点）。
 - **流程视图。** 消息 `0x50485904`（`room_input.proto` 的 `RoomLevelView`，`RoomLevelView.cs` 解码）：阶段、结果、活动的阶段、公开变量。HUD 多两行，例如 `flow: running | stages: run#1 | revision 6` 与 `global/falls=1`；到终点后第一行以 `flow: finishing result=clear` 开头（这一句是按代码里的格式写的，Unity 里没有实际走到过终点）。`CrowdViewer.Level` / `LevelHud` 可以在代码里读。
