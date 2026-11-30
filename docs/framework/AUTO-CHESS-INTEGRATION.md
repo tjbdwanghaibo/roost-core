@@ -199,7 +199,7 @@ func claim(ctx context.Context, client nest.Client, matchID, playerEntityID int6
 
 ### 4. 配置与随机为什么在成局时冻结
 
-`OpenCatalog` 用 `configdata.MustRegisterObject` 登记 `chess_rules`（`chess.json`），`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#3-业务表发布)）。成局时捕获 `catalog.Current()` 再 `CaptureRules`，整份 `Rules` 写进对局：八名玩家在一局里看到同一代价格与属性，热更只影响新开的对局。商店抽卡由服务器种子与对局的 `Draw` 序号派生，所以 handler 失败回滚后重试仍是同一结果；种子由服务器安全随机源生成（测试固定种子便于复现），不进视图。公网请求**不携带** Rules 或种子。
+`OpenCatalog` 用 `configdata.MustRegisterObject` 登记 `chess_rules`（`chess.json`），`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#发布是整体的)）。成局时捕获 `catalog.Current()` 再 `CaptureRules`，整份 `Rules` 写进对局：八名玩家在一局里看到同一代价格与属性，热更只影响新开的对局。商店抽卡由服务器种子与对局的 `Draw` 序号派生，所以 handler 失败回滚后重试仍是同一结果；种子由服务器安全随机源生成（测试固定种子便于复现），不进视图。公网请求**不携带** Rules 或种子。
 
 ### 5. 阶段、期限与断线
 

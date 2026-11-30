@@ -199,7 +199,7 @@ func claim(ctx context.Context, client nest.Client, playerID, raidID int64) (int
 
 ### 4. 配置为什么要按值捕获
 
-`OpenCatalog` 用 `configdata.MustRegisterObject` 登记 `survival_rules`（`survival.json`），`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#3-业务表发布)）。成局入口捕获 `catalog.Current()` 再 `CaptureRules` 得到 `Rules` 值交给 `Sync_SurvivalInit`；整份 `Rules` 写进探险状态，之后的入场费、时长、伤害间隔与兑付单价都用开局那一代，热更只影响新探险。公网请求**不携带** Rules。
+`OpenCatalog` 用 `configdata.MustRegisterObject` 登记 `survival_rules`（`survival.json`），`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#发布是整体的)）。成局入口捕获 `catalog.Current()` 再 `CaptureRules` 得到 `Rules` 值交给 `Sync_SurvivalInit`；整份 `Rules` 写进探险状态，之后的入场费、时长、伤害间隔与兑付单价都用开局那一代，热更只影响新探险。公网请求**不携带** Rules。
 
 一个进程只有一份“当前配置”：`configdata.Store` 装载成功就成为进程当前配置，兑付时 bag 的 `Bag().Add` 经 `generated.ItemByID` 读的就是它。夹具为了独立演示，`OpenCatalog` 另开了一个只含 `survival_rules` 的 Store，它一装载就把工程的道具表顶掉（用例因此先捕获规则、再装载 `configs/data`）。正式工程把 `survival_rules` 登记进工程自己的 Registry，与道具表等生成的表同一次装载，不要另开 Store。
 

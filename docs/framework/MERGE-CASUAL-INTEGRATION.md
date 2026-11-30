@@ -189,7 +189,7 @@ func resolveUnknown(ctx context.Context, client nest.Client, playerEntityID int6
 
 ### 4. 配置为什么在首登时冻结
 
-`OpenCatalog` 用 `configdata.MustRegisterObject` 登记 `merge_rules`（`merge.json`），`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#3-业务表发布)）。入口捕获 `catalog.Current()` 再 `CaptureRules` 得到 `Rules` 值传给 `Sync_MergeLogin`：首登时整份 `Rules` 与 hash 写进存档，之后的充能周期、价格、挑战时长、广告体力都用这一代；接管登录传入的新配置被忽略。
+`OpenCatalog` 用 `configdata.MustRegisterObject` 登记 `merge_rules`（`merge.json`），`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#发布是整体的)）。入口捕获 `catalog.Current()` 再 `CaptureRules` 得到 `Rules` 值传给 `Sync_MergeLogin`：首登时整份 `Rules` 与 hash 写进存档，之后的充能周期、价格、挑战时长、广告体力都用这一代；接管登录传入的新配置被忽略。
 
 这是本例的业务选择：合成棋盘的价格和充能周期一旦改了会让玩家的离线预测全部失效，所以已有存档不静默换表。**体力是例外**（Q1 A）：体力跟 stamina 模块，规则在 `game/components/stamina/rules.go`，每次读写取当前值、改了立刻对所有玩家生效（stamina README“改规则立刻对所有人生效”）；“按存档冻结体力规则”是 stamina 明确不做的，R9 记为模块缺口、不补。要让老玩家用新数值，需要业务写一次显式的存档迁移（按 hash 识别旧代、重算后写回），不是靠登录覆盖。回执里记了配置 hash，便于以后核对“这次扣款按哪一代价格”。公网请求**不携带** Rules。
 

@@ -24,8 +24,8 @@
 | 停机先关外部输入 | 任何外部输入在它依赖的 Mod 停止前已关准入并排空，之后到达的请求得到确定的“没执行、可重试” | 实现 `app.IngressCloser`，或在 `Service.Init` 里 `app.AddIngress(registry, name, closer)`；总线、ops 管理端点、effect 与 saga 步骤消费者已自动接上 | 正式。业务直接用 JetStream 订阅建的消费者不自动登记 | [App 生命周期 §4.1](guide/01-app-lifecycle.md#41-停机第一步关外部输入) |
 | 单实例锁与 fail-stop | 一个“服务类型 + sid”同一时刻只有一个进程；失锁即停，不带病服务 | 配置段 `singleton`（带 DataEngine 的服务要求 `singleton.enabled: true`）；存活查询 `app.SingletonLiveness` | 正式。活性只回答是否持有进程锁，不证明业务健康；后端短断能扛多久见文档 | [App 生命周期 §3](guide/01-app-lifecycle.md#3-运行与失败) |
 | 进程配置：声明、检查、叠加 | 键、类型、默认值声明一次，启动、`--check-config`、doctor、生成器共用；可拆成多文件叠加 | Mod / Service 的 ConfigSchema 结构体与 tag；`roost config check --service <name>` 或 `--all`；入口文件写 `config.includes` | 正式。未声明的键与非法值直接拒绝；include 只支持一层 | [配置](guide/07-config.md)、[命令参考 §14](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#14-配置格式和生产门禁) |
-| 配置表与热更 | 强类型业务表，整份快照原子发布，规则在每次加载与重载时强制 | `roost add table <name>`（Go metadata + CSV）或 cfggen（YAML schema）；Mod `configdata`；ops 命令 `configdata.reload`、`configdata.rollback`、`configdata.status` | 正式。重载只读 JSON，改 CSV 后先 `roost generate`；回滚只保留一级；排队中的消息保持准入时那一代配置 | [配置 §5](guide/07-config.md#5-运维重载)、[cfggen meta](../../codegen/docs/CFGGEN_META.zh-CN.md) |
-| 代码热补丁 | 以 Go plugin 加载补丁包替换登记过的补丁点，可回退 | 包 `framework/hotcode`；运维命令 `hotcode.*`（命令清单未逐项核对） | 正式。受目标平台与工具链约束，Linux 插件实机未验收 | [配置 §6](guide/07-config.md#6-维护) |
+| 配置表与热更 | 强类型业务表，整份快照原子发布，规则在每次加载与重载时强制 | `roost add table <name>`（Go metadata + CSV）或 cfggen（YAML schema）；Mod `configdata`；ops 命令 `configdata.reload`、`configdata.rollback`、`configdata.status` | 正式。重载只读 JSON，改 CSV 后先 `roost generate`；回滚只保留一级；排队中的消息保持准入时那一代配置 | [配置 §5](guide/07-config.md#运行中重载)、[cfggen meta](../../codegen/docs/CFGGEN_META.zh-CN.md) |
+| 代码热补丁 | 以 Go plugin 加载补丁包替换登记过的补丁点，可回退 | 包 `framework/hotcode`；运维命令 `hotcode.*`（命令清单未逐项核对） | 正式。受目标平台与工具链约束，Linux 插件实机未验收 | [配置 §6](guide/07-config.md#上线前检查) |
 | 观测与运维面 | 健康 / 就绪探针、指标导出、管理命令入口、周期统计 | Mod `ops`（`/healthz`、`/readyz`、`/metrics`、`/admin/execute`）与 `statslog`；业务指标直接调 `infra/observe/metrics` 的包级函数 | 正式。指标 label 只放有界枚举；`/readyz` 的 Degraded 仍就绪 | [观测](guide/11-observability.md)、[指标清单](OBSERVABILITY.md) |
 | GM / 运维命令 | 业务命令登记进 App 的 admin 命令表，经 ops 的 HTTP 端点执行，带 token 与审计日志 | 命令表 `app.ModAdmin`（包 `infra/observe/admin`）；配置 `ops.admin_enabled`；框架自带 `entity.kick`、`entity.unload`、`configdata.*`、`remote_entity.empty_claims` | 正式。不是人工审批系统；改档写成业务自己的 GM handler | [观测 §5](guide/11-observability.md#5-管理与安全)、[demo GM](../../demo/WALKTHROUGH.md#gm-运维面admin-命令不是另一个-http-服务) |
 | 业务 HTTP 路由 | 类型化 HTTP 路由（JSON / raw、gzip、错误映射），给支付回调、运营后台用 | `roost add webroute <name>`，标记 `//roost:web`；Mod `web`；服务 `Init` 里 `kitweb.RegisterRoutes(registry, &web.Service{})` | 正式。web Mod 不做鉴权；绑非回环地址要显式 `web.allow_public_addr: true` | [命令参考 §11](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#11-webroute)、KNOWN-LIMITS |
@@ -379,7 +379,7 @@ CLI 入口 `codegen/cmd/roost`。骨架文件归业务、只建一次，之后 `
 | 登录、账号、选服 | account 服务（渠道身份 → 账号、账号 ↔ 玩家号的映射、全部票据）+ 现成模块 login（握手把票据交给 account、开发令牌登录、`cmd/accountctl` 登记区服）与 portal（account 进程上的 HTTP 入口：登录 / 清单与推荐 / 进服）；角色名与玩家数据由游戏服建（enter 的 `EnterCreate`）；渠道验签需手写 | 模块 login、portal、enter；game-demo“登录与凭据”（老路：account 的 `CreateRole` / `SelectRole`） |
 | 角色名、公会名全服唯一 | directory 服务的两阶段占名；敏感词需手写业务 | [Service §4](guide/09-services.md#4-关键业务边界) |
 | 支付回调 | 业务 HTTP 路由 + platform 服务（回调换恰好一次发货）；渠道验签需手写 | 合成休闲夹具的签名广告回调（模拟） |
-| GM 命令、热更配置 | GM / 运维命令（admin 命令表）；配置表与热更（`configdata.reload`） | game-demo“GM 运维面”；[配置 §5](guide/07-config.md#5-运维重载) |
+| GM 命令、热更配置 | GM / 运维命令（admin 命令表）；配置表与热更（`configdata.reload`） | game-demo“GM 运维面”；[配置 §5](guide/07-config.md#运行中重载) |
 | 技能、Buff 与怪物 AI | skill 与 combat + 属性；行为与 actionflow + AI + 移动 + 实体心跳 | game-demo“技能目录”“怪物”“移动”；MMORPG 夹具的战斗与 Buff |
 | 关卡、波次 | level 组件，或房间实体 + 定时器推进 | 合作塔防夹具；`scripts/testdata/level` |
 | 可编辑地形、建造 | terrain 底座 + 多实体事务 + 按命名空间分开计的同步；模块生成工程启动、Scene 拒绝后继续请求与 Terrain 查询已做单机真实 TCP 验收，见 scene / terrain README | game-demo“可编辑地形与建筑” |

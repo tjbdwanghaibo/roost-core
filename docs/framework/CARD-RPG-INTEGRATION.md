@@ -189,9 +189,9 @@ func playAndClaim(ctx context.Context, client nest.Client, playerEntityID, runID
 
 ### 4. 配置为什么要按值捕获
 
-`OpenCatalog` 先 `generated.RegisterGeneratedConfigData` 登记工程生成的表（道具、卡池、掉落、任务），再用 `configdata.MustRegisterObject` 登记 `card_rules`（`cards.json`），从同一个目录装载：configdata 的装载会发布成进程的缺省配置，卡牌规则另开一个 Store 装载会把 gacha / bag / task 读的表换掉。`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#3-业务表发布)）。入口捕获 `catalog.Current()` 再 `CaptureRules` 得到 `Rules` 值，交给 Sender：`Rules` 的切片都是定长数组，按值复制，一次操作只看一代；开局时整份 `Rules` 与 hash 写进 Run，之后的出手、超时、领奖都用开局那一代，热更只影响新操作。
+`OpenCatalog` 先 `generated.RegisterGeneratedConfigData` 登记工程生成的表（道具、卡池、掉落、任务），再用 `configdata.MustRegisterObject` 登记 `card_rules`（`cards.json`），从同一个目录装载：configdata 的装载会发布成进程的缺省配置，卡牌规则另开一个 Store 装载会把 gacha / bag / task 读的表换掉。`Validate` 失败整次加载 / 重载被拒，旧快照继续服务（[业务表发布](guide/07-config.md#发布是整体的)）。入口捕获 `catalog.Current()` 再 `CaptureRules` 得到 `Rules` 值，交给 Sender：`Rules` 的切片都是定长数组，按值复制，一次操作只看一代；开局时整份 `Rules` 与 hash 写进 Run，之后的出手、超时、领奖都用开局那一代，热更只影响新操作。
 
-框架另有请求级的一致性：异步消息在准入时捕获当前运行期配置、同步调用继承请求代际（[请求内一致性](guide/07-config.md#4-请求内一致性)）。本夹具不依赖它，而是显式传值，并把 hash 记进回执，便于以后核对“这次扣款按哪一代价格”。公网请求**不携带** Rules。
+框架另有请求级的一致性：异步消息在准入时捕获当前运行期配置、同步调用继承请求代际（[请求内一致性](guide/07-config.md#一次请求只看到一个版本)）。本夹具不依赖它，而是显式传值，并把 hash 记进回执，便于以后核对“这次扣款按哪一代价格”。公网请求**不携带** Rules。
 
 ### 5. 抽卡与养成的幂等身份
 
