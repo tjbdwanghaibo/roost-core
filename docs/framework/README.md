@@ -41,6 +41,7 @@ DataEngine 更新粒度与验证：[递归增量持久化](DATAENGINE-INCREMENTA
 
 [Chunk 同步与原生 PhysX](CHUNK-PHYSICS.md)：可选原生 CPU 后端、Nest 瞬态物理结果提交、区域基线/增量，以及本地 Unity 双视图验收。当前正式装配与验证范围见 [物理房间 service](PHYSICS-ROOM-SERVICE.md)；Linux 运行尚未验收。
 
+[大世界回合战斗 WorldTBS](WORLD-TBS.md)：按战线并行计算、按战区归并，多方野战与攻城共用单进程内核；不接管 CellWorld 或全局时钟。
 
 [实体 AI 的决策树、行为树与选策接线](AI-DECISIONS.md)：用同一权威输入产生有序意图、复用跨拍执行策略；[与关卡规则逐步对照](AI-DECISION-VS-LEVEL.md)。
 

@@ -1,0 +1,153 @@
+package worldtbs
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+)
+
+// MaxPlanID is a byte limit, not a rune count. IDs are portable single names:
+// ASCII letters, digits, '-' and '_', optionally separated by single dots.
+const MaxPlanID = 128
+
+func validPlanID(id string) bool {
+	if len(id) == 0 || len(id) > MaxPlanID {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		switch {
+		case 'A' <= c && c <= 'Z', 'a' <= c && c <= 'z', '0' <= c && c <= '9', c == '-', c == '_':
+		case c == '.' && i != 0 && i != len(id)-1 && id[i-1] != '.':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func validPhase(p Phase) bool { return p >= Intercept && p <= Siege }
+
+func validatePlan(p Plan) error {
+	// Never use unbounded caller-supplied lengths as allocation hints.
+	if len(p.Members) < 1 || len(p.Members) > MaxMembers || len(p.Orders) > MaxOrders {
+		return fmt.Errorf("worldtbs: invalid manifest size: %d members, %d orders", len(p.Members), len(p.Orders))
+	}
+	if !validPlanID(p.ID) || p.Round == 0 {
+		return fmt.Errorf("worldtbs: invalid plan ID or round")
+	}
+	if p.RuleID != "" && !validPlanID(p.RuleID) {
+		return fmt.Errorf("worldtbs: invalid rule ID")
+	}
+	members := make(map[UnitID]struct{}, len(p.Members))
+	for _, m := range p.Members {
+		if m.ID <= 0 || m.Zone <= 0 || m.Epoch == 0 || m.MoveTo < 0 {
+			return fmt.Errorf("worldtbs: invalid member %d", m.ID)
+		}
+		if _, exists := members[m.ID]; exists {
+			return fmt.Errorf("worldtbs: duplicate member %d", m.ID)
+		}
+		members[m.ID] = struct{}{}
+	}
+	type sourceSlot struct {
+		id   UnitID
+		slot uint16
+	}
+	spent := make(map[sourceSlot]struct{}, len(p.Orders))
+	lines := make(map[uint64]struct{}, len(p.Orders))
+	for _, o := range p.Orders {
+		if !validPhase(o.Phase) || o.Line == 0 || o.Slot == 0 || o.Source == o.Target {
+			return fmt.Errorf("worldtbs: invalid order on line %d", o.Line)
+		}
+		if _, ok := members[o.Source]; !ok {
+			return fmt.Errorf("worldtbs: undeclared source %d", o.Source)
+		}
+		if _, ok := members[o.Target]; !ok {
+			return fmt.Errorf("worldtbs: undeclared target %d", o.Target)
+		}
+		if _, exists := lines[o.Line]; exists {
+			return fmt.Errorf("worldtbs: duplicate line %d", o.Line)
+		}
+		key := sourceSlot{o.Source, o.Slot}
+		if _, exists := spent[key]; exists {
+			return fmt.Errorf("worldtbs: source %d reused slot %d", o.Source, o.Slot)
+		}
+		lines[o.Line] = struct{}{}
+		spent[key] = struct{}{}
+	}
+	return nil
+}
+
+// NormalizePlan 校验封口清单后返回独占切片；空订单统一为 nil，使重放身份与输入排列无关。
+func NormalizePlan(p Plan) (Plan, error) {
+	if err := validatePlan(p); err != nil {
+		return Plan{}, err
+	}
+	// 空规则名与显式默认规则是同一份清单；自定义版本则是重放身份的一部分。
+	if p.RuleID == "" {
+		p.RuleID = DefaultRuleID
+	}
+	p.Members = append([]Member(nil), p.Members...)
+	p.Orders = append([]Order(nil), p.Orders...)
+	slices.SortFunc(p.Members, func(a, b Member) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(p.Orders, func(a, b Order) int {
+		return cmp.Or(cmp.Compare(a.Phase, b.Phase), cmp.Compare(a.Source, b.Source), cmp.Compare(a.Slot, b.Slot), cmp.Compare(a.Line, b.Line))
+	})
+	return p, nil
+}
+
+func inStatRange(v int64) bool { return v >= 0 && v <= MaxStat }
+
+// ValidateUnit 校验快照数值；HP=0、Actions=0 和初始 Round=0 均合法。
+func ValidateUnit(u Unit) error {
+	if u.ID <= 0 || u.Zone <= 0 || u.Epoch == 0 || u.Faction <= 0 {
+		return fmt.Errorf("worldtbs: invalid unit identity/route/faction for %d", u.ID)
+	}
+	if !inStatRange(u.HP) || !inStatRange(u.Shield) || !inStatRange(u.Power) || !inStatRange(u.Counter) {
+		return fmt.Errorf("worldtbs: invalid combat stat for %d", u.ID)
+	}
+	return nil
+}
+
+// ValidateRoster 在受理时校验整组冻结快照，不消费名额、不改动输入。允许轮次跳跃，
+// 但拒绝过期路由、旧轮次和死人参战。实际跨区交接才递增 Epoch；原区目的地为空操作。
+func ValidateRoster(p Plan, starts map[UnitID]Unit) error {
+	if len(p.Members) != len(starts) {
+		return fmt.Errorf("worldtbs: manifest/roster size mismatch")
+	}
+	if err := validatePlan(p); err != nil {
+		return err
+	}
+	return validateRoster(p, starts)
+}
+
+// validateRoster 只核对快照，供已经持有 NormalizePlan 结果的调用方使用：清单自身的
+// 校验（成员、线号、行动槽去重）已在归一化时做过，不必为同一份清单再建一遍去重表。
+func validateRoster(p Plan, starts map[UnitID]Unit) error {
+	if len(p.Members) != len(starts) {
+		return fmt.Errorf("worldtbs: manifest/roster size mismatch")
+	}
+	for _, m := range p.Members {
+		u, ok := starts[m.ID]
+		if !ok || u.ID != m.ID {
+			return fmt.Errorf("worldtbs: missing or mismatched snapshot for %d", m.ID)
+		}
+		if err := ValidateUnit(u); err != nil {
+			return err
+		}
+		if m.Zone != u.Zone || m.Epoch != u.Epoch || p.Round <= u.Round {
+			return fmt.Errorf("worldtbs: stale route or round for %d", u.ID)
+		}
+		if m.MoveTo != 0 && m.MoveTo != m.Zone && (u.City || u.Epoch == math.MaxUint64) {
+			return fmt.Errorf("worldtbs: cannot hand off city or exhausted epoch for %d", u.ID)
+		}
+	}
+	for _, o := range p.Orders {
+		s, t := starts[o.Source], starts[o.Target]
+		if s.City || s.HP == 0 || t.HP == 0 || s.Faction == t.Faction || o.Slot > s.Actions || (o.Phase == Siege) != t.City {
+			return fmt.Errorf("worldtbs: ineligible source, target or action slot on line %d", o.Line)
+		}
+	}
+	return nil
+}

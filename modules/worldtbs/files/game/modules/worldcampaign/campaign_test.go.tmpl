@@ -1,0 +1,268 @@
+package worldcampaign_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	core "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+	"{{MODULE}}/game/modules/worldcampaign"
+)
+
+func troop(id core.UnitID, zone core.ZoneID, faction int32, hp, power int64) core.Unit {
+	return core.Unit{ID: id, Zone: zone, Epoch: 1, Faction: faction, HP: hp, Power: power, Actions: 1}
+}
+
+func campaign(t *testing.T, store core.SnapshotStore) *worldcampaign.Campaign {
+	t.Helper()
+	return campaignRules(t, store, "", nil)
+}
+
+func campaignRules(t *testing.T, store core.SnapshotStore, ruleID string, fn core.Compute) *worldcampaign.Campaign {
+	t.Helper()
+	c, err := worldcampaign.New(core.Config{ZoneWorkers: 2, ComputeWorkers: 2, MaxActive: 4, MaxAttempts: 1, RuleID: ruleID, Compute: fn}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func memory(t *testing.T, us ...core.Unit) (*worldcampaign.Campaign, *core.MemoryStore) {
+	t.Helper()
+	s, err := core.NewMemoryStore(us)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := campaign(t, s)
+	t.Cleanup(c.Close)
+	return c, s
+}
+
+func sealed(t *testing.T, c *worldcampaign.Campaign, f worldcampaign.Front, id string, round uint64) core.Plan {
+	t.Helper()
+	p, err := c.Seal(id, round, f)
+	if err != nil || p == nil {
+		t.Fatalf("封盘 %s：%v，%v", id, p, err)
+	}
+	return *p
+}
+
+func settled(t *testing.T, run *core.Run) []core.Outcome {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	rows, err := run.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func play(t *testing.T, c *worldcampaign.Campaign, p core.Plan) []core.Outcome {
+	t.Helper()
+	run, err := c.Submit(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settled(t, run)
+}
+
+func TestWorldCampaignStandingOrdersAndRelief(t *testing.T) {
+	c, s := memory(t, troop(11, 1, 1, 30, 5), troop(22, 2, 2, 30, 4), troop(33, 1, 3, 30, 3))
+	front := worldcampaign.Front{11: 22, 22: 11} // 两边只下达这一次互攻命令。
+	a, err := core.NewAgenda(4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, key := range []string{"ford.1", "ford.2"} {
+		round, due := uint64(i+1), int64(10*(i+1))
+		if round == 2 {
+			front[33] = 22 // 第三阵营在第二轮封盘前响应，不重发两边的旧命令。
+		}
+		p := sealed(t, c, front, key, round)
+		if err := a.Schedule(due, p); err != nil {
+			t.Fatal(err)
+		}
+		early, err := a.Dispatch(t.Context(), c.Engine, due-1, 1)
+		if err != nil || len(early) != 0 {
+			t.Fatalf("提前开战：%v / %v", early, err)
+		}
+		batch, err := a.Dispatch(t.Context(), c.Engine, due, 1)
+		if err != nil || len(batch) != 1 || batch[0].ID != key || batch[0].Err != nil {
+			t.Fatalf("到期派单：%v / %v", batch, err)
+		}
+		rows := settled(t, batch[0].Run)
+		hpA, hpB := int64(26), int64(25)
+		if round == 2 {
+			hpA, hpB = 22, 17
+		}
+		if len(rows) != i+2 || rows[0].Unit.ID != 11 || rows[0].Unit.HP != hpA || rows[1].Unit.ID != 22 || rows[1].Unit.HP != hpB || len(rows[1].Facts) != i+1 {
+			t.Fatalf("第 %d 轮结果错误：%+v", round, rows)
+		}
+		if round == 2 && (rows[1].Facts[1].Source != 33 || rows[1].Facts[1].Amount != 3) {
+			t.Fatal("未收到增援伤害回执", rows[1])
+		}
+		u, ok := s.Lookup(22)
+		if !ok || u != rows[1].Unit {
+			t.Fatal("单元结果未入账", u)
+		}
+		t.Logf("逻辑时刻 %d：%d 条攻击线，11/22 的 HP = %d/%d", due, len(p.Orders), rows[0].Unit.HP, u.HP)
+	}
+}
+
+func TestWorldCampaignWithdrawRetargetAndDeath(t *testing.T) {
+	c, s := memory(t, troop(1, 1, 1, 20, 4), troop(2, 2, 2, 12, 1), troop(3, 1, 1, 4, 2), troop(4, 2, 3, 12, 4), troop(5, 2, 2, 12, 1))
+	f := worldcampaign.Front{1: 2, 2: 4, 3: 2, 4: 3, 5: 0}
+	play(t, c, sealed(t, c, f, "crossing.1", 1))
+	dead, _ := s.Lookup(3)
+	if dead.HP != 0 || dead.Round != 1 {
+		t.Fatal("3 未阵亡", dead)
+	}
+	f.Withdraw(4)     // 4 撤退；2 原先瞄准 4，不能继续追打。
+	f[1], f[5] = 5, 3 // 1 改令；5 瞄准的 3 已死，3 自己的常驻命令也不得出线。
+	p := sealed(t, c, f, "crossing.2", 2)
+	if len(p.Members) != 2 || len(p.Orders) != 1 || p.Orders[0].Source != 1 || p.Orders[0].Target != 5 {
+		t.Fatal("旧攻击线仍存在", p)
+	}
+	play(t, c, p)
+	for id, want := range map[core.UnitID]int64{2: 6, 3: 0, 4: 11, 5: 8} {
+		u, ok := s.Lookup(id)
+		if !ok || u.HP != want || (id != 5 && u.Round != 1) {
+			t.Fatalf("%d 读回 %+v，期望 HP=%d 且未参战者不推进", id, u, want)
+		}
+	}
+	f.Withdraw(1)
+	f[4] = 0 // 4 再次入场不打人，2 也不因旧目标重新出现而自动追打。
+	if none, err := c.Seal("crossing.3", 3, f); err != nil || none != nil {
+		t.Fatalf("没有有效目标却未停排：%v / %v", none, err)
+	}
+}
+
+func TestWorldCampaignStaleRouteDoesNotHideResults(t *testing.T) {
+	c, _ := memory(t, troop(1, 1, 1, 20, 4), troop(2, 2, 2, 20, 4), troop(3, 1, 3, 20, 3), troop(4, 2, 4, 20, 4))
+	front := worldcampaign.Front{1: 2, 2: 0}
+	stale := sealed(t, c, front, "b-stale", 2)
+	play(t, c, core.Plan{ID: "move", Round: 1, Members: []core.Member{{ID: 1, Zone: 1, Epoch: 1, MoveTo: 3}}})
+	fresh := sealed(t, c, front, "c-moved", 2)
+	if fresh.Members[0].Zone != 3 || fresh.Members[0].Epoch != 2 {
+		t.Fatal("未从账本读取当前归属", fresh)
+	}
+	if _, err := c.Seal("old-round", 1, front); err == nil {
+		t.Fatal("没有拒绝旧轮次")
+	}
+	a, err := core.NewAgenda(4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []core.Plan{sealed(t, c, worldcampaign.Front{3: 4, 4: 0}, "a-east", 2), stale, fresh} {
+		if err := a.Schedule(10, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	batch, err := a.Dispatch(t.Context(), c.Engine, 10, 3)
+	if err != nil || len(batch) != 3 {
+		t.Fatalf("派单批次丢失：%v / %v", batch, err)
+	}
+	seen := map[string]int64{}
+	for _, r := range batch {
+		if r.Err != nil {
+			if r.ID != stale.ID || r.Run != nil {
+				t.Fatal("错误归属不符", r)
+			}
+			seen[r.ID] = -1
+			continue // 只记这张单的拒绝，不放弃其他单的 Run。
+		}
+		rows := settled(t, r.Run)
+		seen[r.ID] = rows[1].Unit.HP
+	}
+	if !reflect.DeepEqual(seen, map[string]int64{"a-east": 17, "b-stale": -1, "c-moved": 16}) {
+		t.Fatal("拒单吞掉独立结果或过期路线获准", seen)
+	}
+	t.Log("3 单中 2 单结算、1 单旧路由拒绝", seen)
+}
+
+// failAfterOne 是测试注入点：第一个成员真的写磁盘，余下写入均返回错误。
+// 不假定哪个区先提交，锁只用于故障注入，不替代 core 的账本。
+type failAfterOne struct {
+	core.SnapshotStore
+	mu      sync.Mutex
+	written bool
+}
+
+var errUnavailable = errors.New("测试：后续提交暂不可用")
+
+func (s *failAfterOne) Commit(id string, row core.Outcome) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.written {
+		return errUnavailable
+	}
+	if err := s.SnapshotStore.Commit(id, row); err != nil {
+		return err
+	}
+	s.written = true
+	return nil
+}
+
+func TestWorldCampaignRecoverPartialFileLedger(t *testing.T) {
+	dir := t.TempDir()
+	var p core.Plan
+	var first core.Outcome
+	const rules = "crossing.v1" // 业务版本，测试沿用内建公式而不另造战斗。
+	func() {
+		s, err := core.OpenFileStore(dir, []core.Unit{troop(1, 1, 1, 20, 5), troop(2, 2, 2, 20, 3)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		c := campaignRules(t, &failAfterOne{SnapshotStore: s}, rules, core.DefaultCompute)
+		defer c.Close()
+		p = sealed(t, c, worldcampaign.Front{1: 2, 2: 1}, "recover.1", 1)
+		if p.RuleID != rules {
+			t.Fatal("封盘单未固定业务规则版本", p.RuleID)
+		}
+		run, err := c.Submit(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if _, err := run.Wait(ctx); !errors.Is(err, errUnavailable) {
+			t.Fatal("未暴露提交失败", err)
+		}
+		rows, complete := s.Results(p.ID)
+		if complete || len(rows) != 1 || len(rows[0].Facts) != 1 {
+			t.Fatal("先发布的单元结算消失", rows, complete)
+		}
+		first = rows[0]
+	}()
+
+	s, err := core.OpenFileStore(dir, nil) // 重开已有账本，绝不重新投放部队。
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	wrongRules := campaign(t, s)
+	_, refused := wrongRules.Submit(t.Context(), p)
+	wrongRules.Close()
+	if refused == nil {
+		t.Fatal("未完成回合不应被另一套规则受理")
+	}
+	c := campaignRules(t, s, rules, core.DefaultCompute)
+	defer c.Close()
+	pending := s.PendingPlans()
+	if len(pending) != 1 || !reflect.DeepEqual(pending[0], p) {
+		t.Fatal("丢失原封盘单", pending)
+	}
+	rows := play(t, c, pending[0])
+	if len(rows) != 2 || rows[0].Unit.HP != 17 || rows[1].Unit.HP != 15 || len(rows[0].Facts) != 1 || len(rows[1].Facts) != 1 || !reflect.DeepEqual(rows[int(first.Unit.ID)-1], first) {
+		t.Fatal("恢复后重复扣血或事实变化", rows)
+	}
+	if again := play(t, c, p); !reflect.DeepEqual(again, rows) || len(s.PendingPlans()) != 0 {
+		t.Fatal("完整重放结果不一致或仍在待恢复表中", again)
+	}
+	t.Logf("重开前已发布 1/2；重放后 2/2，HP = %d/%d，每个成员仅 1 条事实", rows[0].Unit.HP, rows[1].Unit.HP)
+}

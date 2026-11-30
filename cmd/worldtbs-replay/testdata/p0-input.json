@@ -1,0 +1,285 @@
+{
+  "Version": "fieldbattle.input.v1",
+  "Rule": "fieldbattle.ref.v1",
+  "Units": [
+    {
+      "Unit": {
+        "ID": 11,
+        "Zone": 1,
+        "Epoch": 1,
+        "Round": 0,
+        "HP": 24,
+        "Shield": 0,
+        "Power": 20,
+        "Faction": 1,
+        "City": false,
+        "Actions": 1,
+        "Counter": 0
+      },
+      "ReceivedAt": 0,
+      "Charges": 0
+    },
+    {
+      "Unit": {
+        "ID": 20,
+        "Zone": 2,
+        "Epoch": 1,
+        "Round": 0,
+        "HP": 16,
+        "Shield": 0,
+        "Power": 8,
+        "Faction": 2,
+        "City": false,
+        "Actions": 1,
+        "Counter": 0
+      },
+      "ReceivedAt": 0,
+      "Charges": 0
+    },
+    {
+      "Unit": {
+        "ID": 22,
+        "Zone": 2,
+        "Epoch": 1,
+        "Round": 0,
+        "HP": 24,
+        "Shield": 0,
+        "Power": 5,
+        "Faction": 2,
+        "City": false,
+        "Actions": 1,
+        "Counter": 0
+      },
+      "ReceivedAt": 0,
+      "Charges": 0
+    },
+    {
+      "Unit": {
+        "ID": 31,
+        "Zone": 1,
+        "Epoch": 1,
+        "Round": 0,
+        "HP": 16,
+        "Shield": 0,
+        "Power": 6,
+        "Faction": 1,
+        "City": false,
+        "Actions": 2,
+        "Counter": 0
+      },
+      "ReceivedAt": 0,
+      "Charges": 1
+    },
+    {
+      "Unit": {
+        "ID": 42,
+        "Zone": 1,
+        "Epoch": 1,
+        "Round": 0,
+        "HP": 14,
+        "Shield": 0,
+        "Power": 3,
+        "Faction": 1,
+        "City": false,
+        "Actions": 1,
+        "Counter": 0
+      },
+      "ReceivedAt": 9,
+      "Charges": 0
+    },
+    {
+      "Unit": {
+        "ID": 53,
+        "Zone": 2,
+        "Epoch": 1,
+        "Round": 0,
+        "HP": 5,
+        "Shield": 0,
+        "Power": 2,
+        "Faction": 2,
+        "City": false,
+        "Actions": 1,
+        "Counter": 0
+      },
+      "ReceivedAt": 21,
+      "Charges": 0
+    },
+    {
+      "Unit": {
+        "ID": 100,
+        "Zone": 3,
+        "Epoch": 1,
+        "Round": 0,
+        "HP": 25,
+        "Shield": 0,
+        "Power": 0,
+        "Faction": 2,
+        "City": true,
+        "Actions": 0,
+        "Counter": 0
+      },
+      "ReceivedAt": 0,
+      "Charges": 0
+    }
+  ],
+  "Fronts": [
+    {
+      "Line": 1,
+      "Source": 20,
+      "Target": 11,
+      "Slot": 1,
+      "Phase": 1
+    },
+    {
+      "Line": 2,
+      "Source": 11,
+      "Target": 100,
+      "Slot": 1,
+      "Phase": 3
+    },
+    {
+      "Line": 3,
+      "Source": 42,
+      "Target": 22,
+      "Slot": 1,
+      "Phase": 2
+    },
+    {
+      "Line": 4,
+      "Source": 31,
+      "Target": 20,
+      "Slot": 1,
+      "Phase": 2
+    },
+    {
+      "Line": 5,
+      "Source": 31,
+      "Target": 22,
+      "Slot": 1,
+      "Phase": 2
+    },
+    {
+      "Line": 6,
+      "Source": 31,
+      "Target": 53,
+      "Slot": 1,
+      "Phase": 2
+    },
+    {
+      "Line": 9223372036854775815,
+      "Source": 31,
+      "Target": 20,
+      "Slot": 2,
+      "Phase": 1
+    },
+    {
+      "Line": 9223372036854775816,
+      "Source": 31,
+      "Target": 22,
+      "Slot": 2,
+      "Phase": 1
+    },
+    {
+      "Line": 9,
+      "Source": 53,
+      "Target": 42,
+      "Slot": 1,
+      "Phase": 2
+    }
+  ],
+  "Rounds": [
+    {
+      "Cutoff": 10,
+      "Unavailable": null,
+      "Commands": [
+        {
+          "Source": 20,
+          "Slot": 1,
+          "Lines": [
+            1
+          ]
+        },
+        {
+          "Source": 11,
+          "Slot": 1,
+          "Lines": [
+            2
+          ]
+        },
+        {
+          "Source": 42,
+          "Slot": 1,
+          "Lines": [
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "Cutoff": 20,
+      "Unavailable": null,
+      "Commands": [
+        {
+          "Source": 11,
+          "Slot": 1,
+          "Lines": [
+            2
+          ]
+        },
+        {
+          "Source": 31,
+          "Slot": 2,
+          "Lines": [
+            9223372036854775816,
+            9223372036854775815
+          ]
+        },
+        {
+          "Source": 31,
+          "Slot": 1,
+          "Lines": [
+            5,
+            4,
+            6
+          ]
+        },
+        {
+          "Source": 53,
+          "Slot": 1,
+          "Lines": [
+            9
+          ]
+        }
+      ]
+    },
+    {
+      "Cutoff": 30,
+      "Unavailable": null,
+      "Commands": [
+        {
+          "Source": 11,
+          "Slot": 1,
+          "Lines": [
+            2
+          ]
+        },
+        {
+          "Source": 31,
+          "Slot": 1,
+          "Lines": [
+            4,
+            5,
+            6
+          ]
+        },
+        {
+          "Source": 53,
+          "Slot": 1,
+          "Lines": [
+            9
+          ]
+        }
+      ]
+    }
+  ]
+}

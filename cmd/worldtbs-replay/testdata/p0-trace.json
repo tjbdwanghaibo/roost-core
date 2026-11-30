@@ -1,0 +1,1465 @@
+{
+  "Input": {
+    "Version": "fieldbattle.input.v1",
+    "Rule": "fieldbattle.ref.v1",
+    "Units": [
+      {
+        "Unit": {
+          "ID": 11,
+          "Zone": 1,
+          "Epoch": 1,
+          "Round": 0,
+          "HP": 24,
+          "Shield": 0,
+          "Power": 20,
+          "Faction": 1,
+          "City": false,
+          "Actions": 1,
+          "Counter": 0
+        },
+        "ReceivedAt": 0,
+        "Charges": 0
+      },
+      {
+        "Unit": {
+          "ID": 20,
+          "Zone": 2,
+          "Epoch": 1,
+          "Round": 0,
+          "HP": 16,
+          "Shield": 0,
+          "Power": 8,
+          "Faction": 2,
+          "City": false,
+          "Actions": 1,
+          "Counter": 0
+        },
+        "ReceivedAt": 0,
+        "Charges": 0
+      },
+      {
+        "Unit": {
+          "ID": 22,
+          "Zone": 2,
+          "Epoch": 1,
+          "Round": 0,
+          "HP": 24,
+          "Shield": 0,
+          "Power": 5,
+          "Faction": 2,
+          "City": false,
+          "Actions": 1,
+          "Counter": 0
+        },
+        "ReceivedAt": 0,
+        "Charges": 0
+      },
+      {
+        "Unit": {
+          "ID": 31,
+          "Zone": 1,
+          "Epoch": 1,
+          "Round": 0,
+          "HP": 16,
+          "Shield": 0,
+          "Power": 6,
+          "Faction": 1,
+          "City": false,
+          "Actions": 2,
+          "Counter": 0
+        },
+        "ReceivedAt": 0,
+        "Charges": 1
+      },
+      {
+        "Unit": {
+          "ID": 42,
+          "Zone": 1,
+          "Epoch": 1,
+          "Round": 0,
+          "HP": 14,
+          "Shield": 0,
+          "Power": 3,
+          "Faction": 1,
+          "City": false,
+          "Actions": 1,
+          "Counter": 0
+        },
+        "ReceivedAt": 9,
+        "Charges": 0
+      },
+      {
+        "Unit": {
+          "ID": 53,
+          "Zone": 2,
+          "Epoch": 1,
+          "Round": 0,
+          "HP": 5,
+          "Shield": 0,
+          "Power": 2,
+          "Faction": 2,
+          "City": false,
+          "Actions": 1,
+          "Counter": 0
+        },
+        "ReceivedAt": 21,
+        "Charges": 0
+      },
+      {
+        "Unit": {
+          "ID": 100,
+          "Zone": 3,
+          "Epoch": 1,
+          "Round": 0,
+          "HP": 25,
+          "Shield": 0,
+          "Power": 0,
+          "Faction": 2,
+          "City": true,
+          "Actions": 0,
+          "Counter": 0
+        },
+        "ReceivedAt": 0,
+        "Charges": 0
+      }
+    ],
+    "Fronts": [
+      {
+        "Line": 1,
+        "Source": 20,
+        "Target": 11,
+        "Slot": 1,
+        "Phase": 1
+      },
+      {
+        "Line": 2,
+        "Source": 11,
+        "Target": 100,
+        "Slot": 1,
+        "Phase": 3
+      },
+      {
+        "Line": 3,
+        "Source": 42,
+        "Target": 22,
+        "Slot": 1,
+        "Phase": 2
+      },
+      {
+        "Line": 4,
+        "Source": 31,
+        "Target": 20,
+        "Slot": 1,
+        "Phase": 2
+      },
+      {
+        "Line": 5,
+        "Source": 31,
+        "Target": 22,
+        "Slot": 1,
+        "Phase": 2
+      },
+      {
+        "Line": 6,
+        "Source": 31,
+        "Target": 53,
+        "Slot": 1,
+        "Phase": 2
+      },
+      {
+        "Line": 9223372036854775815,
+        "Source": 31,
+        "Target": 20,
+        "Slot": 2,
+        "Phase": 1
+      },
+      {
+        "Line": 9223372036854775816,
+        "Source": 31,
+        "Target": 22,
+        "Slot": 2,
+        "Phase": 1
+      },
+      {
+        "Line": 9,
+        "Source": 53,
+        "Target": 42,
+        "Slot": 1,
+        "Phase": 2
+      }
+    ],
+    "Rounds": [
+      {
+        "Cutoff": 10,
+        "Unavailable": null,
+        "Commands": [
+          {
+            "Source": 20,
+            "Slot": 1,
+            "Lines": [
+              1
+            ]
+          },
+          {
+            "Source": 11,
+            "Slot": 1,
+            "Lines": [
+              2
+            ]
+          },
+          {
+            "Source": 42,
+            "Slot": 1,
+            "Lines": [
+              3
+            ]
+          }
+        ]
+      },
+      {
+        "Cutoff": 20,
+        "Unavailable": null,
+        "Commands": [
+          {
+            "Source": 11,
+            "Slot": 1,
+            "Lines": [
+              2
+            ]
+          },
+          {
+            "Source": 31,
+            "Slot": 2,
+            "Lines": [
+              9223372036854775816,
+              9223372036854775815
+            ]
+          },
+          {
+            "Source": 31,
+            "Slot": 1,
+            "Lines": [
+              5,
+              4,
+              6
+            ]
+          },
+          {
+            "Source": 53,
+            "Slot": 1,
+            "Lines": [
+              9
+            ]
+          }
+        ]
+      },
+      {
+        "Cutoff": 30,
+        "Unavailable": null,
+        "Commands": [
+          {
+            "Source": 11,
+            "Slot": 1,
+            "Lines": [
+              2
+            ]
+          },
+          {
+            "Source": 31,
+            "Slot": 1,
+            "Lines": [
+              4,
+              5,
+              6
+            ]
+          },
+          {
+            "Source": 53,
+            "Slot": 1,
+            "Lines": [
+              9
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "Rounds": [
+    {
+      "Round": 1,
+      "Input": {
+        "Cutoff": 10,
+        "Unavailable": null,
+        "Commands": [
+          {
+            "Source": 20,
+            "Slot": 1,
+            "Lines": [
+              1
+            ]
+          },
+          {
+            "Source": 11,
+            "Slot": 1,
+            "Lines": [
+              2
+            ]
+          },
+          {
+            "Source": 42,
+            "Slot": 1,
+            "Lines": [
+              3
+            ]
+          }
+        ]
+      },
+      "Arrived": [
+        11,
+        20,
+        22,
+        31,
+        42,
+        100
+      ],
+      "Waiting": [
+        53
+      ],
+      "Choices": [
+        {
+          "Source": 11,
+          "Slot": 1,
+          "Line": 2,
+          "Target": 100,
+          "Reason": "lowest-committed-hp"
+        },
+        {
+          "Source": 20,
+          "Slot": 1,
+          "Line": 1,
+          "Target": 11,
+          "Reason": "lowest-committed-hp"
+        },
+        {
+          "Source": 42,
+          "Slot": 1,
+          "Line": 3,
+          "Target": 22,
+          "Reason": "lowest-committed-hp"
+        }
+      ],
+      "PendingBefore": null,
+      "Plan": {
+        "RuleID": "fieldbattle.ref.v1",
+        "ID": "field-1",
+        "Round": 1,
+        "Members": [
+          {
+            "ID": 11,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 20,
+            "Zone": 2,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 22,
+            "Zone": 2,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 31,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 42,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 100,
+            "Zone": 3,
+            "Epoch": 1,
+            "MoveTo": 0
+          }
+        ],
+        "Orders": [
+          {
+            "Line": 1,
+            "Slot": 1,
+            "Phase": 1,
+            "Source": 20,
+            "Target": 11
+          },
+          {
+            "Line": 3,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 42,
+            "Target": 22
+          },
+          {
+            "Line": 2,
+            "Slot": 1,
+            "Phase": 3,
+            "Source": 11,
+            "Target": 100
+          }
+        ]
+      },
+      "Attacks": [
+        {
+          "Order": {
+            "Line": 1,
+            "Slot": 1,
+            "Phase": 1,
+            "Source": 20,
+            "Target": 11
+          },
+          "Skill": "intercept",
+          "Status": "fired",
+          "SourceHP": 16,
+          "TargetHP": 24,
+          "Hit": {
+            "Key": {
+              "Plan": "field-1",
+              "Round": 1,
+              "Phase": 1,
+              "Line": 1
+            },
+            "Source": 20,
+            "Target": 11,
+            "Damage": 12
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 12
+        },
+        {
+          "Order": {
+            "Line": 3,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 42,
+            "Target": 22
+          },
+          "Skill": "strike",
+          "Status": "fired",
+          "SourceHP": 14,
+          "TargetHP": 24,
+          "Hit": {
+            "Key": {
+              "Plan": "field-1",
+              "Round": 1,
+              "Phase": 2,
+              "Line": 3
+            },
+            "Source": 42,
+            "Target": 22,
+            "Damage": 3
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 3
+        },
+        {
+          "Order": {
+            "Line": 2,
+            "Slot": 1,
+            "Phase": 3,
+            "Source": 11,
+            "Target": 100
+          },
+          "Skill": "siege",
+          "Status": "fired",
+          "SourceHP": 12,
+          "TargetHP": 25,
+          "Hit": {
+            "Key": {
+              "Plan": "field-1",
+              "Round": 1,
+              "Phase": 3,
+              "Line": 2
+            },
+            "Source": 11,
+            "Target": 100,
+            "Damage": 9
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 9
+        }
+      ],
+      "Outcomes": [
+        {
+          "Unit": {
+            "ID": 11,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 1,
+            "HP": 12,
+            "Shield": 0,
+            "Power": 20,
+            "Faction": 1,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 1,
+              "Unit": 11,
+              "Phase": 1,
+              "Kind": "damage",
+              "Source": 20,
+              "Line": 1,
+              "Amount": 12
+            }
+          ]
+        },
+        {
+          "Unit": {
+            "ID": 20,
+            "Zone": 2,
+            "Epoch": 1,
+            "Round": 1,
+            "HP": 16,
+            "Shield": 0,
+            "Power": 8,
+            "Faction": 2,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 22,
+            "Zone": 2,
+            "Epoch": 1,
+            "Round": 1,
+            "HP": 21,
+            "Shield": 0,
+            "Power": 5,
+            "Faction": 2,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 1,
+              "Unit": 22,
+              "Phase": 2,
+              "Kind": "damage",
+              "Source": 42,
+              "Line": 3,
+              "Amount": 3
+            }
+          ]
+        },
+        {
+          "Unit": {
+            "ID": 31,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 1,
+            "HP": 16,
+            "Shield": 0,
+            "Power": 6,
+            "Faction": 1,
+            "City": false,
+            "Actions": 2,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 42,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 1,
+            "HP": 14,
+            "Shield": 0,
+            "Power": 3,
+            "Faction": 1,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 100,
+            "Zone": 3,
+            "Epoch": 1,
+            "Round": 1,
+            "HP": 16,
+            "Shield": 0,
+            "Power": 0,
+            "Faction": 2,
+            "City": true,
+            "Actions": 0,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 1,
+              "Unit": 100,
+              "Phase": 3,
+              "Kind": "damage",
+              "Source": 11,
+              "Line": 2,
+              "Amount": 9
+            }
+          ]
+        }
+      ],
+      "CastEvents": null,
+      "PendingAfter": null,
+      "Balances": [
+        {
+          "Source": 31,
+          "Charges": 1
+        }
+      ]
+    },
+    {
+      "Round": 2,
+      "Input": {
+        "Cutoff": 20,
+        "Unavailable": null,
+        "Commands": [
+          {
+            "Source": 11,
+            "Slot": 1,
+            "Lines": [
+              2
+            ]
+          },
+          {
+            "Source": 31,
+            "Slot": 2,
+            "Lines": [
+              9223372036854775816,
+              9223372036854775815
+            ]
+          },
+          {
+            "Source": 31,
+            "Slot": 1,
+            "Lines": [
+              5,
+              4,
+              6
+            ]
+          },
+          {
+            "Source": 53,
+            "Slot": 1,
+            "Lines": [
+              9
+            ]
+          }
+        ]
+      },
+      "Arrived": null,
+      "Waiting": [
+        53
+      ],
+      "Choices": [
+        {
+          "Source": 11,
+          "Slot": 1,
+          "Line": 2,
+          "Target": 100,
+          "Reason": "lowest-committed-hp"
+        },
+        {
+          "Source": 31,
+          "Slot": 1,
+          "Line": 4,
+          "Target": 20,
+          "Reason": "lowest-committed-hp"
+        },
+        {
+          "Source": 31,
+          "Slot": 2,
+          "Line": 9223372036854775815,
+          "Target": 20,
+          "Reason": "lowest-committed-hp"
+        },
+        {
+          "Source": 53,
+          "Slot": 1,
+          "Line": 0,
+          "Target": 0,
+          "Reason": "source-not-arrived"
+        }
+      ],
+      "PendingBefore": null,
+      "Plan": {
+        "RuleID": "fieldbattle.ref.v1",
+        "ID": "field-2",
+        "Round": 2,
+        "Members": [
+          {
+            "ID": 11,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 20,
+            "Zone": 2,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 22,
+            "Zone": 2,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 31,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 42,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 100,
+            "Zone": 3,
+            "Epoch": 1,
+            "MoveTo": 0
+          }
+        ],
+        "Orders": [
+          {
+            "Line": 9223372036854775815,
+            "Slot": 2,
+            "Phase": 1,
+            "Source": 31,
+            "Target": 20
+          },
+          {
+            "Line": 4,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 31,
+            "Target": 20
+          },
+          {
+            "Line": 2,
+            "Slot": 1,
+            "Phase": 3,
+            "Source": 11,
+            "Target": 100
+          }
+        ]
+      },
+      "Attacks": [
+        {
+          "Order": {
+            "Line": 9223372036854775815,
+            "Slot": 2,
+            "Phase": 1,
+            "Source": 31,
+            "Target": 20
+          },
+          "Skill": "windup",
+          "Status": "fired",
+          "SourceHP": 16,
+          "TargetHP": 16,
+          "Hit": {
+            "Key": {
+              "Plan": "field-2",
+              "Round": 2,
+              "Phase": 1,
+              "Line": 9223372036854775815
+            },
+            "Source": 31,
+            "Target": 20,
+            "Damage": 0
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 0
+        },
+        {
+          "Order": {
+            "Line": 4,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 31,
+            "Target": 20
+          },
+          "Skill": "strike",
+          "Status": "fired",
+          "SourceHP": 16,
+          "TargetHP": 16,
+          "Hit": {
+            "Key": {
+              "Plan": "field-2",
+              "Round": 2,
+              "Phase": 2,
+              "Line": 4
+            },
+            "Source": 31,
+            "Target": 20,
+            "Damage": 4
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 4
+        },
+        {
+          "Order": {
+            "Line": 2,
+            "Slot": 1,
+            "Phase": 3,
+            "Source": 11,
+            "Target": 100
+          },
+          "Skill": "siege",
+          "Status": "fired",
+          "SourceHP": 12,
+          "TargetHP": 16,
+          "Hit": {
+            "Key": {
+              "Plan": "field-2",
+              "Round": 2,
+              "Phase": 3,
+              "Line": 2
+            },
+            "Source": 11,
+            "Target": 100,
+            "Damage": 9
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 9
+        }
+      ],
+      "Outcomes": [
+        {
+          "Unit": {
+            "ID": 11,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 2,
+            "HP": 12,
+            "Shield": 0,
+            "Power": 20,
+            "Faction": 1,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 20,
+            "Zone": 2,
+            "Epoch": 1,
+            "Round": 2,
+            "HP": 12,
+            "Shield": 0,
+            "Power": 8,
+            "Faction": 2,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 2,
+              "Unit": 20,
+              "Phase": 2,
+              "Kind": "damage",
+              "Source": 31,
+              "Line": 4,
+              "Amount": 4
+            }
+          ]
+        },
+        {
+          "Unit": {
+            "ID": 22,
+            "Zone": 2,
+            "Epoch": 1,
+            "Round": 2,
+            "HP": 21,
+            "Shield": 0,
+            "Power": 5,
+            "Faction": 2,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 31,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 2,
+            "HP": 16,
+            "Shield": 0,
+            "Power": 6,
+            "Faction": 1,
+            "City": false,
+            "Actions": 2,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 42,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 2,
+            "HP": 14,
+            "Shield": 0,
+            "Power": 3,
+            "Faction": 1,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 100,
+            "Zone": 3,
+            "Epoch": 1,
+            "Round": 2,
+            "HP": 7,
+            "Shield": 0,
+            "Power": 0,
+            "Faction": 2,
+            "City": true,
+            "Actions": 0,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 2,
+              "Unit": 100,
+              "Phase": 3,
+              "Kind": "damage",
+              "Source": 11,
+              "Line": 2,
+              "Amount": 9
+            }
+          ]
+        }
+      ],
+      "CastEvents": [
+        {
+          "Cast": {
+            "CastRound": 2,
+            "DueRound": 3,
+            "Source": 31,
+            "Target": 20,
+            "Line": 9223372036854775815,
+            "Slot": 2,
+            "Cost": 1
+          },
+          "Status": "queued",
+          "Reason": ""
+        }
+      ],
+      "PendingAfter": [
+        {
+          "CastRound": 2,
+          "DueRound": 3,
+          "Source": 31,
+          "Target": 20,
+          "Line": 9223372036854775815,
+          "Slot": 2,
+          "Cost": 1
+        }
+      ],
+      "Balances": [
+        {
+          "Source": 31,
+          "Charges": 0
+        }
+      ]
+    },
+    {
+      "Round": 3,
+      "Input": {
+        "Cutoff": 30,
+        "Unavailable": null,
+        "Commands": [
+          {
+            "Source": 11,
+            "Slot": 1,
+            "Lines": [
+              2
+            ]
+          },
+          {
+            "Source": 31,
+            "Slot": 1,
+            "Lines": [
+              4,
+              5,
+              6
+            ]
+          },
+          {
+            "Source": 53,
+            "Slot": 1,
+            "Lines": [
+              9
+            ]
+          }
+        ]
+      },
+      "Arrived": [
+        53
+      ],
+      "Waiting": null,
+      "Choices": [
+        {
+          "Source": 11,
+          "Slot": 1,
+          "Line": 2,
+          "Target": 100,
+          "Reason": "lowest-committed-hp"
+        },
+        {
+          "Source": 31,
+          "Slot": 1,
+          "Line": 6,
+          "Target": 53,
+          "Reason": "lowest-committed-hp"
+        },
+        {
+          "Source": 53,
+          "Slot": 1,
+          "Line": 9,
+          "Target": 42,
+          "Reason": "lowest-committed-hp"
+        }
+      ],
+      "PendingBefore": [
+        {
+          "CastRound": 2,
+          "DueRound": 3,
+          "Source": 31,
+          "Target": 20,
+          "Line": 9223372036854775815,
+          "Slot": 2,
+          "Cost": 1
+        }
+      ],
+      "Plan": {
+        "RuleID": "fieldbattle.ref.v1",
+        "ID": "field-3",
+        "Round": 3,
+        "Members": [
+          {
+            "ID": 11,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 20,
+            "Zone": 2,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 22,
+            "Zone": 2,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 31,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 42,
+            "Zone": 1,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 53,
+            "Zone": 2,
+            "Epoch": 1,
+            "MoveTo": 0
+          },
+          {
+            "ID": 100,
+            "Zone": 3,
+            "Epoch": 1,
+            "MoveTo": 0
+          }
+        ],
+        "Orders": [
+          {
+            "Line": 6,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 31,
+            "Target": 53
+          },
+          {
+            "Line": 9223372036854775815,
+            "Slot": 2,
+            "Phase": 2,
+            "Source": 31,
+            "Target": 20
+          },
+          {
+            "Line": 9,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 53,
+            "Target": 42
+          },
+          {
+            "Line": 2,
+            "Slot": 1,
+            "Phase": 3,
+            "Source": 11,
+            "Target": 100
+          }
+        ]
+      },
+      "Attacks": [
+        {
+          "Order": {
+            "Line": 6,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 31,
+            "Target": 53
+          },
+          "Skill": "strike",
+          "Status": "fired",
+          "SourceHP": 16,
+          "TargetHP": 5,
+          "Hit": {
+            "Key": {
+              "Plan": "field-3",
+              "Round": 3,
+              "Phase": 2,
+              "Line": 6
+            },
+            "Source": 31,
+            "Target": 53,
+            "Damage": 6
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 5
+        },
+        {
+          "Order": {
+            "Line": 9223372036854775815,
+            "Slot": 2,
+            "Phase": 2,
+            "Source": 31,
+            "Target": 20
+          },
+          "Skill": "volley",
+          "Status": "fired",
+          "SourceHP": 16,
+          "TargetHP": 12,
+          "Hit": {
+            "Key": {
+              "Plan": "field-3",
+              "Round": 3,
+              "Phase": 2,
+              "Line": 9223372036854775815
+            },
+            "Source": 31,
+            "Target": 20,
+            "Damage": 7
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 7
+        },
+        {
+          "Order": {
+            "Line": 9,
+            "Slot": 1,
+            "Phase": 2,
+            "Source": 53,
+            "Target": 42
+          },
+          "Skill": "strike",
+          "Status": "fired",
+          "SourceHP": 5,
+          "TargetHP": 14,
+          "Hit": {
+            "Key": {
+              "Plan": "field-3",
+              "Round": 3,
+              "Phase": 2,
+              "Line": 9
+            },
+            "Source": 53,
+            "Target": 42,
+            "Damage": 1
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 1
+        },
+        {
+          "Order": {
+            "Line": 2,
+            "Slot": 1,
+            "Phase": 3,
+            "Source": 11,
+            "Target": 100
+          },
+          "Skill": "siege",
+          "Status": "fired",
+          "SourceHP": 12,
+          "TargetHP": 7,
+          "Hit": {
+            "Key": {
+              "Plan": "field-3",
+              "Round": 3,
+              "Phase": 3,
+              "Line": 2
+            },
+            "Source": 11,
+            "Target": 100,
+            "Damage": 9
+          },
+          "ShieldLoss": 0,
+          "HPLoss": 7
+        }
+      ],
+      "Outcomes": [
+        {
+          "Unit": {
+            "ID": 11,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 3,
+            "HP": 12,
+            "Shield": 0,
+            "Power": 20,
+            "Faction": 1,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 20,
+            "Zone": 2,
+            "Epoch": 1,
+            "Round": 3,
+            "HP": 5,
+            "Shield": 0,
+            "Power": 8,
+            "Faction": 2,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 3,
+              "Unit": 20,
+              "Phase": 2,
+              "Kind": "damage",
+              "Source": 31,
+              "Line": 9223372036854775815,
+              "Amount": 7
+            }
+          ]
+        },
+        {
+          "Unit": {
+            "ID": 22,
+            "Zone": 2,
+            "Epoch": 1,
+            "Round": 3,
+            "HP": 21,
+            "Shield": 0,
+            "Power": 5,
+            "Faction": 2,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 31,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 3,
+            "HP": 16,
+            "Shield": 0,
+            "Power": 6,
+            "Faction": 1,
+            "City": false,
+            "Actions": 2,
+            "Counter": 0
+          },
+          "Facts": null
+        },
+        {
+          "Unit": {
+            "ID": 42,
+            "Zone": 1,
+            "Epoch": 1,
+            "Round": 3,
+            "HP": 13,
+            "Shield": 0,
+            "Power": 3,
+            "Faction": 1,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 3,
+              "Unit": 42,
+              "Phase": 2,
+              "Kind": "damage",
+              "Source": 53,
+              "Line": 9,
+              "Amount": 1
+            }
+          ]
+        },
+        {
+          "Unit": {
+            "ID": 53,
+            "Zone": 2,
+            "Epoch": 1,
+            "Round": 3,
+            "HP": 0,
+            "Shield": 0,
+            "Power": 2,
+            "Faction": 2,
+            "City": false,
+            "Actions": 1,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 3,
+              "Unit": 53,
+              "Phase": 2,
+              "Kind": "damage",
+              "Source": 31,
+              "Line": 6,
+              "Amount": 5
+            },
+            {
+              "Round": 3,
+              "Unit": 53,
+              "Phase": 2,
+              "Kind": "death",
+              "Source": 31,
+              "Line": 6,
+              "Amount": 1
+            }
+          ]
+        },
+        {
+          "Unit": {
+            "ID": 100,
+            "Zone": 3,
+            "Epoch": 1,
+            "Round": 3,
+            "HP": 0,
+            "Shield": 0,
+            "Power": 0,
+            "Faction": 1,
+            "City": true,
+            "Actions": 0,
+            "Counter": 0
+          },
+          "Facts": [
+            {
+              "Round": 3,
+              "Unit": 100,
+              "Phase": 3,
+              "Kind": "damage",
+              "Source": 11,
+              "Line": 2,
+              "Amount": 7
+            },
+            {
+              "Round": 3,
+              "Unit": 100,
+              "Phase": 3,
+              "Kind": "death",
+              "Source": 11,
+              "Line": 2,
+              "Amount": 1
+            },
+            {
+              "Round": 3,
+              "Unit": 100,
+              "Phase": 3,
+              "Kind": "capture",
+              "Source": 11,
+              "Line": 2,
+              "Amount": 1
+            }
+          ]
+        }
+      ],
+      "CastEvents": [
+        {
+          "Cast": {
+            "CastRound": 2,
+            "DueRound": 3,
+            "Source": 31,
+            "Target": 20,
+            "Line": 9223372036854775815,
+            "Slot": 2,
+            "Cost": 1
+          },
+          "Status": "released",
+          "Reason": ""
+        }
+      ],
+      "PendingAfter": null,
+      "Balances": [
+        {
+          "Source": 31,
+          "Charges": 0
+        }
+      ]
+    }
+  ]
+}
