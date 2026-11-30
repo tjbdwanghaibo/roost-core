@@ -1,80 +1,239 @@
-# attribute：玩家属性（基础 / 装备 / 最终三层，随档案等级成长）
+# attribute
 
-## 能力
+给玩家加一组战斗属性：生命 `HP`、攻击 `Attack`，以及由公式算出的战力 `Power`。属性分三层：**基础层**随等级成长并落库，**装备层**由别的模块提供来源，**最终层**是两者相加，再推导出 `Power`。需要“等级成长加装备加成”的面板属性时用它。
 
-给 `Player` 提供一组战斗属性（组件在共用包 `game/components/attribute`，宿主接口 `attribute.Owner`，同一个组件也能挂到别的实体上，见“复用方式”）：生命 `HP`、攻击 `Attack` 与由公式推导的战力 `Power`。属性分三层：基础层（随等级成长，落库）、装备层（由别的模块提供来源，加载时重算）、最终层（基础加装备，再推导 `Power`）。
+```sh
+roost module add attribute
+```
 
-- **客户端协议**
-  - `AttributeGet`（`protocol/def/attribute_get.go`）：读自己的最终属性。请求没有字段；应答带 `HP`、`Attack`、`Power`。端点是 `game/controllers/attribute.go` 的 `HandleAttributeGet`，目标玩家取自认证会话。
-  - 属性变化也随同步下发（见“状态”）。
-- **服务端入口**（逻辑、类型号 `attribute.CompTypeAttribute` 与工厂登记在 `game/components/attribute/attribute.go`；对外接口 `view.Attribute`、宿主方法 `view.AttributeHolder` 在 `game/view/component_attribute.go`：三层 `AttributeBase/Gear/Final` 由生成器从 PlayerDao 交接，Player 的 `AttributeLevel` 与可选的 `CollectAttributeGear` 手写在 `game/entities/player/attribute.go`；都要求调用方已持有这名 `Player` 的锁）
-  - `Attribute().Final() (*gameattr.Combat, bool)`：最终属性的副本；最终层为空时第二个返回值为 `false`。副本可以在释放锁之后继续用于计算。
-  - `AttributeComp().Container() *coreattr.Container`（具体组件上的方法，不在 `view.Attribute` 里）：基础、装备（选择器 `attribute.Gear`）、最终三层的副本；对副本的修改不影响实体。
-  - `Attribute().Refresh() error`：在 Nest 事务里重算全部三层；玩家还没有持久基础记录时，这一次把缺省基础值写进持久层。`RefreshGear()` 是它的别名，供装备变化时调用。
-  - `Attribute().LevelUp(levels int32) error`：基础层一次性成长 `levels` 级并重算。由升级事件 `event.ProfileLevelUp` 的监听调用，一般不直接调。
-  - `view.IAttributeEntity`（生成）：窄实体接口，Nest handler 的参数写它；同一笔里还要用别的组件时写 `view.PlayerEntity`。
-  - Nest handler `handlerAttributeGet`（`game/handler/attribute_get.go`）：协议背后的只读 handler，声明 `//roost:nest durability=memory`（不开事务、不取回滚快照、不写 WAL；在里面改持久字段会 panic）。
-- **属性定义**（`game/modules/gameplay/attribute/combat.go`，归工程所有）
-  - `Combat` 结构带 `//roost:attribute` 标注，属性号、Setter 与公式更新代码由框架的 attribute 生成器产出。
-  - `_Power` 是推导公式：`Power = Attack*2 + HP/10`。`Power` 不能直接写。
-  - `ForLevel(level)` 是缺省基础值：`HP = 100 + level*10`，`Attack = 10 + level*2`。
-  - `(*Combat).LevelUp(levels)`：每级 `HP +10`、`Attack +2`。
-- **登记点 / 实体事件**
-  - `OnAttributeGear(name string, hook AttributeGearHook)`（`game/components/attribute/gear.go`，Player 经可选的 `CollectAttributeGear()` 把它们交给组件）：登记一个装备层来源。钩子签名 `func(view.PlayerEntity) (*gameattr.Combat, error)`，在 `Refresh` 里、持有 `Player` 锁时调用，只能读同一个 `Player`。多个来源按名字排序后把 `HP`、`Attack` 相加。返回错误会让这次刷新以及所在事务失败。只在 `init` 登记；重名、空名、`nil` 直接 panic。
-  - 本模块自己监听 `profile` 的实体事件 `event.ProfileLevelUp`：组件上的 `//roost:listen priority=30` 方法 `OnProfileLevelUp`（`game/components/attribute/profile.go`），升级时调 `LevelUp(To - From)`，与经验、等级在同一笔事务里。
-- **状态**（都在 `PlayerDao` 上，类型 `AttributeValues`，`db/def/attribute.go`，内容是“属性号 → 值”的 map，值为 0 的属性不存）
-  - `AttributeBase`：`persist,sync`，基础属性，落库并下发给本人。没有记录时按档案等级用 `ForLevel` 派生。
-  - `AttributeGear`：`nopersist,nosync`，装备层，不落库也不下发，加载时重算。
-  - `AttributeFinal`：`nopersist,sync`，最终属性，不落库，加载时重算并下发。
-- **配置**：没有配置表。成长数值与公式写在 `game/modules/gameplay/attribute/combat.go`。
-- **错误码**（`internal/errors/attribute.go`）
-  - `attribute_overflow`：属性为负，或超过支持的范围（单项上限是 `math.MaxInt64/4`）。
+依赖 profile，玩家等级来自 `Profile().Level()`。安装时会把 profile 和它依赖的 enter 一起装上。combat 依赖本模块。安装还会启用 `nest` Mod 和 `attribute` 特性。
 
-**日志**：溢出拒绝记 Warn 并带 `entity_id`（唯一号）与 `entity_kind`；它是异常诊断，允许在组件发现拒绝时记录，不是事务成功事实。 玩家成功操作使用框架 `slog.InfoContext`（无 ctx 时 `Info`），非玩家低频运维 / 生命周期使用 `Debug`。记录位于 `game/components/attribute/attribute.go`；成功日志仅在提交返回后写，幂等确认可能重复，不能当资产流水。
+## 用法
 
-## 能力边界
+属性是挂在 Player 上的一个组件。在已经锁住 Player 的 handler 里，通过 `Attribute()` 拿到它：
 
-- **不做的事**：没有 buff 与临时加成层、没有百分比加成、没有随机词条、没有战斗中的当前血量（那在 `combat` 模块的战斗 DAO 里）。只有 `HP`、`Attack`、`Power` 三个属性，要更多属性需要改属性定义文件。
-- **`Power` 的算法**：先把各层的直接属性（`HP`、`Attack`）相加，再对合计值推导一次 `Power`；不是把各层的 `Power` 相加。
-- **上限**：`HP`、`Attack` 每项不超过 `math.MaxInt64/4` 且不为负；越界时返回 `attribute_overflow`，整笔事务回滚。
-- **一致性**：升级成长、装备变化引起的刷新都在调用方的同一笔 Nest 事务里，任一监听或装备层来源失败时经验、等级、基础层、最终层一起回滚。加载实体时只派生两层非持久数据，不写基础记录。
-- **不会自动刷新**：改了成长数值或装备规则（包括配置热更）后，在线玩家的属性不变，要由工程在事务里调 `Refresh()`；玩家重新加载时会按新规则重算非持久层。
-- **基础层保留加成**：持久基础层里工程自己加进去的数值在升级时保留，升级只在现有值上加成长量。
-- **`AttributeGet` 只读已派生的最终层**，不触发重算。
-- **宿主**：组件本身不认具体实体，任何在自己 DAO 里放三层 `AttributeValues`、并给出当前等级的实体都能挂（见“复用方式”）。模块装好时只接在 `Player` 上：协议、`OnAttributeGear` 登记点与各联动都是 Player 的；组件上的升级监听只在发布 `event.ProfileLevelUp` 的实体（Player）上起作用；挂到别的实体时这些不跟过去，等级从哪里来、谁在升级时调 `LevelUp`、装备层来源（可选）由接线的人写，没有装备层来源的宿主装备层为空。
-- **跨实体**：组件的每个方法只改所在宿主自己的 DAO。要按另一个实体的状态改属性（例如公会科技加成到成员）照多实体 handler（同一个进程、同一笔 Nest 事务）、Remote 实体或 Saga（跨进程）写，组件不替你协调。
-- **前提**：依赖 `profile` 模块（Player 的等级来自 `Profile().Level()`）；需要 `nest` Mod 与 `attribute` 特性（安装时启用）。模块装在名为 `Player` 的实体上。只在持有宿主实体的进程内有效。
-- **已知限制**：`docs/maintenance/KNOWN-LIMITS.md` 没有专门针对本模块的条目；通用的“模块安装绑定 Player 与工程形状”“不装 enter 时安装不打开客户端同步”两条适用。
+| 方法 | 作用 |
+| --- | --- |
+| `Final() (*gameattr.Combat, bool)` | 返回最终属性的副本。最终层为空时第二个返回值是 `false`。副本可以在释放锁之后继续用 |
+| `Refresh() error` | 在 Nest 事务里重算全部三层。玩家还没有持久的基础记录时，这一次会把缺省基础值写进持久层 |
+| `RefreshGear() error` | `Refresh` 的别名，装备层来源变化时调用 |
+| `LevelUp(levels int32) error` | 基础层一次成长 `levels` 级并重算。由升级事件的监听调用，一般不用直接调 |
 
-## 复用方式
+具体组件上还有一个不在 `view.Attribute` 接口里的方法，通过 `AttributeComp()` 调用：
 
-- **需求正好是它**：`roost module add attribute`，连带安装 `profile`。
-- **需求比它多一点**
-  - 改成长数值、缺省值或战力公式：改 `game/modules/gameplay/attribute/combat.go`（`ForLevel`、`LevelUp`、`_Power`）。
-  - 加属性（防御、暴击等）：在 `Combat` 结构里加带 `attr` 标签的字段，`roost generate`；`game/components/attribute/attribute.go` 的 `refresh` 与 `game/components/attribute/gear.go` 的 `attributeGear` 里目前只合并 `HP` 与 `Attack`，新属性要在这两处补上合并与溢出检查，协议 `AttributeGet` 的应答也要加字段。
-  - 加一个属性来源（坐骑、称号、公会科技）：在自己的包的 `init` 里调 `OnAttributeGear("<来源名>", 钩子)`，并在来源变化的事务里调 `Attribute().RefreshGear()`（或在组件上监听来源变化的实体事件，照 `with/equipment` 的写法）。不要直接写 `AttributeGear` 或 `AttributeFinal` 字段。
-- **别的模块 / 业务代码要用它**
-  - 取玩家当前属性做计算：在持有 `Player` 锁的 handler 里 `p, ok := target.Attribute().Final()`，拿到的是副本。
-  - 没有持锁时：用协议 handler 的生成 Sender `syncsender.NewAttributeGetSender(client).Sync_AttributeGet(ctx, 完整实体号, &pb.AttributeGetRequest{})`。
-- **挂到别的实体上**（怪物、NPC、防御塔、宠物；不新增模块，在工程里写一个接线文件即可）：
-  1. 在那个实体的 DAO（`db/def/<实体>.go`）里加三个字段，store 键自己起、发布后不改：`AttributeBase AttributeValues \`store:"attribute_base" dao:"persist,sync"\``、`AttributeGear AttributeValues \`store:"attribute_gear" dao:"nopersist,nosync"\``、`AttributeFinal AttributeValues \`store:"attribute_final" dao:"nopersist,sync"\``（持久与非持久的划分不要改，同步与否按那个实体给谁看决定）。
-  2. 实体结构体里加组件字段 `attribute *attribute.Component \`comp:"attribute.CompTypeAttribute"\``（同一个组件同一个类型号），`roost generate` 生成 `Attribute()` 访问器和三层 `AttributeBase()`、`AttributeGear()`、`AttributeFinal()`（DAO 里有同名字段时）。在实体包里手写 `AttributeLevel() int32`（没有基础记录时按它派生）；有装备层来源就再实现可选的 `CollectAttributeGear() (*gameattr.Combat, error)`。宿主等级变了之后，在同一笔事务里调 `LevelUp(升了几级)`。
-  3. `view.IAttributeEntity` 的 handler 对这个实体也适用；挂了属性的实体分属不同服务时，handler 要写 `target=<实体>`。
-  - 本模块的场景 `TestAttributeSecondHost*` 就是这样把同一个组件挂到测试里的第二个实体（没有档案组件、等级由宿主给）上，验证派生、刷新、成长、拒绝、回滚与两个宿主互不影响。
-- **只适合借鉴的情形**：需要 buff、百分比加成或战斗中临时属性时，不要在它上面改；值得借鉴的是“持久层只存基础值、派生层加载时重建、来源经登记点汇总、公式只在合计后推导一次”的分层方式。
+| 方法 | 作用 |
+| --- | --- |
+| `Container() *coreattr.Container` | 返回基础、装备、最终三层的副本。装备层的选择器是 `attribute.Gear`。改副本不影响实体 |
 
-最终属性变化时组件在宿主上发布实体事件 `event.AttributeChanged{}`（`game/event/attribute.go`）：只在业务刷新确实改变最终值时发布，加载重建和无变化刷新不发布。监听写成组件或实体方法上的 `//roost:listen`（`OnAttributeChanged(ev event.AttributeChanged) error`），只登记到挂着它的那种实体上（只关心 Player 就写在 Player 或只挂在 Player 上的组件上）；处于同一笔 Nest 事务，只能改已锁定的实体，不能递归 Refresh、做 I/O 或另开事务；错误交还调用方，让属性及附加修改一起回滚。game-demo 用它把等级、装备等来源引起的面板变化交给 CellWorld。
+上面的 `gameattr` 是工程里的 `game/modules/gameplay/attribute` 包，`coreattr` 是框架的 `github.com/tjbdwanghaibo/roost-core/gameplay/attribute` 包。
 
-## 联动
+### 在玩家自己的 handler 里读属性
 
-- `attribute` + `equipment`（`with/equipment/game/components/attribute/attribute_equipment.go`）：登记 `OnAttributeGear("equipment", …)`，按已穿戴装备与等级算装备层；并在属性组件上 `//roost:listen` 监听 `event.EquipmentChanged`（`OnEquipmentChanged`，缺省优先级），穿卸装备的同一笔事务里调 `RefreshGear()`。装备规则已被移除的穿戴物不再提供属性。
-- `attribute` + `enter`（`with/enter/game/components/attribute/attribute_enter.go`）：属性组件上 `//roost:listen priority=10` 的 `OnEnterFirst`（实体事件 `event.EnterFirst`），首次建档时调 `Refresh()`，按初始等级建立基础层与最终层，与建档一起提交或回滚。
-- `scene` + `attribute`（在 `scene/with/attribute`）：把 `AttributeFinal` 登记为对附近玩家公开的字段，基础层与装备层仍只有本人（或无人）可见。
-- 以 `requires` 依赖它的模块：`combat`（开战时从 `Final()` 取最大生命与攻击）。
+把 handler 的目标参数声明成 `view.IAttributeEntity`。同一笔里还要用别的组件时，声明成 `view.PlayerEntity`。
 
-## 验证范围
+```go
+p, ok := target.Attribute().Final()
+if ok {
+	damage := p.Attack // p 是副本，释放锁后也能继续用
+	_ = damage
+}
+```
 
-- `roost module verify attribute`：20 个场景（`./game/handler` 与 `./game/modules/gameplay/attribute`，`^TestAttribute`）；与 `equipment` 的联动另有 8 个场景，与 `enter` 的联动另有 2 个场景（都在 `./game/handler`）。
-- 场景是离线的：真实的 Nest 引擎、生成的 DAO、属性生成代码与 `profile` 组件；提交器是替身（`attributeCommitter`，可注入拒绝）。
-- 覆盖：新玩家只派生不落库、升级成长、一次升多级只成长一次、只加经验不升级时不写基础层、`Final` 与 `Container` 返回副本、`Refresh` 落库且重复调用稳定、提交被拒与事件监听失败时等级和各层一起回滚、非法基础值拒绝、并发加经验串行成长、协议使用认证身份、只读 handler 的事务声明是 memory 快路径且读取不产生提交、基础层加成在升级后保留、重新加载后重建派生层且不写基础层；生成的属性定义拒绝直接写推导属性；以及把同一个组件挂在测试里的第二个实体（不是 Player，自己一份状态、自己给等级与装备层）上的 3 个场景：派生 / 刷新 / 成长、提交被拒与装备层来源失败时回滚及溢出拒绝、玩家与第二个实体互不影响。
-- 没有验证：真实数据库、经 TCP 的客户端链路与同步载荷到达客户端。
+`ok` 为 `false` 表示最终层还没有建立。
+
+### 在没有锁住玩家的地方读属性
+
+用生成的 Sender，`playerEntityID` 是玩家的完整实体号：
+
+```go
+resp, err := syncsender.NewAttributeGetSender(client).Sync_AttributeGet(ctx, playerEntityID, &pb.AttributeGetRequest{})
+```
+
+### 让客户端读属性
+
+模块自带协议 `AttributeGet`。请求 `AttributeGetRequest` 没有字段，应答是 `AttributeGetResponse{Code, Reason, HP, Attack, Power}`。读的是发请求的玩家自己的最终属性，玩家身份取自登录会话。最终层为空时应答里三个值都是 0。
+
+协议背后的 handler `handlerAttributeGet` 声明了 `//roost:nest durability=memory`：不开事务，不取回滚快照，不写 WAL。在这个 handler 里改持久字段会 panic。
+
+属性变化也会随玩家的自身视图同步下发，见[数据](#数据)。
+
+### 改成长数值和战力公式
+
+属性定义在 `game/modules/gameplay/attribute/combat.go`，这个文件归工程所有，直接改：
+
+| 定义 | 缺省内容 |
+| --- | --- |
+| `Combat` 结构 | 带 `//roost:attribute` 标注。属性号、Setter 和公式更新代码由生成器产出 |
+| `_Power` | 推导公式 `Power = Attack*2 + HP/10`。`Power` 不能直接写 |
+| `ForLevel(level)` | 没有基础记录时的缺省基础值：`HP = 100 + level*10`，`Attack = 10 + level*2` |
+| `(*Combat).LevelUp(levels)` | 每级 `HP +10`、`Attack +2` |
+
+升级只在现有基础值上加成长量。你自己加进持久基础层的数值，升级后会保留。
+
+### 加一种属性
+
+1. 在 `Combat` 结构里加一个带 `attr` 标签的字段，运行 `roost generate`。
+2. `game/components/attribute/attribute.go` 的 `refresh` 和 `game/components/attribute/gear.go` 的 `CollectPlayerGear` 目前只合并 `HP` 和 `Attack`。在这两处补上新属性的合并和溢出检查。
+3. 给协议 `AttributeGet` 的应答加上对应字段。
+
+### 加一个属性来源
+
+坐骑、称号、公会科技这类加成，登记成一个装备层来源。在你自己的包的 `init` 里调用 `OnAttributeGear`：
+
+```go
+func init() {
+	attribute.OnAttributeGear("mount", func(owner view.PlayerEntity) (*gameattr.Combat, error) {
+		p := &gameattr.Combat{}
+		p.SetHP(50)
+		p.SetAttack(5)
+		p.Update()
+		return p, nil
+	})
+}
+```
+
+这里的 `attribute` 是工程里的 `game/components/attribute` 包。登记点的签名是 `OnAttributeGear(name string, hook AttributeGearHook)`，钩子类型是 `func(view.PlayerEntity) (*gameattr.Combat, error)`。
+
+- 钩子在 `Refresh` 里、持有 Player 锁时调用，只能读同一个 Player。
+- 多个来源按名字排序，`HP` 和 `Attack` 各自相加。
+- 钩子返回错误，这次刷新和所在的事务都会失败。
+- 没有加成时返回一个空的 `&gameattr.Combat{}`。返回 `nil` 会被当成越界，报 `attribute_overflow`。
+- 只在 `init` 里登记。重名、空名或钩子为 `nil` 会直接 panic。
+
+来源变化时，在同一笔事务里调 `Attribute().RefreshGear()`。也可以在属性组件上监听来源变化的实体事件，写法照 equipment 联动的 `attribute_equipment.go`。不要直接写 `AttributeGear` 或 `AttributeFinal` 字段。
+
+### 属性变化时顺带做点别的
+
+最终属性变化时，组件会在宿主上发布实体事件 `event.AttributeChanged{}`。只有业务刷新确实改变了最终值才发布。加载时的重建和没有变化的刷新不发布。
+
+在你自己的组件或实体上写一个监听：
+
+```go
+//roost:listen
+func (c *Component) OnAttributeChanged(ev event.AttributeChanged) error {
+	// 和属性刷新在同一笔事务里执行，只能改已经锁定的实体
+	return nil
+}
+```
+
+监听只登记到挂着它的那种实体上。只关心 Player，就写在 Player 上，或者写在只挂在 Player 上的组件上。监听里不能再调 `Refresh`，不能做 I/O，也不能另开事务。监听返回的错误会交还给调用方，属性和监听里的修改一起回滚。
+
+### 给别的实体也挂属性
+
+怪物、NPC、防御塔、宠物都可以用同一个组件，不用新写模块。组件通过宿主接口 `attribute.Owner` 取状态，不认具体实体。
+
+1. 在那个实体的 DAO（`db/def/<实体>.go`）里加三个字段。store 键自己起，发布后不要再改。
+
+   ```go
+   AttributeBase  AttributeValues `store:"attribute_base" dao:"persist,sync"`
+   AttributeGear  AttributeValues `store:"attribute_gear" dao:"nopersist,nosync"`
+   AttributeFinal AttributeValues `store:"attribute_final" dao:"nopersist,sync"`
+   ```
+
+   持久和非持久的划分不要改。同步与否按这个实体给谁看来定。
+
+2. 在实体结构体里加组件字段，然后运行 `roost generate`。
+
+   ```go
+   attribute *attribute.Component `comp:"attribute.CompTypeAttribute"`
+   ```
+
+   生成器会写出 `Attribute()` 访问器，以及 `AttributeBase()`、`AttributeGear()`、`AttributeFinal()` 三个宿主方法。
+
+3. 在实体包里手写 `AttributeLevel() int32`。基础层没有记录时按它派生。
+
+4. 有装备层来源时，再实现可选的 `CollectAttributeGear() (*gameattr.Combat, error)`。不实现的话装备层为空。
+
+5. 宿主等级变了之后，在同一笔事务里调 `LevelUp(升了几级)`。
+
+之后 `view.IAttributeEntity` 的 handler 对这个实体同样适用。挂了属性的实体分属不同服务时，handler 要写明 `target=<实体>`。
+
+模块测试里的 `TestAttributeSecondHost*` 是一个完整的例子，在 `game/handler/attribute_test.go`。
+
+## 重算时机
+
+| 时机 | 发生什么 |
+| --- | --- |
+| 加载实体 | 重建装备层和最终层，不写基础层。没有基础记录时按当前等级用 `ForLevel` 派生 |
+| 玩家升级 | 组件监听 `event.ProfileLevelUp`，调 `LevelUp(To - From)`。和经验、等级在同一笔事务里 |
+| 你调 `Refresh()` 或 `RefreshGear()` | 重算三层，基础层有变化时落库 |
+
+升级成长和装备变化引起的刷新，都在调用方的同一笔 Nest 事务里。任何一个监听或装备层来源失败，经验、等级、基础层、最终层一起回滚。
+
+`Power` 的算法是先把各层的 `HP`、`Attack` 相加，再对合计值推导一次。它不是各层 `Power` 的和。
+
+## 数据
+
+三层都在 `PlayerDao` 上，类型是 `AttributeValues`。内容是“属性号 → 值”的 map，值为 0 的属性不存。
+
+| 字段 | 内容 | 落库 | 下发给客户端 |
+| --- | --- | --- | --- |
+| `PlayerDao.AttributeBase` | 基础层 | 是 | 是，只有玩家本人可见 |
+| `PlayerDao.AttributeGear` | 装备层 | 否，加载时重算 | 否 |
+| `PlayerDao.AttributeFinal` | 最终层 | 否，加载时重算 | 是。装了 scene 后附近玩家也能看到 |
+
+模块没有配置表。成长数值和公式写在 `game/modules/gameplay/attribute/combat.go`。
+
+## 事件
+
+| 事件 | 方向 | 说明 |
+| --- | --- | --- |
+| `event.AttributeChanged{}` | 发布 | 业务刷新改变了最终值时，在宿主上发布 |
+| `event.ProfileLevelUp` | 监听 | 组件方法 `OnProfileLevelUp`，`//roost:listen priority=30`。只在发布这个事件的实体上起作用，也就是 Player |
+
+## 错误码
+
+| 码 | 含义 |
+| --- | --- |
+| `attribute_overflow` | 属性为负，或者超过支持的范围。单项上限是 `math.MaxInt64/4` |
+
+组件拒绝溢出时会记一条 Warn 日志，带 `entity_id` 和 `entity_kind`。
+
+## 文件
+
+安装后写进工程的文件：
+
+| 文件 | 内容 |
+| --- | --- |
+| `game/components/attribute/attribute.go` | 组件逻辑、类型号 `attribute.CompTypeAttribute`、工厂登记、宿主接口 `attribute.Owner` |
+| `game/components/attribute/gear.go` | 登记点 `OnAttributeGear` |
+| `game/components/attribute/profile.go` | 升级事件的监听 |
+| `game/view/component_attribute.go` | 对外接口 `view.Attribute`、宿主方法 `view.AttributeHolder` |
+| `game/entities/player/attribute.go` | Player 手写的 `AttributeLevel` 和 `CollectAttributeGear` |
+| `game/modules/gameplay/attribute/combat.go` | 属性定义 |
+| `game/handler/attribute_get.go` | Nest handler `handlerAttributeGet` |
+| `game/controllers/attribute.go` | 协议端点 `HandleAttributeGet` |
+| `protocol/def/attribute_get.go` | 协议 `AttributeGet` |
+| `db/def/attribute.go` | 状态类型 `AttributeValues` |
+| `game/event/attribute.go` | 事件 `event.AttributeChanged` |
+| `internal/errors/attribute.go` | 错误码 |
+| `game/handler/attribute_test.go`、`game/modules/gameplay/attribute/combat_test.go` | 模块自带的测试 |
+
+## 和其他模块配合
+
+- 装了 [equipment](../equipment/README.md)：多一个文件 `game/components/attribute/attribute_equipment.go`。它登记来源 `OnAttributeGear("equipment", …)`，按已穿戴的装备和装备等级算装备层。属性组件监听 `event.EquipmentChanged`，方法是 `OnEquipmentChanged`，用缺省优先级。穿卸装备的同一笔事务里会调 `RefreshGear()`。装备规则已经被移除的穿戴物不再提供属性。
+- 装了 [enter](../enter/README.md)：多一个文件 `game/components/attribute/attribute_enter.go`。属性组件监听 `event.EnterFirst`，方法是 `OnEnterFirst`，`//roost:listen priority=10`。首次建档时调 `Refresh()`，按初始等级建立基础层和最终层，和建档一起提交或回滚。
+- 装了 [scene](../scene/README.md)：`AttributeFinal` 登记为对附近玩家公开的字段。基础层仍然只有本人可见，装备层仍然不下发。
+- [combat](../combat/README.md) 依赖本模块，开战时从 `Final()` 取最大生命和攻击。
+
+## 限制
+
+- 只有 `HP`、`Attack`、`Power` 三个属性。要更多属性，按[加一种属性](#加一种属性)改定义文件。
+- 没有 buff、临时加成层、百分比加成和随机词条。需要这些时另写一套，不要在本模块上改。可以借鉴它的分层方式：持久层只存基础值，派生层加载时重建，来源经登记点汇总，公式只在合计后推导一次。
+- 没有战斗中的当前血量。当前血量在 combat 模块的战斗 DAO 里。
+- `HP`、`Attack` 每项不能为负，也不能超过 `math.MaxInt64/4`。越界时返回 `attribute_overflow`，整笔事务回滚。
+- 属性不会自动刷新。改了成长数值或装备规则后，在线玩家的属性不变，配置热更也一样。你要在事务里调 `Refresh()`。玩家重新加载时，装备层和最终层会按新规则重算。
+- 已经有基础记录的玩家，基础层以记录为准。改 `ForLevel` 只影响还没有基础记录的玩家。
+- `AttributeGet` 只读已经派生好的最终层，不触发重算。
+- 模块只能装在名为 `Player` 的实体上，文件按 `-template game` 的目录布局写。实体叫别的名字的工程装不了。
+- 协议、`OnAttributeGear` 登记点、升级监听和各联动都只属于 Player。把组件挂到别的实体时，等级从哪里来、谁在升级时调 `LevelUp`、装备层来源都要你自己接。
+- 组件的每个方法只改所在宿主自己的 DAO，并且只在持有该实体的进程里有效。要按另一个实体的状态改属性，比如公会科技加成到成员，同一进程内用多实体 handler，跨进程用 Remote 实体或 Saga。组件不替你协调。
+- 属性靠玩家的自身视图下发给客户端。enter 在安装时打开了玩家 TCP 接入和自身视图，但鉴权缺省拒绝所有连接，监听也没有启用。要让真实客户端连上，先接入你自己的鉴权，再运行 `roost config enable player-tcp`。
+
+## 测试
+
+```sh
+roost module verify attribute
+```
+
+模块自带的用例使用真实的 Nest 引擎、生成的 DAO、属性生成代码和 profile 组件，提交器是替身。它们不经过真实数据库和 TCP 客户端链路，也不检查同步数据是否到达客户端。

@@ -1,68 +1,192 @@
-# matchroom：把一次成局幂等地移交给一间固定名单的房间
+# matchroom
 
-匹配逻辑得出“这一局是这些人”之后调它：它按成局身份（MatchID）持久地保留一个房号，开出一间容量等于人数的 `room`，并把名单写进房间。此后只有名单里的人进得了这间房。同一个 MatchID 不论移交多少次，得到的都是同一间房。
+把一次成局交给一间固定名单的房间。匹配逻辑得出“这一局是这些人”之后调它：它按成局身份（**MatchID**）持久地保留一个房号，开出一间容量等于人数的 `room`，并把名单写进房间。此后只有名单里的人进得了这间房。同一个 MatchID 不论移交多少次，得到的都是同一间房。
 
-## 能力
+```sh
+roost module add matchroom
+```
 
-**客户端协议**：无。玩家只通过 `room` 模块的 `RoomJoin` 等协议操作自己的席位。
+依赖 room，安装时会一起装上。matchmaking 依赖本模块，要现成的匹配就直接装 matchmaking。
 
-**服务端入口**（`game/modules/matchroom/matchroom.go`，在 Nest 事务之外调用，会等待 Mongo 与 Nest）
+业务服务要有 `nest` 和 `mongo` 两个 Mod，进程要有正数的 `sid`。缺任何一样，`matchroom.FromRegistry` 会返回错误。
+
+## 用法
+
+### 开一间匹配房
+
+拿到可信的成局身份和核实过的玩家号之后，在 Nest 事务之外调用：
 
 ```go
-rooms, err := matchroom.FromRegistry(registry)                  // 取 *matchroom.Rooms
+rooms, err := matchroom.FromRegistry(registry)                     // 取 *matchroom.Rooms
 roomID, err := rooms.Open(ctx, matchID, []int64{playerA, playerB}) // 返回房间唯一号
 ```
 
-- `Open(ctx, matchID, members) (int64, error)`：`matchID` 是可信的成局身份，`members` 是核实过的玩家唯一号。返回成功时名单与容量已经提交到 Room。失败可以用同样的参数重试。
-- `Binding`：持久映射的一行（`MatchID`、`RoomID`、`SID`、`Members`）。
+`Open` 会等待 Mongo 和 Nest，所以不要在 handler 里调。它依次做这几件事：
 
-**Nest handler**（`game/handler/matchroom_open.go`）：`MatchroomOpen(matchID, members)`，`rollback=undo`（持久级别取缺省 async），由 `Open` 经生成的 Sender 调用。handler 参数是生成的 `view.IMatchroomEntity`；组件（逻辑、类型号 `matchroom.CompTypeMatchroom` 与工厂登记在 `game/components/matchroom/matchroom.go`）方法 `Matchroom().Open(matchID, members)` 与 `Matchroom().Closed(matchID)`（这一局的房关了没有，给可信流程核对用）只能在持有 Room 锁时调用。
+1. 读 `_match_rooms` 里这个 MatchID 的映射。已经有就直接用。
+2. 没有映射时，从 `_room_id_sequence` 原子取一个房号，再插入映射。并发插入时，输的一方改读赢家写下的那一行。
+3. 经 room 的 lifecycle `GetOrCreate` 取到 Room 实体，再用 `MatchroomOpen` 把容量和名单在一笔事务里写进去。
 
-**实体事件**：模块自己不发布事件。它的组件监听 room 的拦截事件 `event.RoomJoining`（`game/components/matchroom/matchroom.go` 的 `OnRoomJoining`，`//roost:listen`）：房间有 MatchID 时，名单之外的玩家入房被拒，答 room 的 `room_not_member`。检查在 Room 的入房事务里。
+返回成功时，名单与容量已经提交到 Room。把返回的房号发给成员，由他们自己入房。
 
-**状态**
+参数要满足下面的规则，否则 `Open` 直接返回错误，不取房号。
 
-- `RoomDao.Matchroom`（`db/def/matchroom.go` 的 `MatchroomState`：`MatchID`、`Members`），只落库、不同步。名单不可变。
-- Mongo 里与 Room 同一个物理库的两个集合：`_match_rooms`（以 MatchID 为 `_id`，存 RoomID、SID、排好序的完整名单）与 `_room_id_sequence`（房号计数器，文档 `_id: "room"`）。
+| 参数 | 规则 |
+| --- | --- |
+| `matchID` | 非空，至多 128 字节 |
+| `members` | 2 到 64 人（room 的 `MaxSeats`）。玩家号必须是正数，不能重复。传入顺序不影响结果，名单按玩家号排序后保存 |
 
-**配置**：无。
+### 失败后重试
 
-**错误码**：模块没有自己的错误码。组件拒绝时用 room 的 `room_invalid`、`room_not_member`、`room_closed`；`Open` 入口的拒绝（参数不对、映射冲突）是不带业务码的普通错误。
+`Open` 失败后，用同样的参数再调一次即可。
 
-**日志**：房间移交确认记 Debug，记录 MatchID / RoomID、人数与服务号；绑定冲突记 Warn。 玩家成功操作使用框架 `slog.InfoContext`（无 ctx 时 `Info`），非玩家低频运维 / 生命周期使用 `Debug`。记录位于 `game/modules/matchroom/matchroom.go`；成功日志仅在提交返回后写，幂等确认可能重复，不能当资产流水。
+房号保留成功而 Room 还没初始化，是可以恢复的中间态。再调一次 `Open` 会用同一个房号把开房补齐。计数器或映射写成功并不说明房已经开好，只有 `Open` 返回成功才算。
 
-## 能力边界
+同一局重复移交不会重置席位和代际。房间已经关闭时，`Open` 只确认这是原来那一局并返回原房号，不会重开。
 
-- **不做的事**：不做匹配；不替成员入房（成员自己发 `RoomJoin`）；不通知成员；不改名单、不补位、成员离开不把资格让给别人；不提供跨节点接管——同一个 MatchID 在另一个 sid 上或带着不同名单再来，被拒绝（`matchroom: conflicting handoff`）。
-- **上限**：名单 2 到 64 人（room 的 `MaxSeats`），不能有重复或非正数的玩家号；`matchID` 非空且至多 128 字节。
-- **幂等与恢复**：
-  - 先读已有映射；没有才从 `_room_id_sequence` 原子取号，再插入映射。并发插入的输家读赢家的那一行。房号允许跳号，不复用。
-  - “保留了房号、Room 还没初始化”是可以恢复的中间态：再调一次 `Open` 会经 lifecycle 的 `GetOrCreate` 与 `MatchroomOpen` 补齐。计数器或映射写成功不等于房已经开好，以 `Open` 返回成功为准。
-  - 同一局重复移交不重置席位与代际；房间已经关闭时只确认原身份，不重开。
-  - 已经开过的普通房（容量非 0 而没有 MatchID）不能改造成匹配房。
-- **映射不自动清理**：`_match_rooms` 没有 TTL。清理前要确认没有还能重放的业务引用。
-- **房号空间**：工程里别的代码若直接调 `room.Open` 自己分配房号，必须用同一个 `_room_id_sequence`，或用经过论证互不重叠的号段，否则会撞号。
-- **断线与在线状态**：断线保留席位、重连用 room 的 `Epoch` 与连接校验、连接关了自动标成断线、重启之后全部断线直到成员重连——这些都是 room 的行为，本模块没有另做。掉线保留多久、房内广播都没有。
-- **前提**：依赖 `room`；业务服务要有 `nest` 与 `mongo` 两个 Mod；进程要有正数的 `sid`。只在拥有这间 Room 的那个 game 进程里有效。
-- **已知限制**：KNOWN-LIMITS“R7 匹配模块的当前边界”（映射不自动清理、不跨服）与“room 的边界”。
+### 让成员入房
 
-## 复用方式
+模块没有客户端协议，也不替成员入房。成员用 room 的 `RoomJoin` 加入，之后的查看、重连、离开也都走 room 的协议，见 [room](../room/README.md)。
 
-- **需求正好是它**：`roost module add matchroom`，连带装上 `room`。要现成的匹配就装 `matchmaking`（它依赖本模块）。
-- **需求多一点**：
-  - 自己写匹配、邀请或 GM 开房：拿到可信的成局身份后调 `rooms.Open(ctx, matchID, members)`，把返回的房号发给成员。
-  - 要在入房时加别的限制：在自己的 Room 组件上监听 `event.RoomJoining`，不要改 `game/components/matchroom/matchroom.go` 的名单检查。
-  - 房间关了之后才允许做某事（清匹配状态、结算）：在 Room 的 handler 里用 `Matchroom().Closed(matchID)`。
-- **别的代码要用它**：`matchroom.FromRegistry(registry)` 取 `*Rooms`；`rooms.Open(ctx, matchID, members) (roomID int64, err error)`。
-- **只适合借鉴的情形**：名单会变的房间（中途加人、观战席）、要跨进程迁移的房间。值得借鉴的是“外部身份 → 本地资源号”的持久映射写法：唯一键插入定胜负，取号与初始化分开、各自可重试。
+名单之外的玩家发 `RoomJoin` 会被拒绝，错误码是 room 的 `room_not_member`。这个检查在 Room 的入房事务里，被拒的请求不占座。
 
-## 联动
+名单不可变。成员离开或断线后，资格不会让给别人。名单里的人掉线后仍然可以入房和重连。
 
-本模块没有 `with/` 联动。`matchmaking` 依赖它：成局后调 `Open`，清匹配结果前用 handler `MatchRoomClosed`（在 matchmaking 模块里）经 `Closed` 核对房间已关。
+### 入房时加别的限制
 
-## 验证范围
+在你自己的 Room 组件上监听 `event.RoomJoining`，返回错误就拒绝入房。不要去改 `game/components/matchroom/matchroom.go` 里的名单检查。
 
-- `roost module verify matchroom`：12 条场景（`game/handler` 6 条、`game/modules/matchroom` 6 条）。
-- 离线：`game/handler` 的场景用真实 Nest 引擎加替身提交器；`game/modules/matchroom` 的场景里映射与开房多数是函数替身，持久映射的并发重试一条用 mongotest（内存里的 Mongo 替身）。
-- 覆盖：名单外的人入房被拒且不占座、重复移交不动席位与代际、掉线成员仍可入房与重连、改名单与普通房改造被拒、提交失败整体回滚、已关闭的房只确认身份、开房失败后用同一个房号重试、冲突映射不开房、非法名单不取号、取号失败不开房、缺依赖时启动失败。
-- 没有验证：真实 Mongo 的故障恢复、跨进程。turn-pvp 配方的 TCP 场景经过正式的计数器与映射代码，数据库同样是 mongotest。
+### 房间关闭后再做事
+
+清匹配状态、结算这类要等房间关了才能做的事，在 Room 的 handler 里用 `Closed` 核对：
+
+```go
+closed := target.Matchroom().Closed(matchID)
+```
+
+handler 的目标参数声明成 `view.IMatchroomEntity`。只有这间房记录的 MatchID 等于传入的 `matchID`，并且房间已经关闭，才返回 `true`。
+
+## 对外接口
+
+### 装进工程的文件
+
+| 文件 | 内容 |
+| --- | --- |
+| `game/modules/matchroom/matchroom.go` | 服务端入口 `FromRegistry`、`Rooms.Open`，类型 `Binding` |
+| `game/handler/matchroom_open.go` | Nest handler `MatchroomOpen` |
+| `game/components/matchroom/matchroom.go` | Room 上的 Matchroom 组件、类型号 `matchroom.CompTypeMatchroom`、工厂登记、`OnRoomJoining` 监听 |
+| `game/view/component_matchroom.go` | 组件对外接口 `view.Matchroom` 和 `view.MatchroomHolder` |
+| `db/def/matchroom.go` | 状态类型 `MatchroomState` |
+
+### 服务端入口
+
+都在 Nest 事务之外调用。
+
+| 入口 | 作用 |
+| --- | --- |
+| `matchroom.FromRegistry(registry *app.Registry) (*Rooms, error)` | 取 `*Rooms`。registry 里缺 Nest、Mongo、Room 的 lifecycle，或者 `sid` 不是正数时返回错误 |
+| `(*Rooms).Open(ctx context.Context, matchID string, members []int64) (int64, error)` | 移交一局，返回房间唯一号。可以用同样的参数重试 |
+| `Binding{MatchID, RoomID, SID, Members}` | 持久映射的一行 |
+
+### Nest handler
+
+| handler | 参数 | 事务声明 | 说明 |
+| --- | --- | --- | --- |
+| `MatchroomOpen` | `matchID string, members []int64` | `rollback=undo`，持久级别取缺省的 async | 目标参数是生成的 `view.IMatchroomEntity`。`Open` 经生成的 Sender 调它 |
+
+`Rooms.Open` 内部是这样调它的，第二个参数是 Room 的完整 Entity ID：
+
+```go
+err := syncsender.NewMatchroomOpenSender(client).Sync_MatchroomOpen(ctx, roomEntityID, matchID, members)
+```
+
+直接调这个 Sender 不会写房号映射。正常开房请用 `Rooms.Open`。
+
+### 组件方法
+
+组件挂在 Room 上，通过 `Matchroom()` 拿到。只能在持有 Room 锁的 handler 里调用。
+
+| 方法 | 作用 |
+| --- | --- |
+| `Open(matchID string, members []int64) error` | 把房间开成这一局的匹配房，容量等于人数。同一局重复调用不重置席位与代际 |
+| `Closed(matchID string) bool` | 这一局的房关了没有。给可信的服务端流程核对用 |
+
+### 事件
+
+模块自己不发布事件。它的组件监听 room 的拦截事件 `event.RoomJoining`，监听方法是 `OnRoomJoining`，标了 `//roost:listen`。房间有 MatchID 时，名单之外的玩家入房被拒。没有 MatchID 的普通房不受影响。
+
+### 协议和配置
+
+没有客户端协议，没有配置表和配置键。
+
+## 数据
+
+| 位置 | 内容 | 落库 | 下发给客户端 |
+| --- | --- | --- | --- |
+| `RoomDao.Matchroom`（`MatchroomState{MatchID, Members}`） | 这间房属于哪一局，以及准入名单 | 是 | 否 |
+| Mongo 集合 `_match_rooms` | MatchID 到房号的映射。`_id` 是 MatchID，另存 RoomID、SID 和排好序的完整名单 | 是 | 否 |
+| Mongo 集合 `_room_id_sequence` | 房号计数器，文档 `_id: "room"` | 是 | 否 |
+
+两个集合和 Room 放在同一个物理库里。房号允许跳号，不复用。
+
+## 错误
+
+模块没有自己的错误码。组件拒绝时用 room 的错误码：
+
+| 码 | 什么时候出现 |
+| --- | --- |
+| `room_invalid` | `matchID` 或名单不合规。同一间房换了 MatchID 或名单。房间是已经开过的普通房 |
+| `room_not_member` | 名单之外的玩家入房 |
+| `room_closed` | 房间已经关闭，但既没有记录成局身份，也从没开过 |
+
+`FromRegistry` 和 `Rooms.Open` 自己的拒绝是不带业务码的普通错误：
+
+| 错误文本 | 含义 |
+| --- | --- |
+| `matchroom: invalid handoff` | `matchID` 为空或超过 128 字节，或者人数不在 2 到 64 之间 |
+| `matchroom: invalid roster` | 名单里有重复或非正数的玩家号 |
+| `matchroom: conflicting handoff` | 这个 MatchID 已经有映射，但它记的 sid 或名单和这次不一样 |
+| `matchroom: room counter exhausted` | 房号计数器超出了可用范围 |
+| `matchroom: registry required` | 传给 `FromRegistry` 的 registry 是 nil |
+| `matchroom: nest unavailable` | 没有 `nest` Mod |
+| `matchroom: mongo unavailable` | 没有 `mongo` Mod |
+| `matchroom: positive sid required` | 进程的 `sid` 不是正数 |
+
+## 日志
+
+日志在 `game/modules/matchroom/matchroom.go` 里。
+
+| 级别 | 消息 | 字段 |
+| --- | --- | --- |
+| Debug | `matchroom: handoff confirmed` | `match_id`、`room_id`、`members`、`sid` |
+| Warn | `matchroom: conflicting handoff` | `match_id`、`room_id`、`sid` |
+
+确认日志在提交返回之后才写。同一局重复移交会重复记这一条，不要拿它当流水。
+
+## 和其他模块配合
+
+- room：本模块开的就是 room 的房间。席位、房主、断线保座、重连用的 `Epoch` 和连接校验都是 room 的行为，本模块没有另做一套。
+- matchmaking：成局后调 `Open`。清匹配结果前，它用自己的 handler `MatchRoomClosed` 经 `Closed` 核对房间已关。见 [matchmaking](../matchmaking/README.md)。
+
+本模块没有 `with/` 联动。
+
+## 限制
+
+- 模块只做移交。匹配、通知成员、替成员入房都要你自己做，或者装 matchmaking。
+- 名单开房后不能改，也不能补位。需要中途加人或观战席的房间，请自己写，可以借鉴这里“外部身份到本地资源号”的持久映射写法：唯一键插入定胜负，取号和初始化分开，各自可以重试。
+- 只在拥有这间 Room 的那个 game 进程里有效，不能跨进程接管或迁移。同一个 MatchID 在另一个 `sid` 上再来，或者带着不同的名单再来，会被拒绝并返回 `matchroom: conflicting handoff`。
+- 已经开过的普通房不能改造成匹配房。要匹配房就从 `Open` 开始。
+- `_match_rooms` 没有 TTL，映射不会自动清理。清理前先确认没有还会重放这个 MatchID 的业务。
+- 工程里别的代码如果直接调 `room.Open` 自己分配房号，要用同一个 `_room_id_sequence`，或者用确定不会重叠的号段，否则会撞号。
+- 房间不限制一名玩家只能在一间房里。同一名玩家出现在两局的名单里时，两间房他都进得去，要限制就在匹配那一侧保证。
+- 房间不广播。成员上下线、进出要让别人知道，由你的玩法在提交成功后自己推。
+- 掉线后席位一直保留，没有保留时长，也不会自动踢人。要超时踢人或托管，由你的玩法自己加。
+- 在线状态不落库。进程重启或房间重新装载后，所有席位都是断线，成员要用 `RoomReconnect` 重新上线。
+- 自动标记断线只覆盖本进程的连接，并且要求 `Managers()` 里登记了 room 的 `NewRoomPresence()`。连接不在这个 game 进程上，或者没有登记时，由业务自己调 `room.Disconnect`。
+- 自带用例里的 Mongo 是内存替身 mongotest，没有覆盖真实 Mongo 的故障恢复，也没有覆盖跨进程的情形。上线前请在自己的环境里验证。
+
+## 测试
+
+```sh
+roost module verify matchroom
+```

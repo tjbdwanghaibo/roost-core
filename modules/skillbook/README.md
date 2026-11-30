@@ -1,55 +1,159 @@
-# skillbook：服务启动时把游戏的技能定义编译成一份只读目录，客户端与别的功能读同一份
+# skillbook
 
-“技能定义”是 `game/modules/skills/` 下的 JSON 文件（框架 `gameplay/skill` 的定义格式）；“编译”是把它们变成可执行的 `skill.Program`。skillbook 只管这份目录的编译、发布与查询，不执行技能。
+服务启动时，把 `game/modules/skills/` 下的技能定义编译成一份只读的**技能目录**。客户端从它查技能 ID，别的功能从它取编译好的 `skill.Program`。它只管目录的编译、发布和查询，不执行技能。
 
-## 能力
+```sh
+roost module add skillbook
+```
 
-- **客户端协议**（`protocol/def/skillbook_catalog.go`）
-  - `SkillCatalog`：请求 `SkillCatalogRequest{}`，应答 `SkillCatalogResponse{Code, Reason, Skills, Warnings}`。返回本服务启动时编译出来的技能 ID（已排序）与编译告警的总数。目录没在运行时应答带 `Code` / `Reason`。
-- **服务端入口**（包 `game/modules/skillbook`，`skillbook.go`）
-  - `Start(registry) (func(context.Context) error, error)`：模块的运行期入口，由生成的 bootstrap 在业务 Init 之前调用。编译全部定义并把目录发布成能力 `skillbook.catalog`；任何一个定义解析失败、编译出错或 ID 重复，返回错误、不发布半份结果，服务起不来。返回的停止函数把目录标成已停止。
-  - `Read(registry) ([]string, int32, error)`：技能 ID 列表（复制出来的切片）与告警数。
-  - `LookupProgram(registry, id) (*skill.Program, error)`：按 ID 取启动时编译好的只读 Program；不在每次请求时重新编译。
-  - `Resolver(registry) (skill.ProgramResolver, error)`：给技能运行时恢复 checkpoint 用的解析器；它的 `ResolveProgram(id, digest)` 同时核对游戏逻辑摘要，定义改过规则的同名技能接不到旧的施法上。
-  - `CompileEnvironment() skill.CompileEnvironment`（`skillbook_rules.go`）：工程的技能编译环境，启动、doctor 与别的功能用同一份。
-  - 包 `game/modules/skills`（`catalog.go`）：`CompileAll(environment) (*Catalog, error)`，把内嵌的 `*.json` 全部解析、编译。
-  - `Controller.HandleSkillCatalog`（`game/controllers/skillbook.go`）：协议端点，不经过 Nest。
-- **登记点**（`game/modules/skillbook/skillbook_rules.go`）
-  - `OnCompileEnvironment(name string, apply func(*skill.CompileEnvironment))`：往编译环境里加业务的 Host 能力、状态目录等。只在包 `init` 里登记，运行期不能换；空名、nil、重名 panic。每次取环境都从独立的缺省环境出发，按名字顺序调用，全部扩展完之后统一算摘要。
-- **状态**：无玩家状态。目录是服务级、启动后只读的内存对象。
-- **配置**：没有配置表。留给工程的文件是 `game/modules/skills/*.json`（技能定义，缺省带一个 `fireball.json`，ID 是 `skill.<工程名>.fireball`）与 `game/modules/skillbook/skillbook_rules.go`（编译环境）。
-- **错误码**：无自己的业务码。目录不可用时的错误不带码，客户端收到的是通用的内部错误码。
+没有模块依赖，工程要有协议功能。combat 依赖它，装 combat 时会把它一起装上。
 
-## 能力边界
+技能定义是 JSON 文件，格式见 [gameplay/skill](../../gameplay/skill/README.md)。
 
-- **不做的事**：不执行技能（没有施法协议、技能 Runtime、Host、冷却、目标选择——那些在 combat 模块或工程自己的玩法里）；不做“玩家学会了哪些技能”的状态；不做热更新，改定义要重新构建并重启；不给客户端下发技能的具体内容，只有 ID 与告警数；不做客户端侧的技能逻辑。
-- **启动即校验**：定义是内嵌进二进制的（`go:embed`），启动时一次编译完；有错误级诊断就拒绝起服。告警不阻止启动，只计数。
-- **只读与并发**：目录发布之后不再改；`Read` 返回的切片与内部不共享。停止之后 `Read`、`LookupProgram`、`Resolver` 都返回错误。
-- **生命周期**：只支持启动一次；重复 `Start` 会因为能力已登记而失败，并且不影响已在运行的目录（场景 `TestSkillbookDuplicateStartPreservesTheRunningCatalog`）。
-- **前提**：没有模块依赖；需要协议功能。自动接线只在生成的 bootstrap 里生效，手动构造服务要用带模块的构造入口。每个业务进程各自编译一份，进程之间不共享。
-- **已知限制**（详见 `docs/maintenance/KNOWN-LIMITS.md`）：“运行期接线的边界”一条（`runtime` 入口在框架 Mod 启动后、业务 Init 前运行；只支持一次 Init、串行 Shutdown）。`docs/framework/CAPABILITIES.md` 把它标为“仅目录，不包含技能执行 Host、热更新或客户端技能逻辑”。
+## 用法
 
-## 复用方式
+### 加技能、改技能
 
-- **需求正好是它**：`roost module add skillbook`，没有依赖。combat 依赖它，装 combat 时一起装上。
-- **需求多一点**
-  - 加技能、改技能：在 `game/modules/skills/` 下增改 `*.json`（一个文件一个技能，ID 不能重复），删掉样例 `fireball.json`。
-  - 技能定义里要用业务自己的 Host 能力或状态：在自己的文件里 `init` 登记 `OnCompileEnvironment("<名字>", func(e *skill.CompileEnvironment) { … })`，照 `combat/with/skillbook` 的写法；或直接改 `skillbook_rules.go`。
-  - 不要改 `skillbook.go` 里“先全部编译成功、再发布”的次序，也不要在请求路径上重新编译。
-- **别的功能要用**
-  - 施法时取 Program：`program, err := skillbook.LookupProgram(registry, id)`。
-  - 恢复持久化的施法：`resolver, err := skillbook.Resolver(registry)`，交给技能运行时。
-  - 要与目录同一份编译环境（例如算摘要、离线检查）：`skillbook.CompileEnvironment()`。
-- **不适合直接用的情形**：需要运行期热更技能、按玩家或按服下发不同的技能集、需要把技能数据完整下发给客户端。值得借鉴的是“启动时编译、失败拒绝起服、发布后只读”的服务级目录写法，以及用摘要防止新定义接到旧存档上的做法。
+在 `game/modules/skills/` 下增改 `*.json`。一个文件一个技能，ID 不能重复。模块自带一个样例 `fireball.json`，ID 是 `skill.<工程名>.fireball`，有了自己的技能后把它删掉。
 
-## 联动
+定义通过 `go:embed` 编进二进制，所以改完要重新构建并重启服务。
 
-- `combat/with/skillbook`：登记 `OnCompileEnvironment("combat", …)`，往编译环境的状态目录里加战斗用的两条状态（`stun`、`silence`）。combat 的清单里这条联动没有声明验证场景。
-- combat（依赖 skillbook）在自己的运行期入口里调 `skillbook.Resolver`、`skillbook.LookupProgram` 与 `skillbook.CompileEnvironment()`。
-- skillbook 自己没有 `with/` 目录。
+写坏的定义会让服务起不来。改完可以先跑一遍编译检查：
 
-## 验证范围
+```sh
+GOWORK=off go test ./game/modules/skills/
+```
 
-- `roost module verify skillbook`：11 条场景（`^TestSkillbook`，包 `./game/modules/skillbook` 9 条、`./game/controllers` 2 条）。覆盖：启动编译出缺省目录、编译环境的钩子在算摘要之前执行、应答排序且是副本、编译失败不发布任何东西、缺输入拒绝、重复启动不破坏运行中的目录、停止后拒绝读取且可重复停止、取回启动时的 Program 并核对摘要、发布的 Program 表归目录所有；端点读到启动目录、缺上下文或请求时拒绝。
-- `game/modules/skills` 包里另有一条 `TestSkillCatalogCompiles`（缺省定义能编译），不在上面的计数里。
-- 全部是进程内的离线场景，不经过网络；`SkillCatalog` 经真实 TCP 的路径没有在本模块的场景里验证。
+`roost doctor` 的 `skills:catalog` 项跑的是同一条测试，用的编译环境和服务启动时相同。
+
+### 往编译环境里加业务能力
+
+技能定义要用到业务自己的 Host 能力或状态时，在包 `game/modules/skillbook` 里加一个文件，在 `init` 里登记：
+
+```go
+package skillbook
+
+import "github.com/tjbdwanghaibo/roost-core/gameplay/skill"
+
+func init() {
+	OnCompileEnvironment("mygame", func(e *skill.CompileEnvironment) {
+		// 在这里改 e，例如往 e.Gameplay.Statuses.Entries 里追加状态
+	})
+}
+```
+
+也可以直接改 `skillbook_rules.go`。
+
+登记只能放在包的 `init` 里，服务跑起来之后不能再换。名字为空、函数为 nil 或者名字重复都会 panic。
+
+每次取编译环境都从一份新的框架缺省环境出发，按名字顺序调用所有登记的函数，全部调用完再统一计算摘要。
+
+### 施法时取 Program
+
+```go
+program, err := skillbook.LookupProgram(registry, id)
+```
+
+拿到的是启动时编译好的那一份，只读。不要在请求路径上重新编译。
+
+### 恢复持久化的施法
+
+```go
+resolver, err := skillbook.Resolver(registry)
+```
+
+把 `resolver` 交给技能运行时，用来恢复 checkpoint。它的 `ResolveProgram(id, digest)` 会同时核对游戏逻辑摘要。技能改过规则之后，即使 ID 没变，旧的施法也接不上去，返回的错误包着 `skill.ErrCheckpointProgram`。
+
+### 用同一份编译环境做别的事
+
+离线检查、计算摘要这类需要和目录保持一致的地方，用 `skillbook.CompileEnvironment()`。
+
+### 让客户端查目录
+
+客户端发 `SkillCatalog`，拿到本服务启动时编译出的全部技能 ID 和告警总数。发布检查可以据此拒绝告警数不为 0 的版本。
+
+## 协议
+
+定义在 `protocol/def/skillbook_catalog.go`，协议组 `game`。
+
+| 消息 | 字段 | 说明 |
+| --- | --- | --- |
+| `SkillCatalogRequest` | 无 | 查询本服务的技能目录 |
+| `SkillCatalogResponse` | `Code`、`Reason`、`Skills`、`Warnings` | `Skills` 是排好序的技能 ID，`Warnings` 是编译告警的总数。目录没在运行时只填 `Code` 和 `Reason` |
+
+端点是 `game/controllers/skillbook.go` 里的 `Controller.HandleSkillCatalog`。它直接读目录，不经过 Nest。
+
+## 服务端接口
+
+包 `game/modules/skillbook`：
+
+| 函数 | 作用 |
+| --- | --- |
+| `Start(registry) (func(context.Context) error, error)` | 模块的启动入口。编译全部定义，把目录发布成能力 `skillbook.catalog`，返回停止函数 |
+| `Read(registry) ([]string, int32, error)` | 技能 ID 列表和告警数。列表是复制出来的，改它不影响目录 |
+| `LookupProgram(registry, id) (*skill.Program, error)` | 按 ID 取启动时编译好的 Program |
+| `Resolver(registry) (skill.ProgramResolver, error)` | 给技能运行时恢复 checkpoint 用的解析器 |
+| `CompileEnvironment() skill.CompileEnvironment` | 工程的技能编译环境。启动、doctor 和别的功能用的是同一份 |
+| `OnCompileEnvironment(name string, apply func(*skill.CompileEnvironment))` | 登记一个修改编译环境的函数 |
+
+包 `game/modules/skills`：
+
+| 函数 | 作用 |
+| --- | --- |
+| `CompileAll(environment) (*Catalog, error)` | 把内嵌的 `*.json` 全部解析、编译。`Catalog` 里是 `Programs` 和 `Diagnostics` |
+
+## 启动和停止
+
+`Start` 由生成的 bootstrap 调用，时机在框架 Mod 启动之后、业务 Init 之前。所以业务 Init 里就可以读目录。
+
+启动时一次编译完所有定义。下面任何一种情况都会让 `Start` 返回错误，目录不会发布，服务起不来：
+
+- 某个定义解析失败。
+- 编译出了错误级的诊断。
+- 两个定义的 ID 相同。
+
+告警不阻止启动，只计数。
+
+目录发布之后不再修改。停机时业务先停，然后调用停止函数把目录标成已停止。此后 `Read`、`LookupProgram`、`Resolver` 都返回错误。停止函数可以重复调用。
+
+## 数据
+
+没有玩家状态，也没有配置表。目录是服务级的内存对象，启动后只读。
+
+留给工程修改的文件：
+
+| 文件 | 内容 |
+| --- | --- |
+| `game/modules/skills/*.json` | 技能定义 |
+| `game/modules/skillbook/skillbook_rules.go` | 编译环境和登记点 |
+
+`skillbook.go` 里是“先全部编译成功，再发布”的次序，不要改它。
+
+## 错误码
+
+模块没有自己的业务码。目录不可用时返回的错误不带码，客户端收到的是通用的内部错误码 `errcode.CodeInternal`。
+
+## 和其他模块配合
+
+- 装了 [combat](../combat/README.md)：多一个文件 `game/modules/skillbook/combat_environment.go`，登记 `OnCompileEnvironment("combat", …)`，往编译环境的状态目录里加 `stun` 和 `silence` 两条战斗状态。
+- combat 在自己的启动入口里调用 `skillbook.Resolver`、`skillbook.LookupProgram` 和 `skillbook.CompileEnvironment()`。
+
+## 限制
+
+- 只有目录，不执行技能。施法协议、技能 Runtime、Host、冷却和目标选择在 combat 模块或你自己的玩法里。
+- 不记录玩家学会了哪些技能。这份状态要自己加。
+- 不支持热更新。改定义要重新构建并重启。
+- 客户端只能拿到技能 ID 和告警数，拿不到技能的具体内容。客户端侧的技能逻辑也不在这里。
+- 所有玩家看到同一份目录，不能按玩家或按服下发不同的技能集。有这类需求要自己写，可以沿用“启动时编译、失败拒绝起服、发布后只读”和“用摘要防止新定义接到旧存档上”这两个做法。
+- 每个业务进程各自编译一份目录，进程之间不共享。
+- 目录只能启动一次。重复调用 `Start` 会因为能力已经登记而失败，已经在运行的目录不受影响。停止之后也不能再启动，要重启进程。
+- `Start` 在业务 Init 之前运行，不能依赖业务 Init 里才发布的能力。
+- 自动接线只在生成的 bootstrap 里生效。手动构造服务时要用 `NewWithModules()`，否则目录不会启动。
+
+## 测试
+
+```sh
+roost module verify skillbook
+```
+
+模块自带的用例都在进程内运行，不经过网络。`SkillCatalog` 走真实 TCP 的路径没有覆盖。

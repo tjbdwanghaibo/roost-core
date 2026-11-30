@@ -1,65 +1,212 @@
-# stamina：玩家体力——随业务时间惰性恢复，可消耗、可发放、可花金币补满
+# stamina
 
-“惰性恢复”指服务端不用定时器逐点加体力：状态里存的是上一次结算的结果，每次读写时按“距上次结算过了多久”现算。
+给玩家加一条体力：随时间恢复到上限，服务端功能可以扣、可以发，客户端可以花金币补满。
 
-## 能力
+```sh
+roost module add stamina
+```
 
-- **客户端协议**
-  - `StaminaRefill`（`protocol/def/stamina_refill.go`）：请求 `StaminaRefillRequest{}` 没有字段，应答 `StaminaRefillResponse{Code, Reason, Value, Cost, Balance, RefillCount}`。花金币把体力补到上限；价格由服务端按当日第几次购买决定，客户端不传价格与时间。
-  - `StaminaRules`（`protocol/def/stamina_rules.go`）：只有推送形状 `StaminaRulesPush{Max, HardCap, RegenMillis, RefillDailyLimit}`，不单独发送，作为 rules 模块规则快照里的一项下发。
-  - 没有“消耗体力”的客户端协议：消耗由服务端别的功能在自己的事务里调。
-- **服务端入口**（组件 `stamina.Component`：逻辑、类型号 `stamina.CompTypeStamina` 与工厂登记在 `game/components/stamina/stamina.go`，对外接口在 `game/view/component_stamina.go`；Nest handler 的参数写生成的 `view.IStaminaEntity`，经 `Stamina()` 取得）
-  - `Current(nowUnixMilli int64) int64`：这一刻的体力，只读，不写任何字段。
-  - `Spend(n, nowUnixMilli int64) (int64, error)`：扣 `n` 点，返回扣完的体力。不够就拒绝，不做“有多少扣多少”。
-  - `Grant(n, nowUnixMilli int64) (StaminaGrantResult, error)`：发 `n` 点，可以超过上限直到硬顶，超出硬顶的部分截掉；`StaminaGrantResult{Granted, Value}` 里的 `Granted` 是实际加上的点数。
-  - `Refill(nowUnixMilli int64) (StaminaRefillResult, error)`：`StaminaRefill` 协议用的那一个，扣金币并补满。
-  - `nowUnixMilli` 一律传所在 Nest handler 最后一个参数（这条消息冻结的业务时间），不传 `time.Now()`，也不传客户端给的时间。
-  - Nest handler `handlerStaminaGrant`（`game/handler/stamina_grant.go`）：服务端发放，没有协议与端点；不在这名玩家事务里的调用方用 `sender.NewStaminaGrantSender(client).Sync_StaminaGrant(ctx, playerEntityID, amount)`。
-  - Nest handler `handlerStaminaRefill`（`game/handler/stamina_refill.go`）：协议对应的 handler。
-- **实体事件**（`game/event/stamina.go`）
-  - `event.StaminaSpent{Amount, NowUnixMilli}`：每次成功的 `Spend` 在 Player 上发布一次，`Amount` 是实际扣掉的点数；监听写成组件或实体方法上的 `//roost:listen`，在 Player 锁内、同一笔 Nest 事务里执行，只改同一个 Player，不做 I/O；返回错误时整笔回滚。`Grant` 与 `Refill` 不发布。
-- **状态**（`db/def/stamina.go`）：`PlayerDao.Stamina`（`StaminaState{Value, SettledAt, RefillDay, RefillCount}`），落库并同步，玩家本人可见。从没有过体力写入的玩家是零值，按公式就是满体力，不用初始化。
-- **配置**（清单的 `config:`，声明在 `game/components/stamina/stamina_config.go`，安装器写进业务服务配置的 `stamina:` 段）：`stamina.max`（上限，缺省 100）、`stamina.hard_cap`（发放的硬顶，缺省 999，不低于 max）、`stamina.regen_interval`（恢复 1 点的时间，缺省 5m，整毫秒，0 表示不自然恢复）、`stamina.refill_daily_limit`（每业务日补满次数，缺省 3，0 表示不开放购买）、`stamina.refill_price_step`（第 n 次补满花 n 倍，缺省 50）。`--check-config` 与 `roost config check` 按声明与跨键规则检查，进程启动时装载一次；模块场景按缺省值写。留给工程的 `game/components/stamina/rules.go` 把配置换成一次读写用的 `StaminaRules{Max, HardCap, RegenMillis, RefillDailyLimit}`（`staminaRules()`）与价格（`staminaRefillPrice(nth)`）；规则要随玩家变化（按等级、接配置表）时改那里。
-- **错误码**（`internal/errors/stamina.go`）：`stamina_invalid`（点数不为正）、`stamina_short`（体力不够）、`stamina_full`（已满，不能买补满）、`stamina_refill_limit`（今天的购买次数用完）。补满时金币不够透出货币模块的 `wallet_short`。
+依赖 wallet 和 rules，rules 又依赖 enter，装 stamina 时会把它们一起装上。还需要 nest Mod、名为 `Player` 的实体，以及 `-template game` 的目录结构。目前没有别的模块依赖它。
 
-**日志**：付费补满确认，记录花费、次数、体力和余额；Spend 不记录。服务端 Grant 的实际截断数量仍由调用方记录。 玩家成功操作使用框架 `slog.InfoContext`（无 ctx 时 `Info`），非玩家低频运维 / 生命周期使用 `Debug`。记录位于 `game/controllers/stamina.go`；成功日志仅在提交返回后写，幂等确认可能重复，不能当资产流水。
+体力的恢复是**惰性恢复**：服务端不用定时器逐点加体力。状态里存的是上一次结算的结果，每次读写时按“距上次结算过了多久”现算出此刻的体力。
 
-## 能力边界
+## 用法
 
-- **不做的事**：不提供消耗体力的客户端协议；不判重——`Spend` / `Grant` 调一次算一次，`handlerStaminaGrant` 重发会多发；没有多种体力（只有一条）；不发“体力满了”的通知。
-- **同步只在写入时发生**：自然恢复不产生任何推送，客户端不能直接显示同步下来的 `Value`，要按 `StaminaState` 注释里的公式、用上限与恢复周期、加上服务器业务时间自己推算。上限与恢复周期由 rules 在进入时推送或 `RulesGet` 补取，不随每次状态变化重复下发。
-- **数量与频率**：缺省每业务日至多 3 次补满（`stamina_rules.go` 的 `RefillDailyLimit`）；发放的硬顶缺省 999（`HardCap`）；`RefillDailyLimit` 不为正表示不开放购买；`RegenMillis` 不为正表示不自然恢复（这时新玩家的体力是 0 而不是满）。
-- **截断是静默的**：`Grant` 超过硬顶的部分直接丢掉、不报错，调用方不看返回的 `Granted` 就是少发。
-- **一致性**：体力在 Player 的 DAO 上，随所在 Nest 事务提交或回滚。`Refill` 的扣金币（`Wallet().Add`，不留回执）与补体力在同一笔事务里。拒绝时组件自己不写任何字段。`Spend` 先写体力再发布 `event.StaminaSpent`，监听出错时 `Spend` 返回这个错误，调用方必须把它交还 Nest。
-- **补满不带请求键**：紧接着的重发不会重复扣钱（第一次成功后体力已满，第二次得到 `stamina_full`）；两次之间又消耗过体力的重发会被当成新的一次购买。
-- **每日次数是惰性清零的**：跨业务日后没有新的购买时，`RefillCount` 仍是旧的一天的数，客户端要拿 `RefillDay` 与当前业务日（servertime 下发的 `Day`）比对。
-- **时钟回拨**：业务时间往回拨时不恢复也不倒扣，要等业务时间重新走过 `SettledAt` 才继续恢复；业务日回拨时购买次数不清零。
-- **改规则立刻对所有人生效**：规则在每次读写时取一次，不需要迁移存档。调高上限等于给所有已满的玩家立即补到新上限；调低上限时超出的体力不扣，只是不再恢复。
-- **前提**：依赖 wallet、rules（rules 再依赖 enter）与 nest Mod；实体名 `Player`、`-template game` 的目录形状。只在持有这名 Player 的进程内有效。
-- **已知限制**（详见 `docs/maintenance/KNOWN-LIMITS.md`）：“stamina 的边界”一条（同步时机、静默截断、调高上限、补满不带键、时钟回拨、价格为 0 的免费补满没有场景覆盖）；“模块的规则大多还是 Go 写的业务文件”一条。
+体力是挂在 Player 上的一个组件，类型号 `stamina.CompTypeStamina`，逻辑在 `game/components/stamina/stamina.go`。对外接口是 `game/view/component_stamina.go` 里的 `view.Stamina`。在已经锁住 Player 的 handler 里，通过 `Stamina()` 拿到它：
 
-## 复用方式
+| 方法 | 作用 |
+| --- | --- |
+| `Current(nowUnixMilli int64) int64` | 读这一刻的体力。只读，不写任何字段 |
+| `Spend(n, nowUnixMilli int64) (int64, error)` | 扣 `n` 点，返回扣完的体力。不够就拒绝，不会有多少扣多少 |
+| `Grant(n, nowUnixMilli int64) (StaminaGrantResult, error)` | 发 `n` 点。可以超过上限，直到硬顶，超出硬顶的部分截掉 |
+| `Refill(nowUnixMilli int64) (StaminaRefillResult, error)` | 扣金币把体力补到上限。`StaminaRefill` 协议用的就是它 |
 
-- **需求正好是它**：`roost module add stamina`，连带装上 wallet、rules、enter。
-- **需求多一点**：
-  - 改数值、接配置表、让上限随等级成长：只改 `game/components/stamina/rules.go` 里两个函数的函数体（文件头注释有接配置表与读 profile 等级的写法）。客户端要用同一份上限与恢复周期。
-  - 消耗体力时顺带做事（任务计数等）：在自己的组件（或 Player 实体）上写 `//roost:listen` 的 `OnStaminaSpent(ev event.StaminaSpent) error`。
-  - 不要改 `game/components/stamina/stamina.go` 里的 `staminaSettle` 与 `write`：客户端推算公式与它是同一份；也不要改 `StaminaState` 的 store 键与错误码码值。
-- **别的功能要扣 / 发体力**：
-  - 在这名玩家的 handler 里：目标参数写 `view.IStaminaEntity`（同一笔里还要用别的组件时写 `view.PlayerEntity`），先做完自己的检查，再 `_, err := target.Stamina().Spend(cost, nowUnixMilli)`，再写自己的状态；任何一步返回错误整笔回滚。
-  - 发体力且有“发过没有”的事实要记（邮件附件、订单、任务奖励）：在自己的 handler 里先判自己的状态，再调 `target.Stamina().Grant(n, nowUnixMilli)`，并处理 `Granted` 小于 `n` 的情况。
-  - 不在这名玩家的事务里、且不需要判重：`sender.NewStaminaGrantSender(client).Sync_StaminaGrant(ctx, playerEntityID, amount)`。
-- **不适合直接用的情形**：多种体力 / 行动点各自恢复、需要“体力回满”定时提醒、需要客户端直接扣体力。值得借鉴的是惰性结算的写法：`staminaSettle` 只算不写，起点只前进整周期、零头留着，满了就把时钟停下；以及“先比较差值再相加”避免溢出的做法。
+`nowUnixMilli` 一律传所在 Nest handler 的最后一个参数，也就是这条消息冻结的业务时间。不要传 `time.Now()`，也不要传客户端给的时间。这样同一笔事务里的几次调用看到的是同一个时刻。
 
-## 联动
+`Spend` 和 `Grant` 都不判重，调一次算一次。
 
-- `stamina/with/rules`：登记名 `stamina`，在 Player 锁内把 `staminaRules()` 的结果编码成 `StaminaRulesPush` 放进规则快照；只读，不结算也不写状态。2 条场景。
-- `task/with/stamina`：task 组件上 `//roost:listen` 的 `OnStaminaSpent`（实体事件 `event.StaminaSpent`），每次成功消耗给任务事件 `stamina.spent` 记“实际消耗的点数”，与消耗同一笔事务。3 条场景。
-- 对 wallet 的使用（依赖，不是 `with/`）：`Refill` 的扣款走 `Wallet().Add`，所以会发布 wallet 的扣款事件 `event.WalletSpent`——装了 task 时，一次付费补满会给 `wallet.spent` 记 1 次。
-- 本模块没有别的 `with/`。模块库里目前没有别的模块调用 `Stamina().Spend`（副本等玩法扣体力要工程自己接）。
+### 在玩家自己的 handler 里扣体力
 
-## 验证范围
+把 handler 的目标参数声明成 `view.IStaminaEntity`。同一笔里还要用别的组件时，声明成 `view.PlayerEntity`。先做完自己的检查，再扣体力，再写自己的状态：
 
-- `roost module verify stamina`：26 条场景（`^TestStamina`，包 `./game/handler` 20 条、`./game/components/stamina` 6 条）。覆盖：新玩家满体力、消耗与时钟起点、周期边界恰好恢复 1 点、零头保留、到上限停表、拒绝零写入、时钟回拨、隔很多年不溢出、发放超上限与硬顶截断、补满扣费与逐次涨价、免费的一次补满（价格为 0：补满、记次数、不调货币组件）、每日次数与跨业务日清零、业务日回拨、提交被拒时体力与金币一起回滚、状态被同步。
-- rules 联动另有 2 条（`^TestWithStaminaRules`）。
-- 场景用真实的 Nest 引擎与生成的 DAO / Sender，提交器是不落盘的替身，时钟可控。没有经过真实 TCP、Mongo、WAL；价格为 0 的免费补满没有场景覆盖。
+```go
+_, err := target.Stamina().Spend(cost, nowUnixMilli)
+if err != nil {
+	return err // 体力不够时什么都不会改。错误要原样返回，让整笔事务回滚
+}
+```
+
+任何一步返回错误，整笔事务回滚，体力也会退回去。模块库里没有现成的玩法调用 `Spend`，副本之类要扣体力的玩法由工程自己接。
+
+### 发体力
+
+调用方自己记着“这一次发过没有”时（邮件附件、订单、任务奖励），在自己的 handler 里先判自己的状态，再发：
+
+```go
+result, err := target.Stamina().Grant(n, nowUnixMilli)
+```
+
+`StaminaGrantResult{Granted, Value}` 里的 `Granted` 是实际加上的点数。被硬顶截掉一部分时它小于 `n`，已经在硬顶时它是 0。截断不报错，所以要自己检查 `Granted`。
+
+不在这名玩家的事务里、也不需要判重时，用生成的 Sender：
+
+```go
+result, err := sender.NewStaminaGrantSender(client).Sync_StaminaGrant(ctx, playerEntityID, amount)
+```
+
+返回的 `result` 和 `Grant` 一样是 `StaminaGrantResult`，同样要检查 `Granted`。
+
+它调的是 Nest handler `handlerStaminaGrant`（`game/handler/stamina_grant.go`）。这个入口没有协议和端点，只给服务端用，客户端调不到。重发会多发。
+
+### 让客户端花金币补满
+
+客户端发 `StaminaRefill`，请求里没有字段。价格由服务端按当日第几次购买决定，客户端不传价格，也不传时间。对应的 Nest handler 是 `handlerStaminaRefill`（`game/handler/stamina_refill.go`）。
+
+补满会在以下情况被拒绝，被拒时不改体力，也不扣金币：
+
+- 此刻的体力已经不低于上限，包括刚好靠自然恢复满了的：`stamina_full`。
+- 今天的购买次数用完：`stamina_refill_limit`。
+- 金币不够：wallet 模块的 `wallet_short`。
+
+扣金币和补体力在同一笔事务里，提交被拒时一起回滚。扣金币走 `Wallet().Add`，不留回执。价格为 0 的那一次不调钱包。
+
+“今天”指业务日，由部署配置的业务时区和每日重置时刻决定，缺省是 UTC 零点。次数按业务日惰性清零：存着的 `RefillDay` 比今天早时，这次购买把它改成今天，次数从 0 算起。
+
+补满之后恢复时钟停下。之前攒下的不足一个周期的时间作废，下一次消耗时重新计时。
+
+### 消耗体力时顺带做点别的
+
+每次 `Spend` 成功，组件会在 Player 上发布事件 `event.StaminaSpent{Amount, NowUnixMilli}`（`game/event/stamina.go`）。`Amount` 是实际扣掉的点数。在你自己的组件或 Player 实体上写一个监听：
+
+```go
+//roost:listen
+func (c *Component) OnStaminaSpent(ev event.StaminaSpent) error {
+	// 在 Player 锁内、和消耗同一笔事务里执行，只能改同一个 Player，不能做 I/O
+	return nil
+}
+```
+
+监听返回错误时，`Spend` 会返回这个错误。调用方要把它一路返回给 Nest，让整笔事务回滚。`Grant` 和 `Refill` 不发布这个事件。
+
+### 在客户端显示体力
+
+自然恢复不产生任何推送，同步只在消耗、发放、补满这些写入时发生。所以客户端不能直接显示同步下来的 `Value`，要用当前业务时间 `now`（Unix 毫秒）按下面的公式推算。服务端每次读写用的也是这个公式。
+
+```text
+Value >= 上限                              当前体力 = Value
+否则，恢复周期 <= 0 或 now <= SettledAt     当前体力 = Value
+否则 n = (now - SettledAt) / 恢复周期（整除）
+     当前体力 = min(上限, Value + n)
+     还没满时，距下一点还有 恢复周期 - (now - SettledAt) % 恢复周期 毫秒
+```
+
+`now` 用服务器的业务时间，不用设备时间。装了 servertime 时，它是下发的 `NowUnixMilli` 加上收到之后单调时钟走过的毫秒数。业务时间可能带 `time.logic_offset`。
+
+上限和恢复周期不在体力状态里。rules 模块在玩家进入时把它们作为 `StaminaRulesPush` 推下来，客户端也可以用 `RulesGet` 补取。规则随等级变化时，升级后要补取一次。
+
+显示今日剩余购买次数时，拿 `RefillDay` 和当前业务日比。servertime 下发的 `Day` 就是当前业务日。`RefillDay` 更早时按 0 次显示。
+
+## 调整规则
+
+### 改数值
+
+数值写在业务服务配置 `configs/service/config.<服务>.yaml` 的 `stamina:` 段里，安装时会写进去。键声明在 `game/components/stamina/stamina_config.go`：
+
+| 键 | 缺省 | 含义 |
+| --- | --- | --- |
+| `stamina.max` | `100` | 自然恢复和花金币补满能到的上限 |
+| `stamina.hard_cap` | `999` | 发放能到的硬顶，不能低于 `stamina.max` |
+| `stamina.regen_interval` | `5m` | 恢复 1 点要的时间，必须是整毫秒。0 表示不自然恢复 |
+| `stamina.refill_daily_limit` | `3` | 每个业务日能花金币补满的次数。0 表示不开放购买 |
+| `stamina.refill_price_step` | `50` | 当日第 n 次补满花 n 倍，缺省就是 50、100、150。0 表示免费 |
+
+所有键最小值都是 0。`--check-config` 和 `roost config check` 会按声明和跨键规则检查写错的值。配置在进程启动时装载一次，模块自带的用例按缺省值跑。
+
+规则在每次读写时取一次，改了立刻对所有玩家生效，不用迁移存档。调高上限时，原来已满的玩家会直接到新上限。调低上限时，超出的体力不扣，只是不再恢复。
+
+客户端推算体力要用同一份上限和恢复周期。服务端改了而客户端没拿到新规则，显示的体力就会和服务端判定的不一致。
+
+### 让规则随玩家变化
+
+上限随等级成长、接自己的配置表、改价格曲线，都改 `game/components/stamina/rules.go`。这个文件归工程所有，里面有两个函数：
+
+| 函数 | 作用 |
+| --- | --- |
+| `staminaRules() StaminaRules` | 返回这名玩家当前适用的 `StaminaRules{Max, HardCap, RegenMillis, RefillDailyLimit}`，缺省就是配置里的数 |
+| `staminaRefillPrice(nth int32) int64` | 返回当日第 `nth` 次（从 1 起）补满的价格。返回值不为正就是免费 |
+
+只改函数体。文件头注释里有接配置表和读 profile 等级的写法。两个函数都是组件的方法，可以通过 `component.owner` 读到同一个玩家的别的组件。
+
+价格只和当日第几次购买有关，和补多少点无关。差 1 点没满也是这个价。
+
+不要改 `game/components/stamina/stamina.go` 里的 `staminaSettle` 和 `write`，客户端的推算公式和它们是同一份。也不要改 `StaminaState` 的 store 键和错误码的码值。
+
+## 协议
+
+| 协议 | 请求 | 应答 / 推送 | 说明 |
+| --- | --- | --- | --- |
+| `StaminaRefill`（`protocol/def/stamina_refill.go`） | `StaminaRefillRequest{}` | `StaminaRefillResponse{Code, Reason, Value, Cost, Balance, RefillCount}` | 花金币补满。`Value` 是补满后的体力，`Cost` 是这次花的金币，`Balance` 是花完的余额，`RefillCount` 是今天已买的次数，含这一次 |
+| `StaminaRules`（`protocol/def/stamina_rules.go`） | 无 | `StaminaRulesPush{Max, HardCap, RegenMillis, RefillDailyLimit}` | 不单独发送，作为 rules 模块规则快照里的一项下发 |
+
+没有“消耗体力”的客户端协议。消耗由服务端别的功能在自己的事务里调。
+
+付费补满成功后，`game/controllers/stamina.go` 用 `slog.InfoContext` 记一条日志，带花费、次数、体力和余额。日志在提交返回后才写，重发确认可能重复记，不能当资产流水。`Spend` 不记日志，`Grant` 截断了多少由调用方自己记。
+
+## 数据
+
+| 字段 | 内容 | 落库 | 下发给客户端 |
+| --- | --- | --- | --- |
+| `PlayerDao.Stamina`（`StaminaState{Value, SettledAt, RefillDay, RefillCount}`，`db/def/stamina.go`） | 体力状态 | 是 | 是，只有玩家本人可见 |
+
+| 字段 | 含义 |
+| --- | --- |
+| `Value` | 上次结算后的体力，不为负。被发放时可以超过上限，最多到硬顶 |
+| `SettledAt` | 恢复时钟的起点，Unix 毫秒。不足一个周期的时间留在它之后。体力不低于上限时它是 0，时钟停着 |
+| `RefillDay` | 最近一次补满所在的业务日，形如 `20261110` 的十进制数。0 表示从没买过 |
+| `RefillCount` | `RefillDay` 那天已经买过的次数 |
+
+从没写过体力的玩家是零值，按公式就是满体力，新玩家不用初始化。
+
+## 错误码
+
+码值在安装时从 `roost.yaml` 的 `ids.errcode` 分配，定义在 `internal/errors/stamina.go`：
+
+| 码 | 含义 |
+| --- | --- |
+| `stamina_invalid` | 点数不是正数 |
+| `stamina_short` | 体力不够 |
+| `stamina_full` | 体力已满，不能买补满 |
+| `stamina_refill_limit` | 今天的购买次数用完了 |
+
+补满时金币不够，返回的是 wallet 模块的 `wallet_short`。
+
+## 和其他模块配合
+
+- rules（依赖，自动装上）：通过 `stamina/with/rules` 登记名为 `stamina` 的规则，在 Player 锁内把 `staminaRules()` 的结果编码成 `StaminaRulesPush` 放进规则快照。只读，不结算也不写状态。
+- task：通过 `task/with/stamina`，task 组件监听 `event.StaminaSpent`，每次成功消耗给任务事件 `stamina.spent` 记实际消耗的点数，和消耗在同一笔事务里。
+- wallet（依赖）：`Refill` 扣款走 `Wallet().Add`，会发布 wallet 的扣款事件 `event.WalletSpent`。装了 task 时，一次付费补满会给 `wallet.spent` 记 1 次。
+
+## 测试
+
+```sh
+roost module verify stamina
+```
+
+模块自带的用例使用真实的 Nest 引擎和生成的 DAO、Sender，时钟可控，提交器是不落盘的替身，不经过真实的 TCP、MongoDB 和 WAL。
+
+## 限制
+
+- 客户端不能直接扣体力。没有消耗体力的客户端协议，要扣体力的玩法在服务端自己的 handler 里调 `Spend`。
+- 只有一条体力。要多种体力或行动点各自恢复，需要另写模块，可以照搬 `staminaSettle` 的惰性结算写法。
+- 自然恢复不推送。客户端要按公式和服务器业务时间自己推算，不能直接显示同步下来的 `Value`。
+- 服务端不发“体力回满”的通知。需要这种提醒时要自己做。
+- `Spend` 和 `Grant` 不判重，`handlerStaminaGrant` 重发会多发。需要“只发一次”时，调用方在自己的状态里记下已经发过，再调 `Grant`。
+- `Grant` 超过硬顶的部分静默丢掉。调用方不看 `Granted` 就会少发。
+- 补满协议不带请求键。紧接着的重发会得到 `stamina_full`，不会重复扣钱。但两次之间又消耗过体力的重发，会被当成新的一次购买扣钱。
+- 跨业务日后没有新购买时，`RefillCount` 仍是前一天的数。客户端要先比对 `RefillDay` 和当前业务日。
+- 业务时间往回拨时，体力不恢复也不倒扣，要等业务时间重新走过 `SettledAt` 才继续恢复。业务日回拨时购买次数不清零。
+- 调高上限会让所有已满的玩家立刻到新上限。调低上限时超出的体力会保留。
+- `stamina.regen_interval` 为 0 时不自然恢复，这时新玩家的体力是 0，不是满的。
+- 规则要按玩家变化（按等级、接配置表），只能改 Go 写的 `rules.go`。配置文件只能给所有玩家设同一组数。
+- 价格为 0 的免费补满只在组件包里用替身宿主测过，没有经过 Nest 的场景覆盖。要开免费档时，先在自己的工程里补一条用例。
+- 所有入口都只在持有这名 Player 的进程里有效。
