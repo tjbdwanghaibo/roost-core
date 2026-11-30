@@ -1,22 +1,49 @@
-# 配置、数据表与热更：设计与使用
+# 配置与数据表
 
-适用版本：当前 main 与最新发布版本（之后未发版变化见 [CHANGELOG](../../../CHANGELOG.md)）。[实现与维护入口](../impl/07-config.md) · [模块总目录](../README.md)
+Roost 里有两种“配置”，加载和更新的方式完全不同：
 
-## 先理解这一块
+- **进程配置**：监听地址、连接串、超时、容量、开关。写在 YAML 里，进程启动时读一次。
+- **数据表**：怪物血量、掉落、商店价格这类玩法数据。由策划表生成，可以在运行中重载。
 
-服务器地址、连接超时是进程配置；怪物血量、掉落表是游戏数据。两者的加载和更新规则不同。
+想改网络地址或连接池大小，改进程配置然后重启。想改数值，改表然后重载。不要指望用表重载去改前一类。
 
-先选对配置入口，再看热更。不要为了方便，让每个模块私自读一份同名配置。
+名词不熟的话先读[入门](../../GETTING-STARTED.md)。实现细节在[实现篇](../impl/07-config.md)。
 
-不熟悉框架名词时，先读 [入门与术语](../../GETTING-STARTED.md)。
+## 进程配置
 
-## 1. 两类配置
+### 声明一次，到处生效
 
-进程配置定义地址、连接、容量、超时和开关；业务表描述玩法数据。前者用 Mod/Service 的 ConfigSchema 结构体与 tag 声明，后者用 configdata 的表定义、规则、快照及生成器接入。不要把表热更当成运行中修改网络基础设施配置。
+每个 Mod 或 Service 用一个带 tag 的结构体声明自己的配置：键路径、类型、默认值、是否必填、是不是敏感值、示例。运行时读取、启动检查、生成默认配置文件和 `roost doctor` 用的都是这一份声明。
 
-### 1.1 多文件叠加（config.includes）
+所以配置出错会在启动时就报出来，而不是悄悄变成零值：
 
-进程配置可以拆成多个文件：入口文件（`--config` 指定的，缺省 `configs/service/config.<service>.yaml`）写
+- 写了没声明的键，报错。
+- 值的类型或范围不对，报错。
+- 必填的没写，报错。
+
+“开了某个功能才必填”或者“两个字段要配套”这类规则，用 Validator 写。
+
+要读别的 Mod 的键，或者要求两边的值一致（比如 saga 的效果流必须就是同进程 DataEngine 用的那条），让 Mod 实现 `app.ModConfigCrossChecker`。App 在本服务的声明全部检查通过后调用它一次。
+
+### 跨服务的一致性
+
+有些值要求同一个工程里的各个服务保持一致，单个进程查不出来。这类规则也写在声明的 tag 上：
+
+| tag | 含义 |
+| --- | --- |
+| `shared:"<资源名>"` | 各服务必须取同一个值，例如总线前缀、效果流、saga 库 |
+| `follows:"<键>"` | 没写时取另一个键的值 |
+| `listen:"<开关键>"` | 这是一个监听地址，开发环境里各服务的端口不能冲突 |
+
+`roost config check --all` 和 `roost doctor` 会按这些 tag 比较所有服务的配置。
+
+### 敏感值
+
+`secret:true` 的键在生产环境必须有值，而且不能是以 `dev-` 开头的开发凭据。`secret:optional` 允许留空，但一旦填了，同样不能用开发凭据。日志不会输出敏感值；带凭据的配置和环境文件不要提交进 Git。
+
+### 把配置拆成多个文件
+
+入口文件由 `--config` 指定，不写时是 `configs/service/config.<service>.yaml`。它可以引入别的文件：
 
 ```yaml
 config:
@@ -26,62 +53,68 @@ config:
     - config.game.instance.yaml              # 实例
 ```
 
-App 启动、`--check-config` 与读服务配置的工具（`app.LoadConfigFile`、`LoadDatabaseMapFile`、`roost config check`、doctor）读到的都是叠加结果，规则只在 `internal/configfile` 一处（维护者 2026-10-30 决定 R5 方案 A，与 cube 的 `app.LoadConfigFile` 对齐）：
+规则：
 
-| 规则 | 说明 |
-| --- | --- |
-| 路径 | 相对路径相对**入口文件所在目录**解析（与进程工作目录无关），绝对路径原样使用 |
-| 顺序 | includes 按列出顺序叠加，后者覆盖前者；入口文件自己的键最后叠加，覆盖全部 includes |
-| 合并 | 子表逐键深合并；标量与列表整体替换（列表不拼接）；标量替换同名子表，子表也替换同名标量。值为 `~` 或 `{}` 的键在这一层没有效果，叠加不能删除前一层的键 |
-| 层数 | 只支持一层：include 自己再写非空 `config.includes` 时报错（列回入口自己也一样），所以不会循环；同一文件列两次照常叠加两次 |
-| 出错 | include 缺失或格式错误时报错，点名该 include 与列出它的入口；不会退回开发缺省值 |
-| 键本身 | `config.includes` 不进入叠加结果（cube 保留它；这里去掉，否则 doctor 会把它当成没声明的键） |
-| 格式 | 每个文件按扩展名由 viper 解析，键不区分大小写；`config.includes` 必须是路径字符串列表（cube 会把单个字符串按空白拆开，这里拒绝） |
-| 之后 | 命令行 `server_type` / `--sid` 仍覆盖叠加结果；`*_env` 之类的值是普通字符串，照常叠加，由读它的 Mod 在 Init 时解析（加载期没有环境变量展开；连接 Mod 的规则见 [Wiring §2.1](13-wiring.md#21-连接与凭据的环境变量_env)） |
+- **顺序**：按列出的顺序叠加，后面的覆盖前面的；入口文件自己的键最后叠加，优先级最高。
+- **合并**：子表逐键合并；标量和列表整体替换，列表不会拼接。
+- **路径**：相对路径相对于入口文件所在的目录，和进程的工作目录无关。
+- **只有一层**：被引入的文件不能再引入别的文件。
+- **不能删键**：把值写成 `~` 或 `{}` 不起作用，后面的文件删不掉前面文件里的键。
+- **格式**：键不区分大小写；`config.includes` 必须是路径字符串的列表。
+- **出错即停**：被引入的文件不存在或格式错误，启动失败，报错里写明是哪个文件、被谁引入。
 
-叠加结果走同一份声明检查；错误补上键来自哪个文件（`(from <文件>)`）并列出叠加顺序，`--check-config` 输出 `config ok: <入口> (includes: …)`，启动日志带 `config_includes`。没写 `config.includes` 的入口与此前完全相同（viper 直接读这一个文件）。
+命令行的 `server_type` 和 `--sid` 仍然覆盖叠加后的结果。`*_env` 这类值在叠加时只是普通字符串，由读它的 Mod 在初始化时解析，见 [Wiring 的环境变量一节](13-wiring.md#21-连接与凭据的环境变量_env)。
 
-生成器与 doctor 的写入类动作（`roost add` 追加配置段、`config-sections:` 给出的追加文本、停机预算刷新）只改入口文件的文本；叠加的入口不做 `config-sections:` 检查（配置段散在多个文件里，结论写在该项的说明中），键仍由 `config-schema:` 按叠加结果检查。
+检查叠加后的结果：
 
-## 2. 单一声明
+```sh
+<服务> --check-config        # 输出 config ok: <入口> (includes: …)
+roost config check
+```
 
-键路径、类型、默认值、必填、敏感值及示例声明一次，运行期读取、启动检查、生成默认配置与 doctor 共用。未声明键、非法值、缺失必填不能静默降级成零值。Validator 表达开启功能后的条件必填或跨字段约束。读另一个 Mod 的键、要求两边一致的规则（例如 saga 的效果流必须就是同进程 DataEngine 的那条）由 Mod 实现 `app.ModConfigCrossChecker`：App 在本服务全部声明检查通过之后调用一次，启动前、`--check-config` 与 doctor 的 `config-check:<service>` 走同一处，读别的 Mod 的键仍只经它的声明。
+报错会带上出问题的键来自哪个文件。启动日志里的 `config_includes` 列出实际叠加的文件。
 
-跨**服务**的规则单个进程查不到，同样写在声明上：`shared:"<资源名>"` 标记同一工程各服务必须取同一个值的共享资源名（总线前缀、效果流、saga 库等），`follows:"<键>"` 说明没写时取哪个键的值，`listen:"<开关键>"` 标记监听地址。`roost config check --all` 与 doctor 的 `config-across-services` 按这些 tag 比较各服务的配置（共享资源名一致、开发配置集里监听端口不冲突），新增共享资源或监听地址时只在声明上加 tag。
+`roost add` 这类往配置里追加内容的命令只改入口文件。
 
-secret:optional 表示敏感值允许为空，非空生产值仍不能使用 dev- 凭据；secret:true 的生产非空要求保持。不要把可选敏感声明解释成启用鉴权仍可空密码。
+## 数据表
 
-## 3. 业务表发布
+### 发布是整体的
 
-读取/解码候选数据 → 执行字段和跨表规则 → 建立完整候选快照 → 发布及通知 → 按事务式协议处理失败/回滚。所有读者以一个快照版本为视图；不能分表先后更新导致同一请求读到混合代际。键大小写保持定义的语义，不由配置框架擅自折叠。
+一次发布的过程是：读取并解码候选数据，检查字段和跨表规则，组成一份完整的快照，然后发布并通知监听者。任何一步失败，旧快照继续提供服务。
 
-手写 TableDef、cfg tag 自动表、外部生成表均是入口；选一条对应业务源数据，不重复注册同一表。tablegen、cfggen 是不同源格式与生成契约，生成后仍需运行规则校验。
+所有读者看到的都是某一个完整的快照，不会出现一半新表一半旧表的情况。违反表规则（必填、唯一、范围、枚举、引用）的数据会被整体拒绝，错误里写明表、行、字段和规则。
 
-## 4. 请求内一致性
+表可以有三种来源：手写的 `TableDef`、带 `cfg` tag 自动生成的表、外部工具生成的表。一张表选一种，不要重复注册。
 
-异步消息在每次准入时捕获当前 RuntimeConfig，排队后保持一代；同步调用继承当前请求代际。热更之后新消息见新版本，不能要求旧排队消息突然切换。featureflag 回滚恢复发布前实际视图，包括 GM 覆盖，而非从一个过时默认表重建。
+### 一次请求只看到一个版本
 
-## 5. 运维重载
+异步消息在进入队列时就绑定了当时的配置版本，排队期间发生重载，它执行时仍然用旧版本。同步调用沿用发起它的那个请求的版本。重载之后新来的消息才用新版本。
 
-接了 configdata Mod 的进程自带三条运维命令，经 ops 的 `/admin/execute` 调用（`ops.admin_enabled` 与 admin token 照常生效），与 `hotcode.*`、`bus.dlq.*` 同一处注册，业务不用手写：
+### 运行中重载
 
-| 命令 | 参数 | 回答 |
+接了 configdata Mod 的进程自带三条运维命令，通过 ops 的 `/admin/execute` 调用，需要 `ops.admin_enabled` 和 admin token：
+
+| 命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `configdata.reload` | `reason?`、`dry_run?` | `version`（新版本）、`previous`（发布前的版本）、`hash`、`changed`、`changes`（`added` / `removed` / `changed` 的表与 `rows_before` / `rows_after`，`unchanged` 个数）；`dry_run` 只构建校验、报告变化、不发布 |
-| `configdata.rollback` | `reason?` | 回到上一代（只保留一级），字段同上 |
-| `configdata.status` | 无 | 当前 `version`、`hash`、`loaded_at`、`dir` 与各表行数 |
+| `configdata.reload` | `reason`、`dry_run`（都可选） | 重新加载并发布。`dry_run` 只检查和报告变化，不发布 |
+| `configdata.rollback` | `reason`（可选） | 回到上一个版本。只保留一级 |
+| `configdata.status` | 无 | 当前版本、哈希、加载时间、目录和各表行数 |
 
-重载只读 `config_data.dir` 下的 JSON。改了 `configs/table` 下的 CSV 要先 `roost generate` 生成 JSON，再重载；忘了这一步时重载照样成功，但回答 `changed=false` 并在 `message` 里写明“no table changed”，日志是一条 Warn，指标记 `configdata.reload.total{result="unchanged"}`。内容没变的重载仍然发布新版本号（维护者 2026-10-18 决定，方案 B）：版本号不是内容版本（失败的构建也会占用一个号），而监听者依赖每次重载都执行——例如 game-demo 的开关表用重载把 `gm.flag.set` 的进程内改动恢复成表里的值。判断数据是否真的变了，看 `changed` / `changes` 或 `hash`。违反表规则（必填、唯一、范围、枚举、引用）的数据整次拒绝，错误写明表 / 行 / 字段 / 规则，旧快照继续服务。
-
-```bash
+```sh
 curl -s -H 'X-Admin-Token: <token>' -X POST http://127.0.0.1:9100/admin/execute \
   -d '{"name":"configdata.reload","payload":{"reason":"shop price 25->99"}}'
 ```
 
-## 6. 维护
+应答里有新旧版本号、哈希、`changed`，以及 `changes`：新增、删除、修改了哪些表，各自重载前后的行数。
 
-发布前验证 hash、规则、监听者失败和回滚行为；有副作用的监听者必须定义补偿。table manifest 的 generated_at 未填充不能用于判断更新时间。日志不输出 secret；敏感配置和环境文件不进入 Git。hotcode 真实插件受目标平台/工具链约束，不能把编译通过写成 Linux 插件实机验收。
+两个容易踩的地方：
 
-## 源码与核对范围
+- **重载读的是 JSON，不是 CSV。** 改了 `configs/table` 下的 CSV，要先运行 `roost generate` 生成 JSON 再重载。忘了这一步，重载照样成功，但应答里 `changed=false`，`message` 写着 “no table changed”，日志有一条 Warn，指标 `configdata.reload.total{result="unchanged"}` 加一。
+- **版本号每次重载都会加一，哪怕内容没变。** 判断数据是否真的变了，看 `changed`、`changes` 或 `hash`，不要比较版本号。这样设计是因为有的监听者要靠“每次重载都执行”来工作，比如 game-demo 用重载把 GM 临时改过的开关恢复成表里的值。
 
-当前设计的关键结论、纠正的旧口径及验证限制见 文档—代码核对表。本篇不以测试数量证明全部路径正确；具体默认值与导出 API 以对应源码声明为准。
+### 上线前检查
+
+- 用 `dry_run` 确认变化和预期一致。
+- 确认监听者失败时能回滚。有副作用的监听者要自己写补偿。
+- 表清单里的 `generated_at` 目前不会填，不要用它判断数据的更新时间。
+- 回滚功能开关时，恢复的是发布前实际生效的状态（包括 GM 改过的值），不是表里的默认值。
