@@ -1,38 +1,111 @@
-# unity-webgl-smoke：Roost.Client.Relay 与 Roost.Client（连玩家接入）在 Unity（含 WebGL）上的最小冒烟
+# Unity WebGL 冒烟工程
 
-交接 C1（维护者 2026-11-17“做一个最小的测试”）：看 `Roost.Client.Relay` 在 Unity 的调度下能不能跑，重点是 **WebGL 单线程**。2026-11-18 起 WebGL 上以 `RelayClientOptions.PumpDriven` 跑（维护者定 A1）；同日维护者定方案 B，浏览器桥接（C# 传输、jslib、lobby 的 `UnityWebRequest` HTTP）挪进 Unity 包（`client/unity`，`RoostPlatform` 按平台选传输），冒烟工程不再自带副本，与游戏工程一样用包里的。
+这是一个最小的 Unity 工程，用来检查 C# 客户端在 Unity 的调度下能不能跑，重点是 **WebGL 单线程**。它包含两个冒烟：
 
-2026-11-18 另加 **GateSmoke**：`Roost.Client` 经 WebSocket 连玩家接入（嵌入 TCP 或独立 Gate），见下文“连玩家接入（GateSmoke）”。
+- **RelaySmoke**：开房间 SDK `Roost.Client.Relay` 经 lobby 建房、连 relay、收发帧、靠心跳保持连接、离开。
+- **GateSmoke**：`Roost.Client` 经 WebSocket 连进玩家接入（嵌入 TCP 或独立 Gate），完成鉴权握手，再只靠 `Pump` 驱动的心跳把连接保持到超过服务端 `idle_timeout`。
 
-## 内容
+改了 Unity 包（`client/unity`）里的传输、浏览器桥接或 `PumpDriven` 调度之后，照这篇跑一遍。
+
+## 工程里有什么
 
 | 文件 | 作用 |
 |---|---|
-| `Assets/RelaySmoke/RelaySmoke.cs` | 冒烟本体：①调度原语探针（`Task.Run`、`Task.Delay`、`SemaphoreSlim.WaitAsync(超时)`、`CancelAfter`、`ConfigureAwait(false)` 续行、线程池；对照组是回到 Unity 上下文的 `await`）；②只走桥接（WebGL 下）：`UnityWebRequest` 向 lobby 要票据 → 包里的 `BrowserWebSocket` 连 relay → 令牌、Ping → 收 Welcome、Pong，不经 SDK 的调度；②b 取消（WebGL 下，RV-20261119-01）：relay 调用前已取消、relay 刚发起就取消、公开的 `TcpSession.ConnectAsync` 调用前已取消，三个连接任务都要 5 秒内以取消结束（修前桥接在已 Dispose 后仍打开浏览器连接，任务永远挂起），一行 `cancel: ok`；③端到端经 SDK（选项与 lobby 经 `RoostPlatform`，WebGL 上 `PumpDriven`）：房主建房、成员加入、成员 → 房主 5 帧、房主广播、房间通道、停 `hold` 秒（大于 relay 空闲超时 30s，看心跳）、离开（成员正常离开 `RoomGone` 为 false）。日志行以 `SMOKE` 开头，最后一行 `SMOKE PASS` / `SMOKE FAIL …`；某一步 `hold + 20` 秒没往下走时报 `SMOKE FAIL stuck at step '…'`。冒烟自己的等待按帧计时，不借助被测的原语。 |
-| `Assets/RelaySmoke/RelaySmokeBehaviour.cs` | 播放器入口：Update 每帧驱动、OnGUI 显示日志、记录切前后台。WebGL 读页面查询参数 `lobby`（缺省同源 `/lobby`）、`hold`（传输与 `PumpDriven` 由 `RoostPlatform` 选，不再有 `pump=0`、`transport=tcp` 开关）；桌面播放器读 `-roostLobby`、`-roostTransport ws|tcp`、`-roostHold`、`-roostPumpDriven 1`。 |
-| `Assets/Editor/RelaySmokeEditor.cs` | 批处理入口：`RunInEditor`（编辑器里直接跑，环境变量 `ROOST_SMOKE_LOBBY`、`ROOST_SMOKE_TRANSPORT`、`ROOST_SMOKE_HOLD`、`ROOST_SMOKE_PUMP_DRIVEN=1`；不要加 `-quit`）、`BuildWebGL`（不压缩、开发版，输出 `Build/WebGL`）、`BuildMac`。 |
-| `prepare.sh` | 把工程拷到仓库外的新目录，用 `scripts/client/build-unity.py --managed-only` 打 Unity 包放进 `<目录>/RoostSdk` 并在 `Packages/manifest.json` 引用（Unity 会生成 `Library/` 与 `.meta`，不在仓库里打开）。包里有 `Roost.Client.dll`、`Roost.Client.Relay.dll`、`RoostClientDriver`、`RoostPlatform` 与浏览器桥接，冒烟工程自己不带。 |
-| `serve.mjs` | 起测试对端（真实 relay + lobby，带 WebSocket 监听），发静态目录，`/lobby/*` 同源代理到 lobby。 |
-| `check-jslib.mjs` | 不经 Unity、不经浏览器，在 node 里用 Emscripten 替身加载包里的 jslib（`client/unity/Runtime/WebGL/RoostWebSocket.jslib`），连真实对端核对它的 JS 逻辑。 |
+| `Assets/RelaySmoke/RelaySmoke.cs` | RelaySmoke 本体，检查项见“RelaySmoke 检查什么” |
+| `Assets/RelaySmoke/RelaySmokeBehaviour.cs` | RelaySmoke 的播放器入口：`Update` 每帧驱动，`OnGUI` 显示日志，记录切前后台 |
+| `Assets/Editor/RelaySmokeEditor.cs` | RelaySmoke 的批处理入口：`RunInEditor`、`BuildWebGL`、`BuildMac` |
+| `Assets/GateSmoke/GateSmoke.cs` | GateSmoke 本体，检查项见“GateSmoke 检查什么” |
+| `Assets/GateSmoke/GateSmokeBehaviour.cs` | GateSmoke 的播放器入口：用 Unity 包的 `RoostClientDriver` 驱动，`LateUpdate` 判定，`OnGUI` 显示日志 |
+| `Assets/Editor/GateSmokeEditor.cs` | GateSmoke 的批处理入口：`RunInEditor`、`BuildWebGL` |
+| `prepare.sh` | 把工程拷到仓库外的新目录，并放进打好的 Unity 包 |
+| `serve.mjs` | 起 RelaySmoke 的测试对端（真实 relay + lobby，带 WebSocket 监听），发静态目录，把 `/lobby/*` 同源代理到 lobby |
+| `serve-gate.mjs` | 起 GateSmoke 的玩家接入对端，发 WebGL 构建目录 |
+| `check-jslib.mjs` | 不经 Unity 和浏览器，在 node 里核对包里 jslib 的 JS 逻辑，连真实 relay 对端 |
+| `check-jslib-frames.mjs` | 不经 Unity 和浏览器，也不要对端，核对包里 jslib 交出的字节能拼回完整、有序的帧 |
+
+工程自己不带浏览器桥接，和游戏工程一样用 Unity 包里的。`RoostPlatform` 按平台选传输：WebGL 上换成包里的浏览器 WebSocket 桥接（C# 传输加 jslib），打开 `PumpDriven`，lobby 的 HTTP 走 `UnityWebRequest`。
 
 `Packages/manifest.json` 只用编辑器自带的内置模块（imgui、jsonserialize、unitywebrequest），不从网上取包。
 
-## 怎么跑
+## 准备工程
+
+两个冒烟用同一个 `prepare.sh` 准备：
 
 ```sh
-source ~/.roost-it/roost-dataengine-it/env.sh                       # 可选：房间目录用 Redis
+client/dotnet/unity-webgl-smoke/prepare.sh /tmp/roost-relay-smoke
+```
+
+它做三件事：
+
+1. 把 `Assets`、`Packages`、`ProjectSettings` 拷到你给的新目录。目录必须不存在。
+2. 用 `scripts/client/build-unity.py --managed-only` 打 Unity 包，放进 `<目录>/RoostSdk`。
+3. 在 `Packages/manifest.json` 里以 `file:` 引用这个包。
+
+包里有 `Roost.Client.dll`、`Roost.Client.Relay.dll`、`RoostClientDriver`、`RoostPlatform` 和浏览器桥接。GateSmoke 只用其中的 `Roost.Client.dll`、`RoostClientDriver`、`RoostPlatform` 和桥接。
+
+Unity 打开工程时会生成 `Library/` 和 `.meta`，所以不要在仓库里直接打开这个工程。
+
+## 批处理入口
+
+| 方法 | 作用 |
+|---|---|
+| `RelaySmokeEditor.RunInEditor` | 在编辑器里直接跑 RelaySmoke，用 SDK 自带的 `ClientWebSocket` 或 TCP，由 `EditorApplication.update` 驱动。结束时以 0（通过）或 1（失败）退出 |
+| `RelaySmokeEditor.BuildWebGL` | 生成场景，构建不压缩的 WebGL 开发版，输出 `Build/WebGL` |
+| `RelaySmokeEditor.BuildMac` | 用同一场景构建 macOS 播放器（Mono），输出 `Build/RelaySmoke.app` |
+| `GateSmokeEditor.RunInEditor` | 在编辑器里直接跑 GateSmoke，用 SDK 自带的 `ClientWebSocket`，打开 `PumpDriven`，在 `EditorApplication.update` 里 `Pump`。结束时以 0 或 1 退出 |
+| `GateSmokeEditor.BuildWebGL` | 生成 GateSmoke 场景，构建不压缩的 WebGL 开发版，输出 `Build/GateWebGL` |
+
+**跑 `RunInEditor` 时不要加 `-quit`**。它要等 update 循环跑完才退出。
+
+构建 WebGL 要装 Unity 的 WebGL 模块。下面的命令里，RelaySmoke 的编辑器批处理用 6000.3.12f1，WebGL 构建和 GateSmoke 的编辑器批处理用 6000.7.0b7。换成你本机装的版本路径即可。
+
+## RelaySmoke 检查什么
+
+按顺序跑下面几段。第 2、3 段只在 WebGL 上跑。
+
+1. 调度原语探针：分别起 `Task.Run`、`Task.Delay`、`SemaphoreSlim.WaitAsync(超时)`、`CancelAfter`、`ConfigureAwait(false)` 之后的续行和 `ThreadPool.QueueUserWorkItem`，看它们 3 秒内有没有完成。对照组是回到 Unity 上下文的 `await`。
+2. 只走桥接：用 `UnityWebRequest` 向 lobby 要票据，用包里的 `BrowserWebSocket` 连 relay，发令牌和 Ping，收 Welcome 和 Pong。这一段不经 SDK 的调度，用来把“桥接本身能不能用”和“SDK 的调度能不能跑”分开。
+3. 取消：三个场景，每个连接任务都要在 5 秒内以取消结束，不能一直挂着。
+   - relay 调用前已取消。
+   - relay 刚发起连接就取消。
+   - 公开的 `TcpSession.ConnectAsync` 调用前已取消。
+4. 端到端经 SDK：选项和 lobby 经 `RoostPlatform` 配置，WebGL 上打开 `PumpDriven`。房主建房，成员加入，成员向房主发 5 帧，房主广播，走房间通道。然后停 `hold` 秒看心跳，`hold` 要大于 relay 的空闲超时 30s。最后离开，成员正常离开时 `RoomGone` 为 false。
+
+冒烟自己的等待都按帧计时，不借助被测的原语。某一步超过 `hold + 20` 秒没往下走，就报卡住并结束。
+
+## RelaySmoke 的设置
+
+| 设置 | WebGL 页面参数 | 桌面播放器参数 | 编辑器环境变量 | 缺省 |
+|---|---|---|---|---|
+| lobby 地址 | `lobby` | `-roostLobby` | `ROOST_SMOKE_LOBBY` | WebGL 上是同源的 `/lobby`，其他是 `http://127.0.0.1:8787/lobby` |
+| 连 relay 的传输 | 无，由 `RoostPlatform` 选浏览器 WebSocket | `-roostTransport ws\|tcp` | `ROOST_SMOKE_TRANSPORT`（`ws` 或 `tcp`） | `ws` |
+| 在房间里停的秒数 | `hold` | `-roostHold` | `ROOST_SMOKE_HOLD` | 40 |
+| `PumpDriven` | 无，由 `RoostPlatform` 打开 | `-roostPumpDriven 1` | `ROOST_SMOKE_PUMP_DRIVEN=1` | WebGL 上开，其他关 |
+
+## 跑 RelaySmoke
+
+先编对端、核对 jslib、准备工程：
+
+```sh
+source ~/.roost-it/roost-dataengine-it/env.sh                       # 可选：房间目录用 Redis，否则用内存
 go test -c -o /tmp/relaypeer ./client/relay                         # 对端，serve.mjs / check-jslib.mjs 用 ROOST_RELAYPEER_BIN 复用
 node client/dotnet/unity-webgl-smoke/check-jslib.mjs                # jslib 的 JS 逻辑
 client/dotnet/unity-webgl-smoke/prepare.sh /tmp/roost-relay-smoke   # 拷工程 + 打 Unity 包
+```
 
-# 编辑器里跑（SDK 自带的 ClientWebSocket / TCP）：先起服务，再批处理
+在编辑器里跑，用的是 SDK 自带的 `ClientWebSocket` 或 TCP。先起服务，再批处理：
+
+```sh
 ROOST_RELAYPEER_BIN=/tmp/relaypeer node client/dotnet/unity-webgl-smoke/serve.mjs /tmp/empty 8788 &
 UNITY=/Applications/Unity/Hub/Editor/6000.3.12f1/Unity.app/Contents/MacOS/Unity
 ROOST_SMOKE_LOBBY=http://127.0.0.1:8788/lobby ROOST_SMOKE_TRANSPORT=ws ROOST_SMOKE_HOLD=40 \
   "$UNITY" -batchmode -nographics -projectPath /tmp/roost-relay-smoke -executeMethod RelaySmokeEditor.RunInEditor -logFile /tmp/smoke-editor.log
 grep SMOKE /tmp/smoke-editor.log
+```
 
-# WebGL（要装 WebGL 模块；2026-11-17 用 6000.7.0b7）：构建，再用 serve.mjs 发构建目录，浏览器开页面
+在 WebGL 里跑：先构建，再用 `serve.mjs` 发构建目录，用浏览器打开页面：
+
+```sh
 UNITY7=/Applications/Unity/Hub/Editor/6000.7.0b7/Unity.app/Contents/MacOS/Unity
 "$UNITY7" -batchmode -nographics -quit -projectPath /tmp/roost-relay-smoke -buildTarget WebGL \
   -executeMethod RelaySmokeEditor.BuildWebGL -logFile /tmp/smoke-webgl-build.log
@@ -40,21 +113,61 @@ ROOST_RELAYPEER_BIN=/tmp/relaypeer node client/dotnet/unity-webgl-smoke/serve.mj
 # 浏览器开 http://127.0.0.1:8789/?hold=40 ，看页面上（或控制台里）的 SMOKE 行
 ```
 
-看什么：探针各行是否完成（`DID NOT COMPLETE` 表示这个原语在该平台上不跑）；`bridge: ok`（桥接本身能用）；端到端每一步（`lobby created room`、`host connected`、`frames: ok`、`held …: still connected, rtt …`、`left: ok`、`PASS`），卡住时 `stuck at step`；切到别的标签页再回来时的 `application paused / focus` 行与之后连接是否还在。
+`serve.mjs` 的参数是 `<静态目录> [端口]`，端口缺省 8788。不设 `ROOST_RELAYPEER_BIN` 时它自己 `go test -c ./client/relay`。按 Ctrl-C 结束。
 
-## 连玩家接入（GateSmoke）
+## RelaySmoke 的结果
 
-维护者 2026-11-18：Unity / WebGL 只验“经 WebSocket 连进玩家接入、完成鉴权握手”，再只靠 `Pump` 驱动的心跳把连接保持到超过服务端 `idle_timeout` 至少 10s；不做请求、推送、重连——WebSocket 之上的逻辑与 TCP 共用，由 `Roost.Client.Tests` 与 Go 驱动的用例覆盖（[client/README](../../README.md#c-经-websocket-连玩家接入含-unity-webgl)）。
+日志行都以 `SMOKE` 开头，最后一行是 `SMOKE PASS` 或 `SMOKE FAIL …`。
 
-| 文件 | 作用 |
+| 日志行 | 含义 |
 |---|---|
-| `Assets/GateSmoke/GateSmoke.cs` | 冒烟本体：`GameClient`（`RoostPlatform.Configure(new ConnectionOptions { WebSocketUrl, … })`，与游戏同样的写法）连上、握手，保持 `hold` 秒，期间连接一断即 `SMOKE FAIL`；到时心跳往返次数（`Connection.HeartbeatRoundTrips`）不少于 `hold/15 - 1`（缺省心跳 15s）则 `SMOKE PASS held …s connected, heartbeat round trips N`。30s 没握手成功也算失败。 |
-| `Assets/GateSmoke/GateSmokeBehaviour.cs` | 播放器入口：用 Unity 包的 `RoostClientDriver`（`Attach(client)`，每帧先轮询浏览器桥接再 Pump，与游戏的接法相同）驱动，`LateUpdate` 判定，OnGUI 显示日志。WebGL 读页面参数 `ws`、`hold`；桌面播放器读 `-roostWs`、`-roostHold`。 |
-| `Assets/Editor/GateSmokeEditor.cs` | `RunInEditor`（SDK 自带的 `ClientWebSocket`，`PumpDriven` 开，`EditorApplication.update` 里 Pump；环境变量 `ROOST_SMOKE_WS`、`ROOST_SMOKE_HOLD`；不要加 `-quit`）、`BuildWebGL`（输出 `Build/GateWebGL`）。 |
-| `serve-gate.mjs` | 起玩家接入对端（`infra/network/gateway` 的 `TestServeAWebSocketPlayerAccessForTheBrowserSmoke`：`DefaultTCPConfig` 缺省值、加 WebSocket 监听、放行 `127.0.0.1:*` / `localhost:*` 来源、任何票据都认），发 WebGL 构建目录；打开 `/` 时自动补 `?ws=<对端>&hold=<idle_timeout + 10>`。目录写 `-` 只起对端。 |
-| `check-jslib-frames.mjs` | 不经 Unity、不经浏览器、不要对端：脚本自带最小 WebSocket 服务端，核对包里的 jslib 交出的字节拼回完整、有序的帧（一帧拆成三条消息、三帧合成一条、接近 1 MiB 的大帧），每次 send 恰好一条消息，文本消息之后状态是 3。 |
+| `probe <原语>: …` | 这个原语完成了，后面写着在哪个线程上 |
+| `probe <原语>: DID NOT COMPLETE within 3s` | 这个原语在该平台上不跑 |
+| `probe <原语>: completed LATE at …s, …` | 这个原语过了 3 秒才完成，汇总之后补记 |
+| `probes: all completed` / `probes: N did not complete …` | 探针汇总 |
+| `bridge: ok` | 桥接本身能用（只在 WebGL） |
+| `cancel: ok` | 三个取消场景都在 5 秒内以取消结束（只在 WebGL） |
+| `lobby created room …` | 端到端：建房成功 |
+| `host connected` / `member connected` | 端到端：房主、成员连上 relay |
+| `frames: ok` | 端到端：成员到房主 5 帧、房主广播 1 帧、房间通道 1 帧都对 |
+| `held …: still connected, rtt …` | 端到端：停够 `hold` 秒仍在线，Rtt 非 0，说明心跳在跑 |
+| `left: ok` | 端到端：离开成功 |
+| `PASS` | 全部通过 |
+| `FAIL stuck at step '…'` | 某一步超过 `hold + 20` 秒没往下走 |
+| `FAIL editor run did not finish before its deadline` | 编辑器批处理在 `hold + 120` 秒内没跑完 |
+| `application paused: …` / `application focus: …` | 切到别的标签页再回来。看这之后连接是否还在 |
 
-GateSmoke 与 RelaySmoke 用同一个 `prepare.sh` 打的包（GateSmoke 用其中的 `Roost.Client.dll`、`RoostClientDriver`、`RoostPlatform` 与桥接）。
+## GateSmoke 检查什么
+
+GateSmoke 用 `GameClient` 连玩家接入，写法和游戏一样：`RoostPlatform.Configure(new ConnectionOptions { WebSocketUrl, … })`。自动重连是关的。
+
+1. 连上并完成握手。30 秒内没握手成功算失败。
+2. 保持连接 `hold` 秒。期间连接一断就报 `SMOKE FAIL`。
+3. 到时检查心跳往返次数 `Connection.HeartbeatRoundTrips`。缺省心跳间隔 15s，次数不少于 `hold/15 - 1`（至少 1）就通过。
+
+在播放器里，`RoostClientDriver`（`Attach(client)`）每帧先轮询浏览器桥接再 `Pump`，和游戏的接法相同。
+
+## GateSmoke 的设置
+
+| 设置 | WebGL 页面参数 | 桌面播放器参数 | 编辑器环境变量 | 缺省 |
+|---|---|---|---|---|
+| 玩家接入的 WebSocket 地址 | `ws` | `-roostWs` | `ROOST_SMOKE_WS` | `ws://127.0.0.1:7080/ws` |
+| 握手后保持的秒数 | `hold` | `-roostHold` | `ROOST_SMOKE_HOLD` | 100 |
+
+`hold` 要超过服务端 `idle_timeout` 至少 10s，才能证明心跳在跑。`serve-gate.mjs` 会按对端的 `idle_timeout` 算好 `hold`，和地址一起交给页面，或打印给编辑器用。
+
+## GateSmoke 的对端
+
+`serve-gate.mjs` 起的对端是 `infra/network/gateway` 里的测试 `TestServeAWebSocketPlayerAccessForTheBrowserSmoke`：
+
+- 用 `DefaultTCPConfig` 的缺省值，`idle_timeout` 是 90s。
+- 加一个 WebSocket 监听。
+- 放行 `127.0.0.1:*` 和 `localhost:*` 来源。
+- 任何票据都认。
+
+它的参数是 `<WebGL 构建目录> [端口]`，端口缺省 8790。打开 `/` 时会自动补上 `?ws=<对端>&hold=<idle_timeout + 10>`。目录写 `-` 时只起对端、不发页面，编辑器批处理用这种方式。它会打印编辑器要用的 `ROOST_SMOKE_WS` 和 `ROOST_SMOKE_HOLD`。不设 `ROOST_GATEPEER_BIN` 时它自己编对端。按 Ctrl-C 结束。
+
+## 跑 GateSmoke
 
 ```sh
 node client/dotnet/unity-webgl-smoke/check-jslib-frames.mjs                   # jslib 拼帧
@@ -70,21 +183,29 @@ ROOST_GATEPEER_BIN=/tmp/gatepeer node client/dotnet/unity-webgl-smoke/serve-gate
 "$UNITY7" -batchmode -nographics -projectPath /tmp/roost-gate-smoke -executeMethod GateSmokeEditor.RunInEditor -logFile /tmp/gate-editor.log
 ```
 
-实测见证据。
+## GateSmoke 的结果
 
-## 实测结果
+| 日志行 | 含义 |
+|---|---|
+| `SMOKE connecting …` | 开始连接，带地址、是否在浏览器、是否 `PumpDriven`、`hold` |
+| `SMOKE handshake ok in …ms` | 握手成功 |
+| `SMOKE holding …s/…s, heartbeat round trips N` | 保持中，每 10s 一行 |
+| `SMOKE PASS held …s connected, heartbeat round trips N, handshake …ms` | 通过 |
+| `SMOKE FAIL no handshake within 30s` | 30 秒内没握手成功 |
+| `SMOKE FAIL handshake failed: …` | 握手出错 |
+| `SMOKE FAIL disconnected after …s: …` | 保持期间断线 |
+| `SMOKE FAIL held …s but only N heartbeat round trips (want ≥ M)` | 心跳往返次数不够 |
+| `SMOKE FAIL editor run did not finish before its deadline` | 编辑器批处理在 `hold + 60` 秒内没跑完 |
 
-2026-11-18 GateSmoke（连玩家接入），详见证据：
+## 在 node 里核对 jslib
 
-- **WebGL**（6000.7.0b7，`--managed-only` 托管包，Claude 内置浏览器面板）：`SMOKE PASS held 100s connected, heartbeat round trips 6, handshake 95ms`。对端 `idle_timeout` 是缺省的 90s。
-- **编辑器**（6000.7.0b7 batchmode，`ClientWebSocket` + `PumpDriven`）：`SMOKE PASS held 100s connected, heartbeat round trips 6, handshake 193ms`。
+两个脚本都用 Emscripten 替身加载包里的 jslib（`client/unity/Runtime/WebGL/RoostWebSocket.jslib`），用 node 自带的 WebSocket 当浏览器。
 
-2026-11-18（WebGL A1 之后），详见 证据：
+- `check-jslib.mjs` 连真实的 relay 对端：经 lobby 要 ws 地址，令牌和 Ping 分两条消息发，每次只收 7 字节，逼出跨消息、跨帧的拼接，解出 Welcome 和 Pong。设了 `ROOST_RELAYPEER_BIN` 就直接用编好的对端。
+- `check-jslib-frames.mjs` 自带一个最小 WebSocket 服务端，不要对端。它核对 jslib 交出的字节能拼回完整、有序的帧，覆盖一帧拆成三条消息、三帧合成一条消息、接近 1 MiB 的大帧。它还核对每次 send 恰好是一条消息，收到文本消息之后状态是 3（出错）。
 
-- **WebGL（6000.7.0b7，浏览器，`PumpDriven` 开）**：两次 `SMOKE PASS`（停 45s、60s 都没有断线，Rtt 非 0；成员离开 `RoomGone` 为 false，最后一人离开 `RoomGone` 为 true）。探针照旧 6 个不完成——平台限制没变，`PumpDriven` 不依赖它们。同一个构建以 `pump=0` 打开，照旧卡在第一个 lobby 请求（修前的调度）。
-- 编辑器与桌面播放器这一轮没有重跑。
+## 限制
 
-2026-11-17（修前），详见 C1 证据：
-
-- **编辑器（6000.3.12f1，Mono，macOS）**：探针全部完成（在线程池线程上）；tcp `SMOKE PASS`；ws 13 次里 8 次 `SMOKE PASS`，5 次成员在心跳整 10 秒点被 relay 关掉连接——原因在 relay 的 WebSocket 写期限（证据里有分析，尚未确定性复现），不是 SDK 或 Unity 的问题。
-- **WebGL（6000.7.0b7，浏览器）**：探针里 `Task.Run`、`Task.Delay`、`SemaphoreSlim.WaitAsync(超时)`、`CancelAfter`、`ConfigureAwait(false)` 之后的续行、`ThreadPool.QueueUserWorkItem` **全部没有完成**，只有回到 Unity 上下文的 `await` 完成；`bridge: ok`（jslib + `BrowserRelayTransport` 在浏览器里能连 relay、收发）；端到端卡在第一步（`HttpClient` 的请求已经答 200，但续行没有回来）。结论：**SDK 现有的调度（后台读循环、心跳、`ConfigureAwait(false)`）在 WebGL 上跑不起来**，换传输解决不了，要改调度，见证据里的工作量估计。
+- WebGL 上线程池类的调度不会运行。`Task.Run`、`Task.Delay`、`SemaphoreSlim.WaitAsync(超时)`、`CancelAfter`、`ConfigureAwait(false)` 之后的续行、`ThreadPool.QueueUserWorkItem` 都不会完成，只有回到 Unity 上下文的 `await` 会完成。所以 SDK 原有的线程调度（后台读循环、心跳、`ConfigureAwait(false)`）在 WebGL 上跑不起来，换传输也解决不了。WebGL 上要用 `PumpDriven`，选项经 `RoostPlatform.Configure` 配置就会自动打开。RelaySmoke 的探针在 WebGL 上报这 6 个不完成是正常的，`PumpDriven` 不依赖它们。
+- GateSmoke 只测连接、握手和心跳保持，不测请求、推送和重连。WebSocket 之上的逻辑和 TCP 共用，由 `Roost.Client.Tests` 和 Go 驱动的用例覆盖，见 [client/README](../../README.md) 的“C# 经 WebSocket 连玩家接入（含 Unity WebGL）”一节。
+- 两个 `check-jslib*.mjs` 只证明 jslib 里的 JS 逻辑对。Unity 的 `DllImport` 封送、WebGL 构建和浏览器里的行为，仍要在 WebGL 构建里看。

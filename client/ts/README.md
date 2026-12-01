@@ -1,6 +1,26 @@
 # @roost/client：浏览器 TS SDK
 
-一个包、按子路径导入（维护者 2026-11-18 D1，方案 FEATURE-2026-11-18-ts-gate-client）：
+`@roost/client` 是 Roost 的浏览器客户端 SDK。网页游戏用它连玩家接入（Gate 或 game 的玩家入口），收发 protobuf 业务消息，也可以用 lobby + relay 开房间、在页面里当房主。写网页客户端、接入 Gate 或做房间玩法时读这篇。
+
+C#、Go、TS 三份 SDK 的共同说明见 [client/README](../README.md)，帧格式与 [client/wire](../wire/) 相同。
+
+## 安装
+
+SDK 不发到 npm。在仓库里打包，再放进游戏工程：
+
+```sh
+cd client/ts && npm ci && npm run build && npm pack
+```
+
+得到的 `roost-client-<版本>.tgz` 放进游戏工程。也可以直接引用目录：`"@roost/client": "file:../roost-core/client/ts"`。
+
+用 protobuf 子路径的工程还要另装 `@bufbuild/protobuf@2.17.0`。版本必须精确一致，和导出的 `*_pb.ts` 对上，`roost client sync --lang ts` 的报告会提示这一点。
+
+构建和测试要 node 22 以上，因为 `@bufbuild/protoc-gen-es` 2.17.0 要求 node 22。运行时没有这个要求。
+
+## 子路径
+
+一个包，按子路径导入：
 
 | 子路径 | 做什么 | 运行时依赖 |
 |---|---|---|
@@ -8,11 +28,9 @@
 | `@roost/client/protobuf` | 用 protobuf-es 生成的 schema 收发业务消息（`roost generate` 的 `client_export` 声明 `ts` 时导出 `*_pb.ts`） | `@bufbuild/protobuf` 2.17.0（peer，精确版本） |
 | `@roost/client/relay` | 开房间：lobby 的 HTTP 调用（`LobbyClient`）、relay 的 WebSocket 连接（`RelayClient`，含换 host） | 无 |
 | `@roost/client/web` | Web 端房主辅助（`WebHost`、Worker 里的规则循环） | 无 |
-| `@roost/client` | 根路径：gate、relay、web 全部导出（不含 protobuf，免得只用 relay 的工程也要装 `@bufbuild/protobuf`） | 无 |
+| `@roost/client` | 根路径：导出 gate、relay、web 的全部内容 | 无 |
 
-三份 SDK（C#、Go、TS）的共同说明见 [client/README](../README.md)；帧格式同 [client/wire](../wire/)。只在浏览器里跑过 Chromium 内核（Claude 内置浏览器面板，见“浏览器冒烟”）；Safari、Firefox、手机浏览器与小游戏没有验证过（KNOWN-LIMITS）。
-
-**交付**：不发 npm（D2）。在仓库里 `cd client/ts && npm ci && npm run build && npm pack`，把得到的 `roost-client-<版本>.tgz` 放进游戏工程（或 `"@roost/client": "file:../roost-core/client/ts"`）；用 protobuf 子路径的工程另装 `@bufbuild/protobuf@2.17.0`（精确版本，与导出的 `*_pb.ts` 一致，`roost client sync --lang ts` 的报告会提示）。要求 node 22 以上（只在构建 / 测试时；`@bufbuild/protoc-gen-es` 2.17.0 要求 node 22）。
+根路径不导出 protobuf。这样只用 relay 的工程不用装 `@bufbuild/protobuf`。
 
 ## 连玩家接入（gate 子路径）
 
@@ -39,24 +57,128 @@ request(client, MessageIds.RequestPing, MessageIds.ResponsePing, PingRequestSche
 client.dispose();
 ```
 
-- **两层**：`Connection` 管连接（`connect(ticket | 取票函数, signal?)`、`requestAsync`、`beginRequest`、`notify`、`probeClockAsync`、`disconnect`、`dispose`，状态 `state` / `lastError` / `connectionVersion` / `heartbeatRoundTrips`，事件 `stateChanged` / `reconnected` / `push` / `error`）；`GameClient` 在它上面做业务入口（`subscribe`、`request`、`probeClock`，事件 `error` / `stateChanged` / `reconnected` / `unhandledPush`）。只要原始字节时直接用 `Connection`，或 `GameClient` 的 `subscribe` / `request` 自己传解析函数。
-- **回调时机**：浏览器是单线程事件循环，帧到了就在 WebSocket 的 `message` 事件里同步分发，不需要 C# 那样的 `Pump`（D6）。同一条 WebSocket 消息里的应答与推送，回调形式（`GameClient.request`、protobuf 的 `request`）严格按线上顺序调用；Promise 形式（`requestAsync`）的后续在这条消息的推送都交出去之后才运行（微任务）。推送回调里 `disconnect()` 后，这条消息剩下的帧丢弃。
-- **握手**：第一帧是认证信封 `0x00 'G'` + 8 字节连接代号 + 票据（票据 1～8182 字节 UTF-8，不能以 NUL 开头），连接代号取 `max(上次 + 1, Date.now() × 10⁶)`（bigint），同一个 `Connection` 的每次握手严格递增，Gate 据此丢弃旧连接的迟到握手；握手应答必须是空的成功控制帧。
-- **心跳**：缺省每 15s 一次（从上一次应答算起），独占一个槽位、不占请求名额；`heartbeatTimeoutMs`（缺省 5s）内没应答就当断线。不心跳会被 `idle_timeout`（缺省 90s）断开。后台标签页的计时器被浏览器限流或冻结时心跳跟着停，回到前台靠重连（KNOWN-LIMITS）。
-- **连接中途断开**：`connect()` 还没完成时 `disconnect()` / `dispose()`（含在同步派发的 `Connecting` 状态监听器里调用），`connect()` 当场以 `GateClosedError` 结束，不等连接超时；已在取票时取票函数收到的 `signal` 被中止，还没取票的不再调用取票函数（调用方的 `signal` 已中止时同样不调用）。C# `Connection` 相同：已取消就不调用取票函数（2026-11-18，RV-20261118-11）。
-- **超时与上限**：`connectTimeoutMs`（取票 + 握手，缺省 10s）、`requestTimeoutMs`（缺省 10s）、`maxPendingRequests`（缺省 64，超出直接失败）、`maxPayloadBytes`（缺省 1 MiB，收发两向，与 Gate 的 `max_payload_bytes` 一致）。
-- **重连**：`autoReconnect` 开着时，连接意外断开后按 `reconnectInitialDelayMs`（1s）起、翻倍、`reconnectMaxDelayMs`（30s）封顶、乘 0.5～1 的抖动退避，最多 `maxReconnectAttempts`（8）次；每次重新取票、换新的连接代号；每次尝试发一个 `reconnected` 事件（`attempt`、`connectionVersion`、`error`、`willRetry`）。没完成的请求在断开时以 `GateClosedError` 失败，不自动重发。
-- **校时**：`probeClockAsync` / `GameClient.probeClock` 发 `RCN1` 探测，得到 `ClockSample`（本地发出 / 收到、服务端收到 / 发出）；`NetworkClock` 与 C# 同一算法（取往返最小的样本，`ready`、`roundTrip`、`uncertainty`）。
-- **只走 WebSocket**（D8）：地址必须是 `ws://` / `wss://` 开头的完整 URL；页面来源要在 Gate 的 `allowed_origins` 里（为空时所有浏览器都被拒，[GATEWAY §6](../../docs/framework/GATEWAY.md)）。传输层是 `GateTransport` 接口（`connect` / `send` / `close` / `onData` / `onClose`），缺省 `BrowserWebSocketTransport`；微信、抖音小游戏的传输以后按这个接口加（D7），上层不变。
-- **还没有**：自身视图同步（Sync 推送目前交给 `unhandledPush`，第 2 轮）、配置表读取（第 3 轮）、Lockstep（以后，D10）。
+### Connection 和 GameClient
 
-## protobuf 子路径
+SDK 分两层。**`Connection`** 管连接，**`GameClient`** 在它上面做业务入口：
 
-`request(client, 请求号, 应答号, 请求 schema, 请求消息, 应答 schema, received, failed, signal?)`、`requestAsync(connection, …)`、`subscribe(client, 推送号, schema, received)`、`notify(connection, 消息号, schema, 消息)`。schema 是 protobuf-es 生成的 `XxxSchema`；请求消息可以是普通对象（`MessageInitShape`）。64 位整数是 `bigint`（D5），以 int64 为键的 map 键是字符串。导出由服务端工程的 `roost generate` 完成（`client_export.languages` 写 `ts`，见 `roost help client`），游戏工程用 `roost client sync --from <服务端> --lang ts --to <目录>` 拷进来：`protocol_pb.ts`、`dao_sync_pb.ts`、`message_ids.ts`（`MessageIds` 常量对象）、`error_codes.ts`（`ErrorCodes` 常量对象与 `errorCodeName` / `errorCodeMessage`）。
+| | 方法 | 状态 | 事件 |
+|---|---|---|---|
+| `Connection` | `connect(ticket \| 取票函数, signal?)`、`requestAsync`、`beginRequest`、`notify`、`probeClockAsync`、`disconnect`、`dispose` | `state`、`lastError`、`connectionVersion`、`heartbeatRoundTrips` | `stateChanged`、`reconnected`、`push`、`error` |
+| `GameClient` | `subscribe`、`request`、`probeClock` | | `error`、`stateChanged`、`reconnected`、`unhandledPush` |
+
+只要原始字节时，直接用 `Connection`，或者给 `GameClient` 的 `subscribe` / `request` 自己传解析函数。
+
+### 回调顺序
+
+浏览器是单线程事件循环。帧一到，就在 WebSocket 的 `message` 事件里同步分发，不需要 C# 那样的 `Pump`。
+
+同一条 WebSocket 消息里有应答也有推送时：
+
+- 回调形式（`GameClient.request`、protobuf 的 `request`）严格按线上顺序调用。
+- Promise 形式（`requestAsync`）的后续是微任务，要等这条消息的推送都交出去之后才运行。顺序要紧的业务用回调形式。
+- 在推送回调里调 `disconnect()`，这条消息剩下的帧会被丢弃。
+
+### 选项
+
+| 选项 | 缺省 | 说明 |
+|---|---|---|
+| `webSocketUrl` | 必填 | `ws://` 或 `wss://` 开头的完整地址 |
+| `autoReconnect` | `false` | 连接意外断开后自动重连 |
+| `connectTimeoutMs` | 10000 | 取票加握手的总时间 |
+| `requestTimeoutMs` | 10000 | 请求等应答的时间。超时只取消等待，不能据此推断服务端没执行 |
+| `heartbeatIntervalMs` | 15000 | 心跳间隔，从上一次应答算起。0 关闭心跳 |
+| `heartbeatTimeoutMs` | 5000 | 心跳这么久没应答就当断线 |
+| `maxPendingRequests` | 64 | 在途请求上限，超出直接失败 |
+| `maxPayloadBytes` | 1 MiB | 单包载荷上限，收发两向都管，与 Gate 的 `max_payload_bytes` 一致 |
+| `reconnectInitialDelayMs` | 1000 | 重连退避的起点 |
+| `reconnectMaxDelayMs` | 30000 | 重连退避的上限 |
+| `maxReconnectAttempts` | 8 | 一轮自动重连最多尝试几次 |
+| `transportFactory` | `() => new BrowserWebSocketTransport()` | 每次连接新建一个传输 |
+
+### 握手
+
+第一帧是认证信封：`0x00 'G'` + 8 字节连接代号 + 票据。
+
+- 票据是 1～8182 字节的 UTF-8，不能以 NUL 开头。
+- 连接代号取 `max(上次 + 1, Date.now() × 10⁶)`，类型是 bigint。同一个 `Connection` 的每次握手严格递增，Gate 靠它丢弃旧连接迟到的握手。
+- 握手应答必须是空的成功控制帧，否则连接失败。
+
+### 心跳
+
+缺省每 15s 发一次心跳，从上一次应答算起。心跳独占一个槽位，不占请求名额。`heartbeatTimeoutMs`（缺省 5s）内没有应答就当断线。
+
+不发心跳的连接会被服务端的 `idle_timeout`（缺省 90s）断开。
+
+### 中途断开连接
+
+`connect()` 还没完成时调 `disconnect()` 或 `dispose()`，`connect()` 当场以 `GateClosedError` 结束，不等连接超时。在同步派发的 `Connecting` 状态监听器里调用也一样。
+
+- 正在取票时，取票函数收到的 `signal` 会被中止。
+- 还没开始取票的，不再调用取票函数。
+- 调用方传入的 `signal` 已经中止时，同样不调用取票函数。
+
+C# 的 `Connection` 行为相同：已取消就不调用取票函数。
+
+### 重连
+
+`autoReconnect` 开着时，连接意外断开后按退避重试：
+
+- 从 `reconnectInitialDelayMs`（1s）开始，每次翻倍，到 `reconnectMaxDelayMs`（30s）封顶，再乘 0.5～1 的随机抖动。
+- 最多重试 `maxReconnectAttempts`（8）次。
+- 每次都重新取票，换新的连接代号。
+- 每次尝试发一个 `reconnected` 事件，带 `attempt`、`connectionVersion`、`error`、`willRetry`。
+
+没完成的请求在断开时以 `GateClosedError` 失败，不会自动重发。
+
+### 校时
+
+`probeClockAsync` / `GameClient.probeClock` 发 `RCN1` 探测，得到 `ClockSample`：本地发出和收到的时刻，服务端收到和发出的时刻。
+
+`NetworkClock` 与 C# 用同一套算法：取往返时间最短的样本，提供 `ready`、`roundTrip`、`uncertainty`。
+
+### 传输
+
+gate 子路径只走 WebSocket。地址必须是 `ws://` 或 `wss://` 开头的完整 URL。
+
+页面来源要写进 Gate 的 `allowed_origins`。这一项为空时，所有浏览器都会被拒绝。配置方法见 [GATEWAY](../../docs/framework/GATEWAY.md) 的“WebSocket 接入”一节里限制浏览器来源的部分。
+
+传输层是 `GateTransport` 接口（`connect` / `send` / `close` / `onData` / `onClose`），缺省实现是 `BrowserWebSocketTransport`。微信、抖音小游戏的传输以后按这个接口加，上层代码不用变。
+
+## 收发 protobuf 消息（protobuf 子路径）
+
+| 函数 | 用途 |
+|---|---|
+| `request(client, 请求号, 应答号, 请求 schema, 请求消息, 应答 schema, received, failed, signal?)` | 回调形式的请求 |
+| `requestAsync(connection, …)` | Promise 形式的请求 |
+| `subscribe(client, 推送号, schema, received)` | 订阅推送 |
+| `notify(connection, 消息号, schema, 消息)` | 发不需要应答的消息 |
+
+- schema 是 protobuf-es 生成的 `XxxSchema`。
+- 请求消息可以是普通对象（`MessageInitShape`）。
+- 64 位整数是 `bigint`。以 int64 为键的 map，键是字符串。
+
+### 导出协议文件
+
+服务端工程用 `roost generate` 导出：在 `client_export.languages` 里写 `ts`，详见 `roost help client`。
+
+游戏工程再把导出的文件拷进来：
+
+```sh
+roost client sync --from <服务端> --lang ts --to <目录>
+```
+
+| 文件 | 内容 |
+|---|---|
+| `protocol_pb.ts` | 协议消息的 schema |
+| `dao_sync_pb.ts` | DAO 同步消息的 schema |
+| `message_ids.ts` | `MessageIds` 常量对象 |
+| `error_codes.ts` | `ErrorCodes` 常量对象，以及 `errorCodeName` / `errorCodeMessage` |
 
 ## 开房间（relay 子路径）
 
-lobby 的 HTTP 调用（`LobbyClient`，用 `fetch`）、relay 的 WebSocket 连接（`RelayClient`，含换 host）；Web 端房主辅助（`WebHost`）在 `@roost/client/web`。方案 FEATURE-2026-11-16-lobby-relay §4.6、§4.7；relay 现行契约见 [RELAY](../../docs/framework/RELAY.md)；三份 SDK 的共同说明见 [client/README](../README.md#开房间-sdklobby--relay)。2026-11-18 起包名从 `@roost/relay-client` 改为 `@roost/client`，从 `@roost/client/relay` 导入（不留旧名，D1）。
+relay 子路径有两部分：`LobbyClient` 用 `fetch` 调 lobby 的 HTTP 接口，`RelayClient` 管 relay 的 WebSocket 连接和换 host。Web 端房主辅助 `WebHost` 在 `@roost/client/web`，见下一节。
+
+relay 的协议和行为见 [RELAY](../../docs/framework/RELAY.md)，三份 SDK 的共同说明见 [client/README](../README.md) 的“开房间 SDK（lobby + relay）”一节。
 
 ```ts
 import { ALL, LobbyClient, RelayClient } from "@roost/client/relay";
@@ -83,15 +205,71 @@ await client.pushSnapshot();         // 房主：手动推一份快照（关键�
 const { roomGone } = await client.leave(); // 经 lobby 离开、close；房间已关（lobby 答 room_not_found）也算离开成功，roomGone 为 true
 ```
 
-### relay：帧、心跳与重连
+### RelayClient 选项
 
-- **帧**：每条 WebSocket 二进制消息发一帧；收的时候按字节流解（`FrameReader`），一条消息几帧、一帧拆在几条消息里都能读。编码与 [relay-packets.json](../spec/relay-packets.json) 逐字节相同（含换 host 的 13 条）。
-- **收帧上限**：`max(maxPayloadBytes, snapshotMaxBytes + 64 KiB)`。`YouAreHost` 可以比 relay 的 `max_payload_bytes` 大（带满快照加成员名单），`snapshotMaxBytes` 要等于 relay 的 `snapshot_max_bytes`（缺省 256 KiB）。
-- **心跳**：成员每 `pingIntervalMs`（缺省 10s）发一个 Ping；房主（含等 `HostReady` 的候选）在 `hostPingIntervalMs`（缺省 600ms）内没发过任何帧就补一个 Ping——relay 的 `host_idle_timeout` 缺省 2s。`readTimeoutMs`（缺省 30s）内一帧都没收到就当断线。后台标签页的主线程计时器被限流时，`pulse()` 让外部（Worker 的消息）驱动心跳。
-- **重连**：`rejoin()` / `reconnect.maxAttempts` 先调 lobby 的 join 拿新令牌。连接自己断了、relay 判空闲超时、`token_rejected`、`lobby_unavailable`（relay 向 lobby 验权失败）按退避重试；被踢、`lobby_rejected`、房间关闭、被顶号、离开、relay 停机都不重连。被踢的人：lobby 的 join 答 403 `kicked`；拿没过期的旧令牌直连，同一个 relay 上答 `Closed{kicked}`（relay 自己的踢出记录），relay 重启后才是 `Closed{lobby_rejected}`，两种都终止自动重连。
-- **只连 WebSocket**：ticket 的地址不是 `ws://` / `wss://` 时 `connect` 报错。
+| 选项 | 缺省 | 说明 |
+|---|---|---|
+| `game` | 必填 | 房间的游戏，重连调 lobby 的 join 时用 |
+| `password` | 无 | 房间密码，重连时带上。席位已被让出（预留过期）的人重新加入要它 |
+| `webSocket` | `new globalThis.WebSocket(url)` | 建 WebSocket 的函数。node 里传 ws 包：`url => new WebSocket(url)` |
+| `connectTimeoutMs` | 10s | 一次连接（握手、发令牌、等 `Welcome`）的期限 |
+| `pingIntervalMs` | 10s | 成员的心跳间隔 |
+| `hostPingIntervalMs` | 600ms | 当房主（含等 `HostReady` 的候选）时，这么久没发过任何帧就补一个 Ping |
+| `readTimeoutMs` | 30s | 这么久一帧都没收到就当断线，要大于 `pingIntervalMs` |
+| `maxPayloadBytes` | 1 MiB | 收帧的载荷上限，要不小于 relay 的 `max_payload_bytes` |
+| `snapshotMaxBytes` | 256 KiB | 要等于 relay 的 `snapshot_max_bytes` |
+| `snapshot.take` | 无 | 当房主时取当前状态（压缩前） |
+| `snapshot.intervalMs` | 3s | 定时推快照的间隔，0 只手动推 |
+| `snapshotMinIntervalMs` | 1s | 两份快照的最小间隔，同 relay 的 `snapshot_min_interval` |
+| `autoHostReady` | `false` | `onYouAreHost` 回调返回后自动回 `HostReady` |
+| `compressor` | `defaultCompressor()` | 快照与交接数据的压缩方式 |
+| `reconnect.maxAttempts` | 0 | 断线后自动重连的次数，0 不重连 |
+| `reconnect.minBackoffMs` / `reconnect.maxBackoffMs` | 500ms / 5s | 重连退避的范围 |
 
-### relay：换 host
+### 帧
+
+- 每条 WebSocket 二进制消息发一帧。
+- 收的时候按字节流解（`FrameReader`）：一条消息里有几帧、一帧拆在几条消息里，都能读。
+- 编码与 [relay-packets.json](../spec/relay-packets.json) 逐字节相同，包括换 host 用的帧。
+- ticket 里的地址不是 `ws://` / `wss://` 时，`connect` 报错。
+
+收帧上限是 `max(maxPayloadBytes, snapshotMaxBytes + 64 KiB)`。`YouAreHost` 带着满额快照和成员名单，可以比 relay 的 `max_payload_bytes` 大，所以 `snapshotMaxBytes` 要等于 relay 的 `snapshot_max_bytes`（缺省 256 KiB）。
+
+### 心跳
+
+- 成员每 `pingIntervalMs`（缺省 10s）发一个 Ping。
+- 房主在 `hostPingIntervalMs`（缺省 600ms）内没发过任何帧，就补一个 Ping。等 `HostReady` 的候选也一样。relay 的 `host_idle_timeout` 缺省 2s。
+- `readTimeoutMs`（缺省 30s）内一帧都没收到，就当断线。
+
+后台标签页的主线程计时器会被浏览器限流。这时用 `pulse()` 让外部驱动心跳，比如 Worker 发来的消息。
+
+### 重连
+
+`rejoin()` 和 `reconnect.maxAttempts` 触发的自动重连，都先调 lobby 的 join 拿新令牌。
+
+| 断开原因 | 是否重连 |
+|---|---|
+| 连接自己断了 | 按退避重试 |
+| relay 判空闲超时 | 按退避重试 |
+| `token_rejected` | 按退避重试 |
+| `lobby_unavailable`（relay 向 lobby 验权失败） | 按退避重试 |
+| 被踢 | 不重连 |
+| `lobby_rejected` | 不重连 |
+| 房间关闭 | 不重连 |
+| 被顶号 | 不重连 |
+| 离开 | 不重连 |
+| relay 停机 | 不重连 |
+
+被踢的人再 join，lobby 答 403 `kicked`。拿没过期的旧令牌直连 relay 时：
+
+- 同一个 relay 上答 `Closed{kicked}`，依据是 relay 自己的踢出记录。
+- relay 重启后答 `Closed{lobby_rejected}`。
+
+两种都会终止自动重连。
+
+### 换 host
+
+relay 发来的换 host 帧和 SDK 的处理：
 
 | relay 发来 | SDK 做什么 | 回调 |
 |---|---|---|
@@ -103,51 +281,140 @@ const { roomGone } = await client.leave(); // 经 lobby 离开、close；房间�
 | `HostResumed` | `hostChanging` 复位 | `onHostResumed({epoch, slot})` |
 | `Rejected` | 连接保留 | `onRejected({op, code, seq})` |
 
-发出：`transfer(slot, handoff)`、`setSuccessors(slots)`、`pushSnapshot(data?)`、`hostReady(epoch?)`、`sendLeave()`（`Leave` 控制帧，relay 回 `Closed{left}`）、`setForeground(foreground)`。状态：`hostRole`、`epoch`、`hostChanging`、`snapshotSeq`、`successors`、`successorsDeclared`（游戏这一任房主期间显式调过 `setSuccessors`）、`onlineMembers`（当房主时）。
+发出的操作：
 
-- **epoch**：`Welcome` 带着房间此刻的 epoch（13 字节，[RELAY §2.2](../../docs/framework/RELAY.md)；选人阶段进房的拿到新的一轮），`connect` / 重连收到它就更新 `epoch`，换过 host 之后才进房或重连回来的客户端不用等下一次换 host。
-- **前台上报**：`setForeground(foreground)` 发 `Presence`，relay 只转给当前房主（`onMemberPresence`）；SDK 记下状态，收到 `HostChanged`、每次连上（含自动重连、`rejoin`）都自动重发，从没调过不发；没有连接时返回 false，状态仍记下。`WebHost` 按页面可见性自动调它（见下）。
+| 方法 | 作用 |
+|---|---|
+| `transfer(slot, handoff)` | 房主主动转交 |
+| `setSuccessors(slots)` | 房主声明候选顺序 |
+| `pushSnapshot(data?)` | 房主推一份快照 |
+| `hostReady(epoch?)` | 候选回 `HostReady` |
+| `sendLeave()` | 发 `Leave` 控制帧，relay 回 `Closed{left}` |
+| `setForeground(foreground)` | 上报自己在不在前台 |
 
-- **快照 seq**：每份加 1，房间内跨房主递增。收到 `YouAreHost` 时取 `max(本地, YouAreHost 的 seq, epoch << 32)`，下一份再加 1（与 Go / C# 相同；relay 不管来源都在 `YouAreHost` 里带上它存着的最新 seq，`epoch << 32` 保证大于以前任何房主发过的 seq）；刷新页面后 `raiseSnapshotSeq` 从存档往上接。
-- **快照属于发起时的任期**：`pushSnapshot` 在取状态（`snapshot.take()`）和压缩之前记下当前连接与 `epoch`，异步结束、分配 seq 之前核对；期间换了连接或房主任期（例如转出去又转回来、断线重连）就返回 `undefined`，不发、不占 seq、不触发 `onSnapshotSent`（与 Go / C# 相同，见 RELAY.md §4A“快照”）。几次推送可以并发（游戏连着调，或 `take` 慢于 `intervalMs` 时定时推送叠上来），以发起顺序为准、后发起的胜出：比它晚发起的一份已经发出时，这一份同样返回 `undefined`、不发、不占 seq。
-- **转交属于发起时的任期**：`transfer` 在压缩交接数据之前记下当前连接与 `epoch`，压缩完核对；期间已不是房主、换了连接或房主任期（例如转出去又转回来、断线重连）就返回 `false`，不发出（与 Go / C# 相同）。发出的 `Transfer` 帧带着这个 `epoch`，到达 relay 前任期又变了的，relay 回 `Rejected{StaleEpoch}`（`onRejected`），房间不变（RELAY.md §4A）。
-- **快照节奏**：`snapshot.intervalMs` 缺省 3s；离上一份不到 `snapshotMinIntervalMs`（缺省 1s，同 relay 的 `snapshot_min_interval`）的 `pushSnapshot` 不发、不占 seq，抛 `SnapshotTooSoonError`；当上房主时重新计算。手动推一份后定时推送从那一刻重新计时。
-- **踢人**：房主可以踢有座位但不在线的槽位，relay 回 `MemberLeft{kicked}`（对已离线的人是第二条 `MemberLeft`）。SDK 只维护在线成员表，不维护离线座位，收到就照常交给 `onMemberLeft`。
-- **开局后掉线**：lobby 给开局后掉线的成员保留席位，再 join 回到原座（满员也放行），所以开局后的自动重连照常可用；开局后新来的人 join 答 `room_started`。
-- **压缩**：快照与交接数据透明压缩后上线，到了 `YouAreHost` 透明解压。`compressor` 缺省 `defaultCompressor()`：RFC 1951 原始 deflate，浏览器用自带的 `CompressionStream('deflate-raw')`，没有时退到 `node:zlib`（与 Go 的 `compress/flate`、C# 的 `DeflateStream` 字节互通）；`noCompression` 不压缩。实现 `Compressor` 接口可以换成 LZ4、zstd（游戏自带库，见下）。解压上限 `MAX_STATE_BYTES`（16 MiB，防解压炸弹）；压缩后（含标识）超过 `snapshotMaxBytes` 的本地就拒绝（不发给 relay）。
-- **压缩方式标识**：非空的快照与交接数据在线上是 `[compressor.id 1B][压缩后的字节]`（`packState` / `unpackState`，[RELAY §2.3](../../docs/framework/RELAY.md)，relay 不解析）。收到时按标识选解压方式：自己的 `compressor`，或内置的不压缩（0）、raw deflate（1）——内置的两种谁都解得开；游戏自带的压缩方式，房间里每个客户端都要配上，否则新房主的 `takeover.stateError` 是 `UnknownCompressionError`（`method` 是收到的标识）；标识对、内容坏是解压错误。sessionStorage 存档存的也是带标识的字节。
-- **接入自己的 zstd / LZ4**：SDK 不带第三方依赖（维护者 2026-11-17 定，不要为它加 npm 依赖到 SDK 里）。游戏自带库，实现 `Compressor`、`id` 取 2～255。下面的代码原样在 `test/compress.test.ts` 里编译并走一遍（`ZstdCodec` 是代表库的接口桩）：
+状态：
 
-  ```ts
-  /** 代表游戏自带的 zstd 库（例如某个 zstd 的 wasm 包）；SDK 不带它。 */
-  interface ZstdCodec {
-    compress(data: Uint8Array): Uint8Array;
-    /** 解压，至多解出 maxSize 字节（库自己能限就在库里限）。 */
-    decompress(data: Uint8Array, maxSize: number): Uint8Array;
-  }
+| 属性 | 含义 |
+|---|---|
+| `hostRole` | `member`、`candidate` 或 `host` |
+| `epoch` | 当前房主任期 |
+| `hostChanging` | 正在换 host |
+| `snapshotSeq` | 快照 seq |
+| `successors` | 候选顺序 |
+| `successorsDeclared` | 游戏在这一任房主期间显式调过 `setSuccessors` |
+| `onlineMembers` | 在线成员（当房主时） |
 
-  /** 把它接成 Compressor。id 取 2：0、1 归内置的不压缩与 raw deflate，LZ4 照样接、取 3。 */
-  function zstdCompressor(codec: ZstdCodec): Compressor {
-    return {
-      name: "zstd",
-      id: 2,
-      compress: async (data) => codec.compress(data),
-      decompress: async (data, limit) => {
-        const out = codec.decompress(data, limit + 1);
-        if (out.length > limit) throw new Error(`relay: inflated state exceeds ${limit} bytes`);
-        return out;
-      },
-    };
-  }
+#### epoch
 
-  const client = new RelayClient(lobby, { game: "party", compressor: zstdCompressor(codec) });
-  ```
+`Welcome` 带着房间此刻的 epoch，选人阶段进房的人拿到的是新的一轮。`Welcome` 固定 13 字节，帧格式见 [RELAY](../../docs/framework/RELAY.md) 的“控制帧”一节。
 
-  要不要换：deflate 与 zstd 在真实状态上的耗时与大小差距没有测过，先量自己的状态再决定。
+`connect` 和重连收到 `Welcome` 就更新 `epoch`。所以换过 host 之后才进房或重连回来的客户端，不用等下一次换 host 才知道当前任期。
 
-## Web 端房主辅助（`WebHost`）
+#### 前台上报
 
-玩法规则写成纯 TS 模块 `HostRules`（`restore` / `input` / `step` / `snapshot`），不碰网络与计时器；`WebHost` 把它接到 `RelayClient` 上：
+`setForeground(foreground)` 发 `Presence`，relay 只转给当前房主，房主在 `onMemberPresence` 里收到。
+
+- SDK 会记下这个状态。收到 `HostChanged`、每次连上（包括自动重连和 `rejoin`）都自动重发。
+- 从没调过 `setForeground` 就不发。
+- 没有连接时返回 false，但状态仍然记下。
+
+`WebHost` 会按页面可见性自动调它，见下一节。
+
+#### 快照 seq
+
+快照 seq 每份加 1，在房间内跨房主递增。
+
+收到 `YouAreHost` 时，seq 取 `max(本地, YouAreHost 的 seq, epoch << 32)`，下一份再加 1。Go 和 C# 的做法相同。relay 不管快照来自谁，都在 `YouAreHost` 里带上它存着的最新 seq；`epoch << 32` 保证新 seq 大于以前任何房主发过的。
+
+刷新页面后，用 `raiseSnapshotSeq` 从存档的 seq 往上接。
+
+#### 快照属于发起时的任期
+
+`pushSnapshot` 在取状态（`snapshot.take()`）和压缩之前，记下当前连接与 `epoch`。异步过程结束、分配 seq 之前再核对一次。
+
+期间换了连接或房主任期，比如转出去又转回来、断线重连，`pushSnapshot` 返回 `undefined`：不发、不占 seq、不触发 `onSnapshotSent`。Go 和 C# 相同，relay 一侧的规则见 [RELAY](../../docs/framework/RELAY.md) 的“换 host”一节。
+
+几次推送可以并发。游戏连着调，或者 `take` 比 `intervalMs` 慢、定时推送叠上来，都会出现这种情况。以发起顺序为准，后发起的胜出：比它晚发起的一份已经发出时，这一份同样返回 `undefined`，不发、不占 seq。
+
+#### 转交属于发起时的任期
+
+`transfer` 在压缩交接数据之前记下当前连接与 `epoch`，压缩完核对。期间已经不是房主、换了连接或房主任期，就返回 `false`，不发出。Go 和 C# 相同。
+
+发出的 `Transfer` 帧带着这个 `epoch`。到达 relay 之前任期又变了，relay 回 `Rejected{StaleEpoch}`（`onRejected`），房间不变。
+
+#### 快照节奏
+
+- `snapshot.intervalMs` 缺省 3s。
+- 离上一份不到 `snapshotMinIntervalMs`（缺省 1s，同 relay 的 `snapshot_min_interval`）时，`pushSnapshot` 不发、不占 seq，抛 `SnapshotTooSoonError`。当上房主时重新计时。
+- 手动推一份之后，定时推送从那一刻重新计时。
+
+#### 踢人
+
+房主可以踢有座位但不在线的槽位。relay 回 `MemberLeft{kicked}`，对已经离线的人这是第二条 `MemberLeft`。
+
+SDK 只维护在线成员表，不维护离线座位，收到后照常交给 `onMemberLeft`。
+
+#### 开局后掉线
+
+lobby 给开局后掉线的成员保留席位，再 join 会回到原座，满员也放行。所以开局后的自动重连照常可用。开局后新来的人 join 会得到 `room_started`。
+
+### 压缩快照和交接数据
+
+快照与交接数据透明压缩后上线，收到 `YouAreHost` 时透明解压。
+
+- `compressor` 缺省是 `defaultCompressor()`：RFC 1951 原始 deflate。浏览器用自带的 `CompressionStream('deflate-raw')`，没有时退到 `node:zlib`。它和 Go 的 `compress/flate`、C# 的 `DeflateStream` 字节互通。
+- `noCompression` 不压缩。
+- 实现 `Compressor` 接口可以换成 LZ4、zstd，见下文。
+- 解压上限是 `MAX_STATE_BYTES`（16 MiB），用来防解压炸弹。
+- 压缩后（含标识）超过 `snapshotMaxBytes` 的，本地就拒绝，不发给 relay。
+
+#### 压缩方式标识
+
+非空的快照与交接数据在线上是 `[compressor.id 1B][压缩后的字节]`，由 `packState` / `unpackState` 处理，relay 不解析。格式见 [RELAY](../../docs/framework/RELAY.md) 的“状态字节的压缩方式”一节。
+
+收到时按标识选解压方式：
+
+- 自己配置的 `compressor`。
+- 内置的不压缩（0）和 raw deflate（1）。这两种任何客户端都解得开。
+
+游戏自带的压缩方式，房间里每个客户端都要配上。否则新房主的 `takeover.stateError` 是 `UnknownCompressionError`，它的 `method` 是收到的标识。标识对、内容坏，得到的是解压错误。
+
+sessionStorage 存档里存的也是带标识的字节。
+
+#### 接入自己的 zstd / LZ4
+
+SDK 不带第三方依赖，也不会为压缩库加 npm 依赖。游戏自带库，实现 `Compressor`（从 `@roost/client/relay` 导入），`id` 取 2～255。下面的 `ZstdCodec` 代表游戏自带的库：
+
+```ts
+/** 代表游戏自带的 zstd 库（例如某个 zstd 的 wasm 包）；SDK 不带它。 */
+interface ZstdCodec {
+  compress(data: Uint8Array): Uint8Array;
+  /** 解压，至多解出 maxSize 字节（库自己能限就在库里限）。 */
+  decompress(data: Uint8Array, maxSize: number): Uint8Array;
+}
+
+/** 把它接成 Compressor。id 取 2：0、1 归内置的不压缩与 raw deflate，LZ4 照样接、取 3。 */
+function zstdCompressor(codec: ZstdCodec): Compressor {
+  return {
+    name: "zstd",
+    id: 2,
+    compress: async (data) => codec.compress(data),
+    decompress: async (data, limit) => {
+      const out = codec.decompress(data, limit + 1);
+      if (out.length > limit) throw new Error(`relay: inflated state exceeds ${limit} bytes`);
+      return out;
+    },
+  };
+}
+
+const client = new RelayClient(lobby, { game: "party", compressor: zstdCompressor(codec) });
+```
+
+deflate 和 zstd 在真实状态上的耗时与大小差距没有测过。要不要换，先量一下自己的状态再决定。
+
+## 在页面里当房主（`WebHost`）
+
+玩法规则写成纯 TS 模块 **`HostRules`**（`restore` / `input` / `step` / `snapshot`），不碰网络和计时器。`WebHost` 把它接到 `RelayClient` 上：
 
 ```ts
 // 主线程
@@ -163,17 +430,66 @@ host.input(1, payload);              // 房主交给规则，成员发给房主
 serveRules(new MyRules(), { stepMs: 50 });
 ```
 
-- **Worker**：`serveRules` 在 Worker 里跑规则循环，`WorkerRunner` 在主线程代理它；不用 Worker 时用 `LocalRunner`。桌面浏览器对 Worker 的计时器基本不限流（不是规范保证，只是缓解）；Worker 每一步的消息顺带调 `client.pulse()`，主线程计时器被限流时房主心跳照常。
-- **补帧**：`FixedStepLoop` 按 `performance.now()` 的实际经过时间推进固定步长，一次最多补 `maxCatchUpSteps` 步（缺省 1 秒的步数），多出的时间丢掉不追。
-- **前台上报**：每个页面（房主、成员都一样）创建时和每次 `visibilitychange` 都 `setForeground(可见)`。
-- **候选顺序**：房主收到成员的上报、成员进出时，游戏这一任没有显式 `setSuccessors` 的，`WebHost` 自动声明“前台的按槽位升序在前，其余按槽位升序在后”（顺序没变不重发；一份上报都没有时不发，这时与 relay 的兜底规则相同）；游戏显式声明过的以游戏为准。房主断线、来不及转交时 relay 按这个顺序选人；relay 自己选人不看前台状态。
-- **页面隐藏**：房主页面隐藏满 `hiddenHandoffMs`（缺省 5s，手机推荐 0）还没回来，就把房主连同规则当前状态 `transfer` 给候选里第一个在线的成员（游戏显式声明了候选时按声明的；没有时按上一条的前台优先顺序，没有上报就是在线成员里槽位最小的）；没有可转交的成员就留在原地。回到前台不自动抢回。
-- **刷新页面**：每推一份快照就把房间、账号、seq 与压缩后的快照存进 `sessionStorage`（`HostSessionStore`）。刷新后 `resume()` 用存档里的房间向 lobby join、连 relay：在 `host_grace` 内回来仍是房主，规则从存档恢复、seq 接着存档；宽限期过了以成员身份回来，存档作废。relay 不回传快照（方案 §4.7.4）。
-- **回调槽位**：`RelayClient` 的每个 `onXxx` 只有一个槽位（与 Go、C# 相同），后注册的顶掉先注册的。`WebHost` 不占这些槽位，走 SDK 的内部监听（在业务回调之前调用），所以业务可以在 `webHost.client` 上照常注册任何回调。
-- `handOff(target?)`：不给目标时按上面的规则选，给了就转交给它（必须在线），交接数据是规则当前的状态。
-- 浏览器 API（`document`、`sessionStorage`、计时器、时钟、Worker）都可以注入，测试用假的。
+### 在 Worker 里跑规则
 
-## 测试
+`serveRules` 在 Worker 里跑规则循环，`WorkerRunner` 在主线程代理它。不用 Worker 时用 `LocalRunner`。
+
+桌面浏览器对 Worker 的计时器基本不限流，但这不是规范保证，只是缓解。Worker 每一步的消息都会顺带调 `client.pulse()`，所以主线程计时器被限流时，房主心跳照常。
+
+### 补帧
+
+`FixedStepLoop` 按 `performance.now()` 的实际经过时间推进固定步长。一次最多补 `maxCatchUpSteps` 步，缺省是 1 秒的步数。多出来的时间直接丢掉，不追。
+
+### 前台上报和候选顺序
+
+每个页面创建时和每次 `visibilitychange` 时，都会调 `setForeground(可见)`。房主和成员都一样。
+
+房主收到成员的上报、或成员进出时，如果游戏在这一任没有显式调过 `setSuccessors`，`WebHost` 会自动声明候选顺序：前台的按槽位升序排在前面，其余的按槽位升序排在后面。
+
+- 顺序没变时不重发。
+- 一份上报都没有时不发，这时和 relay 的兜底规则相同。
+- 游戏显式声明过的，以游戏为准。
+
+房主断线、来不及转交时，relay 按这个顺序选新房主。relay 自己选人时不看前台状态。
+
+### 页面隐藏时让出房主
+
+房主页面隐藏满 `hiddenHandoffMs`（缺省 5s，手机推荐 0）还没回来，`WebHost` 会把房主连同规则的当前状态 `transfer` 给候选里第一个在线的成员：
+
+- 游戏显式声明了候选时，按声明的顺序。
+- 没有声明时，按上面的前台优先顺序。
+- 一份上报都没有时，选在线成员里槽位最小的。
+
+没有可转交的成员就留在原地。回到前台不会自动抢回房主。
+
+### 刷新页面
+
+每推一份快照，`WebHost` 就把房间、账号、seq 和压缩后的快照存进 `sessionStorage`（`HostSessionStore`）。
+
+刷新后，`resume()` 用存档里的房间向 lobby join，再连 relay：
+
+- 在 `host_grace` 内回来，仍是房主。规则从存档恢复，seq 接着存档往上走。
+- 宽限期过了，以成员身份回来，存档作废。
+
+relay 不回传快照，所以刷新恢复只能靠本地存档。
+
+### 转交
+
+`handOff(target?)` 不给目标时按上面的规则选人，给了目标就转交给它，目标必须在线。交接数据是规则的当前状态。
+
+### 回调槽位
+
+`RelayClient` 的每个 `onXxx` 只有一个槽位，后注册的顶掉先注册的，Go 和 C# 相同。
+
+`WebHost` 不占这些槽位。它走 SDK 的内部监听，在业务回调之前调用。所以业务可以在 `webHost.client` 上照常注册任何回调。
+
+### 注入浏览器 API
+
+`document`、`sessionStorage`、计时器、时钟、Worker 都可以注入，测试时换成假的。
+
+## 运行测试
+
+在仓库根目录运行。需要本机的 Go 工具链。
 
 ```sh
 source ~/.roost-it/roost-dataengine-it/env.sh      # relay 真实对端的房间目录用 Redis；没有时用内存
@@ -181,20 +497,49 @@ source ~/.roost-it/roost-dataengine-it/env.sh      # relay 真实对端的房间
 ROOST_TS_FULL=1 ROOST_PROTOC=<protoc 31.1> ./scripts/test-client-ts.sh   # 另跑真实工具链（protoc + protoc-gen-es + tsc）
 ```
 
-`npm test` 先 `tsc`，再用 node 自带的 test runner 跑：
+脚本依次做这些事：
 
-- gate：RS v2 金样（[packets.json](../spec/packets.json)，与 Go、C# 同一份；认证信封、校时样本）与拒绝规则；对假玩家接入（`ws` 起的 WebSocket 服务）的连接、握手（连接代号递增）、心跳与心跳超时、连接 / 请求超时、请求名额、自动重连（退避、重新取票、`reconnected` 事件）、推送顺序与推送回调里断开、迟到应答丢弃、非空握手应答失败；假计时器下的心跳节奏与超时；protobuf 子路径对 dao 生成器金样 proto 的收发（`test/gen/dao_sync_pb.ts` 由 protoc 31.1 + protoc-gen-es 2.17.0 生成，完整模式核对它没过期）；
-- relay：金样（27 条逐字节）与拒绝规则、字节流解码、压缩往返与互通；
-- 假 relay 下的换 host（`YouAreHost` → `HostReady` → `HostChanged`、转交、候选、快照间隔与 seq 接续、房主心跳、收帧上限、`lobby_rejected` / `lobby_unavailable` / 403 `kicked` 的重连）；
-- Web 辅助（补帧与上限、真实 `MessageChannel` 上的 Worker 代理、假 `document` 下的让出、假 `sessionStorage` 下的刷新恢复）；
-- 与 Go 互通：测试临时编一个只用 `compress/flate` 的小程序，TS 压的 Go 解得开、Go 压的 TS 解得开；
-- 真实对端：`go test -c ./client/relay` 并以 `ROOST_RELAYPEER_SERVE=1` 起 relay 与 lobby（`ROOST_RELAYPEER_BIN` 指向事先编好的对端时直接用它），经 `ws` 包跑 lobby 错误、房间生命周期、断线重连、心跳，以及主动转交、房主断线后按候选换 host 并交出快照、宽限期内刷新回来仍是房主、空闲房主 5s 内不被换掉、被踢与离开后的旧令牌、最后一人离开（房间已关时离开算成功）、开局后掉线重连回原座与踢离线座位、验权故障注入（`/harness/admission` 的 down 退避重试、reject 停止）。
+1. `package-lock.json` 变了或 `node_modules` 不在时执行 `npm ci`，需要网络。
+2. `npm run build`，再 `npm test`。
+3. 跑 Go 集成测试：TS 客户端经 WebSocket 连真实玩家接入。
+4. 设了 `ROOST_TS_FULL=1` 时，用 protoc 31.1（`ROOST_PROTOC`）和 `node_modules` 里的 protoc-gen-es 重新生成 `test/gen/dao_sync_pb.ts`，与提交的版本逐字节比较，再跑 `roost generate` 的 ts 导出加 `tsc` 编译。
 
-需要本机 Go 工具链。relay 与 web 子路径的自动用例只在 node 里跑，没有在真实浏览器里跑过；gate 子路径跑过浏览器冒烟（见最后一节）。
+没有 node / npm 时，脚本打印 SKIP 并以 0 退出。设 `ROOST_REQUIRE_NODE=1` 时，缺 node 以 1 退出。
 
-Go 集成（`infra/network/gateway`，`ROOST_TS_GATE_DRIVER` 指向 `test/gate-driver.mjs`）：`TestTheTSClientWorksOverWebSocket` 连真实玩家接入，`…ThroughAStandaloneGate` 经独立 Gate；两项都核对请求 / 应答、推送、校时、页面冻结超过 `idle_timeout` 后自动重连且连接代号递增。`test/mutate.mjs`、`test/mutate-integration.sh` 是变异检查（改坏一处、用例必须变红），证据见 evidence/ts-gate-client-r1-20261118。
+### npm test
 
-## 浏览器演示
+`npm test` 先跑 `tsc`，再用 node 自带的 test runner 跑用例：
+
+| 部分 | 内容 |
+|---|---|
+| gate | RS v2 金样（[packets.json](../spec/packets.json)，与 Go、C# 同一份，含认证信封和校时样本）与拒绝规则；对假玩家接入（`ws` 起的 WebSocket 服务）的连接、握手（连接代号递增）、心跳与心跳超时、连接 / 请求超时、请求名额、自动重连（退避、重新取票、`reconnected` 事件）、推送顺序与推送回调里断开、迟到应答丢弃、非空握手应答失败；假计时器下的心跳节奏与超时 |
+| protobuf | 对 dao 生成器金样 proto 的收发。`test/gen/dao_sync_pb.ts` 由 protoc 31.1 + protoc-gen-es 2.17.0 生成，完整模式核对它没过期 |
+| relay | 金样与拒绝规则、字节流解码、压缩往返与互通 |
+| 换 host | 假 relay 下的 `YouAreHost` → `HostReady` → `HostChanged`、转交、候选、快照间隔与 seq 接续、房主心跳、收帧上限、`lobby_rejected` / `lobby_unavailable` / 403 `kicked` 的重连 |
+| Web 辅助 | 补帧与上限、真实 `MessageChannel` 上的 Worker 代理、假 `document` 下的让出、假 `sessionStorage` 下的刷新恢复 |
+| 与 Go 互通 | 测试临时编一个只用 `compress/flate` 的小程序，TS 压的 Go 解得开，Go 压的 TS 解得开 |
+| 真实对端 | 见下 |
+
+真实对端用例先 `go test -c ./client/relay`，再以 `ROOST_RELAYPEER_SERVE=1` 起 relay 和 lobby。`ROOST_RELAYPEER_BIN` 指向事先编好的对端时直接用它。用例经 `ws` 包连上去，覆盖 lobby 错误、房间生命周期、断线重连、心跳、主动转交、房主断线后按候选换 host 并交出快照、宽限期内刷新回来仍是房主、空闲房主 5s 内不被换掉、被踢与离开后的旧令牌、最后一人离开（房间已关时离开算成功）、开局后掉线重连回原座、踢离线座位，以及验权故障注入（`/harness/admission` 的 down 退避重试、reject 停止）。
+
+设了 `ROOST_REDIS_TEST_ADDR` 或 `ROOST_DATAENGINE_IT_REDIS_ADDR` 时，对端的房间目录用 Redis，否则用内存。
+
+### Go 集成测试
+
+Go 集成测试在 `infra/network/gateway`，`ROOST_TS_GATE_DRIVER` 指向 `test/gate-driver.mjs`：
+
+| 测试 | 连接方式 |
+|---|---|
+| `TestTheTSClientWorksOverWebSocket` | 直连真实玩家接入 |
+| `TestTheTSClientWorksOverWebSocketThroughAStandaloneGate` | 经独立 Gate |
+
+两项都检查请求 / 应答、推送、校时，以及页面冻结超过 `idle_timeout` 后自动重连、连接代号递增。
+
+### 变异检查
+
+`test/mutate.mjs` 和 `test/mutate-integration.sh` 做变异检查：故意改坏一处，用例必须变红。
+
+## 浏览器演示（relay）
 
 ```sh
 cd client/ts && npm ci && npm run build
@@ -203,7 +548,16 @@ node demo/serve.mjs            # 起对端（真实 relay + lobby），发静态
 # 浏览器开 http://127.0.0.1:8787/demo/ ，开两三个标签页
 ```
 
-第一个页面“建房”，其余页面填房间号“加入”；“点一下”的计数由房主页 Worker 里的规则（`demo/rules.js`）维护并广播。页面上显示规则循环在不在跑、最近一次接手（epoch、来源、快照 seq）、最近一次快照、tick 与它多久前更新、广播者槽位。可以看：手动“转交”、把房主页切到后台 5s（让出给候选；后台页仍报 visible 的环境用“模拟隐藏”按钮）、刷新房主页（5s 内回来仍是房主，计数从 sessionStorage 恢复）、关掉房主页（5s 后成员当上新房主，计数从 relay 存的快照恢复）。
+第一个页面点“建房”，其余页面填房间号点“加入”。“点一下”的计数由房主页 Worker 里的规则（`demo/rules.js`）维护并广播。
+
+页面上显示：规则循环在不在跑、最近一次接手（epoch、来源、快照 seq）、最近一次快照、tick 和它多久前更新、广播者槽位。
+
+可以试这些操作：
+
+- 手动“转交”。
+- 把房主页切到后台 5s，房主会让给候选。后台页仍报 visible 的环境，用“模拟隐藏”按钮。
+- 刷新房主页。5s 内回来仍是房主，计数从 sessionStorage 恢复。
+- 关掉房主页。5s 后成员当上新房主，计数从 relay 存的快照恢复。
 
 ## 浏览器冒烟（gate）
 
@@ -213,4 +567,17 @@ node demo/serve-gate-smoke.mjs   # 起玩家接入对端（infra/network/gateway
 # 浏览器开 http://127.0.0.1:8791/ ，自动跳到 demo/gate-smoke.html?ws=<对端>&hold=<idle_timeout + 10s>
 ```
 
-页面只做连接、握手、心跳保持超过 `idle_timeout`（缺省 90s，页面保持 100s），日志以 `SMOKE` 开头，最后一行 `SMOKE PASS held 100s on one connection, N heartbeat round trips` 或 `SMOKE FAIL …`。保持期间页面要在前台：后台标签页的计时器被浏览器限流，心跳会停。
+页面只做连接、握手，并靠心跳保持连接超过 `idle_timeout`。`idle_timeout` 缺省 90s，页面保持 100s。
+
+日志以 `SMOKE` 开头，最后一行是 `SMOKE PASS held 100s on one connection, N heartbeat round trips` 或 `SMOKE FAIL …`。
+
+保持期间页面要留在前台。后台标签页的计时器会被浏览器限流，心跳会停。
+
+## 限制
+
+- 只在 Chromium 内核的浏览器里跑过。Safari、Firefox、手机浏览器和小游戏都没测过，上线前要自己测。
+- relay 和 web 子路径的自动用例只在 node 里跑，没在真实浏览器里跑过。gate 子路径跑过上面的浏览器冒烟。
+- 后台标签页的计时器被浏览器限流或冻结时，gate 的心跳跟着停，超过 `idle_timeout` 连接就会被断开。回到前台后靠自动重连恢复，所以要开 `autoReconnect`。
+- 还不支持自身视图同步。Sync 推送目前交给 `unhandledPush`，业务要自己处理。
+- 还不支持配置表读取和 Lockstep。
+- 小游戏（微信、抖音）的传输还没有。需要时按 `GateTransport` 接口自己实现。

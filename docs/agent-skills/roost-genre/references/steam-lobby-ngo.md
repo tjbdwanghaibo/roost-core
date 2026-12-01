@@ -1,8 +1,10 @@
 # 不用 roost 的联机方案：Steam Lobby + Netcode for GameObjects + Steam 传输层（原生 Steamworks SDK）
 
-适用：[compose 第 2 步](compose.md#2-判断要不要-roost) 判断为“不需要 roost”或“只有局内部分不需要”。典型情况是只在 Steam 上发行的 Unity 游戏，需要联机开房间，一个房间人数少，由某个玩家的机器当主机。
+适用：[compose.md](compose.md) 第 2 步“判断要不要 roost”的结论是“不需要 roost”或“只有局内部分不需要”。典型情况是只在 Steam 上发行的 Unity 游戏，需要联机开房间，一个房间人数少，由某个玩家的机器当主机。
 
-这篇是通用方案，按它给用户的项目写一份具体的联机方案（见第 9 节），**不生成 roost 工程**。第三方库的包名与 API 随版本变化，下文的名字以写作时（2026-11）的公开版本为准，动手前要对照项目实际装的版本核对；下文代码没有在本仓库编译验证过。
+这篇是通用方案。按它给用户的项目写一份具体的联机方案（见第 9 节），**不生成 roost 工程**。
+
+第三方库的包名与 API 随版本变化。下文的名字取自撰写时的公开版本，动手前要对照项目实际装的版本核对。下文代码没有编译验证过。
 
 ## 1. 三层各管什么
 
@@ -26,14 +28,14 @@
 
 旧的 `ISteamNetworking`（`SendP2PPacket` 那一套）已被 Valve 标为弃用，不要用。
 
-Unity 里调原生接口用 **Steamworks.NET**：它是原生 C API 的一对一 C# 绑定，类名、函数名、回调结构体与原生 SDK 相同，查 Valve 的官方文档就能对上，这也是选它而不选 Facepunch.Steamworks（自己包了一层 C# 风格的 API）的原因。
+Unity 里调原生接口用 **Steamworks.NET**。它是原生 C API 的一对一 C# 绑定，类名、函数名、回调结构体与原生 SDK 相同，查 Valve 的官方文档就能对上。选它而不选 Facepunch.Steamworks，就是因为后者自己包了一层 C# 风格的 API。
 
 NGO 的传输层有两种做法：
 
-1. **先试社区的 SteamNetworkingSockets 传输**（`com.community.netcode.transport.steamnetworkingsockets`，在 Unity 的 `multiplayer-community-contributions` 仓库 `Transports/` 下，基于 Steamworks.NET 与 `ISteamNetworkingSockets`）。它不是 Unity 官方维护的，有过连接问题的报告；装之前看它标的 NGO 版本要求，装上先做第 7 节的连通测试。
-2. **连通测试不过、或者版本跟不上时，自己写一个薄传输**：实现 NGO 的 `NetworkTransport`（启动监听 / 连接、发送、轮询事件、断开、关闭），内部直接调上表的 `ISteamNetworkingSockets`。逻辑只有“连接号 ↔ NGO 客户端号”的映射与消息收发，代码量小，全在自己手里，也是最“原生”的做法。NGO 的可靠 / 不可靠通道对应 `SendMessageToConnection` 的 `k_nSteamNetworkingSend_Reliable` / `Unreliable` 标志。
+1. **先试社区的 SteamNetworkingSockets 传输**：包名 `com.community.netcode.transport.steamnetworkingsockets`，在 Unity 的 `multiplayer-community-contributions` 仓库 `Transports/` 下，基于 Steamworks.NET 与 `ISteamNetworkingSockets`。它不是 Unity 官方维护的，有过连接问题的报告。装之前看它标的 NGO 版本要求，装上先做第 7 节的连通测试。
+2. **连通测试不过、或者版本跟不上时，自己写一个薄传输**：实现 NGO 的 `NetworkTransport`（启动监听 / 连接、发送、轮询事件、断开、关闭），内部直接调上表的 `ISteamNetworkingSockets`。逻辑只有“连接号 ↔ NGO 客户端号”的映射与消息收发。代码量小，全在自己手里，也是最“原生”的做法。NGO 的可靠 / 不可靠通道对应 `SendMessageToConnection` 的 `k_nSteamNetworkingSend_Reliable` / `Unreliable` 标志。
 
-Facepunch.Steamworks 加社区的 Facepunch 传输也能用（社区里能跑通的例子多），适合不在乎“原生”、想要更省事 API 的团队；本方案以原生为准。
+Facepunch.Steamworks 加社区的 Facepunch 传输也能用，社区里能跑通的例子多。它适合不在乎“原生”、想要更省事 API 的团队。本方案以原生为准。
 
 ## 2. 整体流程
 
@@ -80,7 +82,7 @@ NGO 没有内置的房主迁移：房主退出或掉线，这一局就结束了�
 - **可恢复**：房主定期把可恢复的局内状态存在本地（存档或 Steam Cloud），成员重新进房间后由原房主重开这一局。要先想清楚哪些状态要恢复，做不到无缝。
 - **换房主重开**：房主离开时 Steam Lobby 会把房主身份交给另一个成员（`GetLobbyOwner` 的结果改变，成员收到 `LobbyChatUpdate_t` / `LobbyDataUpdate_t`）。新房主可以用自己保存的最近状态重新 `StartHost`，其余人重连。这比上一种复杂，只在需求明确要求“房主走了游戏还能继续”时做。
 
-需求里有“房主走了也要继续”“长时间的持久世界”时，回到 [compose 第 2 步](compose.md#2-判断要不要-roost) 重新判断，可能需要专用服务器。
+需求里有“房主走了也要继续”“长时间的持久世界”时，回到 [compose.md](compose.md) 第 2 步“判断要不要 roost”重新判断，可能需要专用服务器。
 
 ## 6. 局外数据
 
@@ -90,7 +92,7 @@ NGO 没有内置的房主迁移：房主退出或掉线，这一局就结束了�
 | 成就、统计 | Steam Stats / Achievements |
 | 道具、皮肤（不要求防作弊） | Steam Inventory Service |
 | 好友、邀请、在线状态 | Steam Friends 与 Rich Presence |
-| 要防作弊的货币、养成、付费到账、排行榜要求可信 | **这条方案做不到**：房主的机器可以改包。局外这部分用 roost（[compose 第 2 步](compose.md#2-判断要不要-roost) 的“只有一部分需要”），见第 8 节 |
+| 要防作弊的货币、养成、付费到账、排行榜要求可信 | **这条方案做不到**：房主的机器可以改包。局外这部分用 roost（[compose.md](compose.md) 第 2 步的“只有一部分需要”），见第 8 节 |
 
 ## 7. 开发与测试
 
@@ -102,8 +104,8 @@ NGO 没有内置的房主迁移：房主退出或掉线，这一局就结束了�
 
 局内照上面的方案，局外的持久状态放进 roost 工程（按 compose.md 正常生成）。分工与对接：
 
-- **登录**：客户端用 `ISteamUser::GetAuthTicketForWebApi` 取认证票据，交给 roost 的登录入口；roost 工程在 account 的渠道验签（`services/account/login_channels.go`）里调 Steam 的 Web API 校验票据，拿到 SteamID 作为 open_id。渠道验签要项目自己写（compose 第 8 步）。
-- **局内结果上报**：只有房主知道结果，而房主可以作弊。要可信的结算就不能只信房主：可以让每个成员各自上报、服务器比对；或者只发放“作弊也无所谓”的奖励。这个取舍要写进说明文档，并问开发者。
+- **登录**：客户端用 `ISteamUser::GetAuthTicketForWebApi` 取认证票据，交给 roost 的登录入口。roost 工程在 account 的渠道验签（`services/account/login_channels.go`）里调 Steam 的 Web API 校验票据，拿到 SteamID 作为 open_id。渠道验签要项目自己写（compose 第 8 步）。
+- **局内结果上报**：只有房主知道结果，而房主可以作弊。要可信的结算就不能只信房主：可以让每个成员各自上报、服务器比对，或者只发放“作弊也无所谓”的奖励。这个取舍要写进说明文档，并问开发者。
 - **两边的号**：Lobby、NGO 用 SteamID；roost 用自己的账号号与玩家号。对应关系由 account 维护，客户端不传玩家号。
 
 ## 9. 交付物
@@ -120,7 +122,7 @@ NGO 没有内置的房主迁移：房主退出或掉线，这一局就结束了�
 8. 局外数据放在哪里；需要 roost 的部分与对接方式；
 9. 测试清单（第 7 节）。
 
-两种模式都适用：业余模式按上文的缺省做法填并标出替用户定的项，专业模式把第 3～8 项写进决策单请开发者确认（compose 第 6A 节）。后续增改需求同样追加到这份文档的末尾，记录每一轮的原话与决定（与 compose 第 14 节的做法一致）。
+两种模式都适用：业余模式按上文的缺省做法填，并标出替用户定的项；专业模式把第 3～8 项写进决策单，请开发者确认（compose 第 6A 节）。后续增改需求同样追加到这份文档的末尾，记录每一轮的原话与决定，做法与 compose 第 14 节一致。
 
 ## 参考
 

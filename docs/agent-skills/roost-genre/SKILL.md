@@ -5,24 +5,24 @@ description: 按一段业务需求用 roost-core（Go 游戏服务器框架）�
 
 # roost-genre：按需求生成游戏服务端，按玩法出 demo
 
-本文只写当前版本的事实。目标 roost-core 版本早于本 skill 所在版本时，读那个 tag 里的 skill，不把这里的命令套上去。下文 Markdown 链接相对本文件所在目录，反引号里的路径相对 roost-core 根目录（取发布版时就是模块缓存里的 `$CORE`）。
+目标 roost-core 版本早于本 skill 所在版本时，读那个 tag 里的 skill，不要把这里的命令套上去。下文 Markdown 链接相对本文件所在目录。反引号里的路径相对 roost-core 根目录，取发布版时就是模块缓存里的 `$CORE`。不带前缀的 `guide/…`、`impl/…` 指 `docs/framework/guide/…`、`docs/framework/impl/…`。
 
 ## 0. 路由
 
 | 任务 | 读哪里 |
 | --- | --- |
-| 先判断这个需求要不要 roost | [compose 第 2 步](references/compose.md#2-判断要不要-roost)；不需要时的替代方案见 [steam-lobby-ngo.md](references/steam-lobby-ngo.md) |
+| 先判断这个需求要不要 roost | [compose](references/compose.md) 第 2 步“判断要不要 roost”；不需要时的替代方案见 [steam-lobby-ngo.md](references/steam-lobby-ngo.md) |
 | 按一段需求生成服务端，或在已有工程上加功能、改需求 | [references/compose.md](references/compose.md)，从开头的步骤总览照做 |
 | 被别的 agent 调用（例如客户端工程里的 agent） | 本文 [§1](#1-与其他-agent-对接)，再按 compose 做 |
 | 照某类玩法出一个最小 demo，或问某类玩法在 roost 上的限制 | 本文 §2～§7 与对应的 reference |
 | 问 roost 有没有某项能力 | [能力清单](../../framework/CAPABILITIES.md)，不凭本文摘要回答 |
-| 问某种客户端（Unity、Unity WebGL、手机、网页、Go、C++ / Unreal）能不能连、用哪个 SDK | [compose 客户端表](references/compose.md#客户端能连什么按客户端类型) |
+| 问某种客户端（Unity、Unity WebGL、手机、网页、Go、C++ / Unreal）能不能连、用哪个 SDK | [compose](references/compose.md) 第 5 步里的客户端表“客户端能连什么（按客户端类型）” |
 | 改框架、修 bug、发版 | 不用本 skill |
 
 两条总规则（细节在 compose）：
 
-- **skill 对使用它的 agent 只读**：不改本目录与装到工程里的入口副本，不改 roost-core 的模块模板与框架。照做走不通时告诉用户哪份文档哪一节、原文、实际情况、怎么绕过的；绕过的办法只记进工程的 `docs/DEMO-HISTORY.zh-CN.md`。
-- **记忆放在工程里**：`docs/DEMO.zh-CN.md`（当前状态）与 `docs/DEMO-HISTORY.zh-CN.md`（逐次变更），后续增改需求先读它们。
+- **skill 对使用它的 agent 只读**：不改本目录与装到工程里的入口副本，不改 roost-core 的模块模板与框架。照做走不通时，告诉用户是哪份文档哪一节、原文怎么写、实际情况如何、怎么绕过的。绕过的办法只记进工程的 `docs/DEMO-HISTORY.zh-CN.md`。
+- **记忆放在工程里**：`docs/DEMO.zh-CN.md` 记当前状态，`docs/DEMO-HISTORY.zh-CN.md` 记逐次变更。后续增改需求先读它们。
 
 ## 1. 与其他 agent 对接
 
@@ -39,9 +39,18 @@ description: 按一段业务需求用 roost-core（Go 游戏服务器框架）�
 | 是否允许提问 | 不允许：开场问题与冲突一律按推荐默认，记成“待决定” |
 | roost-core 版本 | 已有工程跟它的 `go.mod`；新工程用最新发布版 |
 
-**产出**：服务端工程；`docs/DEMO.zh-CN.md`；`docs/DEMO-HISTORY.zh-CN.md`；`docs/CLIENT.zh-CN.md`（客户端 agent 的单一入口，同一份复制到 `shared/README.md`）；导出目录 `shared/`（协议与配置表的 C# 代码与数据，要提交）；专业模式与“只给决策”还有 `docs/DECISIONS.zh-CN.md`。格式见 [compose 第 12 步](references/compose.md#12-文档democlienthistory-与决策单)。
+**产出**：
 
-**结束时回给调用方的交付摘要**（固定格式，原样填写，上层 agent 可以直接转交给客户端 agent；compose 第 13 步的报告也带这一块）：
+- 服务端工程；
+- `docs/DEMO.zh-CN.md`；
+- `docs/DEMO-HISTORY.zh-CN.md`；
+- `docs/CLIENT.zh-CN.md`：客户端 agent 的单一入口，同一份复制到 `shared/README.md`；
+- 导出目录 `shared/`：协议与配置表的 C# 代码与数据，要提交；
+- 专业模式与“只给决策”模式还有 `docs/DECISIONS.zh-CN.md`。
+
+格式见 [compose](references/compose.md) 第 12 步“文档：DEMO、CLIENT、HISTORY 与决策单”。
+
+**结束时回给调用方的交付摘要**：固定格式，原样填写，上层 agent 可以直接转交给客户端 agent。compose 第 13 步的报告也带这一块。
 
 ```markdown
 ## roost-genre 交付摘要
@@ -61,10 +70,10 @@ description: 按一段业务需求用 roost-core（Go 游戏服务器框架）�
 
 **客户端一侧的 agent 拿到摘要后的第一步**：
 
-1. 读 `docs/CLIENT.zh-CN.md`（或 `shared/README.md`），第 1 节是它的清单，开头一句写着本客户端能用与不支持的路；写着不支持的（例如网页客户端连 game）不要自己想办法硬连，回给用户；
-2. 同步导出目录：有 roost CLI 时 `roost client sync`，没有时按 CLIENT 文档第 10 节直接拷 `shared/` 下的 C# 与数据；
-3. 在客户端做一处能改服务器接入地址的地方（CLIENT 文档第 2 节），缺省值填开发地址；
-4. 跑最小联调：服务端 `make dev-up && make dev-run`，客户端登录 → 握手 → `EnterGame`（开房间是登录 → 建房 → 连 relay），看到 CLIENT 文档第 1 节写的期望现象。
+1. 读 `docs/CLIENT.zh-CN.md`（或 `shared/README.md`）。第 1 节是它的清单，开头一句写着本客户端能用和不支持的路。写着不支持的（例如网页客户端连 game），不要自己想办法硬连，回给用户。
+2. 同步导出目录：有 roost CLI 时用 `roost client sync`；没有时按 CLIENT 文档第 10 节直接拷 `shared/` 下的 C# 与数据。
+3. 在客户端做一处能改服务器接入地址的地方（CLIENT 文档第 2 节），缺省值填开发地址。
+4. 跑最小联调：服务端 `make dev-up && make dev-run`；客户端登录 → 握手 → `EnterGame`（开房间是登录 → 建房 → 连 relay），看到 CLIENT 文档第 1 节写的期望现象。
 
 调用方是服务端一侧的上层 agent 时，把摘要与 CLIENT 文档路径原样转给客户端 agent，不要改写其中的地址与哈希。
 
@@ -81,17 +90,17 @@ description: 按一段业务需求用 roost-core（Go 游戏服务器框架）�
 | 实时派对房间（2～8 人短局：抢答、计时、回合、轻反应） | [references/party-room.md](references/party-room.md) | 中高（心跳 ≤ 20 次 / 秒、房间无跨机接管、补位不超员只靠进房检查、无容量数据） | `TestPartyGame` 19 |
 | 回合 PvP / 合作 Roguelike / 异步社交经营 | [references/session-genres.md](references/session-genres.md) | 高 | 10 / 10 / 9 |
 
-- 场景数以各 `scripts/test-<玩法>-generated.sh` 的计数断言为准（MMORPG 多地图那 1 条在 `scripts/test-mmorpg-scenes.sh`）；本表与脚本不一致时以脚本为准。
-- 13 类玩法本身不是可安装的模块。每类的夹具 = 用 `roost module add` 装几个现成模块（脚本的 `genre_modules` 列出）+ 手写模块没覆盖的部分；`project new` 也没有 `-template slg` 这类模板。完整参考应用是 `-template game-demo`。
-- 用户的玩法跨两类时（MMO 里的竞技副本），分别按两篇 reference 取，不为“用全所有模块”硬拼。
-- 夹具里的数值（金币、时长、上限）都是样例；玩法规则缺少默认实现不算框架缺陷。
+- 场景数取自各 `scripts/test-<玩法>-generated.sh` 的计数断言。MMORPG 多地图那 1 条在 `scripts/test-mmorpg-scenes.sh`；回合 PvP / 合作 Roguelike / 异步社交经营的断言在 `scripts/testdata/genre-common/run.sh`。本表与脚本不一致时按脚本。
+- 13 类玩法本身不是可安装的模块。每类的夹具由两部分组成：用 `roost module add` 装几个现成模块（脚本里的 `genre_modules` 列出），再手写模块没覆盖的部分。`project new` 也没有 `-template slg` 这类模板。完整参考应用是 `-template game-demo`。
+- 用户的玩法跨两类时（比如 MMO 里的竞技副本），分别按两篇 reference 取，不要为了“用全所有模块”硬拼。
+- 夹具里的数值（金币、时长、上限）都是样例。玩法规则缺少默认实现不算框架缺陷。
 
 ## 3. 按玩法出 demo 的公共骨架
 
 ### 3.1 前置
 
-- Go 版本按 roost-core 的 `go.mod`，全程 `GOWORK=off`；另要 python3、perl。
-- CLI、`$CORE`（只读源码，含 `docs/`、`modules/`、`scripts/testdata/`）与工程依赖必须是同一个版本 `$V`。命令按发布版写；仓库里的玩法脚本按本地检出跑，维护者用检出时的写法见 [compose 附录 C](references/compose.md#附录-c维护者用本地检出时)。
+- Go 版本按 roost-core 的 `go.mod`，全程 `GOWORK=off`。另外要有 python3、perl。
+- CLI、`$CORE`（只读源码，含 `docs/`、`modules/`、`scripts/testdata/`）与工程依赖必须是同一个版本 `$V`。下面的命令按发布版写。仓库里的玩法脚本按本地检出跑；用本地检出时的写法见 [compose](references/compose.md) 附录 C“维护者用本地检出时”。
 
 ### 3.2 公共前置命令（每篇 reference 的命令都接在它后面，用 bash）
 
@@ -120,13 +129,15 @@ fix_mod() { local from=$1; shift; FROM="example.com/$from" TO="$MOD" perl -pi -e
 cd "$DIR"
 ```
 
-- `-template game` 只有 game 一个业务服务，带 Player 与 World 两个实体，缺省不托管框架服务；模块用到哪个托管服务就在安装时声明哪个。各纵切夹具不经生成的访问器调托管服务，所以不需要 `-framework`。
-- 三个 helper 只改业务文件：`dao_add` 每项第四个词是 dao 标签，缺省 `nosync`（只落库，账本、回执、种子用它）；要给客户端看的字段显式写 `persist,sync` 或 `nopersist,sync`。组件、访问器、Sender 由 `roost generate` 生成，不手改。
-- 用 `-practice` 原名（如 `MOD=example.com/slg-practice`）时 `fix_mod` 是空操作；自定 module 名必须做。`$CORE` 只读，夹具只从它拷出。
+- `-template game` 只有 game 一个业务服务，带 Player 与 World 两个实体，缺省不托管框架服务。模块用到哪个托管服务，就在安装时声明哪个。各纵切夹具不经生成的访问器调托管服务，所以不需要 `-framework`。
+- 三个 helper 只改业务文件。`dao_add` 每项的第四个词是 dao 标签，缺省 `nosync`（只落库，账本、回执、种子用它）；要给客户端看的字段显式写 `persist,sync` 或 `nopersist,sync`。组件、访问器、Sender 由 `roost generate` 生成，不要手改。
+- 用 `-practice` 原名（如 `MOD=example.com/slg-practice`）时 `fix_mod` 是空操作；用自定 module 名时必须做。`$CORE` 只读，夹具只从它拷出。
 
 ### 3.3 公共顺序
 
 `modules.sh add` 装模块 → `add entity <X>` + `add dao <X> --entity <X>` → `add timer --entity <X>`（需要持久期限时）→ `dao_add` 填字段 → `world` 改锁档 → 拷 `$CORE/scripts/testdata/<genre>/*.go.txt` → `fix_mod` → `gofmt -w` → 装公共 Robot（`python3 "$CORE/scripts/testdata/robot-common/install.py" "$CORE" "$DIR" <genre>`）→ `roost generate` → 跑场景 → `modules.sh verify`。
+
+`modules.sh` 指 `$CORE/scripts/testdata/genre-common/modules.sh`，用法见各篇 reference。
 
 ### 3.4 验证（每篇都以此收尾）
 
@@ -141,9 +152,9 @@ go vet -mod=mod ./...
 "$ROOST" project doctor || true   # 不应有 FAIL 行
 ```
 
-- 计数和 SKIP 都要核对：`-run` 写错或用例被跳过时 `go test` 照样 `ok`。
-- `modules.sh verify` 打印每个模块 `<名> n/n`，n 等于 `$CORE/modules/<名>/module.yaml` 的 `verify.pass`。
-- `project doctor`：`-template game` 工程不应有 FAIL；`-framework` 带上 account / chat / platform / session 而没有模块接管时各报一项 `collaborators:<服务>` FAIL（生成的拒绝桩，上线前由工程实现）。
+- 计数和 SKIP 都要核对：`-run` 写错或用例被跳过时，`go test` 照样输出 `ok`。
+- `modules.sh verify` 打印每个模块的 `<名> n/n`，n 等于 `$CORE/modules/<名>/module.yaml` 的 `verify.pass`。
+- `project doctor`：`-template game` 工程不应有 FAIL。用 `-framework` 带上 account / chat / platform / session、又没有模块接管时，每个服务各报一项 `collaborators:<服务>` FAIL。这是生成的拒绝桩，上线前由工程实现。
 
 ### 3.5 一键方式（要 roost-core 检出）
 
@@ -151,11 +162,16 @@ go vet -mod=mod ./...
 cd "$CORE" && ROOST_<GENRE>_KEEP=1 bash scripts/test-<genre>-generated.sh   # 例：ROOST_SLG_KEEP=1 bash scripts/test-slg-generated.sh
 ```
 
-脚本打印临时目录，工程在其中的 `project/`，module 固定为 `example.com/<genre>-practice`；成功即删，`KEEP=1` 保留。批量验收用 `python3 scripts/test-genres-generated.py --out <新目录>`，口径见 `docs/framework/ROBOT.md`。
+- 脚本打印临时目录，工程在其中的 `project/`，module 固定为 `example.com/<genre>-practice`。成功就删掉，设了 `KEEP=1` 才保留。
+- 回合 PvP、合作 Roguelike、异步社交经营三个脚本走 `scripts/testdata/genre-common/run.sh`，保留目录用 `ROOST_GENRE_KEEP=1`。
+- 批量验收用 `python3 scripts/test-genres-generated.py --out <新目录>`，统计口径见 `docs/framework/ROBOT.md`。
 
 ### 3.6 Robot 与网络验收
 
-每篇的公共 Robot 安装器给工程加业务 PB、TCP 到 Sender 的接线、`cmd/robot` 与网络用例，场景数已含 Robot 那一条。用户要压测时沿用 `robot` 的 transport / session / scenario / runner / loadtest；生成新玩法时，自己的 PB、端点、Robot 步骤、数据断言与说明要一起交付，只编译或直接调 Nest 不算网络验收。真实 Gate / 账号 / 存储的通用链路另有独立验证，不自动覆盖每种玩法；功能、容量、长稳、存储和客户端平台分别出结论。
+- 每篇的公共 Robot 安装器给工程加业务 PB、TCP 到 Sender 的接线、`cmd/robot` 与网络用例。reference 给的场景数已含 Robot 那一条。
+- 用户要压测时，沿用 `robot` 的 transport / session / scenario / runner / loadtest。
+- 生成新玩法时，自己的 PB、端点、Robot 步骤、数据断言与说明要一起交付。只编译或直接调 Nest 不算网络验收。
+- 通用的真实 Gate / 账号 / 存储链路验证不覆盖具体玩法。给结论时，功能、容量、长稳、存储和客户端平台分别说。
 
 ## 4. “可运行”的两档
 
@@ -164,38 +180,38 @@ cd "$CORE" && ROOST_<GENRE>_KEEP=1 bash scripts/test-<genre>-generated.sh   # �
 | 一档：`go test` 可运行（缺省） | 纵切测试用替身提交器 + `nest.NewEngine` 驱动生成的 Sender / Nest / DAO / 定时器 | 只要 Go | 事务、回滚、锁序、幂等、期限；**不含**文件 WAL、Mongo、真实重载与投递循环 |
 | 二档：真起进程 / 真实依赖 | 进程连 Mongo 副本集、NATS（JetStream）、Redis | 生成工程 `make dev-up`（docker compose）+ `make dev-run`；或 roost-core 检出里的 `wiring/scripts/integration/dataengine-env.sh up`（本机二进制，用 `ROOST_IT_HOME` / `ROOST_IT_PORT_OFFSET` 隔离） | 各纵切脚本的 `ROOST_<GENRE>_REAL=1` 追加崩溃恢复等用例，地址经 `ROOST_DATAENGINE_IT_MONGO_URI` / `_REDIS_ADDR` / `_NATS_URL`（`wiring/scripts/integration/README.md`） |
 
-- `make dev-smoke` 只在 `-template game-demo` 工程里有 `cmd/loadtest`。
-- 没有被要求时不起外部服务；不要指向生产库或共享业务库。
+- `make dev-smoke` 只在 `-template game-demo` 工程里有，它用的是那里的 `cmd/loadtest`。
+- 没有被要求时不起外部服务。不要指向生产库或共享业务库。
 
 ## 5. 公共限制（所有玩法都适用）
 
 | # | 限制 | 出处 |
 | --- | --- | --- |
-| 1 | Nest 业务 worker 内禁止同步等网络、磁盘、数据库、另一个 Nest 请求，禁止自开 goroutine 访问实体；handler 内同步 Nest 请求直接被拒（`ErrSyncInHandler`），已知参与者一次传给多实体 Sender | guide/02-nest-entity.md §1 |
-| 2 | `//roost:nest` 缺省是 `rollback=state durability=async`：写进 WAL 文件就回复、不等 fsync：进程崩溃（kill -9、panic、OOM）不丢已回复的修改，只有整机掉电或内核崩溃可能丢最后一个组提交间隔（缺省 10ms）里的修改，由业务幂等兜底。skill 的样例都用缺省。要“落盘之后才做下一步”的（saga 步骤与补偿、回复后马上对外部确认：通知别的服务已领、删外部队列记录、标账本完成）用 `durability=pipelined`：等 fsync 才回复，但实体锁先放。只读 handler 用 `durability=memory`，不得写持久字段。`durability=strict` 是框架能力，业务代码不用 | `codegen/docs/CODEGEN_REFERENCE.zh-CN.md` §6；guide/02-nest-entity.md §4 |
-| 3 | 回复错误按表判别：`ErrCommitIndeterminate` 等结果未知不得盲目重试，按业务幂等键核对 | guide/02-nest-entity.md §6 |
-| 4 | DataEngine 对 MongoDB：≥ 5.0、副本集（单节点即可）、`transactionLifetimeLimitSeconds=20`；实测过 7.0 / 8.0 | guide/03-dataengine.md §6 |
-| 5 | 实体持久定时器：离线实体不准点，加载后只触发一次，补算由业务按 `Fire` 做；Remote 托管与 noPersist 实体不支持；回调只改本实体 | KNOWN-LIMITS“按实体的持久定时器”；guide/10-time.md §4 |
+| 1 | Nest 业务 worker 内禁止同步等网络、磁盘、数据库、另一个 Nest 请求，禁止自开 goroutine 访问实体。handler 内的同步 Nest 请求直接被拒（`ErrSyncInHandler`）；已知参与者一次传给多实体 Sender | guide/02-nest-entity.md §1 |
+| 2 | `//roost:nest` 缺省是 `rollback=state durability=async`：写进 WAL 文件就回复，不等 fsync。进程崩溃（kill -9、panic、OOM）不丢已回复的修改；只有整机掉电或内核崩溃可能丢最后一个组提交间隔（缺省 10ms）里的修改，由业务幂等兜底。skill 的样例都用缺省。要“落盘之后才做下一步”的（saga 步骤与补偿、回复后马上对外部确认：通知别的服务已领、删外部队列记录、标账本完成）用 `durability=pipelined`：等 fsync 才回复，但实体锁先放。只读 handler 用 `durability=memory`，不得写持久字段。`durability=strict` 是框架能力，业务代码不用 | `codegen/docs/CODEGEN_REFERENCE.zh-CN.md` §6；guide/02-nest-entity.md §4 |
+| 3 | 回复错误按表判别：`ErrCommitIndeterminate` 等结果未知的错误不得盲目重试，按业务幂等键核对 | guide/02-nest-entity.md §6 |
+| 4 | DataEngine 对 MongoDB 的要求：≥ 5.0、副本集（单节点即可）、`transactionLifetimeLimitSeconds=20`；只在 7.0 / 8.0 上实测过 | guide/03-dataengine.md §6 |
+| 5 | 实体持久定时器：离线实体不准点，加载后只触发一次，补算由业务按 `Fire` 做；Remote 托管与 noPersist 实体不支持；回调只改本实体 | guide/10-time.md §4 |
 | 6 | 实体心跳只有 10 档（50ms～60s），回调不阻塞、不做 I/O | guide/10-time.md §4A |
-| 7 | 长期幂等靠实体上的持久业务事实（序号账本、领奖事实），服务去重环只防短期重投；夹具账本满了拒绝新写、不淘汰旧回执 | 各玩法手册“幂等身份”节 |
-| 8 | Player 跨服协作走 Remote / Saga / 邮件；单玩家换服用 rehome（断线后重连，不是无缝迁移；两个服的玩家库要映射到同一个 Mongo 与前缀；中止或复制失败时目标库可能留一份旧副本，下次换去时覆盖；源档与目标服已有的别的版本冲突时要运维对账）；按 sid 搬机与 CellWorld 跨格是另外两条路径 | MMORPG-INTEGRATION §6；`modules/rehome/README.md`；KNOWN-LIMITS“单个玩家换服” |
-| 9 | 服务端的玩家接入层（嵌入 TCP、独立 Gate）能接 TCP 与 WebSocket（同一套 RS v2 帧，可靠有序）；KCP / UDP 只生成装配函数，监听、握手鉴权、Session 绑定宿主自写。HTTP 不是玩家协议。独立 Gate 没有跨机验证。**客户端一侧另看**：经 WebSocket 连 game 的只有 C# `Roost.Client`（含 Unity WebGL）；C++ / Unreal 只连 TCP；网页（TS）没有连 game 的 SDK，只能开房间（lobby + relay） | docs/framework/GATEWAY.md；[compose 客户端表](references/compose.md#客户端能连什么按客户端类型) |
-| 10 | SyncBus 是默认可丢广播；要最终一致须业务自建对账 | guide/04-sync.md §5 |
-| 11 | 视野：缺省 ApplySync 每玩家 ≤ 9 个视野（超出用 ApplyAsync）；一个会话持有的对象受 `MaxObjects`（缺省 100）约束，超出时不断开、超额降级（暂缓多出的对象，从最远处收紧视野） | guide/04-sync.md §2；KNOWN-LIMITS“广播与 AOI” |
-| 12 | Saga 只在 macOS 单机测过（原生正向约 1050 saga/s），Linux、跨机未测；不是跨服瞬时原子交易。业务键只在运行期间 + 终态保留期（`saga.terminal_retention`，缺省 1h）内唯一，之后可复用；要“同一业务键永远只有一笔”在自己数据里记已用过的键 | KNOWN-LIMITS“Saga”；guide/06-saga.md |
-| 13 | match 单分区“每秒成局人数 × `match.retention`”持续上限约 4500 人（本机单样本）；有弹性人数队列（`Queue.MinSize` / `FillAfterSeconds`），没有存储原生补位 | guide/09-services.md §4；KNOWN-LIMITS“匹配的弹性人数成局与补位” |
-| 14 | 客户端引擎与平台只验到客户端表“实跑到哪”一列为止（Godot、Unreal、手机设备没有实跑）；跨机高可用、断电未验收 | [compose 客户端表](references/compose.md#客户端能连什么按客户端类型)；KNOWN-LIMITS“客户端：遗留”“平台与外部验证” |
-| 15 | 业务时间一律取自上下文：handler 用约定参数 `nowUnixMilli`（Sender 不带时间），心跳 `Beat.Now`、定时器 `Fire.Now`；测试用 `clock.SetSource` 拨 | guide/10-time.md §1A |
-| 16 | 一个 Nest 只有一个 `EntitySync` 观察者：打开 `access.player.self_sync` 后它归自身视图。房间 / 队伍推给成员用 `access.player.sync_groups`（与自身视图同一条连接，要求 self_sync，成员关系不持久）；不要自建 Manager 再交给 Nest（报 `ErrEntitySyncObserverConflict`） | ENTITY_SYNC.md“按组同步与 self_sync 共用连接”；references/party-room.md |
-| 17 | 提交后动作用 `if !nest.AfterCommit(fn) { fn() }`（`SyncGroup.Join / Leave / Disband` 内部就是这样） | docs/framework/impl/02-nest-entity.md §2 |
+| 7 | 长期幂等靠实体上的持久业务事实（序号账本、领奖事实），服务去重环只防短期重投；夹具账本满了拒绝新写，不淘汰旧回执 | 各玩法手册“幂等身份”节 |
+| 8 | Player 跨服协作走 Remote / Saga / 邮件。单玩家换服用 rehome：断线后重连，不是无缝迁移；两个服的玩家库要映射到同一个 Mongo 与前缀；中止或复制失败时目标库可能留一份旧副本，下次换去时覆盖；源档与目标服已有的别的版本冲突时要运维对账。按 sid 搬机与 CellWorld 跨格是另外两条路径 | `docs/framework/MMORPG-INTEGRATION.md` §6；`modules/rehome/README.md` |
+| 9 | 服务端的玩家接入层（嵌入 TCP、独立 Gate）能接 TCP 与 WebSocket（同一套 RS v2 帧，可靠有序）。KCP / UDP 只生成装配函数，监听、握手鉴权、Session 绑定由宿主自写。HTTP 不是玩家协议。独立 Gate 没有在跨机部署上验证过。**客户端一侧另看**：经 WebSocket 连 game 的只有 C# `Roost.Client`（含 Unity WebGL）；C++ / Unreal 只连 TCP；网页（TS）没有连 game 的 SDK，只能开房间（lobby + relay） | `docs/framework/GATEWAY.md`；[compose](references/compose.md) 客户端表 |
+| 10 | SyncBus 是默认可丢的广播；要最终一致，须业务自建对账 | guide/04-sync.md §5 |
+| 11 | 视野：缺省 ApplySync 每玩家 ≤ 9 个视野，超出用 ApplyAsync。一个会话持有的对象受 `MaxObjects`（缺省 100）约束；超出时不断开，超额降级：暂缓多出的对象，从最远处收紧视野 | guide/04-sync.md §2；`docs/framework/ENTITY_SYNC.md` |
+| 12 | Saga 只在 macOS 单机测过（原生正向约 1050 saga/s），Linux 和跨机没有测过；它不是跨服瞬时原子交易。业务键只在运行期间加终态保留期（`saga.terminal_retention`，缺省 1h）内唯一，之后可复用；要“同一业务键永远只有一笔”，在自己的数据里记已用过的键 | guide/06-saga.md；`docs/framework/SAGA.md` |
+| 13 | match 单分区“每秒成局人数 × `match.retention`”的持续上限约 4500 人（本机单样本）。有弹性人数队列（`Queue.MinSize` / `FillAfterSeconds`），没有存储原生补位；已开局房间的中途补位按派对房间手册的业务层写法做 | guide/09-services.md §4；`docs/framework/PARTY-ROOM-INTEGRATION.md` |
+| 14 | 客户端引擎与平台只验到客户端表“实跑到哪”一列为止，Godot、Unreal、手机设备没有实跑。跨机高可用和断电没有验收 | [compose](references/compose.md) 客户端表 |
+| 15 | 业务时间一律取自上下文：handler 用约定参数 `nowUnixMilli`（Sender 不带时间），心跳用 `Beat.Now`，定时器用 `Fire.Now`；测试用 `clock.SetSource` 拨 | guide/10-time.md §1A |
+| 16 | 一个 Nest 只有一个 `EntitySync` 观察者：打开 `access.player.self_sync` 后它归自身视图。房间 / 队伍推给成员用 `access.player.sync_groups`：与自身视图同一条连接，要求 self_sync，成员关系不持久。不要自建 Manager 再交给 Nest，会报 `ErrEntitySyncObserverConflict` | `docs/framework/ENTITY_SYNC.md` 的 Groups 一节；[references/party-room.md](references/party-room.md) |
+| 17 | 提交后动作用 `if !nest.AfterCommit(fn) { fn() }`（`SyncGroup.Join / Leave / Disband` 内部就是这样） | `docs/framework/impl/02-nest-entity.md` §2 |
 
 ## 6. 不适合 / 暂缓的类型
 
 | 类型 | 结论 | 原因（出处） |
 | --- | --- | --- |
-| FPS / 动作射击 | 不建议 | 心跳最短 50ms（guide/10-time.md §4A），没有更高频的档位；这不是 Sync 的发送上限（on_change 在提交后汇总唤醒，guide/04-sync.md §3）。没有延迟补偿 / 命中回溯、没有通用客户端预测；接入层是可靠有序流 |
-| 无缝开放世界（多进程分区） | 固定分区可做，容量未达标 | `cellworld` 模块（`modules/cellworld/README.md`，契约见 `gameplay/cellworld/README.md`）：固定网格、一个进程一个 Cell，Player 留在 Base 进程，跨格移动、跨 Cell 攻击、死亡奖励有正式路径。不支持动态拆格、一个进程多个 Cell、跨多个 Cell 的原子战斗结算；千人 / 50ms 状态同步目标在本机没有通过（`docs/performance/CELLWORLD.md`），Linux / 跨机 / 生产 Redis 高可用没有实跑。用户要做时如实说明，装模块，Player / 场景 / 怪物的接线照 game-demo 的 `game/entities/player/cell_base.go` 与 `internal/service/game/partition.go` 写，容量验收写进文档的限制 |
-| MOBA 状态同步 / RTS | 暂缓 | 阵营视野挂接几十个，必须 ApplyAsync 并按自身密度压测（guide/04-sync.md §2）；无纵切、无容量数据。帧同步 MOBA 走 moba-lockstep |
+| FPS / 动作射击 | 不建议 | 心跳最短 50ms（guide/10-time.md §4A），没有更高频的档位。这不是 Sync 的发送上限（on_change 在提交后汇总唤醒，guide/04-sync.md §3）。没有延迟补偿 / 命中回溯，没有通用客户端预测；接入层是可靠有序流 |
+| 无缝开放世界（多进程分区） | 固定分区可做，容量未达标 | 用 `cellworld` 模块（`modules/cellworld/README.md`，契约见 `gameplay/cellworld/README.md`）：固定网格、一个进程一个 Cell，Player 留在 Base 进程，跨格移动、跨 Cell 攻击、死亡奖励有正式路径。不支持动态拆格、一个进程多个 Cell、跨多个 Cell 的原子战斗结算。千人 / 50ms 状态同步目标在本机没有通过（`docs/performance/CELLWORLD.md`），Linux、跨机、生产 Redis 高可用没有实跑。用户要做时如实说明，装模块；Player / 场景 / 怪物的接线照 game-demo 的 `game/entities/player/cell_base.go` 与 `internal/service/game/partition.go` 写，容量验收写进文档的限制 |
+| MOBA 状态同步 / RTS | 暂缓 | 阵营视野挂接几十个，必须用 ApplyAsync 并按自身密度压测（guide/04-sync.md §2）；没有纵切，没有容量数据。帧同步 MOBA 走 moba-lockstep |
 
 用户坚持做这些类型时：如实说明缺口与出处，提议先做框架设计讨论，不要用现有零件拼一个“能跑”的假 demo。
 
@@ -203,11 +219,11 @@ cd "$CORE" && ROOST_<GENRE>_KEEP=1 bash scripts/test-<genre>-generated.sh   # �
 
 | 卡点 | 处理 |
 | --- | --- |
-| 派对房间场景用 `^TestPartyRoom` 过滤 | 会多跑生成的 `TestPartyRoomTimerTickHandlerMatchesTheDriver`，计数对不上；用 `^TestPartyGame` |
-| 派对房间 `project sync` 报 `framework resolution failed ... go mod tidy: exit status 1`（`cannot find module providing package <module>/game/modules/partymatch`） | `game/modules/partymatch/backfill.go` 与 handler 测试要在 `project sync` 之前就位并 `fix_mod`（references/party-room.md §2 的顺序） |
+| 派对房间场景过滤写成 `^TestPartyRoom` | 会多跑 `add timer --entity PartyRoom` 生成的 `TestPartyRoomTimerTickHandlerMatchesTheDriver`，计数对不上；用 `^TestPartyGame` |
+| 派对房间 `project sync` 报 `framework resolution failed ... go mod tidy: exit status 1`（`cannot find module providing package <module>/game/modules/partymatch`） | `game/modules/partymatch/backfill.go` 与 handler 测试要在 `project sync` 之前就位并 `fix_mod`，顺序见 [references/party-room.md](references/party-room.md) 第 2 节 |
 | `roost add handler <name> --entity X` 报 `handler requires --component <name>` | 纯 DAO 的多实体 handler 手写：文件放 `game/handler/`，加 `//roost:nest`，再 `roost generate` |
-| 锁接口类型名不含 `Entity` 又没写 `target=` / `targets=` | `generate` 报 `//roost:nest found no entity parameter`；接口名改成 `IXxxEntity` |
+| 锁接口类型名不含 `Entity`，又没写 `target=` / `targets=` | `generate` 报 `//roost:nest found no entity parameter`；把接口名改成 `IXxxEntity` |
 | 多实体事务锁序 | 争用对象（Tile、Room、Match…）改 `EntityCategoryWorld`，Player 保持 Other（取值即锁序，`framework/entity/category_order.go`） |
-| 夹具 import 写死 `example.com/<genre>-practice` | §3.2 的 `fix_mod`，或直接用 `-practice` 原名 |
-| `project doctor` 退出 1 | §3.4：只有 `-framework` 带上、没有模块接管的托管服务的 collaborators 拒绝桩是预期 |
-| 去掉 `timers` 条目后生成部分不自动删除 | 手工删，见 KNOWN-LIMITS“按实体的持久定时器” |
+| 夹具 import 写死 `example.com/<genre>-practice` | 用 §3.2 的 `fix_mod`，或直接用 `-practice` 原名 |
+| `project doctor` 退出 1 | 见 §3.4：只有用 `-framework` 带上、又没有模块接管的托管服务，报 collaborators 拒绝桩 FAIL 是预期 |
+| 去掉 `timers` 条目后生成部分不自动删除 | 手工删 `game/entities/<entity>/<component>_component_gen.go`、`db/def/<entity>_<component>_node_gen.go`、`game/handler/tick_<entity>_<component>_gen.go`（及其 `_test.go`），再删 DAO 定义里的节点 map 与种子两个字段、`entity.go` 里的组件字段 |
