@@ -83,12 +83,19 @@ func generateDAOEntities(root string, m Manifest) error {
 	if err != nil {
 		return err
 	}
-	entities, err := entity.Declarations(filepath.Join(root, "game"))
-	if err != nil {
-		return err
-	}
-	owners, err := entityowner.Entities(filepath.Join(root, "game"))
-	if err != nil {
+	// 没有 game 目录的工程没有任何实体，按空集处理，不因目录缺失而失败；
+	// 这时若有关系声明，由后面的主 Entity 校验报错。
+	var entities []entity.EntityDef
+	var owners []entityowner.Owned
+	gameDir := filepath.Join(root, "game")
+	if _, err := os.Stat(gameDir); err == nil {
+		if entities, err = entity.Declarations(gameDir); err != nil {
+			return err
+		}
+		if owners, err = entityowner.Entities(gameDir); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
 	ownerByName := map[string]entityowner.Owned{}
