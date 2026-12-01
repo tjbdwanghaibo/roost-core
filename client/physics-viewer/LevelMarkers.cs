@@ -7,7 +7,7 @@ using System.Text;
 
 namespace Roost.PhysicsViewer
 {
-    // 关卡 JSON（gameplay/physics Level，schema 2）里只用于显示的部分：区域与出生点。
+    // 关卡 JSON（gameplay/physics Level，schema 3）里只用于显示的部分：区域与出生点。
     // Unity 的 JsonUtility 读不了数组的数组（Spawn.Positions），所以这里自己读；不依赖 Unity，tests 里对 Go 导出的金样核对。
     // 关卡内容在此之前已经由服务端校验并核对过摘要，这里的检查只保证不拿坏数据去画。
     public static class LevelMarkers

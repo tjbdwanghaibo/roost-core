@@ -16,7 +16,7 @@ namespace Roost.PhysicsViewer
         volatile byte[] levelContent;
         ulong controlledBody;
         float controlledRadius=.5f, controlledHalfHeight;
-        bool levelReady, predictionReady;
+        bool levelReady, predictionReady, controlledCapsuleFreeRotation;
         long inputGeneration;
         ulong grabTarget;
         [Serializable] sealed class LevelDocument
@@ -27,6 +27,7 @@ namespace Roost.PhysicsViewer
             public LevelBody[] Bodies;
             public ulong[] Players;
             public LevelMotion[] Motions;
+            public RigDefinition[] Rigs;
         }
         [Serializable] sealed class LevelBody
         {
@@ -34,6 +35,7 @@ namespace Roost.PhysicsViewer
             public int Shape, Motion;
             public float[] Position, Rotation, Dimensions;
             public float Mass;
+            public bool CapsuleFreeRotation;
         }
         [Serializable] sealed class LevelMotion
         {
@@ -75,12 +77,17 @@ namespace Roost.PhysicsViewer
         void BuildLevel()
         {
             var l=JsonUtility.FromJson<LevelDocument>(Encoding.UTF8.GetString(levelContent));
-            if(l.Version!=2||l.Revision==0||l.Bodies==null||l.Bodies.Length>256)throw new InvalidDataException("Level schema");
+            if(l.Version!=3||l.Revision==0||l.Bodies==null||l.Bodies.Length>256)throw new InvalidDataException("Level schema");
+            var bodyIDs=new System.Collections.Generic.HashSet<ulong>();
+            foreach(var body in l.Bodies) if(body!=null && LevelBodyRules.IsDynamic(body.Shape,body.Motion)) bodyIDs.Add(body.ID);
+            RigDefinitions.Validate(l.Rigs,bodyIDs);
+            rigDefinitions=l.Rigs ?? Array.Empty<RigDefinition>();
             bool found=false;
             foreach(var b in l.Bodies)
             {
                 if(b.ID==0 || bodies.ContainsKey(b.ID)||b.Shape<0||b.Shape>2||b.Motion<0||b.Motion>3)throw new InvalidDataException("Level body");
-                bool moving=b.Motion==2||b.Motion==3||(b.Motion==0&&b.Shape!=0);
+                LevelBodyRules.ValidateCapsuleRotation(b.Shape,b.Motion,b.CapsuleFreeRotation);
+                bool moving=LevelBodyRules.IsDynamic(b.Shape,b.Motion)||b.Motion==3;
                 bool controlled=b.ID==controlledBody;
                 var obj=Primitive(b.Shape==0?PrimitiveType.Cube:b.Shape==1?PrimitiveType.Capsule:PrimitiveType.Sphere,
                                   "Body "+b.ID,controlled?Color.cyan:moving?Color.yellow:new Color(.35f,.45f,.55f),!controlled);
@@ -92,7 +99,7 @@ namespace Roost.PhysicsViewer
                     b.Shape==1?new Vector3(radius*2,b.Dimensions[1]+radius,radius*2):Vector3.one*radius*2;
                 bodies[b.ID]=obj;
                 if(!moving) staticBodies.Add(b.ID);
-                if(controlled){ found=true;controlledRadius=radius;controlledHalfHeight=b.Shape==1?b.Dimensions[1]:0; }
+                if(controlled){ found=true;controlledRadius=radius;controlledHalfHeight=b.Shape==1?b.Dimensions[1]:0;controlledCapsuleFreeRotation=b.CapsuleFreeRotation; }
             }
             if(!found)throw new InvalidDataException("Controlled body missing");
             if(l.Motions!=null) foreach(var m in l.Motions) {
@@ -102,6 +109,7 @@ namespace Roost.PhysicsViewer
             }
             BuildMarkers(Encoding.UTF8.GetString(levelContent));
             levelReady=true;
+            LevelReady?.Invoke();
         }
         public int RegionMarkers { get; private set; }
         public int SpawnMarkers { get; private set; }

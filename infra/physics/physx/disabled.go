@@ -11,5 +11,6 @@ func (*World) SetPose(uint64, Vec3, Quat, Vec3, Vec3) error { return ErrUnavaila
 func (*World) Close()                                       {}
 func Version() string                                       { return "unavailable" }
 
-func (*World) AddJoint(Joint) error     { return ErrUnavailable }
-func (*World) RemoveJoint(uint64) error { return ErrUnavailable }
+func (*World) AddJoint(Joint) error               { return ErrUnavailable }
+func (*World) RemoveJoint(uint64) error           { return ErrUnavailable }
+func (*World) JointStates() ([]JointState, error) { return nil, ErrUnavailable }

@@ -41,15 +41,24 @@ func (d *StateDAO) Accept(f Frame) error {
 			return errors.New("physics: invalid rotation")
 		}
 	}
+	if err := ValidateJointRelations(f.Joints); err != nil {
+		return err
+	}
 	old := d.frame
 	if !nest.RecordUndo(d, 1, func() error { d.frame = old; return nil }) {
 		return errors.New("physics: StateDAO requires Nest undo transaction")
 	}
 	f.States = slices.Clone(f.States)
+	f.Joints = slices.Clone(f.Joints)
 	d.frame = f
 	return nil
 }
-func (d *StateDAO) Snapshot() Frame { f := d.frame; f.States = slices.Clone(f.States); return f }
+func (d *StateDAO) Snapshot() Frame {
+	f := d.frame
+	f.States = slices.Clone(f.States)
+	f.Joints = slices.Clone(f.Joints)
+	return f
+}
 
 // InitialFrame 是刚体创建后的基线，与 native 初始化值一致；尚未推进物理时间。
 func InitialFrame(epoch uint64, bodies []physx.Body) Frame {

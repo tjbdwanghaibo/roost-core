@@ -129,6 +129,8 @@ namespace Roost.PhysicsViewer
                 body.solverIterations = 6;
                 body.solverVelocityIterations = 1;
                 body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+                // 固定 scene v1 的胶囊仍是直立角色，与服务器 CapsuleFreeRotation=false 对齐。
+                // 这里不加载 Level/Rigs，不能把肢体胶囊的自由旋转选项套进这套独立对照。
                 if (!ball)
                     body.constraints = RigidbodyConstraints.FreezeRotation;
                 body.position = ball ? new Vector3(0, 2.1f, 0) : Spawn((int)id - 1);

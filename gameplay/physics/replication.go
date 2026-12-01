@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/physics/physx"
 )
 
-// RP3 的状态字节 bit0 是休眠，bit1 表示展示档（速度省略），bit2 表示轨迹档，bit3 表示位置不连续。
+// 房间协议的状态字节 bit0 是休眠，bit1 表示展示档（速度省略），bit2 表示轨迹档，bit3 表示位置不连续。
 const ViewDisplayOnly byte = 2
 const ViewTrajectory byte = 4
 
@@ -65,10 +65,16 @@ func PlanView(snapshot chunksync.Snapshot, states []physx.State, bodies []physx.
 type ReplicationScene struct {
 	radii   map[uint64]float64
 	motions map[uint64]bool
+	rigs    *RigIndex
 }
 
 func NewReplicationScene(bodies []physx.Body, tracks []MotionTrack) *ReplicationScene {
-	scene := &ReplicationScene{radii: make(map[uint64]float64, len(bodies)), motions: make(map[uint64]bool, len(tracks))}
+	return NewReplicationSceneWithRigs(bodies, tracks, nil)
+}
+
+// NewReplicationSceneWithRigs 共享已经验证的分组索引；同组按最重要成员统一分档与采样时刻。
+func NewReplicationSceneWithRigs(bodies []physx.Body, tracks []MotionTrack, rigs *RigIndex) *ReplicationScene {
+	scene := &ReplicationScene{rigs: rigs, radii: make(map[uint64]float64, len(bodies)), motions: make(map[uint64]bool, len(tracks))}
 	for _, b := range bodies {
 		scene.radii[b.ID] = bodyRadius(b)
 	}
@@ -150,75 +156,37 @@ func (f *ReplicationFrame) PlanInto(objects []chunksync.Object, entries map[uint
 	if err := policy.Validate(); err != nil {
 		return out, err
 	}
-	radii, motions := f.scene.radii, f.scene.motions
 	self, ok := f.State(observer)
 	if !ok {
 		return out, errors.New("physics: missing view observer")
 	}
-	critical := map[uint64]bool{observer: true}
+	rigs := f.scene.rigs
+	observerRoot := rigs.Root(observer)
+	critical := map[uint64]bool{observerRoot: true}
 	for a, b := range grabs {
-		if a == observer || b == observer {
-			critical[a] = true
-			critical[b] = true
+		if rigs.Root(a) == observerRoot || rigs.Root(b) == observerRoot {
+			critical[rigs.Root(a)] = true
+			critical[rigs.Root(b)] = true
 		}
+	}
+	groups, err := f.groupViews(snapshot, self, critical, previous, policy)
+	if err != nil {
+		return out, err
 	}
 	for _, object := range snapshot.Objects {
 		s, ok := f.State(object.ID)
 		if !ok || len(object.Data) != QuantizedBodyBytes {
 			return out, errors.New("physics: invalid view object")
 		}
-		class := "near"
-		period := uint64(0)
-		if policy.Enabled && !critical[object.ID] {
-			distance, speed := float64(0), float64(0)
-			for i := range 3 {
-				d := float64(s.Position[i] - self.Position[i])
-				distance += d * d
-				v := float64(s.Velocity[i] - self.Velocity[i])
-				speed += v * v
-			}
-			gap := math.Sqrt(distance) - radii[observer] - radii[object.ID] - math.Sqrt(speed)*.2
-			old, exists := previous[object.ID]
-			// 降档增加 1m 滞回；升档以当前权威距离立即发生。
-			near, middle := policy.Near, policy.Middle
-			if exists && old.Class == "near" {
-				near++
-			}
-			if exists && old.Class == "middle" {
-				middle++
-			}
-			if gap > near {
-				class = "middle"
-				period = policy.MiddleTicks
-				if gap > middle {
-					class = "far"
-					period = policy.FarTicks
-				}
-				if motions[object.ID] {
-					class = "motion"
-					period = policy.MotionTicks
-				}
-			}
-		}
 		old, exists := previous[object.ID]
-		rank := func(c string) int {
-			switch c {
-			case "near":
-				return 0
-			case "middle":
-				return 1
-			case "far":
-				return 2
-			default:
-				return 3
-			}
+		view, grouped := groups[rigs.Root(object.ID)]
+		if !grouped {
+			view.class, view.period = f.viewClass(s, self, old, critical, policy)
+			view.teleported = exists && old.Teleports != s.Teleports
+			view.refresh = needsViewRefresh(old, exists, object, s, snapshot.Tick, view.class, view.period)
 		}
-		// 传送过：即使是 5Hz 的远档也要在这一帧带着标记刷新，不能等周期。上一帧带过标记的，这一帧要刷新一次把它清掉，
-		// 否则暂缓期间客户端手里的对象一直带着“刚被传送”。新可见的对象客户端没有旧位置，不需要标记。
-		teleported := exists && old.Teleports != s.Teleports
-		marked := exists && old.Object.Data[33]&ViewTeleported != 0
-		refresh := !exists || teleported || marked || old.Object.Chunk != object.Chunk || rank(class) < rank(old.Class) || snapshot.Tick < old.Tick || snapshot.Tick-old.Tick >= period
-		if !refresh {
+		class := view.class
+		if !view.refresh {
 			out.Entries[object.ID] = old
 			out.Snapshot.Objects = append(out.Snapshot.Objects, old.Object)
 			out.Deferred[class]++
@@ -232,7 +200,7 @@ func (f *ReplicationFrame) PlanInto(objects []chunksync.Object, entries map[uint
 				object.Data[33] |= ViewTrajectory
 			}
 		} // 展示档显式清零速度，升档重新携带当前权威速度。
-		if teleported {
+		if view.teleported {
 			object.Data[33] |= ViewTeleported
 		}
 		entry := ViewEntry{Object: object, Tick: snapshot.Tick, Class: class, Teleports: s.Teleports}
@@ -244,6 +212,113 @@ func (f *ReplicationFrame) PlanInto(objects []chunksync.Object, entries map[uint
 	}
 	return out, nil
 }
+
+// viewClass 只决定一个成员的重要性。组内取最高重要性，再统一决定刷新，避免半身使用旧采样。
+func (f *ReplicationFrame) viewClass(state, self physx.State, old ViewEntry, critical map[uint64]bool, policy ReplicationPolicy) (string, uint64) {
+	if !policy.Enabled || critical[f.scene.rigs.Root(state.ID)] {
+		return "near", 0
+	}
+	var distance, speed float64
+	for i := range 3 {
+		d := float64(state.Position[i] - self.Position[i])
+		distance += d * d
+		v := float64(state.Velocity[i] - self.Velocity[i])
+		speed += v * v
+	}
+	gap := math.Sqrt(distance) - f.scene.radii[self.ID] - f.scene.radii[state.ID] - math.Sqrt(speed)*.2
+	// 降档增加 1m 滞回；升档以当前权威距离立即发生。
+	near, middle := policy.Near, policy.Middle
+	if old.Class == "near" {
+		near++
+	}
+	if old.Class == "middle" {
+		middle++
+	}
+	if gap <= near {
+		return "near", 0
+	}
+	if f.scene.motions[state.ID] {
+		return "motion", policy.MotionTicks
+	}
+	if gap > middle {
+		return "far", policy.FarTicks
+	}
+	return "middle", policy.MiddleTicks
+}
+
+func viewRank(class string) int {
+	switch class {
+	case "near":
+		return 0
+	case "middle":
+		return 1
+	case "far":
+		return 2
+	default:
+		return 3
+	}
+}
+
+func needsViewRefresh(old ViewEntry, exists bool, object chunksync.Object, state physx.State, tick uint64, class string, period uint64) bool {
+	// 带过传送标记的下一帧必须清掉；基线只有 ACK 后才前进，未确认的计划不会消耗标记。
+	marked := len(old.Object.Data) == QuantizedBodyBytes && old.Object.Data[33]&ViewTeleported != 0
+	return !exists || old.Teleports != state.Teleports || marked || old.Object.Chunk != object.Chunk || viewRank(class) < viewRank(old.Class) || tick < old.Tick || tick-old.Tick >= period
+}
+
+type groupView struct {
+	class      string
+	period     uint64
+	count      int
+	refresh    bool
+	teleported bool
+}
+
+func (f *ReplicationFrame) groupViews(snapshot chunksync.Snapshot, self physx.State, critical map[uint64]bool, previous map[uint64]ViewEntry, policy ReplicationPolicy) (map[uint64]groupView, error) {
+	rigs := f.scene.rigs
+	if rigs == nil || len(rigs.members) == 0 {
+		return nil, nil
+	}
+	groups := make(map[uint64]groupView)
+	seen := make(map[uint64]bool)
+	for _, object := range snapshot.Objects {
+		root := rigs.roots[object.ID]
+		if root == 0 {
+			continue
+		}
+		state, ok := f.State(object.ID)
+		if !ok || len(object.Data) != QuantizedBodyBytes || seen[object.ID] {
+			return nil, errors.New("physics: invalid rig view object")
+		}
+		seen[object.ID] = true
+		class, period := f.viewClass(state, self, previous[object.ID], critical, policy)
+		group := groups[root]
+		if group.count == 0 || viewRank(class) < viewRank(group.class) {
+			group.class, group.period = class, period
+		}
+		group.count++
+		groups[root] = group
+	}
+	for root, group := range groups {
+		if group.count != len(rigs.members[root]) {
+			return nil, errors.New("physics: incomplete rig in view snapshot")
+		}
+	}
+	for _, object := range snapshot.Objects {
+		root := rigs.roots[object.ID]
+		if root == 0 {
+			continue
+		}
+		group := groups[root]
+		state, _ := f.State(object.ID)
+		old, exists := previous[object.ID]
+		group.refresh = group.refresh || needsViewRefresh(old, exists, object, state, snapshot.Tick, group.class, group.period)
+		// 任一成员传送时整组禁止插值，防止骨骼短暂拉伸到旧位置。
+		group.teleported = group.teleported || exists && old.Teleports != state.Teleports
+		groups[root] = group
+	}
+	return groups, nil
+}
+
 func bodyRadius(b physx.Body) float64 {
 	switch b.Shape {
 	case physx.Box:

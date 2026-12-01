@@ -39,7 +39,7 @@ func TestLevelContentAndMechanisms(t *testing.T) {
 	if other == hash {
 		t.Fatal("revision missing from content identity")
 	}
-	for _, bad := range [][]byte{append(data, []byte("{}")...), bytes.Replace(data, []byte(`"Version":2`), []byte(`"Version":9`), 1), bytes.Replace(data, []byte(`"Version":2`), []byte(`"Unknown":1,"Version":2`), 1)} {
+	for _, bad := range [][]byte{append(data, []byte("{}")...), bytes.Replace(data, []byte(`"Version":3`), []byte(`"Version":9`), 1), bytes.Replace(data, []byte(`"Version":3`), []byte(`"Unknown":1,"Version":3`), 1)} {
 		if _, err := DecodeLevel(bad); err == nil {
 			t.Fatal("invalid content accepted")
 		}
@@ -95,7 +95,7 @@ func TestSnapshotCarriesSampledInputIdentity(t *testing.T) {
 	}
 }
 
-// flowLevel 是一份合法的 schema 2 关卡：掉落区、终点、两个出生点，流程里用到三种物理动作。
+// flowLevel 是一份合法的 schema 3 关卡：掉落区、终点、两个出生点，流程里用到三种物理动作。
 func flowLevel() Level {
 	l := ObstacleLevel()
 	l.Regions = []Region{
@@ -116,23 +116,23 @@ const flowJSON = `{"Version":1,"Name":"obstacles","Revision":1,"TimeDomain":"tic
 	`{"ID":"join","Event":"member.join","Actions":[{"Kind":"request","Name":"physics_checkpoint","Args":{"actor":{"EventField":"actor"},"spawn":{"Literal":{"Kind":"string","Text":"mid"}}}},{"Kind":"request","Name":"physics_teleport","Args":{"actor":{"EventField":"actor"},"spawn":{"Literal":{"Kind":"string","Text":"start"}}}}]},` +
 	`{"ID":"win","Event":"region.enter","Conditions":[{"Left":{"Literal":{"Kind":"string","Text":"goal"}},"Op":"eq","Right":{"EventField":"region"}}],"Actions":[{"Kind":"finish","Result":"clear"}]}]}]}`
 
-// schema 2：合法关卡（区域、出生点、流程）能发布、解码、编译；schema 1、未知字段、越界、重名、
+// schema 3：合法关卡（区域、出生点、流程）能发布、解码、编译；schema 1、未知字段、越界、重名、
 // 引用不存在的刚体、非 tick 流程、未登记的能力与写错的出生点 / 区域名都拒绝。
-func TestLevelSchemaTwoRejectsBadRegionsSpawnsAndFlow(t *testing.T) {
+func TestLevelSchemaThreeRejectsBadRegionsSpawnsAndFlow(t *testing.T) {
 	valid := flowLevel()
 	data, hash, err := valid.Content()
 	if err != nil {
-		t.Fatalf("valid schema 2 level refused: %v", err)
+		t.Fatalf("valid schema 3 level refused: %v", err)
 	}
 	decoded, err := DecodeLevel(data)
 	if err != nil {
-		t.Fatalf("published schema 2 level does not decode: %v", err)
+		t.Fatalf("published schema 3 level does not decode: %v", err)
 	}
 	if again, h, err := decoded.Content(); err != nil || h != hash || !bytes.Equal(again, data) {
-		t.Fatalf("schema 2 content is not stable: %v", err)
+		t.Fatalf("schema 3 content is not stable: %v", err)
 	}
 	if len(decoded.Regions) != 2 || decoded.Regions[1].Watch[2] != 3 || len(decoded.Spawns) != 2 || decoded.DefaultSpawn != "start" || len(decoded.Flow) == 0 {
-		t.Fatalf("schema 2 fields lost in the round trip: %+v", decoded)
+		t.Fatalf("schema 3 fields lost in the round trip: %+v", decoded)
 	}
 	if program, err := decoded.Program(level.Registry{}); err != nil || program == nil {
 		t.Fatalf("valid flow does not compile: %v", err)
@@ -176,8 +176,8 @@ func TestLevelSchemaTwoRejectsBadRegionsSpawnsAndFlow(t *testing.T) {
 
 	// 旧版本与未知字段在解码时拒绝。
 	for name, bad := range map[string][]byte{
-		"schema 1":             bytes.Replace(data, []byte(`"Version":2`), []byte(`"Version":1`), 1),
-		"schema 3":             bytes.Replace(data, []byte(`"Version":2`), []byte(`"Version":3`), 1),
+		"schema 1":             bytes.Replace(data, []byte(`"Version":3`), []byte(`"Version":1`), 1),
+		"schema 2":             bytes.Replace(data, []byte(`"Version":3`), []byte(`"Version":2`), 1),
 		"unknown region field": bytes.Replace(data, []byte(`"Regions":[{`), []byte(`"Regions":[{"Radius":1,`), 1),
 		"unknown spawn field":  bytes.Replace(data, []byte(`"Spawns":[{`), []byte(`"Spawns":[{"Slot":1,`), 1),
 		"unknown flow field":   bytes.Replace(data, []byte(`"TimeDomain":"tick"`), []byte(`"TimeDomain":"tick","Script":"x"`), 1),

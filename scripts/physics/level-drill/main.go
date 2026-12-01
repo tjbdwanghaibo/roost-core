@@ -109,7 +109,7 @@ func run(ctx context.Context, addr string, slot int) error {
 		return err
 	}
 	if len(course.Flow) == 0 || len(course.Regions) == 0 || course.DefaultSpawn == "" {
-		return errors.New("the room's level has no flow: start game with --level and an exported schema 2 level")
+		return errors.New("the room's level has no flow: start game with --level and an exported schema 3 level")
 	}
 	checkpoint, err := spawnPosition(course, "mid_a", slot)
 	if err != nil {

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **多刚体角色复制**：`Level.Rigs` / `Spec.Rigs` 声明刚体组与骨骼映射，自动接入整组 AOI/LOD、唯一控制 Root 和整组传送；服务端原生关节断裂事实随 Nest 提交，关系变化与 Chunk 姿态共用 ACK、重发及原子解码。Unity 增加骨骼绑定和关系变化回调，保持服务器权威。关节无变化时只增加 4 字节/帧；映射不逐帧发送。协议改为 RP4、Level schema 3、Native ABI 4，不兼容旧格式；升级须重建原生库/服务、重新发布关卡并更新客户端。见[物理房间](docs/framework/PHYSICS-ROOM-SERVICE.md#多刚体角色骨骼与连接事实)。
+
 - **DAO 声明的伴生、managed 与 Mirror**（2026-12-01）：父 DAO 用 `entity:"companion"` 或 `entity:"companion,remote=managed"` 引用独立 DAO，生成器生成子实体、保留稳定 Kind、登记关系并自动装配运行依赖。伴生沿用主体 UniqueID，完整 ID 由各自 Kind 区分；Mirror 直接引用权威 EntityID。普通伴生随主体事务创建，managed 伴生在 Nest I/O 阶段自动准备；主体删档将固定伴生纳入同一事务，单独删除子实体被拒。普通本地 Entity 的 `remoteview` 经文件 WAL、Mongo 原子投影与可靠 outbox 发布，复用原快照读取链路，保留原业务持久级别。定义与生命周期见 [DAO 声明的伴生、managed 与 Mirror](docs/framework/DAO-ENTITY-RELATIONS.md)。
 - **大世界回合战斗 WorldTBS**（2026-11-30）：新增 `gameplay/worldtbs`，按战线并行计算、按战区权威归并的单进程回合结算内核：一轮三个有序阶段（拦截、交锋、攻城），封盘清单、行动槽、共享护盾与一次反击、回合末跨区移交；内存账本与带单进程写锁的文件账本，部分发布后可用原清单重放；`Agenda` / `ClockWorker` 按截止时刻封盘派单。`cmd/worldtbs-replay` 重放一场固定的三回合野战与攻城并输出完整战报；可选业务模块 `worldtbs`（`roost module add worldtbs`）提供小型战役宿主和四个场景。`Config.DirectSiegeCommit` 是可选构图，默认关闭：打开后攻城出击方的提交直接等前相端点和各目标城主击，本机数据为同时在途时整批吞吐约 +26%，没有目标机验收。不接管地图、全局时钟或 Player DAO，不是跨机仲裁或生产持久层。见 [内核说明](docs/framework/WORLD-TBS.md)、[性能文档](docs/performance/WORLD-TBS.md)。
 - **生成物要求的最低 core 提到 v1.61.1**（2026-11-28）：`companionOf` 生成的注册代码与新模块用到 v1.61 新增的 `entity.RegisterCompanionKind`、`CompanionID` 等接口，v1.60.0 编译不了；v1.61.0 已撤回，最低版本直接取 v1.61.1。`framework-compat` 的 minimum 组合同步钉到 v1.61.1。

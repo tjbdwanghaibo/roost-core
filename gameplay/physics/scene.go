@@ -19,6 +19,7 @@ const SceneVersion uint32 = 1
 type Frame struct {
 	Epoch, Tick uint64
 	States      []physx.State
+	Joints      []JointRelation // 与姿态在同一次物理 step 后采样、同一次 Nest 提交。
 	StepTime    time.Duration
 }
 type Commit func(context.Context, Frame) error

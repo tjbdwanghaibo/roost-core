@@ -58,16 +58,38 @@ func TestNestRejectRollbackAndNextTick(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.Shutdown(context.Background())
-	f := Frame{Epoch: 1, Tick: 1, States: []physx.State{{ID: 1, Rotation: physx.Quat{0, 0, 0, 1}}}}
+	f := Frame{Epoch: 1, Tick: 1, States: []physx.State{{ID: 1, Rotation: physx.Quat{0, 0, 0, 1}}}, Joints: []JointRelation{{ID: 10, A: 1}}}
 	if _, err = engine.Request(context.Background(), name, id, nest.NewParams(f, true)); err == nil {
 		t.Fatal("expected rejection")
 	}
-	if target.dao.frame.Tick != 0 {
+	if target.dao.frame.Tick != 0 || len(target.dao.frame.Joints) != 0 {
 		t.Fatal("DAO did not roll back")
 	}
 	if _, err = engine.Request(context.Background(), name, id, nest.NewParams(f, false)); err != nil {
 		t.Fatal(err)
 	}
+	// 输入和读出快照都不能反向篡改已提交关系；关系必须与姿态一起回滚。
+	f.Joints[0].Broken = true
+	if target.dao.frame.Joints[0].Broken {
+		t.Fatal("frame aliases input joint slice")
+	}
+	copy := target.dao.Snapshot()
+	copy.Joints[0].Broken = true
+	if target.dao.frame.Joints[0].Broken {
+		t.Fatal("snapshot aliases committed joint slice")
+	}
+	f.Tick = 2
+	if _, err = engine.Request(context.Background(), name, id, nest.NewParams(f, true)); err == nil {
+		t.Fatal("expected joint update rejection")
+	}
+	if target.dao.frame.Tick != 1 || target.dao.frame.Joints[0].Broken {
+		t.Fatal("failed frame published joint update")
+	}
+	f.Joints[0].A = 0
+	if _, err = engine.Request(context.Background(), name, id, nest.NewParams(f, false)); err == nil {
+		t.Fatal("invalid relation committed")
+	}
+	f.Joints[0].A = 1
 	f.Tick = 3
 	if _, err = engine.Request(context.Background(), name, id, nest.NewParams(f, false)); err == nil {
 		t.Fatal("gap accepted")

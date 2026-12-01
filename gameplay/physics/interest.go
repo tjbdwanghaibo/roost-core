@@ -21,6 +21,7 @@ type SpatialFrame struct {
 	blocks    []blockEntry
 	ordered   bool // 对象 ID 严格递增（物理房间的原生输出），观察者可二分查找
 	blockSize float64
+	rigs      *RigIndex
 }
 
 type blockEntry struct {
@@ -41,6 +42,11 @@ func NewSpatialFrame(f Frame, chunkSize, blockSize float32) (*SpatialFrame, erro
 
 // NewQuantizedSpatialFrame 为物理房间构建量化网络视图；AOI 仍以原始权威坐标筛选。
 func NewQuantizedSpatialFrame(f Frame, blockSize float32) (*SpatialFrame, error) {
+	return NewQuantizedSpatialFrameWithRigs(f, blockSize, nil)
+}
+
+// NewQuantizedSpatialFrameWithRigs 共用建房时的分组索引；AOI 以任一成员进入为整组进入，全部离开才退出。
+func NewQuantizedSpatialFrameWithRigs(f Frame, blockSize float32, rigs *RigIndex) (*SpatialFrame, error) {
 	if blockSize < 1 || math.IsNaN(float64(blockSize)) || math.IsInf(float64(blockSize), 0) {
 		return nil, errors.New("physics: invalid AOI block size")
 	}
@@ -48,7 +54,11 @@ func NewQuantizedSpatialFrame(f Frame, blockSize float32) (*SpatialFrame, error)
 	if err != nil {
 		return nil, err
 	}
-	return spatialFrame(f, snapshot, blockSize)
+	s, err := spatialFrame(f, snapshot, blockSize)
+	if err == nil {
+		s.rigs = rigs
+	}
+	return s, err
 }
 func spatialFrame(f Frame, snapshot chunksync.Snapshot, blockSize float32) (*SpatialFrame, error) {
 	s := &SpatialFrame{Snapshot: snapshot, positions: make([][3]float64, len(f.States)), blocks: make([]blockEntry, len(f.States)), ordered: true, blockSize: float64(blockSize)}
@@ -146,6 +156,23 @@ func (s *SpatialFrame) VisibleInto(objects []chunksync.Object, selected map[uint
 					out.Objects = append(out.Objects, object)
 					selected[object.ID] = true
 				}
+			}
+		}
+	}
+	// 只扩展本次半径筛选命中的组，不能把 previous 当成可见事实，否则离开的角色永远不会移除。
+	// 用初始长度限制扫描；每个新成员只追加一次，原始刚体顺序与无分组场景保持一致。
+	if s.rigs != nil {
+		for _, object := range out.Objects {
+			for _, member := range s.rigs.members[s.rigs.roots[object.ID]] {
+				if selected[member] {
+					continue
+				}
+				i, exists := s.observer(member)
+				if !exists {
+					return chunksync.Snapshot{}, nil, errors.New("physics: incomplete rig in spatial frame")
+				}
+				selected[member] = true
+				out.Objects = append(out.Objects, s.Snapshot.Objects[i])
 			}
 		}
 	}

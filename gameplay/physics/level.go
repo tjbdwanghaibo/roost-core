@@ -15,8 +15,7 @@ import (
 // Level 是不执行用户脚本的 UGC 关卡白名单。发布层负责作者权限和审核；
 // 房间固定内容摘要，编辑后的关卡必须开新房，不能静默替换进行中的碰撞世界。
 //
-// 只认 LevelVersion（schema 2）：相对 schema 1 多了区域、出生点与流程定义，旧版本的关卡要补上版本号与新字段后
-// 重新发布，不做自动转换。
+// 只认 LevelVersion（schema 3）：角色的刚体分组与骨骼映射也属于固定发布内容；旧关卡重新发布，不做格式转换。
 type Level struct {
 	Version  int
 	Name     string
@@ -25,6 +24,7 @@ type Level struct {
 	Players  []uint64 // 槽号从 1 开始，服务器认证后选槽，不能由输入指定 body。
 	Motions  []MotionTrack
 	Joints   []physx.Joint
+	Rigs     []Rig
 	// Regions / Spawns / DefaultSpawn / Flow 供关卡流程使用：区域产生进入 / 离开事实，出生点是传送与重生的
 	// 唯一目的地（流程不能写坐标），Flow 是 gameplay/level.Definition 的 JSON。都可以为空。
 	Regions      []Region
@@ -34,9 +34,12 @@ type Level struct {
 }
 
 // LevelVersion 是当前唯一接受的关卡 schema 版本。
-const LevelVersion = 2
+const LevelVersion = 3
 
 const MaxLevelBytes = 256 << 10
+
+// MaxLevelJoints 留出 20 个八刚体角色所需的 140 条骨骼连接；瞬态抓取另受房间总预算限制。
+const MaxLevelJoints = 256
 
 // 关卡流程相关的上限。Flow 在 Level 里还受 MaxLevelBytes 的整体上限约束。
 const (
@@ -91,7 +94,7 @@ func DecodeLevel(data []byte) (Level, error) {
 	return l, nil
 }
 func (l Level) Validate() error {
-	if l.Version != LevelVersion || l.Revision == 0 || len(l.Name) == 0 || len(l.Name) > 128 || len(l.Bodies) == 0 || len(l.Bodies) > 256 || len(l.Players) == 0 || len(l.Players) > 20 || len(l.Joints) > 128 {
+	if l.Version != LevelVersion || l.Revision == 0 || len(l.Name) == 0 || len(l.Name) > 128 || len(l.Bodies) == 0 || len(l.Bodies) > 256 || len(l.Players) == 0 || len(l.Players) > 20 || len(l.Joints) > MaxLevelJoints {
 		return errors.New("physics: level header or capacity")
 	}
 	bodies := make(map[uint64]physx.Body, len(l.Bodies))
@@ -116,13 +119,18 @@ func (l Level) Validate() error {
 		}
 		bodies[b.ID] = b
 	}
+	rigs, err := NewRigIndex(l.Bodies, l.Rigs)
+	if err != nil {
+		return err
+	}
 	seen := make(map[uint64]bool)
 	for _, id := range l.Players {
 		b, ok := bodies[id]
-		if !ok || seen[id] || b.MotionType() != physx.Dynamic || b.Shape == physx.Box {
+		root := rigs.Root(id)
+		if !ok || id != root || seen[root] || b.MotionType() != physx.Dynamic || b.Shape == physx.Box {
 			return errors.New("physics: invalid player body")
 		}
-		seen[id] = true
+		seen[root] = true
 	}
 	if err := ValidateMechanisms(l.Bodies, l.Motions, l.Joints); err != nil {
 		return err
@@ -216,7 +224,7 @@ func unitOrZero(q physx.Quat) bool {
 
 // ValidateMechanisms 供直接 Spec 与文件加载共用；关节 ID 高位留给瞬态抓取。
 func ValidateMechanisms(bodies []physx.Body, motions []MotionTrack, joints []physx.Joint) error {
-	if len(motions) > 128 || len(joints) > 128 {
+	if len(motions) > 128 || len(joints) > MaxLevelJoints {
 		return errors.New("physics: mechanism limit")
 	}
 	ids := make(map[uint64]physx.Body, len(bodies))

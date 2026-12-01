@@ -44,7 +44,7 @@ type RoomContent struct {
 // PlayerIngressConfig 的消息号属于客户端协议，由业务分配（不能为 0，也不能相同）。
 // 输入载荷是 Protobuf RoomInput：uint64 sequence=1; float acceleration_x=2; float acceleration_z=3; bool jump=4;
 // uint64 grab_target=5（0 松手，可否抓取由房间服务校验）。输入应答是 RoomInputAck：uint64 input_generation=1
-// （成员代际；实际采样序列随已提交帧的 RP3 私有头下发，不能用应答裁剪客户端预测历史）。
+// （成员代际；实际采样序列随已提交帧的 RP4 私有头下发，不能用应答裁剪客户端预测历史）。
 // ContentMessageID 与 Content 可选、同时设置：空载荷请求返回 RoomLevel：bytes content=1; string sha256=2;
 // uint64 controlled_body=3。
 // LevelMessageID 可选：非 0 时把流程的公开状态（Protobuf RoomLevelView，见 domain.LevelView）用这个消息号推给

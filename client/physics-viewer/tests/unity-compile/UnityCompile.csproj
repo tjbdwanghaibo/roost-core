@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <Target Name="RequireUnityAssemblies" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(UnityManagedDirectory)/UnityEngine/UnityEngine.CoreModule.dll')"
+           Text="Set UnityManagedDirectory to Unity.app/Contents/Resources/Scripting/Managed (or the equivalent Editor managed directory on your platform)." />
+  </Target>
+  <ItemGroup>
+    <Compile Include="../../*.cs" />
+    <Reference Include="$(UnityManagedDirectory)/UnityEngine/*.dll" />
+    <ProjectReference Include="../../../dotnet/Roost.Client/Roost.Client.csproj" />
+  </ItemGroup>
+</Project>

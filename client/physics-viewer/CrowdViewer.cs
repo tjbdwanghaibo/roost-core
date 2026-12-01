@@ -266,13 +266,15 @@ namespace Roost.PhysicsViewer
                     foreach (var pair in replica.Bodies) previous[pair.Key] = pair.Value;
                     ulong old = replica.Tick;
                     bool full = replica.Apply(data);
+                    PublishJointChanges();
+                    RefreshRigSamples();
                     if(full) playback.Clear();
                     foreach(var id in new List<ulong>(playback.Keys)) if(!replica.Bodies.ContainsKey(id)) playback.Remove(id);
                     foreach(var pair in replica.Bodies) {
                         if(pair.Value.Trajectory&&!motionDescriptions.ContainsKey(pair.Key)) throw new InvalidDataException("Trajectory requires fixed level metadata");
                         if(!playback.TryGetValue(pair.Key,out var display)) { display=new SparsePosePlayback();playback[pair.Key]=display; }
                         // 传送标记只对随这一帧到达的状态有效；带标记的对象直接放到新位置，不从旧位置插值过去。
-                        display.Sample(Pose(pair.Value),pair.Value.SampleTick,Time.unscaledTime,pair.Value.Teleported&&pair.Value.SampleTick==replica.Tick);
+                        display.Sample(Pose(pair.Value),RigSampleTick(pair.Value),Time.unscaledTime,pair.Value.Teleported&&pair.Value.SampleTick==replica.Tick);
                     }
                     if (!ControlRoom && replica.Bodies.Count != 71) throw new InvalidDataException("Expected 71 bodies");
                     foreach (var id in replica.Bodies.Keys)
@@ -288,12 +290,12 @@ namespace Roost.PhysicsViewer
                     }
                 }
                 if (ControlRoom)
-                    foreach (var pair in bodies) pair.Value.gameObject.SetActive(staticBodies.Contains(pair.Key)||replica.Bodies.ContainsKey(pair.Key));
+                    foreach (var pair in bodies) pair.Value.gameObject.SetActive(staticBodies.Contains(pair.Key)||(replica.Bodies.ContainsKey(pair.Key)&&!hiddenRigBodies.Contains(pair.Key)));
                 float alpha = Interpolate ? Mathf.Clamp01((Time.unscaledTime - receivedAt) / interval) : 1;
                 foreach (var pair in replica.Bodies)
                 {
                     var target = bodies[pair.Key];
-                    target.gameObject.SetActive(true);
+                    target.gameObject.SetActive(!hiddenRigBodies.Contains(pair.Key));
                     var state = pair.Value;
                     if(ControlRoom) {
                         DisplayPose pose;
@@ -317,7 +319,7 @@ namespace Roost.PhysicsViewer
                     }
                 }
                 // 先更新所有可见碰撞体，再预测自己，避免依赖字典对象遍历次序。
-                if(ControlRoom&&UseGate&&PredictLocalInput&&predictionReady&&bodies.TryGetValue(controlledBody,out var own)) {
+                if(ControlRoom&&UseGate&&PredictLocalInput&&!controlledCapsuleFreeRotation&&!IsMultiBodyRig(controlledBody)&&predictionReady&&bodies.TryGetValue(controlledBody,out var own)) {
                     UnityEngine.Physics.SyncTransforms();
                     var predicted=prediction.Predict(clock.Elapsed.TotalSeconds,PredictStep);
                     PredictionOffsetMeters=Vector3.Distance(own.position,U(predicted.Position));
@@ -325,6 +327,7 @@ namespace Roost.PhysicsViewer
                     roomCamera.transform.position=own.position+new Vector3(0,12,-16);
                     roomCamera.transform.LookAt(own.position+Vector3.up);
                 }
+                UpdateRigPresentation();
             }
             catch (Exception e) { failure = e.Message; stopping = true; socket?.Close(); }
         }

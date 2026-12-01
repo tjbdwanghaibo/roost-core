@@ -282,7 +282,7 @@ SID、消息号和 Gate 地址都是 `main.go` 里的常量，game 启动时会�
 | 转杆、升降台、往复平台 | `physx.Body.Motion=Kinematic`，`Spec.Motions` 填 `physics.MotionTrack`；服务器每 20ms tick 求一次姿态，用 `setKinematicTarget` 交给碰撞求解器处理接触 | 客户端不能指定目标位置；被网络 AOI 隐藏的对象仍留在物理世界里 |
 | 摆锤、转轴马达 | 动态 Box 加 `Spec.Joints` 中的 `physx.Hinge`；锚点局部 X 轴是旋转轴，B=0 表示世界锚点，`MotorSpeed` 单位 rad/s，`MotorForce` 是驱动力上限 | 关节来自可信的建房配置，玩家不能远程创建 |
 | 按住抓取、松手 | `Input.GrabTarget`，填 0 表示松手；每个控制者最多一条 Distance 弹簧。中心距离 ≤2.5m 才能抓，绳长 1.2m，刚度 100，阻尼 10，断裂力 300 | 服务器按上一已提交帧检查，排除自身、静态和运动学目标；输入过期、距离越界、Leave、成员过期时释放 |
-| 玩家自建关卡 | `physics.Level` → `DecodeLevel` / `Validate` → `Level.Program(业务能力表)` → `Content` → SHA-256 → `Spec{Bodies,Motions,Joints,Players,Regions,Spawns,DefaultSpawn,Flow}` | 关卡只允许已知字段和基础几何，不执行用户代码；流程是声明式规则，只能用登记过的事件和动作；房间创建后配置固定 |
+| 玩家自建关卡 | `physics.Level` → `DecodeLevel` / `Validate` → `Level.Program(业务能力表)` → `Content` → SHA-256 → `Spec{Bodies,Motions,Joints,Rigs,Players,Regions,Spawns,DefaultSpawn,Flow}` | 关卡只允许已知字段和基础几何，不执行用户代码；流程是声明式规则，只能用登记过的事件和动作；房间创建后配置固定 |
 | Unity 本地预测与纠偏 | `InputPrediction.Record` 保存输入；`Reconcile` 用已提交快照中实际采样到的序号重置基线，再重放未确认的输入；Unity 适配器做胶囊扫掠和地面检测 | RPC 接收响应只返回成员的 `InputGeneration`；只有快照里同一代际的 `InputSequence` 才确认模拟；服务器不接收预测后的坐标 |
 
 ### 刚体运动类型与机关上限
@@ -293,11 +293,11 @@ SID、消息号和 Gate 地址都是 `main.go` 里的常量，game 启动时会�
 
 通用 World 提供 `AddJoint` / `RemoveJoint`，和 Step 共用同一把锁。Room 只在物理执行器上调用它们。
 
-一个房间最多配置 128 条运动轨迹和 128 个关节。抓取关节的 ID 占用高位保留区，所以房间刚体和配置关节的 ID 必须小于 2^63。
+一个房间最多配置 128 条运动轨迹和 256 个关节（`MaxLevelJoints`）。抓取关节的 ID 占用高位保留区，所以房间刚体和配置关节的 ID 必须小于 2^63。
 
 ### 关卡文件
 
-关卡格式是 Level schema 2，只接受 `Version` 为 2 的文件。schema 1 的文件把 `Version` 改成 2 后重新发布。
+关卡格式是 Level schema 3，只接受 `Version` 为 3 的文件。`Rigs` 保存固定的多刚体分组与骨骼映射；旧关卡应按当前定义重新验证、发布，不做自动格式兼容。
 
 区域、出生点和流程都是可选的，见[关卡流程](#关卡流程区域检查点与重生)。控制槽到 Body 的映射由认证后的 Game 按 `Players` 决定。Unity 端对对象数量没有固定要求。
 
@@ -333,11 +333,11 @@ SID、消息号和 Gate 地址都是 `main.go` 里的常量，game 启动时会�
 
 ### 帧协议与升级
 
-Room 帧由 RP3 私有帧头和 RC2 字段增量组成。完整的量化对象是 34 字节，输入确认只发给当前接收的成员。客户端只认 RP3。
+Room 帧由 RP4 私有帧头、可为空的关节关系增量段和 RC2 姿态字段增量组成。完整的量化对象仍是 34 字节，输入确认只发给当前接收的成员。客户端只认 RP4，关系与姿态必须整帧验证、原子应用。
 
 `scripts/physics/comparison-host` 里的原生与 Unity 数值对照仍用 RC1 和 70 字节的无损对象，不要拿它测 Room 带宽。
 
-当前 Native ABI 是 3，Go 侧只认 ABI 3。ABI 3 比 ABI 2 多了 `rp_set_pose`，结构体布局没变。
+当前 Native ABI 是 4，Go 侧只认 ABI 4。`rp_joint_read` 在 Step 完成后读取约束真实断裂状态，`rp_add_pose` 增加胶囊自由旋转参数；保留已有 `rp_set_pose` 能力。
 
 Native ABI、Level schema 和 RP 帧版本任何一个变了，都要按下面的顺序升级：
 
@@ -345,9 +345,56 @@ Native ABI、Level schema 和 RP 帧版本任何一个变了，都要按下面�
 2. 用 `scripts/physics/build-native.sh` 重建原生库。
 3. 重建 Go 程序。
 4. 重新发布关卡。
-5. Unity 工程用 `scripts/physics/create-viewer.sh` 同步全部 viewer 源码。
+5. 新 Unity 工程用 `scripts/physics/create-viewer.sh` 创建；已有工程同步 `client/physics-viewer/*.cs` 全部源码。该创建脚本会拒绝覆盖已有工程。
 
 新旧版本不能混跑。旧客户端连上新服务，会在第一帧报帧格式错误。原生库的 ABI 和 Go 程序对不上时，创建物理世界会报 `physx: native ABI mismatch; rebuild native library`。房间没有持久数据，升级不需要迁移。
+
+### 多刚体角色、骨骼与连接事实
+
+`Level.Rigs` / `Spec.Rigs` 使用同一 `physics.Rig` 定义。刚体、固定关节、骨骼路径随关卡内容及 SHA-256 握手发布，房间内不热改映射。业务填写声明后，Service 自动建立共享分组索引，接入 AOI、复制策略、单角色控制权和传送逻辑。
+
+```go
+Rigs: []physics.Rig{{Root: 1, Bones: []physics.BoneBinding{
+    {BodyID: 1, Bone: "hips"},
+    {BodyID: 7, Bone: "hips/spine/head",
+        PositionOffset: physx.Vec3{0, .1, 0}},
+}}},
+Players: []uint64{1}, // Rig 只能用 Root 作为控制槽
+```
+
+每组最多 32 个动态刚体，Root 必须有骨骼映射，一个刚体只能属于一组。骨骼路径是模型根下的相对路径（最多 128 UTF-8 字节）；位置/旋转偏移把物理刚体世界姿态转换成骨骼世界姿态，零四元数偏移表示单位旋转。所有刚体仍计入房间 `MaxBodies`，分组不绕过容量限制。胶囊默认保持直立；肢体胶囊显式设 `Body.CapsuleFreeRotation=true` 才允许旋转，仅用于动态 Capsule。
+
+- **整组可见**：任意成员进入 AOI 后加入整个角色，所有成员离开滞回范围后才移除。角色跨度越大，AOI 扩展成本越大；这保证肢体完整，但不会自动减少刚体数。
+- **统一采样**：组内选最重要的 LOD，自己及抓取关联角色保持近档。跨 Chunk、新成员、升档、传送会整组刷新；字段增量仍省略没有变化的成员。Unity 用组内最新的采样 Tick 更新各成员插值时钟，不把省略的成员当成过期肢体。
+- **权威关节**：PhysX Step 后采样连接/断裂状态，随 `Frame.Joints` 经 Nest `StateDAO` 一起提交。提交失败停止房间，不发布半帧。建连、断裂、移除只在状态变化时复制，已断抓取不会因为持续按住输入而每拍重建；需新的抓取意图。
+- **一致确认**：每个成员的姿态、关节和输入确认共用 pending 帧。丢 ACK 时重发相同字节，ACK 后才推进两个基线。重入视野/重连发送所需全量关系。关系表示当前状态，不保证交付两次采样之间发生又消失的每次事件；逐次结算业务不能依赖表现层回调。
+- **整组传送**：重生/传送按 Root 计算位姿变换，统一移动成员、清速度和标记不连续，保留内部连接；存在世界/组外配置约束时明确拒绝（即使该配置关节已经断裂），避免传送后把角色拉回；抓取连接在同一 BeforeStep 中释放。原生操作失败停止房间，不能发布半组。关节断裂不会自动拆开 Rig 可见性分组。
+
+Unity 的 `RigBinding` 接入实际模型：在 `CrowdViewer.LevelReady` 后创建 prefab、调用 `BindRig(root, modelRoot)`。路径解析只做一次，插值后按父先子后写世界姿态；Animator 不得同时覆盖这些骨骼。`JointChanged` 在主线程报告 Created / Updated / Broken / Removed，可用于表现和音效。多刚体角色使用服务器权威插值，不启用原来的单胶囊局部预测；本轮不提供主动布娃娃肌肉控制或整场物理回滚。绑定 API 与例子见 [viewer](../../client/physics-viewer/README.md)。
+
+### 多刚体复制验收（2026-12-01）
+
+`TestTwentyRigAOIBandwidth20Hz` 使用同一组确定性轨迹比较两条合法 RP4/RC2 编码链：对照对每个变化刚体发完整 34 字节，当前路径只发变化字段。两边使用相同 AOI、LOD、关系增量和 ACK，逐帧解码后校验姿态/关系相等；不把“每帧全场全量”当对照。
+
+参数：20 个 Rig × 8 个动态刚体，140 个关节，20 个观察者；50Hz 物理 Tick 对应 20Hz 采样（2、5、7、10…500），模拟 10 秒 / 4000 个接收帧。AOI 12m + 2m 滞回、默认 LOD，平均可见 52 个、最大 72 个刚体；关卡同时通过 `Content` / `DecodeLevel` 的正式发布校验。
+
+| 场景 | 变化刚体完整状态 | 字段增量 | 减少 |
+| --- | ---: | ---: | ---: |
+| 持续平移，总载荷 | 4,893,796 B | 2,300,036 B | 53.0% |
+| 持续平移，平均每客户端 | 24.469 KB/s | 11.500 KB/s | 53.0% |
+| 睡眠，含初次全量，每客户端 | 1.665 KB/s | 1.665 KB/s | 0% |
+
+KB 按 1000 字节。关系共 45,796 字节，只在 20 个首帧和 4 个断裂收件帧出现；其余帧不重发。稳态无变化包是 60 字节（24 字节 RP4 + 36 字节 RC2），20Hz 时 1.2 KB/s/客户端；本轮没有删除这类包，因为输入确认等仍会随帧推进。骨骼路径和偏移只随关卡发布。
+
+这组数是纯 Go 协议载荷测量，不含 TCP/NATS/PB 封装、重传、原生 PhysX CPU 或真实网络长尾，也不是战斗/旋转/碰撞下的带宽保证。实际旋转、速度和频繁 AOI 进出会增加字段。扩大组可见性也会增加对象数，不能只看压缩百分比。
+
+复跑入口：
+
+```sh
+go test ./gameplay/physics -run 'TestTwentyRigAOIBandwidth20Hz|TestRigFieldDeltaBandwidth' -v -count=1
+```
+
+本轮 macOS 已执行：原生 ABI4 重建及真实断裂/自由胶囊测试；Physics/Room/Nest/Chunk 相关 race；本机隔离 NATS 的真实 Gate TCP / Rooms RPC / EntityHost 链路两轮 race（UGC 案例包含两刚体 Rig、骨骼内容及 Hinge 关系）；C# 全部定向测试及 Go/C# 五帧共享金样；Unity 6000.3.12f1 实际程序集编译完整 viewer（0 错误，29 个 JsonUtility 字段反射赋值警告）。测试还覆盖待确认重发、非法帧原子拒绝、整组传送与拒绝外部约束、单 Root 控制、睡眠及容量边界。Linux 实跑、Unity Play Mode / 真机视觉与大规模多刚体原生压测未执行。
 
 ### 本地预测
 
@@ -386,19 +433,22 @@ Room 帧带私有头，不要直接交给通用的 RC1 解码器。
 
 ### 帧头
 
-私有头 20 字节：
+私有头 24 字节：
 
 | 偏移 | 字节 | 内容 |
 | ---: | ---: | --- |
 | 0 | 2 | `RP` |
-| 2 | 1 | 版本，当前为 3 |
+| 2 | 1 | 版本，当前为 4 |
 | 3 | 1 | InputActive |
 | 4 | 8 | Sequence，little-endian |
 | 12 | 8 | Generation，little-endian |
+| 20 | 4 | 关节关系段长度，uint32 little-endian；无变化为 0 |
 
 确认来自成功提交的物理帧，只包含接收成员自己的序号。同一个 pending 帧重发时，确认也一起冻结。Generation 每帧只带一次，不放进每个广播对象。
 
-私有头后面是 RC2。原有的 36 字节 Chunk 头以及对象 ID 和长度保持不变。
+私有头后先放关系段，再放 RC2。原有的 36 字节 Chunk 头以及对象 ID 和长度保持不变。关系段非空时先写 removed / upsert 数量（各 uint16），再写删除 ID（各 uint64）与更新记录（各 50 字节）：ID / A / B 各 uint64、Kind / Flags 各 1 字节、两端锚点共六个 int32 厘米。Flags bit0 是 Broken，其余位拒绝；B=0 表示世界锚点。每类变化以及最终关系表至多 1024 项，重复 ID、非法长度和非法端点拒绝。
+
+RC2 的 full 标志同时重建关系基线，full 不带删除。未变化关系不重复发；仅有空关系段长度的额外成本为 4 字节/帧。关系表只要求至少一端可见，不沿关系递归扩张 AOI；对端暂不可见时客户端保留关系事实，待两端姿态齐全才显示。
 
 ### 对象字段
 
@@ -797,7 +847,7 @@ RSS 在稳定窗口每分钟涨 0.035MB，而 footprint 持平，RSS − footpri
 
 ### 在关卡里声明区域、出生点和流程
 
-`physics.Level`（schema 2）有四个可选字段，房间的 `Spec` 有同名字段：
+`physics.Level`（schema 3）有四个可选字段，房间的 `Spec` 有同名字段：
 
 | 字段 | 内容 | 限制 |
 | --- | --- | --- |
