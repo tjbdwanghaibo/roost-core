@@ -1,13 +1,20 @@
 # Skill Visual 与数据同步生产指南
 
-阅读准备：先了解 [Skill 的职责与例子](../framework/guide/08-skill.md)；不熟悉DAO、事务、Host等概念时，从 [入门手册](../GETTING-STARTED.md) 开始。本篇保留具体接口与示例，适合在接入或定位问题时查阅。
+这篇讲怎么把 Skill 的视觉表现和技能状态，从服务端 Runtime 可靠地送到客户端。它覆盖 `gameplay/skill`、`skillsync` 和 `framework/sync/syncstream` 三部分：各自管什么、按什么顺序接入、断线和重启后怎么恢复、要盯哪些指标、上线前要跑哪些检查。
 
-> 当前入口：[Skill 设计与使用](../framework/guide/08-skill.md)。单模块发布，Runtime checkpoint 只接受当前版本（`RuntimeCheckpointVersion`）。§11、§12 是当前生产闭环与基线；新字段隐私由业务 projector 明确实现，CloseObserver 不撤回在飞 Publish，AssemblyTTL 由新分片到达触发清扫。
+接入 Skill 同步或者排查同步问题时读这篇。Skill 本身是什么、能做什么，先看 [Skill 设计与使用](../framework/guide/08-skill.md)。DAO、事务、Host 这些名词不熟的话，从 [入门手册](../GETTING-STARTED.md) 开始。
 
-本文描述单仓 `roost-core` 中 skill/skillsync 与 syncstream 的正式边界、接入顺序、
-恢复语义、运行指标和发布门槛。它既是学习入口，也是生产接入检查表。
+## 接入一览
 
-## 1. 最终能力边界
+服务端和客户端各做这几件事：
+
+1. 编译技能，客户端用可信目录加载视觉资源。见 [定义和加载 Visual](#定义和加载-visual)。
+2. 服务端建好 History（绑定 journal）、Outbox、Publisher 和 Coordinator。见 [生产构造示例](#生产构造示例)。
+3. 每个逻辑 tick 提交 Runtime 后调用 `Flush`。见 [接入服务端 Coordinator](#接入服务端-coordinator)。
+4. 客户端用 `skillsync.Applier` 应用包、回 ACK、遇到断档发 ResyncRequest。见 [接入客户端 Applier](#接入客户端-applier)。
+5. 接上健康检查和告警，跑一遍故障注入。见 [监控与告警](#监控与告警) 和 [测试与上线检查](#测试与上线检查)。
+
+## 整体结构
 
 ```text
 Skill JSON
@@ -19,47 +26,54 @@ immutable Program ── InspectPresentationPlan ── VisualAssetResolver ─�
 Runtime ── StateSnapshot / StateDeltas / PresentationSnapshot / PollPresentation
    │
    ▼
-skillsync.Coordinator ── roost-core/syncstream.History ── roost-core/syncstream
-   │                                                        │
-   └──────── observer visibility policy                     └── NATS / JetStream
-                                                            │
-client skillsync.Applier ◀───────────────────────────────────┘
+skillsync.Coordinator ── syncstream.History ── syncstream
+   │                                             │
+   └──────── observer visibility policy          └── NATS / JetStream
+                                                 │
+client skillsync.Applier ◀────────────────────────┘
 ```
 
-三层各自只负责一件事（同一个 roost-core 模块，随同一 tag 发布）：
+三层各管一件事。它们都在 roost-core 这一个模块里，随同一个 tag 发布。
 
-| 层（包） | 正式职责 | 明确不负责 |
+| 层（包） | 负责 | 不负责 |
 | --- | --- | --- |
 | 通用同步流（`framework/sync/...`） | 通用有序流、ACK、有限历史、全量恢复、持久化表示、指标 | Skill payload、NATS、可见性规则 |
 | Skill（`gameplay/skill`、`skillsync`、`skillcompose`） | DSL/Runtime、视觉契约、状态快照、强类型记录、服务端协调器、客户端应用器 | 引擎资源路径、具体消息中间件 |
 | 传输适配（`framework/sync/syncstream`，总线由 `wiring/syncbus` 装配） | Packet 与 SyncMsg 的严格适配、observer 防串流、负载上限、有界发布队列 | 解释 Skill 状态或视觉语义 |
 
-具体游戏负责实现生产 `Host`、observer 可见性策略、视觉资产目录解析器、History
-持久化后端，以及客户端 consumer。`MemoryHost` 仅是确定性参考实现。
+具体游戏要自己实现这些：
 
-## 2. Visual 完整链路
+- 生产用的 `Host`。`MemoryHost` 只是确定性的参考实现。
+- observer 可见性策略。
+- 视觉资产目录解析器。
+- History 持久化后端。
+- 客户端 consumer。
 
-### 2.1 定义与编译
+## 定义和加载 Visual
+
+### 在技能里挂 Visual
 
 Visual 可以挂在三个位置：
 
-- `presentation.cast`：施法表现；
-- `effect.visual`：Host 成功提交后的效果表现；
-- `spawn.visual`：spawn start/update/signal/stop 生命周期表现。
+| 位置 | 用途 |
+| --- | --- |
+| `presentation.cast` | 施法表现 |
+| `effect.visual` | Host 成功提交后的效果表现 |
+| `spawn.visual` | spawn 的 start/update/signal/stop 生命周期表现 |
 
-定义中只允许 `category`、`theme`、`elements`，不允许 prefab、bundle、URL 或本地路径。
-编译器用 `CompileEnvironment.Visual` 验证：
+定义里只能写 `category`、`theme`、`elements`。prefab、bundle、URL 和本地路径都不允许写。
 
-1. category/theme 必须存在；
-2. 挂载种类必须在 `AllowedEffects` 中；
-3. element 数量、内容、重复项和字节数必须符合目录；
-4. 引用总数和去重后的 manifest 数量都必须在预算内；
-5. 相同视觉三元组会被 intern，但每个 mount 仍计入引用预算。
+编译器用 `CompileEnvironment.Visual` 检查：
 
-`InspectPresentationPlan` 输出不可变 Program 的脱离副本：Manifest 带
-`CatalogRevision`、`CatalogDigest`、自身 Digest；mount 分为 Cast、Effects、Spawns。
+1. category 和 theme 必须存在。
+2. 挂载种类必须在 `AllowedEffects` 里。
+3. element 的数量、内容、重复项和字节数必须符合目录。
+4. 引用总数和去重后的 manifest 数量都要在预算内。
+5. 相同的视觉三元组会被 intern，但每个 mount 仍各自计入引用预算。
 
-### 2.2 客户端资源解析
+`InspectPresentationPlan` 返回不可变 Program 的一份脱离副本。Manifest 带 `CatalogRevision`、`CatalogDigest` 和它自己的 Digest。mount 分成 Cast、Effects、Spawns 三组。
+
+### 在客户端解析资源
 
 客户端实现 `skill.VisualAssetResolver`：
 
@@ -70,47 +84,64 @@ type VisualAssetResolver interface {
 }
 ```
 
-调用 `ResolvePresentationPlan` 时会先验证目录 revision 和 digest，再要求每个 manifest
-entry 都解析到非空 asset key，最后验证所有 mount 的 visual index。任一失败都会整体
-失败，不会返回半套资源。部署时必须把目录文件和客户端资源包作为同一个发布单元。
+`ResolvePresentationPlan` 按这个顺序检查：
 
-### 2.3 Runtime 事件时机
+1. 目录的 revision 和 digest。
+2. 每个 manifest entry 都解析到非空的 asset key。
+3. 所有 mount 的 visual index。
 
-- Cast visual：cast commit 后产生；
-- Effect visual：Host command 成功并返回 receipt 后产生，预期失败不产生；
-- Spawn start：权威 spawn 创建完成后产生；
-- Spawn update/signal：每次 Host step 返回后按规范化 signal 顺序产生；
-- Spawn stop：Host stop receipt 成功后产生。
+任何一步失败，整个调用就失败，不会返回半套资源。所以部署时，目录文件和客户端资源包要作为同一个发布单元。
 
-每个事件包含 Runtime 内部 Sequence、Tick、WorldRevision、Program digest、Cast/Spawn
-标识以及真实 Source/Target/Position/Direction/Path anchor。`PollPresentation` 显式返回
-`CursorExpired` 和 `More`；过期后必须用 presentation reset/state snapshot 恢复，不能
-假定漏掉的动画仍可重放。
+### 生产环境的加载方式
 
-## 3. 权威状态同步
+生产加载用 `TrustedVisualCatalogs` 加 `VisualPlanCache`：
 
-`Runtime.StateSnapshot()` 是 skill-owned 全量状态，包括：
+- `TrustedVisualCatalogs` 是“revision → 期望 digest”的可信表。目录的 revision 或 digest 不在表里时，在加载任何资源之前就拒绝。
+- `VisualPlanCache` 负责并行 preload、fallback、引用计数、unload、空闲淘汰和 catalog 失效。
+- `VisualPlanCache` 在 plan 缓存下面维护一个全局 asset registry。相同的 asset key 跨 plan 共享 preload 和引用计数。同一个 key 的 descriptor 冲突会直接失败。
+- catalog 失效是整批先 preflight，全部通过再提交。
 
-- casts 与 cast-window 状态；
-- cooldown 和 ammo/recharge；
-- abilities、disable overlays；
-- spawns、motion、numeric tracks；
-- active cast policies；
-- Host 可选提供的 persistent/shared state；
-- 最新 state-event 和 presentation sequence。
+重连时用 `PresentationSnapshot` 恢复还在持续的 cast 和 spawn 表现。瞬时的 effect 不会被伪造重放。
 
-复制协议使用 `Runtime.StateDeltas(after, limit)` 返回的封闭 `StateMutation` union。
-cast、cooldown、resource、ability、spawn、policy、persistent state 均有明确的
-upsert/remove 变体；`ApplyStateMutation` 折叠后的规范 JSON 必须与新快照完全一致。
-`CursorExpired=true` 时必须发送 full snapshot。原始 `StateEvents` 只用于诊断。
+### Visual 事件什么时候产生
 
-这份快照不替代通用世界同步。角色坐标、血量等完整世界模型仍应由游戏自己的实体
-同步 topic 负责；Skill topic 只同步技能执行和拥有的状态。
+| 事件 | 产生时机 |
+| --- | --- |
+| Cast visual | cast commit 之后 |
+| Effect visual | Host command 成功并返回 receipt 之后。预期内的失败不产生 |
+| Spawn start | 权威 spawn 创建完成之后 |
+| Spawn update/signal | 每次 Host step 返回后，按规范化的 signal 顺序产生 |
+| Spawn stop | Host stop receipt 成功之后 |
 
-## 4. 服务端 Coordinator 接入
+每个事件带有：Runtime 内部的 Sequence、Tick、WorldRevision、Program digest、Cast 或 Spawn 标识，以及真实的 Source/Target/Position/Direction/Path anchor。
 
-构造时必须显式传入 Runtime、History、Publisher、Projector 和 VisibilityPolicy。
-nil visibility 会被拒绝；确实允许全量可见时也必须写出 `AllowAllVisibility{}`。
+`PollPresentation` 会明确返回 `CursorExpired` 和 `More`。游标过期后，要用 presentation reset 或 state snapshot 恢复。漏掉的动画不能指望重放。
+
+## 同步权威状态
+
+`Runtime.StateSnapshot()` 是 Skill 自己拥有的全量状态，包括：
+
+- casts 和 cast-window 状态
+- cooldown、ammo/recharge
+- abilities、disable overlays
+- spawns、motion、numeric tracks
+- 生效中的 cast policies
+- Host 可选提供的 persistent/shared state
+- 最新的 state-event 和 presentation sequence
+
+增量复制用 `Runtime.StateDeltas(after, limit)`。它返回封闭的 `StateMutation` union：cast、cooldown、resource、ability、spawn、policy、persistent state 都有明确的 upsert 和 remove 变体。用 `ApplyStateMutation` 把增量折叠到旧快照上，得到的规范 JSON 必须和新快照完全一致。
+
+`CursorExpired=true` 时必须发 full snapshot。原始的 `StateEvents` 只用来诊断。
+
+Runtime 的写 API 返回之前，就已经提交了规范的 mutation，flush 路径只负责消费，不做全量 diff。外部 Host 扩展状态变了以后，要调用 `CaptureExternalState`。
+
+这份快照不代替通用的世界同步。角色坐标、血量这类完整的世界模型，仍由游戏自己的实体同步 topic 负责。Skill topic 只同步技能执行和技能拥有的状态。
+
+## 接入服务端 Coordinator
+
+### 构造
+
+构造时必须显式传入 Runtime、History、Publisher、Projector 和 VisibilityPolicy。Visibility 传 nil 会被拒绝。确实要全部可见，也要写明 `AllowAllVisibility{}`。
 
 ```go
 projector, _ := skillsync.NewProjector(1)
@@ -124,186 +155,195 @@ coordinator, err := skillsync.NewCoordinator(skillsync.CoordinatorOptions{
 })
 ```
 
-推荐调用顺序：
+带 Outbox 的完整写法见 [生产构造示例](#生产构造示例)。Coordinator 构造时会对 History 和 outbox 做一次崩溃后对账。
 
-1. 编译并调用 `RegisterProgram(key, program)`，检查错误；不同计划不能覆盖同 key 的 manifest；
-2. 新 observer 加入时先 `OpenObserver`，再发布 manifest full 和 state snapshot；重启重连同样先开放会话；
-3. 每个逻辑 tick 提交 Runtime 后调用 `Flush(observer, key)`；
-4. 客户端处理成功后提交 `Epoch + Packet.Sequence` ACK；
-5. 重连提交 ResyncRequest，调用 `Recover`；
-6. 未绑定 journal 时由宿主持久化 Export；已绑定 journal 则从 WAL/checkpoint 恢复，Import 每次建立新 checkpoint generation，不作为周期刷新。
-
-Coordinator 对每个 observer/key 保存独立的 Runtime source cursor。可见性拒绝的事件只
-推进该 observer 的 source cursor，不会进入其 History。Packet 一旦 Append 成功，即使
-Publisher 随后失败也仍可由 Resync 重放；如果 Append 失败，source cursor 不前进。
-
-一个 Coordinator 绑定一个 Runtime。key 是整个 Runtime 的同步命名空间，Flush 不按 key 筛选 Program；一个 key 的 manifest 只描述一个 Program。需要内容隔离时使用独立 Runtime/Coordinator，不能把 key 当 AOI 或 Program 过滤器。
-
-`MaxObservers` 默认 4096，计算开放及未完成关闭的会话；成功关闭释放名额。`MaxPrograms` 默认 1024，停止 key 的生产后调用 `UnregisterProgram` 释放。持久 outbox store 必须实现 `RecordOutboxStore` 并保存真实 CreatedAt；只存 Packet 的旧式 store 启动拒绝。
-
-state full、state delta、presentation 增量与 presentation reset 都经过同一 observer 的
-VisibilityPolicy：reset 的每条持续表现按它对应的增量事件交给 `FilterPresentation`；ability
-在快照与增量里都按具体 handle 问 `FieldVisible`；cast / spawn / persistent 的 remove 按归属
-实体（`caster` / `owner` / `binding`）过滤。过滤按下发当时的可见性逐条判断，observer 的可见性
-发生变化（进入 / 离开视野、阵营变化）时，业务应调用 `PublishSnapshot` 重发 state full，
-否则客户端会保留不再可见的旧条目或缺少新可见的条目。
-
-## 5. History 恢复与持久化
-
-`syncstream.History` 为每个 `Observer + Stream` 独立排序。核心不变量：
-
-- 新建流首个 delta 的 `BaseSequence=0`，此后 delta 指向前一网络包；
-- full 的 `BaseSequence` 必须为 0；
-- schema 变化只能由 full 开新链；
-- ACK 单调且不能超过 Latest；
-- payload、stream 数量、每流保留包数均可配置上限。
-
-`Recover(request, provider)` 先尝试连续 replay；遇到 missing、gap、schema mismatch 或
-client ahead 时，自动调用 provider 生成 full、Append 成新恢复锚点并返回。provider
-不会在 History 锁内执行。
-
-持久化使用 `HistorySnapshot` 或 `HistoryStore`：
-
-- `Export` 返回 payload 脱离、stream 稳定排序的快照；
-- `Import` 先验证全部 stream/packet identity、序列链、schema transition、ACK 和限制；
-- 只有整份快照合法才原子替换内存状态；
-- 导入窗口超过当前限制时保留最新尾部并累计 Dropped。
-
-生产存储必须用“写临时对象 → fsync/提交 → 原子切换版本”策略，不能直接覆盖唯一副本。
-建议在 match/shard 生命周期边界保存，并在进程退出前再保存一次。
-
-## 6. 传输边界（syncstream）
-
-同步发送使用 `framework/sync/syncstream` 的 `NewPublisherWithOptions` 设置：
-
-- `ExpectedObserver`：防止服务端路由代码把另一 observer 的包发进当前通道；
-- `MaxPayloadBytes`：在 JSON envelope 前拒绝超大业务 payload；
-- `FromSID` 与错误回调。
-
-订阅端使用 `SubscribeWithOptions` 或 `SubscribeForObserver`。它会：
-
-1. 严格 JSON 解码并拒绝未知字段/尾随内容；
-2. 比较内层 Packet 与外层 SyncMsg 的 topic/key/sequence；
-3. 校验 expected observer；
-4. 校验 envelope 和 payload 大小；
-5. 给 handler 传递脱离副本。
-
-返回值是总线的 `*syncbus.Subscription`：停机时 `Unsubscribe(ctx)` 返回 nil 之后 handler 不会再被调用，这时才释放 handler 用到的依赖。
-
-高吞吐场景可在 Publisher 外包 `BufferedPublisher`。队列满时返回 `ErrBackpressure`，
-不静默丢包；关闭时停止接收并排空已接收包。异步下游最终失败会进入 OnError 和指标，
-客户端通过 History/Resync 修复。需要 broker 级确认与持久投递时选择 JetStream。
-
-## 7. 客户端 Applier
-
-`skillsync.Applier` 在调用任何 consumer 前验证：
-
-- Observer 必须完全一致（Kind/ID/Session/Scope）；
-- SchemaVersion 必须一致；
-- delta sequence/base 必须连续，full 必须 base=0；
-- topic 与 record kind/full 形态一致；
-- state delta 必须含强类型 sequence/event kind；
-- presentation event 使用的 PresentationDigest 必须已有 manifest。
-
-网络重复包返回 `Duplicate=true`，不会重复调用 consumer。StateEvent.Sequence 和
-PresentationEvent.Sequence 也各自去重，因此恢复链中重复投影不会重复应用业务变化。
-Consumer 应在单次调用内原子应用；返回错误表示未提交，之后允许重试同一 Packet。
-
-客户端上线顺序必须是 Manifest → State Full → Presentation。收到 gap 时不要尝试跳过；
-发送 ResyncRequest。收到 PresentationReset 后清理无法证明仍有效的临时动画，再以权威
-state 重建持续表现。
-
-网络 Sequence 只在一个 History 生命周期内有意义。若服务端在没有成功恢复 History
-的情况下启动，必须为 observer 分配新的 `Session`（客户端同时创建新的 Applier），
-不能沿用旧 Session 却把序号重新从 1 开始；否则旧客户端会把新的 Full 当成重复包。
-
-## 8. 安全、容量和可观测性
-
-至少导出以下指标：
-
-| 指标 | 来源 | 建议告警 |
+| 选项 | 默认值 | 说明 |
 | --- | --- | --- |
-| retained/dropped/pending/streams | `History.Metrics` | dropped 持续增长；pending 长时间不回落 |
-| oldest/latest/acked | `History.Status` | latest-acked 接近保留窗口 |
-| published/publish_failures/filtered/recoveries | `Coordinator.Metrics` | failures 或 recoveries 突增 |
-| published/failures | syncstream `Publisher.Metrics` | broker 错误连续出现 |
-| queued/published/failures/backpressure | `BufferedPublisher.Metrics` | backpressure > 0；queued-published 持续扩大 |
-| Runtime CursorExpired/Dropped | poll batch | 任一稳定出现 |
+| `MaxPacketsPerFlush` | 256 | 一次 Flush 最多处理的包数 |
+| `MaxObservers` | 4096 | 计入开放中和尚未完成关闭的会话。成功关闭才释放名额 |
+| `MaxPrograms` | 1024 | 一个 key 停止生产后，调用 `UnregisterProgram` 释放 |
 
-所有上限必须来自部署配置并有合理硬上限。不要按客户端输入动态扩大 history、payload、
-Runtime event buffer 或 manifest budget。日志必须包含 observer scope、topic、key、网络
-sequence、source sequence 和 resync reason，但不要记录完整敏感 payload。
+持久 outbox store 必须实现 `RecordOutboxStore`，并保存真实的 CreatedAt。只存 Packet 的旧式 store 在启动时会被拒绝。
 
-## 9. 发布、兼容与回滚
+### 调用顺序
 
-单模块一次发布：先停旧服务、按格式版本清理或离线重建旧数据，升级业务服务与客户端依赖后再开放流量。`gameplay/skill`、`wiring`、`framework/sync/syncstream` 不再分别发版本。当前 checkpoint=10，旧版拒绝。
+1. 编译技能，调用 `RegisterProgram(key, program)` 并检查错误。不同的计划不能覆盖同一个 key 的 manifest。
+2. 新 observer 加入时，先调 `OpenObserver`，再发布 manifest full 和 state snapshot。重启后的重连也一样，先开放会话。
+3. 每个逻辑 tick 提交 Runtime 后，调用 `Flush(observer, key)`。
+4. 客户端处理成功后，提交 `Epoch + Packet.Sequence` 的 ACK。
+5. 客户端重连时会提交 ResyncRequest，服务端调用 `Recover`。
+6. History 没绑定 journal 时，由宿主持久化 Export。绑定了 journal 时，从 WAL 和 checkpoint 恢复。Import 每次都会建立新的 checkpoint generation，不要拿它当周期刷新用。
 
-Schema 或视觉目录升级采用双版本窗口：先部署能读取新旧版本的客户端，再让服务端以 full
-切换 schema/catalog。回滚时停止产生新 schema，恢复旧 producer；客户端收到 mismatch
-会请求 full。绝不能在同一个 revision 标签下替换 visual catalog 内容，digest 会把这种
-错误识别为不匹配。
+### 游标和发布失败
 
-## 10. 生产验证流程
+Coordinator 为每个 observer/key 单独保存一个 Runtime source cursor。
 
-以下命令在仓库根执行，设置 `GOWORK=off`：
+- 被可见性拒绝的事件只推进这个 observer 的 source cursor，不会进入它的 History。
+- Packet 一旦 Append 成功，即使 Publisher 之后失败，也能通过 Resync 重放。
+- Append 失败时，source cursor 不前进。
 
-```sh
-# 通用同步流与传输适配
-go test ./framework/sync/syncstream -count=1
-go vet ./framework/sync/syncstream
-go test -race ./framework/sync/syncstream -count=1
+### key 的含义
 
-# Skill
-go test ./gameplay/skill ./gameplay/skill/skillcompose ./gameplay/skill/skillsync -count=1
-go vet ./gameplay/skill ./gameplay/skill/skillcompose ./gameplay/skill/skillsync
-go test -race ./gameplay/skill ./gameplay/skill/skillcompose ./gameplay/skill/skillsync -count=1
-go test ./gameplay/skill -run TestAllFixturesParseCompileInspectAndRun -count=1
-go test -run=^$ -fuzz=FuzzParseGeneratedNeverPanics -fuzztime=10s ./gameplay/skill
+一个 Coordinator 绑定一个 Runtime。key 是整个 Runtime 的同步命名空间，Flush 不会按 key 去筛选 Program。一个 key 的 manifest 只描述一个 Program。
+
+需要内容隔离时，用独立的 Runtime 和 Coordinator。不要把 key 当成 AOI 或 Program 过滤器。
+
+### 可见性过滤
+
+state full、state delta、presentation 增量和 presentation reset，都经过同一个 observer 的 VisibilityPolicy：
+
+- reset 里的每条持续表现，按它对应的增量事件交给 `FilterPresentation`。
+- ability 在快照和增量里都按具体 handle 调用 `FieldVisible`。
+- cast、spawn、persistent 的 remove 按归属实体过滤，分别是 `caster`、`owner`、`binding`。
+
+过滤是按下发那一刻的可见性逐条判断的。observer 的可见性变了（进出视野、换阵营），业务要调用 `PublishSnapshot` 重发 state full。不重发的话，客户端会留着已经不可见的旧条目，或者缺少新变得可见的条目。
+
+内置的 `EntityVisibilityPolicy` 支持：
+
+- 封闭的字段枚举和 handle evaluator
+- 默认拒绝
+- 对 `RuntimeValue` 的递归脱敏
+- 独立的 spatial 和 opaque 控制
+
+顶层新增的字段和未知的 mutation 默认不投影。但已经放行的字段组里，嵌套结构新增字段时要重新审查。新字段的隐私由业务 projector 明确实现。
+
+### 关闭 observer
+
+observer 离开时调用 `Coordinator.CloseObserver`。它先删 outbox 里的待发包，再删 History 里的流。不要只清 History 而留下 outbox。
+
+- `CloseObserver` 成功返回，才是 observer 生命周期的栅栏。
+- 有在途发布时，它返回 `ErrApplyInProgress`，调用方要重试。
+- 已经在飞的 Publish 不会被撤回。
+- 关闭后，这个 observer 的所有 key 都拒绝发布。
+- 要等新 session 初始化完成后，才能再调用 `OpenObserver`。
+- 短命的 key 不会永久占用 view lock registry。
+
+空闲清理用 `History.SweepIdle`。它只回收已经全部确认、并且超过 `IdleTTL` 的流，还没确认的流不会因为空闲被删。要放弃一个 observer，就显式调用 `CloseObserver`，让 outbox 一起清掉。
+
+## 让 History 可靠
+
+### History 的规则
+
+`syncstream.History` 为每个 `Observer + Stream` 单独排序，并保证：
+
+- 新建流的第一个 delta，`BaseSequence=0`。之后每个 delta 指向前一个网络包。
+- full 的 `BaseSequence` 必须是 0。
+- schema 变化只能由 full 开一条新链。
+- ACK 单调递增，不能超过 Latest。
+- payload 大小、stream 数量、每个流保留的包数都可以配置上限。
+
+### 恢复
+
+`Recover(request, provider)` 先尝试连续 replay。遇到 missing、gap、schema mismatch 或 client ahead 时，它会自动调用 provider 生成 full，Append 成新的恢复锚点再返回。provider 不在 History 的锁内执行。
+
+### 用 journal 持久化
+
+生产环境给 History 绑定 journal。绑定后不靠定期 Export/Import，也不靠发布之后等 Resync。
+
+- `History.Append` 在修改内存之前，先把 mutation 写进 `HistoryJournal`。ACK、删除、空闲清理和 Epoch 轮换也都先写日志。
+- Packet 会自动带上一个随机的非零 Epoch。新 Epoch 的第一个包必须是 full。
+- `FileHistoryJournal` 使用不可变的分代 checkpoint 和 WAL。它先 fsync 下一代的空 WAL，再原子发布一个名字唯一的 checkpoint。恢复时只组合同一 generation 的文件。
+- 最新一代损坏时，启动会失败。上一代只供运维显式恢复，协议不会悄悄回退而丢掉已确认的进度。
+- 建议打开 `PruneAcknowledged`，ACK 持久化后就释放历史 Packet。`Pruned` 和容量不足导致的 `Dropped` 分开统计。
+
+### 不绑定 journal 时
+
+用 `HistorySnapshot` 或 `HistoryStore` 持久化：
+
+- `Export` 返回一份 payload 已脱离、stream 稳定排序的快照。
+- `Import` 先检查全部 stream 和 packet 的身份、序列链、schema 切换、ACK 和上限。
+- 只有整份快照都合法，才原子替换内存状态。
+- 导入的窗口超过当前上限时，保留最新的尾部，并累计到 Dropped。
+
+存储必须按“写临时对象 → fsync 或提交 → 原子切换版本”来做，不能直接覆盖唯一的一份。建议在 match 或 shard 生命周期的边界保存，进程退出前再保存一次。
+
+## 配置 Outbox
+
+`Outbox` 在 broker 接受之后仍然保留 Packet，直到客户端 ACK。
+
+- `FileOutboxStore` 提供进程重启后的恢复。文件用带版本的 checksum envelope 保存，损坏时启动失败。
+- Coordinator 构造时做一次崩溃后对账。运维要显式修复时，调用 `ReconcilePending`。
+- 平时的 `RetryPending` 只扫描有界的 pending，不会重新全量 Export History。
+
+生产环境必须显式设置这四个上限：
+
+| 选项 | 示例值 |
+| --- | --- |
+| `MaxPendingPackets` | `100_000` |
+| `MaxPendingBytes` | `256 << 20` |
+| `MaxPendingPerStream` | `4_096` |
+| `MaxPendingAge` | `24 * time.Hour` |
+
+```go
+outbox, err := skillsync.NewOutbox(skillsync.OutboxOptions{
+    Store:               store,
+    RequireDurable:      true,
+    MaxPendingPackets:   100_000,
+    MaxPendingBytes:     256 << 20,
+    MaxPendingPerStream: 4_096,
+    MaxPendingAge:       24 * time.Hour,
+    MaxPublishBatch:     512,
+})
 ```
 
-发布环境还必须做端到端故障注入：
+示例值只是默认的安全阀。实际容量按“最大断连时长 × 峰值每秒包数 × 平均或高分位 payload”推算，再留出恢复重放的余量。
 
-1. 正常 Manifest → Full → Delta → Presentation → ACK；
-2. 丢一个 delta，确认客户端拒绝 gap 并 replay；
-3. 覆盖 history 窗口，确认自动 full；
-4. 服务重启并 Import History，确认 ACK/Latest 连续；
-5. 注入 publisher failure/backpressure，确认数据留在 History；
-6. 交换两个 observer 的 packet，确认服务端和客户端均拒绝；
-7. 修改 schema/catalog digest，确认 full 或整体资源解析失败；
-8. 超大 payload、非法 JSON、内外 envelope 不一致均被拒绝；
-9. spawn visual 完整出现 start/update/signal/stop；
-10. race 测试和 30 分钟压力测试中无竞态、goroutine 泄漏和 pending 单调增长。
+## 配置传输
 
-上线门槛：普通测试、fixture、vet、race 全绿；故障矩阵全绿；指标和告警已接入；History
-持久化恢复演练成功；客户端能够处理 full/reset；不存在 nil visibility 或无限队列配置。
+### 发布端
 
-## 11. 当前稳定版生产闭环补充
+用 `syncstream.NewPublisherWithOptions` 创建 Publisher。`PublisherOptions` 的零值表示不限制、不压缩、不分片、不要求确认。
 
-当前正式可靠链路如下（History 绑定 journal 后不靠定期 Export/Import，也不靠发布后等待 Resync）：
+| 选项 | 作用 |
+| --- | --- |
+| `ExpectedObserver` | 防止服务端路由代码把另一个 observer 的包发进当前通道 |
+| `MaxPayloadBytes` | 在套 JSON envelope 之前拒绝超大的业务 payload |
+| `FromSID` | 发送方 SID |
+| `OnError` | 错误回调 |
+| `RequireConfirmation` | 要求总线确认。总线不支持确认时，构造返回 `ErrConfirmationRequired` |
+| `CompressionThreshold` | 编码后不小于这个大小的包用 gzip 压缩 |
+| `MaxFrameBytes` | 单帧上限，超过就分片 |
 
-1. `History.Append` 在修改内存前把 mutation 写入 `HistoryJournal`；Packet 自动携带随机
-   非零 Epoch。ACK、删除、空闲清理和 Epoch 轮换也遵守 write-ahead 顺序。
-2. `FileHistoryJournal` 使用不可变的分代 checkpoint/WAL。它先 fsync 下一代空 WAL，再
-   原子发布唯一名称的 checkpoint；恢复只组合相同 generation。最新代损坏会阻止启动，
-   上一代仅供运维显式恢复，协议不会静默回退并丢失已确认进度。
-3. `Outbox` 在 broker 接受后仍保留 Packet，直到客户端 ACK。`FileOutboxStore` 提供进程
-   重启恢复；Coordinator 构造时执行一次 crash reconciliation，运维显式修复调用
-   `ReconcilePending`。正常 `RetryPending` 只扫描有界 pending，不重复全量 Export History。
-4. 建议启用 `PruneAcknowledged`，在 ACK durable 后释放历史 Packet；`Pruned` 与容量不足
-   导致的 `Dropped` 分开统计。observer 离开调用 Coordinator.CloseObserver；空闲清理走 Coordinator.SweepIdle，不能只清 History 而留下 outbox。在飞 Publish 不可撤回。
-5. 生产 Publisher 设置 `RequireConfirmation=true`、`CompressionThreshold`、
-   `MaxFrameBytes`。订阅端限制 envelope/chunk/assembly/decoded 大小和 TTL，并强制 checksum。
-6. 新 Epoch 的第一包必须为 full。Schema 用 `SupportedSchema` 协商，跨版本必须配置
-   `SchemaMigrator`；不能把未知 schema 当成当前结构直接解码。
-7. 客户端优先实现 `TransactionalManifestConsumer`、`TransactionalStateConsumer` 和
-   `TransactionalPresentationConsumer`。Prepare 只准备，Commit 原子生效，Rollback 幂等；
-   Commit 失败时 Applier 不推进 Epoch、网络 sequence 或 source sequence。
-8. Visual 生产加载使用 `TrustedVisualCatalogs + VisualPlanCache`。目录 revision/digest
-   不在信任集合时，在任何资源加载之前拒绝；缓存负责并行 preload、fallback、引用计数、
-   unload、空闲淘汰和 catalog 失效。重连用 `PresentationSnapshot` 恢复仍持续的 cast/spawn
-   表现，瞬时 effect 不伪造重放。
+生产环境的 Publisher 要设置 `RequireConfirmation=true`、`CompressionThreshold` 和 `MaxFrameBytes`。
 
-### 11.1 生产构造基线
+### 订阅端
+
+用 `SubscribeWithOptions` 或 `SubscribeForObserver` 订阅。订阅端会：
+
+1. 严格解码 JSON，拒绝未知字段和尾随内容。
+2. 比较内层 Packet 和外层 SyncMsg 的 topic、key、sequence。
+3. 检查 expected observer。
+4. 检查 envelope 和 payload 的大小。
+5. 把脱离副本交给 handler。
+
+`SubscribeOptions` 的上限：
+
+| 选项 | 默认值 |
+| --- | --- |
+| `ExpectedObserver` | 不检查 |
+| `MaxEnvelopeBytes` | 不限制 |
+| `MaxPayloadBytes` | 不限制 |
+| `MaxAssemblyBytes` | `8 << 20` |
+| `MaxDecodedBytes` | 等于 `MaxAssemblyBytes` |
+| `MaxChunks` | 256 |
+| `AssemblyTTL` | 30 秒 |
+| `RequireChecksum` | false |
+
+生产环境要限制 envelope、chunk、assembly 和解码后的大小，设置 TTL，并强制 checksum。
+
+返回值是总线的 `*syncbus.Subscription`。停机时，`Unsubscribe(ctx)` 返回 nil 之后 handler 不会再被调用，这时才能释放 handler 用到的依赖。
+
+### 高吞吐
+
+高吞吐场景可以在 Publisher 外面包一层 `BufferedPublisher`：
+
+- 队列满时返回 `ErrBackpressure`，不会悄悄丢包。
+- 关闭时停止接收新包，排空已接收的包。
+- 异步下游最终失败时，会进入 OnError 和指标。客户端通过 History 和 Resync 修复。
+
+需要 broker 级确认和持久投递时，选 JetStream。
+
+## 生产构造示例
 
 ```go
 journal, _ := syncstream.NewFileHistoryJournal(historyDir, 0)
@@ -320,8 +360,13 @@ store, _ := skillsync.NewFileOutboxStoreWithOptions(outboxDir, skillsync.FileOut
     MaxRecords: 100000, MaxRecordBytes: 2 << 20,
 })
 outbox, _ := skillsync.NewOutbox(skillsync.OutboxOptions{
-    Store: store, RequireDurable: true,
-    MaxPublishBatch: 512,
+    Store:               store,
+    RequireDurable:      true,
+    MaxPendingPackets:   100_000,
+    MaxPendingBytes:     256 << 20,
+    MaxPendingPerStream: 4_096,
+    MaxPendingAge:       24 * time.Hour,
+    MaxPublishBatch:     512,
 })
 
 publisher, _ := syncstream.NewPublisherWithOptions(bus, syncstream.PublisherOptions{
@@ -329,16 +374,160 @@ publisher, _ := syncstream.NewPublisherWithOptions(bus, syncstream.PublisherOpti
     CompressionThreshold: 4 << 10,
     MaxFrameBytes: 256 << 10,
 })
+
+projector, _ := skillsync.NewProjector(1)
+coordinator, err := skillsync.NewCoordinator(skillsync.CoordinatorOptions{
+    Runtime:              runtime,
+    History:              history,
+    Publisher:            publisher,
+    Projector:            projector,
+    Visibility:           matchVisibility,
+    Outbox:               outbox,
+    RequireDurableOutbox: true,
+})
 ```
 
-必须为 `History.Health`、`Coordinator.Health`（包含 Outbox）和 syncstream Publisher/Subscriber
-指标接入告警。框架 exporter 可观察 history dropped 和 outbox pending age/失败；订阅端目前没有独立 assembly/checksum 指标，宿主应根据返回错误记录 assembly 超限、checksum
-失败、visibility failure、schema/epoch mismatch 和 snapshot recovery 突增。
+## 接入客户端 Applier
 
-### 11.2 完整测试入口
+### Applier 检查什么
+
+`skillsync.Applier` 在调用任何 consumer 之前检查：
+
+- Observer 必须完全一致：Kind、ID、Session、Scope。
+- SchemaVersion 必须一致。
+- delta 的 sequence 和 base 必须连续，full 的 base 必须是 0。
+- topic 必须和 record kind、是否 full 对得上。
+- state delta 必须带强类型的 sequence 和 event kind。
+- presentation event 用到的 PresentationDigest 必须已经有 manifest。
+
+网络重复包返回 `Duplicate=true`，不会再次调用 consumer。StateEvent.Sequence 和 PresentationEvent.Sequence 也各自去重，所以恢复链里重复的投影不会把业务变化应用两次。
+
+### 实现 consumer
+
+consumer 要在一次调用里原子地应用。返回错误表示没有提交，之后可以重试同一个 Packet。
+
+优先实现事务版本：`TransactionalManifestConsumer`、`TransactionalStateConsumer`、`TransactionalPresentationConsumer`。
+
+- Prepare 只做准备。
+- Commit 原子生效。
+- Rollback 幂等。
+- Commit 失败时，Applier 不推进 Epoch、网络 sequence 和 source sequence。
+
+### 上线和断档
+
+客户端上线的顺序必须是 Manifest → State Full → Presentation。
+
+收到 gap 时不要试图跳过，发 ResyncRequest。收到 PresentationReset 后，先清掉无法证明仍然有效的临时动画，再用权威 state 重建持续表现。
+
+### Session 和序号
+
+网络 Sequence 只在一个 History 生命周期内有意义。服务端在没能恢复 History 的情况下启动时，必须给 observer 分配新的 `Session`，客户端也同时新建一个 Applier。不能沿用旧 Session 而把序号从 1 重新开始，否则旧客户端会把新的 Full 当成重复包。
+
+### Schema 协商
+
+Applier 用 `SupportedSchema` 协商 schema。跨版本必须配置 `SchemaMigrator`。不能把未知的 schema 当成当前结构直接解码。
+
+## 重启后恢复 Runtime
+
+世界和 Runtime 分开持久化，但必须成对恢复：
+
+1. 把世界恢复到 checkpoint 记录的 `WorldRevision/AuthorityIdentity`。
+2. 用 `ProgramResolver` 调用 `RestoreRuntime`。version、checksum、program、host 任何一项不匹配，都要中止 shard 开放。
+3. 先发布 state full 和 presentation reset/snapshot，之后才允许发 delta。
+
+Runtime checkpoint 只接受当前版本 `RuntimeCheckpointVersion`，现在是 10。旧版本会被拒绝。
+
+## 升级 Schema 和视觉目录
+
+### 升级服务
+
+roost-core 是单模块发布，`gameplay/skill`、`wiring`、`framework/sync/syncstream` 随同一个 tag 一起升级。升级步骤：
+
+1. 停掉旧服务。
+2. 按格式版本清理旧数据，或离线重建。
+3. 升级业务服务和客户端的依赖。
+4. 开放流量。
+
+Skill 的包路径是 `github.com/tjbdwanghaibo/roost-core/gameplay/skill`。生产模块只依赖语义版本。相对路径的 `replace` 只出现在 `gameplay/skill/integration/sync-e2e` 和 `gameplay/skill/examples` 这两个独立测试模块里。
+
+### 双版本窗口
+
+Schema 或视觉目录升级用双版本窗口：
+
+1. 先部署能读新旧两个版本的客户端。
+2. 再让服务端用 full 切换 schema 或 catalog。
+
+回滚时，停止产生新 schema，恢复旧的 producer。客户端收到 mismatch 会请求 full。
+
+不要在同一个 revision 标签下替换 visual catalog 的内容。digest 会把这种情况识别成不匹配。
+
+### 注册迁移
+
+Schema 迁移统一注册在 `SchemaRegistry`，启动结束时调用 `Seal`。
+
+- CI 要为每条正式迁移链保存 golden payload。
+- 运行中不能覆盖同一条 `(from,to)` 边。
+- 缺少迁移路径时，不会猜测结构。
+
+## 监控与告警
+
+### 指标
+
+至少导出这些指标：
+
+| 指标 | 来源 | 建议告警 |
+| --- | --- | --- |
+| retained/dropped/pending/streams | `History.Metrics` | dropped 持续增长；pending 长时间不回落 |
+| oldest/latest/acked | `History.Status` | latest-acked 接近保留窗口 |
+| published/publish_failures/filtered/recoveries | `Coordinator.Metrics` | failures 或 recoveries 突增 |
+| published/failures | syncstream `Publisher.Metrics` | broker 错误连续出现 |
+| queued/published/failures/backpressure | `BufferedPublisher.Metrics` | backpressure > 0；queued-published 持续扩大 |
+| Runtime CursorExpired/Dropped | poll batch | 任一稳定出现 |
+
+### 健康检查
+
+要给 `History.Health`、`Coordinator.Health` 和 syncstream Publisher/Subscriber 的指标接上告警。`Coordinator.Health` 包含 Outbox，同时比较 pending 的数量、字节数和最老包的年龄。
+
+框架的 exporter 能看到 history 的 dropped，以及 outbox 的 pending age 和失败数。订阅端没有独立的 assembly 和 checksum 指标，宿主要根据返回的错误自己记录这些情况的突增：
+
+- assembly 超限
+- checksum 失败
+- visibility failure
+- schema 或 epoch mismatch
+- snapshot recovery
+
+### 上限和日志
+
+所有上限都要来自部署配置，并且有合理的硬上限。不要按客户端输入动态扩大 history、payload、Runtime event buffer 或 manifest budget。
+
+日志要带上 observer scope、topic、key、网络 sequence、source sequence 和 resync reason。不要记录完整的敏感 payload。
+
+## 测试与上线检查
+
+### 单包测试
+
+在仓库根目录执行，设置 `GOWORK=off`：
 
 ```sh
-# 仓库根，GOWORK=off；全仓带 -timeout 30m（codegen/internal/roost 单包负载高时接近 10 分钟缺省上限）
+# 通用同步流与传输适配
+go test ./framework/sync/syncstream -count=1
+go vet ./framework/sync/syncstream
+go test -race ./framework/sync/syncstream -count=1
+
+# Skill
+go test ./gameplay/skill ./gameplay/skill/skillcompose ./gameplay/skill/skillsync -count=1
+go vet ./gameplay/skill ./gameplay/skill/skillcompose ./gameplay/skill/skillsync
+go test -race ./gameplay/skill ./gameplay/skill/skillcompose ./gameplay/skill/skillsync -count=1
+go test ./gameplay/skill -run TestAllFixturesParseCompileInspectAndRun -count=1
+go test -run=^$ -fuzz=FuzzParseGeneratedNeverPanics -fuzztime=10s ./gameplay/skill
+```
+
+### 全仓测试、基准和 soak
+
+全仓测试要加 `-timeout 30m`。`codegen/internal/roost` 这类单包负载高时，会接近默认的 10 分钟上限。
+
+```sh
+# 仓库根，GOWORK=off
 go test ./... -count=1 -timeout 30m
 go vet ./...
 go test -race ./... -count=1 -timeout 30m
@@ -351,54 +540,46 @@ go test ./gameplay/skill -run '^$' -bench . -benchmem
 cd gameplay/skill/integration/sync-e2e
 go test ./... -count=1
 
-# 发布前 30 分钟 soak（可先用 5s 验证任务配置）
-$env:ROOST_SYNC_SOAK='1'
-$env:ROOST_SYNC_SOAK_DURATION='30m'
-go test ./... -run TestProtocolSoak -count=1 -timeout 35m
+# 发布前 30 分钟 soak（可以先把时长设成 5s 验证任务配置）
+ROOST_SYNC_SOAK=1 ROOST_SYNC_SOAK_DURATION=30m go test ./... -run TestProtocolSoak -count=1 -timeout 35m
 ```
 
-单模块随同一 tag 发布，之后升级业务服务与客户端。Skill 的包路径是 `github.com/tjbdwanghaibo/roost-core/gameplay/skill`。生产模块只依赖语义版本；相对 `replace` 仅存在于 `gameplay/skill/integration/sync-e2e` 与 `gameplay/skill/examples` 两个独立测试模块。发版流程见维护手册 §5。
+不设 `ROOST_SYNC_SOAK_DURATION` 时，soak 默认跑 30 分钟。
 
-## 12. 当前生产基线补充
+### 故障注入
 
-以下约束已经进入正式实现，接入方不应再在业务层用弱版本替代：
+发布环境还要做端到端的故障注入，逐条确认：
 
-1. `VisualPlanCache` 在 plan 缓存之下维护全局 asset registry。相同 asset key 跨 plan 共享
-   preload/refcount，descriptor 冲突直接失败；catalog invalidation 是全批 preflight 后提交。
-2. `EntityVisibilityPolicy` 支持封闭的字段枚举、handle evaluator、默认拒绝、递归
-   `RuntimeValue` 脱敏以及独立 spatial/opaque 控制。顶层新增字段和未知 mutation 默认不投影；已允许字段组中的嵌套结构仍需在新增字段时审查。
-3. `OutboxOptions` 必须在生产显式设置 `MaxPendingPackets`、`MaxPendingBytes`、
-   `MaxPendingPerStream` 和 `MaxPendingAge`。文件存储使用版本化 checksum envelope，损坏启动
-   失败；健康检查同时比较 pending count/bytes/age。
-4. `Coordinator.CloseObserver` 成功返回才是 observer 生命周期栅栏；有在飞发布时返回 `ErrApplyInProgress`，调用方必须重试。关闭后所有 key 均拒绝发布；只有
-   完成新 session 初始化后才调用 `OpenObserver`。短命 key 不会永久占用 view lock registry。
-5. Runtime 写 API 返回前已提交 canonical mutation；外部 Host 扩展状态变化后调用
-   `CaptureExternalState`。flush 路径只消费，不承担全量 diff 成本。
-6. 世界和 Runtime 分开持久化但必须成对恢复。世界恢复到 checkpoint 的
-   `WorldRevision/AuthorityIdentity` 后，使用 `ProgramResolver` 调用 `RestoreRuntime`；任何
-   version/checksum/program/host 不匹配都中止 shard 开放。恢复后先发布 state full 和
-   presentation reset/snapshot，再允许 delta。
-7. Schema 迁移统一注册在 `SchemaRegistry`，启动结束调用 `Seal`。CI 必须保存每条正式迁移链
-   的 golden payload；不允许在运行中覆盖同一 `(from,to)` 边，也不允许缺路径时猜测结构。
+1. 正常走完 Manifest → Full → Delta → Presentation → ACK。
+2. 丢一个 delta，客户端拒绝 gap 并 replay。
+3. 写满 history 窗口，自动发 full。
+4. 服务重启后 Import History，ACK 和 Latest 保持连续。
+5. 注入 publisher failure 和 backpressure，数据留在 History 里。
+6. 交换两个 observer 的 packet，服务端和客户端都拒绝。
+7. 修改 schema 或 catalog digest，触发 full 或整体资源解析失败。
+8. 超大 payload、非法 JSON、内外 envelope 不一致，都被拒绝。
+9. spawn visual 完整出现 start/update/signal/stop。
+10. race 测试和 30 分钟压力测试里没有竞态、goroutine 泄漏，pending 也没有单调增长。
 
-推荐的 Outbox 基线示例：
+### 上线前确认
 
-```go
-outbox, err := skillsync.NewOutbox(skillsync.OutboxOptions{
-    Store:               store,
-    RequireDurable:      true,
-    MaxPendingPackets:   100_000,
-    MaxPendingBytes:     256 << 20,
-    MaxPendingPerStream: 4_096,
-    MaxPendingAge:       24 * time.Hour,
-    MaxPublishBatch:     512,
-})
-```
+- 普通测试、fixture、vet、race 全部通过。
+- 故障注入全部通过。
+- 指标和告警已接入。
+- History 持久化恢复演练成功。
+- 客户端能处理 full 和 reset。
+- 没有 nil visibility，也没有无上限的队列配置。
 
-容量值必须由“最大断连时长 × 峰值每秒包数 × 平均/高分位 payload”推导，并留出恢复重放
-余量；示例只是默认安全阀，不是所有部署的容量规划答案。
+## 限制
 
-v2 不读取 v1 checkpoint、旧 packet-only outbox 或 v1 composition contract，也删除了旧的
-Trace/Process/Status 兼容 API。生产升级必须按
-[稳定包迁移手册](https://github.com/tjbdwanghaibo/roost-core/blob/9d955fb0df35f082dfc9be24c2f3a4524d437067/docs/skill/breaking-upgrade-skill-package.md) 更换 Go 导入路径；不能把网络 schema 的
-双版本窗口误用于本地持久化格式。
+- 已经在飞的 Publish 不能撤回。`CloseObserver` 有在途发布时返回 `ErrApplyInProgress`，要重试到成功为止。
+- 订阅端的 `AssemblyTTL` 只在新的分片到达时触发清扫。没有新分片到达时，过期的半成品分片会一直留在内存里，直到下一个分片来。
+- 可见性按下发那一刻判断。observer 视野或阵营变化后不调 `PublishSnapshot`，客户端会留着旧条目或缺少新条目。
+- `EntityVisibilityPolicy` 只对顶层新增字段默认拒绝。已放行字段组里的嵌套结构新增字段时，要自己审查隐私。
+- key 不是 AOI，也不是 Program 过滤器。需要内容隔离，就用独立的 Runtime 和 Coordinator。
+- 漏掉的瞬时表现不会重放。`CursorExpired` 后只能靠 state snapshot 和 presentation reset 恢复，瞬时 effect 会丢失。
+- Skill 快照不包含世界模型。坐标、血量等要走游戏自己的实体同步 topic。
+- 订阅端没有内置的 assembly 和 checksum 指标，要由宿主根据返回错误记录。
+- `FileHistoryJournal` 最新一代损坏时，进程无法启动，需要运维显式用上一代恢复。
+- 本地持久化格式没有跨版本兼容。Runtime checkpoint 只接受当前的 `RuntimeCheckpointVersion`，只存 Packet 的旧式 outbox store 会被拒绝。网络 schema 的双版本窗口不适用于本地持久化格式。
+- 服务端没能恢复 History 就启动时，必须换新 `Session`。沿用旧 Session 从 1 重新编号，旧客户端会把新的 Full 当成重复包。

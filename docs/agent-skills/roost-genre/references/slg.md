@@ -93,14 +93,14 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 | 类别 | 内容 | 出处 |
 | --- | --- | --- |
 | 框架能做 | 期限与资源同事务、离线补触发一次、多实体抢地、Remote owner / lease / fence 与旧 owner 写入被拒、关系来源归并视野、activity 阶段 / 贡献去重 / 投递重投 | SLG §4、§5、§7.1 |
-| 框架不能做 | 离线实体准点唤醒；Remote 托管实体挂定时器；跨服撤权传播、已下发信息收回；贡献意图 / 补报的通用组件；Redis 义务账本与 Player DAO 之间的分布式原子事务；常驻原服补发调度；自动选主后的业务续跑 | KNOWN-LIMITS“按实体的持久定时器”；SLG §7.1 |
-| 视野 | 一个玩家挂的视野（主 + 联盟关系 + 行军 / 侦察）合计 ≤ 9 用缺省 ApplySync，否则 ApplyAsync（尾延迟约多一个同步周期）；每次 Hold → Ready 全量重发 | guide/04-sync.md §2；KNOWN-LIMITS“会话 Hold / Ready” |
-| 容量 | Remote 80TPS × 15 分钟服务端 p99 约 263～749ms（共享隔离环境，不是跨机上限）；activity 去重只在 `ReservationTTL` 内有效；Saga 约 1050 saga/s（macOS 单机） | KNOWN-LIMITS“Remote”“Saga”；SLG §7.1、§12.1 |
+| 框架不能做 | 离线实体准点唤醒；Remote 托管实体挂定时器；跨服撤权传播、已下发信息收回；贡献意图 / 补报的通用组件；Redis 义务账本与 Player DAO 之间的分布式原子事务；常驻原服补发调度；自动选主后的业务续跑 | guide/10-time.md §4；SLG §7.1、SLG“限制” |
+| 视野 | 一个玩家挂的视野（主 + 联盟关系 + 行军 / 侦察）合计 ≤ 9 用缺省 ApplySync，否则 ApplyAsync（尾延迟约多一个同步周期）；每次 Hold → Ready 全量重发；刷新频繁时只在权限读取失败和重连时 Hold | guide/04-sync.md §2；SLG“限制”的视野与同步 |
+| 容量 | Remote 80TPS × 15 分钟服务端 p99 约 263～749ms（共享隔离环境测得，未测跨机上限）；activity 去重只在 `ReservationTTL` 内有效；Saga 约 1050 saga/s（macOS 单机） | docs/performance/README.md；SAGA.md；SLG §7.1、§12.1 |
 | 一致性 | 提交确认不等于 Mongo 已可见；“义务先持久接收、再可重试到账”，投递 ACK 不等于玩家已领取；跨服奖励的 Saga 业务键只在运行期间 + 终态保留期内唯一，“同一键永远只发一次”（如赛季奖）要在业务数据里记已用过的键 | SLG §7.1；guide/06-saga.md |
 | 业务要自己补 | 行军公式、战争迷雾 / 侦察授权、联盟权限 / 成员上限、名称唯一、战斗算法、赛季规则、加速 / 取消的退款政策 | SLG §4、§8 |
-| 缺省模式不证明 | 无 WAL / Mongo，离线恢复用 DAO 序列化 + 手动投递 Tick，不是真实重载。真实依赖档 `ROOST_SLG_REAL=1`（隔离 Mongo 副本集、Redis、NATS）：协调器重启、原服 SIGKILL 后冷加载补完、Remote owner 交接 | SLG §11、§12.1 |
+| 缺省模式没覆盖 | 无 WAL / Mongo，离线恢复用 DAO 序列化 + 手动投递 Tick，没有真实重载。真实依赖档 `ROOST_SLG_REAL=1`（隔离 Mongo 副本集、Redis、NATS）：协调器重启、原服 SIGKILL 后冷加载补完、Remote owner 交接 | SLG §11、§12.1 |
 
-玩家读取联盟加成、资料这类允许快照语义的功能，用 [Remote 指南 §6](../../../framework/guide/05-remote-mirror.md#7-写普通-entity读-remote-view) 的“普通 Player + Remote View”链路：请求 DTO 放在共用包，字段声明 `remote:"view.XxxSnapshot,consistency=monotonic,required"`，`roost generate` 生成访问器；视图是预取时的快照，不能授权扣联盟资源、审批成员，handler 要校验当前归属与引用一致。
+玩家读取联盟加成、资料这类允许快照语义的功能，用 [Remote 指南](../../../framework/guide/05-remote-mirror.md)“写普通 Entity，读 Remote View”一节的“普通 Player + Remote View”链路：请求 DTO 放在共用包，字段声明 `remote:"view.XxxSnapshot,consistency=monotonic,required"`，`roost generate` 生成访问器；视图是预取时的快照，不能用它授权扣联盟资源、审批成员；handler 要校验当前归属与引用一致。
 
 **常见坑**：
 

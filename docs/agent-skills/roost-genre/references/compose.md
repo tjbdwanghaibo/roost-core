@@ -1,8 +1,8 @@
 # 按需求组合：用 roost-core 生成或扩展自己的服务端工程
 
-适用：用户给的是一段需求（“做一个有货币、签到和每日任务的服务”），或者要在已有的 roost 工程上继续加功能、改需求。照某类玩法出 demo 用主 [SKILL](../SKILL.md) §2、§3。被别的 agent 调用时，先读主 SKILL 的[与其他 agent 对接](../SKILL.md#1-与其他-agent-对接)。
+适用：用户给的是一段需求（“做一个有货币、签到和每日任务的服务”），或者要在已有的 roost 工程上继续加功能、改需求。照某类玩法出 demo 用主 [SKILL](../SKILL.md) §2、§3。被别的 agent 调用时，先读主 [SKILL](../SKILL.md) 的 §1“与其他 agent 对接”。
 
-Markdown 链接相对本文件所在目录；反引号里的路径（`modules/<name>/README.md` 等）相对 roost-core 根目录，取发布版时就是模块缓存里的 `$CORE`。本文只写当前版本的事实；目标 roost-core 版本早于本 skill 所在版本时，读那个 tag 里的 skill。
+Markdown 链接相对本文件所在目录。反引号里的路径（`modules/<name>/README.md` 等）相对 roost-core 根目录，取发布版时就是模块缓存里的 `$CORE`。目标 roost-core 版本早于本 skill 所在版本时，改读那个 tag 里的 skill。
 
 ## 0. 总览与规则
 
@@ -54,7 +54,9 @@ ROOST="$WORK/bin/roost"; DIR="$WORK/$NAME"
 
 CLI、工程依赖与 skill 正文必须是同一个 `$V`。维护者用 roost-core 本地检出时的写法见[附录 C](#附录-c维护者用本地检出时)。
 
-**工程名决定共享资源的名字**：生成配置按 `$NAME` 派生 NATS / 流 / etcd 前缀与 Mongo 库名前缀 `mongo.database_prefix`，所以同一台机器上共用一套开发用 Mongo / NATS / etcd 的工程**名字不能重复**。Mongo 库名只在这个前缀一处带工程名：`dataengine.database`、`dataengine.databases`、`saga.database`、`remote_entity.mongo.database` 与业务代码自己打开的库都写不带工程名的名字（生成值是 `game`、`saga`、`remote_entity`），框架打开库时统一加 `<前缀>_`（工程 planet 的 DAO 文档在 `planet_game`）。不要再手写带工程名的库名，否则成了 `planet_planet_…`。要库名完全按业务写的来，把 `mongo.database_prefix` 写成空串（共用一个 Mongo 的工程就可能撞库，写进报告）。约定见 [13-wiring §2.2](../../../framework/guide/13-wiring.md#22-mongo-库名前缀mongodatabase_prefix)。
+**工程名决定共享资源的名字**。生成配置按 `$NAME` 派生 NATS / 流 / etcd 前缀与 Mongo 库名前缀 `mongo.database_prefix`。所以同一台机器上共用一套开发用 Mongo / NATS / etcd 的工程**名字不能重复**。
+
+Mongo 库名只在这个前缀一处带工程名。`dataengine.database`、`dataengine.databases`、`saga.database`、`remote_entity.mongo.database` 与业务代码自己打开的库，都写不带工程名的名字（生成值是 `game`、`saga`、`remote_entity`）。框架打开库时统一加 `<前缀>_`，例如工程 planet 的 DAO 文档在 `planet_game`。不要再手写带工程名的库名，否则成了 `planet_planet_…`。要库名完全按业务写的来，就把 `mongo.database_prefix` 写成空串；这时共用一个 Mongo 的工程可能撞库，要写进报告。约定见 [13-wiring](../../../framework/guide/13-wiring.md) 的“2.2 Mongo 库名前缀”一节。
 
 ## 1. 问清需求
 
@@ -81,13 +83,13 @@ CLI、工程依赖与 skill 正文必须是同一个 `$V`。维护者用 roost-c
 
 **先对照[客户端表](#客户端能连什么按客户端类型)**：客户端引擎与发行平台决定它能连哪条路。网页、Unity WebGL、Unreal / C++、Godot 尤其要先查，表里写“不支持”的组合在第 4 步作为冲突提出，不要默认客户端能连上。
 
-**客户端是 Unity 或别的 C# 工程时**，缺省打开导出目录（第 7 步写 `client_export`），协议和配置表都导出，客户端照它编译。导出 C# 协议要 **protoc 31.1**（与 C# SDK 锁定的 Google.Protobuf 3.31.1 同版本，版本对不上 `roost generate` 报错并给出下载地址）：
+**客户端是 Unity 或别的 C# 工程时**，缺省打开导出目录（第 7 步写 `client_export`），协议和配置表都导出，客户端照它编译。导出 C# 或 TS 协议都要 **protoc 31.1**，与 C# SDK 锁定的 Google.Protobuf 3.31.1 同版本。版本对不上时 `roost generate` 报错，并给出下载地址。
 
 - 从 protobuf 官方 GitHub release `v31.1` 下载对应平台的压缩包（`protoc-31.1-osx-aarch_64.zip`、`protoc-31.1-osx-x86_64.zip`、`protoc-31.1-linux-x86_64.zip`、`protoc-31.1-linux-aarch_64.zip`），解压到工程外的工具目录。下载前告诉用户文件名与来源。Homebrew、apt 装的 `protobuf` 通常是更新的版本，用不了。
-- 指过去：`export ROOST_PROTOC=<解压目录>/bin/protoc`，或在 `roost.yaml` 写 `client_export.protoc: <路径>`（顶层，C# 与 TS 共用；相对路径按工程根解析）。查找顺序是 `client_export.protoc`、`ROOST_PROTOC`、`PATH`。导出 TS（`languages` 里有 `ts`）时，服务端开发机还要 node 22 以上与 protoc-gen-es 2.17.0。
+- 指过去：`export ROOST_PROTOC=<解压目录>/bin/protoc`，或在 `roost.yaml` 写 `client_export.protoc: <路径>`。这个键在 `client_export` 顶层，C# 与 TS 共用，相对路径按工程根解析。查找顺序是 `client_export.protoc`、`ROOST_PROTOC`、`PATH`。导出 TS（`languages` 里有 `ts`）时，服务端开发机还要 node 22 以上与 protoc-gen-es 2.17.0。
 - 核对：`"$ROOST_PROTOC" --version` 输出 `libprotoc 31.1`。
 
-**前置条件**：Go（版本按 roost-core 的 `go.mod`）、git、curl、python3、perl（按玩法出 demo 的辅助函数用）；起服冒烟（第 11 步）还要 docker（`make dev-up` 起 Redis、Mongo、NATS、etcd）。缺了哪样就在报告里写哪一步做不了。
+**前置条件**：Go（版本按 roost-core 的 `go.mod`）、git、curl、python3、perl（按玩法出 demo 的辅助函数用）。起服冒烟（第 11 步）还要 docker，`make dev-up` 用它起 Redis、Mongo、NATS、etcd。缺了哪样，就在报告里写哪一步做不了。
 
 **完成标准**：五个问题的答案（或“按默认”）与模式写进这一轮的 HISTORY 草稿。
 
@@ -118,7 +120,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 | 结论 | 怎么做 |
 | --- | --- |
 | 需要 roost | 往下走 |
-| 不需要 roost | 停下，说明理由（对照信号逐条说）与建议的方案，问用户是否仍要用 roost。用户坚持就照常做，文档写明“用户在已知替代方案的情况下选择 roost”。没人可问时按推荐做：不建工程，交 steam-lobby-ngo.md 第 9 节的方案文档，“是否仍要 roost”放进摘要的“待决定” |
+| 不需要 roost | 停下，说明理由（对照信号逐条说）与建议的方案，问用户是否仍要用 roost。用户坚持就照常做，文档写明“用户在已知替代方案的情况下选择 roost”。没人可问时按推荐做：不建工程，交 steam-lobby-ngo.md 第 9 节“交付物”里的方案文档，“是否仍要 roost”放进摘要的“待决定” |
 | 只有一部分需要 | 例如局内用平台方案，局外的账号、货币、养成用 roost。说明分工与两边怎么对接（局内结果怎么交给服务器、服务器怎么校验），问用户是否这样拆 |
 
 判断是建议，不是框架的限制，用户的选择优先。
@@ -168,7 +170,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 
 本 skill 只生成服务器。客户端部分交付对接文档 `docs/CLIENT.zh-CN.md`（第 12 步）与导出目录 `shared/`。
 
-**再逐条定复用**（规则 2、3）。查下面的模块速查表，再读候选模块的 `modules/<name>/README.md`：“能力”看它做不做这件事，“能力边界”看做到什么程度，“复用方式”看怎么用。表只是索引，以 `"$ROOST" module list` 与各 README 为准；“连带”是安装器会一起装的依赖。
+**再逐条定复用**（规则 2、3）。查下面的模块速查表，再读候选模块的 `modules/<name>/README.md`：“能力”看它做不做这件事，“能力边界”看做到什么程度，“复用方式”看怎么用。表只是索引，模块全集看 `"$ROOST" module list`，细节看各 README。“连带”是安装器会一起装的依赖。
 
 | 需求 | 模块 | 连带 | 一句话 |
 | --- | --- | --- | --- |
@@ -177,10 +179,14 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 | 客户端登录入口、选服 | `portal` | account_auth | 四个 HTTP 端点：登录（可顺带进服）、区服清单与推荐、换进服票据、换游戏账号 token；挂在托管 account 的进程上 |
 | 服务器时间 | `servertime` | — | 业务时间、当前业务日、下一次每日重置；进入时推送 |
 | 客户端规则下发 | `rules` | enter | 各模块登记的规则快照，进入时推送、可补取 |
+| 功能解锁 | `unlock` | — | 记下功能首次解锁的认证记录，玩法入口按当前配置开关决定放不放行；要在自己的 handler 里调用 |
 | 档案：名字、等级、经验 | `profile` | enter | 改名、发经验、升级事件 `event.ProfileLevelUp` |
 | 全服唯一名字 | `naming` | profile | 两阶段占名、改名状态机、旧名释放 |
 | 货币 | `wallet` | — | 余额、按业务键幂等的加减、消费协议 |
 | 背包、道具 | `bag` | — | 道具表、堆叠上限、发放与丢弃 |
+| 使用道具 | `itemuse` | bag | 按服务端用法表扣物、应用效果，保留最近成功序号的结果 |
+| 限次 | `quota` | — | 玩家日、周、终身限次，多个业务在宿主事务内共同消费 |
+| 奖励组 | `reward` | — | 从奖励组抽出确定的物品清单，供宝箱、订单、副本调用；不负责发货 |
 | 装备 | `equipment` | bag | 槽位、穿卸与背包原子扣回 |
 | 属性 | `attribute` | profile | 基础 / 装备 / 最终属性分层，随等级成长 |
 | 每日签到 | `checkin` | wallet | 业务日切分、连续天数加成 |
@@ -195,27 +201,31 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 | 邮件 | `mailbox` | wallet | 列表、领取附件、发件入口、全服邮件 |
 | 聊天 | `chat` | — | 世界频道、私聊、历史、系统公告 |
 | 公告、跑马灯 | `notice` | chat | 可信服务端入口与 GM 命令 |
-| 好友 | `friends` | — | 申请、同意、删除、黑名单（同服，双边动作要求双方在本进程在线） |
+| 好友 | `friends` | — | 申请、同意、删除、黑名单（同服，改双方名单的动作要求对方在本进程在线） |
 | 排行榜 | `leaderboard` | — | 前 N 名与自己的名次；分数只升不降 |
+| 跨服邀请收件箱 | `facebook` | — | 每名玩家一个伴生的共享 Remote 实体，任何 game 都能投递邀请；换服不用搬 |
 | 队伍 | `team` | facebook | 建队、邀请、入队、离队、队长交接 |
 | 匹配 | `matchmaking` | team、matchroom | 本服单人或整队匹配，成局移交房间 |
 | 匹配房间 | `matchroom` | room | MatchID 到房间的幂等移交、固定名单 |
 | 房间 | `room` | — | 有限座位、进出、房主交接、重连 |
 | 回合 | `turn` | room | 行动者、命令序号与重放、超时推进 |
 | 联盟 / 公会 | `alliance` | bag | 独立联盟服务、成员、捐赠领奖、三个 Saga |
+| 联盟共享限次 | `quota_alliance` | quota、alliance | 把 quota 的限次挂在联盟实体上，全体成员共享 |
 | 活动 | `activity`、`activity_world`、`activity_alliance` | activity（alliance） | 五阶段活动、循环、个人状态与定时器；全服 / 联盟的权威宿主 |
 | 移动 | `actor` | — | 心跳、位置朝向、路径与跟随 |
-| 已有地图的普通空间与视野 | `scenespace` | 无 | 借用宿主同步管理器，不装场景实体或默认图 |
+| 已有地图的普通空间与视野 | `scenespace` | — | 借用宿主同步管理器，不装场景实体或默认图 |
 | 场景与视野 | `scene` | actor、scenespace | 多图分线、切换、视野与公开字段同步 |
 | 怪物 | `monster` | actor、scene | 巡逻、追击、死亡与重生 |
 | 技能目录 | `skillbook` | — | 启动时编译技能定义，客户端读同一份 |
 | 战斗（双人 PvP） | `combat` | actor、attribute、skillbook | 技能运行时、Buff、冷却；**只限两名玩家**（第 3 步） |
+| 决策 AI | `ai` | — | Player 私有的决策游标与策略选择、独立行为树跨拍执行；要显式接入，不接管 monster 的 AI 与心跳 |
+| 大世界回合战斗 | `worldtbs` | — | 单进程战役宿主：活动战线按逻辑回合封单，交 core 的跨区回合引擎结算；不投放怪物、不注册时钟 |
 | 副本 | `dungeon` | profile | 阶段事件、可信开局与推进、恰好一次奖励 |
 | 可编辑地形 | `terrain` | scene | 地形块、笔刷、建筑占地 |
 | 固定分区大世界 | `cellworld` | — | 多个进程各管一块地图、玩家跨格移动与战斗；容量目标没有通过，见主 SKILL §6 |
+| 分区区域与玩家意图 | `cellspace` | cellworld | 分区区域实体、玩家意图端点、Base 心跳宿主；从零建工程用 `"$ROOST" project new <名> -module <module> -template game -recipe cellworld` |
 | 换服 | `rehome` | — | 把一名玩家改绑到另一个 game 服 |
 | 运维命令 | `gm` | — | 命令登记与审计 |
-
 
 给每条一个结论：
 
@@ -231,11 +241,11 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 - **要和已装模块联动时先找现成的事件**：看各模块的 `game/event/<模块>.go`（README 的“实体事件”一节），在自己的组件上写 `//roost:listen` 方法；不改发布方，不另写登记表。
 - 13 类玩法本身不是可安装的模块（没有 `roost module add slg` 这种命令）。每类的夹具是“装几个现成模块 + 手写模块没覆盖的部分”，装了哪些写在 `scripts/test-<玩法>-generated.sh` 的 `genre_modules` 里，选模块时可以照着看；夹具与 game-demo 不能直接装进别的工程。
 
-**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”、[能力清单“明确没有 / 不适合的”](../../../framework/CAPABILITIES.md#框架没有或不适合的需求)、已知限制；再看[附录 B](#附录-b边界速查)。这些算冲突：
+**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”；[能力清单](../../../framework/CAPABILITIES.md)的“框架没有或不适合的需求”与文末“限制”；主 [SKILL](../SKILL.md) 的 §5“公共限制”、§6“不适合 / 暂缓的类型”。再看[附录 B](#附录-b边界速查)。这些算冲突：
 
 - 要的量、频率、一致性超出写明的范围（例如要“永久防重”，而货币的去重窗口只留最近 128 次）；
 - 要的行为模块明确不做（例如要全服唯一的名字，而档案模块不查重）；
-- 依赖的能力在能力清单或已知限制里标成只有原型、只有设计、只有离线验证，或写明“尚未确认”。模块场景用替身提交器这件事不算冲突，统一写进报告的“验收到哪一步”；
+- 依赖的能力在能力清单里状态是“原型”或“只有设计”，或者上面几处写明它只有离线验证、尚未确认、容量没达标。模块场景用替身提交器这件事不算冲突，统一写进报告的“验收到哪一步”；
 - 用户的客户端在[客户端表](#客户端能连什么按客户端类型)里对这条路写着“不支持”（例如网页客户端要连 game）；
 - 两条需求各自可行、放在一起互相矛盾。
 
@@ -248,60 +258,87 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 可选做法：A. 改需求为……  B. 换成……（代价是……）  C. 接受这个限制，按……交付（推荐：X）
 ```
 
-有冲突就停下来等用户选（别的条目可以先做）。没人可问时按推荐做法做，把这条放进摘要的“待决定”。没有冲突也要在报告里写“已对照模块能力边界、能力清单与已知限制，未发现冲突”。
+有冲突就停下来等用户选（别的条目可以先做）。没人可问时按推荐做法做，把这条放进摘要的“待决定”。没有冲突也要在报告里写“已对照模块能力边界、能力清单与公共限制，未发现冲突”。
 
 **完成标准**：需求对照表每行有服务器部分、客户端部分、结论、模块或样板；`"$ROOST" module plan <要装的模块…>` 不报错（在第 7 步建好工程后跑，或在临时工程里试）；冲突逐条列出。
 
 ## 5. 定接入方式：嵌入 TCP 还是独立 Gate
 
-玩家协议是 RS v2 帧，走 TCP 或 WebSocket；HTTP 只用于登录入口（portal）、大厅（lobby）与管理面，不是玩家协议。这里的“短连接 / 长连接”指交互方式，不是传输协议。开房间、房主做 host 的走第 6 步。
+玩家协议是 RS v2 帧，走 TCP 或 WebSocket。HTTP 只用于登录入口（portal）、大厅（lobby）与管理面，不是玩家协议。这里的“短连接 / 长连接”指交互方式，与传输协议无关。开房间、房主做 host 的走第 6 步。
 
 | 需求 | 接入方式 | 做法 |
 | --- | --- | --- |
 | 按请求交互、很少推送、不需要长期在线；或开房间、一局打完就散（卡牌、回合、休闲、房间合作） | **嵌入 TCP**（缺省） | `project new -template game` 缺省就是这样，玩家 TCP 嵌在 game 里 |
-| 长期在线、持续推送（同屏 / 大地图、实时同步、频繁世界广播：MMO、SLG 大地图） | **独立 Gate** | 装完登录链路（第 8 步）后 `"$ROOST" add gate`：生成 Gate 服务、game 一侧的接线与配置（关掉 game 的嵌入 TCP），Gate 接管原来给客户端的端口；之后 `"$ROOST" project doctor` 的 `gate:*` 检查这套接法。参数以 `"$ROOST" help gate` 与 [GATEWAY §2](../../../framework/GATEWAY.md#2-选择和装配接入方式) 为准 |
+| 长期在线、持续推送（同屏 / 大地图、实时同步、频繁世界广播：MMO、SLG 大地图） | **独立 Gate** | 装完登录链路（第 8 步）后执行 `"$ROOST" add gate`。它生成 Gate 服务、game 一侧的接线与配置，并关掉 game 的嵌入 TCP；Gate 接管原来给客户端的端口。之后用 `"$ROOST" project doctor` 的 `gate:*` 检查这套接法。参数看 `"$ROOST" help gate` 与 [GATEWAY](../../../framework/GATEWAY.md) 的“选择和装配接入方式”一节 |
 
 - 业余模式按上表定；专业模式进决策单。
 - 不要用 `project new -services game,gate` 造 Gate：那只会多一个名叫 gate 的普通业务服务。
-- 独立 Gate 只做过单机真实进程演练，**没有跨机验证**，多机部署前要自己补验收。
-- **服务端的 WebSocket 接入**：在选定的接入上再 `"$ROOST" add transport websocket`（要求已有 tcp）。命令不改配置：在 `player_access.tcp.websocket`（独立 Gate 是 `player_access.gate.websocket`）写 `addr: 0.0.0.0:7080` 与 `allowed_origins`（游戏页面的域名）才开，路径缺省 `/ws`；**白名单为空时所有浏览器页面都被拒绝**；wss 由前置负载均衡终结；七层负载均衡后面要写 `trusted_proxies`（负载均衡自己的地址，逗号分隔），否则全部连接按负载均衡一个 IP 计 `max_connections_per_ip`。契约见 [GATEWAY §6](../../../framework/GATEWAY.md#6-websocket-接入)。
-- **服务端开了 WebSocket 不等于客户端能用**：先查下面的客户端表。表里这位客户端连 game 写着“不支持”时，作为冲突提出（第 4 步），可选做法：改成表里能连的客户端或平台；开房间、房主做主机的玩法改走第 6 步的 lobby + relay；客户端自己实现 RS v2 帧、鉴权首包、心跳与 Entity Sync 解码（工作量大，没有现成代码可抄）。
-- portal 按客户端请求里的 `transport` 给地址：`tcp`（缺省）是玩家 TCP（或 Gate）的 `host:port`，`ws` 是完整的 `ws://` / `wss://` URL；清单每个服带 `transports`，推荐只在支持所请求方式的服里挑，指定的服没有该方式的地址答 `portal_transport_unavailable`（不回落到 TCP）。WebSocket 地址写在 account 配置的 `portal.websocket_servers`（服号 -> URL），或 game 配置的 `login.presence.ws_addr`；嵌入 TCP 开着 WebSocket 监听时可以不写，自动取 `ws://<login.presence.addr 的主机>:<监听端口>/ws`。前面有终结 TLS 的负载均衡或用独立 Gate 时，一定要自己写 `wss://` 地址，推导出来的不对。
+- 独立 Gate 没有做过跨机验证。多机部署前要自己补验收。
+- **服务端的 WebSocket 接入**：在选定的接入上再执行 `"$ROOST" add transport websocket`（要求已有 tcp）。这条命令不改配置文件，要自己写：
+  - 在 `player_access.tcp.websocket`（独立 Gate 是 `player_access.gate.websocket`）写 `addr: 0.0.0.0:7080` 与 `allowed_origins`（游戏页面的域名），写了 `addr` 才开监听。路径缺省 `/ws`。
+  - **`allowed_origins` 为空时，所有浏览器页面都被拒绝。**
+  - wss 由前置负载均衡终结。
+  - 在七层负载均衡后面要写 `trusted_proxies`（负载均衡自己的地址，逗号分隔）。不写的话，全部连接按负载均衡一个 IP 计 `max_connections_per_ip`。
+  - 契约见 [GATEWAY](../../../framework/GATEWAY.md) 的“WebSocket 接入”一节。
+- **服务端开了 WebSocket，客户端不一定能用**：先查下面的客户端表。用户的客户端在“连 game”一列写着不支持时，作为冲突提出（第 4 步）。可选做法：
+  - 改成表里能连的客户端或平台；
+  - 开房间、房主做主机的玩法改走第 6 步的 lobby + relay；
+  - 客户端自己实现 RS v2 帧、鉴权首包、心跳与 Entity Sync 解码。工作量大，没有现成代码可抄。
+- portal 按客户端请求里的 `transport` 给地址：
+  - `tcp`（缺省）给玩家 TCP（或 Gate）的 `host:port`；`ws` 给完整的 `ws://` / `wss://` URL。
+  - 清单里每个服带 `transports`，推荐只在支持所请求方式的服里挑。指定的服没有该方式的地址时答 `portal_transport_unavailable`，不回落到 TCP。
+  - WebSocket 地址写在 account 配置的 `portal.websocket_servers`（服号 -> URL），或 game 配置的 `login.presence.ws_addr`。
+  - 嵌入 TCP 开着 WebSocket 监听时可以不写，自动取 `ws://<login.presence.addr 的主机>:<监听端口>/ws`。
+  - 前面有终结 TLS 的负载均衡，或用独立 Gate 时，一定要自己写 `wss://` 地址，自动推导出来的不对。
 
 ### 客户端能连什么（按客户端类型）
 
-本表是 skill 里客户端一侧能力的唯一说明，别处只引用它。DEMO 第 7 节、CLIENT 文档第 1 节与交付摘要只写用户的客户端对应的那一行（能用哪几条路、不支持的与替代做法），从本表取，不凭印象写。“连 game”指连嵌入 TCP 或独立 Gate（玩家协议、自身视图、Lockstep）；“开房间”指第 6 步的 lobby（HTTP）+ relay。
+本表是 skill 里客户端一侧能力的唯一说明，别处只引用它。DEMO 第 7 节、CLIENT 文档第 1 节与交付摘要只写用户的客户端对应的那一行：能用哪几条路、哪些不支持以及替代做法。这些内容从本表取，不凭印象写。
+
+“连 game”指连嵌入 TCP 或独立 Gate（玩家协议、自身视图、Lockstep）；“开房间”指第 6 步的 lobby（HTTP）+ relay。
 
 | 客户端 | 连 game | 开房间（lobby + relay） | 登录入口 portal 与大厅 lobby 的 HTTP | 协议与配置表 | 实跑到哪 |
 | --- | --- | --- | --- | --- | --- |
-| Unity 桌面，托管路线（缺省） | TCP（缺省）或 WebSocket：`Roost.Client` 的 `GameClient` + `RoostClientDriver`；走 WebSocket 时 `ConnectionOptions.WebSocketUrl` 填完整 `ws(s)://` 地址 | `Roost.Client.Relay`，TCP 或 WebSocket | 自己用 `UnityWebRequest` / `HttpClient` 调 portal；lobby 用 SDK 的 `LobbyClient` | 导出的 C# 直接编译 | 运行库在 .NET 上实跑；托管包在 macOS 的 Unity Editor 里编译导入过，Editor batchmode 下经 WebSocket（`ClientWebSocket` + `PumpDriven`）连玩家接入、握手并保持 100s；经 TCP 连服、桌面 Player 没跑。relay SDK 在 Unity Editor（Mono）上 TCP 与 WebSocket 都实跑过（WebSocket 偶发断线修复后没有复跑），桌面 Player 没跑 |
+| Unity 桌面，托管路线（缺省） | TCP（缺省）或 WebSocket：`Roost.Client` 的 `GameClient` + `RoostClientDriver`。走 WebSocket 时 `ConnectionOptions.WebSocketUrl` 填完整 `ws(s)://` 地址 | `Roost.Client.Relay`，TCP 或 WebSocket | portal 自己用 `UnityWebRequest` / `HttpClient` 调；lobby 用 SDK 的 `LobbyClient` | 导出的 C# 直接编译 | 运行库在 .NET 上实跑；托管包在 macOS 的 Unity Editor 里编译导入过，Editor batchmode 下经 WebSocket（`ClientWebSocket` + `PumpDriven`）连玩家接入、握手并保持 100s；经 TCP 连服、桌面 Player 没跑。relay SDK 在 Unity Editor（Mono）上 TCP 与 WebSocket 都实跑过（WebSocket 在修复偶发断线后没有复跑），桌面 Player 没跑 |
 | Unity 原生路线（可选） | TCP：`RoostNativeDriver` + `client/cpp` 的网络内核 | 同上（relay 只有托管 SDK） | 同上 | 同上 | macOS ARM64 的 Editor、Mono / IL2CPP Player 实跑；Windows / Linux 没有编译实跑 |
-| Unity WebGL | WebSocket：`Roost.Client` + `new GameClient(RoostPlatform.Configure(new ConnectionOptions{ WebSocketUrl = 地址 }))`、`driver.Attach(client)`；`RoostPlatform`（Unity 包 `client/unity`，`build-unity.py` 含 `--managed-only` 打的包里就有）在 WebGL 上设 `PumpDriven` 与浏览器 WebSocket 桥接，其他平台原样；地址由 portal 进服请求带 `"transport":"ws"` 返回。不 Pump 就不发心跳，超过 `idle_timeout`（缺省 90s）被断开、恢复后重连 | `Roost.Client.Relay` 经 WebSocket：`RoostPlatform.Configure(new RelayClientOptions{ … })`（WebGL 上设 `Transport = Ws`、`PumpDriven`、浏览器桥接）+ `RoostPlatform.CreateLobby(url, gt2)`（WebGL 上用 `UnityWebRequest`），每帧 `RoostPlatform.Poll(); relay.Pump();`（不 Pump 就不发心跳，房主卡住超过 2s 被断开）；建房 / 加入请求的 `Transport` 填 `options.Transport` | `UnityWebRequest`；页面与服务不同源时服务端配 `portal.cors_origins`、`lobby.cors_origins`，relay 配 `ws_allowed_origins` | 同上 | 连 game 与 relay 各在一个 Unity 版本（6000.7.0b7）的 WebGL 构建、Chromium 内置浏览器面板里用 Unity 包里的桥接冒烟通过（连 game：握手 + 只靠 Pump 的心跳保持 100s；relay：建房、收发帧、停过空闲超时、离开）；进入游戏后的自身视图同步在 IL2CPP 裁剪下没验证；Safari、Firefox、手机浏览器、真实切后台没测 |
-| 手机（Unity Android / iOS） | TCP：托管路线与桌面同一份代码；原生路线有 Android ARM64、iOS ARM64 的打包入口 | `Roost.Client.Relay` | 同 Unity 桌面 | 同上 | 没有在设备上编译实跑；切后台要断开，回前台重新取票登录 |
-| 纯 C# / .NET（工具、Godot .NET） | TCP 或 WebSocket：`Roost.Client`，在主循环里自己调 `Pump()`；Godot 没有现成的主线程适配 | `Roost.Client.Relay`，TCP 或 WebSocket | `HttpClient` | 同上 | .NET 上的自测与生成工程联合链路；Godot 没跑 |
-| 网页（TS / JS） | WebSocket：`@roost/client/gate` 的 `GameClient`，`webSocketUrl` 填 portal 进服请求带 `"transport":"ws"` 返回的完整 `ws(s)://` 地址；协议用 `@roost/client/protobuf` + 导出的 `ts/`。**自身视图同步还没有**（第 2 轮），Sync 推送进 `unhandledPush`；后台页被冻结超过 `idle_timeout` 会被断开，回前台靠 `autoReconnect` | `@roost/client/relay`（`/web` 子路径含房主辅助 `WebHost`），只走 WebSocket | `fetch`；跨域配 `portal.cors_origins`、`lobby.cors_origins`；页面来源写进玩家接入的 `allowed_origins` | 协议导出：`client_export.languages` 加 `ts`（服务端开发机要 protoc 31.1、node 22、protoc-gen-es 2.17.0），游戏工程装 `@bufbuild/protobuf@2.17.0`；配置表 `data/*.json` 能直接读，读取与校验代码只有 C# | gate：node 自动化、对真实玩家接入的 Go 驱动用例、Chromium 内置浏览器面板冒烟（连接、握手、心跳保持 100s）；relay：node 自动化与内置面板演练；Safari、Firefox、手机浏览器、小游戏没测 |
-| Go（机器人、压测、工具） | TCP：`robot` 包与生成工程的 `cmd/robot`；`robot/transport` 另有 `ws` 拨号器（没有对 game 的 WebSocket 接入跑过），KCP / QUIC 拨号器给帧同步用 | `client/relay`，只走 TCP | `net/http` | Go 代码就在工程里 | 各玩法的 Robot 场景 |
-| C++ / Unreal | TCP：`client/cpp`（C++17 与 C ABI）；不支持 TLS、WebSocket、KCP，地址只收数值 IP | 没有 SDK | 自己写 | 导出目录的 `proto/` 副本自己用 protoc 生成 C++ | macOS ARM64 实跑；没有运行过 Unreal 工程；Linux、Windows、移动没有编译实跑 |
+| Unity WebGL | WebSocket：`Roost.Client` + `new GameClient(RoostPlatform.Configure(new ConnectionOptions{ WebSocketUrl = 地址 }))`、`driver.Attach(client)`。`RoostPlatform` 在 Unity 包 `client/unity` 里，`build-unity.py`（含 `--managed-only`）打的包就有；它在 WebGL 上设 `PumpDriven` 与浏览器 WebSocket 桥接，其他平台原样返回。地址由 portal 进服请求带 `"transport":"ws"` 返回。不 Pump 就不发心跳，超过 `idle_timeout`（缺省 90s）被断开，恢复后重连 | `Roost.Client.Relay` 经 WebSocket：`RoostPlatform.Configure(new RelayClientOptions{ … })`（WebGL 上设 `Transport = Ws`、`PumpDriven`、浏览器桥接）+ `RoostPlatform.CreateLobby(url, gt2)`（WebGL 上用 `UnityWebRequest`）。每帧 `RoostPlatform.Poll(); relay.Pump();`；不 Pump 就不发心跳，房主卡住超过 2s 被断开。建房 / 加入请求的 `Transport` 填 `options.Transport` | `UnityWebRequest`。页面与服务不同源时，服务端配 `portal.cors_origins`、`lobby.cors_origins`，relay 配 `ws_allowed_origins` | 同上 | 连 game 与 relay 只在一个 Unity 版本（6000.7.0b7）的 WebGL 构建里、Chromium 内置浏览器面板上用 Unity 包里的桥接冒烟通过（连 game：握手 + 只靠 Pump 的心跳保持 100s；relay：建房、收发帧、撑过空闲超时、离开）。进入游戏后的自身视图同步在 IL2CPP 裁剪下没验证；Safari、Firefox、手机浏览器、真实切后台没测 |
+| 手机（Unity Android / iOS） | TCP：托管路线与桌面同一份代码；原生路线有 Android ARM64、iOS ARM64 的打包入口 | `Roost.Client.Relay` | 同 Unity 桌面 | 同上 | 没有在设备上编译实跑。切后台要断开，回前台重新取票登录 |
+| 纯 C# / .NET（工具、Godot .NET） | TCP 或 WebSocket：`Roost.Client`，在主循环里自己调 `Pump()`。Godot 没有现成的主线程适配 | `Roost.Client.Relay`，TCP 或 WebSocket | `HttpClient` | 同上 | .NET 上的自测与生成工程联合链路；Godot 没跑 |
+| 网页（TS / JS） | WebSocket：`@roost/client/gate` 的 `GameClient`，`webSocketUrl` 填 portal 进服请求带 `"transport":"ws"` 返回的完整 `ws(s)://` 地址；协议用 `@roost/client/protobuf` + 导出的 `ts/`。**还没有自身视图同步**，Sync 推送进 `unhandledPush`。后台页被冻结超过 `idle_timeout` 会被断开，回前台靠 `autoReconnect` | `@roost/client/relay`，只走 WebSocket；`@roost/client/web` 含房主辅助 `WebHost` | `fetch`。跨域配 `portal.cors_origins`、`lobby.cors_origins`；页面来源写进玩家接入的 `allowed_origins` | 协议导出：`client_export.languages` 加 `ts`（服务端开发机要 protoc 31.1、node 22、protoc-gen-es 2.17.0），游戏工程装 `@bufbuild/protobuf@2.17.0`。配置表 `data/*.json` 能直接读，读取与校验代码只有 C# | gate：node 自动化、对真实玩家接入的 Go 驱动用例、Chromium 内置浏览器面板冒烟（连接、握手、心跳保持 100s）；relay：node 自动化与内置面板演练。Safari、Firefox、手机浏览器、小游戏没测 |
+| Go（机器人、压测、工具） | TCP：`robot` 包与生成工程的 `cmd/robot`。`robot/transport` 另有 `ws` 拨号器，没有对 game 的 WebSocket 接入跑过；`robot` 包的 KCP / QUIC 拨号器给帧同步用 | `client/relay`，只走 TCP | `net/http` | Go 代码就在工程里 | 各玩法的 Robot 场景 |
+| C++ / Unreal | TCP：`client/cpp`（C++17 与 C ABI）。不支持 TLS、WebSocket、KCP，地址只收数值 IP | 没有 SDK | 自己写 | 用导出目录里的 `proto/` 副本，自己用 protoc 生成 C++ | macOS ARM64 实跑；没有运行过 Unreal 工程；Linux、Windows、移动端没有编译实跑 |
 
-- 服务端玩家接入不终结 TLS：TCP 是明文，对公网要放在终结 TLS 的代理后面或只开在内网；WebSocket 的 `wss://` 由前置负载均衡终结，C# 的 `ClientWebSocket` 与浏览器都能连 `wss://`。
-- 帧同步（Lockstep）：C# `LockstepClient` 与 C++ 走 TCP；KCP / UDP 在服务端只有装配函数，客户端只有 Go 机器人的拨号器。
-- 开发端口：玩家 TCP 7000（独立 Gate 时是 Gate 的）、玩家 WebSocket 7080（写了 `addr` 才开）、portal 是 account 的 `web.addr`（8080 + account 的端口块）、lobby 8080 + 端口块、relay 7100 + 端口块（WebSocket 7200 + 端口块）。
+- 服务端玩家接入不终结 TLS。TCP 是明文，对公网要放在终结 TLS 的代理后面，或只开在内网。WebSocket 的 `wss://` 由前置负载均衡终结，C# 的 `ClientWebSocket` 与浏览器都能连 `wss://`。
+- 帧同步（Lockstep）：C# `LockstepClient` 与 C++ 走 TCP。KCP / UDP 在服务端只有装配函数，客户端只有 Go 机器人的拨号器。
+- 开发端口：
+  - 玩家 TCP 7000（独立 Gate 时是 Gate 的）；
+  - 玩家 WebSocket 7080（写了 `addr` 才开）；
+  - portal 是 account 的 `web.addr`（8080 + account 的端口块）；
+  - lobby 8080 + 端口块；
+  - relay 7100 + 端口块，relay 的 WebSocket 7200 + 端口块。
 - 细节：[client/README](../../../../client/README.md)、[client/unity/README](../../../../client/unity/README.md)、[Roost.Client.Relay](../../../../client/dotnet/Roost.Client.Relay/README.md)、[client/ts](../../../../client/ts/README.md)、[client/cpp](../../../../client/cpp/README.md)。
 
-**完成标准**：接入方式、谁定的、理由写进 HISTORY 草稿与 DEMO 第 5 节；用户的客户端对应客户端表的哪一行、哪几条路能用写进 DEMO 第 7 节。
+**完成标准**：接入方式、谁定的、理由写进 HISTORY 草稿与 DEMO 第 5 节；用户的客户端对应客户端表的哪一行、哪几条路能用，写进 DEMO 第 7 节。
 
 ## 6. 开房间联机：lobby + relay，房主做 host
 
-**什么时候用**：一局一局的小房间联机，局内逻辑交给房主的客户端算（合作、派对、朋友对战，对作弊不敏感），又不想绑定某个平台（多平台、浏览器、自己的账号）。roost 提供两个框架服务：**大厅 lobby**（HTTP：建房、列房、加入、离开、改状态）与**转发 relay**（客户端直连，服务器只转发、不解析载荷），不需要 game 服务。契约见 [LOBBY](../../../framework/LOBBY.md)、[RELAY](../../../framework/RELAY.md)。
+**什么时候用**：一局一局的小房间联机，局内逻辑交给房主的客户端算（合作、派对、朋友对战，对作弊不敏感），又不想绑定某个平台（多平台、浏览器、自己的账号）。
+
+roost 为此提供两个框架服务，都不需要 game 服务：
+
+- **大厅 lobby**：HTTP 接口，建房、列房、加入、离开、改状态。
+- **转发 relay**：客户端直连，服务器只转发、不解析载荷。
+
+契约见 [LOBBY](../../../framework/LOBBY.md)、[RELAY](../../../framework/RELAY.md)。
 
 | 需求 | 走哪条路 |
 | --- | --- |
 | 只在一个平台发行、人数少、局外没有要保存的东西 | 平台方案（第 2 步），不用 roost |
 | 房主做 host、跨平台或浏览器、自己的账号 | **本节** |
-| 局内结果必须服务器判定、要防作弊、局内状态要落盘、断线要托管 | 不用本节：服务器权威的房间（`room` / `turn` 模块，或 [room-coop-pve.md](room-coop-pve.md)、[party-room.md](party-room.md)），实时对战用帧同步（[moba-lockstep.md](moba-lockstep.md)） |
+| 局内结果必须服务器判定、要防作弊、局内状态要落盘、断线要托管 | 不用本节：用服务器权威的房间（`room` / `turn` 模块，或 [room-coop-pve.md](room-coop-pve.md)、[party-room.md](party-room.md)），实时对战用帧同步（[moba-lockstep.md](moba-lockstep.md)） |
 | 局内房主做 host，局外有账号、货币、养成 | 两者一起：game 工程（局外）+ `add lobby` / `add relay`（局内）；局内结果交给服务器的部分由服务器校验 |
 
-需求要求“服务器判定局内结果、反作弊、relay 崩溃后房间不丢、跨实例接管、断线托管”时，作为冲突提出（KNOWN-LIMITS“大厅 lobby 与转发 relay”）。
+lobby + relay 不做这些事：服务器判定局内结果、反作弊、relay 崩溃后保住房间、跨实例接管、断线托管。需求要求其中任何一项时，作为冲突提出。
 
 **建工程**：
 
@@ -314,22 +351,57 @@ cd "$DIR" && "$ROOST" module add portal
 "$ROOST" add relay
 ```
 
-- 生成的配置可以直接 `make dev-run`：lobby 端口 8080+N、relay 7100+N、relay WebSocket 7200+N（N 是端口块）；`lobby.games` 里有一个以工程名命名的游戏（`max_members: 8`），`account.games` 同名；两边的 `token_key_env` 都是 `ROOST_RELAY_TOKEN_KEY`，开发时 `run.sh` 给开发密钥，生产由环境变量注入（至少 16 字节）。改游戏名、人数上限时两处一起改（doctor 的 `lobby-relay:account-games` 会查）。
-- **登录入口**：客户端先拿游戏账号 token（`gt2.…`）。`-template lobby` 的工程只装 `portal`（连带 account_auth），不要装 `login`（它要 game 服务）；开发登录在 `configs/service/config.account.yaml` 末尾写 `login:` 下的 `dev_token: dev-…`。这种工程没有区服：`/portal/servers` 的清单为空，`/portal/enter` 答 `560104`。有 game 的工程按第 8 步装 `login portal enter`。
-- 客户端用 `POST /portal/login {channel, open_id, credential, game}` 一步拿到 `game_token`，或拿账号票据后 `POST /portal/game-token {account_ticket, game}`。
-- 生产：relay 每个实例要能被客户端直连（`advertise_addr` 不能是回环、每个实例不同）；浏览器要用时配 `relay.ws_listen`、`ws_advertise_addr`（`wss://…`）、`ws_allowed_origins`（空表示拒绝所有浏览器页面）；游戏页面与服务不同源时 lobby 配 `lobby.cors_origins`、portal 配 `portal.cors_origins`（写在 account 的配置里），不写就不允许跨域。上线前的渠道验签、TLS、限流归工程，写进报告的“没做的”。
+- 生成的配置可以直接 `make dev-run`：
+  - lobby 端口 8080+N、relay 7100+N、relay WebSocket 7200+N（N 是端口块）。
+  - `lobby.games` 里有一个以工程名命名的游戏（`max_members: 8`），`account.games` 里有同名的一项。
+  - 两边的 `token_key_env` 都是 `ROOST_RELAY_TOKEN_KEY`。开发时 `run.sh` 给开发密钥，生产由环境变量注入（至少 16 字节）。
+  - 改游戏名、人数上限时两处一起改（doctor 的 `lobby-relay:account-games` 会查）。
+- **登录入口**：客户端先拿游戏账号 token（`gt2.…`）。
+  - `-template lobby` 的工程只装 `portal`（连带 account_auth），不要装 `login`（它要 game 服务）。
+  - 开发登录在 `configs/service/config.account.yaml` 末尾写 `login:` 下的 `dev_token: dev-…`。
+  - 这种工程没有区服：`/portal/servers` 的清单为空，`/portal/enter` 答 `560104`。
+  - 有 game 的工程按第 8 步装 `login portal enter`。
+- 客户端用 `POST /portal/login {channel, open_id, credential, game}` 一步拿到 `game_token`，或拿账号票据后调 `POST /portal/game-token {account_ticket, game}`。
+- 生产：
+  - relay 每个实例都要能被客户端直连：`advertise_addr` 不能是回环地址，每个实例不同。
+  - 浏览器要用时配 `relay.ws_listen`、`ws_advertise_addr`（`wss://…`）、`ws_allowed_origins`。`ws_allowed_origins` 为空表示拒绝所有浏览器页面。
+  - 游戏页面与服务不同源时，lobby 配 `lobby.cors_origins`，portal 配 `portal.cors_origins`（写在 account 的配置里）。不写就不允许跨域。
+  - 上线前的渠道验签、TLS、限流归工程，写进报告的“没做的”。
 
-**客户端流程**（写进 CLIENT 文档）：`POST /portal/login` 带 `game` 拿 gt2 → 房主 `POST /rooms`（`Authorization: Bearer gt2…`，`transport` 选 tcp / ws）得到 `{room, relay_addr, token}` → 连 relay、首帧发令牌、收 Welcome；成员 `GET /rooms?game=&mode=` → `POST /rooms/{id}/join` → 连 relay。房主 `POST /rooms/{id}/state` 改成已开始后新人进不来；开局后掉线的人席位保留、再 join 回原座。断线重连由 SDK 先经 lobby join 拿新令牌再连 relay。
+**客户端流程**（写进 CLIENT 文档）：
 
-**玩法逻辑跑在客户端**：relay 不解析载荷、服务器不托管房间逻辑，所以本 skill **不为局内玩法写服务器代码**；交付工程（lobby、relay、account）、CLIENT 文档与房主规则的写法建议。DEMO 第 2 节里局内的判定（命中、结算、随机、胜负）都标“房主客户端”，风险写明“房主可以改包作弊，成员之间结果以房主为准”。
+1. `POST /portal/login` 带 `game`，拿 gt2。
+2. 房主 `POST /rooms`（`Authorization: Bearer gt2…`，`transport` 选 tcp / ws），得到 `{room, relay_addr, token}`。
+3. 连 relay，首帧发令牌，收 Welcome。
+4. 成员 `GET /rooms?game=&mode=` → `POST /rooms/{id}/join` → 连 relay。
+5. 房主 `POST /rooms/{id}/state` 改成已开始后，新人进不来。开局后掉线的人席位保留，再 join 回原座。
+6. 断线重连由 SDK 先经 lobby join 拿新令牌，再连 relay。
 
-**两种通道**（帧头区分，载荷格式由游戏定）：游戏通道（成员发的只到房主；房主按槽位或全体发）；房间通道（聊天、表情、语音这类不需要房主处理的消息，单独限额，房主可禁言，超限丢帧不掉线）。
+**玩法逻辑跑在客户端**：relay 不解析载荷，服务器不托管房间逻辑。所以本 skill **不为局内玩法写服务器代码**，只交付工程（lobby、relay、account）、CLIENT 文档与房主规则的写法建议。DEMO 第 2 节里局内的判定（命中、结算、随机、胜负）都标“房主客户端”，风险写明“房主可以改包作弊，成员之间结果以房主为准”。
 
-**换 host 与快照**：房主主动转交（`Transfer`，交接数据随帧带上，最完整）；房主离开（立即换）；房主断线（约每 0.6s 要有一帧，SDK 自动补心跳；断线宽限 5s，过了按房主声明的候选顺序 `SetSuccessors`、兜底最早进房的人选新房主，新房主回 `HostReady` 才生效）。快照里只放别人没有的状态（随机种子、AI 内部状态、隐藏信息、最近还没广播的操作），压缩后不超过 256 KiB，两份之间至少 1s；断线换 host 最多丢最后一份快照之后的变化。同一房间的客户端必须用同一种压缩实现。
+**两种通道**（帧头区分，载荷格式由游戏定）：
 
-**SDK**（[client/README“开房间 SDK”](../../../../client/README.md#开房间-sdklobby--relay)；各平台能不能用、要配什么、实跑到哪，以[客户端表](#客户端能连什么按客户端类型)为准）：Unity / C# 用 `client/dotnet/Roost.Client.Relay`（netstandard2.1，TCP 或 WebSocket，回调在 `Pump` 的线程上；Unity WebGL 经 Unity 包的 `RoostPlatform` 开 `PumpDriven`、换浏览器 WebSocket 桥接与 `UnityWebRequest` 的 lobby HTTP，见客户端表）；网页用 `client/ts` 的 `@roost/client/relay`（只走 WebSocket，`@roost/client/web` 含 `WebHost`：房主规则写成纯 TS 模块，放进 Worker 跑，页面隐藏满 `hiddenHandoffMs` 转交房主，见 [client/ts/README](../../../../client/ts/README.md)）；Go 机器人与压测用 `client/relay`（只走 TCP）。一个房间里 TCP 与 WebSocket 的连接可以混在一起，三份 SDK 可以混用。客户端表“实跑到哪”一列里没跑过的平台写进 DEMO 第 9 节。
+- 游戏通道：成员发的只到房主；房主按槽位或全体发。
+- 房间通道：聊天、表情、语音这类不需要房主处理的消息。单独限额，房主可禁言，超限丢帧不掉线。
 
-**完成标准**：`"$ROOST" project doctor` 没有 FAIL 行，`lobby-relay:*` 各行是 OK（`-template lobby` 工程装 portal 之前有一行 `collaborators:account` FAIL，装完通过）。局内玩法在客户端，没有服务器场景可写；报告写明“lobby + relay 的多进程只在单机演练过，跨机、容量未验”。
+**换 host 与快照**：
+
+- 房主主动转交（`Transfer`）：交接数据随帧带上，最完整。
+- 房主离开：立即换。
+- 房主断线：房主约每 0.6s 要有一帧，SDK 自动补心跳。断线宽限 5s，过了按房主声明的候选顺序（`SetSuccessors`）选新房主；没有声明或候选都不在线时，兜底选最早进房的人。新房主回 `HostReady` 才生效。
+- 快照里只放别人没有的状态：随机种子、AI 内部状态、隐藏信息、最近还没广播的操作。压缩后不超过 256 KiB，两份之间至少隔 1s。
+- 断线换 host 最多丢最后一份快照之后的变化。
+- 同一房间的客户端必须用同一种压缩实现。
+
+**SDK**：各平台能不能用、要配什么、实跑到哪，以[客户端表](#客户端能连什么按客户端类型)为准。总说明见 [client/README](../../../../client/README.md) 的“开房间 SDK（lobby + relay）”一节。
+
+- Unity / C#：`client/dotnet/Roost.Client.Relay`（netstandard2.1，TCP 或 WebSocket，回调在 `Pump` 的线程上）。Unity WebGL 经 Unity 包的 `RoostPlatform` 开 `PumpDriven`，换成浏览器 WebSocket 桥接与 `UnityWebRequest` 的 lobby HTTP，见客户端表。
+- 网页：`client/ts` 的 `@roost/client/relay`，只走 WebSocket。`@roost/client/web` 含 `WebHost`：房主规则写成纯 TS 模块，放进 Worker 跑；页面隐藏满 `hiddenHandoffMs` 就转交房主。见 [client/ts/README](../../../../client/ts/README.md)。
+- Go 机器人与压测：`client/relay`，只走 TCP。
+- 一个房间里 TCP 与 WebSocket 的连接可以混在一起，三份 SDK 可以混用。
+- 客户端表“实跑到哪”一列里没跑过的平台，写进 DEMO 第 9 节。
+
+**完成标准**：`"$ROOST" project doctor` 没有 FAIL 行，`lobby-relay:*` 各行是 OK。`-template lobby` 工程装 portal 之前有一行 `collaborators:account` FAIL，装完通过。局内玩法在客户端，没有服务器场景可写。报告写明“lobby + relay 的多进程只在单机演练过，跨机、容量未验”。
 
 ### 6A. 专业模式：决策单（写代码前一次问完）
 
@@ -351,16 +423,23 @@ cd "$DIR" && "$ROOST" module add portal
 | 7 | 复用 | 签到：直接装 checkin | | | |
 | 8 | 归属 | 全服限量计数挂 World 组件（附录 A3） | 要和玩家修改一起回滚 | 热点写排在一把锁上 | |
 | 9 | 配置表 | item 表两端共用，掉落权重只给服务端 | 客户端拿到权重就能算出掉落 | | |
-| 10 | 冲突 | 永久防重：wallet 去重窗口只有 128 次 → 推荐 C：用自己的状态判重 | KNOWN-LIMITS“业务模块” | | |
+| 10 | 冲突 | 永久防重：wallet 去重窗口只有 128 次 → 推荐 C：用自己的状态判重 | modules/wallet/README.md | | |
 | 11 | 持久化方式 | 普通写用缺省 async（写进 WAL 就回复）；回复后马上对外部确认的写与 saga 步骤用 pipelined；只读用 memory | async 最快，进程崩溃不丢已回复的修改，整机掉电可能丢最后约 10ms；pipelined 等 fsync 才回复、锁先放 | 不用 strict：它在锁内等 fsync，同一实体只有百级 TPS，pipelined 已经保证回复前落盘 | |
 ```
 
-- 类别至少覆盖：要不要 roost、战斗分档、接入方式（含开房间）、需求条目、边界（逐个逻辑点：校验、计算、随机、计时、判定、展示，重点列移动与碰撞、战斗数值与命中、冷却、寻路、客户端预测、本地缓存的配置）、数值、复用、归属（实体、服务、单例实体还是挂 World）、配置表（逐表）、冲突（四要素）、持久化方式（缺省 async；开发者明确要求时才把指定的 handler 改成 `durability=strict`，代价是等落盘再回复、同一实体约百级 TPS，本机样本约 120 次 / 秒，见 KNOWN-LIMITS“热点单例实体的写吞吐”）。
-- **“只给决策”**：表头换成 `编号 | 类别 | 决策 | 出处 | 开发者改为`，不写理由与风险；写完就停在这里，不建工程、不写代码，报告给出决策单路径。用户改好后说“按这份做”，再按专业模式从第 7 步继续。
-- **用户事先给了决策单**（工程里已有 `docs/DECISIONS.zh-CN.md`，或用户贴来一份）：照它做，不再问；单里没有的新决策按建议做，并追加进单、在报告里列出。
+- 类别至少覆盖：
+  - 要不要 roost、战斗分档、接入方式（含开房间）、需求条目；
+  - 边界：逐个逻辑点列校验、计算、随机、计时、判定、展示，重点列移动与碰撞、战斗数值与命中、冷却、寻路、客户端预测、本地缓存的配置；
+  - 数值、复用；
+  - 归属：实体、服务、单例实体还是挂 World；
+  - 配置表（逐表）；
+  - 冲突（四要素）；
+  - 持久化方式：缺省 async。开发者明确要求时，才把指定的 handler 改成 `durability=strict`。代价是等落盘再回复，同一实体约百级 TPS（本机样本约 120 次 / 秒）。
+- **“只给决策”**：表头换成 `编号 | 类别 | 决策 | 出处 | 开发者改为`，不写理由与风险。写完就停在这里，不建工程、不写代码，报告给出决策单路径。用户改好后说“按这份做”，再按专业模式从第 7 步继续。
+- **用户事先给了决策单**（工程里已有 `docs/DECISIONS.zh-CN.md`，或用户贴来一份）：照它做，不再问。单里没有的新决策按建议做，追加进单，并在报告里列出。
 - 确认后的决策单留在工程里，第 12 步把最终结论写进 DEMO 第 1、2 节。之后改需求时只追加受影响的行。
 
-**完成标准**：开发者回复了确认（或“只给决策”模式已交出决策单）；无人可问时，按建议做并把整张单列进摘要的“待决定”。
+**完成标准**：开发者回复了确认（或“只给决策”模式已交出决策单）。无人可问时，按建议做，并把整张单列进摘要的“待决定”。
 
 ## 7. 建工程
 
@@ -371,8 +450,13 @@ cd "$DIR" && "$ROOST" module add portal
 cd "$DIR"
 ```
 
-- `-template game` 带 Player 与 World 两个实体，只有 game 一个业务服务，缺省不托管任何框架服务：装的模块用到哪个托管服务（login 与 portal 的 account、mailbox 的 mail……），安装器就在那次安装里声明哪个。手写功能要直接调某个托管服务（没有对应模块）时加 `-framework rank,chat`（或 `-framework all`）。
-- `-recipe casual` 或 `-recipe turn-pvp` 直接创建已组合的工程（自动采用 game 底座），都带登录链路与开发配置：casual 是首次发放、签到、任务、体力、商店、背包、邮件；turn-pvp 是档案、本服匹配、房间与回合。模块名单见[配方](../../../../modules/README.md#从配方创建工程)。**需求覆盖配方的全部模块时才用配方**：模块不能卸载，多出来的去不掉。
+- `-template game` 带 Player 与 World 两个实体，只有 game 一个业务服务，缺省不托管任何框架服务。装的模块用到哪个托管服务（login 与 portal 用 account，mailbox 用 mail……），安装器就在那次安装里声明哪个。
+- 手写功能要直接调某个托管服务、又没有对应模块时，加 `-framework rank,chat`（或 `-framework all`）。
+- `-recipe casual` 或 `-recipe turn-pvp` 直接创建已组合的工程（自动采用 game 底座），都带登录链路与开发配置：
+  - casual：首次发放、签到、任务、体力、商店、背包、邮件；
+  - turn-pvp：档案、排行榜、本服匹配、房间与回合。
+  - 模块名单见 [modules/README](../../../../modules/README.md) 的“从配方创建工程”一节。
+  - **需求覆盖配方的全部模块时才用配方**。模块不能卸载，多出来的去不掉。
 - 只做开房间联机时用 `-template lobby`（第 6 步）。
 
 **客户端是 C# / Unity 时**，在 `roost.yaml` 末尾加导出目录（第 1 步已准备好 protoc 31.1）：
@@ -387,9 +471,20 @@ client_export:
 
 之后每次 `roost generate` 都更新 `shared/`，这个目录要提交。
 
-客户端不是 C# 时（C++ / Unreal）：`client_export` 不写 `languages`，只导出 `proto/` 副本与 `manifest.json`（不需要 protoc），客户端用与自己的 Protobuf 运行库同版本的 protoc 生成代码；`config` 照写，`data/*.json` 是给客户端的数据，读取代码只有 C#。网页客户端只走开房间时用不到协议导出。
+客户端是 C++ / Unreal 时：
 
-**已有工程**：`cd` 进去，先读 `roost.yaml`（`modules` 段是已装的模块，`services`、`features`、`ids` 是装配现状），再 `"$ROOST" module list`，带 `*` 的是已装的。不要重装已装的模块；已装模块的文件是业务代码，以工程里的为准。然后按第 14 节走。
+- `client_export` 不写 `languages`，只导出 `proto/` 副本与 `manifest.json`，不需要 protoc。
+- 客户端用与自己的 Protobuf 运行库同版本的 protoc 生成代码。
+- `config` 照写。`data/*.json` 是给客户端的数据，读取代码只有 C#。
+
+网页客户端只走开房间时，用不到协议导出。
+
+**已有工程**：
+
+1. `cd` 进去，先读 `roost.yaml`：`modules` 段是已装的模块，`services`、`features`、`ids` 是装配现状。
+2. 再执行 `"$ROOST" module list`，带 `*` 的是已装的。
+3. 不要重装已装的模块。已装模块的文件是业务代码，以工程里的为准。
+4. 然后按第 14 节走。
 
 **完成标准**：`"$ROOST" project doctor` 的输出里没有 `FAIL` 行。
 
@@ -403,12 +498,16 @@ client_export:
 "$ROOST" module add login portal enter servertime   # 连带 account_auth，并声明托管的 account 服务
 ```
 
-- `login`：握手时把票据交给 account 校验；`portal`：客户端的 HTTP 登录入口；`enter`：建档、进入游戏、打开玩家 TCP 与自身视图；`servertime`：服务器时间与每日重置时刻。
-- 装完 doctor 没有 FAIL。Player 上还没有给客户端看的字段时有一行 `WARN self-sync`，装了带同步字段的模块（wallet 等）或手写了 `sync` 字段之后消失。
+- 四个模块各管一件事：
+  - `login`：握手时把票据交给 account 校验；
+  - `portal`：客户端的 HTTP 登录入口；
+  - `enter`：建档、进入游戏、打开玩家 TCP 与自身视图；
+  - `servertime`：服务器时间与每日重置时刻。
+- 装完 doctor 没有 FAIL。Player 上还没有给客户端看的字段时有一行 `WARN self-sync`。装了带同步字段的模块（wallet 等）或手写了 `sync` 字段之后，这一行消失。
 - 需求正好覆盖某个配方时用配方（第 7 步），它已带这四个模块。
-- 一个模块都不装、手工接玩家 TCP 的做法只在专业模式下由开发者要求时用，见[附录 A8](#a8-不装任何模块时的手工接入专业模式)。
+- 一个模块都不装、手工接玩家 TCP 的做法，只在专业模式下由开发者要求时用，见[附录 A8](#a8-不装任何模块时的手工接入专业模式)。
 
-**开发配置**（安装输出里的 `todo:` 行逐条照做，配方与 game-demo 工程已经写好）：
+**开发配置**：安装输出里的 `todo:` 行逐条照做。配方与 game-demo 工程已经写好。
 
 1. 在 `configs/service/config.account.yaml` 末尾加开发登录与区服地址：
 
@@ -420,14 +519,25 @@ client_export:
        "1000": 127.0.0.1:7000      # 服号 -> 客户端连得到的地址（嵌入 TCP 时是 game 的 player_access.tcp.addr）
    ```
 
-   有独立 Gate 时地址填 Gate 的；也可以改在 game 的配置里写 `login.presence.addr`，由 game 定期上报。浏览器 / WebGL 客户端还要 WebSocket 地址：在同一处加 `websocket_servers: {"1000": ws://127.0.0.1:7080/ws}`，或在 game 配置写 `login.presence.ws_addr`（第 5 步）。
+   - 有独立 Gate 时，地址填 Gate 的。
+   - 也可以改在 game 的配置里写 `login.presence.addr`，由 game 定期上报。
+   - 浏览器 / WebGL 客户端还要 WebSocket 地址：在同一处加 `websocket_servers: {"1000": ws://127.0.0.1:7080/ws}`，或在 game 配置写 `login.presence.ws_addr`（第 5 步）。
 2. `"$ROOST" config enable player-tcp`：打开 game 的玩家 TCP 监听。
-3. 区服登记：`make dev-run` 起完服务后自动登记本机的服（缺省 1000）；别的环境用 `go run ./cmd/accountctl upsert-server -sid <服号>`。
+3. 区服登记：`make dev-run` 起完服务后自动登记本机的服（缺省 1000）。别的环境用 `go run ./cmd/accountctl upsert-server -sid <服号>`。
 
-**客户端的登录顺序**：`POST /portal/login`（渠道、open_id、凭据；可带 `enter`；走 WebSocket 的客户端在 `enter` 里写 `"transport": "ws"`，拿返回的 URL 去连）→ 用 `enter:<进服票据>` 握手 → 服务器推 `EnterStatus{need_create}` → 需要新建就发 `EnterCreate{name}` → `EnterGame`。推送只是告知，没收到就直接发 `EnterGame`，得到 `enter_need_create` 再发 `EnterCreate`。登录时带 `"enter": {}` 进推荐的服、`{"server_id": N}` 进指定的服，答复里直接有进服票据与地址，省掉 `/portal/servers` 与 `/portal/enter` 两个来回；推荐规则一个服也没推荐时答复里没有 `enter`，客户端改走 `/portal/servers` 让玩家选（`modules/portal/README.md`“端点”）。
+**客户端的登录顺序**：
 
+1. `POST /portal/login`，带渠道、open_id、凭据，可带 `enter`。走 WebSocket 的客户端在 `enter` 里写 `"transport": "ws"`，拿返回的 URL 去连。
+2. 用 `enter:<进服票据>` 握手。
+3. 服务器推 `EnterStatus{need_create}`。
+4. 需要新建就发 `EnterCreate{name}`。
+5. 发 `EnterGame`。
+
+- 推送只是告知。没收到就直接发 `EnterGame`，得到 `enter_need_create` 再发 `EnterCreate`。
+- 登录时带 `"enter": {}` 进推荐的服，带 `{"server_id": N}` 进指定的服。答复里直接有进服票据与地址，省掉 `/portal/servers` 与 `/portal/enter` 两个来回。
+- 推荐规则一个服也没推荐时，答复里没有 `enter`。客户端改走 `/portal/servers` 让玩家选（`modules/portal/README.md`“端点”）。
 - 新玩家的初始发放写在 enter 的首次初始化里（[附录 A7](#a7-进入游戏建档与首次初始化)），不写在登录入口或握手里。
-- 上线前要做而模块不替你做的：渠道验签（`services/account/login_channels.go`）、入口前面的 TLS 与限流、生产配置里的地址，写进报告的“没做的”。
+- 上线前要做、模块不替你做的：渠道验签（`services/account/login_channels.go`）、入口前面的 TLS 与限流、生产配置里的地址。这些写进报告的“没做的”。
 - 细节读 `modules/portal/README.md`、`modules/login/README.md`、`modules/enter/README.md`。
 
 ### 8B. 装第 4 步定下的模块
@@ -439,12 +549,27 @@ client_export:
 "$ROOST" module verify                      # 每个模块的场景数 + build / vet / id check / generate --check
 ```
 
-- `plan` 的 JSON：`modules[].status` 是 `install` / `installed` / `installed_other_version`；`prerequisites` 是会先执行的 `roost add`；`framework_services` 是这次新声明的托管服务；`ids`、`state`、`files` 是将分配的号、追加的 DAO 字段、写入的文件；`runtime` 是自动接入服务启动与停机的入口（[服务级接线](../../../../modules/README.md#服务级启动与停机)）；`managers` 是模块的后台 manager（[后台循环](../../../../modules/README.md#后台循环manager)）。
-- `add` 报错时按错误文字处理，不要绕过：`already exists and is not this module's file`（落点被业务文件占着，告诉用户，由用户决定）；`cannot be installed yet`（缺 Mod 或 feature，错误里给了命令）；`is taken by a business service`（同名业务服务，这是冲突，不要改名绕过）。
-- **联动文件**：输出里的 `glue <模块> with <另一个模块>` 是两个都装着时安装器自动写的接线，归工程所有；`module verify` 把它们的场景单列一行 `<模块>+<另一个模块>`。
-- 模块自带的客户端协议（如 wallet 的 `WalletSpend`）是样例入口，需求里没有对应操作时告诉用户，由用户决定留不留。
-- 装完之后模块文件就是业务代码：要改规则直接改（例如 `game/components/checkin/checkin.go` 里的奖励），改了行为就同步改它自带的测试，再 `module verify`；不要删测试。
-- **扩展已装的模块**：只动它留给工程的业务文件（README 的“复用方式”列出）、它发布的实体事件（在自己的组件上 `//roost:listen`）与它的登记点。在别的功能里用它的数据或动作，调 README 写的入口（同一个实体上直接调组件，例如 `host.Wallet().Add(delta)`）。
+`plan` 输出的 JSON 字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `modules[].status` | `install` / `installed` / `installed_other_version` |
+| `prerequisites` | 会先执行的 `roost add` |
+| `framework_services` | 这次新声明的托管服务 |
+| `ids`、`state`、`files` | 将分配的号、追加的 DAO 字段、写入的文件 |
+| `runtime` | 自动接入服务启动与停机的入口，见 [modules/README](../../../../modules/README.md) 的“服务级启动与停机”一节 |
+| `managers` | 模块的后台 manager，见 [modules/README](../../../../modules/README.md) 的“后台循环：manager”一节 |
+
+- `add` 报错时按错误文字处理，不要绕过：
+  - `already exists and is not this module's file`：落点被业务文件占着。告诉用户，由用户决定。
+  - `cannot be installed yet`：缺 Mod 或 feature，错误里给了命令。
+  - `is taken by a business service`：有同名业务服务。这是冲突，不要改名绕过。
+- **联动文件**：输出里的 `glue <模块> with <另一个模块>` 是两个模块都装着时安装器自动写的接线，归工程所有。`module verify` 把它们的场景单列一行 `<模块>+<另一个模块>`。
+- 模块自带的客户端协议（如 wallet 的 `WalletSpend`）是样例入口。需求里没有对应操作时告诉用户，由用户决定留不留。
+- 装完之后模块文件就是业务代码。要改规则直接改，例如 `game/components/checkin/checkin.go` 里的奖励。改了行为就同步改它自带的测试，再 `module verify`。不要删测试。
+- **扩展已装的模块**：
+  - 只动它留给工程的业务文件（README 的“复用方式”列出）、它发布的实体事件（在自己的组件上 `//roost:listen`）与它的登记点。
+  - 在别的功能里用它的数据或动作，调 README 写的入口。同一个实体上直接调组件，例如 `host.Wallet().Add(delta)`。
 
 **完成标准**：`"$ROOST" module verify` 每行以 `ok` 开头、退出码 0；`"$ROOST" project doctor` 没有 FAIL 行。
 
@@ -467,7 +592,7 @@ client_export:
 | 给运维用的操作 | `gm` 的联动（`modules/*/with/gm`） | 命令登记、审计，写入仍走正式事务 |
 | 别的功能做完一件事后跟着改 | `task` 的联动（`modules/task/with/*`） | 在自己的组件上 `//roost:listen`，同一笔事务 |
 
-借鉴的是做法，不是复制粘贴：状态、协议、错误码都是自己的，文件名带自己的功能名。找不到接近的模块时按[附录 A1](#a1-框架的核心编程思路)逐条对照，报告里写“没有可借鉴的模块”。
+借鉴做法，不要复制粘贴：状态、协议、错误码都是自己的，文件名带自己的功能名。找不到接近的模块时按[附录 A1](#a1-框架的核心编程思路)逐条对照，报告里写“没有可借鉴的模块”。
 
 一个挂在 Player 上、带一条客户端协议的功能 `<feature>`，按这个顺序：
 
@@ -487,21 +612,25 @@ client_export:
    	Task TaskState `store:"task" dao:"persist,sync"`
    ```
 
-   - 顶层字段默认既落库又同步给本人；账本、回执、种子这类只给服务端的字段写 `nosync`，只同步不落库写 `nopersist`；单写 `persist` 不会关掉同步。既有可见状态又有服务端账本就写两个字段。嵌套结构体的字段上不写 `dao` 标签。
+   - 顶层字段默认既落库又同步给本人。账本、回执、种子这类只给服务端的字段写 `nosync`；只同步不落库写 `nopersist`。只写 `persist` 关不掉同步。既有可见状态又有服务端账本就写两个字段。嵌套结构体的字段上不写 `dao` 标签。
    - 只能加在末尾；不改已有字段的 `store` 键。
-2. **组件**：写在 `game/components/<feature>/`（[附录 A2](#a2-组件的写法组件包--gameview--实体事件)）：组件类型号与工厂登记在组件包里，对外的方法列进 `game/view/component_<feature>.go` 的接口，实体包里只留生成文件与手写的宿主方法。
+2. **组件**：写在 `game/components/<feature>/`（[附录 A2](#a2-组件的写法组件包--gameview--实体事件)）。组件类型号与工厂登记在组件包里，对外的方法列进 `game/view/component_<feature>.go` 的接口，实体包里只留生成文件与手写的宿主方法。
 
    **生成组件骨架**：`"$ROOST" add component <Feature> --entity <Entity>`（工程只有一个实体时 `--entity` 可省），再 `"$ROOST" generate`。命令写出：
-   - `game/components/<包>/<包>.go`：`//roost:component`、类型号、工厂登记、`Owner`、`Component`（业务文件，只建一次）；
-   - `game/view/component_<包>.go`：接口 `<Feature>` 与 `<Feature>Holder`；
+   - `game/components/<包>/<包>.go`：`//roost:component`、类型号、工厂登记、`Owner`、`Component`。这是业务文件，只建一次。
+   - `game/view/component_<包>.go`：接口 `<Feature>` 与 `<Feature>Holder`。
    - 实体结构体上挂 `<feature> *<包>.Component` 字段。
-   
-   generate 之后有访问器 `<Feature>()`、`view.<Entity>Entity`、`view.I<Feature>Entity`。接着：业务方法写在组件包的 `*Component` 上；要被别处调用的方法列进 `view.<Feature>`；用 `"$ROOST" add handler <Handler> --entity <Entity> --component <Feature>` 生成收 `view.I<Feature>Entity` 的 handler，里面只写 `target.<Feature>().<方法>(…)`；组件要实体提供的东西写成 `<Feature>Holder` 里的宿主方法，在 `game/entities/<entity>/<包>.go` 实现。同一个组件挂到第二个实体时再跑一次 `add component`，按提示把 `Owner` 改成最小接口。
 
-   状态只经生成的 setter 改（`c.owner.Dao().GetTask().SetProgress(…)`）；组件不另存会被回滚的东西、不加锁。同一实体上的别的组件经 view 访问器直接调（`c.owner.Wallet()`），同一把锁、同一笔事务。“只做一次”怎么保证：
-   - **自己的状态里记着这一次做过没有**（今天领过、这个订单到过账）：先判自己的状态，再 `c.owner.Wallet().Add(delta)`。周期性发放都用这个。
-   - **别的模块做完某件事时跟着改**：在组件上写 `//roost:listen` 方法监听 `game/event/` 里的事件，同一笔事务。
-   - **没有别的事实可判**（客户端带请求号的消费）：`c.owner.Wallet().Apply(key, delta)`，同一个 key 在去重窗口内只生效一次。窗口只留最近 128 次，是短期防重发，不是永久账本。
+   generate 之后有访问器 `<Feature>()`、`view.<Entity>Entity`、`view.I<Feature>Entity`。接着：
+   - 业务方法写在组件包的 `*Component` 上。要被别处调用的方法列进 `view.<Feature>`。
+   - 用 `"$ROOST" add handler <Handler> --entity <Entity> --component <Feature>` 生成收 `view.I<Feature>Entity` 的 handler，里面只写 `target.<Feature>().<方法>(…)`。
+   - 组件要实体提供的东西，写成 `<Feature>Holder` 里的宿主方法，在 `game/entities/<entity>/<包>.go` 实现。
+   - 同一个组件挂到第二个实体时，再跑一次 `add component`，按提示把 `Owner` 改成最小接口。
+
+   状态只经生成的 setter 改（`c.owner.Dao().GetTask().SetProgress(…)`）。组件不另存会被回滚的东西，不加锁。同一实体上的别的组件经 view 访问器直接调（`c.owner.Wallet()`），同一把锁、同一笔事务。“只做一次”按下面三种情况保证：
+   - 自己的状态里记着这一次做过没有（今天领过、这个订单到过账）：先判自己的状态，再 `c.owner.Wallet().Add(delta)`。周期性发放都用这个。
+   - 别的模块做完某件事时跟着改：在组件上写 `//roost:listen` 方法监听 `game/event/` 里的事件，同一笔事务。
+   - 没有别的事实可判（客户端带请求号的消费）：`c.owner.Wallet().Apply(key, delta)`，同一个 key 在去重窗口内只生效一次。窗口只留最近 128 次，只能短期防重发，不能当永久账本用。
 3. **错误码**：`"$ROOST" add errcode <feature>_<reason>`（一码一个），生成在 `internal/errors/`，把说明文字（生成时是 `TODO`）改掉。业务拒绝从组件或 handler 返回这些带码的错误，生成的端点把它转成回包的 `Code` / `Reason`。
 4. **协议**：`"$ROOST" add protocol <Feature><Action> --group game --handler <feature>`，在 `protocol/def/<feature>_<action>.go` 里给 Request / Response 加字段（Response 保留 `Code`、`Reason`）。
 5. **Nest handler**：`"$ROOST" add handler <Feature><Action> --entity Player --component <Feature>`，把 `game/handler/<feature>_<action>.go` 改成收 PB 请求、回 PB 响应：
@@ -517,16 +646,22 @@ client_export:
    }
    ```
 
-   - `//roost:nest` 不带参数就是缺省的 `rollback=state durability=async`：修改写进 WAL 文件后就回复，不等 fsync。进程崩溃（kill -9、panic、OOM）不丢已回复的修改；代价是整机掉电或内核崩溃时可能丢最后一个组提交间隔（`dataengine.wal.group_commit_interval`，缺省 10ms）里的修改，由业务幂等兜底。回复之后马上向外部系统确认的（通知别的服务“已领”、删外部队列里的待发记录、在账本上标完成），handler 写 `durability=pipelined`：等 fsync 才回复、实体锁先放，掉电也不会出现“外部已确认、本地丢了”。saga 原生步骤与补偿同样用 pipelined（`roost add saga -native` 生成的就是它）。只读 handler 写 `durability=memory`。不写 `durability=strict`：它在锁内等 fsync，pipelined 已经够严格；生成的骨架或借鉴的旧代码里带 strict 时删掉或换成 pipelined。
+   - `//roost:nest` 不带参数就是缺省的 `rollback=state durability=async`：修改写进 WAL 文件后就回复，不等 fsync。进程崩溃（kill -9、panic、OOM）不丢已回复的修改。代价是整机掉电或内核崩溃时，可能丢最后一个组提交间隔（`dataengine.wal.group_commit_interval`，缺省 10ms）里的修改，由业务幂等兜底。
+   - 回复之后马上向外部系统确认的（通知别的服务“已领”、删外部队列里的待发记录、在账本上标完成），handler 写 `durability=pipelined`：等 fsync 才回复，实体锁先放，掉电也不会出现“外部已确认、本地丢了”。saga 原生步骤与补偿同样用 pipelined，`roost add saga -native` 生成的就是它。
+   - 只读 handler 写 `durability=memory`。
+   - 不写 `durability=strict`：它在锁内等 fsync，pipelined 已经够严格。生成的骨架或借鉴的旧代码里带 strict 时，删掉或换成 pipelined。
    - 一个 handler 一个文件，文件名是 handler 名的蛇形写法。
    - 目标参数是生成的窄接口 `view.I<Feature>Entity`，经访问器 `target.<Feature>()` 调组件；`Claim` 要先列进 `view.Task`。要整个玩家时收 `view.PlayerEntity`。
    - 最后一个参数写 `nowUnixMilli int64` 拿到这条消息冻结的业务时间；客户端不传时间。
    - `pb` 是 `<module>/protocol/pb`，要先 `"$ROOST" generate` 一次才有。请求没有字段时也保留 `request` 参数。
    - 不对客户端开放的写入（初始化、别的功能触发的发放）也写成 Nest handler，参数用普通类型，不建协议和端点，由服务端代码经生成的 Sender 调用。
-6. **端点**：`"$ROOST" generate`，再 `"$ROOST" add endpoint <Feature><Action> --handler <feature>`，再 `"$ROOST" generate`。得到 `game/controllers/<feature>.go` 里的手写入口与生成的 `*_endpoint_gen.go`。`game/controllers` 是一个包，`controller.go` 归生成器，每个功能一个 `<feature>.go`。组件挂在几种实体上、这些实体归属不同服务时，handler 写 `//roost:nest target=<实体>`，endpoint 加 `--target <实体>`。PB 请求直接接入 Nest 的细节见[命令参考“PB 请求与响应直接接入 Nest”](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)。
-7. **场景测试**：照 `game/handler/wallet_test.go` 写 `game/handler/<feature>_test.go`：替身提交器、`nest.NewEngine`、生成的 `syncsender`，覆盖成功、拒绝时零写入、重复请求、提交被拒后回滚。测试名加功能前缀；只断言自己的事实。
+6. **端点**：`"$ROOST" generate`，再 `"$ROOST" add endpoint <Feature><Action> --handler <feature>`，再 `"$ROOST" generate`。得到 `game/controllers/<feature>.go` 里的手写入口与生成的 `*_endpoint_gen.go`。
+   - `game/controllers` 是一个包，`controller.go` 归生成器，每个功能一个 `<feature>.go`。
+   - 组件挂在几种实体上、这些实体归属不同服务时，handler 写 `//roost:nest target=<实体>`，endpoint 加 `--target <实体>`。
+   - PB 请求直接接入 Nest 的细节见[命令参考](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)里“PB 请求与响应直接接入 Nest”一节。
+7. **场景测试**：照 `game/handler/wallet_test.go` 写 `game/handler/<feature>_test.go`：替身提交器、`nest.NewEngine`、生成的 `syncsender`，覆盖成功、拒绝时零写入、重复请求、提交被拒后回滚。测试名加功能前缀，只断言自己的事实。
    - **场景数先记进 DEMO 第 8 节**（每个功能几条、测试名前缀），第 10 步验收时比对。
-   - 拨时间（`clock` 是 `infra/base/clock`；进程级，一个用例只建一个 fixture）：
+   - 拨时间。`clock` 是 `infra/base/clock`，时间源是进程级的，一个用例只建一个 fixture：
 
      ```go
      var now atomic.Int64
@@ -540,13 +675,17 @@ client_export:
    - getter 与替身提交器不借用模块测试文件里的类型（那些文件可能被改）。
    - 没有天然幂等键的写入（“每完成一局上报一次”）重发会多记。要防重就让请求带业务键并在自己的状态里判重；不要就把这条假设写进报告。
 
-**日界**：“今天”用 `int64(clock.BusinessDay(time.UnixMilli(nowUnixMilli)))`，得到 `YYYYMMDD` 的业务日，存进状态、按大小比较；业务时区与重置时刻是部署配置（缺省 UTC 零点）。每日清零按惰性做：当天第一次写入时发现存的不是今天就清；状态带上业务日字段，客户端比对它判断是否已是新的一天。
+**日界**：“今天”用 `int64(clock.BusinessDay(time.UnixMilli(nowUnixMilli)))`，得到 `YYYYMMDD` 的业务日，存进状态，按大小比较。业务时区与重置时刻是部署配置，缺省 UTC 零点。每日清零按惰性做：当天第一次写入时发现存的不是今天就清。状态带上业务日字段，客户端比对它判断是否已是新的一天。
 
 **随时间恢复的数值**（体力、冷却）：不用定时器逐点加。状态里存“上次结算后的值”和“下一点恢复的时刻”，每次写入前按 `nowUnixMilli` 结算。两个字段都同步给客户端，由客户端推算当前值与倒计时，这条约定写进 CLIENT 文档。
 
-**不挂在玩家身上的状态**（房间、公会、全服对象）用独立实体：`"$ROOST" add entity <Name>` + `add dao <Name> --entity <Name>`，多人争用的对象把实体标记里的 `category` 改成 `entity.EntityCategoryWorld`。全服一份的东西先看[附录 A3](#a3-进程内的全局逻辑manager还是挂在-world-上)。
+**不挂在玩家身上的状态**（房间、公会、全服对象）用独立实体：`"$ROOST" add entity <Name>` + `add dao <Name> --entity <Name>`。多人争用的对象，把实体标记里的 `category` 改成 `entity.EntityCategoryWorld`。全服一份的东西先看[附录 A3](#a3-进程内的全局逻辑manager还是挂在-world-上)。
 
-不要做的事：不改带 `_gen` 的文件；不在 handler 里等网络、磁盘或另一个 Nest 请求；不自开 goroutine 访问实体；不用进程级全局变量传状态。
+不要做的事：
+- 不改带 `_gen` 的文件。
+- 不在 handler 里等网络、磁盘或另一个 Nest 请求。
+- 不自开 goroutine 访问实体。
+- 不用进程级全局变量传状态。
 
 **完成标准**：`go test -mod=mod -race -count=1 -v -run '^Test<前缀>' ./game/handler` 的 `--- PASS` 行数等于 DEMO 第 8 节记的数，`--- SKIP` 为 0。
 
@@ -562,15 +701,17 @@ go test -mod=mod ./...                                            # 生成代码
 ```
 
 - `-run` 写错或用例被跳过时 `go test` 照样报 `ok`，所以场景数要自己数。
-- `project doctor`：除下面两类外不应有 FAIL。`-framework` 显式带上、又没有模块接管的 account / chat / platform / session 会各报一项 `collaborators:<服务>` FAIL（生成的拒绝桩，上线前由工程实现）；`-template lobby` 工程装 portal 之前的 `collaborators:account`。
-- 声明了 `client_export` 的，`client-export:fresh` 与 `config-export:fresh` 是 OK。
+- `project doctor` 除下面两类外不应有 FAIL：
+  - `-framework` 显式带上、又没有模块接管的 account / chat / platform / session，会各报一项 `collaborators:<服务>` FAIL。这是生成的拒绝桩，上线前由工程实现。
+  - `-template lobby` 工程装 portal 之前的 `collaborators:account`。
+- 声明了 `client_export` 的，`client-export:fresh` 与 `config-export:fresh` 应是 OK。
 - 这一档是离线验收：替身提交器，没有 Mongo / NATS / Redis，没有真实客户端。
 
 **完成标准**：`module verify` 退出码 0；手写场景数与 DEMO 一致、0 SKIP；`go test ./...` 退出码 0；doctor 没有上面两类以外的 FAIL。
 
 ## 11. 起服冒烟
 
-**必做**。离线验收证明不了“客户端连得上”。做不了（没有 docker、docker 没在运行、端口被占）时如实报告“起服冒烟未做”与原因，不要跳过不提。
+**必做**。离线验收证明不了“客户端连得上”。做不了时（没有 docker、docker 没在运行、端口被占），如实报告“起服冒烟未做”与原因，不要跳过不提。
 
 ```bash
 # 0. 开发配置已按第 8A 步写好：login.dev_token、portal.servers、player-tcp 已打开
@@ -587,13 +728,13 @@ make dev-stop && make dev-down
 
 **你应该看到**：
 
-- `make dev-run` 末尾 `all services ready`；
-- 第一条 python 打印 `True 127.0.0.1:7000`（登录成功，并拿到了进服票据与地址）。打印 `False` 时看答复里的 `code`：`560102` 是凭据不对（`dev_token` 没写或不一致），`560104` 是服没登记；`enter` 缺失是没有可推荐的服；
-- playerprobe 打印 `player TCP authentication succeeded: 127.0.0.1:7000`（握手通过，account 认了这张票据）。
+- `make dev-run` 末尾打印 `all services ready`。
+- 第一条 python 打印 `True 127.0.0.1:7000`：登录成功，并拿到了进服票据与地址。打印 `False` 时看答复里的 `code`：`560102` 是凭据不对（`dev_token` 没写或不一致），`560104` 是服没登记。答复里缺 `enter` 是没有可推荐的服。
+- playerprobe 打印 `player TCP authentication succeeded: 127.0.0.1:7000`：握手通过，account 认了这张票据。
 
-**握手之后发一条业务请求**（`EnterGame` 或自己的功能）没有通用命令行工具：playerprobe 只做握手。要么用客户端（第 12 步 CLIENT 文档的最小接线）跑一次，要么自写机器人（`-template game-demo` 带 `cmd/loadtest`，`make dev-smoke` 只在那种工程里有）。没做时报告里写“握手之后的业务请求未经真实连接验证”。
+握手之后发一条业务请求（`EnterGame` 或自己的功能），没有通用命令行工具，playerprobe 只做握手。要么用客户端跑一次（第 12 步 CLIENT 文档的最小接线），要么自写机器人。`-template game-demo` 带 `cmd/loadtest`，`make dev-smoke` 只在那种工程里能用。没做时报告里写“握手之后的业务请求未经真实连接验证”。
 
-票据只放在变量里，不打印、不写进文档与日志。用完 `make dev-stop`、`make dev-down`，确认没有遗留进程。
+票据只放在变量里，不打印，不写进文档与日志。用完 `make dev-stop`、`make dev-down`，确认没有遗留进程。
 
 **完成标准**：两行期望输出都出现，写进 DEMO 第 9 节与报告；或报告里写明“未做”与原因。
 
@@ -618,7 +759,7 @@ make dev-stop && make dev-down
 3. **模块**：装了哪些（含连带的），每个一句话说它在本工程里管什么、通过的场景数；装上了哪些联动；模块自带而需求没用到的客户端协议。来源：`roost.yaml` 的 `modules`、`module verify` 的输出。
 4. **实体**：每种实体一节：谁创建、挂在哪个服务上、主 DAO 的顶层字段（字段名、来自哪个模块或手写、`persist` / `sync`）、组件与组件号、持久定时器。来源：`db/def/*.go`、`game/components/`、`game/entities/`、`roost.yaml` 的 `entities` 与 `ids`。
 5. **服务**：玩家接入方式（第 5 步结论）；`roost.yaml` 的 `services` 逐个列：业务服务还是托管服务、带了哪些 Mod、对外的端口与入口、哪些模块的逻辑跑在它上面、服务之间的 RPC / Saga；开发启动方式（`make dev-up`、`make dev-run`）与依赖。
-6. **协议与错误码**：客户端请求、服务器推送各一张表（名字、号、谁处理、要点），错误码表（名字、号、什么时候出现）。写明本轮 `shared/protocol/manifest.json` 的 `sources.protocol_def`、`sources.dao_sync` 两个哈希与 `generator` 版本；导出了配置表的再写 `shared/config/manifest.json` 的 `data_version_short`。
+6. **协议与错误码**：客户端请求、服务器推送各一张表（名字、号、谁处理、要点），错误码表（名字、号、什么时候出现）。写明当前 `shared/protocol/manifest.json` 的 `sources.protocol_def`、`sources.dao_sync` 两个哈希与 `generator` 版本；导出了配置表的再写 `shared/config/manifest.json` 的 `data_version_short`。
 7. **客户端对接**：三五行摘要（客户端引擎与平台、对应[客户端表](#客户端能连什么按客户端类型)的哪一行、能用与不支持的路、接入地址怎么配、登录方式），详见 `docs/CLIENT.zh-CN.md`。
 8. **手写的功能**：文件清单、样板模块与借鉴点、业务假设（数值、日界、上限）、日志打在哪、**每个功能的场景数与测试名前缀**（第 9 步写测试时先记，第 10 步比对）。
 9. **验收与上线前缺口**：第 10、11 步的实际结果；离线验收的范围；上线前要补的（渠道验签、TLS、限流、生产地址、托管服务的 collaborators）。
@@ -653,10 +794,14 @@ make dev-stop && make dev-down
 
 1. **客户端第一步**：开头一句照[客户端表](#客户端能连什么按客户端类型)里用户客户端那一行写：能用哪几条路、哪些不支持与替代做法（表里写着不支持的，不能写成“能联机”）。再照上面的四步，填上本工程的实际目录与“期望的现象”（例如“EnterGame 回包 `First=true`，自身视图收到 Wallet”）；连 game 不支持的客户端，第 4 步换成它能走的路（开房间时是登录 → 建房 → 连 relay → 收 Welcome）。
 2. **服务器接入地址怎么配**（不论客户端是什么引擎都要写）：客户端里要有一处能改服务器接入地址，不写死在代码里。
-   - **位置**：客户端 GM / 调试面板里的输入框（改完存到本地，如 Unity 的 `PlayerPrefs`，下次启动仍用它，面板上显示当前生效的地址），或一个打包后还能改的配置文件（Unity 用 `StreamingAssets/server.json` 这类位置）。至少一处；正式包里 GM 面板通常关掉，所以至少保留配置文件。两处都有时 GM 面板的值优先，其次配置文件，最后是代码里的缺省值。
-   - **要填哪些地址**：装了 portal 时只填入口的 HTTP 地址（`http(s)://host:port`），区服的连接地址由 `/portal/login` 带 `enter`（或 `/portal/enter`）返回，不另填；没装 portal、直接连服的，填玩家接入的 `host:port`（独立 Gate 时是 Gate 的，嵌入 TCP 时是 game 的）；开房间联机填入口地址与大厅 lobby 的 HTTP 地址，relay 的地址由 lobby 按请求里的 `transport` 返回（`tcp` 是 `host:port`，`ws` 是 `ws(s)://…`）；连 game 走 WebSocket 的客户端另填 `ws(s)://主机:端口/ws`，portal 返回的区服地址只有玩家 TCP 的 `host:port`。
-   - **缺省值**是第 3 节的开发地址（主机写 `127.0.0.1`），写明真机或别的机器上要改成服务器所在机器的地址。
-   - 写明地址填在哪（面板入口、配置文件路径与格式示例，如 `{"portal": "http://127.0.0.1:8081"}`）、每个地址的含义与缺省值。
+   - **位置**：客户端 GM / 调试面板里的输入框，或一个打包后还能改的配置文件（Unity 用 `StreamingAssets/server.json` 这类位置）。面板里改完存到本地（如 Unity 的 `PlayerPrefs`），下次启动仍用它，面板上显示当前生效的地址。至少要有一处。正式包里 GM 面板通常关掉，所以至少保留配置文件。两处都有时 GM 面板的值优先，其次配置文件，最后是代码里的缺省值。
+   - **要填哪些地址**：
+     - 装了 portal：只填入口的 HTTP 地址（`http(s)://host:port`）。区服的连接地址由 `/portal/login` 带 `enter`（或 `/portal/enter`）返回，不另填。
+     - 没装 portal、直接连服：填玩家接入的 `host:port`。独立 Gate 时是 Gate 的，嵌入 TCP 时是 game 的。
+     - 开房间联机：填入口地址与大厅 lobby 的 HTTP 地址。relay 的地址由 lobby 按请求里的 `transport` 返回（`tcp` 是 `host:port`，`ws` 是 `ws(s)://…`）。
+     - 连 game 走 WebSocket：装了 portal 时，进服请求带 `"transport":"ws"`，portal 返回 `ws(s)://` 地址，不另填；承载服没配 WebSocket 地址时答 `portal_transport_unavailable`。没装 portal 时另填 `ws(s)://主机:端口/ws`（路径缺省 `/ws`）。
+   - **缺省值**是第 3 节的开发地址（主机写 `127.0.0.1`）。写明真机或别的机器上要改成服务器所在机器的地址。
+   - 写明地址填在哪（面板入口、配置文件路径与格式示例，如 `{"portal": "http://127.0.0.1:8081"}`），以及每个地址的含义与缺省值。
 3. **开发环境地址与端口**：portal（account 的 `web.addr`）、玩家 TCP（game 的 `player_access.tcp.addr`，或 Gate）、WebSocket、lobby、relay；起服命令 `make dev-up && make dev-run`。
 4. **开发登录的原样请求**：照第 11 步的 curl 写成可直接复制的请求（`channel` 是 `dev`，`credential` 是 `dev_token` 的值），附一份答复样例（票据用 `at2.…`、`enter:et1.…` 省略号代替）。
 5. **登录到进入的时序**：第 8A 步的顺序，标明哪一步是 HTTP、哪一步是 TCP 帧；推荐用登录时带 `"enter": {}` 一步拿到进服票据与地址；答复里没有 `enter` 时改走 `/portal/servers` 让玩家选；票据过期（进服票据缺省 30 分钟）后重新登录。开房间联机写第 6 步的客户端流程与选用的 SDK。
@@ -665,10 +810,15 @@ make dev-stop && make dev-down
 8. **错误码与提示建议**：每个码一行：名字、号、什么时候出现、建议给玩家的提示、客户端该做什么（重试 / 重新登录 / 提示后不动）。`ErrorCodes.Name(code)` / `ErrorCodes.Message(code)` 可查名字与说明。
 9. **配置表怎么读**：导出了哪些表；`ConfigTables.Load(name => 读文件)` 读取（加载时核对哈希与规则）；数据版本 `ConfigTables.DataVersion` 只记录、登录时不核对；不再保留客户端自己的一份 CSV。
 10. **不装 Go 与 roost CLI 时怎么拿到协议与 SDK**：
-    - 协议与配置：`shared/` 已提交在服务端仓库里，直接拷 `shared/protocol/csharp/*.cs` 与 `shared/config/csharp/*.cs`、`shared/config/data/*.json` 进客户端工程；或把服务端仓库作为 git 子模块引进来，指向这几个目录。有 roost CLI 时用 `roost client sync --from <服务端工程> --to <C# 目录> --config-code-to <代码目录> --config-data-to <数据目录>`，它会核对哈希、报告消息号与错误码的变化。网页客户端用 `roost client sync --from <服务端工程> --lang ts --to <目录>` 拷 `ts/`（服务端两种语言都声明时必须写 `--lang`；配置表读取代码暂时只有 C#）。手工拷时自己核对 `manifest.json` 与上次是否一致。
-    - SDK：都来自同一版本 roost-core 的 `client/`，按[客户端表](#客户端能连什么按客户端类型)用户客户端那一行写用哪几个。C# 连 game 是 `Roost.Client`、`Roost.Client.Codecs`（`client/dotnet/`，netstandard2.1）加 Google.Protobuf 3.31.1（游戏工程自己锁版本）；开房间是 `client/dotnet/Roost.Client.Relay`，网页是 `client/ts` 的 `@roost/client`（连 game 用 `gate` + `protobuf` 子路径，开房间用 `relay` / `web`；不在 npm 上：同版本 `$CORE/client/ts` 拷出后 `npm ci && npm run build && npm pack`，游戏工程引用 tgz 或 `file:`，另装 `@bufbuild/protobuf@2.17.0`）。Unity 的托管路线还要 `RoostClientDriver`（`client/unity/Runtime/`）；打成 Unity 包的入口是 [client/unity/README](../../../../client/unity/README.md)“构建可导入包”：托管路线用 `--managed-only`，只要 .NET SDK；原生路线才要 CMake、C++17 编译器与 protoc。
+    - 协议与配置：`shared/` 已提交在服务端仓库里。直接拷 `shared/protocol/csharp/*.cs` 与 `shared/config/csharp/*.cs`、`shared/config/data/*.json` 进客户端工程；或把服务端仓库作为 git 子模块引进来，指向这几个目录。手工拷时自己核对 `manifest.json` 与上次是否一致。
+    - 有 roost CLI 时用 `roost client sync --from <服务端工程> --to <C# 目录> --config-code-to <代码目录> --config-data-to <数据目录>`，它会核对哈希，报告消息号与错误码的变化。网页客户端用 `roost client sync --from <服务端工程> --lang ts --to <目录>` 拷 `ts/`。服务端两种语言都声明时必须写 `--lang`。配置表读取代码暂时只有 C#。
+    - SDK：都来自同一版本 roost-core 的 `client/`，按[客户端表](#客户端能连什么按客户端类型)用户客户端那一行写用哪几个：
+      - C# 连 game：`Roost.Client`、`Roost.Client.Codecs`（`client/dotnet/`，netstandard2.1），加 Google.Protobuf 3.31.1（游戏工程自己锁版本）。
+      - C# 开房间：`client/dotnet/Roost.Client.Relay`。
+      - 网页：`client/ts` 的 `@roost/client`。连 game 用 `gate` + `protobuf` 子路径，开房间用 `relay` / `web`。它不在 npm 上：把同版本的 `$CORE/client/ts` 拷出后 `npm ci && npm run build && npm pack`，游戏工程引用 tgz 或 `file:`，另装 `@bufbuild/protobuf@2.17.0`。
+      - Unity 的托管路线还要 `RoostClientDriver`（`client/unity/Runtime/`）。打成 Unity 包的入口是 [client/unity/README](../../../../client/unity/README.md) 的“构建可导入包”：托管路线用 `--managed-only`，只要 .NET SDK；原生路线才要 CMake、C++17 编译器与 protoc。
     - 不要手写或复制 PB 类型，不要自己再跑 protoc。
-11. **最小 C# 接线**：客户端不是 C#、或连 game 不支持时，本节改写成它能走的那条路的最小接线（开房间照对应 SDK README 的示例），标题照改。C# 连 game 时对着导出的代码写，命名空间按 `client_export.csharp.namespace`（缺省协议在 `Roost.Protocol`、DAO 同步在 `Roost.Dao.Sync`、消息号与错误码在 `Roost.Generated`）。下面以只装了第 8A 步四个模块的工程为例；Player 还没有 `sync` 字段时没有 `SyncPlayerDao`，删掉第 4 步：
+11. **最小 C# 接线**：客户端不是 C#、或连 game 不支持时，本节改写成它能走的那条路的最小接线（开房间照对应 SDK README 的示例），标题照改。C# 连 game 时对着导出的代码写，命名空间按 `client_export.csharp.namespace`。缺省时协议在 `Roost.Protocol`，DAO 同步在 `Roost.Dao.Sync`，消息号与错误码在 `Roost.Generated`。下面以只装了第 8A 步四个模块的工程为例。Player 还没有 `sync` 字段时没有 `SyncPlayerDao`，删掉第 4 步：
 
     ```csharp
     using System.Threading.Tasks;
@@ -698,25 +848,39 @@ make dev-stop && make dev-down
     }
     ```
 
-    - 回复与推送在 `client.Pump()` 里回调，Unity 交给 `RoostClientDriver`；不用 Unity 时在主循环里自己调 `Pump()`。
-    - **走 WebSocket**（浏览器或客户端表里选了 WebSocket 的）：portal 进服请求带 `"transport":"ws"`，用答复里的完整 `ws(s)://` 地址，构造时把 `Host` / `Port` 换成 `WebSocketUrl = 地址`。Unity（含 WebGL）把选项包一层 `RoostPlatform.Configure(new ConnectionOptions { WebSocketUrl = 地址 })`：WebGL 上它设 `PumpDriven = true` 与 Unity 包里的浏览器 WebSocket 桥接，其他平台原样返回；照旧 `RoostClientDriver.Attach(client)`（它每帧先轮询桥接再 `Pump`），`ConnectAsync` 在主线程上调；其余代码不变。不要从 `unity-webgl-smoke` 拷桥接代码，Unity 工程重新执行 `scripts/client/build-unity.py` 就有。
+    - 回复与推送在 `client.Pump()` 里回调。Unity 交给 `RoostClientDriver`；不用 Unity 时在主循环里自己调 `Pump()`。
+    - **走 WebSocket**（浏览器或客户端表里选了 WebSocket 的）：portal 进服请求带 `"transport":"ws"`，用答复里的完整 `ws(s)://` 地址，构造时把 `Host` / `Port` 换成 `WebSocketUrl = 地址`。
+      - Unity（含 WebGL）把选项包一层 `RoostPlatform.Configure(new ConnectionOptions { WebSocketUrl = 地址 })`。WebGL 上它设 `PumpDriven = true` 并换上 Unity 包里的浏览器 WebSocket 桥接，其他平台原样返回。
+      - 照旧 `RoostClientDriver.Attach(client)`，它每帧先轮询桥接再 `Pump`。`ConnectAsync` 在主线程上调。其余代码不变。
+      - 不要从 `unity-webgl-smoke` 拷桥接代码。Unity 工程重新执行 `scripts/client/build-unity.py` 就有。
     - `EnterGame` 答 `enter_need_create` 时先发 `EnterCreate{Name}` 再发一次 `EnterGame`。
     - **网页（TS）**：本节改写成 TS 最小接线，标题改“最小 TS 接线”，对着导出的 `ts/` 写；`entry` 是 portal 进服请求带 `"transport":"ws"` 的答复：
 
       ```ts
-      const client = new GameClient({ webSocketUrl: entry.gate, autoReconnect: true });
+      const client = new GameClient({ webSocketUrl: entry.addr, autoReconnect: true });
       subscribe(client, MessageIds.PushScore, ScoreNoticeSchema, n => show(n.score));
       await client.connection.connect(async signal => (await portal.enter(signal)).ticket);
       request(client, MessageIds.RequestPing, MessageIds.ResponsePing, PingRequestSchema, { nonce: 1n }, PingResponseSchema, ok, fail);
       ```
 
-      int64 字段是 `bigint`；自身视图同步还没有，Sync 推送进 `unhandledPush`；见 [client/ts/README](../../../../client/ts/README.md)。
-    - 重连不自动重发业务请求；回到前台要重新取票登录；完整说明见 [client/README](../../../../client/README.md)、[client/unity/README](../../../../client/unity/README.md)。
+      int64 字段是 `bigint`。TS 客户端还没有自身视图同步，Sync 推送进 `unhandledPush`。见 [client/ts/README](../../../../client/ts/README.md)。
+    - 重连不自动重发业务请求。回到前台要重新取票登录。完整说明见 [client/README](../../../../client/README.md)、[client/unity/README](../../../../client/unity/README.md)。
     - 写进 CLIENT 文档前，把例子里的消息名换成本工程 `MessageIds.cs` 里实际有的常量。
 
 ### DEMO-HISTORY.zh-CN.md
 
-每一轮追加一节，第一次生成也算一轮：日期、模式、用户原话（照抄）、开场五个问题的答案；本轮新增 / 修改 / 删除的条目（按 DEMO 编号）；定下的决定（专业模式的回答、业余模式替用户定的项）；冲突与用户的选择、待确认项；改了哪些文件、新分配或弃用的号与存储键；验收结果（新场景与回归场景分开报数）与起服冒烟结果；更新检查的结果（入口与 roost-core 有没有新版、用户怎么选）；照 skill 做时走不通、自己绕过的地方。历史只追加，写错了追加一条更正。
+每一轮追加一节，第一次生成也算一轮。每节写：
+
+- 日期、模式、用户原话（照抄）、开场五个问题的答案。
+- 这一轮新增 / 修改 / 删除的条目（按 DEMO 编号）。
+- 定下的决定（专业模式的回答、业余模式替用户定的项）。
+- 冲突与用户的选择、待确认项。
+- 改了哪些文件、新分配或弃用的号与存储键。
+- 验收结果（新场景与回归场景分开报数）与起服冒烟结果。
+- 更新检查的结果：入口与 roost-core 有没有新版、用户怎么选。
+- 照 skill 做时走不通、自己绕过的地方。
+
+历史只追加，写错了追加一条更正。
 
 ### 给之后接手的 agent
 
@@ -771,38 +935,42 @@ make dev-stop && make dev-down
 上线前还差什么：<例如：接渠道登录验签、加 HTTPS 与限流、改生产地址；签到奖励数值是样例。>
 ```
 
-然后是**交付摘要块**（格式见主 SKILL 的[与其他 agent 对接](../SKILL.md#1-与其他-agent-对接)），被别的 agent 调用时它是给调用方的全部交接。
+然后是**交付摘要块**，格式见主 [SKILL](../SKILL.md) 的“与其他 agent 对接”一节。被别的 agent 调用时，它就是交给调用方的全部内容。
 
 技术细节放在后面：
 
-1. **需求对照表**：每条一行：服务器部分、客户端部分、结论（直接装 / 装了再扩展 / 借鉴 / 手写 / 做不了）、模块或样板、状态（已做 / 等用户决定 / 没做）。
-2. **限制检查**：每个冲突（需求原话、限制与出处、用户的选择或“按推荐，待决定”）；没有冲突写“已对照模块能力边界、能力清单与已知限制，未发现冲突”。**用户还没表态的冲突不能出现在“已做”里。**
-3. **装了哪些模块**：名字、各自通过的场景数、追加的 DAO 字段、分配的协议号与错误码。
-4. **手写了哪些功能**：文件、场景数、分配到的号（组件号看 `//roost:component`，错误码看 `errcode.Define`，协议号看 `//roost:msg`）、业务假设（数值、日界、上限都是样例）。
-5. **没做的**：框架不支持或只有设计的（给出处）；需要用户决定的。
-6. **验收到哪一步**：`module verify` 与手写场景的实际输出；起服冒烟的结果或“未做”与原因；明确写“离线场景用替身提交器；握手之后的业务请求<是否>经真实连接验证”。
-7. **日志与登录**：哪些玩家操作打了日志、在哪个文件；登录链路用的是哪套、开发配置写了什么、上线前还差什么。
+1. 需求对照表：每条需求一行，列出服务器部分、客户端部分、结论（直接装 / 装了再扩展 / 借鉴 / 手写 / 做不了）、模块或样板、状态（已做 / 等用户决定 / 没做）。
+2. 限制检查：每个冲突写清需求原话、限制与出处、用户的选择（或“按推荐，待决定”）。没有冲突时写“已对照模块能力边界与能力清单，未发现冲突”。**用户还没表态的冲突不能出现在“已做”里。**
+3. 装了哪些模块：名字、各自通过的场景数、追加的 DAO 字段、分配的协议号与错误码。
+4. 手写了哪些功能：文件、场景数、分配到的号（组件号看 `//roost:component`，错误码看 `errcode.Define`，协议号看 `//roost:msg`）、业务假设（数值、日界、上限都是样例）。
+5. 没做的：框架不支持或只有设计的（给出处）；需要用户决定的。
+6. 验收到哪一步：`module verify` 与手写场景的实际输出；起服冒烟的结果，没做就写“未做”和原因。明确写一句“离线场景用替身提交器；握手之后的业务请求<是否>经真实连接验证”。
+7. 日志与登录：哪些玩家操作打了日志、在哪个文件；登录链路用的是哪套、开发配置写了什么、上线前还差什么。
 8. 业余模式加一句“以下几项是我替你定的”，列出拆分、样例值、复用结论与归属。
 
 **命令失败时**按三样报告：原命令（照抄）、一句白话原因、下一步（你打算怎么做，或需要用户做什么）。例如：“`make dev-up` 失败：这台机器的 docker 没在运行。下一步：请启动 docker 后告诉我，我再做起服冒烟；其余验收已完成。”
 
-临时目录用完即删，确认没有遗留的测试进程与 `make dev-run` 起的服务。
+临时目录用完即删。确认没有遗留的测试进程，也没有 `make dev-run` 起的服务还在运行。
 
 ## 14. 已有工程上增改需求
 
-工程生成之后需求会不断增改。每一轮按这个顺序，不从头生成：
+工程生成之后需求会不断增改。每一轮按这个顺序做，不从头生成：
 
-1. **先读记忆**：`AGENTS.md`、`docs/DEMO.zh-CN.md`、`docs/DEMO-HISTORY.zh-CN.md`、`docs/CLIENT.zh-CN.md`、`roost.yaml`（专业模式再读 `docs/DECISIONS.zh-CN.md`）。记忆与工程对不上时（有人手改过），以工程为准，先把差异告诉用户，再把文档改成与工程一致。
-2. **分清这一轮是什么**：新增、修改（指出改的是 DEMO 的哪一条）、删除。只对这些条目走第 4 步；专业模式只就这些条目和受影响的旧条目追加决策单。
-3. **查与旧需求的关系**：新条目与已做的互相矛盾、或会改变已做条目的行为时，按冲突提出，不悄悄改掉旧行为。以前“接受限制”的条目，限制因这一轮变得更严时也要提。
+1. **先读记忆**：`AGENTS.md`、`docs/DEMO.zh-CN.md`、`docs/DEMO-HISTORY.zh-CN.md`、`docs/CLIENT.zh-CN.md`、`roost.yaml`（专业模式再读 `docs/DECISIONS.zh-CN.md`）。记忆与工程对不上时（有人手改过），以工程为准：先把差异告诉用户，再把文档改成与工程一致。
+2. **分清这一轮是什么**：新增、修改（指出改的是 DEMO 的哪一条）、删除。只对这些条目走第 4 步。专业模式只就这些条目和受影响的旧条目追加决策单。
+3. **查与旧需求的关系**：新条目与已做的互相矛盾，或会改变已做条目的行为时，按冲突提出，不悄悄改掉旧行为。以前“接受限制”的条目，如果限制因这一轮变得更严，也要提。
 4. **修改与删除的额外限制**：
-   - 号与存储键不改、不复用：只能加新的；旧的协议号、错误码、`store` 键弃用但保留，记进文档。
-   - 模块不能卸载：停用模块提供的功能是去掉入口并在文档里标“已停用”，状态与号留着；用户坚持彻底删，按 `roost.yaml` 的 `modules.<name>` 清单手工删并说明风险。
-   - 改持久化状态的含义（改名、单位、拆分合并）：先问工程是否已上线、有没有真实数据。已上线的按 [schema 变更手册](../../../framework/SCHEMA-MIGRATION.md)离线迁移，这是冲突，提出来；未上线的直接改，历史里写“未上线，不做迁移”。
-   - 已装模块的文件可能被上一轮改过：改之前读工程里现在的版本。
-5. **改完照第 10 步验收，并重跑以前所有的场景**（DEMO 第 8 节有清单）。以前的场景变红时，先判断是旧需求被这一轮改了（照用户的决定改测试，写进历史），还是改坏了（修代码）；不能为了变绿删旧场景。再做一次第 11 步起服冒烟。
+   - 号与存储键不改、不复用，只能加新的。旧的协议号、错误码、`store` 键弃用但保留，记进文档。
+   - 模块不能卸载。停用模块提供的功能，做法是去掉入口、在文档里标“已停用”，状态与号留着。用户坚持彻底删时，按 `roost.yaml` 的 `modules.<name>` 清单手工删，并说明风险。
+   - 改持久化状态的含义（改名、单位、拆分合并）：先问工程是否已上线、有没有真实数据。已上线的要按 [schema 变更手册](../../../framework/SCHEMA-MIGRATION.md)离线迁移，这是冲突，提出来。未上线的直接改，历史里写“未上线，不做迁移”。
+   - 已装模块的文件可能被上一轮改过，改之前读工程里现在的版本。
+5. **改完照第 10 步验收，并重跑以前所有的场景**（DEMO 第 8 节有清单）。以前的场景变红时，先判断原因：是旧需求被这一轮改了（照用户的决定改测试，写进历史），还是改坏了（修代码）。不能为了变绿删旧场景。最后再做一次第 11 步起服冒烟。
 6. **更新记忆**：DEMO 改成改完后的当前状态；HISTORY 末尾追加一节。
-7. **通知客户端**：改了 `protocol/def`、DAO 的 `sync` 字段、错误码或导出的配置表时，先 `roost generate`，`project doctor` 的 `client-export:fresh` / `config-export:fresh` 是 OK；改 CLIENT 文档并同步复制到 `shared/README.md`；HISTORY 本轮写“客户端要重新同步”，列出新增和修改的消息号与错误码（可贴 `roost client sync --dry-run` 的输出）、新的 manifest 哈希、配置数据版本“旧 → 新”。只改只给服务端的列时数据版本不变，不用通知。
+7. **通知客户端**：改了 `protocol/def`、DAO 的 `sync` 字段、错误码或导出的配置表时：
+   - 先 `roost generate`，确认 `project doctor` 的 `client-export:fresh` / `config-export:fresh` 是 OK。
+   - 改 CLIENT 文档，并同步复制到 `shared/README.md`。
+   - HISTORY 这一轮写“客户端要重新同步”，列出新增和修改的消息号与错误码（可贴 `roost client sync --dry-run` 的输出）、新的 manifest 哈希、配置数据版本“旧 → 新”。
+   - 只改了只给服务端的列时，数据版本不变，不用通知。
 
 第 13 步的报告只讲这一轮，新场景与回归场景分开报数。
 
@@ -820,7 +988,7 @@ make dev-stop && make dev-down
 | 改状态只在 Nest handler 里 | 一条请求是一笔事务；状态只经生成的 setter 改；回滚统一走 DAO | 同上 |
 | 同一个实体上的协作直接调组件 | 依赖的组件在同一个实体上时直接调（同一把锁、同一笔事务）；不在同一个实体上用多实体 handler；跨进程用 Remote / RPC / Saga | [Remote](../../../framework/guide/05-remote-mirror.md)、[Saga](../../../framework/guide/06-saga.md) |
 | handler 里不等待 | 不等网络、磁盘或另一个 Nest 请求；不自开 goroutine 访问实体 | [Nest 三池与 Await](../../../framework/NEST-AWAIT.md) |
-| 落盘交给 DataEngine | 不自己写库。请求返回的错误分清“明确被拒”与“结果未知”，结果未知不能当成没发生 | [DataEngine](../../../framework/guide/03-dataengine.md)、[回复错误判别](../../../framework/guide/02-nest-entity.md#6-判断回复错误是否已提交能否重试) |
+| 落盘交给 DataEngine | 不自己写库。请求返回的错误分清“明确被拒”与“结果未知”，结果未知不能当成没发生 | [DataEngine](../../../framework/guide/03-dataengine.md)；回复错误的判别见 [Nest 与实体](../../../framework/guide/02-nest-entity.md)第 6 节“判断回复错误” |
 | “只做一次”记在自己的状态里 | 首次发放、每日领取、订单到账：先判自己状态里的事实，再发放 | 第 9 步 |
 | 客户端看到的是已提交的状态 | 给客户端看的字段标 `sync`，提交后由 Sync 下发；协议推送只用于通知 | [Sync](../../../framework/guide/04-sync.md) |
 | 时间用业务时间 | handler 最后一个参数 `nowUnixMilli`；“今天”用业务日；随时间恢复的数值惰性结算；到点要做的事用实体的持久定时器 | [时间](../../../framework/guide/10-time.md) |
@@ -832,7 +1000,13 @@ make dev-stop && make dev-down
 
 ### A2. 组件的写法：组件包 + game/view + 实体事件
 
-**每个实体的每个组件都写在自己的包 `game/components/<功能>/` 里，不写进实体包**（Player 与别的实体一样，模块自带的实体也一样：dungeon 的 Dungeon 是 `game/components/dungeonrun`，terrain 的是 `terrainchunkdata` / `terrainsite`）。组件的类型号与工厂登记也在组件包里；实体包只剩实体本体、`_gen` 文件、组件要实体手写提供的宿主方法（`<模块>.go`，每个模块一个小文件），以及只属于实体本身的东西（实体号与坐标换算、同步打包器、镜像、实体对框架接口的实现、生成的定时器组件与它的登记）。实体上的业务规则也写成组件；唯一的例外是只对这一种实体生效的事件监听可以写成实体方法。样板：只挂在 Player 上的看 `modules/profile`、`modules/task`；别的实体看 `modules/alliance`、`modules/room` / `turn` / `matchroom`、`modules/team`；多个实体共用的看 `modules/bag`、`modules/wallet`、`modules/attribute`、`modules/activity`。
+**每个实体的每个组件都写在自己的包 `game/components/<功能>/` 里，不写进实体包。** Player 与别的实体一样，模块自带的实体也一样：dungeon 的 Dungeon 是 `game/components/dungeonrun`，terrain 的是 `terrainchunkdata` / `terrainsite`。
+
+- 组件的类型号与工厂登记也在组件包里。
+- 实体包只剩这些：实体本体、`_gen` 文件、组件要实体手写提供的宿主方法（`<模块>.go`，每个模块一个小文件），以及只属于实体本身的东西（实体号与坐标换算、同步打包器、镜像、实体对框架接口的实现、生成的定时器组件与它的登记）。
+- 实体上的业务规则也写成组件。唯一的例外：只对这一种实体生效的事件监听，可以写成实体方法。
+
+样板：只挂在 Player 上的看 `modules/profile`、`modules/task`；别的实体看 `modules/alliance`、`modules/room` / `turn` / `matchroom`、`modules/team`；多个实体共用的看 `modules/bag`、`modules/wallet`、`modules/attribute`、`modules/activity`。
 
 生成组件包用 `"$ROOST" add component <Feature> --entity <Entity>`（写出的文件与之后要手写的部分见第 9 步第 2 条），不要手写组件包骨架。
 
@@ -847,9 +1021,14 @@ game/entities/<实体>      → 组件包、game/view、game/event、game/module
 game/handler、controllers → game/view、组件包（要实体的具体类型时才 import 实体包）
 ```
 
-组件包、`game/modules/login` 与联动永远不 import 实体包；要实体类型号这类常量时在组件包里按同一个号再声明一次。
+组件包、`game/modules/login` 与联动永远不 import 实体包。要实体类型号这类常量时，在组件包里按同一个号再声明一次。
 
-1. **组件包** `game/components/<功能>/<功能>.go`：`//roost:component type=<号>` 与 `const CompType<功能> entity.ComponentType = <号>`（同一个组件挂在几种实体上只用一个号）、`init()` 里的 `entity.RegisterComponentFactory(CompType<功能>, NewComponent)`、`Component` 类型、宿主接口 `Owner`、工厂 `NewComponent(value any, *entity.EntityCreateParam)`（把 `value` 断言成 `Owner`，失败返回错误）。实体结构体直接挂 `bag *bag.Component \`comp:"bag.CompTypeBag"\``；不在实体包里声明 `type BagComponent = bag.Component` 这类别名（组件带 `//roost:listen` 时生成会失败）。`Owner` 只列组件用得到的东西：
+1. **组件包** `game/components/<功能>/<功能>.go` 里写这些：
+   - `//roost:component type=<号>` 与 `const CompType<功能> entity.ComponentType = <号>`。同一个组件挂在几种实体上只用一个号。
+   - `init()` 里的 `entity.RegisterComponentFactory(CompType<功能>, NewComponent)`。
+   - `Component` 类型、宿主接口 `Owner`、工厂 `NewComponent(value any, *entity.EntityCreateParam)`。工厂把 `value` 断言成 `Owner`，失败返回错误。
+
+   实体结构体直接挂 `bag *bag.Component \`comp:"bag.CompTypeBag"\``。不要在实体包里声明 `type BagComponent = bag.Component` 这类别名：组件带 `//roost:listen` 时生成会失败。`Owner` 只列组件用得到的东西：
 
    ```go
    // 多个实体共用：只要本实体 DAO 里的那份状态（宿主方法写在 view 的 Holder 里）
@@ -867,10 +1046,17 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
    type Owner = view.PlayerEntity
    ```
 
-   `Owner` 里有 `entity.IThreadSafeEntity` 就带着 `Publish`，组件拿宿主就能发实体事件。宿主能力不同的地方用可选接口区分（只有 Player 有持久定时器，就定义 `deadlineOwner`，组件里类型断言），不在组件里按实体类型写分支。定时器组件（`roost add timer` 生成）是实体的基础设施，它的回调入口留在实体包、只有一句：把到期节点交给组件的导出方法（`turn` 的 `OnDeadline`）；建 / 删定时节点写成实体上的宿主方法交给 `Owner`。
-2. **game/view**：每个组件一个 `game/view/component_<功能>.go`，三样东西——组件对外的接口 `<功能>`（`*Component` 的导出方法都列进来；框架回调与 `//roost:listen` 方法不列）；签名用到的参数 / 结果结构体（以功能名作前缀，只含内建类型、db 与别的 view 类型）；“带有这个组件”的接口 `<功能>Holder`（访问器 `<功能>() <功能>` 加组件要实体提供的宿主方法）。`roost generate` 生成实体接口 `<实体>Entity`、实体上的访问器、每个 Holder 的窄接口 `view.I<功能>Entity`（给 handler 当参数类型），以及只交出 DAO 某个字段的宿主方法（`<实体>_gen_wire.go`）；其余宿主方法手写在 `game/entities/<实体>/<模块>.go`，漏写时编译期断言报错并列出要写的方法。要取回具体组件时用组件包自己的 `Of(holder)`。
+   `Owner` 里有 `entity.IThreadSafeEntity` 就带着 `Publish`，组件拿到宿主就能发实体事件。宿主能力不同的地方用可选接口区分，不要在组件里按实体类型写分支。例如只有 Player 有持久定时器，就定义 `deadlineOwner`，在组件里类型断言。
+
+   定时器组件（`roost add timer` 生成）是实体的基础设施。它的回调入口留在实体包，只有一句：把到期节点交给组件的导出方法（`turn` 的 `OnDeadline`）。建 / 删定时节点写成实体上的宿主方法，交给 `Owner`。
+2. **game/view**：每个组件一个 `game/view/component_<功能>.go`，里面三样东西：
+   - 组件对外的接口 `<功能>`：`*Component` 的导出方法都列进来，框架回调与 `//roost:listen` 方法不列。
+   - 签名用到的参数 / 结果结构体：以功能名作前缀，只含内建类型、db 与别的 view 类型。
+   - “带有这个组件”的接口 `<功能>Holder`：访问器 `<功能>() <功能>`，加上组件要实体提供的宿主方法。
+
+   `roost generate` 生成这些：实体接口 `<实体>Entity`、实体上的访问器、每个 Holder 的窄接口 `view.I<功能>Entity`（给 handler 当参数类型），以及只交出 DAO 某个字段的宿主方法（`<实体>_gen_wire.go`）。其余宿主方法手写在 `game/entities/<实体>/<模块>.go`；漏写时编译期断言会报错，并列出要写的方法。要取回具体组件时，用组件包自己的 `Of(holder)`。
 3. **跨组件调用写访问器**：`host.Wallet().Add(n)`、`c.owner.Bag().Remove(id, 1)`。组件、监听与联动只收用得到的最小接口：只要背包的收 `view.BagHolder`，要整个玩家的才收 `view.PlayerEntity`。
-4. **实体事件，不写钩子登记表**：发出“发生了什么”的组件在 `game/event/<模块>.go` 定义事件（导出结构体，只放值），做完后 `c.owner.Publish(event.<X>{...})`，错误原样返回。监听写成监听方自己组件上的方法：
+4. **用实体事件，不写钩子登记表**：发出“发生了什么”的组件在 `game/event/<模块>.go` 定义事件（导出结构体，只放值），做完后 `c.owner.Publish(event.<X>{...})`，错误原样返回。监听写成监听方自己组件上的方法：
 
    ```go
    //roost:listen
@@ -879,15 +1065,15 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
    }
    ```
 
-   - 签名固定：一个 `game/event` 结构体值参数、返回 `error`，方法名 `On<事件名>`；`roost generate` 登记到挂这个组件的每种实体上。顺序有要求时写 `//roost:listen priority=<N>`（大的先）。
-   - 同一实体、同一笔事务、立即执行：监听里只改同一个实体，不做 I/O；改别的实体走 Nest 发送，跨进程走 `nest.Emit`。
+   - 签名固定：一个 `game/event` 结构体值参数，返回 `error`，方法名 `On<事件名>`。`roost generate` 把它登记到挂这个组件的每种实体上。顺序有要求时写 `//roost:listen priority=<N>`（大的先）。
+   - 监听与发布方在同一实体、同一笔事务里立即执行：监听里只改同一个实体，不做 I/O。改别的实体走 Nest 发送，跨进程走 `nest.Emit`。
    - 监听里再 `Publish` 返回的错误必须原样返回（没有保存点）。拦截类事件（`TeamJoining`、`RoomJoining`、`ProfileRenaming` 等）的监听只检查、不改状态。
    - 事务之外的登记点（`gamelogin.OnEntering` / `OnEntered` / `OnCreating` / `OnCreatePrepare`、rehome 的 `OnApplying` 等）与扩展提供方不是实体事件，照旧在 `init` 里登记。
-   - 契约见 [Nest 与实体 §3A](../../../framework/guide/02-nest-entity.md#3a-实体事件)。
+   - 契约见 [Nest 与实体](../../../framework/guide/02-nest-entity.md)的“实体事件”一节。
 5. **共用组件的状态类型共用，每个实体各存一份**：同一个嵌套结构体放进各自的 DAO，各自落盘、各自回滚。两个实体之间搬东西仍走多实体 handler、Remote 或 Saga。
-6. **测试**：每个宿主至少一条场景；共用组件另加一条证明两个宿主的状态互不影响。组件包里的测试不能 import 实体包（会成环），要实体的测试放 `game/handler`。
+6. **测试**：每个宿主至少一条场景；共用组件另加一条，证明两个宿主的状态互不影响。组件包里的测试不能 import 实体包（会成环），要实体的测试放 `game/handler`。
 
-已装的模块要挂到第二个实体时，先看它 README 的“复用方式”：写明支持的照做；只支持 Player 的按本节借鉴，不改模块原有的 Player 接线。
+已装的模块要挂到第二个实体时，先看它 README 的“复用方式”。写明支持的照做；只支持 Player 的，按本节借鉴，不改模块原有的 Player 接线。
 
 ### A3. 进程内的全局逻辑：manager，还是挂在 World 上
 
@@ -898,42 +1084,54 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
 | 缓存、索引、路由表、注册表、丢了能重建的东西；进程内的后台循环 | **manager**：实现 `app.IManager`（Start / Stop），登记在 `game/managers/managers.go` 的 `Managers()` | 不进事务、自己加锁；按 `DependsOn()` 启动、反序停止 |
 | 全服状态，要和玩家修改同一笔事务成败（全服限量、全服计数） | **World 上加组件**，状态放 World 的 DAO（组件写法见 A2） | 走 Nest 的锁与事务；World 每个进程唯一、`Service.Init` 里已确保存在 |
 | 同上，但不需要落盘 | 同上，字段标 `dao:"nopersist,nosync"` | 只在内存 |
-| 很热：几乎每个请求都要写 | **先不要放进单个实体** | 一个实体同一时刻只有一笔事务拿到锁。能按 key 拆就拆成多个实体，或 manager 里攒着定时批量提交，写进文档的限制 |
+| 很热：几乎每个请求都要写 | **先不要放进单个实体** | 一个实体同一时刻只有一笔事务拿到锁。能按 key 拆就拆成多个实体，或在 manager 里攒着定时批量提交，并写进文档的限制 |
 
-不另建“全服单例实体”：ID 怎么定、多进程共库会不会写成两份、创建顺序，World 已经解决了。确实需要时按冲突向用户说明理由。
+不另建“全服单例实体”：ID 怎么定、多进程共库会不会写成两份、创建顺序，这些 World 已经解决了。确实需要时，按冲突向用户说明理由。
 
 - 全部 Mod 先启动（manager 在这一步 Start），之后才执行 `Service.Init`（World 在那里建出或载入）。所以 **manager 的 Start 里不能用 World**。
-- 起服就载入本服已有的某类实体：实体注解写 `preload=startup`（可加 `preload_order=<N>`，小的先）；它只载入已存在的文档，不创建实体。要一直在内存里写 `lifetime=resident`（隐含预加载，框架拒绝只从内存卸载它），在报告里写明内存估算。规则见 [Nest 与实体“起服预加载与按服分库”](../../../framework/guide/02-nest-entity.md#起服预加载)。
-- DAO 的 `dbscope`：归某一个服的本地实体用 `dbscope=sid`（`add dao --entity` 的缺省）；各服共享的（Remote 托管实体、跨服共享的配置性数据）才用 `dbscope=global`；预加载要求每个 DAO 都是 `sid`。拿不准按 sid，并写明换服 / 合服时怎么搬。
+- 起服就载入本服已有的某类实体：实体注解写 `preload=startup`（可加 `preload_order=<N>`，小的先）。它只载入已存在的文档，不创建实体。要一直在内存里就写 `lifetime=resident`：它隐含预加载，框架拒绝只从内存卸载它。用它时在报告里写明内存估算。规则见 [Nest 与实体](../../../framework/guide/02-nest-entity.md)的“起服预加载”与“常驻实体”两节。
+- DAO 的 `dbscope`：归某一个服的本地实体用 `dbscope=sid`（`add dao --entity` 的缺省）；各服共享的（Remote 托管实体、跨服共享的配置性数据）才用 `dbscope=global`。预加载要求每个 DAO 都是 `sid`。拿不准就按 sid，并写明换服 / 合服时怎么搬。
 
 ### A4. 配置表：数值写进 configs/table，两端共用一份
 
-**规则**：数值（奖励、曲线、上限、倍率、掉落、价格、冷却、概率）默认写进 `configs/table`，不写成 Go 常量；只有协议约束（号、长度上限）写成常量。服务端工程是唯一源头：同一份 schema + CSV，`roost generate` 同时产出服务端的 JSON 与 Go 绑定、客户端的 JSON 与 C# 读取代码（[命令参考 §2.2](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#22-配置表导出给客户端client_exportconfig)）。样板：`bag` 的道具表（`configs/schema/item.go` + `configs/table/item.csv`，组件里 `generated.ItemByID(id)`）、`shop` 的商品、`task` 的任务目录。
+**规则**：数值（奖励、曲线、上限、倍率、掉落、价格、冷却、概率）默认写进 `configs/table`，不写成 Go 常量；只有协议约束（号、长度上限）写成常量。
 
-- `"$ROOST" add table <Name>` 建 schema（`//roost:table`，单例 `//roost:object`），CSV 写在 `configs/table/<name>.csv`（第一行列名必须有，`#` 开头是注释）。业务代码读 `generated.<Type>By<Key>(id)`、`generated.<Type>Table()`，不自己读文件。
-- 规则写在字段 tag 上：`required`、`unique`、`min`、`enum`、`ref`，服务端加载与客户端 `Load` 都查。
-- **按端分组**：字段 `side:"s"` 只给服务端，`side:"c"` 只给客户端；整张表只给一端时标记里写 `side=c` / `side=s`。主键不能带 side，`ref` 必须指向同一端的表。
+服务端工程是唯一源头：同一份 schema + CSV，`roost generate` 同时产出服务端的 JSON 与 Go 绑定、客户端的 JSON 与 C# 读取代码（见[命令参考](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)第 2.2 节“配置表导出给客户端”）。样板：`bag` 的道具表（`configs/schema/item.go` + `configs/table/item.csv`，组件里 `generated.ItemByID(id)`）、`shop` 的商品、`task` 的任务目录。
+
+- `"$ROOST" add table <Name>` 建 schema（`//roost:table`，单例用 `//roost:object`），CSV 写在 `configs/table/<name>.csv`。第一行列名必须有，`#` 开头是注释。业务代码读 `generated.<Type>By<Key>(id)`、`generated.<Type>Table()`，不自己读文件。
+- 规则写在字段 tag 上：`required`、`unique`、`min`、`enum`、`ref`。服务端加载与客户端 `Load` 都会检查。
+- **按端分组**：字段 `side:"s"` 只给服务端，`side:"c"` 只给客户端；整张表只给一端时，标记里写 `side=c` / `side=s`。主键不能带 side，`ref` 必须指向同一端的表。
 - 一组散的数值写成竖排键值表 `//roost:object name=<名> layout=kv`（CSV 三列 `key,value,note`）。
-- 按非主键查一组行时字段写 `index:"true"`。字段类型用内建类型；具名类型、结构体、`time.Duration` 导不到客户端。
-- 场景测试从测试数据读：照模块安装写的 `roost_config_data_test.go` 在测试 `init` 里装载 `configs/data`，断言把需求给的数写死。
-- 导出给客户端见第 7 步的 `client_export.config`；客户端怎么读写进 CLIENT 文档第 9 节。
+- 按非主键查一组行时，字段写 `index:"true"`。字段类型用内建类型；具名类型、结构体、`time.Duration` 导不到客户端。
+- 场景测试从测试数据读：照模块安装写的 `roost_config_data_test.go`，在测试 `init` 里装载 `configs/data`，断言里把需求给的数写死。
+- 导出给客户端见第 7 步的 `client_export.config`；客户端怎么读，写进 CLIENT 文档第 9 节。
 
-**已有工程的迁移**（数值原来是 Go 常量，或客户端另有一份 CSV）：建表搬值并分端 → 代码改读 `generated.<Type>…`、删常量 → 测试改从测试数据读、重跑以前的场景 → 打开 `client_export.config`、`roost generate` → 客户端同步、改读 `ConfigTables` 后删掉自己的 CSV。改已有表的含义按第 14 节“改持久化状态的含义”先问。
+**已有工程的迁移**（数值原来是 Go 常量，或客户端另有一份 CSV），按顺序做：
+
+1. 建表搬值并分端。
+2. 代码改读 `generated.<Type>…`，删掉常量。
+3. 测试改从测试数据读，重跑以前的场景。
+4. 打开 `client_export.config`，`roost generate`。
+5. 客户端同步，改读 `ConfigTables` 后删掉自己的 CSV。
+
+改已有表的含义时，按第 14 节“改持久化状态的含义”先问。
 
 ### A5. 日志
 
 规则：**玩家相关的操作要有业务日志；高频逻辑可以不打；只用框架的日志。**
 
-- **用什么**：标准库 `log/slog`（框架在启动时装好输出：级别、JSON、落盘与轮转由服务配置的 `log:` 段决定），或框架的 `infra/observe/log`。不用 `fmt.Print*`、标准库 `log`，不引入别的日志库。
-- **记什么**：改了玩家状态、以后要能回答“这名玩家什么时候做了什么”的操作：建角与进入、货币与道具增减（数量、来源）、购买与发货、领奖、改名、关系变化、换服、运维命令写玩家。每条带 `player_id` 与关键事实，用键值对。
-- **在哪里记**：请求返回之后——端点里 Nest 请求成功返回时，或服务端调生成的 Sender 返回之后。handler 里打的日志在回滚时也会留下，所以 handler 里只记拒绝或出错的原因。
-- **级别**：成功用 `Info`；正常的业务拒绝不用打；不该发生的用 `Warn` / `Error`。
-- **不记**：移动、心跳、每帧推进、视野、定时器每次触发、只读查询（用指标，[可观测性](../../../framework/guide/11-observability.md)）。
+- 用什么：标准库 `log/slog`，或框架的 `infra/observe/log`。框架在启动时装好 `slog` 的输出，级别、JSON、落盘与轮转由服务配置的 `log:` 段决定。不用 `fmt.Print*`、标准库 `log`，不引入别的日志库。
+- 记什么：改了玩家状态、以后要能回答“这名玩家什么时候做了什么”的操作。包括建角与进入、货币与道具增减（数量、来源）、购买与发货、领奖、改名、关系变化、换服、运维命令写玩家。每条带 `player_id` 与关键事实，用键值对。
+- 在哪里记：请求返回之后。也就是端点里 Nest 请求成功返回时，或服务端调生成的 Sender 返回之后。handler 里打的日志在回滚时也会留下，所以 handler 里只记拒绝或出错的原因。
+- 级别：成功用 `Info`；正常的业务拒绝不用打；不该发生的用 `Warn` / `Error`。
+- 不记：移动、心跳、每帧推进、视野、定时器每次触发、只读查询。这些用指标（[可观测性](../../../framework/guide/11-observability.md)）。
 - **不能记**：票据、令牌、凭据、密钥，哪怕是 `Debug`。
 
 ### A6. 让客户端看到状态
 
-**装了 `enter` 模块就不用做**：安装器已打开自身视图，doctor 里有 `OK self-sync`（Player 上还没有 `sync` 字段时是一行 `WARN self-sync`）。没装 enter 时，标了 `sync` 的字段要打开玩家自身视图才会推给客户端：
+**装了 `enter` 模块就不用做**：安装器已打开自身视图，doctor 里有 `OK self-sync`（Player 上还没有 `sync` 字段时是一行 `WARN self-sync`）。
+
+没装 enter 时，标了 `sync` 的字段要打开玩家自身视图才会推给客户端：
 
 ```bash
 "$ROOST" add transport tcp                 # 玩家 TCP 接入与 auth.go；access.player.transports 多出 tcp
@@ -942,11 +1140,15 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
 "$ROOST" project doctor || true            # 应出现一行 OK self-sync
 ```
 
-之后 Player 主 DAO 里标了 `sync` 的顶层字段都推给玩家本人，不用写打包器；说明见 [PLAYER-ACCESS §7](../../../framework/PLAYER-ACCESS.md#7-玩家看自己的状态self_sync)。真实客户端要连上还要实现 `internal/access/player/tcp/auth.go`（缺省拒绝一切）并 `"$ROOST" config enable player-tcp`；`"$ROOST" project doctor --workflow player-tcp` 列出剩下的项。
+之后 Player 主 DAO 里标了 `sync` 的顶层字段都推给玩家本人，不用写打包器。说明见[处理玩家协议](../../../framework/PLAYER-ACCESS.md)第 7 节“玩家看自己的状态（self_sync）”。
+
+真实客户端要连上，还要实现 `internal/access/player/tcp/auth.go`（缺省拒绝一切），并执行 `"$ROOST" config enable player-tcp`。`"$ROOST" project doctor --workflow player-tcp` 会列出剩下的项。
 
 ### A7. 进入游戏：建档与首次初始化
 
-**装 `enter` 模块即可**：它带 `EnterGame` 端点和首次初始化，新玩家的初始发放写进 `game/modules/login/enter_first.go`（例如 `host.Wallet().Add(100)`），或在自己的组件上监听事务内的实体事件 `event.EnterFirst`。玩家进入时顺带做的事（上线登记、拉离线数据）不改进入端点，在自己的包里登记：
+**装 `enter` 模块即可**：它带 `EnterGame` 端点和首次初始化。新玩家的初始发放写进 `game/modules/login/enter_first.go`（例如 `host.Wallet().Add(100)`），或在自己的组件上监听事务内的实体事件 `event.EnterFirst`。
+
+玩家进入时顺带做的事（上线登记、拉离线数据）不改进入端点，在自己的包里登记：
 
 ```go
 func init() {
@@ -957,11 +1159,18 @@ func init() {
 }
 ```
 
-（`gamelogin` 是 `<module>/game/modules/login`。）这个登记点在事务之外，失败只记日志、下次进入再调；必须成功的初始发放写在 `enter_first.go` 或监听 `event.EnterFirst`。如果宿主要在初始化提交后、进入通知前放置玩家，用 `EnterSessionWithPlacement(ctx, registry, entering, loads, place)`；`place` 失败不通知，但不会撤销已提交的初始化。不要再手动执行 `RunEntering` / `RunEntered`。
+`gamelogin` 是 `<module>/game/modules/login`。这个登记点在事务之外，失败只记日志，下次进入再调。必须成功的初始发放写在 `enter_first.go`，或监听 `event.EnterFirst`。
 
-**两条路**：用进服票据握手的会话（装了 login），玩家没建成之前 `EnterGame` 答 `enter_need_create`、什么都不写，客户端先发 `EnterCreate{name}`，建档、名字、首次初始化、“建成了”的标记同一笔事务。别的会话 `EnterGame` 加载或创建并做首次初始化。两条路的首次初始化是同一段代码。要在新建这一步加检查或写入，用 enter 的登记点（`OnCreating`、`OnCreatePrepare`）或监听 `event.EnterCreate`，不改它的端点。
+如果宿主要在初始化提交后、进入通知前放置玩家，用 `EnterSessionWithPlacement(ctx, registry, entering, loads, place)`。`place` 失败时不发通知，但不会撤销已提交的初始化。不要再手动执行 `RunEntering` / `RunEntered`。
 
-不装 enter 时的手写做法：Nest handler 的目标必须是已存在的实体，所以客户端登录后的第一条请求必须是一个“进入游戏”端点，由它加载或创建 Player（没有它，场景测试照样全绿，真实进程里每条请求都答 `entity_not_found`）：
+**两条路**：
+
+- 用进服票据握手的会话（装了 login）：玩家没建成之前，`EnterGame` 答 `enter_need_create`，什么都不写。客户端先发 `EnterCreate{name}`，建档、名字、首次初始化、“建成了”的标记在同一笔事务里完成。
+- 别的会话：`EnterGame` 加载或创建，并做首次初始化。
+
+两条路的首次初始化是同一段代码。要在新建这一步加检查或写入，用 enter 的登记点（`OnCreating`、`OnCreatePrepare`），或监听 `event.EnterCreate`，不改它的端点。
+
+不装 enter 时的手写做法：Nest handler 的目标必须是已存在的实体，所以客户端登录后的第一条请求必须是一个“进入游戏”端点，由它加载或创建 Player。没有它，场景测试照样全绿，但真实进程里每条请求都答 `entity_not_found`。
 
 ```bash
 "$ROOST" add protocol EnterGame --group game --handler player
@@ -970,31 +1179,38 @@ func init() {
 "$ROOST" generate
 ```
 
-新玩家的初始发放不按“这次是不是新建的”判断（建档后、发放前进程崩了就永远拿不到）：写成不对客户端开放的 Nest handler，“发过没有”记在自己的状态里，每次进入都经 Sender 调一次。
+新玩家的初始发放不要按“这次是不是新建的”判断：建档后、发放前进程崩了，这名玩家就永远拿不到。写成不对客户端开放的 Nest handler，“发过没有”记在自己的状态里，每次进入都经 Sender 调一次。
 
 ### A8. 不装任何模块时的手工接入（专业模式）
 
-只在开发者明确不要登录模块时用。没有模块替你接玩家时，`add endpoint` 与 `add transport tcp` 会被拒绝，先：
+只在开发者明确不要登录模块时用。没有模块替你接玩家时，`add endpoint` 与 `add transport tcp` 会被拒绝，先执行：
 
 ```bash
 "$ROOST" add access player --service game
 "$ROOST" add transport tcp
 ```
 
-然后按 A6 打开自身视图、按 A7 写进入端点，自己实现 `internal/access/player/tcp/auth.go` 的鉴权（缺省拒绝一切；`ROOST_PLAYER_TOKEN` 只供 `cmd/playerprobe` 做最小验收，不是生产鉴权），再 `"$ROOST" config enable player-tcp`。登录入口、区服、票据都要自己做，写进决策单与报告的“没做的”。
+然后：
+
+1. 按 A6 打开自身视图，按 A7 写进入端点。
+2. 自己实现 `internal/access/player/tcp/auth.go` 的鉴权（缺省拒绝一切）。`ROOST_PLAYER_TOKEN` 只供 `cmd/playerprobe` 做最小验收，不能当生产鉴权。
+3. 执行 `"$ROOST" config enable player-tcp`。
+
+登录入口、区服、票据都要自己做，写进决策单与报告的“没做的”。
 
 ## 附录 B：边界速查
 
-- 模块清单以 `roost module list` 为准。模块之间只自动接上 `with` 声明的联动；其余要自己写：升级奖励（监听 `event.ProfileLevelUp`）、新玩家初始发放（`enter_first.go` 或监听 `event.EnterFirst`）、自定义任务事件（调 `Task().Report`）、何时上榜（调 `leaderboard.Submit`）、什么操作扣体力（调 `Stamina().Spend`）。装了 shop 要把样例商品目录换成自己的。
+- 模块清单以 `roost module list` 为准。模块之间只自动接上 `with` 声明的联动，其余要自己写：升级奖励（监听 `event.ProfileLevelUp`）、新玩家初始发放（`enter_first.go` 或监听 `event.EnterFirst`）、自定义任务事件（调 `Task().Report`）、何时上榜（调 `leaderboard.Submit`）、什么操作扣体力（调 `Stamina().Spend`）。装了 shop 要把样例商品目录换成自己的。
 - 没有卸载；分配过的号与存储键不回收。已装模块不会随 roost-core 升级自动更新。
-- 模块组合之后的行为（联动没覆盖的那些）没有人替你验证过，要自己写场景。Player 主 DAO 的顶层字段有上限，完整 game-demo 已到上限，不能再叠装 activity（KNOWN-LIMITS“业务模块”）。
-- 独占新服务的模块（alliance）与带 Saga 的模块只在新生成或结构相同的工程上验证过；已有工程先 `module plan` 看它要动什么。
-- **玩家接入是 RS v2 帧，走 TCP 或 WebSocket**。HTTP 不是玩家协议：`roost add webroute` 的路由拿不到玩家身份、不做鉴权、缺省只绑回环地址，只适合管理面或鉴权代理之后；需求要求玩家走 REST 或 WebSocket 上别的消息格式时按冲突提出。portal 的 HTTP 端点只负责登录、选服、换票，lobby 的只负责建房与加入。服务端能接什么与客户端能连什么是两回事，客户端一侧以[客户端表](#客户端能连什么按客户端类型)为准。
-- **一个账号在一个区服只有一个角色**（account 的建角约束，[服务篇 §4](../../../framework/guide/09-services.md#4-关键业务边界)）；需求要“同服多角色”时按冲突提出。同一个人在不同游戏（`account.games` 的不同条目）里是不同的账号号。
-- **lobby + relay 的多进程演练只在单机做过**（account、lobby、两个 relay 与 Go SDK 玩家进程）：跨机、两个 lobby 实例、容量没有验证；relay 进程崩溃时房间丢失。
-- **独立 Gate 没有跨机验证**。
-- 登录链路的单机真实脚本是 `scripts/test-demo-login.sh`（game-demo 加 casual + naming 阶段：双 account、双 game 服、双 Gate、重启后重连）；跨机与别的配方不在范围内。
-- 细节与出处：[modules/README](../../../../modules/README.md)、[命令参考“业务模块”](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md#业务模块roost-module)、KNOWN-LIMITS“业务模块”。
+- 模块组合之后的行为（联动没覆盖的那些）没有人替你验证过，要自己写场景。
+- 一个 DAO 最多 64 个顶层字段，第 65 个在生成期被拒绝。完整 game-demo 的 Player 主 DAO 已到上限，不能再叠装 activity。
+- 独占新服务的模块（alliance）与带 Saga 的模块只在新生成或结构相同的工程上验证过。已有工程先 `module plan` 看它要动什么。
+- **玩家接入是 RS v2 帧，走 TCP 或 WebSocket。** HTTP 不是玩家协议：`roost add webroute` 的路由拿不到玩家身份、不做鉴权、缺省只绑回环地址，只适合管理面或放在鉴权代理之后。需求要求玩家走 REST，或在 WebSocket 上用别的消息格式时，按冲突提出。portal 的 HTTP 端点只负责登录、选服、换票，lobby 的只负责建房与加入。服务端能接什么与客户端能连什么是两回事，客户端一侧以[客户端表](#客户端能连什么按客户端类型)为准。
+- **一个账号在一个区服只有一个角色**（account 的建角约束，见[服务篇](../../../framework/guide/09-services.md)第 4 节“关键业务边界”）。需求要“同服多角色”时按冲突提出。同一个人在不同游戏（`account.games` 的不同条目）里是不同的账号号。
+- lobby + relay 的多进程部署（account、lobby、两个 relay 与 Go SDK 玩家进程）只在单机跑过。跨机、两个 lobby 实例和容量都没有验证过。relay 进程崩溃时房间丢失。
+- 独立 Gate 的跨机部署没有验证过。
+- 登录链路的单机真实进程脚本是 `scripts/test-demo-login.sh`（game-demo 加 casual + naming 阶段：双 account、双 game 服、双 Gate、重启后重连）。跨机与别的配方不在它的范围内。
+- 细节与出处：[modules/README](../../../../modules/README.md)、[命令参考](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)的“业务模块：roost module”一节、[能力清单](../../../framework/CAPABILITIES.md)。
 
 ## 附录 C：维护者用本地检出时
 
@@ -1007,4 +1223,4 @@ CORE=<roost-core 检出路径>
 cd "$DIR" && go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$CORE"
 ```
 
-`--skip-deps` 之后先加 replace 再 add / generate，否则 `go mod tidy` 会去解析可能未发布的版本。刚建完、还没装模块时 `project doctor` 会报一串 `compile:*` FAIL（依赖还没整理），第一次 `module add` 或 `roost generate` 之后消失。
+`--skip-deps` 之后先加 replace，再 add / generate，否则 `go mod tidy` 会去解析可能未发布的版本。刚建完、还没装模块时，`project doctor` 会报一串 `compile:*` FAIL（依赖还没整理），第一次 `module add` 或 `roost generate` 之后消失。
