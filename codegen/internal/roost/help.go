@@ -348,6 +348,49 @@ type Player struct {
 }`,
 	},
 	{
+		Name: "companion", Aliases: []string{"companions", "companion-entity", "companionof", "dao-companion"},
+		Summary: "给主 Entity 声明伴生 Entity：DAO 上声明自动装配，或手写实体用 companionOf",
+		Usage: `# DAO 声明：在父 DAO 上写 entity:"companion" 或 entity:"companion,remote=managed"
+roost generate
+# 手写实体：在子实体的 //roost:entity 标记上写 companionOf=<主实体>
+roost generate`,
+		Configuration: `DAO 声明（优先）：父 DAO 字段写 entity:"companion"（普通伴生）或 entity:"companion,remote=managed"（managed 伴生），字段类型指向另一个有独立集合的 //roost:dao。关系字段不是父 DAO 的数据，不写 store、dao、bson、remoteview。一个被引用的 DAO 对应一个伴生 Entity；生成 game/entities/<包>/entity_declared.go（不要改），业务方法写在同包 business.go；类型名是 DAO 名去掉末尾 Dao/DAO。伴生沿用主体的 UniqueID，Kind 不同，完整 ID 用 entity.CompanionID(principalID, childKind) 算；Kind 保存在 db/companion_manifest.json，必须提交，删掉声明也保留占号。普通伴生随主体创建、恢复并挂接；managed 伴生在进入 Nest handler 前由 I/O 阶段准备；业务不调用 Create / Attach，也不能 Detach。父 DAO 必须挂在唯一的主 Entity 上；不能重复归属、成链或成环；managed 主体的伴生也必须 managed；ownership=shared 不参加伴生。手写实体（companionOf=<主实体>）：生成 Create<子>ForPrincipal(access, principal.ID())；两端都是普通本地 kind 时一步新建并挂接，任一端是 remote=managed 时要在已拿到写许可的 Nest handler 里调用 entity.AttachCompanion(child.ID())。两种方式在 handler 里都用 entity.GetCompanion[*<包>.<类型>]() 取已挂接的伴生，不加载也不创建。说明见 docs/framework/DAO-ENTITY-RELATIONS.md 与 docs/framework/ENTITY-COMPANIONS.md。`,
+		Example: `//roost:dao coll=players db=main dbscope=sid
+type PlayerDao struct {
+    Name      string          ` + "`store:\"1\"`" + `
+    Inventory *PlayerInventory ` + "`entity:\"companion\"`" + `
+}
+
+//roost:dao coll=player_inventory db=main dbscope=sid
+type PlayerInventory struct {
+    Items []int64 ` + "`store:\"1\"`" + `
+}
+
+// handler 里
+inv, err := entity.GetCompanion[*playerinventory.PlayerInventory]()
+if err != nil { return err }`,
+	},
+	{
+		Name: "remoteview", Aliases: []string{"remote-view", "mirror", "snapshot-view"},
+		Summary: "从 DAO 字段生成只读跨服视图（Mirror），handler 用 Remote 引用读取",
+		Usage: `# 在持久 Mongo DAO 的顶层字段上写 remoteview:"<视图>[,<视图>]"
+roost generate
+# 请求 struct 里用 remote tag 声明要预取的视图
+roost generate`,
+		Configuration: `remoteview 写在持久 Mongo DAO 的导出顶层字段上，视图名用小写 snake_case；nocoll、nopersist、dao:"-"、Redis DAO 字段不能写，嵌套字段内部不能再写。roost generate 在 DAO 输出包生成 gen_remote_views.go：<类型><视图>Snapshot 值类型、深拷贝投影、scope/schema 与解码器。普通本地 Entity、普通伴生和 managed Entity 都能声明：本地实体的视图随 DataEngine 的 WAL 和 outbox 发布，managed 的随 Remote 提交发布；只有相关字段变化才发布，删除实体使全部视图失效。Mirror 沿用被观察实体的完整 EntityID，不分配新 ID；读伴生的视图用 entity.CompanionID 算出的伴生 ID。请求字段写 entity.RemoteViewRef 加 remote:"db.<Snapshot>,required"，Nest 在 I/O 阶段预取，handler 经生成的访问器读取，不取得写许可。RemoteViewRef.Version 填该视图已知的最低版本，首读填 0。生成工程按声明推导模块：普通视图给 Nest 业务服务装 remote_mirror，managed 宿主装 remote_entity；只读进程不注册权威 Entity 时，启动时调用 entity.RegisterRemoteDAOViews 登记解码器。视图载荷是完整 BSON，不改变客户端 EntitySync；视图名不是权限系统。要读完整的 DAO 镜像而不是字段视图，用手写 DTO 上的 //roost:mirror entityKind=... coll=...。说明见 docs/framework/guide/05-remote-mirror.md。`,
+		Example: `//roost:dao coll=alliances db=game dbscope=global
+type AllianceDao struct {
+    Name     string ` + "`store:\"name\" remoteview:\"public,member\"`" + `
+    Bonus    int64  ` + "`store:\"bonus\" remoteview:\"member\"`" + `
+    Treasury int64  ` + "`store:\"treasury\"`" + `
+}
+
+// game/requests/alliance.go
+type AllianceRequest struct {
+    AllianceViewRef entity.RemoteViewRef ` + "`remote:\"db.AllianceMemberSnapshot,required\"`" + `
+}`,
+	},
+	{
 		Name: "nest", Aliases: []string{"handler", "sender"},
 		Summary:       "生成 Entity 加锁调度、Sender、回滚和 durability 接入",
 		Usage:         `go run github.com/tjbdwanghaibo/roost-core/codegen/cmd/nest@latest -dir ./game [-sender=true] [-force]`,

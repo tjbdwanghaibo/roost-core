@@ -104,6 +104,8 @@ func TestHelpAliasesAndContextCommands(t *testing.T) {
 		{args: []string{"config", "enable", "player-tcp", "--help"}, want: "config - "},
 		{args: []string{"id", "next", "--help"}, want: "id - "},
 		{args: []string{"add", "dao", "--help"}, want: "dao - "},
+		{args: []string{"help", "companionof"}, want: "companion - "},
+		{args: []string{"help", "mirror"}, want: "remoteview - "},
 	}
 	for _, test := range tests {
 		var output bytes.Buffer
