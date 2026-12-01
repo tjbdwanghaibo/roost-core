@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -63,8 +64,7 @@ type flow struct {
 	tracker      *gamephysics.RegionTracker
 	spawns       map[string]gamephysics.Spawn
 	defaultSpawn string
-	slots        map[uint64]int  // 玩家刚体在 Spec.Players 里的下标
-	jointed      map[uint64]bool // 被 Spec.Joints 连着的刚体，不能传送
+	slots        map[uint64]int // 玩家刚体在 Spec.Players 里的下标
 
 	phase     level.Phase
 	occupancy gamephysics.RegionOccupancy
@@ -119,13 +119,10 @@ func newFlow(spec Spec, actions ActionHandler) (*flow, error) {
 		return nil, invalid(err)
 	}
 	f := &flow{program: program, tracker: gamephysics.NewRegionTracker(spec.Regions, spec.Players), spawns: make(map[string]gamephysics.Spawn, len(spec.Spawns)),
-		defaultSpawn: spec.DefaultSpawn, slots: slots, jointed: make(map[uint64]bool), known: make(map[string]struct{}),
+		defaultSpawn: spec.DefaultSpawn, slots: slots, known: make(map[string]struct{}),
 		checkpoints: make(map[uint64]string), teleports: make(map[uint64]uint32), teleported: make(map[uint64]bool)}
 	for _, s := range spec.Spawns {
 		f.spawns[s.ID] = s
-	}
-	for _, j := range spec.Joints {
-		f.jointed[j.A], f.jointed[j.B] = true, true
 	}
 	return f, nil
 }
@@ -164,7 +161,7 @@ func (s *Service) runAction(r *room, e level.Effect) (reason string, err error) 
 	if actor < 0 {
 		return "target", nil
 	}
-	body := uint64(actor)
+	body := r.rigs.Root(uint64(actor))
 	_, player := f.slots[body]
 	spawn := e.Args["spawn"].Text
 	switch e.Name {
@@ -191,28 +188,98 @@ func (s *Service) runAction(r *room, e level.Effect) (reason string, err error) 
 		return "spawn", nil
 	case !r.dynamic[body]:
 		return "target", nil
-	case f.jointed[body]:
+	case r.jointedOutside(body):
 		return "jointed", nil
 	}
 	// 抓取弹簧不在这里拆：紧接着的 updateGrabs（同一个 BeforeStep，Step 之前）不会把本 Tick 被传送的刚体
 	// 算作想抓的一对，于是它作为抓取者或被抓者的弹簧都在那里释放，也不会按传送前的位置重新抓上。
-	for _, m := range r.members {
-		if m.body == body {
-			m.jumpPending = false // 传送前按下的跳跃不带到新位置
-		}
-	}
 	rotation := target.Rotation
 	if rotation == (physx.Quat{}) {
 		rotation = physx.Quat{0, 0, 0, 1}
 	}
 	// 多个玩家传到同一个出生点时按各自在 Players 里的下标错开位置；不是玩家的刚体用第一个位置。
 	position := target.Positions[f.slots[body]%len(target.Positions)]
-	if err = r.world.SetPose(body, position, rotation, physx.Vec3{}, physx.Vec3{}); err != nil {
-		return "", err
+	return r.teleportRig(body, position, rotation)
+}
+
+// 组内关节两端一起移动，局部锚点不变；组外或世界约束不能跟着传送，必须明确拒绝。
+func (r *room) jointedOutside(root uint64) bool {
+	for _, joint := range r.spec.Joints {
+		a, b := r.rigs.Root(joint.A) == root, joint.B != 0 && r.rigs.Root(joint.B) == root
+		if a != b {
+			return true
+		}
 	}
-	f.teleports[body]++
-	f.teleported[body] = true
+	return false
+}
+
+// teleportRig 把整个角色按根的相对姿态刚性搬到出生点。先验证全部目标再调用 native；
+// 若 native 仍发生异常，房间停止且不提交这一帧，不能把已移动的半个角色发布出去。
+func (r *room) teleportRig(root uint64, position physx.Vec3, rotation physx.Quat) (string, error) {
+	anchor, ok := r.viewFrame.State(root)
+	if !ok {
+		return "target", nil
+	}
+	inverse := physx.Quat{-anchor.Rotation[0], -anchor.Rotation[1], -anchor.Rotation[2], anchor.Rotation[3]}
+	delta := multiplyRotation(rotation, inverse)
+	members := r.rigs.AppendMembers(nil, root)
+	poses := make([]physx.State, 0, len(members))
+	for _, id := range members {
+		state, exists := r.viewFrame.State(id)
+		if !exists || !r.dynamic[id] {
+			return "target", nil
+		}
+		if id == root {
+			state.Position, state.Rotation = position, rotation
+		} else {
+			offset := physx.Vec3{state.Position[0] - anchor.Position[0], state.Position[1] - anchor.Position[1], state.Position[2] - anchor.Position[2]}
+			offset = rotatePosition(delta, offset)
+			for axis := range 3 {
+				state.Position[axis] = position[axis] + offset[axis]
+			}
+			state.Rotation = multiplyRotation(delta, state.Rotation)
+		}
+		for _, coordinate := range state.Position {
+			if math.IsNaN(float64(coordinate)) || math.IsInf(float64(coordinate), 0) || math.Abs(float64(coordinate)) > 1e6 {
+				return "target", nil
+			}
+		}
+		poses = append(poses, state)
+	}
+	for _, pose := range poses {
+		if err := r.world.SetPose(pose.ID, pose.Position, pose.Rotation, physx.Vec3{}, physx.Vec3{}); err != nil {
+			return "", err
+		}
+		r.flow.teleports[pose.ID]++
+		r.flow.teleported[pose.ID] = true
+	}
+	for _, member := range r.members {
+		if r.rigs.Root(member.body) == root {
+			member.jumpPending = false
+		}
+	}
 	return "", nil
+}
+
+func multiplyRotation(a, b physx.Quat) physx.Quat {
+	q := physx.Quat{
+		a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+		a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0],
+		a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3],
+		a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2],
+	}
+	// PhysX 接受单位四元数，连乘后归一化以免浮点误差逐次积累。
+	norm := float32(math.Sqrt(float64(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3])))
+	for i := range q {
+		q[i] /= norm
+	}
+	return q
+}
+
+func rotatePosition(q physx.Quat, v physx.Vec3) physx.Vec3 {
+	// 单位四元数旋转：v + 2*w*(q.xyz × v) + 2*(q.xyz × (q.xyz × v))。
+	x, y, z := q[1]*v[2]-q[2]*v[1], q[2]*v[0]-q[0]*v[2], q[0]*v[1]-q[1]*v[0]
+	return physx.Vec3{v[0] + 2*(q[3]*x+q[1]*z-q[2]*y), v[1] + 2*(q[3]*y+q[2]*x-q[0]*z), v[2] + 2*(q[3]*z+q[0]*y-q[1]*x)}
 }
 
 // flowTick 组出这一帧要提交的 Tick：首帧带上 Program，然后是事实与回执。occupancy 是这一帧之后的区域占用，

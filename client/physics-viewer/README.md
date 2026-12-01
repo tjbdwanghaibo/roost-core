@@ -51,7 +51,7 @@ scripts/physics/run-viewer-server.sh
 
 老工程如果还没有 JSON 模块，在 `Packages/manifest.json` 的 `dependencies` 里加上 `"com.unity.modules.jsonserialize": "1.0.0"`。新建的工程已经包含。键盘和按钮输入不需要额外的 Unity 输入包。
 
-**服务端和 Unity 工程必须一起更新。** 原生桥接 ABI、刚体载荷、RP3 帧头和 schema 2 关卡都不兼容旧版本，只更新一侧会连不上。旧工程连新服务时，第一帧就会报 `Room version`。更新时先停掉旧服务，再更新服务和客户端。更新 core 后要重新构建原生库和 Go 宿主。
+**服务端和 Unity 工程必须一起更新。** 原生桥接 ABI、刚体载荷、RP4 帧头和 schema 3 关卡都不兼容旧版本，只更新一侧会连不上。旧工程连新服务时，第一帧就会报 `Room version`。更新时先停掉旧服务，再更新服务和客户端。更新 core 后要重新构建原生库和 Go 宿主。
 
 ## 对照场景
 
@@ -169,7 +169,7 @@ core 工程的 `.run/` 提供 Physics Service、Physics Game、Physics Gate 三�
 
 Unity 输入 → Gate → GameIngress → PlayerIngress → Rooms RPC（`physicsroom.Submit`）→ 原生 PhysX 50Hz → RoomEntity 的 Nest Guard / StateDAO → AOI / Chunk → Unity。
 
-- 同步上限 20Hz。客户端只插值服务器位置，不做本地预测。
+- 同步上限 20Hz。普通单刚体可开启有限的本地输入预测；多刚体 Rig 统一使用服务器权威插值。
 - 移动只能施加水平加速度。
 - 跳跃请求由服务器用落地射线判定。一个请求只消费一次，空中不追加冲量。
 
@@ -214,7 +214,7 @@ artifacts/physicsroom-local game --level artifacts/obstacles.json --config $cfg/
 artifacts/physicsroom-local gate --config $cfg/config.gate.yaml
 ```
 
-改关卡时编辑 JSON 里的 `Bodies` / `Motions` / `Joints` / `Regions` / `Spawns` / `Flow`，改 `Revision`，然后重启 game 开新房。不要只改 Unity 资源而保留旧的服务器碰撞世界。
+改关卡时编辑 JSON 里的 `Bodies` / `Motions` / `Joints` / `Rigs` / `Regions` / `Spawns` / `Flow`，改 `Revision`，然后重启 game 开新房。不要只改 Unity 资源而保留旧的服务器碰撞世界。
 
 去掉 `--level` 就用原来的 Crowd 关卡，它同样经内容握手加载。
 
@@ -240,23 +240,24 @@ artifacts/physicsroom-local gate --config $cfg/config.gate.yaml
 
 | 消息 ID | Protobuf 消息 | 说明 |
 | --- | --- | --- |
-| `0x50485901` | 无，Sync 帧 | Room 用 RP3 帧头 + RC2 载荷；Comparison 用 RC1 |
+| `0x50485901` | 无，Sync 帧 | Room 用 RP4 帧头 + RC2 载荷；Comparison 用 RC1 |
 | `0x50485902` | `RoomInput` / `RoomInputAck` | 输入，含 `grab_target` 字段。应答 `RoomInputAck` 返回成员代际 |
 | `0x50485903` | `RoomLevel` | 内容握手，返回关卡内容、SHA-256 和受控刚体，先于输入 |
 | `0x50485904` | `RoomLevelView` | 流程视图，关卡没有流程时不推送 |
 
-真正的输入采样确认在 RP3 的私有帧头里。不要用 RPC 应答去裁剪预测历史。
+真正的输入采样确认在 RP4 的私有帧头里。不要用 RPC 应答去裁剪预测历史。
 
 ## Room 同步压缩
 
-Room 同步只认 RP3 帧头加 RC2 载荷：
+Room 同步只认 RP4 帧头加 RC2 载荷：
 
-- 每帧只带自己的输入确认。
+- 每帧只带自己的输入确认。RP4 固定头 24 字节，其中 4 字节声明关节变化段长度。
+- 关节无变化时该段长度为 0；变更时先是两个 u16 的删除/新增或更新计数，删除仅发送 ID（8 字节），新增或更新每条 50 字节。完整帧同时重置姿态与关节基线。
 - 对象先量化，再按位置、旋转、速度、角速度、休眠分字段发送。
 - 完整对象 34 字节，位置精度 1cm。
 - 重新连接、跨 Chunk 或重新可见时，必须重建完整对象。
 
-涉及的客户端文件是 `PackedBodyCodec.cs`、`ChunkReplica.cs`、`CrowdViewer.cs`。Comparison 保留 RC1 无损编码作对照。旧的 crowd 测速脚本测不出 Room 的压缩收益。
+涉及的客户端文件是 `PackedBodyCodec.cs`、`ChunkReplica.cs`、`JointReplica.cs`、`CrowdViewer.cs`。Comparison 保留 RC1 无损编码作对照。旧的 crowd 测速脚本测不出 Room 的压缩收益。
 
 协议、实测载荷和测量范围见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“Room 同步压缩”一节。
 
@@ -270,6 +271,47 @@ Room 同步只认 RP3 帧头加 RC2 载荷：
 - 近处对象保留高频状态。动态马达和被抓取的物体不使用固定轨迹。
 
 完整参数、关闭方法和统计见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“按接收者分频、字段裁剪与轨迹显示”一节。
+
+## 多刚体角色、骨骼与关节
+
+服务器继续模拟全部物理；客户端接收刚体状态和关节关系，不接收求解器内部缓存。`Level.Rigs` 是固定内容，骨骼名和映射只在内容握手下发一次。下面将两个动态刚体映射到模型的两个骨骼：
+
+```json
+"Rigs": [{
+  "Root": 1,
+  "Bones": [
+    {"BodyID": 1, "Bone": "Armature/Hips", "PositionOffset": [0,0,0], "RotationOffset": [0,0,0,1]},
+    {"BodyID": 2, "Bone": "Armature/Hips/Spine", "PositionOffset": [0,0.1,0], "RotationOffset": [0,0,0,1]}
+  ]
+}]
+```
+
+每组最多 32 个动态刚体，一个刚体只能属于一组。Root 必须是组内成员，输入仍只控制 Root，不逐骨骼上行。路径是相对 prefab 根 Transform 的路径，必须真实存在。偏移从刚体坐标系到骨骼：世界位置为 `body.position + body.rotation * offset.position`，世界旋转为 `body.rotation * offset.rotation`；全零旋转偏移表示单位旋转。
+
+给现有 SkinnedMesh prefab 接线时，在 Unity 主线程订阅内容就绪事件，然后绑定：
+
+```csharp
+viewer.LevelReady += () => {
+    var avatar = Instantiate(avatarPrefab);
+    // 关闭 Animator 对这些物理骨骼的写入，保留其它纯表现动画需自行协调执行顺序。
+    viewer.BindRig(1, avatar.transform);
+};
+viewer.JointChanged += change => {
+    // Created / Updated / Broken / Removed；Relation 含 ID、A/B、Kind、局部锚点和 Broken。
+    // Removed 携带旧关系；Created 也可能带 Broken=true（例如进入 AOI 时已断裂）。
+    Debug.Log($"joint {change.Relation.ID}: {change.Kind}");
+};
+```
+
+`RigBinding` 在构造时解析一次路径，并按父先子后排序。每帧从 viewer 的同一批插值结果更新世界姿态，避免父骨骼移动覆盖子骨骼。组内任何成员不可见时整组隐藏，全部重入后重新显示。未变化成员不额外占网络字节，其旧姿态按组内最新采样 Tick 一同进入插值。现有 viewer 仍保留刚体形状显示，可同时对照骨骼与碰撞体。`UnbindRig` 只解除绑定，模型销毁由调用方负责。
+
+胶囊用作可旋转肢体时，在对应 `Bodies` 项声明 `"CapsuleFreeRotation": true`。只允许动态 Capsule；省略时保留直立胶囊的锁旋转行为。Room viewer 显示权威旋转，不创建本地 Rigidbody。固定 scene v1 的 PhysicsComparison 继续使用默认直立胶囊，不加载这类关卡。
+
+多刚体组和自由旋转胶囊不使用当前单体直立胶囊扫掠预测，避免只移动 Root 而拉散其他骨骼，或把倾斜胶囊当成直立形状。它不是客户端主动布娃娃控制器，不包含整场物理回滚或关节预测。
+
+关节关系由 `ChunkReplica.Joints` 公开；`JointChanges` 是最近一次成功 Apply 的变化，`CrowdViewer.JointChanged` 在 Unity 主线程逐条通知。非法关系和姿态整帧原子拒绝，不会发布半个帧；重新连接先调用 `ChunkReplica.Reset`，丢弃全部旧基线，等待新完整帧。当前 viewer 断线后需重新 Play。
+
+关节端点可能暂时不在 AOI 内；关系仍保留，不能把缺失刚体当成坏包。`ShowJoints` 在 Scene 视图（Gizmos）画绿色关系线，Broken 为红色，端点不可见时不画。A/B 的非零锚点是刚体局部坐标，B=0 表示世界锚点；删除关系不等于断裂。完整锚点、绑定名、骨骼路径均不随输入上行。
 
 ## 关卡流程：重生、检查点与 HUD
 
@@ -297,7 +339,7 @@ HUD 会多两行，例如 `flow: running | stages: run#1 | revision 6` 和 `glob
 
 `LevelViewer.cs` 把区域画成线框，把出生点画成小球。它们都没有碰撞体，不影响本地预测。
 
-协议只认 RP3 帧头和 schema 2 关卡，服务端和 Unity 工程要一起更新。
+协议只认 RP4 帧头和 schema 3 关卡，服务端和 Unity 工程要一起更新。
 
 ### 批处理运行关卡流程检查
 
@@ -332,8 +374,17 @@ dotnet run --project client/physics-viewer/tests/Prediction.Tests.csproj
 - 预测核心
 - `tests/packed.json` 的 Go/C# 共享量化金样
 - `tests/motion.json` 的 Go/C# 相位金样和稀疏插值
+- RP4 关节增量、非法帧原子拒绝、重连清基线
+- 真实 RigBinding 的父子 Transform 更新、偏移与整组可见性（使用最小 Unity 类型替身）
 
-这套测试不启动 Unity 编辑器。
+这套测试不启动 Unity 编辑器。还可用已安装 Unity 的真实程序集编译全部 viewer 脚本，检查实际 API 引用（不是 Play Mode 验收）：
+
+```sh
+dotnet build client/physics-viewer/tests/unity-compile/UnityCompile.csproj \
+  -p:UnityManagedDirectory=/绝对路径/Unity.app/Contents/Resources/Scripting/Managed
+```
+
+`UnityManagedDirectory` 在其它平台指向等价的 Editor managed 目录。JSON 反射字段的未赋值编译警告符合 `JsonUtility` 的加载方式。
 
 多房间服务的测量入口：
 

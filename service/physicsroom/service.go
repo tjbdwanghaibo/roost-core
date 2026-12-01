@@ -50,12 +50,18 @@ type room struct {
 	stopped     bool
 	members     map[int64]*memberState
 	latest      *gamephysics.SpatialFrame
+	rigs        *gamephysics.RigIndex
 	replication *gamephysics.ReplicationScene
 	// viewFrame 是最近一个已提交帧的只读索引；Poll 规划视图与 updateGrabs 校验距离共用它。
 	viewFrame *gamephysics.ReplicationFrame
 	// dynamic 是建房时固定的可控刚体集合，建房后只读，不随 Tick 重建。
-	dynamic map[uint64]bool
-	grabs   map[uint64]uint64
+	dynamic     map[uint64]bool
+	grabs       map[uint64]uint64
+	grabIntents map[uint64]grabIntent
+	brokenGrabs map[uint64]bool
+	// grabs/brokenGrabs 是物理执行中的事实；Poll 只读随成功提交发布的这两份快照。
+	committedGrabs map[uint64]uint64
+	joints         []gamephysics.JointRelation
 	// visibleObjects / viewObjects 是 Poll 规划视图的临时对象表，只在 r.mu 下使用。
 	// Cursor.PlanFields 返回后它们不再被引用（游标与视图账本都复制对象值），
 	// 清零后留给本房间下一次 Poll；Poll 串行持有 r.mu，不会两次规划同时使用。
@@ -74,6 +80,7 @@ type memberState struct {
 	body                            uint64
 	input                           Input
 	jumpPending                     bool
+	grabVersion                     uint64
 	inputAt, jumpAt, seenAt, sentAt time.Time
 	cursor                          chunksync.Cursor
 	pending                         *chunksync.Plan
@@ -81,6 +88,7 @@ type memberState struct {
 	sequence                        uint64
 	visible, nextVisible            map[uint64]bool
 	view, nextView                  map[uint64]gamephysics.ViewEntry
+	joints, nextJoints              map[uint64]gamephysics.JointRelation
 	// spareVisible / spareView 是 ACK 时被替换下来的上一代视野与视图账本，
 	// 只由本成员在 r.mu 下持有，下一次规划清空后复用；交给规划后即成为 next*。
 	spareVisible map[uint64]bool
@@ -155,6 +163,17 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Ref, error) {
 	if err := gamephysics.ValidateMechanisms(spec.Bodies, spec.Motions, spec.Joints); err != nil {
 		return Ref{}, err
 	}
+	rigs, err := gamephysics.NewRigIndex(spec.Bodies, spec.Rigs)
+	if err != nil {
+		return Ref{}, err
+	}
+	for _, player := range spec.Players {
+		if rigs.Root(player) != player {
+			return Ref{}, ErrRequestInvalid
+		}
+	}
+	// 编译流程与后台模拟都只持有自己的定义，调用方建房后修改切片不会改变房间。
+	spec = cloneSpec(spec)
 	// 流程在准入锁之外校验与编译：它只读 spec，编译一份 256KiB 以内的定义不该挡住别的房间。
 	levelFlow, err := newFlow(spec, s.cfg.Actions)
 	if err != nil {
@@ -219,20 +238,59 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Ref, error) {
 			dynamic++
 		}
 	}
-	if gamephysics.RoomHeaderBytes+36+dynamic*(22+1+gamephysics.QuantizedBodyBytes) > s.cfg.MaxFrameBytes {
+	// 最坏的全可见基线同时包含所有姿态、配置关节和每名成员的一条抓取关节。
+	// 还预留上一视野的关系删除项；关节差量不按字节拆帧，准入时给它预留完整空间。
+	jointCapacity := len(spec.Joints) + min(s.cfg.MaxPlayers, dynamic)
+	bodyBytes := 36 + dynamic*(22+1+gamephysics.QuantizedBodyBytes)
+	jointBytes := 4 + jointCapacity*(gamephysics.JointRelationBytes+8)
+	if jointCapacity > gamephysics.MaxJointRelations || gamephysics.RoomHeaderBytes+bodyBytes+jointBytes > s.cfg.MaxFrameBytes {
 		w.Close()
 		return Ref{}, ErrCapacity
 	}
 	ref := Ref{ID: spec.ID, Epoch: epoch()}
-	initial, err := gamephysics.NewQuantizedSpatialFrame(gamephysics.InitialFrame(ref.Epoch, spec.Bodies), 10)
+	initial, err := gamephysics.NewQuantizedSpatialFrameWithRigs(gamephysics.InitialFrame(ref.Epoch, spec.Bodies), 10, rigs)
 	if err != nil {
 		w.Close()
 		return Ref{}, err
 	}
 	runCtx, cancel := context.WithTimeout(context.Background(), time.Duration(spec.LifetimeSeconds)*time.Second)
+	r := &room{
+		ref: ref, spec: spec, world: w, cancel: cancel, done: make(chan struct{}),
+		members: make(map[int64]*memberState), latest: initial, rigs: rigs, dynamic: make(map[uint64]bool),
+		grabs: make(map[uint64]uint64), grabIntents: make(map[uint64]grabIntent), brokenGrabs: make(map[uint64]bool),
+		flow: levelFlow,
+	}
+	r.joints, _, err = r.sampleJoints()
+	if err != nil {
+		cancel()
+		w.Close()
+		return Ref{}, err
+	}
+	if levelFlow != nil {
+		levelFlow.instance = LevelInstance(ref)
+	}
+	for _, b := range spec.Bodies {
+		if b.MotionType() == physx.Dynamic {
+			r.dynamic[b.ID] = true
+		}
+	}
+	r.replication = gamephysics.NewReplicationSceneWithRigs(spec.Bodies, spec.Motions, rigs)
+	r.viewFrame = r.replication.Frame(gamephysics.InitialFrame(ref.Epoch, spec.Bodies).States)
+	s.rooms[ref.ID] = r
+	s.metrics.Accepted("create")
+	s.metrics.Depth("rooms", int64(len(s.rooms)))
+	go s.run(runCtx, r)
+	return ref, nil
+}
+
+func cloneSpec(spec Spec) Spec {
 	spec.Bodies = slices.Clone(spec.Bodies)
 	spec.Motions = slices.Clone(spec.Motions)
 	spec.Joints = slices.Clone(spec.Joints)
+	spec.Rigs = slices.Clone(spec.Rigs)
+	for i := range spec.Rigs {
+		spec.Rigs[i].Bones = slices.Clone(spec.Rigs[i].Bones)
+	}
 	spec.Players = slices.Clone(spec.Players)
 	spec.Regions = slices.Clone(spec.Regions)
 	for i := range spec.Regions {
@@ -243,22 +301,7 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Ref, error) {
 		spec.Spawns[i].Positions = slices.Clone(spec.Spawns[i].Positions)
 	}
 	spec.Flow = slices.Clone(spec.Flow)
-	r := &room{ref: ref, spec: spec, world: w, cancel: cancel, done: make(chan struct{}), members: make(map[int64]*memberState), latest: initial, dynamic: make(map[uint64]bool), grabs: make(map[uint64]uint64), flow: levelFlow}
-	if levelFlow != nil {
-		levelFlow.instance = LevelInstance(ref)
-	}
-	for _, b := range spec.Bodies {
-		if b.MotionType() == physx.Dynamic {
-			r.dynamic[b.ID] = true
-		}
-	}
-	r.replication = gamephysics.NewReplicationScene(spec.Bodies, spec.Motions)
-	r.viewFrame = r.replication.Frame(gamephysics.InitialFrame(ref.Epoch, spec.Bodies).States)
-	s.rooms[ref.ID] = r
-	s.metrics.Accepted("create")
-	s.metrics.Depth("rooms", int64(len(s.rooms)))
-	go s.run(runCtx, r)
-	return ref, nil
+	return spec
 }
 func (s *Service) lookup(ref Ref) (*room, error) {
 	s.mu.Lock()
@@ -343,6 +386,11 @@ func (s *Service) run(ctx context.Context, r *room) {
 		})
 		return out
 	}}, func(ctx context.Context, f gamephysics.Frame) error {
+		joints, grabs, err := r.sampleJoints()
+		if err != nil {
+			return err
+		}
+		f.Joints = joints
 		for i := range f.States {
 			f.States[i].InputSequence = sampled[f.States[i].ID]
 			f.States[i].InputGeneration = generations[f.States[i].ID]
@@ -374,13 +422,14 @@ func (s *Service) run(ctx context.Context, r *room) {
 				return err
 			}
 		}
-		frame, err := gamephysics.NewQuantizedSpatialFrame(f, 10)
+		frame, err := gamephysics.NewQuantizedSpatialFrameWithRigs(f, 10, r.rigs)
 		if err != nil {
 			return err
 		}
 		r.mu.Lock()
 		r.latest = frame
 		r.viewFrame = viewFrame
+		r.joints, r.committedGrabs = joints, grabs
 		if levelView != nil {
 			r.levelView, r.levelRevision = levelView, levelRevision
 		}
@@ -419,11 +468,11 @@ func (s *Service) Join(ctx context.Context, ref Ref, binding gateway.Binding, bo
 		old.seenAt = time.Now()
 		return old.member, nil
 	}
-	if !r.dynamic[bodyID] {
+	if !r.dynamic[bodyID] || r.rigs.Root(bodyID) != bodyID {
 		return Member{}, ErrRequestInvalid
 	}
 	for _, m := range r.members {
-		if m.body == bodyID {
+		if r.rigs.Root(m.body) == r.rigs.Root(bodyID) {
 			return Member{}, ErrMember
 		}
 	}
@@ -486,6 +535,9 @@ func (s *Service) Submit(ctx context.Context, m Member, in Input) error {
 	if time.Since(v.jumpAt) > s.cfg.InputTTL {
 		v.jumpPending = false
 	}
+	if v.input.GrabTarget != in.GrabTarget {
+		v.grabVersion++
+	}
 	v.input = in
 	if in.Jump {
 		v.jumpPending = true
@@ -520,6 +572,7 @@ func (s *Service) Poll(ctx context.Context, m Member, ack uint64) (Delivery, err
 		metrics.IncCounter("physics.room.ack.total", nil, 1)
 		v.spareView, v.view = v.view, v.nextView
 		v.nextView = nil
+		v.joints, v.nextJoints = v.nextJoints, nil
 		v.pending = nil
 		v.pendingPayload = nil
 		v.sequence = ack
@@ -544,7 +597,7 @@ func (s *Service) Poll(ctx context.Context, m Member, ack uint64) (Delivery, err
 		}
 		// 备用 map 交给规划后即归本次结果所有；失败时随结果丢弃，下次重新分配。
 		v.spareVisible = nil
-		view, err := r.viewFrame.PlanInto(r.viewObjects, v.spareView, snapshot, v.body, r.grabs, v.view, s.cfg.Replication)
+		view, err := r.viewFrame.PlanInto(r.viewObjects, v.spareView, snapshot, v.body, r.committedGrabs, v.view, s.cfg.Replication)
 		v.spareView = nil
 		if err != nil {
 			return Delivery{}, err
@@ -556,8 +609,6 @@ func (s *Service) Poll(ctx context.Context, m Member, ack uint64) (Delivery, err
 		if err != nil {
 			return Delivery{}, err
 		}
-		v.pending = p
-		v.nextView = view.Entries
 		for class, count := range view.Samples {
 			metrics.IncCounter("physics.room.view_changes.total", metrics.Labels{"class": class}, int64(count))
 		}
@@ -569,7 +620,23 @@ func (s *Service) Poll(ctx context.Context, m Member, ack uint64) (Delivery, err
 		if state, ok := r.viewFrame.State(v.body); ok && state.InputGeneration == v.member.InputGeneration {
 			own = gamephysics.InputAck{Sequence: state.InputSequence, Generation: state.InputGeneration, Active: state.InputActive}
 		}
-		v.pendingPayload = gamephysics.RoomPayload(p.Data, own)
+		previousJoints := v.joints
+		if p.Data[3] == 1 { // Chunk 全量基线也必须重置关系账本。
+			previousJoints = nil
+		}
+		jointDelta, nextJoints, err := gamephysics.PlanJointRelations(r.joints, visible, previousJoints)
+		if err != nil {
+			return Delivery{}, err
+		}
+		payload, err := gamephysics.RoomPayload(p.Data, own, jointDelta)
+		if err != nil {
+			return Delivery{}, err
+		}
+		if len(payload) > s.cfg.MaxFrameBytes {
+			return Delivery{}, ErrCapacity
+		}
+		v.pending, v.pendingPayload = p, payload
+		v.nextView, v.nextJoints = view.Entries, nextJoints
 		// 流程视图搭这一帧走：成员还没确认过当前版本就带上，和帧一起冻结，确认后才算送达。
 		if r.levelRevision > v.levelRevision {
 			v.pendingLevel, v.pendingLevelRevision = r.levelView, r.levelRevision

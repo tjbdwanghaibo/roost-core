@@ -93,7 +93,7 @@ extern "C" void rp_destroy(rp_world *w) {
         foundation = nullptr;
     }
 }
-extern "C" int rp_add_pose(rp_world *w, uint64_t id, unsigned kind, unsigned motion, const float *p, const float *q, const float *d, float mass) {
+extern "C" int rp_add_pose(rp_world *w, uint64_t id, unsigned kind, unsigned motion, const float *p, const float *q, const float *d, float mass, unsigned capsule_free_rotation) {
     if (!w || !w->scene || !w->material || w->all.count(id))
         return 0;
     PxTransform pose(PxVec3(p[0], p[1], p[2]), PxQuat(q[0], q[1], q[2], q[3]));
@@ -138,7 +138,7 @@ extern "C" int rp_add_pose(rp_world *w, uint64_t id, unsigned kind, unsigned mot
     body->setSleepThreshold(0.005f);
     body->setSolverIterationCounts(6, 1);
     body->setRigidBodyFlag(motion == 3 ? PxRigidBodyFlag::eKINEMATIC : PxRigidBodyFlag::eENABLE_CCD, true);
-    if (kind == 1 && motion != 3) {
+    if (kind == 1 && motion != 3 && !capsule_free_rotation) {
         // 禁转胶囊的接触求解也必须禁止转动响应；只锁姿态会低估切向冲量。
         body->setMassSpaceInertiaTensor(PxVec3(0));
         body->setRigidDynamicLockFlags(PxRigidDynamicLockFlag::eLOCK_ANGULAR_X |
@@ -282,5 +282,17 @@ extern "C" void rp_joint_remove(rp_world *w, uint64_t id) {
  it->second->release(); w->joints.erase(it);
 }
 
-// ABI 3：新增 rp_set_pose；结构体布局未变。Go 绑定只认这一个版本。
-extern "C" unsigned rp_abi_version(void) { return 3; }
+// 在 fetchResults 之后采样求解器真实的断裂结果，不靠距离或受力估算。
+extern "C" unsigned rp_joint_read(rp_world *w, rp_joint_state *out, unsigned capacity) {
+    if (!w || capacity < w->joints.size()) return 0;
+    unsigned count = 0;
+    for (const auto &pair : w->joints) {
+        out[count].id = pair.first;
+        out[count].broken = (pair.second->getConstraintFlags() & PxConstraintFlag::eBROKEN) ? 1 : 0;
+        ++count;
+    }
+    return count;
+}
+
+// ABI 4：新增 rp_joint_read 与 rp_add_pose 胶囊自由旋转参数。Go 绑定只认这一个版本。
+extern "C" unsigned rp_abi_version(void) { return 4; }

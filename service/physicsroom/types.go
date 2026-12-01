@@ -39,6 +39,7 @@ type Spec struct {
 	Bodies          []physx.Body
 	Motions         []gamephysics.MotionTrack
 	Joints          []physx.Joint
+	Rigs            []gamephysics.Rig // 一个角色的刚体分组与骨骼映射，随关卡一次性下发。
 	LifetimeSeconds int64
 	// 以下字段给关卡流程用，可以全部为空。Flow 是 gameplay/level.Definition 的 JSON（tick 时间域），
 	// 建房时与物理房间自带的能力、Config.Actions 登记的业务能力一起编译，编译不过就拒绝建房。
@@ -104,7 +105,7 @@ type ActionHandler interface {
 
 // Commit 必须在业务 Nest Guard 中接受物理事实，等待提交完成后才返回。
 // 失败会停止所属房间；原生物理不可回滚，不会重试失败 Tick。
-// 任何时候都不得修改 Tick.Frame.States：房间把这块切片直接用作本帧共享的只读视图索引；
+// 任何时候都不得修改 Tick.Frame.States/Joints：房间把这些切片用作本帧共享的只读视图；
 // 需要保留的实现自行复制（StateDAO.Accept 即如此）。
 //
 // 有流程的房间：物理帧、Tick.Facts、Tick.Receipts 必须在同一笔事务里生效或一起撤回，返回的 Settled 只能

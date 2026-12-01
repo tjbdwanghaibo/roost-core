@@ -37,6 +37,79 @@ func TestBallFallsAndContactsGround(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestJointStatesReportSolverBreakUntilRemoved(t *testing.T) {
+	w, err := New(0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := w.Add(Body{ID: 1, Shape: Sphere, Position: Vec3{2, 0, 0}, Dimensions: Vec3{.2}, Mass: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AddJoint(Joint{ID: 9, A: 1, MaxDistance: .1, Stiffness: 1000, Damping: 10, BreakForce: 1}); err != nil {
+		t.Fatal(err)
+	}
+	states, err := w.JointStates()
+	if err != nil || len(states) != 1 || states[0] != (JointState{ID: 9}) {
+		t.Fatalf("initial joint: %v %v", states, err)
+	}
+	for range 5 {
+		if _, err := w.Step(.02, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	broken, err := w.JointStates()
+	if err != nil || len(broken) != 1 || broken[0] != (JointState{ID: 9, Broken: true}) {
+		t.Fatalf("solver break not reported: %v %v", broken, err)
+	}
+	if states[0].Broken {
+		t.Fatal("previous snapshot was changed")
+	}
+	if err := w.RemoveJoint(9); err != nil {
+		t.Fatal(err)
+	}
+	if states, err := w.JointStates(); err != nil || len(states) != 0 {
+		t.Fatalf("removed joint survived: %v %v", states, err)
+	}
+	w.Close()
+	if _, err := w.JointStates(); !errors.Is(err, ErrClosed) {
+		t.Fatalf("closed snapshot: %v", err)
+	}
+}
+
+func TestCapsuleLimbCanOptIntoFreeRotation(t *testing.T) {
+	w, err := New(0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	for i, free := range []bool{false, true} {
+		id := uint64(i + 1)
+		position := Vec3{float32(i) * 4, 0, 0}
+		if err := w.Add(Body{ID: id, Shape: Capsule, Position: position, Dimensions: Vec3{.2, .5}, Mass: 1, CapsuleFreeRotation: free}); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.SetPose(id, position, Quat{0, 0, 0, 1}, Vec3{}, Vec3{0, 0, 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var states []State
+	for range 10 {
+		states, err = w.Step(.02, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if math.Abs(float64(states[0].Rotation[2])) > .001 || math.Abs(float64(states[1].Rotation[2])) < .1 {
+		t.Fatalf("capsule rotation contract: locked=%+v free=%+v", states[0], states[1])
+	}
+	for _, body := range []Body{{ID: 3, Shape: Sphere, Dimensions: Vec3{.2}, Mass: 1, CapsuleFreeRotation: true}, {ID: 4, Shape: Capsule, Motion: Kinematic, Dimensions: Vec3{.2, .5}, Mass: 1, CapsuleFreeRotation: true}} {
+		if err := w.Add(body); err == nil {
+			t.Fatalf("meaningless free rotation accepted: %+v", body)
+		}
+	}
+}
 func TestWorldLifetimeAndInputValidation(t *testing.T) {
 	a, e := New(-9.81, 1)
 	if e != nil {

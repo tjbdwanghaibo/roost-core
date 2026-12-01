@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Roost.PhysicsViewer;
 
-// RP3 / 传送标记 / 流程视图 / 关卡标记：金样与 Go 共用 packed.json，断言的值与 Go 侧同名用例一致。
+// RP4 / 传送标记 / 流程视图 / 关卡标记：金样与 Go 共用 packed.json，断言的值与 Go 侧同名用例一致。
 static class LevelTests
 {
  static void Check(bool value,string reason){if(!value)throw new Exception(reason);}
@@ -47,11 +47,11 @@ static class LevelTests
   Check(one.Velocity.x==0&&one.Velocity.y==0&&one.Velocity.z==0,"teleported body is at rest");
   // 没有随这一帧更新的对象保持原样：标记没有，采样帧号也还是旧的，调用方据此只处理这一帧的传送。
   Check(!replica.Bodies[2].Teleported&&replica.Bodies[2].SampleTick==1,"untouched body keeps its sample");
-  // RP2 的帧在帧头就拒绝，不等第一次传送。
-  byte[] old=(byte[])full.Clone();old[2]=2;
-  Rejects(()=>new ChunkReplica().Apply(old),"RP2 frame");
-  byte[] next=(byte[])full.Clone();next[2]=4;
-  Rejects(()=>new ChunkReplica().Apply(next),"RP4 frame");
+  // RP3 的帧在帧头就拒绝，不等第一次传送。
+  byte[] old=(byte[])full.Clone();old[2]=3;
+  Rejects(()=>new ChunkReplica().Apply(old),"RP3 frame");
+  byte[] next=(byte[])full.Clone();next[2]=5;
+  Rejects(()=>new ChunkReplica().Apply(next),"RP5 frame");
   // 状态字节是每个对象 34 字节量化状态的最后一个字节；整帧里刚体 2 排在最后。
   byte[] flag=(byte[])full.Clone();flag[flag.Length-1]=16;
   Rejects(()=>new ChunkReplica().Apply(flag),"unknown status bit in a frame");
@@ -66,7 +66,7 @@ static class LevelTests
    try{partial.Apply(cut);}catch(InvalidDataException){rejected=true;}catch(EndOfStreamException){rejected=true;}
    Check(rejected&&partial.Tick==1&&!partial.Bodies[1].Teleported,"truncated teleport frame must not change the replica");
   }
-  Console.WriteLine("PASS room frame: RP3 Go/C# golden, teleport flag, RP2 refused, truncation leaves the replica intact");
+  Console.WriteLine("PASS room frame: RP4 Go/C# golden, teleport flag, RP3 refused, truncation leaves the replica intact");
  }
  static void Playback()
  {

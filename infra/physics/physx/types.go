@@ -14,8 +14,8 @@ var ErrClosed = errors.New("physx: world closed")
 var ErrPoseTarget = errors.New("physx: pose target is not a dynamic body")
 
 // nativeABI 是 Go 绑定要求的原生库 ABI 版本（rp_abi_version）。版本不等时 New 拒绝，要求重建原生库；不兼容旧版本。
-// 3：新增 rp_set_pose。
-const nativeABI = 3
+// 4：新增 rp_joint_read，并为 rp_add_pose 增加胶囊自由旋转选项。
+const nativeABI = 4
 
 type Vec3 [3]float32
 type Quat [4]float32
@@ -39,6 +39,8 @@ const (
 
 type Body struct {
 	Motion Motion
+	// 默认胶囊是直立角色；多刚体角色的肢体可显式启用自由旋转。仅 Dynamic Capsule 可设为 true。
+	CapsuleFreeRotation bool `json:",omitempty"`
 
 	ID         uint64
 	Shape      Shape
@@ -78,6 +80,9 @@ func validVec(v Vec3) bool {
 	return true
 }
 func validateBody(b Body) error {
+	if b.CapsuleFreeRotation && (b.Shape != Capsule || b.MotionType() != Dynamic) {
+		return errors.New("physx: free capsule rotation requires a dynamic capsule")
+	}
 	if b.Rotation != (Quat{}) {
 		var norm float32
 		for _, v := range b.Rotation {
@@ -139,6 +144,12 @@ type Joint struct {
 	RotationA, RotationB               Quat
 	MaxDistance, Stiffness, Damping    float32
 	MotorSpeed, MotorForce, BreakForce float32
+}
+
+// JointState 是最近一次 Step 完成后的约束状态。断裂不会删除约束，直到显式 RemoveJoint。
+type JointState struct {
+	ID     uint64
+	Broken bool
 }
 
 func (j Joint) Validate() error {

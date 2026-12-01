@@ -293,7 +293,7 @@ func checkRoomReplicationPipeline(t *testing.T, reuse bool) {
 				own = InputAck{Sequence: state.InputSequence, Generation: state.InputGeneration, Active: state.InputActive}
 			}
 			m.pending, m.nextView, m.nextSeen = p, plan.Entries, visible
-			m.payload = RoomPayload(p.Data, own)
+			m.payload = mustRoomPayload(t, p.Data, own)
 			digest.Write(m.payload)
 			for _, id := range slices.Sorted(maps.Keys(plan.Entries)) {
 				e := plan.Entries[id]
@@ -325,10 +325,10 @@ func checkRoomReplicationPipeline(t *testing.T, reuse bool) {
 			t.Fatalf("scenario does not cover %s: %v", need, coverage)
 		}
 	}
-	// RP3 只改了私有头的版本字节：把 roomMagic 临时改回 "RP\x02" 时，这里得到的仍是 RP2 时期的摘要
-	// f862c6e98746cdb23e8e98b7bb9d5421cb824cbaea64027eb8d552d5d1d34790（2026-11-19 实测）。
-	// 场景里没有传送，所以对象字节、分档与账本都不变。
-	const want = "dea81b0bf0f155580923890568e3b8b84c03ed1760e01b1b789d823e7ce6ca0c"
+	// 本场景没有关节变化。RP4 相比 RP3 只增加空关系段长度和版本字节；
+	// 将待确认载荷还原为 RP3 的 20 字节头后，原摘要 dea81b0b…6ca0c 仍完全一致（2026-12-01 验证）。
+	// 所以分组索引为 nil 时，AOI、分档、对象字节和 ACK 账本行为均保持原样。
+	const want = "305f20b0875994602fd9003e8f420979ad7fcc5284b45ccde5c7e588fe268bf9"
 	if got := hex.EncodeToString(digest.Sum(nil)); got != want {
 		t.Fatalf("replication bytes changed: %s", got)
 	}
@@ -384,7 +384,7 @@ func TestTeleportMarkReachesEveryReceiverOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = r.replica.Apply(RoomPayload(fields.Data, InputAck{})); err != nil {
+		if err = r.replica.Apply(mustRoomPayload(t, fields.Data, InputAck{})); err != nil {
 			t.Fatal(err)
 		}
 		if err = r.cursor.Commit(fields); err != nil {

@@ -16,7 +16,7 @@ namespace Roost.PhysicsViewer
         public bool Teleported;
     }
 
-    // 对应 Go RC1 无损对照及 Room RP3/RC2 字段增量（RP2 在帧头就拒绝）。整帧校验成功才替换对象表，迁移按稳定 ID 覆盖。
+    // 对应 Go RC1 无损对照及 Room RP4/RC2 字段增量（旧 RP 版本在帧头就拒绝）。整帧校验成功才替换对象表，迁移按稳定 ID 覆盖。
     public sealed class ChunkReplica
     {
         public ulong Epoch, Sequence, Tick;
@@ -26,6 +26,15 @@ namespace Roost.PhysicsViewer
         Dictionary<ulong, byte[]> packed = new Dictionary<ulong, byte[]>();
         Dictionary<ulong, (int x,int z)> chunks = new Dictionary<ulong, (int x,int z)>();
         public Dictionary<ulong, BodyState> Bodies = new Dictionary<ulong, BodyState>();
+        public IReadOnlyDictionary<ulong,JointRelation> Joints { get; private set; } = new Dictionary<ulong,JointRelation>();
+        public IReadOnlyList<JointChange> JointChanges { get; private set; } = Array.Empty<JointChange>();
+        // 新连接必须丢弃姿态、字段补丁和关节的全部旧基线；之后只接受完整帧。
+        public void Reset()
+        {
+            Epoch=Sequence=Tick=InputSequence=InputGeneration=0; InputActive=packedMode=false;
+            Bodies=new Dictionary<ulong,BodyState>(); packed.Clear(); chunks.Clear();
+            Joints=new Dictionary<ulong,JointRelation>(); JointChanges=Array.Empty<JointChange>();
+        }
         public bool Apply(byte[] payload)
         {
             if (payload.Length < 36 || payload.Length > 1048576)
@@ -33,11 +42,13 @@ namespace Roost.PhysicsViewer
             using var r = new BinaryReader(new MemoryStream(payload));
             bool room=payload[0]=='R'&&payload[1]=='P';
             ulong inputSequence=0,inputGeneration=0;bool inputActive=false;
+            JointDelta jointDelta=null;
             if(room) {
-                if(payload.Length<56||r.ReadByte()!='R'||r.ReadByte()!='P'||r.ReadByte()!=3)throw new InvalidDataException("Room version");
+                if(payload.Length<60||r.ReadByte()!='R'||r.ReadByte()!='P'||r.ReadByte()!=4)throw new InvalidDataException("Room version");
                 byte active=r.ReadByte();if(active>1)throw new InvalidDataException("Input flag");inputActive=active==1;
                 inputSequence=r.ReadUInt64();inputGeneration=r.ReadUInt64();
                 if(inputSequence!=0&&inputGeneration==0||inputActive&&inputSequence==0)throw new InvalidDataException("Input acknowledgement");
+                jointDelta=JointDelta.Read(r);
             }
             if (r.ReadByte() != 'R' || r.ReadByte() != 'C' || r.ReadByte() != (room?2:1))
                 throw new InvalidDataException("Chunk version");
@@ -102,10 +113,12 @@ namespace Roost.PhysicsViewer
             }
             if (r.BaseStream.Position != r.BaseStream.Length)
                 throw new InvalidDataException("Trailing bytes");
+            var nextJoints=(jointDelta ?? new JointDelta()).Apply(Joints,full,out var jointChanges);
             Epoch = epoch;
             Sequence = seq;
             Tick = tick;
             Bodies = next;packed=nextPacked;chunks=nextChunks;
+            Joints=nextJoints; JointChanges=jointChanges;
             InputSequence=inputSequence;InputGeneration=inputGeneration;InputActive=inputActive;packedMode=room;
             return full;
         }

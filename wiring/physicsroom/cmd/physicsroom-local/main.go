@@ -201,7 +201,7 @@ func (s *seats) seat(ctx context.Context, binding gateway.Binding) (domain.Ref, 
 	if err != nil {
 		return domain.Ref{}, 0, fmt.Errorf("physicsroom owner (sid %d) unavailable: %w", ownerSID, err)
 	}
-	ref, err := s.rooms.Create(ctx, domain.Spec{Instance: instance, ID: "unity-" + token(), Bodies: s.level.Bodies, Motions: s.level.Motions, Joints: s.level.Joints, LifetimeSeconds: roomLifetime,
+	ref, err := s.rooms.Create(ctx, domain.Spec{Instance: instance, ID: "unity-" + token(), Bodies: s.level.Bodies, Motions: s.level.Motions, Joints: s.level.Joints, Rigs: s.level.Rigs, LifetimeSeconds: roomLifetime,
 		Players: s.level.Players, Regions: s.level.Regions, Spawns: s.level.Spawns, DefaultSpawn: s.level.DefaultSpawn, Flow: s.level.Flow})
 	if err != nil {
 		return domain.Ref{}, 0, err

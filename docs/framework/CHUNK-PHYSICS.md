@@ -70,7 +70,7 @@ scripts/physics/build-native.sh
 - 默认构建不依赖 PhysX。这时 `physx.New` 和 `World` 的各个方法（`Close` 除外，它什么也不做）都返回 `ErrUnavailable`，`Version()` 返回 `"unavailable"`。
 - 加 `-tags physx` 并且 CGO 可用，才会链接原生库。
 - 运行时要能找到动态库：保留库文件，或者按部署方式配置动态库搜索路径。
-- `physx.New` 会检查原生库的 ABI 版本（`rp_abi_version`），当前是 3。不一致时返回 `physx: native ABI mismatch; rebuild native library`。原生库和 Go 程序要一起重建，没有旧 ABI 的兼容层。
+- `physx.New` 会检查原生库的 ABI 版本（`rp_abi_version`），当前是 4。不一致时返回 `physx: native ABI mismatch; rebuild native library`。原生库和 Go 程序要一起重建，没有旧 ABI 的兼容层。
 - `physx.Version()` 返回 `PhysX 4.1.2 / a2c0428acab643e60618c681b501e86f7fd558cc`。
 
 ## 创建世界并推进
@@ -243,7 +243,7 @@ Nest 成功提交、Guard 释放之后，执行器才把这帧交给网络。发
 | 61 | 输入有效标志，1 字节 |
 | 62–69 | 成员代际，uint64 |
 
-量化格式的字段布局是 `QuantizedLayout()`，即位置 8、旋转 7、线速度 12、角速度 6、休眠 1 字节。它固定使用 25m Chunk，位置、线速度、角速度的步长都是 0.01。物理房间在 RC2 前面再加一个 20 字节的 RP3 私有帧头，详见[物理房间 service](PHYSICS-ROOM-SERVICE.md)。服务器始终用完整精度模拟，量化只用于网络表示。
+量化格式的字段布局是 `QuantizedLayout()`，即位置 8、旋转 7、线速度 12、角速度 6、休眠 1 字节。它固定使用 25m Chunk，位置、线速度、角速度的步长都是 0.01。物理房间在 RC2 前面再加一个 24 字节的 RP4 私有帧头和可为空的关节变化段，详见[物理房间 service](PHYSICS-ROOM-SERVICE.md)。服务器始终用完整精度模拟，量化只用于网络表示。
 
 ### 发送频率
 
@@ -373,11 +373,13 @@ python3 scripts/physics/measure-server.py --server artifacts/physics-comparison-
 
 20 人 CrowdScene（71 个动态刚体、立体地形、XYZ AOI、20Hz 同步）只由物理房间服务承载，Unity 经 Gate 连接。本机入口是 `wiring/physicsroom/cmd/physicsroom-local`，它的 `physicsroom`、`game`、`gate` 三个子命令都用正式 Mod 装配。启动方式见[物理房间 service](PHYSICS-ROOM-SERVICE.md)里的“本机三进程”一节。
 
+房间服务通过 `Level.Rigs` / `Spec.Rigs` 支持多刚体角色：骨骼映射固定发布，AOI/LOD 按组处理，关节关系随已提交帧按变化复制；复用同一个 Chunk 流与 ACK，不逐帧重发骨骼路径。细节见[多刚体角色](PHYSICS-ROOM-SERVICE.md#多刚体角色骨骼与连接事实)。
+
 房间服务在这三个包上加了 UGC 能力：运动学平台和转轮、弹簧抓取、铰链马达、关卡版本与 SHA-256 加载，以及 Unity 的有界预测与纠偏。内容握手和输入里的 `grab_target` 由 `wiring/physicsroom.PlayerIngress` 处理，用 `physicsroom-local game --level <关卡.json>` 加载自定义关卡。
 
 | 链路 | 帧格式 |
 | --- | --- |
-| 物理房间 | RP3 私有帧头（只含接收成员自己的输入确认）+ RC2 字段增量，完整量化对象 34 字节 |
+| 物理房间 | RP4 私有帧头（接收成员输入确认）+ 关节关系增量 + RC2 姿态字段增量，完整量化对象 34 字节 |
 | 对照宿主 | RC1，70 字节无损对象 |
 
 多人负载直接对正式服务测量，见 `wiring/physicsroom` 的 `TestMultiRoomReplicationLoad`。`CrowdCommands` 仍是 `gameplay/physics` 的确定性回归输入。
@@ -406,6 +408,6 @@ go vet -tags physx ./infra/physics/physx ./framework/sync/chunksync ./gameplay/p
 - 发送合并只适用于绝对状态。开火、交易这类不可丢的事件要走可靠的业务通道。
 - 对照宿主只监听 loopback，没有接入 Gate、账号鉴权或玩家 AOI。不要拿它的结果当成多人容量验收。
 - 对照场景的消息 ID 绑定当前的场景和物理参数。改场景或参数时，两端要一起换消息 ID 或者加协商，不能静默混用。
-- 原生 ABI、RP3 帧头和关卡 schema 都不兼容旧版本。升级时先停旧服务，用 `scripts/physics/build-native.sh` 重建原生库，重建 Go 程序，重新发布关卡，再同步 Unity 工程的全部 viewer 源码。只更新一侧，旧客户端会在第一帧报帧格式错误。
+- 原生 ABI 4、RP4 帧头和 Level schema 3 都不兼容旧版本。升级时先停旧服务，用 `scripts/physics/build-native.sh` 重建原生库，重建 Go 程序，重新发布关卡，再同步 Unity 工程的全部 viewer 源码。只更新一侧，旧客户端会在第一帧报帧格式错误。
 - 构建脚本只为 macOS（含 arm64 补丁）和 Linux 准备了配置，Windows 没有。
 - PhysX 4.1.2 上游比较旧。这里不对它的安全维护状态做任何保证。

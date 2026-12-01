@@ -93,6 +93,8 @@ static class Program
   Packed();
   Playback();
   LevelTests.Run();
+  JointTests.Run();
+  RigTests.Run();
   var p=new InputPrediction();
   p.Record(new PredictedInput{Sequence=1,At=0,Acceleration=Vector3.UnitX*10,Jump=true});
   p.Reconcile(0,false,new PredictedState(),.01);

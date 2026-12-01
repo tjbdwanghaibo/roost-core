@@ -103,7 +103,7 @@ func TestRoomBandwidthSamePhysicsFrames(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			packet := RoomPayload(p.Data, InputAck{Sequence: tick*2/5 + 1, Generation: 100 + observer, Active: true})
+			packet := mustRoomPayload(t, p.Data, InputAck{Sequence: tick*2/5 + 1, Generation: 100 + observer, Active: true})
 			totals[3] += int64(len(packet))
 			if err = replicas[i].Apply(packet); err != nil {
 				t.Fatal(err)
@@ -211,7 +211,7 @@ func TestMotionReplicationSameNativeFrames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		packet := RoomPayload(p.Data, InputAck{})
+		packet := mustRoomPayload(t, p.Data, InputAck{})
 		newBytes += len(packet)
 		if err = replica.Apply(packet); err != nil {
 			t.Fatal(err)

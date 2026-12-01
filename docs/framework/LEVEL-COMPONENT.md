@@ -159,7 +159,7 @@ victory 规则写在 next 规则前面。这样同一个事件里 wave 被更新
 
 ### 物理房间作为宿主
 
-[物理房间](PHYSICS-ROOM-SERVICE.md)是真实的宿主。它的关卡文件（`physics.Level` schema 2）同时带世界和流程：世界是形状、关节和移动平台，流程是 `Flow` 字段，内容就是本组件的 `Definition`。一份文件一个版本。
+[物理房间](PHYSICS-ROOM-SERVICE.md)是真实的宿主。它的关卡文件（`physics.Level` schema 3）同时带世界和流程：世界是形状、关节和移动平台，流程是 `Flow` 字段，内容就是本组件的 `Definition`。一份文件一个版本。
 
 房间登记了 4 个事件和 3 个动作：
 

@@ -14,11 +14,10 @@ import (
 func QuantizedLayout() chunksync.FieldLayout { return chunksync.FieldLayout{8, 7, 12, 6, 1} }
 
 const QuantizedBodyBytes = 34
-const RoomHeaderBytes = 20
+const RoomHeaderBytes = 24
 
-// roomMagic 是房间帧私有头的标识与版本（RP3）。相对 RP2 只有语义变化：对象状态字节可以带 ViewTeleported。
-// 版本写在帧头是为了让旧客户端在第一帧就明确拒绝，而不是等到第一次传送时才解码失败。不兼容 RP2。
-const roomMagic = "RP\x03"
+// RP4 在私有确认之后加关节增量段，与后面的 RC2 姿态共用整帧确认。旧协议明确拒绝。
+const roomMagic = "RP\x04"
 
 type InputAck struct {
 	Sequence, Generation uint64
@@ -133,17 +132,32 @@ func DecodeQuantized(o chunksync.Object) (physx.State, error) {
 	return s, nil
 }
 
-// RoomPayload 只附带当前接收成员的采样确认，和 Chunk 一起冻结/重发。
-func RoomPayload(chunk []byte, ack InputAck) []byte {
-	out := make([]byte, RoomHeaderBytes+len(chunk))
+// RoomPayload 把当前接收成员的确认、关节关系和 Chunk 姿态冻结为同一待确认帧。
+func RoomPayload(chunk []byte, ack InputAck, delta JointDelta) ([]byte, error) {
+	if len(chunk) < 36 || string(chunk[:3]) != "RC\x02" || chunk[3] > 1 || chunk[3] == 1 && len(delta.Removed) != 0 {
+		return nil, errors.New("physics: invalid room chunk")
+	}
+	if ack.Sequence != 0 && ack.Generation == 0 || ack.Active && ack.Sequence == 0 {
+		return nil, errors.New("physics: invalid input ack")
+	}
+	joints, err := encodeJointDelta(delta)
+	if err != nil {
+		return nil, err
+	}
+	if RoomHeaderBytes+len(joints)+len(chunk) > chunksync.MaxPayload {
+		return nil, errors.New("physics: room frame limit")
+	}
+	out := make([]byte, RoomHeaderBytes+len(joints)+len(chunk))
 	copy(out, roomMagic)
 	if ack.Active {
 		out[3] = 1
 	}
 	binary.LittleEndian.PutUint64(out[4:], ack.Sequence)
 	binary.LittleEndian.PutUint64(out[12:], ack.Generation)
-	copy(out[20:], chunk)
-	return out
+	binary.LittleEndian.PutUint32(out[20:], uint32(len(joints)))
+	copy(out[RoomHeaderBytes:], joints)
+	copy(out[RoomHeaderBytes+len(joints):], chunk)
+	return out, nil
 }
 
 // RoomReplica 先完整校验私有确认、字段补丁和量化对象，再原子替换，不发布半帧。
@@ -151,6 +165,7 @@ type RoomReplica struct {
 	chunksync.Replica
 	Ack    InputAck
 	States map[uint64]physx.State
+	Joints map[uint64]JointRelation
 	// Profiles 的标志位说明速度是否被省略（展示档的零值不得作为物理事实），以及这一帧里对象是否带着
 	// ViewTeleported（位置不连续，直接放到新位置）。
 	Profiles map[uint64]byte
@@ -165,7 +180,16 @@ func (r *RoomReplica) Apply(data []byte) error {
 		return errors.New("physics: invalid input ack")
 	}
 	next := r.Replica
-	if err := next.ApplyFields(data[20:], QuantizedLayout()); err != nil {
+	jointBytes := uint64(binary.LittleEndian.Uint32(data[20:]))
+	if jointBytes > uint64(len(data)-RoomHeaderBytes-36) {
+		return errors.New("physics: truncated joint section")
+	}
+	chunk := data[RoomHeaderBytes+int(jointBytes):]
+	if err := next.ApplyFields(chunk, QuantizedLayout()); err != nil {
+		return err
+	}
+	joints, err := applyJointDelta(data[RoomHeaderBytes:RoomHeaderBytes+int(jointBytes)], r.Joints, chunk[3] == 1)
+	if err != nil {
 		return err
 	}
 	states := make(map[uint64]physx.State, len(next.Objects))
@@ -181,6 +205,7 @@ func (r *RoomReplica) Apply(data []byte) error {
 	r.Replica = next
 	r.Ack = ack
 	r.States = states
+	r.Joints = joints
 	r.Profiles = profiles
 	return nil
 }

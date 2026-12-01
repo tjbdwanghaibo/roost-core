@@ -194,11 +194,16 @@ func TestRealGateUGCLevelAndInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	level := gamephysics.ObstacleLevel()
+	level.Bodies = append(level.Bodies, physx.Body{ID: 7, Shape: physx.Sphere, Position: physx.Vec3{0, 1.8, -3}, Dimensions: physx.Vec3{.3}, Mass: 1})
+	level.Rigs = []gamephysics.Rig{{Root: 1, Bones: []gamephysics.BoneBinding{
+		{BodyID: 1, Bone: "hips"}, {BodyID: 7, Bone: "hips/head"},
+	}}}
+	level.Joints = append(level.Joints, physx.Joint{ID: 2, A: 1, B: 7, Kind: physx.Hinge, AnchorA: physx.Vec3{0, .6, 0}, AnchorB: physx.Vec3{0, -.6, 0}, BreakForce: 100000})
 	content, hash, err := level.Content()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := rooms.Create(ctx, domain.Spec{Instance: instance, ID: "ugc", LifetimeSeconds: 30, Bodies: level.Bodies, Motions: level.Motions, Joints: level.Joints})
+	ref, err := rooms.Create(ctx, domain.Spec{Instance: instance, ID: "ugc", LifetimeSeconds: 30, Bodies: level.Bodies, Motions: level.Motions, Joints: level.Joints, Rigs: level.Rigs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +274,7 @@ func TestRealGateUGCLevelAndInput(t *testing.T) {
 	if hex.EncodeToString(sum[:]) != hash {
 		t.Fatal("content hash mismatch")
 	}
-	if decoded, err := gamephysics.DecodeLevel(got); err != nil || decoded.Name != level.Name {
+	if decoded, err := gamephysics.DecodeLevel(got); err != nil || decoded.Name != level.Name || len(decoded.Rigs) != 1 || decoded.Rigs[0].Bones[1].Bone != "hips/head" {
 		t.Fatalf("content decode: %v", err)
 	}
 	// sequence=1，按住抓取 3 号球（与受控球相距 1m，由服务器判定）。
@@ -306,6 +311,12 @@ func TestRealGateUGCLevelAndInput(t *testing.T) {
 		default:
 			t.Fatalf("unexpected packet %+v", p)
 		}
+	}
+	if _, ok := replica.States[7]; !ok {
+		t.Fatal("rig limb missing from authoritative room stream")
+	}
+	if joint, ok := replica.Joints[2]; !ok || joint.A != 1 || joint.B != 7 || joint.Kind != physx.Hinge {
+		t.Fatalf("rig relation missing from Gate/NATS stream: %+v", replica.Joints)
 	}
 	t.Logf("UGC content=%s bodies=%d tick=%d generation=%d", hash, len(level.Bodies), replica.Tick, generation)
 }

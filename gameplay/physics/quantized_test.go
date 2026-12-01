@@ -65,7 +65,7 @@ func TestQuantizedJitterAndPrivateAckDoNotDirtyPublicObjects(t *testing.T) {
 	var c chunksync.Cursor
 	var r RoomReplica
 	full, _ := c.PlanFields(snapshot, QuantizedLayout())
-	data := RoomPayload(full.Data, InputAck{Sequence: 1, Generation: 7, Active: true})
+	data := mustRoomPayload(t, full.Data, InputAck{Sequence: 1, Generation: 7, Active: true})
 	if err := r.Apply(data); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestQuantizedJitterAndPrivateAckDoNotDirtyPublicObjects(t *testing.T) {
 	if len(delta.Data) != 36 {
 		t.Fatalf("unchanged quantized body retransmitted: %d", len(delta.Data))
 	}
-	data = RoomPayload(delta.Data, InputAck{Sequence: 2, Generation: 7, Active: true})
+	data = mustRoomPayload(t, delta.Data, InputAck{Sequence: 2, Generation: 7, Active: true})
 	if err := r.Apply(data); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestRoomInvalidBodyDoesNotPublishAckOrBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	var r RoomReplica
-	if err = r.Apply(RoomPayload(p.Data, InputAck{Sequence: 1, Generation: 7})); err != nil {
+	if err = r.Apply(mustRoomPayload(t, p.Data, InputAck{Sequence: 1, Generation: 7})); err != nil {
 		t.Fatal(err)
 	}
 	if err = c.Commit(p); err != nil {
@@ -156,7 +156,7 @@ func TestRoomInvalidBodyDoesNotPublishAckOrBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Apply(RoomPayload(bad.Data, InputAck{Sequence: 2, Generation: 7})); err == nil {
+	if err = r.Apply(mustRoomPayload(t, bad.Data, InputAck{Sequence: 2, Generation: 7})); err == nil {
 		t.Fatal("invalid state accepted")
 	}
 	if r.Tick != 1 || r.Sequence != 1 || r.Ack.Sequence != 1 || r.Objects[1].Data[33] != 0 || r.States[1].Sleeping {
@@ -167,7 +167,7 @@ func TestRoomInvalidBodyDoesNotPublishAckOrBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.Apply(RoomPayload(good.Data, InputAck{Sequence: 2, Generation: 7})); err != nil {
+	if err = r.Apply(mustRoomPayload(t, good.Data, InputAck{Sequence: 2, Generation: 7})); err != nil {
 		t.Fatal(err)
 	}
 	if !r.States[1].Sleeping || r.Ack.Sequence != 2 {
@@ -202,13 +202,13 @@ func TestRoomProfileFlagsAndOldProtocolRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packet := RoomPayload(p.Data, InputAck{})
+	packet := mustRoomPayload(t, p.Data, InputAck{})
 	var r RoomReplica
-	// 只认 RP3：RP1、RP2（没有传送标记的旧客户端协议）和还不存在的 RP4 都在帧头拒绝，不动基线。
-	if packet[2] != 3 {
-		t.Fatalf("room frames must carry protocol version 3, got %d", packet[2])
+	// 只认 RP4：旧协议和未知的新版本在帧头拒绝，不动基线。
+	if packet[2] != 4 {
+		t.Fatalf("room frames must carry protocol version 4, got %d", packet[2])
 	}
-	for _, version := range []byte{1, 2, 4} {
+	for _, version := range []byte{1, 2, 3, 5} {
 		other := bytes.Clone(packet)
 		other[2] = version
 		if err = r.Apply(other); err == nil || r.Objects != nil {
@@ -245,7 +245,7 @@ func TestRoomProfileFlagsAndOldProtocolRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fresh RoomReplica
-	if err = fresh.Apply(RoomPayload(p.Data, InputAck{})); err != nil {
+	if err = fresh.Apply(mustRoomPayload(t, p.Data, InputAck{})); err != nil {
 		t.Fatal(err)
 	}
 	if fresh.Profiles[1] != ViewTeleported || fresh.States[1].Sleeping {
@@ -253,7 +253,7 @@ func TestRoomProfileFlagsAndOldProtocolRejection(t *testing.T) {
 	}
 }
 
-// 完整的 RP3 房间帧金样，与 C# 共用：RoomFull 是接收方（刚体 2）第一次看到刚体 1 的整帧；
+// 完整的 RP4 房间帧金样，与 C# 共用：RoomFull 是接收方（刚体 2）第一次看到刚体 1 的整帧；
 // RoomTeleport 是刚体 1 被传送后的下一帧（字段增量，状态字节带 ViewTeleported，私有确认 7/3/活动）。
 // 帧的生成走服务端同一条路径：量化快照 → 视图分档 → 字段增量 → 私有头。
 func TestRoomTeleportGoldenSharedWithCSharp(t *testing.T) {
@@ -291,7 +291,7 @@ func TestRoomTeleportGoldenSharedWithCSharp(t *testing.T) {
 			t.Fatal(err)
 		}
 		ledger = view.Entries
-		return RoomPayload(fields.Data, ack)
+		return mustRoomPayload(t, fields.Data, ack)
 	}
 	full := frame(1, InputAck{})
 	states[0].Position, states[0].Velocity, states[0].Teleports = physx.Vec3{2, .5, 3}, physx.Vec3{}, 1
@@ -321,7 +321,16 @@ func TestRoomTeleportGoldenSharedWithCSharp(t *testing.T) {
 	if replica.Profiles[1] != ViewTeleported || replica.Profiles[2] != 0 || replica.States[1].Position != (physx.Vec3{2, .5, 3}) || replica.States[1].Velocity != (physx.Vec3{}) || replica.Ack != (InputAck{Sequence: 7, Generation: 3, Active: true}) || replica.Tick != 2 {
 		t.Fatalf("teleport frame: %+v profiles %v ack %+v tick %d", replica.States[1], replica.Profiles, replica.Ack, replica.Tick)
 	}
-	if string(teleport[:3]) != "RP\x03" || len(teleport) >= len(full) {
-		t.Fatalf("teleport frame must be an RP3 field delta: header %q, %d bytes against a %d-byte full frame", teleport[:3], len(teleport), len(full))
+	if string(teleport[:3]) != "RP\x04" || len(teleport) >= len(full) {
+		t.Fatalf("teleport frame must be an RP4 field delta: header %q, %d bytes against a %d-byte full frame", teleport[:3], len(teleport), len(full))
 	}
+}
+
+func mustRoomPayload(t testing.TB, chunk []byte, ack InputAck) []byte {
+	t.Helper()
+	data, err := RoomPayload(chunk, ack, JointDelta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

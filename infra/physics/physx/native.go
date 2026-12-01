@@ -25,9 +25,10 @@ type World struct {
 	joints  map[uint64]bool
 	// input / raw / seen 是 Step 的交换缓冲，只在 w.mu 下使用并在每次使用前清零。
 	// C 侧在调用返回前读写完毕、不保留指针；返回给调用方的 []State 每次新建，不与之共享。
-	input []C.rp_command
-	raw   []C.rp_state
-	seen  map[uint64]bool
+	input    []C.rp_command
+	raw      []C.rp_state
+	seen     map[uint64]bool
+	jointRaw []C.rp_joint_state
 }
 
 func New(gravity float32, workers int) (*World, error) {
@@ -67,7 +68,11 @@ func (w *World) Add(b Body) error {
 	if b.Rotation == (Quat{}) {
 		b.Rotation = Quat{0, 0, 0, 1}
 	}
-	if C.rp_add_pose(w.native, C.uint64_t(b.ID), C.uint(b.Shape), C.uint(b.MotionType()), (*C.float)(unsafe.Pointer(&b.Position[0])), (*C.float)(unsafe.Pointer(&b.Rotation[0])), (*C.float)(unsafe.Pointer(&b.Dimensions[0])), C.float(b.Mass)) == 0 {
+	var freeRotation C.uint
+	if b.CapsuleFreeRotation {
+		freeRotation = 1
+	}
+	if C.rp_add_pose(w.native, C.uint64_t(b.ID), C.uint(b.Shape), C.uint(b.MotionType()), (*C.float)(unsafe.Pointer(&b.Position[0])), (*C.float)(unsafe.Pointer(&b.Rotation[0])), (*C.float)(unsafe.Pointer(&b.Dimensions[0])), C.float(b.Mass), freeRotation) == 0 {
 		return errors.New("physx: add failed")
 	}
 	w.ids[b.ID] = b.MotionType()
@@ -239,4 +244,30 @@ func (w *World) RemoveJoint(id uint64) error {
 	C.rp_joint_remove(w.native, C.uint64_t(id))
 	delete(w.joints, id)
 	return nil
+}
+
+// JointStates 按 ID 排序返回仍存在的约束，包含已断裂但尚未移除的约束。
+// 房间执行器在 Step 后立即采样，再和该帧一起提交；不能用它直接发布未提交事实。
+func (w *World) JointStates() ([]JointState, error) {
+	if err := fctx.BlockingError("physx.JointStates"); err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.native == nil {
+		return nil, ErrClosed
+	}
+	if len(w.joints) == 0 {
+		return nil, nil
+	}
+	raw := slices.Grow(w.jointRaw[:0], len(w.joints))[:len(w.joints)]
+	w.jointRaw = raw
+	if int(C.rp_joint_read(w.native, &raw[0], C.uint(len(raw)))) != len(raw) {
+		return nil, errors.New("physx: incomplete joint snapshot")
+	}
+	states := make([]JointState, len(raw))
+	for i, state := range raw {
+		states[i] = JointState{ID: uint64(state.id), Broken: state.broken != 0}
+	}
+	return states, nil
 }

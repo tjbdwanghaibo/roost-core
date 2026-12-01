@@ -538,7 +538,7 @@ func TestReplicationViewAdvancesOnlyWithAcknowledgement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reset.Payload) < 24 || reset.Payload[23] != 1 {
+	if len(reset.Payload) < gamephysics.RoomHeaderBytes+4 || reset.Payload[gamephysics.RoomHeaderBytes+3] != 1 {
 		t.Fatal("rejoin lacks full frame")
 	}
 }
