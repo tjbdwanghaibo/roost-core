@@ -45,6 +45,7 @@ type DaoDef struct {
 	// nopersist; Coll, Db, DbScope and Schema stay empty.
 	NoCollection bool
 	Fields       []FieldDef
+	Relations    []EntityRelation // 只描述数据归属，不占父 DAO 的存储字段或脏位。
 }
 
 // RedisDaoDef is a Redis DAO struct definition.
@@ -143,6 +144,10 @@ type DaoTag struct {
 }
 
 func parseDefDir(dir string) (*Definitions, error) {
+	return readDefDir(dir, true)
+}
+
+func readDefDir(dir string, validateReferences bool) (*Definitions, error) {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -190,10 +195,15 @@ func parseDefDir(dir string) (*Definitions, error) {
 		}
 	}
 	// 全部文件解析完再查：“是不是嵌套类型”以最终的嵌套类型集合为准，与生成时 isNestedType 看到的一致。
-	if err := validateReferenceShapes(defs); err != nil {
-		return nil, err
+	if validateReferences {
+		if err := validateReferenceShapes(defs); err != nil {
+			return nil, err
+		}
 	}
 	if err := validateNestedFieldSwitches(defs); err != nil {
+		return nil, err
+	}
+	if err := validateEntityRelations(defs); err != nil {
 		return nil, err
 	}
 	return defs, nil
@@ -410,11 +420,16 @@ func extractDefs(fset *token.FileSet, f *ast.File, defs *Definitions) error {
 				if err != nil {
 					return fmt.Errorf("dao %s: %w", typeSpec.Name.Name, err)
 				}
+				relations, err := extractEntityRelations(structType)
+				if err != nil {
+					return fmt.Errorf("dao %s: %w", typeSpec.Name.Name, err)
+				}
 				if noCollection {
 					defs.Daos = append(defs.Daos, DaoDef{
 						Name:         typeSpec.Name.Name,
 						NoCollection: true,
 						Fields:       fields,
+						Relations:    relations,
 					})
 					break
 				}
@@ -430,12 +445,13 @@ func extractDefs(fset *token.FileSet, f *ast.File, defs *Definitions) error {
 					return fmt.Errorf("line %d: //roost:dao on %s: %w", m.line, typeSpec.Name.Name, err)
 				}
 				defs.Daos = append(defs.Daos, DaoDef{
-					Name:    typeSpec.Name.Name,
-					Coll:    m.params["coll"],
-					Db:      m.params["db"],
-					DbScope: dbScope,
-					Schema:  schema,
-					Fields:  fields,
+					Name:      typeSpec.Name.Name,
+					Coll:      m.params["coll"],
+					Db:        m.params["db"],
+					DbScope:   dbScope,
+					Schema:    schema,
+					Fields:    fields,
+					Relations: relations,
 				})
 				break
 			}
@@ -455,6 +471,9 @@ func extractDefs(fset *token.FileSet, f *ast.File, defs *Definitions) error {
 				fields, err := extractFieldDefs(structType)
 				if err != nil {
 					return fmt.Errorf("redis dao %s: %w", typeSpec.Name.Name, err)
+				}
+				if relations, err := extractEntityRelations(structType); err != nil || len(relations) > 0 {
+					return fmt.Errorf("redis dao %s: entity relations belong on a Mongo DAO", typeSpec.Name.Name)
 				}
 				keyType := m.params["key_type"]
 				if keyType == "" {
@@ -534,6 +553,9 @@ func resolveNestedDefs(defs *Definitions, structs map[string]*ast.StructType) er
 			continue
 		}
 		nestedNames[name] = true
+		if relations, err := extractEntityRelations(st); err != nil || len(relations) > 0 {
+			return fmt.Errorf("nested struct %s: entity relations belong on a top-level DAO", name)
+		}
 		nestedFields, err := extractFieldDefs(st)
 		if err != nil {
 			return fmt.Errorf("nested struct %s: %w", name, err)
@@ -585,6 +607,11 @@ func extractFieldDefs(st *ast.StructType) ([]FieldDef, error) {
 	var fields []FieldDef
 
 	for _, field := range st.Fields.List {
+		if relation, err := parseEntityRelation(field); err != nil {
+			return nil, err
+		} else if relation != nil {
+			continue
+		}
 		views, err := parseRemoteViewTag(field.Tag)
 		if err != nil {
 			return nil, err

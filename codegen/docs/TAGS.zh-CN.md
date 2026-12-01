@@ -15,6 +15,7 @@
 特别容易混淆的名字：
 
 - DAO 定义字段上的 `dao:"persist,sync"` 控制字段能力；Entity 成员上的 `dao:"players"` 是 DAO 装配名称。
+- DAO 定义字段上的 `entity:"companion"` 声明一个独立 Entity 的数据归属；这个字段不是父 DAO 的存储或同步数据。
 - `remoteview:"member"` 决定发布哪些字段；请求中的 `remote:"db.AllianceMemberSnapshot,required"` 决定预取哪种视图。
 - `//roost:view group=game` 属于业务 PB 协议分组，与 Remote 视图不是同一功能。
 - `//roost:nest sync` 生成同步调用 Sender，不是 EntitySync 开关；`//roost:entity sync=true` 才是实体同步接线。
@@ -88,6 +89,8 @@ type AllianceDao struct {
 | `dao:"map=fast"` | 是 | 是 | 辅助选项不改变默认值；`small` 默认，另有 `fast`、`sharded` |
 | `store:"coins,omitempty"` | — | — | 显式持久 / wire 字段名；选项只支持 `omitempty` |
 | `remoteview:"public,member"` | 必须是 | 独立 | 将该字段加入两个服务端只读 Snapshot |
+| `entity:"companion"` | 不属于父 DAO | 不属于父 DAO | 引用独立 DAO 定义，由生成器建立普通伴生 Entity |
+| `entity:"companion,remote=managed"` | 不属于父 DAO | 不属于父 DAO | 引用独立 DAO 定义，由生成器建立 managed 伴生 Entity |
 
 `persist` 与 `sync` **各自默认开启**，只有 `nopersist` / `nosync` 才关闭对应能力；`persist,nopersist`、`sync,nosync` 等矛盾组合仍拒绝。`store:"-"` 不用于排除 DAO 字段；名字不能以 `_` 开头、不能重复。每个生成字段必须显式声明 `store`，没有 snake_case 回退；DAO 输入不再接受 `bson`。
 
@@ -101,7 +104,8 @@ type AllianceDao struct {
 
 - 只能标记持久 Mongo DAO 的导出顶层字段。不能标记 `nocoll`、非持久、跳过字段或 Redis DAO。
 - 标记一个嵌套结构字段，会包含该嵌套结构中的持久字段；不是只选同名 tag 的嵌套字段。嵌套字段本身不能再标 `remoteview`，敏感数据应拆分结构。
-- Remote Entity 将相关字段的视图纳入已有提交 / outbox；无关字段改变不更新该视图；删除实体会失效全部视图。
+- 普通 Entity、普通伴生和 managed Entity 都使用这个声明。生成器登记解码器并派生需要的运行时装配；本地视图随 DataEngine WAL / outbox 发布，managed 视图随 Remote 提交发布。无关字段改变不更新该视图；删除实体会失效全部视图。
+- Mirror 沿用权威实体的完整 EntityID 和 Kind，用 scope 区分字段视图，不分配新的 UniqueID 或 Mirror Kind。声明视图不改变原实体的写所有权。
 - 视图载荷是完整 BSON Snapshot，并非客户端 PB 增量；客户端 EntitySync 仍走既有 PB 路径。
 - 视图名称不是权限系统；不生成跨 DAO 聚合或派生计算。改字段形状会改变视图 schema，不兼容旧快照，也不自动重建已有缓存。
 
@@ -126,7 +130,7 @@ type Equipment struct {
 
 - 存入 Mongo 的键是字符串 `"1"`、`"2"`，不是 PB varint 编号；嵌套更新如 `2.7.1`，含义是 Equipment[7].Strength。
 - 显式键允许原有字母开头标识符，或无前导零的正十进制数字；拒绝 `0`、`01`、`1name`、`.`、`$`、框架保留 `_` 前缀和同一类型内重复键。嵌套类型可以独立从 1 编号。
-- `store` 对每个生成 DAO / 嵌套字段必填，包括 nocoll、nopersist；`dao:"-"` 排除的字段例外。缺失、空值或重复键立即报错。生成物内部仍输出 Mongo 驱动需要的 `bson`，业务定义不得直接写 `bson`。
+- `store` 对每个生成 DAO / 嵌套字段必填，包括 nocoll、nopersist；`dao:"-"` 排除的字段和 `entity` 关系声明例外。关系字段不能同时写 `store` / `dao` / `bson` / `remoteview`，数据字段的规则写在目标 DAO 中。缺失、空值或重复键立即报错。生成物内部仍输出 Mongo 驱动需要的 `bson`，业务定义不得直接写 `bson`。
 - 由业务维护稳定编号，不按字段顺序自动分配；也允许显式字母键。仓内已有定义保留原物理键，不在换 tag 时隐式重编号。删字段后不要把它的键复用于另一种含义；改 Go 名可以保留原键。
 - 已有 DAO 改键必须手工提升 `schema=` 并离线迁移所需数据，或使用新库；生成器不自动提升 schema，不兼容读旧键。只把 `bson:"原键"` 改写为 `store:"原键"` 不改变数据格式。
 - PB 字段名/编号仍由同步定义生成，`store:"1"` 不等于 PB field 1，也不会进一步缩小 PB。通用 `SyncFields().WireName` / `Values()` 的字典键沿用 BSON 名，按字符串选字段的 Profile 或业务消费者要一同更新。
@@ -169,7 +173,40 @@ type Player struct {
 | `comp:"CompTypeProfile"` / `comp:"bag.CompTypeBag"` | 组件类型号表达式：不带包名是实体包里的组件，带包名是组件包写法（字段类型 `*bag.Component`，类型号与工厂登记在组件包里，见下段）；可加 `,cold` 声明按需初始化 |
 | `dao:"players"` | DAO 装配名称；可加 `,cold` 声明按需初始化，不是 DAO 定义字段的能力选项 |
 
-### 伴生实体：一个声明，两种 ID
+### DAO 声明的伴生：定义后自动装配
+
+```go
+//roost:dao coll=players db=game
+type PlayerDao struct {
+    Name string `store:"1" remoteview:"public"`
+    Inventory *PlayerInventory `entity:"companion"`
+    Activity *PlayerActivity `entity:"companion,remote=managed"`
+}
+
+//roost:dao coll=player_inventory db=game
+type PlayerInventory struct {
+    Items []int64 `store:"1"`
+    Equipment []int64 `store:"2" remoteview:"public"`
+}
+
+//roost:dao coll=player_activity db=game
+type PlayerActivity struct {
+    Score int64 `store:"1" remoteview:"public"`
+    RewardLog []int64 `store:"2" dao:"nosync"`
+}
+```
+
+一个被引用的 DAO 定义对应一个伴生 Entity，多个字段留在同一个 DAO；不是每个切片元素一个 Entity。关系字段只描述结构，不生成父 DAO 的数据、副本、getter 或 setter。父 DAO 必须挂在工程中唯一的主 Entity 上。目标必须有独立的持久 DAO / 集合；不能重复归属、形成链或环、与手写同名实体冲突。
+
+运行 `roost generate` 后，`game/entities/playerinventory/entity_declared.go` 与 `game/entities/playeractivity/entity_declared.go` 是生成的实体骨架，其工厂、生命周期、view 接口和总 registry 继续由正式生成链路维护。业务方法写在同包 `business.go`，不要修改生成骨架。类型名从 DAO 名移除末尾 `Dao` / `DAO` 得到；例如 `PlayerInventoryDao` 与 `PlayerInventory` 都对应 `PlayerInventory`，两者不能同时声明。
+
+普通伴生随主 Entity 创建、恢复并挂接。managed 伴生在进入普通 Nest handler 前由 I/O 阶段准备，拿到独占写许可后挂接；handler 内不做网络等待。业务无须手工注册关系、创建子实体或调用 Attach；声明关系也不能手工 Detach。managed 主 Entity 的伴生必须同为 managed；`ownership=shared` 不参加伴生关系。权限和生命周期细节见 [DAO Entity 关系](../../docs/framework/DAO-ENTITY-RELATIONS.md)。
+
+两种伴生均沿用主 Entity 的 UniqueID，由各自 Kind 得到不同的完整 EntityID；`entity.CompanionID(principalID, childKind)` 计算地址，Mirror 直接使用该完整地址。Kind 由工程 `ids.entity` 范围分配并保存在 `db/companion_manifest.json`，删除声明也保留占号，`roost id next/check` 与新增类型共用这份占号。该文件必须入库，不能删除以重新分号。
+
+`remoteview` 写在主 DAO 或目标 DAO 的真实数据字段上即可生成相应 Mirror 能力。生成器按所属服务推导 Remote / Mirror 运行时与接线；服务依赖仍需正确配置并启动。它不产生新的权威 Entity，也不会让普通本地 Entity 变成 managed。
+
+### 手写实体之间的显式伴生
 
 例如 `Archive` 和 `Journal` 是两个普通本地实体，只在 `Journal` 上写 `//roost:entity entityKind=EntityKindJournal companionOf=Archive`。`roost generate` 在工程 `internal/registry` 的 `post` 阶段登记这对类型（已完成两端 kind 与 builder 注册）；不会让 `journal` 导入 `archive`，所以主实体的业务方法仍能使用子包。主名不能指向自身、另一个伴生实体或多个同名实体；两端显式声明不同 `service` 时拒绝生成。
 

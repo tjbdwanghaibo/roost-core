@@ -4,6 +4,8 @@
 
 ## 定义与创建
 
+DAO 已经表达从属关系时，优先使用[声明式伴生与 Mirror](DAO-ENTITY-RELATIONS.md)：父 DAO 的 `Inventory *PlayerInventory` 字段写 `entity:"companion"`，或 `entity:"companion,remote=managed"`。生成器生成子实体、稳定 Kind 与注册；正式创建和 Nest 准备链路负责生命周期，业务不用逐个 Create / Attach。声明是固定组合，不能用业务 Attach / Detach 改写它。下面的 `companionOf` 是手工实体组合入口，保留显式创建和可合分的原契约。
+
 **生成工程通常只要一行。** 在子实体原有 `//roost:entity` 标记上增加 `companionOf=Player`，运行 `roost generate`。生成器在总 registry 的 `post` 阶段登记两端类型，并为子实体生成 `CreateActivityPlayerForPrincipal(access, principal.ID())`；子包不需要为了注册再反向导入主包。见 [entity 标记与创建示例](../../codegen/docs/TAGS.zh-CN.md)。
 
 没有使用生成器时，在两种 kind 及其工厂登记之后、创建实例之前，在应用装配处登记关系。`P`、`C` 是具体实体指针类型，两个 kind 不能互换：

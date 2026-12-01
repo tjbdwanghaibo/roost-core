@@ -12,7 +12,10 @@ import (
 
 // 关系只在工程的总装配层生成。子包不需要知道主包路径，主包可正常依赖子包。
 type companionType struct{ path, name, kind string }
-type companionPair struct{ parent, child companionType }
+type companionPair struct {
+	parent, child companionType
+	declared      bool
+}
 
 func companionPairs(root, module string) ([]companionPair, error) {
 	entities, err := entityowner.Entities(filepath.Join(root, "game"))
@@ -64,9 +67,18 @@ func companionPairs(root, module string) ([]companionPair, error) {
 		if err != nil {
 			return nil, err
 		}
-		pairs = append(pairs, companionPair{p, c})
+		pairs = append(pairs, companionPair{parent: p, child: c, declared: child.DeclaredCompanion})
 	}
 	return pairs, nil
+}
+
+func (r companionPair) lifecycleRegistration(aliases map[string]string) call {
+	p, c := aliases[r.parent.path]+".", aliases[r.child.path]+"."
+	return call{
+		Expr:         fmt.Sprintf("entity.RegisterDeclaredCompanion(%s%s, %s%s)", p, r.parent.kind, c, r.child.kind),
+		Qualified:    "DAO-declared companion: " + r.child.name,
+		ReturnsError: true,
+	}
 }
 
 func (r companionPair) registration(aliases map[string]string) call {

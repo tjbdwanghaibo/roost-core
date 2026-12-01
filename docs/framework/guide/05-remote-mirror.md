@@ -56,6 +56,8 @@ Mongo 是数据权威，L1 是进程缓存，Redis L2 是共享快照缓存及�
 
 ## 6. 普通 Entity 写入 + Remote View 读取
 
+普通本地 Entity、普通伴生和 managed 伴生都可以在 DAO 字段声明 `remoteview`。普通 Entity 的发布走本地 DataEngine 的 WAL / 投影 / outbox，不会因此变成 Remote 写实体；managed 仍走原 Remote 提交。DAO 上的 `entity:"companion"` / `entity:"companion,remote=managed"` 进一步生成附属实体与生命周期；[完整定义、ID 规则与自动装配](../DAO-ENTITY-RELATIONS.md)。
+
 适用于玩家 handler 读取公会/联盟加成、展示资料等允许快照语义的业务。普通 Player 仍是唯一可写目标，Remote 引用是请求参数，不作为第二个锁目标；读取不取得 Remote 写许可。当前 main 新增独立请求生成，使用时工具与 core 检出保持一致，旧工具需升级并重新生成。
 
 ### 从 DAO 字段生成 Snapshot
@@ -84,7 +86,9 @@ type AllianceDao struct {
 
 支持基本类型、切片、整数/字符串键 map，以及已声明的嵌套结构体、指针和这些类型的容器，沿用 DAO 自身支持的形状。map 中的切片、嵌套指针和 nil 都递归复制；未知外部类型、递归嵌套、非法视图名和生成类型名冲突明确报错，不静默漏字段。Snapshot 在 Go 中是普通值类型，使用者仍应按只读约定处理，修改它不写回权威数据。
 
-字段投影与现有默认 DAO 快照分别使用 scope。新 scope 按 `remoteview:<collection>:<view>` 派生，schema 绑定 kind 及递归字段形状；载荷为完整 BSON（Remote codec 1），不改变客户端 EntitySync 的 PB。相关字段命中事务 mask 才生成该视图，无关字段变化不发布它；所有载荷冻结进同一 Remote commit，由既有持久确认/outbox 发布，不在 setter 中直接发送，失败回滚不发布。实体删除包含全部当前投影的失效键。
+字段投影与现有默认 DAO 快照分别使用 scope。新 scope 按 `remoteview:<collection>:<view>` 派生，schema 绑定 kind 及递归字段形状；载荷为完整 BSON（Remote codec 1），不改变客户端 EntitySync 的 PB。相关字段命中事务 mask 才生成该视图，无关字段变化不发布它。managed 的载荷冻结进同一 Remote commit；普通本地实体的载荷作为框架内部 effect 随 DAO mutation 进入同一 WAL，在 Mongo 投影事务内保存权威视图和 outbox 后发布。不在 setter 中发送，失败回滚不发布。实体删除包含全部当前投影的失效键。
+
+Mirror 沿用被观察 Entity 的完整 ID；不是重新分配 ID 的另一种 Entity。伴生与主体的 UniqueID 相同，但 Kind 不同，因此读伴生视图必须用 `entity.CompanionID` 得到的伴生完整 ID。版本取该视图已知的最低水位，本地视图的版本来自所属 DAO 的持久版本，重启不归零。持久墓碑阻止迟到的 outbox 更新复活已删视图。
 
 `RemoteViewRef.Version` 应使用该视图已知的最低版本，首读可为 0，不能随意填实体的最新全局版本：无关字段提交不会推进这个视图的水位。字段形状改变后旧 schema 不被当前解码器接受；本框架不迁移旧投影，发布时需按现有不兼容升级规则处理权威快照、缓存与重建，不能只删 L1 期待旧 Mongo 投影自动变成新 schema。删除视图声明会清理生成文件，不会自动删除存储中的历史快照；视图名称也不提供自动权限或历史撤权。
 

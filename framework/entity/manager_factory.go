@@ -148,6 +148,13 @@ func (m *EntityManager) CreateInScope(scope *GuardScope, param *EntityCreatePara
 	if mutation := guard.syncMutation; mutation != nil {
 		mutation.Include([]IThreadSafeEntity{value})
 	}
+	if param.IsCreate && !IsCompanionKind(value.GetEntityKind()) {
+		if err := m.createDeclaredLocalCompanions(scope, value); err != nil {
+			m.revokeCreated(guard, value)
+			// 主体已被捕获，构建失败必须使外层事务回滚，不能由业务吞错后提交半个聚合。
+			return nil, abandonCreated(abandon, param, err)
+		}
+	}
 	lifetime := EntityLifetimeDefault
 	if base := value.Base(); base != nil {
 		lifetime = base.Lifetime()
@@ -263,6 +270,19 @@ func (m *EntityManager) build(param *EntityCreateParam) (IThreadSafeEntity, erro
 	// BuildEntity 随后再规范一次是幂等的。
 	if err := param.NormalizeID(param.Kind); err != nil {
 		return nil, err
+	}
+	if IsDeclaredCompanion(param.Kind) {
+		principalID, err := PrincipalID(param.Id)
+		if err != nil {
+			return nil, err
+		}
+		if param.CompanionOf != 0 && param.CompanionOf != principalID {
+			return nil, ErrCompanionRelation
+		}
+		param.CompanionOf = principalID
+		if IsEntityKindRemoteManaged(param.Kind) || IsEntityKindRemoteManaged(GetEntityKindFromID(principalID)) {
+			param.CompanionDetached = true
+		}
 	}
 	native := param.Mutex
 	if native == nil {

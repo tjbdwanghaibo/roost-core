@@ -471,7 +471,11 @@ func renderBootstrap(m Manifest) string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(generatedHeader + "\npackage bootstrap\n\nimport (\n")
+	b.WriteString(generatedHeader)
+	if m.declaredRuntime {
+		b.WriteString("\n" + declaredRuntimeMarker)
+	}
+	b.WriteString("\npackage bootstrap\n\nimport (\n")
 	paths := make([]string, 0, len(imports))
 	for path := range imports {
 		paths = append(paths, path)
