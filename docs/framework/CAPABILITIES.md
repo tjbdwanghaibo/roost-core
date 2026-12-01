@@ -441,7 +441,7 @@ roost project new <name> -module <mod> -template game-demo
 | 合服、数据结构变更上线 | 合服（别名合服）；schema 版本 + 离线迁移 | [Player 跨机迁移](PLAYER-MIGRATION.md)的“合服”一节；game-demo“schema 迁移与 sid 搬机” |
 | 压测 | Robot；`scripts/perf/` 下的同机对照脚本 | game-demo“机器人压测”；[Robot](ROBOT.md) |
 | 好友、黑名单 | 现成模块 friends（`roost module add friends`）：同服申请、同意、删除、黑名单。双边动作要求双方都在本进程在线，没有离线申请，也没有跨服好友 | [好友模块](../../modules/friends/README.md) |
-| 无缝大世界、FPS、状态同步的 MOBA / RTS | 不支持。无缝大世界只有 cellworld 原型，FPS 不建议，状态同步的 MOBA / RTS 暂缓 | 见[框架没有或不适合的需求](#框架没有或不适合的需求) |
+| 无缝大世界、FPS、状态同步的 MOBA / RTS | 无缝大世界用 cellworld 按固定分区做，容量没有达标；FPS 不建议；状态同步的 MOBA / RTS 暂缓 | 见[框架没有或不适合的需求](#框架没有或不适合的需求) |
 
 ## 限制
 
