@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- **公开文档改写与 `roost help` 新主题**（2026-12-01）：框架、模块、生成器、客户端、示例和性能文档改成先讲用途和最短用法、按任务组织、限制放在最后，去掉评审编号、验收流水和指向已删除文件的固定提交链接；事实与测量数字不变。不少标题改了名，外部指向旧锚点的链接需要更新。`roost help` 新增 `companion`、`remoteview` 两个主题，能力清单与命令参考补上对应条目。
 - **roost-genre 入口**（2026-12-01），入口版本 2026-12-01.1：升级 roost-core 时读 CHANGELOG 里从当前版本到新版本的各节（`docs/release` 已不随仓库发布）；CHANGELOG 写明不兼容的变化时，按那一条的升级顺序做，涉及客户端的通知客户端重新同步。
 - **多刚体角色复制**（2026-12-01）：`Level.Rigs` / `Spec.Rigs` 声明刚体组与骨骼映射，自动接入整组 AOI/LOD、唯一控制 Root 和整组传送；服务端原生关节断裂事实随 Nest 提交，关系变化与 Chunk 姿态共用 ACK、重发及原子解码。Unity 增加骨骼绑定和关系变化回调，保持服务器权威。关节无变化时只增加 4 字节/帧；映射不逐帧发送。协议改为 RP4、Level schema 3、Native ABI 4，不兼容旧格式；升级须重建原生库/服务、重新发布关卡并更新客户端。见[物理房间](docs/framework/PHYSICS-ROOM-SERVICE.md#多刚体角色)，带宽见[多刚体角色的复制带宽](docs/performance/PHYSICS-RIG.md)。
 - **DAO 声明的伴生、managed 与 Mirror**（2026-12-01）：父 DAO 用 `entity:"companion"` 或 `entity:"companion,remote=managed"` 引用独立 DAO，生成器生成子实体、保留稳定 Kind、登记关系并自动装配运行依赖。伴生沿用主体 UniqueID，完整 ID 由各自 Kind 区分；Mirror 直接引用权威 EntityID。普通伴生随主体事务创建，managed 伴生在 Nest I/O 阶段自动准备；主体删档将固定伴生纳入同一事务，单独删除子实体被拒。普通本地 Entity 的 `remoteview` 经文件 WAL、Mongo 原子投影与可靠 outbox 发布，复用原快照读取链路，保留原业务持久级别。定义与生命周期见 [DAO 声明的伴生、managed 与 Mirror](docs/framework/DAO-ENTITY-RELATIONS.md)。
