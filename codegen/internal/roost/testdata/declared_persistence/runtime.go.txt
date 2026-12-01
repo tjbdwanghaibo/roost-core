@@ -1,0 +1,289 @@
+package registry_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"example.com/declared/db"
+	"example.com/declared/game/entities/player"
+	"example.com/declared/game/entities/playerinventory"
+	"example.com/declared/internal/registry"
+	"github.com/tjbdwanghaibo/roost-core/framework/dataengine"
+	"github.com/tjbdwanghaibo/roost-core/framework/dataengine/engine"
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	"github.com/tjbdwanghaibo/roost-core/framework/nestwal"
+	"github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/mongotest"
+)
+
+type unexpectedEffects struct{}
+
+func (unexpectedEffects) Publish(context.Context, engine.OutboxItem) error {
+	return errors.New("fixture has no declared effects")
+}
+
+// 拒绝发生在真实 Projector 接受 WAL 之前；其余路径及释放通知仍由正式实现处理。
+type admissionGate struct {
+	*engine.Projector
+	reject atomic.Bool
+}
+
+var admissionFailure = errors.New("WAL admission refused by fixture")
+
+func (g *admissionGate) Commit(ctx context.Context, record nest.CommitRecord) error {
+	if g.reject.Swap(false) {
+		return admissionFailure
+	}
+	return g.Projector.Commit(ctx, record)
+}
+
+type persistenceProcess struct {
+	admission *admissionGate
+	manager   *entity.EntityManager
+	access    *entity.ManagerAccess
+	runtime   *engine.Runtime
+	scheduler *nest.NestMgr
+}
+
+func bootPersistence(t *testing.T, client *mongotest.Client, walDir string) *persistenceProcess {
+	t.Helper()
+	databases, _, err := dataengine.NewDatabaseMap(dataengine.DatabaseMapConfig{Declared: dataengine.DeclaredDatabases(), ServerID: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := engine.NewMongoStore(client, engine.MongoStoreConfig{DefaultDatabase: "control", Databases: databases, ServerID: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wal, err := nestwal.Open(nestwal.Options{Dir: walDir, GroupCommitInterval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projector, err := engine.NewProjector(wal, store, engine.ProjectorOptions{ManualReplay: true, ProjectionWorkers: 1, CloseWAL: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outboxStore, err := engine.NewMongoOutboxStore(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outbox, err := engine.NewOutboxWorker(outboxStore, unexpectedEffects{}, engine.OutboxWorkerOptions{Owner: "declared-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &persistenceProcess{manager: entity.NewEntityManager()}
+	p.access = entity.NewManagerAccess(p.manager)
+	p.runtime, err = engine.NewRuntime(store, wal, projector, outbox, p.access, nil, func(err error) { t.Errorf("runtime fatal: %v", err) }, engine.PipelinedRuntimeConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.runtime.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.admission = &admissionGate{Projector: projector}
+	p.scheduler = nest.NewEngine(nest.NestOptionWithGetter(p.access), nest.NestOptionWithTransactionCommitter(p.admission),
+		nest.NestOptionWithWorkerPools(nest.WorkerPoolConfig{Workers: 2, QueueCap: 32}, nest.WorkerPoolConfig{}, nest.WorkerPoolConfig{}))
+	t.Cleanup(func() { p.stop(t) })
+	return p
+}
+
+func (p *persistenceProcess) stop(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := p.scheduler.Shutdown(ctx); err != nil {
+		t.Error(err)
+	}
+	if err := p.runtime.Shutdown(ctx); err != nil {
+		t.Error(err)
+	}
+}
+
+func playerDAO(e entity.IThreadSafeEntity) *db.PlayerDao {
+	var found *db.PlayerDao
+	e.(entity.Guardable).RangeDao(func(d entity.DaoInterface) {
+		if v, ok := d.(*db.PlayerDao); ok {
+			found = v
+		}
+	})
+	return found
+}
+func inventoryDAO(e entity.IThreadSafeEntity) *db.PlayerInventory {
+	var found *db.PlayerInventory
+	e.(entity.Guardable).RangeDao(func(d entity.DaoInterface) {
+		if v, ok := d.(*db.PlayerInventory); ok {
+			found = v
+		}
+	})
+	return found
+}
+
+func equalSlice(get func(int) (int64, bool), want []int64) bool {
+	for i, v := range want {
+		got, ok := get(i)
+		if !ok || got != v {
+			return false
+		}
+	}
+	_, extra := get(len(want))
+	return !extra
+}
+
+func TestGeneratedDeclaredPersistentAggregate(t *testing.T) {
+	if err := registry.RegisterAll(); err != nil {
+		t.Fatal(err)
+	}
+	client := mongotest.NewClient()
+	walDir := t.TempDir()
+	p := bootPersistence(t, client, walDir)
+	principal, err := p.access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: player.EntityKindPlayer, UniqueID: 9001})
+	if err != nil {
+		t.Fatal(err)
+	}
+	childID, err := entity.CompanionID(principal.ID(), playerinventory.EntityKindPlayerInventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := p.manager.Get(childID)
+	if child == nil || child.UniqueID() != principal.UniqueID() || child.ID() == principal.ID() {
+		t.Fatal("automatic identity/lifecycle missing")
+	}
+	// 事务外 CreateAdmitter 把主体及两个字段的伴生初值写入同一条 WAL。
+	if got := p.runtime.WAL.Stats().Appended; got != 1 {
+		t.Fatalf("initial create appended %d records, want one atomic record", got)
+	}
+	if err := p.runtime.Projector.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("reject aggregate update")
+	meta := nest.HandlerMeta{Rollback: nest.RollbackUndo, Durability: nest.DurabilityStrict}
+	write := nest.NewHandlerName("declared_write")
+	reject := nest.NewHandlerName("declared_reject")
+	rejectCreate := nest.NewHandlerName("declared_reject_create")
+	refused := nest.NewHandlerName("declared_refused")
+	refusedCreate := nest.NewHandlerName("declared_refused_create")
+	inspect := nest.NewHandlerName("declared_inspect")
+	p.scheduler.MustRegisterHandlerWithMeta(write, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		c, err := entity.GetCompanion[*playerinventory.PlayerInventory]()
+		if err != nil {
+			return nil, err
+		}
+		playerDAO(es[0]).SetName("accepted")
+		inventoryDAO(c).SetItemsAll([]int64{11, 22})
+		inventoryDAO(c).SetEquipmentAll([]int64{7, 8})
+		return nil, nil
+	}, meta)
+	p.scheduler.MustRegisterHandlerWithMeta(reject, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		c, err := entity.GetCompanion[*playerinventory.PlayerInventory]()
+		if err != nil {
+			return nil, err
+		}
+		playerDAO(es[0]).SetName("rejected")
+		inventoryDAO(c).SetItemsAll([]int64{99})
+		return nil, failure
+	}, meta)
+	p.scheduler.MustRegisterHandlerWithMeta(rejectCreate, func(_ []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		_, err := p.access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: player.EntityKindPlayer, UniqueID: 9002})
+		if err != nil {
+			return nil, err
+		}
+		return nil, failure
+	}, meta)
+	p.scheduler.MustRegisterHandlerWithMeta(refused, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		c, err := entity.GetCompanion[*playerinventory.PlayerInventory]()
+		if err != nil {
+			return nil, err
+		}
+		playerDAO(es[0]).SetName("not-admitted")
+		inventoryDAO(c).SetItemsAll([]int64{333})
+		return nil, nil
+	}, meta)
+	p.scheduler.MustRegisterHandlerWithMeta(refusedCreate, func(_ []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		return p.access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: player.EntityKindPlayer, UniqueID: 9003})
+	}, meta)
+	p.scheduler.MustRegisterHandlerWithMeta(inspect, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		c, err := entity.GetCompanion[*playerinventory.PlayerInventory]()
+		if err != nil {
+			return nil, err
+		}
+		if playerDAO(es[0]).GetName() != "accepted" || !equalSlice(inventoryDAO(c).GetItems, []int64{11, 22}) {
+			return nil, errors.New("refused commit changed live aggregate")
+		}
+		return nil, nil
+	}, meta)
+	if err := p.scheduler.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.scheduler.Request(t.Context(), write, principal.ID(), nest.NewParams()); err != nil {
+		t.Fatal(err)
+	}
+	before := p.runtime.WAL.Stats().Appended
+	for _, name := range []nest.HandlerName{reject, rejectCreate} {
+		if _, err := p.scheduler.Request(t.Context(), name, principal.ID(), nest.NewParams()); !errors.Is(err, failure) {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []nest.HandlerName{refused, refusedCreate} {
+		p.admission.reject.Store(true)
+		if _, err := p.scheduler.Request(t.Context(), name, principal.ID(), nest.NewParams()); !errors.Is(err, admissionFailure) || !errors.Is(err, nest.ErrCommitRejected) {
+			t.Fatalf("admission failure = %v", err)
+		}
+	}
+	if _, err := p.scheduler.Request(t.Context(), inspect, principal.ID(), nest.NewParams()); err != nil {
+		t.Fatal(err)
+	}
+	if p.runtime.WAL.Stats().Appended != before || p.manager.Len() != 2 {
+		t.Fatal("rejected transaction persisted or left partially created entities")
+	}
+	if err := p.runtime.Projector.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.stop(t)
+
+	// 重开相同文件 WAL、新建全部内存对象。首条普通 Nest 请求自己加载两个独立文档并恢复关系。
+	next := bootPersistence(t, client, walDir)
+	if next.manager.Len() != 0 {
+		t.Fatal("cold process retained old memory")
+	}
+	read := nest.NewHandlerName("declared_read")
+	readParent := nest.NewHandlerName("declared_read_parent")
+	check := func(p entity.IThreadSafeEntity, c *playerinventory.PlayerInventory) error {
+		if playerDAO(p).GetName() != "accepted" || !equalSlice(inventoryDAO(c).GetItems, []int64{11, 22}) || !equalSlice(inventoryDAO(c).GetEquipment, []int64{7, 8}) {
+			return fmt.Errorf("persistent aggregate lost data or retained rejected values")
+		}
+		if p.ID() != principal.ID() || c.ID() != childID || p.UniqueID() != c.UniqueID() {
+			return errors.New("restored identity mismatch")
+		}
+		return nil
+	}
+	next.scheduler.MustRegisterHandlerWithMeta(read, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		c, err := entity.GetCompanion[*playerinventory.PlayerInventory]()
+		if err != nil {
+			return nil, err
+		}
+		return nil, check(es[0], c)
+	}, meta)
+	next.scheduler.MustRegisterHandlerWithMeta(readParent, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
+		p, err := entity.GetPrincipal[*player.Player]()
+		if err != nil {
+			return nil, err
+		}
+		return nil, check(p, es[0].(*playerinventory.PlayerInventory))
+	}, meta)
+	if err := next.scheduler.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := next.scheduler.Request(t.Context(), read, principal.ID(), nest.NewParams()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := next.scheduler.Request(t.Context(), readParent, childID, nest.NewParams()); err != nil {
+		t.Fatal(err)
+	}
+	if next.manager.Get(principal.ID()) == principal || next.manager.Get(childID) == child {
+		t.Fatal("test reused pre-restart instances")
+	}
+}

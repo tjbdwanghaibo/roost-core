@@ -68,6 +68,23 @@ func ScanIDs(root string) ([]IDUse, error) {
 	for _, def := range defs {
 		uses = append(uses, IDUse{Kind: "errcode", ID: int64(def.Code), File: def.File})
 	}
+	// 删除伴生声明不会回收 kind。仍在使用的生成定义只计一次；别的类型若占了保留号，CheckIDs 报冲突。
+	companions, err := readCompanionManifest(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, allocation := range companions.Kinds {
+		active := false
+		for _, use := range uses {
+			if use.Kind == "entity" && use.ID == allocation.Kind && use.File == allocation.File {
+				active = true
+				break
+			}
+		}
+		if !active {
+			uses = append(uses, IDUse{Kind: "entity", ID: allocation.Kind, File: companionManifestPath})
+		}
+	}
 	sort.Slice(uses, func(i, j int) bool {
 		if uses[i].Kind == uses[j].Kind {
 			return uses[i].ID < uses[j].ID

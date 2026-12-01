@@ -62,6 +62,8 @@ type generator struct {
 	Feature  string
 	Name     string
 	Prefixes []string
+	// DefinesEntities 先更新声明产生的实体骨架，再校验运行时权限和服务归属。
+	DefinesEntities bool
 	// Always runs this generator regardless of the feature set and regardless
 	// of which files changed. The registry aggregate is Always because its
 	// inputs are //roost:register markers anywhere in the tree — including in
@@ -89,6 +91,7 @@ func forceArg(args []string, force bool) []string {
 func generatorsFor(m Manifest, force bool) []generator {
 	generators := []generator{
 		{Name: "module-service", Always: true, Run: func(root string, w io.Writer) error { return generateModuleServices(root, m) }},
+		{Feature: "entity", Name: "dao-entities", Always: true, DefinesEntities: true, Run: func(root string, w io.Writer) error { return generateDAOEntities(root, m) }},
 		{Feature: "dao", Name: "dao", Prefixes: []string{"db/def/"}, Run: func(root string, w io.Writer) error {
 			return dao.Run(forceArg([]string{"-def", under(root, dao.DefaultDefDir), "-out", under(root, dao.DefaultOutDir)}, force), w)
 		}},
@@ -115,7 +118,7 @@ func generatorsFor(m Manifest, force bool) []generator {
 			}
 			return protocol.Run(forceArg(args, force), w)
 		}},
-		{Feature: "entity", Name: "entity", Prefixes: []string{"game/entities/", "game/components/", "game/view/"}, Run: func(root string, w io.Writer) error {
+		{Feature: "entity", Name: "entity", Prefixes: []string{"db/def/", "game/entities/", "game/components/", "game/view/"}, Run: func(root string, w io.Writer) error {
 			args := []string{"-dir", under(root, "game")}
 			if selfSyncEnabled(m) {
 				// access.player.self_sync：Player 缺省 sync=true，没写 subjectPacker= 时生成默认 packer。
@@ -123,7 +126,7 @@ func generatorsFor(m Manifest, force bool) []generator {
 			}
 			return entity.Run(forceArg(args, force), w)
 		}},
-		{Feature: "nest", Name: "nest", Prefixes: []string{"game/entities/", "game/components/", "game/handler/"}, Run: func(root string, w io.Writer) error {
+		{Feature: "nest", Name: "nest", Prefixes: []string{"db/def/", "game/entities/", "game/components/", "game/handler/"}, Run: func(root string, w io.Writer) error {
 			return nest.Run(forceArg([]string{"-dir", under(root, "game")}, force), w)
 		}},
 		{Feature: "attribute", Name: "attribute", Prefixes: []string{"game/modules/gameplay/attribute/"}, Run: func(root string, w io.Writer) error {
@@ -473,8 +476,58 @@ func runGenerators(ctx context.Context, root string, manifest Manifest, generato
 	} else if len(retired) > 0 {
 		return fmt.Errorf("%d file(s) use the retired //cube: marker prefix, which is no longer read; rename it to //roost: in: %s", len(retired), strings.Join(retired, ", "))
 	}
+	// dry-run 也按当前声明校验，不能让待删除的旧骨架阻塞预览；只在副本中更新定义。
+	if options.DryRun {
+		stage, err := os.MkdirTemp("", "roost-declarations-preview-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(stage)
+		if err := copyProject(ctx, root, stage); err != nil {
+			return err
+		}
+		root = stage
+	}
+	run := func(gen generator) error {
+		if !gen.Always && !hasFeature(manifest, gen.Feature) {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("generator %s not started: %w", gen.Name, err)
+		}
+		if options.DryRun {
+			fmt.Fprintf(options.Stdout, "would run: %s\n", gen.Name)
+			if !gen.DefinesEntities {
+				return nil
+			}
+		} else {
+			fmt.Fprintf(options.Stdout, "==> %s\n", gen.Name)
+			reachStagePhase(ctx, "generator")
+		}
+		if err := gen.Run(root, options.Stdout); err != nil {
+			return fmt.Errorf("generator %s: %w", gen.Name, err)
+		}
+		return nil
+	}
+	// 新增、变更和撤销关系统一先收敛定义；校验不能读取上一轮生成的 Remote 权限事实。
+	for _, gen := range generators {
+		if gen.DefinesEntities {
+			if err := run(gen); err != nil {
+				return err
+			}
+		}
+	}
+	manifest, err = manifest.withDeclaredRuntime(root)
+	if err != nil {
+		return err
+	}
+	if !options.DryRun {
+		if err := refreshDeclaredRuntime(root, manifest, options.Stdout); err != nil {
+			return fmt.Errorf("assemble DAO declarations: %w", err)
+		}
+	}
 	// remote=managed 实体的写权限由 remote_entity Mod 提供：带 Nest 的服务全都没有它时，生成、编译都能过，
-	// 运行时每次写都被拒。在跑任何生成器之前拒绝并给出命令；只有部分服务缺时提示（见 remoteRuntimeHosts）。
+	// 运行时每次写都被拒。实体定义收敛后、生成实现前拒绝并给出命令；只有部分服务缺时提示（见 remoteRuntimeHosts）。
 	if missing, partial, err := remoteRuntimeHosts(root, manifest); err != nil {
 		return fmt.Errorf("scan entity markers: %w", err)
 	} else if missing != "" {
@@ -486,7 +539,7 @@ func runGenerators(ctx context.Context, root string, manifest Manifest, generato
 	if err := checkEntityOwnersBeforeGenerate(root, manifest); err != nil {
 		return err
 	}
-	// client_export 要 C# / TS 时先核对 protoc（TS 还有 protoc-gen-es），版本不对不跑任何生成器（而不是全跑完才在最后一步失败）。
+	// client_export 要 C# / TS 时在生成实现前核对 protoc（TS 还有 protoc-gen-es），避免全跑完才在导出时失败。
 	if manifest.ClientExport.needsProtoc() && !options.DryRun {
 		if _, err := manifest.ClientExport.resolveProtoc(); err != nil {
 			return err
@@ -498,20 +551,21 @@ func runGenerators(ctx context.Context, root string, manifest Manifest, generato
 		}
 	}
 	for _, gen := range generators {
-		if !gen.Always && !hasFeature(manifest, gen.Feature) {
+		if gen.DefinesEntities {
 			continue
 		}
-		if options.DryRun {
-			fmt.Fprintf(options.Stdout, "would run: %s\n", gen.Name)
-			continue
+		if err := run(gen); err != nil {
+			return err
 		}
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("generator %s not started: %w", gen.Name, err)
+	}
+	if !options.DryRun {
+		// 最终按当前定义刷新 route 与注册，不保留上一轮推导出的能力。
+		manifest, err = manifest.withDeclaredRuntime(root)
+		if err != nil {
+			return err
 		}
-		fmt.Fprintf(options.Stdout, "==> %s\n", gen.Name)
-		reachStagePhase(ctx, "generator")
-		if err := gen.Run(root, options.Stdout); err != nil {
-			return fmt.Errorf("generator %s: %w", gen.Name, err)
+		if err := refreshDeclaredRuntime(root, manifest, options.Stdout); err != nil {
+			return fmt.Errorf("assemble generated DAO entities: %w", err)
 		}
 	}
 	return nil
@@ -649,6 +703,7 @@ func snapshotGeneratedFor(root string, manifest Manifest) (map[string][sha256.Si
 func isGeneratedData(path string) bool {
 	p := filepath.ToSlash(path)
 	return strings.Contains(p, "/configs/data/") && strings.HasSuffix(p, ".json") ||
+		strings.HasSuffix(p, "/"+companionManifestPath) ||
 		strings.Contains(p, "/configs/table_template/") && strings.HasSuffix(p, ".csv") ||
 		strings.Contains(p, "/docs/generated/")
 }

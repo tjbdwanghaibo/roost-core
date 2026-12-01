@@ -102,13 +102,10 @@ func (mod *Mod) DependsOn() []app.ModName { return nil }
 
 // OptionalDependsOn orders this Mod after the Mods whose capabilities it
 // loads: Mongo, NATS (JetStream is the NATS Mod's capability, not a Mod of
-// its own) and, when remote projection is on, Remote Entity.
+// its own), Remote Entity and Mirror. The latter can publish local DAO views without managed ownership.
 func (mod *Mod) OptionalDependsOn() []app.ModName {
 	// ModAccountServingGuard：合服后误启动的 game 在打开 WAL 与 outbox 之前被拒绝（wiring/account.ServingGuardMod）。
-	deps := []app.ModName{mods.ModMongo, mods.ModNats, mods.ModAccountServingGuard}
-	if mod != nil && mod.remoteEnabled {
-		deps = append(deps, mods.ModRemoteEntity)
-	}
+	deps := []app.ModName{mods.ModMongo, mods.ModNats, mods.ModAccountServingGuard, mods.ModRemoteEntity, mods.ModRemoteMirror}
 	return deps
 }
 
@@ -374,6 +371,7 @@ func (mod *Mod) Provide(registry *app.Registry) error {
 		return fmt.Errorf("dataengine mod: capability %q not found", mods.ModNatsJetStream)
 	}
 	deps := engine.AssemblyDeps{Mongo: mongoClient, JetStream: jetStream, Access: mod.access, OnFatal: mod.onFatal, LocalExecutor: mod.runLocal}
+	deps.LocalViews, _ = app.Lookup[coredata.LocalViewPublisher](registry, mods.ModLocalViewPublisher)
 	if mod.remoteEnabled {
 		manager, ok := app.Lookup[entity.IRemoteEntityManager](registry, mods.ModRemoteEntity)
 		if !ok || manager == nil {

@@ -19,6 +19,7 @@
 下面几组名字容易混：
 
 - DAO 定义字段上的 `dao:"persist,sync"` 控制字段能力。Entity 成员上的 `dao:"players"` 是 DAO 装配名称。
+- DAO 定义字段上的 `entity:"companion"` 声明的是另一个独立 Entity 的数据归属。这个字段不是父 DAO 的存储或同步数据。
 - `remoteview:"member"` 决定发布哪些字段。请求里的 `remote:"db.AllianceMemberSnapshot,required"` 决定预取哪种视图。
 - `//roost:view group=game` 是业务 PB 的协议分组，和 Remote 视图无关。
 - `//roost:nest sync` 生成同步调用的 Sender。实体同步接线要写 `//roost:entity sync=true`。
@@ -103,6 +104,8 @@ type AllianceDao struct {
 | `dao:"map=fast"` | 是 | 是 | 辅助选项不改变默认值；`small` 默认，另有 `fast`、`sharded` |
 | `store:"coins,omitempty"` | — | — | 显式持久 / wire 字段名；选项只支持 `omitempty` |
 | `remoteview:"public,member"` | 必须是 | 独立 | 将该字段加入两个服务端只读 Snapshot |
+| `entity:"companion"` | 不属于父 DAO | 不属于父 DAO | 引用独立 DAO 定义，由生成器建立普通伴生 Entity |
+| `entity:"companion,remote=managed"` | 不属于父 DAO | 不属于父 DAO | 引用独立 DAO 定义，由生成器建立 managed 伴生 Entity |
 
 `persist` 和 `sync` **各自默认开启**。只有 `nopersist` 和 `nosync` 会关掉对应能力，所以不想同步给客户端的私有字段必须明确写 `nosync`。`persist,nopersist`、`sync,nosync` 这类矛盾组合会被拒绝。
 
@@ -137,7 +140,9 @@ type AllianceDao struct {
 
 视图的发布方式：
 
-- Remote Entity 把相关字段的视图纳入已有的提交和 outbox。无关字段改变不会更新这个视图。删除实体会让它的全部视图失效。
+- 普通本地 Entity、普通伴生和 managed Entity 都用这个声明。生成器登记解码器，并派生需要的运行时装配。
+- 本地 Entity 的视图随 DataEngine 的 WAL 和 outbox 发布，managed Entity 的视图随 Remote 提交发布。无关字段改变不会更新这个视图。删除实体会让它的全部视图失效。
+- Mirror 沿用权威实体的完整 EntityID 和 Kind，用 scope 区分不同的字段视图，不分配新的 UniqueID 或 Mirror Kind。声明视图不改变原实体的写所有权。
 - 视图载荷是完整的 BSON Snapshot。客户端的 EntitySync 仍然走原来的 PB 增量路径。
 - 生成器不做跨 DAO 聚合或派生计算。
 
@@ -165,7 +170,8 @@ type Equipment struct {
 - 存进 Mongo 的键是字符串 `"1"`、`"2"`，和 PB 的 varint 编号无关。嵌套更新路径如 `2.7.1`，意思是 `Equipment[7].Strength`。
 - 可以用字母开头的标识符，或没有前导零的正十进制数。`0`、`01`、`1name`、`.`、`$`、框架保留的 `_` 前缀，以及同一类型内的重复键都会被拒绝。
 - 嵌套类型可以从 1 开始独立编号。
-- 每个生成的 DAO 字段和嵌套字段都必须写 `store`，`nocoll` 和 `nopersist` 字段也一样。只有 `dao:"-"` 排除的字段例外。缺失、空值或重复的键会立即报错。
+- 每个生成的 DAO 字段和嵌套字段都必须写 `store`，`nocoll` 和 `nopersist` 字段也一样。只有 `dao:"-"` 排除的字段和 `entity` 关系字段例外。缺失、空值或重复的键会立即报错。
+- `entity` 关系字段不能同时写 `store`、`dao`、`bson` 或 `remoteview`。数据字段的规则写在目标 DAO 里。
 - 生成物内部仍然输出 Mongo 驱动需要的 `bson` tag。
 
 编号的维护：
@@ -209,7 +215,7 @@ type Player struct {
 | 参数 / tag | 含义 |
 | --- | --- |
 | `id` / `entityKind` / `category` | 类型编号、kind 表达式、category 表达式；必须与注册的 kind/category 一致 |
-| `companionOf=Archive` | 可选，写当前工程 `game/entities/<包>` 中唯一的主实体结构体名。两种实体都要有可导出的类型和包内 kind 常量，不要求 Remote。它只声明类型对，不自动创建实例；任一端都不能是 `ownership=shared`。见下文“伴生实体” |
+| `companionOf=Archive` | 可选，写当前工程 `game/entities/<包>` 中唯一的主实体结构体名。两种实体都要有可导出的类型和包内 kind 常量，不要求 Remote。它只声明类型对，不自动创建实例；任一端都不能是 `ownership=shared`。见下文“手写实体之间的显式伴生” |
 | `businessPool=short` | 默认短业务池；`long` 为长业务池。多目标里有 long 时整条消息走 long；io 不是业务池 |
 | `remote=managed` | Remote 托管，配套 `RemoteEntityBase`、Remote category 与运行时 Mod；普通实体用 `none` |
 | `noPersist=true` | 声明实体不持久；DAO 字段仍要逐项写清持久意图 |
@@ -244,9 +250,63 @@ type Player struct {
 - `remote=mirror`、`lifetime=mirror_cache` 不生成实体。要读已有的完整 DAO 镜像，用 `//roost:mirror entityKind=... coll=...` DTO；要按字段发布视图，用上一节的 `remoteview`。
 - `syncPacker` 和 `syncTopic` 会被拒绝，分别改写 `subjectPacker` 和 `syncNamespace`。
 
-### 伴生实体
+### DAO 声明的伴生
 
-假设 `Archive` 和 `Journal` 是两个普通本地实体。只在 `Journal` 上写：
+DAO 已经表达了从属关系时，在父 DAO 上加一个 `entity` 字段，生成器就会建好伴生 Entity 和它的生命周期：
+
+```go
+//roost:dao coll=players db=game
+type PlayerDao struct {
+    Name      string          `store:"1" remoteview:"public"`
+    Inventory *PlayerInventory `entity:"companion"`
+    Activity  *PlayerActivity  `entity:"companion,remote=managed"`
+}
+
+//roost:dao coll=player_inventory db=game
+type PlayerInventory struct {
+    Items     []int64 `store:"1"`
+    Equipment []int64 `store:"2" remoteview:"public"`
+}
+
+//roost:dao coll=player_activity db=game
+type PlayerActivity struct {
+    Score     int64   `store:"1" remoteview:"public"`
+    RewardLog []int64 `store:"2" dao:"nosync"`
+}
+```
+
+运行 `roost generate` 后：
+
+- `game/entities/playerinventory/entity_declared.go` 和 `game/entities/playeractivity/entity_declared.go` 是生成的实体骨架。工厂、生命周期、view 接口和总 registry 由正式生成链路维护。
+- 业务方法写在同包的 `business.go` 里，不要改生成的骨架。
+- 类型名是 DAO 名去掉末尾的 `Dao` / `DAO`。例如 `PlayerInventoryDao` 和 `PlayerInventory` 都对应 `PlayerInventory`，两者不能同时声明。
+
+一个被引用的 DAO 定义对应一个伴生 Entity，它的多个字段都留在同一个 DAO 里，不是每个切片元素一个 Entity。关系字段只描述结构，不会给父 DAO 生成数据、副本、getter 或 setter。
+
+生命周期：
+
+- 普通伴生随主 Entity 一起创建、恢复和挂接。
+- managed 伴生在进入普通 Nest handler 之前，由 I/O 阶段准备好，拿到独占写许可后挂接。handler 里不做网络等待。
+- 业务不用手工注册关系、创建子实体或调用 Attach。声明出来的关系也不能手工 Detach。
+
+ID 和 Kind：
+
+- 两种伴生都沿用主 Entity 的 UniqueID，靠各自的 Kind 得到不同的完整 EntityID。用 `entity.CompanionID(principalID, childKind)` 算地址，Mirror 直接用这个完整地址。
+- Kind 从工程的 `ids.entity` 范围里分配，保存在 `db/companion_manifest.json`。删掉声明也保留占号，`roost id next/check` 和新增类型共用这份占号。这个文件必须提交，不能删掉重新分号。
+
+`remoteview` 写在主 DAO 或目标 DAO 的真实数据字段上，就会生成对应的 Mirror 能力。生成器按所属服务推导 Remote / Mirror 的运行时和接线，但服务依赖仍要自己配好并启动。它不产生新的权威 Entity，也不会把普通本地 Entity 变成 managed。
+
+声明的限制：
+
+- 父 DAO 必须挂在工程里唯一的主 Entity 上。目标必须有独立的持久 DAO 和集合。
+- 不能重复归属、形成链或环，也不能和手写的同名实体冲突。
+- managed 主 Entity 的伴生也必须是 managed。`ownership=shared` 不参加伴生关系。
+
+权限和生命周期的细节见 [DAO 声明的伴生、managed 与 Mirror](../../docs/framework/DAO-ENTITY-RELATIONS.md)。
+
+### 手写实体之间的显式伴生
+
+不走 DAO 声明、要自己控制创建时机时，用 `companionOf`。假设 `Archive` 和 `Journal` 是两个普通本地实体。只在 `Journal` 上写：
 
 ```go
 //roost:entity entityKind=EntityKindJournal companionOf=Archive

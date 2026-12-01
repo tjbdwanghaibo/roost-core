@@ -61,6 +61,22 @@ type MongoStore struct {
 	now           func() time.Time
 	remoteStore   RemoteProjectionStore
 	remoteApplier entity.RemoteCommitApplier
+	localViews    coredata.LocalViewPublisher
+}
+
+// SetLocalViews 由装配把普通 DAO 视图接到同一条持久投影/outbox 链路。
+func (store *MongoStore) SetLocalViews(publisher coredata.LocalViewPublisher) {
+	store.localViews = publisher
+}
+
+// ValidateProjectionAdmission 在 WAL 准入前拒绝缺少发布基础设施的视图写，避免留下无法投影的记录。
+func (store *MongoStore) ValidateProjectionAdmission(record coredata.CommitRecord) error {
+	for _, effect := range record.Effects {
+		if effect.Topic == coredata.LocalViewTopic && store.localViews == nil {
+			return coredata.ErrLocalViewPublisherRequired
+		}
+	}
+	return nil
 }
 
 // RemoteProjectionStore 在调用方的 Mongo 事务内应用 Remote 提交并返回回执。

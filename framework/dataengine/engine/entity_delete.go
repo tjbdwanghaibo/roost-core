@@ -49,11 +49,17 @@ func (runtime *Runtime) admitEntityDelete(ctx context.Context, value entity.IThr
 	if runtime == nil || runtime.Projector == nil || runtime.access == nil || value == nil {
 		return entity.DeleteAdmissionImmediate, errors.New("dataengine delete: runtime is not configured")
 	}
+	if tx := corenest.CurrentRollbackTx(); tx != nil {
+		if len(entity.DeclaredCompanionIDs(value.ID())) != 0 && !entity.IsDeclaredCompanion(value.GetEntityKind()) {
+			return runtime.deferDeclaredDelete(tx, value, reason)
+		}
+		if !value.AutoPersist() {
+			return entity.DeleteAdmissionImmediate, nil
+		}
+		return runtime.deferEntityDelete(tx, value, reason)
+	}
 	if !value.AutoPersist() {
 		return entity.DeleteAdmissionImmediate, nil
-	}
-	if tx := corenest.CurrentRollbackTx(); tx != nil {
-		return runtime.deferEntityDelete(tx, value, reason)
 	}
 	if entity.IsEntityKindRemoteManaged(value.GetEntityKind()) {
 		return runtime.admitRemoteEntityDelete(ctx, value)

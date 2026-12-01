@@ -191,6 +191,13 @@ Mirror 只复制声明过的数据视图。隐私由业务投影和 profile 控�
 
 普通的 Player 仍然是唯一的写目标。Remote 引用只是请求参数，不会成为第二个锁目标。读取它不取得 Remote 写许可。
 
+能声明 `remoteview` 的不只是 Remote Entity。普通本地 Entity、普通伴生和 managed 伴生都可以在 DAO 字段上声明：
+
+- 普通 Entity 的视图走本地 DataEngine 的 WAL、投影和 outbox 发布，它不会因此变成 Remote 写实体。
+- managed Entity 的视图仍然随 Remote 提交发布。
+
+在 DAO 上写 `entity:"companion"` 或 `entity:"companion,remote=managed"`，还会生成附属实体和它的生命周期。完整的定义、ID 规则和自动装配见 [DAO 声明的伴生、managed 与 Mirror](../DAO-ENTITY-RELATIONS.md)。
+
 ### 从 DAO 字段生成 Snapshot
 
 在 Mongo DAO 定义的顶层字段上写 `remoteview`。不用另外定义 Snapshot，也不用额外的视图标记：
@@ -215,7 +222,7 @@ type AllianceDao struct {
 | 两种 Snapshot 的 `RemoteScope()`、`RemoteSchema(kind)` | 视图的 scope 和 schema |
 | `DecodeAlliancePublicSnapshot`、`DecodeAllianceMemberSnapshot` | 解码函数 |
 | DAO 的 `PublicSnapshot()`、`MemberSnapshot()` | 只在拥有者的 Entity 锁内调用。会复制容器和嵌套数据，不带 DirtyHook、setter 或权威 DAO 的引用 |
-| DAO 实现 `RemoteDAOViewProvider` | 按本次事务的字段 mask 冻结投影。Remote Entity 的注册、提交和删除代码会自动接入 |
+| DAO 实现 `RemoteDAOViewProvider` | 按本次事务的字段 mask 冻结投影。注册、提交和删除代码会自动接入 |
 
 生成的类型名会去掉 DAO 类型名末尾的 `Dao` 或 `DAO`。没标记的 Treasury 不会进入任何投影。
 
@@ -258,11 +265,18 @@ Snapshot 在 Go 里是普通值类型。请当作只读来用，修改它不会�
 - schema 绑定 kind 和递归的字段形状。
 - 载荷是完整的 BSON（Remote codec 1），不改变客户端 EntitySync 的 PB。
 
-只有相关字段命中本事务的 mask，才生成这个视图。无关字段变化不会发布它。所有载荷冻结进同一个 Remote commit，由已有的持久确认和 outbox 发布。setter 里不会直接发送，事务失败回滚时也不会发布。删除实体时，会让全部当前投影的键失效。
+只有相关字段命中本事务的 mask，才生成这个视图。无关字段变化不会发布它。载荷按实体类型走不同的路径：
+
+- managed Entity：载荷冻结进同一个 Remote commit，由已有的持久确认和 outbox 发布。
+- 普通本地 Entity：载荷作为框架内部的 effect，随 DAO mutation 进入同一份 WAL。Mongo 投影事务里先保存权威视图和 outbox，再发布。
+
+两种路径都不在 setter 里发送，事务失败回滚时也不会发布。删除实体时，会让全部当前投影的键失效。
+
+Mirror 沿用被观察 Entity 的完整 ID，它不是另分配 ID 的一种 Entity。伴生和主体的 UniqueID 相同、Kind 不同，所以读伴生的视图必须用 `entity.CompanionID` 算出的伴生完整 ID。持久墓碑会挡住迟到的 outbox 更新，已删除的视图不会被复活。
 
 ### 填 RemoteViewRef.Version
 
-`RemoteViewRef.Version` 填这个视图已知的最低版本。第一次读可以填 0。
+`RemoteViewRef.Version` 填这个视图已知的最低版本。第一次读可以填 0。本地视图的版本来自所属 DAO 的持久版本，重启后不归零。
 
 不要随手填实体最新的全局版本，因为无关字段的提交不会推进这个视图的水位。
 

@@ -8,6 +8,7 @@ import (
 	"example.com/remoteviews/game/handler"
 	sender "example.com/remoteviews/game/handler/syncsender"
 	"example.com/remoteviews/game/requests"
+	"github.com/tjbdwanghaibo/roost-core/framework/dataengine"
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
 	"github.com/tjbdwanghaibo/roost-core/infra/base/fctx"
@@ -97,6 +98,68 @@ func viewRecord(t *testing.T, c entity.RemoteCommit, scope uint64) entity.Remote
 type acceptCommitter struct{}
 
 func (acceptCommitter) Commit(context.Context, nest.CommitRecord) error { return nil }
+
+type recordingCommitter struct{ records []nest.CommitRecord }
+
+func (c *recordingCommitter) Commit(_ context.Context, record nest.CommitRecord) error {
+	c.records = append(c.records, record)
+	return nil
+}
+
+// 同一事务先改后删，以及首次创建即删除，都只能留下 Remote tombstone。
+// 使用真实 RollbackTx 的认领逻辑，防止被删除 DAO 又进入普通 Put / Patch。
+func TestGeneratedRemoteDeleteClaimsPendingDAOChanges(t *testing.T) {
+	for _, fresh := range []bool{false, true} {
+		name := "setter_then_delete"
+		if fresh {
+			name = "version_zero_then_delete"
+		}
+		t.Run(name, func(t *testing.T) {
+			e := setup(t)
+			baseVersion := uint64(1)
+			if fresh {
+				var err error
+				e, err = alliance.NewAlliance(&entity.EntityCreateParam{UniqueID: 102, Kind: alliance.Kind, IsCreate: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				baseVersion = 0
+			}
+			committer := &recordingCommitter{}
+			var remote entity.RemoteCommit
+			_, err := nest.RunDetachedTransaction(context.Background(), committer, name, func() (any, error) {
+				tx := nest.CurrentRollbackTx()
+				if fresh {
+					// 首次只读初始化由 Nest 登记全部字段；这里隔离验证生成的冻结方法。
+					if err := tx.MarkPersist(e.Dao(), dataengine.AllFields); err != nil {
+						return nil, err
+					}
+				} else {
+					e.Dao().SetBonus(31)
+				}
+				if _, err := tx.RequestEntityDelete(e.ID()); err != nil {
+					return nil, err
+				}
+				var err error
+				remote, err = e.BuildRemoteCommitLocked(entity.RemoteWriteLease{BaseVersion: baseVersion, MarkerEpoch: 1, RouteEpoch: 1, LockFence: 1}, entity.RemoteTransactionOutcome{PersistChanges: tx, DeleteIntents: tx})
+				if err != nil {
+					return nil, err
+				}
+				// 回执确保本地提交准备真实执行，即使所有 DAO 已被 Remote 认领。
+				return nil, tx.AddReceipt(dataengine.Receipt{Namespace: "delete", ID: name, Digest: []byte{1}})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !remote.Delete || len(remote.Deletes) != 1 || len(remote.Mutations) != 0 {
+				t.Fatalf("remote delete = %+v", remote)
+			}
+			if len(committer.records) != 1 || len(committer.records[0].Mutations) != 0 {
+				t.Fatalf("deleted DAO escaped into local persistence: %+v", committer.records)
+			}
+		})
+	}
+}
 
 type rejectCommitter struct{}
 

@@ -77,6 +77,11 @@ func ValidateCommitRecord(record CommitRecord) error {
 			// best_effort 不进提交记录（nest 在 Emit 时就分开放）；混进来说明调用方绕过了 nest，拒绝而不是当作 reliable 发。
 			return fmt.Errorf("dataengine: effect %d (%s) is %s; only reliable effects are recorded", i, effect.Topic, effect.Delivery)
 		}
+		if effect.Topic == LocalViewTopic {
+			if err := validateLocalViewEffect(effect, record.Mutations); err != nil {
+				return fmt.Errorf("dataengine: invalid local view effect %d: %w", i, err)
+			}
+		}
 	}
 	for i, receipt := range record.Receipts {
 		if receipt.Namespace == "" || receipt.ID == "" {

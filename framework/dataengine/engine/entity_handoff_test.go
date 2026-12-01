@@ -543,9 +543,10 @@ func TestEntityHandOffRefusals(t *testing.T) {
 	noBarrier("a refused hand-off of a non-persistent entity")
 	f.manager.Get(f.id).(*unloadHero).persist = true
 
-	// 不是完整 Entity ID（只传了唯一号）：屏障会立在没有记录会写的 ID 上，拒绝。
-	if handOff, err := f.runtime.HandOffEntity(f.ctx, 9206); !errors.Is(err, entity.ErrInvalidEntityID) || handOff != nil {
-		t.Fatalf("HandOffEntity of a bare unique id = %+v, %v; want ErrInvalidEntityID", handOff, err)
+	// 使用确定非法的负数。任意正整数都可能恰好编码为本包新增 kind 的合法 ID，
+	// 不能把一个裸 UniqueID 常量当作永远无效的完整 ID。
+	if handOff, err := f.runtime.HandOffEntity(f.ctx, -9206); !errors.Is(err, entity.ErrInvalidEntityID) || handOff != nil {
+		t.Fatalf("HandOffEntity of an invalid id = %+v, %v; want ErrInvalidEntityID", handOff, err)
 	}
 	noBarrier("a refused hand-off of an invalid id")
 

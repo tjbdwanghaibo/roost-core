@@ -212,6 +212,9 @@ func (ch *CompanionChange) Release() {
 	}
 }
 func changeInScope(childID int64, attach bool) error {
+	if IsDeclaredCompanion(GetEntityKindFromID(childID)) {
+		return ErrCompanionRelation
+	}
 	s := currentCompanionScope()
 	if s == nil || s.stage == nil {
 		return ErrCompanionScope
@@ -254,6 +257,9 @@ func companionNeedsRemoteGrant(e IThreadSafeEntity) bool {
 	return actual || IsEntityKindRemoteManaged(GetEntityKindFromID(gateOf(e).id))
 }
 func (m *EntityManager) changeOutside(childID int64, attach bool) error {
+	if IsDeclaredCompanion(GetEntityKindFromID(childID)) {
+		return ErrCompanionRelation
+	}
 	if insideAnyGuard() {
 		return ErrCompanionScope
 	}

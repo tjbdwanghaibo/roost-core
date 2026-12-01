@@ -28,8 +28,9 @@ const defaultMirrorShutdownTimeout = 5 * time.Second
 // RemoteMirrorMod 是只读服务的 Remote 快照装配（现行说明见 docs/framework/guide/05-remote-mirror.md）。
 //
 // 它只装 remoteentity.SnapshotClient：读、兴趣续租、复制接收、权威回填与三步停机。没有写 Manager、Mongo 原子
-// backend、分布式锁或 finalizer，注册表里唯一的能力是 entity.RemoteSnapshotReadOnly（mods.ModRemoteMirror），
-// 业务用生成的 New<DTO>Reader(MirrorSource(registry)) 读 DTO。
+// backend、分布式锁或 finalizer。业务拿到 entity.RemoteSnapshotReadOnly（mods.ModRemoteMirror），
+// 用生成的 New<DTO>Reader(MirrorSource(registry)) 读 DTO。有 Mongo 时另外向 DataEngine 提供普通 DAO
+// 视图的持久发布能力；这不扩展 SnapshotClient 的只读公开 API，也不允许修改远端 Entity。
 //
 // 依赖：redis（共享 L2，水位权威）、syncbus（JetStream 模式才有推送，普通 NATS 退化为按需读取）、
 // mongo（缺省的只读权威 loader；用 WithMirrorLoader 换掉时不需要）。
@@ -153,6 +154,13 @@ func (m *RemoteMirrorMod) Provide(r *app.Registry) error {
 	// 路由查找（联盟服务方案 §2.7）：Redis 登记 → 只读的持久所有权记录查询。只读进程没有写 Manager，所有权记录经
 	// remote_entity.mongo.database 直接读；用 WithMirrorLoader 换掉 Mongo 又没装 mongo 时不提供（RouteSource 报缺能力）。
 	if mongoClient, ok := app.Lookup[fmongo.IMongo](r, mods.ModMongo); ok && mongoClient != nil {
+		publisher, err := coreremote.NewLocalViewPublisher(mongoClient, m.database, client)
+		if err != nil {
+			return err
+		}
+		if err := r.Register(mods.ModLocalViewPublisher, publisher); err != nil {
+			return err
+		}
 		owners, err := coreremote.NewMongoOwnershipReader(mongoClient, m.database)
 		if err != nil {
 			return fmt.Errorf("remote_entity mirror mod: %w", err)
