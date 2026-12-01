@@ -286,7 +286,7 @@ Room 同步只认 RP4 帧头加 RC2 载荷：
 }]
 ```
 
-每组最多 32 个动态刚体，一个刚体只能属于一组。Root 必须是组内成员，输入仍只控制 Root，不逐骨骼上行。路径是相对 prefab 根 Transform 的路径，必须真实存在。偏移从刚体坐标系到骨骼：世界位置为 `body.position + body.rotation * offset.position`，世界旋转为 `body.rotation * offset.rotation`；全零旋转偏移表示单位旋转。
+每组最多 32 个动态刚体，一个刚体只能属于一组。Root 必须是组内成员，输入仍只控制 Root，不逐骨骼上行。路径是相对 prefab 根 Transform 的路径，必须真实存在。偏移从刚体坐标系到骨骼：世界位置为 `body.position + body.rotation * offset.position`，世界旋转为 `body.rotation * offset.rotation`；全零旋转偏移表示单位旋转。位置偏移每个分量的绝对值不超过 100。
 
 给现有 SkinnedMesh prefab 接线时，在 Unity 主线程订阅内容就绪事件，然后绑定：
 
@@ -307,9 +307,9 @@ viewer.JointChanged += change => {
 
 胶囊用作可旋转肢体时，在对应 `Bodies` 项声明 `"CapsuleFreeRotation": true`。只允许动态 Capsule；省略时保留直立胶囊的锁旋转行为。Room viewer 显示权威旋转，不创建本地 Rigidbody。固定 scene v1 的 PhysicsComparison 继续使用默认直立胶囊，不加载这类关卡。
 
-多刚体组和自由旋转胶囊不使用当前单体直立胶囊扫掠预测，避免只移动 Root 而拉散其他骨骼，或把倾斜胶囊当成直立形状。它不是客户端主动布娃娃控制器，不包含整场物理回滚或关节预测。
+多刚体组和自由旋转胶囊不使用当前单体直立胶囊扫掠预测，避免只移动 Root 而拉散其他骨骼，或把倾斜胶囊当成直立形状。
 
-关节关系由 `ChunkReplica.Joints` 公开；`JointChanges` 是最近一次成功 Apply 的变化，`CrowdViewer.JointChanged` 在 Unity 主线程逐条通知。非法关系和姿态整帧原子拒绝，不会发布半个帧；重新连接先调用 `ChunkReplica.Reset`，丢弃全部旧基线，等待新完整帧。当前 viewer 断线后需重新 Play。
+关节关系由 `ChunkReplica.Joints` 公开；`JointChanges` 是最近一次成功 Apply 的变化，`CrowdViewer.JointChanged` 在 Unity 主线程逐条通知。非法关系和姿态整帧原子拒绝，不会发布半个帧；重新连接先调用 `ChunkReplica.Reset`，丢弃全部旧基线，等待新完整帧。
 
 关节端点可能暂时不在 AOI 内；关系仍保留，不能把缺失刚体当成坏包。`ShowJoints` 在 Scene 视图（Gizmos）画绿色关系线，Broken 为红色，端点不可见时不画。A/B 的非零锚点是刚体局部坐标，B=0 表示世界锚点；删除关系不等于断裂。完整锚点、绑定名、骨骼路径均不随输入上行。
 
@@ -413,7 +413,8 @@ ROOST_PHYSICS_LOAD=1 go test -tags physx -run '^TestMultiRoomReplicationLoad$' -
 - Room 场景验证的是刚体控制，不是完整的角色控制器，没有贴边起跳、台阶辅助这类处理。
 - UGC 示例选抓取目标时不做射线遮挡判断，不是完整的商业抓取规则。
 - 本地预测是近似预测加权威纠偏。服务器完整的 PhysX 世界不会搬到客户端做确定性重演。
-- 断线不会自动重连。
+- 断线不会自动重连，要重新 Play。
+- 多刚体角色在客户端只做服务器权威插值，不是主动布娃娃控制器，没有整场物理回滚或关节预测。`RigBinding` 只用最小的 Unity 类型替身和真实程序集编译检查过，没有在 Play Mode 或真机上验收。
 - 分频后展示档里的速度不是物理测量值，不要拿来做判定。
 
 ### 测量、调试与自动检查

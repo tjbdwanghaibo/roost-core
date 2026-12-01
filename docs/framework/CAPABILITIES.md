@@ -194,7 +194,7 @@
 | session | 一次运行（副本、试炼）的记录：幂等进入，每个 owner 只有一个活动运行，资源恰好释放一次 | `uses: [session]`；资源释放由业务实现 `Releaser` 协作者 | 正式。它和网络连接、登录令牌、Sync 会话是不同的身份；不模拟场景或战斗 | [Service](guide/09-services.md) 1A 节、[demo 走读](../../demo/WALKTHROUGH.md)“game → session 副本” |
 | lobby | 开房间场景的大厅：凭游戏账号 token 建房 / 列房 / 加入 / 离开 / 改状态；Redis 房间目录；选 relay、签房间令牌；记被踢名单、答复 relay 的验权 | 托管服务 `framework: lobby`，用 `roost add lobby` 或 `project new -template lobby`；包 `service/lobby` | 正式。直接面向客户端（HTTP），业务服务不能 `uses` 它。不需要 game 服务 | [LOBBY](LOBBY.md) |
 | relay | 由房主的客户端做 host 的转发：只读帧头，分游戏 / 房间两种通道，有限额，换 host 与快照转存，每条连接向 lobby 验权 | 托管服务 `framework: relay`，用 `roost add relay`；包 `service/relay` | 正式。不解析载荷，不托管玩法逻辑。进程崩溃时房间丢失 | [RELAY](RELAY.md) |
-| physicsroom | 固定 owner 的瞬态物理房间：创建、加入、输入、把帧提交到 Nest | `wiring/physicsroom.NewMod` 或 `NewEntityHostMod`，Game 侧 `NewClientMod`；构建加 `-tags physx` | 正式，可选。不在九个托管服务里。物理没有跨机接管 | [物理房间](PHYSICS-ROOM-SERVICE.md) |
+| physicsroom | 固定 owner 的瞬态物理房间：创建、加入、输入、把帧提交到 Nest；支持多刚体角色（`Level.Rigs`），关节变化随帧增量同步 | `wiring/physicsroom.NewMod` 或 `NewEntityHostMod`，Game 侧 `NewClientMod`；构建加 `-tags physx` | 正式，可选。不在九个托管服务里。物理没有跨机接管 | [物理房间](PHYSICS-ROOM-SERVICE.md) |
 
 ## 生成器命令
 
@@ -395,7 +395,7 @@ roost project new <name> -module <mod> -template game-demo
 | 匹配的存储原生补位、房间跨机接管 | 没有 | 补位只有业务层的写法。房间没有跨机接管 | [派对房间](PARTY-ROOM-INTEGRATION.md)第 8 节 |
 | 运行期直接改 Mongo 里的权威文档、框架级改档与整档恢复 | 不支持 | 加载着的实体以内存为准。在线改档写成业务的 GM handler，整档恢复走离线流程 | [DataEngine](guide/03-dataengine.md)“3. 投影与幂等” |
 | 名字的敏感词过滤、改名收费和次数限制 | 要自己写 | naming 模块只做长度和字符检查、全服唯一的两阶段占名和改名状态机。敏感词、收费、限次归工程自己 | [naming 模块](../../modules/naming/README.md) |
-| 物理：网格烘焙、运行期增删刚体、公开的碰撞事件、物理跨机接管 | 没有 | UGC 物理只有有限的基础几何和轨迹描述 | — |
+| 物理：网格烘焙、运行期增删刚体、公开的碰撞事件、物理跨机接管、主动布娃娃控制、关节预测、整场物理回滚 | 没有 | UGC 物理只有有限的基础几何和轨迹描述；多刚体角色只做服务器权威插值 | [物理房间](PHYSICS-ROOM-SERVICE.md#多刚体角色) |
 | 跨机 HA、断电、真实 Unity / Godot / Unreal 全矩阵 | 没有验收 | 现有测试只跑本机集群和 loopback，这些场景上线前要自己验证 | — |
 | Windows 服务端 | 不保证 | Windows 不是框架保证的平台，只保证能编译、CLI 能用 | — |
 
