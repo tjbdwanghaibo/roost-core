@@ -1022,7 +1022,6 @@ C# 客户端提供 TCP、Sync receiver、Lockstep codec 和 assembler，Unity �
 
 ### 视野（Interest）
 
-- Block AOI 在重档负载下的完整性能还没有复测，上高负载场景前请自己压测。
 - 不配 `BandLayer` 时主视野用缺省视图，附近的人会收到别人的全部同步字段；请为主视野声明一个“他人可见”的视图。
 - 会话持有的目标超过 `Limits.MaxObjects` 时只会降级、少看最远的几个目标；如果各视野的 `MaxVisible` 之和超过 `MaxObjects`，玩家会在边界上反复少看几个，请一并调大 `MaxObjects`。
 - ApplySync 在重负载下积压超出预算时，AOI 变化会晚一两个周期可见；`log_backlog` 持续不为 0 时减少视野或改用 ApplyAsync。

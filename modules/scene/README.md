@@ -386,4 +386,4 @@ roost module verify scene
 - `Config` 里的区域和对象是静态只读的。有状态的 NPC 或建筑要另建实体，用 `Enter` 放进场景。
 - scene 不做移动、怪物、战斗、掉落和场景内广播协议。移动在 actor，怪物在 monster，战斗在 combat。
 - 客户端不能开图，开图只能在服务端代码里调 `Open`。
-- 无缝大世界和跨进程分区不适合用 scene，可以参考仓库里的 cellworld 原型。需要全服唯一场景实例、或者做帧同步房间（用 room / turn）时，也不适合用 scene。
+- 无缝大世界和跨进程分区不适合用 scene，用 [cellworld](../cellworld/README.md) 模块按固定分区做。需要全服唯一场景实例、或者做帧同步房间（用 room / turn）时，也不适合用 scene。
