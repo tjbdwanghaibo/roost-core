@@ -1,0 +1,7 @@
+fresh project with mounted view: remote_entity=True redis=True
+stale config only: check_exit= 0 output= generated files are up to date
+after check: remote_entity= False
+config check: 0 config is valid: configs/service/config.game.yaml
+after normal generate: same_as_initial= True remote_entity= True
+config check: 0 config is valid: configs/service/config.game.yaml
+stale generated Go control: 1  2026/12/01 12:17:02 generated files are stale: game/entities/player/player_gen_wire.go

@@ -1,0 +1,22 @@
+=== RUN   TestGenerateDAODeclaredCompanions
+=== RUN   TestGenerateDAODeclaredCompanions/local
+=== RUN   TestGenerateDAODeclaredCompanions/managed
+--- PASS: TestGenerateDAODeclaredCompanions (11.55s)
+    --- PASS: TestGenerateDAODeclaredCompanions/local (4.61s)
+    --- PASS: TestGenerateDAODeclaredCompanions/managed (6.94s)
+=== RUN   TestDeclaredCompanionKindsRemainReserved
+--- PASS: TestDeclaredCompanionKindsRemainReserved (0.35s)
+=== RUN   TestDeclaredCompanionManifestCannotSilentlyRenumberKind
+--- PASS: TestDeclaredCompanionManifestCannotSilentlyRenumberKind (0.38s)
+=== RUN   TestDAOSyncReleaseMapOfSliceWrappers
+=== RUN   TestDAOSyncReleaseMapOfSliceWrappers/append_after_map_of_slice
+=== RUN   TestDAOSyncReleaseMapOfSliceWrappers/earlier_nested_type_gains_map_of_slice
+=== RUN   TestDAOSyncReleaseMapOfSliceWrappers/element_type_change
+--- PASS: TestDAOSyncReleaseMapOfSliceWrappers (0.27s)
+    --- PASS: TestDAOSyncReleaseMapOfSliceWrappers/append_after_map_of_slice (0.07s)
+    --- PASS: TestDAOSyncReleaseMapOfSliceWrappers/earlier_nested_type_gains_map_of_slice (0.12s)
+    --- PASS: TestDAOSyncReleaseMapOfSliceWrappers/element_type_change (0.08s)
+=== RUN   TestDeclaredViewsGenerateTheirRuntimeWithoutManifestEdits
+--- PASS: TestDeclaredViewsGenerateTheirRuntimeWithoutManifestEdits (6.32s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	18.891s

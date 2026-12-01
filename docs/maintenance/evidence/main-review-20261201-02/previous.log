@@ -1,0 +1,16 @@
+worldtbs: exit=1
+same-slot old_rev=1 current_rev=2 old_request_err=worldtbs: agenda revision conflict settled_units=[2] pass=true
+late-replace old_rev=1 current_rev=1 old_request_err=<nil> settled_units=[3] pass=false
+late-withdraw old_rev=1 current_rev=1 old_request_err=<nil> settled_units=[] pass=false
+
+viewer: exit=1
+identity.json viewer: accepted
+boundary.json viewer: rejected (Rig rotation offset)
+
+entitysync: exit=1
+2026/12/01 12:17:25 WARN entitysync: a session is over its object limit; the extra objects are not synced to it until there is room (the session stays open). Keep the policy limits (AOIConfig.MaxVisible etc.) within the session limit manager="entity sync manager 0x3917a0434a08" session=1 namespace=* limit=1 held=0 deferred=1 evicted=0 pinned_blocked=0 suppressed_since_last_warn=0
+--- FAIL: TestOverLimitRenotifiesWhileStillWaiting (0.04s)
+    over_limit_test.go:744: renotified inside the interval: [{Session:1 Subject:2 Namespace: Evicted:false}]
+FAIL
+FAIL	github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync	0.050s
+FAIL

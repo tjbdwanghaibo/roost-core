@@ -1,0 +1,45 @@
+before: generate=0 id_check=0 principal_kind=1 companion_kind=None registry_exit=0
+ok  	example.com/review/internal/registry	0.007s
+constant: generate=0 id_check=0 principal_kind=1 companion_kind=1 registry_exit=1
+--- FAIL: TestReviewStartup (0.00s)
+panic: duplicate entity builder for kind 1 [recovered, repanicked]
+
+goroutine 21 [running]:
+testing.tRunner.func1.2({0x12ee330, 0x11026d5a4e00})
+	/workspace/work/tools/go/src/testing/testing.go:2125 +0x232
+testing.tRunner.func1()
+	/workspace/work/tools/go/src/testing/testing.go:2128 +0x329
+panic({0x12ee330?, 0x11026d5a4e00?})
+	/workspace/work/tools/go/src/runtime/panic.go:859 +0x125
+github.com/tjbdwanghaibo/roost-core/framework/entity.RegisterEntityBuilder(0x11026d580480)
+	/workspace/work/dec1src/framework/entity/entity_factory.go:82 +0x1d9
+example.com/review/game/entities/player.registerPlayerEntity.func1()
+	/workspace/work/dec1b/kind2/constant/game/entities/player/player_gen_wire.go:28 +0x98
+sync.(*Once).doSlow(0x7f0?, 0x81bfa0?)
+	/workspace/work/tools/go/src/sync/once.go:78 +0xab
+sync.(*Once).Do(...)
+	/workspace/work/tools/go/src/sync/once.go:69
+example.com/review/game/entities/player.registerPlayerEntity()
+	/workspace/work/dec1b/kind2/constant/game/entities/player/player_gen_wire.go:27 +0x2c
+example.com/review/game/entities/player.RegisterEntity(...)
+	/workspace/work/dec1b/kind2/constant/game/entities/player/player_gen_wire.go:22
+example.com/review/internal/registry.registerAll()
+	/workspace/work/dec1b/kind2/constant/internal/registry/generated.go:47 +0x1e
+example.com/review/internal/registry.RegisterAll.func1()
+	/workspace/work/dec1b/kind2/constant/internal/registry/generated.go:39 +0xf
+sync.(*Once).doSlow(0x81bfa0?, 0x10532a0?)
+	/workspace/work/tools/go/src/sync/once.go:78 +0xab
+sync.(*Once).Do(...)
+	/workspace/work/tools/go/src/sync/once.go:69
+example.com/review/internal/registry.RegisterAll()
+	/workspace/work/dec1b/kind2/constant/internal/registry/generated.go:39 +0x2c
+example.com/review/internal/registry_test.TestReviewStartup(0x11026d655208)
+	/workspace/work/dec1b/kind2/constant/internal/registry/review_test.go:3 +0x18
+testing.tRunner(0x11026d655208, 0x1375a38)
+	/workspace/work/tools/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/workspace/work/tools/go/src/testing/testing.go:2260 +0x4d4
+FAIL	example.com/review/internal/registry	0.031s
+FAIL
+explicit: generate=0 id_check=0 principal_kind=1 companion_kind=2 registry_exit=0
+ok  	example.com/review/internal/registry	0.019s

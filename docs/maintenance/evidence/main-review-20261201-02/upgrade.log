@@ -1,0 +1,8 @@
+scalar verify_exit= 0 DAO sync schema compatible: 0 appended field(s) on released messages, 0 new message(s)
+listmap verify_exit= 1 2026/12/01 12:14:26 incompatible DAO sync schema:
+  roost.dao.sync.SyncList0: released message removed
+  roost.dao.sync.SyncProfileDaoScoresField #1 (value): map<string,roost.dao.sync.SyncList0> changed to map<string,roost.dao.sync.SyncListInt32>
+old ['message SyncList0 {']
+new ['message SyncListInt32 {']
+old -> new entity_id: 7 scores { value { key: "rank" value { values: 11 values: 29 } } } sync_format: 3
+new -> old entity_id: 7 scores { value { key: "rank" value { values: 11 values: 29 } } } sync_format: 3
