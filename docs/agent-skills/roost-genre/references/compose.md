@@ -586,6 +586,7 @@ client_export:
 | 一份可以领的东西 | `mailbox`、`purchase` | 领取账本；恰好一次 |
 | 两个玩家之间的关系 | `friends` | 两个 Player 同一笔多实体事务 |
 | 多人共用的对象 | `room`、`team` | 独立实体；成员引用与对象同事务；重连代际 |
+| 跟着 Player 走、但要自己的集合和 Entity 身份的数据（或要随主体跨进程托管） | 框架的 DAO 声明伴生，没有模块样板 | 父 DAO 字段写 `entity:"companion"`（或 `,remote=managed`），`roost generate` 自动装配；handler 里 `entity.GetCompanion`；`db/companion_manifest.json` 要提交；见 `roost help companion` 与 [DAO 声明的伴生](../../../framework/DAO-ENTITY-RELATIONS.md) |
 | 跨进程、要补偿的流程 | `alliance` | 单写者服务 + Mirror + 路由 Saga |
 | 到点要发生的事 | `turn`、`activity` | 实体的持久定时器；超时推进幂等 |
 | 进入游戏时顺带做的事 | `enter` 的联动（`modules/*/with/enter`） | 事务外的 `OnEntered` 可重试；必须成功的监听事务内的 `event.EnterFirst` |

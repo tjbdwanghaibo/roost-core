@@ -38,7 +38,7 @@ roost <command> --help      # 某条命令的帮助
 
 每个专题都会给出用途、命令、配置或标记，以及一段能直接复制的最小示例。可以查的 capability 有：
 
-`environment`、`beginner`、`project`、`versions`、`framework-release`、`generate`、`add`、`module`、`access`、`transport`、`gate`、`lifecycle`、`endpoint`、`timer`、`heartbeat`、`behavior`、`timedomain`、`skill`、`mods`、`lobby`、`services`、`dao`、`entity`、`nest`、`protocol`、`client`、`cfggen`、`tablegen`、`attribute`、`webroute`、`errcode`、`saga`、`effect`、`replication`、`config`、`id`、`format`、`deploy`。
+`environment`、`beginner`、`project`、`versions`、`framework-release`、`generate`、`add`、`module`、`access`、`transport`、`gate`、`lifecycle`、`endpoint`、`timer`、`heartbeat`、`behavior`、`timedomain`、`skill`、`mods`、`lobby`、`services`、`dao`、`entity`、`companion`、`remoteview`、`nest`、`protocol`、`client`、`cfggen`、`tablegen`、`attribute`、`webroute`、`errcode`、`saga`、`effect`、`replication`、`config`、`id`、`format`、`deploy`。
 
 几个常用的例子：
 
@@ -1623,6 +1623,22 @@ type Player struct {
 DAO 必须实现 codegen 生成的标准方法，尤其是 `PrepareMutation(nest.PersistChange)`、`AcceptMutation(dataengine.Mutation)` 和 `DirtyTracker() *dataengine.Tracker`。Entity 不直接访问 `dao.tracker` 字段。
 
 不要为普通 Entity 手写 Snapshot、RemoveSnapshot，也不要在 release hook 里落库。历史数据迁移用 Data Engine 的 migration/import 工具完成。
+
+### 伴生实体
+
+伴生有两种声明方式。
+
+DAO 已经表达了从属关系时，在父 DAO 的字段上写 `entity:"companion"` 或 `entity:"companion,remote=managed"`，字段类型指向另一个有独立集合的 `//roost:dao`。`roost generate` 会：
+
+- 为每个被引用的 DAO 生成一个伴生 Entity：`game/entities/<包>/entity_declared.go` 是生成的骨架，业务方法写在同包的 `business.go` 里。
+- 从工程的 `ids.entity` 范围分配 Kind，记在 `db/companion_manifest.json`。这个文件要提交，删掉声明也保留占号。
+- 登记关系和生命周期，并按声明给服务推导需要的 Remote / Mirror 模块。
+
+关系字段不写 `store`、`dao`、`bson` 或 `remoteview`。普通伴生随主实体创建、恢复和挂接，managed 伴生在进入 Nest handler 之前由 I/O 阶段准备，业务不调用 Create / Attach。`--dry-run` 在临时副本里检查声明带来的变化，`--check` 检查是否已经收敛。
+
+手写的实体用 `//roost:entity ... companionOf=<主实体>`。生成器在总 registry 的 `post` 阶段登记这对类型，并生成 `Create<子>ForPrincipal(access, principal.ID())`。任一端是 `remote=managed` 时，创建后还要在已拿到写许可的 Nest handler 里调用 `entity.AttachCompanion(child.ID())`。
+
+两种方式在 handler 里都用 `entity.GetCompanion[*<包>.<类型>]()` 取已挂接的伴生。tag 写法和约束见 [tag 手册](TAGS.zh-CN.md)的“DAO 声明的伴生”和“手写实体之间的显式伴生”两节，生命周期见 [DAO 声明的伴生、managed 与 Mirror](../../docs/framework/DAO-ENTITY-RELATIONS.md)。
 
 ## 6. Nest handler 生成器
 
