@@ -1,3 +1,55 @@
+# 心跳投递方式正式对比汇总
+
+这份汇总比较了心跳经 Nest 投递的几种方式：改前的单目标 `Dispatch`（X0）、改后的单目标 `Dispatch`（X）、承载实体手锁（Y）和批量作业 `DispatchTryBatch`（C）。在 20% 和 100% 两种移动比例下，C 的进程 CPU 都明显低于 X，普通业务消息的 p99 延迟则高于 X。进入汇总的每次运行里，跳拍、准入失败、业务失败和快池拒绝都是 0。
+
+结论只对这台机器、这个夹具成立。分析和参数取舍见报告 [Nest 批量心跳作业](../../../NEST-BATCH-HEARTBEAT-20261021.md)。
+
+测量时间与版本：2026-10-22，X、Y、C 用 main `b86c4fa4` 编出的测试二进制，X0 用改前的 `07ea71b9`。
+
+## 被测组
+
+| 组 | 二进制 | 每拍怎么投递 |
+| --- | --- | --- |
+| none | `b86c4fa4` | 不挂心跳，只有业务消息，作基线 |
+| X0 | `07ea71b9`（改前） | 每个到期登记一条单目标 `nest.Dispatch` |
+| X | `b86c4fa4` | 同 X0，改后的代码 |
+| Y | `b86c4fa4` | 每条消息带一批登记（缺省 64 个）投给承载实体，handler 在 worker 上逐个 `TryLock` 目标实体并执行回调。它绕过了 Nest 对目标实体的准入顺序、Guard 与事务，只用作 CPU 的参照 |
+| C | `b86c4fa4` | 每 64 个到期登记一次 `nest.DispatchTryBatch`。worker 逐目标在目标自己的 Guard 作用域和事务里执行；同 ID 冲突在 Nest 里当场转成单目标作业 |
+
+C 组测量时，批量作业的组大小 `tryBatchGroup` 是 8，时间片 `tryBatchSlice` 是 200µs。现行代码里这两个常数已经改成 4 和 100µs。
+
+## 负载与环境
+
+- 机器：Apple M5（10 核），32 GB，macOS / arm64，`go1.27.2`，GOMAXPROCS=10。
+- 夹具：[gameplay/heartbeat/internal/bench/delivery_test.go](../../../../../gameplay/heartbeat/internal/bench/delivery_test.go) 的 `TestDeliveryRun`。
+- 5 万实体。移动比例是 20% 或 100%（`HB_ACTIVE=0.2` 或 `1`），移动的实体各有一个 100ms 登记。
+- 时间轮分辨率 10ms，1 个驱动。
+- 另有一路业务消息，5000 条/s，随机打到全部实体，每条是单目标 `Dispatch`。
+- 快池 8 个 worker，队列 65536。
+- 每次运行 3s 预热、15s 测量。心跳回调只做少量内存计算，handler 是 memory 元信息。
+- 每组跑 3 次，按轮内轮转的顺序交替执行。
+
+## 列的含义
+
+表里每格是 3 次运行的中位数，方括号里是 [最小–最大]。
+
+| 列 | 含义 |
+| --- | --- |
+| 组 | 见“被测组” |
+| 移动 | 有心跳登记的实体比例 |
+| 次数 | 进入汇总的运行次数 |
+| 准入消息/s | 驱动每秒向 Nest 提交的次数。X0 / X 每个登记算一次，Y 每条承载消息算一次，C 每个批量作业算一次，所以各组之间不能直接比 |
+| 进程 CPU 核 | 测量窗口内整个进程的 CPU 时间除以墙钟时间 |
+| 驱动 CPU 核 | 驱动 goroutine 处理到期登记所用的时间除以墙钟时间 |
+| 业务 p50 / p99 / p99.9 ms | 业务消息从发出到 handler 开始执行的延迟 |
+| 迟到 p50 / p99 ms | 心跳回调实际执行时间比计划时间晚多少 |
+| 间隔 p99 ms | 同一实体相邻两次心跳的间隔，登记周期是 100ms |
+| 快池等待峰值 | 快池队列里同时等待的作业数峰值（Nest 统计的 `PeakWaiting`，覆盖整个运行，含预热） |
+| 跳拍/s | 到期时上一拍还在途、还没执行，因此跳过的心跳次数 |
+| 冲突转单目标/s | C 组里批量作业遇到同 ID 冲突、当场转成单目标作业的次数（Nest `DispatchLaneStats.TryBatchConverted` 在测量窗口内的增量） |
+
+## 结果
+
 | 组 | 移动 | 次数 | 准入消息/s | 进程 CPU 核 | 驱动 CPU 核 | 业务 p50 ms | 业务 p99 ms | 业务 p99.9 ms | 迟到 p50 ms | 迟到 p99 ms | 间隔 p99 ms | 快池等待峰值 | 跳拍/s | 冲突转单目标/s |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | none | — | 3 | 0 [0–0] | 0.05 [0.05–0.22] | 0.000 [0.000–0.000] | 0.008 [0.007–0.030] | 0.027 [0.026–0.097] | 0.04 [0.04–0.24] | 0.00 [0.00–0.00] | 0.00 [0.00–0.00] | 0.0 [0.0–0.0] | 3 [1–17] | 0 [0–0] | 0.0 [0.0–0.0] |
@@ -10,4 +62,45 @@
 | Y | 100% | 3 | 7870 [7870–7870] | 0.33 [0.33–0.96] | 0.015 [0.015–0.086] | 0.008 [0.008–0.028] | 0.026 [0.026–0.133] | 0.04 [0.04–1.25] | 2.63 [2.59–4.86] | 2.89 [2.83–6.39] | 100.2 [100.2–101.2] | 77 [75–146] | 0 [0–0] | 0.0 [0.0–0.0] |
 | C | 100% | 3 | 7870 [7870–7870] | 1.79 [0.91–1.81] | 0.246 [0.119–0.251] | 0.022 [0.008–0.023] | 0.238 [0.113–0.272] | 0.55 [0.18–1.19] | 5.93 [3.31–6.05] | 8.69 [4.29–9.24] | 102.3 [100.8–102.5] | 77 [61–87] | 0 [0–0] | 3.7 [1.3–3.9] |
 
-非零的跳拍 / 准入失败 / 业务失败 / 快池拒绝：无
+非零的跳拍 / 准入失败 / 业务失败 / 快池拒绝：无。汇总脚本检查的是每次运行的 `hb_queue_full_total`、`hb_admit_err_total`、`biz_fail_total`、`short_rejected`、`hb_skipped_total`、`c_handed_back_total`，全部为 0。
+
+## 数据文件
+
+| 文件 | 内容 |
+| --- | --- |
+| [formal.jsonl](formal.jsonl) | 进入上表的运行，每行一次 |
+| [formal-raw.jsonl](formal-raw.jsonl) | 第 1～3 轮的全部运行行，含被剔除的那一次，不含补跑 |
+| [formal-runs.log](formal-runs.log) | 运行记录，含每次开始时的 loadavg |
+| [redo-c100.sh](redo-c100.sh) | C 组 100% 移动的补跑脚本 |
+
+C 组 100% 移动第 1 轮那次运行和同机的一次编译重叠，门控没有发现，所以从上表剔除，改用最后补跑的一次（标签 r4）。其余组都是第 1～3 轮。第 1～3 轮各次运行开始时的 1 分钟 loadavg 在 2.89～5.70 之间，补跑那次是 2.66。
+
+## 复跑
+
+脚本在 [../scripts](../scripts/)：[run-formal.sh](../scripts/run-formal.sh) 跑正式对比，[agg.py](../scripts/agg.py) 生成上表，`foreign.sh` 是门控。
+
+`run-formal.sh` 跑 3 轮，每轮按轮转顺序跑 20% 和 100% 移动下的 X0 / X / Y / C，再跑一次无心跳基线。每次运行前等 30 秒没有外来 go 进程，运行中每 5 秒检查一次。发现外来进程就作废这次，重跑。门控看不到非 go 负载。
+
+下面的命令在仓库根目录执行，脚本和二进制放在一个独立目录 `$S` 里，门控按路径排除这个目录下自己的进程：
+
+```sh
+S=<scratch>/hbrun; mkdir -p $S && cp docs/performance/benchmarks/nest-batch-heartbeat-20261021/scripts/* $S/
+git worktree add --detach <scratch>/basewt 07ea71b9
+git worktree add --detach <scratch>/finalwt b86c4fa4
+(cd <scratch>/basewt && GOWORK=off go test -c -o $S/bin-base.test ./gameplay/heartbeat/internal/bench)
+(cd <scratch>/finalwt && GOWORK=off go test -c -o $S/bin-final.test ./gameplay/heartbeat/internal/bench)
+git worktree remove --force <scratch>/basewt
+git worktree remove --force <scratch>/finalwt
+mkdir -p $S/formal && nohup caffeinate -i $S/run-formal.sh $S $S/formal 3 > $S/formal/nohup.out 2>&1 &
+python3 $S/agg.py $S/formal/delivery.jsonl
+```
+
+Y 组只能用 `b86c4fa4` 的夹具跑。现行夹具已经停用 `HB_MODE=y`，传入会直接失败。
+
+## 限制
+
+- 只在一台 macOS / arm64 机器上测过，Linux 上没有测。macOS 上 Go 调度器找活时的 `usleep` 计入进程 CPU，可能高估调度器成本。
+- 中位数跨了两个宿主时段。第 2 轮末尾之后，同一组的进程 CPU 明显变了：none 从 0.05 升到 0.21～0.22 核，Y 100% 从 0.33 升到 0.93～0.96 核，C 100% 从 0.91 升到 1.76～1.81 核，X 100% 反而从 3.42 降到 3.03～3.06 核。原因还没有确认。比较组与组时，请按同一轮看，逐轮数据见报告的“正式对比”一节。
+- 心跳回调是几十纳秒的内存计算。真实的移动回调约 5～20µs 并带事务，C 与 X 的差距会缩小。
+- 冲突转单目标只在 5000 条/s 业务消息随机打到 5 万实体的条件下测过。热点实体（同一实体高频收到业务消息）下的转换率和业务延迟没有测。
+- C 组的数据对应组大小 8、时间片 200µs。现行的组 4 / 100µs 要看报告里的晚间参数补测一节。

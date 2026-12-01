@@ -1,12 +1,51 @@
-# cellworld v1 原型测量（2026-11-03）
+# cellworld v1 原型测量
 
-原型量级数据，不是容量保证。设计与解读见 无缝大世界方案 §6。
+这组数据测的是 cellworld 原型在单机上的开销：2×2 网格、每格一个 Cell 进程，每格 1000 或 5000 个随机游走的 NPC，加 40 个玩家。每格 1000 个 NPC 时，每个 Cell 占一个核的 4.3%–6.3%，每拍耗时 p99 不超过 4.60ms；每格 5000 个时占 13.4%–17.1%，每拍耗时 p99 不超过 9.79ms。两档都没有交接被拒、中止或重传，也没有收件箱丢弃。
 
-- 分支 `feat/seamless-world-prototype`，代码基线 3b2d862f（测量代码随后提交）；Go 1.27.3 darwin/arm64，Apple M5 10 核，macOS；机器有常驻后台负载（两轮开始时 load average 5.1 / 9.0），swap 已用约 3.4G。
-- 拓扑：单机，1 个 nats-server 2.14.5（core NATS，无 JetStream）、4 个 Cell 子进程（2×2 网格，每格 500m×500m，G=30m，H=2m，视野 25m，20Hz）、父进程 1 个 Base 带 40 个玩家（5 m/s 随机游走，每 2s 换向）。
-- 每格 N 个 NPC 随机位置、3 m/s 随机方向，碰世界边缘反弹，跨格即交接。预热 3s 后测 20s 窗口；每档两轮（顺序执行，两轮之间没有改代码）。
-- 命令：`ROOST_CELLWORLD_PERF=1 GOWORK=off go test -count=1 -timeout 10m -run TestCellWorldMeasure -v ./gameplay/cellworld/`
-- 指标口径：CPU = 子进程 getrusage(user+sys) / 墙钟；tick = 每拍处理耗时；ghost latency = 发送方打时间戳到邻格事件循环应用完（同机系统时钟）；handoff = 旧格冻结到得到确认；view latency = Cell 发出视野到 Base 收到。消息量含 Ghost、交接、视野。
+这是原型量级的数据，只适用于单机、Cell 和 nats-server 同机的情况。cellworld 本身的用法见 [cellworld 包说明](../../../../gameplay/cellworld/README.md)。同负载下 Cell 换成带单实例锁的 App 之后的数据见 [cellworld v2 测量](../cellworld-v2-20261103/README.md)。
+
+## 测量时间与版本
+
+数据测于 2026-11-03。
+
+| 项目 | 值 |
+| --- | --- |
+| 代码 | 分支 `feat/seamless-world-prototype`，代码基线 3b2d862f。测量代码在随后的提交 245aa977 里 |
+| Go | Go 1.27.3 darwin/arm64 |
+| 机器 | Apple M5，10 核，macOS |
+| 后台负载 | 机器有常驻后台负载。两轮开始时 load average 分别是 5.1 和 9.0，swap 已用约 3.4G |
+| NATS | 1 个 nats-server 2.14.5，core NATS，没有 JetStream |
+
+## 负载与拓扑
+
+所有进程都在同一台机器上：
+
+- 1 个 nats-server。
+- 4 个 Cell 子进程，组成 2×2 网格。每格 500m×500m，G=30m，H=2m，视野 25m，20Hz。
+- 父进程里 1 个 Base，带 40 个玩家。玩家以 5 m/s 随机游走，每 2s 换一次方向。
+
+每格放 N 个 NPC，位置随机，以 3 m/s 朝随机方向移动。NPC 碰到世界边缘会反弹，跨格时交接给邻格。
+
+每次先预热 3s，再测 20s 窗口。N 测了 1000 和 5000 两档，每档跑两轮。两轮顺序执行，中间没有改代码。
+
+## 指标口径
+
+| 指标 | 含义 |
+| --- | --- |
+| CPU | 子进程 getrusage(user+sys) / 墙钟 |
+| tick | 每拍的处理耗时 |
+| ghost latency | 从发送方打时间戳，到邻格事件循环应用完。两端用同一台机器的系统时钟 |
+| handoff | 从旧格冻结到得到确认 |
+| view latency | 从 Cell 发出视野到 Base 收到 |
+| 消息量（out / in） | 包含 Ghost、交接和视野消息 |
+
+## 复跑
+
+```
+ROOST_CELLWORLD_PERF=1 GOWORK=off go test -count=1 -timeout 10m -run TestCellWorldMeasure -v ./gameplay/cellworld/
+```
+
+这组数据用的测量用例就是提交 245aa977 里的 `TestCellWorldMeasure`。那个版本缺省测 1000 和 5000 两档，窗口 20 秒。档位用 `ROOST_CELLWORLD_PERF_NPCS` 改，写成逗号分隔的列表。窗口用 `ROOST_CELLWORLD_PERF_SECONDS` 改，单位是秒。
 
 ## 第一轮
 
@@ -41,3 +80,11 @@ cell (1,1): reals 4987 ghosts 593 | CPU 14.7% of one core | tick p50 4.14ms p99 
 --- PASS: TestCellWorldMeasure (46.17s)
 ok  	github.com/tjbdwanghaibo/roost-core/gameplay/cellworld	46.460s
 ```
+
+## 限制
+
+- 这是原型量级的数据，不是容量保证。
+- 所有进程和 nats-server 都在同一台机器上，结果不能外推到跨机部署。
+- 测量时机器上有常驻后台负载，耗时和延迟会受它影响。
+- ghost latency 两端用的是同一台机器的系统时钟。跨机测时要先处理时钟偏差。
+- 现在的 `TestCellWorldMeasure` 缺省参数已经和测量时不同：缺省每格 2250 个 NPC、1000 个玩家，格的几何也换了。直接在当前代码上跑上面的命令，得到的不是这组配置。要按这组配置复跑，先检出提交 245aa977。

@@ -1,24 +1,53 @@
-# 联盟 `Join` 逐级加并发：卡点与缺省值调整（2026-11-05 下午）
+# 联盟 `Join` 逐级加并发：卡点与缺省值调整
 
-目标（维护者 2026-11-05）：一个 alliance 实例上、分散到多个联盟的 `Join` / `Leave` 至少 1000 次/秒。上一轮（[alliance-join-20261105](../alliance-join-20261105/README.md)）在 16 个联盟、每个联盟 1 个并发下到约 92～108 次/秒。本轮把并发逐级加到 16 / 64 / 128 / 256（联盟数同步加到最多 256 个，每个 worker 一个联盟、玩家都不同），在吞吐不再上升的那一级用 `/metrics`、goroutine 快照、CPU / block / mutex profile、Mongo `serverStatus` 计数与 profiler 定位卡点。
+这份报告在一个 alliance 实例上，把分散到多个联盟的 `Join` / `Leave` 并发逐级加到 256，找出每一级的卡点。结果是：64 并发起先被 Nest I/O 池、投影通道、Remote 发布并发这三个框架缺省值依次封顶，调大缺省值后这台机器的上限变成 Mongo，约 340～400 次/秒，到不了 1000 次/秒的目标。后面几节是 effect 链路的几处改动在同一环境里的对照，数字只作量级与同机对照，不能直接搬到生产硬件上。要自己复跑，看文末“复跑”一节。
 
-结论：
+## 结论
 
-1. **16 并发时是压测并发不够**：单条 `Join` 约 150～180 ms，16 并发约 80～90 次/秒，加并发后吞吐继续上升。
-2. **64 并发起被框架缺省值依次封顶**（都是 Little 定律：上限 ≈ 并发度 ÷ 单次耗时）：
-   - **Nest I/O 池 40 个 worker**（缺省 max(32, 4×短池)）：strict Remote 写从准备到持久确认都占一个 I/O worker。64 并发时 goroutine 快照里 40 个 worker 全停在 `waitTrackedRemoteTransaction`；128 并发起 I/O 队列（64）满，八成请求被拒，而且答的是 `CodeInternal`（“server error”），不是“可重试”。
-   - **投影通道 8 条**（`dataengine.projection.workers` 缺省 8）：只把 I/O 池调到 512 时，128 并发仍约 153 次/秒，一个并行窗口约 100 条记录、每条通道约 12 条串行 Mongo 事务（单条约 52 ms），窗口约 650 ms。
-   - **Remote 提交 outbox 发布 8 个并发**（`remote_entity.outbox_publish_workers` 缺省 8）：上面两项放开后，约 330 次/秒时 8 个发布 worker 已占满约 86%（单事务约 21 ms：两份快照 + 写“已发布”）。
-3. **这台机器的硬上限是 Mongo**：缺省值放开后 128～256 并发约 340～400 次/秒（调用方对“可重试”退避重试），再放开写额度、I/O 池、effect outbox 并发都不再上升；每次 `Join` 约 22～25 条 Mongo 命令（约 1.15 个提交的事务），直接压同一副本集的对照数据见下。**本机到不了 1000/s**。
-4. **effect 链路跟不上（不在 RPC 答复路径上，但决定能否持续）**：DataEngine effect outbox 认领逐条撞车，2 个与 8 个 worker 都只发约 40 条/s（已修，约 220～330 条/s）；`SubscribeEffects` 的消费者在一个进程里逐条处理，约 50 条/s（未改，交维护者决定）。
+上一份测量（[alliance-join-20261105](../alliance-join-20261105/README.md)）在 16 个联盟、每个联盟 1 个并发下到约 92～108 次/秒。这里把并发逐级加到 16 / 64 / 128 / 256，联盟数同步加到最多 256 个。在吞吐不再上升的那一级，用 `/metrics`、goroutine 快照、CPU / block / mutex profile、Mongo `serverStatus` 计数与 profiler 定位卡点。
+
+1. 16 并发时是压测并发不够。单条 `Join` 约 150～180 ms，16 并发约 80～90 次/秒，加并发后吞吐继续上升。
+2. 64 并发起被框架缺省值依次封顶。都是 Little 定律：上限 ≈ 并发度 ÷ 单次耗时。
+   - Nest I/O 池 40 个 worker（缺省 max(32, 4×短池)）。strict Remote 写从准备到持久确认都占一个 I/O worker。64 并发时 goroutine 快照里 40 个 worker 全停在 `waitTrackedRemoteTransaction`。128 并发起 I/O 队列（64）满，八成请求被拒，答的是 `CodeInternal`（“server error”），而不是“可重试”。
+   - 投影通道 8 条（`dataengine.projection.workers` 缺省 8）。只把 I/O 池调到 512 时，128 并发仍约 153 次/秒。一个并行窗口约 100 条记录，每条通道约 12 条串行 Mongo 事务（单条约 52 ms），窗口约 650 ms。
+   - Remote 提交 outbox 发布 8 个并发（`remote_entity.outbox_publish_workers` 缺省 8）。上面两项放开后，约 330 次/秒时 8 个发布 worker 已占满约 86%。单事务约 21 ms：两份快照加写“已发布”。
+3. 这台机器的硬上限是 Mongo。缺省值放开后，128～256 并发约 340～400 次/秒（调用方对“可重试”退避重试）。再放开写额度、I/O 池、effect outbox 并发，吞吐都不再上升。每次 `Join` 约 22～25 条 Mongo 命令（约 1.15 个提交的事务），直接压同一副本集的对照数据见下文。**本机到不了 1000/s。**
+4. effect 链路跟不上。它不在 RPC 答复路径上，但决定能否持续跑下去。DataEngine effect outbox 认领逐条撞车，2 个与 8 个 worker 都只发约 40 条/s，改成批量认领后约 220～330 条/s。`SubscribeEffects` 的消费者在一个进程里逐条处理，约 50 条/s；后来改成进程内按实体并发，对照见“effect 消费者并发”一节。
 
 ## 环境与方法
 
-- macOS（Apple M5，10 核），Go 1.27.3；`scripts/mirror-local.sh` 私有依赖（偏移 36000：Mongo 三节点副本集同盘、WiredTiger 缓存 0.5 GB；NATS 三节点 JetStream；Redis）+ 自起 etcd；生成的 game-demo 二进制起一个 alliance 实例（3000，`alliance.max_members` 500）。本机有其他会话的负载，1 分钟 load average 6～48，单轮 12～15 s，数字只作量级与同机对照。
-- 探针（未提交，与 `TestAllianceE2ERPCConcurrency` 同一套 harness）：建最多 257 个联盟、`Info` 预热；每一级并发 C：C 个 worker 各打一个联盟，限时新玩家 `Join` → 同一批玩家 `Leave` → 再 `Join` 另一个联盟（守卫已存在）→ 再 `Leave`。“不重试”的探针把每次调用的答复照记；“重试”的探针对“可重试”（`servicerpc.OutcomeRetryable`）退避 20～50 ms 后用同一 RequestID 重试（至多 50 次），只计最终结果，模拟真实调用方。表里是**成功**次/秒。
-- 检出：修前 = `9bf1e9e4` 的缺省（I/O 池 40 / 队列 64、投影 8 通道、Remote 发布 8）；修后 = 本轮改动（I/O 池 256、投影 32、Remote 发布 32、effect outbox 批量认领 / 确认、队列满答“可重试”）。“新代码 + 旧缺省”用同一二进制、配置写回旧值，用来把缺省值的作用与代码改动分开。
+测量时间与版本：2026-11-05 下午，修前检出 `9bf1e9e4`。
 
-## 每一级并发（新玩家 `Join`，成功次/秒 · p50；失败指最终答复不是成功）
+- 机器：macOS（Apple M5，10 核），Go 1.27.3。
+- 依赖：`scripts/mirror-local.sh` 起的私有依赖，偏移 36000。Mongo 三节点副本集同盘、WiredTiger 缓存 0.5 GB；NATS 三节点 JetStream；Redis；另外自起 etcd。
+- 被测服务：生成的 game-demo 二进制起一个 alliance 实例（3000，`alliance.max_members` 500）。
+- 负载：本机有其他会话的负载，1 分钟 load average 6～48，单轮 12～15 s。数字只作量级与同机对照。
+
+探针和 `TestAllianceE2ERPCConcurrency`（[scripts/testdata/alliance-e2e/perf_test.go.txt](../../../../scripts/testdata/alliance-e2e/perf_test.go.txt)）用同一套 harness，探针本身没有随仓库发布。它先建最多 257 个联盟、用 `Info` 预热。每一级并发 C 有 C 个 worker，每个 worker 打一个联盟，玩家都不同，限时依次跑四段：
+
+1. 新玩家 `Join`。
+2. 同一批玩家 `Leave`。
+3. 再 `Join` 另一个联盟（守卫已存在）。
+4. 再 `Leave`。
+
+探针有两种：
+
+- 不重试：每次调用的答复照记。
+- 重试：对“可重试”（`servicerpc.OutcomeRetryable`）退避 20～50 ms 后用同一 RequestID 重试，至多 50 次，只计最终结果。这模拟真实调用方。
+
+表里是**成功**次/秒。
+
+对比的三种配置：
+
+| 名称 | 代码 | 缺省值 |
+| --- | --- | --- |
+| 修前缺省 | `9bf1e9e4` | I/O 池 40 / 队列 64、投影 8 通道、Remote 发布 8 |
+| 新代码 + 旧缺省 | 改动后的同一二进制 | 配置写回上面的旧值，用来把缺省值的作用与代码改动分开 |
+| 修后缺省 | 改动后 | I/O 池 256、投影 32、Remote 发布 32、effect outbox 批量认领 / 确认、队列满答“可重试” |
+
+## 每一级并发的吞吐
+
+新玩家 `Join`，成功次/秒 · p50。失败指最终答复不是成功。
 
 | 并发 | 修前缺省（3 轮） | 新代码 + 旧缺省（2～3 轮） | 修后缺省（2～3 轮） |
 | --- | --- | --- | --- |
@@ -29,9 +58,11 @@
 | 256（不重试） | 65～89，97～98% 失败 | 105～114，97% 失败 | 213～289，89～91% 失败（写额度 128 答“可重试”） |
 | 256（重试） | — | 194.0 · 990 ms，**11% 最终失败** | **398.3** · 554 ms，0 失败 |
 
-`Leave` 与守卫已存在的 `Join` 同一量级（修后重试 256 并发：`Leave` 364.2、守卫已存在 `Join` 380.5；修后 64 并发 `Leave` 260～292）。修前 128 并发起 `Leave` 的成功数很低，是因为它退的是上一段没入成的玩家（答“不是成员”）。
+`Leave` 与守卫已存在的 `Join` 在同一量级。修后重试 256 并发时，`Leave` 364.2、守卫已存在 `Join` 380.5；修后 64 并发 `Leave` 260～292。修前 128 并发起 `Leave` 的成功数很低，因为它退的是上一段没入成的玩家，答的是“不是成员”。
 
-各候选旋钮单独放开（新代码之前的同一基线，不重试，128 并发）：
+修后 128 并发不重试时，`Leave` 和守卫已存在的 `Join` 有 6～31% 答“可重试”，因为写额度 128 也算上了后台收尾的占用，重试后为 0。修后把写额度调到 512 时，256 并发仍有大量“可重试”答复（重试 5 万多次），来源没有拆开，不确定是 I/O 队列、写额度之外的哪一项。
+
+各候选旋钮单独放开时的结果（新代码之前的同一基线，不重试，128 并发）：
 
 | 配置 | 新玩家 `Join` | 卡点 |
 | --- | --- | --- |
@@ -41,7 +72,9 @@
 | I/O 512 + 投影 16 / 32 / 64 + Remote 发布 32 + 连接池 256 + effect outbox 8 | 253 / 284 / 255～263 | Mongo |
 | 修后缺省 + 写额度 512 + I/O 768 + effect outbox 8（重试） | 272（256 并发 270～347） | Mongo（effect outbox 跟上了，抢走一部分 Mongo 容量） |
 
-## 各阶段（`/metrics` 差值，修后缺省前一版的 I/O 256 + 投影 32 配置，128 并发新玩家 `Join`，4042 次）
+## 各阶段耗时
+
+数据来自 `/metrics` 差值。配置是修后缺省的前一版（I/O 256 + 投影 32），128 并发新玩家 `Join`，共 4042 次。
 
 | | 均值 |
 | --- | --- |
@@ -52,13 +85,20 @@
 | Remote 发布单个事务 / 其中写“已发布” | 21 / 19 ms（8 个 worker 合计忙 85 s / 12.3 s ≈ 86%） |
 | WAL fsync | 9.3 ms（702 批 / 4042 次追加，已是组提交） |
 
-CPU：alliance 进程 0.5～1.2 核（profile 里 35% 是系统调用），三个 mongod 合计 1.5～3 核，机器 load average 13～48。block / mutex profile 没有框架内的锁热点；goroutine 快照里等待的都是 Mongo 往返与 strict 确认。
+CPU：alliance 进程 0.5～1.2 核，profile 里 35% 是系统调用；三个 mongod 合计 1.5～3 核；机器 load average 13～48。block / mutex profile 没有框架内的锁热点。goroutine 快照里等待的都是 Mongo 往返与 strict 确认。
 
-## Mongo 是本机上限：每次 `Join` 的 Mongo 量与直接压测对照
+## 每次 `Join` 的 Mongo 量与直接压测对照
 
-`serverStatus` 差值（128 并发）与 profiler（16 并发，全部业务库 level 2）一致：每次新玩家 `Join` 约 10 次 find、3 次 findAndModify（两次 `GrantWrite` CAS + effect 认领）、4 次 insert、5 次 update（7 个文档更新），约 22～25 条命令，提交 1.15 个事务；新玩家另有 1 个只读事务被中止（守卫冷加载未命中）。守卫已存在的 `Join` 与 `Leave` 约 22 条命令、1.8～1.9 个事务（含 effect 消费者的 inbox 事务）。128 并发约 340 次/秒时主节点约 9400 条命令/秒。
+`serverStatus` 差值（128 并发）与 profiler（16 并发，全部业务库 level 2）的结果一致。每次新玩家 `Join` 约有：
 
-直接压同一副本集（`w:majority` + `j:true`、读 majority，与框架客户端相同；Go 小程序，10 s 一档，未提交）：
+- 10 次 find。
+- 3 次 findAndModify：两次 `GrantWrite` CAS，加 effect 认领。
+- 4 次 insert。
+- 5 次 update，更新 7 个文档。
+
+合计约 22～25 条命令，提交 1.15 个事务。新玩家另有 1 个只读事务被中止，原因是守卫冷加载未命中。守卫已存在的 `Join` 与 `Leave` 约 22 条命令、1.8～1.9 个事务，其中含 effect 消费者的 inbox 事务。128 并发约 340 次/秒时，主节点约 9400 条命令/秒。
+
+直接压同一副本集的对照用一个 Go 小程序，没有随仓库发布。写关注 `w:majority` + `j:true`、读 majority，与框架客户端相同，每档 10 s：
 
 | 形状 | c1 | c16 | c32 | c64 | c128 | c256 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -67,21 +107,25 @@ CPU：alliance 进程 0.5～1.2 核（profile 里 35% 是系统调用），三�
 | 事务（1 读 + 5 写 + 1 插入） | 114/s（p50 8.6 ms） | 918/s | 1182/s | 1642/s | 367/s | 297/s |
 | 简化的 Join 形状（2 次 CAS + 上面的事务 + 1 次 update，约 9 条命令） | 28/s（p50 34 ms） | 229/s | 410/s | 756/s | 855/s | 240/s |
 
-本机单次 majority 写约 8 ms（三个成员同盘、日志 fsync），事务在 128 并发以上明显下降（缓存 0.5 GB、CPU 被其他负载占用）。只有约 9 条命令的简化形状最好约 750～850 次/秒；真实 `Join` 约 22～25 条命令，按命令数折算约 300～400 次/秒，与修后的实测吻合。
+本机单次 majority 写约 8 ms，因为三个成员同盘、日志要 fsync。事务在 128 并发以上明显下降，原因是缓存只有 0.5 GB、CPU 被其他负载占用。只有约 9 条命令的简化形状最好约 750～850 次/秒。真实 `Join` 约 22～25 条命令，按命令数折算约 300～400 次/秒，与修后的实测吻合。
 
-## 改了什么
+## 改动的缺省值与代码
 
-| 改动 | 证据 |
+| 改动 | 依据 |
 | --- | --- |
 | `nest.io.workers` 缺省 max(32, 4×短池) → max(256, 4×短池) | 修前 64 并发 40 个 I/O worker 全在等 strict 确认；回归 `TestDefaultIOPoolCoversRemoteWriteAdmission`（修前 `default I/O workers = 32, below the default Remote write admission 128`） |
 | `dataengine.projection.workers` 缺省 8 → 32 | 只放开 I/O 池时 128 并发 153 次/秒、投影窗口约 650 ms；放开投影后 255～284 |
 | `remote_entity.outbox_publish_workers` 缺省 8 → 32 | 约 330 次/秒时 8 个发布 worker 已忙约 86% |
 | Nest 派发队列满（`nest.ErrQueueFull`）答“可重试” | 修前答 `CodeInternal`（“server error”）；回归 `TestRPCWriteAnswerRedirectsToTheDurableOwner` 新增一例（修前 `outcome=unknown`） |
-| DataEngine effect outbox 一批认领三次往返、一批确认一次往返 | outbox 发布约 30～70 → 220～330 条/s；回归见 [impl/03 第 6A 条](../../../framework/impl/03-dataengine.md) |
+| DataEngine effect outbox 一批认领三次往返、一批确认一次往返 | outbox 发布约 30～70 → 220～330 条/s；回归见 [DataEngine 实现篇](../../../framework/impl/03-dataengine.md)的“outbox 批量认领与确认”一节 |
 
-修后与修前的同机对照：64 并发约 150～180 → 236～264 次/秒；128 并发从八成失败到 0 失败、约 340～377 次/秒；256 并发（调用方重试）194（11% 最终失败）→ 398（0 失败）。
+修后与修前的同机对照：
 
-effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Leave` 数，发布 = 暂存 − outbox 积压增量）：
+- 64 并发：约 150～180 → 236～264 次/秒。
+- 128 并发：从八成失败到 0 失败，约 340～377 次/秒。
+- 256 并发（调用方重试）：194（11% 最终失败）→ 398（0 失败）。
+
+effect outbox 的速率来自同一批运行的 `/metrics`。暂存等于成功的 `Join` / `Leave` 数，发布等于暂存减去 outbox 积压增量。
 
 | | 暂存 | outbox 发布 | 消费者（`alliance-member-changed`） |
 | --- | --- | --- | --- |
@@ -91,30 +135,44 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 
 ## 离 1000/s 还差什么
 
-- **本机**：Mongo 约 300～400 次/秒封顶，差约 2.5～3 倍；框架缺省值已不是本机的卡点（再放开写额度、I/O 池都不再上升）。
-- **生产硬件上的估算（未实测）**：1000 次/秒约需主节点 2.2～2.5 万条命令/秒、约 1200 个提交的事务/秒、约 8000～9000 次单文档 majority 写/秒。三成员分机、NVMe、同机房 RTT 0.2～0.5 ms 时单次 majority 写约 1～2 ms（本机 8 ms），这个量是否够要在目标硬件上直接压（本轮的直接压测程序可复用）。框架侧按 Little 定律、单次 `Join` 约 50～80 ms 估：I/O 池 256 → 3000/s 以上；写额度 `max_concurrent_writes` 128 → 约 1600～2500/s；投影 32 通道（单条事务约 10 ms）→ 约 3000/s；Remote 发布 32 → 5000/s 以上；effect outbox 2 个 worker 一批 64 条 → 每个 worker 约 1500/s。**仍会低于 1000/s 的是 effect 消费者**：`SubscribeEffects` 一个进程逐条处理（nats.go 单 goroutine 回调，`handleEffect` 不推迟结算），每条一个 Mongo inbox 事务，生产上约 200 条/s / 进程；成员变化通知与跨实例入会的守卫收尾都在这条链上，持续 1000/s 时 JetStream 上会一直积压。
-- 写额度 128 在本机 256 并发时答“可重试”，但放到 512 不提高吞吐（被 Mongo 卡住）；生产上它约在 1600～2500/s，暂不改。
+在本机，Mongo 约 300～400 次/秒封顶，差约 2.5～3 倍。框架缺省值已不是本机的卡点，再放开写额度、I/O 池都不再上升。
 
-## 需要维护者决定（未改）
+生产硬件上的估算没有实测，只按命令数与 Little 定律推算。1000 次/秒约需主节点 2.2～2.5 万条命令/秒、约 1200 个提交的事务/秒、约 8000～9000 次单文档 majority 写/秒。三成员分机、NVMe、同机房 RTT 0.2～0.5 ms 时，单次 majority 写约 1～2 ms（本机 8 ms）。这个量够不够，要在目标硬件上直接压，上面的直接压测程序可以复用。
 
-- **A. effect 消费者在进程内并发**（推荐）：`SubscribeEffects` / `EffectConsumer` 加 `Workers`（例如缺省 16），按信封的 `Key`（实体）分片，同一实体仍在一个进程内按到达顺序逐条处理，不同实体并发（用已有的 `DeferSettle` 推迟结算）。收益：消费速率约 × 并发度（本机预计从约 50 到数百条/s，未测）。代价：同一进程内不同实体的 effect 处理先后不再与流顺序相同——多实例共享 durable 时这本来就不成立，仓内消费者已按此核对过（[impl/03 effect 顺序范围](../../../framework/impl/03-dataengine.md#effect-顺序范围)），但这是消费侧的并发语义变化。B：保持逐条，靠多开实例分摊。
-- **B. effect outbox 缺省 worker 数**：生成配置写死 `dataengine.outbox.workers: 2`；本机 2 个在约 330 次/秒时开始积压，8 个能跟上，但会多占 Mongo（RPC 吞吐因此低一些）。可选：生成配置改 4 或 8（要改模板、重生成夹具），或保持 2 由部署按写入峰值定。
-- **C. 减少每次 `Join` 的 Mongo 命令数**（都动 Remote 持久链路契约，只列方向，未做实验）：两次 `GrantWrite` CAS 并进投影事务（写权威栅栏挪到投影时判定）；~~Remote 发布的两份快照写进投影事务~~（更正 2026-11-05 晚：快照本来就在投影事务里写，`framework/remoteentity/mongo_payload.go` 把 `commit.Snapshots` 与 DAO 文档放进同一个 Mongo 事务的按集合 `BulkWrite`；发布阶段只写 L2 与广播。守卫的快照已由 `snapshots=none` 去掉，见下文“effect 持久性与守卫自愈”）；投影后 `ApplyRemoteCommits` 的 `CommitStatus` 回读（事务刚写过）省掉；带 Remote / effect 的记录在一条通道里合成一个 Mongo 事务（现在每条一个）。合计可能省 20～30% 命令，离本机 1000/s 仍远。
-- **D. strict 写在投影完成（Applied）而不是发布完成（Committed）时答复**：每次省约 20～40 ms 延迟与一部分 I/O worker 占用，不提高 Mongo 上限；改的是 strict 的答复契约。
+框架侧按单次 `Join` 约 50～80 ms 估：
 
-## 未验证 / 未定位
+| 环节 | 估算上限 |
+| --- | --- |
+| I/O 池 256 | 3000/s 以上 |
+| 写额度 `max_concurrent_writes` 128 | 约 1600～2500/s |
+| 投影 32 通道（单条事务约 10 ms） | 约 3000/s |
+| Remote 发布 32 | 5000/s 以上 |
+| effect outbox 2 个 worker、一批 64 条 | 每个 worker 约 1500/s |
 
-- 修后 + 写额度 512 时 256 并发仍有大量“可重试”答复（重试 5 万多次），来源没有拆（I/O 队列、写额度之外的哪一项）。
-- 修后 `Leave` / 守卫已存在 `Join` 在 128 并发不重试时有 6～31% 答“可重试”（写额度 128 含后台收尾的占用），重试后为 0。
-- 生产硬件上的 Mongo 容量没有实测，上面的估算只按命令数与 Little 定律推算。
+在这次测量的代码上，仍会低于 1000/s 的是 effect 消费者。`SubscribeEffects` 在一个进程里逐条处理：nats.go 单 goroutine 回调，`handleEffect` 不推迟结算，每条一个 Mongo inbox 事务，生产上约 200 条/s / 进程。成员变化通知与跨实例入会的守卫收尾都在这条链上，持续 1000/s 时 JetStream 上会一直积压。
 
-## effect 消费者并发（2026-11-05 晚）
+写额度 128 在本机 256 并发时答“可重试”，但调到 512 不提高吞吐，因为被 Mongo 卡住。生产上它约在 1600～2500/s，所以没有调。
 
-维护者决定 A（effect 消费者进程内按实体并发，契约见 [impl/03 effect 消费者进程内并发](../../../framework/impl/03-dataengine.md#effect-消费者的进程内并发)）与 B（`dataengine.outbox.workers` 缺省 2 → 8；2026-11-06 维护者定为正式缺省）实施后的同机对照。
+## 进一步提升的方向
 
-- 环境同上（私有 `scripts/mirror-local.sh`，偏移 36000；一个 alliance 实例）。本机这段时间负载很高：1 分钟 load average 10～72（多数在 16～42），`Join` 吞吐的轮间差别大于改动本身，只作量级参考。
-- 探针：上面的重试版（128 / 256 并发，每级新玩家 `Join` → `Leave` → 守卫已存在 `Join` → `Leave`，每段 12 s），本轮在探针里加了每秒一次的采样：`alliance-member-changed` 消费者的 ok + duplicate 计数（`/metrics`）、outbox 积压、JetStream 消费者的 `num_pending + num_ack_pending`；各级跑完后再观察 90 s（第 4、5 对 30 s）不再写入的尾段。
-- 检出：修前 = `0e654f33`（消费者逐条、outbox 2）；修后 = 本分支（`a8351cf8` 起）（消费者 16、outbox 8）。归因用同一修后二进制改配置：“消费者 1”（`dataengine.effect_consumer.workers: 1`）、“outbox 2”、“修前缺省”（两者都改回）。修前 / 修后交替跑。
+- effect 消费者在进程内并发。`SubscribeEffects` / `EffectConsumer` 加 `Workers`（例如缺省 16），按信封的 `Key`（实体）分片。同一实体仍在一个进程内按到达顺序逐条处理，不同实体并发，用已有的 `DeferSettle` 推迟结算。消费速率约乘以并发度，本机预计从约 50 条/s 到数百条/s，当时没有实测。代价是同一进程内不同实体的 effect 处理先后不再与流顺序相同。多实例共享 durable 时这本来就不成立，仓内消费者已按此核对过（见 [DataEngine 实现篇](../../../framework/impl/03-dataengine.md)的“effect 顺序范围”一节），但这是消费侧的并发语义变化。不做的话，只能靠多开实例分摊。这一项后来已实现，对照见“effect 消费者并发”一节。
+- effect outbox 缺省 worker 数。当时生成配置写死 `dataengine.outbox.workers: 2`。本机 2 个在约 330 次/秒时开始积压，8 个能跟上，但会多占 Mongo，RPC 吞吐因此低一些。现在缺省是 8。
+- 减少每次 `Join` 的 Mongo 命令数。这些都会动 Remote 持久链路契约，只列方向，没有做实验。合计可能省 20～30% 命令，离本机 1000/s 仍远。
+  - 两次 `GrantWrite` CAS 并进投影事务，写权威栅栏挪到投影时判定。
+  - 投影后 `ApplyRemoteCommits` 的 `CommitStatus` 回读可以省掉，因为事务刚写过。
+  - 带 Remote / effect 的记录在一条通道里合成一个 Mongo 事务，现在是每条一个。
+  - Remote 发布的两份快照不用再挪：它们本来就在投影事务里写。`framework/remoteentity/mongo_payload.go` 把 `commit.Snapshots` 与 DAO 文档放进同一个 Mongo 事务的按集合 `BulkWrite`，发布阶段只写 L2 与广播。守卫的快照已由 `snapshots=none` 去掉，见“effect 持久性与守卫自愈”一节。
+- strict 写在投影完成（Applied）而不是发布完成（Committed）时答复。每次省约 20～40 ms 延迟与一部分 I/O worker 占用，不提高 Mongo 上限。它改的是 strict 的答复契约。
+
+## effect 消费者并发
+
+这一节对比两项改动：effect 消费者在进程内按实体并发（契约见 [DataEngine 实现篇](../../../framework/impl/03-dataengine.md)的“effect 消费者的进程内并发”一节），以及 `dataengine.outbox.workers` 缺省 2 → 8。
+
+测量时间与版本：2026-11-05 晚。修前检出 `0e654f33`（消费者逐条、outbox 2）；修后从 `a8351cf8` 起（消费者 16、outbox 8）。
+
+- 环境同上（`scripts/mirror-local.sh`，偏移 36000；一个 alliance 实例）。这段时间本机负载很高，1 分钟 load average 10～72，多数在 16～42。`Join` 吞吐的轮间差别大于改动本身，只作量级参考。
+- 探针用上面的重试版，128 / 256 并发。每级依次跑新玩家 `Join` → `Leave` → 守卫已存在 `Join` → `Leave`，每段 12 s。探针每秒采样一次：`alliance-member-changed` 消费者的 ok + duplicate 计数（`/metrics`）、outbox 积压、JetStream 消费者的 `num_pending + num_ack_pending`。各级跑完后再观察 90 s（第 4、5 对是 30 s）不再写入的尾段。
+- 归因用同一修后二进制改配置：“消费者 1”（`dataengine.effect_consumer.workers: 1`）、“outbox 2”、“修前缺省”（两者都改回）。修前 / 修后交替跑。
 
 | 轮次 | 新玩家 `Join` 128 并发 · p50 | 256 并发 · p50 | 256 并发最终失败 / 调用 | 压测期间消费（条/秒） | 尾段消费（条/秒） | JetStream 积压峰值 / 结束 | 压测结束 outbox 积压 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -132,25 +190,31 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 | 修后 + outbox 2（2 轮） | 302 / 289 | 221 / 222 | 208 / 11456、316 / 11804 | 236 / 230 | 积压已清 | 71 / 0、59 / 0 | 1,920 / 1,490 |
 | 修后代码 + 修前缺省（4 轮） | 284 / 322 / 251 / 186 | 154 / 335 / 181 / 130 | 383、212、218、305 | 26～41 | 91～108 | 1.5～2.7 万 / 1.1～1.8 万 | 64～4,060 |
 
-（“压测期间消费”= 两级八段里消费者计数的增量 ÷ 各段时长之和；成员变化 effect 每次成功的 `Join` / `Leave` 一条。修后消费速率等于暂存速率——消费者跟上了，数字是写入量，不是消费者上限。）
+“压测期间消费”等于两级八段里消费者计数的增量除以各段时长之和。每次成功的 `Join` / `Leave` 产生一条成员变化 effect。修后消费速率等于暂存速率，说明消费者跟上了，这个数字是写入量，而不是消费者上限。
 
 结论：
 
-1. **effect 消费者跟上了**：修前压测期间 29～43 条/秒、无新写入时 92～108 条/秒，一轮压测留下 1.2～2.1 万条没消费；修后压测期间 227～300 条/秒，JetStream 积压峰值不到 160 条，压测结束即为 0。“修后 + 消费者 1”退回修前的样子，提升来自消费者并发本身。消费者的上限这一轮没有测到（写入量先到顶）。
-2. **outbox 8 个 worker**：修后代码配 2 个时压测结束 outbox 还有 1.5～1.9 千条，配 8 个时不到 100 条；`Join` 吞吐看不出差别。维护者 2026-11-06 定为正式缺省 8。
-3. **`Join` 吞吐没有可分辨的变化**：128 并发修前 260～348、修后 291～367；256 并发两边都在 130～352 之间大幅波动，p50 与轮次负载同向。256 并发“重试 50 次仍可重试”的最终失败修前 28～278、修后 103～440；“修后代码 + 修前缺省”与修前背靠背两对（第 4、5 对，负载 60～70）是 278 / 188 对 218 / 305，在噪声内。修后 effect 链路与 RPC 同时占 Mongo（修前把这部分推迟成积压），在本机这样的负载下看不出它对 RPC 的影响，要在安静的机器上再比。
+1. effect 消费者跟上了。修前压测期间 29～43 条/秒、无新写入时 92～108 条/秒，一轮压测留下 1.2～2.1 万条没消费。修后压测期间 227～300 条/秒，JetStream 积压峰值不到 160 条，压测结束即为 0。“修后 + 消费者 1”退回修前的样子，说明提升来自消费者并发本身。消费者的上限没有测到，写入量先到顶。
+2. outbox 8 个 worker：修后代码配 2 个时，压测结束 outbox 还有 1.5～1.9 千条；配 8 个时不到 100 条。`Join` 吞吐看不出差别。现在缺省是 8。
+3. `Join` 吞吐没有可分辨的变化。128 并发修前 260～348、修后 291～367。256 并发两边都在 130～352 之间大幅波动，p50 与轮次负载同向。256 并发“重试 50 次仍可重试”的最终失败，修前 28～278、修后 103～440。“修后代码 + 修前缺省”与修前背靠背的两对（第 4、5 对，负载 60～70）是 278 / 188 对 218 / 305，在噪声内。修后 effect 链路与 RPC 同时占 Mongo，修前把这部分推迟成了积压；在这样的负载下看不出它对 RPC 的影响，要在安静的机器上再比。
 
-证据（未提交）：`artifacts/runs/<轮次>/`（`probe.log`、`effseries.txt` 每秒采样、各段前后 `/metrics`）、`artifacts/probe/`（`series-eff*.sh`、`effsum.py`）。
+原始数据没有随仓库发布。
 
-## effect 持久性与守卫自愈（2026-11-05 晚）
+## effect 持久性与守卫自愈
 
-维护者 2026-11-05 的改动（方案 §2.5A）：effect 加 `best_effort`，alliance 服务去掉收尾用的可靠 effect（同实例 Join / Leave 不再产生 effect；成员通知与预约期限改为 best_effort；跨实例收尾改为直接调用 + 惰性自愈），守卫 `AllianceMember` 声明 `snapshots=none`。
+这一节对比的改动：
 
-- 环境同上（私有 `scripts/mirror-local.sh`，偏移 36000）。1 分钟 load average 7～11、5 分钟 10～19。
-- 检出：修前 = `86658aa3`（消费者按实体并发、outbox 8 之后）；修后 = 本分支 `665bab68`。修前 / 修后交替 3 轮，每轮每侧三项：
-  - **命令数**：一个 alliance 实例、16 个联盟、16 并发，新玩家 `Join` → `Leave` → 守卫已存在 `Join`，每段 4 s；每段打开 Mongo profiler（level 2），按“成功的操作数”平均。profiler 每条语句一条记录（`BulkWrite` 里的每条语句各算一条）。outbox 后台空轮询（无事务的 `aggregate` / 查询）与业务无关，单列为“outbox 轮询”，下表“不计轮询”去掉它。
-  - **跨实例命令数**：两个 alliance 实例，16 个联盟都在 3001、玩家的守卫先在 3000 上建好，16 并发入 / 退 3001 的联盟（每次都是预约 → 加成员 → 收尾两步），每段 384 次。
-  - **吞吐**：重试版探针（对“可重试”退避重试至多 50 次），128 / 256 并发、每段 12 s。
+- effect 加 `best_effort`。
+- alliance 服务去掉收尾用的可靠 effect。同实例 `Join` / `Leave` 不再产生 effect；成员通知与预约期限改为 best_effort；跨实例收尾改为直接调用加惰性自愈。
+- 守卫 `AllianceMember` 声明 `snapshots=none`。
+
+测量时间与版本：2026-11-05 晚。修前检出 `86658aa3`（消费者按实体并发、outbox 8 之后）；修后检出 `665bab68`。
+
+- 环境同上（`scripts/mirror-local.sh`，偏移 36000）。1 分钟 load average 7～11，5 分钟 10～19。
+- 修前 / 修后交替 3 轮，每轮每侧测三项：
+  - 命令数：一个 alliance 实例、16 个联盟、16 并发，新玩家 `Join` → `Leave` → 守卫已存在 `Join`，每段 4 s。每段打开 Mongo profiler（level 2），按成功的操作数平均。profiler 每条语句一条记录，`BulkWrite` 里的每条语句各算一条。outbox 后台空轮询（无事务的 `aggregate` / 查询）与业务无关，单列为“outbox 轮询”，下表括号内的数字去掉了它。
+  - 跨实例命令数：两个 alliance 实例，16 个联盟都在 3001，玩家的守卫先在 3000 上建好。16 并发入 / 退 3001 的联盟，每次都是预约 → 加成员 → 收尾两步，每段 384 次。
+  - 吞吐：重试版探针（对“可重试”退避重试至多 50 次），128 / 256 并发，每段 12 s。
 
 每次成功操作的 Mongo 命令数（括号外含 outbox 轮询，括号内不计）：
 
@@ -162,11 +226,14 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 | 跨实例 `Join` | 70.61～71.88（50.83～51.83） | 56.07～56.40（40.08～40.20） | effect outbox 6.8～7.8、inbox 2.0、快照 2.0（守卫两次） |
 | 跨实例 `Leave` | 36.34～56.55（32.78～35.34） | 29.84～51.50（26.90～27.85） | effect outbox 4.1～4.8、inbox 2.0～2.2、守卫快照 1.0 |
 
-（修后剩下的：Remote 元数据约 6～9、Remote 事务标记约 5.2、DataEngine 事务标记 2、联盟文档 1、守卫文档 1～2、联盟快照 1。跨实例的“outbox 轮询”占比大，是两个实例的后台轮询摊到 35 s 里仅 384 次操作上。跨实例 `Leave` 含轮询的上限两边都高，是下面那几轮有 3 s 超时、成功数少、轮询摊得多。）
+修后剩下的命令：Remote 元数据约 6～9、Remote 事务标记约 5.2、DataEngine 事务标记 2、联盟文档 1、守卫文档 1～2、联盟快照 1。跨实例的“outbox 轮询”占比大，因为两个实例的后台轮询摊到了 35 s 里仅 384 次操作上。跨实例 `Leave` 含轮询的上限两边都高，是因为有几轮出现 3 s 超时，成功数少，轮询摊得多。
 
-跨实例时延（16 并发）：`Join` 修前 9.6～9.8 次/秒、p50 1.62～1.68 s，修后 10.7～11.0 次/秒、p50 1.44～1.48 s，全部成功；`Leave` 修前 10.9～95.7 次/秒（3 轮里 2 轮有 79 / 20 次 `server error`）、修后 10.8～87.2 次/秒（3 轮里 1 轮有 121 次 `server error`）。
+跨实例时延（16 并发）：
 
-吞吐（重试版，成功次/秒 · p50；256 并发列附“重试 50 次仍可重试”的最终失败数）：
+- `Join`：修前 9.6～9.8 次/秒、p50 1.62～1.68 s；修后 10.7～11.0 次/秒、p50 1.44～1.48 s。全部成功。
+- `Leave`：修前 10.9～95.7 次/秒，3 轮里 2 轮有 79 / 20 次 `server error`；修后 10.8～87.2 次/秒，3 轮里 1 轮有 121 次 `server error`。
+
+吞吐（重试版，成功次/秒 · p50；256 并发列括号里是“重试 50 次仍可重试”的最终失败数）：
 
 | 轮次 | 新玩家 `Join` 128 | `Leave` 128 | 守卫已存在 `Join` 128 | 新玩家 `Join` 256 | `Leave` 256 | 守卫已存在 `Join` 256 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -179,23 +246,29 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 
 结论：
 
-1. **命令数**：同实例新玩家 `Join` 每次少约 7 条（不计轮询 27.2～27.3 → 20.2，约 −26%），`Leave` 与守卫已存在 `Join` 各少约 7 条（约 23 → 16.2，约 −30%）；跨实例 `Join` 约 51 → 40（−21%），`Leave` 约 33～35 → 27。少掉的正好是 effect outbox（暂存 + 认领 / 确认）、消费方 inbox 两条和守卫快照一条；Remote 元数据 / 事务标记、DataEngine 事务标记不变。
-2. **吞吐**：128 并发新玩家 `Join` 修前 229～270、修后 272～353，守卫已存在 `Join` 200～287 → 328～349，`Leave` 287～308 → 278～365；256 并发新玩家 `Join` 197～246 → 259～299，最终失败 22～61 → 16～27。区间大多分开但仍有交叠（`Leave` 两档、256 并发守卫已存在 `Join`），三轮的负载修前 / 修后基本同向（同一轮两侧起跑时 1 分钟 load average 相差不到 1.5）；按本机噪声理解为“提升约一到三成、方向确定、幅度不精确”。
-3. **跨实例 `Join` 约 10 次/秒是本实例 `AllianceShard` 串行**（修前修后都是，不是本次引入）：两步入会的预约（`handlerGuardReserve`，同一事务里在 `AllianceShard` 上布预约期限计时器）与确认（`handlerGuardResolve`，撤计时器）都写守卫所在实例唯一的 `AllianceShard`，同实体按到达顺序；修后一轮里这两个 handler 在 3000 上的耗时合计约 35 s，等于该段全长，即被这一个实体串成一条线（单条约 45 ms，约 22 次/秒的 handler 吞吐，一次入会占两次）。记入 KNOWN-LIMITS，未改。
-4. **跨实例 `Leave` 偶发 3 s 超时**（修前 3 轮里 2 轮、修后 3 轮里 1 轮，**尚未确认原因**）：3001 上 `handlerAllianceRemoveDetached` 成批在同一毫秒以 3.0 s、`result=error` 结束，调用方得到 `remote.1: server error`；同一时段 3000 上有一次 `handlerGuardClear` 3.04 s。像是多个联盟事务同时等同一个东西到 3 s 超时，没有继续拆。
+1. 命令数：同实例新玩家 `Join` 每次少约 7 条（不计轮询 27.2～27.3 → 20.2，约 −26%）。`Leave` 与守卫已存在 `Join` 各少约 7 条（约 23 → 16.2，约 −30%）。跨实例 `Join` 约 51 → 40（−21%），`Leave` 约 33～35 → 27。少掉的正好是 effect outbox（暂存 + 认领 / 确认）、消费方 inbox 两条和守卫快照一条。Remote 元数据 / 事务标记、DataEngine 事务标记不变。
+2. 吞吐：128 并发新玩家 `Join` 修前 229～270、修后 272～353；守卫已存在 `Join` 200～287 → 328～349；`Leave` 287～308 → 278～365。256 并发新玩家 `Join` 197～246 → 259～299，最终失败 22～61 → 16～27。区间大多分开，但仍有交叠：`Leave` 两档、256 并发守卫已存在 `Join`。三轮的负载修前 / 修后基本同向，同一轮两侧起跑时 1 分钟 load average 相差不到 1.5。按本机噪声，可以理解为提升约一到三成，方向确定，幅度不精确。
+3. 跨实例 `Join` 约 10 次/秒，卡在本实例的 `AllianceShard` 串行上，修前修后都是。两步入会的预约（`handlerGuardReserve`，同一事务里在 `AllianceShard` 上布预约期限计时器）与确认（`handlerGuardResolve`，撤计时器）都写守卫所在实例唯一的 `AllianceShard`，同实体按到达顺序处理。修后一轮里这两个 handler 在 3000 上的耗时合计约 35 s，等于该段全长，即被这一个实体串成了一条线：单条约 45 ms，handler 吞吐约 22 次/秒，一次入会占两次。下一节“联盟不用 effect”删掉了 `AllianceShard`。
+4. 跨实例 `Leave` 偶发 3 s 超时，修前 3 轮里 2 轮、修后 3 轮里 1 轮，当时没有查明原因。3001 上 `handlerAllianceRemoveDetached` 成批在同一毫秒以 3.0 s、`result=error` 结束，调用方得到 `remote.1: server error`。同一时段 3000 上有一次 `handlerGuardClear` 耗时 3.04 s。看起来像多个联盟事务同时等同一个东西等到 3 s 超时。原因后来查明，是 Remote outbox 代发的问题，见“联盟不用 effect”一节的结论 2。
 
-证据（未提交）：`artifacts/perf/runs/{m,x,t}-{before,after}-<轮>/`（`probe.log`、`mprof-<段>.txt` profiler 按集合 / 命令形状的计数、两实例各段前后 `/metrics`），`artifacts/probe/`（`series.sh`、`mongo-profile.sh`、`analyze.py`、`joincross_test.go.txt`）。
+原始数据没有随仓库发布。
 
-## 联盟不用 effect（2026-11-05 晚）
+## 联盟不用 effect
 
-维护者 2026-11-05 晚的决定（方案 §2.5B）：联盟全部不用 effect——成员通知由服务层写成功后直接发，预约期限改为持有守卫的进程里的到期回调（删除 `AllianceShard`），跨实例宣战改为宣战方事务里的持久“等确认”+ 直接调用对方 `AcknowledgeWar`。
+这一节对比的改动是联盟全部不用 effect：
 
-- 环境同上（私有 `scripts/mirror-local.sh`，偏移 36000），机器同时有别的负载：1 分钟 load average 起跑 5～13、跑完 26～47。
-- 检出：修前 = `4998e9d1`（上一节之后，成员通知 / 预约期限是 best_effort effect、预约期限的宿主是 `AllianceShard`）；修后 = 分支 `feat/alliance-no-effect`。交替 3 轮，每轮每侧四项：
-  - **命令数（m）**：一个 alliance 实例、16 个联盟、16 并发，新玩家 `Join` → `Leave` → 守卫已存在 `Join`，每段 4 s，Mongo profiler 按成功次数平均；
-  - **跨实例命令数与时延（x）**：两个实例，16 个联盟在 3001、玩家守卫先在 3000 上建好，16 并发入 / 退，每段 384 次，开 profiler；
-  - **跨实例 64 并发（y）**：同上，64 个联盟、64 并发、每段 1536 次，不开 profiler；
-  - **同实例吞吐（t）**：重试版 128 / 256 并发，每段 12 s；另补 3 轮只跑 t、修后先跑（排除先后顺序）。
+- 成员通知由服务层在写成功后直接发。
+- 预约期限改为持有守卫的进程里的到期回调，删除 `AllianceShard`。
+- 跨实例宣战改为宣战方事务里的持久“等确认”，加直接调用对方 `AcknowledgeWar`。
+
+测量时间与版本：2026-11-05 晚。修前检出 `4998e9d1`，即上一节的改动之后：成员通知 / 预约期限是 best_effort effect，预约期限的宿主是 `AllianceShard`。修后是 `feat/alliance-no-effect` 分支。
+
+- 环境同上（`scripts/mirror-local.sh`，偏移 36000），机器同时有别的负载。1 分钟 load average 起跑时 5～13，跑完 26～47。
+- 交替 3 轮，每轮每侧测四项：
+  - 命令数（m）：一个 alliance 实例、16 个联盟、16 并发，新玩家 `Join` → `Leave` → 守卫已存在 `Join`，每段 4 s，Mongo profiler 按成功次数平均。
+  - 跨实例命令数与时延（x）：两个实例，16 个联盟在 3001，玩家守卫先在 3000 上建好，16 并发入 / 退，每段 384 次，开 profiler。
+  - 跨实例 64 并发（y）：同上，64 个联盟、64 并发，每段 1536 次，不开 profiler。
+  - 同实例吞吐（t）：重试版 128 / 256 并发，每段 12 s。另补 3 轮只跑 t，修后先跑，排除先后顺序的影响。
 
 每次成功操作的 Mongo 命令数（不计 outbox 后台轮询）：
 
@@ -216,15 +289,24 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 
 结论：
 
-1. **跨实例入会不再在一个 shard 上排成一条线**：p50 降到约十分之一；64 并发成功次数约 3 倍。修前 64 并发的失败是 `ReserveGuard` 在 shard 上排队超过 3 s。
-2. **修后跨实例的失败与 16 并发吞吐的抖动是 Remote outbox 代发的问题，不是本改动引入**（2026-11-06 已修，见[下节](#outbox-写者自己先发2026-11-06)）：别的进程代发了写者的提交，写者进程的 tracker 停在 Applied，写等到 3 s 超时，延迟收尾持写门到 `finalize_projection_timeout`（30 s），同一联盟 / 守卫随后约 30 s 的写全部超时（KNOWN-LIMITS 对应条，含证据与可选修法）。修前同一现象出现在跨实例 `Leave`（3 轮里 2 轮有约 3 s 的请求，其中 1 轮 11 次失败），修后跨实例写不再被 shard 限速，`Join` 也碰到。（单实例的 t 轮里另有一种现象：修前 2 轮各有一次 128 个 `handlerAllianceRemove` 同时 3 s 超时，是全体一次、不是逐实体持续约 30 s，重试后成功；2026-11-06 查明，见[单实例全体同时超时](#单实例全体同时超时2026-11-06)。）
-3. **同实例命令数不变**（修前这条路径已不写 effect）。**同实例重试版吞吐修后偏低、未确认原因**：6 轮新玩家 `Join` 128 并发修前 296～435（中位约 374）、修后 238～410（中位约 296），`Leave` 128 并发约 380 → 约 300；但同实例路径的代码差别只有“写成功后发一条 core NATS 通知”替代“提交器发 best_effort effect”，Mongo 命令数相同，修后连纯 Mongo 的 `mark_published` 均值也慢约 12%（18.3 → 20.5 ms），更像同机负载差异；要在安静的机器上再比。
+1. 跨实例入会不再在一个 shard 上排成一条线。p50 降到约十分之一，64 并发成功次数约 3 倍。修前 64 并发的失败是 `ReserveGuard` 在 shard 上排队超过 3 s。
+2. 修后跨实例的失败与 16 并发吞吐的抖动来自 Remote outbox 代发，与这次改动无关，后来已修（见[下节](#outbox-写者自己先发)）。过程是：别的进程代发了写者的提交，写者进程的 tracker 停在 Applied，写等到 3 s 超时；延迟收尾持写门到 `finalize_projection_timeout`（30 s），同一联盟 / 守卫随后约 30 s 的写全部超时。修前同一现象出现在跨实例 `Leave`：3 轮里 2 轮有约 3 s 的请求，其中 1 轮 11 次失败。修后跨实例写不再被 shard 限速，`Join` 也碰到了。单实例的 t 轮里另有一种现象：修前 2 轮各有一次 128 个 `handlerAllianceRemove` 同时 3 s 超时，是全体一次，而不是逐实体持续约 30 s，重试后成功。它的原因见[单实例全体同时超时](#单实例全体同时超时)。
+3. 同实例命令数不变，因为修前这条路径已不写 effect。同实例重试版吞吐修后偏低，原因没有确认。6 轮新玩家 `Join` 128 并发修前 296～435（中位约 374）、修后 238～410（中位约 296），`Leave` 128 并发约 380 → 约 300。但同实例路径的代码差别只是用“写成功后发一条 core NATS 通知”替代了“提交器发 best_effort effect”，Mongo 命令数相同；修后连纯 Mongo 的 `mark_published` 均值也慢约 12%（18.3 → 20.5 ms），更像同机负载差异。要在安静的机器上再比。
 
-证据（未提交）：`artifacts/perf/runs/{m,x,y,t}-{before,after}-<轮>/`、`artifacts/perf/runs/inv-1/`（延迟收尾日志）、`artifacts/perf/runs/q-after-1/`（goroutine 栈），探针 `artifacts/probe/`（`joincross_test.go.txt` 加了 `JOINCROSS_CONC`、`JOINCROSS_QUIT`）。
+原始数据和探针没有随仓库发布。
 
-## outbox 写者自己先发（2026-11-06）
+## outbox 写者自己先发
 
-改动：Remote outbox 只立即发布本进程写的提交，别的进程写的提交过了宽限期（`remote_entity.outbox_takeover_grace`，缺省等于 `finalize_projection_timeout` 30 s）才代发（[REMOTE_ENTITY“outbox 发布归属”](../../../framework/REMOTE_ENTITY.md#outbox-发布归属)，KNOWN-LIMITS 原“跨实例写偶发 3 s 超时”条）。修前 = `f57cfb85`，修后 = 本改动；同机、同一私有 mirror-local 环境、同一探针（跨实例 `TestJoinCross`：两个 alliance 实例，守卫在 3000、联盟在 3001，每个 worker 24 次；同实例 `TestJoinScaleRetry` 128 并发 12 s，可重试时退避重试），每轮先修后、再修前，交替 3 轮。机器有长期后台负载、swap 已用约 14 GB，每轮记 1 分钟 load average（探针开始时）。
+改动：Remote outbox 只立即发布本进程写的提交。别的进程写的提交，过了宽限期才代发。宽限期是 `remote_entity.outbox_takeover_grace`，缺省等于 `finalize_projection_timeout`（30 s）。规则见 [REMOTE_ENTITY](../../../framework/REMOTE_ENTITY.md) 的“outbox 发布归属”一节。
+
+测量时间与版本：2026-11-06。修前检出 `f57cfb85`，修后是这项改动。
+
+- 同机、同一个 `scripts/mirror-local.sh` 私有环境、同一套探针。
+- 跨实例用 `TestJoinCross`：两个 alliance 实例，守卫在 3000、联盟在 3001，每个 worker 24 次。
+- 同实例用 `TestJoinScaleRetry`：128 并发 12 s，可重试时退避重试。
+- 这两个探针测试没有随仓库发布。
+- 每轮先跑修后、再跑修前，交替 3 轮。
+- 机器有长期后台负载，swap 已用约 14 GB。每轮在探针开始时记 1 分钟 load average。
 
 跨实例（成功次/秒 · p50 · p99；失败 / 总数）：
 
@@ -250,26 +332,74 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 | `remote_entity_finalize_projection_timeout_total`（修后新增，期限到期才回源的次数） | 全部 0 | 修前没有此指标 |
 | `remote_entity_outbox_takeover_total`（修后新增，代发别的进程的提交） | 全部 0 | 修前没有此指标 |
 
-同实例新玩家 `Join` 128 并发（成功次/秒 · p50 · p99，失败全部 0）：修后 420.2 / 418.7 / 396.4（p50 282～302 ms，p99 472～549 ms），修前 364.6 / 421.7 / 437.9（p50 281～334 ms，p99 520～617 ms）。同实例路径的 outbox 行为不变（全部是本进程写的提交，扫描多一次按 sid 的比较），差别在同机负载波动之内，没有看到退化。
+同实例新玩家 `Join` 128 并发（成功次/秒 · p50 · p99，失败全部 0）：修后 420.2 / 418.7 / 396.4（p50 282～302 ms，p99 472～549 ms），修前 364.6 / 421.7 / 437.9（p50 281～334 ms，p99 520～617 ms）。同实例路径的 outbox 行为不变：提交全部是本进程写的，扫描时多一次按 sid 的比较。差别在同机负载波动之内，没有看到退化。
 
-结论：跨实例 64 并发 `Join` 成功次数约 4 倍（约 18～41 → 约 155～168 次/秒），失败、写门超时与延迟收尾回源都降到 0，p99 从 3～5.5 s 降到约 0.6 s；修前 16 并发也会碰到（第 3 轮）。修前的 p50 不高是因为卡住只落在部分实体上（同一联盟 / 守卫约 30 s 内的写全部超时），拖垮的是成功次数与 p99。
+结论：跨实例 64 并发 `Join` 的成功次数约 4 倍（约 18～41 → 约 155～168 次/秒）。失败、写门超时与延迟收尾回源都降到 0，p99 从 3～5.5 s 降到约 0.6 s。修前 16 并发也会碰到这个问题（第 3 轮）。修前的 p50 不高，因为卡住只落在部分实体上（同一联盟 / 守卫约 30 s 内的写全部超时），拖垮的是成功次数与 p99。
 
-证据（仓库外、未提交，维护者本机的证据目录 `outboxowner-20261106/`）：`perf/runs/{y,x,t}-{after,before}-{1,2,3}/`（`probe.log` 含 PERF 行与 load average，连接串已去掉；`metrics-*` 是各阶段前后的 `/metrics`）、`perf/summary.txt`（上面两张表的来源）、`red/`（回归的修前失败文本），探针 `probe/` 是 2026-11-05 证据目录 `probe/` 的副本（只改了环境路径与端口，另加汇总脚本 `report.py` 与轮次脚本 `series.sh`）。进程日志含连接串，未保留。
+原始数据没有随仓库发布。
 
-## 单实例全体同时超时（2026-11-06）
+## 单实例全体同时超时
 
-现象（上节 t 轮）：单个 alliance 实例 128 / 256 并发时，偶发一批写在同一时刻以约 3 s 结束（Nest 请求期限）。当时的 `/metrics` 差值：那一段 `remote_entity_outbox_mark_published_max` 从约 0.2 s 跳到 1.7～2.5 s、`outbox_transaction` 有 4 笔落在 2～4 s 桶，而投影侧 `remote_apply_latency` 最大只有 0.43 s——少数几笔发布慢，却让全部等确认的写一起超时；一起超时的数目正好是写额度 `max_concurrent_writes`（128）。
+单个 alliance 实例在 128 / 256 并发下，偶尔会有一整批写在同一时刻超时。发布侧有两处队头阻塞，已经修掉：后台发布循环等整页结束才读下一页，以及快照 publish 分片锁退化成 1 把。修复后停顿现场里不再出现 outbox 队头阻塞，但全体超时本身没有消失，剩下的停顿都在投影和 I/O 侧（Mongo 多数派写、WAL fsync、checkpoint 落盘）。
 
-**探针**：同一私有 mirror-local 环境、上节的重试版 `TestJoinScaleRetry`（每段 12 s，级别 128、256、256），加了一个监视器：同一时刻有 ≥32 个尝试已超过 2 s 时，抓 alliance 进程的 goroutine 栈（`/debug/pprof/goroutine?debug=2`）与 `/metrics`；每段结束统计“全体超时簇”（1 s 内 ≥32 个尝试以 ≥2.5 s 结束）。栈按主因归类：页里空闲的发布 worker ≥8 或排在同一把 publish 分片锁上的发布 ≥8 记为“outbox 队头阻塞”，另有投影器的 Mongo 事务、outbox 的 Mongo 标记、WAL fsync、投影器 checkpoint 落盘几类。
+测量时间与版本：2026-11-06，修前是 `54c23531`，修后是在它上面加入下面两处修复的版本。
 
-**根因**（两处，都在发布侧）：
+### 现象
 
-1. **后台发布循环一次发一页、等整页结束才读下一页**（`publishOutboxPage`）。一笔发布慢（Mongo 标记等多数派确认 1～2.5 s，见下）时，32 个 worker 里 15～31 个空闲，之后持久的提交都没人发布，strict 写全部停在“等确认”。修前栈里的典型样子：`publishOutboxPage.func1` 空闲 24～31 个、`MarkRemoteCommitPublished` 2～7 个、`waitTrackedRemoteTransaction` 89～122 个。
-2. **快照 publish 分片只取实体 ID 低 6 位**（`remoteSnapshotPublishShard`）。实体 ID 低 10 位是 kind 与 category，同一 kind 的实体全部相同，64 把分片锁退化成 1 把，且持锁做 L2（Redis）往返：修前栈里 13～30 个发布 goroutine 排在同一把锁上（被排的实体 ID 低字节全是 `0x19`），32 路发布实际串行。
+在[上一节](#outbox-写者自己先发)的同实例对照里，单个 alliance 实例 128 / 256 并发时，偶发一批写在同一时刻以约 3 s 结束。3 s 是 Nest 请求期限。
 
-修复（[REMOTE_ENTITY“outbox 发布并发”](../../../framework/REMOTE_ENTITY.md#outbox-发布并发)）：页里已没有可派发的事务、在途的 100 ms 没有任何一项结束时转到后台，下一页跳过在途事务、同实体后继等它；publish 分片按整个 key 打散（`entity.EntityIDStripe`）。回归 `TestOutboxSlowPublicationDoesNotHoldUpLaterCommits`（修前 `commit timed out`、tracker=Applied）与 `TestRemoteSnapshotPublishShardSpreadsOneKind`（修前 64 个同 kind 实体落在 1 个分片）。
+当时的 `/metrics` 差值：
 
-**前后对照**：修前 = `54c23531`，修后 = 本改动；同机、同环境、同探针，交替 8 轮（奇数轮修后先跑）。**本机负载很重**：同机另有 3 个 agent 与一个 Unity 编辑器，`fseventsd` 占满一核、常驻约 9 GB，swap 用了 16～17 GB（共 17～18 GB），1 分钟 load average 11～57；单段吞吐的波动远大于前后差异，下面的吞吐只能看方向。成功次/秒 · p99：
+- 那一段 `remote_entity_outbox_mark_published_max` 从约 0.2 s 跳到 1.7～2.5 s。
+- `outbox_transaction` 有 4 笔落在 2～4 s 桶。
+- 投影侧 `remote_apply_latency` 最大只有 0.43 s。
+
+也就是说，少数几笔发布慢，却让全部等确认的写一起超时。一起超时的数目正好是写额度 `max_concurrent_writes`（128）。
+
+### 探针
+
+环境是同一个私有 mirror-local 环境，用例是上一节的重试版 `TestJoinScaleRetry`：每段 12 s，级别依次是 128、256、256。
+
+探针里加了一个停顿监视器：
+
+- 同一时刻有 ≥32 个尝试已超过 2 s 时，抓 alliance 进程的 goroutine 栈（`/debug/pprof/goroutine?debug=2`）和 `/metrics`。
+- 每段结束时统计**全体超时簇**：1 s 内 ≥32 个尝试以 ≥2.5 s 结束。
+
+抓到的栈按主因归类。页里空闲的发布 worker ≥8，或排在同一把 publish 分片锁上的发布 ≥8，记为 **outbox 队头阻塞**。其余几类是：投影器的 Mongo 事务、outbox 的 Mongo 标记、WAL fsync、投影器 checkpoint 落盘。
+
+### 根因
+
+两处根因都在发布侧。
+
+1. 后台发布循环一次发一页，等整页结束才读下一页（`publishOutboxPage`）。一笔发布慢时（Mongo 标记等多数派确认要 1～2.5 s，见下文“结果”），32 个 worker 里有 15～31 个空闲。之后持久的提交都没人发布，strict 写全部停在“等确认”。修前栈里的典型样子是：`publishOutboxPage.func1` 空闲 24～31 个，`MarkRemoteCommitPublished` 2～7 个，`waitTrackedRemoteTransaction` 89～122 个。
+2. 快照 publish 分片只取实体 ID 的低 6 位（`remoteSnapshotPublishShard`）。实体 ID 的低 10 位是 kind 与 category，同一 kind 的实体这几位全部相同，所以 64 把分片锁退化成 1 把。持锁期间还要做一次 L2（Redis）往返。修前栈里有 13～30 个发布 goroutine 排在同一把锁上，被排的实体 ID 低字节全是 `0x19`。32 路发布实际上是串行的。
+
+### 修复
+
+行为说明见 [REMOTE_ENTITY](../../../framework/REMOTE_ENTITY.md) 的“outbox 发布并发”一节。
+
+- 慢发布转到后台：页里已经没有可派发的事务，而在途的发布 100 ms 内一项都没结束时，把在途的转到后台继续。下一页跳过这些在途事务，涉及同一实体的后继要等它结束。
+- publish 分片按整个 key 打散（`entity.EntityIDStripe`）。
+
+两条回归用例：
+
+| 用例 | 检查什么 |
+| --- | --- |
+| `TestOutboxSlowPublicationDoesNotHoldUpLaterCommits` | 一笔发布的 Mongo 标记卡住时，另一个实体上的 strict 写仍在 2 s 内得到确认。修前它以 `commit timed out` 结束，tracker 停在 Applied |
+| `TestRemoteSnapshotPublishShardSpreadsOneKind` | 连续创建的 64 个同 kind 实体至少散到 32 个 publish 分片上。修前它们全部落在 1 个分片 |
+
+```sh
+go test -count=1 -run 'TestOutboxSlowPublicationDoesNotHoldUpLaterCommits' ./framework/remoteentity
+go test -count=1 -run 'TestRemoteSnapshotPublishShardSpreadsOneKind' ./framework/entity
+```
+
+### 修前修后对照
+
+条件：同机、同环境、同探针，修前和修后交替跑 8 轮，奇数轮修后先跑。
+
+**这台机器在测量时负载很重**：同机另有 3 个 agent 和一个 Unity 编辑器，`fseventsd` 占满一核、常驻约 9 GB，swap 用了 16～17 GB（共 17～18 GB），1 分钟 load average 在 11～57 之间。单段吞吐的波动远大于修前修后的差异，下表的吞吐只能看方向。
+
+表中吞吐格式为“成功次/秒 · p99”：
 
 | 轮 | 侧 | load 起 / 止 | `Join` 128 | `Leave` 128 | `Join` 256 | 256 并发失败 | 全体超时簇 | 停顿栈（outbox 队头 / 全部） |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -290,16 +420,45 @@ effect outbox（同一批运行的 `/metrics`：暂存 = 成功的 `Join` / `Lea
 | 8 | 修前 | 54.33 / 29.27 | 139 · 1.78739s | 129 · 2.11449s | 175 · 3.15182s | 995 | 4 | 3 / 4 |
 | 8 | 修后 | 29.27 / 25.11 | 128 · 1.82217s | 109 · 2.9726s | 142 · 3.63645s | 883 | 5 | 0 / 6 |
 
-另有修前单侧 5 轮（`b1`，load 17～73）：全体超时簇 7 个，停顿栈 10 份里 6 份是 outbox 队头阻塞。
+另外单跑了修前 5 轮（`b1`，load 17～73）：全体超时簇 7 个，10 份停顿栈里 6 份是 outbox 队头阻塞。
 
-结论：
+### 结果
 
-1. **outbox 队头阻塞修后没有再出现**：修前 13 轮 34 份停顿栈里 16 份是它（空闲 worker 或同一把 publish 锁），修后 8 轮 24 份里 0 份；`remote_entity_outbox_detached_total`（修后新增）每轮 37～858 笔（每轮约 3 分钟、全部写约 4～9 万次），说明确实有慢发布被转到后台。
-2. **全体超时没有消失**：修后 8 轮仍有 20 个簇（第 1 轮占 13 个，起跑后 load 升到 57），修前 8 轮 19 个。修后 24 份停顿栈都停在投影或 I/O 侧（其中 1 份是投影器在等并行窗口里不到 8 个的 Mongo 写，归类脚本没有计入）：投影器的 Mongo 事务（`ApplyRemoteCommitsInTransaction` 等多数派）、outbox 的 Mongo 标记、WAL `fsyncSegment`、投影器主循环里的 checkpoint 落盘（`storeCheckpoint` 的 rename / fsync）。mongod 慢日志（证据目录的 `perf/mongod-slow-summary.txt`）：主节点 ≥1 s 的操作 213 条，多数是带多数派写关注的 `commitTransaction` / `update` / `findAndModify`，集中在少数几秒；两个从节点同一时段有 ≥1 s 的 `Applied op`（三个节点同机，从节点应用 oplog 卡住时多数派写关注一起等）。strict 写本来就要等持久与发布，这类 I/O 停顿超过请求期限时，全部在途写仍会一起超时——记入 KNOWN-LIMITS，未处理。
-3. **吞吐**：128 并发新玩家 `Join` 8 轮中位数修前约 205、修后约 227 次/秒，`Leave` 约 194 → 242，区间大幅交叠（新玩家 `Join` 修前 139～254、修后 81～353），按本机噪声不下结论；256 并发失败合计修前 6316、修后 4100（同样受负载支配）。
+1. outbox 队头阻塞修后没有再出现。修前 13 轮的 34 份停顿栈里有 16 份是它（空闲 worker 或同一把 publish 锁），修后 8 轮的 24 份里是 0 份。修后新增的计数 `remote_entity_outbox_detached_total` 每轮 37～858 笔，说明确实有慢发布被转到了后台。每轮约 3 分钟，全部写约 4～9 万次。
+2. 全体超时没有消失。修后 8 轮仍有 20 个簇，其中第 1 轮占 13 个，那一轮起跑后 load 升到了 57。修前 8 轮是 19 个。修后 24 份停顿栈都停在投影或 I/O 侧：
+   - 投影器的 Mongo 事务（`ApplyRemoteCommitsInTransaction` 等多数派确认）。
+   - outbox 的 Mongo 标记。
+   - WAL `fsyncSegment`。
+   - 投影器主循环里的 checkpoint 落盘（`storeCheckpoint` 的 rename / fsync）。
+   - 其中 1 份是投影器在等并行窗口里不到 8 个的 Mongo 写，归类脚本没有计入。
+3. mongod 慢日志：主节点 ≥1 s 的操作有 213 条，多数是带多数派写关注的 `commitTransaction` / `update` / `findAndModify`，集中在少数几秒。两个从节点同一时段有 ≥1 s 的 `Applied op`。三个节点在同一台机器上，从节点应用 oplog 卡住时，多数派写关注会一起等。strict 写本来就要等持久与发布，这类 I/O 停顿一旦超过请求期限，全部在途写仍会一起超时。
+4. 吞吐在本机噪声下不下结论。128 并发新玩家 `Join` 8 轮的中位数修前约 205、修后约 227 次/秒，`Leave` 约 194 → 242，但区间大幅交叠：新玩家 `Join` 修前 139～254，修后 81～353。256 并发失败合计修前 6316、修后 4100，同样受负载支配。
 
-证据（仓库外、未提交，维护者本机的证据目录 `alltimeout-20261106/`）：`perf/runs/{b1-1..5,c-before-1..8,c-after-1..8}/`（`probe.log` 已去掉连接串，`metrics-*` 各段前后的 `/metrics`，`stall-*-goroutine.txt` / `stall-*-metrics.txt` 停顿现场）、`perf/rounds.md` 与 `perf/summary.txt`（上表与中位数）、`perf/mongod-slow-summary.txt`、`red/`（两条回归的修前失败文本与变异记录），探针 `probe/`（上一轮探针的副本，加了停顿监视器 `joinretry_test.go.txt`，归类脚本 `report.py` / `classify.py`，轮次脚本 `series-ab.sh`）。进程日志含连接串，未保留。
+原始数据（每轮的探针日志、各段前后的 `/metrics`、停顿现场的栈与指标、mongod 慢日志摘要、归类脚本）没有随仓库发布。
 
 ## 复跑
 
-探针用例与脚本在本轮的证据目录（`artifacts/probe/`，未提交）：`run-scale.sh <检出> <标签>`，环境变量 `JOINSCALE_LEVELS`、`JOINSCALE_ALLIANCES`、`JOINSCALE_SECONDS`、`JOINSCALE_PROFILE`、`JOINSCALE_PERL`（改生成的 alliance 配置）、`JOINSCALE_RETRY=1`（重试版）、`JOINSCALE_MONGOSNAP` / `JOINSCALE_MPROF_HOOK`（Mongo 计数与 profiler）。正式入口仍是 `TestAllianceE2ERPCConcurrency`（`scripts/test-alliance-e2e.sh`，`ALLIANCE_E2E_PERF=1`）。
+本文用到的探针用例和脚本没有随仓库发布。它们和 `TestAllianceE2ERPCConcurrency` 用同一套 harness，入口是 `run-scale.sh <检出> <标签>`，参数通过环境变量传：
+
+| 环境变量 | 作用 |
+| --- | --- |
+| `JOINSCALE_LEVELS`、`JOINSCALE_ALLIANCES`、`JOINSCALE_SECONDS`、`JOINSCALE_PROFILE` | 探针的级别、联盟数、时长与 profile 参数 |
+| `JOINSCALE_PERL` | 改生成的 alliance 配置 |
+| `JOINSCALE_RETRY=1` | 跑重试版 |
+| `JOINSCALE_MONGOSNAP` / `JOINSCALE_MPROF_HOOK` | Mongo 计数与 profiler |
+
+仓库里的正式入口是 `TestAllianceE2ERPCConcurrency`，由 `scripts/test-alliance-e2e.sh` 在 `ALLIANCE_E2E_PERF=1` 时运行。它依赖 `scripts/mirror-local.sh` 起的私有环境：
+
+```sh
+ROOST_MIRROR_LOCAL_HOME=<私有目录> ROOST_MIRROR_LOCAL_OFFSET=32000 scripts/mirror-local.sh up
+source <私有目录>/roost-dataengine-it/env.sh
+ALLIANCE_E2E_PERF=1 ALLIANCE_E2E_RUN='^TestAllianceE2ERPCConcurrency$' scripts/test-alliance-e2e.sh
+```
+
+## 限制
+
+- 在 Mongo 三成员同盘、WiredTiger 缓存 0.5 GB 的机器上，单个 alliance 实例的 `Join` 约 300～400 次/秒就被 Mongo 封顶，再调大框架的并发旋钮不会提升。要更高吞吐，先在目标硬件上直接压 Mongo。
+- Remote 写额度 `remote_entity.max_concurrent_writes`（缺省 128）或 Nest 派发队列满时，写 RPC 答“可重试”，调用方要退避后用同一 RequestID 重试。
+- `dataengine.outbox.workers`（缺省 8）配成 2 个时，本机约 330 次/秒开始积压。多配 worker 能跟上，但会多占 Mongo，按写入峰值定。
+- strict 写要等持久与发布。Mongo 多数派写、WAL fsync 或投影器 checkpoint 落盘的停顿超过 Nest 请求期限（3 s）时，单实例上全部在途写（最多 `max_concurrent_writes` 个）仍会一起超时。框架目前没有处理这种情况，调用方收到的是超时。
+- “单实例全体同时超时”一节的修前修后对照是在重负载机器上测的，吞吐差异小于噪声，只能看方向。要比较吞吐，请在安静的机器上重跑。
