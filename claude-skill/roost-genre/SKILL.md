@@ -7,7 +7,7 @@ description: 按一段业务需求用 roost-core（Go 游戏服务器框架）�
 
 本文件只是入口。skill 正文、模块说明和框架文档都随 roost-core 的版本发布在 GitHub 公开仓库 `github.com/tjbdwanghaibo/roost-core` 上。按下面的步骤取到**指定版本**，然后照正文做。本机不需要有 roost-core 的检出。
 
-入口版本：2026-11-18.1
+入口版本：2026-12-01.1
 
 roost-core 要求 v1.56.0 及以后。更早的版本缺少正文用到的登录捷径和模块，遇到时告诉用户需要升级。本入口只负责定版本、取正文、装 CLI，其余内容照取到的那个版本的正文做。正文的结构和本入口描述的不一致时（例如 compose 开头没有步骤总览），也照正文做。
 
@@ -51,11 +51,12 @@ curl -fsSL https://raw.githubusercontent.com/tjbdwanghaibo/roost-core/main/claud
 用户要升级时，按这个顺序做：
 
 1. `go mod download -json "github.com/tjbdwanghaibo/roost-core@$LATEST"` 取到新版。
-2. 读新版 `CHANGELOG.md` 里对应的一节，用两三句话说明和本工程有关的变化。
+2. 读新版 `CHANGELOG.md` 里从工程当前版本之后到新版本的各节，用两三句话说明和本工程有关的变化。
 3. 跑 `roost project upgrade --root . --dry-run -core <新版本>` 看会改哪些文件，告诉用户，再执行不带 `--dry-run` 的那条。
 4. CLI 也换成新版本（按本文第 2 节“装 CLI”）。
 5. 已装的业务模块不会随升级自动更新。CHANGELOG 里提到的模块改动，按模块的 README 手工对照。
-6. 重跑全部验收（正文 compose 第 10、11 步，以及以前每一轮的场景），记进 HISTORY。
+6. CHANGELOG 写明不兼容的变化（协议或帧格式、原生 ABI、关卡或数据 schema 等）时，按那一条写的升级顺序做，不能只换版本号。涉及客户端的，按正文 compose 第 14 步“通知客户端”一条做，HISTORY 里写明“客户端要重新同步”。
+7. 重跑全部验收（正文 compose 第 10、11 步，以及以前每一轮的场景），记进 HISTORY。
 
 ## 1. 取 skill 正文（只读）
 
