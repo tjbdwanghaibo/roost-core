@@ -4,6 +4,8 @@
 
 两个实体并没有合并。它们各有完整 ID、业务类型和 DAO，各自参与提交与回滚。**合上**表示同一进程里当前可以从主实体直取伴生，或反向直取主实体。**脱开**只撤销这条直取路径，不删除实体，也不改变 ID。普通本地实体就能用，不需要安装 Remote 服务。
 
+如果 DAO 已经表达了从属关系，优先用 [DAO 声明的伴生](DAO-ENTITY-RELATIONS.md)：在父 DAO 的 `Inventory *PlayerInventory` 字段上写 `entity:"companion"` 或 `entity:"companion,remote=managed"`。生成器会生成子实体、稳定的 Kind 和注册，生命周期由正式的创建链路和 Nest 准备链路负责，业务不用逐个 Create / Attach。这种声明是固定组合，不能用业务的 Attach / Detach 改写。本页讲的 `companionOf` 是手写实体的组合方式，保留显式创建和可以合上、脱开的契约。
+
 最短用法：在子实体的 `//roost:entity` 标记上加 `companionOf=Player`，运行 `roost generate`，然后在 handler 里取：
 
 ```go

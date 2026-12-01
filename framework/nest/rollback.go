@@ -12,6 +12,7 @@ import (
 
 	"github.com/tjbdwanghaibo/roost-core/framework/dataengine"
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"github.com/tjbdwanghaibo/roost-core/framework/internal/entitypermit"
 	fctx "github.com/tjbdwanghaibo/roost-core/infra/base/fctx"
 )
 
@@ -319,6 +320,14 @@ func (tx *RollbackTx) CancelEntityDelete(entityID int64) {
 		return
 	}
 	delete(tx.deleteIntents, entityID)
+}
+
+// FailPreparation 标记框架多步骤准备失败。已经登记的 mutation / effect 必须整条回滚，
+// 即使业务吞掉本次返回的错误也不能提交一半聚合；只有框架持有的 permit 可调用。
+func (tx *RollbackTx) FailPreparation(permit entitypermit.Token, err error) {
+	if permit.Valid() && tx != nil && tx.state == rollbackTxOpen && err != nil {
+		tx.noteCaptureFailed(err)
+	}
 }
 
 // RemoteDeleteRequested 实现 entity.RemoteDeleteIntentSource。

@@ -474,7 +474,7 @@ func loadMongoRemoteSnapshot(ctx context.Context, db fmongo.IDatabase, key entit
 		Full         bool                  `bson:"full"`
 		Data         []byte                `bson:"data"`
 	}
-	err := db.Collection(remoteSnapshotCollection).FindOne(ctx, bson.M{"_id": remoteSnapshotStorageKey(key), "state_version": bson.M{"$gte": minVersion}}, &doc)
+	err := db.Collection(remoteSnapshotCollection).FindOne(ctx, bson.M{"_id": remoteSnapshotStorageKey(key), "state_version": bson.M{"$gte": minVersion}, "_deleted": bson.M{"$ne": true}}, &doc)
 	if errors.Is(err, fmongo.ErrNotFound) {
 		return entity.RemoteSnapshotEnvelope{}, false, nil
 	}

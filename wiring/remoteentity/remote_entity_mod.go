@@ -227,6 +227,15 @@ func (m *RemoteEntityMod) Provide(r *app.Registry) error {
 	); err != nil {
 		return err
 	}
+	if mongoClient, ok := app.Lookup[fmongo.IMongo](r, mods.ModMongo); ok && mongoClient != nil {
+		publisher, err := coreremote.NewLocalViewPublisher(mongoClient, m.mongoConfig.Database, asm.Manager.SnapshotClient())
+		if err != nil {
+			return err
+		}
+		if err := r.Register(mods.ModLocalViewPublisher, publisher); err != nil {
+			return err
+		}
+	}
 	healthRegistry, ok := app.Lookup[*health.Registry](r, mods.ModHealth)
 	if !ok || healthRegistry == nil {
 		return fmt.Errorf("remote_entity mod: required capability %q not found", mods.ModHealth)

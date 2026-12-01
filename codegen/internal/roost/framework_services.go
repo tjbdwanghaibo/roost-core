@@ -365,6 +365,7 @@ func effectiveServiceMods(m Manifest, name string) []string {
 		// registers handlers) and a project rpc's ClientMod all ride on it.
 		mods = append(mods, "nats")
 	}
+	mods = append(mods, m.declaredMods[name]...)
 	return mods
 }
 

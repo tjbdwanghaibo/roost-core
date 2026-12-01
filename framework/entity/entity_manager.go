@@ -31,6 +31,7 @@ type EntityManager struct {
 	releaseHooks   []entityReleaseHook
 	deleteAdmitter entityDeleteAdmitter
 	createAdmitter entityCreateAdmitter
+	declaredDelete declaredDeleteBinding
 }
 
 var (
@@ -293,6 +294,10 @@ func (m *EntityManager) Destroy(ctx context.Context, e IThreadSafeEntity, reason
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// 聚合删除的 Remote 准备必须先于实体锁；当前事务里的调用由 dispatcher 原样交回。
+	if handled, err := m.dispatchDeclaredDelete(ctx, e, reason, deleteFromDB); handled || err != nil {
 		return err
 	}
 	// lifetime=resident 的实例不只从内存卸载（resident.go）；删档与框架带许可的路径照常。

@@ -1,0 +1,198 @@
+package roost
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func declaredCompanionProject(t *testing.T, managed bool) string {
+	t.Helper()
+	_, root, err := NewProject(NewOptions{Name: "declared", Module: "example.com/declared", Out: filepath.Join(t.TempDir(), "declared"), Services: []string{"game"}, Mods: []string{"nest", "remote_entity"}, Features: []string{"entity", "dao", "nest"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(root, AddOptions{Kind: "entity", Name: "Player"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "game/entities/player/entity.go")
+	source := readProjectFile(t, root, "game/entities/player/entity.go")
+	source = strings.Replace(source, `import "github.com/tjbdwanghaibo/roost-core/framework/entity"`, "import (\n\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\"example.com/declared/db\"\n)", 1)
+	source = strings.Replace(source, "entity.DaoManager", "entity.DaoManager\n dao *db.PlayerDao `dao:\"players\"`", 1)
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mode := "companion"
+	if managed {
+		mode += ",remote=managed"
+	}
+	defs := "package def\n//roost:dao coll=players db=game\ntype PlayerDao struct { Name string `store:\"1\" remoteview:\"public\"`; Inventory *PlayerInventory `entity:\"" + mode + "\"` }\n" +
+		"//roost:dao coll=inventory db=game\ntype PlayerInventory struct { Items []int64 `store:\"1\"`; Equipment []int64 `store:\"2\" remoteview:\"public\"` }\n"
+	if err := os.MkdirAll(filepath.Join(root, "db/def"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "db/def/player.go"), []byte(defs), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestGenerateDAODeclaredCompanions(t *testing.T) {
+	for _, managed := range []bool{false, true} {
+		name := "local"
+		if managed {
+			name = "managed"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := declaredCompanionProject(t, managed)
+			if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+				t.Fatal(err)
+			}
+			allocations, err := readCompanionManifest(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := allocations.Kinds["PlayerInventory"]
+			if a.Kind == 0 || a.Principal != "Player" {
+				t.Fatalf("allocation: %+v", a)
+			}
+			registry := readProjectFile(t, root, "internal/registry/generated.go")
+			if !strings.Contains(registry, "entity.RegisterDeclaredCompanion(player.EntityKindPlayer, playerinventory.EntityKindPlayerInventory)") {
+				t.Fatalf("missing automatic lifecycle registration:\n%s", registry)
+			}
+			parentDAO := readProjectFile(t, root, "db/gen_player_dao.go")
+			if strings.Contains(parentDAO, "GetInventory") || strings.Contains(parentDAO, "*PlayerInventory") {
+				t.Fatal("parent DAO retained child data")
+			}
+			wire := readProjectFile(t, root, "game/entities/player/player_gen_wire.go")
+			if !strings.Contains(wire, "entity.RegisterRemoteDAOViews(db.NewPlayerDao(), EntityKindPlayer)") {
+				t.Fatal("local Mirror decoder not registered")
+			}
+			before, err := snapshotGenerated(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+				t.Fatal(err)
+			}
+			after, err := snapshotGenerated(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changed := diffSnapshot(before, after); len(changed) > 0 {
+				t.Fatalf("unstable generation: %v", changed)
+			}
+			if !testing.Short() {
+				useLocalRoostCore(t, root)
+				fixture := declaredRuntimeFixture
+				if managed {
+					fixture = strings.ReplaceAll(fixture, "const managed = false", "const managed = true")
+				}
+				if err := os.WriteFile(filepath.Join(root, "internal/registry/declared_test.go"), []byte(fixture), 0644); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command("go", "test", "-count=1", "./internal/registry", "./game/entities/...")
+				cmd.Dir = root
+				cmd.Env = append(os.Environ(), "GOWORK=off")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("generated runtime: %v\n%s", err, out)
+				}
+			}
+		})
+	}
+}
+
+func TestDeclaredCompanionKindsRemainReserved(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := allocations.Kinds["PlayerInventory"]
+	path := filepath.Join(root, "db/def/player.go")
+	source := readProjectFile(t, root, "db/def/player.go")
+	source = strings.Replace(source, "; Inventory *PlayerInventory `entity:\"companion\"`", "", 1)
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, a.File)); !os.IsNotExist(err) {
+		t.Fatalf("orphan entity definition: %v", err)
+	}
+	m, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := NextID(root, m, "entity", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next == a.Kind {
+		t.Fatal("deleted companion kind was recycled")
+	}
+}
+
+func TestDeclaredCompanionManifestCannotSilentlyRenumberKind(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allocation := m.Kinds["PlayerInventory"]
+	original := readProjectFile(t, root, allocation.File)
+	allocation.Kind = 250
+	m.Kinds["PlayerInventory"] = allocation
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, companionManifestPath), raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil || !strings.Contains(err.Error(), "cannot be renumbered") {
+		t.Fatalf("renumbering accepted: %v", err)
+	}
+	if after := readProjectFile(t, root, allocation.File); after != original {
+		t.Fatal("failed generation replaced identity")
+	}
+}
+
+const declaredRuntimeFixture = `package registry_test
+import (
+ "testing"
+ "example.com/declared/internal/registry"
+ "example.com/declared/game/entities/player"
+ "example.com/declared/game/entities/playerinventory"
+ "github.com/tjbdwanghaibo/roost-core/framework/entity"
+)
+const managed = false
+func TestDeclarationIdentityAndLifecycle(t *testing.T) {
+ if err:=registry.RegisterAll();err!=nil{t.Fatal(err)}
+ manager:=entity.NewEntityManager()
+ access:=entity.NewManagerAccess(manager)
+ p,err:=access.Create(&entity.EntityCreateParam{IsCreate:true,Kind:player.EntityKindPlayer,UniqueID:73})
+ if err!=nil{t.Fatal(err)}
+ childID,err:=entity.CompanionID(p.ID(),playerinventory.EntityKindPlayerInventory)
+ if err!=nil{t.Fatal(err)}
+ if entity.GetUniqueIDFromEntityID(childID)!=p.UniqueID() || childID==p.ID(){t.Fatal("companion identity diverged")}
+ if entity.IsEntityKindRemoteManaged(playerinventory.EntityKindPlayerInventory)!=managed{t.Fatal("wrong ownership mode")}
+ if !managed {
+  child:=manager.Get(childID)
+  if child==nil{t.Fatal("local companion was not created automatically")}
+  domain:=entity.SnapshotCompanionDomain(child)
+  if domain.Root!=p||len(domain.Members)!=2{t.Fatalf("not attached: %+v",domain)}
+ }
+}
+`

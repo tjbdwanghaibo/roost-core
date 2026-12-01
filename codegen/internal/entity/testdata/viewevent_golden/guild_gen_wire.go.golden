@@ -39,6 +39,8 @@ func registerGuildEntity() {
 			RemotePolicy: entity.RemotePolicyNone,
 			Lifetime:     entity.EntityLifetimePersistedHotCold,
 		})
+		// 普通 Entity 与 managed Entity 使用相同的字段视图声明和身份。
+		entity.RegisterRemoteDAOViews(db.NewGuildDao(), EntityKindGuild)
 	})
 }
 

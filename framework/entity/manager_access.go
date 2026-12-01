@@ -273,7 +273,7 @@ func (access *ManagerAccess) IsLoaded(id int64) bool {
 		return true
 	}
 	if access.manager.Get(id) != nil {
-		return true
+		return access.manager.DeclaredCompanionsReady(id)
 	}
 	if kindHasNoAuthority(ResolveEntityID(id).Kind) {
 		return true

@@ -445,6 +445,23 @@ func findEntityDirs(root string) ([]string, error) {
 	return out, nil
 }
 
+// Declarations 让工程编排层使用与实体生成相同的解析结果，不另行猜测 DAO 挂接关系。
+func Declarations(root string) ([]EntityDef, error) {
+	dirs, err := findEntityDirs(root)
+	if err != nil {
+		return nil, err
+	}
+	var entities []EntityDef
+	for _, dir := range dirs {
+		defs, _, err := parsePackage(dir)
+		if err != nil {
+			return nil, err
+		}
+		entities = append(entities, defs.Entities...)
+	}
+	return entities, nil
+}
+
 func ownsEntityFile(path string) (bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

@@ -418,6 +418,22 @@ func (tx *RollbackTx) preparePersistence() error {
 		if err := tx.AddMutation(canonical); err != nil {
 			return err
 		}
+		// 普通 DAO 的字段视图与 mutation 一起冻结、一起进 WAL；回滚不发布，
+		// 外部 I/O 由投影后的 outbox 处理，业务 worker 不在这里等待 Mirror。
+		viewEffect, changed, err := dataengine.FreezeLocalViews(participant, canonical)
+		if err != nil {
+			return err
+		}
+		if changed {
+			// 视图声明不改变持久级别。正式 memory 提交在准备前已拒绝持久写；
+			// 这里也守住同一约束，不能借 Emit 的 memory→strict 规则隐式升级。
+			if tx.durability == DurabilityMemory {
+				return tx.refuseMemoryPersistentWrite()
+			}
+			if err := tx.Emit(viewEffect); err != nil {
+				return err
+			}
+		}
 		tx.preparedMutations[participant] = canonical
 	}
 	return nil

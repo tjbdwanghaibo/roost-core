@@ -1676,7 +1676,7 @@ sender / syncsender 是 handler 包的子包，签名里的参数和结果类型
 
 DAO 顶层字段可以声明 `remoteview:"public,member"`。DAO 生成器据此在 `db/gen_remote_views.go` 生成独立的值类型（如 `AlliancePublicSnapshot`、`AllianceMemberSnapshot`）、深拷贝投影、scope/schema 和 BSON 解码器。
 
-Remote Entity 生成器把这些视图纳入同一个提交和 outbox。相关字段变化时才更新视图，实体删除时视图全部失效。它们不替代默认的权威 DAO 快照。
+managed Entity 的视图纳入同一个 Remote 提交和 outbox。普通本地 Entity 和普通伴生的视图随 DataEngine 的 WAL 和 outbox 发布。相关字段变化时才更新视图，实体删除时视图全部失效。它们不替代默认的权威 DAO 快照。
 
 - 只允许持久字段。
 - 没标的字段不进入视图。

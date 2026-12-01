@@ -420,7 +420,6 @@ func register{{.Entity.Name}}Entity() {
 		entity.DisableRemoteSnapshots({{.Entity.EntityKind}})
 {{- else if .RemoteV2}}
 {{- range .Entity.Daos}}
-		entity.RegisterRemoteDAOViews({{ctor .TypeName}}(), {{$.Entity.EntityKind}})
 		entity.MustRegisterRemoteSnapshotDecoder(
 			entity.RemoteSnapshotSchema({{$.Entity.EntityKind}}, entity.RemoteSnapshotScope({{daoCollectionConst .TypeName}})),
 			func(data []byte) (any, error) {
@@ -437,10 +436,16 @@ func register{{.Entity.Name}}Entity() {
 		)
 {{- end}}
 {{- end}}
+{{- if not .Entity.NoSnapshots}}
+{{- range .Entity.Daos}}
+		// 普通 Entity 与 managed Entity 使用相同的字段视图声明和身份。
+		entity.RegisterRemoteDAOViews({{ctor .TypeName}}(), {{$.Entity.EntityKind}})
+{{- end}}
+{{- end}}
 	})
 }
 
-{{- if .Entity.CompanionOf}}
+{{- if and .Entity.CompanionOf (not .Entity.DeclaredCompanion)}}
 // Create{{.Entity.Name}}ForPrincipal 显式新建伴生实体。principalID 是主实体的完整 ID，不发新号；已存在时报错。
 // 一端为 Remote 托管时只声明未挂接的子实体；必须在有独占写许可的 Nest handler 中另行 AttachCompanion。
 func Create{{.Entity.Name}}ForPrincipal(access *entity.ManagerAccess, principalID int64) (*{{.Entity.Name}}, error) {
@@ -640,6 +645,9 @@ func (e *{{.Entity.Name}}) BuildRemoteCommitLocked(lease entity.RemoteWriteLease
 	if commit.Delete {
 {{- range .Entity.Daos}}
 		if e.{{.FieldName}} != nil {
+			// 删除覆盖本事务先前的 setter / 首次初始化。认领已登记的 DAO 变化，
+			// 避免同一 DAO 再作为本地 mutation 跟在 Remote tombstone 后面写回。
+			if outcome.PersistChanges != nil { _, _ = outcome.PersistChanges.RemotePersistChangeFor(e.{{.FieldName}}) }
 			commit.Deletes = append(commit.Deletes, entity.RemoteDataDelete{
 				Database: e.{{.FieldName}}.DbName(), DatabaseScope: uint8(dataengine.ResolveDatabaseScope(e.{{.FieldName}})),
 				Collection: e.{{.FieldName}}.CollName(), ID: e.{{.FieldName}}.Id(),

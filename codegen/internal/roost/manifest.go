@@ -135,6 +135,10 @@ type Manifest struct {
 	// playerAuthenticatorFactory 表示工程的 internal/access/player/tcp 声明了 func NewAuthenticator()（登录模块的 auth.go）：
 	// 声明了 Gate 时 Game Ingress 用它（withServicePackages 从磁盘读出）。Not part of roost.yaml.
 	playerAuthenticatorFactory bool
+	// declaredMods 由 DAO 的 entity / remoteview 声明推导，不回写 roost.yaml。
+	// 业务只声明一次能力；配置、部署和 bootstrap 使用同一份实际依赖。
+	declaredMods    map[string][]string
+	declaredRuntime bool
 }
 
 type ProjectSpec struct {
@@ -315,6 +319,10 @@ func LoadManifest(root string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	if err := manifest.requirePortBlocks(); err != nil {
+		return Manifest{}, err
+	}
+	manifest, err = manifest.withDeclaredRuntime(root)
+	if err != nil {
 		return Manifest{}, err
 	}
 	if manifest.ClientExport != nil {

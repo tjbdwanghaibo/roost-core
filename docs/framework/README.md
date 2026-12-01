@@ -98,6 +98,7 @@
 | [Entity Sync](ENTITY_SYNC.md) | 实体同步契约 |
 | [DAO 的 PB 增量同步与客户端接入](DAO-SYNC-PROTOBUF.md) | DAO 的 protobuf 增量同步，以及客户端怎么接 |
 | [Remote Entity](REMOTE_ENTITY.md) | 跨进程实体 |
+| [DAO 声明的伴生、managed 与 Mirror](DAO-ENTITY-RELATIONS.md) | 在 DAO 上声明附属 Entity：身份规则、自动生成和生命周期。手写的伴生和它的锁域、合分见 [Entity 伴生](ENTITY-COMPANIONS.md) |
 | [Saga](SAGA.md) | 跨多个独立事务域的长事务 |
 | [业务 schema 变更操作手册](SCHEMA-MIGRATION.md) | 停写、备份、转换、校验、切换版本、回退。附 demo 离线迁移示例和真实 Mongo 演练 |
 | [静态 Player 跨机迁移参考流程](PLAYER-MIGRATION.md) | 按 sid 搬机的每一步、用到的现有能力和检查点，附 demo 检查工具和本机演练 |

@@ -108,6 +108,9 @@ func dispatchNest(mgr *NestMgr, msg *Msg, remoteStage bool) {
 
 	// 准备 Remote 实体（取得分布式写权限并从库加载）。
 	if remoteStage {
+		if err = prepareDeclaredCompanionTargets(msg, mgr.remoteManager); err != nil {
+			return
+		}
 		if err = declareCompanionRemote(msg); err != nil {
 			return
 		}
@@ -122,6 +125,13 @@ func dispatchNest(mgr *NestMgr, msg *Msg, remoteStage bool) {
 	prepareStart = time.Time{}
 	if remoteStage {
 		if err = prepareIOEntities(msg); err != nil {
+			return
+		}
+		if err = attachDeclaredCompanionTargets(msg); err != nil {
+			return
+		}
+		// 自动恢复关系可能改变域代际，重新记录已取得写门的精确实例和拓扑。
+		if err = declareCompanionRemote(msg); err != nil {
 			return
 		}
 		ret, err = mgr.dispatchRemoteLogic(msg)

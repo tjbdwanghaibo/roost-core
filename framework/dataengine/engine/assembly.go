@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	coredata "github.com/tjbdwanghaibo/roost-core/framework/dataengine"
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 	"github.com/tjbdwanghaibo/roost-core/framework/nestwal"
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
@@ -57,6 +58,7 @@ type AssemblyDeps struct {
 	Access        *entity.ManagerAccess
 	RemoteStore   RemoteProjectionStore
 	RemoteManager entity.IRemoteEntityManager
+	LocalViews    coredata.LocalViewPublisher
 	OnFatal       func(error)
 	// LocalExecutor 把需要 Entity 锁的框架步骤交给业务池（wiring 转发 Nest 绑定的 RunLocal）。
 	// 为 nil 时运维卸载等本地步骤按 entity.RunLocal 的约定就地执行。
@@ -107,6 +109,7 @@ func Assemble(deps AssemblyDeps, cfg AssemblyConfig) (*Assembly, error) {
 			return nil, err
 		}
 	}
+	store.SetLocalViews(deps.LocalViews)
 	return &Assembly{Store: store, deps: deps, cfg: cfg}, nil
 }
 
@@ -163,7 +166,7 @@ func (a *Assembly) Start(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	publisher := &jetStreamOutboxPublisher{client: a.deps.JetStream, prefix: a.cfg.EffectPrefix}
+	publisher := &jetStreamOutboxPublisher{client: a.deps.JetStream, prefix: a.cfg.EffectPrefix, localViews: a.deps.LocalViews}
 	outbox, err := NewOutboxWorker(outboxStore, publisher, a.cfg.Outbox)
 	if err != nil {
 		return err
@@ -243,13 +246,24 @@ func (a *Assembly) Shutdown(ctx context.Context) error {
 // jetStreamOutboxPublisher publishes staged effects to JetStream under the
 // effect prefix, with the effect ID as the broker deduplication key.
 type jetStreamOutboxPublisher struct {
-	client fnats.IJetStream
-	prefix string
+	client     fnats.IJetStream
+	prefix     string
+	localViews coredata.LocalViewPublisher
 }
 
 func (publisher *jetStreamOutboxPublisher) Publish(ctx context.Context, item OutboxItem) error {
 	if publisher == nil || publisher.client == nil || item.Effect.ID == "" || item.Effect.Topic == "" {
 		return errors.New("dataengine outbox: invalid JetStream publish")
+	}
+	if item.Effect.Topic == coredata.LocalViewTopic {
+		if publisher.localViews == nil {
+			return coredata.ErrLocalViewPublisherRequired
+		}
+		change, err := coredata.DecodeLocalViews(item.Effect.Payload)
+		if err != nil {
+			return err
+		}
+		return publisher.localViews.PublishLocalViews(ctx, change)
 	}
 	payload, err := json.Marshal(nestwal.EffectEnvelope{
 		TransactionID: item.TransactionID, EffectID: item.Effect.ID, Topic: item.Effect.Topic,

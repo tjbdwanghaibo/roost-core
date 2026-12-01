@@ -27,6 +27,9 @@ func (store *MongoStore) Project(ctx context.Context, record coredata.CommitReco
 	if err := coredata.ValidateCommitRecord(record); err != nil {
 		return err
 	}
+	if err := store.ValidateProjectionAdmission(record); err != nil {
+		return err
+	}
 	// 快路不写事务标记，Projector 对它立即 checkpoint；其余记录都在下面的事务里先查标记，重放幂等。
 	if projectsOnFastPath(record) {
 		err := store.applyMutation(ctx, record.ID.String(), record.Mutations[0], false)
@@ -107,6 +110,15 @@ func (store *MongoStore) Project(ctx context.Context, record coredata.CommitReco
 			}
 		}
 		for i := range record.Effects {
+			if record.Effects[i].Topic == coredata.LocalViewTopic {
+				change, err := coredata.DecodeLocalViews(record.Effects[i].Payload)
+				if err != nil {
+					return err
+				}
+				if err := store.localViews.StageLocalViews(txCtx, change); err != nil {
+					return fmt.Errorf("dataengine mongo: local view %d: %w", i, err)
+				}
+			}
 			if err := store.stageEffect(txCtx, record.ID.String(), record.Effects[i]); err != nil {
 				return fmt.Errorf("dataengine mongo: effect %d: %w", i, err)
 			}
