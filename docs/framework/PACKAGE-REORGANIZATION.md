@@ -47,4 +47,4 @@ Gate 的用法见 [Gate](GATEWAY.md)。
 
 ## 限制
 
-- 目录在 v1.25.0 改成现在的分类，旧的 import 路径和包名没有保留别名。从更早的版本升级时，按[历史方案](https://github.com/tjbdwanghaibo/roost-core/blob/132ed79f689df01dc8df0ea3a44e9a768ee126d9/docs/framework/PACKAGE-REORGANIZATION.md)里的旧目录对应关系改 import。那份方案只用来查旧路径，里面列的工作都已经完成。
+- 目录在 v1.25.0 改成现在的分类，旧的 import 路径和包名没有保留别名。从更早的版本升级时，要按现在的目录手工改 import 路径。

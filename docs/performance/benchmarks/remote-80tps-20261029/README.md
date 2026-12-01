@@ -42,7 +42,7 @@ v1.31.0 里有几项 Remote 相关改动，故障矩阵没有在负载下压过�
 | `DURATION` | `ROOST_REMOTE_DURATION` | 15m |
 | `TIMEOUT` | `ROOST_REMOTE_TIMEOUT` | 1h |
 
-这组参数与 2026-10-22 那次测量相同，见 [NIGHT-20261022](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/NIGHT-20261022.md) 第 8 节“Remote 80TPS × 15 分钟”。
+这组参数与 2026-10-22 那次测量相同。
 
 ## 结果
 

@@ -244,7 +244,7 @@ gift 模块声明了 Saga 定义和 Player 上的原生步骤回执，安装器�
 
 上线后要观察准入状态、分区 fail-stop、清理阻塞、步骤时延、失败终态和补偿积压。指标见 [OBSERVABILITY](../OBSERVABILITY.md) 的“Saga（framework/saga）”一节。
 
-容量要按全链路测，不要用 handler 微基准代替。协调器原型的实测数字见[原型报告](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/SAGA-JETSTREAM-LOG-PROTO-20261027.md)。正式实现的压测入口是 `scripts/perf/saga-js-scan.sh`。原生档按推荐配置开准入；`@noadmission` 是不开准入的诊断档，见 [SAGA.md](../SAGA.md) 的“准入”一节。
+容量要按全链路测，不要用 handler 微基准代替。正式实现的压测入口是 `scripts/perf/saga-js-scan.sh`。原生档按推荐配置开准入；`@noadmission` 是不开准入的诊断档，见 [SAGA.md](../SAGA.md) 的“准入”一节。
 
 ## 限制
 

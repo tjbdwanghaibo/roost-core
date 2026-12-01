@@ -97,7 +97,7 @@ heartbeat 驱动下，结果 JSON 多一个 `Beats` 对象，字段有 `PeriodMS
 - 每个进程 GOMAXPROCS 4。每次运行前等 10 秒没有外来进程；运行中采到外来进程就作废重跑。这次作废了 2 次，其中一次是 Claude 进程 CPU 超过 20%。
 - nest-game 两档背靠背，各跑 15 分钟。`nest-game.sh` 自己编译，编译时不计时。
 - 微基准与开环投递用预先编好的 `gameplay/heartbeat/internal/bench` 测试二进制。缺省组是 4 / 200µs。
-- 样本在 [benchmarks/v1310-prerelease-20261022/hb-load](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/v1310-prerelease-20261022/hb-load/)：`sync-aoi-summary.md`、`sync-aoi-runs.jsonl`、含 loadavg 的运行记录、nest-game 两份 JSON 与 env、`driver.txt` / `driver-benchstat.txt`、`openloop.jsonl`，以及 `host-load.txt`（每 15 秒的 loadavg 与 CPU 前 6 名）。
+- 原始样本（运行记录、JSON、benchstat 输出、每 15 秒的 loadavg）没有随仓库发布。
 
 ## 结果
 
@@ -175,7 +175,7 @@ heartbeat 驱动下，结果 JSON 多一个 `Beats` 对象，字段有 `PeriodMS
 
 ### 驱动微基准
 
-`BenchmarkDriverDispatch -benchtime 2000000x -count 10`，时间 21:59～22:15，开始时 loadavg 4.65，结束时 3.24。用 inline 客户端，不经过 Nest，只量驱动本身。benchstat 输出见 [driver-benchstat.txt](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/v1310-prerelease-20261022/hb-load/driver-benchstat.txt)。
+`BenchmarkDriverDispatch -benchtime 2000000x -count 10`，时间 21:59～22:15，开始时 loadavg 4.65，结束时 3.24。用 inline 客户端，不经过 Nest，只量驱动本身。
 
 | 档位 | dispatch cpu-ns/拍 / 驱动核 | batch cpu-ns/拍 / 驱动核 | batch vs dispatch |
 | --- | --- | --- | --- |
