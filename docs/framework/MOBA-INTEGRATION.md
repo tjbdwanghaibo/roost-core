@@ -1000,7 +1000,7 @@ GOWORK=off go test -race -count=1 ./framework/sync/lockstep ./framework/sync/net
 - 业务纵切的提交器是替身，不含文件 WAL 与 Mongo。要覆盖持久化，用 `ROOST_MOBA_REAL=1` 跑进程演练。
 - 业务纵切里除四条 KCP 场景外，网络由记录器代替，宿主与权威在同一进程直接调用 Sender、不经 RPC。跨进程行为看 `ROOST_MOBA_ROUTING=1` 的演练。
 - 业务纵切里的匹配不经服务 RPC、Redis 存储与认证，KCP 会话是固定的测试绑定。账号鉴权要业务自己接上并测试。
-- MOBA 演练里的 Arena 快照只有几 KB，一块传完。快照大的游戏要按自己的快照大小测分块在限速链路上的表现，可参考[限速链路演练](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/LOCKSTEP-SNAPSHOT-DRILL-20261020.md)。
+- MOBA 演练里的 Arena 快照只有几 KB，一块传完。快照大的游戏要按自己的快照大小测分块在限速链路上的表现。
 - 崩溃演练都在所有提交已回复之后才 SIGKILL，不覆盖提交在途或结果未知时的崩溃、fsync 失效和 WAL 损坏。这些情况上线前要自己演练。
 - 进程演练的下行是记录器，KCP 客户端传输只在业务纵切的替身权威场景里测过，两者没有拼成一条端到端链路。上线前用真实客户端跑一遍。
 - 进程演练都在同一台机器上，连接上下文是合成的，不含 NATS / Mongo 故障和跨机网络。

@@ -349,7 +349,7 @@ go tool pprof -top -cum $S/bin-final.test $S/prof/C.cpu
 
 做选项 C（本文测量的批量心跳作业）之前，我们先试了做法 D：消息批量入队，但仍逐个执行。D 没有达标，没有合入 main。其中只有“worker 结束一项后在同一次持锁里取下一项”留了下来，随选项 C 一起合入。
 
-D 的原型代码在分支 `perf/nest-dispatch-batch`，不在 main。原始报告、jsonl、profile、trace 和脚本保存在一个固定提交里：[样本与脚本](https://github.com/tjbdwanghaibo/roost-core/tree/603ec537068a672ba5806d058e154526dd38a3a4/docs/performance/benchmarks/nest-dispatch-batch-20261021)，[原报告](https://github.com/tjbdwanghaibo/roost-core/blob/603ec537068a672ba5806d058e154526dd38a3a4/docs/performance/NEST-DISPATCH-BATCH-20261021.md)。
+D 的原型代码在分支 `perf/nest-dispatch-batch`，不在 main。原始报告、jsonl、profile、trace 和脚本没有随仓库发布。
 
 ### 做法
 

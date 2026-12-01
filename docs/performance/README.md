@@ -67,7 +67,7 @@ game-demo Robot 的正式档位是人数和进场方式的组合，一次跑一�
 
 ## 历史报告
 
-被新基线替代的版本压测、旧的 Mongo/Redis Saga 路线、原型试验和已结束的诊断，都不在这个目录里了。它们解释了过去的设计取舍和回归，需要时从[整理前快照](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/)读。
+被新基线替代的版本压测、旧的 Mongo/Redis Saga 路线、原型试验和已结束的诊断，都不在这个目录里了。
 
 产生同口径的新基线时，更新本页，被替代的正文和样本留在 Git 历史里。只有仍在解释现行取舍或未解决问题的对照才继续留在目录中。
 

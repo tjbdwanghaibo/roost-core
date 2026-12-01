@@ -109,7 +109,7 @@ X 100% 和 X+shard 100% 各有一次运行出现长尾，就是两行方括号�
 
 原型代码不在 main。当前的夹具 [gameplay/heartbeat/internal/bench](../../../../../gameplay/heartbeat/internal/bench/) 只支持 `HB_MODE=x|z|c|none`，没有 D 模式，Y 模式也已经去掉。所以这两张表没法在 main 上原样复跑。
 
-原始数据、运行脚本和实验补丁保存在[这个固定提交的样本目录](https://github.com/tjbdwanghaibo/roost-core/tree/603ec537068a672ba5806d058e154526dd38a3a4/docs/performance/benchmarks/nest-dispatch-batch-20261021)里：
+原始数据、运行脚本和实验补丁没有随仓库发布，包括：
 
 | 文件 | 内容 |
 | --- | --- |

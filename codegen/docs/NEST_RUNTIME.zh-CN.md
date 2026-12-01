@@ -225,7 +225,7 @@ Mongo 步骤使用 `MongoStepInbox`：在一个 Mongo 事务里读回执、执�
 2. 启用 writer v2。
 3. 重新生成 DAO，完成一次性数据验证。
 
-完整的导入步骤见旧版[迁移说明（固定提交）](https://github.com/tjbdwanghaibo/roost-core/blob/9d955fb0df35f082dfc9be24c2f3a4524d437067/docs/DATA_ENGINE_MIGRATION.md)。现行的 schema 变更按 [schema 变更操作手册](../../docs/framework/SCHEMA-MIGRATION.md) 做。
+现行的 schema 变更按 [schema 变更操作手册](../../docs/framework/SCHEMA-MIGRATION.md) 做。
 
 ## 把旧项目迁到现行写法
 

@@ -225,13 +225,13 @@ Slow Started=0：这个场景没有 Remote 慢准备，慢池的吞吐没有被�
 
 和旧的失败样本相比，这次同时改了快 worker 数、CPU 并行度和对象布局。只能确认这个配置跑通了，收益不能单独归给 worker 数，也不能说之前 Gate 首错的根因已经找到。
 
-[随仓摘要](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/benchmarks/nest-heavy-fast8-slow8-auto-20261010.json)保留了全部最终指标和内存峰值，省略了每秒 Samples 数组。
+原始样本没有随仓库发布。
 
 ## 同配置复验
 
 测量时间：2026-10-12。快 8、慢 8、`GOMAXPROCS=0`（本机实际 10）的重档先后在约 6 分钟和 12 分 25 秒失败。诊断确认 Nest 自动抓全栈造成 330ms 的 STW，放大了 Gate 超时。
 
-移除自动抓栈后，同参数完整跑满 15 分钟并通过：Sync 提交→客户端 P99 为 18.66ms，消息和 HB 拒绝为零，outbound 失败为零，长尾仍在。之前失败的样本不会被这次通过覆盖，初始延迟的来源还没有唯一确定。完整报告见 [2026-10-12 复验报告](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/REVIEW-20261012.md)。
+移除自动抓栈后，同参数完整跑满 15 分钟并通过：Sync 提交→客户端 P99 为 18.66ms，消息和 HB 拒绝为零，outbound 失败为零，长尾仍在。之前失败的样本不会被这次通过覆盖，初始延迟的来源还没有唯一确定。
 
 ## 4 并行度重档 30 分钟
 
@@ -239,7 +239,7 @@ Slow Started=0：这个场景没有 Remote 慢准备，慢池的吞吐没有被�
 
 配置沿用“Block AOI 改后”的 4 并行度重档（快 worker 这时已改名为 short worker，`ROOST_NEST_GAME_SHORT_WORKERS=4`），只把时长改成 30 分钟。结果跑满 1800 秒通过，业务 P99 18.64ms，>50ms 占 0.236%，拒绝 0。
 
-期间多项改动叠加，又只有一个样本，不能据此说明 2026-10-09 重档首错的根因。详见 [2026-10-15 性能四项](https://github.com/tjbdwanghaibo/roost-core/blob/505a14edb9cffcf60d601785f824abcbc0ab02e9/docs/performance/PERF-ROUND-20261015.md)的第 4 节“AOI 4 并行度重档复测”。
+期间多项改动叠加，又只有一个样本，不能据此说明 2026-10-09 重档首错的根因。
 
 ## 限制
 

@@ -221,12 +221,10 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 `lockstep.snapshot.total` 的 reason：
 
-| reason | 含义 |
-| --- | --- |
-| `out_of_window` | 请求起点或追帧游标早于保留窗口 |
-| `over_threshold` | auto 模式下缺口超过 `AutoCatchupMaxFrames` |
-| `mode_snapshot` | snapshot 模式 |
-| `host_forced` | 宿主调用了 `StartSnapshot` / `SpectatorSnapshot` |
+- `out_of_window`：请求起点或追帧游标早于保留窗口
+- `over_threshold`：auto 模式下缺口超过 `AutoCatchupMaxFrames`
+- `mode_snapshot`：snapshot 模式
+- `host_forced`：宿主调用了 `StartSnapshot` / `SpectatorSnapshot`
 
 这个计数不分会话。如果它和 `failed{reason="detached"}` 在同一时段一起增长，说明有会话在“快照、断开、重连”里循环。独立 Gate 下的情况见 [同步指南](guide/04-sync.md)的“经嵌入 TCP 追帧：随链路放慢”一节。
 
@@ -234,19 +232,15 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 `lockstep.snapshot.failed.total` 的 reason 分两类。取快照类按每次 Provider 调用的结果计一次，不按等待的会话数：
 
-| reason | 含义 |
-| --- | --- |
-| `unavailable` | Provider 返回 `ErrSnapshotUnavailable` 或其他错误、超过 `FetchTimeout`、panic。auto 超阈值后回退追帧的那次也计，虽然客户端不受影响 |
-| `too_large` | 快照超过 `MaxBytes`。这是确定失败，客户端收到 C9 v2 失败通知后终止。非零说明业务快照超过了上限 |
-| `invalid` | 帧号越界或数据为空 |
+- `unavailable`：Provider 返回 `ErrSnapshotUnavailable` 或其他错误、超过 `FetchTimeout`、panic。auto 超阈值后回退追帧的那次也计，虽然客户端不受影响
+- `too_large`：快照超过 `MaxBytes`。这是确定失败，客户端收到 C9 v2 失败通知后终止。非零说明业务快照超过了上限
+- `invalid`：帧号越界或数据为空
 
 按会话计的一类：
 
-| reason | 含义 |
-| --- | --- |
-| `abandoned` | 分块，或快照之后的续帧页，连续发送失败达到 `CatchupMaxFailures`。不发通知 |
-| `expired` | 钉住超过 `PinFrames`，客户端收到 `recovery_expired` 后终止。持续增长说明链路慢于窗口推进 |
-| `detached` | 正在等快照、传快照或续帧的会话被 `Detach` / `DetachSession` / `DetachSpectator`，或同一席位 Attach 到新会话。`Match.Close`、普通追帧、已在发失败通知的会话不计。持续增长说明恢复中的玩家掉线，独立 Gate 下多半是快照被 Gate 断开后反复重传 |
+- `abandoned`：分块，或快照之后的续帧页，连续发送失败达到 `CatchupMaxFailures`。不发通知
+- `expired`：钉住超过 `PinFrames`，客户端收到 `recovery_expired` 后终止。持续增长说明链路慢于窗口推进
+- `detached`：正在等快照、传快照或续帧的会话被 `Detach` / `DetachSession` / `DetachSpectator`，或同一席位 Attach 到新会话。`Match.Close`、普通追帧、已在发失败通知的会话不计。持续增长说明恢复中的玩家掉线，独立 Gate 下多半是快照被 Gate 断开后反复重传
 
 宿主手动调用 `TrimHistory`、越过钉住点让快照过旧时，会计入会话的失败次数和 `Tick` 错误，但不计入 `lockstep.snapshot.failed.total`。
 
@@ -362,14 +356,12 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 `heartbeat.dropped_total` 的 `reason`：
 
-| reason | 含义 |
-| --- | --- |
-| `removed` | 实例已卸载或删档。驱动随即撤销这个实例的全部登记，每个登记至多计一次 |
-| `stale` | 实例已被同 ID 的新实例取代、已 OnDestroy，或登记已 `Close`。卸载窗口里旧实例的拍到达新实例、换场景重建后旧登记的在途拍，都计在这里 |
-| `not_loaded` | 实例还没发布 |
-| `stopped` | 停止生效之后才到达 |
-| `not_owner` | Remote 托管实体，本进程不是独占拥有方 |
-| `duplicate` | 这一代投递已经结算或正在执行：卡住重投后，同一代的另一份已经执行、被拒或被批量作业交回。下一拍投出之后才到的旧重投和旧交回也计在这里。只计数，不执行回调，也不动下一拍的在途状态 |
+- `removed`：实例已卸载或删档。驱动随即撤销这个实例的全部登记，每个登记至多计一次
+- `stale`：实例已被同 ID 的新实例取代、已 OnDestroy，或登记已 `Close`。卸载窗口里旧实例的拍到达新实例、换场景重建后旧登记的在途拍，都计在这里
+- `not_loaded`：实例还没发布
+- `stopped`：停止生效之后才到达
+- `not_owner`：Remote 托管实体，本进程不是独占拥有方
+- `duplicate`：这一代投递已经结算或正在执行：卡住重投后，同一代的另一份已经执行、被拒或被批量作业交回。下一拍投出之后才到的旧重投和旧交回也计在这里。只计数，不执行回调，也不动下一拍的在途状态
 
 移动和动作（`gameplay/movement`、`actionflow.BeatRunner`）没有自己的指标，都计在上面这组里：
 
@@ -448,21 +440,17 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 reliable 消费者的 `result`：
 
-| result | 含义 |
-| --- | --- |
-| `ok` | 回执已提交 |
-| `duplicate` | 读到已有回执，跳过 |
-| `retry` | handler 失败，nak 后重投。持续增长说明下游不可用。耗尽 MaxDeliver 后由 `nats.jetstream.terminal.total{reason="max_deliver"}` 计 |
-| `poison` | 毒消息，直接 Term。包括 handler 返回 `PoisonEffect`、信封解不开、同一个 EffectID 内容不同。**非零要人核对**：那个 effect 已被丢弃，ERROR 日志里点名了 durable 和流序号 |
+- `ok`：回执已提交
+- `duplicate`：读到已有回执，跳过
+- `retry`：handler 失败，nak 后重投。持续增长说明下游不可用。耗尽 MaxDeliver 后由 `nats.jetstream.terminal.total{reason="max_deliver"}` 计
+- `poison`：毒消息，直接 Term。包括 handler 返回 `PoisonEffect`、信封解不开、同一个 EffectID 内容不同。**非零要人核对**：那个 effect 已被丢弃，ERROR 日志里点名了 durable 和流序号
 
 best_effort 消费者（`EffectConsumer.Delivery` 为 best_effort）没有 inbox，也不重投。它的 `result`：
 
-| result | 含义 |
-| --- | --- |
-| `ok` | handler 处理成功 |
-| `failed` | handler 出错或 panic。只记日志，这条通知就此丢失 |
-| `poison` | 信封解不开 |
-| `stopped` | 订阅已停之后才到达 |
+- `ok`：handler 处理成功
+- `failed`：handler 出错或 panic。只记日志，这条通知就此丢失
+- `poison`：信封解不开
+- `stopped`：订阅已停之后才到达
 
 #### 启动排空重试的来源
 
@@ -893,11 +881,9 @@ Gate 和 Game 的 `Stats()` 给出当前绑定数、驻留请求数和驻留字�
 
 5xx 的排查线索在日志里，用 `request_id` 串起来：
 
-| 日志 | 级别 | 内容 |
-| --- | --- | --- |
-| `web: request failed` | Warn | 每个 5xx 一条，带 `route`、`method`、`status`、`request_id`、`duration` |
-| `webroute: route failed with a server error` | Error | 映射成 5xx 的业务错误原文，带同一个 `request_id` |
-| `http server panic` | Error | handler panic，带 `route` 和 `path` |
+- `web: request failed`（Warn）：每个 5xx 一条，带 `route`、`method`、`status`、`request_id`、`duration`
+- `webroute: route failed with a server error`（Error）：映射成 5xx 的业务错误原文，带同一个 `request_id`
+- `http server panic`（Error）：handler panic，带 `route` 和 `path`
 
 路由的写法见 [CODEGEN_REFERENCE](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) 的“webroute”一节。
 
@@ -953,28 +939,26 @@ Wiring 的 `ops` Mod 提供两个探针端点。checker 经 `health.Registry` �
 
 部署侧的探针只看 HTTP 状态码。所以 Degraded 不会让 k8s 摘掉 endpoint，也不会让 compose 或 shell 部署判为未就绪。要对降级告警，抓 `/readyz` 响应体的 `degraded`，或者看各来源自己的指标（`entitysync_*`、`remote_entity.*`、`dataengine_*`）。
 
-## 告警基线
+## 告警基线建议
 
-下表是建议的告警起点。“处理”一列分三档：立即告警、告警、关注。
+下面是建议的告警起点，每条注明处理档位：立即告警、告警或关注。
 
-| 信号 | 处理 | 含义与排查 |
-| --- | --- | --- |
-| `nest.pipelined.async_total{result="indeterminate"} > 0` | 立即告警 | fence 事故。 |
-| `lockstep.desync.total` 非零 | 立即告警 | 确定性被破坏：作弊或模拟 bug，两种都必须查。 |
-| `saga.partition.fail_stop_total` 非零 | 立即告警 | 协调器进程 fail-stop。`reason` 为 `fenced`：出现第二个写者，可能是崩溃重启的短暂重叠或部署错误；`publish_unknown`：一条流的发布结果未知超过预算；`rejected`：流满等明确拒绝。按 ERROR 日志点名的分区与流核对。同 sid 的进程重启后，从快照加日志重放恢复。 |
-| `nestwal.reject.total` 增长 | 告警 | 容量预算不足。 |
-| `nestwal.pending.tickets` 持续爬升 | 告警 | durable 落后于提交，检查磁盘。 |
-| `remote_entity.release_failure_total` 或 `remote_entity.quarantine_error_total` 非零 | 告警 | 所有权收尾异常。 |
-| `obs_series_dropped_total` 非零 | 告警 | 某个指标的 label 基数打满，新组合的观测在静默丢失。排查 label 来源，或调整配置 `metrics.max_series_per_metric`。 |
-| `saga.log.purge_blocked_seconds` 超过 `saga.purge_stall_alarm`，或 `saga.partition.snapshot_failures_total` 持续增长 | 告警 | 日志清理停了：下线步骤的 durable 没删，或快照桶不可写。流会一直涨到 `saga.stream_max_bytes`，然后 fail-stop。 |
-| `saga.step.mongo_txn_lifetime_exceeds_budget` 非零 | 告警 | 部署不合要求：Mongo 的 `transactionLifetimeLimitSeconds` 应为 20s。 |
-| `entitysync_self_view_stranded_players > 0` 持续数分钟 | 告警 | 有玩家连着却收不到自己的状态：传输没有关闭拒收的连接，或会话打开被持续拒绝。查日志 `self view:` / `entitysync`。 |
-| `player_sync_session_lost_disconnect_total{reason}` 持续增长 | 告警 | 同步会话因编码失败被丢，玩家被断开、重连后又被断开，反复循环。按 Warn 里的 `player_id` / `reason` 查视野上限（`MaxVisible`）和实体大小。 |
-| `player_sync_push_refused_total{outcome="retried"}` 持续增长 | 告警 | Game 进程的出站驻留预算长期耗尽。Sync 反复收到 `ErrRetryLater` 并重试（按 subject 作废，从被拒的会话轮转），延迟上升。查发送能力与 `outbound.resident_bytes`；嵌入 TCP 是 `player_access.tcp.outbound.resident_bytes`，同时看 `player_tcp_outbound_budget_exhausted_total`。 |
-| `nest.handler.lock_hold.slow.total` 出现新的 handler label | 关注 | 这个 handler 是下一个 pipelined 灰度对象，见 [NEST_PIPELINED_COMMIT](NEST_PIPELINED_COMMIT.md) 的“灰度与观测”一节。 |
-| `/readyz` 响应体 `degraded: true` 持续数分钟 | 关注 | 不会摘流量（见上一节）。按 `degraded_dependencies[].name` 查对应来源。 |
-| `heartbeat.skipped_total` 或 `heartbeat.stalled_total` 持续增长 | 关注 | 实体心跳跟不上：快池 worker 饱和、回调慢，或 Remote 写准入反复被拒。按 Warn `heartbeat: beats skipped` 里的样本实体和原因排查。 |
-| `entitysync_over_limit_waiting > 0` 持续数分钟 | 关注 | 有会话的某类对象一直放不下。这是超额降级：玩家少看了一些对象，但没有断开。用了 Interest 时，正常情况下秒级收敛。持续不为 0，说明政策的上限和会话上限不匹配（`MaxVisible` 之和 + 关系视野 + 自身 > `MaxObjects`），或 Group / Direct 订阅的对象超过上限。按限频 Warn 里的 `manager` / `namespace`，调大 `MaxObjects` 或调小 `MaxVisible`。 |
+1. `nest.pipelined.async_total{result="indeterminate"} > 0`：立即告警。fence 事故。
+2. `lockstep.desync.total` 非零：立即告警。确定性被破坏：作弊或模拟 bug，两种都必须查。
+3. `saga.partition.fail_stop_total` 非零：立即告警。协调器进程 fail-stop。`reason` 为 `fenced`：出现第二个写者，可能是崩溃重启的短暂重叠或部署错误；`publish_unknown`：一条流的发布结果未知超过预算；`rejected`：流满等明确拒绝。按 ERROR 日志点名的分区与流核对。同 sid 的进程重启后，从快照加日志重放恢复。
+4. `nestwal.reject.total` 增长：告警。容量预算不足。
+5. `nestwal.pending.tickets` 持续爬升：告警。durable 落后于提交，检查磁盘。
+6. `remote_entity.release_failure_total` 或 `remote_entity.quarantine_error_total` 非零：告警。所有权收尾异常。
+7. `obs_series_dropped_total` 非零：告警。某个指标的 label 基数打满，新组合的观测在静默丢失。排查 label 来源，或调整配置 `metrics.max_series_per_metric`。
+8. `saga.log.purge_blocked_seconds` 超过 `saga.purge_stall_alarm`，或 `saga.partition.snapshot_failures_total` 持续增长：告警。日志清理停了：下线步骤的 durable 没删，或快照桶不可写。流会一直涨到 `saga.stream_max_bytes`，然后 fail-stop。
+9. `saga.step.mongo_txn_lifetime_exceeds_budget` 非零：告警。部署不合要求：Mongo 的 `transactionLifetimeLimitSeconds` 应为 20s。
+10. `entitysync_self_view_stranded_players > 0` 持续数分钟：告警。有玩家连着却收不到自己的状态：传输没有关闭拒收的连接，或会话打开被持续拒绝。查日志 `self view:` / `entitysync`。
+11. `player_sync_session_lost_disconnect_total{reason}` 持续增长：告警。同步会话因编码失败被丢，玩家被断开、重连后又被断开，反复循环。按 Warn 里的 `player_id` / `reason` 查视野上限（`MaxVisible`）和实体大小。
+12. `player_sync_push_refused_total{outcome="retried"}` 持续增长：告警。Game 进程的出站驻留预算长期耗尽。Sync 反复收到 `ErrRetryLater` 并重试（按 subject 作废，从被拒的会话轮转），延迟上升。查发送能力与 `outbound.resident_bytes`；嵌入 TCP 是 `player_access.tcp.outbound.resident_bytes`，同时看 `player_tcp_outbound_budget_exhausted_total`。
+13. `nest.handler.lock_hold.slow.total` 出现新的 handler label：关注。这个 handler 是下一个 pipelined 灰度对象，见 [NEST_PIPELINED_COMMIT](NEST_PIPELINED_COMMIT.md) 的“灰度与观测”一节。
+14. `/readyz` 响应体 `degraded: true` 持续数分钟：关注。不会摘流量（见上一节）。按 `degraded_dependencies[].name` 查对应来源。
+15. `heartbeat.skipped_total` 或 `heartbeat.stalled_total` 持续增长：关注。实体心跳跟不上：快池 worker 饱和、回调慢，或 Remote 写准入反复被拒。按 Warn `heartbeat: beats skipped` 里的样本实体和原因排查。
+16. `entitysync_over_limit_waiting > 0` 持续数分钟：关注。有会话的某类对象一直放不下。这是超额降级：玩家少看了一些对象，但没有断开。用了 Interest 时，正常情况下秒级收敛。持续不为 0，说明政策的上限和会话上限不匹配（`MaxVisible` 之和 + 关系视野 + 自身 > `MaxObjects`），或 Group / Direct 订阅的对象超过上限。按限频 Warn 里的 `manager` / `namespace`，调大 `MaxObjects` 或调小 `MaxVisible`。
 
 ## Grafana 总览面板
 
