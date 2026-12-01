@@ -1,0 +1,3 @@
+same-slot old_rev=1 current_rev=2 old_request_err=worldtbs: agenda revision conflict settled_units=[2] pass=true
+late-replace old_rev=1 current_rev=1 old_request_err=<nil> settled_units=[3] pass=false
+late-withdraw old_rev=1 current_rev=1 old_request_err=<nil> settled_units=[] pass=false

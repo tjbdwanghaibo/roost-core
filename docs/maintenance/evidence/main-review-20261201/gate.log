@@ -1,0 +1,21 @@
+=== RUN   TestPartitionGateViewLifecycle
+=== RUN   TestPartitionGateViewLifecycle/close
+=== RUN   TestPartitionGateViewLifecycle/reconcile
+=== RUN   TestPartitionGateViewLifecycle/close_after_rejoin
+--- PASS: TestPartitionGateViewLifecycle (0.02s)
+    --- PASS: TestPartitionGateViewLifecycle/close (0.01s)
+    --- PASS: TestPartitionGateViewLifecycle/reconcile (0.01s)
+    --- PASS: TestPartitionGateViewLifecycle/close_after_rejoin (0.00s)
+=== RUN   TestReviewPartitionCloseWithSecondLogin
+=== RUN   TestReviewPartitionCloseWithSecondLogin/embedded
+    review_close_test.go:75: live_other=1 owner_active=false members=0 manager_ready=entitysync: session is not open player_keyed_frames=0
+=== RUN   TestReviewPartitionCloseWithSecondLogin/gate-last
+    review_close_test.go:75: live_other=0 owner_active=false members=0 manager_ready=entitysync: session is not open player_keyed_frames=0
+=== RUN   TestReviewPartitionCloseWithSecondLogin/gate
+    review_close_test.go:75: live_other=1 owner_active=false members=0 manager_ready=entitysync: session is not open player_keyed_frames=0
+--- PASS: TestReviewPartitionCloseWithSecondLogin (6.69s)
+    --- PASS: TestReviewPartitionCloseWithSecondLogin/embedded (2.21s)
+    --- PASS: TestReviewPartitionCloseWithSecondLogin/gate-last (2.24s)
+    --- PASS: TestReviewPartitionCloseWithSecondLogin/gate (2.24s)
+PASS
+ok  	example.com/reviewdemo/internal/service/game	6.725s

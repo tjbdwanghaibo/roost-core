@@ -1,0 +1,15 @@
+=== RUN   TestOverLimitRenotifiesWhileStillWaiting
+2026/12/01 11:09:00 WARN entitysync: a session is over its object limit; the extra objects are not synced to it until there is room (the session stays open). Keep the policy limits (AOIConfig.MaxVisible etc.) within the session limit manager="entity sync manager 0x22b2574b8a08" session=1 namespace=* limit=1 held=0 deferred=1 evicted=0 pinned_blocked=0 suppressed_since_last_warn=0
+    over_limit_test.go:744: renotified inside the interval: [{Session:1 Subject:2 Namespace: Evicted:false}]
+--- FAIL: TestOverLimitRenotifiesWhileStillWaiting (0.04s)
+=== RUN   TestOverLimitRenotifiesWhileStillWaiting
+2026/12/01 11:09:00 WARN entitysync: a session is over its object limit; the extra objects are not synced to it until there is room (the session stays open). Keep the policy limits (AOIConfig.MaxVisible etc.) within the session limit manager="entity sync manager 0x22b2574b9108" session=1 namespace=* limit=1 held=0 deferred=1 evicted=0 pinned_blocked=0 suppressed_since_last_warn=0
+    over_limit_test.go:744: renotified inside the interval: [{Session:1 Subject:2 Namespace: Evicted:false}]
+--- FAIL: TestOverLimitRenotifiesWhileStillWaiting (0.04s)
+=== RUN   TestOverLimitRenotifiesWhileStillWaiting
+2026/12/01 11:09:00 WARN entitysync: a session is over its object limit; the extra objects are not synced to it until there is room (the session stays open). Keep the policy limits (AOIConfig.MaxVisible etc.) within the session limit manager="entity sync manager 0x22b2574b9808" session=1 namespace=* limit=1 held=0 deferred=1 evicted=0 pinned_blocked=0 suppressed_since_last_warn=0
+    over_limit_test.go:744: renotified inside the interval: [{Session:1 Subject:2 Namespace: Evicted:false}]
+--- FAIL: TestOverLimitRenotifiesWhileStillWaiting (0.04s)
+FAIL
+FAIL	github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync	0.128s
+FAIL

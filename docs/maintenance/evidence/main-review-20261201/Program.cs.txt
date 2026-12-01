@@ -1,0 +1,24 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using Roost.PhysicsViewer;
+class Review {
+    static int Main(string[] args) {
+        var ok = true;
+        foreach (var path in args) {
+            using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+            var rigs = json.RootElement.GetProperty("Rigs").Deserialize<RigDefinition[]>(new JsonSerializerOptions { IncludeFields = true });
+            var ids = new HashSet<ulong>();
+            foreach (var r in rigs) foreach (var b in r.Bones) ids.Add(b.BodyID);
+            try {
+                RigDefinitions.Validate(rigs, ids);
+                Console.WriteLine($"{Path.GetFileName(path)} viewer: accepted");
+            } catch (InvalidDataException ex) {
+                Console.WriteLine($"{Path.GetFileName(path)} viewer: rejected ({ex.Message})");
+                ok = false;
+            }
+        }
+        return ok ? 0 : 1;
+    }
+}

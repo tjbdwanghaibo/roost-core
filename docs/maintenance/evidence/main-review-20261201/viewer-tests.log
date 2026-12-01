@@ -1,0 +1,11 @@
+PASS packed body: Go/C# golden, delta, truncation, missing baseline and immutable history
+PASS playback: sparse samples, stalled stream, Go/C# trajectory phase and calibration
+PASS room frame: RP4 Go/C# golden, teleport flag, RP3 refused, truncation leaves the replica intact
+PASS playback discontinuity: teleport placed at once, buffer dropped, stale sample ignored
+PASS prediction discontinuity: no extrapolation of the old input, older history dropped, later inputs replayed
+PASS level view: Go/C# golden, revision order, 34 malformed inputs, truncation and byte limit
+PASS level markers: Go/C# golden, level without markers, 24 malformed documents and truncation
+PASS RP4 Go/C# shared golden: Full, Broken with pose, Removed, Updated, Reset epoch
+PASS RP4 joints: created/updated/broken/removed, missing endpoint, atomic rollback, truncation, reconnect reset
+PASS rig binding: offsets, parent-before-child, whole-group visibility, unchanged member, malformed metadata
+PASS prediction: rebase, sampled ACK, single jump, expiry, bounded history and recovery

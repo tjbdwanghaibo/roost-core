@@ -1,0 +1,5 @@
+identity Go Level.Content: <nil>
+boundary Go Level.Content: <nil>
+outside Go Level.Content: physics: invalid, repeated or non-dynamic rig bone
+identity.json viewer: accepted
+boundary.json viewer: rejected (Rig rotation offset)

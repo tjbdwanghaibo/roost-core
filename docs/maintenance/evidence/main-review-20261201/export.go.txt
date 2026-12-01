@@ -1,0 +1,38 @@
+package main
+
+import (
+	"fmt"
+	p "github.com/tjbdwanghaibo/roost-core/gameplay/physics"
+	"github.com/tjbdwanghaibo/roost-core/infra/physics/physx"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	for _, tc := range []struct {
+		name string
+		q    physx.Quat
+	}{
+		{"identity", physx.Quat{0, 0, 0, 1}},
+		{"boundary", physx.Quat{0.1, 0, 0, 0.995037675}},
+		{"outside", physx.Quat{0, 0, 0, 1.1}},
+	} {
+		l := p.ObstacleLevel()
+		id := l.Players[0]
+		l.Rigs = []p.Rig{{Root: id, Bones: []p.BoneBinding{{BodyID: id, Bone: "Hips", RotationOffset: tc.q}}}}
+		data, _, err := l.Content()
+		fmt.Printf("%s Go Level.Content: %v\n", tc.name, err)
+		if tc.name == "outside" {
+			if err == nil {
+				panic("accepted invalid rotation")
+			}
+			continue
+		}
+		if err != nil {
+			panic(err)
+		}
+		if err = os.WriteFile(filepath.Join(os.Args[1], tc.name+".json"), data, 0600); err != nil {
+			panic(err)
+		}
+	}
+}

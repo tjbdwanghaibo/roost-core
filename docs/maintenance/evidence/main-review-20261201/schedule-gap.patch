@@ -1,0 +1,4 @@
+--- a/framework/sync/entitysync/over_limit_test.go
++++ b/framework/sync/entitysync/over_limit_test.go
+@@ -736,0 +737 @@
++	time.Sleep(2 * overLimitRenotifyInterval) // model a scheduling pause

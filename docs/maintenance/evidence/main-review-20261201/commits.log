@@ -1,0 +1,60 @@
+8f454f7c4 fix(aoi): 目标跨区时沿用观察者此前的离开半径判定
+3ea3e9676 fix(game-demo): 独立 Gate 按已进图的绑定释放分区视野
+cdd671eb3 docs(review): 记录跨区可见性与 Gate 视野修复边界
+69651f36b docs(release)：v1.60.0 升级说明
+62a0357f7 chore(codegen)：生成物最低 core 提到 v1.59.0
+c82d66554 release: v1.60.0
+f443da56d chore(codegen)：生成物最低 core 提到 v1.60.0
+50896601a docs(maintenance)：实网确认被接替的旧连接仍收帧；登记 M 项本轮未跑
+f76d33908 docs(perf)：跑完剩余 12 项本机 M 测量（11 项已测、M-16 未完成），结果写回 KNOWN-LIMITS
+fa564b918 test(perf)：nest-game 负载夹具读写期限分开、终值核对按会话上限，M-16 重跑
+1b12ce0c6 docs(perf)：追查 M-16 1000 人 c4 不收敛——超额暂缓订阅的 flush 扫描成本，更正“出站卡住”的误判
+2389bbb39 docs: plan for over-limit deferred subscription flush cost (M-16 c4)
+268cafd4d docs: defer over-limit flush plan, add retest recipe and baseline profile
+0ced5d3ef docs: record deferred M-series gaps (M-7 120s, M-12 ramp, M-13 2000x, M-16)
+58f47cbe3 fix(sync): M-16 over-limit convergence, AOI candidate selection and warmed load fixture
+02315ca9d feat(entity): add transactional companions and peer groups with framework-owned locking
+bbc68ebc3 feat(codegen): check DAO sync schemas for release compatibility
+caf805f3b feat(scene): add optional public region detail and count views
+989fdcbaa feat(modules): distinguish task state from accrued progress and restore activity anchors
+ab2dde618 feat(modules): add unlock, reward, item use and shared quota modules
+ff6bea760 feat(ai): add configurable decision strategy and optional entity AI module
+1a1dcb46d chore(modules): index new modules and include them in generated project checks
+9be9ba707 perf(m16): archive rejected prepare-retry experiment and subscriber evidence checks
+0763f7ec7 fix(nest)：memory 快路径准入后组关系发布失败也确认同步门
+686ec1309 fix(entity)：只从内存卸载持久主实体不再清掉已脱开伴生的声明
+3950c60e6 fix(codegen)：生成期拒绝 ownership=shared 参与 companionOf 配对
+29e6da119 fix(modules)：生成工程验收的联动检查补上 unlock:profile
+c4e524a98 fix(modules)：区域层投影失败关闭后 Nearby 退回普通 AOI，不再整图变空
+1b4e47a45 fix(modules)：scenespace 移动发布晚于 Forget 时不再把已离开对象重新计进区域层
+eb8b90ebd fix(modules)：decisionai 回执投递期间拒绝 Apply，不再谎报 Active
+531e309a1 fix(modules)：生成工程验收的联动检查覆盖全部已声明联动
+d1a1066f1 fix(codegen)：map 值列表包装消息按元素类型命名，不随生成顺序改名
+9f58e89c7 docs(changelog)：登记伴生 / 对等组、DAO 同步兼容检查、区域视图与新模块
+ca5612a50 docs(release)：v1.61.0 升级说明
+949e94dc4 fix(modules)：unlock / quota 用例按 Key 取 Player 写入，不假设提交只有一条
+90e782d84 fix(genres)：mmorpg / card-rpg 切片的 task.csv 行补齐新增的三列
+71e326468 release: v1.61.0
+b2a5e3fb7 chore：去掉文档与注释里对外部项目的点名，撤回 v1.61.0
+8f0b6906c release: v1.61.1
+8c8d4d18e chore(codegen)：生成物最低 core 提到 v1.61.1
+e315d7c5e feat(worldtbs)：大世界回合战斗内核、回放命令与可选业务模块
+264a1ff68 docs：维护记录与发布过程文档不再随仓库发布
+de06ec013 docs：四篇改写样稿（根 README、wallet 模块、配置手册、WorldTBS 性能）
+12beef8b6 docs：入口页、包说明与模块 README 改写成面向读者的写法
+50dd9bb56 docs：框架手册改写成面向读者的写法
+dcdc9b022 docs：cellworld 按正式模块描述；删去 Block AOI 未复测的限制
+327e2eac3 docs：客户端、生成器、示例工程与技能文档改写；AI 技能说明只做清理
+2816f7b11 docs：性能文档改写成先给结论的写法，测量数据原样保留
+a44761aff docs：去掉对旧文件的固定提交链接与内部文档引用；观测文档恢复门禁要求的格式
+7f8384c93 feat(entity): 自动接通 DAO 伴生与 Mirror 链路
+b4f229de4 docs：合入 DAO 声明伴生 feature 并按新写法补齐文档
+694bf6fd6 docs：能力清单、命令参考、roost help 与 genre skill 补上 DAO 声明伴生
+c181e2189 feat(physics): 支持多刚体角色与关节增量同步
+32e3e95f9 docs：多刚体角色文档改成新写法，带宽数据移到性能报告
+779f30420 docs：roost-genre 入口版本升到 2026-12-01.1，升级步骤补不兼容变化的处理
+f5f712302 docs：CHANGELOG 补记文档改写与 roost help 新主题
+372a44233 chore：go.sum 去掉文档提交误带的 157 行
+8344c2d92 fix(codegen)：dao-entities 生成器在工程没有 game 目录时不再失败
+63e7c2120 release: v1.62.0
+cdc3420aa chore(codegen)：生成物最低 core 提到 v1.62.0

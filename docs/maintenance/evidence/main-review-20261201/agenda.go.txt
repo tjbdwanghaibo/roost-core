@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+)
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func plan(unit w.UnitID) w.Plan {
+	return w.Plan{ID: "skirmish", Round: 1, Members: []w.Member{{ID: unit, Zone: 1, Epoch: 1}}}
+}
+func check(action string) bool {
+	a, err := w.NewAgenda(2)
+	must(err)
+	must(a.Schedule(10, plan(1)))
+	_, old, _, _ := a.Inspect("skirmish")
+	if action == "same-slot" {
+		_, err = a.Replace(old, plan(2))
+		must(err)
+	} else {
+		must(a.Withdraw("skirmish", old))
+		must(a.Schedule(20, plan(2)))
+	}
+	_, current, _, _ := a.Inspect("skirmish")
+	if action == "late-withdraw" {
+		err = a.Withdraw("skirmish", old)
+	} else {
+		_, err = a.Replace(old, plan(3))
+	}
+	units := []w.Unit{}
+	for _, id := range []w.UnitID{1, 2, 3} {
+		units = append(units, w.Unit{ID: id, Zone: 1, Epoch: 1, Faction: 1, HP: 10})
+	}
+	store, e := w.NewMemoryStore(units)
+	must(e)
+	engine, e := w.NewEngine(w.Config{ZoneWorkers: 1, ComputeWorkers: 1, MaxActive: 1, MaxAttempts: 1}, store)
+	must(e)
+	defer engine.Close()
+	batch, e := a.Dispatch(context.Background(), engine, 20, 1)
+	must(e)
+	var result []w.UnitID
+	for _, receipt := range batch {
+		must(receipt.Err)
+		rows, e := receipt.Run.Wait(context.Background())
+		must(e)
+		for _, row := range rows {
+			result = append(result, row.Unit.ID)
+		}
+	}
+	ok := err != nil && len(result) == 1 && result[0] == 2
+	fmt.Printf("%s old_rev=%d current_rev=%d old_request_err=%v settled_units=%v pass=%v\n", action, old, current, err, result, ok)
+	return ok
+}
+func main() {
+	ok := true
+	for _, name := range []string{"same-slot", "late-replace", "late-withdraw"} {
+		if !check(name) {
+			ok = false
+		}
+	}
+	if !ok {
+		os.Exit(1)
+	}
+}
