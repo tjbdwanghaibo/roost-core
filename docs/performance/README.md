@@ -28,6 +28,7 @@ DEMO_ROBOT_OUT=/private/tmp/demo-robot-smoke-new bash scripts/perf/demo-robot.sh
 | Saga 的 JetStream 实现 | [本机验收](SAGA-JETSTREAM-AUTHORITY-20261029.md)、[云 Mongo 复核](SAGA-CLOUD-C128-REPRO-20261029.md) | 本机原生正向 c128 约 1047–1053 笔/s。云 Mongo 下吞吐要和投影追平一起看，只报接纳 TPS 不够。 |
 | Remote Entity | [80 TPS × 15 分钟](benchmarks/remote-80tps-20261029/README.md)、[故障矩阵](benchmarks/remote-matrix-20261029/README.md) | 故障矩阵验证正确性，不算吞吐。 |
 | 物理房间与 Chunk | [长稳](benchmarks/physicsroom-soak-20261029/README.md)、[分配](benchmarks/physicsroom-alloc-20261029/README.md)、[3D 同步对照](benchmarks/chunk-physx-3d-20261025/README.md) | 没有在 Linux 上实跑过。 |
+| 多刚体角色的复制带宽 | [Rig 字段增量对照](PHYSICS-RIG.md) | 20 个 8 刚体角色、20 个观察者，持续平移时字段增量比变化刚体发完整状态省 53.0%。纯协议载荷，不含网络封装和 CPU。 |
 
 Generated TCP 持久写入有一套可重复的夹具，见[运行说明](../../scripts/testdata/generated-tcp/README.md)。它用 CLI 生成工程，经 Robot、嵌入 TCP 写入真实 WAL 和 Mongo。支持三种持久策略、self_sync、同实体与开环。它的 10 秒功能冒烟数字只用来确认链路能跑通，不作容量基线。
 

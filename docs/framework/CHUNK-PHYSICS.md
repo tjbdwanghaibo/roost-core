@@ -373,7 +373,7 @@ python3 scripts/physics/measure-server.py --server artifacts/physics-comparison-
 
 20 人 CrowdScene（71 个动态刚体、立体地形、XYZ AOI、20Hz 同步）只由物理房间服务承载，Unity 经 Gate 连接。本机入口是 `wiring/physicsroom/cmd/physicsroom-local`，它的 `physicsroom`、`game`、`gate` 三个子命令都用正式 Mod 装配。启动方式见[物理房间 service](PHYSICS-ROOM-SERVICE.md)里的“本机三进程”一节。
 
-房间服务通过 `Level.Rigs` / `Spec.Rigs` 支持多刚体角色：骨骼映射固定发布，AOI/LOD 按组处理，关节关系随已提交帧按变化复制；复用同一个 Chunk 流与 ACK，不逐帧重发骨骼路径。细节见[多刚体角色](PHYSICS-ROOM-SERVICE.md#多刚体角色骨骼与连接事实)。
+房间服务通过 `Level.Rigs` / `Spec.Rigs` 支持多刚体角色：骨骼映射固定发布，AOI/LOD 按组处理，关节关系随已提交帧按变化复制；复用同一个 Chunk 流与 ACK，不逐帧重发骨骼路径。细节见[多刚体角色](PHYSICS-ROOM-SERVICE.md#多刚体角色)。
 
 房间服务在这三个包上加了 UGC 能力：运动学平台和转轮、弹簧抓取、铰链马达、关卡版本与 SHA-256 加载，以及 Unity 的有界预测与纠偏。内容握手和输入里的 `grab_target` 由 `wiring/physicsroom.PlayerIngress` 处理，用 `physicsroom-local game --level <关卡.json>` 加载自定义关卡。
 
