@@ -600,6 +600,13 @@ func (projector *Projector) Shutdown(ctx context.Context) error {
 
 // reserve 在同一锁内检查与预留额度，不能让并发 Commit 越过上限。
 func (projector *Projector) reserve(record coredata.CommitRecord, held bool) error {
+	if validator, ok := projector.store.(interface {
+		ValidateProjectionAdmission(coredata.CommitRecord) error
+	}); ok {
+		if err := validator.ValidateProjectionAdmission(record); err != nil {
+			return err
+		}
+	}
 	id := record.ID
 	projector.heldMu.Lock()
 	defer projector.heldMu.Unlock()

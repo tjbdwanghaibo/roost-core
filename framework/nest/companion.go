@@ -1,6 +1,7 @@
 package nest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,6 +13,83 @@ import (
 // ErrCompanionChangeUnsupported 表示本次事务不能在持原锁时取得明确的本地提交结论。
 var ErrCompanionChangeUnsupported = errors.New("nest: companion transition requires a definite in-lock commit without Remote data writes")
 
+type declaredCompanionAccess interface {
+	PrepareDeclaredCompanions(context.Context, int64) ([]int64, error)
+	AttachDeclaredCompanions(entitypermit.Token, int64, entity.DeclaredCompanionGrant) error
+}
+
+// 固定伴生的准备属于框架 I/O 阶段：业务只声明主体，远端写批次仍覆盖每个独立实体。
+func prepareDeclaredCompanionTargets(msg *Msg, remote entity.IRemoteEntityManager) error {
+	seen := make(map[int64]bool)
+	for _, id := range dispatchIDs(msg) {
+		principal := entity.DeclaredPrincipalID(id)
+		children := entity.DeclaredCompanionIDs(principal)
+		if len(children) == 0 || seen[principal] {
+			continue
+		}
+		seen[principal] = true
+		access, ok := msg.getter.(declaredCompanionAccess)
+		if !ok {
+			return fmt.Errorf("nest: declared companions require a ManagerAccess getter")
+		}
+		for _, candidate := range append([]int64{principal}, children...) {
+			if shouldPrepareRemoteID(entity.ResolveEntityID(candidate)) && remote == nil {
+				return entity.ErrNoRemoteRuntime
+			}
+		}
+		ids, err := access.PrepareDeclaredCompanions(nestBaseContext(), principal)
+		if err != nil {
+			return targetLoadError(err)
+		}
+		msg.companionRemoteIDs = append(msg.companionRemoteIDs, ids...)
+		msg.HasRemote = msg.HasRemote || len(ids) != 0
+	}
+	return nil
+}
+
+func attachDeclaredCompanionTargets(msg *Msg) error {
+	base := msg.getter
+	if msg.prepared != nil {
+		base = msg.prepared.base
+	}
+	access, ok := base.(declaredCompanionAccess)
+	if !ok {
+		return nil
+	}
+	var pending []int64
+	seen := make(map[int64]bool)
+	for _, id := range dispatchIDs(msg) {
+		principal := entity.DeclaredPrincipalID(id)
+		if len(entity.DeclaredCompanionIDs(principal)) == 0 || seen[principal] {
+			continue
+		}
+		seen[principal] = true
+		value, err := msg.getter.Get(entity.WithLoadedEntitiesOnly(nestBaseContext()), id, entity.EntityCategoryNone)
+		if err != nil {
+			return err
+		}
+		if !entity.DeclaredCompanionsReady(value) {
+			pending = append(pending, principal)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	grant, _ := msg.RemoteWriteBatch.(entity.DeclaredCompanionGrant)
+	var attachErr error
+	err := msg.localExecutor(func() {
+		for _, principal := range pending {
+			if attachErr = access.AttachDeclaredCompanions(entitypermit.System(), principal, grant); attachErr != nil {
+				return
+			}
+		}
+	})
+	if errors.Is(attachErr, entity.ErrCompanionBusy) {
+		attachErr = errors.Join(ErrEntityLockGroupChanged, attachErr)
+	}
+	return errors.Join(attachErr, err)
+}
+
 func hasCompanionTarget(es []entity.IThreadSafeEntity) bool {
 	for _, e := range es {
 		if e != nil && entity.IsCompanionParticipant(e.GetEntityKind()) {
@@ -19,6 +97,13 @@ func hasCompanionTarget(es []entity.IThreadSafeEntity) bool {
 		}
 	}
 	return false
+}
+
+func declaredCompanionNotReady() error {
+	if msg := currentNestDispatchMsg(); msg != nil && (msg.prepared != nil || msg.RemoteWriteBatch != nil) {
+		return ErrEntityLockGroupChanged
+	}
+	return declaredTargetCold(entity.ErrCompanionDetached)
 }
 
 // 每次按不可变的关系视图构造一个锁计划。Touch 固定实体实例的生存期，不代替取锁和取得全体锁后的代际复核。
@@ -49,6 +134,9 @@ func (p *companionPlan) prepare(explicit []entity.IThreadSafeEntity) error {
 	for _, e := range explicit {
 		if e == nil {
 			continue
+		}
+		if !entity.DeclaredCompanionsReady(e) {
+			return declaredCompanionNotReady()
 		}
 		s := entity.SnapshotCompanionDomain(e)
 		p.snapshots = append(p.snapshots, s)
@@ -132,6 +220,12 @@ func (mgr *NestMgr) lockCompanionPlan(p *companionPlan, guard *entity.EntityGuar
 	for _, s := range p.snapshots {
 		if !s.Valid() {
 			return nil, ErrEntityLockGroupChanged
+		}
+	}
+	// 准备快照前后的卸载窗口也要复核：不能把刚少了一个声明子实体的主体当成单实体执行。
+	for _, e := range p.members {
+		if !entity.DeclaredCompanionsReady(e) {
+			return nil, declaredCompanionNotReady()
 		}
 	}
 	if err := validateDispatchGroupSnapshots(groups); err != nil {
@@ -244,6 +338,15 @@ func (mgr *NestMgr) dispatchCompanions(entry handlerEntry, name string, es []ent
 		earlyRelease = nil
 	}
 	ret, err = mgr.invokeHandlerTransaction(entry, plan.members, name, earlyRelease, func() (any, error) {
+		// managed 伴生的首次构建发生在锁外 I/O 准备。第一次成功业务事务即使只读，也要把初始 DAO
+		// 交给真实 Remote 批次提交，避免只留下空 ownership 认领、Mirror 永远没有首个快照。
+		if tx := CurrentRollbackTx(); tx != nil {
+			for _, member := range plan.members {
+				if remote, ok := member.(entity.IThreadSafeRemoteEntity); ok && remote.EntityVersion() == 0 && len(entity.DeclaredCompanionIDs(member.ID())) != 0 {
+					tx.includeCreatedEntity(member)
+				}
+			}
+		}
 		if msg != nil {
 			prev := msg.companionCall
 			msg.companionCall = &companionCall{members: plan.members, scope: entity.CurrentGuardScope(), tx: CurrentRollbackTx()}

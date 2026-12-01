@@ -198,6 +198,9 @@ func render(modulePath string, registrations []Registration, pairs ...companionP
 		calls := make([]call, 0, len(pairs))
 		for _, pair := range pairs {
 			calls = append(calls, pair.registration(aliases))
+			if pair.declared {
+				calls = append(calls, pair.lifecycleRegistration(aliases))
+			}
 		}
 		data.Phases[last].Calls = append(calls, data.Phases[last].Calls...)
 	}

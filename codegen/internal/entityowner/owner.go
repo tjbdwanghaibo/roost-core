@@ -29,6 +29,8 @@ type Owned struct {
 	Kind string
 	// CompanionOf 是同一工程中的主实体结构体名；空表示不声明伴生关系。
 	CompanionOf string
+	// DeclaredCompanion 表示实体骨架来自 DAO 的 entity 标签，生命周期由框架自动处理。
+	DeclaredCompanion bool
 	// Service 是 service= 的值；没有声明时为 ""（只出现在 Entities / LocalPreloads 的结果里）。
 	Service string
 	// Remote 表示 remote=managed。
@@ -223,6 +225,9 @@ func scanFile(path string, all bool) ([]Owned, error) {
 				Position:    where,
 			})
 		}
+	}
+	for i := range out {
+		out[i].DeclaredCompanion = filepath.Base(path) == "entity_declared.go"
 	}
 	return out, nil
 }

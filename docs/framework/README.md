@@ -101,6 +101,7 @@ DataEngine 更新粒度与验证：[递归增量持久化](DATAENGINE-INCREMENTA
 - [Entity Sync](ENTITY_SYNC.md)
 - [DAO 的 PB 增量同步与客户端接入](DAO-SYNC-PROTOBUF.md)
 - [Remote Entity](REMOTE_ENTITY.md)
+- [DAO 声明的伴生、managed 与 Mirror](DAO-ENTITY-RELATIONS.md)：定义、身份、自动生成和正式生命周期；[手工伴生的锁域与合分](ENTITY-COMPANIONS.md)。
 - [Saga](SAGA.md)
 - [业务 schema 变更操作手册](SCHEMA-MIGRATION.md)：停写 → 备份 → 转换 → 校验 → 切换版本 → 回退，demo 离线迁移示例与真实 Mongo 演练
 - [静态 Player 跨机迁移参考流程](PLAYER-MIGRATION.md)：按 sid 搬机的每一步、所用现有能力与检查点，demo 检查工具与本机演练

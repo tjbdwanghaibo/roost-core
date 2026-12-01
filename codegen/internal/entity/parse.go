@@ -20,23 +20,24 @@ var markerRe = marker.Regexp("entity", `\s+(.+)`)
 
 // EntityDef holds parsed entity definition.
 type EntityDef struct {
-	Name            string // struct name, e.g. "Player"
-	EntityKind      string // concrete entity kind constant, e.g. "EntityKindPlayer"
-	Category        string // optional category constant expression from the marker
-	CompanionOf     string // 主实体结构体名；配对由工程总 registry 登记，子实体包不导入主实体包
-	BusinessPool    string
-	RemotePolicy    string // entity.RemotePolicy constant expression
-	Lifetime        string // entity.EntityLifetime constant expression
-	NoPersist       bool   // EntityBase AutoPersist returns false
-	Sync            bool   // enable entity base sync by default
-	SyncSet         bool   // the marker wrote sync= (false is then explicit, not a default)
-	SyncNamespace   string // optional sync namespace (the wire routing key) for the generated builder
-	SubjectPacker   string // optional observer-free SubjectSyncPacker factory expression
-	Components      []ComponentField
-	Daos            []DaoField
-	SourceFile      string
-	Imports         []ImportDef
-	ExistingMethods map[string]bool
+	Name              string // struct name, e.g. "Player"
+	EntityKind        string // concrete entity kind constant, e.g. "EntityKindPlayer"
+	Category          string // optional category constant expression from the marker
+	CompanionOf       string // 主实体结构体名；配对由工程总 registry 登记，子实体包不导入主实体包
+	DeclaredCompanion bool   // DAO 声明生成的固定关系，不生成手工创建/挂接 helper。
+	BusinessPool      string
+	RemotePolicy      string // entity.RemotePolicy constant expression
+	Lifetime          string // entity.EntityLifetime constant expression
+	NoPersist         bool   // EntityBase AutoPersist returns false
+	Sync              bool   // enable entity base sync by default
+	SyncSet           bool   // the marker wrote sync= (false is then explicit, not a default)
+	SyncNamespace     string // optional sync namespace (the wire routing key) for the generated builder
+	SubjectPacker     string // optional observer-free SubjectSyncPacker factory expression
+	Components        []ComponentField
+	Daos              []DaoField
+	SourceFile        string
+	Imports           []ImportDef
+	ExistingMethods   map[string]bool
 	// ViewMethods：实体包里手写的、无参且返回 game/view 一个类型的方法（方法名 → view 类型名）。
 	// 共用组件的接线文件用它声明 view 访问器（例如 func (e *Alliance) Activity() view.Activity），实体接口据此嵌入对应的 Holder。
 	ViewMethods map[string]string
@@ -275,12 +276,13 @@ func extractEntities(fset *token.FileSet, f *ast.File, content []byte, filePath 
 				if m.line == structLine-1 || m.line == structLine-2 {
 					m.attached = true
 					ent := EntityDef{
-						Name:            typeSpec.Name.Name,
-						EntityKind:      m.params["entityKind"],
-						CompanionOf:     m.params["companionOf"],
-						Category:        strings.TrimSpace(m.params["category"]),
-						SourceFile:      filePath,
-						ExistingMethods: methods[typeSpec.Name.Name],
+						Name:              typeSpec.Name.Name,
+						EntityKind:        m.params["entityKind"],
+						CompanionOf:       m.params["companionOf"],
+						DeclaredCompanion: filepath.Base(filePath) == "entity_declared.go",
+						Category:          strings.TrimSpace(m.params["category"]),
+						SourceFile:        filePath,
+						ExistingMethods:   methods[typeSpec.Name.Name],
 					}
 					if ent.EntityKind == "" {
 						ent.EntityKind = "EntityKind" + ent.Name

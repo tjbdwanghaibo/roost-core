@@ -10,7 +10,8 @@ type RemoteDAOViewDefinition struct {
 
 // RemoteDAOViewProvider 由带 remoteview 字段的生成 DAO 实现。
 // BuildRemoteViews 在 Entity 锁内读取事务最终状态，只构建独立载荷，不发布、不修改 DAO。
-// 持久确认后的发布及失败恢复仍归 Remote commit / outbox；删除按全部声明的 scope 撤销。
+// Managed 的发布与恢复归 Remote commit/outbox；普通 Entity 归 DataEngine 事务/outbox。
+// 两者都只在权威持久后发布；删除按全部声明的 scope 撤销。
 type RemoteDAOViewProvider interface {
 	RemoteViewDefinitions(EntityKind) []RemoteDAOViewDefinition
 	BuildRemoteViews(entityID int64, kind EntityKind, mask uint64) ([]RemoteSnapshotRecord, error)

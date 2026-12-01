@@ -228,6 +228,7 @@ type NestMgr struct {
 	// asyncWorkers / asyncQueueCap 是完成泵的规模（NestOptionWithPipelinedAsyncCompletion，<= 0 取默认）；实例注册
 	// 第一个声明 AsyncCompletion 的 handler 时按它建泵。
 	asyncWorkers, asyncQueueCap int
+	unbindDeclaredDelete        func()
 }
 
 func (mgr *NestMgr) groupLockManager() *entityLockGroupLockManager {
@@ -495,6 +496,7 @@ func NewEngine(opts ...NestOption) *NestMgr {
 	if binder, ok := params.Getter.(LocalExecutorBinder); ok {
 		binder.BindLocalExecutor(runLocal)
 	}
+	ret.registerDeclaredDeleteHandler()
 	return ret
 }
 
@@ -513,6 +515,9 @@ func (mgr *NestMgr) Start() error {
 	}
 	if mgr.getter == nil {
 		return ErrGetterNotSet
+	}
+	if err := mgr.bindDeclaredDeleteDispatcher(); err != nil {
+		return err
 	}
 	mgr.dispatcher.OnInit()
 	mgr.dispatcher.OnRun()
@@ -577,6 +582,10 @@ func (mgr *NestMgr) waitStopped(ctx context.Context, done <-chan struct{}) error
 
 func (mgr *NestMgr) finishShutdown(err error) {
 	mgr.lifecycleMu.Lock()
+	if mgr.unbindDeclaredDelete != nil {
+		mgr.unbindDeclaredDelete()
+		mgr.unbindDeclaredDelete = nil
+	}
 	mgr.stopErr = err
 	close(mgr.stopDone)
 	mgr.lifecycleMu.Unlock()
@@ -630,7 +639,12 @@ var (
 // checkRemoteId 在目标 ID 属于 Remote 托管 kind 时把消息标记为需要 Remote 准备（同时走 I/O 阶段）。
 // 准备阶段再按运行期标记决定走 Remote 还是本地快路径。
 func checkRemoteId(msg *Msg, id int64) {
-	if shouldPrepareRemoteID(entity.ResolveEntityID(id)) {
+	remote := shouldPrepareRemoteID(entity.ResolveEntityID(id))
+	for _, child := range entity.DeclaredCompanionIDs(id) {
+		remote = remote || shouldPrepareRemoteID(entity.ResolveEntityID(child))
+	}
+	remote = remote || shouldPrepareRemoteID(entity.ResolveEntityID(entity.DeclaredPrincipalID(id)))
+	if remote {
 		msg.HasRemote = true
 		msg.Cost = true
 	}
@@ -639,9 +653,8 @@ func checkRemoteId(msg *Msg, id int64) {
 // checkRemoteIds 是 checkRemoteId 的切片形式，任一 ID 命中即标记。
 func checkRemoteIds(msg *Msg, ids []int64) {
 	for _, id := range ids {
-		if shouldPrepareRemoteID(entity.ResolveEntityID(id)) {
-			msg.HasRemote = true
-			msg.Cost = true
+		checkRemoteId(msg, id)
+		if msg.HasRemote {
 			return
 		}
 	}
@@ -651,9 +664,8 @@ func checkRemoteIds(msg *Msg, ids []int64) {
 func checkRemoteGroups(msg *Msg, groups [][]int64) {
 	for _, g := range groups {
 		for _, id := range g {
-			if shouldPrepareRemoteID(entity.ResolveEntityID(id)) {
-				msg.HasRemote = true
-				msg.Cost = true
+			checkRemoteId(msg, id)
+			if msg.HasRemote {
 				return
 			}
 		}
