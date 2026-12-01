@@ -1,20 +1,62 @@
 # Heartbeat 时间片交叉复测
 
-基线 `435f431e`，两份二进制唯一差异为 `framework/nest/try_batch.go` 的 `tryBatchSlice`（200 / 100µs）；本轮未修改默认值。macOS / Apple M5 / Go 1.27.3。
+这组测量比较 Nest 批量作业时间片 `tryBatchSlice` 取 200µs 和 100µs 时，心跳负载下普通业务的 P99 延迟。所有档业务失败和心跳跳过都是 0。100ms 心跳周期下 100µs 的 P99 三轮都更低，200ms 周期下两种取值互有高低。数据只有三轮短跑，够看方向，不够下显著性或长稳结论。调整时间片或复核心跳对业务延迟的影响时可以参考。
 
-50,000 实体，全部活跃，8 个业务 worker，batch=64，普通业务 5,000/s。`GOMAXPROCS=0`，程序实际读数为 10；每档预热 3s、测量 15s、三轮交替顺序。模式 c，心跳周期 100 / 200ms。独立运行，没有并跑本轮其他负载；桌面宿主机并非独占。
+## 测量时间与版本
 
-分别编译两份二进制 `GOWORK=off go test -c -o /tmp/hb.test ./gameplay/heartbeat/internal/bench`，各档运行：
+数据测于 2026-10-23，基线提交 `435f431e`。两份二进制只有一处差异：`framework/nest/try_batch.go` 里的 `tryBatchSlice`，一份是 200µs，一份是 100µs。基线上的默认值是 200µs，测量时没有改默认值。当前代码里 `tryBatchSlice` 已是 100µs。
+
+## 测试条件
+
+| 项目 | 取值 |
+|---|---|
+| 机器 | macOS / Apple M5，桌面宿主机，非独占 |
+| Go | 1.27.3 |
+| `GOMAXPROCS` | 设为 0，程序实际读数为 10 |
+| 实体 | 50,000，全部活跃 |
+| 业务 worker | 8 |
+| batch | 64 |
+| 普通业务速率 | 5,000/s |
+| 模式 | c |
+| 心跳周期 | 100ms / 200ms |
+| 每档时长 | 预热 3s，测量 15s |
+| 轮次 | 三轮，交替顺序 |
+| 并发负载 | 独立运行，没有同时跑其他压测负载 |
+
+第 1、3 轮的顺序是 `(200µs,100ms),(100µs,100ms),(200µs,200ms),(100µs,200ms)`，第 2 轮反过来。
+
+这个 fixture 用自己的 heartbeat 驱动，回调只做内存操作，但会经过正式 Nest。
+
+## 复跑
+
+在两份代码上分别编译测试二进制：
+
+```sh
+GOWORK=off go test -c -o /tmp/hb.test ./gameplay/heartbeat/internal/bench
+```
+
+每一档这样运行，按需要改 `HB_PERIOD`：
 
 ```sh
 GOMAXPROCS=0 HB_DELIVERY=1 HB_MODE=c HB_ACTIVE=1 HB_PERIOD=200ms HB_WORKERS=8 HB_WARM_S=3 HB_MEASURE_S=15 /tmp/hb.test -test.run='^TestDeliveryRun$' -test.count=1 -test.timeout=2m -test.v
 ```
 
-第 1、3 轮按 `(200µs,100ms),(100µs,100ms),(200µs,200ms),(100µs,200ms)`；第 2 轮反序。完整输出为同目录 log，聚合为 samples.jsonl。该 fixture 使用自己的 heartbeat 驱动，回调为内存操作，经过正式 Nest，但不能替代真实游戏的 WAL / 网络 / heartbeat 组件端到端验收。
+每档的完整输出是同目录下的 log 文件，聚合结果在 `samples.jsonl`。
+
+## 结果
 
 | 心跳周期 | 200µs 业务 P99（三轮，ms） | 100µs 业务 P99（三轮，ms） |
 |---|---|---|
 | 100ms | 0.236 / 0.247 / 0.238 | 0.125 / 0.205 / 0.109 |
 | 200ms | 0.137 / 0.200 / 0.266 | 0.238 / 0.118 / 0.217 |
 
-所有档业务失败、心跳跳过为 0。100ms 档方向一致，200ms 档不一致；仅三轮短跑，不作显著性或长稳结论，也不能把历史 0.31ms 的原因归于时间片。
+所有档的业务失败数和心跳跳过数都是 0。
+
+100ms 档三轮方向一致，100µs 的 P99 都更低。200ms 档方向不一致。
+
+## 限制
+
+- 只有三轮短跑，不能据此判断差异是否显著，也说明不了长时间运行的表现。
+- fixture 的回调是内存操作，没有真实游戏的 WAL、网络和 heartbeat 组件。端到端表现要在真实部署上另测。
+- 历史数据里出现过 0.31ms。这组数据不足以把它的原因归于时间片。
+- 宿主机是非独占的桌面机，其他进程可能影响单轮读数。

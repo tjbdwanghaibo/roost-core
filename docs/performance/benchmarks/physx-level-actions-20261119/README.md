@@ -1,22 +1,46 @@
-# 物理房间带关卡流程的成本与长稳（2026-11-19，macOS ARM64）
+# 物理房间带关卡流程的成本与长稳
 
-结论见 [PHYSICS-ROOM-SERVICE §流程的成本](../../../framework/PHYSICS-ROOM-SERVICE.md#流程的成本)；功能与逐批证据见 physx-level-actions 证据。
+这里测的是物理房间挂上关卡流程之后多花多少，以及长时间运行会不会有新的增长。结论是：流程不拖慢物理频率（下降不超过 1%），不带流程的房间没有回退；带流程时 Go 分配多 21%～22%，每客户端下行载荷约多 16%～18.5%；8 分钟长稳里没有新的无界增长。数据只来自一台 macOS ARM64 机器，测量时机器同时在跑别的负载，延迟类分位数不能用来比较。
 
-环境：Apple M5（10 核），macOS 26.5.2（25F84），Go 1.27.3，GOMAXPROCS=10，PhysX 4.1.2 arm64。负载：`wiring/physicsroom` 的 `TestMultiRoomReplicationLoad` 与 `TestPhysicsRoomSoak`，真实 Room / PhysX / EntityHost / Nest，每房 20 个逻辑客户端按 Relay 节奏（响应后等 50ms）提交输入并 Poll，不含 Gate / NATS / TCP。Linux 未测。
+怎么在业务里看待这些数字，见 [PHYSICS-ROOM-SERVICE](../../../framework/PHYSICS-ROOM-SERVICE.md) 的“流程的成本”一节。
 
-三个对象：
+## 测量环境与负载
+
+测量时间与版本：2026-11-19，代码见下面“对比的三种代码”。
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Apple M5（10 核） |
+| 系统 | macOS 26.5.2（25F84） |
+| Go | 1.27.3，GOMAXPROCS=10 |
+| PhysX | 4.1.2 arm64 |
+| 负载 | `wiring/physicsroom` 的 `TestMultiRoomReplicationLoad` 与 `TestPhysicsRoomSoak` |
+| 链路 | 真实 Room / PhysX / EntityHost / Nest，不含 Gate / NATS / TCP |
+| 客户端 | 每房 20 个逻辑客户端，按 Relay 节奏（响应后等 50ms）提交输入并 Poll |
+
+Linux 没有测。
+
+## 对比的三种代码
 
 | 标签 | 代码 | 场景 |
 | --- | --- | --- |
-| 改前 / base | main `ba158535`（方案写的对照点；物理房间相关目录与分支基线 `2d15a1e5` 逐字相同），原生库用同一份 PhysX 静态库与该提交的 `bridge.cpp` 链出（ABI 2） | 机关场景（每房 83 个非静态刚体） |
-| 流程关 / off | 分支 `feat/physx-level-actions` 的 `c2187122`（批 5a 之后），ABI 3 | 同上，房间不带流程 |
+| 改前 / base | main `ba158535`（物理房间相关目录与基线 `2d15a1e5` 逐字相同），原生库用同一份 PhysX 静态库与该提交的 `bridge.cpp` 链出（ABI 2） | 机关场景（每房 83 个非静态刚体） |
+| 流程关 / off | 分支 `feat/physx-level-actions` 的 `c2187122`，ABI 3 | 同上，房间不带流程 |
 | 流程开 / on、flow | 同上 | 同上，再挂上流程：20 个玩家刚体、铺满围场的 32 个区域、东西两侧最外一列共 8 个区域进入即重生并让公开变量 `falls` 加一（每次重生给全房间推一次流程视图），其余区域只产生进入 / 离开事实 |
 
-**测量期间这台机器同时被别的会话占用**：1 分钟负载在 7～32 之间，开跑前 swap 已用 12.3～12.5GB / 13GB（各 `*-pre.txt`）。所以 Step p99、提交 p99、物理均频的个别低值有调度噪声；交替轮次能抵掉一部分，长稳三次是先后跑的，抵不掉。下面每个结论都注明了它受不受这个影响。
+`c2187122` 已经包含动作账本只留未完成动作的修复，也就是房间给流程组件打开了 `ForgetSettledActions()`。
 
-## 交替 3 轮（`TestMultiRoomReplicationLoad`，1 秒预热 + 5 秒采集）
+## 机器负载对结果的影响
 
-`rounds.sh` 每轮依次跑改前、流程关、流程开，各 1 / 4 / 8 房间；原始输出 `rounds.txt`，`summ.py` 汇总成 [rounds-summary.md](rounds-summary.md)（括号里是三轮原始值，前面是中位数）。8 房间一档：
+**测量期间这台机器同时被别的会话占用。** 1 分钟负载在 7～32 之间，开跑前 swap 已用 12.3～12.5GB / 13GB（见各 `*-pre.txt`）。
+
+所以 Step p99、提交 p99 和物理均频的个别低值带有调度噪声。交替轮次能抵掉一部分。长稳的三次是先后跑的，抵不掉。下面每个结论都写明了它受不受这个影响。
+
+## 交替 3 轮的结果
+
+`TestMultiRoomReplicationLoad`，1 秒预热加 5 秒采集。`rounds.sh` 每轮依次跑改前、流程关、流程开，各 1 / 4 / 8 房间。原始输出在 `rounds.txt`，`summ.py` 汇总成 [rounds-summary.md](rounds-summary.md)，那里有全部三档，括号里是三轮原始值，前面是中位数。
+
+8 房间一档：
 
 | 量 | 改前 | 流程关 | 流程开 | 关 相对 改前 | 开 相对 关 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -30,16 +54,32 @@
 | 事实 / s（8 房间合计） | — | 0 | 300 | | |
 | 重生 / 客户端 / s | — | 0 | 0.259 | | |
 
-- **流程开相对流程关，物理均频下降不超过 1%**（方案的判定）：1 / 4 / 8 房间的中位数差是 −0.4% / 0% / 0%。1 房间那一档的 50.20 是 5 秒窗口里多数出一拍，不是频率真的高。
-- **不带流程的房间没有回退**：Go 分配 +0.1%～+0.5%，分配次数每帧 +0.0%～+0.3%，载荷 −2.0%～+0.1%（1 房间那一档流程关有一轮交付频率偏低，中位数被带低），都在轮次之间的波动以内。
-- **带流程的成本**：Go 分配 +21%～+22%，分配次数每帧 +28%～+29%，每客户端下行载荷 +16%～+18.5%。载荷多出来的是传送后的强制刷新（每次传送每个接收方两次：带标记的一帧、清标记的一帧）；这个负载下每个客户端约每 3.8 秒重生一次，比方案写的“约每 5 秒”重。提交 p50 多 0.003～0.013ms。
-- 提交 p99 与 Step p99 三轮之间差到几倍（比如改前 8 房间的 Step p99 是 3.5 / 2.8 / 9.9ms），不能用来比较三者。
+改前的二进制没有提交 p50、事实数和重生次数这几个字段，表里记为“—”。
 
-提交 p50、事实数、重生次数是这次给夹具加的字段，改前的二进制没有。
+### 物理频率
 
-## 8 分钟长稳（`TestPhysicsRoomSoak`，8 房间 × 20 客户端）
+流程开相对流程关，物理均频下降不超过 1%，这是判定标准。1 / 4 / 8 房间的中位数差是 −0.4% / 0% / 0%。1 房间那一档的 50.20 是 5 秒窗口里多数出一拍，频率并没有真的变高。
 
-三次先后运行，每次带进程外采样（`physicsroom-soak-20261029` 的 `run.sh` / `sample.py`：footprint 每 30 秒、vmmap 每 150 秒），预热取 120 秒，汇总用同目录的 `summ.py`。
+### 不带流程的房间
+
+没有回退。Go 分配 +0.1%～+0.5%，每帧分配次数 +0.0%～+0.3%，载荷 −2.0%～+0.1%，都在轮次之间的波动以内。载荷的 −2.0% 来自 1 房间那一档：流程关有一轮交付频率偏低，把中位数带低了。
+
+### 带流程的成本
+
+- Go 分配 +21%～+22%。
+- 每帧分配次数 +28%～+29%。
+- 每客户端下行载荷 +16%～+18.5%。多出来的是传送后的强制刷新：每次传送，每个接收方多收两帧，一帧带标记，一帧清标记。
+- 提交 p50 多 0.003～0.013ms。
+
+这个负载下每个客户端约每 3.8 秒重生一次。
+
+### 延迟分位数
+
+提交 p99 与 Step p99 在三轮之间能差到几倍。比如改前 8 房间的 Step p99 是 3.5 / 2.8 / 9.9ms。这两个量不能用来比较三种代码。
+
+## 8 分钟长稳的结果
+
+`TestPhysicsRoomSoak`，8 房间 × 20 客户端，三种代码先后各跑一次。每次都带进程外采样，用的是 [physicsroom-soak-20261029](../physicsroom-soak-20261029/README.md) 的 `run.sh` / `sample.py`：footprint 每 30 秒一次，vmmap 每 150 秒一次。预热取 120 秒，汇总用同目录的 `summ.py`。
 
 | 量（稳定窗口） | 改前 | 流程关 | 流程开 |
 | --- | ---: | ---: | ---: |
@@ -57,9 +97,55 @@
 | 1 分钟负载（测试自己读到的） | 6.7～30.2 | 11.0～26.2 | 14.5～32.2 |
 | 每房间累计重生 | — | — | 约 1630 次 |
 
-- **没有新的无界增长**（不受机器负载影响）：goroutine 三次都是 206；估算原生内存三次都在 13.8～13.9MB、斜率每分钟不到 0.01MB；malloc 已分配与个数首末差在 0.04MB、12 个以内（各只有 3 个 vmmap 点，流程开那次多出的 12 个分配不足以判断是不是趋势）；Go heap in-use 没有上升趋势。footprint 每分钟 +0.12～+0.17MB 三次相近，来自 Go 映射的 dirty 页（改前也有），不是流程带来的。
-- **带流程的房间在重生累计超过 1024 次之后继续运行**：这是批 5a 修的问题，修前同一负载约 330 秒停房（`ledger-before-go.tsv`、`ledger-before-tail.txt`），提交 p50 从 0.115ms 涨到 2.6ms；修后 8 分钟里提交 p50 在 0.056～0.093ms 之间，没有随时间的趋势。
-- **物理均频、Step / 提交 p99 不能在三次之间比较**：三次不是同时跑的，负载不同（流程开那次最重）。三次的均频都低于空闲机器上应有的 49.9Hz 以上（2026-10-29 同夹具 20 分钟是 49.85Hz）；流程对频率的影响以上面的交替轮次为准。
+### 内存与 goroutine
+
+没有新的无界增长。这个结论不受机器负载影响。
+
+- goroutine 三次都是 206。
+- 估算原生内存三次都在 13.8～13.9MB，斜率每分钟不到 0.01MB。
+- malloc 已分配的首末差在 0.04MB 以内，分配个数的首末差在 12 个以内。每次只有 3 个 vmmap 点，流程开那次多出的 12 个分配不足以判断是不是趋势。
+- Go heap in-use 没有上升趋势。
+- footprint 每分钟 +0.12～+0.17MB，三次相近。它来自 Go 映射的 dirty 页，改前也有，和流程无关。
+
+### 重生超过 1024 次之后
+
+带流程的房间在重生累计超过 1024 次之后继续运行，每房间 8 分钟累计约 1630 次。
+
+修复动作账本之前，同一负载约 330 秒就停房，提交 p50 从 0.115ms 涨到 2.6ms（见 `ledger-before-go.tsv`、`ledger-before-tail.txt`）。修复之后，8 分钟里提交 p50 在 0.056～0.093ms 之间，没有随时间变化的趋势。
+
+### 频率和延迟
+
+物理均频、Step p99 和提交 p99 不能在三次之间比较。三次不是同时跑的，机器负载不同，流程开那次最重。三次的均频都低于空闲机器上应有的 49.9Hz 以上；作为对照，[physicsroom-soak-20261029](../physicsroom-soak-20261029/README.md) 用同一夹具跑 20 分钟是 49.85Hz。流程对频率的影响以交替轮次的结果为准。
+
+## 复跑
+
+### 交替测量
+
+先在改前和改后各自的工作树里编译测试二进制。改前的工作树要用它自己的 `bridge.cpp` 链出 ABI 2 的 `libroost_physx`。
+
+```sh
+GOWORK=off CGO_ENABLED=1 go test -tags physx -c -o <out> ./wiring/physicsroom
+```
+
+然后在本目录交替跑三种代码并汇总。轮数缺省为 3。`rounds.txt` 每行是“标签 轮次 `MULTI_ROOM_RESULT` 的 JSON”。
+
+```sh
+bash rounds.sh <改前的 physicsroom.test> <改后的 physicsroom.test> [轮数=3] > rounds.txt
+python3 summ.py rounds.txt > rounds-summary.md
+```
+
+`rounds.sh` 内部会设置 `ROOST_PHYSICS_LOAD=1`，跑 `TestMultiRoomReplicationLoad` 的 1 / 4 / 8 房间：改前和流程关跑 `mechanisms` 子测试，流程开跑 `flow` 子测试。
+
+### 长稳
+
+用 [physicsroom-soak-20261029](../physicsroom-soak-20261029/README.md) 的 `run.sh`，时长给 8 分钟。二进制和交替测量用的是同一种：改前那次用改前的，流程关和流程开用改后的。流程开的那次加上 `ROOST_PHYSICS_SOAK_FLOW=1`。汇总用那个目录里的 `summ.py`，预热取 120 秒。本目录的 `summ.py` 只汇总交替测量。下面的命令在本目录执行。`run.sh` 会切到 `wiring/physicsroom` 再跑测试，所以输出目录要写绝对路径：
+
+```sh
+ROOST_PHYSICS_SOAK_FLOW=1 ../physicsroom-soak-20261029/run.sh <soak.test 二进制> <输出目录> 8
+python3 ../physicsroom-soak-20261029/summ.py <输出目录>/go.tsv <输出目录>/proc.tsv 120
+```
+
+TSV 末尾比 physicsroom-soak-20261029 多三列：`facts_per_s`、`respawns_per_client_s`、`commit_p50_ms`。改前的二进制没有这三列。
 
 ## 文件
 
@@ -67,6 +153,15 @@
 | --- | --- |
 | `rounds.sh` / `rounds.txt` / `rounds-pre.txt` / `summ.py` / `rounds-summary.md` | 交替测量的脚本、原始 `MULTI_ROOM_RESULT`、开跑前与每轮后的 swap / 负载、汇总脚本与全部三档的表 |
 | `soak8-{base,off,flow}-go.tsv` / `-proc.tsv` / `-pre.txt` / `-summary.txt` | 三次长稳：测试内每 15 秒一行、进程外采样、开跑前 swap / 负载、汇总 |
-| `ledger-before-go.tsv` / `ledger-before-tail.txt` | 批 5a 修复之前的“流程开”长稳：每窗口一行直到停房、失败日志的末尾 |
+| `ledger-before-go.tsv` / `ledger-before-tail.txt` | 动作账本修复之前的“流程开”长稳：每窗口一行直到停房、失败日志的末尾 |
 
-`soak8-flow-*`（修后）与 `ledger-before-*`（修前）是批 5a 提交时放进来的，测的是同一个负载。流程开的长稳用 `ROOST_PHYSICS_SOAK_FLOW=1` 打开；TSV 末尾比 2026-10-29 多三列（`facts_per_s`、`respawns_per_client_s`、`commit_p50_ms`），改前的二进制没有这三列。
+`soak8-flow-*`（修复后）与 `ledger-before-*`（修复前）测的是同一个负载。
+
+## 限制
+
+- 数据只来自一台 macOS ARM64 机器。Linux 没有测。
+- 负载直接调用 Room / Nest，不含 Gate / NATS / TCP 的开销。
+- 测量时机器有别的负载，swap 接近用满。延迟分位数和长稳三次之间的频率不能用来比较。流程对频率的影响以交替轮次为准。
+- 流程开的场景里每个客户端约每 3.8 秒重生一次。多出来的载荷来自传送后的强制刷新，重生频率不同的关卡，载荷增幅也会不同。
+- 长稳每次只有 3 个 vmmap 点，malloc 的小幅变化判断不了趋势。
+- 自建房间 Entity 和 `LevelComponent` 时如果没调用 `ForgetSettledActions()`，重生累计 1024 次后房间会因流程预算停止，提交耗时也会随之上涨。`ledger-before-*` 就是这种情况。

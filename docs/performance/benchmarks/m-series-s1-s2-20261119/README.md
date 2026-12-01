@@ -1,31 +1,58 @@
-# 第二类 M 系列正式测量第一批：S1 微基准与 S2 心跳投递（2026-11-19）
+# M 系列测量：S1 微基准与 S2 心跳投递
 
-计划与命令见 remaining §3。维护者 11-18 定的顺序：第三类（已完成）→ 第二类 S1..S14（M-15、M-19 已做，S12 = E-3 已做）→ 第四类 Colima Linux。本批只做 S1、S2。
+这里是两组单机测量。S1 是三个微基准：移动每拍分配、大联盟关系视图、组同步容量。S2 是批量心跳投递在不同回调成本、热点和组 / 时间片参数下的表现。估算这几条路径的单机成本，或者考虑调整心跳批量参数时读这篇。数字都来自一台 macOS 开发机上的单进程测量，不含 Gate、网络和客户端。
 
-## 环境与前提
+结论：移动每拍 12 次分配、940 B、约 453 ns，和前一天的测量一致。关系视图在订阅者上限内每次 pair 更新约 0.27 µs、18～19 B，常驻约 1.2 KB / pair。组同步每成员每轮约 0.55～0.67 µs、28.7 B。心跳投递 24 次运行没有跳拍，进程 CPU 随回调成本线性增长。回调 10 µs 时，50 µs 时间片让业务消息 p99 比 100 µs 低约 32%，但数据还不够改缺省。
 
-- 源码：main `e01595a3`（worktree 干净）；Go 1.27.3；macOS 26 arm64，Apple M5 10 核，32 GiB。
-- 统一 `GOWORK=off GOFLAGS=-p=2 GOMAXPROCS=0`（GOMAXPROCS=0 即不覆盖，进程内为 10）。
-- 开跑前 `ps` 无其他 `go test` / 编译 / 索引进程；常驻的是 sysmond（约 1 核）、CorpLink、桌面应用、`~/.roost-it` 隔离环境的 mongod。`df -h /` 剩 94 GiB。
-- 各段开始 / 结束的 `vm.loadavg`、`vm.swapusage` 见 `host-s1.txt`、`host-s2.txt`（每次运行开始前另记一行负载）、`host-m9b.txt`。1 分钟负载 2.1～5.5，属于本机常态的“空闲”（CorpLink 常驻，2～4 视为空闲；S2 中段到过 5.5）。**swap 已用 6.2 / 7.0 GiB**，全程没有变化，记作环境事实。
-- 编译与测量分开：S2 的 5 个测试二进制先编好再跑；计时期间不编译。
+## 测量时间与版本
+
+数据在 2026-11-19 测得，源码是 main `e01595a3`，测量时 worktree 干净。
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Apple M5，10 核，32 GiB |
+| 系统 | macOS 26 arm64 |
+| Go | 1.27.3 |
+| 环境变量 | `GOWORK=off GOFLAGS=-p=2 GOMAXPROCS=0` |
+| GOMAXPROCS | `0` 表示不覆盖，进程内为 10 |
+| 磁盘 | `df -h /` 剩 94 GiB |
+| 1 分钟负载 | 2.1～5.5 |
+| swap | 已用 6.2 / 7.0 GiB，全程没有变化 |
+
+开跑前 `ps` 里没有别的 `go test`、编译或索引进程。常驻的有 sysmond（约 1 核）、CorpLink、桌面应用和一个本地集成测试环境的 mongod。CorpLink 常驻时，本机负载 2～4 就算空闲。S2 中段负载到过 5.5。
+
+各段开始和结束时的 `vm.loadavg`、`vm.swapusage` 记在 `host-s1.txt`、`host-s2.txt` 和 `host-m9b.txt` 里。S2 每次运行开始前还另记一行负载。
+
+编译和测量是分开的。S2 的 5 个测试二进制先编好再跑，计时期间不编译。
 
 ## S1 微基准
 
-### M-2（No.3）移动每拍分配
+### M-2 移动每拍分配
 
-`go test ./gameplay/movement -run '^$' -bench MoveBeatAllocations -benchmem -count 6`，原始 `m2-move-beat.txt`，与 11-18（perf-compressed-20261118）用 benchstat 对比：
+```bash
+go test ./gameplay/movement -run '^$' -bench MoveBeatAllocations -benchmem -count 6
+```
+
+原始输出是 `m2-move-beat.txt`。下表用 benchstat 和 11-18 那次测量对比，那次的原始数据没有随仓库发布。
 
 | 子项 | 11-18 sec/op | 本次 sec/op | B/op | allocs/op |
 | --- | --- | --- | --- | --- |
 | empty（空事务底数） | 354.7n ± 1% | 345.4n ± 2%（−2.6%，p=0.002） | 945 | 5 |
 | advance（推进一拍） | 807.7n ± 0% | 798.6n ± 1%（−1.1%，p=0.026） | 1885 | 17 |
 
-分配完全不变（6 次全相等）：移动本身每拍 **12 次分配、940 B、约 453 ns**（advance − empty）。耗时差 1～3% 是时段 / 宿主差异，不是代码变化（两次之间没有动 movement）。**确认 11-18 的结论**；分配来源仍没拆（没跑 -memprofile），维护者 11-18 已定不改。
+分配完全没变，6 次都相等。用 advance 减去 empty，移动本身每拍 **12 次分配、940 B、约 453 ns**。
 
-### M-9（No.26）大联盟关系视图
+耗时差 1～3% 来自时段和宿主的差异。两次测量之间 movement 的代码没有改动。
 
-`go test ./framework/sync/entitysync/policy -run '^$' -bench RelationViewAllianceFlush -benchtime 50x -count 3`，原始 `m9-relation-alliance.txt`（已过滤，见下）。口径：N 个玩家在同一个联盟关系视图里互相可见（N² 对），进场全量收敛后每轮 1% 成员各变化一次、Flush 一次；传输层只数字节。heap-MB 是收敛后 `HeapAlloc` 相对开始的增量（不是 RSS）。
+### M-9 大联盟关系视图
+
+```bash
+go test ./framework/sync/entitysync/policy -run '^$' -bench RelationViewAllianceFlush -benchtime 50x -count 3
+```
+
+原始输出是 `m9-relation-alliance.txt`，入库前做过过滤，说明见下。
+
+测法：N 个玩家在同一个联盟关系视图里互相可见，共 N² 对。进场全量收敛后，每轮让 1% 的成员各变化一次，然后 Flush 一次。传输层只数字节。heap-MB 是收敛后 `HeapAlloc` 相对开始时的增量，不是 RSS。
 
 | 档 | 每轮耗时 | 每轮字节 | heap-MB | 每轮分配 | 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -33,16 +60,35 @@
 | players=2000（缺省上限 1024） | **949～966 ms** | 377,176 | 3851 | **600 MB** / 201,904 次 | 每个 subject 只有 1024 个订阅成功，其余被拒并每轮重说 |
 | players=2000（上限提到 2016，补充） | 10.76～11.00 ms | 736,793 | 4853 | 2.06 MB / 12,720 次 | 400 万 pair 全部订阅成功 |
 
-- **按计划命令跑出的 2000 档量的不是“大联盟成本”，而是“超过每 subject 订阅者上限”的路径**：基准只把 `Limits.MaxObjects` 提到 `players+16`，没有改 `ManagerConfig.MaxSubscribersPerSubject`（缺省 `DefaultMaxSubscribersPerSubject = 1024`，`framework/sync/entitysync/manager.go:92`）。2000 人时每个 subject 有 976 个观察者被拒（`ErrSubscriberLimit`），共 976 × 2000 = 1,952,000 个 pair。
-  - 原始输出 1.36 GB / 5,856,012 行，其中 5,856,000 行是同一条 WARN（`framework/sync/entitysync/policy/interest_queue.go:706`，每个 pair 连续被拒 10 次时 Warn 一次；3 次运行 × 1,952,000）。WARN 集中在每次运行开头约 14 秒的收敛期（每秒 14～15 万行）。入库文件只保留非 WARN 行和 WARN 首尾各 3 行；基准结果行有两行被 WARN 插断，开头的 `BenchmarkRelationViewAllianceFlush/players=2000-10` 随 WARN 一起删掉了，数值行原样保留，所以这个文件不能直接喂 benchstat。
-  - 被拒的 pair 按设计“留在 retry 里，每次结算重说，直到被接受或 pair 被释放”（`interest_queue.go:672` 起的注释），没有退避。每轮 Flush 重说 195 万个 pair，耗时从约 11 ms 涨到约 960 ms（87 倍）、每轮分配从 2 MB 涨到 600 MB。见下方“疑似框架问题”。
-- **补充档（不入库的 overlay，`m9b-sub2016.diff`）**：同一基准只把 `MaxSubscribersPerSubject` 设为 `players+16`、人数档只留 2000，二进制用 `go test -c -overlay` 编，仓库文件没改。原始 `m9b-relation-alliance-sub2016.txt`，0 条 WARN。
-- **结论（上限内）**：每轮成本按“变化成员数 × 观察者数”线性增长——1000 人 1 万次 pair 更新 2.63 ms、2000 人 4 万次 10.8 ms，都是约 **0.27 µs、18～19 B / pair 更新**；人数翻倍，每轮耗时与字节约 ×4（N² / 100）。常驻内存约 **1.2 KB / pair**（1000 人 100 万 pair 1.23 GB，2000 人 400 万 pair 4.85 GB），这是本基准 Manager + Interest 的堆增量，不含会话发送缓冲与真实传输。
-- 原条目“千人互相可见的百万 pair 容量未验”：本机单进程堆与每轮耗时已有数；端到端（Gate、网络、客户端）仍未验。
+#### 上限内的成本
 
-### M-18（No.105）组同步容量
+每轮成本随“变化成员数 × 观察者数”线性增长。1000 人每轮 1 万次 pair 更新，耗时 2.63 ms。2000 人每轮 4 万次，耗时 10.8 ms。两档都是每次 pair 更新约 **0.27 µs、18～19 B**。人数翻倍，每轮耗时和字节约变成 4 倍（N² / 100）。
 
-`go test ./framework/sync/entitysync/policy -run '^$' -bench GroupViewFlush -benchtime 200x -count 3`，原始 `m18-group-view.txt`。口径：每轮每个组实体变化一次，一次 Flush 推给全部在线成员；传输层只数字节。
+常驻内存约 **1.2 KB / pair**：1000 人 100 万 pair 是 1.23 GB，2000 人 400 万 pair 是 4.85 GB。这是本基准里 Manager 和 Interest 的堆增量，不含会话发送缓冲和真实传输。
+
+#### 2000 人、缺省上限那一档
+
+按上面的命令跑出的 2000 档，量的其实是“超过每 subject 订阅者上限”的路径，而不是大联盟本身的成本。测量版本的基准只把 `Limits.MaxObjects` 提到 `players+16`，没有改 `ManagerConfig.MaxSubscribersPerSubject`。这个值缺省是 `DefaultMaxSubscribersPerSubject = 1024`（`framework/sync/entitysync/manager.go:92`）。
+
+2000 人时，每个 subject 有 976 个观察者被拒（`ErrSubscriberLimit`），一共 976 × 2000 = 1,952,000 个 pair。
+
+按测量版本的设计，被拒的 pair 留在 retry 里，每次结算都重说，直到被接受或 pair 被释放。设计注释在 `interest_queue.go:672` 起。重说没有退避。每轮 Flush 要重说 195 万个 pair，于是每轮耗时从约 11 ms 涨到约 960 ms（87 倍），每轮分配从 2 MB 涨到 600 MB。
+
+这条路径还会刷大量日志。原始输出有 1.36 GB、5,856,012 行，其中 5,856,000 行是同一条 WARN，来自 `framework/sync/entitysync/policy/interest_queue.go:706`。每个 pair 连续被拒 10 次时 Warn 一次，3 次运行 × 1,952,000 正好是这个数。WARN 集中在每次运行开头约 14 秒的收敛期，每秒 14～15 万行。
+
+入库的 `m9-relation-alliance.txt` 只保留了非 WARN 行，以及 WARN 的首尾各 3 行。有两行基准结果被 WARN 插断。开头的 `BenchmarkRelationViewAllianceFlush/players=2000-10` 随 WARN 一起删掉了，数值行原样保留。所以这个文件不能直接交给 benchstat。
+
+#### 补充档：上限提到 2016
+
+补充档用的是同一个基准，只把 `MaxSubscribersPerSubject` 设为 `players+16`，人数档只留 2000。改动放在不入库的 overlay 里（`m9b-sub2016.diff`），二进制用 `go test -c -overlay` 编，仓库文件没改。原始输出是 `m9b-relation-alliance-sub2016.txt`，里面没有一条 WARN。
+
+### M-18 组同步容量
+
+```bash
+go test ./framework/sync/entitysync/policy -run '^$' -bench GroupViewFlush -benchtime 200x -count 3
+```
+
+原始输出是 `m18-group-view.txt`。测法：每轮每个组实体变化一次，一次 Flush 推给全部在线成员。传输层只数字节。
 
 | 房间 × 成员 | 成员总数 | 每轮耗时 | 每成员每轮 | 每轮字节 | 每成员每轮字节 | 每轮分配 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -51,21 +97,48 @@
 | 100 × 50 | 5000 | 2.76～2.78 ms | 0.55 µs | 143,523 | 28.7 | 2.08 MB / 24,751 次 |
 | 10 × 500 | 5000 | 2.75～2.76 ms | 0.55 µs | 143,523 | 28.7 | 2.05 MB / 24,039 次 |
 
-**结论**：成本只随成员总数（房间数 × 成员数）线性增长，约 0.55～0.67 µs、28.7 B、5～6.5 次分配 / 成员·轮；同样 5000 人分 100 组还是 10 组没有差别，组多（1000 × 4）每成员略贵约 20%。按此推算，5000 个在线成员、每个组每秒变化 10 次约占 0.03 核（2.76 ms × 10）。只量政策 + 打包 + 编码，不含 Gate / 网络。
+成本只随成员总数（房间数 × 成员数）线性增长。每成员每轮约 0.55～0.67 µs、28.7 B、5～6.5 次分配。
 
-### M-5 = E-1（No.22）：跳过
+同样 5000 人，分成 100 组还是 10 组没有差别。组很多时（1000 × 4），每成员约贵 20%。
 
-M-5 就是 E-1，已在第三类第一批归因（category3-anomalies-20261118 §1）：`BenchmarkAOIBatchRecompute/dense=false/coverage=false/workers=4` 在 `SetObserverLimit` 合入后慢约 6～7%，去掉移动路径上 `observer.limited` 的三处判断即消失，串行 `workers=1` 同样的判断无差异，归为代码布局敏感；不改。本批不重跑。
+按这个结果推算，5000 个在线成员、每个组每秒变化 10 次，大约占 0.03 核（2.76 ms × 10）。
 
-## S2 心跳投递：M-1（No.1①③、No.2）
+### M-5 AOI 批量重算
 
-`TestDeliveryRun`，`HB_MODE=c`（`nest.DispatchTryBatch`，正式实现），其余取缺省：5 万实体、20% 有 100ms 心跳（10 万拍/s）、8 个快池 worker、批 64、业务消息 5000 条/s 随机打到全部实体，预热 3 s + 测量 15 s。一次进程一组参数，由 `run-s2.sh` 循环。和 §3 命令的差别：先 `go test -c` 编好二进制再直接跑（编译不进测量期）；`HB_OUT` 用证据目录的绝对路径（相对路径会落到包目录）；加了 `HB_LABEL` 标识组别。汇总用 `agg.py`（`python3 -I agg.py s2-delivery.jsonl`）。
+M-5 和 E-1 是同一项，之前已经归因，这里没有重跑。
 
-24 次运行的跳拍、队列满、准入失败、业务失败、快池拒绝**全部为 0**，测试全部 PASS。
+当时的结论：`SetObserverLimit` 合入后，`BenchmarkAOIBatchRecompute/dense=false/coverage=false/workers=4` 慢了约 6～7%。去掉移动路径上 `observer.limited` 的三处判断后差异消失。串行的 `workers=1` 有同样的判断，却没有差异。所以归为代码布局敏感，没有改代码。
 
-### ③ 回调成本 × 热点（缺省组 4 / 100µs，2 轮，原始 `s2-delivery.jsonl`）
+## S2 心跳投递（M-1）
 
-`HB_CB_US` 是每拍回调额外忙等的微秒数（真实移动回调约 5～20 µs）；`HB_HOT=64 HB_HOT_SHARE=0.5`：一半业务消息打到前 64 个有心跳的实体上。表中是 2 次的中位数，括号内是逐次值。
+测的是 `TestDeliveryRun`，`HB_MODE=c`，也就是正式实现 `nest.DispatchTryBatch`。其余参数取缺省：
+
+| 参数 | 值 |
+| --- | --- |
+| 实体数 | 5 万 |
+| 有心跳的实体 | 20%，周期 100ms，合计 10 万拍/s |
+| 快池 worker | 8 个 |
+| 批大小 | 64 |
+| 业务消息 | 5000 条/s，随机打到全部实体 |
+| 时长 | 预热 3 s，测量 15 s |
+
+每次进程只跑一组参数，由 `run-s2.sh` 循环。二进制先用 `go test -c` 编好再直接跑，编译不进测量期。`HB_OUT` 要写绝对路径，相对路径会落到包目录下。`HB_LABEL` 用来标识组别。
+
+汇总用 `agg.py`：
+
+```bash
+python3 -I agg.py s2-delivery.jsonl
+```
+
+24 次运行里，跳拍、队列满、准入失败、业务失败和快池拒绝**全部为 0**，测试全部 PASS。
+
+### 回调成本与热点
+
+这组用缺省的组 4 / 时间片 100µs，跑 2 轮，原始数据在 `s2-delivery.jsonl`。
+
+`HB_CB_US` 是每拍回调额外忙等的微秒数。真实的移动回调约 5～20 µs。热点组设 `HB_HOT=64 HB_HOT_SHARE=0.5`，让一半业务消息打到前 64 个有心跳的实体上。
+
+表里是 2 次的中位数，括号里是逐次值。
 
 | 回调 µs / 热点 | 进程 CPU 核 | 驱动 CPU 核 | 业务 p50 / p99 / p99.9 ms | 业务 max ms | 迟到 p50 / p99 ms | 间隔 p99 ms | 转单目标/s（/拍） | 快池等待峰值 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -78,12 +151,27 @@ M-5 就是 E-1，已在第三类第一批归因（category3-anomalies-20261118 �
 | 20 / 无 | 2.37 (2.37/2.38) | 0.013 | 0.018 / 0.146 (0.146/0.147) / 0.286 | 1.86 | 2.90 / 4.70 | 101.0 | 0.6 | 25 |
 | 20 / 64 | 2.34 (2.33/2.36) | 0.012 | 0.015 / 0.138 (0.134/0.141) / 0.204 | 1.27 | 2.51 / 4.06 | 100.5 | 6.6（0.00007） | 24 |
 
-- **回调成本**：进程 CPU 随回调线性涨（0 → 20 µs：0.77 → 2.37 核，约每 µs 0.08 核，正好是 10 万拍/s × 回调时长）；心跳迟到 p99 从 3.0 升到 4.1～4.8 ms，间隔 p99 稳定在 101 ms 左右，没有跳拍。业务消息 p99 0 µs 时 0.127 ms，5 / 10 µs 升到 0.18 / 0.21 ms（+40% / +70%），**20 µs 反而回到 0.146 ms**，驱动 CPU 也从 0.05 降到 0.013 核。两轮一致，原因没查（可能是 worker 一直忙、少了休眠唤醒，属推测），**尚未确认**，不据此说回调越重越好。
-- **热点冲突转单目标率（No.2）**：一半业务消息集中到 64 个实体时，转单目标 3.7～6.6 次/s，占心跳拍 **0.004%～0.007%**（无热点 0.5 次/s）；热点实体自身约 640 拍/s，其中不到 1% 发生冲突转单目标。对业务 p99、迟到、CPU 都没有可见影响。**转单目标率很低，原条目“只差测量”可以关闭这一项**。
+#### 回调成本的影响
 
-### ① 组 / 时间片参数（`HB_MODE=c HB_CB_US=10`，2 轮交替，原始 `s2-param.jsonl`）
+进程 CPU 随回调时长线性增长。回调从 0 到 20 µs，CPU 从 0.77 核涨到 2.37 核，约每 µs 0.08 核，正好等于 10 万拍/s × 回调时长。
 
-四个二进制都由 `go test -c -overlay` 编：把 `framework/nest/try_batch.go` 的 `tryBatchGroup` / `tryBatchSlice` 换成对应值的临时副本（`param-*.diff`，g4s100 即仓库现值，二进制与不加 overlay 编出的 md5 相同），仓库文件没改。顺序：第 1 轮 g2s50 → g2s100 → g4s50 → g4s100，第 2 轮反过来。
+心跳迟到 p99 从 3.0 ms 升到 4.1～4.8 ms。间隔 p99 稳定在 101 ms 左右，没有跳拍。
+
+业务消息 p99 在回调 0 µs 时是 0.127 ms，5 µs 和 10 µs 时升到 0.18 ms 和 0.21 ms（+40% 和 +70%）。到 20 µs 反而回到 0.146 ms，驱动 CPU 也从 0.05 核降到 0.013 核。两轮结果一致，原因没有查。一种推测是 worker 一直忙，少了休眠和唤醒。
+
+#### 热点冲突
+
+一半业务消息集中到 64 个实体时，转单目标是 3.7～6.6 次/s，占心跳拍的 **0.004%～0.007%**。没有热点时是 0.5 次/s。
+
+热点实体自身约 640 拍/s，其中不到 1% 发生冲突转单目标。转单目标率很低，对业务 p99、迟到和 CPU 都没有可见影响。
+
+### 组与时间片参数
+
+这组固定 `HB_MODE=c HB_CB_US=10`，跑 2 轮，两轮顺序相反。原始数据在 `s2-param.jsonl`。
+
+四个二进制都用 `go test -c -overlay` 编。overlay 把 `framework/nest/try_batch.go` 换成一份临时副本，里面的 `tryBatchGroup` 和 `tryBatchSlice` 改成对应的值，改动见 `param-*.diff`。g4s100 就是仓库现值，它和不加 overlay 编出的二进制 md5 相同。仓库文件没改。
+
+第 1 轮的顺序是 g2s50 → g2s100 → g4s50 → g4s100，第 2 轮反过来。
 
 | 组 / 时间片 | 进程 CPU 核 | 驱动 CPU 核 | 业务 p50 / p99 / p99.9 ms | 业务 max ms | 迟到 p50 / p99 ms | 间隔 p99 ms | 快池等待峰值 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -92,20 +180,39 @@ M-5 就是 E-1，已在第三类第一批归因（category3-anomalies-20261118 �
 | 4 / 50µs | 1.69 (1.73/1.65) | 0.044 | 0.021 / **0.140 (0.143/0.137)** / 0.704 | 2.84 | 2.68 / 4.87 | 101.8 | 28 |
 | 4 / 100µs（现缺省） | 1.70 (1.70/1.70) | 0.054 | 0.024 / 0.211 (0.212/0.211) / 0.849 | 3.04 | 2.78 / 4.82 | 101.8 | 28 |
 
-- **时间片是主要因素**：回调 10 µs 下，50 µs 时间片的业务 p99 比 100 µs 低约 **32%**（0.140～0.147 对 0.208～0.211 ms），两轮四个数值不重叠；进程 CPU、心跳迟到 p99（4.8～5.1 ms）、间隔 p99 都不变。
-- **组 2 与组 4 没有可见差别**（同一时间片下 p99 差 ≤ 0.007 ms，在逐次波动内）；组 4 的驱动 CPU 略高（0.044～0.054 对 0.039～0.040 核）。
-- 现缺省 4 / 100µs 的 10 µs 档与 ③ 的 cb10 一致（0.211 对 0.214 ms），两组测量对得上。
-- 这说明历史上“组 4 / 100 µs 最优”是在回调几十纳秒时得出的（[NEST-BATCH-HEARTBEAT §3G](../../NEST-BATCH-HEARTBEAT-20261021.md#3g-2026-10-22-晚参数补测结果v1310-发版前压测第-1-项)）；回调接近真实的 10 µs 时，更短的时间片对普通业务消息 p99 更好。**只有 2 轮、单一回调档、macOS、负载 3～5**，不足以直接改缺省；50 µs 下 5 / 20 µs 回调和 0 µs 的代价（批量作业放回就绪链更频繁）没测。是否改缺省需要维护者决定（见下）。
+时间片是主要因素。回调 10 µs 时，50 µs 时间片的业务 p99 比 100 µs 低约 **32%**（0.140～0.147 对 0.208～0.211 ms），两轮的四个数值没有重叠。进程 CPU、心跳迟到 p99（4.8～5.1 ms）和间隔 p99 都没变。
 
-## 疑似框架问题（只记录与归因，未改框架代码）
+组 2 和组 4 没有可见差别。同一时间片下 p99 相差不超过 0.007 ms，在逐次波动之内。组 4 的驱动 CPU 略高，0.044～0.054 核对 0.039～0.040 核。
 
-1. **超出每 subject 订阅者上限时，被拒 pair 每次 Flush 全量重说，没有退避**（M-9）。2000 人联盟用缺省上限 1024 时，195 万个被拒 pair 让每轮 Flush 从约 11 ms 变成约 960 ms、每轮分配 600 MB，并在收敛期打出每 pair 一条 WARN（3 次运行共 585.6 万行、1.36 GB）。代码位置：`framework/sync/entitysync/subscriptions.go:439` 拒绝，`framework/sync/entitysync/policy/interest_queue.go` 的 retry / `noteRefusedLocked`（每 pair 第 10 次拒绝 Warn 一次，之后照旧每轮重说）。按设计注释这是“拒绝不是对 pair 的裁决、容量释放后要能自动订阅”的有意行为，但成本与被拒 pair 数成正比、每轮都付，且日志量与 pair 数成正比。**是否算缺陷尚未确认**：取决于“超订阅上限”在生产里是不是只应出现在配置错误时（上限可配，联盟人数超过上限本身就是配置问题），还是应当被当作可持续的降级状态。可选方向（不在本批实施）：被拒 pair 按次数退避重说 / 只在容量释放时唤醒重说；WARN 按 subject 聚合；或在 `DefineRelationView` / `SetViewMembers` 时对成员数超过上限直接报错。
-2. **基准本身的问题**：`BenchmarkRelationViewAllianceFlush` 的 2000 档没有提高 `MaxSubscribersPerSubject`，按计划命令跑出的是超上限路径而不是联盟成本，且会刷出 GB 级日志。修法是在基准里把 `MaxSubscribersPerSubject` 一起设成 `players+16`（即本次 overlay 的改法）；属于测试代码，本批按要求只记录，没有入库修改。
+现缺省 4 / 100µs 这一行和上一组回调 10 µs 的结果对得上（0.211 对 0.214 ms）。
 
-## 需要维护者决定
+早先“组 4 / 100 µs 最优”的结论，是在回调只有几十纳秒时得出的，见[批量心跳投递的测量报告](../../NEST-BATCH-HEARTBEAT-20261021.md)里参数补测的那一节。回调接近真实的 10 µs 时，更短的时间片对普通业务消息的 p99 更好。缺省仍是 4 / 100 µs，数据不够的地方见最后一节。
 
-- **心跳批量时间片**（M-1 ①）：A. 保持 4 / 100 µs，先补测 50 µs 在回调 0 / 5 / 20 µs 下的代价（3 轮，约 10 分钟），再决定（推荐）；B. 直接改为 4 / 50 µs（回调 10 µs 时业务 p99 −32%，CPU 与迟到不变；回调 0 µs 下的代价未知）。
-- **超订阅上限重说**（M-9）：A. 只修基准、把“联盟 / 关系视图成员数不得超过 `MaxSubscribersPerSubject`”写进 ENTITY_SYNC 契约与 KNOWN-LIMITS 一（推荐，改动小）；B. 另起一批改 retry 的退避 / 唤醒与 WARN 聚合（动 Sync 三大块之一，需要先出方案）。
+## 复跑
+
+S1 的三个微基准在仓库根目录直接跑，环境变量和测量时一样：
+
+```bash
+export GOWORK=off GOFLAGS=-p=2 GOMAXPROCS=0
+go test ./gameplay/movement -run '^$' -bench MoveBeatAllocations -benchmem -count 6
+go test ./framework/sync/entitysync/policy -run '^$' -bench RelationViewAllianceFlush -benchtime 50x -count 3
+go test ./framework/sync/entitysync/policy -run '^$' -bench GroupViewFlush -benchtime 200x -count 3
+```
+
+S2 先在 `gameplay/heartbeat/internal/bench` 下用 `go test -c` 编出测试二进制，再在这个包目录里运行。必须设 `HB_DELIVERY=1`，否则测试会直接跳过。下面是回调 10 µs、64 个热点的一次运行：
+
+```bash
+HB_DELIVERY=1 HB_MODE=c HB_CB_US=10 HB_HOT=64 HB_HOT_SHARE=0.5 HB_LABEL=cb10-hot64 \
+HB_OUT=/abs/path/s2-delivery.jsonl \
+  ./bench.test -test.run '^TestDeliveryRun$' -test.count=1 -test.timeout 0
+```
+
+完整的循环见 `run-s1.sh`、`run-s2.sh` 和 `run-m9b.sh`。脚本里的二进制和目录指向测量时的临时目录，复跑前要改成你自己的路径。
+
+现在的基准和测量版本有两处不同：
+
+- `BenchmarkRelationViewAllianceFlush` 现在会把 `MaxSubscribersPerSubject` 随人数提高到 `players+16`。按上面的命令跑，2000 档量的是补充档那条路径，不再触发超上限。
+- 超上限的路径另有基准 `BenchmarkRelationViewAllianceOverCap`，它会丢弃日志，不再刷屏。
 
 ## 文件
 
@@ -113,9 +220,20 @@ M-5 就是 E-1，已在第三类第一批归因（category3-anomalies-20261118 �
 | --- | --- |
 | `host-s1.txt` / `host-s2.txt` / `host-m9b.txt` | 每段开始 / 结束的负载与 swap，S2 每次运行开始时的负载与退出码 |
 | `m2-move-beat.txt` | M-2 原始 |
-| `m9-relation-alliance.txt` | M-9 原始（过滤后，说明见上） |
+| `m9-relation-alliance.txt` | M-9 原始（过滤后，说明见 M-9 一节） |
 | `m9b-relation-alliance-sub2016.txt`、`m9b-sub2016.diff` | M-9 补充档原始与 overlay 改动 |
 | `m18-group-view.txt` | M-18 原始 |
-| `s2-delivery.jsonl` / `s2-param.jsonl` | S2 ③ / ① 每次运行一行 JSON |
-| `param-g2s50.diff` / `param-g2s100.diff` / `param-g4s50.diff` | ① 的 overlay 改动（g4s100 即仓库现值） |
-| `run-s1.sh` / `run-s2.sh` / `run-m9b.sh` / `agg.py` | 本次运行脚本（二进制路径指向当时的 scratchpad）与汇总脚本 |
+| `s2-delivery.jsonl` / `s2-param.jsonl` | S2 回调成本与热点 / 组与时间片参数，每次运行一行 JSON |
+| `param-g2s50.diff` / `param-g2s100.diff` / `param-g4s50.diff` | 组与时间片参数的 overlay 改动（g4s100 即仓库现值） |
+| `run-s1.sh` / `run-s2.sh` / `run-m9b.sh` / `agg.py` | 运行脚本（路径指向测量时的临时目录）与汇总脚本 |
+
+## 限制
+
+- 所有数字来自一台 macOS 开发机上的单进程，负载 2.1～5.5，swap 接近用满。换到 Linux 服务器或负载不同的机器，绝对值会不一样。
+- M-9 和 M-18 只量了政策、打包和编码，不含会话发送缓冲、Gate、网络和客户端。千人互相可见的端到端成本没有测。
+- M-2 没跑 `-memprofile`，每拍 12 次分配分别来自哪里没有拆开。
+- 测量版本里，关系视图的成员数超过 `MaxSubscribersPerSubject` 时，被拒的 pair 每次 Flush 全量重说，没有退避，成本与被拒 pair 数成正比，每轮都要付。日志量也和 pair 数成正比，每个 pair 连续被拒 10 次 Warn 一次。拒绝发生在 `framework/sync/entitysync/subscriptions.go:439`，重说和告警在 `framework/sync/entitysync/policy/interest_queue.go` 的 retry 与 `noteRefusedLocked`（行号是测量版本的）。
+- 上面这个行为后来改了：被上限拒绝的 pair 现在按 subject 排队等空位，不再每轮重说，等待类告警按 10 秒间隔汇总。改动前后的对比见[超订阅上限重试的测量](../sync-overcap-retry-20261119/README.md)。上限本身可以通过 `ManagerConfig.MaxSubscribersPerSubject` 配置，联盟人数超过它时仍有一部分观察者订阅不上。
+- `m9-relation-alliance.txt` 是过滤过的，有一个基准名被删，不能直接交给 benchstat。
+- 回调 20 µs 时业务 p99 反而下降，这个现象没有查清原因，不要据此推断回调越重越好。
+- 50 µs 时间片的结论只有 2 轮、单一回调档（10 µs）、macOS、负载 3～5。50 µs 在回调 0、5、20 µs 下的代价没有测，这个代价来自时间片更短时批量作业放回就绪链更频繁。数据不足以改缺省。

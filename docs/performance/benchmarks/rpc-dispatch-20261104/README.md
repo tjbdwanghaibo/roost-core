@@ -1,21 +1,27 @@
-# 总线 RPC 接收端派发前后对照（2026-11-04）
+# 总线 RPC 接收端派发前后对照
 
-改动：总线 RPC 由“按方法名哈希选固定 worker”改为“按顺序键派发”（[guide/09 接收端并发与顺序](../../../framework/guide/09-services.md)，CHANGELOG `[Unreleased]` 同名条目）。
+这组数据对比总线 RPC 接收端的两种派发方式：改动前按方法名哈希选固定 worker，改动后按**顺序键**派发。规则见 [guide/09 的“接收端的并发与顺序”](../../../framework/guide/09-services.md)。
 
-- 修前：main `ee732878`；修后：同一基线加本改动（工作树，提交前测量）。两边用同一份用例 `TestAllianceE2ERPCConcurrency`（`scripts/testdata/alliance-e2e/perf_test.go.txt`），修前的检出临时放入同一文件。
-- macOS（Apple M5，10 核），Go 1.27.3；`scripts/mirror-local.sh` 私有依赖（Mongo 三节点副本集、NATS 三节点 JetStream、Redis 单机）+ 脚本自起 etcd；生成的 game-demo 二进制起真实进程：**一个** alliance 实例（3000，`alliance.max_members` 500），调用方是生成的路由 `BusClient`（带路由缓存）。
-- 交替跑四轮：修前 1 → 修后 1 → 修前 2 → 修后 2，每轮约 2 分钟（含生成与编译）。本机有后台负载，四轮前后的 load average（1 分钟）在 5.9～11.7 之间。单样本，延迟只作量级。
+结论：在一个 alliance 实例上，发往不同实体的请求和不带键的请求不再互相排队，`Info` 分散到 16 个联盟时吞吐从约 100 次/秒升到 685～1040 次/秒。同一个实体的请求仍按到达顺序逐个处理，吞吐不变。数据是单机单样本，延迟只能看量级。
 
-复跑：
+## 测量环境
 
-```sh
-ROOST_MIRROR_LOCAL_HOME=<私有目录> ROOST_MIRROR_LOCAL_OFFSET=<偏移> scripts/mirror-local.sh up
-source <私有目录>/roost-dataengine-it/env.sh
-ALLIANCE_E2E_PERF=1 ALLIANCE_E2E_RUN='^TestAllianceE2ERPCConcurrency$' scripts/test-alliance-e2e.sh
-scripts/mirror-local.sh clean
-```
+| 项 | 值 |
+| --- | --- |
+| 修前 | main `ee732878` |
+| 修后 | 同一基线加本改动，在工作树里、提交前测量 |
+| 用例 | `TestAllianceE2ERPCConcurrency`（`scripts/testdata/alliance-e2e/perf_test.go.txt`）。两边用同一份，修前的检出临时放入同一文件 |
+| 机器 | macOS，Apple M5，10 核 |
+| Go | 1.27.3 |
+| 依赖 | `scripts/mirror-local.sh` 起的私有依赖：Mongo 三节点副本集、NATS 三节点 JetStream、Redis 单机。etcd 由测试脚本自己起 |
+| 被测进程 | 生成的 game-demo 二进制，真实进程。**只有一个** alliance 实例（3000），`alliance.max_members` 为 500 |
+| 调用方 | 生成的路由 `BusClient`，带路由缓存 |
+| 轮次 | 交替跑四轮：修前 1 → 修后 1 → 修前 2 → 修后 2。每轮约 2 分钟，含生成与编译 |
+| 机器负载 | 本机有后台负载。四轮前后的 load average（1 分钟）在 5.9～11.7 之间 |
 
-## 结果（次/秒 · p50 / p99）
+## 结果
+
+每格是“次/秒 · p50 / p99”。
 
 | 调用 | 并发 | 修前 1 | 修后 1 | 修前 2 | 修后 2 |
 | --- | --- | --- | --- | --- | --- |
@@ -30,9 +36,29 @@ scripts/mirror-local.sh clean
 
 全部请求成功（failed=0）。
 
-## 读法
+## 怎么读这些数字
 
-- **不同实体 / 不带键的请求不再互相排队**：`Info` 分散到 16 个联盟从约 100 次/秒到 685～1040 次/秒，p50 从约 160ms 到 16～21ms（接近单并发的 10ms）；`Found` 16 并发从约 9 个/秒到约 22 个/秒。
-- **同一实体按到达顺序逐个处理，吞吐不变**：同一个联盟的 `Info` / `Join` 修前修后都约等于单并发吞吐（这是承诺本身：同键逐个进 handler）。
-- **`Join` 分散到 16 个联盟只从约 11 次/秒到 16～18 次/秒**：总线已不是瓶颈（同一时刻 16 个 handler 都在跑），剩下的限制在入会事务本身（守卫新建与认领、strict Remote 写的 Mongo 往返等），没有在这次定位，见 KNOWN-LIMITS 对应条目。`Found` 同理受建盟事务限制。（2026-11-05 已定位：实体锁错位与投影器的 effect 顺序类，见 [alliance-join-20261105](../alliance-join-20261105/README.md)。）
-- 单并发 `Info` 修后 1 的 p99 60ms 是单样本抖动（修后 2 回到 17ms），派发路径对单个请求只多一次 goroutine 启动。
+不同实体的请求和不带键的请求不再互相排队。`Info` 分散到 16 个联盟，吞吐从约 100 次/秒到 685～1040 次/秒。p50 从约 160ms 降到 16～21ms，接近单并发的 10ms。`Found` 16 并发从约 9 个/秒到约 22 个/秒。
+
+同一个实体的请求按到达顺序逐个处理，吞吐不变。同一个联盟的 `Info` 和 `Join`，修前修后都约等于单并发的吞吐。这正是派发规则的承诺：同一个键的请求逐个进 handler。
+
+`Join` 分散到 16 个联盟只从约 11 次/秒升到 16～18 次/秒。此时总线已经不是瓶颈，同一时刻 16 个 handler 都在跑。剩下的限制在入会事务本身，比如守卫的新建与认领、strict Remote 写的 Mongo 往返。`Found` 同样受建盟事务限制。这次测量没有定位具体原因。后来查明是实体锁错位和投影器 effect 顺序一类的问题，见 [alliance-join-20261105](../alliance-join-20261105/README.md)。
+
+单并发 `Info` 在修后 1 的 p99 是 60ms，这是单样本抖动，修后 2 回到 17ms。新的派发路径对单个请求只多一次 goroutine 启动。
+
+## 复跑
+
+```sh
+ROOST_MIRROR_LOCAL_HOME=<私有目录> ROOST_MIRROR_LOCAL_OFFSET=<偏移> scripts/mirror-local.sh up
+source <私有目录>/roost-dataengine-it/env.sh
+ALLIANCE_E2E_PERF=1 ALLIANCE_E2E_RUN='^TestAllianceE2ERPCConcurrency$' scripts/test-alliance-e2e.sh
+scripts/mirror-local.sh clean
+```
+
+跑一轮约 2 分钟，含生成与编译。
+
+## 限制
+
+- 每轮每种调用只有单样本，机器上还有后台负载。延迟只能看量级。
+- 只测了一个 alliance 实例。
+- `Join` 和 `Found` 在 16 并发下的吞吐受各自的事务限制，要看总线派发本身的效果，看 `Info` 那几行。

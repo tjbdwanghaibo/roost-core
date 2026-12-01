@@ -1,21 +1,73 @@
-# 联盟重试与数据成本探针（2026-11-14）
+# 联盟重试与数据成本探针
 
-对应 v1.47.0 交接 B-2。正式联盟仍限制最多 500 人，本批没有扩大业务准入。新增探针已经用当前 CLI 生成工程跑过小规模功能验证；并行编译期间的数字只证明入口有效，不作为容量结论。effect worker 的正式交替测量归 M-11。
+这里是联盟服务的四个性能探针：RPC 并发、Join 重试、正式上限内的大联盟数据成本，以及超过上限的合成名单数据成本。下面的数字都来自小规模功能冒烟，只说明入口能跑通，不能当作容量结论。正式联盟仍然最多 500 人，超过 500 人的规模只有生成 DAO / DTO 的合成探针，业务并不支持。
 
-## 入口
+测量时间：2026-11-14，用当时的 CLI 生成工程跑脚本。跑的时候机器在并行编译。要自己复跑或在空闲机器上测正式容量，直接看“复跑”一节。
+
+## 探针
 
 | 用例 | 路径与边界 |
 | --- | --- |
 | `TestAllianceE2ERPCConcurrency` | `ALLIANCE_E2E_RPC_CONCURRENCY=16`（1～256），写额度固定 512。Info / Join 分散到 16 个联盟与单热点对照；单热点新增入会总数至多 256，保持 500 人准入上限。Found 初始化固定顺序和 16 并发。报告耗时至少 3 秒样本的开始时间、错误与数量；没有自动重试。 |
 | `TestAllianceE2EJoinRetryableSources` | 真实联盟进程、NATS RPC、Mongo 与 Redis。可配置 `dataengine.effect_consumer.workers`，对明确的 retryable 沿用玩家号与请求号退避重试，最多 8 次；unknown 不自动重试。RPC 答复次数与逻辑请求终态分开计数。没有 unknown 时，最终人数必须等于创始人加成功入会数。 |
 | `TestAllianceE2ELargeAllianceFootprint` | 正式 RPC 建盟和入会，1～500 人。读取 Mongo Remote 外层文档及其 `data` 中 DAO BSON，核对名单；再经正式 SnapshotClient、Redis L2、Mongo 回源、生成 Mirror 解码器冷读。 |
-| `TestAllianceE2ESyntheticRosterFootprint` | 默认 1000 / 5000 / 10000 人。用持久文档形状经 `RestorePersisted` 加载生成的 AllianceDao，再用 DAO 编码及生成 Mirror 解码器读取 BSON；每名成员保留一条入会回执。不开服务、不经过存储和 L1、不表示业务支持超额联盟。更长回执历史、捐赠和战争记录需要另给数据形状。 |
+| `TestAllianceE2ESyntheticRosterFootprint` | 默认 1000 / 5000 / 10000 人。用持久文档形状经 `RestorePersisted` 加载生成的 AllianceDao，再用 DAO 编码及生成 Mirror 解码器读取 BSON；每名成员保留一条入会回执。不开服务、不经过存储和 L1，也不表示业务支持超额联盟。 |
 
-堆成本先预热共享连接及 BSON 类型元数据，在 GC 后取两次 `HeapAlloc` 差值。正式入口保留各客户端的 L1 与独立 DTO；合成入口只保留 DTO。结果包含进程背景分配噪声，可能为负，不是 RSS，也不包含独立联盟服务的整进程占用。冷读是空 L1 的按需读取，Redis L2 已可能预热；不等于冷 Mongo 磁盘、不含推送订阅。
+## 怎么测的
+
+堆成本的算法：先预热共享连接和 BSON 类型元数据，GC 后取两次 `HeapAlloc` 的差值。正式入口保留各客户端的 L1 和独立 DTO，合成入口只保留 DTO。
+
+冷读是空 L1 的按需读取。这时 Redis L2 可能已经预热。
+
+正式 Remote 文档是一层元数据包着 `data`，DAO 在 `data` 里面，所以不能按外层的 `leader_id` 去查 DAO。探针分别报告外层字节和 DAO 字节，并解码核对成员。
+
+合成探针经 `RestorePersisted` 这个正式加载入口装数据。直接调用 setter 会被 Nest 的事务约束拒绝。
+
+生成工程的配置里没有 `effect_consumer` 节。夹具会按精确层级补上缺失的默认节，不会误改 `projection.workers`。
+
+## 结果
+
+### 正式大联盟：8 人、4 份 Mirror
+
+| 指标 | 数值 |
+| --- | --- |
+| 外层 BSON | 1967 B |
+| DAO | 1858 B |
+| 一次预热后的堆差 | 88352 B（22088 B/份） |
+| 冷读 P50 | 100 μs |
+| 冷读 P99 | 160 μs |
+| 冷读 max | 220 μs |
+
+样本少，机器又在并行编译，不要据此外推吞吐和延迟。
+
+### Join 重试：低写额度
+
+低写额度下跑三轮，既出现了 retryable，也完成了入会，最终名单核对一致。Join 重试和正式大联盟这两个探针合计耗时 8.054 s，不含生成和编译。
+
+### 合成名单：8 人、4 份视图
+
+DAO BSON 1864 B。这个小样本的堆差被进程噪声主导，不能当作每成员大小。
+
+### RPC 并发：4 并发
+
+在同一个私有 offset 22000 环境里，用下面的参数跑脚本：
+
+```sh
+ALLIANCE_E2E_PERF=1 ALLIANCE_E2E_RPC_CONCURRENCY=4 ALLIANCE_E2E_RUN='^TestAllianceE2ERPCConcurrency$'
+```
+
+| 档位 | 并发 | 请求数 |
+| --- | --- | --- |
+| Info 分散 | 4 | 400 |
+| Join 热点 | 4 | 32 |
+
+各档错误数和 ≥3 秒样本数都是 0。这只是功能验证，不能用这次的耗时推断正式容量。
+
+原始日志没有随仓库发布。
 
 ## 复跑
 
-用自己的 `mirror-local.sh` 环境，确认端口未占用，保留环境数据；不要对共享环境做故障注入或清库。依赖启动、测试与停止放在同一个 shell 生命周期中。生成脚本会清理自己生成的临时工程与本次命名前缀的数据。
+用你自己的 `mirror-local.sh` 环境。先确认端口没被占用，跑完保留环境数据。不要对共享环境做故障注入或清库。依赖的启动、测试和停止放在同一个 shell 生命周期里。生成脚本会清理它自己生成的临时工程，以及本次命名前缀下的数据。
 
 ```sh
 export GOWORK=off GOFLAGS=-p=2
@@ -47,23 +99,18 @@ ALLIANCE_E2E_RUN='^TestAllianceE2ESyntheticRosterFootprint$' \
   bash scripts/test-alliance-e2e.sh
 ```
 
-M-11 保持缺省 256 并发、写额度 512，`ALLIANCE_E2E_RETRY=1`，effect workers 在 16 / 1 间交替三轮；每次脚本内部有三个 15 秒样本。开始前记录 load、swap，并确认没有其他编译、race 或索引任务。
+### 正式测量 effect worker
 
-## 证据与需回写的边界
+在空闲机器上，`TestAllianceE2EJoinRetryableSources` 保持缺省的 256 并发、写额度 512，设 `ALLIANCE_E2E_RETRY=1`，effect workers 在 16 和 1 之间交替跑三轮。每次脚本内部有三个 15 秒样本。开始前记下 load 和 swap，并确认没有别的编译、race 或索引任务在跑。
 
-- 初轮暴露生成配置省略 `effect_consumer`：夹具现在按精确层级补默认缺失节，不会误改 `projection.workers`。变异把目标改成 projection 后真实脚本失败于 `effect_consumer.workers=0, want 2`；恢复后通过。
-- 正式 Remote 文档是元数据加 `data` 的封装，不能按外层 `leader_id` 查 DAO。探针现在分别报告外层字节和 DAO 字节，并解码验证成员。
-- 8 人 / 4 份正式 Mirror 冒烟：外层 BSON 1967 B、DAO 1858 B；一次预热后的堆差 88352 B（22088 B/份），冷读 P50 100 μs / P99 160 μs / max 220 μs。样本少且机器并行编译，不外推吞吐和延迟。
-- 低写额度重试三轮通过，既出现 retryable 又完成入会；最终名单核对通过。去掉正确配置目标的变异失败，恢复后两个正式探针通过（总计 8.054 s，不含生成与编译）。
-- 合成探针 8 人 / 4 份视图实际脚本通过，DAO BSON 1864 B。初轮直接使用 setter 被 Nest 的事务约束拒绝；改走正式加载入口，没有放松守卫。这个小样本的堆差被进程噪声主导，不作为每成员大小。
-- 原始日志：`/tmp/roost-v147-alliance-mutation.log`、`/tmp/roost-v147-alliance-final-green.log`、`/tmp/roost-v147-alliance-shape-green.log`；初轮失败保留在 `*-shape-smoke.log`、`*-missing-config.log` 与 `*-wrapper-red.log`。
+### 测 128 / 256 并发
 
-最终文档批可把“尚无正式探针”改为：**重试 / effect worker 对照与正式上限内的 BSON、Mirror 成本入口已实跑；超额人数仅有生成 DAO / DTO 合成探针。正式容量与 M-11 结果仍需空闲测量，500 人上限没有改变。**
+`TestAllianceE2ERPCConcurrency` 读取 `ALLIANCE_E2E_RPC_CONCURRENCY`，范围 1～256。分散目标始终是 16 个联盟，单热点的请求规模不会突破 500 人上限。Found 初始化固定用顺序和 16 并发，不随这个参数变化。要测 128 或 256 并发，在目标机器上设这个变量即可。
 
-## RPC 并发入口补齐
+## 限制
 
-原正式用例忽略 `ALLIANCE_E2E_RPC_CONCURRENCY`，始终执行 16 并发；128/256 的开关此前只存在 checkpoint 实验。修前设为 4 的真实脚本仍打印 `info-spread16 conc=16 n=1600`，要求并发为 4 的参数核对退出 1。现在正式探针读取 1～256，分散目标始终是 16 个联盟，单热点请求规模不会突破 500 人上限；Found 初始化仍用原来的顺序/16 并发，不把它报成可变档。
-
-同一私有 offset 22000 环境，设置 `ALLIANCE_E2E_PERF=1 ALLIANCE_E2E_RPC_CONCURRENCY=4 ALLIANCE_E2E_RUN='^TestAllianceE2ERPCConcurrency$'` 实际运行脚本后，Info 分散档为 4 并发/400 次，Join 热点为 4 并发/32 次；各档错误与 ≥3 秒样本均 0，1 PASS、零 SKIP。只是功能验证，不能用该次耗时推断正式容量。修前源码也等同于去掉新开关的反向对照，确实不能通过参数核对。
-
-原始日志 `/tmp/roost-v147-rpc-options-before.log`、`/tmp/roost-v147-rpc-options-after.log`，过程日志分别在 `/private/tmp/v147-rpc-options-before`、`/private/tmp/v147-rpc-options-after`；依赖已停止。本批只移出测量参数、人数边界和慢样本统计，没有合入后台 checkpoint 配置或实现。后续 C-Q1/Q2 可使用正式开关在目标宿主测 128/256，M-19 仍在实验分支保持同夹具关/开交替。
+- 正式联盟上限 500 人。超过这个人数只有合成探针，它不开服务、不经过存储和 L1，也不代表业务能支持。
+- 合成探针每名成员只带一条入会回执。更长的回执历史、捐赠和战争记录需要另给数据形状。
+- 堆差包含进程背景分配噪声，可能为负。它不是 RSS，也不包含独立联盟服务的整进程占用。
+- 冷读不等于冷 Mongo 磁盘读取，也不含推送订阅。
+- 上面的数字都是并行编译时的小规模冒烟。正式容量和 effect worker 对照还要在空闲机器上测。

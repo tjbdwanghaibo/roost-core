@@ -1,3 +1,46 @@
+# sync-aoi 原场景作废样本：Nest 模式调用 Apply
+
+这是 Interest 单写者重构前后的第一遍 sync-aoi 对照，结果作废，只用来说明压测夹具的一个问题。那时 sync-aoi 的 Nest 模式在每个 tick 末尾调一次 `interest.Apply()`。重构后 `Apply` 会在调用方线程执行已确认的排队移动，于是压测线程替政策阶段（ApplySync）或应用线程（ApplyAsync）做了 AOI，Nest 行“改后”的 Flush 和政策阶段看起来变短了。
+
+例如 0 视野 Nest ApplySync：Flush 均值 11.0 → 7.0ms，政策 4.6 → 0.8ms，压测线程每 tick 从 0.0 变成 5.0ms。这不是重构带来的改善。
+
+夹具改成 Nest 模式不调 `Apply` 之后（业务路径本来也不调），两边重跑了一遍。要比较重构前后，请用重跑的结果 [aoi-o-summary.md](aoi-o-summary.md) 和主报告 [INTEREST-SINGLE-WRITER-20261022](../../INTEREST-SINGLE-WRITER-20261022.md)。
+
+## 怎么测的
+
+测量时间与版本：2026-10-22，改前 `494134ae`，改后 `11988df8`。被测代码、参数和门控与重跑相同，只差夹具里 Nest 模式这一次 `Apply` 调用。
+
+- 驱动脚本是 [run-aoi.sh](run-aoi.sh) 的原场景（`o`）：`-players=1000 -entities=10000 -hz=20 -dirty=1 -visible=50`，`-views-per-player` 取 0 / 4 / 8 / 16，`-apply-mode` 取 `sync` / `async`，驱动取 Nest（`-nest=true`）或 direct（`-nest=false`）。
+- 每个进程 `GOMAXPROCS=4`。ApplySync 16 视野两边都用只把 `SyncApplyMaxExtraViews` 改成 16 的诊断构建，这个构建没有入库。
+- 每次运行前等 10 秒没有外来 go 进程，运行中每 2 秒检查一次并用 `ps` 采样服务端 / 客户端的累计 CPU 时间。采到外来进程就作废重跑。
+- 运行名的格式是 `<场景>-v<视野>-<sync/async>-<nest/direct>-<base/after>-r<轮>`。
+- 汇总脚本是 [agg-aoi.py](agg-aoi.py)。每次运行一行的原始记录在 [aoi-o-harness-apply-runs.jsonl](aoi-o-harness-apply-runs.jsonl)。原始的 server.json、client.json 和日志没有随仓库发布。
+
+## 表格怎么读
+
+每格是“第 1 轮 / 第 2 轮”。只有一个数的格子只有一轮样本：4 视野全部、0 视野 direct ApplyAsync 改后、8 视野 ApplySync 各行都是这样。
+
+| 列 | 含义 | 来源字段 |
+| --- | --- | --- |
+| 场景 | `o` 是 sync-aoi 原场景 | 运行名 |
+| 视野 | 每个玩家的额外空间视野数（`-views-per-player`） | 运行名 |
+| 驱动 | `nest` 走正式 Nest 调度，`direct` 是 `-nest=false` | 运行名 |
+| 模式 | `sync` / `async`，即 `-apply-mode` | 运行名 |
+| 代码 | `base` 是改前，`after` 是改后 | 运行名 |
+| P50 / P99 | 改值到客户端收到的延迟，ms | `state_change_to_client_ms` |
+| 帧数 | 客户端收到的帧数 | `frames` |
+| Flush 均值 | 每次 Flush 的平均耗时，ms | `FlushDuration / FlushCalls` |
+| 政策 | 每次 Flush 里政策阶段的平均耗时，ms | `PolicyDuration / FlushCalls` |
+| 政策 P95/tick | 政策阶段每 tick 耗时的 P95，ms | `policy_phase_per_tick_ms` |
+| 压测线程 P50/tick | 压测线程每 tick 耗时的 P50（`interest.Move` 加 `Apply`），ms | `driver_interest_per_tick_ms` |
+| 全量 P99 | 新订阅全量到客户端的 P99，ms | `full_mutation_to_client_ms` |
+| Flush 次数 | Flush 调用次数 | `FlushCalls` |
+| 服务端 CPU s | 服务端进程累计 CPU 秒，含预热 | `ps` 采样 |
+
+Nest 行“改后”的政策、Flush 均值和压测线程这三列被夹具扭曲，不能和“改前”比。direct 行在重构后语义也变了：直接调用不再在压测线程当场算 AOI，所以和改前的 direct 行也不能直接比。
+
+## 结果
+
 | 场景 | 视野 | 驱动 | 模式 | 代码 | P50 | P99 | 帧数 | Flush 均值 | 政策 | 政策 P95/tick | 压测线程 P50/tick | 全量 P99 | Flush 次数 | 服务端 CPU s |
 | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | o | 0 | direct | async | base | 31.7 / 31.5 | 50.4 / 50.5 | 91625 / 91625 | 7.3 / 7.1 | 0.0 / 0.0 | 0.0 / 0.0 | 6.2 / 6.2 | 50.2 / 50.4 | 211 / 211 | 3.6 / 3.5 |
@@ -33,30 +76,41 @@
 | o | 16 | nest | sync | base | 59.3 / 59.5 | 122.2 / 122.7 | 197000 / 197000 | 39.5 / 39.5 | 18.2 / 18.3 | 27.2 / 28.0 | 0.0 / 0.0 | 87.3 / 88.3 | 210 / 210 | 22.6 / 22.2 |
 | o | 16 | nest | sync | after | 54.0 / 53.6 | 153.8 / 148.4 | 195000 / 194995 | 30.9 / 30.8 | 9.2 / 9.4 | 15.7 / 16.0 | 16.8 / 16.7 | 112.1 / 107.4 | 208 / 208 | 23.3 / 22.4 |
 
-异常运行：
-- o-v0-async-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v0-async-nest-after-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v0-async-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v0-async-nest-base-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v0-sync-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v0-sync-nest-after-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v0-sync-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v0-sync-nest-base-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 32504: context canceled', 'client_error': None}
-- o-v16-async-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v16-async-nest-after-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v16-async-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v16-async-nest-base-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v16-sync-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v16-sync-nest-after-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v16-sync-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v16-sync-nest-base-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v4-async-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v4-async-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v4-sync-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v4-sync-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v8-async-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v8-async-nest-after-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v8-async-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v8-async-nest-base-r2 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v8-sync-nest-after-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
-- o-v8-sync-nest-base-r1 {'error': None, 'flush_failures': 1, 'manager_last_error': 'sync admission session 1784: context canceled', 'client_error': None}
+## 异常运行
+
+下面这些运行都是 Nest 模式，改前和改后都有。`flush_failures` 为 1，`manager_last_error` 是停机时的 `sync admission ... context canceled`。每次运行停机前的 Flush 失败数（`flush_failures_before_stop`）都是 0，所以这些运行按正常样本汇总。
+
+| 运行 | `error` | `flush_failures` | `manager_last_error` | `client_error` |
+| --- | --- | ---: | --- | --- |
+| o-v0-async-nest-after-r1 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v0-async-nest-after-r2 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v0-async-nest-base-r1 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v0-async-nest-base-r2 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v0-sync-nest-after-r1 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v0-sync-nest-after-r2 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v0-sync-nest-base-r1 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v0-sync-nest-base-r2 | None | 1 | sync admission session 32504: context canceled | None |
+| o-v16-async-nest-after-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v16-async-nest-after-r2 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v16-async-nest-base-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v16-async-nest-base-r2 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v16-sync-nest-after-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v16-sync-nest-after-r2 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v16-sync-nest-base-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v16-sync-nest-base-r2 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v4-async-nest-after-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v4-async-nest-base-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v4-sync-nest-after-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v4-sync-nest-base-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v8-async-nest-after-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v8-async-nest-after-r2 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v8-async-nest-base-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v8-async-nest-base-r2 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v8-sync-nest-after-r1 | None | 1 | sync admission session 1784: context canceled | None |
+| o-v8-sync-nest-base-r1 | None | 1 | sync admission session 1784: context canceled | None |
+
+## 限制
+
+- 这组数据只说明夹具问题。Nest 行改后的政策、Flush 均值和压测线程列不反映重构的效果，重构前后的比较以重跑结果为准。
+- 只在一台 macOS / arm64 机器上测，每个配置最多 2 轮，有些配置只有 1 轮。小于轮间差的差异不要下结论。
+- 现在的 sync-aoi 已经不在 Nest 模式下调 `Apply`，用 [run-aoi.sh](run-aoi.sh) 复跑得到的是重跑口径，复现不出这组数。
