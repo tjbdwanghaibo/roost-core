@@ -25,7 +25,7 @@ roost help
 - 内容没变时不改文件的 mtime。
 - 标记、ID、签名或 tag 不合法时立即报错退出。
 
-框架的更新策略默认是 `latest`。`go.mod` 和 `go.sum` 里始终记的是某次解析得到的具体版本，根 `go.mod` 不保留 `replace`。
+框架的更新策略默认是 `latest`。`go.mod` 和 `go.sum` 里始终记的是某次解析得到的具体版本，根 `go.mod` 不保留 `replace`。`latest` 只往上升：有比当前要求更新的版本就升到最新，没有就保持不动，不会因为代理还没收录新 tag 或本地用 `replace` 联调而把版本降下去。
 
 ## 0. 内置帮助
 
