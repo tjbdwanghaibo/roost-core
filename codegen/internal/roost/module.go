@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -333,7 +334,12 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 		if !isInstalled || !known {
 			return ModuleVerifyReport{}, fmt.Errorf("module %q is not installed in this project", name)
 		}
-		scenarios := []moduleScenario{{name: name, verify: spec.Verify, files: installed.Files}}
+		sameVersion := installed.Digest == spec.Digest
+		currentVerify := spec.Verify
+		scenarios := []moduleScenario{}
+		if scenario, ok := installedScenario(name, installed.Verify, sameVersion, &currentVerify, installed.Files); ok {
+			scenarios = append(scenarios, scenario)
+		}
 		// 联动跟在所属模块后面，名字是 <模块>+<另一个模块>。应有哪些联动按模块目录推导，不按 roost.yaml 已登记的：
 		// 两个模块和联动另外要求的模块都装着，这一对就该接过。登记连同文件一起丢了（合并时漏带）时，
 		// 只看登记会让整组用例从报告里消失、verify 照样通过，玩法却在运行时缺了这段逻辑。
@@ -355,8 +361,8 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 				problem = fmt.Sprintf("glue %s+%s files recorded in roost.yaml are missing: %s", name, other, strings.Join(missing, ", "))
 			}
 			if problem == "" {
-				if with.Verify != nil {
-					scenarios = append(scenarios, moduleScenario{name: name + "+" + other, verify: *with.Verify, files: files})
+				if scenario, ok := installedScenario(name+"+"+other, recordedWithVerify(installed, other), sameVersion, with.Verify, files); ok {
+					scenarios = append(scenarios, scenario)
 				}
 				continue
 			}
@@ -370,7 +376,19 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 			report.Modules = append(report.Modules, ModuleVerifyResult{Name: name + "+" + other, Want: moduleVerifyWant(with.Verify),
 				Detail: fmt.Sprintf("%s; run: roost module add %s %s", problem, name, other)})
 		}
+		// 当前目录已经没有、但工程里装着的联动（别的版本写进来的）：照它记下的口径验。
+		for _, other := range slices.Sorted(maps.Keys(installed.With)) {
+			if _, current := spec.With[other]; current {
+				continue
+			}
+			if scenario, ok := installedScenario(name+"+"+other, recordedWithVerify(installed, other), false, nil, installed.With[other]); ok {
+				scenarios = append(scenarios, scenario)
+			}
+		}
 		for _, scenario := range scenarios {
+			if !scenario.countChecked && stderr != nil {
+				fmt.Fprintf(stderr, "note: %s was installed from another version without a recorded verify; running all tests in its installed test files without checking the scenario count\n", scenario.name)
+			}
 			result := ModuleVerifyResult{Name: scenario.name, Want: scenario.verify.Pass}
 			tests, err := moduleScenarioTests(root, scenario.files, scenario.verify.Run)
 			if err == nil && len(tests) == 0 {
@@ -385,7 +403,10 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 			args := append([]string{"test", "-mod=mod", "-race", "-count=1", "-v", "-run", moduleExactRun(tests)}, scenario.verify.Packages...)
 			output, runErr := runModuleTool(ctx, root, "go", args...)
 			result.Passed, result.Skipped = countModuleScenarios(output)
-			result.OK = runErr == nil && result.Passed == result.Want && result.Skipped == 0
+			if !scenario.countChecked {
+				result.Want = result.Passed
+			}
+			result.OK = runErr == nil && result.Passed == result.Want && result.Passed > 0 && result.Skipped == 0
 			if !result.OK {
 				report.OK = false
 				result.Detail = tailLines(output, 30)
@@ -422,10 +443,57 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 }
 
 // moduleScenario 是 verify 的一项：模块自己的场景，或一组联动的场景。files 是它装进工程的文件（roost.yaml 的记录）。
+// countChecked 为 false 时不核对场景数，只要求通过且零跳过（见 installedScenario）。
 type moduleScenario struct {
-	name   string
-	verify ModuleVerify
-	files  []string
+	name         string
+	verify       ModuleVerify
+	files        []string
+	countChecked bool
+}
+
+// installedScenario 选一项按哪份口径核对：
+//   - 装的时候记下的口径（roost.yaml 的 verify / with_verify），工程没升级模块也按它当初那一版验；
+//   - 没记口径、但版本与当前目录一致时，用目录的口径（current 为 nil 表示这组联动不带场景）；
+//   - 都没有（早于记录口径的版本装的、版本又不同）时，只知道装进工程的测试文件：跑其中全部顶层测试，
+//     包取这些测试文件所在目录，要求通过且零跳过，不核对条数——旧版本的条数已经无从得知。
+//
+// 装进工程的文件里没有测试文件时返回 false。
+func installedScenario(name string, recorded *ModuleVerify, sameVersion bool, current *ModuleVerify, files []string) (moduleScenario, bool) {
+	switch {
+	case recorded != nil:
+		return moduleScenario{name: name, verify: *recorded, files: files, countChecked: true}, true
+	case sameVersion:
+		if current == nil {
+			return moduleScenario{}, false
+		}
+		return moduleScenario{name: name, verify: *current, files: files, countChecked: true}, true
+	}
+	var packages []string
+	seen := map[string]bool{}
+	for _, rel := range files {
+		if !strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
+		pkg := "./" + path.Dir(rel)
+		if !seen[pkg] {
+			seen[pkg] = true
+			packages = append(packages, pkg)
+		}
+	}
+	if len(packages) == 0 {
+		return moduleScenario{}, false
+	}
+	sort.Strings(packages)
+	return moduleScenario{name: name, verify: ModuleVerify{Packages: packages, Run: "^Test"}, files: files}, true
+}
+
+// recordedWithVerify 是写联动时记下的联动口径，没记过时为 nil。
+func recordedWithVerify(installed InstalledModule, other string) *ModuleVerify {
+	verify, ok := installed.WithVerify[other]
+	if !ok {
+		return nil
+	}
+	return &verify
 }
 
 // modulesInstalled 报告 names 是否都已登记在 roost.yaml 的 modules 下。

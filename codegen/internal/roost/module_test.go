@@ -2005,3 +2005,63 @@ func glueReported(report ModuleVerifyReport, name, detail string) bool {
 	}
 	return false
 }
+
+// 工程可以不升级已装模块。verify 按模块装的时候那一版的口径核对：模块目录后来加了场景，
+// 不拿新目录的场景数去量工程里的旧测试；没记口径的旧记录只要求通过、零跳过，不核对条数。
+func TestModuleVerifyKeepsTheInstalledVersionsScenarioCount(t *testing.T) {
+	t.Parallel()
+	root, roost, _ := moduleProject(t, "keepver")
+	roost("module", "add", "chat")
+	manifest, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := manifest.Modules["chat"]
+	if installed.Verify == nil || installed.Verify.Pass != 10 || installed.Verify.Run != "^TestChat" {
+		t.Fatalf("roost.yaml did not record the installed verify: %+v", installed.Verify)
+	}
+
+	// 模拟“装的是旧版本”：旧版少一个场景，roost.yaml 记着旧版的 digest 与 9 条的口径。
+	testFile := filepath.Join(root, "game", "modules", "chat", "chat_test.go")
+	source, err := os.ReadFile(testFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := regexp.MustCompile(`(?m)^func (TestChat\w*)\(t \*testing\.T\)`)
+	if !first.Match(source) {
+		t.Fatal("fixture: no top-level chat test to drop")
+	}
+	dropped := false
+	source = first.ReplaceAllFunc(source, func(match []byte) []byte {
+		if dropped {
+			return match
+		}
+		dropped = true
+		return []byte("func olderVersionHadNoSuchScenario(t *testing.T)")
+	})
+	if err := os.WriteFile(testFile, source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installed.Digest = "older-catalog"
+	installed.Verify.Pass = 9
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	report, err := VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err != nil || len(report.Modules) != 1 || report.Modules[0].Passed != 9 || report.Modules[0].Want != 9 {
+		t.Fatalf("verify measured the older chat by the current catalog: err=%v report=%+v", err, report.Modules)
+	}
+
+	// 早于记录口径的版本装的：没有 verify 记录，跑装进工程的全部测试，不核对条数，并说明。
+	installed.Verify = nil
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	var notes bytes.Buffer
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, &notes)
+	if err != nil || len(report.Modules) != 1 || !report.Modules[0].OK || report.Modules[0].Passed < 9 || !strings.Contains(notes.String(), "without checking the scenario count") {
+		t.Fatalf("verify of an older chat without a recorded verify: err=%v report=%+v notes=%s", err, report.Modules, notes.String())
+	}
+}

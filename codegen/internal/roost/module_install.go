@@ -747,6 +747,12 @@ func AddModules(ctx context.Context, root string, names []string, options Module
 			record.With = map[string][]string{}
 		}
 		record.With[glue.With] = append([]string(nil), glue.Files...)
+		if glue.Verify != nil {
+			if record.WithVerify == nil {
+				record.WithVerify = map[string]ModuleVerify{}
+			}
+			record.WithVerify[glue.With] = copyModuleVerify(*glue.Verify)
+		}
 		manifest.Modules[glue.Module] = record
 	}
 	if err := writeModuleConfigFixtures(root, manifest.Project.Module, configFixtures, testFiles); err != nil {
@@ -902,6 +908,10 @@ func moduleTouchedFiles(root string, spec ModuleSpec, newEntity bool) ([]string,
 func writeModule(root string, manifest Manifest, service string, item ModulePlanItem) (InstalledModule, error) {
 	spec := item.spec
 	record := InstalledModule{Digest: spec.Digest, IDs: item.IDs, Files: spec.ownedFiles(), Service: service, Runtime: spec.Runtime, Config: spec.Config, Requires: append([]string(nil), spec.Requires...), Managers: append([]string(nil), spec.Managers...)}
+	if spec.Verify.Run != "" {
+		verify := copyModuleVerify(spec.Verify)
+		record.Verify = &verify
+	}
 	for host, declared := range spec.Services {
 		if len(declared.Managers) > 0 {
 			if record.ServiceManagers == nil {
