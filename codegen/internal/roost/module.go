@@ -337,28 +337,38 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 		// 联动跟在所属模块后面，名字是 <模块>+<另一个模块>。应有哪些联动按模块目录推导，不按 roost.yaml 已登记的：
 		// 两个模块和联动另外要求的模块都装着，这一对就该接过。登记连同文件一起丢了（合并时漏带）时，
 		// 只看登记会让整组用例从报告里消失、verify 照样通过，玩法却在运行时缺了这段逻辑。
-		// 安装器不往两个都已装好的模块之间补联动（见 planModuleGlue），所以这里只报告，由工程从有这组文件的分支找回。
+		// 点名这一对再执行一次 roost module add 可以补回（见 planModuleGlue）。
+		//
+		// 只对当前目录这一版装的模块这样要求。工程可以选择不升级已装模块：别的版本装的模块当初可能
+		// 还没有这组联动，缺了只提示、不算失败；它们要这组联动得先升级模块。
 		for _, other := range spec.withNames() {
 			with := spec.With[other]
+			needed := append([]string{name, other}, with.Requires...)
+			if !modulesInstalled(manifest, needed) {
+				continue // 前置还没装齐：这组联动本来就不该有。
+			}
 			files, recorded := installed.With[other]
+			problem := ""
 			if !recorded {
-				if !modulesInstalled(manifest, append([]string{other}, with.Requires...)) {
-					continue // 前置还没装齐：这组联动本来就不该有。
+				problem = fmt.Sprintf("glue %s+%s is not installed: %s are installed but roost.yaml has no modules.%s.with.%s record", name, other, strings.Join(needed, ", "), name, other)
+			} else if missing := missingProjectFiles(root, files); len(missing) > 0 {
+				problem = fmt.Sprintf("glue %s+%s files recorded in roost.yaml are missing: %s", name, other, strings.Join(missing, ", "))
+			}
+			if problem == "" {
+				if with.Verify != nil {
+					scenarios = append(scenarios, moduleScenario{name: name + "+" + other, verify: *with.Verify, files: files})
 				}
-				report.OK = false
-				report.Modules = append(report.Modules, ModuleVerifyResult{Name: name + "+" + other, Want: moduleVerifyWant(with.Verify),
-					Detail: fmt.Sprintf("glue %s+%s is not installed: %s are installed but roost.yaml has no modules.%s.with.%s record; restore the glue files and the record from the branch that has them", name, other, strings.Join(append([]string{name, other}, with.Requires...), ", "), name, other)})
 				continue
 			}
-			if missing := missingProjectFiles(root, files); len(missing) > 0 {
-				report.OK = false
-				report.Modules = append(report.Modules, ModuleVerifyResult{Name: name + "+" + other, Want: moduleVerifyWant(with.Verify),
-					Detail: "glue files recorded in roost.yaml are missing: " + strings.Join(missing, ", ")})
+			if older := modulesFromOtherVersion(manifest, catalog, needed); len(older) > 0 {
+				if stderr != nil {
+					fmt.Fprintf(stderr, "note: %s; not a failure because %s was installed from another version of the module catalog\n", problem, strings.Join(older, ", "))
+				}
 				continue
 			}
-			if with.Verify != nil {
-				scenarios = append(scenarios, moduleScenario{name: name + "+" + other, verify: *with.Verify, files: files})
-			}
+			report.OK = false
+			report.Modules = append(report.Modules, ModuleVerifyResult{Name: name + "+" + other, Want: moduleVerifyWant(with.Verify),
+				Detail: fmt.Sprintf("%s; run: roost module add %s %s", problem, name, other)})
 		}
 		for _, scenario := range scenarios {
 			result := ModuleVerifyResult{Name: scenario.name, Want: scenario.verify.Pass}
@@ -426,6 +436,17 @@ func modulesInstalled(manifest Manifest, names []string) bool {
 		}
 	}
 	return true
+}
+
+// modulesFromOtherVersion 返回 names 里不是按当前模块目录这一版装的模块（roost.yaml 记的 digest 不同）。
+func modulesFromOtherVersion(manifest Manifest, catalog map[string]ModuleSpec, names []string) []string {
+	var older []string
+	for _, name := range names {
+		if manifest.Modules[name].Digest != catalog[name].Digest {
+			older = append(older, name)
+		}
+	}
+	return older
 }
 
 // moduleVerifyWant 是联动应有的场景数；没带场景的联动只核对登记与文件，记 0。

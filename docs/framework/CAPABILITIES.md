@@ -255,8 +255,8 @@ CLI 入口是 `codegen/cmd/roost`。
 | `roost project new -recipe` | 在 game 底座上安装休闲或回合房间组合、login/portal/servertime 和业务规则 | `-recipe casual` / `-recipe turn-pvp` | 新工程支持从 HTTP 登录到进服票据、新建、进入。开发配置可以直接试用；生产的渠道验签、匹配和胜负由业务提供 | [模块目录](../../modules/README.md)“从配方创建工程” |
 | `roost module list` | 列出内置业务模块；在工程里执行时标出已安装的 | `roost module list [--json]` | 正式。可用模块以它的输出为准 | [modules](../../modules/README.md) |
 | `roost module plan` | 只预览，不改工程：依赖的安装顺序、会先执行的 `roost add`、追加的 DAO 字段、分配的号、要写入的文件 | `roost module plan <name…> [--json] [--service <svc>]` | 正式。`--json` 的结构和 `add` 相同 | 同上 |
-| `roost module add` | 安装模块（连同依赖）并运行生成器。已安装的不再处理。这次装的模块和已装模块之间有联动文件（`glue <模块> with <另一个模块>`）时，一并写进工程 | `roost module add <name…> [--json] [--service <svc>]` | 正式。落点被业务文件占用时拒绝，不覆盖。失败时恢复模块写过的文件和 `roost.yaml`。没有卸载，分配过的号和存储键不回收 | 同上 |
-| `roost module verify` | 跑已装模块自带的场景（通过数必须等于清单里的数，零跳过），再跑 build、vet、ID 检查和生成物漂移检查 | `roost module verify [name…] [--json]` | 正式。场景用替身提交器。应有的联动按已装模块推导，缺登记或缺文件都算失败 | 同上 |
+| `roost module add` | 安装模块（连同依赖）并运行生成器。已安装的不再处理。这次装的模块和已装模块之间有联动文件（`glue <模块> with <另一个模块>`）时，一并写进工程。同时点名两个已装模块时，补写它们之间缺的联动 | `roost module add <name…> [--json] [--service <svc>]` | 正式。落点被业务文件占用时拒绝，不覆盖。失败时恢复模块写过的文件和 `roost.yaml`。没有卸载，分配过的号和存储键不回收 | 同上 |
+| `roost module verify` | 跑已装模块自带的场景（通过数必须等于清单里的数，零跳过），再跑 build、vet、ID 检查和生成物漂移检查 | `roost module verify [name…] [--json]` | 正式。场景用替身提交器。应有的联动按已装模块推导，缺登记或缺文件都算失败；用别的版本装的模块缺联动只提示 | 同上 |
 
 ## 现成的业务参考
 

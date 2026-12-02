@@ -1917,7 +1917,7 @@ func TestModuleGlueIsWrittenWhenTheSecondModuleArrives(t *testing.T) {
 // 或者记录在而文件少了，verify 都要点名这一对并失败，不能因为“工程里没登记”就整组不验。
 func TestModuleVerifyReportsMissingGlueBetweenInstalledModules(t *testing.T) {
 	t.Parallel()
-	root, roost, _ := moduleProject(t, "glue")
+	root, roost, try := moduleProject(t, "glue")
 	roost("module", "add", "chat", "enter")
 	manifest, err := LoadManifest(root)
 	if err != nil {
@@ -1951,6 +1951,50 @@ func TestModuleVerifyReportsMissingGlueBetweenInstalledModules(t *testing.T) {
 	if err == nil || !glueReported(report, "chat+enter", "not installed") {
 		t.Fatalf("verify passed with the chat+enter glue missing: err=%v report=%+v", err, report.Modules)
 	}
+
+	// 点名这一对再 add 一次就补回：文件、登记都回来，verify 全绿。
+	roost("module", "add", "chat", "enter")
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err != nil || !glueRan(report, "chat+enter") {
+		t.Fatalf("verify after re-adding chat enter: err=%v report=%+v", err, report.Modules)
+	}
+	// 只点名一个时不动别的已装模块之间的联动。
+	if manifest, err = LoadManifest(root); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range manifest.Modules["chat"].With["enter"] {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(rel)))
+	}
+	roost("module", "add", "chat")
+	if missing := missingProjectFiles(root, files); len(missing) != len(files) {
+		t.Fatalf("roost module add chat rewrote glue nobody asked for: still missing %v of %v", missing, files)
+	}
+
+	// 选择不升级模块的工程：chat 记的是别的版本，缺联动只提示、不算失败，也不往它身上补当前版本的联动。
+	installed = manifest.Modules["chat"]
+	installed.Digest = "older-catalog"
+	delete(installed.With, "enter")
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	var notes bytes.Buffer
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, &notes)
+	if glueReported(report, "chat+enter", "") || !strings.Contains(notes.String(), "installed from another version") {
+		t.Fatalf("verify failed an older chat for glue its version may not have: err=%v report=%+v notes=%s", err, report.Modules, notes.String())
+	}
+	if out, err := try("module", "add", "chat", "enter"); err == nil || !strings.Contains(err.Error(), "installed from another version") {
+		t.Fatalf("re-adding glue onto an older chat: err=%v\n%s", err, out)
+	}
+}
+
+func glueRan(report ModuleVerifyReport, name string) bool {
+	for _, module := range report.Modules {
+		if module.Name == name && module.OK && module.Passed == module.Want && module.Want > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func glueReported(report ModuleVerifyReport, name, detail string) bool {
