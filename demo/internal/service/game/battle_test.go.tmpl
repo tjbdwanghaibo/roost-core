@@ -46,7 +46,7 @@ func (recorder *recordingPushes) count(connection string) int {
 }
 
 func newRecordingBattleManager(recorder *recordingPushes) *battleManager {
-	return &battleManager{push: recorder.push, pushWritten: recorder.push, rooms: make(map[string]*battleRoom)}
+	return &battleManager{push: recorder.push, pushWritten: recorder.push, flush: func(context.Context, string) error { return nil }, rooms: make(map[string]*battleRoom)}
 }
 
 // A room must start cutting frames after the start grace even if nobody has
@@ -152,8 +152,12 @@ func (ingress *fakeIngress) PushLockstepSession(context.Context, string, uint32,
 // catch-up lane is the write-waiting push, exercised end to end below.
 func TestBattleLinksUnderAStandaloneGateOnlyAdmit(t *testing.T) {
 	ingress := &fakeIngress{}
-	push, pushWritten, err := battleLinks(&accessplayertcp.Runtime{PlayerRuntime: ingress})
+	push, pushWritten, flush, err := battleLinks(&accessplayertcp.Runtime{PlayerRuntime: ingress})
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The Gate forwards both lanes in one order, so the snapshot barrier has nothing to wait for.
+	if err := flush(context.Background(), "s"); err != nil {
 		t.Fatal(err)
 	}
 	if err := push(context.Background(), "s", msgid.MsgBattleFrame, nil); err != nil {
@@ -165,7 +169,7 @@ func TestBattleLinksUnderAStandaloneGateOnlyAdmit(t *testing.T) {
 	if got := ingress.pushes.Load(); got != 2 {
 		t.Fatalf("standalone Gate lanes made %d PushLockstepSession calls, want 2", got)
 	}
-	if _, _, err := battleLinks(&accessplayertcp.Runtime{}); err == nil {
+	if _, _, _, err := battleLinks(&accessplayertcp.Runtime{}); err == nil {
 		t.Fatal("a Runtime without a player runtime was accepted")
 	}
 }
@@ -308,11 +312,11 @@ func TestABattleCatchUpOverEmbeddedTCPFollowsTheLinkInsteadOfOverflowingIt(t *te
 	const historyFrames = 1000 // ≈ 8 MiB, far past ~2 MiB of outbound and the socket buffers
 	tcp := newBattleTCPServer(t, map[string]int64{"slow": 1})
 	connection := tcp.dial(t, "slow", 1, 16<<10)
-	push, pushWritten, err := battleLinks(tcp.runtime)
+	push, pushWritten, flush, err := battleLinks(tcp.runtime)
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := &battleManager{push: push, pushWritten: pushWritten, rooms: make(map[string]*battleRoom)}
+	manager := &battleManager{push: push, pushWritten: pushWritten, flush: flush, rooms: make(map[string]*battleRoom)}
 	connections := newBattleConnections()
 	live, catchup, err := manager.battleLanes("catchup-1", connections)
 	if err != nil {

@@ -271,6 +271,7 @@ func moduleLayer(rel string) string {
 //	demo     模板目录，除 embed 声明外没有可编译代码
 //	modules  业务模块的模板目录（roost module add 安装的源码），与 demo 同样只有 embed 声明；
 //	         生成器的安装器读它，core 与装配层都不依赖它
+//	scripts  验收、压测命令，是正式运行时的消费者：可以用 core 与装配层，不碰生成器与模板目录
 func layerViolation(layer, name string) string {
 	if name != modulePath && !strings.HasPrefix(name, modulePath+"/") {
 		return ""
@@ -292,7 +293,12 @@ func layerViolation(layer, name string) string {
 			return ""
 		}
 		return "生成器保持独立于它生成的运行时，不得 import " + target + " 层"
-	case "demo", "modules", "scripts":
+	case "scripts":
+		if target == "core" || target == "wiring" {
+			return ""
+		}
+		return "脚本工具只装配正式运行时（core 与装配层），不得 import " + target + " 层"
+	case "demo", "modules":
 		return ""
 	}
 	return ""
@@ -382,6 +388,10 @@ func TestLayerViolation(t *testing.T) {
 		{"codegen", core + "/framework/entity"},
 		{"codegen", core + "/wiring/mods"},
 		{"codegen", core + "/framework/configdata"}, // only configdata/rules is shared
+		// 脚本工具装配正式运行时，不碰生成器内部与模板目录。
+		{"scripts", core + "/codegen/internal/roost"},
+		{"scripts", core + "/demo"},
+		{"scripts", core + "/modules"},
 	}
 	for _, item := range refused {
 		if layerViolation(item.layer, item.imported) == "" {

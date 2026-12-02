@@ -291,3 +291,41 @@ func TestAEADAndReplayWindow(t *testing.T) {
 		t.Fatal("replay accepted")
 	}
 }
+
+// 任何人都能发的 128 字节 UDP 垃圾包不能耗尽握手配额，让正常的 TCP / Hybrid 握手被拒。
+func TestJunkUDPDoesNotStarveHandshakes(t *testing.T) {
+	l, key := testListener(t)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	junk, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer junk.Close()
+	target, _ := net.ResolveUDPAddr("udp", l.Addr().String())
+	var stop atomic.Bool
+	defer stop.Store(true)
+	go func() {
+		b := make([]byte, helloSize)
+		for !stop.Load() {
+			_, _ = junk.WriteTo(b, target)
+		}
+	}()
+	time.Sleep(200 * time.Millisecond)
+	for _, mode := range []Mode{TCP, Hybrid} {
+		for i := 0; i < 5; i++ {
+			c, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: mode, HandshakeTimeout: 500 * time.Millisecond})
+			if err != nil {
+				t.Fatalf("mode %d handshake %d rejected under a junk UDP flood: %v", mode, i, err)
+			}
+			_ = c.Close()
+		}
+	}
+}

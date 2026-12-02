@@ -15,8 +15,10 @@ import (
 // 快照、续帧和失败通知在该通道内有序，实时广播与普通回复不等待它的缺块。
 // 例外是嵌入 TCP 的全进程出站驻留预算耗尽（gateway.ErrResidentBudgetExhausted）：这一帧当场被拒、不入队，连接不关闭；
 // 实时帧因此对这个接收者丢失，按数据报丢失处理（下一个广播包的冗余帧或客户端追帧补上），追帧页计一次追帧失败。
+//
 //   - 实时通道（SendDatagram，Tick 给每个接收者的当前帧）用 push 只做准入，返回 nil 只表示已入队。
 //     Tick 逐接收者串行发送，等写出会让一个停读连接拖住同一 Tick 的所有人；停读连接队满即被关闭。
+//
 //   - 可靠通道（SendReliable，追帧页与追帧失败通知）用 pushWritten 入队并等写出。追帧页由 Match 在后台协程里
 //     每会话一页在途地发送，等写出让追帧随链路速度放慢，该连接里属于追帧的积压最多是在途那一页
 //     （另加至多一页等待超时、但已被写协程取走仍在写的页）；CatchupSendTimeout 经 ctx 限住一页的等待，
@@ -24,29 +26,50 @@ import (
 //     Dual 承载另外等待大块通道本次写入前沿的未确认量回落到有界窗口；等待发生在连接写锁之外，
 //     后续普通回复仍可写入。已经写入的页不能撤回，接收端仍按快照/追帧序号去重。
 //
-// 两个函数都不能为 nil，生产接线是 TCPRuntime.PushLockstepSession 与 TCPRuntime.PushLockstepSessionWritten。
+//   - 可靠屏障（FlushReliable）用 flushWritten：快照传完、恢复转回实时帧之前等可靠通道已写入的数据被对端收下。
+//     纯 TCP/WebSocket 两条通道同一条流，直接返回；Dual 等恢复 lane 的确认，实时帧因此不会越过快照尾块。
+//
+// 三个函数都不能为 nil，生产接线是 TCPRuntime.PushLockstepSession、TCPRuntime.PushLockstepSessionWritten
+// 与 TCPRuntime.FlushLockstepSessionWritten；没有 TCPRuntime 的接入（独立 Gate）两条通道同序，flushWritten 传空操作。
 // Resolve 必须并发安全：可靠追帧页由 Match 后台发送；会话 ID 不得跨连接生命周期复用。
 // 比赛 Tick 驱动须在业务 worker / Entity 锁之外；业务 worker 上两条通道都在副作用前明确拒绝（fctx.BlockingError）。
 type TCPSender struct {
 	push        func(context.Context, string, uint32, []byte) error
 	pushWritten func(context.Context, string, uint32, []byte) error
+	flush       func(context.Context, string) error
 	resolve     func(nettransport.SessionID) (string, bool)
 	messageID   uint32
 	maxPayload  int
 }
 
 // NewTCPSender 创建 TCP 发送器；maxPayload 为 0 时取 wire.DefaultMaxPayload。
-// push 只准入（实时帧），pushWritten 入队并等写出（追帧页），见 TCPSender。
+// push 只准入（实时帧），pushWritten 入队并等写出（追帧页），flushWritten 等可靠通道被对端收下，见 TCPSender。
 func NewTCPSender(messageID uint32, maxPayload int,
 	resolve func(nettransport.SessionID) (string, bool),
-	push, pushWritten func(context.Context, string, uint32, []byte) error) (*TCPSender, error) {
-	if messageID == 0 || resolve == nil || push == nil || pushWritten == nil || maxPayload < 0 {
-		return nil, fmt.Errorf("%w: TCP sender requires route, resolver, both pushes and nonnegative limit", ErrMatchConfigInvalid)
+	push, pushWritten func(context.Context, string, uint32, []byte) error,
+	flushWritten func(context.Context, string) error) (*TCPSender, error) {
+	if messageID == 0 || resolve == nil || push == nil || pushWritten == nil || flushWritten == nil || maxPayload < 0 {
+		return nil, fmt.Errorf("%w: TCP sender requires route, resolver, both pushes, the reliable flush and nonnegative limit", ErrMatchConfigInvalid)
 	}
 	if maxPayload == 0 {
 		maxPayload = wire.DefaultMaxPayload
 	}
-	return &TCPSender{push: push, pushWritten: pushWritten, resolve: resolve, messageID: messageID, maxPayload: maxPayload}, nil
+	return &TCPSender{push: push, pushWritten: pushWritten, flush: flushWritten, resolve: resolve, messageID: messageID, maxPayload: maxPayload}, nil
+}
+
+// FlushReliable 等此前 SendReliable 写给该会话的数据被对端传输层收下，见 nettransport.ReliableFlusher。
+func (s *TCPSender) FlushReliable(ctx context.Context, id nettransport.SessionID) error {
+	if err := fctx.BlockingError("lockstep.TCPSender.FlushReliable"); err != nil {
+		return err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	session, ok := s.resolve(id)
+	if !ok || session == "" {
+		return ErrPlayerDetached
+	}
+	return s.flush(ctx, session)
 }
 
 func (s *TCPSender) MaxDatagramPayload() int { return s.maxPayload }
@@ -92,3 +115,4 @@ var _ nettransport.ReliableSender = (*TCPSender)(nil)
 var _ nettransport.DatagramPayloadLimiter = (*TCPSender)(nil)
 var _ nettransport.ReliablePacer = (*TCPSender)(nil)
 var _ nettransport.ReliablePayloadLimiter = (*TCPSender)(nil)
+var _ nettransport.ReliableFlusher = (*TCPSender)(nil)

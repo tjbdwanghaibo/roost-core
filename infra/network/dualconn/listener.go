@@ -21,6 +21,9 @@ type opening struct {
 
 // Listener 同时监听同端口的 TCP/UDP；Accept 每个逻辑 Session 只返回一次。
 // 初始握手限流、有界并有期限，UDP cookie 验证地址后才分配 KCP/会话。
+// 握手限流按入口分三份：TCP 握手（对方必须完成三次握手）、UDP Open（源地址可伪造）、
+// 带有效 cookie 的 UDP Confirm。伪造源地址的 UDP 洪水只消耗 Open 的配额，
+// 不影响 TCP / Hybrid 握手和已拿到 cookie 的 UDP 客户端。
 type Listener struct {
 	config        Config
 	tcp           net.Listener
@@ -37,7 +40,9 @@ type Listener struct {
 	once          sync.Once
 	wait          sync.WaitGroup
 	budget        budget
-	handshakeRate *rate.Limiter
+	tcpHandshakes *rate.Limiter
+	udpOpens      *rate.Limiter
+	udpConfirms   *rate.Limiter
 }
 
 func Listen(config Config) (*Listener, error) {
@@ -59,7 +64,7 @@ func Listen(config Config) (*Listener, error) {
 		_ = tcp.Close()
 		return nil, err
 	}
-	l := &Listener{config: config, tcp: tcp, udp: udp, private: key, sessions: make(map[sessionID]*Conn), openings: make(map[sessionID]opening), ips: make(map[string]int), pending: make(map[net.Conn]struct{}), accepts: make(chan net.Conn, min(128, config.MaxSessions)), done: make(chan struct{}), budget: budget{limit: config.ResidentBytes}, handshakeRate: rate.NewLimiter(1000, 1000)}
+	l := &Listener{config: config, tcp: tcp, udp: udp, private: key, sessions: make(map[sessionID]*Conn), openings: make(map[sessionID]opening), ips: make(map[string]int), pending: make(map[net.Conn]struct{}), accepts: make(chan net.Conn, min(128, config.MaxSessions)), done: make(chan struct{}), budget: budget{limit: config.ResidentBytes}, tcpHandshakes: rate.NewLimiter(1000, 1000), udpOpens: rate.NewLimiter(1000, 1000), udpConfirms: rate.NewLimiter(1000, 1000)}
 	if _, err = rand.Read(l.cookieKey[:]); err != nil {
 		_ = udp.Close()
 		_ = tcp.Close()
@@ -90,15 +95,20 @@ func (l *Listener) Close() error {
 		_ = l.tcp.Close()
 		_ = l.udp.Close()
 		l.mu.Lock()
-		connections := make([]net.Conn, 0, len(l.sessions)+len(l.pending))
+		sessions := make([]*Conn, 0, len(l.sessions))
 		for _, c := range l.sessions {
-			connections = append(connections, c)
+			sessions = append(sessions, c)
 		}
+		pending := make([]net.Conn, 0, len(l.pending))
 		for c := range l.pending {
-			connections = append(connections, c)
+			pending = append(pending, c)
 		}
 		l.mu.Unlock()
-		for _, c := range connections {
+		// 关闭监听立即中止所有 Session，不等待各自 Close 的后台送达。
+		for _, c := range sessions {
+			c.closeWith(net.ErrClosed)
+		}
+		for _, c := range pending {
 			_ = c.Close()
 		}
 	})
@@ -133,7 +143,7 @@ func (l *Listener) acceptTCP() {
 		if err != nil {
 			return
 		}
-		if !l.handshakeRate.Allow() {
+		if !l.tcpHandshakes.Allow() {
 			_ = conn.Close()
 			continue
 		}
@@ -275,30 +285,41 @@ func (l *Listener) readUDP() {
 			}
 			continue
 		}
-		if n != helloSize || !l.handshakeRate.Allow() {
+		if n != helloSize {
 			continue
 		}
 		var h hello
 		copy(h[:], buf[:n])
+		if !h.valid() || h.mode() != UDP {
+			continue
+		}
 		l.handshakeUDP(h, peer)
 	}
 }
 func (l *Listener) handshakeUDP(h hello, peer net.Addr) {
-	key, err := l.derive(&h)
-	if err != nil || h.mode() != UDP {
-		return
-	}
 	switch h[4] {
 	case helloOpen:
+		if !l.udpOpens.Allow() {
+			return
+		}
+		key, err := l.derive(&h)
+		if err != nil {
+			return
+		}
 		h[4] = helloCookie
 		binary.BigEndian.PutUint64(h[56:64], uint64(time.Now().Add(30*time.Second).Unix()))
 		copy(h[64:88], l.cookie(&h, peer))
 		h.sign(key)
 		_, _ = l.udp.WriteTo(h[:], peer)
 	case helloConfirm:
+		// cookie 只用 HMAC 校验，先于 X25519 运算与限流，没有有效 cookie 的包不占 Confirm 配额。
 		expiry := int64(binary.BigEndian.Uint64(h[56:64]))
 		now := time.Now().Unix()
-		if expiry < now || expiry > now+30 || !hmac.Equal(h[64:88], l.cookie(&h, peer)) {
+		if expiry < now || expiry > now+30 || !hmac.Equal(h[64:88], l.cookie(&h, peer)) || !l.udpConfirms.Allow() {
+			return
+		}
+		key, err := l.derive(&h)
+		if err != nil {
 			return
 		}
 		openingID := identify(key)
@@ -333,10 +354,11 @@ func (l *Listener) handshakeUDP(h hello, peer net.Addr) {
 		l.mu.Unlock()
 		_, _ = l.udp.WriteTo(reply[:], peer)
 		conn.start()
+		// 这里在共享 UDP 读循环里：Accept 积压满时不能阻塞，否则所有 Session 的 UDP 都停住。
 		select {
 		case l.accepts <- conn:
-		case <-l.done:
-			_ = conn.Close()
+		default:
+			conn.closeWith(net.ErrClosed)
 		}
 	}
 }

@@ -136,7 +136,12 @@ func DefaultTCPConfig() TCPConfig {
 // the login runs inside one dispatch. One sentence for every limit used to
 // leave the operator guessing which line to change (A9).
 func ValidateTCPConfig(result TCPConfig) error {
-	const key = "player_access.tcp."
+	return ValidateTCPConfigSection(result, "player_access.tcp.")
+}
+
+// ValidateTCPConfigSection 与 ValidateTCPConfig 同一组规则，错误按 section（键前缀，如独立 Gate 的
+// "player_access.gate."）点名。生成的配置声明在 ValidateConfig 里用它，--check-config 与 Mod Init 拒绝同样的值。
+func ValidateTCPConfigSection(result TCPConfig, key string) error {
 	var problems []error
 	refuse := func(format string, args ...any) {
 		problems = append(problems, fmt.Errorf("player tcp: "+format, args...))
@@ -221,7 +226,7 @@ func ValidateTCPConfig(result TCPConfig) error {
 	}
 	if result.Dual.Addr != "" {
 		if err := result.Dual.Validate(); err != nil {
-			problems = append(problems, err)
+			problems = append(problems, fmt.Errorf("player tcp: %sdual: %w", key, err))
 		}
 		if _, port, err := net.SplitHostPort(result.Dual.Addr); err == nil && port != "0" &&
 			(result.Dual.Addr == result.Addr || result.Dual.Addr == result.WebSocket.Addr) {
@@ -231,10 +236,12 @@ func ValidateTCPConfig(result TCPConfig) error {
 		if capacity == 0 {
 			capacity = 4 << 20
 		}
-		// 会话缓存保留完整一次 Write；合法最大 RS 帧连同分块头必须放得下。
+		// 会话缓存保留完整一次 Write；合法最大 RS 帧连同分块头必须放得下。恢复快照与追帧页走 bulk 通道，
+		// bulk 通道要给 ordered 通道留出一块（分块 + 头，至多容量的 1/4），所以按 bulk 的可用量判断。
+		const chunk = (16 << 10) + 32
 		cost := frameBytes + ((frameBytes+(16<<10)-1)/(16<<10))*32
-		if int64(capacity) < cost {
-			refuse("%sdual.max_buffered_bytes must fit the largest frame and transport headers (%d bytes)", key, cost)
+		if bulk := int64(capacity) - min(chunk, int64(capacity)/4); bulk < cost {
+			refuse("%sdual.max_buffered_bytes must fit the largest frame and transport headers on the bulk lane (%d bytes)", key, cost+chunk)
 		}
 	}
 	return errors.Join(problems...)

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+- **Dual 审查修复：接收窗口、优雅关闭、握手限流与快照屏障**（2026-12-02）：Wire v4 消息头 [28:32] 由保留零改为 `held`（已确认未读块数），发送方把对端未读部分计入窗口，慢读者让写方背压，不再把对端接收缓存写满后被当作协议错误关掉会话；Go `Conn.Close` 先送完已写数据再发 Close，对端读完已收齐的数据才得到 `io.EOF`，native / C# 收到 Close 同样先交付再报关闭。握手限流拆成 TCP、UDP open、UDP confirm 三份，UDP 垃圾包不再挤掉 TCP / Hybrid 握手；UDP 暂时发送错误按丢包处理，TCP 认证失败时关掉 TCP 并归还中转预留，KCP 已在途的块不因 TCP 断开重复入队，非绑定地址的 UDP 包不推进防重放窗口。Match 发完快照尾块后经新的 `nettransport.ReliableFlusher` 等恢复 lane 被确认，实时帧不再越过快照尾块。C# Dual 传输改为独立驱动线程，不再每 5ms 轮询。**升级要求**：`lockstep.NewTCPSender` 新增第 6 个参数 `flushWritten`（接 `TCPRuntime.FlushLockstepSessionWritten`；没有 TCPRuntime 的接入传返回 nil 的空函数），生成的 game-demo 与弱网工具已同步；Go 与 native / C# 客户端须同版本（旧端会拒绝非零 `held`）。见 [Gate Dual 传输](docs/framework/GATE-DUAL-TRANSPORT.md)。
+
+- **Dual 配置在启动前按完整规则检查**（2026-12-02）：`max_buffered_bytes` 下限改按 bulk 通道算（最大帧 + 分块头 + 给实时通道留的 16KiB + 32B），原来恰好放下最大帧的值会让恢复快照一直 `ErrCapacity`。新增 `gateway.ValidateTCPConfigSection`，独立 Gate 生成的 `ValidateConfig` 对 Mod Init 用的同一份配置跑它，与原 TCP 同端口、容量不足在 `--check-config` 就拒绝。`SnapshotConfig.DownloadSender` 与实时 / 恢复发送器都是 `TCPSender` 且消息号相同时 `NewMatch` 拒绝。已生成的工程要重新生成 Gate Mod 才有新的检查。见 [Gate Dual 传输](docs/framework/GATE-DUAL-TRANSPORT.md#gate-配置)。
+
 - **Dual 实时消息与快照顺序隔离**（2026-12-02）：Wire v4 在同一传输 Session、每个方向中区分实时与恢复两条可靠有序 lane，各自维护序号和连续确认；共享原来的缓存上限、身份、epoch 与接管期限。Gate 的 Written 快照路径明确选恢复 lane，快照、追帧及恢复失败通知保持同 lane 顺序；普通回复和实时帧不再等待恢复 lane 的缺口。跨 lane 不保证先后，接收端只交付完整消息，不能用 RS Seq 充当跨 lane 依赖。Go/native 必须一起更新并重建插件，不兼容旧 Dual Wire；原 TCP/WebSocket 与内部 NATS 不变。强制恢复仍需基线，回执变快不表示模拟已恢复；测试新增“安装基线后首个实时帧”指标，实测与剩余长尾见[报告](docs/performance/GATE-DUAL-WEAKNET.md)。
 
 - **Lockstep 后台快照下载**（2026-12-02）：增加 `SnapshotConfig.DownloadSender` 与 `StartSnapshotDownload` / `SpectatorSnapshotDownload`，使用独立消息路由重组检查点，实时帧继续发送；不替换正在运行的模拟、不续发恢复历史。真正的恢复优先取消下载，保持分块、背压和失败上限；强制恢复仍等待完整基线。Go/native 4MiB 弱网对照、原暂停原因和 Dual 长尾分母见[报告](docs/performance/GATE-DUAL-WEAKNET.md)。

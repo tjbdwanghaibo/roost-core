@@ -269,6 +269,25 @@ func (session *tcpSession) pushWritten(ctx context.Context, messageID uint32, pa
 	return nil
 }
 
+// flushWritten 等 pushWritten 写入的恢复数据被对端传输层全部确认。只有 Dual 的两条 lane 会互相越过；
+// 单一有序字节流（TCP/WebSocket）里已写出的数据天然排在之后的推送前面，不需要等待。
+func (session *tcpSession) flushWritten(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	flusher, ok := session.connection.(interface{ FlushBulkWrites(context.Context) error })
+	if !ok {
+		return ctx.Err()
+	}
+	if err := flusher.FlushBulkWrites(ctx); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return fmt.Errorf("%w: reliable flush: %w", errConnectionBroken, err)
+	}
+	return nil
+}
+
 func (session *tcpSession) awaitWritten(ctx context.Context, written <-chan error) error {
 	select {
 	case err := <-written:

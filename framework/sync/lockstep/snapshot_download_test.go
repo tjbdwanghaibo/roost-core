@@ -159,3 +159,35 @@ func TestSnapshotDownloadRejectsUnpacedSender(t *testing.T) {
 		t.Fatalf("unpaced download: %v", err)
 	}
 }
+
+// 后台下载与恢复 / 实时帧共用一个消息号时，客户端会把下载分块当成恢复快照交给正在运行的 FrameAssembler；
+// 能看出路由的发送器（TCPSender）在 NewMatch 时就拒绝这种配置。
+func TestSnapshotDownloadRejectsSharedMessageRoute(t *testing.T) {
+	resolve := func(nettransport.SessionID) (string, bool) { return "s", true }
+	push := func(context.Context, string, uint32, []byte) error { return nil }
+	flush := func(context.Context, string) error { return nil }
+	sender := func(id uint32) *TCPSender {
+		s, err := NewTCPSender(id, 0, resolve, push, push, flush)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	live := sender(50002)
+	for _, tc := range []struct {
+		name     string
+		download *TCPSender
+		valid    bool
+	}{
+		{"same route", sender(50002), false},
+		{"own route", sender(50003), true},
+	} {
+		_, err := NewMatch(MatchConfig{
+			Sequencer: SequencerConfig{Players: []PlayerID{1}}, Datagrams: live, Reliable: live,
+			Snapshots: SnapshotConfig{Provider: &referenceProvider{size: 1}, DownloadSender: tc.download},
+		})
+		if tc.valid != (err == nil) || (!tc.valid && !errors.Is(err, ErrMatchConfigInvalid)) {
+			t.Fatalf("%s: NewMatch = %v", tc.name, err)
+		}
+	}
+}

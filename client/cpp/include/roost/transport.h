@@ -23,10 +23,17 @@ ROOST_API int roost_transport_poll(roost_transport *, uint32_t wait_ms);
 /* >=0 byte count (0 means backpressure/no data); -1 terminal.
  * write accepts all bytes or none; success is local admission, not peer ACK.
  * Reliable bytes remain cached until acknowledged; poll must keep running.
- * close is immediate cancellation; it does not drain unacknowledged writes.
+ * close is immediate cancellation; it does not drain unacknowledged writes,
+ * but sends a best-effort close notice so the Gate reads what it already has.
+ * read leaves bytes in the session until taken; unread bytes hold the peer's
+ * send window, so a caller that stops reading back-pressures the Gate.
  */
 ROOST_API int roost_transport_write(roost_transport *, const uint8_t *, size_t);
 ROOST_API int roost_transport_read(roost_transport *, uint8_t *, size_t);
+/* Interrupts a poll that is waiting in select so newly written data is sent
+ * without waiting for the poll timeout. Safe from any thread while the handle
+ * is alive; it does not take the call lock. */
+ROOST_API void roost_transport_wake(roost_transport *);
 /* Primary link: Hybrid may carry bulk on TCP while this reports UDP. */
 ROOST_API uint32_t roost_transport_active_link(roost_transport *);
 ROOST_API size_t roost_transport_error(roost_transport *, char *, size_t);

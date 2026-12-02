@@ -824,12 +824,12 @@ C#：`LockstepClient(..., restore, maxSnapshotBytes)`，`restore` 在调用方�
 
 `StartSnapshot` 是强制恢复：该玩家暂停实时帧，装入完整快照，再追到当前帧。不能为了下载一份检查点、保存录像基线或预取状态就调用它，否则下载多久，模拟就暂停多久。
 
-这类不需要替换当前模拟的请求使用 `StartSnapshotDownload(player)`，旁观者用 `SpectatorSnapshotDownload(session)`。配置 `SnapshotConfig.DownloadSender`，让 CA 分块/C9 失败通知走**与实时/恢复不同的消息号**；连接仍可复用原 Gate TCP 或 Dual Session。发送器必须实现 `ReliablePacer` 并返回 true，沿用 `BytesPerTick`、分块大小、大小上限、失败次数和发送期限。默认不开启；只准入的独立 Gate transport 不能冒充有链路背压的下载发送器。
+这类不需要替换当前模拟的请求使用 `StartSnapshotDownload(player)`，旁观者用 `SpectatorSnapshotDownload(session)`。配置 `SnapshotConfig.DownloadSender`，让 CA 分块/C9 失败通知走**与实时/恢复不同的消息号**（两边都是 `TCPSender` 时 `NewMatch` 核对，同号拒绝）；连接仍可复用原 Gate TCP 或 Dual Session。发送器必须实现 `ReliablePacer` 并返回 true，沿用 `BytesPerTick`、分块大小、大小上限、失败次数和发送期限。默认不开启；只准入的独立 Gate transport 不能冒充有链路背压的下载发送器。
 
 ```go
 // 同一 Runtime、同一 Session，不同消息号；resolve 须并发安全。
 downloadSender, err := lockstep.NewTCPSender(downloadMessageID, 0, resolve,
-    runtime.PushLockstepSession, runtime.PushLockstepSessionWritten)
+    runtime.PushLockstepSession, runtime.PushLockstepSessionWritten, runtime.FlushLockstepSessionWritten)
 if err != nil {
     return err
 }
@@ -991,7 +991,9 @@ go test ./framework/sync/lockstep/
 
 #### 接线
 
-`lockstep.NewTCPSender(messageID, maxPayload, resolve, push, pushWritten)` 的最后两个参数分别是实时和追帧的发送函数。生产接 `runtime.PushLockstepSession` 和 `runtime.PushLockstepSessionWritten`，生成工程用 `Runtime.TCPRuntime`。
+`lockstep.NewTCPSender(messageID, maxPayload, resolve, push, pushWritten, flushWritten)` 的 `push`、`pushWritten` 分别是实时和追帧的发送函数，`flushWritten` 是快照尾块之后的可靠屏障。生产接 `runtime.PushLockstepSession`、`runtime.PushLockstepSessionWritten` 和 `runtime.FlushLockstepSessionWritten`，生成工程用 `Runtime.TCPRuntime`。三个都不能为 nil；没有 TCPRuntime 的接入两条通道本来同序，`flushWritten` 传返回 nil 的空函数。
+
+Dual 承载上实时帧与追帧走两条互不等待的 lane，快照尾块之后的实时帧可能先到；客户端在快照收齐前丢弃实时帧，丢掉的就补不回来。所以 Match 发完最后一个快照分块后经 `FlushReliable` 等恢复 lane 被对端确认，再转回实时帧。纯 TCP / WebSocket 同一条流，屏障立即返回。
 
 **警告**：两个参数接反了，要么实时广播被停读连接拖住，要么追帧失去链路背压。
 

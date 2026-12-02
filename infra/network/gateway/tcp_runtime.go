@@ -274,6 +274,21 @@ func (runtime *TCPRuntime) PushLockstepSessionWritten(ctx context.Context, sessi
 	return server.pushSessionWritten(ctx, sessionID, messageID, payload, flagLockstep)
 }
 
+// FlushLockstepSessionWritten 等这个连接经 PushLockstepSessionWritten 写入的数据被客户端传输层收下（不表示已应用），
+// 给 lockstep.TCPSender 的可靠屏障用：快照传完后再发实时帧，实时帧才不会越过快照尾块。
+// 原 TCP/WebSocket 两类推送同一条有序流，已写出即排在后续推送之前，直接返回；Dual 等恢复 lane 全部确认。
+// 连接关闭或链路失败返回错误；ctx 结束返回 ctx 的错误，连接不因此关闭。业务 worker / Nest 快池上不得调用。
+func (runtime *TCPRuntime) FlushLockstepSessionWritten(ctx context.Context, sessionID string) error {
+	if runtime == nil {
+		return ErrTransportUnavailable
+	}
+	server := runtime.server.Load()
+	if server == nil {
+		return ErrTransportUnavailable
+	}
+	return server.flushSessionWritten(ctx, sessionID)
+}
+
 func (runtime *TCPRuntime) PushLockstepPlayer(ctx context.Context, playerID int64, messageID uint32, payload []byte) error {
 	if runtime == nil {
 		return ErrTransportUnavailable

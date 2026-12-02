@@ -306,3 +306,48 @@ func TestDualGateConfigBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 校验放行的最小 dual.max_buffered_bytes 必须能把一个最大帧写进 bulk 通道：恢复快照、追帧页走 bulk，
+// 而 bulk 通道要给 ordered 通道留一块余量，只按帧本身估算会放行一个永远发不出最大帧的容量。
+func TestDualGateCapacityFloorFitsLargestBulkFrame(t *testing.T) {
+	private, public, err := dualconn.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultTCPConfig()
+	valid := func(capacity int) bool {
+		cfg.Dual = DualConfig{Addr: "127.0.0.1:7400", PrivateKey: private, MaxBufferedBytes: capacity}
+		return ValidateTCPConfig(cfg) == nil
+	}
+	low, high := 16416, 64<<20
+	for low < high {
+		mid := (low + high) / 2
+		if valid(mid) {
+			high = mid
+		} else {
+			low = mid + 1
+		}
+	}
+	l, err := dualconn.Listen(dualconn.Config{Addr: "127.0.0.1:0", PrivateKey: private, MaxBufferedBytes: low, SessionTimeout: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			accepted <- c
+		}
+	}()
+	client, err := dualconn.Dial(context.Background(), dualconn.DialOptions{Address: l.Addr().String(), ServerPublicKey: public, Mode: dualconn.TCP, MaxBufferedBytes: low})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server := (<-accepted).(*dualconn.Conn)
+	defer server.Close()
+	header := make([]byte, headerSize)
+	if _, err := server.WriteBulkMessage(header, make([]byte, cfg.MaxPayloadBytes)); err != nil {
+		t.Fatalf("max_buffered_bytes = %d passes validation but the largest frame cannot use the bulk lane: %v", low, err)
+	}
+}

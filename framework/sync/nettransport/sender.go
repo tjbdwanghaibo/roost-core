@@ -69,6 +69,14 @@ type ReliablePacer interface {
 	PacesReliableToLink() bool
 }
 
+// ReliableFlusher 由可靠消息与数据报不走同一条有序流的发送器实现（例如 Gate Dual 的恢复 lane 与实时 lane）。
+// FlushReliable 返回 nil 表示此前经 SendReliable 交给该会话的消息都已被对端传输层收下（不表示业务已应用），
+// 之后再发的数据报只会排在它们后面。依赖这些可靠消息的实时数据（快照之后的实时帧）发送前用它建立屏障；
+// 两条通道本就共用一条有序流的发送器无需实现。
+type ReliableFlusher interface {
+	FlushReliable(context.Context, SessionID) error
+}
+
 // ReliablePayloadLimiter 由声明单条可靠消息上限的通道实现（KCP / QUIC 的 MaxReliableBytes、
 // AsyncTransport、嵌入 TCP 与 Gate 的单包上限）。需要预先切块的调用方（lockstep 快照分块）据此核对块大小。
 type ReliablePayloadLimiter interface {

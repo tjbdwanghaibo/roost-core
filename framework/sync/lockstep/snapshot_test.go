@@ -24,6 +24,8 @@ import (
 type lanePacket struct {
 	reliable bool
 	data     []byte
+	// flush 是 FlushReliable 留下的屏障：此前的可靠包都已被对端收下，之后的包只能排在它们后面。
+	flush bool
 }
 
 // laneLog 按会话记下两条通道的下行包（保持先后），可让某会话的可靠发送失败。并发安全：分块与追帧页在后台发送。
@@ -85,6 +87,16 @@ func (l *laneLog) setFail(session nettransport.SessionID, n int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.failReliable[session] = n
+}
+
+// separateLaneLog 模拟可靠与实时不共用一条有序流的承载（Gate Dual 的恢复 lane / 实时 lane）。
+type separateLaneLog struct{ pacedLog }
+
+func (l separateLaneLog) FlushReliable(_ context.Context, session nettransport.SessionID) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.packets[session] = append(l.packets[session], lanePacket{flush: true})
+	return nil
 }
 
 // pacedLog / unpacedLog 让同一个 laneLog 声明或不声明“随链路放慢”与单条上限。
@@ -1832,5 +1844,83 @@ func TestFrameAssemblerResumeDropsBufferedFramesPastTheSnapshot(t *testing.T) {
 	}
 	if len(released) != 4 || released[0] != 21 || released[3] != 24 || assembler.Next() != 25 || assembler.Gap() {
 		t.Fatalf("pages from frame+1: released %v, next %d, gap %v", released, assembler.Next(), assembler.Gap())
+	}
+}
+
+// 可靠与实时分走两条有序流时，快照最后几块可能还没送达，实时帧就从另一条流先到；客户端在快照收齐前
+// 丢弃实时帧，于是恢复后卡在缺口上。快照传完必须先等可靠路径被对端收下，再让实时广播接上。
+func TestSnapshotTailIsDeliveredBeforeLiveFramesOnSeparateLanes(t *testing.T) {
+	const size, chunk, lag = 512, 32, 5
+	lanes := newLaneLog()
+	m := newSnapshotMatch(t, lanes, &referenceProvider{size: size}, func(c *MatchConfig) {
+		c.Reliable = separateLaneLog{pacedLog{lanes}}
+		c.Snapshots.ChunkBytes, c.Snapshots.BytesPerTick = chunk, 64
+	})
+	if err := m.Attach(1, 101); err != nil {
+		t.Fatal(err)
+	}
+	client := NewFrameAssembler(0)
+	deliver := func(data []byte) {
+		delivered, err := client.Receive(data)
+		if err != nil {
+			t.Fatalf("receive: %v", err)
+		}
+		if delivered.Snapshot != nil {
+			client.ResumeAfterSnapshot(delivered.Snapshot.Frame)
+		}
+	}
+	// 恢复 lane 上的快照尾块要晚 lag 个 Tick 才到；实时 lane 立即送达。屏障让此前的可靠包全部先到。
+	type held struct {
+		data  []byte
+		until int
+	}
+	var bulk []held
+	tick := 0
+	step := func() {
+		tick++
+		if err := tickInputs(t, m); err != nil {
+			t.Logf("tick %d: %v", tick, err)
+		}
+		for _, packet := range lanes.take(101) {
+			switch {
+			case packet.flush:
+				for _, h := range bulk {
+					deliver(h.data)
+				}
+				bulk = nil
+			case !packet.reliable:
+				deliver(packet.data)
+			default:
+				until := tick
+				if c, err := DecodeSnapshotChunk(packet.data, 0); err == nil && c.Offset+len(c.Data) == size {
+					until = tick + lag
+				}
+				if len(bulk) > 0 {
+					until = max(until, bulk[len(bulk)-1].until)
+				}
+				bulk = append(bulk, held{packet.data, until})
+			}
+		}
+		for len(bulk) > 0 && bulk[0].until <= tick {
+			deliver(bulk[0].data)
+			bulk = bulk[1:]
+		}
+	}
+	for range 5 {
+		step()
+	}
+	if err := m.StartSnapshot(1); err != nil {
+		t.Fatal(err)
+	}
+	step()
+	awaitFetch(t, m)
+	for range 40 {
+		step()
+	}
+	if len(bulk) != 0 || m.CatchingUp(1) {
+		t.Fatalf("recovery did not settle: held=%d catching=%v", len(bulk), m.CatchingUp(1))
+	}
+	if client.Next() != m.History().Latest()+1 || client.Gap() {
+		t.Fatalf("live frames overtook the snapshot tail: next=%d latest=%d gap=%v duplicates=%d", client.Next(), m.History().Latest(), client.Gap(), client.Duplicates())
 	}
 }

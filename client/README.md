@@ -631,10 +631,11 @@ node 用例覆盖金样，对假玩家接入的连接、握手、心跳、超时
 
 ### 用 TCP 发帧
 
-`lockstep.NewTCPSender` 创建服务端的 TCP 发送器。它要两个 push 函数，不能接反：
+`lockstep.NewTCPSender` 创建服务端的 TCP 发送器。它要两个 push 函数（不能接反）和一个可靠屏障：
 
 - 实时帧用 `push`，只进连接的出站队列，不等 socket 写出。停读的连接队列满了就会被关闭，不拖住同一 Tick 的其他接收者。
 - 追帧页、快照分块和恢复失败通知用 `pushWritten`，入队后等写出。所以追帧和快照会随链路速度放慢，`CatchupSendTimeout` 在这里生效。
+- 第三个函数 `flushWritten` 是快照尾块之后的屏障，接 `TCPRuntime.FlushLockstepSessionWritten`。Dual 上两条通道互不等待，它保证实时帧不越过快照尾块；纯 TCP / WebSocket 立即返回。
 
 `maxPayload` 要等于生成的 TCP 和 C# 单包上限。每包预算按玩家数、`MaxInputBytes`、`RedundancyDepth` 和 `CatchupBatchFrames` 计算，历史页也不能超过这个上限。
 
@@ -657,7 +658,8 @@ func registerMatch(protocols *playeraccess.ProtocolRegistry, registry *app.Regis
 // 比赛单所有者中：match.HandleCommand(authenticatedNumericSessionID, command)。
 // MatchConfig.Datagrams和Reliable均可使用（实时只准入、追帧等写出，两个push不能接反）：
 // lockstep.NewTCPSender(frameMessageID,maxPayload,concurrentSafeResolve,
-//     tcpRuntime.PushLockstepSession,tcpRuntime.PushLockstepSessionWritten)
+//     tcpRuntime.PushLockstepSession,tcpRuntime.PushLockstepSessionWritten,
+//     tcpRuntime.FlushLockstepSessionWritten)
 ```
 
 ### 管理座位与会话

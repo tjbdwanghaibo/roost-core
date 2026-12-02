@@ -267,14 +267,10 @@ func renderPlayerTCPGateMod(m Manifest) string {
 	b.WriteString("\n\n// gateConfig 是独立 Gate（NewGateMod）读的键（生成器的声明渲染而来）。\n")
 	b.WriteString("type gateConfig ")
 	writeGoStructType(&b, playerGateDeclarationType(m), "")
-	b.WriteString("\n// ValidateConfig 在 Mod Init 与 --check-config 共同检查已启用的传输配置；关闭 Dual 时不要求私钥。\n")
+	b.WriteString("\n// ValidateConfig 对 Mod Init 交给 Gate 的同一份 TCPConfig 跑 gateway 的全部规则（各传输段自己的写法、\n")
+	b.WriteString("// 与原 TCP 同端口、Dual 缓存放不下最大帧），--check-config 与启动拒绝同样的值；关闭 Dual 时不要求私钥。\n")
 	b.WriteString("func (c *gateConfig) ValidateConfig(bool) error {\n")
-	b.WriteString(" if c.Gate.Dual.Addr != \"\" { if err := (" + renderPlayerDualConfig("c.Gate.Dual") + ").Validate(); err != nil { return fmt.Errorf(\"player_access.gate.dual: %w\", err) } }\n")
-	if playerWebSocketEnabled(m) {
-		b.WriteString("\treturn " + renderPlayerWebSocketConfig("c.Gate.WebSocket") + ".Validate(\"player_access.gate.websocket.\")\n")
-	} else {
-		b.WriteString(" return nil\n")
-	}
+	b.WriteString(" return gateway.ValidateTCPConfigSection(gateOptionsFromConfig(*c).TCP, \"player_access.gate.\")\n")
 	b.WriteString("}\n")
 	b.WriteString(strings.Replace(`
 

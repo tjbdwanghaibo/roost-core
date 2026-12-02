@@ -112,6 +112,9 @@ public:
   std::string public_key;
   uint64_t received_sequence = 0;
   uint64_t client_ack = 0;
+  // 客户端最近通告的接收窗口；hold_reads 时本端模拟“已确认但应用一直没读”。
+  uint32_t client_held = 0;
+  bool hold_reads = false;
   std::vector<uint64_t> tcp_data_sequences, udp_data_sequences;
   unsigned udp_records = 0, udp_pongs = 0, tcp_pings = 0, tcp_pongs = 0;
   clock_type::time_point last_udp_packet{};
@@ -155,6 +158,14 @@ public:
       close_socket(udp);
     if (listener != invalid_socket)
       close_socket(listener);
+  }
+  // 只发 FIN：本端还没读的数据会让 close 变成 RST，那是异常断开而不是正常关闭。
+  void finish_tcp() {
+#ifdef _WIN32
+    ::shutdown(tcp, SD_SEND);
+#else
+    ::shutdown(tcp, SHUT_WR);
+#endif
   }
   void close_tcp() {
     close_socket(tcp);
@@ -203,7 +214,7 @@ public:
         remote_known = true;
         const auto plain = unseal(2, data.data(), size_t(n));
         if (data[5] == 1) {
-          require(plain.size() == 32 && plain[0] >= 2 && plain[0] <= 4,
+          require(plain.size() == 32 && plain[0] >= 2 && (plain[0] <= 4 || plain[0] == 6),
                   "peer direct control");
           consume(plain, 2);
           continue;
@@ -228,7 +239,8 @@ public:
   }
   void send_message(unsigned link, uint8_t kind, uint32_t epoch,
                     uint64_t seq = 0, const bytes &payload = {},
-                    uint64_t ack = 0, bool force_direct = false, uint8_t lane = 0, bool more = false) {
+                    uint64_t ack = 0, bool force_direct = false, uint8_t lane = 0, bool more = false,
+                    uint32_t held = 0) {
     bytes message(32 + payload.size());
     message[0] = kind;
     message[1] = lane;
@@ -237,6 +249,7 @@ public:
     put64(message.data() + 8, seq);
     put64(message.data() + 16, ack);
     put32(message.data() + 24, uint32_t(payload.size()));
+    put32(message.data() + 28, held);
     std::copy(payload.begin(), payload.end(), message.begin() + 32);
     if (link == 2) {
       if (force_direct || (kind >= 2 && kind <= 4)) {
@@ -383,6 +396,8 @@ private:
     require(message.size() >= 32, "peer message size");
     const auto epoch = get32(message.data() + 4);
     client_ack = std::max(client_ack, get64(message.data() + 16));
+    client_held = get32(message.data() + 28);
+    const uint32_t held = hold_reads ? uint32_t(received_sequence) : 0;
     if (message[0] == 1) {
       const auto sequence = get64(message.data() + 8);
       (link == 1 ? tcp_data_sequences : udp_data_sequences).push_back(sequence);
@@ -402,12 +417,13 @@ private:
           received_pending.erase(next);
         }
       }
-      send_message(link, 2, epoch, 0, {}, received_sequence);
+      send_message(link, 2, epoch, 0, {}, received_sequence, false, 0, false,
+                   hold_reads ? uint32_t(received_sequence) : 0);
     } else if (message[0] == 3) {
       if (link == 1)
         ++tcp_pings;
       if (respond_to_probe && (link != 1 || respond_to_tcp_probe))
-        send_message(link, 4, epoch, 0, {}, received_sequence);
+        send_message(link, 4, epoch, 0, {}, received_sequence, false, message[1], false, held);
     } else if (message[0] == 4) {
       if (link == 1)
         ++tcp_pongs;
@@ -1026,6 +1042,73 @@ void test_invalid_control(uint8_t kind, uint32_t epoch, unsigned mode) {
   }
   require(rejected, "invalid control/link combination accepted");
 }
+// 服务端写完后关闭（关闭通知或 TCP EOF）：已收齐的数据仍要交给上层，读完再报告关闭。
+void test_peer_close_delivers_received_data() {
+  for (const bool eof : {false, true}) {
+    peer server;
+    roost::detail::stream_transport client("127.0.0.1", server.port, 1,
+                                           server.public_key, 1u << 20, 1000);
+    until(server, client, [&] { return client.connected(); });
+    const bytes payload(64, 5);
+    server.send_message(1, 1, 1, 1, payload);
+    if (eof) {
+      server.poll();
+      server.finish_tcp();
+    } else
+      server.send_message(1, 6, 1);
+    for (int i = 0; i < 20; ++i)
+      tick(server, client);
+    bytes got;
+    drain(client, got);
+    require(got == payload, "data received before the peer closed was lost");
+    bool closed = false;
+    try {
+      client.step(0);
+    } catch (const std::runtime_error &error) {
+      closed = std::strcmp(error.what(), "transport session closed") == 0;
+    }
+    require(closed, "peer close not reported after the data was read");
+  }
+}
+// 客户端已确认但上层还没读走的块必须通告给服务端，服务端据此限制继续写入。
+void test_receive_window_reports_unread_chunks() {
+  peer server;
+  roost::detail::stream_transport client("127.0.0.1", server.port, 1,
+                                         server.public_key, 1u << 20, 1000);
+  until(server, client, [&] { return client.connected(); });
+  server.send_message(1, 1, 1, 1, bytes(100, 1));
+  server.send_message(1, 1, 1, 2, bytes(100, 2));
+  for (int i = 0; i < 10; ++i)
+    tick(server, client);
+  server.send_message(1, 3, 1);
+  until(server, client, [&] { return server.tcp_pongs >= 1; });
+  require(server.client_held == 2, "unread chunks were not reported in the receive window");
+  bytes got;
+  drain(client, got);
+  server.send_message(1, 3, 1);
+  until(server, client, [&] { return server.tcp_pongs >= 2; });
+  require(server.client_held == 0, "read chunks still reported as held");
+}
+// 服务端已确认但一直没读：客户端写满协商窗口后必须等待，服务端读走后再继续。
+void test_peer_window_blocks_writes() {
+  peer server;
+  server.hold_reads = true;
+  roost::detail::stream_transport client("127.0.0.1", server.port, 1,
+                                         server.public_key, 64u << 10, 1000);
+  until(server, client, [&] { return client.connected(); });
+  const bytes block(16384, 7);
+  bool blocked = false;
+  for (uint64_t written = 0; written < 8 && !blocked; ++written) {
+    blocked = client.write(block.data(), block.size()) == 0;
+    if (!blocked)
+      until(server, client, [&] { return server.received_sequence == written + 1; });
+    for (int i = 0; i < 5; ++i)
+      tick(server, client);
+  }
+  require(blocked, "writes ignored the peer's unread window");
+  server.hold_reads = false;
+  until(server, client, [&] { return client.write(block.data(), block.size()) != 0; });
+}
 void test_write_size_overflow() {
   peer server;
   roost::detail::stream_transport client("127.0.0.1", server.port, 1,
@@ -1099,7 +1182,7 @@ int main() {
     test_direct_control_authentication_and_replay();
     test_invalid_direct_control(1, 1, 1, 0, 1, "invalid direct UDP control");
     test_invalid_direct_control(5, 2, 0, 0, 1, "invalid direct UDP control");
-    test_invalid_direct_control(6, 1, 0, 0, 1, "invalid direct UDP control");
+    test_invalid_direct_control(6, 2, 0, 0, 1, "invalid direct UDP control");
     test_invalid_direct_control(2, 2, 0, 0, 1, "invalid direct UDP control");
     test_invalid_direct_control(2, 1, 1, 0, 1, "invalid dual message fields");
     test_invalid_direct_control(2, 1, 0, 1, 1, "ack beyond sent data");
@@ -1109,6 +1192,9 @@ int main() {
     test_invalid_control(5, 2, 1);
     test_write_size_overflow();
     test_negotiated_timeouts();
+    test_peer_close_delivers_received_data();
+    test_receive_window_reports_unread_chunks();
+    test_peer_window_blocks_writes();
     std::cout << "legacy direct write, ACK-stall takeover, standby close, "
                  "v4 independent lanes/mixed ordering/bulk routing/recovery, "
                  "direct control isolation/authentication/replay, invalid "

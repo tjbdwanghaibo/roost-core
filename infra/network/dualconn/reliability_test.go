@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -212,7 +213,7 @@ func TestDirectUDPControlAuthenticationAndCarrier(t *testing.T) {
 		epoch             uint32
 	}{
 		{"data", linkUDP, udpControl, msgData, 1}, {"switch", linkUDP, udpControl, msgSwitch, 2},
-		{"close", linkUDP, udpControl, msgClose, 1}, {"wrong_epoch", linkUDP, udpControl, msgAck, 2},
+		{"close_epoch2", linkUDP, udpControl, msgClose, 2}, {"wrong_epoch", linkUDP, udpControl, msgAck, 2},
 		{"tcp_flag", linkTCP, udpControl, msgAck, 1}, {"unknown_flag", linkUDP, 3, msgAck, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -248,6 +249,11 @@ func TestDirectUDPControlAuthenticationAndCarrier(t *testing.T) {
 	}
 	if _, ok := c.protect.open(linkUDP, packet); ok {
 		t.Fatal("duplicate control passed anti-replay")
+	}
+	// 关闭通知可以走不可靠 UDP 控制包：对端已确认全部数据后才发送，丢了按期限发现断开。
+	closed := peer.sealRecord(linkUDP, udpControl, encodeMessage(message{kind: msgClose, epoch: 1}))
+	if err := c.handle(incoming{link: linkUDP, packet: closed, peer: c.udpPeer}, time.Now()); !errors.Is(err, io.EOF) {
+		t.Fatalf("UDP close control: %v, want io.EOF", err)
 	}
 }
 
@@ -721,5 +727,202 @@ func TestHybridWaitsForUDPAddressBeforeKCPSequence(t *testing.T) {
 	}
 	if c.send(message{kind: msgPing, epoch: 1}) {
 		t.Fatal("queued undeliverable initial probe")
+	}
+}
+
+func modeName(mode Mode) string {
+	return map[Mode]string{TCP: "tcp", UDP: "udp", Hybrid: "hybrid"}[mode]
+}
+
+// 接收端读得慢时，发送端必须被对端的接收窗口挡住，而不是把对端缓存写满后让整个 Session 因容量关闭。
+// Hybrid 里大消息走 TCP、小消息走 UDP：已确认但尚未读走（包括还没拼完整的消息前缀）的块同样占用窗口。
+func TestSlowReaderBackPressuresWriterInsteadOfClosing(t *testing.T) {
+	const capacity = 96 << 10
+	for _, mode := range []Mode{TCP, UDP, Hybrid} {
+		t.Run(modeName(mode), func(t *testing.T) {
+			l, key := testListenerConfig(t, Config{MaxBufferedBytes: capacity, FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second})
+			accepted := acceptConn(t, l)
+			client, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: mode, MaxBufferedBytes: capacity})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			server := <-accepted
+			defer server.Close()
+			big := bytes.Repeat([]byte{7}, 40<<10)
+			small := bytes.Repeat([]byte{9}, 900)
+			var sent bytes.Buffer
+			blocked := false
+			for i := 0; i < 12 && !blocked; i++ {
+				payload := small
+				if i%3 == 0 {
+					payload = big
+				}
+				_ = client.SetWriteDeadline(time.Now().Add(400 * time.Millisecond))
+				if _, err := client.Write(payload); err != nil {
+					if !errors.Is(err, os.ErrDeadlineExceeded) {
+						t.Fatalf("write %d: %v", i, err)
+					}
+					blocked = true
+					break
+				}
+				sent.Write(payload)
+			}
+			if !blocked {
+				t.Fatal("writer was never back-pressured by an unread peer window")
+			}
+			time.Sleep(200 * time.Millisecond)
+			if cause := server.Stats().CloseCause; cause != "" {
+				t.Fatalf("receiver closed instead of back-pressuring: %s", cause)
+			}
+			if held := server.Stats().BufferedReceiveBytes; held > capacity {
+				t.Fatalf("receiver holds %d bytes, window is %d", held, capacity)
+			}
+			// 读走后窗口重新打开，被挡住的写可以继续。
+			done := make(chan error, 1)
+			go func() {
+				_ = client.SetWriteDeadline(time.Now().Add(2 * time.Second))
+				_, err := client.Write(big)
+				done <- err
+			}()
+			sent.Write(big)
+			_ = server.SetReadDeadline(time.Now().Add(3 * time.Second))
+			got := make([]byte, sent.Len())
+			if _, err := io.ReadFull(server, got); err != nil || !bytes.Equal(got, sent.Bytes()) {
+				t.Fatalf("read after back-pressure: %v", err)
+			}
+			if err := <-done; err != nil {
+				t.Fatalf("write after the window reopened: %v", err)
+			}
+		})
+	}
+}
+
+// 对端写完后立即 Close：已经写入的数据仍要交付，读完后得到 EOF，而不是等会话超时或丢掉已确认的数据。
+func TestPeerCloseDeliversWrittenDataThenEOF(t *testing.T) {
+	for _, mode := range []Mode{TCP, UDP, Hybrid} {
+		t.Run(modeName(mode), func(t *testing.T) {
+			l, key := testListenerConfig(t, Config{FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second})
+			accepted := acceptConn(t, l)
+			client, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			server := <-accepted
+			msg := []byte("kicked: logged in elsewhere")
+			if _, err := server.Write(msg); err != nil {
+				t.Fatal(err)
+			}
+			_ = server.Close()
+			// 让对端先收到关闭再读：已确认的数据不能随关闭一起丢掉。
+			time.Sleep(300 * time.Millisecond)
+			_ = client.SetReadDeadline(time.Now().Add(time.Second))
+			got := make([]byte, 64)
+			n, err := client.Read(got)
+			if err != nil || !bytes.Equal(got[:n], msg) {
+				t.Fatalf("written message lost on peer close: n=%d err=%v", n, err)
+			}
+			start := time.Now()
+			if _, err = client.Read(got); !errors.Is(err, io.EOF) {
+				t.Fatalf("after the last message: %v, want io.EOF", err)
+			}
+			if wait := time.Since(start); wait > 500*time.Millisecond {
+				t.Fatalf("peer close noticed after %v", wait)
+			}
+		})
+	}
+}
+
+type flakyPackets struct {
+	net.PacketConn
+	fails int
+}
+
+func (p *flakyPackets) LocalAddr() net.Addr { return &net.UDPAddr{Port: 3} }
+func (p *flakyPackets) WriteTo(b []byte, _ net.Addr) (int, error) {
+	if p.fails > 0 {
+		p.fails--
+		return 0, syscall.ENOBUFS
+	}
+	return len(b), nil
+}
+
+// 一次 ENOBUFS 之类的瞬时写错误只是丢包：KCP 会重传，链路是否失效仍由期限判断，不能立刻结束 UDP Session。
+func TestTransientUDPWriteErrorIsPacketLoss(t *testing.T) {
+	c, err := newConn(Config{MaxBufferedBytes: 4 << 20, FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second}, UDP, bytes.Repeat([]byte{8}, 32), false, nil, &flakyPackets{fails: 1}, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err = c.Write([]byte("first packet hits ENOBUFS")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err = c.pump(now); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.pump(now.Add(10 * time.Millisecond)); err != nil {
+		t.Fatalf("one transient UDP write error ended the session: %v", err)
+	}
+}
+
+// 已绑定 UDP 地址后，别处转发来的同一个包不能先推进防重放窗口，使真实来源的包被当成重放丢掉。
+func TestForeignUDPAddressDoesNotConsumeReplayWindow(t *testing.T) {
+	c := idleConn(t, Hybrid)
+	peer := newProtector(bytes.Repeat([]byte{8}, 32), true)
+	packet := peer.sealRecord(linkUDP, udpControl, encodeMessage(message{kind: msgPing, epoch: 1}))
+	before := c.lastUDP
+	foreign := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 9), Port: 9}
+	if err := c.handle(incoming{link: linkUDP, packet: bytes.Clone(packet), peer: foreign}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.handle(incoming{link: linkUDP, packet: packet, peer: c.udpPeer}, time.Now().Add(time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if !c.lastUDP.After(before) {
+		t.Fatal("the bound peer's packet was rejected after a foreign copy used its counter")
+	}
+}
+
+// Hybrid 初始阶段 TCP 断开后改由 UDP 继续：这条 TCP 的记录预留要归还共享驻留预算。
+func TestHybridTCPLossReturnsRecordReserve(t *testing.T) {
+	a, b := net.Pipe()
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	shared := &budget{limit: 64 << 20}
+	c, err := newConn(Config{MaxBufferedBytes: 4 << 20, FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second}, Hybrid, bytes.Repeat([]byte{8}, 32), false, a, discardPackets{}, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if shared.used.Load() != tcpRecordReserve {
+		t.Fatalf("reserve %d", shared.used.Load())
+	}
+	if err = c.handle(incoming{link: linkTCP, err: io.EOF}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if used := shared.used.Load(); used != 0 {
+		t.Fatalf("closed standby TCP still holds %d resident bytes", used)
+	}
+}
+
+// TCP 软停滞补发只针对曾提交给 TCP 的块；已经在 KCP 里的块由 KCP 自己重传，不能再排进一份。
+func TestHybridTCPRescueDoesNotRequeueKCPChunks(t *testing.T) {
+	c := idleConn(t, Hybrid)
+	if _, err := c.Write([]byte("small realtime message on KCP")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.pump(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c.sentSeq != 1 || c.kcp.WaitSnd() != 1 {
+		t.Fatalf("setup: sent=%d kcp=%d", c.sentSeq, c.kcp.WaitSnd())
+	}
+	c.rescueBulkTCP(c.txSeq)
+	if err := c.pump(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if waiting := c.kcp.WaitSnd(); waiting != 1 {
+		t.Fatalf("rescue queued the KCP chunk again: %d segments waiting", waiting)
 	}
 }

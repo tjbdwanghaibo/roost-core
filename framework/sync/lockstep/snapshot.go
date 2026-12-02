@@ -158,7 +158,7 @@ var (
 type SnapshotConfig struct {
 	// Provider 是业务快照来源；配置后 Recovery 零值解析为 RecoveryAuto。
 	Provider SnapshotProvider
-	// DownloadSender 是可选的后台快照路由，必须与恢复/实时帧使用不同的消息号。
+	// DownloadSender 是可选的后台快照路由，必须与恢复/实时帧使用不同的消息号（两边都是 TCPSender 时 NewMatch 核对）。
 	// StartSnapshotDownload 只导出完整检查点，客户端用独立 SnapshotReceiver 重组，
 	// 不交给正在运行的 FrameAssembler，不调用 Restore/ResumeAfterSnapshot。
 	// 它须实现 ReliablePacer 且返回 true；沿用 BytesPerTick 与每次发送期限，
@@ -251,6 +251,15 @@ func resolveRecovery(config MatchConfig, retain int) (RecoveryMode, *snapshotSet
 		if limiter, ok := snapshots.DownloadSender.(nettransport.ReliablePayloadLimiter); ok {
 			if limit := limiter.MaxReliableBytes(); limit > 0 && settings.chunkBytes+MaxSnapshotChunkHeaderBytes > limit {
 				return 0, nil, fmt.Errorf("%w: snapshot chunk exceeds DownloadSender message limit %d", ErrMatchConfigInvalid, limit)
+			}
+		}
+		// 同一消息号上，客户端会把下载分块当成恢复快照交给正在运行的 FrameAssembler。自定义发送器看不出路由，
+		// 只能由接线保证；TCPSender 自带消息号，这里直接比对。
+		if download, ok := snapshots.DownloadSender.(*TCPSender); ok {
+			for _, other := range []any{config.Reliable, config.Datagrams} {
+				if live, ok := other.(*TCPSender); ok && live.messageID == download.messageID {
+					return 0, nil, fmt.Errorf("%w: snapshot DownloadSender shares message %d with the live/recovery route", ErrMatchConfigInvalid, download.messageID)
+				}
 			}
 		}
 	}
@@ -602,7 +611,8 @@ func (m *Match) launchChunks(ctx context.Context, session nettransport.SessionID
 	send := &catchupSend{chunks: true, done: make(chan sendResult, 1), cancel: cancel}
 	reliable, image, id, offset := m.recoverySender(session), transfer.image, transfer.transfer, transfer.offset
 	chunkBytes, budget := m.snapshots.chunkBytes, m.snapshots.budget
-	if m.catchups[session].download {
+	download := m.catchups[session].download
+	if download {
 		budget = m.snapshots.downloadBudget
 	}
 	go func() {
@@ -614,6 +624,12 @@ func (m *Match) launchChunks(ctx context.Context, session nettransport.SessionID
 			}
 			result.written += end - offset
 			offset = end
+		}
+		// 快照传完后先等可靠路径被对端收下，再让实时帧接上：可靠与实时分走两条有序流时，
+		// 尾块可能还在路上，客户端在快照收齐前丢弃的实时帧就再也补不回来。屏障失败按一次发送失败计，
+		// 下一 Tick 只重做屏障（偏移已到末尾，不重发分块）。后台下载不替换实时模拟，不需要屏障。
+		if flusher, ok := reliable.(nettransport.ReliableFlusher); ok && result.err == nil && offset == len(image.snapshot.Data) && !download {
+			result.err = flusher.FlushReliable(sendCtx, session)
 		}
 		send.done <- result
 	}()

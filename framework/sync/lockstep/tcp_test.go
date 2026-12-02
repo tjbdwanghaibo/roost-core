@@ -266,7 +266,7 @@ func tcpLockstepSender(t *testing.T, runtime *gateway.TCPRuntime, sessions map[n
 	sender, err := lockstep.NewTCPSender(tcpLockstepMessageID, 0, func(id nettransport.SessionID) (string, bool) {
 		session, ok := sessions[id]
 		return session, ok
-	}, runtime.PushLockstepSession, runtime.PushLockstepSessionWritten)
+	}, runtime.PushLockstepSession, runtime.PushLockstepSessionWritten, runtime.FlushLockstepSessionWritten)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -905,7 +905,7 @@ func snapshotOverEmbeddedTCP(t *testing.T, link snapshotLink, written bool) bool
 		admission, err := lockstep.NewTCPSender(tcpLockstepMessageID, 0, func(id nettransport.SessionID) (string, bool) {
 			session, ok := sessions[id]
 			return session, ok
-		}, tcp.runtime.PushLockstepSession, tcp.runtime.PushLockstepSession)
+		}, tcp.runtime.PushLockstepSession, tcp.runtime.PushLockstepSession, tcp.runtime.FlushLockstepSessionWritten)
 		if err != nil {
 			t.Fatal(err)
 		}

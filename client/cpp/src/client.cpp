@@ -189,8 +189,9 @@ struct roost_client {
             outgoing_deadline = heartbeat_deadline;
           }
         }
-        // 有新数据就立即准入；上次背压时让 select 等待，不能在满队列上忙转。
-        transport.step(outgoing.empty() || send_blocked ? 10 : 0);
+        // 有新数据且已连上就立即准入；背压或还在连接时让 select 等待，
+        // 不能在满队列或未完成的连接上忙转。
+        transport.step(outgoing.empty() || send_blocked || !transport.connected() ? 10 : 0);
         if (stop)
           break;
         active_link = transport.active_link();

@@ -62,6 +62,8 @@ KCP 段序号、Dual lane 序号、RS 请求/推送 Seq、业务状态版本是�
 - Dual 累计确认：对端已接收连续数据前缀，不等于业务执行完成。
 - 业务 PB 响应或领域确认：按对应业务协议解释，例如请求已处理、某一状态版本已应用。
 
+累计确认只说明对端收下，不说明对端读走。每条消息头带 `held`：该 lane 已确认、但对端应用还没读走的块数（含未收齐的消息前缀）。发送方把这些块的大小记为对端占用，准入按“未确认 + 对端已确认未读 + 本次”不超过协商的 `max_buffered_bytes` 与 4096 块判断。所以慢读者让写方在 `Write` 上等写期限（背压），而不是把对端接收缓存写满后被当作协议错误关掉会话。对端读走至少 1/4 缓存或 1024 块后主动补发一次确认；写方因窗口阻塞时按探活间隔发 Ping，Pong 带回最新 `held`，窗口更新包丢了也能恢复。
+
 Link 续传重发的是相同序号的数据，不是重新调用业务 handler。已有 Session 内的重复数据会被吸收。业务请求超时不会自动撤回已发送的数据，也不意味着服务端一定未执行；跨新 Session 的业务重试仍需业务幂等键。可靠传输受期限和容量限制，不承诺断网无限久后仍保留所有请求。
 
 ## Hybrid 的大块与小消息
@@ -88,15 +90,18 @@ TCP-only 或 Hybrid 接管到 TCP 后，两条 lane 共用同一物理 TCP 字�
 | --- | --- |
 | UDP 无活性，或 UDP 上未交付数据的确认不前进 | 达到 failover 阈值后由 TCP 接管，重发两条 lane 的未确认数据 |
 | TCP 大块确认停滞，UDP 仍正常 | 将当时该 lane 的未确认范围经 KCP 补发；迟到 TCP 副本去重 |
-| TCP 明确关闭，UDP 仍正常 | 禁用该 Session 的 TCP 大块分流，未确认数据及后续消息改用 KCP |
+| TCP 明确关闭或记录认证失败，UDP 仍正常 | 关掉这条 TCP、归还它的中转预留，禁用该 Session 的 TCP 大块分流，未确认数据及后续消息改用 KCP |
+| UDP 发送暂时失败（如 `ENOBUFS`）或收到 ICMP 引起的读错误 | 按丢包处理，由 KCP 重传；只有 socket 已关闭才算 UDP 不可用 |
 | 两条 Link 短暂都不通 | 在既有期限内尝试恢复；不因为没有立即收到回执就重建业务 Session |
 | 无法在期限内恢复、协议错误、接收预算耗尽或 Gate 退出 | 结束逻辑连接，触发业务断线处理 |
 
-UDP 活性与数据交付进度分开判断；收到探活包不能无限掩盖数据停滞。TCP 软停滞补发只针对记录下来的范围，不在前缀未确认时反复扩大。切换保留两个 lane 的接收序号、乱序块和未完成消息，不重复交付已收到的数据。
+UDP 活性与数据交付进度分开判断；收到探活包不能无限掩盖数据停滞。TCP 软停滞补发只针对记录下来的范围，不在前缀未确认时反复扩大；已经交给 KCP 的块在 TCP 断开后不再重复入 KCP。切换保留两个 lane 的接收序号、乱序块和未完成消息，不重复交付已收到的数据。
 
 Hybrid 的 UDP→TCP 接管完成后保持 TCP，不自动反复切回 UDP；新建 Session 才重新优先 UDP。只有真正断线才进入客户端业务重连流程。换 Link 不增加登录、Binding 或业务 Closed 回调，也不重新计时上层请求期限。
 
-默认 failover 为 **750ms**，探活间隔为 `min(100ms, failover_timeout/4)`；备用 TCP 最多保留一条未应答探活，避免断网时堆积控制消息。Session 默认失活/交付停滞期限 **10s**，由 Ready 协商且必须大于 failover；它不是连接的总寿命，Go 调用方可以进一步收紧。Gate 写期限、客户端请求/心跳期限仍然有效，因此应用期限也必须能容纳切换与 RTT。显式 Close/Dispose 是取消，不保证排空未确认数据。
+默认 failover 为 **750ms**，探活间隔为 `min(100ms, failover_timeout/4)`；备用 TCP 最多保留一条未应答探活，避免断网时堆积控制消息。Session 默认失活/交付停滞期限 **10s**，由 Ready 协商且必须大于 failover；它不是连接的总寿命，Go 调用方可以进一步收紧。Gate 写期限、客户端请求/心跳期限仍然有效，因此应用期限也必须能容纳切换与 RTT。
+
+Go 的 `Conn.Close` 是优雅关闭：之后本端 `Read`/`Write` 立即返回 `net.ErrClosed`，会话继续把已写入的数据送到对端，直到两条 lane 都被确认或等满 `min(session_timeout, 2×failover_timeout)`，再在 TCP 和 UDP（2 份）上发 Close 消息。对端收到 Close 或 TCP 正常结束时，先把已收齐的数据交给 `Read`，读完才返回 `io.EOF`。`Listener.Close` 是中止，不等待排空。native / C# 释放传输时只发 Close 通知、不等待排空；收到对端 Close 后，已收齐的数据读完再报会话关闭。最后一条消息若要保证送达，靠业务回执，不靠关闭。
 
 续传仅覆盖**同一个 Gate 进程内仍存活的 Session**，不覆盖进程重启、跨 Gate 迁移或新 Session 的请求恢复。
 
@@ -118,6 +123,8 @@ Hybrid 的 UDP→TCP 接管完成后保持 TCP，不自动反复切回 UDP；新
 
 Written 路径将一条完整 RS 消息交给恢复 lane，然后在 Gate writer 和写锁之外调用 `PaceBulkWrites`。它捕获当前发送前沿，等待这部分未确认编码字节不超过 **65,664B**（四个 16KiB 块及记录头），再允许后续分页推进。等待受调用方 context 限制；取消不撤回已写出的数据，不跳过缺口。此窗口不是整个 Session 的总上限，也不阻止另一 lane 准入实时消息。
 
+两条 lane 互不等待，所以快照尾块之后的实时帧可能先到客户端。客户端在快照收齐前丢弃实时帧，这些帧之后就补不回来了。Match 发完最后一个快照分块后调用可靠发送器的 `nettransport.ReliableFlusher.FlushReliable`：嵌入 TCP 的 `TCPSender` 经 `TCPRuntime.FlushLockstepSessionWritten` 到 `Conn.FlushBulkWrites`，等 bulk lane 已写入的数据全部被对端确认，之后才把会话转回实时帧。纯 TCP / WebSocket 两条通道是同一条流，屏障直接返回。屏障失败按一次发送失败计，下一 Tick 只重做屏障，不重发分块。后台下载不替换实时模拟，不走屏障。
+
 独立 Gate 的 **NATS 内部接线不变**，`wiring/gate.Transport` 仍使用既有快照节流，没有端到端客户端确认的 Written 接口。本文自动选择恢复 lane 的快照链路和末尾测量，指嵌入接入的正式 Written 路径；不能据此宣称独立 Gate 经 NATS 的快照已经具有相同的分页确认和 lane 接线。
 
 ## 有界缓存与执行方式
@@ -131,6 +138,7 @@ Written 路径将一条完整 RS 消息交给恢复 lane，然后在 Gate writer
 | Gate 全部 Session 驻留预算 | 256MiB，计入发送、接收与 TCP 中转预留 |
 | TCP/Hybrid 每 Session 中转预留 | 181,104B，纯 UDP 不占此项 |
 | Bulk 发送给实时消息保留的容量 | `min(16KiB + 32B, max_buffered_bytes / 4)` |
+| 发送窗口 | 未确认 + 对端已确认未读的字节与块数，同样受上面两项上限约束 |
 | UDP payload（含认证封装） | 最多 1200B |
 | 每条 KCP 窗口 / 定时推进 | 128 / 10ms |
 
@@ -144,7 +152,9 @@ KCP 使用 `NoDelay(1,10,2,0)`，快速重传 2，保留拥塞控制，未启用
 
 客户端固定服务端 X25519 公钥，服务端私钥从安全配置注入。不能接受未认证响应提供的新公钥。记录使用 XChaCha20-Poly1305，握手使用 BLAKE2b，UDP 先认证再进入 KCP，Cookie 校验地址并限制放大，计数器窗口拒绝重放。临时客户端密钥与静态服务端密钥不提供服务端私钥泄露后的历史前向保密；轮换密钥需重新连接。传输认证不代替 Account 票据与业务 Binding。
 
-`dualconn.Conn.Stats()` / Robot `DualStats` 可观察主承载、接管次数、缓存字节、最老未确认年龄、TCP 进度和关闭原因。Hybrid 主承载为 UDP 时，大块仍可能同时走 TCP。`BulkTCPDisabled` 表示不再使用 TCP 大块分流；`BulkTCPRescueThrough` 为两条 lane 补发前沿的最大值，只是汇总诊断值，不能拿它确认任一具体 lane。
+握手限流按入口分三份，各 1000 次/秒：TCP 握手、UDP open、UDP confirm。UDP 包先做不花钱的格式与模式检查，不像握手的包不消耗配额；confirm 先验 Cookie 的 HMAC，再取配额、再做密钥派生。任何人都能发的 UDP 垃圾包因此挤不掉 TCP / Hybrid 握手。已绑定会话的 UDP 包只接受来自绑定地址的，其他地址的包在解密前丢弃，不推进防重放窗口。
+
+`dualconn.Conn.Stats()` / Robot `DualStats` 可观察主承载、接管次数、缓存字节（`PeerUnreadBytes` 是对端已确认未读、仍占发送窗口的部分）、最老未确认年龄、TCP 进度和关闭原因。Hybrid 主承载为 UDP 时，大块仍可能同时走 TCP。`BulkTCPDisabled` 表示不再使用 TCP 大块分流；`BulkTCPRescueThrough` 为两条 lane 补发前沿的最大值，只是汇总诊断值，不能拿它确认任一具体 lane。
 
 `TCPWriteTrace` 记录逻辑 RS 写入；Dual 写成功是准入，不是物理 ACK。`ConnectionDiagnostics()` 可在慢写期间采样。KCP `WaitSnd` 是积压数，不是拥塞窗口。真实带宽必须包含加密头、ACK、探活和重传，使用 OS/netem/网卡数据；TCP socket 计数本身不含内核重传。
 
@@ -168,7 +178,7 @@ player_access:
       session_timeout: 10s
 ```
 
-空 `addr` 不开启，也不要求配置私钥。新工程生成的 `ValidateConfig` 会在 `--check-config` 阶段校验；运行时仍校验最大合法 RS 帧能否放进缓存。`dualconn.GenerateKey()` 返回 private / public 两个 hex 值；私钥仅放 Gate，客户端只拿对应公钥，不能信任未经认证的网络应答给出的新公钥。`GateMod.DualAddr()` 返回实际监听地址（`:0` 场景用它获取实际端口）。Account 发现仍返回原入口，Dual 公网地址与公钥由部署配置提供，没有额外 Dual 发现字段。
+空 `addr` 不开启，也不要求配置私钥。新工程生成的 `ValidateConfig` 对 Mod Init 交给 Gate 的同一份配置跑 `gateway.ValidateTCPConfigSection`，`--check-config` 与启动拒绝同样的值：Dual 段自身的写法、与原 TCP / WebSocket 同端口，以及 `max_buffered_bytes` 放不下最大合法 RS 帧。最后一条按 bulk 通道算：恢复快照与追帧页走 bulk，它要先扣掉给实时通道留的一块，所以下限是“最大帧 + 分块头 + 16KiB + 32B”。`dualconn.GenerateKey()` 返回 private / public 两个 hex 值；私钥仅放 Gate，客户端只拿对应公钥，不能信任未经认证的网络应答给出的新公钥。`GateMod.DualAddr()` 返回实际监听地址（`:0` 场景用它获取实际端口）。Account 发现仍返回原入口，Dual 公网地址与公钥由部署配置提供，没有额外 Dual 发现字段。
 
 手工装配独立 Gate 时设置 `options.TCP.Dual = gateway.DualConfig{Addr: "…", PrivateKey: "…"}`；直接用 `gateway.NewTCPServer` 时设置 `TCPConfig.Dual`。业务身份认证、Binding 和原来的出站限额继续生效，不能用传输握手替代登录。
 
@@ -233,9 +243,9 @@ Gate 与 native 插件必须使用同一 Wire v4；其他版本直接拒绝。�
 
 `session_key = BLAKE2b-256(master || salt || "session")`；`session_id = BLAKE2b-128(session_key || "id")`。
 
-加密记录头 32 字节：`RD04` [0:4]，Link [4]（TCP=1 / UDP=2），flags [5]，保留零 [6:8]，session_id [8:24]，递增包计数 u64 [24:32]。后面为 XChaCha20-Poly1305 密文和 16 字节 MAC，AAD 是完整记录头。nonce 是 16 字节零 + 计数器的大端 8 字节。四个密钥分别为 `BLAKE2b-256(session_key || "c2s-tcp" / "s2c-tcp" / "c2s-udp" / "s2c-udp")`；各 Link 各方向独立计数、防重放窗口 1024。TCP 记录前有 u32 长度，UDP 一条 datagram 是一条记录。flags=0 时 UDP 明文是实时通道的原版 KCP 段，conv 是 session_id 前 4 字节按小端取值；flags=2 时为大块通道 KCP，conv 为前述值 XOR 0x80000000。flags=1 仅允许 UDP 携带一条 epoch=1 的累计 Ack/Ping/Pong。控制包不占 KCP 的可靠队列，丢失后由后续控制或 Data 的累计 ACK 补齐；标记参与 AEAD 认证，并共用同一 UDP 防重放窗口。直接 Data/Switch、非零 TCP flags 与未知标记拒绝。
+加密记录头 32 字节：`RD04` [0:4]，Link [4]（TCP=1 / UDP=2），flags [5]，保留零 [6:8]，session_id [8:24]，递增包计数 u64 [24:32]。后面为 XChaCha20-Poly1305 密文和 16 字节 MAC，AAD 是完整记录头。nonce 是 16 字节零 + 计数器的大端 8 字节。四个密钥分别为 `BLAKE2b-256(session_key || "c2s-tcp" / "s2c-tcp" / "c2s-udp" / "s2c-udp")`；各 Link 各方向独立计数、防重放窗口 1024。TCP 记录前有 u32 长度，UDP 一条 datagram 是一条记录。flags=0 时 UDP 明文是实时通道的原版 KCP 段，conv 是 session_id 前 4 字节按小端取值；flags=2 时为大块通道 KCP，conv 为前述值 XOR 0x80000000。flags=1 仅允许 UDP 携带一条 epoch=1 的 Ack/Ping/Pong/Close。控制包不占 KCP 的可靠队列，丢失后由后续控制或 Data 的累计 ACK 补齐；标记参与 AEAD 认证，并共用同一 UDP 防重放窗口。直接 Data/Switch、非零 TCP flags 与未知标记拒绝。
 
-会话消息头 32 字节：类型 [0]（Data=1 / Ack=2 / Ping=3 / Pong=4 / Switch=5 / Close=6），通道 [1]（Realtime=0 / Bulk=1），more [2]（0=本消息尾块，1=仍有后续块），保留零 [3]，epoch u32 [4:8]，消息序号 u64 [8:16]，累计接收确认 u64 [16:24]，payload 长度 u32 [24:28]，保留零 [28:32]。RS 推送 Seq 按 Gate 的写入次序分配，但不能用它判断跨通道的缺包或状态版本；业务依赖使用领域帧号/版本。Data 序号在各通道内分别从 1 起、payload 非空且 <=16KiB；ACK 只确认消息头所标识的通道。控制消息 seq=0、more=0、无 payload。
+会话消息头 32 字节：类型 [0]（Data=1 / Ack=2 / Ping=3 / Pong=4 / Switch=5 / Close=6），通道 [1]（Realtime=0 / Bulk=1），more [2]（0=本消息尾块，1=仍有后续块），保留零 [3]，epoch u32 [4:8]，消息序号 u64 [8:16]，累计接收确认 u64 [16:24]，payload 长度 u32 [24:28]，held u32 [28:32]（本端在该通道已确认但应用未读走的块数，必须 ≤ 累计确认且 ≤ 4096，否则按协议错误拒绝）。Pong 回在 Ping 所在的通道上，带该通道的 `held`。RS 推送 Seq 按 Gate 的写入次序分配，但不能用它判断跨通道的缺包或状态版本；业务依赖使用领域帧号/版本。Data 序号在各通道内分别从 1 起、payload 非空且 <=16KiB；ACK 只确认消息头所标识的通道。控制消息 seq=0、more=0、无 payload。
 
 TCP 记录的明文是一条会话消息，KCP 的一个 message 也是一条会话消息。epoch=1 是初始承载；hybrid 在 TCP 上传 Switch/任意 epoch=2 消息完成单向接管，两端从尚未确认的首块重发，旧 UDP epoch=1 不再交付。两通道的接收序号、半消息与乱序块都不因换 Link 重置。Hybrid 初始 epoch 允许 TCP 大块与 KCP 小块交错抵达，暂存有限乱序块，只在各自通道累计确认连续前缀，收齐完整消息后交付。已交付或已暂存的重复块不重复分配预算；超出 4096 块窗口的跳号、越界确认、未知模式与坏认证拒绝。纯 TCP / UDP 模式继续要求各通道自身的数据连续。KCP 数据的消息通道必须与外层 flags 选择的 KCP 通道一致。
 

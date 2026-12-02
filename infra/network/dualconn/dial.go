@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"time"
@@ -201,8 +202,13 @@ func (c *Conn) readOwnUDP() {
 				return
 			default:
 			}
-			c.feed(incoming{link: linkUDP, err: err})
-			return
+			if errors.Is(err, net.ErrClosed) {
+				c.feed(incoming{link: linkUDP, err: err})
+				return
+			}
+			// 瞬时错误（ICMP 不可达、缓冲不足）等同丢包，链路是否失效由期限判断。
+			time.Sleep(time.Millisecond)
+			continue
 		}
 		if n > 1200 || n < recordHeader+16 || peer.String() != c.udpPeer.String() {
 			continue

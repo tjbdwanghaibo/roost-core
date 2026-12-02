@@ -57,7 +57,15 @@ type chunk struct {
 
 type receivedChunk struct {
 	data []byte
+	seq  uint64
 	more bool
+}
+
+// readyChunk 是已收齐、等 Read 取走的块；读完后按它的 lane/seq 推进接收窗口。
+type readyChunk struct {
+	data []byte
+	seq  uint64
+	lane byte
 }
 
 // orderedLane 拥有独立的交付顺序、累计确认和 KCP。Session 身份、密钥、
@@ -67,12 +75,23 @@ type orderedLane struct {
 	txSeq, txAck                  uint64
 	lastAck                       time.Time
 	rxPending                     map[uint64]receivedChunk
-	assembling                    [][]byte
+	assembling                    []readyChunk
 	bulkTCPRescueThrough          uint64
 	recvSeq, sentSeq, highestSent uint64
 	ackPending                    bool
 	kcp                           *kcp.KCP
 	kcpNextSegment                uint32
+
+	// 接收窗口（持 mu）。consumed 是应用已读走的最高序号；freed* 是上次主动通告后读走的量，
+	// 攒够窗口的四分之一才补发一次 ACK，平时由 DATA/ACK/PING/PONG 顺带携带 held。
+	consumed                uint64
+	freedBytes, freedChunks int
+	// 发送侧（持 mu）。peerHeld 是对端已确认但还没读走的块大小，对应序号 (txAck-len, txAck]；
+	// 它与未确认块一起计入写入准入。windowWanted 表示有写入被对端窗口挡住，run 据此探测窗口。
+	peerHeld     []int
+	windowWanted bool
+	// 只由 run 访问：上次窗口探测时间。
+	lastWindowProbe time.Time
 }
 
 // 统计真正交给 socket 的字节（含记录长度与密文），包括部分成功后返回错误的 I/O。
@@ -122,27 +141,33 @@ type incoming struct {
 // Conn 是 Gate 看见的唯一连接。Link 故障只能进入切换状态机，不能直接调用 Gate 的 Closed。
 // KCP 与 protector 由 run 独占；上层 Read/Write/Deadline 使用 mu，网络 I/O 不持 mu。
 type Conn struct {
-	orderedLane                 // 默认实时通道；Write 保持该通道内的字节顺序。
-	bulk                        orderedLane
-	mu                          sync.Mutex
-	config                      Config
-	mode                        Mode
-	active                      Mode
-	tcp                         net.Conn
-	udp                         net.PacketConn
-	ownUDP                      bool
-	udpPeer                     net.Addr
-	local, remote               net.Addr
-	protect                     *protector
-	budget                      *budget
-	transportBytes              int
-	startOnce                   sync.Once
-	workers                     sync.WaitGroup
-	listenerWait                *sync.WaitGroup
-	txBytes                     int
-	rx                          [][]byte
-	rxOffset, rxBytes           int
-	rxChunks                    int // 包含已就绪、乱序与等待消息尾块的所有接收块。
+	orderedLane       // 默认实时通道；Write 保持该通道内的字节顺序。
+	bulk              orderedLane
+	mu                sync.Mutex
+	config            Config
+	mode              Mode
+	active            Mode
+	tcp               net.Conn
+	udp               net.PacketConn
+	ownUDP            bool
+	udpPeer           net.Addr
+	local, remote     net.Addr
+	protect           *protector
+	budget            *budget
+	transportBytes    int
+	startOnce         sync.Once
+	workers           sync.WaitGroup
+	listenerWait      *sync.WaitGroup
+	txBytes           int
+	peerHeldBytes     int // 两条 lane 的 peerHeld 合计。
+	rx                []readyChunk
+	rxOffset, rxBytes int
+	rxChunks          int // 包含已就绪、乱序与等待消息尾块的所有接收块。
+	// 本地 Close 后进入 closing：Read/Write 立即返回 net.ErrClosed，run 继续把已写入的数据
+	// 送到对端（最多到 lingerUntil），再发 msgClose 并关闭。started 表示 run 已启动。
+	closing, started            bool
+	lingerUntil                 time.Time
+	tcpWrite                    sync.Mutex // 写协程与关闭时直写 msgClose 互斥，保证 TCP 记录不交错。
 	readDeadline, writeDeadline time.Time
 	changed                     chan struct{}
 	wake                        chan struct{}
@@ -182,6 +207,7 @@ type Stats struct {
 	BulkTCPDisabled                       bool
 	BulkTCPRescueThrough                  uint64
 	UnacknowledgedBytes                   int
+	PeerUnreadBytes                       int // 对端已确认但还没读走、仍占本端发送窗口的字节。
 	BufferedReceiveBytes                  int
 	OldestUnacknowledgedAge               time.Duration
 	KCPPendingSegments                    int
@@ -198,7 +224,7 @@ type Stats struct {
 func (c *Conn) Stats() Stats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := Stats{Mode: c.mode, Active: c.active, Switches: c.switches, BulkTCPDisabled: c.bulkTCPDisabled, BulkTCPRescueThrough: max(c.bulkTCPRescueThrough, c.bulk.bulkTCPRescueThrough), UnacknowledgedBytes: c.txBytes, BufferedReceiveBytes: c.rxBytes,
+	s := Stats{Mode: c.mode, Active: c.active, Switches: c.switches, BulkTCPDisabled: c.bulkTCPDisabled, BulkTCPRescueThrough: max(c.bulkTCPRescueThrough, c.bulk.bulkTCPRescueThrough), UnacknowledgedBytes: c.txBytes, PeerUnreadBytes: c.peerHeldBytes, BufferedReceiveBytes: c.rxBytes,
 		KCPPendingSegments: c.kcpPending, KCPPeakPendingSegments: c.kcpPeakPending, KCPSentSegments: c.kcpSent.Load(), KCPRetransmits: c.kcpRetransmits.Load(), Diagnostics: c.config.Diagnostics}
 	if len(c.tx) != 0 {
 		s.OldestUnacknowledgedAge = time.Since(c.tx[0].queued)
@@ -272,9 +298,8 @@ func (c *Conn) ensureKCP(id byte) *kcp.KCP {
 			c.udpFailed = true
 			return
 		}
-		if _, err := c.udp.WriteTo(sealed, c.udpPeer); err != nil {
-			c.udpFailed = true
-		}
+		_, err := c.udp.WriteTo(sealed, c.udpPeer)
+		c.udpWritten(err)
 	})
 	state.kcp.SetMtu(1152) // 加上 AEAD 和会话头后，UDP payload 不超过 1200。
 	state.kcp.WndSize(128, 128)
@@ -317,6 +342,7 @@ func (c *Conn) start() {
 			close(c.stopped)
 			return
 		}
+		c.started = true
 		if c.listenerWait != nil {
 			c.listenerWait.Add(1)
 		}
@@ -378,8 +404,11 @@ func (c *Conn) writeTCP() {
 		case <-c.done:
 			return
 		case b := <-c.tcpOutput:
+			c.tcpWrite.Lock()
 			_ = c.tcp.SetWriteDeadline(time.Now().Add(c.config.SessionTimeout))
-			if err := writeRecord(c.tcp, b); err != nil {
+			err := writeRecord(c.tcp, b)
+			c.tcpWrite.Unlock()
+			if err != nil {
 				c.feed(incoming{link: linkTCP, err: err})
 				return
 			}
@@ -387,7 +416,47 @@ func (c *Conn) writeTCP() {
 	}
 }
 
-func (c *Conn) Close() error { c.closeWith(net.ErrClosed); return nil }
+// Close 与 TCP 的关闭语义一致：本地的 Read/Write 立即返回 net.ErrClosed，已经写入的数据
+// 仍在后台送往对端，全部确认后发送 msgClose，对端读完数据后得到 io.EOF。对端无响应时
+// 最多等 closeLinger，之后放弃未确认的数据。Listener.Close 直接中止，不等待。
+func (c *Conn) Close() error {
+	c.mu.Lock()
+	if c.closeErr != nil {
+		// 已因对端关闭等原因结束：本地不再读，释放保留给 Read 的数据。
+		c.dropReadableLocked()
+		c.mu.Unlock()
+		return nil
+	}
+	if c.closing {
+		c.mu.Unlock()
+		return nil
+	}
+	c.closing = true
+	c.lingerUntil = time.Now().Add(c.closeLinger())
+	started := c.started
+	c.signalLocked()
+	c.mu.Unlock()
+	if !started {
+		c.closeWith(net.ErrClosed)
+	}
+	return nil
+}
+
+// closeLinger 覆盖一次 Hybrid 接管（FailoverTimeout）后再续传的时间，不超过会话期限。
+func (c *Conn) closeLinger() time.Duration {
+	return min(c.config.SessionTimeout, 2*c.config.FailoverTimeout)
+}
+
+func (c *Conn) dropReadableLocked() {
+	if len(c.rx) == 0 {
+		return
+	}
+	c.budget.release(c.rxBytes)
+	c.rx, c.rxOffset, c.rxBytes, c.rxChunks = nil, 0, 0, 0
+}
+
+// closeWith 立即结束 Session。对端正常关闭（io.EOF）且本地没有 Close 时，已收齐的消息
+// 继续留给 Read，读完再返回 io.EOF；其余情况丢弃全部收发缓存。
 func (c *Conn) closeWith(err error) {
 	c.mu.Lock()
 	if c.closeErr != nil {
@@ -395,11 +464,21 @@ func (c *Conn) closeWith(err error) {
 		return
 	}
 	c.closeErr = err
-	c.budget.release(c.txBytes + c.rxBytes + c.transportBytes)
-	c.tx, c.rx, c.rxPending, c.assembling = nil, nil, nil, nil
+	readable := 0
+	if errors.Is(err, io.EOF) && !c.closing {
+		// 预算按整块计；rxOffset 只是首块里的读位置，读完整块时才释放。
+		for _, ready := range c.rx {
+			readable += len(ready.data) + messageHeader
+		}
+	} else {
+		c.rx, c.rxOffset = nil, 0
+	}
+	c.budget.release(c.txBytes + c.rxBytes - readable + c.transportBytes)
+	c.tx, c.rxPending, c.assembling = nil, nil, nil
 	c.bulk.tx, c.bulk.rxPending, c.bulk.assembling = nil, nil, nil
-	c.rxChunks = 0
-	c.txBytes, c.rxBytes, c.transportBytes = 0, 0, 0
+	c.peerHeld, c.bulk.peerHeld, c.peerHeldBytes = nil, nil, 0
+	c.rxChunks = len(c.rx)
+	c.txBytes, c.rxBytes, c.transportBytes = 0, readable, 0
 	close(c.done)
 	c.signalLocked()
 	c.mu.Unlock()
@@ -468,7 +547,12 @@ func (c *Conn) Read(p []byte) (int, error) {
 	}
 	for {
 		c.mu.Lock()
-		if c.closeErr != nil {
+		if c.closing {
+			c.mu.Unlock()
+			return 0, net.ErrClosed
+		}
+		// 对端正常关闭后仍先交付已收齐的数据，读完才返回 io.EOF。
+		if c.closeErr != nil && len(c.rx) == 0 {
 			err := c.closeErr
 			c.mu.Unlock()
 			return 0, err
@@ -478,16 +562,22 @@ func (c *Conn) Read(p []byte) (int, error) {
 			return 0, os.ErrDeadlineExceeded
 		}
 		if len(c.rx) > 0 {
-			n := copy(p, c.rx[0][c.rxOffset:])
+			ready := c.rx[0]
+			n := copy(p, ready.data[c.rxOffset:])
 			c.rxOffset += n
-			if c.rxOffset == len(c.rx[0]) {
-				size := len(c.rx[0]) + messageHeader
+			if c.rxOffset == len(ready.data) {
+				size := len(ready.data) + messageHeader
 				c.budget.release(size)
 				c.rxBytes -= size
 				c.rxChunks--
-				c.rx[0] = nil
+				c.rx[0] = readyChunk{}
 				c.rx = c.rx[1:]
 				c.rxOffset = 0
+				// 读走即腾出接收窗口；攒够后由 run 主动通告，对端也可随时探测。
+				state := c.lane(ready.lane)
+				state.consumed = ready.seq
+				state.freedBytes += size
+				state.freedChunks++
 				c.signalLocked()
 			}
 			c.mu.Unlock()
@@ -536,11 +626,15 @@ func (c *Conn) writeMessage(id byte, parts ...[]byte) (int64, error) {
 	if id == laneBulk {
 		limit -= min(chunkSize+messageHeader, limit/4)
 	}
-	if cost > limit || frames > 4096 {
+	if cost > limit || frames > maxChunks {
 		return 0, ErrCapacity
 	}
 	for {
 		c.mu.Lock()
+		if c.closing {
+			c.mu.Unlock()
+			return 0, net.ErrClosed
+		}
 		if c.closeErr != nil {
 			err := c.closeErr
 			c.mu.Unlock()
@@ -550,7 +644,20 @@ func (c *Conn) writeMessage(id byte, parts ...[]byte) (int64, error) {
 			c.mu.Unlock()
 			return 0, os.ErrDeadlineExceeded
 		}
-		if c.txBytes+cost <= limit && len(c.tx)+len(c.bulk.tx)+frames <= 4096 {
+		// 对端窗口 = 未确认块 + 已确认未读块；两者合计不超过协商容量，对端缓存因此有界，
+		// 读得慢的对端让写入在这里等待，而不是把对端写满后整个 Session 因容量关闭。
+		chunks := len(c.tx) + len(c.bulk.tx) + len(c.peerHeld) + len(c.bulk.peerHeld)
+		admitted := c.txBytes+c.peerHeldBytes+cost <= limit && chunks+frames <= maxChunks
+		if !admitted && len(state.peerHeld) != 0 && !state.windowWanted {
+			// 窗口可能只是通告丢了或还没攒够：让 run 立即探测一次。
+			state.windowWanted = true
+			select {
+			case c.wake <- struct{}{}:
+			default:
+			}
+		}
+		if admitted {
+			state.windowWanted = false
 			if !c.budget.take(cost) {
 				c.mu.Unlock()
 				return 0, ErrCapacity
@@ -600,21 +707,32 @@ func (c *Conn) writeMessage(id byte, parts ...[]byte) (int64, error) {
 // payload 未确认（连同记录头最多 65664 字节），避免每块停等一个 RTT；
 // 普通 Write 仍保留有界批量写契约。
 func (c *Conn) PaceWrites(ctx context.Context) error {
-	return c.paceLane(ctx, &c.orderedLane)
+	return c.paceLane(ctx, &c.orderedLane, 4*(chunkSize+messageHeader))
 }
 
 // PaceBulkWrites 不等待实时通道的确认；只限制本次大块写入前沿。
 func (c *Conn) PaceBulkWrites(ctx context.Context) error {
-	return c.paceLane(ctx, &c.bulk)
+	return c.paceLane(ctx, &c.bulk, 4*(chunkSize+messageHeader))
 }
 
-func (c *Conn) paceLane(ctx context.Context, state *orderedLane) error {
+// FlushBulkWrites 等恢复通道在调用时已写入的数据全部被对端传输层确认收到（不表示应用已读）。
+// 确认意味着这些消息已排进对端的 Read 队列，之后写入实时通道的消息只能排在它们后面；
+// 调用方用它在“恢复数据之后才能交付的实时消息”之前建立跨通道屏障。
+func (c *Conn) FlushBulkWrites(ctx context.Context) error {
+	return c.paceLane(ctx, &c.bulk, 0)
+}
+
+func (c *Conn) paceLane(ctx context.Context, state *orderedLane, allowance int) error {
 	c.mu.Lock()
 	frontier := state.txSeq
 	for {
 		if err := ctx.Err(); err != nil {
 			c.mu.Unlock()
 			return err
+		}
+		if c.closing {
+			c.mu.Unlock()
+			return net.ErrClosed
 		}
 		if c.closeErr != nil {
 			err := c.closeErr
@@ -628,7 +746,7 @@ func (c *Conn) paceLane(ctx context.Context, state *orderedLane) error {
 			}
 			remaining += len(item.data) + messageHeader
 		}
-		if remaining <= 4*(chunkSize+messageHeader) {
+		if remaining <= allowance {
 			c.mu.Unlock()
 			return nil
 		}
@@ -675,7 +793,7 @@ func (c *Conn) sendTCP(m message) bool {
 	if len(c.tcpOutput) == cap(c.tcpOutput) {
 		return false
 	}
-	b := c.protect.seal(linkTCP, encodeMessage(m))
+	b := c.protect.seal(linkTCP, encodeMessage(c.withWindow(m)))
 	if b == nil {
 		c.closeWith(ErrProtocol)
 		return false
@@ -699,28 +817,48 @@ func (c *Conn) send(m message) bool {
 	if m.kind == msgAck || m.kind == msgPing || m.kind == msgPong {
 		// 累计控制允许丢包与重复，后续控制或 DATA piggyback 会补上最新 ACK。
 		// 它不能占 KCP 的可靠窗口，否则下行排队也会阻塞反向交付确认。
-		b := c.protect.sealRecord(linkUDP, udpControl, encodeMessage(m))
+		b := c.protect.sealRecord(linkUDP, udpControl, encodeMessage(c.withWindow(m)))
 		if b == nil {
 			c.udpFailed = true
 			return false
 		}
-		if _, err := c.udp.WriteTo(b, c.udpPeer); err != nil {
-			c.udpFailed = true
-			return false
-		}
-		return true
+		_, err := c.udp.WriteTo(b, c.udpPeer)
+		return c.udpWritten(err)
 	}
 	stream := c.ensureKCP(m.lane)
 	if stream.WaitSnd() >= 128 {
 		return false
 	}
-	return stream.Send(encodeMessage(m)) == 0
-}
-func (c *Conn) acknowledge(ack uint64, now time.Time) error {
-	return c.acknowledgeLane(&c.orderedLane, ack, now)
+	return stream.Send(encodeMessage(c.withWindow(m))) == 0
 }
 
-func (c *Conn) acknowledgeLane(state *orderedLane, ack uint64, now time.Time) error {
+// withWindow 填入本端在 m.lane 上已确认未读的块数；ack 总是该 lane 当时的 recvSeq。
+func (c *Conn) withWindow(m message) message {
+	c.mu.Lock()
+	consumed := c.lane(m.lane).consumed
+	c.mu.Unlock()
+	m.held = uint32(m.ack - min(consumed, m.ack))
+	return m
+}
+
+// udpWritten 只把 socket 已关闭当作 UDP 失效。ENOBUFS、ICMP 引起的瞬时错误等同丢包，
+// 由 KCP 重传和 FailoverTimeout / SessionTimeout 判断链路是否真的不可用。
+func (c *Conn) udpWritten(err error) bool {
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, net.ErrClosed) {
+		c.udpFailed = true
+	}
+	return false
+}
+func (c *Conn) acknowledge(ack uint64, now time.Time) error {
+	return c.acknowledgeLane(&c.orderedLane, ack, 0, now)
+}
+
+// acknowledgeLane 处理累计确认与对端窗口。确认释放本端缓存，但块仍按大小留在 peerHeld，
+// 直到对端报告 ack-held 之前都已读走。旧消息（ack 或 ack-held 落后）只会被忽略。
+func (c *Conn) acknowledgeLane(state *orderedLane, ack uint64, held uint32, now time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closeErr != nil {
@@ -729,21 +867,39 @@ func (c *Conn) acknowledgeLane(state *orderedLane, ack uint64, now time.Time) er
 	if ack > state.highestSent {
 		return ErrProtocol
 	}
-	if ack <= state.txAck {
-		return nil
+	changed := false
+	if ack > state.txAck {
+		state.txAck = ack
+		state.lastAck = now
+		n := 0
+		for n < len(state.tx) && state.tx[n].seq <= ack {
+			size := len(state.tx[n].data) + messageHeader
+			c.txBytes -= size
+			c.budget.release(size)
+			state.peerHeld = append(state.peerHeld, size)
+			c.peerHeldBytes += size
+			state.tx[n] = chunk{}
+			n++
+		}
+		state.tx = state.tx[n:]
+		changed = true
 	}
-	state.txAck = ack
-	state.lastAck = now
-	n := 0
-	for n < len(state.tx) && state.tx[n].seq <= ack {
-		size := len(state.tx[n].data) + messageHeader
-		c.txBytes -= size
-		c.budget.release(size)
-		state.tx[n] = chunk{}
-		n++
+	consumed := ack - uint64(held)
+	if known := state.txAck - uint64(len(state.peerHeld)); consumed > known {
+		n := int(consumed - known)
+		for _, size := range state.peerHeld[:n] {
+			c.peerHeldBytes -= size
+		}
+		state.peerHeld = state.peerHeld[n:]
+		if len(state.peerHeld) == 0 {
+			state.peerHeld = nil
+			state.windowWanted = false
+		}
+		changed = true
 	}
-	state.tx = state.tx[n:]
-	c.signalLocked()
+	if changed {
+		c.signalLocked()
+	}
 	return nil
 }
 func (c *Conn) receive(m message, link byte, now time.Time) error {
@@ -767,7 +923,7 @@ func (c *Conn) receive(m message, link byte, now time.Time) error {
 	if m.kind == msgData && m.epoch == 1 && ((c.mode == TCP && link != linkTCP) || (c.mode == UDP && link != linkUDP)) {
 		return ErrProtocol
 	}
-	if err := c.acknowledgeLane(state, m.ack, now); err != nil {
+	if err := c.acknowledgeLane(state, m.ack, m.held, now); err != nil {
 		return err
 	}
 	switch m.kind {
@@ -804,7 +960,7 @@ func (c *Conn) receive(m message, link byte, now time.Time) error {
 		c.rxBytes += size
 		c.rxChunks++
 		if m.seq == state.recvSeq+1 {
-			c.appendReceived(state, receivedChunk{data: data, more: m.more})
+			c.appendReceived(m.lane, state, receivedChunk{data: data, seq: m.seq, more: m.more})
 			state.recvSeq = m.seq
 			// 已付费的乱序块转交 Read，不重复申请/释放预算。
 			for state.recvSeq != ^uint64(0) {
@@ -813,7 +969,7 @@ func (c *Conn) receive(m message, link byte, now time.Time) error {
 					break
 				}
 				delete(state.rxPending, state.recvSeq+1)
-				c.appendReceived(state, next)
+				c.appendReceived(m.lane, state, next)
 				state.recvSeq++
 			}
 			c.signalLocked()
@@ -821,7 +977,7 @@ func (c *Conn) receive(m message, link byte, now time.Time) error {
 			if state.rxPending == nil {
 				state.rxPending = make(map[uint64]receivedChunk)
 			}
-			state.rxPending[m.seq] = receivedChunk{data: data, more: m.more}
+			state.rxPending[m.seq] = receivedChunk{data: data, seq: m.seq, more: m.more}
 		}
 		// ACK 永远只表示连续前缀；收到缺口后的块也可重发此前的累计 ACK。
 		state.ackPending = true
@@ -835,7 +991,7 @@ func (c *Conn) receive(m message, link byte, now time.Time) error {
 			c.send(reply)
 		}
 	case msgPong:
-		if link == linkTCP {
+		if link == linkTCP && m.lane == laneRealtime {
 			c.standbyProbePending = false
 		}
 	case msgClose:
@@ -846,8 +1002,8 @@ func (c *Conn) receive(m message, link byte, now time.Time) error {
 
 // 收齐一次写入再交给 Read，防止大消息的一半与另一通道的小消息交错。
 // 只移动已计费块的所有权，不复制整份消息；总接收预算包含这里的半消息。
-func (c *Conn) appendReceived(state *orderedLane, part receivedChunk) {
-	state.assembling = append(state.assembling, part.data)
+func (c *Conn) appendReceived(id byte, state *orderedLane, part receivedChunk) {
+	state.assembling = append(state.assembling, readyChunk{data: part.data, seq: part.seq, lane: id})
 	if !part.more {
 		c.rx = append(c.rx, state.assembling...)
 		state.assembling = nil
@@ -857,13 +1013,7 @@ func (c *Conn) appendReceived(state *orderedLane, part receivedChunk) {
 func (c *Conn) handle(in incoming, now time.Time) error {
 	if in.err != nil {
 		if in.link == linkTCP {
-			c.tcpAlive = false
-			if c.mode == TCP || c.epoch == 2 {
-				return in.err
-			}
-			// UDP 尚可用时，TCP EOF 不能直接终止逻辑连接。原交付期限仍有效。
-			c.disableBulkTCP()
-			return nil
+			return c.loseTCP(in.err)
 		}
 		c.udpFailed = true
 		return nil
@@ -871,10 +1021,15 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 	if in.link == linkUDP && (c.epoch == 2 || c.kcp == nil) {
 		return nil
 	}
+	// 已绑定地址后，别处来的包在解密和推进防重放窗口之前丢弃，不能占掉真实包的序号。
+	if in.link == linkUDP && c.udpPeer != nil && c.udpPeer.String() != in.peer.String() {
+		return nil
+	}
 	payload, ok := c.protect.open(in.link, in.packet)
 	if !ok {
 		if in.link == linkTCP {
-			return ErrProtocol
+			// TCP 上认证失败与 TCP 断开同样处理：Hybrid 初始阶段只放弃 TCP，UDP 照常工作。
+			return c.loseTCP(ErrProtocol)
 		}
 		return nil
 	}
@@ -892,15 +1047,13 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 	}
 	if c.udpPeer == nil {
 		c.udpPeer = in.peer
-	} else if c.udpPeer.String() != in.peer.String() {
-		return nil
 	}
 	if flags == udpControl {
 		m, err := decodeMessage(payload)
 		if err != nil {
 			return err
 		}
-		if m.epoch != 1 || (m.kind != msgAck && m.kind != msgPing && m.kind != msgPong) {
+		if m.epoch != 1 || (m.kind != msgAck && m.kind != msgPing && m.kind != msgPong && m.kind != msgClose) {
 			return ErrProtocol
 		}
 		c.lastUDP = now
@@ -938,6 +1091,29 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// loseTCP 处理 TCP 断开或认证失败。TCP-only 与接管后的 Session 随之结束；Hybrid 初始阶段
+// 关闭这条 TCP、归还它的记录预留，改由 UDP 继续，原交付期限仍有效。
+func (c *Conn) loseTCP(err error) error {
+	if c.mode == TCP || c.epoch == 2 {
+		c.tcpAlive = false
+		return err
+	}
+	if !c.tcpAlive {
+		return nil
+	}
+	c.tcpAlive = false
+	_ = c.tcp.Close()
+	for len(c.tcpOutput) != 0 {
+		<-c.tcpOutput
+	}
+	c.mu.Lock()
+	c.budget.release(c.transportBytes)
+	c.transportBytes = 0
+	c.mu.Unlock()
+	c.disableBulkTCP()
 	return nil
 }
 
@@ -984,6 +1160,7 @@ func (c *Conn) pump(now time.Time) error {
 	}
 	for id := byte(laneRealtime); id <= laneBulk; id++ {
 		state := c.lane(id)
+		c.pumpWindow(state, id, now)
 		fresh, err := c.pumpLane(state, id, now)
 		if err != nil {
 			return err
@@ -1007,6 +1184,29 @@ func (c *Conn) pump(now time.Time) error {
 	c.kcpPeakPending = max(c.kcpPeakPending, pending)
 	c.mu.Unlock()
 	return nil
+}
+
+// pumpWindow 维护两个方向的接收窗口：本端读走的量攒够窗口四分之一就补发 ACK；
+// 本端写入被对端窗口挡住时按探活间隔发本 lane 的 PING，PONG 带回对端最新的 held，
+// 通告丢失也不会让写入一直等下去。
+func (c *Conn) pumpWindow(state *orderedLane, id byte, now time.Time) {
+	c.mu.Lock()
+	if state.freedChunks != 0 && (state.freedBytes >= c.config.MaxBufferedBytes/4 || state.freedChunks >= maxChunks/4) {
+		state.freedBytes, state.freedChunks = 0, 0
+		state.ackPending = true
+	}
+	probe := state.windowWanted && len(state.peerHeld) != 0
+	c.mu.Unlock()
+	if probe && now.Sub(state.lastWindowProbe) >= c.probeInterval() {
+		if c.send(message{kind: msgPing, epoch: c.epoch, ack: state.recvSeq, lane: id}) {
+			state.lastWindowProbe = now
+		}
+	}
+}
+
+// probeInterval 是探活间隔；最小 100ms 切换档位也要保留多个探活机会。
+func (c *Conn) probeInterval() time.Duration {
+	return min(100*time.Millisecond, c.config.FailoverTimeout/4)
 }
 
 func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error) {
@@ -1048,6 +1248,11 @@ func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error
 		if item.seq <= state.sentSeq {
 			continue
 		}
+		if c.epoch == 1 && item.seq <= state.highestSent && !item.sentTCP {
+			// 补发或 TCP 失效重放时，已交给本 lane KCP 的块由 KCP 自己重传，不再重复排进 KCP。
+			state.sentSeq = item.seq
+			continue
+		}
 		m := message{kind: msgData, epoch: c.epoch, seq: item.seq, ack: state.recvSeq, payload: item.data, lane: id, more: item.more}
 		viaTCP := c.mode == TCP || c.epoch == 2 || (c.mode == Hybrid && item.tcpPreferred && item.seq > state.bulkTCPRescueThrough && c.tcpAlive && !c.bulkTCPDisabled)
 		var sent bool
@@ -1072,6 +1277,34 @@ func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error
 	return newKCPData, nil
 }
 
+// lingerDone 报告本地 Close 后已写入的数据是否已全部确认，或等待已到期。
+func (c *Conn) lingerDone(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closing && (len(c.tx)+len(c.bulk.tx) == 0 || !now.Before(c.lingerUntil))
+}
+
+// sendClose 尽力通知对端正常关闭：TCP 直写一条记录（与写协程互斥、不排在已满的输出队列后），
+// UDP 发两次不可靠控制包。通知丢失时对端按原有期限发现断开。
+func (c *Conn) sendClose(now time.Time) {
+	m := message{kind: msgClose, epoch: c.epoch}
+	if c.tcpAlive {
+		if b := c.protect.seal(linkTCP, encodeMessage(m)); b != nil {
+			c.tcpWrite.Lock()
+			_ = c.tcp.SetWriteDeadline(now.Add(c.probeInterval()))
+			_ = writeRecord(c.tcp, b)
+			c.tcpWrite.Unlock()
+		}
+	}
+	if c.mode != TCP && c.epoch == 1 && c.udpPeer != nil && !c.udpFailed {
+		for range 2 {
+			if b := c.protect.sealRecord(linkUDP, udpControl, encodeMessage(m)); b != nil {
+				_, _ = c.udp.WriteTo(b, c.udpPeer)
+			}
+		}
+	}
+}
+
 func (c *Conn) run() {
 	defer func() {
 		c.workers.Wait()
@@ -1088,8 +1321,7 @@ func (c *Conn) run() {
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	nextProbe := time.Now()
-	// 最小 100ms 切换档位也要保留多个探活机会，不能让探活周期等于判死期限。
-	probeInterval := min(100*time.Millisecond, c.config.FailoverTimeout/4)
+	probeInterval := c.probeInterval()
 	for {
 		select {
 		case <-c.done:
@@ -1110,6 +1342,11 @@ func (c *Conn) run() {
 		now := time.Now()
 		if err := c.pump(now); err != nil {
 			c.closeWith(err)
+			return
+		}
+		if c.lingerDone(now) {
+			c.sendClose(now)
+			c.closeWith(net.ErrClosed)
 			return
 		}
 		if !now.Before(nextProbe) {

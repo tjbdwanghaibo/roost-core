@@ -33,6 +33,7 @@ const (
 	msgClose      = 6
 	laneRealtime  = 0
 	laneBulk      = 1
+	maxChunks     = 4096 // 一个 Session 一个方向上未读走的块数上限（两条 lane 合计）。
 )
 
 // 握手固定 128 字节，UDP cookie 应答不放大请求。双方固定服务端 X25519 公钥，
@@ -166,6 +167,10 @@ type message struct {
 	payload  []byte
 	lane     byte
 	more     bool // 同一次 WriteMessage 还有后续块；跨通道只交付完整消息。
+	// held 是接收窗口：发出方在本 lane 已确认（<= ack）但应用还没读走的块数，
+	// 包括还没拼成完整消息的前缀。对端据此得出 ack-held 之前的块已被读走，
+	// 已确认未读的块与未确认块合计不能超过协商的 MaxBufferedBytes / 4096 块。
+	held uint32
 }
 
 func encodeMessage(m message) []byte {
@@ -179,15 +184,16 @@ func encodeMessage(m message) []byte {
 	binary.BigEndian.PutUint64(b[8:16], m.seq)
 	binary.BigEndian.PutUint64(b[16:24], m.ack)
 	binary.BigEndian.PutUint32(b[24:28], uint32(len(m.payload)))
+	binary.BigEndian.PutUint32(b[28:32], m.held)
 	copy(b[messageHeader:], m.payload)
 	return b
 }
 func decodeMessage(b []byte) (message, error) {
-	if len(b) < messageHeader || len(b) > messageHeader+chunkSize || b[0] < msgData || b[0] > msgClose || b[1] > laneBulk || b[2] > 1 || b[3] != 0 || binary.BigEndian.Uint32(b[28:32]) != 0 || int(binary.BigEndian.Uint32(b[24:28])) != len(b)-messageHeader {
+	if len(b) < messageHeader || len(b) > messageHeader+chunkSize || b[0] < msgData || b[0] > msgClose || b[1] > laneBulk || b[2] > 1 || b[3] != 0 || int(binary.BigEndian.Uint32(b[24:28])) != len(b)-messageHeader {
 		return message{}, ErrProtocol
 	}
-	m := message{kind: b[0], epoch: binary.BigEndian.Uint32(b[4:8]), seq: binary.BigEndian.Uint64(b[8:16]), ack: binary.BigEndian.Uint64(b[16:24]), payload: b[messageHeader:], lane: b[1], more: b[2] != 0}
-	if m.epoch < 1 || m.epoch > 2 || (m.kind == msgData && (m.seq == 0 || len(m.payload) == 0)) || (m.kind != msgData && (m.seq != 0 || len(m.payload) != 0 || m.more)) {
+	m := message{kind: b[0], epoch: binary.BigEndian.Uint32(b[4:8]), seq: binary.BigEndian.Uint64(b[8:16]), ack: binary.BigEndian.Uint64(b[16:24]), payload: b[messageHeader:], lane: b[1], more: b[2] != 0, held: binary.BigEndian.Uint32(b[28:32])}
+	if m.epoch < 1 || m.epoch > 2 || uint64(m.held) > m.ack || m.held > maxChunks || (m.kind == msgData && (m.seq == 0 || len(m.payload) == 0)) || (m.kind != msgData && (m.seq != 0 || len(m.payload) != 0 || m.more)) {
 		return message{}, ErrProtocol
 	}
 	return m, nil

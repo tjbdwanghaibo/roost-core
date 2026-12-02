@@ -8,6 +8,8 @@
 
 struct roost_transport {
   std::mutex mutex;
+  // 先于 stream 构造、后于它析构；wake 不取 mutex，可打断正在 select 的 poll。
+  roost::detail::transport_wakeup wakeup;
   std::unique_ptr<roost::detail::stream_transport> stream;
   std::string error;
   template <class F> int call(F action) {
@@ -34,7 +36,7 @@ roost_transport *roost_transport_create(const char *address, uint16_t port,
   try {
     auto handle = std::make_unique<roost_transport>();
     handle->stream = std::make_unique<roost::detail::stream_transport>(
-        address, port, mode, key, limit, timeout);
+        address, port, mode, key, limit, timeout, &handle->wakeup);
     return handle.release();
   } catch (...) {
     return nullptr;
@@ -57,6 +59,10 @@ int roost_transport_read(roost_transport *p, uint8_t *data, size_t size) {
   if (!p || (!data && size))
     return -1;
   return p->call([=](auto &s) { return int(s.read(data, size)); });
+}
+void roost_transport_wake(roost_transport *p) {
+  if (p)
+    p->wakeup.notify();
 }
 uint32_t roost_transport_active_link(roost_transport *p) {
   if (!p)

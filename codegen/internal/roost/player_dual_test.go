@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +80,11 @@ func TestGeneratedPlayerDualConfiguration(t *testing.T) {
 		writeProjectFile(t, root, configPath, strings.Replace(original, anchor, anchor+body, 1))
 	}
 	const key = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+	addrLine := regexp.MustCompile(`(?m)^  gate:\n(?:    .*\n)*?    addr: (\S+)`).FindStringSubmatch(original)
+	if addrLine == nil {
+		t.Fatal("missing player_access.gate.addr in the generated configuration")
+	}
+	gateAddr := addrLine[1]
 	for _, tc := range []struct{ name, body, want string }{
 		{"disabled", "", ""},
 		{"missing key", "    dual:\n      addr: 127.0.0.1:7400\n", "player_access.gate.dual"},
@@ -87,6 +93,10 @@ func TestGeneratedPlayerDualConfiguration(t *testing.T) {
 		{"bad budget", "    dual:\n      addr: 127.0.0.1:7400\n      private_key: " + key + "\n      max_buffered_bytes: 1\n", "capacity"},
 		{"bad timeout", "    dual:\n      addr: 127.0.0.1:7400\n      private_key: " + key + "\n      session_timeout: 100ms\n", "timeout"},
 		{"valid", "    dual:\n      addr: 127.0.0.1:7400\n      private_key: " + key + "\n", ""},
+		// 以下两条规则（与原 TCP 同端口、bulk 通道放不下最大帧）由 gateway.ValidateTCPConfig 检查，启动前也必须拒绝。
+		{"same port as tcp", "    dual:\n      addr: " + gateAddr + "\n      private_key: " + key + "\n", "player_access.gate.dual.addr"},
+		// 525360 = Gate 最大帧（512KiB + 16B 头）加 33 个分块头：放得下帧本身，但 bulk 通道还要给实时通道留一块。
+		{"bulk lane too small", "    dual:\n      addr: 127.0.0.1:7400\n      private_key: " + key + "\n      max_buffered_bytes: 525360\n", "player_access.gate.dual.max_buffered_bytes"},
 		{"valid dual bad websocket", "    dual:\n      addr: 127.0.0.1:7400\n      private_key: " + key + "\n    websocket:\n      trusted_proxies: 0.0.0.0/0\n", "player_access.gate.websocket.trusted_proxies"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

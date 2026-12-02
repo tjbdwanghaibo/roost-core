@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -32,6 +33,8 @@ namespace Roost.Client
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         private static extern int roost_transport_read(IntPtr handle, byte[] data, UIntPtr size);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void roost_transport_wake(IntPtr handle);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         private static extern uint roost_transport_active_link(IntPtr handle);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         private static extern UIntPtr roost_transport_error(IntPtr handle, StringBuilder error, UIntPtr size);
@@ -46,6 +49,12 @@ namespace Roost.Client
         private IntPtr handle;
         private bool disposed, started;
         private Exception? failure;
+        // 连上后由专用线程驱动 native：poll 在 select 里等待网络（最多 10ms），写入用 wake 打断，
+        // 收到的数据移入有界 inbox。inbox 满时不再从 native 读，未读数据继续占用 Gate 的发送窗口。
+        private Thread? driver;
+        private readonly Queue<byte[]> inbox = new Queue<byte[]>();
+        private int inboxBytes, inboxOffset, waitingWriters;
+        private TaskCompletionSource<bool> changed = NewSignal();
 
         public DualGateTransport(DualMode mode, string serverPublicKey,
                                  int maxBufferedBytes = 4 * 1024 * 1024, int connectTimeoutMilliseconds = 5000)
@@ -102,8 +111,13 @@ namespace Roost.Client
                     try
                     {
                         await ConnectAddressAsync(addresses[index], (ushort)endpoint.Port, attemptTimeout, budget.Token).ConfigureAwait(false);
-                        // 唯一的驱动循环只处理网络。业务回调仍走 SDK 的原有 Pump/派发路径。
-                        _ = Task.Run(DriveAsync);
+                        // 唯一的驱动线程只处理网络。业务回调仍走 SDK 的原有 Pump/派发路径。
+                        lock (gate)
+                        {
+                            if (disposed) throw new ObjectDisposedException(nameof(DualGateTransport));
+                            driver = new Thread(Drive) { IsBackground = true, Name = "roost-dual-transport" };
+                            driver.Start();
+                        }
                         return;
                     }
                     catch (IOException error)
@@ -157,22 +171,67 @@ namespace Roost.Client
             }
         }
 
-        private async Task DriveAsync()
+        private static TaskCompletionSource<bool> NewSignal() =>
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // 唤醒所有等待者重新检查状态（新数据、窗口腾出、失败或释放）。调用方持有 gate。
+        private void SignalLocked()
         {
+            var previous = changed;
+            changed = NewSignal();
+            previous.TrySetResult(true);
+        }
+
+        // poll 与 read 不持 gate：native 内部串行化调用，Dispose 先等本线程退出再销毁句柄。
+        private void Drive()
+        {
+            var buffer = new byte[16384];
+            IntPtr native;
+            lock (gate) native = handle;
             try
             {
                 while (true)
                 {
                     lock (gate)
                     {
-                        if (disposed) return;
-                        if (roost_transport_poll(handle, 0) < 0) { failure = NativeError(); return; }
+                        if (disposed || failure != null) return;
                     }
-                    await Task.Delay(5, lifetime.Token).ConfigureAwait(false);
+                    if (roost_transport_poll(native, 10) < 0) throw NativeError(native);
+                    bool received = false;
+                    while (true)
+                    {
+                        lock (gate)
+                        {
+                            if (disposed || inboxBytes >= capacity) break;
+                        }
+                        int n = roost_transport_read(native, buffer, (UIntPtr)buffer.Length);
+                        if (n < 0) throw NativeError(native);
+                        if (n == 0) break;
+                        var data = new byte[n];
+                        Buffer.BlockCopy(buffer, 0, data, 0, n);
+                        lock (gate) { inbox.Enqueue(data); inboxBytes += n; }
+                        received = true;
+                    }
+                    // 有新数据，或有写入在等背压解除（窗口可能在这一轮腾出）时才唤醒。
+                    lock (gate)
+                    {
+                        if (received || waitingWriters != 0) SignalLocked();
+                    }
                 }
             }
-            catch (OperationCanceledException) { }
-            catch (Exception error) { lock (gate) failure = error; }
+            catch (Exception error)
+            {
+                lock (gate) { failure ??= error; SignalLocked(); }
+            }
+        }
+
+        private async Task WaitChangedAsync(Task signal, CancellationToken cancellation)
+        {
+            if (!cancellation.CanBeCanceled) { await signal.ConfigureAwait(false); return; }
+            var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (cancellation.Register(() => canceled.TrySetResult(true)))
+                await Task.WhenAny(signal, canceled.Task).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
         }
 
         public async Task SendAsync(byte[] frame, CancellationToken cancellation)
@@ -182,14 +241,21 @@ namespace Roost.Client
             while (true)
             {
                 cancellation.ThrowIfCancellationRequested();
+                Task wait;
                 lock (gate)
                 {
-                    Check(); int count = roost_transport_write(handle, frame, (UIntPtr)frame.Length);
+                    Check();
+                    // 先打断正在等待的 poll，写入不必等它的 10ms 超时才拿到 native 锁、才被发送。
+                    roost_transport_wake(handle);
+                    int count = roost_transport_write(handle, frame, (UIntPtr)frame.Length);
                     if (count < 0) throw NativeError();
-                    if (count == frame.Length) return;
+                    if (count == frame.Length) { roost_transport_wake(handle); return; }
                     if (count != 0) throw new IOException("Partial session admission.");
+                    wait = changed.Task;
+                    waitingWriters++;
                 }
-                await Task.Delay(5, cancellation).ConfigureAwait(false);
+                try { await WaitChangedAsync(wait, cancellation).ConfigureAwait(false); }
+                finally { lock (gate) waitingWriters--; }
             }
         }
 
@@ -198,17 +264,29 @@ namespace Roost.Client
             if (buffer == null) throw new ArgumentNullException(nameof(buffer));
             if (offset < 0 || count < 0 || offset > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(offset));
             if (count == 0) return 0;
-            byte[] target = offset == 0 ? buffer : new byte[count];
             while (true)
             {
                 cancellation.ThrowIfCancellationRequested();
+                Task wait;
                 lock (gate)
                 {
-                    Check(); int n = roost_transport_read(handle, target, (UIntPtr)count);
-                    if (n < 0) throw NativeError();
-                    if (n > 0) { if (offset != 0) Buffer.BlockCopy(target, 0, buffer, offset, n); return n; }
+                    if (inbox.Count != 0)
+                    {
+                        byte[] head = inbox.Peek();
+                        int n = Math.Min(count, head.Length - inboxOffset);
+                        Buffer.BlockCopy(head, inboxOffset, buffer, offset, n);
+                        inboxOffset += n;
+                        inboxBytes -= n;
+                        if (inboxOffset == head.Length) { inbox.Dequeue(); inboxOffset = 0; }
+                        // 腾出 inbox 后让驱动线程立刻继续读，native 再把窗口通告给 Gate。
+                        if (driver != null && handle != IntPtr.Zero) roost_transport_wake(handle);
+                        return n;
+                    }
+                    // 已收到的数据先交付；会话结束后才报告失败。
+                    Check();
+                    wait = changed.Task;
                 }
-                await Task.Delay(5, cancellation).ConfigureAwait(false);
+                await WaitChangedAsync(wait, cancellation).ConfigureAwait(false);
             }
         }
 
@@ -218,10 +296,11 @@ namespace Roost.Client
             if (failure != null) throw new IOException("Transport session failed.", failure);
             if (handle == IntPtr.Zero) throw new InvalidOperationException("Not connected.");
         }
-        private IOException NativeError()
+        private IOException NativeError() => NativeError(handle);
+        private static IOException NativeError(IntPtr native)
         {
             var text = new StringBuilder(512);
-            roost_transport_error(handle, text, (UIntPtr)512);
+            roost_transport_error(native, text, (UIntPtr)512);
             return new IOException(text.ToString());
         }
         private void DestroyHandle()
@@ -230,13 +309,19 @@ namespace Roost.Client
         }
         public void Dispose()
         {
+            Thread? running;
             lock (gate)
             {
                 if (disposed) return;
                 disposed = true;
                 lifetime.Cancel();
-                DestroyHandle();
+                running = driver;
+                if (running != null && handle != IntPtr.Zero) roost_transport_wake(handle);
+                SignalLocked();
             }
+            // 驱动线程在 gate 外调用 native：先等它退出，句柄销毁不能与 poll/read 重叠。
+            if (running != null && running != Thread.CurrentThread) running.Join();
+            lock (gate) DestroyHandle();
         }
     }
 }

@@ -189,6 +189,8 @@ struct message {
   bytes data;
   uint8_t lane = 0;
   bool more = false;
+  // 接收窗口：发出方在本 lane 已确认（<= ack）但应用还没读走的块数。
+  uint32_t held = 0;
 };
 bytes encode(const message &m) {
   bytes b(message_header);
@@ -199,17 +201,19 @@ bytes encode(const message &m) {
   put64(b.data() + 8, m.seq);
   put64(b.data() + 16, m.ack);
   put32(b.data() + 24, uint32_t(m.data.size()));
+  put32(b.data() + 28, m.held);
   append(b, m.data);
   return b;
 }
 message decode(const bytes &b) {
   if (b.size() < message_header || b.size() > message_header + chunk_size ||
-      b[0] < 1 || b[0] > 6 || b[1] > 1 || b[2] > 1 || b[3] || get32(b.data() + 28) ||
+      b[0] < 1 || b[0] > 6 || b[1] > 1 || b[2] > 1 || b[3] ||
       get32(b.data() + 24) != b.size() - message_header)
     fail("invalid dual message");
   message m{b[0], get32(b.data() + 4), get64(b.data() + 8),
-            get64(b.data() + 16), bytes(b.begin() + message_header, b.end()), b[1], b[2] != 0};
-  if (m.epoch < 1 || m.epoch > 2 ||
+            get64(b.data() + 16), bytes(b.begin() + message_header, b.end()), b[1], b[2] != 0,
+            get32(b.data() + 28)};
+  if (m.epoch < 1 || m.epoch > 2 || m.held > m.ack || m.held > 4096 ||
       (m.kind == 1 && (!m.seq || m.data.empty())) ||
       (m.kind != 1 && (m.seq || !m.data.empty() || m.more)))
     fail("invalid dual message fields");
@@ -322,6 +326,13 @@ void transport_wakeup::consume() noexcept {
     impl->pending = false;
 }
 
+// 已收齐、等 read 取走的块；读完后按 lane/seq 推进接收窗口。mode=0 时只用 data。
+struct ready_chunk {
+  bytes data;
+  uint64_t seq = 0;
+  uint8_t lane = 0;
+};
+
 // 两条通道各自拥有可靠顺序；共享 Session 的身份、期限和总驻留额度。
 struct ordered_lane {
   struct sent {
@@ -331,16 +342,24 @@ struct ordered_lane {
   };
   struct received_chunk {
     bytes data;
+    uint64_t seq = 0;
     bool more = false;
   };
   std::deque<sent> tx;
   std::map<uint64_t, received_chunk> pending_rx;
-  std::deque<bytes> assembling;
+  std::deque<ready_chunk> assembling;
   uint64_t tx_seq = 0, tx_ack = 0, recv_seq = 0, sent_seq = 0, highest_sent = 0;
   uint64_t rescue_through = 0;
   bool ack_pending = false, kcp_pending_flush = false;
   clock::time_point last_ack = clock::now();
   ikcpcb *kcp = nullptr;
+  // 接收侧：应用已读走的最高序号，及上次主动通告后读走的量（攒够窗口四分之一才补发 ACK）。
+  uint64_t consumed = 0;
+  size_t freed_bytes = 0, freed_chunks = 0;
+  // 发送侧：对端已确认但还没读走的块大小，序号为 (tx_ack-size, tx_ack]；与未确认块一起计入写入准入。
+  std::deque<size_t> peer_held;
+  bool window_wanted = false;
+  clock::time_point last_window_probe{};
 };
 
 struct stream_transport::state : ordered_lane {
@@ -351,7 +370,10 @@ struct stream_transport::state : ordered_lane {
   unsigned mode, active;
   socket_type tcp = no_socket, udp = no_socket;
   bool tcp_connected = false, ready = false, udp_failed = false;
+  // 对端已正常关闭（msgClose 或 TCP EOF）：不再做网络 I/O，read 交付完已收齐的数据后报告关闭。
+  bool peer_closed = false;
   size_t max_buffer, tx_bytes = 0, rx_bytes = 0, tcp_offset = 0, rx_offset = 0;
+  size_t peer_held_bytes = 0;
   uint32_t epoch = 1, failover_ms = 750, session_timeout_ms = 10000;
   clock::time_point deadline,
       last_udp = clock::now(), last_tcp = clock::now(),
@@ -361,7 +383,8 @@ struct stream_transport::state : ordered_lane {
   std::array<bytes, 2> send_keys, recv_keys;
   std::array<uint64_t, 2> counters{};
   std::array<replay_window, 2> replay{};
-  std::deque<bytes> tcp_queue, rx;
+  std::deque<bytes> tcp_queue;
+  std::deque<ready_chunk> rx;
   bytes tcp_input;
   bool standby_probe_pending = false;
   bool bulk_tcp_disabled = false;
@@ -374,6 +397,10 @@ struct stream_transport::state : ordered_lane {
       : mode(m), active(m == 3 ? 2 : m), max_buffer(limit),
         deadline(clock::now() + std::chrono::milliseconds(timeout)) {}
   ~state() {
+    try {
+      notify_close();
+    } catch (...) {
+    }
     if (kcp) ikcp_release(kcp);
     if (bulk.kcp) ikcp_release(bulk.kcp);
     close_socket(tcp);
@@ -567,20 +594,40 @@ struct stream_transport::state : ordered_lane {
     }
     return 0;
   }
+  // 尽力通知服务端正常关闭，对端读完已收到的数据后结束会话；不等待未确认数据送达。
+  void notify_close() {
+    if (!ready || !mode || peer_closed)
+      return;
+    const auto close = encode(message{6, epoch, 0, 0, {}});
+    if (tcp != no_socket && tcp_connected && tcp_queue.empty()) {
+      auto b = seal(1, close);
+      bytes frame(4);
+      put32(frame.data(), uint32_t(b.size()));
+      append(frame, b);
+      write_socket(tcp, frame.data(), frame.size());
+    }
+    if (udp != no_socket && epoch == 1 && !udp_failed)
+      for (int i = 0; i < 2; ++i)
+        send_udp(close, 1);
+  }
+  // 填入本端在 m.lane 上已确认未读的块数；ack 总是该 lane 当时的 recv_seq。
+  message with_window(message m) {
+    m.held = uint32_t(m.ack - std::min(lane(m.lane).consumed, m.ack));
+    return m;
+  }
   bool send_udp(const bytes &plain, uint8_t flags) {
     if (udp == no_socket || udp_failed)
       return false;
     auto b = seal(2, plain, flags);
+    // ENOBUFS、ICMP 不可达等发送错误按丢包处理，链路是否失效由期限判断。
     const int n = int(::send(udp, reinterpret_cast<const char *>(b.data()),
                              int(b.size()), 0));
-    if (n < 0 && !blocked())
-      udp_failed = true;
     return n == int(b.size());
   }
   bool send_tcp(const message &m) {
     if (tcp == no_socket || !tcp_connected || tcp_queue.size() >= 8)
       return false;
-    auto b = seal(1, encode(m));
+    auto b = seal(1, encode(with_window(m)));
     bytes frame(4);
     put32(frame.data(), uint32_t(b.size()));
     append(frame, b);
@@ -592,7 +639,7 @@ struct stream_transport::state : ordered_lane {
       return send_tcp(m);
     if (!kcp)
       return false;
-    auto b = encode(m);
+    auto b = encode(with_window(m));
     // 累计确认和探测不占 KCP 的有序数据窗口；它们可丢失，后续消息
     // 会捎带更新的确认。认证、计数器和防重放仍与 UDP 数据共用。
     if (m.kind >= 2 && m.kind <= 4)
@@ -659,10 +706,22 @@ struct stream_transport::state : ordered_lane {
       stream.tx_ack = m.ack;
       stream.last_ack = clock::now();
       while (!stream.tx.empty() && stream.tx.front().seq <= stream.tx_ack) {
-        tx_bytes -= stream.tx.front().data.size() + message_header;
+        const size_t size = stream.tx.front().data.size() + message_header;
+        tx_bytes -= size;
+        stream.peer_held.push_back(size);
+        peer_held_bytes += size;
         stream.tx.pop_front();
       }
     }
+    // ack-held 之前的块已被对端读走；旧消息算出的值落后时忽略。
+    const uint64_t consumed = m.ack - m.held;
+    const uint64_t known = stream.tx_ack - stream.peer_held.size();
+    for (uint64_t n = consumed > known ? consumed - known : 0; n && !stream.peer_held.empty(); --n) {
+      peer_held_bytes -= stream.peer_held.front();
+      stream.peer_held.pop_front();
+    }
+    if (stream.peer_held.empty())
+      stream.window_wanted = false;
     if (m.kind == 1) {
       if (m.seq <= stream.recv_seq) {
         stream.ack_pending = true;
@@ -683,18 +742,18 @@ struct stream_transport::state : ordered_lane {
       rx_bytes += m.data.size() + message_header;
       ++rx_chunks;
       if (m.seq != stream.recv_seq + 1) {
-        stream.pending_rx.emplace(m.seq, received_chunk{std::move(m.data), m.more});
+        stream.pending_rx.emplace(m.seq, received_chunk{std::move(m.data), m.seq, m.more});
         stream.ack_pending = true;
         return;
       }
       stream.recv_seq = m.seq;
-      append_received(stream, received_chunk{std::move(m.data), m.more});
+      append_received(stream, m.lane, received_chunk{std::move(m.data), m.seq, m.more});
       // 移动连续前缀只转交所有权，不重复计费；切换 epoch 也保留
       // 已认证的乱序块，直到缺口补齐后再交给上层字节流。
       while (!stream.pending_rx.empty() && stream.pending_rx.begin()->first == stream.recv_seq + 1) {
         auto next = stream.pending_rx.begin();
         stream.recv_seq = next->first;
-        append_received(stream, std::move(next->second));
+        append_received(stream, m.lane, std::move(next->second));
         stream.pending_rx.erase(next);
       }
       stream.ack_pending = true;
@@ -707,10 +766,10 @@ struct stream_transport::state : ordered_lane {
     } else if (m.kind == 4 && link == 1) {
       standby_probe_pending = false;
     } else if (m.kind == 6)
-      fail("transport session closed");
+      peer_closed = true;
   }
-  void append_received(ordered_lane &stream, received_chunk part) {
-    stream.assembling.push_back(std::move(part.data));
+  void append_received(ordered_lane &stream, uint8_t lane_id, received_chunk part) {
+    stream.assembling.push_back(ready_chunk{std::move(part.data), part.seq, lane_id});
     if (!part.more) {
       while (!stream.assembling.empty()) {
         rx.push_back(std::move(stream.assembling.front()));
@@ -718,15 +777,21 @@ struct stream_transport::state : ordered_lane {
       }
     }
   }
-  void lose_tcp() {
+  // graceful 表示对端正常关闭（EOF）：会话以 TCP 为承载时，已收齐的数据仍交给 read。
+  void lose_tcp(bool graceful) {
     close_socket(tcp);
     tcp = no_socket;
     tcp_connected = false;
     tcp_queue.clear();
     tcp_input.clear();
     tcp_offset = 0;
-    if (!ready || mode != 3 || epoch == 2)
+    if (!ready || mode != 3 || epoch == 2) {
+      if (graceful && ready) {
+        peer_closed = true;
+        return;
+      }
       fail("TCP link closed");
+    }
     disable_bulk_tcp();
   }
   void parse_tcp() {
@@ -742,7 +807,7 @@ struct stream_transport::state : ordered_lane {
         if (rx_bytes + tcp_input.size() > max_buffer)
           fail("receive queue exhausted");
         rx_bytes += tcp_input.size();
-        rx.push_back(std::move(tcp_input));
+        rx.push_back(ready_chunk{std::move(tcp_input)});
         tcp_input.clear();
       }
       return;
@@ -763,6 +828,8 @@ struct stream_transport::state : ordered_lane {
       last_tcp = clock::now();
       receive(decode(plain), 1);
       offset += size + 4;
+      if (peer_closed)
+        break;
     }
     tcp_input.erase(tcp_input.begin(), tcp_input.begin() + offset);
   }
@@ -771,11 +838,8 @@ struct stream_transport::state : ordered_lane {
     for (int i = 0; i < 128; ++i) {
       int n = int(
           ::recv(udp, reinterpret_cast<char *>(b.data()), int(b.size()), 0));
-      if (n < 0) {
-        if (!blocked())
-          udp_failed = true;
-        break;
-      }
+      if (n < 0)
+        break; // ICMP 不可达等错误按丢包处理，由期限判断链路失效。
       if (!n)
         break;
       if (!ready) {
@@ -792,10 +856,12 @@ struct stream_transport::state : ordered_lane {
         fail("invalid UDP record flags");
       if (b[5] == 1) {
         auto control = decode(plain);
-        if (control.epoch != 1 || control.kind < 2 || control.kind > 4)
+        if (control.epoch != 1 || control.kind < 2 || (control.kind > 4 && control.kind != 6))
           fail("invalid direct UDP control");
         receive(std::move(control), 2);
         last_udp = clock::now();
+        if (peer_closed)
+          return;
         continue;
       }
       const uint8_t lane_id = b[5] == 2 ? 1 : 0;
@@ -818,6 +884,8 @@ struct stream_transport::state : ordered_lane {
         auto message = decode(data);
         if (message.lane != lane_id) fail("KCP lane mismatch");
         receive(std::move(message), 2);
+        if (peer_closed)
+          return;
       }
     }
   }
@@ -827,7 +895,7 @@ struct stream_transport::state : ordered_lane {
       int n = write_socket(tcp, b.data() + tcp_offset, b.size() - tcp_offset);
       if (n < 0) {
         if (!blocked())
-          lose_tcp();
+          lose_tcp(false);
         return;
       }
       if (!n)
@@ -896,6 +964,16 @@ struct stream_transport::state : ordered_lane {
     auto age = [](clock::time_point t) {
       return std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t).count();
     };
+    // 本端读走的量攒够窗口四分之一就补发 ACK；写入被对端窗口挡住时按探活间隔发本 lane 的
+    // Ping，Pong 带回对端最新 held，通告丢失也不会一直等下去。
+    if (stream.freed_chunks && (stream.freed_bytes >= max_buffer / 4 || stream.freed_chunks >= 1024)) {
+      stream.freed_bytes = stream.freed_chunks = 0;
+      stream.ack_pending = true;
+    }
+    if (stream.window_wanted && !stream.peer_held.empty() &&
+        age(stream.last_window_probe) >= std::min(100u, failover_ms / 4) &&
+        send_message(message{3, epoch, 0, stream.recv_seq, {}, lane_id}))
+      stream.last_window_probe = clock::now();
     if (!stream.tx.empty() && mode == 3 && epoch == 1 &&
         age(stream.last_ack) >= failover_ms && !bulk_tcp_disabled &&
         tcp != no_socket && stream.tx.front().seq > stream.rescue_through) {
@@ -921,6 +999,11 @@ struct stream_transport::state : ordered_lane {
     }
   }
   void step(unsigned wait_ms) {
+    if (peer_closed) {
+      if (rx.empty())
+        fail("transport session closed");
+      return;
+    }
     pump();
     flush_tcp();
     // 已有可读字节时只轮询 socket；不能让消费接收队列反复等待新包。
@@ -977,7 +1060,7 @@ struct stream_transport::state : ordered_lane {
       int n = int(
           ::recv(tcp, reinterpret_cast<char *>(b.data()), int(b.size()), 0));
       if (n == 0 || (n < 0 && !blocked()))
-        lose_tcp();
+        lose_tcp(n == 0);
       else if (n > 0) {
         append(tcp_input, b.data(), size_t(n));
         parse_tcp();
@@ -989,7 +1072,7 @@ struct stream_transport::state : ordered_lane {
     flush_tcp();
   }
   size_t write(const uint8_t *data, size_t size) {
-    if (!ready)
+    if (!ready || peer_closed)
       return 0;
     if (!size)
       return 0;
@@ -997,7 +1080,7 @@ struct stream_transport::state : ordered_lane {
       const int count = write_socket(tcp, data, size);
       if (count < 0) {
         if (!blocked())
-          lose_tcp();
+          lose_tcp(false);
         return 0;
       }
       return size_t(count);
@@ -1009,8 +1092,13 @@ struct stream_transport::state : ordered_lane {
            cost = size + frames * message_header;
     if (cost > max_buffer || frames > 4096)
       fail("send exceeds session budget");
-    if (tx_bytes + cost > max_buffer || tx.size() + bulk.tx.size() + frames > 4096)
+    // 对端窗口 = 未确认块 + 已确认未读块；超过协商容量就等待（返回 0），对端缓存因此有界。
+    if (tx_bytes + peer_held_bytes + cost > max_buffer ||
+        tx.size() + bulk.tx.size() + peer_held.size() + bulk.peer_held.size() + frames > 4096) {
+      window_wanted = !peer_held.empty();
       return 0;
+    }
+    window_wanted = false;
     if (std::numeric_limits<uint64_t>::max() - tx_seq < frames)
       fail("transport sequence exhausted");
     if (tx.empty())
@@ -1027,12 +1115,20 @@ struct stream_transport::state : ordered_lane {
   size_t read(uint8_t *data, size_t size) {
     if (rx.empty() || !size)
       return 0;
-    size_t n = std::min(size, rx.front().size() - rx_offset);
-    std::copy_n(rx.front().data() + rx_offset, n, data);
+    auto &front = rx.front();
+    size_t n = std::min(size, front.data.size() - rx_offset);
+    std::copy_n(front.data.data() + rx_offset, n, data);
     rx_offset += n;
-    if (rx_offset == rx.front().size()) {
-      rx_bytes -= rx.front().size() + (mode ? message_header : 0);
-      if (mode) --rx_chunks;
+    if (rx_offset == front.data.size()) {
+      const size_t cost = front.data.size() + (mode ? message_header : 0);
+      rx_bytes -= cost;
+      if (mode) {
+        --rx_chunks;
+        auto &stream = lane(front.lane);
+        stream.consumed = front.seq;
+        stream.freed_bytes += cost;
+        ++stream.freed_chunks;
+      }
       rx.pop_front();
       rx_offset = 0;
     }

@@ -86,6 +86,10 @@ const (
 // access layer's session id (gateway.Principal.SessionID).
 type battlePush func(ctx context.Context, session string, messageID uint32, packet []byte) error
 
+// battleFlush waits until what pushWritten wrote to one connection has been
+// received by the client transport, so live frames cannot overtake a snapshot.
+type battleFlush func(ctx context.Context, session string) error
+
 // battleManager owns every battle room in this process.
 type battleManager struct {
 	// push only admits a packet to the connection's outbound queue (live
@@ -93,6 +97,7 @@ type battleManager struct {
 	// socket (catch-up pages). See battleLinks for where they come from.
 	push        battlePush
 	pushWritten battlePush
+	flush       battleFlush
 
 	mu     sync.Mutex
 	rooms  map[string]*battleRoom
@@ -221,7 +226,7 @@ func (lane battleLiveLane) MaxDatagramPayload() int { return lane.sender.MaxData
 // waiting for a slow link, a connection that is gone) reach the Match, which
 // counts them toward CatchupMaxFailures.
 func (manager *battleManager) battleLanes(battleID string, connections *battleConnections) (nettransport.DatagramSender, nettransport.ReliableSender, error) {
-	sender, err := lockstep.NewTCPSender(msgid.MsgBattleFrame, 0, connections.resolve, manager.push, manager.pushWritten)
+	sender, err := lockstep.NewTCPSender(msgid.MsgBattleFrame, 0, connections.resolve, manager.push, manager.pushWritten, manager.flush)
 	if err != nil {
 		return nil, nil, fmt.Errorf("battle: lanes for %s: %w", battleID, err)
 	}
@@ -241,24 +246,28 @@ func (manager *battleManager) battleLanes(battleID string, connections *battleCo
 // admit, and a catch-up page is not slowed by the link — that needs a Gate
 // receipt, a protocol change the maintainer deferred (KNOWN-LIMITS “Lockstep
 // 追帧链路背压（独立 Gate）”).
-func battleLinks(runtime *accessplayertcp.Runtime) (push, pushWritten battlePush, err error) {
+//
+// flush is the barrier between a finished snapshot and the live frames after
+// it. Embedded TCP waits for the Dual recovery lane to be acknowledged (plain
+// TCP returns at once); the standalone Gate forwards both lanes in one order.
+func battleLinks(runtime *accessplayertcp.Runtime) (push, pushWritten battlePush, flush battleFlush, err error) {
 	if runtime == nil || runtime.PlayerRuntime == nil {
-		return nil, nil, errors.New("battle: player tcp runtime is unavailable")
+		return nil, nil, nil, errors.New("battle: player tcp runtime is unavailable")
 	}
 	push = runtime.PushLockstepSession
 	if runtime.TCPRuntime == nil {
-		return push, push, nil
+		return push, push, func(context.Context, string) error { return nil }, nil
 	}
-	return push, runtime.TCPRuntime.PushLockstepSessionWritten, nil
+	return push, runtime.TCPRuntime.PushLockstepSessionWritten, runtime.TCPRuntime.FlushLockstepSessionWritten, nil
 }
 
 func newBattleManager(registry *app.Registry) (*battleManager, error) {
 	runtime, _ := app.Lookup[*accessplayertcp.Runtime](registry, accessplayertcp.Name)
-	push, pushWritten, err := battleLinks(runtime)
+	push, pushWritten, flush, err := battleLinks(runtime)
 	if err != nil {
 		return nil, err
 	}
-	return &battleManager{push: push, pushWritten: pushWritten, rooms: make(map[string]*battleRoom)}, nil
+	return &battleManager{push: push, pushWritten: pushWritten, flush: flush, rooms: make(map[string]*battleRoom)}, nil
 }
 
 // battleFrameBudget is what a room cuts before it drains; it is here so the

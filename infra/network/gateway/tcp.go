@@ -814,6 +814,20 @@ func (server *TCPServer) pushSessionWritten(ctx context.Context, sessionID strin
 	return server.pushOneSession(ctx, sessionID, messageID, payload, kind, true)
 }
 
+func (server *TCPServer) flushSessionWritten(ctx context.Context, sessionID string) error {
+	server.mu.RLock()
+	current := server.sessions[sessionID]
+	server.mu.RUnlock()
+	if current == nil {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, sessionID)
+	}
+	err := current.flushWritten(ctx)
+	if errors.Is(err, errConnectionBroken) {
+		server.dropBrokenSession(current, err)
+	}
+	return err
+}
+
 func (server *TCPServer) pushOneSession(ctx context.Context, sessionID string, messageID uint32, payload []byte, kind byte, written bool) error {
 	if messageID == 0 {
 		return fmt.Errorf("%w: push message id is zero", errInvalidFrame)

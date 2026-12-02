@@ -62,7 +62,7 @@ func TestBulkPartialMessageAndACKRemainIndependent(t *testing.T) {
 	if err := c.PaceBulkWrites(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("bulk not paced: %v", err)
 	}
-	if err := c.acknowledgeLane(&c.bulk, c.bulk.txSeq, now); err != nil || c.txBytes != 0 {
+	if err := c.acknowledgeLane(&c.bulk, c.bulk.txSeq, 0, now); err != nil || c.txBytes != 0 {
 		t.Fatalf("bulk ACK did not release its ownership: %v", err)
 	}
 	if c.ensureKCP(laneBulk) == c.kcp {
@@ -130,5 +130,27 @@ func TestLaneWireValidation(t *testing.T) {
 		if _, err := decodeMessage(encodeMessage(invalid)); !errors.Is(err, ErrProtocol) {
 			t.Fatalf("invalid lane/header accepted: %+v %v", invalid, err)
 		}
+	}
+}
+
+// FlushBulkWrites 是跨 lane 屏障：调用时已写入恢复 lane 的数据全部被对端确认前不返回。
+func TestFlushBulkWritesWaitsForEveryBulkAcknowledgement(t *testing.T) {
+	c := idleConn(t, TCP)
+	if _, err := c.WriteBulkMessage([]byte("snapshot tail")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.pump(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := c.FlushBulkWrites(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("flush returned before the tail was acknowledged: %v", err)
+	}
+	if err := c.acknowledgeLane(&c.bulk, c.bulk.txSeq, 0, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.FlushBulkWrites(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
