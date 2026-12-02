@@ -13,6 +13,8 @@
 - **点名两个已装模块时补写缺的联动**（2026-12-02）：`roost module add task bag` 同时点名两个已装模块时，缺登记或缺文件的这组联动会补写回来；没点名的照旧不动，已在的联动文件内容不同照样拒绝。工程可以不升级已装模块：用别的版本装的模块缺联动时，`module verify` 只在 stderr 提示、不算失败，点名补写也会拒绝。见 [模块目录](modules/README.md)。
 - **伴生 Kind 撞了自己的主实体时自动重新分号**（2026-12-02）：旧版生成器分重的工程，`roost generate` 给伴生改分一个空闲的号并打印 `NOTE`；这种分配启动注册就 panic，号下不可能有存档。撞的是别的实体时停下并写明两种改法。见 [DAO 声明的伴生](docs/framework/DAO-ENTITY-RELATIONS.md)。
 - **latest 版本策略不再把 core 往下拉**（2026-12-02）：`project sync` / `project deps` 对 latest 改用 `go get …@upgrade`，有更新就升到最新，没有就保持当前要求。原来的 `@latest` 在工程用 `replace` 指向本地检出时会把 core 降成零伪版本，代理没收录新 tag 时也可能回落到低于最低 core 的版本。见 [生成器参考](codegen/docs/CODEGEN_REFERENCE.zh-CN.md)。
+- **`module verify` 按模块装的那一版口径核对**（2026-12-02）：安装时把清单的 `verify` 记进 `roost.yaml` 的 `modules.<name>.verify`，联动的记在 `with_verify.<另一个模块>`。工程不升级已装模块时，模块目录后来改了场景数，verify 仍按记下的口径核对，不再误报条数不对。更早装、没有记录且版本与目录不同的模块，跑它装进工程的全部顶层测试，要求通过、零跳过，不核对条数。见 [模块目录](modules/README.md)。
+- **Nest 慢分发诊断的计时器按引擎复用**（2026-12-02）：原来放在进程级 `sync.Pool` 里，测试在 `testing/synctest` 泡泡中新建引擎时，泡泡里建的计时器会被并行测试里泡泡外的引擎取出 `Reset`，运行时 `fatal error: reset of synctest timer from outside bubble`，整包测试崩溃（game-demo 的 game 包满载时偶发）。改为每个 `NestMgr` 一个池，生产只有一个引擎，复用效果与分配数不变。
 - **超限再通知测试改用可控时钟**（2026-12-02）：entitysync 的测试不再受调度停顿影响误报“间隔内重复通知”，运行时行为不变。
 
 - **生成物要求的最低 core 提到 v1.62.0**（2026-12-01）：DAO 声明伴生生成的注册代码调用 v1.62.0 新增的 `entity.RegisterDeclaredCompanion`，v1.61.1 编译不了。`framework-compat` 的 minimum 组合同步钉到 v1.62.0。
