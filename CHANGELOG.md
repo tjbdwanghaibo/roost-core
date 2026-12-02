@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- **依赖安全升级**（2026-12-02）：`github.com/klauspost/compress` v1.18.5 → v1.18.7（CVE-2026-63209），`github.com/go-chi/chi/v5` v5.3.0 → v5.4.0（CVE-2026-114437）。core 没有用到两个公告涉及的函数：Mongo 驱动经 Snappy 引入 S2 包，但不调用 `s2.NewDict` / `Dict.Encode`，构建产物里也没有这两个符号；chi 只用路由，没有导入含 `ClientIPFromXFF` 的中间件包。生成工程按最小版本选择随新版 core 拿到修复后的版本。
 - **WorldTBS 撤回后重排不再复用修订号**（2026-12-02）：`Agenda` 的修订号改由整个 Agenda 统一递增发放，撤回一份未封盘的名单、再用同一个 ID 重排后，撤回前读到的修订号不会再改写或撤掉新名单，迟到的 `Replace` / `Withdraw` 返回 `ErrRevision`。同一笔编辑的重试按“上一次编辑前的修订号”识别，照旧返回成功。见 [WorldTBS](docs/framework/WORLD-TBS.md)。
 - **多刚体查看器的旋转偏移校验与服务器一致**（2026-12-02）：Unity 查看器按 double 累加四元数模长平方、全零判断与服务器相同，容差 1e-4 边界附近服务器能发布的骨骼偏移，查看器加载关卡时不再拒绝。见 [物理房间服务](docs/framework/PHYSICS-ROOM-SERVICE.md)。
 - **伴生 Kind 避开主实体用常量声明的 Kind**（2026-12-02）：`//roost:entity` 没写 `id=`、只写 `entityKind=<常量>` 时，ID 扫描从同包整数常量求出 Kind（字面量、类型转换、iota 与加减乘），DAO 声明伴生不再分到同一个号、启动时 `duplicate entity builder` panic。已经分重的工程见下面“自动重新分号”一条。见 [DAO 声明的伴生](docs/framework/DAO-ENTITY-RELATIONS.md)。
