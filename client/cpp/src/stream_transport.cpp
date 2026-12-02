@@ -998,17 +998,16 @@ struct stream_transport::state : ordered_lane {
       stream.highest_sent = std::max(stream.highest_sent, item.seq);
     }
   }
-  void step(unsigned wait_ms) {
-    if (peer_closed) {
-      if (rx.empty())
-        fail("transport session closed");
-      return;
+  void step(unsigned wait_ms, bool wake_on_readable) {
+    if (peer_closed && rx.empty())
+      fail("transport session closed");
+    if (!peer_closed) {
+      pump();
+      flush_tcp();
     }
-    pump();
-    flush_tcp();
-    // 已有可读字节时只轮询 socket；不能让消费接收队列反复等待新包。
-    // 仍执行本轮 I/O 与 pump，避免读取积压时饿死 ACK、探测或发送。
-    if (!rx.empty())
+    // step 的调用方接着会 read，已有数据就立即交付；raw poll 只驱动网络，
+    // 适配器可能已经满了，旧 rx 不能把它唤醒成忙循环。两者都继续推进协议。
+    if (wake_on_readable && !rx.empty())
       wait_ms = 0;
     fd_set reads, writes;
     FD_ZERO(&reads);
@@ -1020,13 +1019,13 @@ struct stream_transport::state : ordered_lane {
       FD_SET(wake_socket, &reads);
       highest = wake_socket;
     }
-    if (tcp != no_socket) {
+    if (!peer_closed && tcp != no_socket) {
       FD_SET(tcp, &reads);
       if (!tcp_connected || !tcp_queue.empty())
         FD_SET(tcp, &writes);
       highest = std::max(highest, tcp);
     }
-    if (udp != no_socket && epoch == 1) {
+    if (!peer_closed && udp != no_socket && epoch == 1) {
       FD_SET(udp, &reads);
       highest = std::max(highest, udp);
     }
@@ -1040,6 +1039,8 @@ struct stream_transport::state : ordered_lane {
     }
     if (wakeup && FD_ISSET(wake_socket, &reads))
       wakeup->consume();
+    if (peer_closed)
+      return; // 对端已关闭：只等应用 read 或释放的唤醒，不再读 socket 的持续 EOF。
     if (tcp != no_socket && !tcp_connected && FD_ISSET(tcp, &writes)) {
       int error = 0;
 #ifdef _WIN32
@@ -1066,10 +1067,12 @@ struct stream_transport::state : ordered_lane {
         parse_tcp();
       }
     }
-    if (udp != no_socket && epoch == 1 && FD_ISSET(udp, &reads))
+    if (!peer_closed && udp != no_socket && epoch == 1 && FD_ISSET(udp, &reads))
       read_udp();
-    pump();
-    flush_tcp();
+    if (!peer_closed) {
+      pump();
+      flush_tcp();
+    }
   }
   size_t write(const uint8_t *data, size_t size) {
     if (!ready || peer_closed)
@@ -1143,7 +1146,8 @@ stream_transport::stream_transport(const std::string &a, uint16_t p, unsigned m,
   impl->open(a, p, key);
 }
 stream_transport::~stream_transport() = default;
-void stream_transport::step(unsigned wait) { impl->step(wait); }
+void stream_transport::step(unsigned wait) { impl->step(wait, true); }
+void stream_transport::poll(unsigned wait) { impl->step(wait, false); }
 bool stream_transport::connected() const { return impl->ready; }
 size_t stream_transport::write(const uint8_t *p, size_t n) {
   return impl->write(p, n);

@@ -798,6 +798,48 @@ func TestSlowReaderBackPressuresWriterInsteadOfClosing(t *testing.T) {
 	}
 }
 
+// 两条 lane 的序号独立，但发送容量共用：另一 lane 读走的窗口也必须能被主动探测回收。
+func TestConsumedBulkWindowUnblocksRealtime(t *testing.T) {
+	const capacity = 256 << 10
+	for _, mode := range []Mode{TCP, UDP, Hybrid} {
+		t.Run(modeName(mode), func(t *testing.T) {
+			l, key := testListenerConfig(t, Config{MaxBufferedBytes: capacity, SessionTimeout: 3 * time.Second})
+			accepted := acceptConn(t, l)
+			client, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: mode, MaxBufferedBytes: capacity})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			server := <-accepted
+			bulk := bytes.Repeat([]byte{1}, 32<<10)
+			if _, err := server.WriteBulkMessage(bulk); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := server.FlushBulkWrites(ctx); err != nil {
+				t.Fatal(err)
+			}
+			// 先等对端确认，再读走；读走量不足窗口的 1/4，不触发主动通告。
+			if _, err := io.ReadFull(client, make([]byte, len(bulk))); err != nil {
+				t.Fatal(err)
+			}
+			// 下一条消息属于另一 lane，合法大小也能放进 bulk 的容量下限。
+			// 共享容量被旧 bulk held 挡住时，必须探测 bulk，而不是只探测 realtime。
+			live := bytes.Repeat([]byte{2}, 239<<10)
+			_ = server.SetWriteDeadline(time.Now().Add(time.Second))
+			if _, err := server.WriteMessage(live); err != nil {
+				t.Fatalf("consumed bulk still blocks realtime: %v; sender=%+v receiver=%+v", err, server.Stats(), client.Stats())
+			}
+			_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+			got := make([]byte, len(live))
+			if _, err := io.ReadFull(client, got); err != nil || !bytes.Equal(got, live) {
+				t.Fatalf("realtime delivery after window update: %v", err)
+			}
+		})
+	}
+}
+
 // 对端写完后立即 Close：已经写入的数据仍要交付，读完后得到 EOF，而不是等会话超时或丢掉已确认的数据。
 func TestPeerCloseDeliversWrittenDataThenEOF(t *testing.T) {
 	for _, mode := range []Mode{TCP, UDP, Hybrid} {

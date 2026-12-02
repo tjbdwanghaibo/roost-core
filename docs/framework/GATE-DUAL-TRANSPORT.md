@@ -62,7 +62,7 @@ KCP 段序号、Dual lane 序号、RS 请求/推送 Seq、业务状态版本是�
 - Dual 累计确认：对端已接收连续数据前缀，不等于业务执行完成。
 - 业务 PB 响应或领域确认：按对应业务协议解释，例如请求已处理、某一状态版本已应用。
 
-累计确认只说明对端收下，不说明对端读走。每条消息头带 `held`：该 lane 已确认、但对端应用还没读走的块数（含未收齐的消息前缀）。发送方把这些块的大小记为对端占用，准入按“未确认 + 对端已确认未读 + 本次”不超过协商的 `max_buffered_bytes` 与 4096 块判断。所以慢读者让写方在 `Write` 上等写期限（背压），而不是把对端接收缓存写满后被当作协议错误关掉会话。对端读走至少 1/4 缓存或 1024 块后主动补发一次确认；写方因窗口阻塞时按探活间隔发 Ping，Pong 带回最新 `held`，窗口更新包丢了也能恢复。
+累计确认只说明对端收下，不说明对端读走。每条消息头带 `held`：该 lane 已确认、但对端应用还没读走的块数（含未收齐的消息前缀）。发送方把这些块的大小记为对端占用，准入按“未确认 + 对端已确认未读 + 本次”不超过协商的 `max_buffered_bytes` 与 4096 块判断。所以慢读者让写方在 `Write` 上等写期限（背压），而不是把对端接收缓存写满后被当作协议错误关掉会话。对端读走至少 1/4 缓存或 1024 块后主动补发一次确认。容量是两条 lane 共用的：Go 任一写入受阻期间，按探活间隔向每条仍有对端占用的 lane 发 Ping，Pong 带回其最新 `held`。不能只探测正在写入的 lane，否则读完的恢复数据仍可能挡住实时消息。等待者按 Session 计数，成功、超时或关闭后退出，最后一个等待者退出才停止按需探测。
 
 Link 续传重发的是相同序号的数据，不是重新调用业务 handler。已有 Session 内的重复数据会被吸收。业务请求超时不会自动撤回已发送的数据，也不意味着服务端一定未执行；跨新 Session 的业务重试仍需业务幂等键。可靠传输受期限和容量限制，不承诺断网无限久后仍保留所有请求。
 
@@ -200,6 +200,8 @@ var options = new ConnectionOptions {
 
 连接地址指向 Dual 端口，票据仍按原登录流程取得。底层使用 `DualGateTransport`，加载同版本 `roost_client` 原生插件，复用 C++ KCP 与加密，不另实现一套 C# 传输协议。纯托管 TCP / WebSocket 不依赖这个插件。Unity 原生路线也可用 `NativeClient.ConnectDual(address, port, ticket, publicKey)` 或 `NativeGameClient.ConnectDual`，默认 Hybrid；Unity WebGL 不支持 Dual。`scripts/client/build-unity.py` 的完整包会包含托管类型和原生插件，`--managed-only` 包不能启用 Dual。
 
+C# 的驱动线程把 native 接收字节移入有界 inbox；满时停止读取，继续推进网络。`roost_transport_poll` 等待新 socket 事件、显式 wake 或至多 10ms 的协议定时器，已有的未读字节本身不唤醒 poll；因此应用停读不会把网络线程变成忙循环。应用腾出接收空间、提交发送和 Dispose 都能用现有 wake 提前结束等待。对端正常关闭后，有未读数据时只等消费或释放，不反复轮询 socket EOF；读完再报告关闭。原生高层客户端的 `step` 后紧接 `read`，仍立即消费已有字节。这两种驱动方式共用协议状态机，区别只在什么事件结束等待。
+
 C++ 低层客户端保持原用法，只增加 mode / key：
 
 ```cpp
@@ -260,6 +262,14 @@ go test ./codegen/internal/roost -run 'Test(PlayerDual|GeneratedPlayerDual)' -co
 ```
 
 统一脚本构建 native/C#，实际运行 Go/native/C# 的三种模式、真实 Gate 鉴权请求/推送、Hybrid UDP 黑洞后的同会话接管，以及 C++/Unity 绑定的 PB、Lockstep 和真正断线后的重连。回归还验证 lane 缺口不阻塞另一 lane、消息不交错、接管保留接收前缀、容量边界和非法协议；普通 `go test` 缺 SDK 时可能 SKIP，不能替代统一脚本。
+
+窗口与驱动的组合回归保持以下边界（[修复验证记录](../performance/benchmarks/gate-dual-window-20261202/verification.json)）：
+
+| 场景 | 根因与必须保持的结果 | 正式回归 |
+| --- | --- | --- |
+| 读走不足 1/4 窗口的恢复数据，下一条写入属于实时 lane | lane 独立不代表容量独立；由 Session 等待者触发全部占用 lane 的窗口探测，消息最终交付，不能超时断线 | `TestConsumedBulkWindowUnblocksRealtime`，TCP / UDP / Hybrid |
+| C# inbox 满，native 仍有未读数据 | 驱动只等待新网络事件和定时器；未读字节仍保留，正常关闭后也不忙转，读完再报告关闭 | `test_raw_poll_waits_with_unread_data`，连接存活 / 对端 EOF |
+| TCP 接管补回缺失前缀，后续重放 record 尚未被读取 | 完整载荷可由“补回的前缀 + 先前已缓存的后缀”组成；这不证明每个重放副本都已经读取。夹具每次消费一个 record，在原有期限内分别验证完整交付、重放到达和字节不重复 | `test_udp_failure_with_mixed_pending` |
 
 本实现已在 macOS 做相关功能/race 验证，并在 Linux VM 实跑 Go/native 弱网；Unity 绑定通过 .NET 运行不等于 Unity Editor/Player 真机验收。尚不能由这些结果推导生产连接容量、跨机长期稳定性或 Windows/Android/iOS 设备表现。没有验证纯 UDP 大快照达到 TCP 吞吐，也没有提供可丢弃状态 lane、FEC、跨 Gate 会话迁移或自动回切 UDP。
 
@@ -342,3 +352,14 @@ Go 客户端，原 TCP 与 Dual 同负载各一轮。UDP 中断对纯 TCP 是对
 UDP 中断后约 0.8s 的收帧间隔符合默认 750ms 检测加网络交付的量级。双链路中断时，Dual 最长约 2.5s 才再次收到递增帧；连接存活不等于期间持续有帧，也不代表输入立即生效。
 
 [逐行数据](../performance/benchmarks/gate-dual-lanes-20261202/results.csv)、[环境和源码摘要](../performance/benchmarks/gate-dual-lanes-20261202/results-environment.json)、[冻结二进制](../performance/benchmarks/gate-dual-lanes-20261202/frozen-binaries.json)、[回执与恢复完整性核对](../performance/benchmarks/gate-dual-lanes-20261202/verification.json)、[普通丢包长尾分母](../performance/benchmarks/gate-dual-lanes-20261202/ordinary-tails.json)、[恢复阶段与 TCP 采样](../performance/benchmarks/gate-dual-lanes-20261202/recovery-diagnostic.json)。原始日志在 `artifacts/gate-weaknet/lanes-matrix-20261202/`，复跑参数见[命令清单](../performance/benchmarks/gate-dual-lanes-20261202/commands.json)与[弱网工具说明](../../scripts/client/weaknet/README.md)。短时隔离弱网结果不等于生产 WAN、手机网络或长期连接容量保证。
+
+### 慢消费时的客户端 CPU
+
+macOS arm64，Go 1.27.3，Release 托管客户端与 RelWithDebInfo native 插件。Go 向一个 C# Dual TCP 客户端写入 12 × 8192B，协商窗口与 inbox 均为 64KiB；客户端暂停消费，待 inbox 满后测量约 1.2 秒的进程 CPU 时间，再读完全部 98304B 做对照。测量期间没有并跑编译、race 或索引；不是网络吞吐或弱网矩阵。
+
+| 状态 | 修前 CPU 时间 / 墙钟时间 | 修后 CPU 时间 / 墙钟时间（三轮范围） |
+| --- | --- | --- |
+| inbox 满且 native 有未读数据 | 1196.2ms / 1204.9ms | 6.2～7.4ms / 1208.6～1210.0ms |
+| 已读空 | 6.5ms / 1201.2ms | 5.3～8.1ms / 1199.2～1200.8ms |
+
+满队列的单核占用由约 99% 降至约 0.5%～0.6%，接收数据全部保留。数据与源码摘要见[窗口及驱动验证记录](../performance/benchmarks/gate-dual-window-20261202/verification.json)。本轮没有重跑上面的 Linux 弱网性能矩阵。

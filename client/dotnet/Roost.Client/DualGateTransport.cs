@@ -51,6 +51,7 @@ namespace Roost.Client
         private Exception? failure;
         // 连上后由专用线程驱动 native：poll 在 select 里等待网络（最多 10ms），写入用 wake 打断，
         // 收到的数据移入有界 inbox。inbox 满时不再从 native 读，未读数据继续占用 Gate 的发送窗口。
+        // raw poll 只因新网络事件、wake 或期限醒来，已有的 native 未读数据不会导致忙转。
         private Thread? driver;
         private readonly Queue<byte[]> inbox = new Queue<byte[]>();
         private int inboxBytes, inboxOffset, waitingWriters;

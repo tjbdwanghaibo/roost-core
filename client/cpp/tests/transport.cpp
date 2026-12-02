@@ -1,4 +1,5 @@
 #include "../src/stream_transport.hpp"
+#include "../include/roost/transport.h"
 #include "../third_party/kcp/ikcp.h"
 #include "../third_party/monocypher/monocypher.h"
 #include <algorithm>
@@ -172,7 +173,7 @@ public:
     tcp = invalid_socket;
     tcp_closed = true;
   }
-  void poll() {
+  void poll(size_t tcp_record_limit = std::numeric_limits<size_t>::max()) {
     if (tcp == invalid_socket && !tcp_closed) {
       tcp = ::accept(listener, nullptr, nullptr);
       if (tcp != invalid_socket)
@@ -190,13 +191,15 @@ public:
       } else {
         if (!ready && tcp_input.size() >= 128)
           handshake();
-        while (ready && tcp_input.size() >= 4) {
+        size_t records = 0;
+        while (ready && tcp_input.size() >= 4 && records < tcp_record_limit) {
           const size_t size = get32(tcp_input.data());
           require(size <= 16500, "peer TCP length");
           if (tcp_input.size() < size + 4)
             break;
           consume(unseal(1, tcp_input.data() + 4, size), 1);
           tcp_input.erase(tcp_input.begin(), tcp_input.begin() + size + 4);
+          ++records;
         }
       }
     }
@@ -578,6 +581,39 @@ void test_buffered_receive_does_not_wait_for_socket() {
           "buffered receive waited repeatedly for new socket data");
 }
 
+// 托管适配器可能已满，不能继续 read。raw poll 必须继续等网络/唤醒/定时器，
+// 已交付给 read 队列的旧数据不能让 poll 忙转；对端正常关闭但尚有未读数据也一样。
+void test_raw_poll_waits_with_unread_data(bool closed) {
+  peer server;
+  std::unique_ptr<roost_transport, decltype(&roost_transport_destroy)> client(
+      roost_transport_create("127.0.0.1", server.port, 1, server.public_key.c_str(), 1u << 20, 1000),
+      roost_transport_destroy);
+  require(bool(client), "raw transport create");
+  const auto deadline = clock_type::now() + std::chrono::seconds(2);
+  auto poll = [&] {
+    require(clock_type::now() < deadline, "raw transport setup deadline");
+    server.poll();
+    require(roost_transport_poll(client.get(), 0) >= 0, "raw transport setup poll");
+    server.poll();
+  };
+  while (!server.ready) poll();
+  const bytes payload(512, 73);
+  server.send_message(1, 1, 1, 1, payload);
+  while (server.client_ack != 1) poll();
+  if (closed) server.finish_tcp();
+  // 接收 ACK 证明 rx 中有完整消息。此后 peer 不主动发新消息，最多残留有限控制包。
+  const auto start = clock_type::now();
+  for (int i = 0; i < 20; ++i)
+    require(roost_transport_poll(client.get(), 10) == 1, "unread bytes lost before read");
+  const auto elapsed = clock_type::now() - start;
+  require(elapsed >= std::chrono::milliseconds(100), "raw poll spun on unread bytes");
+  bytes got(payload.size());
+  require(roost_transport_read(client.get(), got.data(), got.size()) == int(got.size()) && got == payload,
+          "raw poll discarded unread data");
+  if (closed)
+    require(roost_transport_poll(client.get(), 0) == -1, "raw close was not reported after draining");
+}
+
 void test_mixed_receive_order_and_takeover() {
   peer server;
   roost::detail::stream_transport client("127.0.0.1", server.port, 3,
@@ -834,14 +870,35 @@ void test_udp_failure_with_mixed_pending() {
   require(client.write(bulk.data(), bulk.size()) == bulk.size(), "bulk write");
   bytes expected = small;
   append(expected, bulk);
-  until(server, client, [&] { return server.received == expected; });
-  require(client.active_link() == 1 &&
-              std::count(server.tcp_data_sequences.begin(),
-                         server.tcp_data_sequences.end(), 2) >= 2,
-          "mixed pending data was not replayed on TCP takeover");
-  const auto end = clock_type::now() + std::chrono::milliseconds(100);
-  while (clock_type::now() < end)
-    tick(server, client);
+  // 先确认大块已在 TCP 上到达并被缺失的 seq=1 挡住。接管后，seq=1 一到便可
+  // 交付完整字节流；seq=2/3 的重放副本可能仍在后续 TCP record 中。
+  until(server, client, [&] {
+    return std::count(server.tcp_data_sequences.begin(), server.tcp_data_sequences.end(), 3) == 1;
+  });
+  const auto deadline = clock_type::now() + std::chrono::seconds(2);
+  while (server.received != expected) {
+    require(clock_type::now() < deadline, "mixed takeover delivery deadline");
+    client.step(1);
+    // 一次只消费一个完整 record，确定性覆盖 TCP 把接管前缀和后续重放拆开交付的情况。
+    server.poll(1);
+  }
+  std::cout << "mixed takeover at payload completion: seq2 copies="
+            << std::count(server.tcp_data_sequences.begin(), server.tcp_data_sequences.end(), 2)
+            << " seq3 copies="
+            << std::count(server.tcp_data_sequences.begin(), server.tcp_data_sequences.end(), 3) << '\n';
+  // 字节交付完成不等于全部重放副本已被 fixture 读取。用同一期限等实际检查的
+  // 接管前沿；不能在 first gap 补齐时就断言后续 TCP record 已被读完。
+  while (client.active_link() != 1 ||
+         std::count(server.tcp_data_sequences.begin(), server.tcp_data_sequences.end(), 2) < 2 ||
+         std::count(server.tcp_data_sequences.begin(), server.tcp_data_sequences.end(), 3) < 2) {
+    require(clock_type::now() < deadline, "mixed pending data was not replayed on TCP takeover");
+    client.step(1);
+    server.poll(1);
+  }
+  std::cout << "mixed takeover replay observed: seq2 copies="
+            << std::count(server.tcp_data_sequences.begin(), server.tcp_data_sequences.end(), 2)
+            << " seq3 copies="
+            << std::count(server.tcp_data_sequences.begin(), server.tcp_data_sequences.end(), 3) << '\n';
   require(server.received == expected,
           "mixed takeover duplicated stream bytes");
 }
@@ -1195,6 +1252,8 @@ int main() {
     test_peer_close_delivers_received_data();
     test_receive_window_reports_unread_chunks();
     test_peer_window_blocks_writes();
+    test_raw_poll_waits_with_unread_data(false);
+    test_raw_poll_waits_with_unread_data(true);
     std::cout << "legacy direct write, ACK-stall takeover, standby close, "
                  "v4 independent lanes/mixed ordering/bulk routing/recovery, "
                  "direct control isolation/authentication/replay, invalid "

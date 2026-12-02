@@ -87,9 +87,8 @@ type orderedLane struct {
 	consumed                uint64
 	freedBytes, freedChunks int
 	// 发送侧（持 mu）。peerHeld 是对端已确认但还没读走的块大小，对应序号 (txAck-len, txAck]；
-	// 它与未确认块一起计入写入准入。windowWanted 表示有写入被对端窗口挡住，run 据此探测窗口。
-	peerHeld     []int
-	windowWanted bool
+	// 它与未确认块一起计入写入准入。
+	peerHeld []int
 	// 只由 run 访问：上次窗口探测时间。
 	lastWindowProbe time.Time
 }
@@ -160,6 +159,7 @@ type Conn struct {
 	listenerWait      *sync.WaitGroup
 	txBytes           int
 	peerHeldBytes     int // 两条 lane 的 peerHeld 合计。
+	windowWaiters     int // 等共享发送容量的写入数；探测所有仍持有 peerHeld 的 lane。
 	rx                []readyChunk
 	rxOffset, rxBytes int
 	rxChunks          int // 包含已就绪、乱序与等待消息尾块的所有接收块。
@@ -648,16 +648,7 @@ func (c *Conn) writeMessage(id byte, parts ...[]byte) (int64, error) {
 		// 读得慢的对端让写入在这里等待，而不是把对端写满后整个 Session 因容量关闭。
 		chunks := len(c.tx) + len(c.bulk.tx) + len(c.peerHeld) + len(c.bulk.peerHeld)
 		admitted := c.txBytes+c.peerHeldBytes+cost <= limit && chunks+frames <= maxChunks
-		if !admitted && len(state.peerHeld) != 0 && !state.windowWanted {
-			// 窗口可能只是通告丢了或还没攒够：让 run 立即探测一次。
-			state.windowWanted = true
-			select {
-			case c.wake <- struct{}{}:
-			default:
-			}
-		}
 		if admitted {
-			state.windowWanted = false
 			if !c.budget.take(cost) {
 				c.mu.Unlock()
 				return 0, ErrCapacity
@@ -694,9 +685,22 @@ func (c *Conn) writeMessage(id byte, parts ...[]byte) (int64, error) {
 			c.mu.Unlock()
 			return int64(length), nil
 		}
+		// 容量属于 Session，挡住本次写入的可能是另一 lane 的旧窗口。
+		// 等待期间由 run 探测全部占用者；计数避免并发写成功或取消后替别人撤掉探测。
+		c.windowWaiters++
+		if c.windowWaiters == 1 {
+			select {
+			case c.wake <- struct{}{}:
+			default:
+			}
+		}
 		changed, deadline := c.changed, c.writeDeadline
 		c.mu.Unlock()
-		if err := waitChange(context.Background(), changed, c.done, deadline); err != nil {
+		err := waitChange(context.Background(), changed, c.done, deadline)
+		c.mu.Lock()
+		c.windowWaiters--
+		c.mu.Unlock()
+		if err != nil {
 			return 0, err
 		}
 	}
@@ -893,7 +897,6 @@ func (c *Conn) acknowledgeLane(state *orderedLane, ack uint64, held uint32, now 
 		state.peerHeld = state.peerHeld[n:]
 		if len(state.peerHeld) == 0 {
 			state.peerHeld = nil
-			state.windowWanted = false
 		}
 		changed = true
 	}
@@ -1187,7 +1190,7 @@ func (c *Conn) pump(now time.Time) error {
 }
 
 // pumpWindow 维护两个方向的接收窗口：本端读走的量攒够窗口四分之一就补发 ACK；
-// 本端写入被对端窗口挡住时按探活间隔发本 lane 的 PING，PONG 带回对端最新的 held，
+// 任一写入被共享容量挡住时，按探活间隔探测每条仍占用窗口的 lane；PONG 带回最新 held，
 // 通告丢失也不会让写入一直等下去。
 func (c *Conn) pumpWindow(state *orderedLane, id byte, now time.Time) {
 	c.mu.Lock()
@@ -1195,7 +1198,7 @@ func (c *Conn) pumpWindow(state *orderedLane, id byte, now time.Time) {
 		state.freedBytes, state.freedChunks = 0, 0
 		state.ackPending = true
 	}
-	probe := state.windowWanted && len(state.peerHeld) != 0
+	probe := c.windowWaiters != 0 && len(state.peerHeld) != 0
 	c.mu.Unlock()
 	if probe && now.Sub(state.lastWindowProbe) >= c.probeInterval() {
 		if c.send(message{kind: msgPing, epoch: c.epoch, ack: state.recvSeq, lane: id}) {

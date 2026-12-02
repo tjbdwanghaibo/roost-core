@@ -1,0 +1,155 @@
+{
+  "date": "2026-12-02",
+  "baseline": "a63c9e6a38ad9a079711fdca02cc8bc9a912c37c",
+  "revision": "baseline + Dual fixes identified by source_sha256",
+  "environment": {
+    "os": "macOS",
+    "arch": "arm64",
+    "go": "go1.27.3",
+    "managed": "net10.0 harness / netstandard2.1 SDK",
+    "native_build": "RelWithDebInfo",
+    "network": "loopback; no netem"
+  },
+  "issues": [
+    {
+      "id": "shared-window",
+      "severity": "P1",
+      "trigger": "256KiB capacity; read 32KiB bulk after cumulative ACK; then write 239KiB realtime",
+      "root_cause": "Admission shares both lanes, but the blocked writer probed only its own lane. Bulk consumption below the proactive threshold remained unadvertised.",
+      "fix": "Track waiting writers at Session scope; probe all lanes still carrying peerHeld, and remove each waiter on every wake/timeout/close.",
+      "before": "TCP, UDP and Hybrid all failed with deadline exceeded; sender peer unread=32832, receiver buffered=0",
+      "after": "3 repetitions passed for all 3 modes, including final payload equality",
+      "test": "TestConsumedBulkWindowUnblocksRealtime"
+    },
+    {
+      "id": "managed-poll-spin",
+      "severity": "P2",
+      "trigger": "C# inbox reaches 65536 bytes while native retains unread bytes",
+      "root_cause": "Managed Drive stopped read but kept poll; native step forced zero wait for any old readable data.",
+      "fix": "Raw poll waits for socket events, wake or timer; high-level step still delivers buffered bytes immediately. Peer EOF does not become a permanently readable socket while buffered bytes await consumption.",
+      "before": "New native raw-poll regression failed: raw poll spun on unread bytes",
+      "after": "Open and EOF cases pass, preserving payload then reporting closure after draining",
+      "test": "test_raw_poll_waits_with_unread_data"
+    },
+    {
+      "id": "native-takeover-assertion",
+      "severity": "test fixture",
+      "trigger": "Allow fixture to consume only one TCP record each iteration",
+      "root_cause": "Replayed seq1 fills the gap and releases previously buffered seq2/3. Payload completion can precede reading the redundant replay copies of seq2/3. The test checked copy counts too early.",
+      "before": "Original assertion deterministically failed at payload completion: seq2 copies=1, seq3 copies=1",
+      "after": "Within the original 2s deadline, fixture observes seq2 copies=2 and seq3 copies=2; delivered application bytes remain identical",
+      "fix": "Wait separately for payload completion and the replay records being asserted. No larger deadline or transport behavior change.",
+      "test": "test_udp_failure_with_mixed_pending"
+    }
+  ],
+  "cpu_probe": {
+    "payload": "12 writes x 8192 bytes, negotiated/inbox capacity 65536; wait 500ms, sample 1200ms with inbox full; drain all 98304 bytes; wait 200ms and sample again",
+    "measurement": "managed child Process.TotalProcessorTime / Stopwatch elapsed; not race or a throughput benchmark; builds and other tests finished before measurement",
+    "before": {
+      "full": {
+        "cpu_ms": 1196.2,
+        "wall_ms": 1204.9
+      },
+      "drained": {
+        "cpu_ms": 6.5,
+        "wall_ms": 1201.2
+      }
+    },
+    "after": [
+      {
+        "run": 1,
+        "samples": [
+          {
+            "phase": "queued",
+            "bytes": 65536,
+            "cpu_ms": 7.4,
+            "wall_ms": 1210.0
+          },
+          {
+            "phase": "after_drain",
+            "bytes": 98304,
+            "cpu_ms": 5.3,
+            "wall_ms": 1200.6
+          }
+        ]
+      },
+      {
+        "run": 2,
+        "samples": [
+          {
+            "phase": "queued",
+            "bytes": 65536,
+            "cpu_ms": 6.3,
+            "wall_ms": 1208.7
+          },
+          {
+            "phase": "after_drain",
+            "bytes": 98304,
+            "cpu_ms": 8.1,
+            "wall_ms": 1200.8
+          }
+        ]
+      },
+      {
+        "run": 3,
+        "samples": [
+          {
+            "phase": "queued",
+            "bytes": 65536,
+            "cpu_ms": 6.2,
+            "wall_ms": 1208.6
+          },
+          {
+            "phase": "after_drain",
+            "bytes": 98304,
+            "cpu_ms": 6.5,
+            "wall_ms": 1199.2
+          }
+        ]
+      }
+    ]
+  },
+  "validation": [
+    {
+      "command": "go test -race ./infra/network/dualconn -run 'Test(ConsumedBulkWindowUnblocksRealtime|SlowReaderBackPressuresWriterInsteadOfClosing|PeerCloseDeliversWrittenDataThenEOF)' -count=3 -timeout=60s",
+      "status": "passed",
+      "log": "window-after.log"
+    },
+    {
+      "command": "ctest --test-dir artifacts/gate-dual/native --output-on-failure -R '^native_transport$' --repeat until-fail:10",
+      "status": "10/10 passed",
+      "log": "native-after.log"
+    },
+    {
+      "command": "CMAKE_PREFIX_PATH=/opt/homebrew scripts/test-gate-dual.sh",
+      "status": "passed; 8/8 CTest cases; Go/native/C#/Unity binding integration; no skips",
+      "log": "cross-client.log"
+    },
+    {
+      "command": "go test -race ./infra/network/dualconn ./infra/network/gateway ./framework/sync/lockstep ./robot/transport -count=1 -timeout=180s",
+      "status": "all 4 packages passed",
+      "log": "related-race.log"
+    },
+    {
+      "command": "GOWORK=off go test -count=1 -timeout=180s .",
+      "status": "passed",
+      "log": "root.log"
+    }
+  ],
+  "source_sha256": {
+    "infra/network/dualconn/conn.go": "8c88c022265b5597895eac6e2993689f2e17ffeb8a0884f5cfb99cf8615d4bf6",
+    "infra/network/dualconn/reliability_test.go": "7f391596ddc429661d1c43e2ce35dd64abd6bd80f32879b71041cd28f3253146",
+    "client/cpp/src/stream_transport.cpp": "908a896109e7545d8d8f74f3257c029a20ee075904750f833052f9b191989248",
+    "client/cpp/src/stream_transport.hpp": "839d239e07256a66f130b24a16a1f134d0b4e70adeaf447a79c88aa021d6cc61",
+    "client/cpp/src/transport_c.cpp": "c991fef09d7aaccbc2daf544c2f55b9bc628bb0effc8c2b279c12fb34666d1c0",
+    "client/cpp/tests/transport.cpp": "11bf6a683b0fadcad3f37e65413b7e70cb6bb9627a4bc22c5447ebcbb36a63fd",
+    "client/dotnet/Roost.Client/DualGateTransport.cs": "3ee06bd4314c664863f4fdb8f42cc14e2c9b50e90d410ba0f4694c52f219d7b0"
+  },
+  "evidence": "artifacts/gate-dual/fix-main-20261202 (raw before/after logs); artifacts/gate-dual/review-main-20261202/managed (local CPU diagnostic sources)",
+  "not_run": [
+    "Linux execution of this fix batch",
+    "new weak-network benchmark matrix",
+    "Unity Editor or mobile devices"
+  ],
+  "scope": "These defects are execution/observation boundary errors: Session capacity must not be owned by one lane; readable application bytes must not trigger a network-only driver; payload delivery is not the same milestone as reading all duplicate records. No redesign of Session/Link or sequence spaces is required."
+}

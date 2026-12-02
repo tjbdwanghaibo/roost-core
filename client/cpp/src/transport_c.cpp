@@ -44,7 +44,7 @@ roost_transport *roost_transport_create(const char *address, uint16_t port,
 }
 int roost_transport_poll(roost_transport *p, uint32_t wait) {
   return p ? p->call([wait](auto &s) {
-    s.step(wait);
+    s.poll(wait);
     return s.connected() ? 1 : 0;
   })
            : -1;

@@ -36,6 +36,9 @@ public:
   stream_transport(const stream_transport &) = delete;
   stream_transport &operator=(const stream_transport &) = delete;
   void step(unsigned wait_ms = 0);
+  // 只推进网络，不因旧的未读字节立即返回。供有独立接收队列的适配器使用；
+  // write/read/stop 仍通过 transport_wakeup 提前结束等待。
+  void poll(unsigned wait_ms);
   bool connected() const;
   size_t write(const uint8_t *data, size_t size);
   size_t read(uint8_t *data, size_t size);

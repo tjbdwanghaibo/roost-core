@@ -8,7 +8,8 @@ extern "C" {
  * Poll drives both links. All operations are serialized internally; destroy
  * must not overlap another call. Public key must be pinned out of band.
  * mode: 1=TCP, 2=UDP/KCP, 3=Hybrid (small writes use UDP, bulk uses TCP).
- * Hybrid keeps one ordered stream; UDP failure moves all traffic to TCP.
+ * Hybrid keeps one Session with realtime/recovery lanes; UDP failure moves
+ * both lanes to TCP without replacing the Session.
  * max_buffered_bytes: 16416..67108864 per direction, negotiated with Gate.
  * A failed create returns NULL. Established errors are available via error().
  */
@@ -18,7 +19,10 @@ ROOST_API roost_transport *roost_transport_create(const char *numeric_address,
                                                   const char *public_key,
                                                   uint32_t max_buffered_bytes,
                                                   uint32_t connect_timeout_ms);
-/* 0=connecting, 1=ready, -1=terminal. wait_ms is capped at 10. */
+/* 0=connecting, 1=ready, -1=terminal. wait_ms is capped at 10.
+ * Waits for network I/O, wake or the timeout; previously buffered unread bytes
+ * alone do not interrupt it. Drain read separately whenever the consumer has
+ * capacity, and call wake after freeing capacity or admitting a new write. */
 ROOST_API int roost_transport_poll(roost_transport *, uint32_t wait_ms);
 /* >=0 byte count (0 means backpressure/no data); -1 terminal.
  * write accepts all bytes or none; success is local admission, not peer ACK.
