@@ -64,6 +64,12 @@ func TestRigDefinitionValidationAndOwnership(t *testing.T) {
 			}
 		})
 	}
+	// 和 client/physics-viewer/tests/RigTests.cs 用同一个容差边界值：服务器接受，查看器也必须接受。
+	edge := valid()
+	edge[0].Bones[1].RotationOffset = physx.Quat{0.1, 0, 0, 0.995037675}
+	if _, err := NewRigIndex(bodies, edge); err != nil {
+		t.Fatal("rotation offset at the tolerance edge rejected:", err)
+	}
 	rigs := valid()
 	if _, err := NewRigIndex(bodies, append(rigs, Rig{Root: 3, Bones: []BoneBinding{{BodyID: 3, Bone: "Other"}}})); err == nil {
 		t.Fatal("body belongs to multiple rigs")

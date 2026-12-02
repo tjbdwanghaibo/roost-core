@@ -38,8 +38,11 @@ namespace Roost.PhysicsViewer
                     if(bone==null || bone.BodyID==0 || bone.BodyID>=(1UL<<63) || !bodyIDs.Contains(bone.BodyID) || !assigned.Add(bone.BodyID) || !ValidPath(bone.Bone) || !paths.Add(bone.Bone))
                         throw new InvalidDataException("Rig bone mapping");
                     ValidateVector(bone.PositionOffset,3,100); ValidateVector(bone.RotationOffset,4,2);
-                    float norm=0; foreach(float v in bone.RotationOffset) norm+=v*v;
-                    if(norm!=0 && Math.Abs(norm-1)>.0001f) throw new InvalidDataException("Rig rotation offset");
+                    // 和服务器 gameplay/physics 的 unitOrZero 同一算法：全零表示单位旋转，否则按 double 累加模长平方，
+                    // 容差 1e-4。用 float 累加会把服务器已发布的边界值算出界。
+                    bool zero=true; double norm=0;
+                    foreach(float v in bone.RotationOffset){ zero&=v==0; norm+=(double)v*v; }
+                    if(!zero && Math.Abs(norm-1)>1e-4) throw new InvalidDataException("Rig rotation offset");
                     root|=bone.BodyID==rig.Root;
                 }
                 if(!root) throw new InvalidDataException("Rig root is not a member");

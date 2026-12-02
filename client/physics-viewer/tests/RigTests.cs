@@ -54,6 +54,10 @@ static class RigTests
         bad=Definition();bad.Bones[0].RotationOffset[3]=2;Reject(()=>RigDefinitions.Validate(new[]{bad},ids),"nonunit rotation");
         bad=Definition();bad.Bones[0].PositionOffset[0]=float.NaN;Reject(()=>RigDefinitions.Validate(new[]{bad},ids),"nonfinite offset");
         Reject(()=>RigDefinitions.Validate(new[]{Definition(),Definition()},ids),"cross-rig duplicate member");
+        // 服务器（Go）按 float64 累加模长平方，容差 1e-4。查看器必须接受服务器能发布的同一个值，
+        // 否则容差边界附近的关卡在 Go 侧发布成功、在客户端加载失败。
+        var edge=Definition();edge.Bones[0].RotationOffset=new[]{0.1f,0f,0f,0.995037675f};
+        RigDefinitions.Validate(new[]{edge},ids);
         Console.WriteLine("PASS rig binding: offsets, parent-before-child, whole-group visibility, unchanged member, malformed metadata");
     }
 }
