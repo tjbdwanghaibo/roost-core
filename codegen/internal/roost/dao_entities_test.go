@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -196,3 +198,50 @@ func TestDeclarationIdentityAndLifecycle(t *testing.T) {
  }
 }
 `
+
+// 主实体标记只写 entityKind=<常量>、不写 id= 时，常量的值也占着这个 Kind：伴生不能再分到它，
+// 已经分重的清单要在 roost id check 里报出来，而不是等启动注册 panic。
+func TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	path := filepath.Join(root, "game/entities/player/entity.go")
+	source := readProjectFile(t, root, "game/entities/player/entity.go")
+	marker := regexp.MustCompile(`//roost:entity id=[0-9]+ `)
+	if !marker.MatchString(source) {
+		t.Fatal("fixture marker has no id= to remove")
+	}
+	source = marker.ReplaceAllString(source, "//roost:entity ")
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	principal := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = ([0-9]+)`).FindStringSubmatch(source)
+	if principal == nil {
+		t.Fatal("fixture has no literal player kind constant")
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := allocations.Kinds["PlayerInventory"].Kind; strconv.FormatInt(got, 10) == principal[1] {
+		t.Fatalf("companion got kind %d, already used by EntityKindPlayer", got)
+	}
+	m, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clash := allocations.Kinds["PlayerInventory"]
+	clash.Kind, _ = strconv.ParseInt(principal[1], 10, 64)
+	allocations.Kinds["PlayerInventory"] = clash
+	raw, err := json.MarshalIndent(allocations, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, companionManifestPath), raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "duplicate entity id "+principal[1]) {
+		t.Fatalf("roost id check missed the clash with EntityKindPlayer: %v", err)
+	}
+}

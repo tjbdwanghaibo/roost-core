@@ -104,6 +104,7 @@ ref := entity.RemoteViewRef{
 - 不能引用自己，不能形成链或环，同一个目标 DAO 不能属于两个主体。
 - managed 主体的子实体也必须是 managed。随主体跨进程转移的数据，不能放在某个服的本地集合里。
 - 生来共享的 Remote kind（`ownership=shared`）不能用这种可直写的伴生组合。
+- 伴生的 Kind 要避开工程里所有已用的 Kind。主实体标记写了 `id=` 时按它算；只写 `entityKind=<常量>` 时，生成器从同包的整数常量（字面量、类型转换、`iota`）求出值。常量写法更复杂、求不出值时，请在 `//roost:entity` 上显式写 `id=`，否则这个 Kind 不会被计入。
 
 ## 生命周期
 
