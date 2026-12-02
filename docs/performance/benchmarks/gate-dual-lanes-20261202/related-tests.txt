@@ -1,0 +1,25 @@
+lanes-race-20261202.log
+SHA256 fc5d18f0a2eb8617b499a258137030ade968f514eb5e08305134b2b0e3d6245c
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	8.234s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/gateway	9.827s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/lockstep	15.559s
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/client/weaknet-bench	1.844s
+
+lanes-observer-tests-20261202.log
+SHA256 0583382d9d1f0d38fbbe72a375fadf5925da6151b6c4ee556ca100fea3f1187a
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/client/weaknet-bench	1.645s
+
+lanes-additional-tests-20261202.log
+SHA256 4818dba4dc6a493c932d8d59a15ce5dbad15331d2bc7f2e8a57583ee07ddee4b
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	1.485s
+
+lanes-cross-client-20261202.log
+SHA256 feb33bf22e92a1f0792fe7bf53e7322bc5cd4c2277e3b90d40d667a8d7b1bc22
+--- PASS: TestPlayerDualGateAuthRequestPush (0.22s)
+    --- PASS: TestPlayerDualGateAuthRequestPush/tcp (0.02s)
+    --- PASS: TestPlayerDualGateAuthRequestPush/udp (0.03s)
+    --- PASS: TestPlayerDualGateAuthRequestPush/hybrid (0.01s)
+    --- PASS: TestPlayerDualGateAuthRequestPush/default-hybrid-udp-blackhole (0.17s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/robot/transport	1.752s
+Gate dual transport acceptance passed: Go, native and C#; TCP, UDP and hybrid.

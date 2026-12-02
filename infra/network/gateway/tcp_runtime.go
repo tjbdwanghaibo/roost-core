@@ -258,7 +258,8 @@ func (runtime *TCPRuntime) PushLockstepSession(ctx context.Context, sessionID st
 
 // PushLockstepSessionWritten 是 PushLockstepSession 的“入队并等写出”版本，只给 Lockstep 追帧页用
 // （lockstep.TCPSender 的可靠通道）：追帧页在 Match 的后台协程里每会话一页在途地发送，等写出让追帧随链路速度
-// 放慢，Match 的 CatchupSendTimeout 经 ctx 限住一页的等待。返回 nil 表示已写进该连接的 socket；
+// 放慢，Match 的 CatchupSendTimeout 经 ctx 限住一页的等待。原 TCP 等到 socket 写入；Dual 还等待
+// 本次写入前沿的未确认量回落到有界窗口，不能把 replay 缓存准入当成链路已消化，也不代表客户端已经应用。
 // 连接关闭或写出失败立即返回错误；ctx 结束时撤回还没开始写的这一帧并返回 ctx 的错误，连接不因此关闭。
 // 实时帧（Tick 的当前帧广播）必须用 PushLockstepSession 只准入，否则一个停读连接会拖住同一 Tick 的其他接收者。
 // 会等 socket，业务 worker / Nest 快池上不得调用（lockstep.TCPSender 用 fctx.BlockingError 在发送前拒绝）。

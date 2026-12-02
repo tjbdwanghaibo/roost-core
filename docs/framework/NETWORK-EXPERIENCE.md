@@ -45,7 +45,7 @@ client.ProbeClock(sample => clock.Observe(sample), error => Console.WriteLine(er
 
 ### 记录 Gate 的 socket 写
 
-`gateway.NewTCPWriteTrace(capacity)` 返回 `(*TCPWriteTrace, error)`，容量范围同样是 1 到 1048576。挂到 `TCPConfig.WriteTrace` 后，Gate 每次真实的 socket 写尝试记一条：
+`gateway.NewTCPWriteTrace(capacity)` 返回 `(*TCPWriteTrace, error)`，容量范围同样是 1 到 1048576。挂到 `TCPConfig.WriteTrace` 后，Gate 每次逻辑连接写尝试记一条。原 TCP 对应 socket 写出；[Dual](GATE-DUAL-TRANSPORT.md) 对应可靠会话缓存准入，不是 UDP/TCP 物理写出，字节数不含加密、KCP、探活和重传：
 
 | 字段 | 含义 |
 | --- | --- |

@@ -1,0 +1,25 @@
+{
+  "module": "github.com/xtaci/kcp-go/v5",
+  "version": "v5.6.72",
+  "source": "https://github.com/xtaci/kcp-go/tree/v5.6.72",
+  "license": "MIT; LICENSE copied unchanged",
+  "files_sha256": {
+    "kcp.go": "a9c835e64b32cc1e08ad7931a12566ad535e768beeb7ca5c3c52e57da52041f1",
+    "ringbuffer.go": "54e6e0e57be2f04e6df32c7950a537def7ba6f5edfc78a15d50fd522f5954f40",
+    "snmp.go": "8082f1d6e85e0438250c1aaeeb2654882102e9304b1a66739513e0acca56a06b",
+    "bufferpool.go": "d91d83e958acae4f65194a9c3c9a650ae3fa5dcd18510d1596b16784e4c6958b",
+    "kcp_trace_off.go": "45a232b9939518f6e15973a6b605ffbbbcde1a099c5e252b476bf9321b765420",
+    "kcp_trace_on.go": "4c15c4ccddc5d9faa2b575f732061ee21a6d17e7f8b64d8d73217ea203f7e75c",
+    "LICENSE": "68eb46479424095361384cbb6b056dd10c0f9bb708796a68bdd830fa7baa6ebb"
+  },
+  "local_extensions": {
+    "flush.go": "Exports original full flush and supplies mtuLimit=1500 from upstream sess.go; no algorithm/state-field changes."
+  },
+  "excluded_components": [
+    "UDPSession/socket reader",
+    "updater scheduler",
+    "FEC",
+    "crypto",
+    "post-processing queues"
+  ]
+}

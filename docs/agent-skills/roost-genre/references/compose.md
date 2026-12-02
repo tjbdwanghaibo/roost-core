@@ -264,7 +264,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 
 ## 5. 定接入方式：嵌入 TCP 还是独立 Gate
 
-玩家协议是 RS v2 帧，走 TCP 或 WebSocket。HTTP 只用于登录入口（portal）、大厅（lobby）与管理面，不是玩家协议。这里的“短连接 / 长连接”指交互方式，与传输协议无关。开房间、房主做 host 的走第 6 步。
+玩家协议是 RS v2 帧，走原 TCP、WebSocket 或 Gate Dual（TCP/KCP/Hybrid）。HTTP 只用于登录入口（portal）、大厅（lobby）与管理面，不是玩家协议。这里的“短连接 / 长连接”指交互方式，与传输协议无关。开房间、房主做 host 的走第 6 步。
 
 | 需求 | 接入方式 | 做法 |
 | --- | --- | --- |
@@ -274,6 +274,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 - 业余模式按上表定；专业模式进决策单。
 - 不要用 `project new -services game,gate` 造 Gate：那只会多一个名叫 gate 的普通业务服务。
 - 独立 Gate 没有做过跨机验证。多机部署前要自己补验收。
+- **Gate Dual**：生成独立 Gate 后配置 `player_access.gate.dual`，TCP/UDP 共端口并路由到同一个 Gate；客户端固定服务端公钥。TCP-only、KCP-only、Hybrid 三模式中 Hybrid 小消息默认 UDP、≥16KiB 的写入优先 TCP；UDP 故障后由原 TCP 续传且不触发业务断线。部署提供 Dual 地址与公钥，portal 仍只有 tcp/ws 地址选择，不能发送不存在的 `transport: dual`。见 [双链路手册](../../../framework/GATE-DUAL-TRANSPORT.md)。
 - **服务端的 WebSocket 接入**：在选定的接入上再执行 `"$ROOST" add transport websocket`（要求已有 tcp）。这条命令不改配置文件，要自己写：
   - 在 `player_access.tcp.websocket`（独立 Gate 是 `player_access.gate.websocket`）写 `addr: 0.0.0.0:7080` 与 `allowed_origins`（游戏页面的域名），写了 `addr` 才开监听。路径缺省 `/ws`。
   - **`allowed_origins` 为空时，所有浏览器页面都被拒绝。**
@@ -299,17 +300,18 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 
 | 客户端 | 连 game | 开房间（lobby + relay） | 登录入口 portal 与大厅 lobby 的 HTTP | 协议与配置表 | 实跑到哪 |
 | --- | --- | --- | --- | --- | --- |
-| Unity 桌面，托管路线（缺省） | TCP（缺省）或 WebSocket：`Roost.Client` 的 `GameClient` + `RoostClientDriver`。走 WebSocket 时 `ConnectionOptions.WebSocketUrl` 填完整 `ws(s)://` 地址 | `Roost.Client.Relay`，TCP 或 WebSocket | portal 自己用 `UnityWebRequest` / `HttpClient` 调；lobby 用 SDK 的 `LobbyClient` | 导出的 C# 直接编译 | 运行库在 .NET 上实跑；托管包在 macOS 的 Unity Editor 里编译导入过，Editor batchmode 下经 WebSocket（`ClientWebSocket` + `PumpDriven`）连玩家接入、握手并保持 100s；经 TCP 连服、桌面 Player 没跑。relay SDK 在 Unity Editor（Mono）上 TCP 与 WebSocket 都实跑过（WebSocket 在修复偶发断线后没有复跑），桌面 Player 没跑 |
-| Unity 原生路线（可选） | TCP：`RoostNativeDriver` + `client/cpp` 的网络内核 | 同上（relay 只有托管 SDK） | 同上 | 同上 | macOS ARM64 的 Editor、Mono / IL2CPP Player 实跑；Windows / Linux 没有编译实跑 |
+| Unity 桌面，托管路线（缺省） | TCP（缺省）、WebSocket 或带 native 插件的 Dual：`Roost.Client` 的 `GameClient` + `RoostClientDriver`。走 WebSocket 时 `ConnectionOptions.WebSocketUrl` 填完整 `ws(s)://` 地址 | `Roost.Client.Relay`，TCP 或 WebSocket | portal 自己用 `UnityWebRequest` / `HttpClient` 调；lobby 用 SDK 的 `LobbyClient` | 导出的 C# 直接编译 | 运行库在 .NET 上实跑；托管包在 macOS 的 Unity Editor 里编译导入过，Editor batchmode 下经 WebSocket（`ClientWebSocket` + `PumpDriven`）连玩家接入、握手并保持 100s；经 TCP 连服、桌面 Player 没跑。relay SDK 在 Unity Editor（Mono）上 TCP 与 WebSocket 都实跑过（WebSocket 在修复偶发断线后没有复跑），桌面 Player 没跑 |
+| Unity 原生路线（可选） | 原 TCP 或 Dual：`RoostNativeDriver` + `client/cpp` 的网络内核 | 同上（relay 只有托管 SDK） | 同上 | 同上 | macOS ARM64 的 Editor、Mono / IL2CPP Player 实跑；Windows / Linux 没有编译实跑 |
 | Unity WebGL | WebSocket：`Roost.Client` + `new GameClient(RoostPlatform.Configure(new ConnectionOptions{ WebSocketUrl = 地址 }))`、`driver.Attach(client)`。`RoostPlatform` 在 Unity 包 `client/unity` 里，`build-unity.py`（含 `--managed-only`）打的包就有；它在 WebGL 上设 `PumpDriven` 与浏览器 WebSocket 桥接，其他平台原样返回。地址由 portal 进服请求带 `"transport":"ws"` 返回。不 Pump 就不发心跳，超过 `idle_timeout`（缺省 90s）被断开，恢复后重连 | `Roost.Client.Relay` 经 WebSocket：`RoostPlatform.Configure(new RelayClientOptions{ … })`（WebGL 上设 `Transport = Ws`、`PumpDriven`、浏览器桥接）+ `RoostPlatform.CreateLobby(url, gt2)`（WebGL 上用 `UnityWebRequest`）。每帧 `RoostPlatform.Poll(); relay.Pump();`；不 Pump 就不发心跳，房主卡住超过 2s 被断开。建房 / 加入请求的 `Transport` 填 `options.Transport` | `UnityWebRequest`。页面与服务不同源时，服务端配 `portal.cors_origins`、`lobby.cors_origins`，relay 配 `ws_allowed_origins` | 同上 | 连 game 与 relay 只在一个 Unity 版本（6000.7.0b7）的 WebGL 构建里、Chromium 内置浏览器面板上用 Unity 包里的桥接冒烟通过（连 game：握手 + 只靠 Pump 的心跳保持 100s；relay：建房、收发帧、撑过空闲超时、离开）。进入游戏后的自身视图同步在 IL2CPP 裁剪下没验证；Safari、Firefox、手机浏览器、真实切后台没测 |
 | 手机（Unity Android / iOS） | TCP：托管路线与桌面同一份代码；原生路线有 Android ARM64、iOS ARM64 的打包入口 | `Roost.Client.Relay` | 同 Unity 桌面 | 同上 | 没有在设备上编译实跑。切后台要断开，回前台重新取票登录 |
-| 纯 C# / .NET（工具、Godot .NET） | TCP 或 WebSocket：`Roost.Client`，在主循环里自己调 `Pump()`。Godot 没有现成的主线程适配 | `Roost.Client.Relay`，TCP 或 WebSocket | `HttpClient` | 同上 | .NET 上的自测与生成工程联合链路；Godot 没跑 |
+| 纯 C# / .NET（工具、Godot .NET） | TCP、WebSocket 或带 native 插件的 Dual：`Roost.Client`，在主循环里自己调 `Pump()`。Godot 没有现成的主线程适配 | `Roost.Client.Relay`，TCP 或 WebSocket | `HttpClient` | 同上 | .NET 上的自测与生成工程联合链路；Godot 没跑 |
 | 网页（TS / JS） | WebSocket：`@roost/client/gate` 的 `GameClient`，`webSocketUrl` 填 portal 进服请求带 `"transport":"ws"` 返回的完整 `ws(s)://` 地址；协议用 `@roost/client/protobuf` + 导出的 `ts/`。**还没有自身视图同步**，Sync 推送进 `unhandledPush`。后台页被冻结超过 `idle_timeout` 会被断开，回前台靠 `autoReconnect` | `@roost/client/relay`，只走 WebSocket；`@roost/client/web` 含房主辅助 `WebHost` | `fetch`。跨域配 `portal.cors_origins`、`lobby.cors_origins`；页面来源写进玩家接入的 `allowed_origins` | 协议导出：`client_export.languages` 加 `ts`（服务端开发机要 protoc 31.1、node 22、protoc-gen-es 2.17.0），游戏工程装 `@bufbuild/protobuf@2.17.0`。配置表 `data/*.json` 能直接读，读取与校验代码只有 C# | gate：node 自动化、对真实玩家接入的 Go 驱动用例、Chromium 内置浏览器面板冒烟（连接、握手、心跳保持 100s）；relay：node 自动化与内置面板演练。Safari、Firefox、手机浏览器、小游戏没测 |
-| Go（机器人、压测、工具） | TCP：`robot` 包与生成工程的 `cmd/robot`。`robot/transport` 另有 `ws` 拨号器，没有对 game 的 WebSocket 接入跑过；`robot` 包的 KCP / QUIC 拨号器给帧同步用 | `client/relay`，只走 TCP | `net/http` | Go 代码就在工程里 | 各玩法的 Robot 场景 |
-| C++ / Unreal | TCP：`client/cpp`（C++17 与 C ABI）。不支持 TLS、WebSocket、KCP，地址只收数值 IP | 没有 SDK | 自己写 | 用导出目录里的 `proto/` 副本，自己用 protoc 生成 C++ | macOS ARM64 实跑；没有运行过 Unreal 工程；Linux、Windows、移动端没有编译实跑 |
+| Go（机器人、压测、工具） | 原 TCP 或 `PlayerDualType`（TCP/KCP/Hybrid）：`robot` 包与生成工程的 `cmd/robot`。`robot/transport` 另有 `ws` 拨号器，没有对 game 的 WebSocket 接入跑过；`robot` 包的 KCP / QUIC 拨号器给帧同步用 | `client/relay`，只走 TCP | `net/http` | Go 代码就在工程里 | 各玩法的 Robot 场景 |
+| C++ / Unreal | 原 TCP 或 Dual TCP/KCP/Hybrid：`client/cpp`（C++17 与 C ABI）。不支持 TLS、WebSocket，地址只收数值 IP | 没有 SDK | 自己写 | 用导出目录里的 `proto/` 副本，自己用 protoc 生成 C++ | macOS ARM64 实跑；没有运行过 Unreal 工程；Linux、Windows、移动端没有编译实跑 |
 
-- 服务端玩家接入不终结 TLS。TCP 是明文，对公网要放在终结 TLS 的代理后面，或只开在内网。WebSocket 的 `wss://` 由前置负载均衡终结，C# 的 `ClientWebSocket` 与浏览器都能连 `wss://`。
-- 帧同步（Lockstep）：C# `LockstepClient` 与 C++ 走 TCP。KCP / UDP 在服务端只有装配函数，客户端只有 Go 机器人的拨号器。
+- 服务端玩家接入不终结 TLS。原 TCP 是明文，对公网要放在终结 TLS 的代理后面，或只开在内网。WebSocket 的 `wss://` 由前置负载均衡终结，C# 的 `ClientWebSocket` 与浏览器都能连 `wss://`。
+- 帧同步（Lockstep）：C# `LockstepClient` 与 C++ 可以走原 TCP 或 Gate Dual，仍发送原 Lockstep 帧。普通 `nettransport-kcp/udp` 插件只是低层装配，不是 Gate Dual。
+- 表中原平台验收不自动覆盖新传输：Dual 已在 macOS 的 Go/native/C# 真实 Gate loopback 实跑，另有 Linux VM 内 Go/native 的真实弱网对照；移动端和 UE 真机未验。C# 的 `ConnectionOptions.DualMode` / `DualServerPublicKey` 要求同版本 native 插件，`--managed-only` 不足以启用 Dual，WebGL 不支持。
 - 开发端口：
   - 玩家 TCP 7000（独立 Gate 时是 Gate 的）；
   - 玩家 WebSocket 7080（写了 `addr` 才开）；
@@ -1206,7 +1208,7 @@ func init() {
 - 模块组合之后的行为（联动没覆盖的那些）没有人替你验证过，要自己写场景。
 - 一个 DAO 最多 64 个顶层字段，第 65 个在生成期被拒绝。完整 game-demo 的 Player 主 DAO 已到上限，不能再叠装 activity。
 - 独占新服务的模块（alliance）与带 Saga 的模块只在新生成或结构相同的工程上验证过。已有工程先 `module plan` 看它要动什么。
-- **玩家接入是 RS v2 帧，走 TCP 或 WebSocket。** HTTP 不是玩家协议：`roost add webroute` 的路由拿不到玩家身份、不做鉴权、缺省只绑回环地址，只适合管理面或放在鉴权代理之后。需求要求玩家走 REST，或在 WebSocket 上用别的消息格式时，按冲突提出。portal 的 HTTP 端点只负责登录、选服、换票，lobby 的只负责建房与加入。服务端能接什么与客户端能连什么是两回事，客户端一侧以[客户端表](#客户端能连什么按客户端类型)为准。
+- **玩家接入是 RS v2 帧，走原 TCP、WebSocket 或 Gate Dual。** HTTP 不是玩家协议：`roost add webroute` 的路由拿不到玩家身份、不做鉴权、缺省只绑回环地址，只适合管理面或放在鉴权代理之后。需求要求玩家走 REST，或在 WebSocket 上用别的消息格式时，按冲突提出。portal 的 HTTP 端点只负责登录、选服、换票，lobby 的只负责建房与加入。服务端能接什么与客户端能连什么是两回事，客户端一侧以[客户端表](#客户端能连什么按客户端类型)为准。
 - **一个账号在一个区服只有一个角色**（account 的建角约束，见[服务篇](../../../framework/guide/09-services.md)第 4 节“关键业务边界”）。需求要“同服多角色”时按冲突提出。同一个人在不同游戏（`account.games` 的不同条目）里是不同的账号号。
 - lobby + relay 的多进程部署（account、lobby、两个 relay 与 Go SDK 玩家进程）只在单机跑过。跨机、两个 lobby 实例和容量都没有验证过。relay 进程崩溃时房间丢失。
 - 独立 Gate 的跨机部署没有验证过。

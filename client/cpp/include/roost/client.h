@@ -23,6 +23,11 @@ typedef struct roost_options {
   uint32_t connect_timeout_ms, request_timeout_ms, heartbeat_ms;
   uint32_t heartbeat_timeout_ms; /* 0 uses request_timeout_ms */
 } roost_options;
+enum roost_dual_mode {
+  ROOST_DUAL_TCP = 1,
+  ROOST_DUAL_UDP = 2,
+  ROOST_DUAL_HYBRID = 3
+};
 enum roost_event_type {
   ROOST_READY = 1,
   ROOST_RESPONSE = 2,
@@ -63,6 +68,18 @@ ROOST_API roost_client *roost_create(roost_options options);
    replayed. */
 ROOST_API int roost_connect(roost_client *, const char *address, uint16_t port,
                             const uint8_t *ticket, size_t size);
+/* Dual listener: mode 1=TCP, 2=KCP/UDP, 3=Hybrid.
+ * Hybrid small writes use UDP; writes >=16KiB prefer TCP.
+ * server_key is the pinned X25519 public key (64 hex characters).
+ * Successful link failover keeps this client ready without CLOSED.
+ * Terminal session failure still emits CLOSED.
+ */
+ROOST_API int roost_connect_dual(roost_client *, const char *address,
+                                 uint16_t port, const uint8_t *ticket,
+                                 size_t size, uint32_t mode,
+                                 const char *server_key);
+/* Primary link: Hybrid may carry bulk on TCP while this reports UDP. */
+ROOST_API uint32_t roost_active_link(roost_client *);
 ROOST_API uint32_t roost_request(roost_client *, uint32_t message_id,
                                  uint32_t response_id, const uint8_t *data,
                                  size_t size);
@@ -72,8 +89,9 @@ ROOST_API uint32_t roost_request_with_timeout(roost_client *,
                                               uint32_t response_id,
                                               const uint8_t *data, size_t size,
                                               uint32_t timeout_ms);
-/* Notify uses PB(0) or Lockstep(2), and completes with SENT once written to
-   the socket (not a server acknowledgement). Both paths share bounded capacity.
+/* Notify uses PB(0) or Lockstep(2), and completes with SENT once accepted by
+   the transport (not a server or business acknowledgement). Both paths share
+   bounded capacity.
  */
 ROOST_API uint32_t roost_notify(roost_client *, uint32_t message_id,
                                 uint32_t kind, const uint8_t *data,

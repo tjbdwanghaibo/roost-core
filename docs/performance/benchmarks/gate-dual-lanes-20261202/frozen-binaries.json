@@ -1,0 +1,7 @@
+{
+  "artifacts/gate-weaknet/bin/server-linux": "e458b4872219c84ed793fb37c186d29ee1c3b6d67ba4da3c013775d197858c01",
+  "artifacts/gate-weaknet/bin/client-linux": "105283668c5f521560821b7f8d05c3f0fa3a091d6bebd509e2929cceecf2dfe9",
+  "artifacts/gate-weaknet/bin/client-native-linux": "e150ad837b64199d1fbb87bd64e99ecd81f0d31e195d6b871589c36bc3fb26f6",
+  "artifacts/gate-weaknet/bin/native-linux/libroost_client.so": "6375b5415d2af726238e5ec319c0d2fc7005e3622f21772a151416f0b13d45ef",
+  "infra/physics/physx/lib/libroost_physx.so": "36d8656880fc5744cef06c807cba89d0b1e2bc53290c3dd90a034f4516fca1ad"
+}

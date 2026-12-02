@@ -820,6 +820,55 @@ C#：`LockstepClient(..., restore, maxSnapshotBytes)`，`restore` 在调用方�
 
 重连就是新实例。C# `LockstepClient` 绑定一个 `TcpSession`，重新登录后要新建，组装器从第 1 帧开始；Go 新建的 `FrameAssembler` 也一样。缺的帧仍在窗口内时（auto 缺省阈值 0），服务端从第 1 帧追帧，业务要先把模拟状态重置到开局。只有越界才走快照。
 
+#### 正常运行时下载检查点
+
+`StartSnapshot` 是强制恢复：该玩家暂停实时帧，装入完整快照，再追到当前帧。不能为了下载一份检查点、保存录像基线或预取状态就调用它，否则下载多久，模拟就暂停多久。
+
+这类不需要替换当前模拟的请求使用 `StartSnapshotDownload(player)`，旁观者用 `SpectatorSnapshotDownload(session)`。配置 `SnapshotConfig.DownloadSender`，让 CA 分块/C9 失败通知走**与实时/恢复不同的消息号**；连接仍可复用原 Gate TCP 或 Dual Session。发送器必须实现 `ReliablePacer` 并返回 true，沿用 `BytesPerTick`、分块大小、大小上限、失败次数和发送期限。默认不开启；只准入的独立 Gate transport 不能冒充有链路背压的下载发送器。
+
+```go
+// 同一 Runtime、同一 Session，不同消息号；resolve 须并发安全。
+downloadSender, err := lockstep.NewTCPSender(downloadMessageID, 0, resolve,
+    runtime.PushLockstepSession, runtime.PushLockstepSessionWritten)
+if err != nil {
+    return err
+}
+config.Snapshots.DownloadSender = downloadSender
+// 构建 Match 后，在 Match 的单所有者调度中调用：
+err = match.StartSnapshotDownload(playerID)
+```
+
+此入口只导出已校验的完整检查点，不钉住恢复历史，不在完成后回退游标或发送追帧页。实时帧、普通回复照常发送；每会话至多一个下载或恢复。返回 nil 代表接受，重复下载/已有恢复返回 `ErrSnapshotDownloadBusy`。`SnapshotDownloading` 只反映服务端发送生命周期，不代表客户端已经收齐。真正的 `StartCatchup` / `StartSnapshot` 优先取消后台下载；已写出的分块不能撤回，客户端须给独立下载设置接收期限。
+
+Go 客户端把下载路由交给独立的 `SnapshotReceiver`，不要交给正在运行的 `FrameAssembler`：
+
+```go
+// 每条会话一个下载消费者，与实时帧消费者分开；串行调用 handleDownload。
+receiver := lockstep.NewSnapshotReceiver(4 << 20)
+handleDownload := func(payload []byte) error {
+    if lockstep.IsCatchupNotice(payload) {
+        notice, err := lockstep.DecodeCatchupUnservable(payload)
+        if err != nil {
+            return err
+        }
+        return notice
+    }
+    image, err := receiver.Accept(payload)
+    if err != nil {
+        return err
+    }
+    if image != nil {
+        onCheckpointDownloaded(image) // 完整检查点已通过 SHA-256 校验；交给缓存，不安装到当前模拟。
+    }
+    return nil
+}
+// 路由层将 handleDownload 的错误交给下载失败回调，实时帧仍由原消费者处理。
+```
+
+C# 与 native 可各用第二个 `LockstepAssembler` / `lockstep_assembler` 消费下载消息，在完整结果交出后只重置**下载实例**的 pending 状态；不能把下载路由传给正在驱动游戏的 `LockstepClient`，也不触发它的 restore 回调。CA 线格式没有变化，下载/恢复的语义由明确的消息路由区分。
+
+这不是后台无缝替换正在运行的状态：如果要把旧帧检查点安装到当前模拟，还需要业务在影子状态中重放到当前帧后原子切换，不能直接拿旧快照覆盖新状态。缺基线、已失步的客户端仍必须走恢复；它没有可靠状态可继续模拟。Dual 的 Written 路径与实时消息已分成独立有序通道；同通道重传、共享带宽和纯 TCP 的物理队头阻塞仍在。恢复中的客户端应等待基线和追帧完成后再允许局内操作，不能把输入 ACK 当成恢复完成。实测延迟见[弱网报告](../../performance/GATE-DUAL-WEAKNET.md)。
+
 #### 观测快照恢复
 
 指标有 `lockstep.snapshot.total{reason}`、`lockstep.snapshot.bytes.total`、`lockstep.snapshot.failed.total{reason}`，口径见 [OBSERVABILITY](../OBSERVABILITY.md)。

@@ -86,6 +86,25 @@ type playerWebSocketDeclaration struct {
 	TrustedProxies string `config:"trusted_proxies" help:"可信的前置七层负载均衡，逗号分隔的 CIDR 或单个地址（10.0.0.0/8, 192.168.1.10）；为空时不读 X-Forwarded-For，max_connections_per_ip 按 TCP 对端（负载均衡）计数。列出后，对端在列表里的连接按 X-Forwarded-For 从右往左第一个不可信的地址计数与鉴权；取不出时退回对端地址。0.0.0.0/0、::/0 被拒（等于让任何客户端伪造地址）"`
 }
 
+// playerDualDeclaration 是独立 Gate 的可选传输监听，空 addr 不开启。
+// 无默认示例私钥；部署生成密钥后明确配置，不把开发密钥写进生成物。
+// 用匿名结构别名，渲染时内联，不能引用生成器包里的私有类型。
+type playerDualDeclaration = struct {
+	Addr             string        `config:"addr" listen:"always" help:"TCP/KCP 续传监听，TCP 与 UDP 同端口，必须落到同一 Gate；空串关闭"`
+	PrivateKey       string        `config:"private_key" secret:"optional" help:"服务端 X25519 私钥，32 字节 hex；客户端固定对应公钥；addr 非空时必填"`
+	MaxSessions      int           `config:"max_sessions" help:"0 使用 4096；传输会话总上限"`
+	MaxSessionsPerIP int           `config:"max_sessions_per_ip" help:"0 使用 128；单 IP 传输会话上限"`
+	MaxBufferedBytes int           `config:"max_buffered_bytes" help:"每方向未确认/接收缓冲字节上限，0 使用 4 MiB"`
+	ResidentBytes    int64         `config:"resident_bytes" help:"所有传输会话缓冲总上限，0 使用 256 MiB"`
+	HandshakeTimeout time.Duration `config:"handshake_timeout" help:"0 使用 5s"`
+	FailoverTimeout  time.Duration `config:"failover_timeout" help:"UDP 无进展后切 TCP，0 使用 750ms"`
+	SessionTimeout   time.Duration `config:"session_timeout" help:"会话交付/存活期限，0 使用 10s；必须大于 failover_timeout"`
+}
+
+func renderPlayerDualConfig(selector string) string {
+	return fmt.Sprintf("gateway.DualConfig{Addr: %[1]s.Addr, PrivateKey: %[1]s.PrivateKey, MaxSessions: %[1]s.MaxSessions, MaxSessionsPerIP: %[1]s.MaxSessionsPerIP, MaxBufferedBytes: %[1]s.MaxBufferedBytes, ResidentBytes: %[1]s.ResidentBytes, HandshakeTimeout: %[1]s.HandshakeTimeout, FailoverTimeout: %[1]s.FailoverTimeout, SessionTimeout: %[1]s.SessionTimeout}", selector)
+}
+
 // renderPlayerWebSocketConfig 是把生成的配置声明里 websocket 段（selector，如 tcp.WebSocket）透传成
 // gateway.WebSocketConfig 的表达式：Mod 读配置与 ValidateConfig 用同一份。
 func renderPlayerWebSocketConfig(selector string) string {

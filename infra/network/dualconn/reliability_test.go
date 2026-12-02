@@ -1,0 +1,725 @@
+package dualconn
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	kcp "github.com/tjbdwanghaibo/roost-core/infra/network/dualconn/internal/kcp"
+)
+
+type discardPackets struct{ net.PacketConn }
+
+func (discardPackets) WriteTo(p []byte, _ net.Addr) (int, error) { return len(p), nil }
+
+func idleConn(t *testing.T, mode Mode) *Conn {
+	t.Helper()
+	a, b := net.Pipe()
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	c, err := newConn(Config{MaxBufferedBytes: 4 << 20, FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second}, mode, bytes.Repeat([]byte{8}, 32), false, a, discardPackets{}, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func TestHybridACKStallSwitchesDespiteUDPPackets(t *testing.T) {
+	c := idleConn(t, Hybrid)
+	if _, err := c.Write([]byte("pending")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	c.lastUDP, c.lastTCP = now, now
+	c.lastAck = now.Add(-c.config.SessionTimeout)
+	if err := c.pump(now); err != nil {
+		t.Fatalf("ACK stall closed session before TCP replay: %v", err)
+	}
+	if c.Stats().Active != TCP || c.Stats().Switches != 1 {
+		t.Fatalf("ACK stall did not switch: %+v", c.Stats())
+	}
+	if c.lastAck.Before(now) {
+		t.Fatal("takeover retained expired ACK timer")
+	}
+	if err := c.pump(now.Add(c.config.FailoverTimeout)); err != nil {
+		t.Fatalf("TCP replay got no fresh ACK grace: %v", err)
+	}
+}
+
+func TestFirstWriteStartsFreshACKDeadline(t *testing.T) {
+	c := idleConn(t, TCP)
+	c.lastAck = time.Now().Add(-2 * c.config.SessionTimeout)
+	if _, err := c.Write([]byte("first after idle")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	c.lastTCP = now
+	if err := c.pump(now); err != nil {
+		t.Fatalf("idle time consumed new write's ACK deadline: %v", err)
+	}
+}
+
+func TestTakeoverStartsFreshTCPReceiveDeadline(t *testing.T) {
+	c := idleConn(t, Hybrid)
+	now := time.Now()
+	c.lastTCP = now.Add(-2 * c.config.SessionTimeout)
+	c.lastUDP = now.Add(-c.config.FailoverTimeout)
+	if err := c.pump(now); err != nil {
+		t.Fatalf("standby idle time consumed takeover grace: %v", err)
+	}
+	if c.epoch != 2 || !c.lastTCP.Equal(now) {
+		t.Fatal("takeover did not start TCP receive grace")
+	}
+	if err := c.pump(now.Add(c.config.SessionTimeout)); err == nil {
+		t.Fatal("actual TCP silence never timed out")
+	}
+}
+
+func TestWriteMessageAtomicAdmissionAndChunking(t *testing.T) {
+	c := idleConn(t, TCP)
+	head := []byte{1, 2, 3, 4}
+	body := bytes.Repeat([]byte{5}, chunkSize)
+	n, err := c.WriteMessage(nil, head, nil, body, nil)
+	if err != nil || n != int64(len(head)+len(body)) {
+		t.Fatalf("write: %d, %v", n, err)
+	}
+	if len(c.tx) != 2 || len(c.tx[0].data) != chunkSize || len(c.tx[1].data) != 4 {
+		t.Fatal("parts consumed separate chunks")
+	}
+	want := append(bytes.Clone(head), body...)
+	got := append(bytes.Clone(c.tx[0].data), c.tx[1].data...)
+	if !bytes.Equal(got, want) {
+		t.Fatal("parts changed byte order")
+	}
+	head[0], body[0] = 9, 9
+	if c.tx[0].data[0] != 1 || c.tx[0].data[4] != 5 {
+		t.Fatal("write retained caller buffers")
+	}
+	before := c.txBytes
+	if n, err = c.WriteMessage(head, bytes.Repeat([]byte{1}, c.config.MaxBufferedBytes)); n != 0 || !errors.Is(err, ErrCapacity) {
+		t.Fatalf("oversized frame admitted: %d, %v", n, err)
+	}
+	if c.txBytes != before || c.txSeq != 2 {
+		t.Fatal("failed admission left a partial frame")
+	}
+}
+
+type pacingContext struct {
+	context.Context
+	entered chan struct{}
+	once    sync.Once
+}
+
+func (c *pacingContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.entered) })
+	return c.Context.Done()
+}
+
+func TestPaceWritesOnlyWaitsForCapturedFrontier(t *testing.T) {
+	c := idleConn(t, TCP)
+	if _, err := c.Write(bytes.Repeat([]byte{1}, 6*chunkSize)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	observed := &pacingContext{Context: ctx, entered: make(chan struct{})}
+	result := make(chan error, 1)
+	go func() { result <- c.PaceWrites(observed) }()
+	select {
+	case <-observed.entered:
+	case <-ctx.Done():
+		t.Fatal("pacer never waited")
+	}
+	if _, err := c.Write(bytes.Repeat([]byte{2}, 6*chunkSize)); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟该前沿已有两块交付；之后的并发写不能延长这次 pacing。
+	c.highestSent = c.txSeq
+	if err := c.acknowledge(2, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("pacer chased later writes")
+	}
+	if c.txBytes != 10*(chunkSize+messageHeader) {
+		t.Fatal("pacer changed stream or byte accounting")
+	}
+	cancelled, stop := context.WithCancel(context.Background())
+	stop()
+	if err := c.PaceWrites(cancelled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel ignored: %v", err)
+	}
+	_ = c.Close()
+	if err := c.PaceWrites(context.Background()); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("close ignored: %v", err)
+	}
+}
+
+func TestPaceWritesBlockedCancellationAndClose(t *testing.T) {
+	for _, closeConn := range []bool{false, true} {
+		t.Run(fmt.Sprint(closeConn), func(t *testing.T) {
+			c := idleConn(t, TCP)
+			if _, err := c.Write(bytes.Repeat([]byte{1}, 5*chunkSize)); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			observed := &pacingContext{Context: ctx, entered: make(chan struct{})}
+			result := make(chan error, 1)
+			go func() { result <- c.PaceWrites(observed) }()
+			select {
+			case <-observed.entered:
+			case <-time.After(time.Second):
+				t.Fatal("pacer never blocked")
+			}
+			want := context.Canceled
+			if closeConn {
+				want = net.ErrClosed
+				_ = c.Close()
+			} else {
+				cancel()
+			}
+			select {
+			case err := <-result:
+				if !errors.Is(err, want) {
+					t.Fatalf("got %v, want %v", err, want)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("blocked pacer did not wake")
+			}
+		})
+	}
+}
+
+func TestDirectUDPControlAuthenticationAndCarrier(t *testing.T) {
+	master := bytes.Repeat([]byte{8}, 32)
+	for _, tc := range []struct {
+		name              string
+		link, flags, kind byte
+		epoch             uint32
+	}{
+		{"data", linkUDP, udpControl, msgData, 1}, {"switch", linkUDP, udpControl, msgSwitch, 2},
+		{"close", linkUDP, udpControl, msgClose, 1}, {"wrong_epoch", linkUDP, udpControl, msgAck, 2},
+		{"tcp_flag", linkTCP, udpControl, msgAck, 1}, {"unknown_flag", linkUDP, 3, msgAck, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := idleConn(t, Hybrid)
+			peer := newProtector(master, true)
+			m := message{kind: tc.kind, epoch: tc.epoch}
+			if tc.kind == msgData {
+				m.seq = 1
+				m.payload = []byte{1}
+			}
+			packet := peer.sealRecord(tc.link, tc.flags, encodeMessage(m))
+			if err := c.handle(incoming{link: tc.link, packet: packet, peer: c.udpPeer}, time.Now()); !errors.Is(err, ErrProtocol) {
+				t.Fatalf("accepted invalid direct carrier: %v", err)
+			}
+		})
+	}
+	c := idleConn(t, Hybrid)
+	peer := newProtector(master, true)
+	packet := peer.sealRecord(linkUDP, udpControl, encodeMessage(message{kind: msgPing, epoch: 1}))
+	tampered := bytes.Clone(packet)
+	tampered[5] = 0
+	if err := c.handle(incoming{link: linkUDP, packet: tampered, peer: c.udpPeer}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c.protect.replay[1].high != 0 {
+		t.Fatal("tampered control advanced replay window")
+	}
+	if err := c.handle(incoming{link: linkUDP, packet: packet, peer: c.udpPeer}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c.protect.replay[1].high != 1 {
+		t.Fatal("authenticated control did not enter shared replay window")
+	}
+	if _, ok := c.protect.open(linkUDP, packet); ok {
+		t.Fatal("duplicate control passed anti-replay")
+	}
+}
+
+type partialTCP struct{ net.Conn }
+
+func (partialTCP) Read(p []byte) (int, error)  { return copy(p, "abc"), io.ErrUnexpectedEOF }
+func (partialTCP) Write(p []byte) (int, error) { return min(len(p), 2), io.ErrClosedPipe }
+
+func TestTransportStatsCountActualProgress(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	c, err := newConn(Config{MaxBufferedBytes: 4 << 20, Diagnostics: true}, TCP, bytes.Repeat([]byte{8}, 32), false, partialTCP{a}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, _ = c.tcp.Read(make([]byte, 8))
+	_, _ = c.tcp.Write(make([]byte, 8))
+	s := c.Stats()
+	if s.TCPBytesRead != 3 || s.TCPBytesWritten != 2 || s.TCPLastReadUnixNS == 0 || s.TCPLastWriteUnixNS == 0 {
+		t.Fatalf("partial socket progress lost: %+v", s)
+	}
+	packet := make([]byte, 2*kcp.IKCP_OVERHEAD)
+	packet[4], packet[kcp.IKCP_OVERHEAD+4] = kcp.IKCP_CMD_PUSH, kcp.IKCP_CMD_PUSH
+	binary.LittleEndian.PutUint32(packet[kcp.IKCP_OVERHEAD+12:], 1)
+	c.countKCPSegments(packet)
+	c.countKCPSegments(packet[:kcp.IKCP_OVERHEAD])
+	s = c.Stats()
+	if s.KCPSentSegments != 3 || s.KCPRetransmits != 1 {
+		t.Fatalf("segment output/retransmit accounting: %+v", s)
+	}
+}
+
+func TestCloseWakeRechecksStoredError(t *testing.T) {
+	c := idleConn(t, TCP)
+	c.closeWith(errors.New("dualconn: delivery acknowledgement timeout"))
+	// 排除 changed 分支，确定性复现 done 把真实错误覆盖成 net.ErrClosed。
+	// done 和 changed 都只负责唤醒，由调用方重新加锁读取首次关闭原因。
+	if err := waitChange(context.Background(), make(chan struct{}), c.done, time.Time{}); err != nil {
+		t.Fatalf("close wake fabricated a replacement error: %v", err)
+	}
+}
+
+func TestCloseCausePreservedForStreamOperations(t *testing.T) {
+	causes := []error{errors.New("dualconn: delivery acknowledgement timeout"), io.EOF, net.ErrClosed,
+		&net.OpError{Op: "read", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1234}, Err: os.ErrDeadlineExceeded}}
+	for _, cause := range causes {
+		t.Run(cause.Error(), func(t *testing.T) {
+			c := idleConn(t, TCP)
+			// 让新的 Write 与 PaceWrites 都必须等待现有缓存释放。
+			if c.Stats().CloseCause != "" {
+				t.Fatal("open connection has a close cause")
+			}
+			payload := bytes.Repeat([]byte{1}, 5*chunkSize)
+			c.config.MaxBufferedBytes = len(payload) + 5*messageHeader
+			if _, err := c.Write(payload); err != nil {
+				t.Fatal(err)
+			}
+			results := make(chan error, 3)
+			go func() { _, err := c.Read(make([]byte, 1)); results <- err }()
+			go func() { _, err := c.Write([]byte{2}); results <- err }()
+			ctx := &pacingContext{Context: context.Background(), entered: make(chan struct{})}
+			go func() { results <- c.PaceWrites(ctx) }()
+			select {
+			case <-ctx.entered:
+			case <-time.After(time.Second):
+				t.Fatal("pacer never blocked")
+			}
+			c.closeWith(cause)
+			_ = c.Close() // 主动清理不能覆盖已经发生的关闭原因。
+			for range 3 {
+				select {
+				case err := <-results:
+					if err != cause {
+						t.Fatalf("got %v, want original %v", err, cause)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("waiter did not wake")
+				}
+			}
+			_, err := c.Read(make([]byte, 1))
+			if err != cause {
+				t.Fatalf("subsequent read changed cause: %v", err)
+			}
+			want := cause.Error()
+			if op, ok := cause.(*net.OpError); ok {
+				want = op.Err.Error()
+			}
+			if got := c.Stats().CloseCause; got != want {
+				t.Fatalf("stats close cause=%q want=%q", got, want)
+			}
+		})
+	}
+}
+
+func TestRejectsWrongLinkDataAndSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		kind  byte
+		epoch uint32
+		link  byte
+	}{
+		{"udp_switch", msgSwitch, 1, linkUDP},
+		{"tcp_switch_without_epoch", msgSwitch, 1, linkTCP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := idleConn(t, Hybrid)
+			m := message{kind: tc.kind, epoch: tc.epoch}
+			if tc.kind == msgData {
+				m.seq = 1
+				m.payload = []byte("wrong link")
+			}
+			if err := c.receive(m, tc.link, time.Now()); !errors.Is(err, ErrProtocol) {
+				t.Fatalf("accepted invalid carrier: %v", err)
+			}
+		})
+	}
+}
+
+func TestACKBoundsDuplicatesAndTakeover(t *testing.T) {
+	c := idleConn(t, Hybrid)
+	if _, err := c.Write(bytes.Repeat([]byte{3}, chunkSize+1)); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := c.acknowledge(1, now); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("ACK accepted bytes not handed to either link: %v", err)
+	}
+	if err := c.pump(now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.acknowledge(1, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.acknowledge(1, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if !c.lastAck.Equal(now) {
+		t.Fatal("duplicate ACK extended delivery timeout")
+	}
+	if err := c.switchTCP(now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.acknowledge(2, now); err != nil {
+		t.Fatalf("takeover rejected ACK for bytes sent on UDP: %v", err)
+	}
+	if c.Stats().UnacknowledgedBytes != 0 {
+		t.Fatal("ACK did not release all send bytes")
+	}
+}
+
+func TestTakeoverDuplicateAndOldPacketsPreserveReceiveBudget(t *testing.T) {
+	c := idleConn(t, Hybrid)
+	c.config.MaxBufferedBytes = chunkSize + messageHeader
+	payload := bytes.Repeat([]byte{7}, chunkSize)
+	now := time.Now()
+	first := message{kind: msgData, epoch: 1, seq: 1, payload: payload}
+	if err := c.receive(first, linkUDP, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.receive(first, linkUDP, now); err != nil {
+		t.Fatalf("UDP duplicate consumed receive capacity: %v", err)
+	}
+	if err := c.switchTCP(now); err != nil {
+		t.Fatal(err)
+	}
+	first.epoch = 2
+	if err := c.receive(first, linkTCP, now); err != nil {
+		t.Fatalf("TCP replay consumed receive capacity twice: %v", err)
+	}
+	old := message{kind: msgData, epoch: 1, seq: 99, ack: ^uint64(0), payload: payload}
+	if err := c.receive(old, linkUDP, now); err != nil {
+		t.Fatalf("old epoch changed current session: %v", err)
+	}
+	if c.Stats().BufferedReceiveBytes != chunkSize+messageHeader {
+		t.Fatalf("duplicate budget accounting: %+v", c.Stats())
+	}
+	next := message{kind: msgData, epoch: 2, seq: 2, payload: payload}
+	if err := c.receive(next, linkTCP, now); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("slow receiver did not fail at hard capacity: %v", err)
+	}
+	got := make([]byte, chunkSize)
+	if _, err := io.ReadFull(c, got); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("read first payload: %v", err)
+	}
+	if err := c.receive(next, linkTCP, now); err != nil {
+		t.Fatalf("reading failed to release receive budget: %v", err)
+	}
+}
+
+func TestTCPRecordReserveDoesNotStarveACK(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	payload := []byte("full budget")
+	shared := &budget{limit: int64(tcpRecordReserve + len(payload) + messageHeader)}
+	c, err := newConn(Config{MaxBufferedBytes: 4 << 20, FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second}, TCP, bytes.Repeat([]byte{8}, 32), false, a, nil, nil, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if shared.used.Load() != tcpRecordReserve {
+		t.Fatal("TCP records were not reserved before admission")
+	}
+	if _, err = c.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if shared.used.Load() != shared.limit {
+		t.Fatal("test did not fill cache budget")
+	}
+	if err = c.pump(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !c.sendTCP(message{kind: msgAck, epoch: 1}) {
+		t.Fatal("full payload budget starved control traffic")
+	}
+	if err = c.acknowledge(1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if shared.used.Load() != tcpRecordReserve {
+		t.Fatal("ACK did not release payload budget")
+	}
+	_ = c.Close()
+	_ = c.Close()
+	if shared.used.Load() != 0 {
+		t.Fatal("Close leaked or released budget twice")
+	}
+	tooSmall := &budget{limit: tcpRecordReserve - 1}
+	if _, err = newConn(c.config, TCP, bytes.Repeat([]byte{8}, 32), false, a, nil, nil, tooSmall); !errors.Is(err, ErrCapacity) || tooSmall.used.Load() != 0 {
+		t.Fatalf("unreservable session admitted: %v, used=%d", err, tooSmall.used.Load())
+	}
+}
+
+func TestStartCloseOrders(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		t.Run(fmt.Sprint(before), func(t *testing.T) {
+			c := idleConn(t, Hybrid)
+			if before {
+				_ = c.Close()
+				c.start()
+			} else {
+				var start sync.WaitGroup
+				start.Add(2)
+				go func() { defer start.Done(); c.start() }()
+				go func() { defer start.Done(); _ = c.Close() }()
+				start.Wait()
+			}
+			c.start()
+			select {
+			case <-c.stopped:
+			case <-time.After(time.Second):
+				t.Fatal("Close/start left transport workers alive")
+			}
+		})
+	}
+}
+
+func TestConfigRejectsUnusableCapacityAndAddress(t *testing.T) {
+	private, _, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, addr := range []string{"127.0.0.1", "localhost:bad", ":-1", ":65536", "[::1]"} {
+		if err := (Config{Addr: addr, PrivateKey: private}).Validate(); err == nil {
+			t.Fatalf("accepted address %q", addr)
+		}
+	}
+	if err := (Config{PrivateKey: private, MaxBufferedBytes: chunkSize}).Validate(); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("accepted buffer smaller than a complete chunk: %v", err)
+	}
+}
+
+func faultPair(t *testing.T, mode Mode) (*Conn, *Conn, *blackholeProxy) {
+	t.Helper()
+	l, key := testListenerConfig(t, Config{FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 700 * time.Millisecond})
+	proxy := newBlackholeProxy(t, l.Addr().String())
+	accepted := acceptConn(t, l)
+	client, err := Dial(context.Background(), DialOptions{Address: proxy.tcp.Addr().String(), ServerPublicKey: key, Mode: mode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	var server *Conn
+	select {
+	case server = <-accepted:
+	case <-time.After(time.Second):
+		t.Fatal("accept timeout")
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = server.SetDeadline(time.Now().Add(2 * time.Second))
+	// 用一次应用交付确认两端已经交换 UDP 地址，而不是只观察发出的包。
+	if _, err = client.Write([]byte("ready")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 5)
+	if _, err = io.ReadFull(server, got); err != nil || string(got) != "ready" {
+		t.Fatalf("warmup: %v", err)
+	}
+	if client.Stats().Active != UDP || server.Stats().Active != UDP {
+		t.Fatal("warmup did not establish UDP")
+	}
+	return client, server, proxy
+}
+
+func TestHybridOneWayUDPBlackhole(t *testing.T) {
+	for _, direction := range []string{"up", "down"} {
+		t.Run(direction, func(t *testing.T) {
+			client, server, proxy := faultPair(t, Hybrid)
+			if direction == "up" {
+				proxy.dropUp.Store(true)
+			} else {
+				proxy.dropDown.Store(true)
+			}
+			up, down := bytes.Repeat([]byte("up"), 4096), bytes.Repeat([]byte("down"), 2048)
+			if _, err := client.Write(up); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := server.Write(down); err != nil {
+				t.Fatal(err)
+			}
+			gotUp, gotDown := make([]byte, len(up)), make([]byte, len(down))
+			read := make(chan error, 1)
+			go func() { _, err := io.ReadFull(server, gotUp); read <- err }()
+			if _, err := io.ReadFull(client, gotDown); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-read; err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(up, gotUp) || !bytes.Equal(down, gotDown) {
+				t.Fatal("one-way failure lost, reordered or duplicated bytes")
+			}
+			for _, c := range []*Conn{client, server} {
+				if s := c.Stats(); s.Active != TCP || s.Switches != 1 {
+					t.Fatalf("takeover state: %+v", s)
+				}
+				select {
+				case <-c.done:
+					t.Fatal("logical session closed during failover")
+				default:
+				}
+			}
+		})
+	}
+}
+
+func TestHybridStandbyTCPFailureKeepsHealthyUDP(t *testing.T) {
+	client, server, _ := faultPair(t, Hybrid)
+	_ = client.tcp.Close()
+	// 持续双向应用交付跨过两次 failover 周期，验证 standby EOF 不关闭逻辑连接。
+	end := time.Now().Add(2 * client.config.FailoverTimeout)
+	for time.Now().Before(end) {
+		if _, err := client.Write([]byte("a")); err != nil {
+			t.Fatal(err)
+		}
+		var b [1]byte
+		if _, err := io.ReadFull(server, b[:]); err != nil || b[0] != 'a' {
+			t.Fatalf("UDP after TCP EOF: %v", err)
+		}
+		if _, err := server.Write([]byte("b")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(client, b[:]); err != nil || b[0] != 'b' {
+			client.mu.Lock()
+			clientErr := client.closeErr
+			client.mu.Unlock()
+			server.mu.Lock()
+			serverErr := server.closeErr
+			server.mu.Unlock()
+			<-client.stopped
+			t.Fatalf("UDP reply after TCP EOF: %v (client=%v server=%v lastUDP=%v lastACK=%v sent=%d ack=%d received=%d)", err, clientErr, serverErr, time.Since(client.lastUDP), time.Since(client.lastAck), client.highestSent, client.txAck, client.recvSeq)
+		}
+	}
+	if client.Stats().Active != UDP || server.Stats().Active != UDP {
+		t.Fatal("standby EOF switched healthy UDP")
+	}
+}
+
+func TestLinkLossEndsSessionWithinDeadline(t *testing.T) {
+	for _, mode := range []Mode{UDP, Hybrid} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			client, server, proxy := faultPair(t, mode)
+			proxy.drop.Store(true)
+			if mode == Hybrid {
+				_ = client.tcp.Close()
+			}
+			for _, c := range []*Conn{client, server} {
+				select {
+				case <-c.done:
+				case <-time.After(2 * time.Second):
+					t.Fatal("lost links did not close logical session")
+				}
+				select {
+				case <-c.stopped:
+				case <-time.After(time.Second):
+					t.Fatal("closed session retained workers")
+				}
+			}
+		})
+	}
+}
+
+func TestListenerCloseStopsSessionsAndPendingHandshake(t *testing.T) {
+	l, key := testListener(t)
+	accepted := acceptConn(t, l)
+	client, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: Hybrid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server := <-accepted
+	pending, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pending.Close()
+	closed := make(chan struct{})
+	go func() { _ = l.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Listener.Close blocked on incomplete handshake")
+	}
+	select {
+	case <-server.stopped:
+	default:
+		t.Fatal("Listener.Close returned before session workers stopped")
+	}
+	l.mu.Lock()
+	sessions, handshakes := len(l.sessions), len(l.pending)
+	l.mu.Unlock()
+	if sessions != 0 || handshakes != 0 || l.budget.used.Load() != 0 {
+		t.Fatalf("Close leaked resources: sessions=%d handshakes=%d bytes=%d", sessions, handshakes, l.budget.used.Load())
+	}
+}
+
+func TestHandshakeNegotiatesSessionTimeout(t *testing.T) {
+	l, key := testListenerConfig(t, Config{FailoverTimeout: 12 * time.Second, SessionTimeout: 20*time.Second + time.Millisecond})
+	for _, upper := range []time.Duration{0, 15 * time.Second, 30 * time.Second} {
+		c, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: TCP, SessionTimeout: upper})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 20100 * time.Millisecond
+		if upper != 0 {
+			want = min(want, upper)
+		}
+		if c.config.SessionTimeout != want {
+			t.Errorf("negotiated %v, want %v", c.config.SessionTimeout, want)
+		}
+		_ = c.Close()
+	}
+	if _, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: TCP, SessionTimeout: 10 * time.Second}); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("accepted session upper bound below failover: %v", err)
+	}
+}
+
+func TestHybridWaitsForUDPAddressBeforeKCPSequence(t *testing.T) {
+	c := idleConn(t, Hybrid)
+	c.udpPeer = nil
+	if _, err := c.Write([]byte("not sent yet")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.pump(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c.sentSeq != 0 || c.kcp.WaitSnd() != 0 {
+		t.Fatal("KCP consumed sequence before it had a UDP destination")
+	}
+	if c.send(message{kind: msgPing, epoch: 1}) {
+		t.Fatal("queued undeliverable initial probe")
+	}
+}

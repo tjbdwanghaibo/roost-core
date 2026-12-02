@@ -19,6 +19,7 @@ import (
 
 type tcpSession struct {
 	writeTrace      *TCPWriteTrace
+	writeProgress   *tcpWriteProgress // 仅启用 WriteTrace 时分配，不在普通连接上采集进度。
 	connection      net.Conn
 	principal       Principal
 	nonce           string
@@ -63,8 +64,9 @@ type tcpSession struct {
 }
 
 // outboundFrame 是一帧已校验、调用方字节已复制的出站帧。服务推送的序号不在入队时分配，
-// 由 writeLoop 在写出时分配，外部序号因此始终等于实际 socket 写顺序。
+// 由 writeLoop 在写出时分配。Dual 跨通道可能乱序抵达；序号只标识推送，不充当跨通道屏障。
 type outboundFrame struct {
+	bulk      bool // 恢复/快照使用独立有序通道；纯 TCP/WebSocket 仍按单流写出。
 	flags     byte
 	messageID uint32
 	sequence  uint32
@@ -160,6 +162,9 @@ func newTCPSession(connectionCtx context.Context, cancel context.CancelCauseFunc
 		wake: make(chan struct{}, 1), maxQueuedBytes: outboundQueueBytes(config.MaxPayloadBytes), budget: budget,
 		done: connectionCtx.Done(), writerDone: make(chan struct{}),
 	}
+	if config.WriteTrace != nil {
+		session.writeProgress = &tcpWriteProgress{}
+	}
 	go session.writeLoop()
 	return session
 }
@@ -178,7 +183,8 @@ func (session *tcpSession) Admission() uint64 { return session.admission }
 func (session *tcpSession) Generation() uint64 { return session.generation }
 
 // WritePacket 是独立 Gate 的出站写：Gate 的 AsyncTransport 已为每连接排队并有自己的发送期限，
-// 这里同步写 socket，结果直接回给那条队列；它与 writeLoop 共用 writeMu 与推送序号。
+// 这里同步写 net.Conn，结果直接回给那条队列；它与 writeLoop 共用 writeMu 与推送序号。
+// Dual 的成功表示可靠会话准入；底层继续保留数据直至对端传输 ACK，不代表业务完成。
 func (session *tcpSession) WritePacket(ctx context.Context, messageID, sequence uint32, kind wire.PayloadKind, push bool, payload []byte) error {
 	if messageID == 0 || kind > wire.PayloadLockstep || (!push && (kind != wire.PayloadProtobuf || sequence == 0)) {
 		return ErrInvalidRequest
@@ -234,7 +240,10 @@ func (session *tcpSession) pushKind(ctx context.Context, messageID uint32, paylo
 // pushWritten 把一帧服务推送放进出站队列并等它写出，给能阻塞、需要随链路放慢的调用方
 // （Lockstep 追帧页：Match 在自己的后台协程里每会话一页在途地发送）。实时推送不得用它，用 pushKind 只准入：
 // 场景 Sync Flush、Lockstep Tick 逐会话串行推送，等写出会让一个停读连接拖住其后所有连接。
-// 返回 nil 表示已写进 socket；写出失败或连接关闭立即返回 errConnectionBroken（写协程同时关闭连接）；
+// 原 TCP 写进 socket 后返回；Dual 还等待这次写前沿回落到有界窗口，避免大快照
+// 借助数 MiB 的重放缓存无限写在普通响应之前。这个等待发生在发送调用方，不占写协程或写锁。
+// 返回 nil 不表示整个页面已被客户端应用。
+// 写出失败或连接关闭立即返回 errConnectionBroken（写协程同时关闭连接）；
 // ctx 结束时这一帧若还在排队就撤回、不再写出，已被写协程取走的照常写完，调用方都得到 ctx 的错误。
 // 不走 writeQueued 的直写快路径：调用方的 ctx 截止若早于 write_timeout，直写写出半帧会关闭连接，
 // 经写协程写出则只受 write_timeout 约束，超时只是调用方不再等。
@@ -242,10 +251,25 @@ func (session *tcpSession) pushWritten(ctx context.Context, messageID uint32, pa
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	written, err := session.enqueue(ctx, outboundFrame{flags: flagServerPush | kind, messageID: messageID, payload: payload}, enqueueAwait)
+	written, err := session.enqueue(ctx, outboundFrame{flags: flagServerPush | kind, messageID: messageID, payload: payload, bulk: true}, enqueueAwait)
 	if err != nil {
 		return err
 	}
+	if err = session.awaitWritten(ctx, written); err != nil {
+		return err
+	}
+	if paced, ok := session.connection.(interface{ PaceBulkWrites(context.Context) error }); ok {
+		if err = paced.PaceBulkWrites(ctx); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			return fmt.Errorf("%w: reliable send pacing: %w", errConnectionBroken, err)
+		}
+	}
+	return nil
+}
+
+func (session *tcpSession) awaitWritten(ctx context.Context, written <-chan error) error {
 	select {
 	case err := <-written:
 		return err
@@ -421,7 +445,7 @@ func (session *tcpSession) writeLoop() {
 		session.writing = true
 		session.queueMu.Unlock()
 		for index, next := range batch {
-			err := session.writeFrame(context.Background(), next.flags, next.messageID, next.sequence, next.payload)
+			err := session.writeFrameLane(context.Background(), next.flags, next.messageID, next.sequence, next.payload, next.bulk)
 			session.queueMu.Lock()
 			session.dequeuedLocked(next)
 			session.queueMu.Unlock()
@@ -453,13 +477,18 @@ func (session *tcpSession) finishWriting() {
 }
 
 func (session *tcpSession) writeFrame(ctx context.Context, flags byte, messageID, sequence uint32, payload []byte) (result error) {
+	return session.writeFrameLane(ctx, flags, messageID, sequence, payload, false)
+}
+
+func (session *tcpSession) writeFrameLane(ctx context.Context, flags byte, messageID, sequence uint32, payload []byte, bulk bool) (result error) {
 	var written int64
 	if session.writeTrace != nil {
 		started := time.Now()
 		defer func() {
-			session.writeTrace.record(TCPWriteEvent{At: time.Now().UnixNano(), Connection: session.nonce,
+			completed := time.Now()
+			session.writeTrace.record(TCPWriteEvent{At: completed.UnixNano(), CompletedAt: completed, Connection: session.nonce,
 				PlayerID: session.principal.PlayerID, MessageID: messageID, Sequence: sequence,
-				Kind: wire.PayloadKind((flags >> 1) & 3), Bytes: written, Duration: time.Since(started), Failed: result != nil}, payload)
+				Kind: wire.PayloadKind((flags >> 1) & 3), Bytes: written, Duration: completed.Sub(started), Failed: result != nil}, payload)
 		}()
 	}
 	if ctx == nil {
@@ -477,6 +506,14 @@ func (session *tcpSession) writeFrame(ctx context.Context, flags byte, messageID
 	}
 	session.writeMu.Lock()
 	defer session.writeMu.Unlock()
+	if progress := session.writeProgress; progress != nil {
+		progress.started.Store(time.Now().UnixNano())
+		progress.completed.Store(0)
+		defer func() {
+			progress.bytes.Add(written)
+			progress.completed.Store(time.Now().UnixNano())
+		}()
+	}
 	if session.closeErr != nil {
 		return fmt.Errorf("%w: %w", errConnectionBroken, ErrSessionClosed)
 	}
@@ -494,7 +531,7 @@ func (session *tcpSession) writeFrame(ctx context.Context, flags byte, messageID
 	if err := session.connection.SetWriteDeadline(writeDeadline); err != nil {
 		return fmt.Errorf("%w: %w", errConnectionBroken, err)
 	}
-	// 服务推送的外部序号与实际 socket 写顺序在同一临界区分配。
+	// 服务推送序号按写入次序分配；Dual 的接收顺序仅在各通道内保持。
 	if flags&flagServerPush != 0 {
 		sequence = session.serverSequence.Add(1)
 		if sequence == 0 {
@@ -505,7 +542,13 @@ func (session *tcpSession) writeFrame(ctx context.Context, flags byte, messageID
 	if err != nil {
 		return fmt.Errorf("%w: %w", errInvalidFrame, err)
 	}
-	written, err = writeFrameBytes(session.connection, header[:], payload)
+	if channel, ok := session.connection.(interface {
+		WriteBulkMessage(...[]byte) (int64, error)
+	}); bulk && ok {
+		written, err = channel.WriteBulkMessage(header[:], payload)
+	} else {
+		written, err = writeFrameBytes(session.connection, header[:], payload)
+	}
 	if err == nil {
 		return nil
 	}
@@ -568,6 +611,10 @@ func (session *tcpSession) close(reason error) (first bool) {
 		session.closed.Store(true)
 		if reason == nil {
 			reason = ErrSessionClosed
+		}
+		if progress := session.writeProgress; progress != nil {
+			cause := reason.Error()
+			progress.closeCause.Store(&cause)
 		}
 		// net.Conn 支持与 Write 并发 Close。先关闭 socket 打断阻塞写，
 		// 再取得状态锁；否则关闭通知会被慢客户端占住整个写期限。

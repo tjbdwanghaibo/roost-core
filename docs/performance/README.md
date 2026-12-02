@@ -20,6 +20,7 @@ DEMO_ROBOT_OUT=/private/tmp/demo-robot-smoke-new bash scripts/perf/demo-robot.sh
 | DAO map/list 同步 | [集合同步微基准](DAO-COLLECTION-SYNC.md) | 稀疏和密集变化下的 PB 字节、CPU 与分配开销。不是网络容量。 |
 | Robot 与真实账号 Gate 的持久热点 | [Robot / Gate 短测](ROBOT-GATE-20261101.md) | 20 请求/s 通过。100 请求/s 在修好夹具的批量投影后能排空，修复前的失败样本也保留在报告里。含 Sync 三类延迟和复跑命令。 |
 | 客户端解码、Unity 与弱网 | [客户端验证](CLIENT-20261101.md) | native 与 Mono/IL2CPP 的可见集容量和 TCP 故障处理。不是 WAN 或设备容量。 |
+| Gate TCP / Hybrid 的丢包、切换与大快照 | [Dual 弱网对照](GATE-DUAL-WEAKNET.md) | Wire v4 实时/恢复 lane 隔离、4MiB 快照与恢复后首帧、Dual 长尾分母及 TCP 拥塞采样；保留前序失败与休眠样本，不是生产网络验收。 |
 | Nest 调度开销 | [dispatch](NEST-DISPATCH-BENCHMARK.md)、[完成顺序基准](benchmarks/nest-completion-order-all-20261029/README.md) | dispatch 报告对照 handler 耗时 10–500µs 的情况。 |
 | 心跳、普通消息与 Entity 混合负载 | [心跳驱动](HB-DRIVEN-LOAD-20261021.md)、[批量投递](NEST-BATCH-HEARTBEAT-20261021.md)、[调度结构取舍](HB-STRUCTURES-20261021.md) | 调度结构取舍报告是现行心跳参数的依据。 |
 | CellWorld 固定分区 | [CellWorld](CELLWORLD.md) | 写授权、故障恢复、生成工程与 Robot。核心 Witness 和客户端 ACK 分开统计。 |

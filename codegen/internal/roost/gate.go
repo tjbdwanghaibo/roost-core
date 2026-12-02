@@ -31,15 +31,16 @@ import (
 //   - 部署模板：客户端端口 7000 跟到 Gate 服务上（k8s 的 player-tcp 端口、docker 示例）。
 //
 // Gate 的 TCP 资源上限与内部接入限额取 gatewiring.DefaultOptions()（与 scripts/testdata/demo-drill 的演练接法相同），
-// 配置只开放地址与命名空间（access.player.transports 含 websocket 时另有 player_access.gate.websocket 段，GATEWAY.md §6）；
-// 要调这些上限需要手工接线（docs/framework/GATEWAY.md §2）。
+// 配置开放地址、命名空间与可选 player_access.gate.dual（TCP/KCP 同会话续传）；含 websocket 时另有
+// player_access.gate.websocket 段（GATEWAY.md §6）。原 TCP 上限需要手工接线（docs/framework/GATEWAY.md §2）。
 
 // playerGateDeclaration 是生成的 Gate Mod（accessplayertcp.NewGateMod）读的键。
 type playerGateDeclaration struct {
 	Gate struct {
-		Namespace     string `config:"namespace" example:"{project}.access" help:"独立 Gate 与 Game Ingress 之间内部主题的命名空间（roost add gate）：Gate 服务与玩家服务两端必须相同（roost project doctor 检查）；不写取 wiring/gate 缺省 roost.access"`
-		Addr          string `config:"addr" listen:"always" default:"0.0.0.0:7000" example:"0.0.0.0:7000" help:"Gate 的客户端监听地址（玩家连的 TCP 端口；玩家服务自己不再监听）"`
-		AdvertiseAddr string `config:"advertise_addr" example:"127.0.0.1:7000" help:"客户端连 Gate 的地址 host:port。Gate 把它登记进发现，玩家服务的 Game Ingress 把它写进自己的发现候选；登录入口给客户端的区服地址（login.presence.addr、portal.servers）应与它相同（roost project doctor 检查开发配置）"`
+		Dual          playerDualDeclaration `config:"dual"`
+		Namespace     string                `config:"namespace" example:"{project}.access" help:"独立 Gate 与 Game Ingress 之间内部主题的命名空间（roost add gate）：Gate 服务与玩家服务两端必须相同（roost project doctor 检查）；不写取 wiring/gate 缺省 roost.access"`
+		Addr          string                `config:"addr" listen:"always" default:"0.0.0.0:7000" example:"0.0.0.0:7000" help:"Gate 的客户端监听地址（玩家连的 TCP 端口；玩家服务自己不再监听）"`
+		AdvertiseAddr string                `config:"advertise_addr" example:"127.0.0.1:7000" help:"客户端连 Gate 的地址 host:port。Gate 把它登记进发现，玩家服务的 Game Ingress 把它写进自己的发现候选；登录入口给客户端的区服地址（login.presence.addr、portal.servers）应与它相同（roost project doctor 检查开发配置）"`
 	} `config:"player_access.gate"`
 }
 
@@ -266,15 +267,21 @@ func renderPlayerTCPGateMod(m Manifest) string {
 	b.WriteString("\n\n// gateConfig 是独立 Gate（NewGateMod）读的键（生成器的声明渲染而来）。\n")
 	b.WriteString("type gateConfig ")
 	writeGoStructType(&b, playerGateDeclarationType(m), "")
+	b.WriteString("\n// ValidateConfig 在 Mod Init 与 --check-config 共同检查已启用的传输配置；关闭 Dual 时不要求私钥。\n")
+	b.WriteString("func (c *gateConfig) ValidateConfig(bool) error {\n")
+	b.WriteString(" if c.Gate.Dual.Addr != \"\" { if err := (" + renderPlayerDualConfig("c.Gate.Dual") + ").Validate(); err != nil { return fmt.Errorf(\"player_access.gate.dual: %w\", err) } }\n")
 	if playerWebSocketEnabled(m) {
-		b.WriteString("\n" + renderPlayerWebSocketValidate("gateConfig", "Gate.WebSocket", "player_access.gate.websocket."))
+		b.WriteString("\treturn " + renderPlayerWebSocketConfig("c.Gate.WebSocket") + ".Validate(\"player_access.gate.websocket.\")\n")
+	} else {
+		b.WriteString(" return nil\n")
 	}
+	b.WriteString("}\n")
 	b.WriteString(strings.Replace(`
 
 // NewGateMod 是 roost.yaml 的 access.player.gate 声明的独立 Gate 进程（roost add gate）的玩家接入：在
 // player_access.gate.addr 上接玩家 TCP，握手票据交给 account 校验（wiring/gate 缺省的 AccountAuthenticator：
 // enter:<进服票据> 与 session:<id>:<token>），按 etcd 里 Game Ingress 登记的候选把连接转给角色的承载服。
-// Gate 不处理业务、不持有实体。TCP 资源上限与内部接入限额是 gatewiring.DefaultOptions()；配置只开放地址与命名空间。
+// Gate 不处理业务、不持有实体。原 TCP 与可选 Dual 监听共享鉴权、绑定与业务收发；Dual 参数来自 player_access.gate.dual。
 func NewGateMod() *GateMod { return &GateMod{inner: gatewiring.NewGateMod(gateOptions())} }
 
 // GateMod 把配置读进 gatewiring.Options 后交给 wiring/gate 的 GateMod；生命周期全部委托给它。
@@ -288,17 +295,21 @@ func gateOptions() gatewiring.Options {
  options.Ready = func() bool { return true }
 @@GATE_SERVICE_NAMES@@ return options
 }
+// gateOptionsFromConfig 把已经校验的监听配置交给 wiring/gate；发现仍发布原 TCP advertise_addr。
+func gateOptionsFromConfig(settings gateConfig) gatewiring.Options {
+ options:=gateOptions()
+ if settings.Gate.Namespace!="" { options.Config.Namespace=settings.Gate.Namespace }
+ options.TCP.Addr=settings.Gate.Addr
+@@GATE_WEBSOCKET@@@@GATE_DUAL@@ options.AdvertiseAddr=settings.Gate.AdvertiseAddr
+ return options
+}
 func (*GateMod) Name() app.ModName { return gatewiring.GateName }
 func (mod *GateMod) DependsOn() []app.ModName { return mod.inner.DependsOn() }
 func (mod *GateMod) Init(cfg *viper.Viper) error {
  var settings gateConfig
  if err:=app.LoadConfig(cfg,&settings);err!=nil{return fmt.Errorf("player gate: %w",err)}
  if settings.Gate.AdvertiseAddr=="" { return errors.New("player gate: player_access.gate.advertise_addr is empty; write the host:port clients connect to") }
- options:=gateOptions()
- if settings.Gate.Namespace!="" { options.Config.Namespace=settings.Gate.Namespace }
- options.TCP.Addr=settings.Gate.Addr
-@@GATE_WEBSOCKET@@ options.AdvertiseAddr=settings.Gate.AdvertiseAddr
- mod.inner=gatewiring.NewGateMod(options)
+ mod.inner=gatewiring.NewGateMod(gateOptionsFromConfig(settings))
  return mod.inner.Init(cfg)
 }
 func (mod *GateMod) Provide(registry *app.Registry) error { return mod.inner.Provide(registry) }
@@ -308,6 +319,8 @@ func (mod *GateMod) StopBudget() time.Duration { return mod.inner.StopBudget() }
 func (mod *GateMod) StopWithContext(ctx context.Context) error { return mod.inner.StopWithContext(ctx) }
 // Addr 是实际监听的地址（addr 写 :0 时由系统分配）；未启动时为空。
 func (mod *GateMod) Addr() string { return mod.inner.Addr() }
+// DualAddr 是可选双链路监听的实际地址；空串表示未开启或尚未启动。
+func (mod *GateMod) DualAddr() string { return mod.inner.DualAddr() }
 func (*GateMod) ConfigSchema() app.ConfigSchema { return app.SchemaOf(gateConfig{}) }
 var _ app.Mod = (*GateMod)(nil)
 var _ app.ModStopperWithContext = (*GateMod)(nil)
@@ -318,7 +331,8 @@ var _ app.ModStopBudgetProvider = (*GateMod)(nil)
 		webSocket = " // access.player.transports 含 websocket：Gate 同一套会话另开 WebSocket 监听（addr 为空不开）。\n" +
 			" options.TCP.WebSocket=" + renderPlayerWebSocketConfig("settings.Gate.WebSocket") + "\n"
 	}
-	return strings.Replace(b.String(), "@@GATE_WEBSOCKET@@", webSocket, 1)
+	result := strings.Replace(b.String(), "@@GATE_WEBSOCKET@@", webSocket, 1)
+	return strings.Replace(result, "@@GATE_DUAL@@", " options.TCP.Dual="+renderPlayerDualConfig("settings.Gate.Dual")+"\n", 1)
 }
 
 func withPlayerTCPGate(source string, m Manifest) string {

@@ -9,11 +9,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tjbdwanghaibo/roost-core/infra/network/dualconn"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
 )
 
 type TCPConfig struct {
-	// WriteTrace 诊断实际 socket 写出；nil 时不取时间、不记录。
+	// WriteTrace 诊断 net.Conn 写出；Dual 表示会话缓存准入，不是 UDP/TCP 实际字节；nil 不记录。
 	WriteTrace          *TCPWriteTrace
 	HeartbeatEnabled    bool
 	RequestRate         float64
@@ -49,7 +50,12 @@ type TCPConfig struct {
 	// 升级后的连接包成 net.Conn，走与 TCP 连接完全相同的会话路径：同一个 accept 循环、连接与按 IP 上限、握手、票据
 	// 与连接代号、路由、出站预算、空闲与写超时。Addr 为空不开。
 	WebSocket WebSocketConfig
+	// Dual 是新传输监听；其逻辑连接沿用同一个鉴权、Binding 与业务生命周期。
+	Dual DualConfig
 }
+
+// DualConfig 供 Gate 接线使用，协议实现位于网络基础层。
+type DualConfig = dualconn.Config
 
 // WebSocketConfig 是玩家接入的 WebSocket 监听。单条消息上限取一个最大帧（MaxPayloadBytes + 帧头），升级请求的
 // 期限取 HandshakeTimeout；TLS 交给前置负载均衡，这里只监听明文 ws。
@@ -212,6 +218,24 @@ func ValidateTCPConfig(result TCPConfig) error {
 	}
 	if err := result.WebSocket.Validate(key + "websocket."); err != nil {
 		problems = append(problems, err)
+	}
+	if result.Dual.Addr != "" {
+		if err := result.Dual.Validate(); err != nil {
+			problems = append(problems, err)
+		}
+		if _, port, err := net.SplitHostPort(result.Dual.Addr); err == nil && port != "0" &&
+			(result.Dual.Addr == result.Addr || result.Dual.Addr == result.WebSocket.Addr) {
+			refuse("%sdual.addr must use its own TCP port", key)
+		}
+		capacity := result.Dual.MaxBufferedBytes
+		if capacity == 0 {
+			capacity = 4 << 20
+		}
+		// 会话缓存保留完整一次 Write；合法最大 RS 帧连同分块头必须放得下。
+		cost := frameBytes + ((frameBytes+(16<<10)-1)/(16<<10))*32
+		if int64(capacity) < cost {
+			refuse("%sdual.max_buffered_bytes must fit the largest frame and transport headers (%d bytes)", key, cost)
+		}
 	}
 	return errors.Join(problems...)
 }

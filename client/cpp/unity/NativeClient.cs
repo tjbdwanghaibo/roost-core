@@ -19,6 +19,7 @@ public sealed class NativeClient : IDisposable
 #else
     private const string Library = "roost_client";
 #endif
+    public enum LinkMode : uint { Tcp = 1, Udp = 2, Hybrid = 3 }
     public enum RequestStatus : uint
     {
         Ok,
@@ -64,6 +65,10 @@ public sealed class NativeClient : IDisposable
     private static extern IntPtr roost_create(Options options);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     private static extern int roost_connect(IntPtr client, string endpoint, ushort port, byte[] ticket, UIntPtr size);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    private static extern int roost_connect_dual(IntPtr client, string endpoint, ushort port, byte[] ticket, UIntPtr size, uint mode, string publicKey);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint roost_active_link(IntPtr client);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern uint roost_request_with_timeout(IntPtr client, uint id, uint reply, byte[] data, UIntPtr size,
                                                           uint timeout);
@@ -108,6 +113,16 @@ public sealed class NativeClient : IDisposable
         if (roost_connect(handle, numericAddress, port, bytes, (UIntPtr)bytes.Length) == 0)
             throw new InvalidOperationException("Connection rejected");
     }
+    // Hybrid 切换 Link 不清理请求，也不发 Closed；业务仍持有同一个 NativeClient。
+    public void ConnectDual(string numericAddress, ushort port, string ticket, string serverPublicKey, LinkMode mode = LinkMode.Hybrid)
+    {
+        Check();
+        var bytes = System.Text.Encoding.UTF8.GetBytes(ticket);
+        if (roost_connect_dual(handle, numericAddress, port, bytes, (UIntPtr)bytes.Length, (uint)mode, serverPublicKey) == 0)
+            throw new InvalidOperationException("Dual connection rejected");
+    }
+    /// <summary>主承载；Hybrid 返回 Udp 时，大块仍可同时经 TCP 发送。</summary>
+    public LinkMode ActiveLink { get { Check(); return (LinkMode)roost_active_link(handle); } }
     public uint Request(uint id, uint reply, byte[] payload, uint timeoutMilliseconds = 0)
     {
         Check();

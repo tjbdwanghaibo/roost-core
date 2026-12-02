@@ -53,6 +53,8 @@ type Config struct {
 	Endpoint       string
 	MaxPayloadSize int
 	DialTimeout    time.Duration
+	// Dual 只由 player-dual 读取；Endpoint 必须是 Gate 的 dual 监听地址。
+	Dual PlayerDualConfig
 	// Origin and Headers apply to the websocket dialer.
 	Origin  string
 	Headers map[string]string
@@ -78,10 +80,11 @@ func (c Config) Normalize() Config {
 var (
 	dialersMu sync.RWMutex
 	dialers   = map[string]Dialer{
-		"tcp":         dialTCP,
-		PlayerTCPType: DialPlayerTCP,
-		"ws":          dialWebSocket,
-		"websocket":   dialWebSocket,
+		"tcp":          dialTCP,
+		PlayerTCPType:  DialPlayerTCP,
+		PlayerDualType: DialPlayerDual,
+		"ws":           dialWebSocket,
+		"websocket":    dialWebSocket,
 	}
 )
 

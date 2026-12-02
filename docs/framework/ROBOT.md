@@ -26,6 +26,12 @@ Robot 分五层：transport → session → action/scenario → runner → loadt
 
 CLI、夹具和运行库要来自同一个版本。新的生成物不能搭配旧的运行库。
 
+## Gate Dual 接入
+
+新增 `transport.PlayerDualType` 与 `transport.DialPlayerDual`；Runner 用 `robot.RegisterPlayerDualDialer` 注册。`Config.Dual.ServerPublicKey` 固定服务端公钥，`Mode` 可选 `dualconn.TCP` / `UDP` / `Hybrid`，省略为 Hybrid。`Endpoint` 指向 Dual 端口；票据、AuthPacket、PB、场景与请求/推送映射沿用 `PlayerConn`。
+
+Hybrid 从 UDP 接管到原 TCP 不触发 Robot 的业务重连。配置示例与真实 Gate 故障注入见 [双链路手册](GATE-DUAL-TRANSPORT.md)和 `scripts/test-gate-dual.sh`。当前不提供 Dual 的 `Traffic` socket 字节统计：RS 逻辑字节不等于 KCP、加密、探活和重传后的实际带宽，需另外采集 OS 网络指标。
+
 ## 生成协议表
 
 工程里有业务协议时，`roost generate` 会同时生成 `loadtest/protocol/registry_gen.go`。用法：

@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 namespace Roost.Client
 {
     // 一实例对应一个连接生命周期。断线后创建新实例，旧应答不能跨实例匹配。
-    // 名字沿用 TcpSession（公开 API），底下的连接是 IGateTransport：缺省 TCP，也可以是 WebSocket 或游戏自己的实现（GateTransport.cs）。
+    // 名字沿用 TcpSession（公开 API），底下的连接是 IGateTransport：缺省 TCP，也可以是 WebSocket、DualGateTransport 或游戏自己的实现（GateTransport.cs）。
     public sealed class TcpSession : IDisposable
     {
         private sealed class Pending

@@ -33,8 +33,21 @@ public sealed class NativeGameClient : IDisposable
     public event Action<NativeClient.Event> Closed;
     public event Action<Exception> Error;
     public event Action<NativeClient.Event> Push;
+    public NativeClient.LinkMode ActiveLink { get { Check(); return connection.ActiveLink; } }
 
     public void Connect(string address, ushort port, string ticket)
+    {
+        ConnectCore(() => connection.Connect(address, port, ticket));
+    }
+
+    // Dual 只改变 Client ↔ Gate；Hybrid 内部接管不触发 Reset、Ready 或重连。
+    public void ConnectDual(string address, ushort port, string ticket, string serverPublicKey,
+                            NativeClient.LinkMode mode = NativeClient.LinkMode.Hybrid)
+    {
+        ConnectCore(() => connection.ConnectDual(address, port, ticket, serverPublicKey, mode));
+    }
+
+    private void ConnectCore(Action connect)
     {
         Check();
         if (pumping || connecting)
@@ -47,7 +60,7 @@ public sealed class NativeGameClient : IDisposable
             NotifyAll(ConnectionReset);
             Reset();
             if (!disposed)
-                connection.Connect(address, port, ticket);
+                connect();
         }
         finally
         {
@@ -115,7 +128,7 @@ public sealed class NativeGameClient : IDisposable
         return connection.Cancel(sequence);
     }
 
-    // SENT 仅表示写入 socket，不等于服务端处理成功。
+    // SENT 表示原 TCP 已写入 socket，或 Dual 已本地接纳；不等于服务端处理成功。
     public uint Notify(uint id, uint kind, byte[] payload, Action<NativeClient.Event> completed)
     {
         Check();

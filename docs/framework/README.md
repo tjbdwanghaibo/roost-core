@@ -71,6 +71,7 @@
 | [玩家协议处理教程](PLAYER-ACCESS.md) | 用 demo 的穿戴装备讲协议定义、Controller、生成的 Sender 和 Nest handler，并区分网络会话和 Session 运行服务 |
 | [Controller 生成与 Sync 局部优化](SYNC-OPTIMIZATION.md) | 自动补齐业务骨架的边界，以及 Flush、AOI、Relation、Lockstep 的实现和同机基准 |
 | [网关与独立 Gate](GATEWAY.md) | 嵌入式 Gate 和独立 Gate 的正式接入方式与 API |
+| [Gate TCP / KCP 双链路](GATE-DUAL-TRANSPORT.md) | Session / Link / 有序通道、故障续传与快照依赖、客户端接入；末尾附 TCP / Hybrid 弱网对比 |
 | [Gate 实现契约](GATEWAY-IMPLEMENTATION.md) | 目录结构、绑定身份、NATS 转发、统一发送、Nest / Sync 接线。Gate / Game、MessagePack、广播和 Sync / Lockstep 都已实现 |
 | [包目录与职责边界](PACKAGE-REORGANIZATION.md) | Framework / Infra / Gameplay / Service / Wiring 的分类，Session 的含义，运行实现为什么移出接线层，便捷接入方式 |
 

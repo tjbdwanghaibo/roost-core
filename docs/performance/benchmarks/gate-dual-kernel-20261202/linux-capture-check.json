@@ -1,0 +1,254 @@
+{
+  "raw_artifacts": "artifacts/gate-weaknet/tcp-kernel-capture-complete-20261202",
+  "case": {
+    "scenario": "room",
+    "name": "loss5",
+    "mode": "tcp",
+    "repeat": 1,
+    "shape": "loss5",
+    "snapshot": null,
+    "fault": null,
+    "fault_seconds": null
+  },
+  "failed": false,
+  "failure_reasons": [],
+  "input": {
+    "expected": 4800,
+    "offered": 4800,
+    "written": 4800,
+    "acknowledged": 4800,
+    "applied": 3935,
+    "producer_rejected": 0,
+    "write_failed": 0,
+    "not_generated": 0,
+    "unacknowledged_offered": 0,
+    "unapplied_offered": 865,
+    "missing_ack": 0,
+    "missing_applied": 865,
+    "ack_complete": true,
+    "applied_complete": false,
+    "ack_fraction_expected": 1.0,
+    "applied_fraction_expected": 0.8197916666666667,
+    "ack_enqueue_ms": {
+      "count": 4800,
+      "p50": 52.525163,
+      "p95": 155.537809,
+      "p99": 305.366649,
+      "p999": 450.897638,
+      "max": 508.727606
+    },
+    "ack_planned_ms": {
+      "count": 4800,
+      "p50": 53.077356,
+      "p95": 156.069561,
+      "p99": 305.461883,
+      "p999": 451.263983,
+      "max": 509.483598
+    },
+    "applied_enqueue_ms": {
+      "count": 3935,
+      "p50": 92.045167,
+      "p95": 159.017855,
+      "p99": 262.03128,
+      "p999": 458.732067,
+      "max": 517.851646
+    },
+    "applied_planned_ms": {
+      "count": 3935,
+      "p50": 92.669823,
+      "p95": 160.143689,
+      "p99": 262.197353,
+      "p999": 459.509049,
+      "max": 518.067777
+    },
+    "scheduler_late_ms": {
+      "count": 4800,
+      "p50": 0.598155,
+      "p95": 1.149236,
+      "p99": 1.301986,
+      "p999": 1.815492,
+      "max": 2.484585
+    },
+    "send_queue_ms": {
+      "count": 4800,
+      "p50": 0.002495,
+      "p95": 0.00709,
+      "p99": 0.015938,
+      "p999": 0.068371,
+      "max": 0.134949
+    }
+  },
+  "network": {
+    "available": true,
+    "transport_counter_deltas": {
+      "Ip:Forwarding": 0,
+      "Ip:DefaultTTL": 0,
+      "Ip:InReceives": 15387,
+      "Ip:InHdrErrors": 0,
+      "Ip:InAddrErrors": 0,
+      "Ip:ForwDatagrams": 0,
+      "Ip:InUnknownProtos": 0,
+      "Ip:InDiscards": 0,
+      "Ip:InDelivers": 15387,
+      "Ip:OutRequests": 15200,
+      "Ip:OutDiscards": 0,
+      "Ip:OutNoRoutes": 0,
+      "Ip:ReasmTimeout": 0,
+      "Ip:ReasmReqds": 0,
+      "Ip:ReasmOKs": 0,
+      "Ip:ReasmFails": 0,
+      "Ip:FragOKs": 0,
+      "Ip:FragFails": 0,
+      "Ip:FragCreates": 0,
+      "Ip:OutTransmits": 15200,
+      "Icmp:InMsgs": 0,
+      "Icmp:InErrors": 0,
+      "Icmp:InCsumErrors": 0,
+      "Icmp:InDestUnreachs": 0,
+      "Icmp:InTimeExcds": 0,
+      "Icmp:InParmProbs": 0,
+      "Icmp:InSrcQuenchs": 0,
+      "Icmp:InRedirects": 0,
+      "Icmp:InEchos": 0,
+      "Icmp:InEchoReps": 0,
+      "Icmp:InTimestamps": 0,
+      "Icmp:InTimestampReps": 0,
+      "Icmp:InAddrMasks": 0,
+      "Icmp:InAddrMaskReps": 0,
+      "Icmp:OutMsgs": 0,
+      "Icmp:OutErrors": 0,
+      "Icmp:OutRateLimitGlobal": 0,
+      "Icmp:OutRateLimitHost": 0,
+      "Icmp:OutDestUnreachs": 0,
+      "Icmp:OutTimeExcds": 0,
+      "Icmp:OutParmProbs": 0,
+      "Icmp:OutSrcQuenchs": 0,
+      "Icmp:OutRedirects": 0,
+      "Icmp:OutEchos": 0,
+      "Icmp:OutEchoReps": 0,
+      "Icmp:OutTimestamps": 0,
+      "Icmp:OutTimestampReps": 0,
+      "Icmp:OutAddrMasks": 0,
+      "Icmp:OutAddrMaskReps": 0,
+      "Tcp:RtoAlgorithm": 0,
+      "Tcp:RtoMin": 0,
+      "Tcp:RtoMax": 0,
+      "Tcp:MaxConn": 0,
+      "Tcp:ActiveOpens": 20,
+      "Tcp:PassiveOpens": 0,
+      "Tcp:AttemptFails": 0,
+      "Tcp:EstabResets": 0,
+      "Tcp:CurrEstab": 0,
+      "Tcp:InSegs": 15387,
+      "Tcp:OutSegs": 14925,
+      "Tcp:RetransSegs": 275,
+      "Tcp:InErrs": 0,
+      "Tcp:OutRsts": 1,
+      "Tcp:InCsumErrors": 0,
+      "Udp:InDatagrams": 0,
+      "Udp:NoPorts": 0,
+      "Udp:InErrors": 0,
+      "Udp:OutDatagrams": 0,
+      "Udp:RcvbufErrors": 0,
+      "Udp:SndbufErrors": 0,
+      "Udp:InCsumErrors": 0,
+      "Udp:IgnoredMulti": 0,
+      "Udp:MemErrors": 0,
+      "UdpLite:InDatagrams": 0,
+      "UdpLite:NoPorts": 0,
+      "UdpLite:InErrors": 0,
+      "UdpLite:OutDatagrams": 0,
+      "UdpLite:RcvbufErrors": 0,
+      "UdpLite:SndbufErrors": 0,
+      "UdpLite:InCsumErrors": 0,
+      "UdpLite:IgnoredMulti": 0,
+      "UdpLite:MemErrors": 0
+    },
+    "tcp_retransmitted_segments": 275,
+    "uplink": [
+      {
+        "handle": "1:",
+        "options": {
+          "limit": 1000,
+          "delay": {
+            "delay": 0.02,
+            "jitter": 0.005,
+            "correlation": 0
+          },
+          "loss-random": {
+            "loss": 0.05,
+            "correlation": 0
+          },
+          "rate": {
+            "rate": 2500000,
+            "packetoverhead": 0,
+            "cellsize": 0,
+            "celloverhead": 0
+          },
+          "ecn": false,
+          "gap": 0
+        },
+        "delta": {
+          "bytes": 1131241,
+          "packets": 14471,
+          "drops": 718,
+          "overlimits": 0,
+          "requeues": 0
+        },
+        "end_backlog": 1176,
+        "end_qlen": 18
+      }
+    ],
+    "downlink": [
+      {
+        "handle": "1:",
+        "options": {
+          "limit": 1000,
+          "delay": {
+            "delay": 0.02,
+            "jitter": 0.005,
+            "correlation": 0
+          },
+          "loss-random": {
+            "loss": 0.05,
+            "correlation": 0
+          },
+          "rate": {
+            "rate": 2500000,
+            "packetoverhead": 0,
+            "cellsize": 0,
+            "celloverhead": 0
+          },
+          "ecn": false,
+          "gap": 0
+        },
+        "delta": {
+          "bytes": 3298190,
+          "packets": 15390,
+          "drops": 832,
+          "overlimits": 0,
+          "requeues": 0
+        },
+        "end_backlog": 198,
+        "end_qlen": 3
+      }
+    ],
+    "fault_drop_rules": [],
+    "fault_dropped_packets": null,
+    "fault_time_lines": [],
+    "fault_count_note": "maximum observed per rule across duplicate snapshots; one injection per case; missing evidence stays null"
+  },
+  "captures": {
+    "router": {
+      "sha256": "126105dfd54f54460907532c1d02eeb3099c29be53046b2ebdce467348eedaa2",
+      "bytes": 3341917,
+      "log": "tcpdump: listening on rdwn-host, link-type EN10MB (Ethernet), snapshot length 128 bytes\n29869 packets captured\n29869 packets received by filter\n0 packets dropped by kernel\n"
+    },
+    "client": {
+      "sha256": "a71c61049c8fc412661870837321781c35f79e3e34d20069819c202ab4fd2fcd",
+      "bytes": 3341917,
+      "log": "tcpdump: listening on rdwn-client, link-type EN10MB (Ethernet), snapshot length 128 bytes\n29869 packets captured\n29869 packets received by filter\n0 packets dropped by kernel\n"
+    }
+  },
+  "scope": "Linux veth interface pair; egress taps may run after qdisc drops, not a complete before/after loss trace."
+}

@@ -1,0 +1,293 @@
+package dualconn
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func testListener(t *testing.T) (*Listener, string) {
+	return testListenerConfig(t, Config{FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second})
+}
+func testListenerConfig(t *testing.T, config Config) (*Listener, string) {
+	t.Helper()
+	private, public, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Addr, config.PrivateKey = "127.0.0.1:0", private
+	l, err := Listen(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l, public
+}
+func acceptConn(t *testing.T, l *Listener) <-chan *Conn {
+	t.Helper()
+	ch := make(chan *Conn, 1)
+	go func() {
+		c, err := l.Accept()
+		if err == nil {
+			ch <- c.(*Conn)
+		}
+	}()
+	return ch
+}
+func TestModesRoundTrip(t *testing.T) {
+	for _, mode := range []Mode{TCP, UDP, Hybrid} {
+		t.Run(map[Mode]string{TCP: "tcp", UDP: "udp", Hybrid: "hybrid"}[mode], func(t *testing.T) {
+			// 大首包要经过 KCP 初始拥塞窗口；正常路径使用正式默认切换期限。
+			l, key := testListenerConfig(t, Config{SessionTimeout: 3 * time.Second})
+			accepted := acceptConn(t, l)
+			client, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: mode, SessionTimeout: 3 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			server := <-accepted
+			defer server.Close()
+			_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+			_ = server.SetDeadline(time.Now().Add(2 * time.Second))
+			body := bytes.Repeat([]byte("room-joint-state"), 8192)
+			errors := make(chan error, 1)
+			go func() {
+				got := make([]byte, len(body))
+				_, err := io.ReadFull(server, got)
+				if err == nil && !bytes.Equal(got, body) {
+					err = ErrProtocol
+				}
+				if err == nil {
+					_, err = server.Write(got)
+				}
+				errors <- err
+			}()
+			if _, err = client.Write(body); err != nil {
+				t.Fatal(err)
+			}
+			got := make([]byte, len(body))
+			if _, err = io.ReadFull(client, got); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, body) {
+				t.Fatal("payload mismatch")
+			}
+			if err = <-errors; err != nil {
+				t.Fatal(err)
+			}
+			want := mode
+			if mode == Hybrid {
+				want = UDP
+			}
+			if client.Stats().Active != want {
+				t.Fatalf("unexpected active link: %+v", client.Stats())
+			}
+		})
+	}
+}
+
+type blackholeProxy struct {
+	tcp         net.Listener
+	udp         net.PacketConn
+	target      *net.UDPAddr
+	drop        atomic.Bool
+	dropUp      atomic.Bool
+	dropDown    atomic.Bool
+	closed      bool
+	wait        sync.WaitGroup
+	mu          sync.Mutex
+	client      net.Addr
+	connections []net.Conn
+	packets     atomic.Int64
+}
+
+func newBlackholeProxy(t *testing.T, target string) *blackholeProxy {
+	t.Helper()
+	tcp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	udp, err := net.ListenPacket("udp", tcp.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := net.ResolveUDPAddr("udp", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &blackholeProxy{tcp: tcp, udp: udp, target: addr}
+	t.Cleanup(func() {
+		p.mu.Lock()
+		p.closed = true
+		connections := append([]net.Conn(nil), p.connections...)
+		p.mu.Unlock()
+		_ = tcp.Close()
+		_ = udp.Close()
+		for _, c := range connections {
+			_ = c.Close()
+		}
+		p.wait.Wait()
+	})
+	p.wait.Add(2)
+	go func() {
+		defer p.wait.Done()
+		for {
+			a, err := tcp.Accept()
+			if err != nil {
+				return
+			}
+			b, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = a.Close()
+				return
+			}
+			p.mu.Lock()
+			if p.closed {
+				p.mu.Unlock()
+				_ = a.Close()
+				_ = b.Close()
+				return
+			}
+			p.connections = append(p.connections, a, b)
+			p.wait.Add(2)
+			p.mu.Unlock()
+			go func() { defer p.wait.Done(); defer a.Close(); defer b.Close(); _, _ = io.Copy(a, b) }()
+			go func() { defer p.wait.Done(); defer a.Close(); defer b.Close(); _, _ = io.Copy(b, a) }()
+		}
+	}()
+	go func() {
+		defer p.wait.Done()
+		buf := make([]byte, 2048)
+		for {
+			n, from, err := udp.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			p.packets.Add(1)
+			up := from.String() != target
+			if p.drop.Load() || (up && p.dropUp.Load()) || (!up && p.dropDown.Load()) {
+				continue
+			}
+			p.mu.Lock()
+			to := p.client
+			if from.String() != target {
+				p.client = from
+				to = p.target
+			}
+			p.mu.Unlock()
+			if to != nil {
+				_, _ = udp.WriteTo(buf[:n], to)
+			}
+		}
+	}()
+	return p
+}
+func TestHybridContinuesOnTCPWithPendingData(t *testing.T) {
+	l, key := testListener(t)
+	proxy := newBlackholeProxy(t, l.Addr().String())
+	accepted := acceptConn(t, l)
+	client, err := Dial(context.Background(), DialOptions{Address: proxy.tcp.Addr().String(), ServerPublicKey: key, Mode: Hybrid, SessionTimeout: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server := <-accepted
+	defer server.Close()
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err = client.Write([]byte("before")); err != nil {
+		t.Fatal(err)
+	}
+	before := make([]byte, 6)
+	if _, err = io.ReadFull(server, before); err != nil {
+		t.Fatal(err)
+	}
+	if proxy.packets.Load() == 0 || client.Stats().Active != UDP {
+		t.Fatal("did not use UDP")
+	}
+	proxy.drop.Store(true)
+	// 先分别写小消息，确保黑洞吞掉 UDP 连续前沿；后续大写入虽可经 TCP
+	// 提前到达，也不能越过这个缺口交给 Read。读完整流必须经历真实 epoch2 接管。
+	upHead, downHead := []byte("udp-gap-up"), []byte("udp-gap-down")
+	if _, err = client.Write(upHead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = server.Write(downHead); err != nil {
+		t.Fatal(err)
+	}
+	upBody := bytes.Repeat([]byte("up"), 65536)
+	downBody := bytes.Repeat([]byte("down"), 32768)
+	up, down := append(bytes.Clone(upHead), upBody...), append(bytes.Clone(downHead), downBody...)
+	if _, err = client.Write(upBody); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = server.Write(downBody); err != nil {
+		t.Fatal(err)
+	}
+	gotUp, gotDown := make([]byte, len(up)), make([]byte, len(down))
+	errors := make(chan error, 1)
+	go func() { _, err := io.ReadFull(server, gotUp); errors <- err }()
+	if _, err = io.ReadFull(client, gotDown); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-errors; err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(up, gotUp) || !bytes.Equal(down, gotDown) {
+		t.Fatal("lost, duplicated, or reordered bytes")
+	}
+	for _, c := range []*Conn{client, server} {
+		s := c.Stats()
+		if s.Active != TCP || s.Switches != 1 {
+			t.Fatalf("bad takeover state %+v", s)
+		}
+		select {
+		case <-c.done:
+			t.Fatal("logical session was closed")
+		default:
+		}
+	}
+	if _, err = client.Write([]byte("after")); err != nil {
+		t.Fatal(err)
+	}
+	after := make([]byte, 5)
+	if _, err = io.ReadFull(server, after); err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != "after" {
+		t.Fatal("session did not continue")
+	}
+}
+func TestWrongServerKeyRejected(t *testing.T) {
+	l, _ := testListener(t)
+	_, wrong, _ := GenerateKey()
+	_, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: wrong, Mode: TCP, HandshakeTimeout: time.Second})
+	if err == nil {
+		t.Fatal("wrong server identity accepted")
+	}
+}
+func TestAEADAndReplayWindow(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	a, b := newProtector(key, false), newProtector(key, true)
+	one := a.seal(linkUDP, []byte("one"))
+	two := a.seal(linkUDP, []byte("two"))
+	two[len(two)-1] ^= 1
+	if _, ok := b.open(linkUDP, two); ok {
+		t.Fatal("forgery accepted")
+	}
+	two[len(two)-1] ^= 1
+	if p, ok := b.open(linkUDP, two); !ok || string(p) != "two" {
+		t.Fatal("valid packet rejected")
+	}
+	if _, ok := b.open(linkUDP, one); !ok {
+		t.Fatal("reordering rejected")
+	}
+	if _, ok := b.open(linkUDP, one); ok {
+		t.Fatal("replay accepted")
+	}
+}

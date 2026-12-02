@@ -1,0 +1,47 @@
+{
+  "policy": "Retain all raw rows. Rows whose host orchestration interval overlaps clamshell sleep/dark wake are ineligible for latency comparison; rerun matching cells with the same binaries and parameters. Conservative interval includes setup and teardown.",
+  "interval_utc8": [
+    "2026-12-02T09:15:15+08:00",
+    "2026-12-02T09:56:12+08:00"
+  ],
+  "rows": [
+    {
+      "scenario": "lockstep",
+      "name": "loss5",
+      "mode": "hybrid",
+      "repeat": 2,
+      "folder": "artifacts/gate-weaknet/kernel-matrix-20261202/go/lockstep-loss5-hybrid-r2",
+      "started": 1796174090.108168,
+      "elapsed_seconds": 322.5212621688843
+    },
+    {
+      "scenario": "lockstep",
+      "name": "loss5",
+      "mode": "tcp",
+      "repeat": 2,
+      "folder": "artifacts/gate-weaknet/kernel-matrix-20261202/go/lockstep-loss5-tcp-r2",
+      "started": 1796174412.633821,
+      "elapsed_seconds": 2028.2676389217377
+    },
+    {
+      "scenario": "lockstep",
+      "name": "udp_outage4",
+      "mode": "hybrid",
+      "repeat": 2,
+      "folder": "artifacts/gate-weaknet/kernel-matrix-20261202/go/lockstep-udp_outage4-hybrid-r2",
+      "started": 1796176440.902675,
+      "elapsed_seconds": 82.85978126525879
+    },
+    {
+      "scenario": "lockstep",
+      "name": "udp_outage4",
+      "mode": "tcp",
+      "repeat": 2,
+      "folder": "artifacts/gate-weaknet/kernel-matrix-20261202/go/lockstep-udp_outage4-tcp-r2",
+      "started": 1796176523.844856,
+      "elapsed_seconds": 56.6624231338501
+    }
+  ],
+  "replacement_run": "artifacts/gate-weaknet/kernel-awake-recheck-20261202",
+  "replacement_index_sha256": "3b296b46635e6b0b7590916683d157bbc80ff324e233457864bd63efa9cb6bc9"
+}

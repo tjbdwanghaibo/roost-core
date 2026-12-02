@@ -75,7 +75,8 @@ public:
   client(const client &) = delete;
   client &operator=(const client &) = delete;
   void connect(const std::string &address, uint16_t port,
-               const std::string &ticket) {
+               const std::string &ticket, uint32_t mode = 0,
+               const std::string &server_key = "") {
     check();
     if (pumping_ || connecting_)
       throw std::logic_error(
@@ -87,10 +88,18 @@ public:
     } finish{connecting_};
     roost_disconnect(native_);
     cancel_pending({ROOST_CLOSED, 0, 0, 0, 0, {}});
-    if (!roost_connect(native_, address.c_str(), port,
-                       reinterpret_cast<const uint8_t *>(ticket.data()),
-                       ticket.size()))
+    auto bytes = reinterpret_cast<const uint8_t *>(ticket.data());
+    int accepted =
+        mode ? roost_connect_dual(native_, address.c_str(), port, bytes,
+                                  ticket.size(), mode, server_key.c_str())
+             : roost_connect(native_, address.c_str(), port, bytes,
+                             ticket.size());
+    if (!accepted)
       throw std::runtime_error("connect admission failed");
+  }
+  uint32_t active_link() const {
+    check();
+    return roost_active_link(native_);
   }
   void disconnect() {
     check();

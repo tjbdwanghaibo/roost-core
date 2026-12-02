@@ -4,9 +4,14 @@ namespace Roost.Client
 {
     public sealed class ConnectionOptions
     {
-        // TCP 地址；设了 WebSocketUrl 时不用。
+        // TCP 或 Dual 的显式端点；设了 WebSocketUrl 时不用。Dual 必须填新监听端口。
         public string Host { get; set; } = "localhost";
         public int Port { get; set; } = 9000;
+        /// <summary>新双链路端点的模式。Disabled 使用原 TCP/WS；Hybrid 默认 UDP、失败由 TCP 续传。</summary>
+        public DualMode DualMode { get; set; }
+        /// <summary>部署时固定的服务端 X25519 公钥，64 位 hex；不是账号票据。</summary>
+        public string DualServerPublicKey { get; set; } = "";
+        public int DualMaxBufferedBytes { get; set; } = 4 * 1024 * 1024;
 
         // ---------- 传输（维护者 2026-11-18：C# 经 WebSocket 连玩家接入，照开房间 SDK 的形状） ----------
 
@@ -18,7 +23,8 @@ namespace Roost.Client
         /// </summary>
         public string? WebSocketUrl { get; set; }
         /// <summary>
-        /// 每次连接（含自动重连）新建一个传输。null 时按 WebSocketUrl 用 SDK 自带的 WebSocketGateTransport，否则 TcpGateTransport。
+        /// 每次连接（含自动重连）新建一个传输。DualMode 启用时使用 DualGateTransport，不能同时设置本工厂。
+        /// 未启用 Dual 且本工厂为 null 时按 WebSocketUrl 用 SDK 自带的 WebSocketGateTransport，否则 TcpGateTransport。
         /// Unity WebGL 上没有套接字，用浏览器 WebSocket 实现的 IGateTransport（Unity 包的 BrowserWebSocket；RoostPlatform.Configure
         /// 在 WebGL 上替你填，同时要求设了 WebSocketUrl）。传输的 ConnectAsync 收到的地址是 WebSocketUrl，没设时是 host:port。
         /// </summary>
@@ -58,6 +64,14 @@ namespace Roost.Client
                 if (string.IsNullOrWhiteSpace(Host)) throw new ArgumentException("Host is required.");
                 if (Port < 1 || Port > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
             }
+            if (DualMode != DualMode.Disabled)
+            {
+                if (DualMode < DualMode.Tcp || DualMode > DualMode.Hybrid || WebSocketUrl != null || TransportFactory != null || PumpDriven)
+                    throw new ArgumentException("Dual transport needs native sockets and its own host/port; it cannot be combined with WebSocket, PumpDriven or TransportFactory.");
+                DualGateTransport.ValidatePublicKey(DualServerPublicKey);
+                if (DualMaxBufferedBytes < 16416 || DualMaxBufferedBytes > 64 * 1024 * 1024)
+                    throw new ArgumentOutOfRangeException(nameof(DualMaxBufferedBytes));
+            }
             CheckTimeout(ConnectTimeout); CheckTimeout(RequestTimeout); CheckTimeout(HeartbeatTimeout);
             CheckTimeout(ReconnectInitialDelay); CheckTimeout(ReconnectMaxDelay);
             if (MaxReconnectAttempts < 1 || ReconnectMaxDelay < ReconnectInitialDelay)
@@ -72,9 +86,11 @@ namespace Roost.Client
         /// <summary>交给传输 ConnectAsync 的地址。</summary>
         internal string Address => WebSocketUrl ?? TcpGateTransport.Address(Host, Port);
 
-        /// <summary>按选项新建一条连接：TransportFactory，否则按 WebSocketUrl 用自带的 WebSocket / TCP。</summary>
+        /// <summary>按选项新建一条连接：显式 DualMode 使用 Dual，否则选 TransportFactory 或 WebSocket / TCP。</summary>
         internal IGateTransport NewTransport()
         {
+            if (DualMode != DualMode.Disabled)
+                return new DualGateTransport(DualMode, DualServerPublicKey, DualMaxBufferedBytes, checked((int)Math.Ceiling(ConnectTimeout.TotalMilliseconds)));
             if (TransportFactory != null)
                 return TransportFactory() ?? throw new InvalidOperationException("ConnectionOptions.TransportFactory returned null.");
             return WebSocketUrl != null ? (IGateTransport)new WebSocketGateTransport() : new TcpGateTransport();

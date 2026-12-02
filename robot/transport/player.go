@@ -168,4 +168,8 @@ func (c *PlayerConn) Close() error { return c.conn.Close() }
 
 func (c *PlayerConn) RemoteAddr() string { return c.conn.RemoteAddr().String() }
 
+// LocalAddr exposes the transport endpoint for opt-in socket diagnostics.
+// Dual uses its TCP endpoint when present; it is not a separate UDP socket tuple.
+func (c *PlayerConn) LocalAddr() string { return c.conn.LocalAddr().String() }
+
 var _ Conn = (*PlayerConn)(nil)

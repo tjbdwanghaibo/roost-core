@@ -1,0 +1,38 @@
+#ifndef ROOST_TRANSPORT_H
+#define ROOST_TRANSPORT_H
+#include "client.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Raw reliable stream adapter for managed SDKs. No business auth or PB parsing.
+ * Poll drives both links. All operations are serialized internally; destroy
+ * must not overlap another call. Public key must be pinned out of band.
+ * mode: 1=TCP, 2=UDP/KCP, 3=Hybrid (small writes use UDP, bulk uses TCP).
+ * Hybrid keeps one ordered stream; UDP failure moves all traffic to TCP.
+ * max_buffered_bytes: 16416..67108864 per direction, negotiated with Gate.
+ * A failed create returns NULL. Established errors are available via error().
+ */
+typedef struct roost_transport roost_transport;
+ROOST_API roost_transport *roost_transport_create(const char *numeric_address,
+                                                  uint16_t port, uint32_t mode,
+                                                  const char *public_key,
+                                                  uint32_t max_buffered_bytes,
+                                                  uint32_t connect_timeout_ms);
+/* 0=connecting, 1=ready, -1=terminal. wait_ms is capped at 10. */
+ROOST_API int roost_transport_poll(roost_transport *, uint32_t wait_ms);
+/* >=0 byte count (0 means backpressure/no data); -1 terminal.
+ * write accepts all bytes or none; success is local admission, not peer ACK.
+ * Reliable bytes remain cached until acknowledged; poll must keep running.
+ * close is immediate cancellation; it does not drain unacknowledged writes.
+ */
+ROOST_API int roost_transport_write(roost_transport *, const uint8_t *, size_t);
+ROOST_API int roost_transport_read(roost_transport *, uint8_t *, size_t);
+/* Primary link: Hybrid may carry bulk on TCP while this reports UDP. */
+ROOST_API uint32_t roost_transport_active_link(roost_transport *);
+ROOST_API size_t roost_transport_error(roost_transport *, char *, size_t);
+ROOST_API void roost_transport_close(roost_transport *);
+ROOST_API void roost_transport_destroy(roost_transport *);
+#ifdef __cplusplus
+}
+#endif
+#endif

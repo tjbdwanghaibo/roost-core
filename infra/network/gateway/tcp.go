@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/dualconn"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 	"golang.org/x/time/rate"
@@ -130,6 +131,7 @@ type TCPServer struct {
 
 	mu              sync.RWMutex
 	listener        net.Listener
+	dual            net.Listener
 	webSocket       net.Listener // TCPConfig.WebSocket 开着时的 WebSocket 监听（wsconn.Listener）
 	ctx             context.Context
 	cancel          context.CancelFunc
@@ -200,6 +202,18 @@ func (server *TCPServer) Start() error {
 			return fmt.Errorf("player tcp: websocket listen %s: %w", server.config.WebSocket.Addr, err)
 		}
 	}
+	var dual net.Listener
+	if server.config.Dual.Addr != "" {
+		dual, err = dualconn.Listen(server.config.Dual)
+		if err != nil {
+			_ = listener.Close()
+			if webSocket != nil {
+				_ = webSocket.Close()
+			}
+			return fmt.Errorf("player dual: listen: %w", err)
+		}
+	}
+	server.dual = dual
 	server.ctx, server.cancel = context.WithCancel(context.Background())
 	server.listener = listener
 	server.webSocket = webSocket
@@ -212,6 +226,11 @@ func (server *TCPServer) Start() error {
 	metrics.SetGauge("player_tcp_connections", nil, 0)
 	server.wait.Add(1)
 	go server.acceptLoop(listener)
+	if dual != nil {
+		server.wait.Add(1)
+		go server.acceptLoop(dual)
+		slog.Info("player dual listener started", "addr", dual.Addr().String())
+	}
 	slog.Info("player tcp listener started", "addr", listener.Addr().String(), "max_connections", server.config.MaxConnections)
 	if webSocket != nil {
 		server.wait.Add(1)
@@ -265,8 +284,8 @@ func (server *TCPServer) Stop(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	server.mu.Lock()
-	listener, webSocket, cancel := server.listener, server.webSocket, server.cancel
-	server.listener, server.webSocket, server.cancel = nil, nil, nil
+	listener, webSocket, dual, cancel := server.listener, server.webSocket, server.dual, server.cancel
+	server.listener, server.webSocket, server.dual, server.cancel = nil, nil, nil, nil
 	server.stopping = true
 	if server.transport != nil {
 		server.transport.server.CompareAndSwap(server, nil)
@@ -288,6 +307,9 @@ func (server *TCPServer) Stop(ctx context.Context) error {
 	}
 	if webSocket != nil {
 		_ = webSocket.Close()
+	}
+	if dual != nil {
+		_ = dual.Close()
 	}
 	for _, connection := range connections {
 		_ = connection.Close()
@@ -614,13 +636,15 @@ func (server *TCPServer) answerHeartbeat(connectionCtx context.Context, session 
 // It bounds waiting, not work: a request the handler already had
 // admitted is not undone by it.
 func (server *TCPServer) dispatchRequest(connectionCtx context.Context, session *tcpSession, playerID int64, request frame, releasePayload func()) bool {
+	// 同步 handler 的响应可以引用请求载荷（包括子切片）。等回复写完或失败后
+	// 才归还读池，避免其他连接在 writeQueued 直写或复制入队前覆写这块内存。
+	defer releasePayload()
 	dispatchStarted := time.Now()
 	dispatchCtx, cancelDispatch := context.WithTimeout(connectionCtx, server.config.DispatchTimeout)
 	response, dispatchErr := server.dispatch(dispatchCtx, session, request.messageID, request.sequence, wire.PayloadKind((request.flags>>1)&3), request.payload)
 	overBudget := errors.Is(dispatchCtx.Err(), context.DeadlineExceeded)
 	cancelDispatch()
 	metrics.ObserveDuration("player_tcp_dispatch_duration", nil, time.Since(dispatchStarted))
-	releasePayload()
 	if overBudget {
 		metrics.IncCounter("player_tcp_dispatch_timeout_total", nil, 1)
 	}
@@ -881,4 +905,14 @@ func remoteHost(address net.Addr) string {
 		return host
 	}
 	return address.String()
+}
+
+// DualAddr 是 TCP/UDP 共端口的续传监听地址；没启用时返回 nil。
+func (server *TCPServer) DualAddr() net.Addr {
+	server.mu.RLock()
+	defer server.mu.RUnlock()
+	if server.dual == nil {
+		return nil
+	}
+	return server.dual.Addr()
 }

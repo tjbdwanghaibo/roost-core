@@ -179,6 +179,8 @@ type MatchConfig struct {
 type catchupState struct {
 	next     FrameID
 	failures int
+	// download 复用有界取图/分块生命周期，但走独立消息路由，不暂停实时帧、不续历史。
+	download bool
 	// unservable 非 nil 表示这次恢复已失败（起点被裁掉、快照取不到或过大、钉住过期）：inflight 是或将是
 	// 发往客户端的失败通知，结算后删除该会话的恢复状态。期间会话仍不收实时广播（客户端已终止本场）。
 	unservable *CatchupUnservableError
@@ -566,7 +568,7 @@ func (m *Match) Tick(ctx context.Context) (Frame, error) {
 		errs = append(errs, err)
 	}
 	for _, receiver := range m.broadcastOrder() {
-		if _, catching := m.catchups[receiver.session]; catching {
+		if state := m.catchups[receiver.session]; state != nil && !state.download {
 			continue // live frames resume once the catch-up pages reach the head
 		}
 		if err := m.datagrams.SendDatagram(ctx, receiver.session, packet); err != nil {
@@ -682,6 +684,7 @@ func (m *Match) startCatchup(session nettransport.SessionID, from FrameID) error
 	// 帧号从 1 开始；0 表示从头追，必须和其他起点一样核对是否已被裁掉，
 	// 否则 ReadRange 会从保留的第一帧开始，客户端拿到一段有洞的帧流。
 	from = max(from, 1)
+	m.cancelSnapshotDownload(session)
 	existing, catching := m.catchups[session]
 	if catching && existing.unservable != nil {
 		return existing.unservable // 失败通知还在途：这次追帧已经结束
@@ -712,8 +715,8 @@ func (m *Match) CatchingUp(player PlayerID) bool {
 	if !attached {
 		return false
 	}
-	_, catching := m.catchups[session]
-	return catching
+	state := m.catchups[session]
+	return state != nil && !state.download
 }
 
 // catchupSessions lists catching-up sessions in ascending order, so error
@@ -934,7 +937,7 @@ func (m *Match) launchSend(ctx context.Context, session nettransport.SessionID, 
 		done:   make(chan sendResult, 1),
 		cancel: cancel,
 	}
-	reliable := m.reliable
+	reliable := m.recoverySender(session)
 	go func() {
 		send.done <- sendResult{err: reliable.SendReliable(sendCtx, session, payload)}
 	}()

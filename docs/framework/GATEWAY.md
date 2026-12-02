@@ -11,11 +11,14 @@ roost project doctor
 
 本机性能数据见[性能报告](../performance/GATE-AOI.md)。
 
+客户端承载可选原 TCP、WebSocket，或新增的 [Dual 监听](GATE-DUAL-TRANSPORT.md)。Dual 包括 TCP-only、KCP/UDP-only 与 Hybrid；Hybrid 在同一传输 Session 中让小消息优先 UDP、≥16KiB 的写入优先 TCP，UDP 故障后由原 TCP 续传全部未确认数据，业务登录与 Binding 不变。生成的独立 Gate 配置为 `player_access.gate.dual`；地址、公钥由部署配置交给客户端，内部 NATS 不变。
+
 ## 1. 职责与目录
 
 | 位置 | 责任 |
 | --- | --- |
 | `infra/network/gateway` | TCP、鉴权边界、绑定、续期、有界转发/出站、广播、排空；不依赖 Nest/Entity/Service/Wiring |
+| `infra/network/dualconn` | TCP/KCP 共享可靠会话，封装 `net.Listener` / `net.Conn`，负责认证加密、确认和承载接管 |
 | `infra/network/wsconn` | WebSocket 接入适配器：把升级后的连接包成 `net.Conn` 交给 TCP 会话（见第 6 节），Gate、嵌入 TCP 与 relay 共用 |
 | `wiring/gate` | App singleton、Account、发现、正式 dispatcher、Sync/Lockstep 的便捷接线 |
 | `codegen/internal/roost` | 生成协议和配置、嵌入 TCP Mod、Game `NewIngressMod`；不生成另一份 TCP 运行循环 |
@@ -358,6 +361,8 @@ ROOST_TCP_BUDGET_DRILL=1 go test -run TestOutboundBudgetDrill -v ./infra/network
 - 不同生产者之间以入队先后为序。
 - 业务可见的 `Session.Reply` 与推送一样只入队。
 - 独立 Gate 不走这条队列。它的 AsyncTransport 已按绑定排队，`WritePacket` 同步直写，并把结果交回那条队列。
+
+以上是本地提交与普通 TCP 的流顺序。嵌入接入选 Dual 时，Written 快照/追帧进入恢复 lane，普通回复和实时帧进入默认 lane；跨 lane 到达顺序不再等于写出顺序，不能用下行 RS Seq 表达跨 lane 的状态依赖。具体契约见 [Dual 顺序与恢复](GATE-DUAL-TRANSPORT.md#hybrid-的大块与小消息)。客户端上行的递增请求序号规则不变。
 
 #### 协程与资源
 

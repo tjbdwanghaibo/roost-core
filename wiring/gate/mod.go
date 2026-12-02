@@ -360,3 +360,11 @@ func (mod *GameIngressMod) StopWithContext(ctx context.Context) error {
 
 var _ app.Mod = (*GateMod)(nil)
 var _ app.Mod = (*GameIngressMod)(nil)
+
+// DualAddr 是双链路传输的独立端点；TCP 与 UDP 必须路由到同一 Gate 实例。
+func (mod *GateMod) DualAddr() string {
+	if mod.server == nil || mod.server.DualAddr() == nil {
+		return ""
+	}
+	return mod.server.DualAddr().String()
+}

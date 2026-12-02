@@ -1,0 +1,542 @@
+{
+  "scope": "Unmodified upstream KCP kernel, virtual monotonic clock, fixed packet plans. Mechanism diagnosis, not a physical network capacity benchmark. Counterfactual setting changes packet count, not an identical packet-loss trace.",
+  "cases": [
+    {
+      "Name": "jitter-resend2-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 2,
+      "LossPercent": 0,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 37383,
+      "PeakPending": 67,
+      "Segments": 4444,
+      "Retransmits": 604,
+      "Fast": 159,
+      "Early": 392,
+      "RTO": 53,
+      "RetransmitsWhilePriorPacketInFlight": 1,
+      "RetransmitsAfterPriorPacketDelivered": 603,
+      "Packets": [
+        4444,
+        2824
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "jitter-resend2-immediatefalse.json",
+      "raw_sha256": "c936d2cad816f60d8a01ac8b863668232d5eca2dc724f1049e7393c32fc26a2c"
+    },
+    {
+      "Name": "jitter-resend2-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 2,
+      "LossPercent": 0,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 32376,
+      "PeakPending": 65,
+      "Segments": 4594,
+      "Retransmits": 754,
+      "Fast": 143,
+      "Early": 581,
+      "RTO": 30,
+      "RetransmitsWhilePriorPacketInFlight": 11,
+      "RetransmitsAfterPriorPacketDelivered": 743,
+      "Packets": [
+        4594,
+        5070
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "jitter-resend2-immediatetrue.json",
+      "raw_sha256": "343b53ddf0ac9581666c570f1a7a1a0cc73d4ed56e6ecfe2575702cf1ddfbe71"
+    },
+    {
+      "Name": "jitter-resend3-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 3,
+      "LossPercent": 0,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 29446,
+      "PeakPending": 68,
+      "Segments": 4529,
+      "Retransmits": 689,
+      "Fast": 73,
+      "Early": 581,
+      "RTO": 35,
+      "RetransmitsWhilePriorPacketInFlight": 9,
+      "RetransmitsAfterPriorPacketDelivered": 679,
+      "Packets": [
+        4529,
+        2482
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "jitter-resend3-immediatefalse.json",
+      "raw_sha256": "1bb5df16090bbaa05ae614f68fc55a6de6964b40ab51f0a6c0f7b262d837e320"
+    },
+    {
+      "Name": "jitter-resend3-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 3,
+      "LossPercent": 0,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 25810,
+      "PeakPending": 65,
+      "Segments": 4661,
+      "Retransmits": 821,
+      "Fast": 34,
+      "Early": 763,
+      "RTO": 24,
+      "RetransmitsWhilePriorPacketInFlight": 5,
+      "RetransmitsAfterPriorPacketDelivered": 816,
+      "Packets": [
+        4661,
+        5028
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "jitter-resend3-immediatetrue.json",
+      "raw_sha256": "def590da9758a3a3eaa5e941e07911527212b489c5da252926245207fe847d52"
+    },
+    {
+      "Name": "loss1-resend2-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 2,
+      "LossPercent": 1,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 40118,
+      "PeakPending": 67,
+      "Segments": 4496,
+      "Retransmits": 656,
+      "Fast": 159,
+      "Early": 457,
+      "RTO": 40,
+      "RetransmitsWhilePriorPacketInFlight": 3,
+      "RetransmitsAfterPriorPacketDelivered": 615,
+      "Packets": [
+        4496,
+        2902
+      ],
+      "Dropped": [
+        43,
+        23
+      ],
+      "raw_file": "loss1-resend2-immediatefalse.json",
+      "raw_sha256": "e969d0ee2f8f6f77ea93736ae605c53665a595d58ed9ee87e1f8aba964942f51"
+    },
+    {
+      "Name": "loss1-resend2-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 2,
+      "LossPercent": 1,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 34617,
+      "PeakPending": 66,
+      "Segments": 4640,
+      "Retransmits": 800,
+      "Fast": 153,
+      "Early": 610,
+      "RTO": 37,
+      "RetransmitsWhilePriorPacketInFlight": 8,
+      "RetransmitsAfterPriorPacketDelivered": 754,
+      "Packets": [
+        4640,
+        5086
+      ],
+      "Dropped": [
+        43,
+        51
+      ],
+      "raw_file": "loss1-resend2-immediatetrue.json",
+      "raw_sha256": "8a7d326058c1d10c43f6e59c081b828768ef0c04cce9f910d0f644ebfa27cf5e"
+    },
+    {
+      "Name": "loss1-resend3-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 3,
+      "LossPercent": 1,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 32953,
+      "PeakPending": 68,
+      "Segments": 4550,
+      "Retransmits": 710,
+      "Fast": 66,
+      "Early": 577,
+      "RTO": 67,
+      "RetransmitsWhilePriorPacketInFlight": 3,
+      "RetransmitsAfterPriorPacketDelivered": 669,
+      "Packets": [
+        4550,
+        2603
+      ],
+      "Dropped": [
+        43,
+        20
+      ],
+      "raw_file": "loss1-resend3-immediatefalse.json",
+      "raw_sha256": "59bd8ca6eb010e1d54075f49272505cd7da8fd87127eeb1b1419661a17b6e2d7"
+    },
+    {
+      "Name": "loss1-resend3-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 3,
+      "LossPercent": 1,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 27487,
+      "PeakPending": 67,
+      "Segments": 4706,
+      "Retransmits": 866,
+      "Fast": 37,
+      "Early": 798,
+      "RTO": 31,
+      "RetransmitsWhilePriorPacketInFlight": 9,
+      "RetransmitsAfterPriorPacketDelivered": 822,
+      "Packets": [
+        4706,
+        5040
+      ],
+      "Dropped": [
+        43,
+        51
+      ],
+      "raw_file": "loss1-resend3-immediatetrue.json",
+      "raw_sha256": "c51cf363887d6bb102dfee3997da0dc7b84a6f8132a22b04660ddd59b67d89be"
+    },
+    {
+      "Name": "loss5-resend2-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 2,
+      "LossPercent": 5,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 51121,
+      "PeakPending": 66,
+      "Segments": 4694,
+      "Retransmits": 854,
+      "Fast": 179,
+      "Early": 518,
+      "RTO": 157,
+      "RetransmitsWhilePriorPacketInFlight": 6,
+      "RetransmitsAfterPriorPacketDelivered": 667,
+      "Packets": [
+        4694,
+        3217
+      ],
+      "Dropped": [
+        217,
+        172
+      ],
+      "raw_file": "loss5-resend2-immediatefalse.json",
+      "raw_sha256": "d8e75d5e135d413720bd842737b5a901d7071facd0bdf5fac59759fa8f46b894"
+    },
+    {
+      "Name": "loss5-resend2-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 2,
+      "LossPercent": 5,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 42849,
+      "PeakPending": 65,
+      "Segments": 4801,
+      "Retransmits": 961,
+      "Fast": 170,
+      "Early": 699,
+      "RTO": 92,
+      "RetransmitsWhilePriorPacketInFlight": 5,
+      "RetransmitsAfterPriorPacketDelivered": 778,
+      "Packets": [
+        4801,
+        5138
+      ],
+      "Dropped": [
+        218,
+        264
+      ],
+      "raw_file": "loss5-resend2-immediatetrue.json",
+      "raw_sha256": "54c326848cd91bc6731e6d70e9068ef2ebf0a533d53e3c97254b69d06cbfe5d5"
+    },
+    {
+      "Name": "loss5-resend3-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 3,
+      "LossPercent": 5,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 42836,
+      "PeakPending": 66,
+      "Segments": 4743,
+      "Retransmits": 903,
+      "Fast": 70,
+      "Early": 689,
+      "RTO": 144,
+      "RetransmitsWhilePriorPacketInFlight": 2,
+      "RetransmitsAfterPriorPacketDelivered": 722,
+      "Packets": [
+        4743,
+        2880
+      ],
+      "Dropped": [
+        218,
+        158
+      ],
+      "raw_file": "loss5-resend3-immediatefalse.json",
+      "raw_sha256": "902a5cb56283556a48f870d50d36a90058f1875eaf7abff2757e064cd7d36548"
+    },
+    {
+      "Name": "loss5-resend3-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 3,
+      "LossPercent": 5,
+      "Jitter": true,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 35224,
+      "PeakPending": 66,
+      "Segments": 4901,
+      "Retransmits": 1061,
+      "Fast": 33,
+      "Early": 944,
+      "RTO": 84,
+      "RetransmitsWhilePriorPacketInFlight": 5,
+      "RetransmitsAfterPriorPacketDelivered": 876,
+      "Packets": [
+        4901,
+        5155
+      ],
+      "Dropped": [
+        221,
+        264
+      ],
+      "raw_file": "loss5-resend3-immediatetrue.json",
+      "raw_sha256": "5a5f8dbfff731de395f72a0e5654ec489b3c2245add3ee10449d698655a20587"
+    },
+    {
+      "Name": "rtt40-resend2-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 2,
+      "LossPercent": 0,
+      "Jitter": false,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 9783,
+      "PeakPending": 74,
+      "Segments": 3840,
+      "Retransmits": 0,
+      "Fast": 0,
+      "Early": 0,
+      "RTO": 0,
+      "RetransmitsWhilePriorPacketInFlight": 0,
+      "RetransmitsAfterPriorPacketDelivered": 0,
+      "Packets": [
+        3840,
+        548
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "rtt40-resend2-immediatefalse.json",
+      "raw_sha256": "4751862a211389c3d9068091fe5c91ad96eb8b3f7411bf2ba0053f74aef9347e"
+    },
+    {
+      "Name": "rtt40-resend2-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 2,
+      "LossPercent": 0,
+      "Jitter": false,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 3838,
+      "PeakPending": 60,
+      "Segments": 3840,
+      "Retransmits": 0,
+      "Fast": 0,
+      "Early": 0,
+      "RTO": 0,
+      "RetransmitsWhilePriorPacketInFlight": 0,
+      "RetransmitsAfterPriorPacketDelivered": 0,
+      "Packets": [
+        3840,
+        4096
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "rtt40-resend2-immediatetrue.json",
+      "raw_sha256": "026b848c8dda3c7ba0e7f3bc1d9a66be420727f29960d360c059b97b232b0a01"
+    },
+    {
+      "Name": "rtt40-resend3-immediatefalse",
+      "Seed": 539365889,
+      "AckNoDelay": false,
+      "Resend": 3,
+      "LossPercent": 0,
+      "Jitter": false,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 9783,
+      "PeakPending": 74,
+      "Segments": 3840,
+      "Retransmits": 0,
+      "Fast": 0,
+      "Early": 0,
+      "RTO": 0,
+      "RetransmitsWhilePriorPacketInFlight": 0,
+      "RetransmitsAfterPriorPacketDelivered": 0,
+      "Packets": [
+        3840,
+        548
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "rtt40-resend3-immediatefalse.json",
+      "raw_sha256": "bb66bdad39b4a81525d24538a9880e8babc028605e9dffc5acd1fdebc9004bf1"
+    },
+    {
+      "Name": "rtt40-resend3-immediatetrue",
+      "Seed": 539365889,
+      "AckNoDelay": true,
+      "Resend": 3,
+      "LossPercent": 0,
+      "Jitter": false,
+      "Bytes": 4194304,
+      "Complete": true,
+      "DurationMS": 3838,
+      "PeakPending": 60,
+      "Segments": 3840,
+      "Retransmits": 0,
+      "Fast": 0,
+      "Early": 0,
+      "RTO": 0,
+      "RetransmitsWhilePriorPacketInFlight": 0,
+      "RetransmitsAfterPriorPacketDelivered": 0,
+      "Packets": [
+        3840,
+        4096
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "raw_file": "rtt40-resend3-immediatetrue.json",
+      "raw_sha256": "e783d47ca12d1ac1f1ab5dc54781b546810bbc56b8bb469d9a410d5b43c675bd"
+    }
+  ],
+  "manifest": {
+    "go": "go version go1.27.3 darwin/arm64",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "dependency": "github.com/xtaci/kcp-go/v5@v5.6.72",
+    "upstream_unmodified": true,
+    "upstream_sha256": {
+      "kcp.go": "a9c835e64b32cc1e08ad7931a12566ad535e768beeb7ca5c3c52e57da52041f1",
+      "snmp.go": "8082f1d6e85e0438250c1aaeeb2654882102e9304b1a66739513e0acca56a06b",
+      "ringbuffer.go": "54e6e0e57be2f04e6df32c7950a537def7ba6f5edfc78a15d50fd522f5954f40"
+    },
+    "experiment_sha256": "e00184fc62594decfa544fa68be8de540a9b7beb948ceac25b65f8774305e781",
+    "canonical_run": "run3",
+    "determinism_repeat": "repeat",
+    "byte_identical_json": {
+      "summary.json": true,
+      "loss5-resend3-immediatetrue.json": true,
+      "jitter-resend3-immediatetrue.json": true,
+      "rtt40-resend3-immediatetrue.json": true,
+      "loss1-resend2-immediatetrue.json": true,
+      "rtt40-resend3-immediatefalse.json": true,
+      "loss1-resend3-immediatetrue.json": true,
+      "rtt40-resend2-immediatefalse.json": true,
+      "loss1-resend2-immediatefalse.json": true,
+      "loss1-resend3-immediatefalse.json": true,
+      "rtt40-resend2-immediatetrue.json": true,
+      "jitter-resend2-immediatetrue.json": true,
+      "loss5-resend2-immediatefalse.json": true,
+      "loss5-resend3-immediatefalse.json": true,
+      "loss5-resend2-immediatetrue.json": true,
+      "jitter-resend3-immediatefalse.json": true,
+      "jitter-resend2-immediatefalse.json": true
+    },
+    "no_socket_or_vm": true,
+    "public_api": {
+      "SetMtu": 1152,
+      "WndSize": [
+        128,
+        128
+      ],
+      "NoDelay": [
+        1,
+        10,
+        "2 or 3",
+        0
+      ],
+      "Input_ackNoDelay": "true or false"
+    },
+    "model": {
+      "payload_bytes": 4194304,
+      "message_payload_bytes": 16384,
+      "session_header_bytes": 32,
+      "outstanding_session_messages": 4,
+      "per_direction_rate_mbit": 20,
+      "one_way_mean_ms": 20,
+      "jitter_distribution": "sum of 12 uniform variates, centered; approximately normal, stddev 5ms, clipped delay>=1ms",
+      "loss_percent": [
+        0,
+        1,
+        5
+      ],
+      "seed": "0x20261201",
+      "session_ack": "cumulative control; emitted on each complete message and repeated after100ms inactivity",
+      "clock": "Go testing/synctest; unchanged KCP currentMs uses virtual time",
+      "network_decisions": "fixed ordinal-indexed packet delay/drop sequence per direction, reused across variants; aggregation changes segment-to-packet mapping, so not identical IP packet replay"
+    },
+    "limits": [
+      "one bulk direction, no Gate/AEAD execution/CPU contention/20-player sharing",
+      "4-message pacing approximates but does not reproduce Gate 65664B exact frontier",
+      "no direct cwnd getter: queue and retransmit counters only",
+      "single fixed seed; not a replacement for real netem or native validation",
+      "run1 is module-selection setup failure; run2 control packet line-rate overhead was4B high; run3 corrects it (outcomes unchanged)"
+    ]
+  }
+}

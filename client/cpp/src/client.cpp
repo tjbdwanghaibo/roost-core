@@ -1,5 +1,6 @@
 #include "roost/client.h"
 #include "auth_payload.hpp"
+#include "stream_transport.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -12,31 +13,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-using Socket = SOCKET;
-static constexpr Socket invalid_socket = INVALID_SOCKET;
-static void close_socket(Socket s) { closesocket(s); }
-static bool blocked() {
-  int e = WSAGetLastError();
-  return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS;
-}
-#else
-#include <cerrno>
-#include <fcntl.h>
-#include <netdb.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
-using Socket = int;
-static constexpr Socket invalid_socket = -1;
-static void close_socket(Socket s) { close(s); }
-static bool blocked() {
-  return errno == EWOULDBLOCK || errno == EAGAIN || errno == EINPROGRESS ||
-         errno == EINTR;
-}
-#endif
 using Bytes = std::vector<uint8_t>;
 using Clock = std::chrono::steady_clock;
 static uint32_t u32(const uint8_t *p) {
@@ -75,6 +51,7 @@ struct Request {
 };
 struct roost_client {
   roost_options options;
+  roost::detail::transport_wakeup wakeup;
   std::mutex mutex;
   std::deque<Request> commands;
   std::deque<Event> events;
@@ -82,12 +59,13 @@ struct roost_client {
   std::thread worker;
   std::atomic<bool> stop{false}, ready{false};
   std::atomic<uint32_t> sequence{1};
+  std::atomic<unsigned> active_link{1};
   std::set<uint32_t> active, canceled;
   uint64_t generation = 0;
   explicit roost_client(roost_options o) : options(o) {}
   // 网络线程独占 socket，包括关闭；主线程只投递命令和取事件，不能同时 close。
-  // One worker owns every socket operation, including close. Shutdown is
-  // bounded by select's 10ms poll.
+  // wakeup 只传递通知；业务 socket 的创建、I/O、关闭仍由网络线程独占。
+  // wake 锁不取得 client mutex，允许 admit 持有 client mutex 时通知。
   bool emit(Event e) {
     std::lock_guard<std::mutex> lock(mutex);
     if (events.size() >= options.max_events)
@@ -112,61 +90,19 @@ struct roost_client {
     std::lock_guard<std::mutex> lock(mutex);
     return canceled.erase(seq) != 0;
   }
-  void run(std::string address, uint16_t port, Bytes ticket) {
-    Socket socket = invalid_socket;
+  void run(std::string address, uint16_t port, Bytes ticket, unsigned mode,
+           const std::string &server_key) {
     try {
-#ifdef _WIN32
-      WSADATA startup{};
-      if (WSAStartup(MAKEWORD(2, 2), &startup) != 0)
-        throw std::runtime_error("WSAStartup failed");
-      struct Cleanup {
-        Socket &socket;
-        ~Cleanup() {
-          if (socket != invalid_socket) {
-            close_socket(socket);
-            socket = invalid_socket;
-          }
-          WSACleanup();
-        }
-      } cleanup{socket};
-#endif
-      addrinfo hints{};
-      hints.ai_socktype = SOCK_STREAM;
-      hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
-      addrinfo *list = nullptr;
-      auto service = std::to_string(port);
-      if (getaddrinfo(address.c_str(), service.c_str(), &hints, &list) != 0)
-        throw std::runtime_error("numeric endpoint required");
-      struct Addresses {
-        addrinfo *value;
-        ~Addresses() { freeaddrinfo(value); }
-      } addresses{list};
-      socket = ::socket(list->ai_family, SOCK_STREAM, 0);
-      if (socket == invalid_socket)
-        throw std::runtime_error("socket failed");
-#ifdef _WIN32
-      u_long one = 1;
-      if (ioctlsocket(socket, FIONBIO, &one) != 0)
-        throw std::runtime_error("nonblocking failed");
-#else
-      if (socket >= FD_SETSIZE)
-        throw std::runtime_error("socket exceeds select limit");
-      if (fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK) < 0)
-        throw std::runtime_error("nonblocking failed");
-#ifdef SO_NOSIGPIPE
-      int one = 1;
-      setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
-#endif
-#endif
-      bool connected =
-          ::connect(socket, list->ai_addr, int(list->ai_addrlen)) == 0;
-      if (!connected && !blocked())
-        throw std::runtime_error("connect failed");
+      roost::detail::stream_transport transport(
+          address, port, mode, server_key,
+          std::max<size_t>(4u << 20, size_t(options.max_payload) + 65536),
+          options.connect_timeout_ms, &wakeup);
       const auto connect_deadline =
           Clock::now() + std::chrono::milliseconds(options.connect_timeout_ms);
       Bytes incoming, outgoing = packet(0, 1, ticket);
       auto outgoing_deadline = connect_deadline;
       size_t sent = 0;
+      bool send_blocked = false;
       uint32_t notify_seq = 0, notify_id = 0, notify_kind = 0;
       std::map<uint32_t, Request> pending;
       auto heartbeat_at = Clock::now();
@@ -226,11 +162,15 @@ struct roost_client {
                               canceled ? ROOST_CANCELED_UNSENT
                                        : ROOST_TIMEOUT_UNSENT}))
                 throw std::runtime_error("event queue overflow");
+              // 合并通知已被消费，队尾仍可能有有效命令。继续处理队列，
+              // 不能为每个失效头再等一次 select；循环顶部仍检查期限/停止。
+              continue;
             } else {
               outgoing =
                   packet(request.id, request.seq, request.body, request.kind);
               outgoing_deadline = request.deadline;
               sent = 0;
+              send_blocked = false;
               if (request.reply || request.id == 0)
                 pending.emplace(request.seq, std::move(request));
               else {
@@ -249,68 +189,33 @@ struct roost_client {
             outgoing_deadline = heartbeat_deadline;
           }
         }
-        fd_set reads, writes;
-        FD_ZERO(&reads);
-        FD_ZERO(&writes);
-        FD_SET(socket, &reads);
-        if (!connected || !outgoing.empty())
-          FD_SET(socket, &writes);
-        timeval wait{0, 10000};
-        int result = select(int(socket) + 1, &reads, &writes, nullptr, &wait);
-        if (result < 0) {
-          if (blocked())
-            continue;
-          throw std::runtime_error("select failed");
-        }
-        if (!connected && FD_ISSET(socket, &writes)) {
-          int error = 0;
-#ifdef _WIN32
-          int length = sizeof(error);
-#else
-          socklen_t length = sizeof(error);
-#endif
-          if (getsockopt(socket, SOL_SOCKET, SO_ERROR,
-                         reinterpret_cast<char *>(&error), &length) != 0 ||
-              error)
-            throw std::runtime_error("connect failed");
-          connected = true;
-        }
-        if (connected && !outgoing.empty() && FD_ISSET(socket, &writes)) {
-          int flags = 0;
-#ifdef MSG_NOSIGNAL
-          flags = MSG_NOSIGNAL;
-#endif
-          int count = int(send(
-              socket, reinterpret_cast<const char *>(outgoing.data() + sent),
-              int(outgoing.size() - sent), flags));
-          if (count < 0 && !blocked())
-            throw std::runtime_error("send failed");
-          if (count > 0) {
-            sent += size_t(count);
-            if (sent == outgoing.size()) {
-              outgoing.clear();
-              sent = 0;
-              if (notify_seq) {
-                if (!emit(Event{
-                        ROOST_SENT, notify_id, notify_seq, notify_kind, 0, {}}))
-                  throw std::runtime_error("event queue overflow");
-                notify_seq = 0;
-              }
+        // 有新数据就立即准入；上次背压时让 select 等待，不能在满队列上忙转。
+        transport.step(outgoing.empty() || send_blocked ? 10 : 0);
+        if (stop)
+          break;
+        active_link = transport.active_link();
+        if (!transport.connected())
+          continue;
+        if (!outgoing.empty()) {
+          size_t count =
+              transport.write(outgoing.data() + sent, outgoing.size() - sent);
+          send_blocked = count == 0;
+          sent += count;
+          if (sent == outgoing.size()) {
+            outgoing.clear();
+            sent = 0;
+            if (notify_seq) {
+              if (!emit(Event{
+                      ROOST_SENT, notify_id, notify_seq, notify_kind, 0, {}}))
+                throw std::runtime_error("event queue overflow");
+              notify_seq = 0;
             }
           }
         }
-        if (!connected || !FD_ISSET(socket, &reads))
-          continue;
         uint8_t buffer[16384];
-        int count = int(
-            recv(socket, reinterpret_cast<char *>(buffer), sizeof(buffer), 0));
-        if (count == 0)
-          throw std::runtime_error("peer closed");
-        if (count < 0) {
-          if (blocked())
-            continue;
-          throw std::runtime_error("receive failed");
-        }
+        size_t count = transport.read(buffer, sizeof(buffer));
+        if (!count)
+          continue;
         incoming.insert(incoming.end(), buffer, buffer + count);
         size_t offset = 0;
         while (incoming.size() - offset >= 16) {
@@ -365,8 +270,6 @@ struct roost_client {
     } catch (...) {
       fail("native client failed");
     }
-    if (socket != invalid_socket)
-      close_socket(socket);
   }
 };
 extern "C" {
@@ -388,6 +291,7 @@ void roost_disconnect(roost_client *c) {
   if (!c)
     return;
   c->stop = true;
+  c->wakeup.notify();
   if (c->worker.joinable())
     c->worker.join();
   c->ready = false;
@@ -398,16 +302,19 @@ void roost_destroy(roost_client *c) {
   roost_disconnect(c);
   delete c;
 }
-// 本进程最近一次发出的鉴权连接代号（与事件里按 roost_client 计数的连接 generation 不是一回事）。
+// 本进程最近一次发出的鉴权连接代号（与事件里按 roost_client 计数的连接
+// generation 不是一回事）。
 static std::atomic<uint64_t> last_auth_generation{0};
-// 新的鉴权连接代号：max(上一个 + 1, 当前 UTC Unix 纳秒)。进程内严格递增（所有 roost_client 共用），不受时钟
+// 新的鉴权连接代号：max(上一个 + 1, 当前 UTC Unix 纳秒)。进程内严格递增（所有
+// roost_client 共用），不受时钟
 // 回拨影响；进程重启后从当时的时钟起算，自然大于旧进程发过的代号。重启前后时钟被往回拨时可能偏小，后果只是与旧
-// 进程仍在途的握手重叠时被拒一次，重连即恢复。system_clock 精度不足纳秒的平台换算后仍是纳秒单位。
+// 进程仍在途的握手重叠时被拒一次，重连即恢复。system_clock
+// 精度不足纳秒的平台换算后仍是纳秒单位。
 static uint64_t next_auth_generation() {
-  const uint64_t now = uint64_t(
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::system_clock::now().time_since_epoch())
-          .count());
+  const uint64_t now =
+      uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+                   .count());
   uint64_t last = last_auth_generation.load();
   uint64_t next;
   do {
@@ -415,16 +322,20 @@ static uint64_t next_auth_generation() {
   } while (!last_auth_generation.compare_exchange_weak(last, next));
   return next;
 }
-int roost_connect(roost_client *c, const char *address, uint16_t port,
-                  const uint8_t *ticket, size_t size) {
+static int connect_transport(roost_client *c, const char *address,
+                             uint16_t port, const uint8_t *ticket, size_t size,
+                             unsigned mode, const char *server_key) {
   if (!c || !address || !port || (!ticket && size) ||
-      size > c->options.max_payload)
+      size > c->options.max_payload || mode > 3 ||
+      (mode && (!server_key || std::strlen(server_key) != 64)))
     return 0;
   try {
-    // 鉴权首包带本次连接的新代号（越晚发起的连接越大，每次 connect 包括重连都取新的）。票据为空或以 0x00 开头时
+    // 鉴权首包带本次连接的新代号（越晚发起的连接越大，每次 connect
+    // 包括重连都取新的）。票据为空或以 0x00 开头时
     // 原样发出，由服务端拒绝（CLOSED），与以前的失败方式相同。
     Bytes bytes;
-    if (!roost_detail::encode_auth(ticket, size, next_auth_generation(), bytes) &&
+    if (!roost_detail::encode_auth(ticket, size, next_auth_generation(),
+                                   bytes) &&
         size)
       bytes.assign(ticket, ticket + size);
     if (bytes.size() > c->options.max_payload)
@@ -436,18 +347,35 @@ int roost_connect(roost_client *c, const char *address, uint16_t port,
       c->commands.clear();
       c->active.clear();
       c->canceled.clear();
+      // 旧 worker 已 join；新一代检查队列前可安全消费旧断开通知。
+      c->wakeup.consume();
     }
     c->stop = false;
     c->sequence = 1;
     ++c->generation;
-    c->worker = std::thread([c, address = std::string(address), port,
-                             bytes = std::move(bytes)]() mutable {
-      c->run(address, port, std::move(bytes));
-    });
+    c->worker = std::thread(
+        [c, address = std::string(address), port, bytes = std::move(bytes),
+         mode, key = std::string(server_key ? server_key : "")]() mutable {
+          c->run(address, port, std::move(bytes), mode, key);
+        });
     return 1;
   } catch (...) {
     return 0;
   }
+}
+int roost_connect(roost_client *c, const char *address, uint16_t port,
+                  const uint8_t *ticket, size_t size) {
+  return connect_transport(c, address, port, ticket, size, 0, nullptr);
+}
+int roost_connect_dual(roost_client *c, const char *address, uint16_t port,
+                       const uint8_t *ticket, size_t size, uint32_t mode,
+                       const char *server_key) {
+  if (!mode)
+    return 0;
+  return connect_transport(c, address, port, ticket, size, mode, server_key);
+}
+uint32_t roost_active_link(roost_client *c) {
+  return c ? c->active_link.load() : 0;
 }
 static uint32_t admit(roost_client *c, uint32_t id, uint32_t reply,
                       uint32_t kind, const uint8_t *data, size_t size,
@@ -462,6 +390,7 @@ static uint32_t admit(roost_client *c, uint32_t id, uint32_t reply,
     uint32_t seq = c->sequence.fetch_add(1) + 1;
     if (!seq) {
       c->stop = true;
+      c->wakeup.notify();
       return 0;
     }
     Bytes body;
@@ -478,6 +407,7 @@ static uint32_t admit(roost_client *c, uint32_t id, uint32_t reply,
       c->active.erase(seq);
       throw;
     }
+    c->wakeup.notify();
     return seq;
   } catch (...) {
     return 0;
@@ -508,6 +438,7 @@ int roost_cancel(roost_client *c, uint32_t seq) {
     if (!c->active.count(seq))
       return 0;
     c->canceled.insert(seq);
+    c->wakeup.notify();
     return 1;
   } catch (...) {
     return 0;

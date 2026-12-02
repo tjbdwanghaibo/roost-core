@@ -8,6 +8,9 @@ namespace roost {
 struct connection_ticket {
   std::string address, ticket;
   uint16_t port;
+  // 0 为原 TCP；1/2/3 为 Dual TCP/UDP/Hybrid，server_key 为固定服务端公钥。
+  uint32_t mode = 0;
+  std::string server_key;
 };
 struct reconnect_options {
   bool enabled = false;
@@ -16,7 +19,7 @@ struct reconnect_options {
 };
 // 游戏消费线程入口。provider 只返回异步账号/DNS流程已经准备好的地址与新票据，
 // nullopt 表示尚未准备好，不阻塞 Pump。重连不重放业务请求，Lockstep
-// 必须重新绑定。
+// 必须重新绑定。Hybrid 内部接管不产生 Closed，也不触发此处的状态重置。
 class game_client {
   client connection_;
   const std::thread::id thread_ = std::this_thread::get_id();
@@ -160,7 +163,8 @@ public:
     attempts_ = 0;
     delay_ = retry_.initial_delay;
     reset();
-    connection_.connect(ticket.address, ticket.port, ticket.ticket);
+    connection_.connect(ticket.address, ticket.port, ticket.ticket, ticket.mode,
+                        ticket.server_key);
   }
   void disconnect() {
     check();
@@ -274,7 +278,8 @@ public:
         callback([&] { on_reconnect_attempt(attempts_); });
       if (stopped_)
         return;
-      connection_.connect(ticket->address, ticket->port, ticket->ticket);
+      connection_.connect(ticket->address, ticket->port, ticket->ticket,
+                          ticket->mode, ticket->server_key);
     } catch (...) {
       if (!attempted)
         ++attempts_;

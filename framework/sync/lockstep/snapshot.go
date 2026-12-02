@@ -77,6 +77,8 @@ const (
 	SnapshotModeSnapshot
 	// SnapshotHostForced：宿主调用 StartSnapshot / SpectatorSnapshot。
 	SnapshotHostForced
+	// SnapshotBackgroundDownload：独立路由导出检查点，不替换客户端正在运行的模拟。
+	SnapshotBackgroundDownload
 )
 
 func (reason SnapshotReason) String() string {
@@ -89,6 +91,8 @@ func (reason SnapshotReason) String() string {
 		return "mode_snapshot"
 	case SnapshotHostForced:
 		return "host_forced"
+	case SnapshotBackgroundDownload:
+		return "background_download"
 	default:
 		return "unknown"
 	}
@@ -145,13 +149,21 @@ var (
 	// ErrSnapshotNotConfigured 表示没有配置 Snapshots.Provider 却要求快照恢复（StartSnapshot）。
 	ErrSnapshotNotConfigured = errors.New("lockstep match: no snapshot provider configured")
 	// ErrSnapshotCorrupt 表示客户端重组出的快照与首块携带的 SHA-256 摘要不符。
-	ErrSnapshotCorrupt = errors.New("lockstep: snapshot digest mismatch")
+	ErrSnapshotCorrupt             = errors.New("lockstep: snapshot digest mismatch")
+	ErrSnapshotDownloadUnavailable = errors.New("lockstep: snapshot download sender is not configured")
+	ErrSnapshotDownloadBusy        = errors.New("lockstep: recovery or snapshot download is already in progress")
 )
 
 // SnapshotConfig 配置快照恢复；Provider 为 nil 时其余字段不生效。
 type SnapshotConfig struct {
 	// Provider 是业务快照来源；配置后 Recovery 零值解析为 RecoveryAuto。
 	Provider SnapshotProvider
+	// DownloadSender 是可选的后台快照路由，必须与恢复/实时帧使用不同的消息号。
+	// StartSnapshotDownload 只导出完整检查点，客户端用独立 SnapshotReceiver 重组，
+	// 不交给正在运行的 FrameAssembler，不调用 Restore/ResumeAfterSnapshot。
+	// 它须实现 ReliablePacer 且返回 true；沿用 BytesPerTick 与每次发送期限，
+	// 不允许“只入队”的发送器把整份快照堆入 Gate。普通强制恢复仍使用 MatchConfig.Reliable。
+	DownloadSender nettransport.ReliableSender
 	// AutoCatchupMaxFrames 是 auto 的缺口阈值；0（缺省）= 只按窗口判断：窗口内一律追帧，越界才发快照。
 	AutoCatchupMaxFrames int
 	// MaxBytes 是快照大小上限；0 取 DefaultMaxSnapshotBytes，不得超过 MaxSnapshotBytes。
@@ -174,13 +186,15 @@ type SnapshotConfig struct {
 
 // snapshotSettings 是解析后的 SnapshotConfig（只在配置了 Provider 时存在）。
 type snapshotSettings struct {
-	provider     SnapshotProvider
-	autoMax      int
-	maxBytes     int
-	chunkBytes   int
-	budget       int // 本局可靠通道上每会话每 Tick 的快照字节：随链路放慢取 BytesPerTick，只准入取 UnpacedBytesPerTick
-	fetchTimeout time.Duration
-	pinFrames    int
+	provider       SnapshotProvider
+	downloads      nettransport.ReliableSender
+	downloadBudget int
+	autoMax        int
+	maxBytes       int
+	chunkBytes     int
+	budget         int // 本局可靠通道上每会话每 Tick 的快照字节：随链路放慢取 BytesPerTick，只准入取 UnpacedBytesPerTick
+	fetchTimeout   time.Duration
+	pinFrames      int
 }
 
 // resolveRecovery 解析恢复方式与快照配置；规则声明一次，在 NewMatch 时强制一次。
@@ -196,6 +210,9 @@ func resolveRecovery(config MatchConfig, retain int) (RecoveryMode, *snapshotSet
 		}
 	}
 	if snapshots.Provider == nil {
+		if snapshots.DownloadSender != nil {
+			return 0, nil, fmt.Errorf("%w: snapshot downloads require a Provider", ErrMatchConfigInvalid)
+		}
 		if mode != RecoveryCatchup {
 			return 0, nil, fmt.Errorf("%w: Recovery %s requires Snapshots.Provider", ErrMatchConfigInvalid, mode)
 		}
@@ -209,12 +226,14 @@ func resolveRecovery(config MatchConfig, retain int) (RecoveryMode, *snapshotSet
 		return 0, nil, fmt.Errorf("%w: negative Snapshots setting", ErrMatchConfigInvalid)
 	}
 	settings := &snapshotSettings{
-		provider:     snapshots.Provider,
-		autoMax:      snapshots.AutoCatchupMaxFrames,
-		maxBytes:     cmp.Or(snapshots.MaxBytes, DefaultMaxSnapshotBytes),
-		chunkBytes:   cmp.Or(snapshots.ChunkBytes, DefaultSnapshotChunkBytes),
-		fetchTimeout: cmp.Or(snapshots.FetchTimeout, DefaultSnapshotFetchTimeout),
-		pinFrames:    cmp.Or(snapshots.PinFrames, retain),
+		provider:       snapshots.Provider,
+		downloads:      snapshots.DownloadSender,
+		downloadBudget: cmp.Or(snapshots.BytesPerTick, DefaultSnapshotBytesPerTick),
+		autoMax:        snapshots.AutoCatchupMaxFrames,
+		maxBytes:       cmp.Or(snapshots.MaxBytes, DefaultMaxSnapshotBytes),
+		chunkBytes:     cmp.Or(snapshots.ChunkBytes, DefaultSnapshotChunkBytes),
+		fetchTimeout:   cmp.Or(snapshots.FetchTimeout, DefaultSnapshotFetchTimeout),
+		pinFrames:      cmp.Or(snapshots.PinFrames, retain),
 	}
 	if settings.maxBytes > MaxSnapshotBytes {
 		return 0, nil, fmt.Errorf("%w: Snapshots.MaxBytes %d exceeds the hard limit %d", ErrMatchConfigInvalid, settings.maxBytes, MaxSnapshotBytes)
@@ -222,6 +241,17 @@ func resolveRecovery(config MatchConfig, retain int) (RecoveryMode, *snapshotSet
 	if limiter, ok := config.Reliable.(nettransport.ReliablePayloadLimiter); ok {
 		if limit := limiter.MaxReliableBytes(); limit > 0 && settings.chunkBytes+MaxSnapshotChunkHeaderBytes > limit {
 			return 0, nil, fmt.Errorf("%w: Snapshots.ChunkBytes %d plus %dB chunk header exceeds the reliable sender's %dB message limit", ErrMatchConfigInvalid, settings.chunkBytes, MaxSnapshotChunkHeaderBytes, limit)
+		}
+	}
+	if snapshots.DownloadSender != nil {
+		pacer, ok := snapshots.DownloadSender.(nettransport.ReliablePacer)
+		if !ok || !pacer.PacesReliableToLink() {
+			return 0, nil, fmt.Errorf("%w: snapshot DownloadSender must pace writes to the link", ErrMatchConfigInvalid)
+		}
+		if limiter, ok := snapshots.DownloadSender.(nettransport.ReliablePayloadLimiter); ok {
+			if limit := limiter.MaxReliableBytes(); limit > 0 && settings.chunkBytes+MaxSnapshotChunkHeaderBytes > limit {
+				return 0, nil, fmt.Errorf("%w: snapshot chunk exceeds DownloadSender message limit %d", ErrMatchConfigInvalid, limit)
+			}
 		}
 	}
 	if pacer, ok := config.Reliable.(nettransport.ReliablePacer); ok && pacer.PacesReliableToLink() {
@@ -284,6 +314,65 @@ func (m *Match) StartSnapshot(player PlayerID) error {
 	return m.startSnapshot(session)
 }
 
+// StartSnapshotDownload 在后台导出检查点，实时帧继续发送；它不是失步或缺基线恢复。
+// 返回 nil 只代表已接受，分块/失败通知经 Snapshots.DownloadSender 交付。
+// 每会话至多一个下载或恢复；下载不钉住历史、不在完成后补发历史页。
+// 真正的 StartCatchup/StartSnapshot 优先，会取消下载。已写出的分块不能撤回，
+// 客户端应在下载期限内独立处理不完整结果，不能把部分检查点装入当前状态。
+func (m *Match) StartSnapshotDownload(player PlayerID) error {
+	session, attached := m.sessions[player]
+	if !attached {
+		return ErrPlayerDetached
+	}
+	return m.startSnapshotDownload(session)
+}
+
+// SpectatorSnapshotDownload 为已附着的旁观者导出后台检查点。
+func (m *Match) SpectatorSnapshotDownload(session nettransport.SessionID) error {
+	if _, ok := m.spectators[session]; !ok {
+		return ErrPlayerDetached
+	}
+	return m.startSnapshotDownload(session)
+}
+
+func (m *Match) startSnapshotDownload(session nettransport.SessionID) error {
+	if m.closed {
+		return ErrMatchClosed
+	}
+	if m.snapshots == nil || m.snapshots.downloads == nil {
+		return ErrSnapshotDownloadUnavailable
+	}
+	if _, busy := m.catchups[session]; busy {
+		return ErrSnapshotDownloadBusy
+	}
+	state := &catchupState{next: m.sequencer.NextFrame(), download: true}
+	m.beginSnapshot(state, SnapshotBackgroundDownload, false)
+	m.catchups[session] = state
+	return nil
+}
+
+// SnapshotDownloading 与 CatchingUp 分开：下载检查点不暂停正在运行的模拟。
+func (m *Match) SnapshotDownloading(player PlayerID) bool {
+	session, attached := m.sessions[player]
+	state := m.catchups[session]
+	return attached && state != nil && state.download
+}
+
+func (m *Match) cancelSnapshotDownload(session nettransport.SessionID) {
+	if state := m.catchups[session]; state != nil && state.download {
+		state.drop()
+		delete(m.catchups, session)
+		m.releaseIdleFetch()
+	}
+}
+
+func (m *Match) recoverySender(session nettransport.SessionID) nettransport.ReliableSender {
+	if state := m.catchups[session]; state != nil && state.download {
+		return m.snapshots.downloads
+	}
+	return m.reliable
+}
+
 // SpectatorSnapshot 是旁观者会话的 StartSnapshot。
 func (m *Match) SpectatorSnapshot(session nettransport.SessionID) error {
 	if _, ok := m.spectators[session]; !ok {
@@ -301,6 +390,7 @@ func (m *Match) startSnapshot(session nettransport.SessionID) error {
 	case m.reliable == nil:
 		return ErrCatchupUnavailable
 	}
+	m.cancelSnapshotDownload(session)
 	state, catching := m.catchups[session]
 	switch {
 	case catching && state.unservable != nil:
@@ -457,7 +547,7 @@ func (m *Match) applyFetch(request SnapshotRequest, result snapshotFetchResult) 
 		var errs []error
 		for _, session := range waiters {
 			state := m.catchups[session]
-			if result.image.snapshot.Frame+1 < start {
+			if !state.download && result.image.snapshot.Frame+1 < start {
 				// 只有宿主手动 TrimHistory 越过钉住点才会发生：快照之后的帧已不在，按无效快照计一次失败。
 				errs = append(errs, m.snapshotAttemptFailed(session, state, fmt.Errorf("%w: frame %d precedes history start %d", ErrSnapshotInvalid, result.image.snapshot.Frame, start)))
 				continue
@@ -510,8 +600,11 @@ func (m *Match) snapshotAttemptFailed(session nettransport.SessionID, state *cat
 func (m *Match) launchChunks(ctx context.Context, session nettransport.SessionID, transfer *snapshotTransfer) *catchupSend {
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.sendTimeout)
 	send := &catchupSend{chunks: true, done: make(chan sendResult, 1), cancel: cancel}
-	reliable, image, id, offset := m.reliable, transfer.image, transfer.transfer, transfer.offset
+	reliable, image, id, offset := m.recoverySender(session), transfer.image, transfer.transfer, transfer.offset
 	chunkBytes, budget := m.snapshots.chunkBytes, m.snapshots.budget
+	if m.catchups[session].download {
+		budget = m.snapshots.downloadBudget
+	}
 	go func() {
 		var result sendResult
 		for total := len(image.snapshot.Data); offset < total && result.written < budget; {
@@ -541,11 +634,18 @@ func (m *Match) settleChunks(session nettransport.SessionID, state *catchupState
 		if state.failures >= m.catchupMax {
 			delete(m.catchups, session)
 			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "abandoned"}, 1)
+			if state.download {
+				return fmt.Errorf("snapshot download session %d abandoned after %d failures at byte %d: %w", session, state.failures, transfer.offset, send.err)
+			}
 			return fmt.Errorf("catchup session %d: snapshot transfer abandoned after %d failures at byte %d: %w — the client must reconnect", session, state.failures, transfer.offset, send.err)
 		}
 		return fmt.Errorf("catchup session %d: snapshot chunk at byte %d: %w", session, transfer.offset, send.err)
 	}
 	if transfer.offset < len(transfer.image.snapshot.Data) {
+		return nil
+	}
+	if state.download {
+		delete(m.catchups, session) // 导出完成；不回退实时游标，不发送恢复历史。
 		return nil
 	}
 	state.snapshot, state.recovered = nil, true
@@ -559,6 +659,8 @@ func (m *Match) settleChunks(session nettransport.SessionID, state *catchupState
 // recoveryPin 是快照恢复中的会话需要保留的最早帧；普通追帧（catchup 模式与 auto 窗口内）不钉住。
 func recoveryPin(state *catchupState) (FrameID, bool) {
 	switch {
+	case state.download:
+		return 0, false
 	case state.unservable != nil:
 		return 0, false
 	case state.snapshot != nil && state.snapshot.image == nil:

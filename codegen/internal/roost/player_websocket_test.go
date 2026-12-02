@@ -32,7 +32,7 @@ func TestPlayerWebSocketTransportPassesItsKeysThrough(t *testing.T) {
 		"`config:\"websocket\"`",
 		// 启动前与 --check-config 按运行时同一条规则检查 websocket 段（trusted_proxies 的全零前缀等）。
 		"func (c *tcpConfig) ValidateConfig(bool) error {\n\treturn gateway.WebSocketConfig{Addr: c.TCP.WebSocket.Addr, Path: c.TCP.WebSocket.Path, AllowedOrigins: c.TCP.WebSocket.AllowedOrigins, TrustedProxies: c.TCP.WebSocket.TrustedProxies}.Validate(\"player_access.tcp.websocket.\")\n}\n",
-		"func (c *gateConfig) ValidateConfig(bool) error {\n\treturn gateway.WebSocketConfig{Addr: c.Gate.WebSocket.Addr, Path: c.Gate.WebSocket.Path, AllowedOrigins: c.Gate.WebSocket.AllowedOrigins, TrustedProxies: c.Gate.WebSocket.TrustedProxies}.Validate(\"player_access.gate.websocket.\")\n}\n",
+		"return gateway.WebSocketConfig{Addr: c.Gate.WebSocket.Addr, Path: c.Gate.WebSocket.Path, AllowedOrigins: c.Gate.WebSocket.AllowedOrigins, TrustedProxies: c.Gate.WebSocket.TrustedProxies}.Validate(\"player_access.gate.websocket.\")",
 	} {
 		if !strings.Contains(server, want) {
 			t.Fatalf("server_gen.go with the websocket transport does not contain %q", want)

@@ -31,7 +31,8 @@ ABI 2 和旧二进制不兼容。库、头文件和托管绑定要一起更新�
 
 | 文件 | 作用 |
 | --- | --- |
-| `src/client.cpp` | 每个连接一个网络线程，独占 nonblocking socket 的 connect、send、recv 和 close。Windows 用 Winsock，其他平台用 BSD sockets。用 CMake 编成静态库或动态插件，不依赖 Unity 或 UE。 |
+| `src/stream_transport.cpp`、`include/roost/transport.h` | 原 TCP 与新 Dual TCP/KCP/Hybrid 可靠字节流；共享会话、确认缓存、认证加密与故障接管。C ABI 供托管 SDK 复用。 |
+| `src/client.cpp` | 每个连接一个网络线程，驱动传输、请求、心跳与 RS 编解码。Windows 用 Winsock，其他平台用 BSD sockets。用 CMake 编成静态库或动态插件，不依赖 Unity 或 UE。 |
 | `include/roost/client.h` | C ABI。结构里只有定宽整数、指针和 `size_t`，不跨 ABI 传 STL、异常或分配器。`roost_poll` 返回的 payload 只在下一次 Poll 或 Destroy 之前有效，跨线程使用要先复制。 |
 | `client.hpp` | 消费线程用的 C++ 封装：请求完成和失败回调、通用事件、Pump。`request_pb` 直接接收 protoc 生成的消息，不复制一份业务协议定义。 |
 | `game_client.hpp` | 业务入口，可选完整 Protobuf runtime。提供 typed request/push 路由、DAO 变化和重置通知、Lockstep 路由，以及可选的有界指数退避重连。 |
@@ -54,9 +55,14 @@ ABI 2 和旧二进制不兼容。库、头文件和托管绑定要一起更新�
 - 网络线程选下一个包、给心跳取序号，都和请求准入在同一把锁里完成，编码和 socket 操作在锁外。所以不管请求从哪个线程提交，线上的序号都严格按发送顺序递增，Gate 的递增序号校验不会误断连接。
 - 不要在 C++ Pump 的回调里销毁客户端，也不要在回调里重入 Pump 或 Connect。退出 Pump 之后再处理生命周期。
 - Dispose 和 Destroy 会通知网络线程退出并 join，不会留下后台连接。
-- socket 由网络线程关闭，主线程只设置停止标志。select 正常的唤醒间隔是 10ms，所以关停不是硬实时的。
+- 业务 socket 由网络线程独占。请求准入、取消和停止会通知并唤醒 select，不再等待下一次 10ms 轮询；10ms 仍用于定时推进和通知异常时兜底。关停不是硬实时的，DNS 等同步连接准备不由该通知中断。
 
 ## 连接
+
+原有 `connect(address, port, ticket)` 继续直连旧 TCP 端口。Dual 使用新的监听和固定公钥：`connect(address, port, ticket, ROOST_DUAL_HYBRID, public_key)`，mode 1 / 2 / 3 分别为 TCP / UDP / Hybrid。C API 为 `roost_connect_dual`，Unity `NativeClient.ConnectDual` 默认 Hybrid。详细配置、预算与验收入口见 [Gate 双链路](../../docs/framework/GATE-DUAL-TRANSPORT.md)。
+
+Hybrid 接管不产生 Closed/Ready，也不重置 pending request 或 Sync 基线。请求 SENT / transport write 完成在原 TCP 表示实际 socket 写出，在 Dual 表示可靠会话缓存准入；数据仍保存到对端传输 ACK，不代表业务已经执行。新增导出没有改变 ABI 2 的既有结构布局，但旧插件没有这些函数，调用新入口必须重建并一起更新插件。
+
 
 `roost_connect` 返回成功只表示开始尝试连接。收到 READY 才说明握手成功。连接失败时会收到 CLOSED，里面带着原因。
 
@@ -389,10 +395,10 @@ macOS 上 Unity Editor、Mono/IL2CPP Player、可见集容量和 TCP 故障的�
 
 ## 限制
 
-- 只实现了 Core 的 TCP 客户端协议。TLS、WebSocket、UDP/KCP 传输都没有实现。
+- 支持原 TCP 和 Gate Dual 的 TCP/KCP/Hybrid，不提供 TLS 或 WebSocket；Dual 的认证加密与平台实跑边界见双链路手册。
 - 端点只接受数值 IP。域名要先由平台异步解析。
 - 测试只在 macOS arm64 上实际跑过。Linux、Windows、Android、iOS 还没有实际编译和运行过，UE 工程也没有运行过。上线前要在这些平台自己验收，包括移动端前后台切换、真实弱网和设备容量。
 - 跨 Gate 迟到握手的测试里，两个 Gate 和 Game 在同一个 Go 测试进程里，C++ 是另一个进程，没有跨机器验证过。
 - 客户端测试不提供网络吞吐或低端设备容量数据，也不能说明吞吐优于 C# 客户端。大可见集的客户端容量要在目标设备上测，不能从服务器容量推出来。
 - 没有后台保活。移动端进入后台后要断开，回到前台重新取票连接。
-- 关停不是硬实时的，受 select 的 10ms 唤醒间隔约束。
+- 关停会主动唤醒网络线程，但不是硬实时的；仍受线程调度和同步连接准备影响。

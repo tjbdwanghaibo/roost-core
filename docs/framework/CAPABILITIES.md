@@ -126,7 +126,7 @@
 
 ## 接入与客户端
 
-玩家怎么连进来、客户端用哪套 SDK，都在这一节。服务端先有协议边界，再选传输：嵌入 Game 的 TCP，或独立 Gate。两种都可以再开 WebSocket。
+玩家怎么连进来、客户端用哪套 SDK，都在这一节。服务端先有协议边界，再选传输：嵌入 Game 的 TCP，或独立 Gate。两种手工接线都可以再开 WebSocket 或 Dual；生成器已为独立 Gate 提供 Dual 配置。
 
 | 能力 | 一句话说明 | 怎么接入 | 状态与主要边界 | 文档 |
 | --- | --- | --- | --- | --- |
@@ -136,12 +136,13 @@
 | 嵌入 player TCP | Game 进程内的有界 TCP 接入：帧协议、连接上限、防重放、有界出站 | `roost add transport tcp`；实现 `internal/access/player/tcp/auth.go` 后执行 `roost config enable player-tcp` | 正式。`auth.go` 默认拒绝，生产鉴权要自己实现 | [player TCP](../../codegen/docs/PLAYER_ACCESS_TCP.zh-CN.md) |
 | 独立 Gate | 客户端连 Gate，Gate 经 NATS 转发到 Game。PB、Sync、Lockstep 和广播都经过它 | `roost add gate` 生成 Gate 服务、game 一侧的 Game Ingress 接线和配置，参数固定。手写接线时，Gate 进程装 `wiring/gate.NewGateMod(options)`，Game 装生成的 `player/tcp.NewIngressMod(options)` | 正式。信任边界是内网加 Gate 的客户端鉴权 | [Gate](GATEWAY.md)、[Gate 实现契约](GATEWAY-IMPLEMENTATION.md) |
 | WebSocket 接入 | 玩家接入层（嵌入 TCP 或独立 Gate）另开一个 WebSocket 监听，每条二进制消息装一个 RS v2 帧。握手、票据、路由、出站预算和 TCP 相同 | 服务端：`roost add transport websocket`，配置里写了 `player_access.{tcp,gate}.websocket.addr` 才开监听；手工接线用 `gateway.TCPConfig.WebSocket`。客户端：C# `Roost.Client` 设 `ConnectionOptions.WebSocketUrl`；Unity WebGL 经 Unity 包的 `RoostPlatform.Configure` 打开 `PumpDriven`，并换成包里的浏览器桥接；浏览器用 TS `@roost/client/gate`。C++ 只连 TCP | 正式。Origin 白名单为空时同源也拒绝。TLS 由前置负载均衡终结。放在七层负载均衡后面时，写了 `websocket.trusted_proxies` 才按 `X-Forwarded-For` 里的客户端地址计数，不写就把负载均衡当成一个 IP 计数 | [Gate](GATEWAY.md)第 6 节、[客户端手册](../../client/README.md)“C# 经 WebSocket 连玩家接入” |
-| KCP / UDP / QUIC | 生成这三种传输的装配函数 | `roost.yaml` 的 `features` 加 `nettransport-kcp`、`nettransport-udp`、`nettransport-quic`，再执行 `roost project sync` | 正式，只到装配函数。玩家接入层只提供 TCP 和 WebSocket；监听、握手鉴权、Session 绑定由宿主自己写 | [项目生成器](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md)第 16 节、[MOBA 手册](MOBA-INTEGRATION.md) |
+| Gate 双链路 | 同一个传输 Session 支持 TCP-only、KCP/UDP-only、Hybrid；Hybrid 小消息默认 UDP、≥16KiB 的写入优先 TCP，UDP 故障后原 TCP 续传，不触发业务断线 | `player_access.gate.dual`；native/C# 选择模式并固定服务端公钥；Robot `PlayerDualType` | 已实现并完成 macOS loopback 与 race 验证；不跨 Gate/进程恢复，移动端/Linux 真机与生产弱网容量未验收 | [双链路传输](GATE-DUAL-TRANSPORT.md) |
+| KCP / UDP / QUIC | 生成这三种传输的装配函数 | `roost.yaml` 的 `features` 加 `nettransport-kcp`、`nettransport-udp`、`nettransport-quic`，再执行 `roost project sync` | 正式，只到通用装配函数；这些低层插件的监听、握手鉴权、Session 绑定由宿主自己写。上面的 Gate Dual 是另一条已接好玩家会话的正式入口 | [项目生成器](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md)第 16 节、[MOBA 手册](MOBA-INTEGRATION.md) |
 | 开房间 SDK（lobby + relay） | lobby 调用、relay 连接、心跳与重连、换 host（转交、候选、快照）。TS 另有 Web 端房主辅助 `WebHost` | Go `client/relay`，只连 TCP。C# `client/dotnet/Roost.Client.Relay`，TCP 或 WebSocket，Unity WebGL 上打开 `PumpDriven`。TS `@roost/client/relay` 与 `@roost/client/web`（`client/ts`，浏览器 WebSocket） | 正式 | [客户端手册](../../client/README.md)“开房间 SDK” |
 | 配置表导出给客户端 | 同一份 `configs/schema` + `configs/table` 产出客户端的 JSON、C# 读取代码和数据版本号。C# 加载时核对哈希和表规则。支持字段 / 表按端分组、竖排键值表、index、`#` 注释行 | `roost.yaml` 写 `client_export.config`；只要配置、不要协议时加 `client_export.protocol: false`。客户端执行 `roost client sync --config-code-to … --config-data-to …` | 正式。schema 包以外的具名类型、底层不是标量的具名类型都不支持。parser 字段在客户端是字符串。数据版本只记录，运行时不核对 | [命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)第 2.2 节 |
 | TS 客户端 SDK（网页连 game） | 浏览器经 WebSocket 连玩家接入（嵌入 TCP 或独立 Gate）：带连接代号的握手、心跳、超时、自动重连、请求 / 应答、推送、校时。用 protobuf-es 收发业务 PB。服务端导出 TS 协议（`*_pb.ts`、消息号、错误码） | `client/ts` 的 `@roost/client/gate`、`@roost/client/protobuf`。不发布到 npm，用 `npm pack` 或 `file:` 引用。服务端在 `client_export.languages` 加 `ts`，需要 protoc 31.1 和 protoc-gen-es 2.17.0，开发机装 node 22 以上。客户端执行 `roost client sync --lang ts` | 正式。还没有自身视图同步、配置表的 TS 读取、Lockstep 和小游戏传输 | [client/ts](../../client/ts/README.md)、[客户端手册](../../client/README.md)“TS 经 WebSocket 连玩家接入” |
-| C# 客户端 SDK 与 Unity 适配 | 连玩家接入走 TCP 或 WebSocket；请求关联、EntitySync 接收、Lockstep、地形 SDK。Unity 主线程适配，缺省走托管路线，原生路线可选 | `client/dotnet/Roost.Client`、`client/unity` | 正式 | [客户端](../../client/README.md)、[网络体验](NETWORK-EXPERIENCE.md) |
-| C++ 客户端 | C++17 网络核心与 C ABI，覆盖 PB、EntitySync、Lockstep、场景时间域 | `client/cpp` | 正式。只连 TCP，没有 TLS、WebSocket、UDP、KCP 传输。各平台的运行情况见手册 | [native 手册](../../client/cpp/README.md) |
+| C# 客户端 SDK 与 Unity 适配 | 连玩家接入走 TCP、WebSocket 或依赖原生插件的 Dual；请求关联、EntitySync 接收、Lockstep、地形 SDK。Unity 主线程适配，缺省走托管路线，原生路线可选 | `client/dotnet/Roost.Client`、`client/unity` | 正式 | [客户端](../../client/README.md)、[网络体验](NETWORK-EXPERIENCE.md) |
+| C++ 客户端 | C++17 网络核心与 C ABI，覆盖 PB、EntitySync、Lockstep、场景时间域 | `client/cpp` | 原 TCP 与 Dual TCP/KCP/Hybrid；无 TLS/WebSocket。Dual 有认证加密，目标平台实际运行边界见手册 | [native 手册](../../client/cpp/README.md) |
 | 校时、插值与预测 | Gate 校时、客户端有界插值与输入预测、阶段诊断 | 客户端 `NetworkClock` 等，按业务显式启用 | 正式 | [网络体验](NETWORK-EXPERIENCE.md) |
 | Robot | 走正式协议的机器人，用于功能验收、重连重试断言和负载 | 包 `robot`；`roost generate` 产出 `loadtest/protocol/registry_gen.go`；生成工程的 `cmd/robot` | 正式。没有业务 PB 就没有业务 Robot。默认的玩法验收用替身鉴权和替身提交器 | [Robot](ROBOT.md) |
 

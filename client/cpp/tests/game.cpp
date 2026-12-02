@@ -16,7 +16,7 @@ struct message {
 };
 int main(int argc, char **argv) {
   try {
-    if (argc != 2)
+    if (argc != 2 && argc != 4)
       return 2;
     roost::game_client game;
     int ready = 0, reconnected = 0, requests = 0, pushes = 0, frames = 0,
@@ -37,6 +37,10 @@ int main(int argc, char **argv) {
         {true, 2, std::chrono::milliseconds(1), std::chrono::milliseconds(2)});
     auto ticket = roost::connection_ticket{"127.0.0.1", "ticket",
                                            uint16_t(std::stoi(argv[1]))};
+    if (argc == 4) {
+      ticket.server_key = argv[2];
+      ticket.mode = uint32_t(std::stoul(argv[3]));
+    }
     game.reconnect_ticket = [&](size_t) {
       return std::optional<roost::connection_ticket>{ticket};
     };
@@ -48,6 +52,9 @@ int main(int argc, char **argv) {
       ++pushes;
     });
     game.on_ready = [&] {
+      const uint32_t expected_link = ticket.mode >= 2 ? 2 : 1;
+      if (game.transport().active_link() != expected_link)
+        throw std::runtime_error("game ticket transport mode lost");
       game.probe_clock(
           [&](roost::clock_sample sample) {
             roost::network_clock clock;
@@ -93,6 +100,8 @@ int main(int argc, char **argv) {
         throw std::runtime_error("game callback failed");
       if (!acknowledged && requests == 1 && pushes == 1 && frames == 2 &&
           restored == 1) {
+        if (ticket.mode == 3 && game.transport().active_link() != 1)
+          throw std::runtime_error("game did not survive hybrid takeover");
         acknowledged = true;
         game.transport().notify(99, 0, {});
       }

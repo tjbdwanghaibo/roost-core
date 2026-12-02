@@ -15,6 +15,7 @@ namespace Roost.Client
     /// （.jslib）的实现在 Unity 包里（client/unity/Runtime 的 BrowserWebSocket，维护者 2026-11-18 定方案 B），由
     /// RoostPlatform.Configure 填进 <see cref="ConnectionOptions.TransportFactory"/>；本程序集不依赖 Unity，不带它。
     ///
+    /// 可选 DualGateTransport 复用 native 的 TCP/KCP/Hybrid 会话；换 Link 不结束此连接。
     /// 约定（SDK 按这些调用，实现要做到）：
     /// - 一个实例只连一次：<see cref="ConnectAsync"/> 一次，之后 <see cref="SendAsync"/> / <see cref="ReceiveAsync"/>，最后 Dispose；
     ///   重连时 SDK 向工厂要一个新实例。
@@ -34,7 +35,7 @@ namespace Roost.Client
     {
         /// <summary>连到玩家接入。address：TCP 是 host:port，WebSocket 是 ws:// / wss:// URL（ConnectionOptions.WebSocketUrl）。</summary>
         Task ConnectAsync(string address, CancellationToken cancellation);
-        /// <summary>发一整帧。</summary>
+        /// <summary>发一整帧。Dual 完成表示有界会话准入，仍保留数据等待传输确认；不代表业务处理完成。</summary>
         Task SendAsync(byte[] frame, CancellationToken cancellation);
         /// <summary>收字节，返回读到几个；0 表示连接已关闭。</summary>
         Task<int> ReceiveAsync(byte[] buffer, int offset, int count, CancellationToken cancellation);

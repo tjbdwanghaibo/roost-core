@@ -8,7 +8,10 @@ internal static class Program
         DisposalTests.Run();
         if (args.Length != 0)
         {
-            Game(ushort.Parse(args[0]));
+            if (args.Length != 1 && args.Length != 3)
+                throw new ArgumentException("port [public-key mode]");
+            Game(ushort.Parse(args[0]), args.Length == 3 ? args[1] : null,
+                 args.Length == 3 ? (NativeClient.LinkMode?)uint.Parse(args[2]) : null);
             return;
         }
         using var client = new NativeClient();
@@ -29,16 +32,22 @@ internal static class Program
         throw new Exception("Native worker did not report failure");
     }
 
-    private static void Game(ushort port)
+    private static void Game(ushort port, string publicKey, NativeClient.LinkMode? mode)
     {
         using var game = new NativeGameClient();
         using var retry = new NativeReconnect(
             game,
-            _ => new NativeReconnect.Ticket { Address = "127.0.0.1", Port = port, Value = "ticket" }, 2, 0.001, 0.002);
+            _ => new NativeReconnect.Ticket { Address = "127.0.0.1", Port = port, Value = "ticket", Mode = mode,
+                                               ServerPublicKey = publicKey }, 2, 0.001, 0.002);
         int ready = 0, responses = 0, pushes = 0, frames = 0, recovered = 0, restored = 0;
         bool acknowledged = false;
         int clocks = 0;
+        int resets = 0, attempts = 0;
+        Exception failure = null;
         NativeLockstep match = null;
+        game.ConnectionReset += () => resets++;
+        game.Error += error => { if (!(error is System.IO.IOException)) failure = error; };
+        retry.Attempting += _ => attempts++;
         retry.Reconnected += () => recovered++;
         retry.Error += e => throw e;
         using var subscription = game.Subscribe(9, b => b,
@@ -50,6 +59,9 @@ internal static class Program
                                                 });
         game.Ready += () =>
         {
+            var expected = mode == NativeClient.LinkMode.Udp || mode == NativeClient.LinkMode.Hybrid
+                ? NativeClient.LinkMode.Udp : NativeClient.LinkMode.Tcp;
+            if (game.ActiveLink != expected) throw new Exception("game ticket transport mode lost");
             ready++;
             game.ProbeClock(sample =>
             {
@@ -82,7 +94,10 @@ internal static class Program
                          e => throw e);
             match.Submit(1, new byte[] { 8, 42 });
         };
-        game.Connect("127.0.0.1", port, "ticket");
+        if (mode.HasValue)
+            game.ConnectDual("127.0.0.1", port, "ticket", publicKey, mode.Value);
+        else
+            game.Connect("127.0.0.1", port, "ticket");
         var deadline = DateTime.UtcNow.AddSeconds(5);
         try
         {
@@ -90,8 +105,11 @@ internal static class Program
             {
                 game.Pump();
                 retry.Tick();
+                if (failure != null) throw failure;
                 if (!acknowledged && responses == 1 && pushes == 1 && frames == 2 && restored == 1)
                 {
+                    if (mode == NativeClient.LinkMode.Hybrid && game.ActiveLink != NativeClient.LinkMode.Tcp)
+                        throw new Exception("game did not survive hybrid takeover");
                     acknowledged = true;
                     game.Notify(99, 0, Array.Empty<byte>(),
                                 _ =>
@@ -99,6 +117,8 @@ internal static class Program
                 }
                 if (ready == 2 && recovered == 1 && responses == 2 && pushes == 2 && frames == 4 && restored == 2 && clocks == 2)
                 {
+                    if (resets != 3 || attempts != 1)
+                        throw new Exception($"extra reset/reconnect during takeover: resets={resets}, attempts={attempts}");
                     retry.Stop();
                     game.Disconnect();
                     Console.WriteLine("PASS managed/native PB callbacks, Lockstep reverse PInvoke, reconnect");

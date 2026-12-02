@@ -1,0 +1,242 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Roost.Client
+{
+    public enum DualMode : uint { Disabled = 0, Tcp = 1, Udp = 2, Hybrid = 3 }
+
+    /// <summary>
+    /// 共享 native 传输会话；Hybrid 默认 KCP，UDP 故障后原 TCP 续传。
+    /// 上层 TcpSession 始终持有同一实例，切换不会结束 ReceiveAsync 或触发业务断线。
+    /// 依赖 roost_client 原生插件；浏览器 WebGL 使用现有 WebSocket。
+    /// </summary>
+    public sealed class DualGateTransport : IGateTransport
+    {
+#if UNITY_IOS && !UNITY_EDITOR
+        private const string Library = "__Internal";
+#else
+        private const string Library = "roost_client";
+#endif
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        private static extern IntPtr roost_transport_create(string address, ushort port, uint mode, string key, uint capacity, uint timeout);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int roost_transport_poll(IntPtr handle, uint wait);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int roost_transport_write(IntPtr handle, byte[] data, UIntPtr size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int roost_transport_read(IntPtr handle, byte[] data, UIntPtr size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern uint roost_transport_active_link(IntPtr handle);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern UIntPtr roost_transport_error(IntPtr handle, StringBuilder error, UIntPtr size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void roost_transport_destroy(IntPtr handle);
+
+        private readonly object gate = new object();
+        private readonly DualMode mode;
+        private readonly string publicKey;
+        private readonly uint capacity, timeout;
+        private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+        private IntPtr handle;
+        private bool disposed, started;
+        private Exception? failure;
+
+        public DualGateTransport(DualMode mode, string serverPublicKey,
+                                 int maxBufferedBytes = 4 * 1024 * 1024, int connectTimeoutMilliseconds = 5000)
+        {
+            if (mode < DualMode.Tcp || mode > DualMode.Hybrid) throw new ArgumentOutOfRangeException(nameof(mode));
+            ValidatePublicKey(serverPublicKey);
+            if (maxBufferedBytes < 16416 || maxBufferedBytes > 64 * 1024 * 1024) throw new ArgumentOutOfRangeException(nameof(maxBufferedBytes));
+            if (connectTimeoutMilliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(connectTimeoutMilliseconds));
+            this.mode = mode; publicKey = serverPublicKey;
+            capacity = (uint)maxBufferedBytes; timeout = (uint)connectTimeoutMilliseconds;
+        }
+
+        /// <summary>主承载；Hybrid 返回 Udp 时，大块仍可同时经 TCP 发送。</summary>
+        public DualMode ActiveLink
+        {
+            get { lock (gate) { Check(); return (DualMode)roost_transport_active_link(handle); } }
+        }
+
+        internal static void ValidatePublicKey(string key)
+        {
+            if (key == null || key.Length != 64) throw new ArgumentException("DualServerPublicKey must be a pinned 32-byte hex X25519 public key.");
+            foreach (char c in key)
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+                    throw new ArgumentException("DualServerPublicKey is not hexadecimal.");
+        }
+
+        public async Task ConnectAsync(string address, CancellationToken cancellation)
+        {
+            lock (gate)
+            {
+                if (disposed) throw new ObjectDisposedException(nameof(DualGateTransport));
+                if (started) throw new InvalidOperationException("A transport instance connects once.");
+                started = true;
+            }
+            // 一个总期限覆盖 DNS 与所有地址候选。重试只发生在传输握手内，业务鉴权由
+            // TcpSession 在本方法成功后发送一次；Dispose 也要能打断仍在等待 DNS 的连接。
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
+            budget.CancelAfter(checked((int)timeout));
+            using var canceled = budget.Token.Register(Dispose);
+            var elapsed = Stopwatch.StartNew();
+            try
+            {
+                var endpoint = new Uri("tcp://" + address);
+                if (endpoint.Port < 1 || endpoint.Port > ushort.MaxValue) throw new ArgumentException("Gate address must have a port in 1..65535.", nameof(address));
+                IPAddress[] addresses = await ResolveAsync(endpoint.Host.Trim('[', ']'), budget.Token).ConfigureAwait(false);
+                budget.Token.ThrowIfCancellationRequested();
+                if (addresses.Length == 0) throw new IOException("Gate address has no IP address.");
+                Exception? lastError = null;
+                for (int index = 0; index < addresses.Length; index++)
+                {
+                    budget.Token.ThrowIfCancellationRequested();
+                    // 一个没有监听的 IPv6/IPv4 地址不能吃光后续候选的握手机会。
+                    uint attemptTimeout = (uint)Math.Max(1, ((long)timeout - elapsed.ElapsedMilliseconds) / (addresses.Length - index));
+                    try
+                    {
+                        await ConnectAddressAsync(addresses[index], (ushort)endpoint.Port, attemptTimeout, budget.Token).ConfigureAwait(false);
+                        // 唯一的驱动循环只处理网络。业务回调仍走 SDK 的原有 Pump/派发路径。
+                        _ = Task.Run(DriveAsync);
+                        return;
+                    }
+                    catch (IOException error)
+                    {
+                        lastError = error;
+                        lock (gate) DestroyHandle();
+                    }
+                }
+                throw new IOException("Dual transport could not connect to any resolved Gate address.", lastError);
+            }
+            catch { Dispose(); cancellation.ThrowIfCancellationRequested(); throw; }
+        }
+
+        private async Task ConnectAddressAsync(IPAddress address, ushort port, uint attemptTimeout, CancellationToken cancellation)
+        {
+            lock (gate)
+            {
+                if (disposed) throw new ObjectDisposedException(nameof(DualGateTransport));
+                handle = roost_transport_create(address.ToString(), port, (uint)mode, publicKey, capacity, attemptTimeout);
+                if (handle == IntPtr.Zero) throw new IOException("Native dual transport creation failed.");
+            }
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                lock (gate)
+                {
+                    Check(); int result = roost_transport_poll(handle, 0);
+                    if (result < 0) throw NativeError();
+                    if (result == 1) return;
+                }
+                await Task.Delay(5, cancellation).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (IPAddress.TryParse(host, out var literal)) return new[] { literal };
+            var lookup = Dns.GetHostAddressesAsync(host);
+            var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (cancellation.Register(() => canceled.TrySetResult(true)))
+            {
+                if (await Task.WhenAny(lookup, canceled.Task).ConfigureAwait(false) != lookup)
+                {
+                    // netstandard2.1 的 DNS 没有取消入口；结束调用方等待，并观察系统查询的迟到失败。
+                    _ = lookup.ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    cancellation.ThrowIfCancellationRequested();
+                }
+                return await lookup.ConfigureAwait(false);
+            }
+        }
+
+        private async Task DriveAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    lock (gate)
+                    {
+                        if (disposed) return;
+                        if (roost_transport_poll(handle, 0) < 0) { failure = NativeError(); return; }
+                    }
+                    await Task.Delay(5, lifetime.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { lock (gate) failure = error; }
+        }
+
+        public async Task SendAsync(byte[] frame, CancellationToken cancellation)
+        {
+            if (frame == null) throw new ArgumentNullException(nameof(frame));
+            if (frame.Length == 0) return;
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                lock (gate)
+                {
+                    Check(); int count = roost_transport_write(handle, frame, (UIntPtr)frame.Length);
+                    if (count < 0) throw NativeError();
+                    if (count == frame.Length) return;
+                    if (count != 0) throw new IOException("Partial session admission.");
+                }
+                await Task.Delay(5, cancellation).ConfigureAwait(false);
+            }
+        }
+
+        public async Task<int> ReceiveAsync(byte[] buffer, int offset, int count, CancellationToken cancellation)
+        {
+            if (buffer == null) throw new ArgumentNullException(nameof(buffer));
+            if (offset < 0 || count < 0 || offset > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(offset));
+            if (count == 0) return 0;
+            byte[] target = offset == 0 ? buffer : new byte[count];
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                lock (gate)
+                {
+                    Check(); int n = roost_transport_read(handle, target, (UIntPtr)count);
+                    if (n < 0) throw NativeError();
+                    if (n > 0) { if (offset != 0) Buffer.BlockCopy(target, 0, buffer, offset, n); return n; }
+                }
+                await Task.Delay(5, cancellation).ConfigureAwait(false);
+            }
+        }
+
+        private void Check()
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(DualGateTransport));
+            if (failure != null) throw new IOException("Transport session failed.", failure);
+            if (handle == IntPtr.Zero) throw new InvalidOperationException("Not connected.");
+        }
+        private IOException NativeError()
+        {
+            var text = new StringBuilder(512);
+            roost_transport_error(handle, text, (UIntPtr)512);
+            return new IOException(text.ToString());
+        }
+        private void DestroyHandle()
+        {
+            if (handle != IntPtr.Zero) { roost_transport_destroy(handle); handle = IntPtr.Zero; }
+        }
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                if (disposed) return;
+                disposed = true;
+                lifetime.Cancel();
+                DestroyHandle();
+            }
+        }
+    }
+}

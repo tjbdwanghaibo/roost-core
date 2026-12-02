@@ -1,0 +1,3694 @@
+{
+  "kind": "virtual_clock_mechanism_experiment_not_real_network_capacity",
+  "production_changed": false,
+  "core_version": "v5.6.72",
+  "rows": 52,
+  "expected": 249600,
+  "completed": 249600,
+  "missing": 0,
+  "measured_samples": 208000,
+  "phase_gate_enqueue_first_push_ms": {
+    "original": 18,
+    "event_flush": 0,
+    "nc1": 18,
+    "both": 0
+  },
+  "quantile_method": "raw samples pooled over20 players within each row; seed ranges are row-quantile ranges",
+  "wire_bytes_recorded": false,
+  "packet_count_scope": "both directions, emitted KCP and direct-control datagrams including those later dropped",
+  "rows_data": [
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "lan",
+        "Delay": 300000,
+        "Jitter": 0,
+        "LossPer10000": 0,
+        "Rate": 1000000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 15.30624,
+        "P99MS": 19.30208,
+        "MaxMS": 19.30208
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 15.30624,
+        "P99MS": 19.30208,
+        "MaxMS": 19.30208
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 9,
+        "MaxMS": 9
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 10.69792,
+        "P99MS": 18.69792,
+        "MaxMS": 18.69792
+      },
+      "Packets": [
+        15400,
+        15400
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9600,
+      "Retransmits": 0,
+      "PeakPending": 1,
+      "EvidenceRun": "pilot-run1",
+      "Case": "original-lan-128_128-miss-20261201",
+      "PacketTotal": 30800,
+      "RetransmitShareOfPushPercent": 0.0
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "lan",
+        "Delay": 300000,
+        "Jitter": 0,
+        "LossPer10000": 0,
+        "Rate": 1000000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 0.605824,
+        "P99MS": 0.605824,
+        "MaxMS": 0.605824
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 0.605824,
+        "P99MS": 0.605824,
+        "MaxMS": 0.605824
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        15400,
+        15400
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9600,
+      "Retransmits": 0,
+      "PeakPending": 1,
+      "EvidenceRun": "pilot-run1",
+      "Case": "event_flush-lan-128_128-miss-20261201",
+      "PacketTotal": 30800,
+      "RetransmitShareOfPushPercent": 0.0
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "lan",
+        "Delay": 300000,
+        "Jitter": 0,
+        "LossPer10000": 0,
+        "Rate": 1000000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 15.30624,
+        "P99MS": 19.30208,
+        "MaxMS": 19.30208
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 15.30624,
+        "P99MS": 19.30208,
+        "MaxMS": 19.30208
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 9,
+        "MaxMS": 9
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 10.69792,
+        "P99MS": 18.69792,
+        "MaxMS": 18.69792
+      },
+      "Packets": [
+        15400,
+        15400
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9600,
+      "Retransmits": 0,
+      "PeakPending": 1,
+      "EvidenceRun": "pilot-run1",
+      "Case": "nc1-lan-128_128-miss-20261201",
+      "PacketTotal": 30800,
+      "RetransmitShareOfPushPercent": 0.0
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "lan",
+        "Delay": 300000,
+        "Jitter": 0,
+        "LossPer10000": 0,
+        "Rate": 1000000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 0.605824,
+        "P99MS": 0.605824,
+        "MaxMS": 0.605824
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 0.605824,
+        "P99MS": 0.605824,
+        "MaxMS": 0.605824
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        15400,
+        15400
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9600,
+      "Retransmits": 0,
+      "PeakPending": 1,
+      "EvidenceRun": "pilot-run1",
+      "Case": "both-lan-128_128-miss-20261201",
+      "PacketTotal": 30800,
+      "RetransmitShareOfPushPercent": 0.0
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 52.485717,
+        "P99MS": 76.190547,
+        "MaxMS": 87.215182
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 52.479576,
+        "P99MS": 76.112872,
+        "MaxMS": 87.215182
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 1.336122,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.721196,
+        "P99MS": 17.281738,
+        "MaxMS": 18.298222
+      },
+      "Packets": [
+        15442,
+        15519
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9808,
+      "Retransmits": 208,
+      "PeakPending": 2,
+      "EvidenceRun": "main-run1",
+      "Case": "original-jitter-128_128-miss-20261201",
+      "PacketTotal": 30961,
+      "RetransmitShareOfPushPercent": 2.1207177814029365
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 58.981831,
+        "P99MS": 95.646329,
+        "MaxMS": 156.420265
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 58.839165,
+        "P99MS": 81.981663,
+        "MaxMS": 97.111886
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.482273,
+        "P99MS": 17,
+        "MaxMS": 20.751286
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.538966,
+        "P99MS": 17.521705,
+        "MaxMS": 57.608798
+      },
+      "Packets": [
+        27352,
+        27347
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 21552,
+      "Retransmits": 2352,
+      "PeakPending": 7,
+      "EvidenceRun": "main-run1",
+      "Case": "original-jitter-1600_1600-miss-20261201",
+      "PacketTotal": 54699,
+      "RetransmitShareOfPushPercent": 10.913140311804009
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 52.827358,
+        "P99MS": 112.258095,
+        "MaxMS": 249.823959
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 52.776867,
+        "P99MS": 109.886181,
+        "MaxMS": 146.286136
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 1.225874,
+        "P99MS": 17,
+        "MaxMS": 86.144183
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.776387,
+        "P99MS": 17.841999,
+        "MaxMS": 69.516325
+      },
+      "Packets": [
+        15420,
+        15531
+      ],
+      "Dropped": [
+        151,
+        170
+      ],
+      "PushSegments": 9958,
+      "Retransmits": 358,
+      "PeakPending": 5,
+      "EvidenceRun": "main-run1",
+      "Case": "original-loss1-128_128-miss-20261201",
+      "PacketTotal": 30951,
+      "RetransmitShareOfPushPercent": 3.5950994175537256
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 59.914984,
+        "P99MS": 128.928587,
+        "MaxMS": 207.732259
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 59.693387,
+        "P99MS": 124.480969,
+        "MaxMS": 200.348167
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.283682,
+        "P99MS": 17,
+        "MaxMS": 36.336687
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.867099,
+        "P99MS": 22.022373,
+        "MaxMS": 57.313382
+      },
+      "Packets": [
+        27433,
+        27430
+      ],
+      "Dropped": [
+        259,
+        263
+      ],
+      "PushSegments": 21750,
+      "Retransmits": 2550,
+      "PeakPending": 9,
+      "EvidenceRun": "main-run1",
+      "Case": "original-loss1-1600_1600-miss-20261201",
+      "PacketTotal": 54863,
+      "RetransmitShareOfPushPercent": 11.724137931034482
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 55.339623,
+        "P99MS": 189.848475,
+        "MaxMS": 395.9984
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 55.152184,
+        "P99MS": 178.420071,
+        "MaxMS": 395.9984
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 1.45677,
+        "P99MS": 42.106516,
+        "MaxMS": 283.494677
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.90592,
+        "P99MS": 42.217027,
+        "MaxMS": 210.998828
+      },
+      "Packets": [
+        15297,
+        15431
+      ],
+      "Dropped": [
+        713,
+        794
+      ],
+      "PushSegments": 10440,
+      "Retransmits": 840,
+      "PeakPending": 8,
+      "EvidenceRun": "main-run1",
+      "Case": "original-loss5-128_128-miss-20261201",
+      "PacketTotal": 30728,
+      "RetransmitShareOfPushPercent": 8.045977011494253
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 66.109707,
+        "P99MS": 215.991014,
+        "MaxMS": 370.749541
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 65.715012,
+        "P99MS": 186.672298,
+        "MaxMS": 301.095848
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.816447,
+        "P99MS": 53.926776,
+        "MaxMS": 201.214641
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.665879,
+        "P99MS": 75.793078,
+        "MaxMS": 197.636894
+      },
+      "Packets": [
+        27913,
+        27951
+      ],
+      "Dropped": [
+        1338,
+        1404
+      ],
+      "PushSegments": 22754,
+      "Retransmits": 3554,
+      "PeakPending": 13,
+      "EvidenceRun": "main-run1",
+      "Case": "original-loss5-1600_1600-miss-20261201",
+      "PacketTotal": 55864,
+      "RetransmitShareOfPushPercent": 15.619231783422695
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 40.215669,
+        "P99MS": 56.69104,
+        "MaxMS": 63.949163
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 40.271974,
+        "P99MS": 56.898179,
+        "MaxMS": 63.949163
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 5.732687
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 9.497371
+      },
+      "Packets": [
+        15505,
+        15514
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9737,
+      "Retransmits": 137,
+      "PeakPending": 2,
+      "EvidenceRun": "main-run1",
+      "Case": "event_flush-jitter-128_128-miss-20261201",
+      "PacketTotal": 31019,
+      "RetransmitShareOfPushPercent": 1.4070042107425285
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.342583,
+        "P99MS": 83.698041,
+        "MaxMS": 144.102135
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.233431,
+        "P99MS": 60.452671,
+        "MaxMS": 67.642854
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 9.302333
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 3.897226,
+        "MaxMS": 39.44302
+      },
+      "Packets": [
+        28048,
+        28042
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22256,
+      "Retransmits": 3056,
+      "PeakPending": 5,
+      "EvidenceRun": "main-run1",
+      "Case": "event_flush-jitter-1600_1600-miss-20261201",
+      "PacketTotal": 56090,
+      "RetransmitShareOfPushPercent": 13.731128684399712
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 40.798631,
+        "P99MS": 101.226642,
+        "MaxMS": 155.812085
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 40.768495,
+        "P99MS": 101.226642,
+        "MaxMS": 155.812085
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 36.956805
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 2.081142,
+        "MaxMS": 111.613029
+      },
+      "Packets": [
+        15562,
+        15585
+      ],
+      "Dropped": [
+        151,
+        170
+      ],
+      "PushSegments": 9870,
+      "Retransmits": 270,
+      "PeakPending": 4,
+      "EvidenceRun": "main-run1",
+      "Case": "event_flush-loss1-128_128-miss-20261201",
+      "PacketTotal": 31147,
+      "RetransmitShareOfPushPercent": 2.735562310030395
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.871901,
+        "P99MS": 116.814461,
+        "MaxMS": 371.444513
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.875202,
+        "P99MS": 107.257084,
+        "MaxMS": 160.349809
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 40.988015
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 23.976952,
+        "MaxMS": 234.297215
+      },
+      "Packets": [
+        28122,
+        28127
+      ],
+      "Dropped": [
+        265,
+        269
+      ],
+      "PushSegments": 22447,
+      "Retransmits": 3247,
+      "PeakPending": 15,
+      "EvidenceRun": "main-run1",
+      "Case": "event_flush-loss1-1600_1600-miss-20261201",
+      "PacketTotal": 56249,
+      "RetransmitShareOfPushPercent": 14.465184657192498
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 42.238983,
+        "P99MS": 148.406772,
+        "MaxMS": 304.33919
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 42.1239,
+        "P99MS": 138.200047,
+        "MaxMS": 304.33919
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 12.059859,
+        "MaxMS": 187.820421
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 41.938288,
+        "MaxMS": 186.464425
+      },
+      "Packets": [
+        15681,
+        15792
+      ],
+      "Dropped": [
+        729,
+        813
+      ],
+      "PushSegments": 10354,
+      "Retransmits": 754,
+      "PeakPending": 7,
+      "EvidenceRun": "main-run1",
+      "Case": "event_flush-loss5-128_128-miss-20261201",
+      "PacketTotal": 31473,
+      "RetransmitShareOfPushPercent": 7.282209774000386
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 51.719539,
+        "P99MS": 268.861846,
+        "MaxMS": 638.640281
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 51.502746,
+        "P99MS": 175.394585,
+        "MaxMS": 392.704108
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 84.989323,
+        "MaxMS": 489.351085
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 88.637968,
+        "MaxMS": 511.220925
+      },
+      "Packets": [
+        28488,
+        28594
+      ],
+      "Dropped": [
+        1363,
+        1436
+      ],
+      "PushSegments": 23374,
+      "Retransmits": 4174,
+      "PeakPending": 25,
+      "EvidenceRun": "main-run1",
+      "Case": "event_flush-loss5-1600_1600-miss-20261201",
+      "PacketTotal": 57082,
+      "RetransmitShareOfPushPercent": 17.857448446992386
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 52.289193,
+        "P99MS": 76.484508,
+        "MaxMS": 86.818137
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 52.383469,
+        "P99MS": 76.71071,
+        "MaxMS": 86.818137
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 1.293536,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.716189,
+        "P99MS": 17.227741,
+        "MaxMS": 18.331089
+      },
+      "Packets": [
+        15419,
+        15488
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9804,
+      "Retransmits": 204,
+      "PeakPending": 2,
+      "EvidenceRun": "main-run1",
+      "Case": "nc1-jitter-128_128-miss-20261201",
+      "PacketTotal": 30907,
+      "RetransmitShareOfPushPercent": 2.08078335373317
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 58.784231,
+        "P99MS": 81.849785,
+        "MaxMS": 91.652207
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 58.855713,
+        "P99MS": 81.637464,
+        "MaxMS": 91.652207
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.263488,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.630017,
+        "P99MS": 16.964427,
+        "MaxMS": 18.325823
+      },
+      "Packets": [
+        27379,
+        27378
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 21579,
+      "Retransmits": 2379,
+      "PeakPending": 4,
+      "EvidenceRun": "main-run1",
+      "Case": "nc1-jitter-1600_1600-miss-20261201",
+      "PacketTotal": 54757,
+      "RetransmitShareOfPushPercent": 11.02460725705547
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 52.792219,
+        "P99MS": 116.090386,
+        "MaxMS": 184.433779
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 52.755903,
+        "P99MS": 115.377685,
+        "MaxMS": 184.433779
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 1.48283,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.587542,
+        "P99MS": 17.209029,
+        "MaxMS": 18.337224
+      },
+      "Packets": [
+        15427,
+        15526
+      ],
+      "Dropped": [
+        151,
+        170
+      ],
+      "PushSegments": 9967,
+      "Retransmits": 367,
+      "PeakPending": 4,
+      "EvidenceRun": "main-run1",
+      "Case": "nc1-loss1-128_128-miss-20261201",
+      "PacketTotal": 30953,
+      "RetransmitShareOfPushPercent": 3.682151098625464
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 59.559093,
+        "P99MS": 121.372704,
+        "MaxMS": 173.98991
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 59.559093,
+        "P99MS": 120.112793,
+        "MaxMS": 173.98991
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.305021,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.827251,
+        "P99MS": 17.001048,
+        "MaxMS": 18.24741
+      },
+      "Packets": [
+        27506,
+        27504
+      ],
+      "Dropped": [
+        259,
+        263
+      ],
+      "PushSegments": 21820,
+      "Retransmits": 2620,
+      "PeakPending": 8,
+      "EvidenceRun": "main-run1",
+      "Case": "nc1-loss1-1600_1600-miss-20261201",
+      "PacketTotal": 55010,
+      "RetransmitShareOfPushPercent": 12.007332722273144
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 54.817821,
+        "P99MS": 148.597025,
+        "MaxMS": 279.283916
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 54.522805,
+        "P99MS": 138.111124,
+        "MaxMS": 240.191132
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0.977189,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.801716,
+        "P99MS": 17.571751,
+        "MaxMS": 18.320363
+      },
+      "Packets": [
+        15373,
+        15507
+      ],
+      "Dropped": [
+        718,
+        797
+      ],
+      "PushSegments": 10441,
+      "Retransmits": 841,
+      "PeakPending": 6,
+      "EvidenceRun": "main-run1",
+      "Case": "nc1-loss5-128_128-miss-20261201",
+      "PacketTotal": 30880,
+      "RetransmitShareOfPushPercent": 8.054784024518725
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 62.828963,
+        "P99MS": 167.754047,
+        "MaxMS": 295.232542
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 62.683849,
+        "P99MS": 167.754047,
+        "MaxMS": 295.232542
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.048515,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.794643,
+        "P99MS": 17.205453,
+        "MaxMS": 18.326145
+      },
+      "Packets": [
+        27931,
+        27962
+      ],
+      "Dropped": [
+        1338,
+        1404
+      ],
+      "PushSegments": 22751,
+      "Retransmits": 3551,
+      "PeakPending": 11,
+      "EvidenceRun": "main-run1",
+      "Case": "nc1-loss5-1600_1600-miss-20261201",
+      "PacketTotal": 55893,
+      "RetransmitShareOfPushPercent": 15.608105138235683
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 40.314851,
+        "P99MS": 56.052536,
+        "MaxMS": 66.281723
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 40.467973,
+        "P99MS": 56.1167,
+        "MaxMS": 66.281723
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        15518,
+        15518
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9731,
+      "Retransmits": 131,
+      "PeakPending": 2,
+      "EvidenceRun": "main-run1",
+      "Case": "both-jitter-128_128-miss-20261201",
+      "PacketTotal": 31036,
+      "RetransmitShareOfPushPercent": 1.3462131332853766
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.05877,
+        "P99MS": 60.373098,
+        "MaxMS": 68.967034
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.046793,
+        "P99MS": 60.662349,
+        "MaxMS": 68.967034
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28081,
+        28080
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22282,
+      "Retransmits": 3082,
+      "PeakPending": 4,
+      "EvidenceRun": "main-run1",
+      "Case": "both-jitter-1600_1600-miss-20261201",
+      "PacketTotal": 56161,
+      "RetransmitShareOfPushPercent": 13.831792478233552
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 40.719743,
+        "P99MS": 100.709973,
+        "MaxMS": 148.477038
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 40.816789,
+        "P99MS": 101.413219,
+        "MaxMS": 135.542796
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        15601,
+        15609
+      ],
+      "Dropped": [
+        151,
+        170
+      ],
+      "PushSegments": 9893,
+      "Retransmits": 293,
+      "PeakPending": 3,
+      "EvidenceRun": "main-run1",
+      "Case": "both-loss1-128_128-miss-20261201",
+      "PacketTotal": 31210,
+      "RetransmitShareOfPushPercent": 2.9616900838977056
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss1",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 100,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.411249,
+        "P99MS": 106.635476,
+        "MaxMS": 170.561659
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.451022,
+        "P99MS": 105.847594,
+        "MaxMS": 170.561659
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28181,
+        28195
+      ],
+      "Dropped": [
+        266,
+        270
+      ],
+      "PushSegments": 22506,
+      "Retransmits": 3306,
+      "PeakPending": 8,
+      "EvidenceRun": "main-run1",
+      "Case": "both-loss1-1600_1600-miss-20261201",
+      "PacketTotal": 56376,
+      "RetransmitShareOfPushPercent": 14.689416155691816
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 41.801972,
+        "P99MS": 123.914545,
+        "MaxMS": 257.880703
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 41.784348,
+        "P99MS": 119.670665,
+        "MaxMS": 215.431252
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        15807,
+        15843
+      ],
+      "Dropped": [
+        736,
+        815
+      ],
+      "PushSegments": 10383,
+      "Retransmits": 783,
+      "PeakPending": 6,
+      "EvidenceRun": "main-run1",
+      "Case": "both-loss5-128_128-miss-20261201",
+      "PacketTotal": 31650,
+      "RetransmitShareOfPushPercent": 7.541173071366657
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 49.673095,
+        "P99MS": 141.741332,
+        "MaxMS": 222.676887
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 49.734902,
+        "P99MS": 141.942867,
+        "MaxMS": 222.676887
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28501,
+        28631
+      ],
+      "Dropped": [
+        1364,
+        1441
+      ],
+      "PushSegments": 23335,
+      "Retransmits": 4135,
+      "PeakPending": 10,
+      "EvidenceRun": "main-run1",
+      "Case": "both-loss5-1600_1600-miss-20261201",
+      "PacketTotal": 57132,
+      "RetransmitShareOfPushPercent": 17.720162845511034
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.015613,
+        "P99MS": 65.077232,
+        "MaxMS": 81.702434
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.031578,
+        "P99MS": 65.27975,
+        "MaxMS": 81.702434
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 10,
+        "MaxMS": 10
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 4.935712,
+        "P99MS": 10.203336,
+        "MaxMS": 15.856834
+      },
+      "Packets": [
+        15472,
+        15473
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9779,
+      "Retransmits": 179,
+      "PeakPending": 2,
+      "EvidenceRun": "aligned-run1",
+      "Case": "original-jitter-128_128-aligned-20261201",
+      "PacketTotal": 30945,
+      "RetransmitShareOfPushPercent": 1.8304530115553737
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 60.89004,
+        "P99MS": 106.218051,
+        "MaxMS": 166.675244
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 60.759003,
+        "P99MS": 77.498547,
+        "MaxMS": 86.175553
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 10,
+        "MaxMS": 13.984006
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 4.104638,
+        "P99MS": 10.281254,
+        "MaxMS": 59.614423
+      },
+      "Packets": [
+        26663,
+        26674
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 20881,
+      "Retransmits": 1681,
+      "PeakPending": 7,
+      "EvidenceRun": "aligned-run1",
+      "Case": "original-jitter-1600_1600-aligned-20261201",
+      "PacketTotal": 53337,
+      "RetransmitShareOfPushPercent": 8.050380728892295
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 41.399152,
+        "P99MS": 57.308109,
+        "MaxMS": 65.933829
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 41.395928,
+        "P99MS": 57.420503,
+        "MaxMS": 65.933829
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 4.787365
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 10.89192
+      },
+      "Packets": [
+        15494,
+        15495
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9732,
+      "Retransmits": 132,
+      "PeakPending": 2,
+      "EvidenceRun": "aligned-run1",
+      "Case": "event_flush-jitter-128_128-aligned-20261201",
+      "PacketTotal": 30989,
+      "RetransmitShareOfPushPercent": 1.3563501849568433
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 55.52941,
+        "P99MS": 87.941259,
+        "MaxMS": 153.156199
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 55.568067,
+        "P99MS": 71.886601,
+        "MaxMS": 77.644028
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 12.355274
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 7.834924,
+        "MaxMS": 44.118272
+      },
+      "Packets": [
+        28155,
+        28156
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22370,
+      "Retransmits": 3170,
+      "PeakPending": 6,
+      "EvidenceRun": "aligned-run1",
+      "Case": "event_flush-jitter-1600_1600-aligned-20261201",
+      "PacketTotal": 56311,
+      "RetransmitShareOfPushPercent": 14.170764416629414
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.067951,
+        "P99MS": 65.730068,
+        "MaxMS": 73.164684
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.063274,
+        "P99MS": 65.8507,
+        "MaxMS": 73.164684
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 10,
+        "MaxMS": 10
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 4.820009,
+        "P99MS": 10.193947,
+        "MaxMS": 10.321381
+      },
+      "Packets": [
+        15489,
+        15490
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9825,
+      "Retransmits": 225,
+      "PeakPending": 2,
+      "EvidenceRun": "aligned-run1",
+      "Case": "nc1-jitter-128_128-aligned-20261201",
+      "PacketTotal": 30979,
+      "RetransmitShareOfPushPercent": 2.2900763358778624
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 60.434426,
+        "P99MS": 78.078324,
+        "MaxMS": 86.302125
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 60.501376,
+        "P99MS": 78.133411,
+        "MaxMS": 85.86778
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 10,
+        "MaxMS": 10
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 4.011209,
+        "P99MS": 10.119179,
+        "MaxMS": 10.318369
+      },
+      "Packets": [
+        26707,
+        26707
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 20907,
+      "Retransmits": 1707,
+      "PeakPending": 4,
+      "EvidenceRun": "aligned-run1",
+      "Case": "nc1-jitter-1600_1600-aligned-20261201",
+      "PacketTotal": 53414,
+      "RetransmitShareOfPushPercent": 8.164729516429905
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "128_128",
+        "Request": 128,
+        "Response": 128
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 41.203052,
+        "P99MS": 57.942779,
+        "MaxMS": 64.193604
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 41.178711,
+        "P99MS": 57.942779,
+        "MaxMS": 64.193604
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        15509,
+        15509
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 9754,
+      "Retransmits": 154,
+      "PeakPending": 2,
+      "EvidenceRun": "aligned-run1",
+      "Case": "both-jitter-128_128-aligned-20261201",
+      "PacketTotal": 31018,
+      "RetransmitShareOfPushPercent": 1.5788394504818537
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "aligned",
+      "Seed": 539365889,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 55.540349,
+        "P99MS": 71.860456,
+        "MaxMS": 78.641352
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 55.43781,
+        "P99MS": 71.468237,
+        "MaxMS": 78.641352
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28342,
+        28342
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22542,
+      "Retransmits": 3342,
+      "PeakPending": 4,
+      "EvidenceRun": "aligned-run1",
+      "Case": "both-jitter-1600_1600-aligned-20261201",
+      "PacketTotal": 56684,
+      "RetransmitShareOfPushPercent": 14.825658770295448
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 58.78582,
+        "P99MS": 102.045545,
+        "MaxMS": 156.044553
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 58.662404,
+        "P99MS": 81.717571,
+        "MaxMS": 96.806164
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.334135,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.578812,
+        "P99MS": 17.614811,
+        "MaxMS": 57.566277
+      },
+      "Packets": [
+        27294,
+        27286
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 21505,
+      "Retransmits": 2305,
+      "PeakPending": 6,
+      "EvidenceRun": "seeds-run1",
+      "Case": "original-jitter-1600_1600-miss-20261202",
+      "PacketTotal": 54580,
+      "RetransmitShareOfPushPercent": 10.718437572657521
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 58.9984,
+        "P99MS": 105.9853,
+        "MaxMS": 161.895618
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 58.822008,
+        "P99MS": 82.249884,
+        "MaxMS": 93.469738
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.406679,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.526318,
+        "P99MS": 17.583271,
+        "MaxMS": 53.819379
+      },
+      "Packets": [
+        27309,
+        27307
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 21514,
+      "Retransmits": 2314,
+      "PeakPending": 7,
+      "EvidenceRun": "seeds-run1",
+      "Case": "original-jitter-1600_1600-miss-20261203",
+      "PacketTotal": 54616,
+      "RetransmitShareOfPushPercent": 10.755786929441294
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 65.276332,
+        "P99MS": 218.613951,
+        "MaxMS": 528.45919
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 64.889555,
+        "P99MS": 183.315484,
+        "MaxMS": 243.69838
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.643659,
+        "P99MS": 63.324229,
+        "MaxMS": 240.575831
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.506761,
+        "P99MS": 74.704498,
+        "MaxMS": 280.25505
+      },
+      "Packets": [
+        27880,
+        27916
+      ],
+      "Dropped": [
+        1335,
+        1402
+      ],
+      "PushSegments": 22714,
+      "Retransmits": 3514,
+      "PeakPending": 21,
+      "EvidenceRun": "seeds-run1",
+      "Case": "original-loss5-1600_1600-miss-20261202",
+      "PacketTotal": 55796,
+      "RetransmitShareOfPushPercent": 15.47063485075284
+    },
+    {
+      "Variant": {
+        "Name": "original",
+        "EventFlush": false,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 65.588526,
+        "P99MS": 223.899657,
+        "MaxMS": 472.534516
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 65.097952,
+        "P99MS": 182.423875,
+        "MaxMS": 250.569177
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.83938,
+        "P99MS": 53.255561,
+        "MaxMS": 202.69955
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 8.483121,
+        "P99MS": 71.70642,
+        "MaxMS": 203.100254
+      },
+      "Packets": [
+        27936,
+        27963
+      ],
+      "Dropped": [
+        1338,
+        1404
+      ],
+      "PushSegments": 22766,
+      "Retransmits": 3566,
+      "PeakPending": 16,
+      "EvidenceRun": "seeds-run1",
+      "Case": "original-loss5-1600_1600-miss-20261203",
+      "PacketTotal": 55899,
+      "RetransmitShareOfPushPercent": 15.663709039796187
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.189081,
+        "P99MS": 85.360849,
+        "MaxMS": 143.048181
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.186411,
+        "P99MS": 60.616784,
+        "MaxMS": 73.883942
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 4.522221
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 5.468883,
+        "MaxMS": 39.8536
+      },
+      "Packets": [
+        28110,
+        28107
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22322,
+      "Retransmits": 3122,
+      "PeakPending": 5,
+      "EvidenceRun": "seeds-run1",
+      "Case": "event_flush-jitter-1600_1600-miss-20261202",
+      "PacketTotal": 56217,
+      "RetransmitShareOfPushPercent": 13.986201953229997
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.369621,
+        "P99MS": 78.683967,
+        "MaxMS": 136.320785
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.285499,
+        "P99MS": 60.438301,
+        "MaxMS": 69.436109
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 2.555964
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 1.289665,
+        "MaxMS": 43.194387
+      },
+      "Packets": [
+        28097,
+        28095
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22302,
+      "Retransmits": 3102,
+      "PeakPending": 5,
+      "EvidenceRun": "seeds-run1",
+      "Case": "event_flush-jitter-1600_1600-miss-20261203",
+      "PacketTotal": 56192,
+      "RetransmitShareOfPushPercent": 13.909066451439333
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 52.145966,
+        "P99MS": 253.359109,
+        "MaxMS": 626.203113
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 51.761553,
+        "P99MS": 177.67737,
+        "MaxMS": 341.556542
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 81.902517,
+        "MaxMS": 499.949836
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 84.146279,
+        "MaxMS": 269.528891
+      },
+      "Packets": [
+        28486,
+        28522
+      ],
+      "Dropped": [
+        1363,
+        1430
+      ],
+      "PushSegments": 23383,
+      "Retransmits": 4183,
+      "PeakPending": 23,
+      "EvidenceRun": "seeds-run1",
+      "Case": "event_flush-loss5-1600_1600-miss-20261202",
+      "PacketTotal": 57008,
+      "RetransmitShareOfPushPercent": 17.889064705127655
+    },
+    {
+      "Variant": {
+        "Name": "event_flush",
+        "EventFlush": true,
+        "NC": 0
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 51.930902,
+        "P99MS": 211.673018,
+        "MaxMS": 359.876791
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 51.591829,
+        "P99MS": 167.624556,
+        "MaxMS": 359.729172
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 57.901482,
+        "MaxMS": 193.093379
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 74.909317,
+        "MaxMS": 274.365846
+      },
+      "Packets": [
+        28446,
+        28526
+      ],
+      "Dropped": [
+        1361,
+        1430
+      ],
+      "PushSegments": 23349,
+      "Retransmits": 4149,
+      "PeakPending": 15,
+      "EvidenceRun": "seeds-run1",
+      "Case": "event_flush-loss5-1600_1600-miss-20261203",
+      "PacketTotal": 56972,
+      "RetransmitShareOfPushPercent": 17.76949762302454
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 58.66477,
+        "P99MS": 81.178242,
+        "MaxMS": 101.62732
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 58.675214,
+        "P99MS": 81.644596,
+        "MaxMS": 101.62732
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.242741,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.468739,
+        "P99MS": 17.03133,
+        "MaxMS": 18.177776
+      },
+      "Packets": [
+        27274,
+        27274
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 21477,
+      "Retransmits": 2277,
+      "PeakPending": 4,
+      "EvidenceRun": "seeds-run1",
+      "Case": "nc1-jitter-1600_1600-miss-20261202",
+      "PacketTotal": 54548,
+      "RetransmitShareOfPushPercent": 10.602039390976394
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 58.769231,
+        "P99MS": 82.092172,
+        "MaxMS": 94.246763
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 58.725928,
+        "P99MS": 81.899019,
+        "MaxMS": 94.246763
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.088367,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.432908,
+        "P99MS": 16.811466,
+        "MaxMS": 18.177424
+      },
+      "Packets": [
+        27499,
+        27499
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 21703,
+      "Retransmits": 2503,
+      "PeakPending": 4,
+      "EvidenceRun": "seeds-run1",
+      "Case": "nc1-jitter-1600_1600-miss-20261203",
+      "PacketTotal": 54998,
+      "RetransmitShareOfPushPercent": 11.532967792471087
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 62.883109,
+        "P99MS": 159.094974,
+        "MaxMS": 254.756784
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 62.883205,
+        "P99MS": 159.447966,
+        "MaxMS": 254.756784
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 1.677303,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.710873,
+        "P99MS": 16.986448,
+        "MaxMS": 18.194363
+      },
+      "Packets": [
+        27924,
+        27959
+      ],
+      "Dropped": [
+        1338,
+        1404
+      ],
+      "PushSegments": 22727,
+      "Retransmits": 3527,
+      "PeakPending": 11,
+      "EvidenceRun": "seeds-run1",
+      "Case": "nc1-loss5-1600_1600-miss-20261202",
+      "PacketTotal": 55883,
+      "RetransmitShareOfPushPercent": 15.518986227834734
+    },
+    {
+      "Variant": {
+        "Name": "nc1",
+        "EventFlush": false,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 62.948896,
+        "P99MS": 169.440351,
+        "MaxMS": 290.071037
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 63.052399,
+        "P99MS": 169.135262,
+        "MaxMS": 257.30878
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 2.07538,
+        "P99MS": 17,
+        "MaxMS": 19
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 7.910909,
+        "P99MS": 17.209902,
+        "MaxMS": 18.189657
+      },
+      "Packets": [
+        28016,
+        28051
+      ],
+      "Dropped": [
+        1338,
+        1408
+      ],
+      "PushSegments": 22827,
+      "Retransmits": 3627,
+      "PeakPending": 12,
+      "EvidenceRun": "seeds-run1",
+      "Case": "nc1-loss5-1600_1600-miss-20261203",
+      "PacketTotal": 56067,
+      "RetransmitShareOfPushPercent": 15.889078722565383
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.06468,
+        "P99MS": 60.908103,
+        "MaxMS": 69.305526
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.129572,
+        "P99MS": 60.908103,
+        "MaxMS": 69.305526
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28149,
+        28149
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22353,
+      "Retransmits": 3153,
+      "PeakPending": 4,
+      "EvidenceRun": "seeds-run1",
+      "Case": "both-jitter-1600_1600-miss-20261202",
+      "PacketTotal": 56298,
+      "RetransmitShareOfPushPercent": 14.105489196081063
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "jitter",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 0,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 47.07542,
+        "P99MS": 60.612044,
+        "MaxMS": 71.738811
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 47.040175,
+        "P99MS": 60.691274,
+        "MaxMS": 71.738811
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28117,
+        28116
+      ],
+      "Dropped": [
+        0,
+        0
+      ],
+      "PushSegments": 22319,
+      "Retransmits": 3119,
+      "PeakPending": 4,
+      "EvidenceRun": "seeds-run1",
+      "Case": "both-jitter-1600_1600-miss-20261203",
+      "PacketTotal": 56233,
+      "RetransmitShareOfPushPercent": 13.974640440879968
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365890,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 49.809944,
+        "P99MS": 139.623417,
+        "MaxMS": 194.527413
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 49.921068,
+        "P99MS": 135.895993,
+        "MaxMS": 183.764746
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28626,
+        28653
+      ],
+      "Dropped": [
+        1372,
+        1442
+      ],
+      "PushSegments": 23440,
+      "Retransmits": 4240,
+      "PeakPending": 8,
+      "EvidenceRun": "seeds-run1",
+      "Case": "both-loss5-1600_1600-miss-20261202",
+      "PacketTotal": 57279,
+      "RetransmitShareOfPushPercent": 18.088737201365188
+    },
+    {
+      "Variant": {
+        "Name": "both",
+        "EventFlush": true,
+        "NC": 1
+      },
+      "Profile": {
+        "Name": "loss5",
+        "Delay": 20000000,
+        "Jitter": 5000000,
+        "LossPer10000": 500,
+        "Rate": 20000000
+      },
+      "Sizes": {
+        "Name": "1600_1600",
+        "Request": 1600,
+        "Response": 1600
+      },
+      "Phase": "miss",
+      "Seed": 539365891,
+      "Expected": 4800,
+      "Offered": 4800,
+      "Completed": 4800,
+      "Missing": 0,
+      "MeasuredExpected": 4000,
+      "MeasuredCompleted": 4000,
+      "MeasuredMissing": 0,
+      "Complete": true,
+      "RPCAll": {
+        "Count": 4800,
+        "P50MS": 49.676696,
+        "P99MS": 139.445891,
+        "MaxMS": 266.638195
+      },
+      "RPCMeasured": {
+        "Count": 4000,
+        "P50MS": 49.725867,
+        "P99MS": 138.542495,
+        "MaxMS": 266.638195
+      },
+      "RequestFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "ResponseFirstPush": {
+        "Count": 4800,
+        "P50MS": 0,
+        "P99MS": 0,
+        "MaxMS": 0
+      },
+      "Packets": [
+        28512,
+        28582
+      ],
+      "Dropped": [
+        1364,
+        1433
+      ],
+      "PushSegments": 23332,
+      "Retransmits": 4132,
+      "PeakPending": 11,
+      "EvidenceRun": "seeds-run1",
+      "Case": "both-loss5-1600_1600-miss-20261203",
+      "PacketTotal": 57094,
+      "RetransmitShareOfPushPercent": 17.709583404765986
+    }
+  ],
+  "source_manifest": {
+    "status": "executed_complete",
+    "date": "2026-12-01",
+    "dependency": "github.com/xtaci/kcp-go/v5@v5.6.72",
+    "production_modified": false,
+    "module_cache_modified": false,
+    "vendor_modified": false,
+    "graph_generation_inherited": "2026-12-01T12:17:30Z",
+    "graph_refreshed": false,
+    "original_core_byte_identity": {
+      "kcp.go": true,
+      "ringbuffer.go": true,
+      "snmp.go": true,
+      "bufferpool.go": true,
+      "kcp_trace_off.go": true
+    },
+    "source_sha256": {
+      "experiment_test.go": "836b91db05f52510f59b53f217bb5b1a85ab30c10dbb5e4721862b6db508b3b6",
+      "go.mod": "8df2241ffee49a7c5a9a62cea8b8202836034812094250bd0a7eb5d9d64af2f8",
+      "README.txt": "fa0d9389277d79c6a7247519d9ac22f78f1548e3aee5463075fba6e294023f19",
+      "UPSTREAM-LICENSE": "68eb46479424095361384cbb6b056dd10c0f9bb708796a68bdd830fa7baa6ebb",
+      "upstream-sess.go.txt": "a269472efd92478ffc3e82207d1debcb74df2ca3b587db07b7bd5f0e5b3a7b06",
+      "core/bufferpool.go": "d91d83e958acae4f65194a9c3c9a650ae3fa5dcd18510d1596b16784e4c6958b",
+      "core/kcp.go": "a9c835e64b32cc1e08ad7931a12566ad535e768beeb7ca5c3c52e57da52041f1",
+      "core/kcp_trace_off.go": "45a232b9939518f6e15973a6b605ffbbbcde1a099c5e252b476bf9321b765420",
+      "core/lab_support.go": "484e47a6bd2f027e61c39df34fd51f1cb7b5d8176f5cabea3ba56ebb1dab4676",
+      "core/ringbuffer.go": "54e6e0e57be2f04e6df32c7950a537def7ba6f5edfc78a15d50fd522f5954f40",
+      "core/snmp.go": "8082f1d6e85e0438250c1aaeeb2654882102e9304b1a66739513e0acca56a06b",
+      "results.txt": "5ee90003bfa30b850c6144a8d4bde6630dae01aeeaf1a1fee812bb271a91fe10",
+      "commands.txt": "3be1e7ab9fba13d3ae0dbc6e898835d251bacdca6a81adc491a8530c0f6f2129",
+      "compact-summary.json": "d79763378561cd2e34ed95dfde4409f0094643b97cb36351e0f3919bab2bc707",
+      "seed-packet-comparison.json": "d2212a7f64f55f33c1c3a7a5cbb0403da5e378b68b20f0437bcdaacd1fbc5dc4",
+      "summarize.py": "f42281ce0f91af410ee447db3fdb233e4cb2d0c90534e6b7d82060ac995ac2e3"
+    },
+    "extra_core_adapter": "lab_support.go exposes only original flush and standalone mtuLimit constant",
+    "variants": {
+      "original": {
+        "event_flush": false,
+        "nc": 0
+      },
+      "event_flush": {
+        "event_flush": true,
+        "nc": 0
+      },
+      "nc1": {
+        "event_flush": false,
+        "nc": 1
+      },
+      "both": {
+        "event_flush": true,
+        "nc": 1
+      }
+    },
+    "fixed_parameters": {
+      "nodelay": 1,
+      "interval_ms": 10,
+      "resend": 2,
+      "snd_wnd": 128,
+      "rcv_wnd": 128,
+      "mtu": 1152,
+      "input_ackNoDelay": true,
+      "players": 20,
+      "requests_per_second_per_player": 20,
+      "offer_seconds": 12,
+      "warmup_seconds": 2,
+      "drain_seconds": 5,
+      "session_bytes": 4194304,
+      "session_chunks": 4096,
+      "default_seed": "0x20261201",
+      "extra_seeds": [
+        "0x20261202",
+        "0x20261203"
+      ],
+      "payloads_default": [
+        [
+          128,
+          128
+        ],
+        [
+          1600,
+          1600
+        ]
+      ],
+      "payload_extra": [
+        128,
+        1600
+      ],
+      "default_oneway_ms": 20,
+      "default_jitter_sd_ms": 5,
+      "default_losses_percent": [
+        0,
+        1,
+        5
+      ],
+      "default_rate_mbit_per_direction": 20,
+      "phase_default": "miss",
+      "phase_alternative": "aligned",
+      "default_rows": 24,
+      "samples_per_row": 4800,
+      "measured_samples_per_row": 4000,
+      "response_scheduling": "same virtual time, after receive handler finishes its input pump; explicit run-first interleaving"
+    },
+    "no_results_available": false,
+    "no_network_or_vm_used": true,
+    "limitations": [
+      "Virtual clock; no native poll, TCP comparison, netem, OS/CPU or cryptography costs.",
+      "No overload/fairness/competing-traffic test; nc1 remains experimental only.",
+      "Exact datagram counts saved, exact wire bytes not measured.",
+      "Aligned phase also changes player arrival burst pattern.",
+      "Shared ordinal-indexed randomness is not identical IP-packet replay."
+    ],
+    "completed_rows": 52,
+    "requests_complete": 249600,
+    "measured_samples": 208000,
+    "finished_at_utc": "2026-12-01T14:16:51.329649Z",
+    "executed_runs": [
+      "pilot-run1",
+      "main-run1",
+      "aligned-run1",
+      "seeds-run1"
+    ],
+    "phase_gate_log": "phase-gate-run3.log",
+    "wire_bytes_recorded": false,
+    "failure_logs": [
+      "preflight-run1-error.txt",
+      "phase-gate-run1.log",
+      "phase-gate-run2.log"
+    ],
+    "result_sha256": {
+      "pilot-run1": "45f6fd10dcf2c64994ab6615975132ffb2e102e8582f77378c13ad19886e4832",
+      "main-run1": "a1960cb53d8da921fe6e35ac14dbd029d14641ef48402d9fcb956ce8f5b900bc",
+      "aligned-run1": "eff078aafbf89cb38ffddb6d2adf176d2cb1e78bc22fae54940ac9eb20e072ca",
+      "seeds-run1": "be4834fbb030fc177ee57a1fd7794a3d1325845e5f00aef23aa6ceecfecf94be"
+    }
+  },
+  "reproduction_commands": "# Working directory: artifacts/gate-weaknet/small-packet-followup-20261201\n# Actual runs were sequential; choose NEW output/log names for a rerun.\ngo test . -run '^TestTimerPhaseGate$' -count=1 -v > phase-gate-run3.log 2>&1\nKCP_SMALL_OUTPUT=artifacts/gate-weaknet/small-packet-followup-20261201/pilot-run1 KCP_SMALL_PROFILES=lan KCP_SMALL_SIZES=128_128 go test . -run '^TestSmallPacketComparison$' -count=1 -v > pilot-run1.log 2>&1\nKCP_SMALL_OUTPUT=artifacts/gate-weaknet/small-packet-followup-20261201/main-run1 go test . -run '^TestSmallPacketComparison$' -count=1 -v > main-run1.log 2>&1\nKCP_SMALL_OUTPUT=artifacts/gate-weaknet/small-packet-followup-20261201/aligned-run1 KCP_SMALL_PROFILES=jitter KCP_SMALL_PHASES=aligned go test . -run '^TestSmallPacketComparison$' -count=1 -v > aligned-run1.log 2>&1\nKCP_SMALL_OUTPUT=artifacts/gate-weaknet/small-packet-followup-20261201/seeds-run1 KCP_SMALL_PROFILES=jitter,loss5 KCP_SMALL_SIZES=1600_1600 KCP_SMALL_SEEDS=20261202,20261203 go test . -run '^TestSmallPacketComparison$' -count=1 -v > seeds-run1.log 2>&1\n",
+  "limitations": "Fixed virtual clock and simulated network, no OS/socket/netem or TCP/native comparison; no overload or fairness validation. Exact wire bytes were not recorded. Event flush uses an experiment-only visibility adapter, not a production change."
+}

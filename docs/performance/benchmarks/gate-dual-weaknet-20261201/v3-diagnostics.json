@@ -1,0 +1,164 @@
+{
+  "purpose": "Mechanism diagnostics, not formal A/B samples. Random loss positions differ. The successful bulk diagnostic did not trigger a soft rescue; deterministic regressions exercise that path.",
+  "standby_red": {
+    "fixture": "testing/synctest, no TCP Pong for 550ms",
+    "before_records": 6,
+    "after_records": 1,
+    "source": "artifacts/gate-weaknet/followup-v3-20261201/standby-red.log"
+  },
+  "recovery_packet_evidence": {
+    "source": "artifacts/gate-weaknet/v2-recovery-capture-20261201/lockstep-all_outage1p5-hybrid-r1",
+    "downstream_missing_intervals": 7,
+    "interval_bytes": 84,
+    "repair_interval_ms": [
+      314,
+      326
+    ],
+    "ack_return_ms": [
+      24,
+      32
+    ],
+    "sack_observed": true,
+    "server_tcp_written_bytes": 140736,
+    "client_tcp_read_bytes": 19653,
+    "reverse_bytes": 41055,
+    "boundary": "Split TCP buffering and head-of-line recovery observed; specific third-party internal algorithm not proven."
+  },
+  "cases": [
+    {
+      "run": "standby-bounded-20261201",
+      "case": {
+        "scenario": "lockstep",
+        "name": "all_outage1p5",
+        "mode": "hybrid",
+        "repeat": 1,
+        "shape": "loss0",
+        "snapshot": null,
+        "fault": "all-on",
+        "fault_seconds": 1.5
+      },
+      "diagnostic": true,
+      "failed": false,
+      "failure_reasons": [],
+      "expected": 4800,
+      "offered": 4800,
+      "acknowledged": 4800,
+      "ack_p99_ms": 2536.519056,
+      "target_ack_p99_ms": 2209.400536,
+      "target_ack": 240,
+      "closed": 0,
+      "switched": 20,
+      "frame_gap_max_ms": 3566.910109,
+      "snapshot_bytes": null,
+      "snapshot_complete_ms": null,
+      "source_summary_sha256": "c5efd631c59a947236f093cad6f30e01348378938a8aab37e297e0569c01bfb1",
+      "environment_sha256": "d659821e686c9a825fa49d9bfbb71fc91e4d0cfa248fa21f18041d2c8780e1b4"
+    },
+    {
+      "run": "standby-bounded-20261201",
+      "case": {
+        "scenario": "lockstep",
+        "name": "all_outage1p5",
+        "mode": "hybrid",
+        "repeat": 2,
+        "shape": "loss0",
+        "snapshot": null,
+        "fault": "all-on",
+        "fault_seconds": 1.5
+      },
+      "diagnostic": true,
+      "failed": false,
+      "failure_reasons": [],
+      "expected": 4800,
+      "offered": 4800,
+      "acknowledged": 4800,
+      "ack_p99_ms": 2067.223236,
+      "target_ack_p99_ms": 2062.526878,
+      "target_ack": 240,
+      "closed": 0,
+      "switched": 20,
+      "frame_gap_max_ms": 2148.725518,
+      "snapshot_bytes": null,
+      "snapshot_complete_ms": null,
+      "source_summary_sha256": "c5efd631c59a947236f093cad6f30e01348378938a8aab37e297e0569c01bfb1",
+      "environment_sha256": "d659821e686c9a825fa49d9bfbb71fc91e4d0cfa248fa21f18041d2c8780e1b4"
+    },
+    {
+      "run": "bulk-v3-probe-20261201",
+      "case": {
+        "scenario": "lockstep",
+        "name": "snapshot4m",
+        "mode": "hybrid",
+        "repeat": 1,
+        "shape": "rate20-loss1",
+        "snapshot": 4194304,
+        "fault": null,
+        "fault_seconds": null
+      },
+      "diagnostic": true,
+      "failed": true,
+      "failure_reasons": [
+        "server errors recorded",
+        "requested snapshot missing or did not complete after request"
+      ],
+      "expected": 4800,
+      "offered": 4800,
+      "acknowledged": 4800,
+      "ack_p99_ms": 727.322847,
+      "target_ack_p99_ms": 1623.979979,
+      "target_ack": 240,
+      "closed": 0,
+      "switched": 0,
+      "frame_gap_max_ms": 170.483404,
+      "snapshot_bytes": null,
+      "snapshot_complete_ms": null,
+      "live_target_diagnostics": {
+        "max_tcp_written_bytes": 547440,
+        "max_rescue_through": 0,
+        "first_bulk_disabled_ns": 10308017125,
+        "snapshot_bytes_written": 2211840,
+        "snapshot_chunks_written": 135,
+        "send_errors": 1
+      },
+      "source_summary_sha256": "60d95b1af8b2cf5ceb1b1d82c7d416ccd417f41109e49dc83f6089fc392e4397",
+      "environment_sha256": "c4adbca445455f64951f990da7aee9ce3e92ced428c49b28b6d17011b8c23e05"
+    },
+    {
+      "run": "bulk-v3-rescue-probe-20261201",
+      "case": {
+        "scenario": "lockstep",
+        "name": "snapshot4m",
+        "mode": "hybrid",
+        "repeat": 1,
+        "shape": "rate20-loss1",
+        "snapshot": 4194304,
+        "fault": null,
+        "fault_seconds": null
+      },
+      "diagnostic": true,
+      "failed": false,
+      "failure_reasons": [],
+      "expected": 4800,
+      "offered": 4800,
+      "acknowledged": 4800,
+      "ack_p99_ms": 170.300238,
+      "target_ack_p99_ms": 327.168178,
+      "target_ack": 240,
+      "closed": 0,
+      "switched": 0,
+      "frame_gap_max_ms": 8928.066568,
+      "snapshot_bytes": 4194304,
+      "snapshot_complete_ms": 8966.64403,
+      "live_target_diagnostics": {
+        "max_tcp_written_bytes": 4276214,
+        "max_rescue_through": 0,
+        "first_bulk_disabled_ns": null,
+        "snapshot_bytes_written": 4194304,
+        "snapshot_chunks_written": 256,
+        "send_errors": 0
+      },
+      "source_summary_sha256": "6fea495f4da57676221d5585d892ea629f6b0bc0e591f79096934e07fc6a50eb",
+      "environment_sha256": "639f66fc847f1040103038b00c987f728bd16d8f54f7e34ba480a6f8ef941cf4"
+    }
+  ]
+}

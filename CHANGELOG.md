@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+- **Dual 实时消息与快照顺序隔离**（2026-12-02）：Wire v4 在同一传输 Session、每个方向中区分实时与恢复两条可靠有序 lane，各自维护序号和连续确认；共享原来的缓存上限、身份、epoch 与接管期限。Gate 的 Written 快照路径明确选恢复 lane，快照、追帧及恢复失败通知保持同 lane 顺序；普通回复和实时帧不再等待恢复 lane 的缺口。跨 lane 不保证先后，接收端只交付完整消息，不能用 RS Seq 充当跨 lane 依赖。Go/native 必须一起更新并重建插件，不兼容旧 Dual Wire；原 TCP/WebSocket 与内部 NATS 不变。强制恢复仍需基线，回执变快不表示模拟已恢复；测试新增“安装基线后首个实时帧”指标，实测与剩余长尾见[报告](docs/performance/GATE-DUAL-WEAKNET.md)。
+
+- **Lockstep 后台快照下载**（2026-12-02）：增加 `SnapshotConfig.DownloadSender` 与 `StartSnapshotDownload` / `SpectatorSnapshotDownload`，使用独立消息路由重组检查点，实时帧继续发送；不替换正在运行的模拟、不续发恢复历史。真正的恢复优先取消下载，保持分块、背压和失败上限；强制恢复仍等待完整基线。Go/native 4MiB 弱网对照、原暂停原因和 Dual 长尾分母见[报告](docs/performance/GATE-DUAL-WEAKNET.md)。
+
+- **弱网验收路径修正**（2026-12-02）：双点抓包与无 Roost 的 TCP 探针将下行停滞定位到 Colima/Lima 用户态 TCP 转发路径；弱网工具默认使用 Linux 内核直连，并补齐 Linux PhysX 服务端构建、连接级抓包和复跑入口。52 条有效 TCP/Hybrid 样本全部收齐业务回执，4 条宿主休眠干扰样本保留并单独补测；未修改生产传输策略、SDK 超时或宿主共享虚拟化工具。根因证据、上游机制推断和当前对照见[弱网报告](docs/performance/GATE-DUAL-WEAKNET.md)。
+
+- **Dual 小包发送与 native 唤醒**（2026-12-01）：Go 新入队 KCP 数据立即执行一次 Flush，消除双层定时等待；固定上游 v5.6.72 核心并仅公开原 Flush，保留来源/许可证/哈希，不改拥塞与重传算法。native request/cancel/stop 主动唤醒网络线程，取消或过期队首不再让有效尾项逐个等待空闲轮询。Wire v3、Session 顺序/续传、超时和内部链路保持原契约；平台插件需重新构建。加入确定性首包/重复 Flush 负控、取消队列回归与唤醒前后对照，实测见[弱网报告](docs/performance/GATE-DUAL-WEAKNET.md)。
+
+- **Dual 弱网修复与混合分流**（2026-12-01）：Wire v3 在 Hybrid 中让一次写入达到 16KiB 的大块使用现有 TCP，小消息继续 UDP/KCP，共享 Session 序号、有界乱序缓存与连续确认；TCP 大块软停滞只经 KCP 补发当前未确认范围，硬关闭才永久退回 KCP，UDP 失效时仍由 TCP 接管全部数据。备用 TCP 只保留一条未应答探活，减少全断恢复前的旧控制积压。认证 UDP 累计 ACK/探活不占 KCP 队列，RS 整帧原子准入、TCP 记录合并写入；嵌入 Gate 的可靠快照保留有界发送进度约束。另修复请求 payload 在回复前归还池导致内容串写，以及接管期限和真实关闭错误丢失；native 已有接收缓存时不再额外等待 socket。Go/native 必须一起升级，不保留旧 Wire 分支；内部 NATS 不变，不放宽期限/预算，不关闭 KCP 拥塞控制或采用实验性重传算法。实际 TCP 对照与失败分母见[弱网报告](docs/performance/GATE-DUAL-WEAKNET.md)。
+
+- **Gate 弱网性能对照**（2026-12-01）：增加正式 Robot / Lockstep / PhysX Room 的 TCP 与 Hybrid 包级 netem 对比、快照目标玩家与其他玩家分组统计、失败和未完成分母，以及 Linux 直接链路复核入口。新增真实 C ABI native 的弱网入口，沿用 SDK 的有界准入与请求期限；修前失败与修后数据分别保留，旧矩阵的宿主休眠影响有显式标记。快照、接管、普通输入、SDK 失败分母和线上包计数分别报告，短时 netem 不等于生产容量或移动设备验收。详见[弱网报告](docs/performance/GATE-DUAL-WEAKNET.md)。
+
+- **Gate 双链路传输**（2026-12-01）：增加独立 Dual 监听，提供 TCP-only、KCP/UDP-only 和 Hybrid。Hybrid 小消息默认 UDP、≥16KiB 的写入优先 TCP，在 UDP 活性或交付停滞后由原 TCP 续传未确认字节，保持同一次鉴权、Binding 与业务连接，不触发业务断线；内部 NATS 与 PB/Sync/Room/Lockstep 载荷不变。Gate 生成接线、Go Robot、native 与 C# 共用新协议；旧 TCP/WebSocket 仍保留。客户端需固定服务端公钥并更新原生插件。接管只覆盖同一 Gate 进程内的既有会话，容量与超时边界见 [双链路手册](docs/framework/GATE-DUAL-TRANSPORT.md)。
+
 - **公开文档改写与 `roost help` 新主题**（2026-12-01）：框架、模块、生成器、客户端、示例和性能文档改成先讲用途和最短用法、按任务组织、限制放在最后，去掉评审编号、验收流水和指向已删除文件的固定提交链接；事实与测量数字不变。不少标题改了名，外部指向旧锚点的链接需要更新。`roost help` 新增 `companion`、`remoteview` 两个主题，能力清单与命令参考补上对应条目。
 - **roost-genre 入口**（2026-12-01），入口版本 2026-12-01.1：升级 roost-core 时读 CHANGELOG 里从当前版本到新版本的各节（`docs/release` 已不随仓库发布）；CHANGELOG 写明不兼容的变化时，按那一条的升级顺序做，涉及客户端的通知客户端重新同步。
 - **多刚体角色复制**（2026-12-01）：`Level.Rigs` / `Spec.Rigs` 声明刚体组与骨骼映射，自动接入整组 AOI/LOD、唯一控制 Root 和整组传送；服务端原生关节断裂事实随 Nest 提交，关系变化与 Chunk 姿态共用 ACK、重发及原子解码。Unity 增加骨骼绑定和关系变化回调，保持服务器权威。关节无变化时只增加 4 字节/帧；映射不逐帧发送。协议改为 RP4、Level schema 3、Native ABI 4，不兼容旧格式；升级须重建原生库/服务、重新发布关卡并更新客户端。见[物理房间](docs/framework/PHYSICS-ROOM-SERVICE.md#多刚体角色)，带宽见[多刚体角色的复制带宽](docs/performance/PHYSICS-RIG.md)。

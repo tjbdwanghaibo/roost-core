@@ -1,5 +1,5 @@
 // Package robot plugs the kit's transports and lockstep client machinery
-// into the roost-core robot framework: KCP/QUIC dialers registered through
+// into the roost-core robot framework: Gate dual/KCP/QUIC dialers registered through
 // transport.RegisterDialer, and a LockstepBot that consumes redundant frame
 // broadcasts, submits inputs, and reports keyframe hashes — the client half
 // of the kit lockstep Match, usable both for desync regression tests and for
@@ -20,6 +20,15 @@ import (
 
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/nettransport"
 )
+
+// RegisterPlayerDualDialer 给一组 Robot 固定 Gate 公钥与模式；端点、握手超时仍由每次连接配置提供。
+// 这条路径使用 PlayerConn 的玩家鉴权与序号映射，与下面 nettransport 的独立 KCP 协议不同。
+func RegisterPlayerDualDialer(transportType string, cfg transport.PlayerDualConfig) error {
+	return transport.RegisterDialer(transportType, func(ctx context.Context, tc transport.Config) (transport.Conn, error) {
+		tc.Dual = cfg
+		return transport.DialPlayerDual(ctx, tc)
+	})
+}
 
 // KCPDialerConfig shapes the KCP client dialer. Encryption and FEC are
 // mandatory, mirroring nettransport.DialKCP: the kit refuses plaintext KCP.

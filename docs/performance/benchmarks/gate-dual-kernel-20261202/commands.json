@@ -1,0 +1,60 @@
+[
+  {
+    "name": "go",
+    "command": [
+      "/Library/Developer/CommandLineTools/usr/bin/python3",
+      "scripts/client/weaknet/compare.py",
+      "--server-location",
+      "linux",
+      "--scenario",
+      "all",
+      "--repeats",
+      "2",
+      "--duration",
+      "12",
+      "--warmup",
+      "3",
+      "--drain",
+      "8",
+      "--profiles",
+      "loss1,loss5,snapshot4m,udp_outage4,all_outage1p5",
+      "--output",
+      "artifacts/gate-weaknet/kernel-matrix-20261202/go"
+    ],
+    "start_unix_ns": 1796173554257959000,
+    "exit": 0,
+    "end_unix_ns": 1796176901205087000,
+    "binaries_unchanged": true
+  },
+  {
+    "name": "native",
+    "command": [
+      "/Library/Developer/CommandLineTools/usr/bin/python3",
+      "scripts/client/weaknet/compare.py",
+      "--server-location",
+      "linux",
+      "--scenario",
+      "all",
+      "--repeats",
+      "2",
+      "--duration",
+      "12",
+      "--warmup",
+      "3",
+      "--drain",
+      "8",
+      "--sdk",
+      "native",
+      "--native-library",
+      "artifacts/gate-weaknet/bin/native-linux/libroost_client.so",
+      "--profiles",
+      "loss1,loss5",
+      "--output",
+      "artifacts/gate-weaknet/kernel-matrix-20261202/native"
+    ],
+    "start_unix_ns": 1796176903967614000,
+    "exit": 0,
+    "end_unix_ns": 1796177341274951000,
+    "binaries_unchanged": true
+  }
+]

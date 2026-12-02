@@ -10,6 +10,9 @@ public sealed class NativeReconnect : IDisposable
     {
         public string Address, Value;
         public ushort Port;
+        // null 沿用原 TCP；指定模式则连接 Dual 监听，必须提供固定服务端公钥。
+        public NativeClient.LinkMode? Mode;
+        public string ServerPublicKey;
     }
     private readonly NativeGameClient game;
     private readonly int thread = Environment.CurrentManagedThreadId;
@@ -99,7 +102,12 @@ public sealed class NativeReconnect : IDisposable
         {
             Attempting?.Invoke(attempts);
             if (!disposed && recovering)
-                game.Connect(ticket.Address, ticket.Port, ticket.Value);
+            {
+                if (ticket.Mode.HasValue)
+                    game.ConnectDual(ticket.Address, ticket.Port, ticket.Value, ticket.ServerPublicKey, ticket.Mode.Value);
+                else
+                    game.Connect(ticket.Address, ticket.Port, ticket.Value);
+            }
         }
         catch (Exception e)
         {

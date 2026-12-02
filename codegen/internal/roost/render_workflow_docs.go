@@ -638,6 +638,33 @@ heartbeat_enabled 默认 true；客户端在 idle_timeout 到期前主动发送�
 写超时和拒绝连接。生成层已写入 core obs 的 player_tcp_connections、auth_failure、frame_error、
 dispatch_duration/error、write_error、connection_rejected 与 push/error 指标；项目在
 Authenticator 或 endpoint 里补业务维度（没有项目侧 Protocol middleware 注入点），禁止使用 PlayerID/SessionID 作为 metric label。
+
+## 8. 独立 Gate 的 TCP / UDP / Hybrid
+
+通过 roost add gate 生成独立 Gate 后，可以在 Gate 服务配置加入 player_access.gate.dual：
+
+    player_access:
+      gate:
+        dual:
+          addr: 0.0.0.0:7400
+          private_key: <部署生成的 X25519 私钥，32 字节 hex>
+
+addr 为空时关闭，不需要私钥；不修改 access.player.transports，保留 tcp 声明。
+用 roost-core/infra/network/dualconn.GenerateKey 生成部署密钥对，私钥只放 Gate，客户端显式固定对应公钥。
+启动前执行 roost config check --service gate；生成的 GateMod.DualAddr() 返回实际监听地址。
+
+这个新端口同时监听 TCP 与 UDP，客户端可选择 TCP、UDP 或 Hybrid。Hybrid 同时保持两条链路，小消息优先 UDP、≥16KiB 的写入优先 TCP；
+UDP 失效后沿原 TCP 续传，复用玩家鉴权、请求关联和订阅。业务帧仍为 RS v2，Game 与内部 NATS 不变。
+只在同一 Gate 进程存活的会话内续传，不跨进程重启，不自动恢复到 UDP。
+
+账号发现和 advertise_addr 继续公布原 TCP 地址；Dual 地址与服务端公钥由客户端部署配置显式提供。
+新端口的 TCP、UDP 必须转发到同一个 Gate 进程。部署模板不会自动开放 7400，需同时配置 Service、LB、
+NetworkPolicy、防火墙或容器的 7400/tcp 与 7400/udp；不能与原 TCP、WebSocket 或 Ops 监听共用端口。
+
+Robot 使用 transport.Config{Type: transport.PlayerDualType, Endpoint: "127.0.0.1:7400",
+Dual: transport.PlayerDualConfig{ServerPublicKey: publicHex, Mode: dualconn.Hybrid}}。
+Mode 省略也选 Hybrid，显式 dualconn.TCP / dualconn.UDP 选择单链路；鉴权首包继续用 transport.AuthPacket(token)。
+具体协议、资源预算与客户端边界见 roost-core/docs/framework/GATE-DUAL-TRANSPORT.md。
 `
 }
 
