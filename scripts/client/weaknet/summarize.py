@@ -367,7 +367,7 @@ def summarize_case(record, index_dir, environment):
     network = network_metrics(folder, warnings)
     return {
         "case": {key: record.get(key) for key in ("scenario", "name", "mode", "repeat", "shape", "snapshot", "fault", "fault_seconds")},
-        "folder": str(folder), "failed": bool(failures), "failure_reasons": failures,
+        "folder": folder.name, "failed": bool(failures), "failure_reasons": failures,
         "measurement_started": record.get("measurement_started"), "client_exit": record.get("client_exit"), "server_exit": record.get("server_exit"),
         "measurement": {"players": players, "begin_ns": begin, "end_ns": end, "period_ns": PERIOD_NS,
                         "capture_end_ns_by_player": [{"player": integer(field(row, "Player", "player")),
@@ -443,9 +443,9 @@ def main():
         except (OSError, TypeError, ValueError, KeyError, OverflowError) as error:
             # 一个损坏/中断 case 不得从汇总里消失，也不能阻断其他证据的读取。
             rows.append({"case": record if isinstance(record, dict) else {"name": repr(record)},
-                         "folder": str(field(record, "folder", default="unknown")), "failed": True,
+                         "folder": Path(str(field(record, "folder", default="unknown"))).name, "failed": True,
                          "failure_reasons": [f"cannot summarize case: {error}"], "warnings": []})
-    summary = {"schema_version": 1, "index": str(index), "environment_file": str(index.parent / "environment.json"),
+    summary = {"schema_version": 1, "index": index.name, "environment_file": "environment.json",
                "method": {"quantiles": "pooled raw samples, nearest-rank; no average of per-player percentiles",
                           "measured_cohort": "planned_ns in [warmup, warmup+duration); ACK/applied may arrive during bounded drain",
                           "latency_clocks": "enqueue and planned to ACK/applied on the client; server interarrival only on server",

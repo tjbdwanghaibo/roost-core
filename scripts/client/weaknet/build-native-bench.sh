@@ -18,7 +18,7 @@ cd "$repo_root"
 CGO_ENABLED=1 "$go_bin" build -tags nativebench \
   -o artifacts/gate-weaknet/bin/client-native-linux ./scripts/client/weaknet-bench
 {
-  uname -a
+  uname -srm
   "$go_bin" version
   cc --version
   c++ --version

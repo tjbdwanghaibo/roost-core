@@ -179,6 +179,8 @@ UDP-only 黑洞对 TCP 和 Hybrid 的损害不同，报告必须明确这一点�
 - `tcp-samples.txt`：每 250ms 的 `ss -tin`，保留连接仍存活时的重传和拥塞窗口信息。
 - `client.stdout`、`client.stderr`、`exit-status.txt`：业务驱动原始结果。
 
+证据会随文档提交到公开仓库，所以不记录本机信息：内核只记 `uname -srm`，不带主机名；`compare.py` / `summarize.py` 写进 JSON 的路径在仓库内写相对路径，仓库外只写文件名；服务端位置记成 `server_host`（`linux-vm` 或 `local`）。命令执行本身仍使用绝对路径。
+
 丢包证据需要 qdisc 的 `drops` 或故障链的包命中数，同时结合 TCP `RetransSegs` / `ss` 与业务正确性；只配置 1%/5% 不证明发生了丢包。tc 统计中的 rate 通常以字节/秒输出，20Mbit 对应 2500000 bytes/s。
 
 本机 VM 的 `iproute2-6.1.0` 不支持 netem `seed`（实测 `seed 42` 返回 `What is "seed"?`）。脚本允许未来在支持的 tc 上通过 `NETEM_SEED` 传入，但不静默忽略不支持的 seed。当前概率轨迹不保证可重放；正式结果应重复多次并保留每次实际掉包/重传数。

@@ -114,7 +114,7 @@ export GOWORK=off GOMAXPROCS=4
   echo "go: $(go version)"
   echo "nats-server: $(nats-server --version 2>&1)"
   if [ -z "${ROOST_SCAN_MONGO_URI:-}" ]; then echo "mongod: $(mongod --version | head -1) (private, transactionLifetimeLimitSeconds=20)"; else echo "mongod: ROOST_SCAN_MONGO_URI (not recorded)"; fi
-  echo "host: $(uname -a)"
+  echo "host: $(uname -srm)"
   echo "swap: $(sysctl -n vm.swapusage 2>/dev/null || echo n/a)"
   echo "loadavg_start: $(sysctl -n vm.loadavg 2>/dev/null || uptime)"
 } > "$OUT/env.txt"

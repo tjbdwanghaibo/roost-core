@@ -21,7 +21,7 @@ mkdir "${output_dir}"
 {
   go version
   go env GOOS GOARCH GOWORK
-  uname -a
+  uname -srm
   if [[ "$(uname -s)" == Darwin ]]; then
     sysctl -n machdep.cpu.brand_string
   elif [[ -r /proc/cpuinfo ]]; then

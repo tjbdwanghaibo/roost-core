@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import signal
 import shlex
-import socket
 import subprocess
 import time
 import urllib.request
@@ -15,6 +14,17 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[3]
 VM = ROOT / "scripts/client/weaknet/vm.sh"
 BIN = ROOT / "artifacts/gate-weaknet/bin"
+
+
+def shown(path, base=ROOT):
+    """写进证据 JSON 的路径：在 base 之下写相对路径，否则只写文件名。
+
+    证据会随文档提交到公开仓库，不能带本机用户目录或临时目录。"""
+    path = Path(path).resolve()
+    try:
+        return str(path.relative_to(Path(base).resolve()))
+    except ValueError:
+        return path.name
 
 
 def command(args, *, log=None, env=None, check=True, timeout=60):
@@ -158,10 +168,10 @@ def run_case(case, output, args):
     bind_host = "0.0.0.0" if linux_server else "127.0.0.1"
     server_binary = BIN / ("server-linux" if linux_server else "server")
     client_binary = BIN / ("client-native-linux" if args.sdk == "native" else "client-linux")
-    record = dict(case, folder=str(folder), started=time.time(), players=args.players,
+    record = dict(case, folder=shown(folder, output), started=time.time(), players=args.players,
                   server_location=args.server_location, server_bind_host=bind_host,
-                  client_target_host=target_host, server_binary=str(server_binary))
-    record.update(client_sdk=args.sdk, client_binary=str(client_binary))
+                  client_target_host=target_host, server_binary=shown(server_binary))
+    record.update(client_sdk=args.sdk, client_binary=shown(client_binary))
     (folder / "case.json").write_text(json.dumps(record, indent=2) + "\n")
     server = client = None
     server_log = (folder / "server.log").open("w")
@@ -169,8 +179,8 @@ def run_case(case, output, args):
     started = False
     try:
         command([VM, "netem", "cleanup"], log=orchestration)
-        record["server_hostname"] = (command([VM, "exec", "hostname"], timeout=10).stdout.strip()
-                                     if linux_server else socket.gethostname())
+        # 只记服务端在哪类机器上，不记主机名：本机主机名会随证据进入公开仓库。
+        record["server_host"] = "linux-vm" if linux_server else "local"
         server_args = [
             str(server_binary), "-role", "server", "-scenario", case["scenario"],
             "-players", str(args.players), "-host", bind_host,
@@ -325,8 +335,8 @@ def main():
     output.mkdir(parents=True)
     metadata = {"head": command(["git", "rev-parse", "HEAD"]).stdout.strip(),
                 "go": command(["go", "version"]).stdout.strip(),
-                "uname": command(["uname", "-a"]).stdout.strip(),
-                "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+                "uname": command(["uname", "-srm"]).stdout.strip(),
+                "args": {k: shown(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
                 "network": ("isolated Linux arm64 namespace netem; Linux VM host server at 10.237.83.1; no Lima TCP usernet data path; both directions; no fixed netem seed support"
                             if args.server_location == "linux" else
                             "isolated Linux arm64 namespace netem; macOS server; both directions; no fixed netem seed support")}
@@ -341,7 +351,7 @@ def main():
             metadata["physx_sha256"] = hashlib.sha256(library.read_bytes()).hexdigest()
     if args.sdk == "native":
         metadata["binaries_sha256"]["client-native-linux"] = hashlib.sha256((BIN / "client-native-linux").read_bytes()).hexdigest()
-        metadata["native"] = {"library": str(args.native_library),
+        metadata["native"] = {"library": shown(args.native_library),
                               "sha256": hashlib.sha256(args.native_library.read_bytes()).hexdigest(),
                               "poll_interval_ms": args.native_poll_ms,
                               "request_timeout_ms": 5000, "max_requests": 128, "max_events": 256,
@@ -349,7 +359,7 @@ def main():
                               "scope": "official C ABI request/admit/worker; Go domain observers; event polling included; not native renderer FPS"}
     metadata["selected_case_count"] = len(rows)
     metadata["server_location"] = args.server_location
-    metadata["server_binary"] = str(BIN / server_binary)
+    metadata["server_binary"] = shown(BIN / server_binary)
     metadata["server_binary_sha256"] = metadata["binaries_sha256"][server_binary]
     metadata["client_target_host"] = "10.237.83.1" if args.server_location == "linux" else "192.168.5.2"
     (output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")

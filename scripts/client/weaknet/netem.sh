@@ -220,7 +220,7 @@ run_client() {
   : > "$state_dir/faults.log"
   snapshot "$output/before"
   {
-    uname -a
+    uname -srm
     tc -V
     cat /etc/os-release
     ip route

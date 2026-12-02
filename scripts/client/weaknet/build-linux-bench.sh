@@ -17,7 +17,7 @@ mkdir -p artifacts/gate-weaknet/bin
 CGO_ENABLED=1 "$go_bin" build -tags physx \
   -o artifacts/gate-weaknet/bin/server-linux ./scripts/client/weaknet-bench
 {
-  uname -a
+  uname -srm
   "$go_bin" version
   c++ --version
   sha256sum artifacts/gate-weaknet/bin/server-linux infra/physics/physx/lib/libroost_physx.so

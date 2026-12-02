@@ -16,7 +16,7 @@ case "${1:-}" in
   status)
     colima status --profile "$profile"
     colima ssh --profile "$profile" -- sh -c \
-      'uname -a; getent ahostsv4 host.lima.internal; ip route; tc -V'
+      'uname -srm; getent ahostsv4 host.lima.internal; ip route; tc -V'
     ;;
   exec)
     shift
