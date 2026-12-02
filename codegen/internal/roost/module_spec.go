@@ -194,6 +194,16 @@ type InstalledModule struct {
 	Files []string `yaml:"files,omitempty"`
 	// With 是它已经写进工程的联动文件：另一个模块的名字 -> 文件。有键就表示这一对已经接过，不再处理。
 	With map[string][]string `yaml:"with,omitempty"`
+	// Verify 是装的时候那一版清单的验收口径；WithVerify 是写每组联动时的联动口径（另一个模块的名字 -> 口径）。
+	// 工程可以不升级已装模块，module verify 按装的那一版核对，不拿新目录的场景数去量工程里的旧测试。
+	Verify     *ModuleVerify           `yaml:"verify,omitempty"`
+	WithVerify map[string]ModuleVerify `yaml:"with_verify,omitempty"`
+}
+
+// copyModuleVerify 复制一份口径，记进 roost.yaml 的不与模块目录共用切片。
+func copyModuleVerify(verify ModuleVerify) ModuleVerify {
+	verify.Packages = append([]string(nil), verify.Packages...)
+	return verify
 }
 
 var (

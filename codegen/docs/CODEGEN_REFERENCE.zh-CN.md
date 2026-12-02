@@ -25,7 +25,7 @@ roost help
 - 内容没变时不改文件的 mtime。
 - 标记、ID、签名或 tag 不合法时立即报错退出。
 
-框架的更新策略默认是 `latest`。`go.mod` 和 `go.sum` 里始终记的是某次解析得到的具体版本，根 `go.mod` 不保留 `replace`。
+框架的更新策略默认是 `latest`。`go.mod` 和 `go.sum` 里始终记的是某次解析得到的具体版本，根 `go.mod` 不保留 `replace`。`latest` 只往上升：有比当前要求更新的版本就升到最新，没有就保持不动，不会因为代理还没收录新 tag 或本地用 `replace` 联调而把版本降下去。
 
 ## 0. 内置帮助
 
@@ -165,6 +165,8 @@ roost generate --force          # 强制重写生成物
 生成器按这个顺序运行，保证后一个读到的是前一个的新产物：
 
 DAO → Errcode → Protocol → Entity → Nest → Attribute → Config（template → data → go）→ WebRoute → ServiceRPC
+
+`--check` 比较生成物和服务配置文件（`configs/service/*.yaml`）：服务配置归应用维护，但 DAO 声明装配会在生成时给它补缺失的段，漏了这些段也算没有收敛。
 
 每一步只在 `roost.yaml` 启用了对应 feature 时才运行。声明了 `client_export` 的工程，最后再写前后端公共协议目录（[§2.1](#21-前后端公共协议目录client_export)）和配置表导出目录（[§2.2](#22-配置表导出给客户端client_exportconfig)）。
 

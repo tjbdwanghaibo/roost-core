@@ -91,7 +91,7 @@ func forceArg(args []string, force bool) []string {
 func generatorsFor(m Manifest, force bool) []generator {
 	generators := []generator{
 		{Name: "module-service", Always: true, Run: func(root string, w io.Writer) error { return generateModuleServices(root, m) }},
-		{Feature: "entity", Name: "dao-entities", Always: true, DefinesEntities: true, Run: func(root string, w io.Writer) error { return generateDAOEntities(root, m) }},
+		{Feature: "entity", Name: "dao-entities", Always: true, DefinesEntities: true, Run: func(root string, w io.Writer) error { return generateDAOEntities(root, m, w) }},
 		{Feature: "dao", Name: "dao", Prefixes: []string{"db/def/"}, Run: func(root string, w io.Writer) error {
 			return dao.Run(forceArg([]string{"-def", under(root, dao.DefaultDefDir), "-out", under(root, dao.DefaultOutDir)}, force), w)
 		}},
@@ -580,7 +580,7 @@ func checkGenerated(ctx context.Context, root string, manifest Manifest, stdout 
 	if err := copyProject(ctx, root, tmp); err != nil {
 		return err
 	}
-	before, err := snapshotGeneratedFor(tmp, manifest)
+	before, err := snapshotCheckedFiles(tmp, manifest)
 	if err != nil {
 		return err
 	}
@@ -589,7 +589,7 @@ func checkGenerated(ctx context.Context, root string, manifest Manifest, stdout 
 	if err := runGenerators(ctx, tmp, manifest, generatorsFor(manifest, false), GenerateOptions{Stdout: io.Discard}); err != nil {
 		return inProjectPaths(err, tmp, root)
 	}
-	after, err := snapshotGeneratedFor(tmp, manifest)
+	after, err := snapshotCheckedFiles(tmp, manifest)
 	if err != nil {
 		return err
 	}
@@ -661,6 +661,32 @@ func skippedProjectDirectory(rel string) bool {
 	return name == ".git" || name == "bin" || name == "dist" || name == "log" ||
 		name == ".testcache" || strings.HasPrefix(name, ".roost-") ||
 		rel == ".dev" || rel == "data/wal"
+}
+
+// snapshotCheckedFiles 是 --check 比较的范围：生成物，加上服务配置文件。服务配置归应用维护，不算生成物，
+// 但 DAO 声明装配会在普通生成里给它补缺失的段；不比较它，--check 会说最新，普通生成却还要改文件。
+// 补段只加缺失的部分、不改用户已填的值，所以完整的工程在副本里生成后配置不变，不会误报。
+func snapshotCheckedFiles(root string, manifest Manifest) (map[string][sha256.Size]byte, error) {
+	out, err := snapshotGeneratedFor(root, manifest)
+	if err != nil {
+		return nil, err
+	}
+	configs, err := filepath.Glob(filepath.Join(root, "configs", "service", "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range configs {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return nil, err
+		}
+		out[filepath.ToSlash(rel)] = sha256.Sum256(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))
+	}
+	return out, nil
 }
 
 func snapshotGenerated(root string) (map[string][sha256.Size]byte, error) {

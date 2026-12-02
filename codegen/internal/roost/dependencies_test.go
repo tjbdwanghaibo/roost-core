@@ -80,7 +80,7 @@ func TestUpdateFrameworkDependenciesResolvesAllDirectModulesTogether(t *testing.
 	// One module since the consolidation: kit is a package path inside
 	// roost-core, so there is nothing else to resolve alongside it.
 	want := [][]string{
-		{"get", "github.com/tjbdwanghaibo/roost-core@latest"},
+		{"get", "github.com/tjbdwanghaibo/roost-core@upgrade"},
 		{"mod", "tidy"},
 	}
 	if !reflect.DeepEqual(commands, want) {
@@ -306,5 +306,41 @@ func TestFrameworkDependencyUpdateRejectsConcurrentInputChanges(t *testing.T) {
 				assertFileContent(t, filepath.Join(root, path), []byte(before))
 			}
 		})
+	}
+}
+
+// 版本策略 latest 的意思是“有新版就升上去”，不是“取代理此刻报的最新号”：工程用 replace 指向本地检出、
+// 或者代理还没收录刚打的 tag 时，go get @latest 会把已经要求的版本往下拉（replace 时直接成零伪版本），
+// 生成物要求的最低 core 随之失守。这里用真实 go 命令、关掉代理复现：要求的版本必须原样保留。
+// 只跑 go get；tidy 会因为空工程没有 import 而删掉这条 require，与这里的承诺无关。
+func TestUpdateFrameworkDependenciesNeverDowngradesTheCoreRequirement(t *testing.T) {
+	coreRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	goMod := "module example.com/planet\n\ngo 1.27.0\n\nrequire github.com/tjbdwanghaibo/roost-core " + minimumVersions.Core +
+		"\n\nreplace github.com/tjbdwanghaibo/roost-core => " + filepath.ToSlash(coreRoot) + "\n"
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	runner := func(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {
+		if len(args) > 0 && args[0] == "get" {
+			return runDependencyCommand(ctx, dir, stdout, stderr, args...)
+		}
+		return nil
+	}
+	var log bytes.Buffer
+	if err := updateFrameworkDependencies(context.Background(), root, DefaultManifest("planet", "example.com/planet", nil, nil, nil), &log, &log, runner); err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	body, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "github.com/tjbdwanghaibo/roost-core " + minimumVersions.Core; !strings.Contains(string(body), want) {
+		t.Fatalf("project sync moved the core requirement off %s:\n%s\n%s", minimumVersions.Core, body, log.String())
 	}
 }

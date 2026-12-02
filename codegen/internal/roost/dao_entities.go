@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -68,7 +69,7 @@ type declaredCompanion struct {
 
 // generateDAOEntities 先将 DAO 关系投影为标准实体定义，后续复用 entity / nest / registry 的正式生成链路。
 // 生成物只有骨架与接线；业务方法可写在同包 business.go，不会被本步骤覆盖。
-func generateDAOEntities(root string, m Manifest) error {
+func generateDAOEntities(root string, m Manifest, w io.Writer) error {
 	defDir := filepath.Join(root, "db", "def")
 	if _, err := os.Stat(defDir); os.IsNotExist(err) {
 		return nil
@@ -179,6 +180,18 @@ func generateDAOEntities(root string, m Manifest) error {
 	expected := map[string]bool{}
 	for i := range plans {
 		plan := &plans[i]
+		// generatedKind 是已生成定义里应有的号：沿用的分配就是 manifest 的号，改号时是改之前的号。
+		generatedKind := plan.allocation.Kind
+		if plan.allocation.Kind != 0 {
+			renumber, err := companionKindClashesWithPrincipal(root, uses, *plan)
+			if err != nil {
+				return err
+			}
+			if renumber {
+				fmt.Fprintf(w, "NOTE: companion %s kind %d is also the kind of its principal %s; that registration panics at startup, so nothing can be stored under it. Reassigning a free kind in %s.\n", plan.dao.Name, plan.allocation.Kind, plan.parent.Name, companionManifestPath)
+				plan.allocation.Kind = 0
+			}
+		}
 		if plan.allocation.Kind == 0 {
 			kind := int64(0)
 			for id := space.Min; id <= space.Max && id > 0; id++ {
@@ -210,7 +223,7 @@ func generateDAOEntities(root string, m Manifest) error {
 			// 两份身份事实应一致：manifest 负责稳定分号，生成定义承载当前类型。
 			// 手改任一边不能在下一次 generate 时悄悄改掉已使用的持久 Kind。
 			matches := markerIDPattern.FindAllSubmatch(previous, -1)
-			if len(matches) != 1 || string(matches[0][1]) != "entity" || string(matches[0][3]) != fmt.Sprint(plan.allocation.Kind) {
+			if len(matches) != 1 || string(matches[0][1]) != "entity" || (string(matches[0][3]) != fmt.Sprint(plan.allocation.Kind) && string(matches[0][3]) != fmt.Sprint(generatedKind)) {
 				return fmt.Errorf("%s: generated kind disagrees with %s; stored identity cannot be renumbered", plan.allocation.File, companionManifestPath)
 			}
 		} else if err != nil && !os.IsNotExist(err) {
@@ -288,4 +301,41 @@ type %s struct {
 		return nil, fmt.Errorf("format companion %s: %w", a.Entity, err)
 	}
 	return body, nil
+}
+
+// companionKindClashesWithPrincipal 检查沿用的伴生 Kind 是否也被别的实体标记占着。旧版 ID 扫描看不见
+// 只写 entityKind=<常量> 的主实体，伴生可能分到主实体的号。撞的若只是它自己的主实体，这份分配从写下那一刻起
+// 启动注册就会 duplicate entity builder panic，进程没跑起来过，号下不可能有伴生存档，返回 true 由调用方重新分号。
+// 撞的是别的实体时，分不清哪一边已经存过数据，停下来让人决定，不自动改任何一方的号。
+func companionKindClashesWithPrincipal(root string, uses []IDUse, plan declaredCompanion) (bool, error) {
+	principalFile := ""
+	if plan.parent.SourceFile != "" {
+		absRoot, err := filepath.Abs(root)
+		if err != nil {
+			return false, err
+		}
+		absFile, err := filepath.Abs(plan.parent.SourceFile)
+		if err != nil {
+			return false, err
+		}
+		if rel, err := filepath.Rel(absRoot, absFile); err == nil {
+			principalFile = filepath.ToSlash(rel)
+		}
+	}
+	var others []string
+	clash := false
+	for _, use := range uses {
+		if use.Kind != "entity" || use.ID != plan.allocation.Kind || use.File == plan.allocation.File || use.File == companionManifestPath {
+			continue
+		}
+		clash = true
+		if use.File != principalFile {
+			others = append(others, use.File)
+		}
+	}
+	if len(others) > 0 {
+		return false, fmt.Errorf("companion %s kind %d in %s is also declared by %s; renumber that entity, or delete the %s entry from %s so the companion gets a new kind (data stored under the old kind is not migrated)",
+			plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), plan.dao.Name, companionManifestPath)
+	}
+	return clash, nil
 }

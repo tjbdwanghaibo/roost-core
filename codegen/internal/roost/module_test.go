@@ -1912,3 +1912,156 @@ func TestModuleGlueIsWrittenWhenTheSecondModuleArrives(t *testing.T) {
 		t.Fatalf("verify results = %v, want %v", got, want)
 	}
 }
+
+// 两个模块都装着、联动的前置条件也满足时，这组联动就应该在：roost.yaml 少了它的记录，
+// 或者记录在而文件少了，verify 都要点名这一对并失败，不能因为“工程里没登记”就整组不验。
+func TestModuleVerifyReportsMissingGlueBetweenInstalledModules(t *testing.T) {
+	t.Parallel()
+	root, roost, try := moduleProject(t, "glue")
+	roost("module", "add", "chat", "enter")
+	manifest, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := manifest.Modules["chat"].With["enter"]
+	if len(files) == 0 {
+		t.Fatal("fixture: chat+enter glue was not installed")
+	}
+
+	// 记录在、文件少一个。
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(files[0]))); err != nil {
+		t.Fatal(err)
+	}
+	report, err := VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err == nil || !glueReported(report, "chat+enter", files[0]) {
+		t.Errorf("verify passed with a glue file missing: err=%v report=%+v", err, report.Modules)
+	}
+
+	// 记录和文件一起丢（合并时漏带）。
+	for _, rel := range files {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(rel)))
+	}
+	installed := manifest.Modules["chat"]
+	delete(installed.With, "enter")
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err == nil || !glueReported(report, "chat+enter", "not installed") {
+		t.Fatalf("verify passed with the chat+enter glue missing: err=%v report=%+v", err, report.Modules)
+	}
+
+	// 点名这一对再 add 一次就补回：文件、登记都回来，verify 全绿。
+	roost("module", "add", "chat", "enter")
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err != nil || !glueRan(report, "chat+enter") {
+		t.Fatalf("verify after re-adding chat enter: err=%v report=%+v", err, report.Modules)
+	}
+	// 只点名一个时不动别的已装模块之间的联动。
+	if manifest, err = LoadManifest(root); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range manifest.Modules["chat"].With["enter"] {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(rel)))
+	}
+	roost("module", "add", "chat")
+	if missing := missingProjectFiles(root, files); len(missing) != len(files) {
+		t.Fatalf("roost module add chat rewrote glue nobody asked for: still missing %v of %v", missing, files)
+	}
+
+	// 选择不升级模块的工程：chat 记的是别的版本，缺联动只提示、不算失败，也不往它身上补当前版本的联动。
+	installed = manifest.Modules["chat"]
+	installed.Digest = "older-catalog"
+	delete(installed.With, "enter")
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	var notes bytes.Buffer
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, &notes)
+	if glueReported(report, "chat+enter", "") || !strings.Contains(notes.String(), "installed from another version") {
+		t.Fatalf("verify failed an older chat for glue its version may not have: err=%v report=%+v notes=%s", err, report.Modules, notes.String())
+	}
+	if out, err := try("module", "add", "chat", "enter"); err == nil || !strings.Contains(err.Error(), "installed from another version") {
+		t.Fatalf("re-adding glue onto an older chat: err=%v\n%s", err, out)
+	}
+}
+
+func glueRan(report ModuleVerifyReport, name string) bool {
+	for _, module := range report.Modules {
+		if module.Name == name && module.OK && module.Passed == module.Want && module.Want > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func glueReported(report ModuleVerifyReport, name, detail string) bool {
+	for _, module := range report.Modules {
+		if module.Name == name && !module.OK && strings.Contains(module.Detail, detail) {
+			return true
+		}
+	}
+	return false
+}
+
+// 工程可以不升级已装模块。verify 按模块装的时候那一版的口径核对：模块目录后来加了场景，
+// 不拿新目录的场景数去量工程里的旧测试；没记口径的旧记录只要求通过、零跳过，不核对条数。
+func TestModuleVerifyKeepsTheInstalledVersionsScenarioCount(t *testing.T) {
+	t.Parallel()
+	root, roost, _ := moduleProject(t, "keepver")
+	roost("module", "add", "chat")
+	manifest, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := manifest.Modules["chat"]
+	if installed.Verify == nil || installed.Verify.Pass != 10 || installed.Verify.Run != "^TestChat" {
+		t.Fatalf("roost.yaml did not record the installed verify: %+v", installed.Verify)
+	}
+
+	// 模拟“装的是旧版本”：旧版少一个场景，roost.yaml 记着旧版的 digest 与 9 条的口径。
+	testFile := filepath.Join(root, "game", "modules", "chat", "chat_test.go")
+	source, err := os.ReadFile(testFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := regexp.MustCompile(`(?m)^func (TestChat\w*)\(t \*testing\.T\)`)
+	if !first.Match(source) {
+		t.Fatal("fixture: no top-level chat test to drop")
+	}
+	dropped := false
+	source = first.ReplaceAllFunc(source, func(match []byte) []byte {
+		if dropped {
+			return match
+		}
+		dropped = true
+		return []byte("func olderVersionHadNoSuchScenario(t *testing.T)")
+	})
+	if err := os.WriteFile(testFile, source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installed.Digest = "older-catalog"
+	installed.Verify.Pass = 9
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	report, err := VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err != nil || len(report.Modules) != 1 || report.Modules[0].Passed != 9 || report.Modules[0].Want != 9 {
+		t.Fatalf("verify measured the older chat by the current catalog: err=%v report=%+v", err, report.Modules)
+	}
+
+	// 早于记录口径的版本装的：没有 verify 记录，跑装进工程的全部测试，不核对条数，并说明。
+	installed.Verify = nil
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	var notes bytes.Buffer
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, &notes)
+	if err != nil || len(report.Modules) != 1 || !report.Modules[0].OK || report.Modules[0].Passed < 9 || !strings.Contains(notes.String(), "without checking the scenario count") {
+		t.Fatalf("verify of an older chat without a recorded verify: err=%v report=%+v notes=%s", err, report.Modules, notes.String())
+	}
+}

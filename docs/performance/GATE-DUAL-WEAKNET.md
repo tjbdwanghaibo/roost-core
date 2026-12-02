@@ -200,7 +200,7 @@ Hybrid 确实降低了目标玩家的普通输入回执阻塞；快照下载、�
 
 数据：[56 条逐行 CSV](benchmarks/gate-dual-kernel-20261202/results.csv)、[52 条有效样本分组](benchmarks/gate-dual-kernel-20261202/summary.json)、[环境与源码哈希](benchmarks/gate-dual-kernel-20261202/results-environment.json)、[冻结二进制](benchmarks/gate-dual-kernel-20261202/frozen-binaries.json)。原始数据在 `artifacts/gate-weaknet/kernel-matrix-20261202/{go,native}` 和 `kernel-awake-recheck-20261202`。正式矩阵没有开启诊断/抓包；定位探针、smoke 和抓包均不混入延迟分布。
 
-构建与相关验证：Go 1.27.3，PhysX 4.1 源码 `a2c0428acab643e60618c681b501e86f7fd558cc`，Linux GCC 13.3/CMake 3.28.3；Linux PhysX 包测试和两场景 × 两承载 smoke 均通过。服务端、两个客户端、native 插件及 PhysX `.so` 在矩阵及补测前后哈希一致。本次只修改弱网工具和文档，生产传输源码保持前轮实现。
+构建与相关验证：Go 1.27.3，PhysX 4.1 源码为 NVIDIA 上游提交 [a2c0428acab643e60618c681b501e86f7fd558cc](https://github.com/NVIDIAGameWorks/PhysX/commit/a2c0428acab643e60618c681b501e86f7fd558cc)（非 Roost 提交），Linux GCC 13.3/CMake 3.28.3；Linux PhysX 包测试和两场景 × 两承载 smoke 均通过。服务端、两个客户端、native 插件及 PhysX `.so` 在矩阵及补测前后哈希一致。本次只修改弱网工具和文档，生产传输源码保持前轮实现。
 
 ## 历史证据：12-02 Mac 转发路径复核
 

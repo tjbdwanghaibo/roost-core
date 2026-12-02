@@ -18,6 +18,23 @@
 
 - **Gate 双链路传输**（2026-12-01）：增加独立 Dual 监听，提供 TCP-only、KCP/UDP-only 和 Hybrid。Hybrid 小消息默认 UDP、≥16KiB 的写入优先 TCP，在 UDP 活性或交付停滞后由原 TCP 续传未确认字节，保持同一次鉴权、Binding 与业务连接，不触发业务断线；内部 NATS 与 PB/Sync/Room/Lockstep 载荷不变。Gate 生成接线、Go Robot、native 与 C# 共用新协议；旧 TCP/WebSocket 仍保留。客户端需固定服务端公钥并更新原生插件。接管只覆盖同一 Gate 进程内的既有会话，容量与超时边界见 [双链路手册](docs/framework/GATE-DUAL-TRANSPORT.md)。
 
+- **依赖安全升级**（2026-12-02）：`github.com/klauspost/compress` v1.18.5 → v1.18.7（CVE-2026-63209），`github.com/go-chi/chi/v5` v5.3.0 → v5.4.0（CVE-2026-114437）。core 没有用到两个公告涉及的函数：Mongo 驱动经 Snappy 引入 S2 包，但不调用 `s2.NewDict` / `Dict.Encode`，构建产物里也没有这两个符号；chi 只用路由，没有导入含 `ClientIPFromXFF` 的中间件包。生成工程按最小版本选择随新版 core 拿到修复后的版本。
+- **WorldTBS 撤回后重排不再复用修订号**（2026-12-02）：`Agenda` 的修订号改由整个 Agenda 统一递增发放，撤回一份未封盘的名单、再用同一个 ID 重排后，撤回前读到的修订号不会再改写或撤掉新名单，迟到的 `Replace` / `Withdraw` 返回 `ErrRevision`。同一笔编辑的重试按“上一次编辑前的修订号”识别，照旧返回成功。见 [WorldTBS](docs/framework/WORLD-TBS.md)。
+- **多刚体查看器的旋转偏移校验与服务器一致**（2026-12-02）：Unity 查看器按 double 累加四元数模长平方、全零判断与服务器相同，容差 1e-4 边界附近服务器能发布的骨骼偏移，查看器加载关卡时不再拒绝。见 [物理房间服务](docs/framework/PHYSICS-ROOM-SERVICE.md)。
+- **伴生 Kind 避开主实体用常量声明的 Kind**（2026-12-02）：`//roost:entity` 没写 `id=`、只写 `entityKind=<常量>` 时，ID 扫描从同包整数常量求出 Kind（字面量、类型转换、iota 与加减乘），DAO 声明伴生不再分到同一个号、启动时 `duplicate entity builder` panic。已经分重的工程见下面“自动重新分号”一条。见 [DAO 声明的伴生](docs/framework/DAO-ENTITY-RELATIONS.md)。
+- **`roost generate --check` 也比较服务配置**（2026-12-02）：DAO 声明装配会在普通生成里给 `configs/service/*.yaml` 补缺失的段，`--check` 现在同样比较这些文件，漏带配置时报出来，不再说最新。补段只加缺失部分、不改已填的值。见 [生成器参考](codegen/docs/CODEGEN_REFERENCE.zh-CN.md)。
+- **`roost module verify` 按已装模块推导应有的联动**（2026-12-02）：两个模块和联动 `requires` 的模块都装着时，缺 `modules.<模块>.with.<另一个模块>` 登记或登记的文件不在磁盘上，都记为 `<模块>+<另一个模块>` 失败并返回非零，不再因为登记一起丢了而整组不验。缺的联动用下面“补写缺的联动”一条补回。见 [模块目录](modules/README.md)。
+- **点名两个已装模块时补写缺的联动**（2026-12-02）：`roost module add task bag` 同时点名两个已装模块时，缺登记或缺文件的这组联动会补写回来；没点名的照旧不动，已在的联动文件内容不同照样拒绝。工程可以不升级已装模块：用别的版本装的模块缺联动时，`module verify` 只在 stderr 提示、不算失败，点名补写也会拒绝。见 [模块目录](modules/README.md)。
+- **伴生 Kind 撞了自己的主实体时自动重新分号**（2026-12-02）：旧版生成器分重的工程，`roost generate` 给伴生改分一个空闲的号并打印 `NOTE`；这种分配启动注册就 panic，号下不可能有存档。撞的是别的实体时停下并写明两种改法。见 [DAO 声明的伴生](docs/framework/DAO-ENTITY-RELATIONS.md)。
+- **latest 版本策略不再把 core 往下拉**（2026-12-02）：`project sync` / `project deps` 对 latest 改用 `go get …@upgrade`，有更新就升到最新，没有就保持当前要求。原来的 `@latest` 在工程用 `replace` 指向本地检出时会把 core 降成零伪版本，代理没收录新 tag 时也可能回落到低于最低 core 的版本。见 [生成器参考](codegen/docs/CODEGEN_REFERENCE.zh-CN.md)。
+- **`module verify` 按模块装的那一版口径核对**（2026-12-02）：安装时把清单的 `verify` 记进 `roost.yaml` 的 `modules.<name>.verify`，联动的记在 `with_verify.<另一个模块>`。工程不升级已装模块时，模块目录后来改了场景数，verify 仍按记下的口径核对，不再误报条数不对。更早装、没有记录且版本与目录不同的模块，跑它装进工程的全部顶层测试，要求通过、零跳过，不核对条数。见 [模块目录](modules/README.md)。
+- **Nest 慢分发诊断的计时器按引擎复用**（2026-12-02）：原来放在进程级 `sync.Pool` 里，测试在 `testing/synctest` 泡泡中新建引擎时，泡泡里建的计时器会被并行测试里泡泡外的引擎取出 `Reset`，运行时 `fatal error: reset of synctest timer from outside bubble`，整包测试崩溃（game-demo 的 game 包满载时偶发）。改为每个 `NestMgr` 一个池，生产只有一个引擎，复用效果与分配数不变。
+- **超限再通知测试改用可控时钟**（2026-12-02）：entitysync 的测试不再受调度停顿影响误报“间隔内重复通知”，运行时行为不变。
+
+- **生成物要求的最低 core 提到 v1.62.0**（2026-12-01）：DAO 声明伴生生成的注册代码调用 v1.62.0 新增的 `entity.RegisterDeclaredCompanion`，v1.61.1 编译不了。`framework-compat` 的 minimum 组合同步钉到 v1.62.0。
+
+## [v1.62.0] - 2026-12-01
+
 - **公开文档改写与 `roost help` 新主题**（2026-12-01）：框架、模块、生成器、客户端、示例和性能文档改成先讲用途和最短用法、按任务组织、限制放在最后，去掉评审编号、验收流水和指向已删除文件的固定提交链接；事实与测量数字不变。不少标题改了名，外部指向旧锚点的链接需要更新。`roost help` 新增 `companion`、`remoteview` 两个主题，能力清单与命令参考补上对应条目。
 - **roost-genre 入口**（2026-12-01），入口版本 2026-12-01.1：升级 roost-core 时读 CHANGELOG 里从当前版本到新版本的各节（`docs/release` 已不随仓库发布）；CHANGELOG 写明不兼容的变化时，按那一条的升级顺序做，涉及客户端的通知客户端重新同步。
 - **多刚体角色复制**（2026-12-01）：`Level.Rigs` / `Spec.Rigs` 声明刚体组与骨骼映射，自动接入整组 AOI/LOD、唯一控制 Root 和整组传送；服务端原生关节断裂事实随 Nest 提交，关系变化与 Chunk 姿态共用 ACK、重发及原子解码。Unity 增加骨骼绑定和关系变化回调，保持服务器权威。关节无变化时只增加 4 字节/帧；映射不逐帧发送。协议改为 RP4、Level schema 3、Native ABI 4，不兼容旧格式；升级须重建原生库/服务、重新发布关卡并更新客户端。见[物理房间](docs/framework/PHYSICS-ROOM-SERVICE.md#多刚体角色)，带宽见[多刚体角色的复制带宽](docs/performance/PHYSICS-RIG.md)。

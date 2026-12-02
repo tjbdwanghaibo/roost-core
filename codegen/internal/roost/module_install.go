@@ -345,7 +345,7 @@ func planModules(root string, manifest Manifest, catalog map[string]ModuleSpec, 
 		}
 		plan.Modules = append(plan.Modules, item)
 	}
-	if plan.Glue, err = planModuleGlue(root, manifest, catalog, service, plan.Modules); err != nil {
+	if plan.Glue, err = planModuleGlue(root, manifest, catalog, service, plan.Modules, names); err != nil {
 		return ModulePlan{}, err
 	}
 	return plan, nil
@@ -355,7 +355,16 @@ func planModules(root string, manifest Manifest, catalog map[string]ModuleSpec, 
 // （已装或这次装）、其中至少一个是这次装的、并且这一对还没有接过。两个都早已装好的不补——
 // 已装的源码归工程所有，可能已经改过，安装器不回头往里加东西。联动另外要求的模块（with.<对方>.requires）
 // 同样要在场，并且算进“这次装的”：三个里最后装上的那一个装上时写。
-func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpec, service string, items []ModulePlanItem) ([]ModuleGlueItem, error) {
+//
+// 例外是使用者在命令里同时点名了这一对（roost module add task bag）：这一对缺登记、或登记的文件不在了
+// （合并时漏带），就补写缺的这组联动。点名就是明确要求，没点名的照旧不动；补写只写联动自己的文件，
+// 已在的文件内容不同照样拒绝。两边（及 requires）都必须是当前目录这一版装的：联动按当前版本的接口写，
+// 套在别的版本装的模块上可能编译不过，这时报错，由使用者决定先升级模块还是不要这组联动。
+func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpec, service string, items []ModulePlanItem, names []string) ([]ModuleGlueItem, error) {
+	named := map[string]bool{}
+	for _, name := range names {
+		named[toSnake(name)] = true
+	}
 	present := map[string]bool{}
 	installing := map[string]bool{}
 	ids := map[string]map[string]map[string]int64{}
@@ -381,10 +390,20 @@ func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpe
 				allPresent = allPresent && present[name]
 				anyInstalling = anyInstalling || installing[name]
 			}
-			if !allPresent || !anyInstalling {
+			if !allPresent {
 				continue
 			}
-			if _, done := manifest.Modules[owner].With[other]; done {
+			recorded, done := manifest.Modules[owner].With[other]
+			if !anyInstalling {
+				if !named[owner] || !named[other] || (done && len(missingProjectFiles(root, recorded)) == 0) {
+					continue
+				}
+				for _, name := range needed {
+					if manifest.Modules[name].Digest != catalog[name].Digest {
+						return nil, fmt.Errorf("module %s with %s: %s was installed from another version of the module catalog; the glue is written against the current version, so upgrade the module first or leave this glue out", owner, other, name)
+					}
+				}
+			} else if done {
 				continue
 			}
 			with := spec.With[other]
@@ -568,7 +587,8 @@ func AddModules(ctx context.Context, root string, names []string, options Module
 			}
 		}
 	}
-	if !installing {
+	// 只补联动（点名的两个已装模块之间）时也要往下走：写文件、登记、生成，失败一起恢复。
+	if !installing && len(plan.Glue) == 0 {
 		plan.Applied = true
 		return plan, nil
 	}
@@ -727,6 +747,12 @@ func AddModules(ctx context.Context, root string, names []string, options Module
 			record.With = map[string][]string{}
 		}
 		record.With[glue.With] = append([]string(nil), glue.Files...)
+		if glue.Verify != nil {
+			if record.WithVerify == nil {
+				record.WithVerify = map[string]ModuleVerify{}
+			}
+			record.WithVerify[glue.With] = copyModuleVerify(*glue.Verify)
+		}
 		manifest.Modules[glue.Module] = record
 	}
 	if err := writeModuleConfigFixtures(root, manifest.Project.Module, configFixtures, testFiles); err != nil {
@@ -882,6 +908,10 @@ func moduleTouchedFiles(root string, spec ModuleSpec, newEntity bool) ([]string,
 func writeModule(root string, manifest Manifest, service string, item ModulePlanItem) (InstalledModule, error) {
 	spec := item.spec
 	record := InstalledModule{Digest: spec.Digest, IDs: item.IDs, Files: spec.ownedFiles(), Service: service, Runtime: spec.Runtime, Config: spec.Config, Requires: append([]string(nil), spec.Requires...), Managers: append([]string(nil), spec.Managers...)}
+	if spec.Verify.Run != "" {
+		verify := copyModuleVerify(spec.Verify)
+		record.Verify = &verify
+	}
 	for host, declared := range spec.Services {
 		if len(declared.Managers) > 0 {
 			if record.ServiceManagers == nil {

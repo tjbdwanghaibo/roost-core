@@ -249,7 +249,9 @@ func moduleLayer(rel string) string {
 		first = rel[:index]
 	}
 	switch first {
-	case "wiring", "codegen", "demo", "modules":
+	case "wiring", "codegen", "demo", "modules", "scripts":
+		// scripts 下的验收、压测命令装配正式运行时，是框架的消费者；
+		// 保留独立分类，反过来禁止 core/wiring 依赖这些工具。
 		return first
 	default:
 		return "core"
@@ -290,7 +292,7 @@ func layerViolation(layer, name string) string {
 			return ""
 		}
 		return "生成器保持独立于它生成的运行时，不得 import " + target + " 层"
-	case "demo", "modules":
+	case "demo", "modules", "scripts":
 		return ""
 	}
 	return ""
@@ -372,6 +374,8 @@ func TestLayerViolation(t *testing.T) {
 		{"core", core + "/codegen/internal/roost"},
 		{"core", core + "/demo"},
 		{"core", core + "/modules"},
+		{"core", core + "/scripts/client/weaknet-bench"},
+		{"wiring", core + "/scripts/client/weaknet-bench"},
 		{"wiring", core + "/modules"},
 		{"wiring", core + "/codegen/internal/roost"},
 		// 生成器不依赖它生成的那个运行时。
@@ -398,6 +402,8 @@ func TestLayerViolation(t *testing.T) {
 		{"codegen", core + "/internal/configfile"},
 		{"codegen", "gopkg.in/yaml.v3"},
 		{"demo", core + "/framework/entity"},
+		{"scripts", core + "/framework/nest"},
+		{"scripts", core + "/wiring/physicsroom"},
 	}
 	for _, item := range allowed {
 		if reason := layerViolation(item.layer, item.imported); reason != "" {
@@ -415,6 +421,8 @@ func TestModuleLayer(t *testing.T) {
 		"codegen/cmd/roost/main.go":                "codegen",
 		"demo/embed.go":                            "demo",
 		"modules/embed.go":                         "modules",
+		"scripts/client/weaknet-bench/room.go":     "scripts",
+		"scripts-extra/tool.go":                    "core",
 		"dependency_boundary_test.go":              "core",
 		"kitchen/sink.go":                          "core", // 前缀相同但不是那个目录
 	} {

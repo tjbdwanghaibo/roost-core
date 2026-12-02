@@ -206,3 +206,26 @@ func TestDeclaredRuntimeSeparatesOwnedWritesAndMirrorReads(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 生成会为 DAO 视图补写服务配置；漏带这段配置的工程，--check 必须和普通生成得出同一个结论，报出配置文件过期。
+func TestGenerateCheckReportsMissingDeclaredRuntimeConfig(t *testing.T) {
+	root := declaredRuntimeProject(t, "")
+	const rel = "configs/service/config.game.yaml"
+	original := readProjectFile(t, root, rel)
+	if err := GenerateTransactional(context.Background(), root, GenerateOptions{Stdout: io.Discard, deferDependencies: true}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if readProjectFile(t, root, rel) == original {
+		t.Fatal("fixture: generation did not fill the view runtime configuration")
+	}
+	if err := Generate(root, GenerateOptions{Check: true, Stdout: io.Discard}); err != nil {
+		t.Fatal("complete project reported stale:", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, rel), []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err := Generate(root, GenerateOptions{Check: true, Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), rel) {
+		t.Fatalf("check missed the configuration generate would fill: %v", err)
+	}
+}

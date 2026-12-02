@@ -11,9 +11,10 @@ import (
 
 func BenchmarkSlowDispatchWatch(b *testing.B) {
 	msg := &Msg{Name: "bench_watch"}
+	var watches slowDispatchWatches
 	b.ReportAllocs()
 	for b.Loop() {
-		watch := startSlowDispatchTraceWatch(msg, time.Now())
+		watch := watches.start(msg, time.Now())
 		watch.stop(time.Microsecond, "ok")
 	}
 }

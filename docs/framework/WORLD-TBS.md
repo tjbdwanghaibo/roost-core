@@ -140,6 +140,8 @@ _ = rows // 按 Unit.ID 稳定排序，含每个目标本回合的有序事实�
 
 用 `Agenda.Schedule(due, plan)` 登记一份带截止时刻的名单。封盘前可以用 `Inspect` 查看，再用 `Replace(expectedRevision, plan)` 整份替换参与者和战线。
 
+修订号由整个 `Agenda` 统一发放，不会重复。用 `Withdraw` 撤回后再用同一个 ID 登记，新名单拿到的是新号，撤回前读到的修订号对它的 `Replace` 和 `Withdraw` 都只会得到 `ErrRevision`。同一笔 `Replace` 的重试（同一个旧修订号、同一份名单）返回当前修订号，不算冲突。
+
 `Dispatch(ctx, engine, now, limit)` 会让所有 `due<=now` 的名单不再可改，然后分批提交，不等战果。迟到的增援由宿主明确安排到后续回合。判断依据是权威的接收截止时刻，和客户端时钟无关。
 
 `DispatchResult.Err` 表示准入失败。这份名单会冻结并停放，需要你显式调用 `Retry` 或 `Withdraw`。停放的名单不会挡住下一个活动区。

@@ -137,10 +137,14 @@ func updateFrameworkDependencies(ctx context.Context, root string, manifest Mani
 	return nil
 }
 
+// normalizedVersionPolicy 把 roost.yaml 的版本策略换成 go get 的版本查询。latest 用 @upgrade：
+// 有更新的版本就升到最新，没有就保持当前要求，绝不往下拉。@latest 取的是代理此刻报的最新号，
+// 代理还没收录刚打的 tag、或工程用 replace 指向本地检出时，会把已要求的版本降下去（replace 时成零伪版本），
+// 低于生成物要求的最低 core。写明的版本照原样查询，那是使用者明确要的版本。
 func normalizedVersionPolicy(version string) string {
 	version = strings.TrimSpace(version)
 	if strings.EqualFold(version, "latest") {
-		return "latest"
+		return "upgrade"
 	}
 	return version
 }
