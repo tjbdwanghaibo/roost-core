@@ -1,0 +1,14 @@
+package handler
+
+import "testing"
+
+func TestReviewHeldClaim(t *testing.T) {
+    f := newTaskFixture(t)
+    taskRows(t, taskHeldRow(10))
+    taskGrant(t, f, 1001, 3)
+    _, err := f.claim(10)
+    t.Logf("item=1001 count=3 task=10 claimed=%v error=%v", f.facts(t).claimed[10], err)
+    if err != nil || !f.facts(t).claimed[10] {
+        t.Fatal("held task did not settle")
+    }
+}

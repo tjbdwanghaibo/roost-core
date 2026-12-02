@@ -1,0 +1,158 @@
+远端标签
+501c56ba53848e440049dea819be38eaacced70a	refs/tags/v1.60.0
+c82d66554540beedcb20b8b6b7ab965fc6b00412	refs/tags/v1.60.0^{}
+a7f34c569fabdfe4cd59fc9e1139265e7ff32eca	refs/tags/v1.61.1
+8f0b6906c51ec4a5120612f2276563828b9ba509	refs/tags/v1.61.1^{}
+c0798b5c0912b97eebb2f757ea7155ec49239711	refs/tags/v1.62.0
+63e7c2120174250f0e442fd809331b4c87ddc901	refs/tags/v1.62.0^{}
+
+框架、模块依赖与配置包
+ok  	github.com/tjbdwanghaibo/roost-core/framework/nest	6.505s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/entity	2.824s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync	0.947s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync/policy	18.247s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/remoteentity	42.193s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/dataengine	0.082s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/dataengine/engine	9.182s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/base/spatial	0.701s
+?   	github.com/tjbdwanghaibo/roost-core/codegen/internal/entityowner	[no test files]
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/registry	0.059s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/regionsummary	0.052s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/ai	0.442s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/ai/decision	0.112s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/cellworld	121.945s
+=== RUN   TestSyncCommitsGeneratedOrphanDeletion
+=== PAUSE TestSyncCommitsGeneratedOrphanDeletion
+=== CONT  TestSyncCommitsGeneratedOrphanDeletion
+--- PASS: TestSyncCommitsGeneratedOrphanDeletion (0.42s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	0.468s
+=== RUN   TestCIWorkflowPackagePathsExist
+    ci_paths_test.go:34: workflows checked: ci.yml, nightly-gapmap.yml, nightly.yml, security.yml
+--- PASS: TestCIWorkflowPackagePathsExist (0.00s)
+=== RUN   TestPretagScopeSelfTest
+--- PASS: TestPretagScopeSelfTest (0.05s)
+=== RUN   TestReleaseScriptSelfTest
+    ci_paths_test.go:215: shellcheck not installed; skipped
+--- PASS: TestReleaseScriptSelfTest (0.23s)
+=== RUN   TestDocumentedCommitsAreReachableFromHEAD
+--- PASS: TestDocumentedCommitsAreReachableFromHEAD (0.34s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core	0.642s
+all modules verified
+checked 268 files, 0 broken
+PASS pretag-scope selection
+
+默认玩法工程（从各自最终日志摘录）
+mmorpg top-level PASS=14 SKIP=0
+--- PASS: TestMMORPGPartyDisbandRejectsTheOldParty
+--- PASS: TestMMORPGTradeBothConfirmAndReplay
+--- PASS: TestMMORPGTradeCancelAndExpiryRefundEscrow
+--- PASS: TestMMORPGTradeConfirmRacesWithCancel
+--- PASS: TestMMORPGCombatCooldownReplayLootAndQuest
+--- PASS: TestMMORPGCombatRefusesOtherScenesAndLivingBossCompletion
+--- PASS: TestMMORPGBuffRefreshAndDeadline
+--- PASS: TestMMORPGBuffFailureRollsBackAndOfflineExpiry
+--- PASS: TestMMORPGDeathAndDelayedRevive
+--- PASS: TestMMORPGPartyReplay
+--- PASS: TestMMORPGTradeConcurrentReplay
+--- PASS: TestMMORPGTradeRollback
+--- PASS: TestMMORPGTransferRollbackReplayAndStaleRequest
+--- PASS: TestMMORPGRobotBusiness
+IDs are valid
+generated files are up to date
+module verify: bag 20/20 skipped=0
+module verify: task 29/29 skipped=0
+module verify: task+bag 3/3 skipped=0
+module verify: task+wallet 6/6 skipped=0
+module verify: wallet 17/17 skipped=0
+card-rpg top-level PASS=17 SKIP=0
+--- PASS: TestCardRPGCatalogReloadIsAtomicAndFrozenRulesRemainUsable
+--- PASS: TestCardRPGGeneratedAttributesDeriveAndSnapshotIsIndependent
+--- PASS: TestCardRPGPrivateKeysNeverAppearInPublicProjection
+--- PASS: TestCardRPGMalformedStateAndFrozenBattleTamperingFailClosed
+--- PASS: TestCardRPGDrawConcurrentReplayPityAndConfigIdentity
+--- PASS: TestCardRPGDrawRefusalAndUndoKeepFundsAndRandomStream
+--- PASS: TestCardRPGGrowthFormationAndBattleLoadoutAreSeparateSnapshots
+--- PASS: TestCardRPGGrowthRejectsMissingCardsOldRequestsAndInvalidTeams
+--- PASS: TestCardRPGConcurrentAdmissionHasOneRunAndOneEnergyCharge
+--- PASS: TestCardRPGTurnAuthoritySequenceAndReplayDoNotRearmDeadline
+--- PASS: TestCardRPGCombatUsesShieldsManaPoisonAndHealing
+--- PASS: TestCardRPGWinClaimSweepQuestAndConcurrentRewardReplay
+--- PASS: TestCardRPGRetreatHasNoRewardAndFirstClearOnlyPaysOnce
+--- PASS: TestCardRPGTurnTimersIgnoreOldDeadlineAndOnlyCatchUpOnce
+--- PASS: TestCardRPGUndoRestoresAdmissionTurnAndTimerAsOneFact
+--- PASS: TestCardRPGLedgerBoundsAndOfflineEnergyKeepReplayEvidence
+--- PASS: TestCardRPGRobotBusiness
+IDs are valid
+generated files are up to date
+module verify: bag 20/20 skipped=0
+module verify: enter 29/29 skipped=0
+module verify: gacha 29/29 skipped=0
+module verify: rules 10/10 skipped=0
+module verify: stamina 26/26 skipped=0
+module verify: stamina+rules 2/2 skipped=0
+module verify: task 29/29 skipped=0
+module verify: task+bag 3/3 skipped=0
+module verify: task+stamina 3/3 skipped=0
+module verify: task+wallet 6/6 skipped=0
+module verify: wallet 17/17 skipped=0
+
+全模块验收（各工程的 module verify JSON）
+verify-1-atelier.json: module groups=2 passed=25 skipped=0 project checks=4 overall_ok=True
+verify-2-bazaar.json: module groups=1 passed=17 skipped=0 project checks=4 overall_ok=True
+verify-3-bazaar.json: module groups=2 passed=25 skipped=0 project checks=4 overall_ok=True
+verify-4-bazaar.json: module groups=3 passed=35 skipped=0 project checks=4 overall_ok=True
+verify-5-bazaar.json: module groups=5 passed=66 skipped=0 project checks=4 overall_ok=True
+verify-6-bazaar.json: module groups=14 passed=194 skipped=0 project checks=4 overall_ok=True
+verify-7-bazaar.json: module groups=15 passed=228 skipped=0 project checks=4 overall_ok=True
+verify-8-bazaar.json: module groups=16 passed=253 skipped=0 project checks=4 overall_ok=True
+verify-9-harbor.json: module groups=41 passed=535 skipped=0 project checks=4 overall_ok=True
+verify-10-foundry.json: module groups=104 passed=1156 skipped=0 project checks=4 overall_ok=True
+  account_auth=7 activity=23 activity+enter=3 activity+leaderboard=1 activity+mailbox=1 activity+profile=1 activity_alliance=7 activity_world=6 actor=14 ai=7 alliance=55 alliance+enter=2 alliance+rehome=2 attribute=20 attribute+enter=2 attribute+equipment=8 bag=20 bag+gm=4 cdkey=12 chat=10 chat+enter=2 checkin=8 combat=38 combat+equipment=2 combat+scene=2 combat+skillbook=1 dungeon=21 dungeon+leaderboard=3 enter=29 enter+profile=3 equipment=18 facebook=9 friends=18 gacha=29 gm=9 idle=19 itemuse=8 itemuse+profile=3 itemuse+reward=4 leaderboard=21 login=35 login+enter=6 mailbox=35 mailbox+bag=9 mailbox+enter=5 mailbox+gm=4 mailbox+profile=10 mailbox+rehome=3 matchmaking=17 matchmaking+rehome=2 matchroom=12 monster=27 naming=15 notice=8 notice+gm=4 portal=21 portal+enter=2 portal+login=1 profile=21 profile+enter=4 profile+gm=4 purchase=23 purchase+bag=4 purchase+enter=2 quota=6 quota_alliance=2 rehome=64 rehome+enter=5 rehome+gm=4 reward=9 room=34 rules=10 scene=29 scene+attribute=2 scene+chat=5 scene+equipment=2 scene+profile=2 scenespace=4 servertime=12 servertime+enter=3 shop=20 shop+rules=2 skillbook=11 stamina=26 stamina+rules=2 task=29 task+bag=3 task+checkin=3 task+dungeon=2 task+leaderboard=3 task+profile=2 task+shop=3 task+stamina=3 task+wallet=6 team=32 team+rehome=2 terrain=28 terrain+monster=2 turn=25 unlock=6 unlock+profile=2 wallet=17 wallet+gm=4 worldtbs=4
+  go build ./...=True | go vet ./...=True | roost id check=True | roost generate --check=True
+verify-11-citadel.json: module groups=104 passed=1156 skipped=0 project checks=4 overall_ok=True
+  account_auth=7 activity=23 activity+enter=3 activity+leaderboard=1 activity+mailbox=1 activity+profile=1 activity_alliance=7 activity_world=6 actor=14 ai=7 alliance=55 alliance+enter=2 alliance+rehome=2 attribute=20 attribute+enter=2 attribute+equipment=8 bag=20 bag+gm=4 cdkey=12 chat=10 chat+enter=2 checkin=8 combat=38 combat+equipment=2 combat+scene=2 combat+skillbook=1 dungeon=21 dungeon+leaderboard=3 enter=29 enter+profile=3 equipment=18 facebook=9 friends=18 gacha=29 gm=9 idle=19 itemuse=8 itemuse+profile=3 itemuse+reward=4 leaderboard=21 login=35 login+enter=6 mailbox=35 mailbox+bag=9 mailbox+enter=5 mailbox+gm=4 mailbox+profile=10 mailbox+rehome=3 matchmaking=17 matchmaking+rehome=2 matchroom=12 monster=27 naming=15 notice=8 notice+gm=4 portal=21 portal+enter=2 portal+login=1 profile=21 profile+enter=4 profile+gm=4 purchase=23 purchase+bag=4 purchase+enter=2 quota=6 quota_alliance=2 rehome=64 rehome+enter=5 rehome+gm=4 reward=9 room=34 rules=10 scene=29 scene+attribute=2 scene+chat=5 scene+equipment=2 scene+profile=2 scenespace=4 servertime=12 servertime+enter=3 shop=20 shop+rules=2 skillbook=11 stamina=26 stamina+rules=2 task=29 task+bag=3 task+checkin=3 task+dungeon=2 task+leaderboard=3 task+profile=2 task+shop=3 task+stamina=3 task+wallet=6 team=32 team+rehome=2 terrain=28 terrain+monster=2 turn=25 unlock=6 unlock+profile=2 wallet=17 wallet+gm=4 worldtbs=4
+  go build ./...=True | go vet ./...=True | roost id check=True | roost generate --check=True
+foundry plan: modules=52 glue=52 applied=False
+foundry go test ./...: ok packages=52, no test files=83
+citadel plan: modules=52 glue=52 applied=False
+citadel go test ./...: ok packages=52, no test files=83
+
+M-16 历史证据及夹具
+--- PASS: TestSettleStrictCapMembersAndValues (0.06s)
+--- PASS: TestSettleFullSubsetRequiresPinnedSelf (0.00s)
+--- PASS: TestSettleAllClientsDeadlineAndNetwork (0.01s)
+--- PASS: TestSettleSeenBlockBoundaryAndCommittedRedeclaration (0.01s)
+--- PASS: TestSettleSeenActuallyTightensAndRelaxes (1.02s)
+--- PASS: TestSettleFlushWindow (0.00s)
+--- PASS: TestSyncP99HighPressureScope (0.00s)
+--- PASS: TestSyncWideP99GateBoundaries (0.01s)
+--- PASS: TestSyncWarmupWindowAndDeliveryCut (0.00s)
+--- PASS: TestLoadRequestCarriesSampleAndWarmupFlags (0.00s)
+--- PASS: TestTickerWarmupPlanAndSamples (0.00s)
+--- PASS: TestWarmupCompletionAndRoundTripGate (0.00s)
+--- PASS: TestBeatWindowAndSamples (0.00s)
+--- PASS: TestBeatIntervalRequiresAdjacentMeasuredBeats (0.00s)
+--- PASS: TestBeatIntervalGateBucketEdges (0.00s)
+--- PASS: TestTickTailRequiresAdjacentMeasuredTicks (0.00s)
+verify.py small: recomputed == small-checked.json.gz; stock.verdict=PASS
+fixed-rejected.zip fixed-pair/dense_held pass=False
+verify.py c4: FileNotFoundError: c4-raw.zip; archived c4-checked.json.gz stock.verdict=FAIL
+
+发布预检（仅本地裸仓，模拟版本号）
+release-feature
+working tree is clean
+Preflight failed: feature releases require docs/release/v1.63.0-NOTES.md with upgrade requirements, behavior changes and migration instructions
+release: dry-run found 1 preflight failures; a release stops at the first failure
+release-feature-local
+working tree is clean
+feature release notes exist: docs/release/v1.63.0-NOTES.md
+release-patch
+working tree is clean
+patch release: CHANGELOG only; no separate release notes required
+
+12 月 2 日恢复全模块脚本
+首次正序工程整包构建因 no space left on device 中止。下列结果来自续跑。
+foundry: go test -mod=mod ./... exit=0; worktree clean
+citadel: verify_full_project reverse order exit=0; modules: ok; worktree clean

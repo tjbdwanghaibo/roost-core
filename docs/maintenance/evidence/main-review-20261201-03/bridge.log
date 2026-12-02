@@ -1,0 +1,13 @@
+intact verify exit 0 modules ['bag', 'task', 'task+bag', 'task+wallet', 'wallet'] checks [('go build ./...', True), ('go vet ./...', True), ('roost id check', True), ('roost generate --check', True)]
+    review_held_test.go:10: item=1001 count=3 task=10 claimed=true error=<nil>
+--- PASS: TestReviewHeldClaim (0.03s)
+intact business scenario exit 0
+partial verify exit 0 modules ['bag', 'task', 'task+wallet', 'wallet'] checks [('go build ./...', True), ('go vet ./...', True), ('roost id check', True), ('roost generate --check', True)]
+plan glue []
+module bag: already installed, nothing to do
+module wallet: already installed, nothing to do
+module task: already installed, nothing to do
+bridge file present after add False
+    review_held_test.go:10: item=1001 count=3 task=10 claimed=false error=task_unknown: unknown task
+--- FAIL: TestReviewHeldClaim (0.00s)
+partial business scenario exit 1
