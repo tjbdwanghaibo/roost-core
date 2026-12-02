@@ -334,15 +334,30 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 			return ModuleVerifyReport{}, fmt.Errorf("module %q is not installed in this project", name)
 		}
 		scenarios := []moduleScenario{{name: name, verify: spec.Verify, files: installed.Files}}
-		// 已经写进工程的联动各自带场景时，跟在所属模块后面，名字是 <模块>+<另一个模块>。
-		others := make([]string, 0, len(installed.With))
-		for other := range installed.With {
-			others = append(others, other)
-		}
-		sort.Strings(others)
-		for _, other := range others {
-			if with, ok := spec.With[other]; ok && with.Verify != nil {
-				scenarios = append(scenarios, moduleScenario{name: name + "+" + other, verify: *with.Verify, files: installed.With[other]})
+		// 联动跟在所属模块后面，名字是 <模块>+<另一个模块>。应有哪些联动按模块目录推导，不按 roost.yaml 已登记的：
+		// 两个模块和联动另外要求的模块都装着，这一对就该接过。登记连同文件一起丢了（合并时漏带）时，
+		// 只看登记会让整组用例从报告里消失、verify 照样通过，玩法却在运行时缺了这段逻辑。
+		// 安装器不往两个都已装好的模块之间补联动（见 planModuleGlue），所以这里只报告，由工程从有这组文件的分支找回。
+		for _, other := range spec.withNames() {
+			with := spec.With[other]
+			files, recorded := installed.With[other]
+			if !recorded {
+				if !modulesInstalled(manifest, append([]string{other}, with.Requires...)) {
+					continue // 前置还没装齐：这组联动本来就不该有。
+				}
+				report.OK = false
+				report.Modules = append(report.Modules, ModuleVerifyResult{Name: name + "+" + other, Want: moduleVerifyWant(with.Verify),
+					Detail: fmt.Sprintf("glue %s+%s is not installed: %s are installed but roost.yaml has no modules.%s.with.%s record; restore the glue files and the record from the branch that has them", name, other, strings.Join(append([]string{name, other}, with.Requires...), ", "), name, other)})
+				continue
+			}
+			if missing := missingProjectFiles(root, files); len(missing) > 0 {
+				report.OK = false
+				report.Modules = append(report.Modules, ModuleVerifyResult{Name: name + "+" + other, Want: moduleVerifyWant(with.Verify),
+					Detail: "glue files recorded in roost.yaml are missing: " + strings.Join(missing, ", ")})
+				continue
+			}
+			if with.Verify != nil {
+				scenarios = append(scenarios, moduleScenario{name: name + "+" + other, verify: *with.Verify, files: files})
 			}
 		}
 		for _, scenario := range scenarios {
@@ -401,6 +416,35 @@ type moduleScenario struct {
 	name   string
 	verify ModuleVerify
 	files  []string
+}
+
+// modulesInstalled 报告 names 是否都已登记在 roost.yaml 的 modules 下。
+func modulesInstalled(manifest Manifest, names []string) bool {
+	for _, name := range names {
+		if _, ok := manifest.Modules[name]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// moduleVerifyWant 是联动应有的场景数；没带场景的联动只核对登记与文件，记 0。
+func moduleVerifyWant(verify *ModuleVerify) int {
+	if verify == nil {
+		return 0
+	}
+	return verify.Pass
+}
+
+// missingProjectFiles 返回 files（工程内斜杠路径）里不在磁盘上的那些。
+func missingProjectFiles(root string, files []string) []string {
+	var missing []string
+	for _, rel := range files {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); os.IsNotExist(err) {
+			missing = append(missing, rel)
+		}
+	}
+	return missing
 }
 
 // moduleScenarioTests 读出 files 里的测试文件（_test.go，按当前 GOOS / GOARCH 与构建约束会编译的那些；

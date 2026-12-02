@@ -1912,3 +1912,52 @@ func TestModuleGlueIsWrittenWhenTheSecondModuleArrives(t *testing.T) {
 		t.Fatalf("verify results = %v, want %v", got, want)
 	}
 }
+
+// 两个模块都装着、联动的前置条件也满足时，这组联动就应该在：roost.yaml 少了它的记录，
+// 或者记录在而文件少了，verify 都要点名这一对并失败，不能因为“工程里没登记”就整组不验。
+func TestModuleVerifyReportsMissingGlueBetweenInstalledModules(t *testing.T) {
+	t.Parallel()
+	root, roost, _ := moduleProject(t, "glue")
+	roost("module", "add", "chat", "enter")
+	manifest, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := manifest.Modules["chat"].With["enter"]
+	if len(files) == 0 {
+		t.Fatal("fixture: chat+enter glue was not installed")
+	}
+
+	// 记录在、文件少一个。
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(files[0]))); err != nil {
+		t.Fatal(err)
+	}
+	report, err := VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err == nil || !glueReported(report, "chat+enter", files[0]) {
+		t.Errorf("verify passed with a glue file missing: err=%v report=%+v", err, report.Modules)
+	}
+
+	// 记录和文件一起丢（合并时漏带）。
+	for _, rel := range files {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(rel)))
+	}
+	installed := manifest.Modules["chat"]
+	delete(installed.With, "enter")
+	manifest.Modules["chat"] = installed
+	if err := saveManifest(root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	report, err = VerifyModules(context.Background(), root, []string{"chat"}, nil)
+	if err == nil || !glueReported(report, "chat+enter", "not installed") {
+		t.Fatalf("verify passed with the chat+enter glue missing: err=%v report=%+v", err, report.Modules)
+	}
+}
+
+func glueReported(report ModuleVerifyReport, name, detail string) bool {
+	for _, module := range report.Modules {
+		if module.Name == name && !module.OK && strings.Contains(module.Detail, detail) {
+			return true
+		}
+	}
+	return false
+}
