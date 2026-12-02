@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+- **WorldTBS 撤回后重排不再复用修订号**（2026-12-02）：`Agenda` 的修订号改由整个 Agenda 统一递增发放，撤回一份未封盘的名单、再用同一个 ID 重排后，撤回前读到的修订号不会再改写或撤掉新名单，迟到的 `Replace` / `Withdraw` 返回 `ErrRevision`。同一笔编辑的重试按“上一次编辑前的修订号”识别，照旧返回成功。见 [WorldTBS](docs/framework/WORLD-TBS.md)。
+- **多刚体查看器的旋转偏移校验与服务器一致**（2026-12-02）：Unity 查看器按 double 累加四元数模长平方、全零判断与服务器相同，容差 1e-4 边界附近服务器能发布的骨骼偏移，查看器加载关卡时不再拒绝。见 [物理房间服务](docs/framework/PHYSICS-ROOM-SERVICE.md)。
+- **伴生 Kind 避开主实体用常量声明的 Kind**（2026-12-02）：`//roost:entity` 没写 `id=`、只写 `entityKind=<常量>` 时，ID 扫描从同包整数常量求出 Kind（字面量、类型转换、iota 与加减乘），DAO 声明伴生不再分到同一个号、启动时 `duplicate entity builder` panic。已经分重的工程由 `roost id check` 报 `duplicate entity id`，需要手工把伴生换到新号。见 [DAO 声明的伴生](docs/framework/DAO-ENTITY-RELATIONS.md)。
+- **`roost generate --check` 也比较服务配置**（2026-12-02）：DAO 声明装配会在普通生成里给 `configs/service/*.yaml` 补缺失的段，`--check` 现在同样比较这些文件，漏带配置时报出来，不再说最新。补段只加缺失部分、不改已填的值。见 [生成器参考](codegen/docs/CODEGEN_REFERENCE.zh-CN.md)。
+- **`roost module verify` 按已装模块推导应有的联动**（2026-12-02）：两个模块和联动 `requires` 的模块都装着时，缺 `modules.<模块>.with.<另一个模块>` 登记或登记的文件不在磁盘上，都记为 `<模块>+<另一个模块>` 失败并返回非零，不再因为登记一起丢了而整组不验。安装器仍不往两个早已装好的模块之间补联动，缺失的要从有这组文件的分支找回。用旧版本装好、之后模块目录才新增联动的工程会因此失败。见 [模块目录](modules/README.md)。
+- **超限再通知测试改用可控时钟**（2026-12-02）：entitysync 的测试不再受调度停顿影响误报“间隔内重复通知”，运行时行为不变。
+
 - **生成物要求的最低 core 提到 v1.62.0**（2026-12-01）：DAO 声明伴生生成的注册代码调用 v1.62.0 新增的 `entity.RegisterDeclaredCompanion`，v1.61.1 编译不了。`framework-compat` 的 minimum 组合同步钉到 v1.62.0。
 
 ## [v1.62.0] - 2026-12-01
