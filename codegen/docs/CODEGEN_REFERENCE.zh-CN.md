@@ -166,6 +166,8 @@ roost generate --force          # 强制重写生成物
 
 DAO → Errcode → Protocol → Entity → Nest → Attribute → Config（template → data → go）→ WebRoute → ServiceRPC
 
+`--check` 比较生成物和服务配置文件（`configs/service/*.yaml`）：服务配置归应用维护，但 DAO 声明装配会在生成时给它补缺失的段，漏了这些段也算没有收敛。
+
 每一步只在 `roost.yaml` 启用了对应 feature 时才运行。声明了 `client_export` 的工程，最后再写前后端公共协议目录（[§2.1](#21-前后端公共协议目录client_export)）和配置表导出目录（[§2.2](#22-配置表导出给客户端client_exportconfig)）。
 
 所有生成器和 `GOWORK=off go mod tidy` 都先在一个同级临时项目里跑完。tidy 会补齐新生成的 import 需要的依赖和 checksum。全部成功后，生成物和 `go.mod`、`go.sum` 作为一个可回滚的批次一起提交。中途任何一步失败，都不会留下生成了一半的工程。`roost generate` 不执行 `go get -u`，不会顺带升级框架。
