@@ -79,17 +79,26 @@ type slowDispatchTraceWatch struct {
 	start  time.Time
 	done   chan struct{}
 	traced atomic.Bool
+	owner  *slowDispatchWatches
 }
 
-var slowDispatchWatchPool = sync.Pool{New: func() any {
-	return &slowDispatchTraceWatch{done: make(chan struct{}, 1)}
-}}
+// slowDispatchWatches 是一个 Nest 引擎自己的 watch 池，不做成进程级共享池。
+// 计时器属于创建它的 goroutine 所在的 synctest 泡泡：共享池会把泡泡里的引擎（测试）建的计时器
+// 交给泡泡外的引擎 Reset，运行时直接 fatal（reset of synctest timer from outside bubble），
+// 与之并行的整包测试随之崩溃。一个引擎的分发都跑在它自己启动的工作 goroutine 上，按引擎复用不会跨泡泡；
+// 生产进程只有一个引擎，复用效果与共享池相同。零值可用。
+type slowDispatchWatches struct {
+	pool sync.Pool
+}
 
-func startSlowDispatchTraceWatch(msg *Msg, start time.Time) *slowDispatchTraceWatch {
-	if msg == nil {
+func (watches *slowDispatchWatches) start(msg *Msg, start time.Time) *slowDispatchTraceWatch {
+	if msg == nil || watches == nil {
 		return nil
 	}
-	watch := slowDispatchWatchPool.Get().(*slowDispatchTraceWatch)
+	watch, _ := watches.pool.Get().(*slowDispatchTraceWatch)
+	if watch == nil {
+		watch = &slowDispatchTraceWatch{done: make(chan struct{}, 1), owner: watches}
+	}
 	watch.msg, watch.start = msg, start
 	watch.traced.Store(false)
 	if watch.timer == nil {
@@ -115,7 +124,7 @@ func (watch *slowDispatchTraceWatch) stop(cost time.Duration, result string) {
 	}
 	watch.msg = nil
 	watch.start = time.Time{}
-	slowDispatchWatchPool.Put(watch)
+	watch.owner.pool.Put(watch)
 }
 
 func (watch *slowDispatchTraceWatch) trace(cost time.Duration, result string) {

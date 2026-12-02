@@ -48,7 +48,7 @@ func dispatchNest(mgr *NestMgr, msg *Msg, remoteStage bool) {
 	msg.stageMetrics = mgr.stageMetrics
 	observeNestStage(msg.Name, "queue", msg.queuedAt)
 	start := time.Now()
-	traceWatch := startSlowDispatchTraceWatch(msg, start)
+	traceWatch := mgr.slowWatches.start(msg, start)
 	releaseCtx := ensureNestContext(mgr, msg)
 	releaseCurrentMsg := pushCurrentNestDispatchMsg(msg)
 	var err error

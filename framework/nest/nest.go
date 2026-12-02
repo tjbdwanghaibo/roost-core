@@ -191,6 +191,8 @@ func NewParamTypeMismatchError(handler string, idx int, want string, got any) er
 // NestMgr 是一个实例级 Nest 引擎：持有派发器（short / long / io 三池）、帧 ticker、实体 Getter、
 // 事务 committer 与 Remote 协作入口。引擎一次性使用，Shutdown 后不能再启动。
 type NestMgr struct {
+	// slowWatches 复用慢分发诊断的计时器，按引擎隔离（见 slowDispatchWatches）。
+	slowWatches            slowDispatchWatches
 	dispatcher             *Dispatcher
 	ticker                 *Ticker
 	getter                 entity.Getter

@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
@@ -343,11 +345,12 @@ func TestTickRegistrationInsideCallbackUsesNextSnapshot(t *testing.T) {
 }
 
 func TestSlowDispatchWatchReuseAfterTimerExpiry(t *testing.T) {
+	var watches slowDispatchWatches
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
 			for range 1000 {
-				watch := startSlowDispatchTraceWatch(&Msg{Name: "watch-reuse"}, time.Now())
+				watch := watches.start(&Msg{Name: "watch-reuse"}, time.Now())
 				// 只验证过期/Stop 竞争的所有权交接，避免为压力回归打印数千份堆栈。
 				watch.traced.Store(true)
 				watch.timer.Reset(0)
@@ -356,6 +359,27 @@ func TestSlowDispatchWatchReuseAfterTimerExpiry(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// 慢分发诊断的计时器按引擎复用，不跨 synctest 泡泡：泡泡里的引擎建的计时器回到它自己的池，
+// 泡泡外的引擎拿不到它。共享一个进程级池时，泡泡外 Reset 这个计时器直接
+// fatal error: reset of synctest timer from outside bubble，整个测试进程崩溃。
+// GOMAXPROCS=1 让 sync.Pool 的放回与取出落在同一个 P 上，旧实现每次都能复现。
+func TestSlowDispatchWatchStaysWithItsEngine(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	var bubbleEngine, outsideEngine slowDispatchWatches
+	var fromBubble *slowDispatchTraceWatch
+	synctest.Test(t, func(t *testing.T) {
+		fromBubble = bubbleEngine.start(&Msg{Name: "bubble"}, time.Now())
+		fromBubble.stop(0, "ok")
+	})
+	for range 100 {
+		watch := outsideEngine.start(&Msg{Name: "outside"}, time.Now())
+		if watch == fromBubble {
+			t.Fatal("an engine outside the bubble reused the bubble engine's timer")
+		}
+		watch.stop(0, "ok")
+	}
 }
 
 func TestSlowTraceGateBoundsConcurrentDiagnostics(t *testing.T) {
