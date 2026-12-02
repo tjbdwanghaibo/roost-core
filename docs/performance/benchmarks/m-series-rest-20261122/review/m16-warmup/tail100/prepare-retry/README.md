@@ -141,6 +141,6 @@ PYTHONPATH=fixed python3 -B -c "from gate import score; print(score('fixed-pair'
 - 文中的时间数字是原有工作量和时间重叠，不是改动后能省下的时间，也不能拿来预测生产延迟。
 - 没有测 B 能否达到千人场景 p99 100 ms 的门槛。
 - 以前的混合轮和严重积压轮只能按扇出和整次访问比较，数据在 `meter-source.zip` 的 `prior/` 下。无法回头确定那些旧轮在锁内返回的原因。
-- `fixed-rejected.zip`、`meter-source.zip`、`small-raw.zip` 里的本机路径已替换成 `$WORK`、`$PROJECT`、`$HOME`。涉及 overlay、pins、`*.exit.json`、`selected-product.json`、`product-b.json`、`build-and-contracts.log`、`runner.log`。
+- `fixed-rejected.zip`、`meter-source.zip`、`small-raw.zip` 里的本机路径已替换成 `$WORK`、`<repo>`、`$HOME`。涉及 overlay、pins、`*.exit.json`、`selected-product.json`、`product-b.json`、`build-and-contracts.log`、`runner.log`。
 - 因此这些文件里记录的内部哈希对应的是脱敏前的原件，用发布的文件算不出同样的值。包括 `pins.json`、`inputs.json` 的 `pins_sha256`、`selected-product.json` 的 `overlay_sha256`、`exit.json` 的 `runner`。原件和对应的 `SHA256SUMS` 没有随仓库发布。
 - `verify.py` 校验的 `sample.json`、`run.log`、`trace.json.gz`、`nats-*.log` 不含本机路径，没有改动。脱敏后的 `fixed-rejected.zip` 跑冻结门仍得到 `False`。

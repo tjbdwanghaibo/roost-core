@@ -1,8 +1,8 @@
 #!/bin/zsh
 # M-9 补充：同一基准，2000 档把 MaxSubscribersPerSubject 提到 players+16（overlay，仓库文件不动）
 set -u
-S=/private/tmp/claude-502/-Users-whb-roost/3919db58-1604-4ead-83ca-606db85f4c89/scratchpad
-cd /Users/whb/roost/roost-core/.claude/worktrees/agent-a7f9590e34cecf2ab
+S=$SCRATCH
+cd <worktree>
 E=docs/performance/benchmarks/m-series-s1-s2-20261119
 export GOWORK=off GOFLAGS=-p=2 GOMAXPROCS=0
 go test -c -overlay $S/m9/ov.json -o $S/m9/policy-sub2016.test ./framework/sync/entitysync/policy || exit 1

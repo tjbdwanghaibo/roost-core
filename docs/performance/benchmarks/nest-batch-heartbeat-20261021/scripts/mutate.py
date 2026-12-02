@@ -1,5 +1,5 @@
 import subprocess, sys, json
-root='/Users/whb/roost/roost-core-wt-hbbatch'
+root='<worktree>'
 muts=json.load(open(sys.argv[1]))
 out=open(sys.argv[2],'a')
 for m in muts:

@@ -1,12 +1,12 @@
 #!/bin/bash
 # lb-fix2 条件复现：chat 去掉进程内写锁（临时补丁，跑完还原）+ 每次登录同步公告；采 Redis。
 set -u
-SP=/private/tmp/claude-502/-Users-whb-roost/3919db58-1604-4ead-83ca-606db85f4c89/scratchpad
+SP=$SCRATCH
 name=$1
-W=/Users/whb/roost/worktrees/v149-limits
+W=<worktree>
 cp $W/service/chat/store.go $SP/store.go.keep
 python3 - <<'PY'
-p='/Users/whb/roost/worktrees/v149-limits/service/chat/store.go'
+p='<worktree>/service/chat/store.go'
 s=open(p).read()
 old='''	unlock, err := s.writers.lock(ctx, ref.key)
 	if err != nil {

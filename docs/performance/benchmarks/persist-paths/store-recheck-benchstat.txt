@@ -2,7 +2,7 @@ goos: darwin
 goarch: arm64
 pkg: daogoldenruntime/gen
 cpu: Apple M5
-                             │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
+                             │ docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
                              │                                             sec/op                                             │                                sec/op                                  vs base                │
 PersistPaths/n1000/sparse-10                                                                                      4.416µ ± 6%                                                             4.559µ ± 9%        ~ (p=0.271 n=10)
 PersistPaths/n1000/nested-10                                                                                      6.169µ ± 2%                                                             6.225µ ± 4%        ~ (p=0.271 n=10)
@@ -10,7 +10,7 @@ PersistPaths/n1000/dense-10                                                     
 PersistScalarDAOs-10                                                                                              9.133µ ± 3%                                                             7.964µ ± 2%  -12.79% (p=0.000 n=10)
 geomean                                                                                                           24.12µ                                                                  23.54µ        -2.41%
 
-                             │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
+                             │ docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
                              │                                           bson-B/op                                            │                              bson-B/op                                vs base                 │
 PersistPaths/n1000/sparse-10                                                                                       38.00 ± 0%                                                             38.00 ± 0%       ~ (p=1.000 n=10) ¹
 PersistPaths/n1000/nested-10                                                                                       51.00 ± 0%                                                             51.00 ± 0%       ~ (p=1.000 n=10) ¹
@@ -19,7 +19,7 @@ PersistScalarDAOs-10                                                            
 geomean                                                                                                            264.6                                                                  264.6       +0.00%
 ¹ all samples are equal
 
-                             │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
+                             │ docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
                              │                                              B/op                                              │                                 B/op                                   vs base                │
 PersistPaths/n1000/sparse-10                                                                                     7.709Ki ± 0%                                                            7.725Ki ± 0%   +0.20% (p=0.000 n=10)
 PersistPaths/n1000/nested-10                                                                                     12.92Ki ± 0%                                                            12.93Ki ± 0%   +0.12% (p=0.000 n=10)
@@ -27,7 +27,7 @@ PersistPaths/n1000/dense-10                                                     
 PersistScalarDAOs-10                                                                                             14.68Ki ± 0%                                                            11.74Ki ± 0%  -20.05% (p=0.000 n=10)
 geomean                                                                                                          41.45Ki                                                                 39.23Ki        -5.35%
 
-                             │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ /Users/whb/roost/roost-core/docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
+                             │ docs/performance/benchmarks/persist-paths/store-recheck-before.txt │ docs/performance/benchmarks/persist-paths/store-recheck-after.txt │
                              │                                           allocs/op                                            │                              allocs/op                               vs base                  │
 PersistPaths/n1000/sparse-10                                                                                       101.0 ± 0%                                                            101.0 ± 0%        ~ (p=1.000 n=10) ¹
 PersistPaths/n1000/nested-10                                                                                       150.0 ± 0%                                                            150.0 ± 0%        ~ (p=1.000 n=10) ¹

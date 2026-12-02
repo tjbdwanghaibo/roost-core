@@ -4,10 +4,10 @@ vm.swapusage: total = 8192.00M  used = 6552.31M  free = 1639.69M  (encrypted)
  %CPU COMM
  84.7 /usr/libexec/sysmond
  40.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
- 30.8 /Library/CorpLink/CorpLink System Extension.app/Contents/MacOS/CorpLinkExtension
+ 30.8 <vpn-extension>
  18.1 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper
  12.5 /Applications/Termius.app/Contents/Frameworks/Termius Helper (GPU).app/Contents/MacOS/Termius Helper (GPU)
- 11.0 /Users/whb/Library/Application Support/Claude/claude-code/2.1.321/ddbdf2b334e1/claude.app/Contents/MacOS/claude
+ 11.0 <claude-app>
  10.8 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)
 moving entities=1%; short=8 queue=65536 io=8 queue=16; GOMAXPROCS inherited
 base probes: recvLag[p50 1.874 p99 93.980 max 169.200 n 38819 sum/s 9283.686] decode[p50 0.164 p99 2.940 max 105.356 n 38820 sum/s 518.756] dispatch[p50 0.013 p99 0.198 max 5.991 n 38823 sum/s 29.868] callback[p50 0.155 p99 2.877 max 105.850 n 44835 sum/s 549.961] nestWait[p50 0.564 p99 4.688 max 106.083 n 597507 sum/s 17689.061]

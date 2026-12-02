@@ -1,8 +1,8 @@
 #!/bin/zsh
 # S2 心跳投递：M-1（No.1①③、No.2）。二进制事先编好（编译期间不测），这里只跑。
 set -u
-S=/private/tmp/claude-502/-Users-whb-roost/3919db58-1604-4ead-83ca-606db85f4c89/scratchpad/s2
-W=/Users/whb/roost/roost-core/.claude/worktrees/agent-a7f9590e34cecf2ab
+S=$SCRATCH/s2
+W=<worktree>
 E=$W/docs/performance/benchmarks/m-series-s1-s2-20261119
 PKG=$W/gameplay/heartbeat/internal/bench
 export GOMAXPROCS=0

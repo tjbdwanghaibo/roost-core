@@ -10,7 +10,7 @@
 | --- | --- |
 | 机器 | macOS arm64，Apple M5（4P + 6E，10 核），32GiB |
 | Go | 1.27.3 |
-| 常驻负载 | WindowServer、sysmond、CorpLink 合计约 1～1.5 核 |
+| 常驻负载 | WindowServer、sysmond、VPN 客户端 合计约 1～1.5 核 |
 | swap | 已用 6.5GiB / 8GiB |
 
 `bench-host.txt` 是测量时的一次 `uptime` 和 swap 快照。

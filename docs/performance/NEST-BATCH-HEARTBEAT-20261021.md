@@ -230,7 +230,7 @@ python3 $S/agg.py $S/meas/delivery.jsonl
 - 二进制：按上面的命令先编好 4 个，再起压测，编译期间不测。四个是组 4 / 200µs（当时的缺省）、组 8 / 200µs、组 4 / 100µs、组 8 / 100µs。X 与“无心跳”用 `bin-final.test`（`HB_MODE=x` / `none`）。
 - 运行：`run-cdefault.sh` 3 轮、轮内轮转，门控 `foreign-ext.sh`，作废并重跑过 2 次。
 - 负载：100% 移动、5 万实体 100ms、5000 条/s 业务消息。
-- 宿主：运行开始时 1 分钟 loadavg 3.38～6.78。宿主常驻 sysmond、WindowServer、CorpLink，空载约 3～4。
+- 宿主：运行开始时 1 分钟 loadavg 3.38～6.78。宿主常驻 sysmond、WindowServer、VPN 客户端，空载约 3～4。
 - 样本：汇总 [night-summary.md](benchmarks/nest-batch-heartbeat-20261021/cdefault-20261022/night-summary.md)，原始 [night-delivery.jsonl](benchmarks/nest-batch-heartbeat-20261021/cdefault-20261022/night-delivery.jsonl)，运行记录（含每次开始 / 结束的 loadavg）[night-runs.log](benchmarks/nest-batch-heartbeat-20261021/cdefault-20261022/night-runs.log)。
 
 | 组 | 进程 CPU 核 | 驱动 CPU 核 | 业务 p50 / p99 / p99.9 ms | 迟到 p50 / p99 ms | 间隔 p99 ms | 快池等待峰值 | 冲突转单目标/s |

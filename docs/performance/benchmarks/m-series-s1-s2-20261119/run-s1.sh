@@ -1,7 +1,7 @@
 #!/bin/zsh
 # S1 微基准：M-2 / M-9 / M-18（M-5 = E-1 跳过，引用第三类第一批结论）
 set -u
-cd /Users/whb/roost/roost-core/.claude/worktrees/agent-a7f9590e34cecf2ab
+cd <worktree>
 E=docs/performance/benchmarks/m-series-s1-s2-20261119
 export GOWORK=off GOFLAGS=-p=2 GOMAXPROCS=0
 host() { echo "== $1 $(date '+%F %T')"; sysctl -n vm.loadavg; sysctl vm.swapusage; }

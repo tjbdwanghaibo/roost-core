@@ -3,7 +3,7 @@ Baseline cae44d8d, Windows amd64 / Ryzen 7 5800H / Go1.27.0 / GOMAXPROCS=4.
 Benchmark: noop/uniform, benchtime=3s, mutexprofilefraction=1, blockprofilerate=1.
 Nest mutex profile:
 File: nest.test.exe
-Build ID: D:\whb_s\worktrees\roost-nest-dispatch-20261009\artifacts\perf\nest\dispatch-compare\nest.test.exe2026-10-09 23:38:36.0529915 +0800 CST
+Build ID: <worktree>\artifacts\perf\nest\dispatch-compare\nest.test.exe2026-10-09 23:38:36.0529915 +0800 CST
 Type: delay
 Time: 2026-10-09 23:45:49 CST
 Showing nodes accounting for 18.11s, 99.63% of 18.18s total
@@ -21,7 +21,7 @@ Dropped 112 nodes (cum <= 0.09s)
 
 ID-shard mutex profile:
 File: nest.test.exe
-Build ID: D:\whb_s\worktrees\roost-nest-dispatch-20261009\artifacts\perf\nest\dispatch-compare\nest.test.exe2026-10-09 23:38:36.0529915 +0800 CST
+Build ID: <worktree>\artifacts\perf\nest\dispatch-compare\nest.test.exe2026-10-09 23:38:36.0529915 +0800 CST
 Type: delay
 Time: 2026-10-09 23:45:53 CST
 Showing nodes accounting for 12.67ms, 100% of 12.67ms total

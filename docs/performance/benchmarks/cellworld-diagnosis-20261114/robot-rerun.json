@@ -256,7 +256,7 @@
     "main_module": "example.com/cwdemo",
     "main_version": "(devel)",
     "core_version": "v1.46.0",
-    "core_replacement": "/Users/whb/roost/worktrees/cellworld-perf@(devel)"
+    "core_replacement": "<worktree>@(devel)"
   },
   "robot_resources": {
     "elapsed_seconds": 55.949548416,

@@ -19,7 +19,7 @@
 | 1 分钟负载 | 2.1～5.5 |
 | swap | 已用 6.2 / 7.0 GiB，全程没有变化 |
 
-开跑前 `ps` 里没有别的 `go test`、编译或索引进程。常驻的有 sysmond（约 1 核）、CorpLink、桌面应用和一个本地集成测试环境的 mongod。CorpLink 常驻时，本机负载 2～4 就算空闲。S2 中段负载到过 5.5。
+开跑前 `ps` 里没有别的 `go test`、编译或索引进程。常驻的有 sysmond（约 1 核）、VPN 客户端、桌面应用和一个本地集成测试环境的 mongod。VPN 客户端 常驻时，本机负载 2～4 就算空闲。S2 中段负载到过 5.5。
 
 各段开始和结束时的 `vm.loadavg`、`vm.swapusage` 记在 `host-s1.txt`、`host-s2.txt` 和 `host-m9b.txt` 里。S2 每次运行开始前还另记一行负载。
 

@@ -12,7 +12,7 @@
 - Go 1.27.3；macOS 26 arm64，Apple M5 10 核，32 GiB。
 - 统一设置 `GOWORK=off GOFLAGS=-p=2 GOMAXPROCS=0`（进程内为 10）。nest-game 用 `ROOST_PERF_CPU=0`。
 - 全部串行：同一时刻只跑一个测量，不并行编译。
-- 同机常驻 CorpLink、桌面 agent 进程、`~/.roost-it` 共享隔离环境（Mongo / NATS / Redis / toxiproxy），以及 brew 的 mongod / nats / redis / etcd 服务。测量期间没有停掉它们。
+- 同机常驻 VPN 客户端、另一个桌面 agent 进程、`~/.roost-it` 共享隔离环境（Mongo / NATS / Redis / toxiproxy），以及 brew 的 mongod / nats / redis / etcd 服务。测量期间没有停掉它们。
 - **swap 全程已用 7.7～8.0 / 9.0 GiB。** 开跑前就是这样，`memory_pressure` 空闲 78～82%。
 - `df -h /` 剩 297～299 GiB；go build cache 107 GiB，没有清。
 

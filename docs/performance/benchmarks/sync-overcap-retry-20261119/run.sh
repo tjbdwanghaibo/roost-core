@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 修前（e7ae5ceb：只改了基准）与修后（f4117a45）同机交替测量。工作目录是 policy 包目录。
-B=/private/tmp/claude-502/-Users-whb-roost/3919db58-1604-4ead-83ca-606db85f4c89/scratchpad/bench
-cd /Users/whb/roost/roost-core/.claude/worktrees/agent-aee1e41eebd3463a6/framework/sync/entitysync/policy
+B=$SCRATCH/bench
+cd <worktree>/framework/sync/entitysync/policy
 host() { echo "== $1 $(date '+%H:%M:%S') $(uptime | sed 's/.*load/load/')" >> $B/host.txt; sysctl vm.swapusage >> $B/host.txt; }
 alliance() {
   host "$1 alliance start"

@@ -269,7 +269,7 @@
       "main_module": "example.com/cwdemo",
       "main_version": "(devel)",
       "core_version": "v1.45.0",
-      "core_replacement": "/Users/whb/roost/worktrees/cellworld-production@(devel)"
+      "core_replacement": "<worktree>@(devel)"
     }
   },
   "cellworld": {

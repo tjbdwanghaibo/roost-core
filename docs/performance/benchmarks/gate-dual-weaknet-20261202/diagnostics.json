@@ -1085,7 +1085,7 @@
   "host_sleep_events": [],
   "power_at_finish": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=22610019)\t100%; charged; 0:00 remaining present: true\n",
   "cbm": {
-    "project": "Users-whb-roost-roost-core",
+    "project": "roost-core",
     "generation": "2026-12-01T15:59:31Z",
     "source_coverage": "Relevant snapshot/pacing/benchmark paths checked; metadata matched; no recorded gaps; source snippets and trace checked. Graph ambiguous Snapshot receiver edges resolved by exact source."
   }

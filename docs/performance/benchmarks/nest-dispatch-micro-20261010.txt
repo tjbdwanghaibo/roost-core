@@ -2,7 +2,7 @@ go version go1.27.0 darwin/arm64
 darwin
 arm64
 off
-Darwin haibowangdeMacBook-Pro.local 25.5.0 Darwin Kernel Version 25.5.0: Tue Jun  9 22:28:17 PDT 2026; root:xnu-12377.121.10~1/RELEASE_ARM64_T8142 arm64
+Darwin <host> 25.5.0 Darwin Kernel Version 25.5.0: Tue Jun  9 22:28:17 PDT 2026; root:xnu-12377.121.10~1/RELEASE_ARM64_T8142 arm64
 Apple M5
 f25527db2f036b1a790ad4577ad865c1396666be
  M framework/nest/dispatch_compare_bench_test.go

@@ -7,7 +7,7 @@
 21:24:33 o-v8-sync-nest-c126-r2 start loadavg={ 3.66 3.91 4.00 }
 21:24:50 o-v8-sync-nest-c126-r2 ok rc=1 loadavg_end={ 4.13 4.01 4.03 }
 21:25:00 o-v8-sync-nest-after-r2 start loadavg={ 3.96 3.97 4.02 }
-21:25:17 o-v8-sync-nest-after-r2 DISCARDED: 14137 24.5 Libra  /Users/whb/Library/Application Support/Claude/claude-code/2.1.308/a93ded4b1b47/claude.app/Contents/MacOS/claude --outpu
+21:25:17 o-v8-sync-nest-after-r2 DISCARDED: 14137 24.5 Libra  <claude-app> --outpu
 21:25:29 o-v8-sync-nest-after-r2 start loadavg={ 3.77 3.95 4.01 }
 21:25:46 o-v8-sync-nest-after-r2 ok rc=1 loadavg_end={ 3.73 3.94 4.01 }
 21:25:57 o-v8-sync-nest-be49-r2 start loadavg={ 3.47 3.87 3.98 }
