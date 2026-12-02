@@ -329,3 +329,66 @@ func TestJunkUDPDoesNotStarveHandshakes(t *testing.T) {
 		}
 	}
 }
+
+// UDP 握手在共享读循环里，过了 Accept 队列的容量检查之后才入队；TCP 握手在自己的协程里入队、不经这项检查，
+// 可能在这个窗口里占掉最后一格。此时 UDP 握手若阻塞等队列，所有已建立会话的 UDP 都停住。
+func TestFullAcceptQueueDoesNotStallUDPSessions(t *testing.T) {
+	l, key := testListenerConfig(t, Config{MaxSessions: 300, MaxSessionsPerIP: 300, FailoverTimeout: 150 * time.Millisecond, SessionTimeout: 3 * time.Second})
+	dial := func(mode Mode) *Conn {
+		t.Helper()
+		c, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: mode, HandshakeTimeout: 2 * time.Second, SessionTimeout: 3 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	client := dial(UDP)
+	accepted, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := accepted.(*Conn)
+	defer server.Close()
+	// 不 Accept，把队列填到只剩一格。
+	for len(l.accepts) < cap(l.accepts)-1 {
+		dial(UDP)
+	}
+	// 下一次 UDP 握手已过容量检查、还没入队时，一次 TCP 握手占掉最后一格。
+	var armed atomic.Bool
+	armed.Store(true)
+	tcpErr := make(chan error, 1)
+	l.mu.Lock()
+	l.testBeforeHandOff = func() {
+		if !armed.CompareAndSwap(true, false) {
+			return
+		}
+		go func() {
+			c, err := Dial(context.Background(), DialOptions{Address: l.Addr().String(), ServerPublicKey: key, Mode: TCP, HandshakeTimeout: 2 * time.Second})
+			if err == nil {
+				t.Cleanup(func() { _ = c.Close() })
+			}
+			tcpErr <- err
+		}()
+		for deadline := time.Now().Add(2 * time.Second); len(l.accepts) < cap(l.accepts) && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	l.mu.Unlock()
+	dial(UDP)
+	if err := <-tcpErr; err != nil {
+		t.Fatal(err)
+	}
+	if len(l.accepts) != cap(l.accepts) {
+		t.Fatalf("the TCP handshake did not take the last slot: %d of %d", len(l.accepts), cap(l.accepts))
+	}
+	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = server.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := client.Write([]byte("still-alive")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len("still-alive"))
+	if _, err := io.ReadFull(server, got); err != nil {
+		t.Fatalf("an established UDP session stalled after the Accept queue filled: %v", err)
+	}
+}

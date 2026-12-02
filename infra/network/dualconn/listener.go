@@ -43,6 +43,10 @@ type Listener struct {
 	tcpHandshakes *rate.Limiter
 	udpOpens      *rate.Limiter
 	udpConfirms   *rate.Limiter
+
+	// testBeforeHandOff 只给测试用（生产为 nil），在 mu 下读取：UDP 握手放进 Accept 队列之前执行，
+	// 用来确定性地让 TCP 握手插进“UDP 已过队列容量检查、还没入队”的窗口。
+	testBeforeHandOff func()
 }
 
 func Listen(config Config) (*Listener, error) {
@@ -351,10 +355,15 @@ func (l *Listener) handshakeUDP(h hello, peer net.Addr) {
 		l.openings[openingID] = opening{conn, reply}
 		l.ips[host]++
 		conn.onClose = func() { l.remove(conn, host, openingID) }
+		beforeHandOff := l.testBeforeHandOff
 		l.mu.Unlock()
 		_, _ = l.udp.WriteTo(reply[:], peer)
 		conn.start()
-		// 这里在共享 UDP 读循环里：Accept 积压满时不能阻塞，否则所有 Session 的 UDP 都停住。
+		if beforeHandOff != nil {
+			beforeHandOff()
+		}
+		// 这里在共享 UDP 读循环里：上面的容量检查之后，TCP 握手（不经这项检查、在自己的协程里入队）
+		// 可能先占掉最后一格。Accept 积压满时不能阻塞，否则所有 Session 的 UDP 都停住。
 		select {
 		case l.accepts <- conn:
 		default:
