@@ -105,6 +105,7 @@ ref := entity.RemoteViewRef{
 - managed 主体的子实体也必须是 managed。随主体跨进程转移的数据，不能放在某个服的本地集合里。
 - 生来共享的 Remote kind（`ownership=shared`）不能用这种可直写的伴生组合。
 - 伴生的 Kind 要避开工程里所有已用的 Kind。主实体标记写了 `id=` 时按它算；只写 `entityKind=<常量>` 时，生成器从同包的整数常量（字面量、类型转换、`iota`）求出值。常量写法更复杂、求不出值时，请在 `//roost:entity` 上显式写 `id=`，否则这个 Kind 不会被计入。
+- 旧版生成器可能已经把伴生分到主实体自己的 Kind。这种工程启动注册就会 panic，号下不可能有伴生的存档，`roost generate` 会给伴生重新分一个空闲的号，写回 `db/companion_manifest.json` 并打印 `NOTE`。伴生的号若和别的实体撞了，generate 停下并写明两边：改那个实体的号，或删掉 manifest 里这个伴生的条目让它重新分号。旧号下已存的数据不迁移。
 
 ## 生命周期
 

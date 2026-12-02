@@ -1,7 +1,9 @@
 package roost
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -241,7 +243,46 @@ func TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant(t *testing.T)
 	if err := os.WriteFile(filepath.Join(root, companionManifestPath), raw, 0644); err != nil {
 		t.Fatal(err)
 	}
+	// 旧版生成的工程里，生成定义也带着这个号。
+	generated := filepath.Join(root, filepath.FromSlash(clash.File))
+	body := readProjectFile(t, root, clash.File)
+	body = regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`).ReplaceAllString(body, "${1}"+principal[1])
+	if err := os.WriteFile(generated, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "duplicate entity id "+principal[1]) {
 		t.Fatalf("roost id check missed the clash with EntityKindPlayer: %v", err)
+	}
+
+	// 撞的是自己的主实体：这份分配启动即 panic、不可能有存档，generate 重新分号并说明。
+	var out bytes.Buffer
+	if err := Generate(root, GenerateOptions{Stdout: &out}); err != nil {
+		t.Fatalf("generate on the clashing manifest: %v", err)
+	}
+	if allocations, err = readCompanionManifest(root); err != nil {
+		t.Fatal(err)
+	}
+	renumbered := allocations.Kinds["PlayerInventory"].Kind
+	if strconv.FormatInt(renumbered, 10) == principal[1] || !strings.Contains(out.String(), "Reassigning a free kind") {
+		t.Fatalf("generate kept companion kind %d clashing with EntityKindPlayer:\n%s", renumbered, out.String())
+	}
+	if err := CheckIDs(root, m); err != nil {
+		t.Fatalf("roost id check after the reassignment: %v", err)
+	}
+
+	// 撞的是别的实体：分不清哪边有数据，generate 停下并给出两种改法，不改任何一方。
+	legacy := filepath.Join(root, "internal", "legacy", "legacy.go")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte(fmt.Sprintf("package legacy\n\n//roost:entity id=%d\ntype Legacy struct{}\n", renumbered)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "internal/legacy/legacy.go") || !strings.Contains(err.Error(), "delete the PlayerInventory entry") {
+		t.Fatalf("generate with another entity on the companion kind: %v", err)
+	}
+	if allocations, err = readCompanionManifest(root); err != nil || allocations.Kinds["PlayerInventory"].Kind != renumbered {
+		t.Fatalf("generate renumbered the companion although another entity holds its kind: %+v %v", allocations.Kinds["PlayerInventory"], err)
 	}
 }
