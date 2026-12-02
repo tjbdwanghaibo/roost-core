@@ -20,6 +20,9 @@ type Agenda struct {
 	members, orders int
 	slots           map[string]*agendaSlot
 	due             deadlineHeap
+	// lastRevision 是整个 Agenda 发出过的最大修订号。修订号从这一个计数器取，
+	// 撤回后用同一 ID 重排的名单拿到的号一定没被旧名单用过，旧请求因此只能得到 ErrRevision。
+	lastRevision uint64
 }
 
 var (
@@ -30,9 +33,11 @@ var (
 )
 
 type agendaSlot struct {
-	plan              Plan
-	due               int64
-	revision          uint64
+	plan     Plan
+	due      int64
+	revision uint64
+	// previous 是最近一次 Replace 之前的修订号，只用来认出同一笔编辑的重试；没有编辑过时为 0。
+	previous          uint64
 	index             int
 	launching, parked bool
 }
@@ -73,7 +78,9 @@ func agendaCopy(p Plan) Plan {
 }
 func (a *Agenda) fits(m, o int) bool { return a.members+m <= 4*MaxMembers && a.orders+o <= 4*MaxOrders }
 
-// Schedule creates revision 1. An exact duplicate is read-only while the slot is open.
+// Schedule creates a slot with a revision this agenda has never issued, so a revision read before
+// a Withdraw cannot address a slot later rescheduled under the same ID. An exact duplicate is
+// read-only while the slot is open.
 // Multiple spatially independent manifests may have the same due time and round.
 func (a *Agenda) Schedule(due int64, p Plan) error {
 	p, err := NormalizePlan(p)
@@ -94,7 +101,7 @@ func (a *Agenda) Schedule(due int64, p Plan) error {
 	if len(a.slots) >= a.capacity || !a.fits(len(p.Members), len(p.Orders)) {
 		return ErrAgendaFull
 	}
-	s := &agendaSlot{plan: p, due: due, revision: 1}
+	s := &agendaSlot{plan: p, due: due, revision: a.nextRevision()}
 	a.members += len(p.Members)
 	a.orders += len(p.Orders)
 	a.slots[p.ID] = s
@@ -130,7 +137,7 @@ func (a *Agenda) Replace(expected uint64, p Plan) (uint64, error) {
 	if s.due <= a.watermark {
 		return s.revision, ErrCutoff
 	}
-	if expected != math.MaxUint64 && expected+1 == s.revision && expected > 0 && agendaEqual(s.plan, p) {
+	if expected != 0 && expected == s.previous && agendaEqual(s.plan, p) {
 		return s.revision, nil
 	}
 	if expected != s.revision || expected == math.MaxUint64 || p.Round != s.plan.Round || p.RuleID != s.plan.RuleID {
@@ -143,8 +150,14 @@ func (a *Agenda) Replace(expected uint64, p Plan) (uint64, error) {
 	a.members += dm
 	a.orders += do
 	s.plan = p
-	s.revision++
+	s.previous = s.revision
+	s.revision = a.nextRevision()
 	return s.revision, nil
+}
+
+func (a *Agenda) nextRevision() uint64 {
+	a.lastRevision++
+	return a.lastRevision
 }
 
 type DispatchResult struct {

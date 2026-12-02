@@ -281,10 +281,11 @@ func TestActiveAgendaClosesRosterAndDoesNotLoseFailedSlots(t *testing.T) {
 	if state(t, s, 2).HP != 11 {
 		t.Fatal("accepted reinforcement missing")
 	}
-	if _, _, sealed, ok := a.Inspect(broken.ID); !ok || !sealed {
+	_, brokenRev, sealed, ok := a.Inspect(broken.ID)
+	if !ok || !sealed {
 		t.Fatal("lost refused manifest")
 	}
-	if err = a.Withdraw(broken.ID, 1); err != nil {
+	if err = a.Withdraw(broken.ID, brokenRev); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Dispatch(ctx, e, 9, 1); err == nil {
@@ -292,5 +293,44 @@ func TestActiveAgendaClosesRosterAndDoesNotLoseFailedSlots(t *testing.T) {
 	}
 	if err := a.Schedule(10, p); !errors.Is(err, tb.ErrCutoff) {
 		t.Fatal(fmt.Sprintf("late admission: %v", err))
+	}
+}
+
+// 撤回后用同一个 ID 重排的名单是新名单：撤回前读到的修订号不能再修改或撤回它，
+// 当前修订号的合法编辑和同一笔编辑的重试仍然有效。
+func TestAgendaRevisionFromWithdrawnSlotCannotTouchRescheduledSlot(t *testing.T) {
+	plan := func(unit tb.UnitID) tb.Plan {
+		return tb.Plan{ID: "skirmish", Round: 1, Members: []tb.Member{{ID: unit, Zone: 1, Epoch: 1}}}
+	}
+	a, err := tb.NewAgenda(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Schedule(10, plan(1)); err != nil {
+		t.Fatal(err)
+	}
+	_, old, _, _ := a.Inspect("skirmish")
+	if err := a.Withdraw("skirmish", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Schedule(20, plan(2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Replace(old, plan(3)); !errors.Is(err, tb.ErrRevision) {
+		t.Fatalf("late replace with the withdrawn slot's revision: err=%v, want ErrRevision", err)
+	}
+	if err := a.Withdraw("skirmish", old); !errors.Is(err, tb.ErrRevision) {
+		t.Fatalf("late withdraw with the withdrawn slot's revision: err=%v, want ErrRevision", err)
+	}
+	got, current, _, ok := a.Inspect("skirmish")
+	if !ok || len(got.Members) != 1 || got.Members[0].ID != 2 {
+		t.Fatalf("rescheduled roster changed by a stale request: %+v ok=%v", got.Members, ok)
+	}
+	next, err := a.Replace(current, plan(3))
+	if err != nil {
+		t.Fatal("edit at the current revision:", err)
+	}
+	if again, err := a.Replace(current, plan(3)); err != nil || again != next {
+		t.Fatal("retry of the same edit:", again, err)
 	}
 }
