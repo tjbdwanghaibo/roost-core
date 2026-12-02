@@ -718,10 +718,16 @@ func TestOverLimitChurnKeepsTablesConsistent(t *testing.T) {
 
 // 仍在暂缓的订阅隔 overLimitRenotifyInterval 再通知一次：政策上次让出的位置不够（或退订的是还没捕获的订阅）时，
 // 只通知一次会停在“想要的比放得下的多”上。恢复了的不再通知。
+// 再通知只看时钟有没有走过间隔，不看两次 Flush 之间机器跑得多快：用可控时钟让“间隔内”和“间隔后”都确定。
 func TestOverLimitRenotifiesWhileStillWaiting(t *testing.T) {
 	previous := overLimitRenotifyInterval
 	overLimitRenotifyInterval = 20 * time.Millisecond
 	t.Cleanup(func() { overLimitRenotifyInterval = previous })
+	now := time.Now()
+	previousNow := overLimitNow
+	overLimitNow = func() time.Time { return now }
+	t.Cleanup(func() { overLimitNow = previousNow })
+	advance := func(d time.Duration) { now = now.Add(d) }
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{Limits: frame.Limits{MaxObjects: 1}})
 	log := &deferralLog{}
@@ -738,11 +744,12 @@ func TestOverLimitRenotifiesWhileStillWaiting(t *testing.T) {
 	if notices := log.take(); len(notices) != 1 || notices[0].Subject != 2 {
 		t.Fatalf("first notices %+v, want subject 2", notices)
 	}
+	advance(overLimitRenotifyInterval - time.Millisecond)
 	mustFlush(t, manager)
 	if notices := log.take(); len(notices) != 0 {
 		t.Fatalf("renotified inside the interval: %+v", notices)
 	}
-	time.Sleep(3 * overLimitRenotifyInterval)
+	advance(2 * overLimitRenotifyInterval)
 	mustFlush(t, manager) // 扫描、排队
 	mustFlush(t, manager) // 政策阶段交付
 	if notices := log.take(); len(notices) != 1 || notices[0] != (DeferredSubscription{Session: 1, Subject: 2}) {
@@ -755,7 +762,7 @@ func TestOverLimitRenotifiesWhileStillWaiting(t *testing.T) {
 		mustFlush(t, manager)
 	}
 	log.take()
-	time.Sleep(3 * overLimitRenotifyInterval)
+	advance(3 * overLimitRenotifyInterval)
 	mustFlush(t, manager)
 	mustFlush(t, manager)
 	if notices := log.take(); len(notices) != 0 || manager.Stats().OverLimitWaiting != 0 {

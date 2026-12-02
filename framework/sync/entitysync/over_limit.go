@@ -159,11 +159,14 @@ func (m *Manager) markOverLimitLocked(subj *subject, sid SessionID, sub *subscri
 	m.queueDeferralsLocked(sub, DeferredSubscription{Session: sid, Subject: subj.id, Namespace: m.namespaceOf(subj.class), Evicted: evicted})
 }
 
-// overLimitEpoch 是 overLimitClock 的起点；time.Since 用单调时钟，不受墙钟调整影响。
+// overLimitNow 是超额再通知用的时钟。只有测试替换它，用来精确控制“到没到再通知间隔”，不依赖机器调度。
+var overLimitNow = time.Now
+
+// overLimitEpoch 是 overLimitClock 的起点；time.Time 相减用单调时钟读数，不受墙钟调整影响。
 var overLimitEpoch = time.Now()
 
 // overLimitClock 返回单调时钟上的纳秒数，用于 subscription.overLimitNoticed。
-func overLimitClock() int64 { return int64(time.Since(overLimitEpoch)) }
+func overLimitClock() int64 { return int64(overLimitNow().Sub(overLimitEpoch)) }
 
 // renotifyOverLimit 在 Flush 的政策阶段之后调用：有暂缓的订阅、且到了扫描时刻时，为暂缓超过 overLimitRenotifyInterval 的订阅
 // 再通知一次来源（见文件开头第 2 条）。调用方持有 flushGate。
@@ -172,7 +175,7 @@ func (m *Manager) renotifyOverLimit() {
 		return // 常态：不取时钟
 	}
 	gate := &m.overLimitWarn
-	now := time.Now()
+	now := overLimitNow()
 	if now.Before(gate.renotifyAt) {
 		return
 	}
