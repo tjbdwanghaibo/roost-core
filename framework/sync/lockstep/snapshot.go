@@ -574,7 +574,17 @@ func (m *Match) applyFetch(request SnapshotRequest, result snapshotFetchResult) 
 	case errors.Is(result.err, ErrSnapshotInvalid):
 		label = "invalid"
 	}
-	metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": label}, 1)
+	// 一次 Provider 调用可能同时服务恢复与下载：每种 transfer 各计一次，仍不按会话数计。
+	transfers := map[string]bool{}
+	for _, session := range waiters {
+		transfers[transferLabel(m.catchups[session])] = true
+	}
+	if len(transfers) == 0 {
+		transfers["recovery"] = true
+	}
+	for transfer := range transfers {
+		metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": label, "transfer": transfer}, 1)
+	}
 	var errs []error
 	for _, session := range waiters {
 		state := m.catchups[session]
@@ -643,13 +653,13 @@ func (m *Match) settleChunks(session nettransport.SessionID, state *catchupState
 	transfer.offset += send.written
 	if send.written > 0 {
 		state.failures = 0
-		metrics.IncCounter(MetricSnapshotBytes, nil, int64(send.written))
+		metrics.IncCounter(MetricSnapshotBytes, metrics.Labels{"transfer": transferLabel(state)}, int64(send.written))
 	}
 	if send.err != nil {
 		state.failures++
 		if state.failures >= m.catchupMax {
 			delete(m.catchups, session)
-			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "abandoned"}, 1)
+			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "abandoned", "transfer": transferLabel(state)}, 1)
 			if state.download {
 				return fmt.Errorf("snapshot download session %d abandoned after %d failures at byte %d: %w", session, state.failures, transfer.offset, send.err)
 			}
@@ -670,6 +680,14 @@ func (m *Match) settleChunks(session nettransport.SessionID, state *catchupState
 		delete(m.catchups, session) // 快照就在头部：直接回到实时广播
 	}
 	return nil
+}
+
+// transferLabel 是快照字节与失败指标的 transfer 标签：后台下载记 download，其余（强制恢复）记 recovery。
+func transferLabel(state *catchupState) string {
+	if state.download {
+		return "download"
+	}
+	return "recovery"
 }
 
 // recoveryPin 是快照恢复中的会话需要保留的最早帧；普通追帧（catchup 模式与 auto 窗口内）不钉住。
@@ -706,7 +724,7 @@ func (m *Match) pinnedTrim(keep FrameID) (FrameID, error) {
 			continue
 		}
 		if pin < floor {
-			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "expired"}, 1)
+			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "expired", "transfer": transferLabel(state)}, 1)
 			errs = append(errs, fmt.Errorf("catchup session %d: %w (pinned frame %d, limit %d frames beyond the window)", session, m.failRecovery(state, RecoveryExpired), pin, m.snapshots.pinFrames))
 			continue
 		}

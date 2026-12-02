@@ -39,10 +39,11 @@ const (
 	MetricDesync            = "lockstep.desync.total"
 	// MetricSnapshot 计数发起的快照恢复（会话进入取快照阶段），标签 reason 见 SnapshotReason。
 	MetricSnapshot = "lockstep.snapshot.total"
-	// MetricSnapshotBytes 计数确认写出的快照分块数据字节。
+	// MetricSnapshotBytes 计数确认写出的快照分块数据字节，标签 transfer：recovery（强制恢复）/ download（后台下载）。
 	MetricSnapshotBytes = "lockstep.snapshot.bytes.total"
 	// MetricSnapshotFailed 计数快照恢复的失败，标签 reason：unavailable / too_large / invalid（取快照，每次调用计一次）、
-	// abandoned（发送连续失败放弃）、expired（钉住超过 PinFrames）、detached（恢复进行中会话被 Detach，每会话一次）。
+	// abandoned（发送连续失败放弃）、expired（钉住超过 PinFrames）、detached（恢复进行中会话被 Detach，每会话一次）；
+	// 标签 transfer 同 MetricSnapshotBytes。下载失败时玩家照常在玩，恢复失败时玩家卡住，告警应只看 recovery。
 	MetricSnapshotFailed = "lockstep.snapshot.failed.total"
 )
 
@@ -496,7 +497,7 @@ func (m *Match) DetachSpectator(session nettransport.SessionID) {
 func (m *Match) dropCatchup(session nettransport.SessionID) {
 	if state, ok := m.catchups[session]; ok {
 		if state.unservable == nil && (state.snapshot != nil || state.recovered) {
-			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "detached"}, 1)
+			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "detached", "transfer": transferLabel(state)}, 1)
 		}
 		state.drop()
 		delete(m.catchups, session)
@@ -785,7 +786,7 @@ func (m *Match) settleCatchup(session nettransport.SessionID, state *catchupStat
 		if state.failures >= m.catchupMax {
 			delete(m.catchups, session)
 			if state.recovered {
-				metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "abandoned"}, 1)
+				metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "abandoned", "transfer": transferLabel(state)}, 1)
 			}
 			return fmt.Errorf("catchup session %d abandoned after %d failures: %w — the client must reconnect", session, state.failures, send.err)
 		}

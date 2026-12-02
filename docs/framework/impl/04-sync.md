@@ -443,7 +443,7 @@ Mod 自带 Manager（`NewModWithEntitySync`），业务选项里又有 `NestOpti
 `settleChunks` 结算一批：
 
 - `offset += written`。
-- 有进展时清零失败计数，并计 `lockstep.snapshot.bytes.total`。
+- 有进展时清零失败计数，并计 `lockstep.snapshot.bytes.total{transfer}`（`transferLabel`：下载记 download，其余记 recovery）。
 - 有错误时计一次失败。达到 `CatchupMaxFailures` 时删状态、计 `failed{abandoned}`，不发通知；`Tick` 返回的错误带 “snapshot transfer abandoned … the client must reconnect”。没达到上限时，下一 Tick 从确认的偏移重发。
 
 超时但其实已经写出的块会再发一次。客户端按“同编号、偏移小于已收”把它丢掉。
@@ -489,7 +489,7 @@ Mod 自带 Manager（`NewModWithEntitySync`），业务选项里又有 `NestOpti
 
 C9 v2 通知里的原因由 `CatchupUnservableError.Reason` 决定。`Reason` 为 0 时按 history_trimmed 解释，`EncodeCatchupUnservable` 保留为 history_trimmed 的写法。
 
-指标名是包常量 `MetricSnapshot` / `MetricSnapshotBytes` / `MetricSnapshotFailed`。改名会让 `TestMatchSnapshotMetricNames` 和根包的指标门禁失败。`failed` 的 reason 取值有 unavailable、too_large、invalid、abandoned、expired、detached，口径见 [OBSERVABILITY](../OBSERVABILITY.md)。
+指标名是包常量 `MetricSnapshot` / `MetricSnapshotBytes` / `MetricSnapshotFailed`。改名会让 `TestMatchSnapshotMetricNames` 和根包的指标门禁失败。`failed` 的 reason 取值有 unavailable、too_large、invalid、abandoned、expired、detached；`bytes` 与 `failed` 都带 transfer 标签。取快照失败按每次 Provider 调用、每种在等的 transfer 各计一次。口径见 [OBSERVABILITY](../OBSERVABILITY.md)。
 
 ### 已提交门
 

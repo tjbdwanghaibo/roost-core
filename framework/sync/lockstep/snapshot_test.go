@@ -1222,14 +1222,9 @@ func TestMatchSnapshotFetchIsCancelledWhenNobodyWaits(t *testing.T) {
 	}
 }
 
-// detachedFailures 读 lockstep.snapshot.failed.total{reason="detached"} 的当前值。
+// detachedFailures 读 lockstep.snapshot.failed.total{reason="detached",transfer="recovery"} 的当前值。
 func detachedFailures() int64 {
-	for _, metric := range metrics.Snapshot() {
-		if metric.Name == MetricSnapshotFailed && metric.Labels["reason"] == "detached" {
-			return metric.Value
-		}
-	}
-	return 0
+	return snapshotCounter(MetricSnapshotFailed, map[string]string{"reason": "detached", "transfer": "recovery"})
 }
 
 // 快照恢复进行中的会话被 Detach（断线、换连接、旁观者离开）计一次 failed{reason="detached"}（维护者 2026-10-20 决定 A）：

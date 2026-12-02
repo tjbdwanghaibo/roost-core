@@ -434,7 +434,7 @@ notice = magic(0xC9) version(2) reason(uvarint) from(uvarint) start(uvarint)
 
 ### 失败计数
 
-恢复进行中的会话被拆掉时，计一次 `lockstep.snapshot.failed.total{reason="detached"}`。拆掉包括 Detach、`DetachSession`、`DetachSpectator`，以及同一席位 Attach 到新会话。这样独立 Gate 下“断开、重连、从头重传”的循环会在失败指标上看到。已经在发失败通知的恢复不重复计，普通追帧不计，`Match.Close` 不计。
+恢复进行中的会话被拆掉时，计一次 `lockstep.snapshot.failed.total{reason="detached",transfer="recovery"}`；后台下载中途被拆掉记在 `transfer="download"` 下。拆掉包括 Detach、`DetachSession`、`DetachSpectator`，以及同一席位 Attach 到新会话。这样独立 Gate 下“断开、重连、从头重传”的循环会在失败指标上看到。已经在发失败通知的恢复不重复计，普通追帧不计，`Match.Close` 不计。
 
 ### 性能与默认窗口
 
@@ -513,6 +513,6 @@ go test ./framework/sync/entitysync/policy -run '^$' -bench '^BenchmarkRelationM
 - `ReadRange` 返回的页在下一次 `Append` / `TrimBefore` 后失效，要长期保存回放就先复制。
 - Match 不支持帧号回绕，`FrameID` 是 `uint32`，对局帧数不能超过它的上限。
 - C9 v2 和 `CA 01` 不兼容旧客户端，旧 SDK 会把它们当坏包终止，升级时服务端和 Go / C# 客户端要一起换。
-- 独立 Gate 下快照传输可能被 Gate 写 socket 超时断开并从头重传，要把 `UnpacedBytesPerTick` 配得低于最慢目标链路，并盯住 `lockstep.snapshot.failed.total{reason="detached"}`。
+- 独立 Gate 下快照传输可能被 Gate 写 socket 超时断开并从头重传，要把 `UnpacedBytesPerTick` 配得低于最慢目标链路，并盯住 `lockstep.snapshot.failed.total{reason="detached",transfer="recovery"}`。
 - 快照恢复没有在真实移动网络和跨机环境下验证，C# 的 SHA-256 也没有在 Unity 编辑器和 IL2CPP 上验证，需要在目标环境自己验收。
 - 持久对局 `Room` 没有覆盖真实 WAL 的提交延迟分布，也没有覆盖宿主交接和快照恢复同时发生的情况。

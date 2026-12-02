@@ -871,7 +871,7 @@ C# 与 native 可各用第二个 `LockstepAssembler` / `lockstep_assembler` 消�
 
 #### 观测快照恢复
 
-指标有 `lockstep.snapshot.total{reason}`、`lockstep.snapshot.bytes.total`、`lockstep.snapshot.failed.total{reason}`，口径见 [OBSERVABILITY](../OBSERVABILITY.md)。
+指标有 `lockstep.snapshot.total{reason}`、`lockstep.snapshot.bytes.total{transfer}`、`lockstep.snapshot.failed.total{reason,transfer}`。transfer 区分强制恢复（`recovery`）和后台下载（`download`），恢复失败的告警只看 `recovery`。口径见 [OBSERVABILITY](../OBSERVABILITY.md)。
 
 恢复进行中（等快照、传快照、快照之后续帧）的会话被 Detach，计 `failed{reason="detached"}`。独立 Gate 下“断开—重连—从头重传”的循环，表现为 `failed{detached}` 与 `snapshot.total{out_of_window}` 同步增长。这两个指标都不分会话。
 

@@ -215,8 +215,8 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 | `lockstep.catchup.frames.total` | Counter | 追帧下发的历史帧数，反映重连和中途加入的压力 |
 | `lockstep.catchup.unservable.total` | Counter | 起点已被裁出保留窗口而失败的追帧。可能是请求时就被拒绝，也可能是追帧途中被窗口越过。客户端收到失败通知后终止本场。只在 catchup 模式计数，auto 和 snapshot 模式下越界会改走快照，失败看 `lockstep.snapshot.failed.total`。持续增长说明 `HistoryRetainFrames` 短于实际断线时长 |
 | `lockstep.snapshot.total{reason}` | Counter | 进入快照阶段的会话数，每个会话每次进入计一次。多个会话共用一次取快照时按会话各计一次。客户端重试同一次恢复、快照正在取或正在传时的重复请求不计。reason 见下表 |
-| `lockstep.snapshot.bytes.total` | Counter | 确认写出的快照分块**数据**字节，不含分块头，每批结算时按确认部分计入。说明见下文 |
-| `lockstep.snapshot.failed.total{reason}` | Counter | 快照恢复或后台下载的失败。reason 见下表 |
+| `lockstep.snapshot.bytes.total{transfer}` | Counter | 确认写出的快照分块**数据**字节，不含分块头，每批结算时按确认部分计入。transfer 是 `recovery`（强制恢复）或 `download`（后台下载）。说明见下文 |
+| `lockstep.snapshot.failed.total{reason,transfer}` | Counter | 快照恢复或后台下载的失败。reason 见下表，transfer 同上。告警只看 `transfer="recovery"`：恢复失败时玩家卡住，下载失败时玩家照常在玩 |
 | `lockstep.desync.total` | Counter | 关键帧哈希裁决识别出的离群玩家数。**非零就是事故**：作弊或确定性 bug。全部座位都已上报、却没有哈希达到 quorum 时裁为 `NoMajority`，全部座位都计入。例如 2 人房哈希不同、2:2、全部不同 |
 
 `lockstep.snapshot.total` 的 reason：
@@ -227,11 +227,11 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 - `host_forced`：宿主调用了 `StartSnapshot` / `SpectatorSnapshot`
 - `background_download`：宿主调用了 `StartSnapshotDownload` / `SpectatorSnapshotDownload`；只下载检查点，不暂停实时帧或替换当前状态
 
-这个计数不分会话。如果恢复原因的计数和 `failed{reason="detached"}` 在同一时段一起增长，可能有会话在“快照、断开、重连”里循环；需结合断线日志确认，后台下载中断也计入 `detached`。独立 Gate 下的情况见 [同步指南](guide/04-sync.md)的“经嵌入 TCP 追帧：随链路放慢”一节。
+这个计数不分会话。如果恢复原因的计数和 `failed{reason="detached"}` 在同一时段一起增长，可能有会话在“快照、断开、重连”里循环；需结合断线日志确认；后台下载中断计在 `failed{reason="detached",transfer="download"}`，不混进恢复。独立 Gate 下的情况见 [同步指南](guide/04-sync.md)的“经嵌入 TCP 追帧：随链路放慢”一节。
 
-`lockstep.snapshot.bytes.total` 里“确认写出”的含义随可靠通道而定：嵌入 TCP 是写进本机 socket 发送缓冲，客户端不一定已收到；KCP / QUIC 是进入可靠流；独立 Gate 只是 Game 本地准入。超时但其实已写出的块重发时会再计一次，每次重连从头重传也会重新计入。所以它衡量的是服务端用于恢复与后台下载的字节，不是客户端成功收到的快照大小之和。
+`lockstep.snapshot.bytes.total` 里“确认写出”的含义随可靠通道而定：嵌入 TCP 是写进本机 socket 发送缓冲，客户端不一定已收到；KCP / QUIC 是进入可靠流；独立 Gate 只是 Game 本地准入。超时但其实已写出的块重发时会再计一次，每次重连从头重传也会重新计入。所以它衡量的是服务端用于恢复（`transfer="recovery"`）与后台下载（`transfer="download"`）的字节，不是客户端成功收到的快照大小之和。
 
-`lockstep.snapshot.failed.total` 的 reason 分两类。取快照类按每次 Provider 调用的结果计一次，不按等待的会话数：
+`lockstep.snapshot.failed.total` 的 reason 分两类。取快照类按每次 Provider 调用的结果计一次，不按等待的会话数；一次调用同时服务恢复与下载时，两个 transfer 各计一次：
 
 - `unavailable`：Provider 返回 `ErrSnapshotUnavailable` 或其他错误、超过 `FetchTimeout`、panic。auto 超阈值后回退追帧的那次也计，虽然客户端不受影响
 - `too_large`：快照超过 `MaxBytes`。这是确定失败，客户端收到 C9 v2 失败通知后终止。非零说明业务快照超过了上限
@@ -245,7 +245,7 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 宿主手动调用 `TrimHistory`、越过钉住点让快照过旧时，会计入会话的失败次数和 `Tick` 错误，但不计入 `lockstep.snapshot.failed.total`。
 
-后台下载复用取图、分块与失败计数，但没有历史钉住或后续追帧，因此不会因下载触发 `expired`；下载路由的 C9 只结束该次下载，不终止正在运行的模拟。真正恢复主动取消下载不计失败。`bytes` 和 `failed` 没有用途标签，不能从这两个聚合指标单独推算恢复或下载的成功率。
+后台下载复用取图、分块与失败计数，但没有历史钉住或后续追帧，因此不会因下载触发 `expired`；下载路由的 C9 只结束该次下载，不终止正在运行的模拟。真正恢复主动取消下载不计失败。下载的失败只出现在 `transfer="download"` 下，`expired` 只会是 `transfer="recovery"`。
 
 ### Saga（framework/saga）
 
