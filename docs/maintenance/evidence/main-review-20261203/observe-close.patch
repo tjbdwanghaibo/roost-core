@@ -1,0 +1,17 @@
+--- a/transport.cpp
++++ b/transport.cpp
+@@ -1117,6 +1117,14 @@
+       tick(server, client);
+     bytes got;
+     drain(client, got);
++    auto start=clock_type::now();
++    auto first=got.size();
++    while (got.size() < payload.size() && clock_type::now()-start < std::chrono::seconds(2)) {
++      tick(server, client);
++      drain(client, got);
++    }
++    std::cerr << "eof=" << eof << " first=" << first << " eventual=" << got.size()
++              << " extra_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(clock_type::now()-start).count() << "\n";
+     require(got == payload, "data received before the peer closed was lost");
+     bool closed = false;
+     try {

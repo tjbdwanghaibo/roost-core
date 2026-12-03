@@ -1,0 +1,38 @@
+agenda
+same-slot old_rev=1 current_rev=2 old_request_err=worldtbs: agenda revision conflict settled_units=[2] pass=true
+late-replace old_rev=1 current_rev=2 old_request_err=worldtbs: agenda revision conflict settled_units=[2] pass=true
+late-withdraw old_rev=1 current_rev=2 old_request_err=worldtbs: agenda revision conflict settled_units=[2] pass=true
+rig
+identity Go Level.Content: <nil>
+boundary Go Level.Content: <nil>
+outside Go Level.Content: physics: invalid, repeated or non-dynamic rig bone
+identity.json viewer: accepted
+boundary.json viewer: accepted
+clock
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync	1.547s
+kind
+before: generate=0 id_check=0 principal_kind=1 companion_kind=None registry_exit=0
+ok  	example.com/review/internal/registry	0.057s
+constant: generate=0 id_check=0 principal_kind=1 companion_kind=2 registry_exit=0
+ok  	example.com/review/internal/registry	0.007s
+explicit: generate=0 id_check=0 principal_kind=1 companion_kind=2 registry_exit=0
+ok  	example.com/review/internal/registry	0.008s
+check
+fresh project with mounted view: remote_entity=True redis=True
+stale config only: check_exit= 1 output=  2026/12/03 06:33:34 generated files are stale: configs/service/config.game.yaml
+after check: remote_entity= False
+config check: 0 config is valid: configs/service/config.game.yaml
+after normal generate: same_as_initial= True remote_entity= True
+config check: 0 config is valid: configs/service/config.game.yaml
+stale generated Go control: 1  2026/12/03 06:33:52 generated files are stale: game/entities/player/player_gen_wire.go
+glue
+intact verify exit 0 modules ['bag', 'task', 'task+bag', 'task+wallet', 'wallet'] checks [('go build ./...', True), ('go vet ./...', True), ('roost id check', True), ('roost generate --check', True)]
+    review_held_test.go:10: item=1001 count=3 task=10 claimed=true error=<nil>
+intact business scenario exit 0
+partial verify exit 1 modules ['bag', 'task+bag', 'task', 'task+wallet', 'wallet'] checks [('go build ./...', True), ('go vet ./...', True), ('roost id check', True), ('roost generate --check', True)]
+plan glue [{'module': 'task', 'with': 'bag', 'summary': 'bag 与任务事件或奖励在同一笔事务中提交', 'files': ['game/components/task/task_bag.go', 'game/handler/task_bag_test.go', 'game/handler/task_held_test.go'], 'verify': {'packages': ['./game/handler'], 'run': '^TestWithTaskBag', 'pass': 3}}]
+bridge file present after add True
+    review_held_test.go:10: item=1001 count=3 task=10 claimed=true error=<nil>
+partial business scenario exit 0
+旧冲突 manifest，在新版原地执行 generate
+before BagDao.kind=1; after=2; id check=0; registry startup=PASS

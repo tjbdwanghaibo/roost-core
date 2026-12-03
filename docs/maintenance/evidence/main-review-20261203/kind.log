@@ -1,0 +1,14 @@
+linux/windows: principal kind on linux=1, companion=1
+ok  	example.com/review/internal/registry	0.010s
+IDs are valid
+--- FAIL: TestReviewStartup (0.00s)
+panic: duplicate entity builder for kind 1 [recovered, repanicked]
+forward: principal kind on linux=1, companion=1
+ok  	example.com/review/internal/registry	0.005s
+IDs are valid
+--- FAIL: TestReviewStartup (0.00s)
+panic: duplicate entity builder for kind 1 [recovered, repanicked]
+earlier: principal kind on linux=1, companion=2
+ok  	example.com/review/internal/registry	0.005s
+IDs are valid
+ok  	example.com/review/internal/registry	0.010s

@@ -1,0 +1,23 @@
+e6e2adf8a fix(worldtbs)：撤回后同 ID 重排的名单不再复用旧修订号
+e51f2910a fix(physics-viewer)：骨骼旋转偏移的校验和服务器用同一个算法
+0f32beb55 test(entitysync)：超限再通知测试改用可控时钟
+6a21209bb fix(codegen)：伴生分号避开主实体用常量声明的 Kind
+a4ad43d3b fix(codegen)：generate --check 也比较服务配置文件
+52d72d858 fix(codegen)：module verify 按已装模块推导应有的联动
+cdae1e3ae docs(changelog)：登记 RV-20261201-01～06 的修复
+aebe4c63b fix(codegen)：latest 版本策略不再把 core 往下拉
+7f669a71a fix(codegen)：伴生 Kind 撞了自己的主实体时 generate 自动重新分号
+846b9c998 fix(codegen)：点名两个已装模块时补写它们之间缺的联动
+f5f19bbe6 docs(changelog)：登记联动补写、伴生自动改号与 latest 不降级
+de9af8630 fix(nest)：慢分发诊断的计时器按引擎复用，不跨 synctest 泡泡
+9c158670f fix(codegen)：module verify 按模块装的那一版口径核对
+c852ef2cd fix(deps)：升级 klauspost/compress 与 go-chi/chi 的安全修复版本
+2f105202b docs(changelog)：登记 verify 按安装版本口径与 Nest 计时器按引擎复用
+f4e871dde feat(gateway): add resumable TCP/KCP Dual transport and snapshot lanes
+50fa1b3f2 Merge origin/main review fixes with Dual transport
+3f6e1032c fix(dualconn)：修复 Dual 传输审查发现的窗口、关闭、限流与快照顺序问题
+0328b4ce1 fix(lockstep)：快照字节与失败指标按 transfer 区分恢复和后台下载
+0f86a9bfc test(dualconn)：补 Accept 队列满时 UDP 读循环不阻塞的回归
+e34ea42a5 fix(dual)：修复共享窗口探测与托管客户端背压忙转
+6040e02c4 fix(scripts)：基准脚本不再把主机名和本机路径写进证据
+6083e4463 docs(performance)：清理已提交基准证据里的本机信息

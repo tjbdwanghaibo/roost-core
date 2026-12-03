@@ -1,0 +1,70 @@
+[codegen-suite]
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant (0.30s)
+--- PASS: TestGenerateCheckReportsMissingDeclaredRuntimeConfig (1.09s)
+--- PASS: TestUpdateFrameworkDependenciesNeverDowngradesTheCoreRequirement (0.02s)
+--- PASS: TestPlayerDualConfigDeclaration (0.01s)
+        --- PASS: TestGeneratedDualConfigSocket (0.01s)
+--- PASS: TestGeneratedPlayerDualConfiguration (42.48s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/disabled (8.20s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/missing_key (0.16s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/bad_key (0.06s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/bad_address (0.06s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/bad_budget (0.02s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/bad_timeout (0.02s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/valid (0.02s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/same_port_as_tcp (0.06s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/bulk_lane_too_small (0.08s)
+    --- PASS: TestGeneratedPlayerDualConfiguration/valid_dual_bad_websocket (0.05s)
+--- PASS: TestModuleVerifyKeepsTheInstalledVersionsScenarioCount (31.61s)
+--- PASS: TestModuleVerifyReportsMissingGlueBetweenInstalledModules (60.01s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	103.908s
+
+[net-fixed]
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/lockstep	18.325s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs	0.963s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/gate	0.058s
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/client/weaknet-bench	0.121s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/nest	5.872s
+ok  	github.com/tjbdwanghaibo/roost-core/robot/transport	0.724s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	10.082s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/gateway	8.741s
+
+[dual-race]
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (0.44s)
+    conn_test.go:383: the TCP handshake did not take the last slot: 127 of 128
+FAIL
+FAIL	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	10.337s
+FAIL
+
+[cross]
+--- PASS: TestDualGateKeepsBindingDuringTakeover (0.41s)
+    --- PASS: TestDualGateKeepsBindingDuringTakeover/1 (0.02s)
+    --- PASS: TestDualGateKeepsBindingDuringTakeover/2 (0.06s)
+    --- PASS: TestDualGateKeepsBindingDuringTakeover/3 (0.33s)
+--- PASS: TestDualGateNativeAndDotnet (5.98s)
+    --- PASS: TestDualGateNativeAndDotnet/NATIVE/1 (0.10s)
+    --- PASS: TestDualGateNativeAndDotnet/NATIVE/2 (0.11s)
+    --- PASS: TestDualGateNativeAndDotnet/NATIVE/3 (0.46s)
+    --- PASS: TestDualGateNativeAndDotnet/DOTNET/1 (0.70s)
+    --- PASS: TestDualGateNativeAndDotnet/DOTNET/2 (3.18s)
+    --- PASS: TestDualGateNativeAndDotnet/DOTNET/3 (1.42s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/gateway	6.397s
+
+[game-cross]
+--- PASS: TestDualGateGameClients (0.62s)
+    --- PASS: TestDualGateGameClients/UNITY_GAME/1 (0.10s)
+    --- PASS: TestDualGateGameClients/UNITY_GAME/2 (0.10s)
+    --- PASS: TestDualGateGameClients/UNITY_GAME/3 (0.42s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/gateway	0.625s
+
+[boundary]
+ok  	github.com/tjbdwanghaibo/roost-core	0.143s
+
+[deps]
+all modules verified
+
+[docs]
+checked 274 files, 0 broken

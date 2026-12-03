@@ -1,0 +1,42 @@
+Test project /workspace/work/dec3/native
+    Start 1: native_transport
+1/6 Test #1: native_transport .................***Failed    4.18 sec
+buffered receive 512 steps: 0ms
+mixed takeover at payload completion: seq2 copies=1 seq3 copies=1
+mixed takeover replay observed: seq2 copies=2 seq3 copies=2
+data received before the peer closed was lost
+
+    Start 2: network_experience
+2/6 Test #2: network_experience ...............   Passed    0.00 sec
+    Start 3: native_sequence
+3/6 Test #3: native_sequence ..................   Passed    1.24 sec
+    Start 4: native_lockstep
+4/6 Test #4: native_lockstep ..................   Passed    0.04 sec
+    Start 5: native_weak
+5/6 Test #5: native_weak ......................   Passed    1.04 sec
+    Start 6: native_client
+6/6 Test #6: native_client ....................   Passed    0.23 sec
+
+83% tests passed, 1 tests failed out of 6
+
+Total Test time (real) =   6.74 sec
+
+The following tests FAILED:
+	  1 - native_transport (Failed)
+Errors while running CTest
+
+单独执行关闭用例，使用同一组被测传输实现目标文件
+original 1 exit=0
+data received before the peer closed was lost
+original 2 exit=1
+data received before the peer closed was lost
+original 3 exit=1
+eof=0 first=0 eventual=64 extra_ms=4
+eof=1 first=64 eventual=64 extra_ms=0
+observe 1 exit=0
+eof=0 first=64 eventual=64 extra_ms=0
+eof=1 first=64 eventual=64 extra_ms=0
+observe 2 exit=0
+eof=0 first=0 eventual=64 extra_ms=1
+eof=1 first=64 eventual=64 extra_ms=0
+observe 3 exit=0
