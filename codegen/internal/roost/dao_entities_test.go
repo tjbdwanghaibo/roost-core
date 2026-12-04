@@ -286,3 +286,56 @@ func TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant(t *testing.T)
 		t.Fatalf("generate renumbered the companion although another entity holds its kind: %+v %v", allocations.Kinds["PlayerInventory"], err)
 	}
 }
+
+// 主实体的 Kind 常量生成器求不出值时（这里是前向引用，按平台声明的常量同理），伴生仍可能分到同一个号。
+// 同号不能留到启动注册才 panic duplicate entity builder：生成的 registry 列着全部 Kind 常量，重复时工程编译失败。
+func TestDuplicateEntityKindsFailTheBuild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the generated project against the local checkout")
+	}
+	root := declaredCompanionProject(t, false)
+	path := filepath.Join(root, "game/entities/player/entity.go")
+	source := readProjectFile(t, root, "game/entities/player/entity.go")
+	source = regexp.MustCompile(`//roost:entity id=[0-9]+ `).ReplaceAllString(source, "//roost:entity ")
+	kind := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = ([0-9]+)`)
+	principal := kind.FindStringSubmatch(source)
+	if principal == nil {
+		t.Fatal("fixture has no literal player kind constant")
+	}
+	source = kind.ReplaceAllString(source, "const EntityKindPlayer entity.EntityKind = basePlayerKind\n\nconst basePlayerKind = "+principal[1])
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := allocations.Kinds["PlayerInventory"].Kind; strconv.FormatInt(got, 10) != principal[1] {
+		t.Fatalf("fixture no longer clashes (companion kind %d, principal %s): the build guard needs another constant the ID scan cannot evaluate", got, principal[1])
+	}
+	useLocalRoostCore(t, root)
+	build := exec.Command("go", "build", "./internal/registry")
+	build.Dir = root
+	build.Env = generatedProjectGoEnv()
+	output, err := build.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "duplicate case") || !strings.Contains(string(output), "EntityKindPlayerInventory") {
+		t.Fatalf("a companion sharing its principal's kind must fail the build with a duplicate case naming the kind; err=%v\n%s", err, output)
+	}
+	// 给主实体写上 id=：ID 扫描看得见这个号，generate 给撞了自己主实体的伴生改号，工程恢复可编译。
+	source = strings.Replace(source, "//roost:entity ", "//roost:entity id="+principal[1]+" ", 1)
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after writing id= on the principal: %v", err)
+	}
+	build = exec.Command("go", "build", "./internal/registry")
+	build.Dir = root
+	build.Env = generatedProjectGoEnv()
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build after the companion was renumbered: %v\n%s", err, output)
+	}
+}

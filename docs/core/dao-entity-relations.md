@@ -47,7 +47,7 @@ if err != nil {
 - `managed` 主体声明的子实体也必须为 `managed`（随主体跨服漂移的数据不能落在本服私有的 `dbscope=sid` 集合里）。
 - 生来共享的 Remote Kind（`ownership=shared`）不支持可直写的伴生绑定。
 - 声明式伴生属于固定组合，不能在运行期调用业务的 `AttachCompanion` / `DetachCompanion` 修改关系。
-- 伴生 Kind 分配会自动避开工程中所有已有 Kind。若主实体仅写 `entityKind=<常量>` 而未写 `id=`，生成器会尝试静态求值同包整数常量（字面量、类型转换、`iota`）；遇到复杂表达式无法静态求值时，必须在 `//roost:entity` 上显式补全 `id=`。
+- 伴生 Kind 分配会自动避开工程中所有已有 Kind。若主实体仅写 `entityKind=<常量>` 而未写 `id=`，生成器会尝试静态求值同包整数常量（字面量、类型转换、`iota`）。别的写法（引用声明在后面的常量、按平台分文件声明、引用别的包等）求不出值，这个 Kind 不会被计入，伴生可能分到同一个号，由第 3 节的编译期检查拦下。
 
 ## 2. 身份推导与 Mirror 引用
 
@@ -80,10 +80,12 @@ ref := entity.RemoteViewRef{
 
 执行 `roost generate` 后，框架会维护以下产物：
 - `game/entities/<子实体包>/entity_declared.go` 及对应的工厂、生命周期与视图接线（普通伴生基于 `EntityBase`，`managed` 伴生基于 `RemoteEntityBase`）；手写业务逻辑仍放在同包 `business.go`，接口放 `game/view`。
-- `internal/registry` 中的统一注册代码。
+- `internal/registry` 中的统一注册代码，以及一段 Kind 唯一性检查：`generated.go` 把 `game/entities` 下每个实体的 Kind 常量列进一个 `switch`，两个常量取值相同时工程编译失败，报 `duplicate case <包>.<常量> (constant N of uint8 type entity.EntityKind)` 并指出另一个常量所在的行。取值由编译器按当前构建目标计算，常量怎么声明都能查到。
 - `db/companion_manifest.json`：记录已分配的伴生 Kind 编号。**该文件必须纳入版本控制，切勿手工删除重算**——即使后续撤销了某个伴生声明，其曾占用的 Kind 编号也会永久保留，避免历史数据串号。
 
 如果撤销某个伴生声明，重新生成会自动清理框架托管的生成文件和多余装配，同时保留 manifest 中的历史编号、手写业务代码、连接配置以及数据库中的存量数据。生成校验支持 `--dry-run`（临时副本试跑）与 `--check`（含 `configs/service/*.yaml` 自动补段一致性检查）。
+
+编译报 Kind 重复、撞的又是 DAO 声明的伴生时，在主实体的 `//roost:entity` 上写 `id=<主实体的号>` 再运行 `roost generate`，伴生会改分一个空闲的号。未导出的常量名、带包名的 `entityKind=` 在 `generated.go` 里引用不到，不在检查范围内，它们的重复仍在启动注册时报 `duplicate entity builder`。
 
 > 兼容性提示：若历史旧版生成器曾误把伴生分配到主实体相同的 Kind（该工程启动注册必然 panic、不可能存在有效伴生存档），新版 `roost generate` 会自动为其重分配空闲编号并打印 `NOTE` 写回 manifest；若伴生号与其他实体冲突，生成器会直接中止并提示两端位置，由开发者修改实体号或清理 manifest 对应条目（旧号下存量数据不做自动迁移）。
 

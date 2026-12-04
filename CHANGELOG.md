@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- **实体 Kind 重复在编译期报出**：生成的 `internal/registry/generated.go` 把每个实体的 Kind 常量列进一个 `switch`，两个实体取值相同时工程编译失败（`duplicate case …`），不再等到启动注册 panic `duplicate entity builder`。取值由编译器按构建目标计算，覆盖 ID 扫描求不出值的写法（前向引用、按平台声明的常量）。不改标记写法，也不新增必填项；DAO 声明的伴生撞了主实体时，给主实体标记写 `id=` 后重新生成即改号。见 [DAO 声明的伴生](docs/core/dao-entity-relations.md)。
 - **开房间（Lobby / Relay）**：新建大厅工程独立部署 Rank，只有大厅业务通过内部 RPC 使用，不新增玩家榜单接口。另补[游戏层发送规则](docs/networking/relay.md#4b-游戏层发送准则)，区分可覆盖状态和不能跳过的事件，不改 Relay 协议或 SDK。
 - **DualConn（原生 KCP + RD05）**：
   - Gate Dual 经 RH04 协商 RD05 紧凑编码（兼容 RD04）并保留 RM01 换网恢复与可选 QUIC 入口，底层采用原生 KCP 确认与重传（详见 [Gate Dual 传输设计与接入](docs/networking/gateway-dual-transport.md)）。
