@@ -1,0 +1,91 @@
+package worldcampaign
+
+import (
+	"context"
+	"errors"
+
+	"{{MODULE}}/game/modules/worldowners"
+	state "{{MODULE}}/game/modules/worldtbsstate"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillbattle"
+)
+
+// PersistentSkillCampaign persists only accepted business owner results. Its
+// controller and paid pending casts are disposable, never restored on restart.
+// The core is private so callers cannot bypass the coordinated Close boundary.
+type PersistentSkillCampaign struct {
+	campaign *skillbattle.Campaign
+	owners   *worldowners.Session
+}
+
+func NewPersistentSkillCampaign(ctx context.Context, registry *app.Registry, cfg skillbattle.Config, uniqueIDs []int64) (*PersistentSkillCampaign, error) {
+	return newPersistentSkillCampaign(ctx, registry, cfg, uniqueIDs, false)
+}
+
+// NewPersistentSkillCampaignWithMemoryCandidates opts this encounter into typed
+// control candidates. Session admission, real business Commit and coordinated
+// Close are unchanged. Revert only for new encounters via the original entry.
+func NewPersistentSkillCampaignWithMemoryCandidates(ctx context.Context, registry *app.Registry, cfg skillbattle.Config, uniqueIDs []int64) (*PersistentSkillCampaign, error) {
+	return newPersistentSkillCampaign(ctx, registry, cfg, uniqueIDs, true)
+}
+func newPersistentSkillCampaign(ctx context.Context, registry *app.Registry, cfg skillbattle.Config, uniqueIDs []int64, memoryCandidates bool) (*PersistentSkillCampaign, error) {
+	if ctx == nil || cfg.Commit != nil {
+		return nil, state.ErrInvalid
+	}
+	coordinator, err := worldowners.FromRegistry(registry)
+	if err != nil {
+		return nil, err
+	}
+	var campaign *skillbattle.Campaign
+	owners, err := coordinator.Open(ctx, uniqueIDs, func(_ context.Context, session *worldowners.Session) (func(), error) {
+		units, charges, e := session.Inputs()
+		if e != nil {
+			return nil, e
+		}
+		cfg.Commit = session.Commit
+		campaign, e = newSkillCampaign(registry, cfg, units, charges, memoryCandidates)
+		if e != nil {
+			return nil, e
+		}
+		return campaign.Close, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &PersistentSkillCampaign{campaign: campaign, owners: owners}, nil
+}
+func (c *PersistentSkillCampaign) Step(ctx context.Context, round skillbattle.Round) (skillbattle.Result, error) {
+	if c == nil || c.campaign == nil {
+		return skillbattle.Result{}, state.ErrClosed
+	}
+	result, err := c.campaign.Step(ctx, round)
+	if errors.Is(err, skillbattle.ErrFenced) {
+		err = errors.Join(err, c.owners.Close())
+	}
+	return result, err
+}
+func (c *PersistentSkillCampaign) NextRound() (uint64, error) {
+	if c == nil || c.campaign == nil {
+		return 0, state.ErrClosed
+	}
+	return c.campaign.NextRound()
+}
+func (c *PersistentSkillCampaign) Units() []w.Unit {
+	if c == nil || c.campaign == nil {
+		return nil
+	}
+	return c.campaign.Units()
+}
+func (c *PersistentSkillCampaign) Charge(id w.UnitID) (int64, bool) {
+	if c == nil || c.campaign == nil {
+		return 0, false
+	}
+	return c.campaign.Charge(id)
+}
+func (c *PersistentSkillCampaign) Close() error {
+	if c != nil && c.owners != nil {
+		return c.owners.Close()
+	}
+	return nil
+}

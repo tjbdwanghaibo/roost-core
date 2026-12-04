@@ -1,0 +1,40 @@
+package worldcampaign
+
+import (
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillbattle"
+
+	"{{MODULE}}/game/modules/skillbook"
+)
+
+// CastEffects is the core's frozen, host-owned v2 payload for one paid cast.
+// It does not extend skillcast into an arbitrary JSON effect interpreter.
+type CastEffects = skillbattle.CastEffects
+
+// NewSkillCampaign uses the immutable program compiled by the service's skillbook
+// startup. cfg.Program is deliberately replaced. The campaign owns its disposable
+// memory store; cfg.Commit is the optional business entity transaction boundary.
+// Installing the modules does not start a campaign or persist battle progress.
+func NewSkillCampaign(registry *app.Registry, cfg skillbattle.Config, units []w.Unit, charges map[w.UnitID]int64) (*skillbattle.Campaign, error) {
+	return newSkillCampaign(registry, cfg, units, charges, false)
+}
+
+// NewSkillCampaignWithMemoryCandidates explicitly selects process-local typed
+// candidate copies. The choice is fixed for this encounter; use NewSkillCampaign
+// for new encounters to revert. This does not enable battle restart recovery.
+func NewSkillCampaignWithMemoryCandidates(registry *app.Registry, cfg skillbattle.Config, units []w.Unit, charges map[w.UnitID]int64) (*skillbattle.Campaign, error) {
+	return newSkillCampaign(registry, cfg, units, charges, true)
+}
+
+func newSkillCampaign(registry *app.Registry, cfg skillbattle.Config, units []w.Unit, charges map[w.UnitID]int64, memoryCandidates bool) (*skillbattle.Campaign, error) {
+	program, err := skillbook.LookupProgram(registry, "skill.{{PROJECT}}.worldtbs.volley")
+	if err != nil {
+		return nil, err
+	}
+	cfg.Program = program
+	if memoryCandidates {
+		return skillbattle.NewWithMemoryCandidates(cfg, units, charges)
+	}
+	return skillbattle.New(cfg, units, charges)
+}

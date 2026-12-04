@@ -450,6 +450,46 @@ func diffRuntimeState(before, after RuntimeStateSnapshot) []StateMutation {
 }
 
 func diffCastStates(result []StateMutation, before, after []CastStateSnapshot) []StateMutation {
+	// Runtime snapshots and verified nonempty baselines are normally ordered.
+	// Keep the old map semantics for arbitrary/duplicate IDs, including snapshots
+	// whose int-based construction order differs at extreme CastID values.
+	if !castStatesStrictlyOrdered(before) || !castStatesStrictlyOrdered(after) {
+		return diffCastStatesUnordered(result, before, after)
+	}
+	// Two monotone passes preserve the original order exactly: all upserts in
+	// after order, then all removals in before order. No full-history maps.
+	left := 0
+	for _, value := range after {
+		for left < len(before) && before[left].ID < value.ID {
+			left++
+		}
+		if left == len(before) || before[left].ID != value.ID || !castStateEqualIgnoringClock(before[left], value) {
+			copyValue := value
+			result = append(result, StateMutation{Kind: StateMutationCastUpsert, CastID: value.ID, Cast: &copyValue})
+		}
+	}
+	right := 0
+	for _, value := range before {
+		for right < len(after) && after[right].ID < value.ID {
+			right++
+		}
+		if right == len(after) || after[right].ID != value.ID {
+			result = append(result, StateMutation{Kind: StateMutationCastRemove, CastID: value.ID, Caster: value.Caster})
+		}
+	}
+	return result
+}
+
+func castStatesStrictlyOrdered(values []CastStateSnapshot) bool {
+	for i := 1; i < len(values); i++ {
+		if values[i-1].ID >= values[i].ID {
+			return false
+		}
+	}
+	return true
+}
+
+func diffCastStatesUnordered(result []StateMutation, before, after []CastStateSnapshot) []StateMutation {
 	beforeCasts := make(map[CastID]CastStateSnapshot, len(before))
 	for _, value := range before {
 		beforeCasts[value.ID] = value
@@ -634,7 +674,9 @@ func diffPersistentStates(result []StateMutation, before, after []PersistentStat
 
 func castStateEqualIgnoringClock(left, right CastStateSnapshot) bool {
 	left.ElapsedTicks, right.ElapsedTicks = 0, 0
-	return reflect.DeepEqual(left, right)
+	// Every field is a scalar/string. A future non-comparable field must make
+	// this fail compilation, rather than silently weakening the comparison.
+	return left == right
 }
 
 func cooldownStateEqualIgnoringClock(left, right CooldownStateSnapshot) bool {

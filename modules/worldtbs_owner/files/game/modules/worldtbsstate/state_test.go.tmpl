@@ -1,0 +1,249 @@
+package worldtbsstate
+
+import (
+	"errors"
+	"math"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/tjbdwanghaibo/roost-core/gameplay/skill/combat"
+	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillbattle"
+)
+
+// These are pure transition tests, not proof of DAO, WAL or Mongo durability.
+func ownerSeed() BootstrapRequest {
+	return BootstrapRequest{Key: "owner.initial.123", Unit: w.Unit{ID: 123, Zone: 2, Epoch: 3, HP: 100, Shield: 8, Power: 7, Faction: 1, Actions: 2, Counter: 3, DamageType: combat.DamageTypePhysical, Armor: 9, MagicResistance: 10, Penetration: 11, CriticalChanceBP: 1200, CriticalMultiplierBP: 15000, MaxHP: 120, VampBP: 100, ReflectBP: 200}, Charge: 5}
+}
+func ownerInitialized(t *testing.T) Snapshot {
+	t.Helper()
+	m, err := Bootstrap(State{Version: 1}, 7, 123, ownerSeed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Snapshot.Revision != 8 {
+		t.Fatal("hardcoded initial revision")
+	}
+	return m.Snapshot
+}
+func ownerClaimed(t *testing.T) Snapshot {
+	t.Helper()
+	s := ownerInitialized(t)
+	m, err := Claim(s.State, s.Revision, ClaimRequest{ExpectedRevision: s.Revision, Executor: "executor.one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Snapshot
+}
+func ownerRequest(s Snapshot, round uint64) CommitRequest {
+	next := s.State.Unit
+	next.HP--
+	next.Round = round
+	return CommitRequest{ExpectedRevision: s.Revision, Generation: s.State.Generation, Executor: s.State.Executor, Commit: skillbattle.OwnerCommit{BattleID: "battle.one", PlanID: "reusable.label", Before: s.State.Unit, Outcome: w.Outcome{Unit: next}, ChargeBefore: s.State.Charge, ChargeAfter: s.State.Charge - 1}}
+}
+func ownerApply(t *testing.T, s Snapshot, r CommitRequest) Snapshot {
+	t.Helper()
+	m, err := Apply(s.State, s.Revision, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Changed || m.Snapshot.Revision != s.Revision+1 {
+		t.Fatal(m)
+	}
+	return m.Snapshot
+}
+
+func TestWorldtbsOwnerBootstrapDoesNotReset(t *testing.T) {
+	s := ownerClaimed(t)
+	s = ownerApply(t, s, ownerRequest(s, 1))
+	before := s
+	retry, err := Bootstrap(s.State, s.Revision, 123, ownerSeed())
+	if err != nil || retry.Changed || !retry.Duplicate || retry.Snapshot != before {
+		t.Fatal(retry, err)
+	}
+	bad := ownerSeed()
+	bad.Charge++
+	if _, err := Bootstrap(s.State, s.Revision, 123, bad); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	if _, err := Bootstrap(State{Version: 1}, 0, 124, ownerSeed()); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := Read(State{Version: 1}, 1); !errors.Is(err, ErrUninitialized) {
+		t.Fatal(err)
+	}
+}
+func TestWorldtbsOwnerRealRevisionContract(t *testing.T) {
+	s := ownerClaimed(t)
+	r := ownerRequest(s, 1)
+	r.ExpectedRevision--
+	if _, err := Apply(s.State, s.Revision, r); !errors.Is(err, ErrRevision) {
+		t.Fatal(err)
+	}
+	r = ownerRequest(s, 1)
+	r.Commit.Before.Shield--
+	if _, err := Apply(s.State, s.Revision, r); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	r = ownerRequest(s, 1)
+	r.Commit.ChargeBefore--
+	if _, err := Apply(s.State, s.Revision, r); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	if _, err := Claim(s.State, s.Revision, ClaimRequest{ExpectedRevision: s.Revision - 1, Executor: "another"}); !errors.Is(err, ErrRevision) {
+		t.Fatal(err)
+	}
+}
+func TestWorldtbsOwnerGenerationRejectsABA(t *testing.T) {
+	old := ownerClaimed(t)
+	request := ownerRequest(old, 1)
+	newer, err := Claim(old.State, old.Revision, ClaimRequest{ExpectedRevision: old.Revision, Executor: "executor.two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newer.Snapshot.State.Unit != old.State.Unit || newer.Snapshot.State.Charge != old.State.Charge || newer.Snapshot.State.Generation != old.State.Generation+1 {
+		t.Fatal(newer)
+	}
+	request.ExpectedRevision = newer.Snapshot.Revision
+	if _, err := Apply(newer.Snapshot.State, newer.Snapshot.Revision, request); !errors.Is(err, ErrGeneration) {
+		t.Fatal(err)
+	}
+	replay, err := Claim(newer.Snapshot.State, newer.Snapshot.Revision, ClaimRequest{ExpectedRevision: old.Revision, Executor: "executor.two"})
+	if err != nil || replay.Changed || !replay.Duplicate {
+		t.Fatal(replay, err)
+	}
+}
+func TestWorldtbsOwnerDuplicateAndContentConflict(t *testing.T) {
+	s := ownerClaimed(t)
+	request := ownerRequest(s, 1)
+	next := ownerApply(t, s, request)
+	replay, err := Apply(next.State, next.Revision, request)
+	if err != nil || replay.Changed || !replay.Duplicate || replay.Snapshot != next {
+		t.Fatal(replay, err)
+	}
+	for _, mutate := range []func(*CommitRequest){
+		func(r *CommitRequest) { r.Commit.Outcome.Unit.HP-- }, func(r *CommitRequest) { r.Commit.ChargeAfter-- },
+		func(r *CommitRequest) { r.Commit.Before.Power++ }, func(r *CommitRequest) { r.ExpectedRevision++ },
+		func(r *CommitRequest) { r.Commit.Outcome.Facts = []w.Fact{{Round:1,Unit:123,Kind:w.FactDamage,Amount:1}} },
+	} {
+		bad := request
+		mutate(&bad)
+		if _, err := Apply(next.State, next.Revision, bad); !errors.Is(err, ErrConflict) {
+			t.Fatal(err)
+		}
+	}
+}
+func TestWorldtbsOwnerOldWindowAndSkippedRound(t *testing.T) {
+	s := ownerClaimed(t)
+	old := ownerRequest(s, 1)
+	s = ownerApply(t, s, old)
+	next := ownerRequest(s, 2)
+	s = ownerApply(t, s, next)
+	if _, err := Apply(s.State, s.Revision, old); !errors.Is(err, ErrRevision) {
+		t.Fatal(err)
+	}
+	// No owner result during withdrawal: a later campaign round remains valid.
+	skip := ownerRequest(s, 4)
+	s = ownerApply(t, s, skip)
+	older := ownerRequest(s, 3)
+	if _, err := Apply(s.State, s.Revision, older); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	foreign := ownerRequest(s, 5)
+	foreign.Commit.BattleID = "battle.two"
+	if _, err := Apply(s.State, s.Revision, foreign); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+}
+func TestWorldtbsOwnerCodecAndCompleteUnit(t *testing.T) {
+	if reflect.TypeOf(w.Unit{}).NumField() != reflect.TypeOf(unitV1{}).NumField() {
+		t.Fatal("core Unit changed: extend the explicit persisted codec and migration")
+	}
+	s := ownerClaimed(t)
+	s = ownerApply(t, s, ownerRequest(s, 1))
+	raw, err := Encode(s.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := Decode(raw)
+	if err != nil || restored != s.State {
+		t.Fatal(restored, err)
+	}
+	city := s.State.Unit
+	city.City = true
+	city.Actions = 0
+	if wire(city).unit() != city {
+		t.Fatal("city fields dropped")
+	}
+	// Bootstrap a real canonical effects state through the production public API.
+	u := ownerSeed().Unit
+	u.Round = 0
+	store, err := w.NewMemoryStore([]w.Unit{u})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	engine, err := w.NewEngine(w.Config{ZoneWorkers: 1, ComputeWorkers: 1, MaxActive: 1, MaxAttempts: 1, CombatProfile: w.SkillCombatV2}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(engine.Close)
+	p := w.Plan{ID: "codec.effects", Round: 1, CombatProfile: w.SkillCombatV2, CombatSeed: strings.Repeat("01", 32), Members: []w.Member{{ID:u.ID,Zone:u.Zone,Epoch:u.Epoch}}, Statuses: []w.StatusIntent{{ID:1,Source:u.ID,Target:u.ID,Kind:w.EffectShield,Amount:5,Rounds:4,DamageType:combat.DamageTypeTrue}}}
+	run, err := engine.Submit(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run.Wait(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = ownerInitialized(t)
+	s.State.Unit = out[0].Unit
+	raw, err = Encode(s.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err = Decode(raw)
+	if err != nil || restored != s.State || restored.Unit.EffectsState == "" {
+		t.Fatal(restored, err)
+	}
+}
+func TestWorldtbsOwnerCodecRejectsMalformed(t *testing.T) {
+	empty, err := Decode("")
+	if err != nil || empty != (State{Version: 1}) {
+		t.Fatal(empty, err)
+	}
+	s := ownerInitialized(t)
+	raw, err := Encode(s.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"{}", raw + " ", raw + raw, strings.Replace(raw, `"v":1`, `"v":2`, 1), strings.Replace(raw, `"v":1`, `"v":1,"unknown":1`, 1), strings.Repeat("x", MaxStateBytes+1)} {
+		if _, err := Decode(bad); !errors.Is(err, ErrCorrupt) {
+			t.Fatalf("accepted malformed state: %v", err)
+		}
+	}
+}
+func TestWorldtbsOwnerErrorsDoNotMutateInput(t *testing.T) {
+	s := ownerClaimed(t)
+	before := s
+	r := ownerRequest(s, 1)
+	r.Commit.ChargeAfter = -1
+	if _, err := Apply(s.State, s.Revision, r); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if s != before {
+		t.Fatal("failed pure transition mutated authority")
+	}
+	full := s.State
+	full.Generation = math.MaxUint64
+	if _, err := Claim(full, s.Revision, ClaimRequest{ExpectedRevision: s.Revision, Executor: "overflow"}); !errors.Is(err, ErrGeneration) {
+		t.Fatal(err)
+	}
+	r = ownerRequest(s, 1)
+	r.ExpectedRevision = math.MaxUint64
+	if _, err := Apply(s.State, math.MaxUint64, r); !errors.Is(err, ErrRevision) {
+		t.Fatal(err)
+	}
+}

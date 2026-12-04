@@ -4,34 +4,29 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	tb "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
 )
 
-// directSiege 由 bothGraphs 设置，config() 读取。本包测试不并行。
+// This package does not run parallel tests; bothGraphs selects config().
 var directSiege bool
 
-// bothGraphs 把同一个用例在默认图和 Config.DirectSiegeCommit 打开的图上各跑一遍。
-func bothGraphs(t *testing.T, f func(t *testing.T)) {
+func bothGraphs(t *testing.T, f func(*testing.T)) {
 	t.Helper()
 	for _, direct := range []bool{false, true} {
 		name := "default"
 		if direct {
 			name = "direct-siege"
 		}
-		t.Run(name, func(t *testing.T) {
-			directSiege = direct
-			defer func() { directSiege = false }()
-			f(t)
-		})
+		t.Run(name, func(t *testing.T) { directSiege = direct; defer func() { directSiege = false }(); f(t) })
 	}
 }
 
-// 每座城的主击都是出击方提交的真实前驱。让城 3 的计算回调停住，观察城 2 已经独立发布而
-// 出击方没有提交；然后 Close，再用新引擎恢复。
+// The first city may publish independently, but no source may publish until
+// every target has folded. Close preserves that prefix and fences the plan.
 func TestSiegeSourceWaitsForAllCitiesAcrossClose(t *testing.T) {
 	bothGraphs(t, func(t *testing.T) {
 		us := []tb.Unit{unit(1, 1, 1, 20, 4), unit(2, 2, 2, 10, 0), unit(3, 3, 2, 10, 0)}
@@ -62,95 +57,55 @@ func TestSiegeSourceWaitsForAllCitiesAcrossClose(t *testing.T) {
 			}
 		}
 		if state(t, st, 1) != us[0] {
-			t.Fatal("committed source before all targets folded")
+			t.Fatal("source published before all target folds")
 		}
 		e.Close()
-		if _, err := r.Wait(context.Background()); !errors.Is(err, tb.ErrEngineClosed) {
+		if _, err := r.Wait(t.Context()); !errors.Is(err, tb.ErrEngineClosed) {
 			t.Fatal(err)
 		}
-		if v, ok := st.Results(p.ID); ok || len(v) != 1 || v[0].Unit.ID != 2 {
-			t.Fatal("cancel published unreachable seats", v)
+		if rows, ok := st.Results(p.ID); ok || len(rows) != 0 {
+			t.Fatal("abandoned execution retained", rows)
 		}
-		resume, err := tb.NewEngine(config(2, nil), st)
+		if state(t, st, 2).HP != 6 || state(t, st, 1) != us[0] || state(t, st, 3) != us[2] {
+			t.Fatal("close changed accepted prefix")
+		}
+		next, err := tb.NewEngine(config(2, nil), st)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resume.Close()
-		got := wait(t, submit(t, resume, p))
-		ref, _ := start(t, us, 1, nil)
-		want := wait(t, submit(t, ref, p))
-		if !reflect.DeepEqual(want, got) || state(t, st, 1).Zone != 9 || state(t, st, 1).HP != 20 {
-			t.Fatal("bad recovered handoff, city counter or facts", got)
+		defer next.Close()
+		if _, err := next.Submit(t.Context(), p); !errors.Is(err, tb.ErrBattleEnded) {
+			t.Fatal("old encounter resumed", err)
 		}
 	})
 }
 
-// 出击方对同一座城有两次行动，且前相有来袭。只预置城市的回执：重放必须先核对它，再发布
-// 缺失的出击方；计算结果不同就拒绝，不发布任何新席位。
-func TestSiegePartialReplayRejectsDivergence(t *testing.T) {
+func TestSiegeSharedShieldPriorPhaseAndHandoff(t *testing.T) {
 	bothGraphs(t, func(t *testing.T) {
 		us := []tb.Unit{unit(1, 1, 1, 20, 6), unit(2, 2, 2, 30, 0), unit(3, 3, 2, 20, 4)}
 		us[0].Shield, us[0].Counter = 2, 3
 		us[1].City, us[1].Shield = true, 5
 		a, b := order(9, tb.Siege, 1, 2), order(7, tb.Siege, 1, 2)
 		b.Slot = 2
-		p := tb.Plan{ID: "partial-siege", Round: 3, Members: members(us), Orders: []tb.Order{a, b, order(4, tb.Intercept, 3, 1)}}
+		p := tb.Plan{ID: "shared-siege", Round: 3, Members: members(us), Orders: []tb.Order{a, b, order(4, tb.Intercept, 3, 1)}}
 		p.Members[0].MoveTo = 8
-		gold, _ := start(t, us, 1, nil)
-		want := wait(t, submit(t, gold, p))
-		st, err := tb.NewMemoryStore(us)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = st.Begin(p); err != nil {
-			t.Fatal(err)
-		}
-		if err = st.Commit(p.ID, want[1]); err != nil {
-			t.Fatal(err)
-		}
-		bad, err := tb.NewEngine(config(3, func(ctx context.Context, q tb.Task) (tb.Hit, error) {
-			h, e := tb.DefaultCompute(ctx, q)
-			if q.Key.Line == 9 {
-				h.Damage++
-			}
-			return h, e
-		}), st)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer bad.Close()
-		if _, err := submit(t, bad, p).Wait(context.Background()); err == nil {
-			t.Fatal("divergent city accepted")
-		}
-		if rows, all := st.Results(p.ID); all || len(rows) != 1 || !reflect.DeepEqual(rows[0], want[1]) {
-			t.Fatal("published a missing seat before verification", rows)
-		}
-		good, err := tb.NewEngine(config(2, nil), st)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer good.Close()
-		got := wait(t, submit(t, good, p))
-		if !reflect.DeepEqual(got, want) || got[0].Unit.HP != 18 || got[0].Unit.Zone != 8 || got[1].Unit.HP != 23 || got[2].Unit.HP != 17 {
-			t.Fatal("lost prior phase, shared shield/counter, duplicate-target edge, or handoff", got)
+		e, _ := start(t, us, 3, nil)
+		got := wait(t, submit(t, e, p))
+		if got[0].Unit.HP != 18 || got[0].Unit.Zone != 8 || got[1].Unit.HP != 23 || got[2].Unit.HP != 17 {
+			t.Fatal("lost prior phase, shared pool, counter or handoff", got)
 		}
 	})
 }
 
-// 同一连通战线：两名出击者、两座城，含前相伤害、反击、攻多座城、同城重复出线和一次移交。
-// 四个席位的 16 种回执子集都要能重放出与不中断相同的完整有序回执；14 种非空且不完整的子集
-// 换成会改变每个席位回执的计算后，都必须以回执分歧结束，账本保持注入前的样子。
-// 回执先在默认图上算出，所以打开开关的那一遍同时检验了「默认图发布一半、开关打开后续完」。
-func TestSiegeReceiptSubsetsReplay(t *testing.T) {
+// Every nonempty old receipt subset is rejected rather than resumed. Empty
+// fresh computation still matches the independent oracle and both graph modes.
+func TestSiegeReceiptSubsetsCannotResume(t *testing.T) {
 	us := []tb.Unit{unit(1, 1, 1, 55, 7), unit(2, 2, 2, 50, 9), unit(3, 3, 3, 60, 0), unit(4, 4, 3, 65, 0)}
 	for i := range us {
 		us[i].Actions, us[i].Shield, us[i].Counter = 4, 3, 2
 	}
 	us[2].City, us[3].City = true, true
-	p := tb.Plan{ID: "siege-receipt-masks", Round: 4, Members: members(us), Orders: []tb.Order{
-		order(1, tb.Intercept, 2, 1), order(2, tb.Clash, 1, 2),
-		order(3, tb.Siege, 1, 3), order(4, tb.Siege, 1, 4), order(5, tb.Siege, 1, 3), order(6, tb.Siege, 2, 3),
-	}}
+	p := tb.Plan{ID: "siege-receipt-masks", Round: 4, Members: members(us), Orders: []tb.Order{order(1, tb.Intercept, 2, 1), order(2, tb.Clash, 1, 2), order(3, tb.Siege, 1, 3), order(4, tb.Siege, 1, 4), order(5, tb.Siege, 1, 3), order(6, tb.Siege, 2, 3)}}
 	p.Orders[2].Slot, p.Orders[3].Slot, p.Orders[4].Slot, p.Orders[5].Slot = 2, 3, 4, 2
 	p.Members[0].MoveTo = 9
 	gold, _ := start(t, us, 1, nil)
@@ -158,69 +113,56 @@ func TestSiegeReceiptSubsetsReplay(t *testing.T) {
 	oracle := serialOracle(us, p)
 	for _, row := range want {
 		if row.Unit != oracle[row.Unit.ID] {
-			t.Fatalf("differs from independent phase oracle: %+v", row)
-		}
-	}
-	changed := func(ctx context.Context, q tb.Task) (tb.Hit, error) {
-		h, err := tb.DefaultCompute(ctx, q)
-		h.Damage++
-		return h, err
-	}
-	alt, _ := start(t, us, 1, changed)
-	for i, row := range wait(t, submit(t, alt, p)) {
-		if reflect.DeepEqual(row, want[i]) {
-			t.Fatalf("negative control would not distinguish seat %d", row.Unit.ID)
+			t.Fatal("independent phase oracle differs", row)
 		}
 	}
 	bothGraphs(t, func(t *testing.T) {
-		fresh, _ := start(t, us, 3, nil)
-		if got := wait(t, submit(t, fresh, p)); !reflect.DeepEqual(got, want) {
-			t.Fatalf("ordered receipts differ from the default graph: %v", got)
-		}
 		for mask := 0; mask < 1<<len(want); mask++ {
-			for _, bad := range []bool{false, true} {
-				if bad && (mask == 0 || mask == (1<<len(want))-1) {
-					continue // 空账本没有旧事实可核对；完整账本直接返回
+			s, err := tb.NewMemoryStore(us)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.Begin(p); err != nil {
+				t.Fatal(err)
+			}
+			before := append([]tb.Unit(nil), us...)
+			for i, row := range want {
+				if mask&(1<<i) != 0 {
+					if err = s.Commit(p.ID, row); err != nil {
+						t.Fatal(err)
+					}
+					before[i] = row.Unit
 				}
-				func() {
-					s, err := tb.NewMemoryStore(us)
-					if err != nil {
-						t.Fatal(err)
+			}
+			var calls atomic.Int32
+			e, err := tb.NewEngine(config(3, func(ctx context.Context, q tb.Task) (tb.Hit, error) { calls.Add(1); return tb.DefaultCompute(ctx, q) }), s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := e.Submit(t.Context(), p)
+			if mask == 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := wait(t, run); !reflect.DeepEqual(got, want) {
+					t.Fatal("fresh graph differs", got)
+				}
+			} else {
+				if err == nil || run != nil || calls.Load() != 0 {
+					t.Fatalf("old subset %04b resumed: %v", mask, err)
+				}
+				for _, u := range before {
+					if got, _ := s.Lookup(u.ID); got != u {
+						t.Fatal("rejection changed accepted prefix", mask, u, got)
 					}
-					if _, err = s.Begin(p); err != nil {
-						t.Fatal(err)
-					}
-					var before []tb.Outcome
-					for i, row := range want {
-						if mask&(1<<i) == 0 {
-							continue
-						}
-						before = append(before, row)
-						if err = s.Commit(p.ID, row); err != nil {
-							t.Fatalf("seed %04b: %v", mask, err)
-						}
-					}
-					var fn tb.Compute
-					if bad {
-						fn = changed
-					}
-					e, err := tb.NewEngine(config(3, fn), s)
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer e.Close()
-					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-					defer cancel()
-					out, err := submit(t, e, p).Wait(ctx)
-					rows, complete := s.Results(p.ID)
-					if bad {
-						if err == nil || !strings.Contains(err.Error(), "divergent unit receipt") || complete || !reflect.DeepEqual(rows, before) {
-							t.Fatalf("divergent replay mask=%04b: err=%v completed=%v rows=%v", mask, err, complete, rows)
-						}
-					} else if err != nil || !complete || !reflect.DeepEqual(rows, want) || !reflect.DeepEqual(out, want) {
-						t.Fatalf("valid replay mask=%04b: err=%v completed=%v rows=%v", mask, err, complete, rows)
-					}
-				}()
+				}
+			}
+			e.Close()
+			if s.ActivePlans() != 0 {
+				t.Fatal("execution not released")
+			}
+			if err = s.Close(); err != nil {
+				t.Fatal(err)
 			}
 		}
 	})

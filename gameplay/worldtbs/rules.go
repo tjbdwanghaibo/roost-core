@@ -5,19 +5,27 @@ import (
 	"context"
 	"fmt"
 	"slices"
+
+	"github.com/tjbdwanghaibo/roost-core/gameplay/skill/combat"
 )
 
 // Fact kinds. Unit is always the receiving owner; Source is the actual dealer,
 // even for retaliation. Amount is shield/HP actually lost, 1 for death, or
-// the victorious faction for capture. Never record a miss, overkill or a second death.
+// the victorious faction for capture. Never record zero raw damage, overkill or a
+// second death. The explicit combat profile also records positive raw attempts
+// (including fully mitigated ones) and successful critical rolls.
 const (
-	FactShield        = "shield"
-	FactDamage        = "damage"
-	FactDeath         = "death"
-	FactCapture       = "capture"
-	FactCounterShield = "counter_shield"
-	FactCounterDamage = "counter_damage"
-	FactCounterDeath  = "counter_death"
+	FactAttempt         = "attempt"
+	FactCritical        = "critical"
+	FactCounterAttempt  = "counter_attempt"
+	FactCounterCritical = "counter_critical"
+	FactShield          = "shield"
+	FactDamage          = "damage"
+	FactDeath           = "death"
+	FactCapture         = "capture"
+	FactCounterShield   = "counter_shield"
+	FactCounterDamage   = "counter_damage"
+	FactCounterDeath    = "counter_death"
 )
 
 // DefaultCompute 只产生提议，不改血量、不扣盾。拦截减员后，后续线路的兵力上限自然下降。
@@ -46,6 +54,9 @@ type phaseFrame struct {
 // canonicalHits checks the whole mailbox (including misses and late overkill)
 // before settling it. Reorder an owned copy only if delivery was unordered.
 func canonicalHits(f phaseFrame, phase Phase, hits []Hit, primary bool) ([]Hit, error) {
+	if hasEffectsAttributes(f.Unit) {
+		return nil, fmt.Errorf("worldtbs: effects require whole-front v2 settlement")
+	}
 	if len(hits) > MaxOrders || !validPhase(phase) || f.Unit.Round == 0 {
 		return nil, fmt.Errorf("worldtbs: invalid phase frame or mailbox size")
 	}
@@ -90,6 +101,23 @@ func foldReturns(f phaseFrame, phase Phase, hits []Hit) (phaseFrame, []Fact, err
 	return next, fs, err
 }
 
+// The legacy entry points remain unchanged for old callers and the independent
+// legacy arithmetic oracle. The scheduler selects the explicit profile here.
+func foldPrimaryCombat(f phaseFrame, phase Phase, hits []Hit, factions map[UnitID]int32, rules *combatRules) (phaseFrame, []Fact, *Hit, error) {
+	if rules == nil {
+		return foldPrimary(f, phase, hits, factions)
+	}
+	return settleCombatHits(f, phase, hits, factions, true, rules)
+}
+
+func foldReturnsCombat(f phaseFrame, phase Phase, hits []Hit, rules *combatRules) (phaseFrame, []Fact, error) {
+	if rules == nil {
+		return foldReturns(f, phase, hits)
+	}
+	next, facts, _, err := settleCombatHits(f, phase, hits, nil, false, rules)
+	return next, facts, err
+}
+
 func settleHits(f phaseFrame, phase Phase, hits []Hit, factions map[UnitID]int32, primary bool) (phaseFrame, []Fact, *Hit, error) {
 	hits, err := canonicalHits(f, phase, hits, primary)
 	if err != nil {
@@ -116,17 +144,20 @@ func settleHits(f phaseFrame, phase Phase, hits []Hit, factions map[UnitID]int32
 		emit := func(kind string, amount int64) {
 			facts = append(facts, Fact{Round: u.Round, Unit: u.ID, Phase: phase, Kind: kind, Source: h.Source, Line: h.Key.Line, Amount: amount})
 		}
-		absorbed := min(u.Shield, h.Damage)
-		if absorbed != 0 {
-			u.Shield -= absorbed
-			emit(shieldKind, absorbed)
+		// Only project the shared HP/shield state: proposals already contain damage.
+		// No source, hooks or optional attributes means no new combat mechanics.
+		// MaxStat * BasisPointScale fits int64, so default rates remain identity.
+		target := combat.Combatant{Alive: true, Health: u.HP, Shield: u.Shield}
+		// canonicalHits and the live-target guard above guarantee ok=true.
+		outcome, _ := combat.ResolveDamage(nil, &target, combat.DamageInput{Amount: h.Damage, Type: combat.DamageTypeTrue}, nil)
+		u.HP, u.Shield = target.Health, target.Shield
+		if outcome.Absorbed != 0 {
+			emit(shieldKind, outcome.Absorbed)
 		}
-		lost := min(u.HP, h.Damage-absorbed)
-		if lost == 0 {
+		if outcome.HealthDamage == 0 {
 			continue
 		}
-		u.HP -= lost
-		emit(damageKind, lost)
+		emit(damageKind, outcome.HealthDamage)
 		if u.HP == 0 {
 			emit(deathKind, 1)
 			if primary && u.City {

@@ -10,7 +10,7 @@ import (
 
 type contractLedger interface {
 	SnapshotStore
-	PendingPlans() []Plan
+	PendingPlansForTest() []Plan
 }
 
 func ledgerFixture() ([]Unit, Plan, Outcome, Outcome) {
@@ -46,7 +46,7 @@ func exerciseLedger(t *testing.T, s contractLedger, seeds []Unit, p Plan, attack
 	// The caller's manifest and every getter are detached from the frozen plan.
 	p.Orders[0].Line = 55
 	p.Members[0].ID = 99
-	q := s.PendingPlans()[0]
+	q := s.PendingPlansForTest()[0]
 	if q.Orders[0].Line != 27 || q.Members[0].ID != 1 {
 		t.Fatal("aliased or noncanonical manifest", q)
 	}
@@ -105,16 +105,10 @@ func exerciseLedger(t *testing.T, s contractLedger, seeds []Unit, p Plan, attack
 	if _, err = s.Begin(wrong); err == nil {
 		t.Fatal("accepted stale route")
 	}
-	fresh, err := s.Begin(next)
-	if err != nil || fresh[2] != defender.Unit {
-		t.Fatal("did not release individual participant", fresh, err)
+	if _, err := s.Begin(next); err == nil {
+		t.Fatal("individual participant escaped an unfinished plan")
 	}
-	u := fresh[2]
-	u.Round++
-	if err = s.Commit(next.ID, Outcome{Unit: u}); err != nil {
-		t.Fatal(err)
-	}
-	pending := s.PendingPlans()
+	pending := s.PendingPlansForTest()
 	if len(pending) != 1 || pending[0].ID != p.ID {
 		t.Fatal(pending)
 	}
@@ -125,8 +119,8 @@ func exerciseLedger(t *testing.T, s contractLedger, seeds []Unit, p Plan, attack
 	if err = s.Commit(p.ID, defender); err != nil {
 		t.Fatal(err)
 	}
-	if latest, _ := s.Lookup(2); latest != u {
-		t.Fatal("historical duplicate rolled back state", latest)
+	if latest, _ := s.Lookup(2); latest != defender.Unit {
+		t.Fatal("active duplicate changed state", latest)
 	}
 	if err = s.Commit(p.ID, attacker); err != nil {
 		t.Fatal(err)
@@ -137,32 +131,17 @@ func exerciseLedger(t *testing.T, s contractLedger, seeds []Unit, p Plan, attack
 		t.Fatal(err)
 	}
 	rows, done = s.Results(p.ID)
-	if !done || len(rows) != 3 || rows[0].Unit.ID != 1 || rows[1].Unit.ID != 2 || rows[2].Unit.ID != 3 || rows[1].Facts[0].Amount != 2 || len(s.PendingPlans()) != 0 {
+	if !done || len(rows) != 3 || rows[0].Unit.ID != 1 || rows[1].Unit.ID != 2 || rows[2].Unit.ID != 3 || rows[1].Facts[0].Amount != 2 || len(s.PendingPlansForTest()) != 0 {
 		t.Fatal(rows)
 	}
 }
-func TestLedgerStoreContract(t *testing.T) {
-	for _, backend := range []string{"memory", "file"} {
-		t.Run(backend, func(t *testing.T) {
-			seeds, p, a, b := ledgerFixture()
-			var s contractLedger
-			var err error
-			if backend == "file" {
-				f, e := OpenFileStore(t.TempDir(), seeds)
-				if e != nil {
-					t.Fatal(e)
-				}
-				defer f.Close()
-				s = f
-			} else {
-				s, err = NewMemoryStore(seeds)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			exerciseLedger(t, s, seeds, p, a, b)
-		})
+func TestMemoryStoreActiveContract(t *testing.T) {
+	seeds, p, a, b := ledgerFixture()
+	s, err := NewMemoryStore(seeds)
+	if err != nil {
+		t.Fatal(err)
 	}
+	exerciseLedger(t, s, seeds, p, a, b)
 }
 func TestLedgerAdmissionBudgetReservesEveryReceipt(t *testing.T) {
 	seeds, p, a, b := ledgerFixture()
@@ -187,7 +166,7 @@ func TestLedgerAdmissionBudgetReservesEveryReceipt(t *testing.T) {
 	if err = s.Commit(p.ID, a); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.PendingPlans()) != 1 {
+	if len(s.PendingPlansForTest()) != 1 {
 		t.Fatal("lost recovery input")
 	}
 	if got, done := s.Results(p.ID); len(got) != 2 || done {
@@ -263,7 +242,7 @@ func TestLedgerSeedAndDefaultIdentity(t *testing.T) {
 	if _, err = s.Begin(p); err != nil {
 		t.Fatal(err)
 	}
-	if s.PendingPlans()[0].RuleID != DefaultRuleID {
+	if s.PendingPlansForTest()[0].RuleID != DefaultRuleID {
 		t.Fatal("blank rules identity")
 	}
 }

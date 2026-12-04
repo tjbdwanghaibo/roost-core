@@ -1,0 +1,53 @@
+package handler
+
+import (
+	state "{{MODULE}}/game/modules/worldtbsstate"
+	"context"
+	"fmt"
+	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	"slices"
+)
+
+// WorldTbsRequester is intentionally not nest.Client: ordinary generated Sync
+// senders call Request, whose waiting timeout does not cancel admitted writes.
+type WorldTbsRequester interface {
+	RequestSettled(context.Context, nest.HandlerName, int64, nest.Params, ...nest.SendOpt) (any, error)
+}
+type WorldTbsSettled struct{ client WorldTbsRequester }
+
+func NewWorldTbsSettled(client WorldTbsRequester) (*WorldTbsSettled, error) {
+	if client == nil {
+		return nil, state.ErrInvalid
+	}
+	return &WorldTbsSettled{client: client}, nil
+}
+func (s *WorldTbsSettled) request(ctx context.Context, id int64, name nest.HandlerName, params nest.Params) (state.Snapshot, error) {
+	if s == nil || s.client == nil || ctx == nil || id <= 0 {
+		return state.Snapshot{}, state.ErrInvalid
+	}
+	raw, err := s.client.RequestSettled(ctx, name, id, params)
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	result, ok := raw.(state.Snapshot)
+	if !ok {
+		return state.Snapshot{}, fmt.Errorf("worldtbs owner: unexpected settled result %T", raw)
+	}
+	if err := state.RequireIdentity(result, id); err != nil {
+		return state.Snapshot{}, err
+	}
+	return result, nil
+}
+func (s *WorldTbsSettled) Bootstrap(ctx context.Context, id int64, req state.BootstrapRequest) (state.Snapshot, error) {
+	return s.request(ctx, id, handlerNameWorldTbsOwnerBootstrap, nest.NewParams(req))
+}
+func (s *WorldTbsSettled) Read(ctx context.Context, id int64) (state.Snapshot, error) {
+	return s.request(ctx, id, handlerNameWorldTbsOwnerRead, nest.NewParams())
+}
+func (s *WorldTbsSettled) Claim(ctx context.Context, id int64, req state.ClaimRequest) (state.Snapshot, error) {
+	return s.request(ctx, id, handlerNameWorldTbsOwnerClaim, nest.NewParams(req))
+}
+func (s *WorldTbsSettled) Commit(ctx context.Context, id int64, req state.CommitRequest) (state.Snapshot, error) {
+	req.Commit.Outcome.Facts = slices.Clone(req.Commit.Outcome.Facts)
+	return s.request(ctx, id, handlerNameWorldTbsOwnerCommit, nest.NewParams(req))
+}

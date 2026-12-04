@@ -184,7 +184,7 @@ func TestWorldCampaignStaleRouteDoesNotHideResults(t *testing.T) {
 	t.Log("3 单中 2 单结算、1 单旧路由拒绝", seen)
 }
 
-// failAfterOne 是测试注入点：第一个成员真的写磁盘，余下写入均返回错误。
+// failAfterOne 是测试注入点：第一个成员安装到内存，余下写入均返回错误。
 // 不假定哪个区先提交，锁只用于故障注入，不替代 core 的账本。
 type failAfterOne struct {
 	core.SnapshotStore
@@ -207,62 +207,55 @@ func (s *failAfterOne) Commit(id string, row core.Outcome) error {
 	return nil
 }
 
-func TestWorldCampaignRecoverPartialFileLedger(t *testing.T) {
-	dir := t.TempDir()
-	var p core.Plan
-	var first core.Outcome
-	const rules = "crossing.v1" // 业务版本，测试沿用内建公式而不另造战斗。
-	func() {
-		s, err := core.OpenFileStore(dir, []core.Unit{troop(1, 1, 1, 20, 5), troop(2, 2, 2, 20, 3)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer s.Close()
-		c := campaignRules(t, &failAfterOne{SnapshotStore: s}, rules, core.DefaultCompute)
-		defer c.Close()
-		p = sealed(t, c, worldcampaign.Front{1: 2, 2: 1}, "recover.1", 1)
-		if p.RuleID != rules {
-			t.Fatal("封盘单未固定业务规则版本", p.RuleID)
-		}
-		run, err := c.Submit(t.Context(), p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
-		if _, err := run.Wait(ctx); !errors.Is(err, errUnavailable) {
-			t.Fatal("未暴露提交失败", err)
-		}
-		rows, complete := s.Results(p.ID)
-		if complete || len(rows) != 1 || len(rows[0].Facts) != 1 {
-			t.Fatal("先发布的单元结算消失", rows, complete)
-		}
-		first = rows[0]
-	}()
-
-	s, err := core.OpenFileStore(dir, nil) // 重开已有账本，绝不重新投放部队。
+func TestWorldCampaignFreshBattleAfterPartialFailure(t *testing.T) {
+	seeds := []core.Unit{troop(1, 1, 1, 20, 5), troop(2, 2, 2, 20, 3)}
+	s, err := core.NewMemoryStore(seeds)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
-	wrongRules := campaign(t, s)
-	_, refused := wrongRules.Submit(t.Context(), p)
-	wrongRules.Close()
-	if refused == nil {
-		t.Fatal("未完成回合不应被另一套规则受理")
+	c := campaignRules(t, &failAfterOne{SnapshotStore: s}, "crossing.v1", core.DefaultCompute)
+	p := sealed(t, c, worldcampaign.Front{1: 2, 2: 1}, "old.1", 1)
+	run, err := c.Submit(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
 	}
-	c := campaignRules(t, s, rules, core.DefaultCompute)
-	defer c.Close()
-	pending := s.PendingPlans()
-	if len(pending) != 1 || !reflect.DeepEqual(pending[0], p) {
-		t.Fatal("丢失原封盘单", pending)
+	if _, err = run.Wait(t.Context()); !errors.Is(err, errUnavailable) {
+		t.Fatal(err)
 	}
-	rows := play(t, c, pending[0])
-	if len(rows) != 2 || rows[0].Unit.HP != 17 || rows[1].Unit.HP != 15 || len(rows[0].Facts) != 1 || len(rows[1].Facts) != 1 || !reflect.DeepEqual(rows[int(first.Unit.ID)-1], first) {
-		t.Fatal("恢复后重复扣血或事实变化", rows)
+	c.Close()
+	current := make([]core.Unit, 2)
+	changed := 0
+	for i, u := range seeds {
+		got, ok := s.Lookup(u.ID)
+		if !ok {
+			t.Fatal("lost owner")
+		}
+		current[i] = got
+		if got != u {
+			changed++
+		}
 	}
-	if again := play(t, c, p); !reflect.DeepEqual(again, rows) || len(s.PendingPlans()) != 0 {
-		t.Fatal("完整重放结果不一致或仍在待恢复表中", again)
+	if changed != 1 {
+		t.Fatal("accepted prefix changed", current)
 	}
-	t.Logf("重开前已发布 1/2；重放后 2/2，HP = %d/%d，每个成员仅 1 条事实", rows[0].Unit.HP, rows[1].Unit.HP)
+	if rows, done := s.Results(p.ID); done || len(rows) != 0 {
+		t.Fatal("abandoned history retained", rows)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fresh, base, err := core.FreshBattleUnits(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextStore, err := core.NewMemoryStore(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := campaign(t, nextStore)
+	defer func() { next.Close(); _ = nextStore.Close() }()
+	rows := play(t, next, sealed(t, next, worldcampaign.Front{1: 2, 2: 1}, "fresh.1", base+1))
+	if rows[0].Unit.HP != current[0].HP-3 || rows[1].Unit.HP != current[1].HP-5 {
+		t.Fatal("fresh encounter ignored accepted prefix", rows)
+	}
 }

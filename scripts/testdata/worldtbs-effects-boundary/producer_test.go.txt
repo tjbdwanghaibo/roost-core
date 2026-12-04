@@ -1,0 +1,411 @@
+package worldtbs
+
+// This template is overlaid into the COMPLETE original 7f46b197 package.
+// It is not part of the candidate package's normal tests and contains no oracle.
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/tjbdwanghaibo/roost-core/gameplay/skill/combat"
+)
+
+const ebgProducerCommit = "7f46b1973d032739972159d15bb4dfbe1867967d"
+
+// BEGIN SHARED DTO: keep byte-identical to the ordinary reader's block.
+type ebgDocument struct {
+	Schema    string            `json:"schema"`
+	Producer  string            `json:"producer"`
+	States    []ebgStateCase    `json:"states"`
+	Opens     []ebgOpenCase     `json:"opens"`
+	Resolvers []ebgResolverCase `json:"resolvers"`
+}
+type ebgError struct {
+	Message  string `json:"message"`
+	Canceled bool   `json:"canceled"`
+	Sentinel bool   `json:"sentinel"`
+}
+type ebgStateCase struct {
+	Name string         `json:"name"`
+	Unit Unit           `json:"unit"`
+	Want ebgStateResult `json:"want"`
+}
+type ebgStateResult struct {
+	State         json.RawMessage `json:"state"`
+	Container     json.RawMessage `json:"container"`
+	RestoreError  ebgError        `json:"restore_error"`
+	ValidateError ebgError        `json:"validate_error"`
+	Silenced      bool            `json:"silenced"`
+	SilenceError  ebgError        `json:"silence_error"`
+}
+type ebgOpenCase struct {
+	Name  string        `json:"name"`
+	Round uint64        `json:"round"`
+	Input []Unit        `json:"input"`
+	Want  ebgOpenResult `json:"want"`
+}
+type ebgOpenResult struct {
+	Units []Unit            `json:"units"`
+	Facts map[UnitID][]Fact `json:"facts"`
+	Error ebgError          `json:"error"`
+}
+type ebgResolverCase struct {
+	Name          string          `json:"name"`
+	Plan          Plan            `json:"plan"`
+	Starts        map[UnitID]Unit `json:"starts"`
+	InvalidStarts map[UnitID]Unit `json:"invalid_starts"`
+	Modes         []ebgMode       `json:"modes"`
+	Next          ebgContinuation `json:"next"`
+}
+type ebgMode struct {
+	Mode int              `json:"mode"`
+	Want ebgResolveResult `json:"want"`
+}
+type ebgContinuation struct {
+	Plan   Plan             `json:"plan"`
+	Starts map[UnitID]Unit  `json:"starts"`
+	Want   ebgResolveResult `json:"want"`
+}
+type ebgResolveResult struct {
+	RosterError ebgError        `json:"roster_error"`
+	Out         json.RawMessage `json:"out"`
+	Tape        json.RawMessage `json:"tape"`
+	Tasks       []Task          `json:"tasks"`
+	Error       ebgError        `json:"error"`
+}
+
+// END SHARED DTO.
+
+var ebgCallbackSentinel = errors.New("effects boundary callback sentinel")
+
+func ebgErrorOf(err error) ebgError {
+	r := ebgError{Canceled: errors.Is(err, context.Canceled), Sentinel: errors.Is(err, ebgCallbackSentinel)}
+	if err != nil {
+		r.Message = err.Error()
+	}
+	return r
+}
+
+func ebgJSON(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func ebgClonePlan(p Plan) Plan {
+	p.Members = slices.Clone(p.Members)
+	p.Orders = slices.Clone(p.Orders)
+	p.Statuses = slices.Clone(p.Statuses)
+	p.Withdrawn = slices.Clone(p.Withdrawn)
+	p.Chains = slices.Clone(p.Chains)
+	for i := range p.Chains {
+		p.Chains[i].Targets = slices.Clone(p.Chains[i].Targets)
+	}
+	return p
+}
+
+func ebgUnit(id UnitID) Unit {
+	return Unit{ID: id, Zone: 1, Epoch: 1, Round: 1, HP: 1000, MaxHP: 1000, Power: 20, Faction: int32(id), Actions: 8}
+}
+
+func ebgApply(t *testing.T, u Unit, kinds ...string) Unit {
+	t.Helper()
+	units := map[UnitID]Unit{u.ID: u}
+	var intents []StatusIntent
+	for i, kind := range kinds {
+		amount := int64(11)
+		if kind == EffectSilence {
+			amount = 0
+		} else if kind == EffectDOT {
+			amount = 3
+		}
+		intent := StatusIntent{ID: uint64(i + 1), Source: u.ID, Target: u.ID, Kind: kind, Amount: amount, Rounds: 2}
+		if kind == EffectDOT {
+			intent.DamageType = combat.DamageTypePhysical
+		}
+		intents = append(intents, intent)
+	}
+	if _, err := applyEndStatuses(u.Round, units, intents); err != nil {
+		t.Fatal(err)
+	}
+	return units[u.ID]
+}
+
+func ebgOpenUnit(t *testing.T, u Unit, round uint64) Unit {
+	t.Helper()
+	for u.Round < round {
+		next, _, err := RoundOpenEffects(u.Round+1, []Unit{u})
+		if err != nil || len(next) != 1 {
+			t.Fatalf("fixture opening: %v", err)
+		}
+		u = next[0]
+	}
+	return u
+}
+
+func ebgStateResultOf(t *testing.T, u Unit) ebgStateResult {
+	t.Helper()
+	before := u
+	state, container, err := restoreEffectsState(u)
+	r := ebgStateResult{State: ebgJSON(t, state), Container: ebgJSON(t, nil), RestoreError: ebgErrorOf(err)}
+	if container != nil {
+		r.Container = ebgJSON(t, container.State())
+	}
+	r.ValidateError = ebgErrorOf(ValidateUnit(u))
+	r.Silenced, err = EffectsSilenced(u)
+	r.SilenceError = ebgErrorOf(err)
+	if u != before {
+		t.Fatal("state operation mutated actual caller input")
+	}
+	return r
+}
+
+func ebgStates(t *testing.T) []ebgStateCase {
+	empty := ebgUnit(2)
+	shield := ebgApply(t, empty, EffectShield)
+	mixed := ebgApply(t, empty, EffectShield, EffectSilence, EffectDOT)
+	states := []ebgStateCase{
+		{Name: "empty", Unit: empty},
+		{Name: "sequence-only", Unit: ebgOpenUnit(t, shield, 4)},
+		{Name: "shield-only", Unit: shield},
+		{Name: "silence-sealed", Unit: ebgApply(t, empty, EffectSilence)},
+		{Name: "dot-physical", Unit: ebgApply(t, empty, EffectDOT)},
+		{Name: "mixed-sealed", Unit: mixed},
+		{Name: "mixed-active", Unit: ebgOpenUnit(t, mixed, 2)},
+		{Name: "mixed-expired", Unit: ebgOpenUnit(t, mixed, 4)},
+	}
+	mutations := []struct {
+		name string
+		edit func(*Unit)
+	}{
+		{"mixed-round-zero", func(u *Unit) { u.Round, u.City, u.Shield = 0, true, 0 }},
+		{"mixed-round-late", func(u *Unit) { u.Round += 2048 }},
+		{"mixed-round-maxint", func(u *Unit) { u.Round = math.MaxInt64 }},
+		{"mixed-round-maxuint", func(u *Unit) { u.Round = math.MaxUint64 }},
+		{"mixed-negative-shield-city", func(u *Unit) { u.Shield, u.City = -1, true }},
+		{"mixed-short-shield", func(u *Unit) { u.Shield-- }},
+		{"mixed-shield-max", func(u *Unit) { u.Shield = MaxStat }},
+		{"mixed-shield-over-max", func(u *Unit) { u.Shield = MaxStat + 1 }},
+		{"mixed-city", func(u *Unit) { u.City = true }},
+		{"mixed-whitespace", func(u *Unit) { u.EffectsState = " " + u.EffectsState }},
+		{"mixed-invalid-json", func(u *Unit) { u.EffectsState = u.EffectsState[:len(u.EffectsState)-1] + "#" }},
+		{"empty-max-round-negative-shield", func(u *Unit) { u.EffectsState = ""; u.Round = math.MaxUint64; u.Shield = -1 }},
+		{"mixed-maxhp-below-hp", func(u *Unit) { u.MaxHP = u.HP - 1 }},
+		{"mixed-epoch-zero", func(u *Unit) { u.Epoch = 0 }},
+		{"mixed-id-negative", func(u *Unit) { u.ID = -1 }},
+		{"empty-zero-extensions", func(u *Unit) { *u = empty; u.MaxHP = 0 }},
+	}
+	for _, mutation := range mutations {
+		u := mixed
+		mutation.edit(&u)
+		states = append(states, ebgStateCase{Name: mutation.name, Unit: u})
+	}
+	for i := range states {
+		states[i].Want = ebgStateResultOf(t, states[i].Unit)
+	}
+	return states
+}
+
+func ebgOpenResultOf(t *testing.T, round uint64, fixture []Unit) ebgOpenResult {
+	t.Helper()
+	input := slices.Clone(fixture)
+	before := slices.Clone(input)
+	next, facts, err := RoundOpenEffects(round, input)
+	if !reflect.DeepEqual(input, before) {
+		t.Fatal("open mutated actual caller input, including on failure")
+	}
+	return ebgOpenResult{Units: next, Facts: facts, Error: ebgErrorOf(err)}
+}
+
+func ebgOpens(t *testing.T, states []ebgStateCase) []ebgOpenCase {
+	var opens []ebgOpenCase
+	for _, state := range states {
+		opens = append(opens, ebgOpenCase{Name: state.Name, Round: state.Unit.Round + 1, Input: []Unit{state.Unit}})
+	}
+	a, bad := ebgUnit(1), ebgUnit(2)
+	bad.EffectsState = "{}"
+	collision := bad
+	collision.Shield = -1
+	late := collision
+	late.Round = 0
+	active := states[6].Unit
+	a2 := a
+	a2.Round = active.Round
+	opens = append(opens,
+		ebgOpenCase{Name: "nil-input", Round: 1, Input: nil},
+		ebgOpenCase{Name: "empty-input", Round: 1, Input: []Unit{}},
+		ebgOpenCase{Name: "round-zero-before-bad-owner", Round: 0, Input: []Unit{collision}},
+		ebgOpenCase{Name: "round-overflow-before-bad-owner", Round: uint64(math.MaxInt64) + 1, Input: []Unit{collision}},
+		ebgOpenCase{Name: "nonconsecutive-before-bad-owner", Round: 2, Input: []Unit{late}},
+		ebgOpenCase{Name: "duplicate-after-valid-first", Round: 2, Input: []Unit{a, a}},
+		ebgOpenCase{Name: "failure-after-valid-first", Round: 2, Input: []Unit{a, bad}},
+		ebgOpenCase{Name: "unsorted-valid", Round: active.Round + 1, Input: []Unit{active, a2}},
+	)
+	for i := range opens {
+		opens[i].Want = ebgOpenResultOf(t, opens[i].Round, opens[i].Input)
+	}
+	return opens
+}
+
+func ebgResolveResultOf(t *testing.T, fixturePlan Plan, fixtureStarts map[UnitID]Unit, mode int) ebgResolveResult {
+	t.Helper()
+	p, starts := ebgClonePlan(fixturePlan), maps.Clone(fixtureStarts)
+	beforePlan, beforeStarts := ebgClonePlan(p), maps.Clone(starts)
+	r := ebgResolveResult{RosterError: ebgErrorOf(ValidateRoster(p, starts))}
+	if !reflect.DeepEqual(p, beforePlan) || !reflect.DeepEqual(starts, beforeStarts) {
+		t.Fatal("roster validation mutated actual caller input")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if mode == 1 {
+		ctx = nil
+	} else if mode == 2 {
+		cancel()
+	}
+	propose := Compute(func(ctx context.Context, task Task) (Hit, error) {
+		r.Tasks = append(r.Tasks, task)
+		if mode == 3 {
+			return Hit{}, ebgCallbackSentinel
+		}
+		if mode == 5 {
+			cancel()
+		}
+		hit, err := DefaultCompute(ctx, task)
+		if mode == 4 && len(r.Tasks) == 2 {
+			hit.Key.Line++
+		}
+		return hit, err
+	})
+	if mode == 6 {
+		propose = nil
+	}
+	out, tape, err := resolveEffects(ctx, p, starts, propose)
+	if !reflect.DeepEqual(p, beforePlan) || !reflect.DeepEqual(starts, beforeStarts) {
+		t.Fatal("resolver mutated actual caller input, including on failure")
+	}
+	r.Out, r.Tape, r.Error = ebgJSON(t, out), ebgJSON(t, tape), ebgErrorOf(err)
+	return r
+}
+
+func ebgResolvers(t *testing.T) []ebgResolverCase {
+	var cases []ebgResolverCase
+	for n := 0; n < 32; n++ {
+		c := ebgResolverCase{Name: fmt.Sprintf("short-%02d", n), Starts: make(map[UnitID]Unit)}
+		p := Plan{ID: fmt.Sprintf("boundary-%02d", n), RuleID: DefaultEffectsRuleID, Round: 2,
+			CombatProfile: SkillCombatV2, CombatSeed: strings.Repeat(fmt.Sprintf("%x", n%16), 64)}
+		for id := UnitID(1); id <= 4; id++ {
+			u := ebgUnit(id)
+			u.Faction = 2
+			if id == 1 {
+				u.Faction = 1
+			}
+			u.Power += int64(n / 16)
+			u.Counter = 5
+			u.VampBP, u.ReflectBP, u.CriticalChanceBP = 3500, 2500, 5000
+			u.City = id == 4
+			units := map[UnitID]Unit{id: u}
+			var intents []StatusIntent
+			for j := 0; j < n%4; j++ {
+				kind := []string{EffectShield, EffectDOT, EffectSilence}[(n+j)%3]
+				if u.City {
+					kind = EffectShield
+				}
+				amount := int64(7)
+				if kind == EffectSilence {
+					amount = 0
+				}
+				intents = append(intents, StatusIntent{ID: uint64(j + 1), Source: id, Target: id, Kind: kind, Amount: amount, Rounds: uint32(j%2 + 1)})
+			}
+			if _, err := applyEndStatuses(1, units, intents); err != nil {
+				t.Fatal(err)
+			}
+			c.Starts[id] = units[id]
+			p.Members = append(p.Members, Member{ID: id, Zone: u.Zone, Epoch: u.Epoch})
+		}
+		p.Orders = []Order{{Line: 1, Phase: Intercept, Source: 1, Target: 2, Slot: 1},
+			{Line: 2, Phase: Clash, Source: 3, Target: 1, Slot: 1},
+			{Line: 3, Phase: Clash, Source: 1, Target: 3, Slot: 2},
+			{Line: 4, Phase: Siege, Source: 1, Target: 4, Slot: 3}}
+		p.Chains = []Chain{{Line: 1, Targets: []UnitID{3}, RateBP: 7500}}
+		p.Statuses = []StatusIntent{{ID: 20, Source: 1, Target: 1, Kind: EffectShield, Amount: 7, Rounds: 1}}
+		if n%2 == 0 {
+			p.Members[1].MoveTo = 2
+		}
+		c.Plan = p
+		c.InvalidStarts = maps.Clone(c.Starts)
+		bad := c.InvalidStarts[1]
+		bad.Shield, bad.EffectsState = -1, "{}"
+		c.InvalidStarts[1] = bad
+		for mode := 0; mode < 7; mode++ {
+			input := c.Starts
+			if mode == 6 {
+				input = c.InvalidStarts
+			}
+			want := ebgResolveResultOf(t, c.Plan, input, mode)
+			if (want.Error.Message == "") != (mode == 0) {
+				t.Fatalf("unexpected fixture %d mode %d outcome: %+v", n, mode, want.Error)
+			}
+			c.Modes = append(c.Modes, ebgMode{Mode: mode, Want: want})
+		}
+		var rows []Outcome
+		if err := json.Unmarshal(c.Modes[0].Want.Out, &rows); err != nil || len(rows) != 4 {
+			t.Fatalf("old continuation input: %v", err)
+		}
+		next := ebgContinuation{Plan: Plan{ID: p.ID + "-next", RuleID: p.RuleID, Round: p.Round + 1,
+			CombatProfile: p.CombatProfile, CombatSeed: p.CombatSeed}, Starts: make(map[UnitID]Unit)}
+		for _, row := range rows {
+			u := row.Unit
+			next.Starts[u.ID] = u
+			next.Plan.Members = append(next.Plan.Members, Member{ID: u.ID, Zone: u.Zone, Epoch: u.Epoch})
+		}
+		next.Want = ebgResolveResultOf(t, next.Plan, next.Starts, 0)
+		if next.Want.Error.Message != "" {
+			t.Fatal("old continuation failed: ", next.Want.Error)
+		}
+		c.Next = next
+		cases = append(cases, c)
+	}
+	return cases
+}
+
+func TestProduceEffectsBoundaryGolden(t *testing.T) {
+	out := os.Getenv("EFFECTS_BOUNDARY_GOLDEN_OUT")
+	if out == "" {
+		t.Fatal("EFFECTS_BOUNDARY_GOLDEN_OUT must name a new file")
+	}
+	if commit := os.Getenv("EFFECTS_BOUNDARY_PRODUCER_COMMIT"); commit != "" && commit != ebgProducerCommit {
+		t.Fatalf("unexpected producer commit %q", commit)
+	}
+	doc := ebgDocument{Schema: "v1", Producer: ebgProducerCommit}
+	doc.States = ebgStates(t)
+	doc.Opens = ebgOpens(t, doc.States)
+	doc.Resolvers = ebgResolvers(t)
+	if len(doc.States) != 24 || len(doc.Opens) != 32 || len(doc.Resolvers) != 32 {
+		t.Fatal("fixture construction count drift")
+	}
+	data := append(ebgJSON(t, doc), '\n')
+	if len(data) > 2<<20 {
+		t.Fatalf("fixture exceeds 2 MiB: %d bytes; do not silently change format", len(data))
+	}
+	file, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, writeErr := file.Write(data)
+	closeErr := file.Close()
+	if writeErr != nil || n != len(data) || closeErr != nil {
+		t.Fatalf("exclusive write: bytes=%d/%d write=%v close=%v", n, len(data), writeErr, closeErr)
+	}
+	t.Logf("wrote %d bytes; states=24 opens=32 resolver groups=32 runs=256 success=64 failure=192", len(data))
+}

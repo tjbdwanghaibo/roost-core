@@ -68,7 +68,12 @@ func TestEngineRejectsBrokenSnapshotsAndReleasesSlot(t *testing.T) {
 		t.Fatal("inconsistent ledger accepted")
 	}
 	faulty.results = nil
-	if _, err := engineWait(t, engineSubmit(t, e, p)); err != nil {
+	if _, err := e.Submit(t.Context(), p); !errors.Is(err, ErrBattleEnded) {
+		t.Fatal("accepted failure not fenced", err)
+	}
+	e.Close()
+	fresh := engineStart(t, c, engineStore(t, us))
+	if _, err := engineWait(t, engineSubmit(t, fresh, p)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -110,7 +115,7 @@ func TestEngineCanceledDuplicateDuringRegistrationDoesNotAbortFirst(t *testing.T
 	}
 }
 
-func TestEngineCommitFailurePropagatesAndPermitsSamePlanRecovery(t *testing.T) {
+func TestEngineCommitFailurePropagatesAndFencesSamePlan(t *testing.T) {
 	us, p := enginePair()
 	s := engineStore(t, us)
 	boom := errors.New("commit fault")
@@ -130,7 +135,7 @@ func TestEngineCommitFailurePropagatesAndPermitsSamePlanRecovery(t *testing.T) {
 		t.Fatal(rows, done)
 	}
 	fail.Store(false)
-	if _, err := engineWait(t, engineSubmit(t, e, p)); err != nil {
-		t.Fatal(err)
+	if _, err := e.Submit(t.Context(), p); !errors.Is(err, ErrBattleEnded) {
+		t.Fatal("failed plan resumed", err)
 	}
 }

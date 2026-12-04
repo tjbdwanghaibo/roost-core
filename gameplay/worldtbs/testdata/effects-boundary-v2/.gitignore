@@ -1,0 +1,7 @@
+# Keep the fixed regression input, schema and hash receipts, not its original execution archive.
+*
+!.gitignore
+!README.md
+!golden.json
+!manifest.json
+!verification.json

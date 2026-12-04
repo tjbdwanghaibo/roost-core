@@ -1,0 +1,35 @@
+package worldcampaign
+
+import (
+	"context"
+	"testing"
+
+	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillbattle"
+)
+
+// Ordinary module verification checks wiring/build and fail-closed admission.
+// Real generated handlers, DAO/WAL/Mongo and successful persistent campaigns are
+// exercised by the separate isolated-database integration suite, not a fake map.
+func TestWithWorldtbsOwnerSkillbookRequiresPersistentRuntime(t *testing.T) {
+	if _, err := NewPersistentSkillCampaign(t.Context(), nil, skillbattle.Config{}, []int64{1, 2}); err == nil {
+		t.Fatal("accepted missing persistent runtime")
+	}
+	if _, err := NewPersistentSkillCampaign(nil, nil, skillbattle.Config{}, []int64{1, 2}); err == nil {
+		t.Fatal("accepted nil context")
+	}
+	if _, err := NewPersistentSkillCampaignWithMemoryCandidates(t.Context(), nil, skillbattle.Config{}, []int64{1, 2}); err == nil {
+		t.Fatal("memory entry accepted missing persistent runtime")
+	}
+	if _, err := NewPersistentSkillCampaignWithMemoryCandidates(nil, nil, skillbattle.Config{}, []int64{1, 2}); err == nil {
+		t.Fatal("memory entry accepted nil context")
+	}
+}
+func TestWithWorldtbsOwnerSkillbookRejectsBypassCommit(t *testing.T) {
+	cfg := skillbattle.Config{Commit: func(context.Context, skillbattle.OwnerCommit) error { return nil }}
+	if _, err := NewPersistentSkillCampaign(t.Context(), nil, cfg, []int64{1, 2}); err == nil {
+		t.Fatal("accepted replacement persistence callback")
+	}
+	if _, err := NewPersistentSkillCampaignWithMemoryCandidates(t.Context(), nil, cfg, []int64{1, 2}); err == nil {
+		t.Fatal("memory entry accepted replacement persistence callback")
+	}
+}

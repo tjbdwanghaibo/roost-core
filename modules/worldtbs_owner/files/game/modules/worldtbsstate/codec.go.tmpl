@@ -1,0 +1,97 @@
+package worldtbsstate
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/tjbdwanghaibo/roost-core/gameplay/skill/combat"
+	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+)
+
+const MaxStateBytes = 64 << 10
+
+// unitV1 is deliberately explicit, with stable field names. Changing core.Unit
+// does not silently change this persisted schema; the codec test checks coverage.
+// EffectsState stays the exact canonical core string, never decoded/repainted.
+type unitV1 struct {
+	ID                   w.UnitID          `json:"id"`
+	Zone                 w.ZoneID          `json:"zone"`
+	Epoch                uint64            `json:"epoch"`
+	Round                uint64            `json:"round"`
+	HP                   int64             `json:"hp"`
+	Shield               int64             `json:"shield"`
+	Power                int64             `json:"power"`
+	Faction              int32             `json:"faction"`
+	City                 bool              `json:"city"`
+	Actions              uint16            `json:"actions"`
+	Counter              int64             `json:"counter"`
+	DamageType           combat.DamageType `json:"damage_type"`
+	Armor                int64             `json:"armor"`
+	MagicResistance      int64             `json:"magic_resistance"`
+	Penetration          int64             `json:"penetration"`
+	CriticalChanceBP     int64             `json:"critical_chance_bp"`
+	CriticalMultiplierBP int64             `json:"critical_multiplier_bp"`
+	MaxHP                int64             `json:"max_hp"`
+	VampBP               int64             `json:"vamp_bp"`
+	ReflectBP            int64             `json:"reflect_bp"`
+	EffectsState         string            `json:"effects_state"`
+}
+
+func wire(u w.Unit) unitV1 {
+	return unitV1{ID: u.ID, Zone: u.Zone, Epoch: u.Epoch, Round: u.Round, HP: u.HP, Shield: u.Shield, Power: u.Power, Faction: u.Faction, City: u.City, Actions: u.Actions, Counter: u.Counter, DamageType: u.DamageType, Armor: u.Armor, MagicResistance: u.MagicResistance, Penetration: u.Penetration, CriticalChanceBP: u.CriticalChanceBP, CriticalMultiplierBP: u.CriticalMultiplierBP, MaxHP: u.MaxHP, VampBP: u.VampBP, ReflectBP: u.ReflectBP, EffectsState: u.EffectsState}
+}
+func (u unitV1) unit() w.Unit {
+	return w.Unit{ID: u.ID, Zone: u.Zone, Epoch: u.Epoch, Round: u.Round, HP: u.HP, Shield: u.Shield, Power: u.Power, Faction: u.Faction, City: u.City, Actions: u.Actions, Counter: u.Counter, DamageType: u.DamageType, Armor: u.Armor, MagicResistance: u.MagicResistance, Penetration: u.Penetration, CriticalChanceBP: u.CriticalChanceBP, CriticalMultiplierBP: u.CriticalMultiplierBP, MaxHP: u.MaxHP, VampBP: u.VampBP, ReflectBP: u.ReflectBP, EffectsState: u.EffectsState}
+}
+
+type stateV1 struct {
+	State
+	Unit unitV1 `json:"unit"`
+}
+
+func Encode(s State) (string, error) {
+	if err := s.Validate(); err != nil {
+		return "", err
+	}
+	if !s.Initialized {
+		return "", nil
+	}
+	data, err := json.Marshal(stateV1{State: s, Unit: wire(s.Unit)})
+	if err != nil {
+		return "", err
+	}
+	if len(data) > MaxStateBytes {
+		return "", fmt.Errorf("%w: encoded state too large", ErrInvalid)
+	}
+	return string(data), nil
+}
+func Decode(raw string) (State, error) {
+	if raw == "" {
+		return State{Version: 1}, nil
+	}
+	if len(raw) > MaxStateBytes {
+		return State{}, ErrCorrupt
+	}
+	var data stateV1
+	decoder := json.NewDecoder(bytes.NewBufferString(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&data); err != nil {
+		return State{}, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	var tail any
+	if err := decoder.Decode(&tail); err != io.EOF {
+		return State{}, ErrCorrupt
+	}
+	s := data.State
+	s.Unit = data.Unit.unit()
+	if err := s.Validate(); err != nil {
+		return State{}, err
+	}
+	canonical, err := Encode(s)
+	if err != nil || canonical != raw {
+		return State{}, ErrCorrupt
+	}
+	return s, nil
+}

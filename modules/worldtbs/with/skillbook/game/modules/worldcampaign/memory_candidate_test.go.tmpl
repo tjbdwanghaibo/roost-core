@@ -1,0 +1,9 @@
+//go:build worldtbsmemorycandidate
+
+package worldcampaign_test
+
+import "{{MODULE}}/game/modules/worldcampaign"
+
+// Only the test build changes its constructor; production entry points remain
+// explicit and the original constructor remains the default.
+func init() { contractCampaignConstructor = worldcampaign.NewSkillCampaignWithMemoryCandidates }

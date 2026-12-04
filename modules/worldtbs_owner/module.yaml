@@ -1,0 +1,23 @@
+name: worldtbs_owner
+summary: WorldTBS 可选持久业务 owner：真实 DAO 版本、代际拒旧、单 owner 状态与 worldtbs charge 原子提交；不恢复战斗
+requires: [worldtbs]
+needs:
+  mods: [nest, dataengine]
+  features: [entity, dao, nest]
+entities: [WorldTbsOwner]
+verify:
+  packages: [./game/modules/worldtbsstate]
+  run: ^TestWorldtbsOwner
+  pass: 8
+with:
+  skillbook:
+    summary: 从持久 owner 读取当前状态，经正式 settled handler 提交的全新技能交战
+    verify:
+      packages: [./game/modules/worldcampaign]
+      run: ^TestWithWorldtbsOwnerSkillbook
+      pass: 2
+next:
+  - 在服务启动时通过 worldowners.FromRegistry 获取本进程共享入口；通过 Bootstrap 显式初始化服务端分配的 owner uniqueID，不接收客户端作战数值。
+  - 安装 skillbook 后调用 worldcampaign.NewPersistentSkillCampaign，使用后 Close；旧实例排空后才能重新开战。未安装 skillbook 时可使用 owner 会话的提交接口接入可信自有控制器。
+  - worldtbs charge 是模块自有的作战资源，不自动映射 wallet 或 Player。普通结算沿用 async WAL 写入确认，不等同 fsync 或 Mongo 投影完成。
+  - 真实持久验证须使用本模块的隔离 Mongo 与文件业务 WAL 集成入口，模块普通验证不证明耐久性；不恢复 Campaign、Plan、施法队列或战斗进度。

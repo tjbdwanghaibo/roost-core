@@ -1,0 +1,422 @@
+// Package worldowners is the shared, external executor boundary for local owners.
+// It never obtains entity locks. All state access is through settled Nest handlers.
+package worldowners
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+
+	owner "{{MODULE}}/game/entities/world_tbs_owner"
+	"{{MODULE}}/game/handler"
+	state "{{MODULE}}/game/modules/worldtbsstate"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	"github.com/tjbdwanghaibo/roost-core/framework/dataengine/engine"
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillbattle"
+)
+
+const capability app.ModName = "worldtbs.owner.coordinator"
+
+type runtimeProvider interface{ Runtime() *engine.Runtime }
+
+type Coordinator struct {
+	client     *handler.WorldTbsSettled
+	lifecycle  *owner.Lifecycle
+	runtime    *engine.Runtime
+	mu         sync.Mutex
+	occupied   map[int64]bool
+	sessions   map[*Session]bool
+	operations sync.WaitGroup
+	closing    bool
+	stop       sync.Once
+	stopped    chan struct{}
+	stopErr    error // published by closing stopped; a failed drain is never success
+	ready      chan struct{}
+	initErr    error
+}
+
+// FromRegistry publishes exactly one coordinator per Registry. Ordinary module
+// installation does not start a Campaign; call this after DataEngine is ready.
+func FromRegistry(registry *app.Registry) (*Coordinator, error) {
+	if registry == nil {
+		return nil, state.ErrInvalid
+	}
+	if found, ok := registry.Get(capability); ok {
+		return awaitCoordinator(found)
+	}
+	provider, ok := app.Lookup[runtimeProvider](registry, app.ModName("dataengine"))
+	if !ok || provider == nil || provider.Runtime() == nil || !provider.Runtime().Ready() {
+		return nil, fmt.Errorf("worldtbs owner: ready DataEngine is required")
+	}
+	mgr, ok := app.Lookup[*nest.NestMgr](registry, app.ModName("nest"))
+	if !ok || mgr == nil {
+		return nil, fmt.Errorf("worldtbs owner: Nest manager is required")
+	}
+	client, err := handler.NewWorldTbsSettled(mgr)
+	if err != nil {
+		return nil, err
+	}
+	lifecycle, err := owner.LifecycleFromRegistry(registry)
+	if err != nil {
+		return nil, err
+	}
+	c := &Coordinator{client: client, lifecycle: lifecycle, runtime: provider.Runtime(), occupied: map[int64]bool{}, sessions: map[*Session]bool{}, stopped: make(chan struct{}), ready: make(chan struct{})}
+	if err := registry.Register(capability, c); err != nil {
+		found, ok := registry.Get(capability)
+		if !ok {
+			return nil, err
+		}
+		return awaitCoordinator(found)
+	}
+	c.initErr = app.AddIngress(registry, "worldtbs-owner", c)
+	close(c.ready)
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
+	return c, nil
+}
+func awaitCoordinator(value any) (*Coordinator, error) {
+	c, ok := value.(*Coordinator)
+	if !ok || c == nil {
+		return nil, state.ErrInvalid
+	}
+	<-c.ready
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
+	return c, nil
+}
+func EntityID(uniqueID int64) (int64, error) {
+	if uniqueID <= 0 {
+		return 0, state.ErrInvalid
+	}
+	return entity.BuildEntityID(uniqueID, owner.EntityKindWorldTbsOwner)
+}
+func (c *Coordinator) enter() error {
+	if c == nil {
+		return state.ErrInvalid
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing {
+		return state.ErrClosed
+	}
+	if !c.runtime.Ready() {
+		return engine.ErrRuntimeStopped
+	}
+	c.operations.Add(1)
+	return nil
+}
+func (c *Coordinator) isClosing() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.closing }
+
+// Bootstrap loads before creating, so a stale retry can never recreate deleted
+// data or overwrite existing resource balances. Key and values are trusted input.
+func (c *Coordinator) Bootstrap(ctx context.Context, uniqueID int64, req state.BootstrapRequest) (state.Snapshot, error) {
+	if ctx == nil {
+		return state.Snapshot{}, state.ErrInvalid
+	}
+	if err := c.enter(); err != nil {
+		return state.Snapshot{}, err
+	}
+	defer c.operations.Done()
+	id, err := EntityID(uniqueID)
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	if req.Unit.ID != w.UnitID(id) {
+		return state.Snapshot{}, state.ErrInvalid
+	}
+	if _, _, err = c.lifecycle.GetOrCreate(ctx, uniqueID); err != nil {
+		return state.Snapshot{}, err
+	}
+	return c.client.Bootstrap(ctx, id, req)
+}
+func (c *Coordinator) Read(ctx context.Context, uniqueID int64) (state.Snapshot, error) {
+	if ctx == nil {
+		return state.Snapshot{}, state.ErrInvalid
+	}
+	if err := c.enter(); err != nil {
+		return state.Snapshot{}, err
+	}
+	defer c.operations.Done()
+	id, err := EntityID(uniqueID)
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	if _, err = c.lifecycle.Get(ctx, uniqueID); err != nil {
+		return state.Snapshot{}, err
+	}
+	return c.client.Read(ctx, id)
+}
+
+type Session struct {
+	mu              sync.Mutex
+	coordinator     *Coordinator
+	ids             []int64
+	executor        string
+	owners          map[w.UnitID]state.Snapshot
+	closed          bool
+	fenced          error
+	closeOnce       sync.Once
+	closeErr        error // published by closing done; done means the attempt finished
+	done            chan struct{}
+	built           chan struct{}
+	closeController func()
+}
+
+// Builder constructs a controller inside the admitted lifetime. It must return
+// the closer of every created controller even on error, and clean up its own
+// resources on panic. It must not call Session.Close before returning; the
+// returned closer must not reenter Session.Close either. Inputs
+// and Commit are available during construction; the caller cannot expose the
+// controller until Open succeeds.
+type Builder func(context.Context, *Session) (func(), error)
+
+// Open reserves the roster, claims current entities and runs the builder as one
+// admitted scope. Close waits for construction, controller drain and callbacks
+// before releasing owners. Partial claim failure changes no HP or charges.
+func (c *Coordinator) Open(ctx context.Context, uniqueIDs []int64, builder Builder) (*Session, error) {
+	if ctx == nil || builder == nil || len(uniqueIDs) == 0 || len(uniqueIDs) > w.MaxMembers {
+		return nil, state.ErrInvalid
+	}
+	if err := c.enter(); err != nil {
+		return nil, err
+	}
+	defer c.operations.Done()
+	uniqueIDs = slices.Clone(uniqueIDs)
+	slices.Sort(uniqueIDs)
+	ids := make([]int64, len(uniqueIDs))
+	for i, id := range uniqueIDs {
+		if i > 0 && id == uniqueIDs[i-1] {
+			return nil, state.ErrInvalid
+		}
+		full, err := EntityID(id)
+		if err != nil {
+			return nil, err
+		}
+		ids[i] = full
+	}
+	s := &Session{coordinator: c, ids: ids, executor: rand.Text(), owners: map[w.UnitID]state.Snapshot{}, done: make(chan struct{}), built: make(chan struct{})}
+	c.mu.Lock()
+	if c.closing {
+		c.mu.Unlock()
+		return nil, state.ErrClosed
+	}
+	if len(c.occupied)+len(ids) > w.MaxStoreUnits {
+		c.mu.Unlock()
+		return nil, state.ErrBusy
+	}
+	for _, id := range ids {
+		if c.occupied[id] {
+			c.mu.Unlock()
+			return nil, state.ErrBusy
+		}
+	}
+	for _, id := range ids {
+		c.occupied[id] = true
+	}
+	c.sessions[s] = true
+	// Hold the session mutex before publishing it to shutdown's closer.
+	s.mu.Lock()
+	c.mu.Unlock()
+	locked, built := true, false
+	defer func() {
+		if locked {
+			s.mu.Unlock()
+		}
+		if !built {
+			close(s.built)
+			s.Close()
+		}
+	}()
+	var failure error
+	for i, id := range ids {
+		if _, failure = c.lifecycle.Get(ctx, uniqueIDs[i]); failure != nil {
+			break
+		}
+		var current state.Snapshot
+		current, failure = c.client.Read(ctx, id)
+		if failure != nil {
+			break
+		}
+		current, failure = c.client.Claim(ctx, id, state.ClaimRequest{ExpectedRevision: current.Revision, Executor: s.executor})
+		if failure != nil {
+			break
+		}
+		if current.State.Executor != s.executor || current.State.Generation == 0 {
+			failure = state.ErrCorrupt
+			break
+		}
+		s.owners[current.State.Unit.ID] = current
+	}
+	if failure == nil && c.isClosing() {
+		failure = state.ErrClosed
+	}
+	s.mu.Unlock()
+	locked = false
+	if failure != nil {
+		built = true
+		close(s.built)
+		return nil, errors.Join(failure, s.Close())
+	}
+	closer, buildErr := builder(ctx, s)
+	s.mu.Lock()
+	s.closeController = closer
+	closed := s.closed
+	s.mu.Unlock()
+	built = true
+	close(s.built)
+	if buildErr == nil && closer == nil {
+		buildErr = state.ErrInvalid
+	}
+	if buildErr == nil {
+		buildErr = ctx.Err()
+	}
+	if buildErr == nil && (closed || c.isClosing()) {
+		buildErr = state.ErrClosed
+	}
+	if buildErr != nil {
+		return nil, errors.Join(buildErr, s.Close())
+	}
+	return s, nil
+}
+func (s *Session) Inputs() ([]w.Unit, map[w.UnitID]int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, nil, state.ErrClosed
+	}
+	if s.fenced != nil {
+		return nil, nil, s.fenced
+	}
+	units := make([]w.Unit, 0, len(s.ids))
+	charges := make(map[w.UnitID]int64, len(s.ids))
+	for _, id := range s.ids {
+		row := s.owners[w.UnitID(id)]
+		units = append(units, row.State.Unit)
+		charges[row.State.Unit.ID] = row.State.Charge
+	}
+	return units, charges, nil
+}
+func (s *Session) Commit(ctx context.Context, commit skillbattle.OwnerCommit) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return state.ErrClosed
+	}
+	if s.fenced != nil {
+		return s.fenced
+	}
+	if s.coordinator.isClosing() {
+		return state.ErrClosed
+	}
+	current, ok := s.owners[commit.Outcome.Unit.ID]
+	if !ok {
+		return state.ErrInvalid
+	}
+	expected := current.Revision
+	k := commit.Key()
+	if current.State.Last.Key == (state.Key{BattleID: k.BattleID, Round: k.Round, UnitID: k.UnitID}) {
+		expected = current.State.Last.ExpectedRevision
+	}
+	req := state.CommitRequest{ExpectedRevision: expected, Generation: current.State.Generation, Executor: s.executor, Commit: commit}
+	next, err := s.coordinator.client.Commit(ctx, int64(commit.Outcome.Unit.ID), req)
+	if err == nil && (next.Revision != expected+1 || next.State.Unit != commit.Outcome.Unit || next.State.Charge != commit.ChargeAfter || next.State.Executor != s.executor || next.State.Generation != current.State.Generation) {
+		err = state.ErrCorrupt
+	}
+	if err != nil {
+		s.fenced = errors.Join(skillbattle.ErrFenced, err)
+		return s.fenced
+	}
+	s.owners[commit.Outcome.Unit.ID] = next
+	return nil
+}
+
+// Close reports a failed controller drain on every call without retrying a
+// partially executed closer. Failure retains owners and the session for ingress
+// shutdown; only a successfully drained session can release its reservation.
+func (s *Session) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		s.mu.Unlock()
+		<-s.built
+		s.mu.Lock()
+		closer := s.closeController
+		s.mu.Unlock()
+		s.closeErr = closeController(closer)
+		if s.closeErr != nil {
+			close(s.done)
+			return
+		}
+		s.mu.Lock()
+		s.owners = nil
+		s.closeController = nil
+		s.mu.Unlock()
+		c := s.coordinator
+		c.mu.Lock()
+		for _, id := range s.ids {
+			delete(c.occupied, id)
+		}
+		delete(c.sessions, s)
+		c.mu.Unlock()
+		close(s.done)
+	})
+	<-s.done
+	return s.closeErr
+}
+func closeController(closer func()) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("%w: %v", state.ErrCloseIncomplete, recovered)
+		}
+	}()
+	if closer != nil {
+		closer()
+	}
+	return nil
+}
+
+// Context expiry leaves the same drain running. A failed closer is returned
+// with App's explicit incomplete-drain marker, so Nest/DataEngine stay alive.
+// No synthetic panic or timeout is needed. Repeated calls preserve the original
+// failure and retained ownership; they never retry a partially executed closer.
+func (c *Coordinator) CloseIngress(ctx context.Context) error {
+	if ctx == nil {
+		return state.ErrInvalid
+	}
+	c.stop.Do(func() {
+		c.mu.Lock()
+		c.closing = true
+		sessions := make([]*Session, 0, len(c.sessions))
+		for s := range c.sessions {
+			sessions = append(sessions, s)
+		}
+		c.mu.Unlock()
+		go func() {
+			for _, s := range sessions {
+				c.stopErr = errors.Join(c.stopErr, s.Close())
+			}
+			c.operations.Wait()
+			close(c.stopped)
+		}()
+	})
+	select {
+	case <-c.stopped:
+		if c.stopErr != nil {
+			return errors.Join(app.ErrDrainIncomplete, c.stopErr)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

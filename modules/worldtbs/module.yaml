@@ -1,10 +1,17 @@
 name: worldtbs
-summary: 单进程服务端战役宿主：按需封盘活动战线，复用 core 的跨区回合引擎与快照账本；不注册时钟
+summary: 单进程服务端战役宿主：复用 core 跨区回合引擎与可释放内存状态，不跨重启恢复、不注册时钟
 requires: []
 verify:
   packages: [./game/modules/worldcampaign]
   run: ^TestWorldCampaign
   pass: 4
+with:
+  skillbook:
+    summary: 正式技能目录驱动收费前摇与冻结齐射；v2状态、反馈和连锁独立proof校验，按owner提交业务结果
+    verify:
+      packages: [./game/modules/worldcampaign]
+      run: ^TestWithWorldtbsSkillbook
+      pass: 13
 next:
-  - 在业务服务创建 game/modules/worldcampaign.Campaign；由可信战役逻辑提供账本、活动战线和逻辑回合，不要从客户端接收作战数值。
-  - 见 game/modules/worldcampaign/campaign_test.go 的两区野战、第三方增援、撤退换目标与部分提交恢复用例；运行 roost module verify worldtbs。
+  - 在业务服务创建 game/modules/worldcampaign.Campaign；由可信战役逻辑提供当前实体、活动战线和逻辑回合，不要从客户端接收作战数值。
+  - 见 game/modules/worldcampaign/campaign_test.go 的两区野战、第三方增援、撤退换目标与部分提交失败后新建交战用例；运行 roost module verify worldtbs。

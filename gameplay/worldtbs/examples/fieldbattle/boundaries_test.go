@@ -3,7 +3,6 @@ package fieldbattle
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -30,9 +29,8 @@ func TestChoiceTiesChargeAndCutoff(t *testing.T) {
 	}
 }
 
-// Wait cancellation is not an engine rollback. Hold an actual commit so the
-// caller abandons the admitted run, then verify the next Step attaches/replays
-// that ID with the same paid cast and exactly matches the undisturbed trace.
+// Cancellation must terminate this session and drain admitted callbacks before
+// returning; a subsequent Step must never resume the abandoned paid cast.
 type slowStore struct {
 	w.SnapshotStore
 	entered, proceed chan struct{}
@@ -45,9 +43,8 @@ func (s *slowStore) Commit(id string, o w.Outcome) error {
 	}
 	return s.SnapshotStore.Commit(id, o)
 }
-func TestCancelledWaitReattachesToSameRound(t *testing.T) {
+func TestCancelledWaitDrainsAndEndsSession(t *testing.T) {
 	in := DefaultInput()
-	want := play(t, in, 1)
 	slow := &slowStore{entered: make(chan struct{}), proceed: make(chan struct{})}
 	s, err := newSession(in, 2, func(seeds []w.Unit) (w.SnapshotStore, error) {
 		m, e := w.NewMemoryStore(seeds)
@@ -77,18 +74,22 @@ func TestCancelledWaitReattachesToSameRound(t *testing.T) {
 	cancel()
 	select {
 	case e := <-done:
-		if !errors.Is(e, context.Canceled) {
+		t.Fatal("returned before commit drained", e)
+	case <-time.After(10 * time.Millisecond):
+	}
+	release()
+	select {
+	case e := <-done:
+		if !errors.Is(e, context.Canceled) || !errors.Is(e, w.ErrBattleEnded) {
 			t.Fatal(e)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("wait did not cancel")
+		t.Fatal("cancel did not drain")
 	}
-	if !reflect.DeepEqual(s.Pending(), want.Rounds[2].PendingBefore) {
-		t.Fatal("wait cancellation ate cast")
+	if len(s.Pending()) != 0 {
+		t.Fatal("abandoned cast retained")
 	}
-	release()
-	got, e := s.Step(t.Context())
-	if e != nil || !reflect.DeepEqual(want.Rounds[2], got) {
-		t.Fatalf("reattached trace: %+v %v", got, e)
+	if _, e := s.Step(t.Context()); !errors.Is(e, w.ErrBattleEnded) {
+		t.Fatal("session resumed", e)
 	}
 }

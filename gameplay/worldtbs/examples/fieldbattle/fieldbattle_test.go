@@ -178,7 +178,7 @@ func (g *gateStore) Commit(id string, o w.Outcome) error {
 	}
 	return g.SnapshotStore.Commit(id, o)
 }
-func TestRetryFromPartialPublication(t *testing.T) {
+func TestPartialPublicationEndsSession(t *testing.T) {
 	for _, fail := range []string{"field-2", "field-3"} {
 		t.Run(fail, func(t *testing.T) {
 			in := DefaultInput()
@@ -194,26 +194,21 @@ func TestRetryFromPartialPublication(t *testing.T) {
 			}
 			defer s.Close()
 			for i := range in.Rounds {
-				old := s.Pending()
-				oldCharge := s.charges[31]
 				got, e := s.Step(t.Context())
 				if want.Rounds[i].Plan.ID == fail {
-					if !errors.Is(e, errCommit) || s.index != i || s.staged == nil || !reflect.DeepEqual(old, s.Pending()) || oldCharge != s.charges[31] {
-						t.Fatalf("partial failure advanced host state: %+v %v", got, e)
+					if !errors.Is(e, errCommit) || !errors.Is(e, w.ErrBattleEnded) || len(s.Pending()) != 0 {
+						t.Fatalf("failure not fenced: %+v %v", got, e)
 					}
-					rows, complete := gate.Results(fail)
-					if complete || len(rows) != 1 {
-						t.Fatalf("not partial: %+v", rows)
-					}
-					ctx, cancel := context.WithCancel(t.Context())
-					cancel()
-					if _, e = s.Step(ctx); !errors.Is(e, context.Canceled) || s.index != i {
-						t.Fatalf("cancelled retry: %v", e)
+					if rows, complete := gate.Results(fail); len(rows) != 0 || complete {
+						t.Fatal("failed execution retained", rows)
 					}
 					gate.mu.Lock()
 					gate.unlocked = true
 					gate.mu.Unlock()
-					got, e = s.Step(t.Context())
+					if _, e = s.Step(t.Context()); !errors.Is(e, w.ErrBattleEnded) {
+						t.Fatal("old plan resumed", e)
+					}
+					return
 				}
 				if e != nil || !reflect.DeepEqual(want.Rounds[i], got) {
 					t.Fatalf("round %d replay differs: %v\nwant %+v\ngot %+v", i+1, e, want.Rounds[i], got)

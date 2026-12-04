@@ -7,9 +7,9 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
 )
 
-// Campaign 由服务端显式创建、复用和关闭。一份账本配一个引擎；安装模块不会启动任何战役。
+// Campaign 由服务端显式创建、复用和关闭。一份内存结算状态配一个引擎；不恢复旧交战。
 type Campaign struct {
-	*worldtbs.Engine // 用于 Agenda.Dispatch；恢复时用原单 Submit。先 Close 引擎，再关账本。
+	*worldtbs.Engine // 用于 Agenda.Dispatch；先 Close 引擎，再关闭内存 Store。
 	store            worldtbs.SnapshotStore
 	ruleID           string
 }
@@ -37,7 +37,7 @@ func (f Front) Withdraw(id worldtbs.UnitID) {
 }
 
 // Seal 在可信逻辑时钟要求推进时封盘，id 是业务为本次封盘分配的不重复稳定键。
-// 只看本战线；不再有有效战线时返回 nil,nil，调用方应撤掉唤醒。封盘后保存原单以供重放。
+// 只看本战线；不再有有效战线时返回 nil,nil，调用方应撤掉唤醒。原单只用于本次执行，不作重启恢复。
 func (c *Campaign) Seal(id string, round uint64, front Front) (*worldtbs.Plan, error) {
 	if round == 0 || len(front) > worldtbs.MaxMembers {
 		return nil, fmt.Errorf("无效逻辑回合或战线人数：%d / %d", round, len(front))

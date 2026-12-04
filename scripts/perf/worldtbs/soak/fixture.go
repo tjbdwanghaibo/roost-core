@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"reflect"
 
 	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
 	fb "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/examples/fieldbattle"
@@ -115,9 +114,10 @@ func verify(b batch, receipts []receipt, st *w.MemoryStore, r rule) (lines, dela
 	}
 	for _, row := range receipts {
 		p := row.Plan
-		actual, ok := st.Results(p.ID)
-		if !ok || len(actual) != len(p.Members) || !reflect.DeepEqual(actual, row.Out) {
-			panic("incomplete/different store receipt: " + p.ID)
+		retained, complete := st.Results(p.ID)
+		actual := row.Out
+		if complete || len(retained) != 0 || len(actual) != len(p.Members) {
+			panic("completed execution retained or incomplete owned result: " + p.ID)
 		}
 		expected := map[uint64]w.Order{}
 		for _, o := range p.Orders {

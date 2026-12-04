@@ -1,0 +1,13 @@
+package dbdef
+
+// WorldTbsOwnerDao is one local, sid-owned business unit. One generated mutation
+// installs its unit, worldtbs charge, generation and bounded business receipt.
+// State uses the explicit v1 codec in game/modules/worldtbsstate; future schema
+// changes require a codec/DAO migration, not implicit reconstruction from zero.
+// The framework's real DAO tracker is the sole revision; combat Round is not it.
+// No Plan, pending cast, Campaign checkpoint or battle history is stored.
+//
+//roost:dao coll=world_tbs_owner db=main dbscope=sid schema=1
+type WorldTbsOwnerDao struct {
+	State string `dao:"nosync" store:"state_v1"`
+}

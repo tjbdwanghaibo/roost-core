@@ -69,12 +69,14 @@ func NewAgenda(capacity int) (*Agenda, error) {
 	return &Agenda{watermark: -1, capacity: capacity, slots: make(map[string]*agendaSlot)}, nil
 }
 func agendaEqual(a, b Plan) bool {
-	return a.RuleID == b.RuleID && a.ID == b.ID && a.Round == b.Round && slices.Equal(a.Members, b.Members) && slices.Equal(a.Orders, b.Orders)
+	// Admission retries and engine retries must use the same complete identity,
+	// including the combat profile and deterministic random seed.
+	return sameEnginePlan(a, b)
 }
 func agendaCopy(p Plan) Plan {
 	p.Members = slices.Clone(p.Members)
 	p.Orders = slices.Clone(p.Orders)
-	return p
+	return cloneEffectsPlan(p)
 }
 func (a *Agenda) fits(m, o int) bool { return a.members+m <= 4*MaxMembers && a.orders+o <= 4*MaxOrders }
 
@@ -98,12 +100,12 @@ func (a *Agenda) Schedule(due int64, p Plan) error {
 		}
 		return ErrRevision
 	}
-	if len(a.slots) >= a.capacity || !a.fits(len(p.Members), len(p.Orders)) {
+	if len(a.slots) >= a.capacity || !a.fits(len(p.Members), agendaEffectsCost(p)) {
 		return ErrAgendaFull
 	}
 	s := &agendaSlot{plan: p, due: due, revision: a.nextRevision()}
 	a.members += len(p.Members)
-	a.orders += len(p.Orders)
+	a.orders += agendaEffectsCost(p)
 	a.slots[p.ID] = s
 	heap.Push(&a.due, s)
 	return nil
@@ -143,7 +145,7 @@ func (a *Agenda) Replace(expected uint64, p Plan) (uint64, error) {
 	if expected != s.revision || expected == math.MaxUint64 || p.Round != s.plan.Round || p.RuleID != s.plan.RuleID {
 		return s.revision, ErrRevision
 	}
-	dm, do := len(p.Members)-len(s.plan.Members), len(p.Orders)-len(s.plan.Orders)
+	dm, do := len(p.Members)-len(s.plan.Members), agendaEffectsCost(p)-agendaEffectsCost(s.plan)
 	if !a.fits(dm, do) {
 		return s.revision, ErrAgendaFull
 	}
@@ -204,7 +206,7 @@ func (a *Agenda) Dispatch(ctx context.Context, e *Engine, now int64, limit int) 
 func (a *Agenda) remove(s *agendaSlot) {
 	delete(a.slots, s.plan.ID)
 	a.members -= len(s.plan.Members)
-	a.orders -= len(s.plan.Orders)
+	a.orders -= agendaEffectsCost(s.plan)
 	if s.index >= 0 {
 		heap.Remove(&a.due, s.index)
 	}

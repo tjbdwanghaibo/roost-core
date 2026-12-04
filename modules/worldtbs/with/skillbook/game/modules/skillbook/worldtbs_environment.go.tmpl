@@ -1,0 +1,9 @@
+package skillbook
+
+import "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillcast"
+
+// Keep this hook in skillbook: worldcampaign consumes skillbook, never the reverse.
+// Startup, catalog checks and restoration share the same resource authority.
+func init() {
+	OnCompileEnvironment("worldtbs", skillcast.ConfigureEnvironment)
+}

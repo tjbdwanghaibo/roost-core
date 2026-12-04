@@ -400,6 +400,13 @@ func RestoreRuntime(host Host, options RuntimeOptions, checkpoint RuntimeCheckpo
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return nil, ErrCheckpointCorrupt
 	}
+	return restoreRuntimePayloadBoundary(host, options, payload, resolver, runtimeSnapshotsEqual)
+}
+
+// restoreRuntimePayloadBoundary shares all typed reconstruction and validation.
+// Byte decoding/authentication remains in RestoreRuntime; trusted control-memory
+// candidates supply their own complete, restricted-domain equality check.
+func restoreRuntimePayloadBoundary(host Host, options RuntimeOptions, payload runtimeCheckpointPayload, resolver ProgramResolver, equal func(RuntimeStateSnapshot, RuntimeStateSnapshot) bool) (*Runtime, error) {
 	if host.CurrentRevision() != payload.WorldRevision || !authorityMatches(payload.Authority, host.AuthorityIdentity()) {
 		return nil, ErrCheckpointHostMismatch
 	}
@@ -432,7 +439,7 @@ func RestoreRuntime(host Host, options RuntimeOptions, checkpoint RuntimeCheckpo
 	// Runtime，不负责撤销更新世界的效果，也不要求已消费事件永远保留。
 	runtime := newRuntimeCore(host, options)
 	// 恢复出来的每个 Program 同样要在 Host 声明的能力表里。
-	if err := runtime.restoreCheckpointPayload(payload, resolver); err != nil {
+	if err := runtime.restoreCheckpointPayloadEqual(payload, resolver, equal); err != nil {
 		return nil, err
 	}
 	if host.CurrentRevision() != payload.WorldRevision || !authorityMatches(payload.Authority, host.AuthorityIdentity()) {
@@ -581,7 +588,11 @@ func restoreCheckpointRandom(values []checkpointRandomInvocation) (map[RandomSit
 }
 
 func (runtime *Runtime) checkpointPayloadLocked() (runtimeCheckpointPayload, error) {
-	if !runtime.stateMutationReady || !runtimeSnapshotsEqual(runtime.stateMutationBaseline, runtime.stateSnapshotLocked()) {
+	return runtime.checkpointPayloadLockedEqual(runtimeSnapshotsEqual)
+}
+
+func (runtime *Runtime) checkpointPayloadLockedEqual(equal func(RuntimeStateSnapshot, RuntimeStateSnapshot) bool) (runtimeCheckpointPayload, error) {
+	if !runtime.stateMutationReady || !equal(runtime.stateMutationBaseline, runtime.stateSnapshotLocked()) {
 		return runtimeCheckpointPayload{}, ErrCheckpointHostMismatch
 	}
 	p := runtimeCheckpointPayload{WorldRevision: runtime.host.CurrentRevision(), Authority: runtime.host.AuthorityIdentity(), MatchSeed: runtime.options.MatchSeed, SemanticsRevision: runtime.options.SupportedCompilerSemanticsRevision, MaxPassivePerTick: runtime.options.MaxPassiveActivationsPerTick, MaxOwned: runtime.options.MaxOwnedSpawns, MaxOwnedPerOwner: runtime.options.MaxOwnedSpawnsPerOwner, MaxOwnedPerProgram: runtime.options.MaxOwnedSpawnsPerProgram, MaxOwnedPerTemplate: runtime.options.MaxOwnedSpawnsPerTemplate, MaxActiveCasts: runtime.options.MaxActiveCasts, MaxAbilities: runtime.options.MaxAbilities, MaxAbilityOverlays: runtime.options.MaxAbilityOverlays, CompletedCastLimit: runtime.options.CompletedCastLimit, RootEventLimit: runtime.options.RootEventLimit, MaxProcLedgerEntries: runtime.options.MaxProcLedgerEntries, SpawnStopRetryBackoff: runtime.options.SpawnStopRetryBackoff, SpawnStopRetryLimit: runtime.options.SpawnStopRetryLimit, MaxStopPendingSpawns: runtime.options.MaxStopPendingSpawns, MaxAbandonedSpawns: runtime.options.MaxAbandonedSpawns, MaxQueuedTasks: runtime.options.MaxQueuedTasks, CurrentTick: runtime.currentTick, EventCursor: runtime.eventCursor, NextCastID: runtime.nextCastID, NextTaskSequence: runtime.nextTaskSequence, NextFrameID: runtime.nextFrameID, NextSpawnID: runtime.nextSpawnID, SpawnEventSequence: runtime.spawnEventSequence, NextPassiveActivation: runtime.nextPassiveActivationID, NextAbilityHandle: runtime.nextAbilityHandle, NextAbilityOverlay: runtime.nextAbilityOverlay, PassiveCountTick: runtime.passiveCountTick, PassiveCount: runtime.passiveCount, TraceSequence: runtime.traceSequence, PresentationSequence: runtime.presentationSequence, StateEventSequence: runtime.stateEventSequence, StateEventDropped: runtime.stateEventDropped, StateMutationSequence: runtime.stateMutationSequence, StateMutationDropped: runtime.stateMutationDropped, StateMutationBaseline: runtime.stateMutationBaseline, StateMutationReady: runtime.stateMutationReady}
@@ -842,6 +853,10 @@ func restoreCompletedCastOrder(recorded []CastID, completed map[CastID]bool, cas
 // restoreCheckpointPayload 把 payload 恢复进刚构造的 Runtime，按固定顺序逐步恢复、逐步核对；任何一步失败，
 // 整个 Runtime 由调用方丢弃。步骤顺序即依赖顺序：任务核对引用的施法与帧，技能表核对引用的施法。
 func (runtime *Runtime) restoreCheckpointPayload(p runtimeCheckpointPayload, resolver ProgramResolver) error {
+	return runtime.restoreCheckpointPayloadEqual(p, resolver, runtimeSnapshotsEqual)
+}
+
+func (runtime *Runtime) restoreCheckpointPayloadEqual(p runtimeCheckpointPayload, resolver ProgramResolver, equal func(RuntimeStateSnapshot, RuntimeStateSnapshot) bool) error {
 	runtime.restoreCheckpointCounters(p)
 	if err := runtime.restoreCheckpointCasts(p, resolver); err != nil {
 		return err
@@ -870,7 +885,7 @@ func (runtime *Runtime) restoreCheckpointPayload(p runtimeCheckpointPayload, res
 	if !p.StateMutationReady || p.StateMutationBaseline.LatestStateMutationSequence != p.StateMutationSequence || p.StateMutationBaseline.Tick > p.CurrentTick || p.StateMutationBaseline.WorldRevision > p.WorldRevision {
 		return ErrCheckpointCorrupt
 	}
-	if !runtimeSnapshotsEqual(p.StateMutationBaseline, runtime.stateSnapshotLocked()) {
+	if !equal(p.StateMutationBaseline, runtime.stateSnapshotLocked()) {
 		return ErrCheckpointHostMismatch
 	}
 	runtime.stateMutationBaseline = p.StateMutationBaseline

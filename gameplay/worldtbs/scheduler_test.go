@@ -2,73 +2,12 @@ package worldtbs
 
 import (
 	"context"
-	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // Failed validation must leave the missing half missing. A fully receipted
 // unrelated fight must not be computed again (even just for comparison).
-func TestEnginePartialRecoveryChecksExistingReceiptBeforePublishing(t *testing.T) {
-	us := []Unit{engineUnit(1, 1, 1), engineUnit(2, 2, 2), engineUnit(3, 3, 1), engineUnit(4, 4, 2)}
-	p := enginePlan("partial-check", us, engineLine(1, 1, 2), engineLine(2, 3, 4))
-	s := engineStore(t, us)
-	if _, err := s.Begin(p); err != nil {
-		t.Fatal(err)
-	}
-	// Mixed front (1->2): defender's receipt only. Finished front (3->4): both.
-	for _, id := range []UnitID{2, 3, 4} {
-		u := us[id-1]
-		u.Round = 1
-		var fs []Fact
-		if id%2 == 0 {
-			u.HP -= 4
-			fs = []Fact{{Round: 1, Unit: id, Phase: Clash, Kind: FactDamage, Source: id - 1, Line: uint64(id / 2), Amount: 4}}
-		}
-		if err := s.Commit(p.ID, Outcome{Unit: u, Facts: fs}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Prove that replay compares old receipts, not the defender's current state.
-	next := enginePlan("later", us[1:2])
-	next.Round = 2
-	next.Members[0].MoveTo = 9
-	ordinary := engineStart(t, engineConfig(nil), s)
-	if _, err := engineWait(t, engineSubmit(t, ordinary, next)); err != nil {
-		t.Fatal(err)
-	}
-	var calls atomic.Int32
-	var diverge atomic.Bool
-	diverge.Store(true)
-	wrapped := engineStart(t, engineConfig(func(ctx context.Context, q Task) (Hit, error) {
-		calls.Add(1)
-		if q.Key.Line == 2 {
-			return Hit{}, errors.New("recomputed settled independent front")
-		}
-		h, err := DefaultCompute(ctx, q)
-		if diverge.Load() {
-			h.Damage++
-		}
-		return h, err
-	}), s)
-	if _, err := engineWait(t, engineSubmit(t, wrapped, p)); err == nil {
-		t.Fatal("divergent receipt accepted")
-	}
-	if rows, all := s.Results(p.ID); all || len(rows) != 3 {
-		t.Fatal("missing source published before mismatch detected", rows, all)
-	}
-	diverge.Store(false)
-	if _, err := engineWait(t, engineSubmit(t, wrapped, p)); err != nil {
-		t.Fatal(err)
-	}
-	if calls.Load() != 2 {
-		t.Fatal("unnecessary replay calls", calls.Load())
-	}
-	if u, _ := s.Lookup(2); u.Round != 2 || u.Zone != 9 || u.Epoch != 2 || u.HP != 16 {
-		t.Fatal("replay rewound newer unit", u)
-	}
-}
 
 // Deliberately create a ready backlog, THEN admit a second run so a fast test
 // cannot pass just because the hot callbacks all finished during Submit.

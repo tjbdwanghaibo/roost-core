@@ -1,0 +1,79 @@
+package handler
+
+import (
+	state "{{MODULE}}/game/modules/worldtbsstate"
+	"{{MODULE}}/game/view"
+)
+
+func worldTbsOwnerState(owner view.WorldTbsOwnerEntity) (state.State, uint64, error) {
+	s, err := state.Decode(owner.Dao().GetState())
+	if err != nil {
+		return state.State{}, 0, err
+	}
+	if s.Initialized && int64(s.Unit.ID) != owner.ID() {
+		return state.State{}, 0, state.ErrCorrupt
+	}
+	return s, owner.Dao().DirtyTracker().Version(), nil
+}
+func worldTbsOwnerInstall(owner view.WorldTbsOwnerEntity, m state.Mutation, err error) (state.Snapshot, error) {
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	if m.Changed {
+		raw, e := state.Encode(m.Snapshot.State)
+		if e != nil {
+			return state.Snapshot{}, e
+		}
+		owner.Dao().SetState(raw)
+	}
+	// Revision is the expected next real DAO version. It is not authoritative
+	// until Nest accepts the mutation and the settled request actually succeeds.
+	return m.Snapshot, nil
+}
+
+// Initialization, claims and ordinary settlement preserve the project's async
+// policy: WAL append acknowledgement, not fsync or Mongo projection completion.
+// No handler uses async completion, calls Mongo directly or locks an entity.
+//
+//roost:nest rollback=undo durability=async
+func handlerWorldTbsOwnerBootstrap(owner view.WorldTbsOwnerEntity, req state.BootstrapRequest) (state.Snapshot, error) {
+	s, revision, err := worldTbsOwnerState(owner)
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	mutation, err := state.Bootstrap(s, revision, owner.ID(), req)
+	return worldTbsOwnerInstall(owner, mutation, err)
+}
+
+//roost:nest rollback=undo durability=async
+func handlerWorldTbsOwnerRead(owner view.WorldTbsOwnerEntity) (state.Snapshot, error) {
+	s, revision, err := worldTbsOwnerState(owner)
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	return state.Read(s, revision)
+}
+
+//roost:nest rollback=undo durability=async
+func handlerWorldTbsOwnerClaim(owner view.WorldTbsOwnerEntity, req state.ClaimRequest) (state.Snapshot, error) {
+	s, revision, err := worldTbsOwnerState(owner)
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	mutation, err := state.Claim(s, revision, req)
+	return worldTbsOwnerInstall(owner, mutation, err)
+}
+
+// The single DAO setter contains the complete outcome, charge and receipt, so
+// rollback and the WAL/Mongo CAS cannot publish a half-owner business result.
+// This trusted internal handler is not a client protocol or a damage authority.
+//
+//roost:nest rollback=undo durability=async
+func handlerWorldTbsOwnerCommit(owner view.WorldTbsOwnerEntity, req state.CommitRequest) (state.Snapshot, error) {
+	s, revision, err := worldTbsOwnerState(owner)
+	if err != nil {
+		return state.Snapshot{}, err
+	}
+	mutation, err := state.Apply(s, revision, req)
+	return worldTbsOwnerInstall(owner, mutation, err)
+}

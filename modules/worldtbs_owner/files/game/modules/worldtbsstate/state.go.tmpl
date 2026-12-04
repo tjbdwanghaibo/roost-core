@@ -1,0 +1,244 @@
+// Package worldtbsstate owns the bounded business projection, not a battle journal.
+// Its pure transitions are installed only by generated DAO setters in Nest handlers.
+package worldtbsstate
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+
+	w "github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillbattle"
+)
+
+var (
+	ErrInvalid         = errors.New("worldtbs owner: invalid request")
+	ErrUninitialized   = errors.New("worldtbs owner: not initialized")
+	ErrConflict        = errors.New("worldtbs owner: same identity with different content")
+	ErrRevision        = errors.New("worldtbs owner: stale DAO revision")
+	ErrGeneration      = errors.New("worldtbs owner: stale executor generation")
+	ErrStale           = errors.New("worldtbs owner: stale snapshot or commit")
+	ErrCorrupt         = errors.New("worldtbs owner: invalid persisted state")
+	ErrBusy            = errors.New("worldtbs owner: unit is already in a local encounter")
+	ErrClosed          = errors.New("worldtbs owner: encounter closed")
+	ErrCloseIncomplete = errors.New("worldtbs owner: controller close failed; ownership retained")
+)
+
+// Key is the v1 business identity. PlanID remains a caller label, not a key.
+type Key struct {
+	BattleID string   `json:"battle_id"`
+	Round    uint64   `json:"round"`
+	UnitID   w.UnitID `json:"unit_id"`
+}
+type Receipt struct {
+	Key              Key    `json:"key"`
+	Digest           string `json:"digest"`
+	ExpectedRevision uint64 `json:"expected_revision"`
+	Revision         uint64 `json:"revision"`
+}
+
+// State has no independent revision counter. Snapshot.Revision is read from the
+// real generated DAO tracker, and advances only when Nest accepts its mutation.
+type State struct {
+	Version         uint32  `json:"v"`
+	Initialized     bool    `json:"initialized"`
+	BootstrapKey    string  `json:"bootstrap_key"`
+	BootstrapDigest string  `json:"bootstrap_digest"`
+	Unit            w.Unit  `json:"-"`
+	Charge          int64   `json:"worldtbs_charge"`
+	Generation      uint64  `json:"generation"`
+	Executor        string  `json:"executor"`
+	Last            Receipt `json:"last_commit"`
+}
+type Snapshot struct {
+	State    State
+	Revision uint64
+}
+type Mutation struct {
+	Snapshot  Snapshot
+	Changed   bool
+	Duplicate bool
+}
+type BootstrapRequest struct {
+	Key    string
+	Unit   w.Unit
+	Charge int64
+}
+type ClaimRequest struct {
+	ExpectedRevision uint64
+	Executor         string
+}
+type CommitRequest struct {
+	ExpectedRevision uint64
+	Generation       uint64
+	Executor         string
+	Commit           skillbattle.OwnerCommit
+}
+
+func boundedID(s string) bool   { return len(s) > 0 && len(s) <= 128 }
+func validDigest(s string) bool { _, err := hex.DecodeString(s); return len(s) == 64 && err == nil }
+func digest(value any) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+func key(commit skillbattle.OwnerCommit) Key {
+	k := commit.Key()
+	return Key{BattleID: k.BattleID, Round: k.Round, UnitID: k.UnitID}
+}
+func (s State) Validate() error {
+	if s.Version != 1 {
+		return ErrCorrupt
+	}
+	if !s.Initialized {
+		if s != (State{Version: 1}) {
+			return ErrCorrupt
+		}
+		return nil
+	}
+	if !boundedID(s.BootstrapKey) || !validDigest(s.BootstrapDigest) || s.Charge < 0 || w.ValidateUnit(s.Unit) != nil {
+		return ErrCorrupt
+	}
+	if s.Generation == 0 {
+		if s.Executor != "" || s.Last != (Receipt{}) {
+			return ErrCorrupt
+		}
+	} else if !boundedID(s.Executor) {
+		return ErrCorrupt
+	}
+	if s.Last != (Receipt{}) {
+		if s.Generation == 0 || !boundedID(s.Last.Key.BattleID) || s.Last.Key.UnitID != s.Unit.ID || s.Last.Key.Round != s.Unit.Round || s.Last.Key.Round == 0 || !validDigest(s.Last.Digest) || s.Last.ExpectedRevision == math.MaxUint64 || s.Last.Revision != s.Last.ExpectedRevision+1 {
+			return ErrCorrupt
+		}
+	}
+	return nil
+}
+func ready(s State, revision uint64) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if !s.Initialized {
+		return ErrUninitialized
+	}
+	if s.Last.Revision > revision {
+		return ErrCorrupt
+	}
+	return nil
+}
+func change(s State, revision uint64) (Mutation, error) {
+	if revision == math.MaxUint64 {
+		return Mutation{}, ErrRevision
+	}
+	if err := s.Validate(); err != nil {
+		return Mutation{}, err
+	}
+	return Mutation{Snapshot: Snapshot{State: s, Revision: revision + 1}, Changed: true}, nil
+}
+func Bootstrap(s State, revision uint64, id int64, req BootstrapRequest) (Mutation, error) {
+	if err := s.Validate(); err != nil {
+		return Mutation{}, err
+	}
+	if !boundedID(req.Key) || req.Unit.ID != w.UnitID(id) || id <= 0 || req.Charge < 0 || w.ValidateUnit(req.Unit) != nil {
+		return Mutation{}, ErrInvalid
+	}
+	d, err := digest(req)
+	if err != nil {
+		return Mutation{}, err
+	}
+	if s.Initialized {
+		if s.BootstrapKey != req.Key || s.BootstrapDigest != d {
+			return Mutation{}, ErrConflict
+		}
+		if err := ready(s, revision); err != nil {
+			return Mutation{}, err
+		}
+		// An initialization retry returns current state, never resets spent resources.
+		return Mutation{Snapshot: Snapshot{State: s, Revision: revision}, Duplicate: true}, nil
+	}
+	return change(State{Version: 1, Initialized: true, BootstrapKey: req.Key, BootstrapDigest: d, Unit: req.Unit, Charge: req.Charge}, revision)
+}
+func Read(s State, revision uint64) (Snapshot, error) {
+	if err := ready(s, revision); err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{State: s, Revision: revision}, nil
+}
+func Claim(s State, revision uint64, req ClaimRequest) (Mutation, error) {
+	if err := ready(s, revision); err != nil {
+		return Mutation{}, err
+	}
+	if !boundedID(req.Executor) {
+		return Mutation{}, ErrInvalid
+	}
+	if s.Executor == req.Executor {
+		return Mutation{Snapshot: Snapshot{State: s, Revision: revision}, Duplicate: true}, nil
+	}
+	if revision != req.ExpectedRevision {
+		return Mutation{}, ErrRevision
+	}
+	if s.Generation == math.MaxUint64 {
+		return Mutation{}, ErrGeneration
+	}
+	s.Generation++
+	s.Executor = req.Executor
+	s.Last = Receipt{}
+	return change(s, revision)
+}
+func Apply(s State, revision uint64, req CommitRequest) (Mutation, error) {
+	if err := ready(s, revision); err != nil {
+		return Mutation{}, err
+	}
+	if req.Generation == 0 || req.Generation != s.Generation || req.Executor != s.Executor {
+		return Mutation{}, ErrGeneration
+	}
+	k := key(req.Commit)
+	if !boundedID(k.BattleID) || k.UnitID != s.Unit.ID || req.Commit.Before.ID != s.Unit.ID || k.Round == 0 || req.Commit.PlanID == "" {
+		return Mutation{}, ErrInvalid
+	}
+	// Include the real expected revision, executor generation and complete owner
+	// projection, including Before and facts. Replays must carry the same request.
+	d, err := digest(req)
+	if err != nil {
+		return Mutation{}, err
+	}
+	if s.Last.Key == k {
+		if s.Last.Digest != d {
+			return Mutation{}, ErrConflict
+		}
+		return Mutation{Snapshot: Snapshot{State: s, Revision: revision}, Duplicate: true}, nil
+	}
+	if revision != req.ExpectedRevision {
+		return Mutation{}, ErrRevision
+	}
+	// An owner may be absent for withdrawn rounds in legacy/v1 campaigns.
+	// Require strictly newer owner results, not a result in every campaign round.
+	if s.Last != (Receipt{}) && (s.Last.Key.BattleID != k.BattleID || k.Round <= s.Last.Key.Round) {
+		return Mutation{}, ErrStale
+	}
+	if req.Commit.Before != s.Unit || req.Commit.ChargeBefore != s.Charge {
+		return Mutation{}, ErrStale
+	}
+	if req.Commit.ChargeAfter < 0 || w.ValidateUnit(req.Commit.Outcome.Unit) != nil {
+		return Mutation{}, ErrInvalid
+	}
+	if revision == math.MaxUint64 {
+		return Mutation{}, ErrRevision
+	}
+	s.Unit = req.Commit.Outcome.Unit
+	s.Charge = req.Commit.ChargeAfter
+	s.Last = Receipt{Key: k, Digest: d, ExpectedRevision: revision, Revision: revision + 1}
+	return change(s, revision)
+}
+
+func RequireIdentity(snapshot Snapshot, id int64) error {
+	if snapshot.State.Unit.ID != w.UnitID(id) {
+		return fmt.Errorf("%w: entity/unit identity", ErrCorrupt)
+	}
+	return ready(snapshot.State, snapshot.Revision)
+}

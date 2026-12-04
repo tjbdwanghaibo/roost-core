@@ -40,6 +40,12 @@ func validatePlan(p Plan) error {
 	if p.RuleID != "" && !validPlanID(p.RuleID) {
 		return fmt.Errorf("worldtbs: invalid rule ID")
 	}
+	if err := ValidateCombatProfile(p.CombatProfile, p.CombatSeed); err != nil {
+		return err
+	}
+	if err := validateCombatRuleID(p.CombatProfile, p.RuleID); err != nil {
+		return err
+	}
 	members := make(map[UnitID]struct{}, len(p.Members))
 	for _, m := range p.Members {
 		if m.ID <= 0 || m.Zone <= 0 || m.Epoch == 0 || m.MoveTo < 0 {
@@ -76,7 +82,7 @@ func validatePlan(p Plan) error {
 		lines[o.Line] = struct{}{}
 		spent[key] = struct{}{}
 	}
-	return nil
+	return validateEffectsPlan(p)
 }
 
 // NormalizePlan 校验封口清单后返回独占切片；空订单统一为 nil，使重放身份与输入排列无关。
@@ -86,7 +92,7 @@ func NormalizePlan(p Plan) (Plan, error) {
 	}
 	// 空规则名与显式默认规则是同一份清单；自定义版本则是重放身份的一部分。
 	if p.RuleID == "" {
-		p.RuleID = DefaultRuleID
+		p.RuleID = defaultRuleForProfile(p.CombatProfile)
 	}
 	p.Members = append([]Member(nil), p.Members...)
 	p.Orders = append([]Order(nil), p.Orders...)
@@ -94,6 +100,7 @@ func NormalizePlan(p Plan) (Plan, error) {
 	slices.SortFunc(p.Orders, func(a, b Order) int {
 		return cmp.Or(cmp.Compare(a.Phase, b.Phase), cmp.Compare(a.Source, b.Source), cmp.Compare(a.Slot, b.Slot), cmp.Compare(a.Line, b.Line))
 	})
+	p = normalizeEffectsPlan(p)
 	return p, nil
 }
 
@@ -101,17 +108,36 @@ func inStatRange(v int64) bool { return v >= 0 && v <= MaxStat }
 
 // ValidateUnit 校验快照数值；HP=0、Actions=0 和初始 Round=0 均合法。
 func ValidateUnit(u Unit) error {
+	return validateUnitUsing(u, nil)
+}
+
+// validateUnitUsing always checks the CURRENT scalar snapshot. A decoder can
+// only reuse immutable parsed state; it never certifies an entire Unit.
+func validateUnitUsing(u Unit, decoder *effectsDecoder) error {
 	if u.ID <= 0 || u.Zone <= 0 || u.Epoch == 0 || u.Faction <= 0 {
 		return fmt.Errorf("worldtbs: invalid unit identity/route/faction for %d", u.ID)
 	}
 	if !inStatRange(u.HP) || !inStatRange(u.Shield) || !inStatRange(u.Power) || !inStatRange(u.Counter) {
 		return fmt.Errorf("worldtbs: invalid combat stat for %d", u.ID)
 	}
-	return nil
+	if err := validateCombatAttributes(u); err != nil {
+		return err
+	}
+	// Keep the old zero-extension path allocation-free. Any new seed attributes
+	// select v2 semantics for that unit and require a real health ceiling.
+	if !hasEffectsAttributes(u) {
+		return nil
+	}
+	if u.MaxHP < u.HP {
+		return fmt.Errorf("worldtbs: missing effects max health for %d", u.ID)
+	}
+	return validateEffectsUnitUsing(u, decoder)
 }
 
-// ValidateRoster 在受理时校验整组冻结快照，不消费名额、不改动输入。允许轮次跳跃，
-// 但拒绝过期路由、旧轮次和死人参战。实际跨区交接才递增 Epoch；原区目的地为空操作。
+// ValidateRoster 在受理时校验整组冻结快照，不消费名额、不改动输入。legacy/v1 允许轮次
+// 跳跃；v2 所有成员（含死者和 withdrawn）必须恰好前进一轮。根订单要求原始端点存活，
+// DOT 开轮杀死由结算记零提议；延迟状态和链额外端点可已死，保留抑制/中断证据。
+// 实际跨区交接才递增 Epoch；原区目的地为空操作。
 func ValidateRoster(p Plan, starts map[UnitID]Unit) error {
 	if len(p.Members) != len(starts) {
 		return fmt.Errorf("worldtbs: manifest/roster size mismatch")
@@ -125,6 +151,14 @@ func ValidateRoster(p Plan, starts map[UnitID]Unit) error {
 // validateRoster 只核对快照，供已经持有 NormalizePlan 结果的调用方使用：清单自身的
 // 校验（成员、线号、行动槽去重）已在归一化时做过，不必为同一份清单再建一遍去重表。
 func validateRoster(p Plan, starts map[UnitID]Unit) error {
+	var decoder *effectsDecoder
+	if p.CombatProfile == SkillCombatV2 {
+		decoder = &effectsDecoder{}
+	}
+	return validateRosterUsing(p, starts, decoder)
+}
+
+func validateRosterUsing(p Plan, starts map[UnitID]Unit, decoder *effectsDecoder) error {
 	if len(p.Members) != len(starts) {
 		return fmt.Errorf("worldtbs: manifest/roster size mismatch")
 	}
@@ -133,14 +167,28 @@ func validateRoster(p Plan, starts map[UnitID]Unit) error {
 		if !ok || u.ID != m.ID {
 			return fmt.Errorf("worldtbs: missing or mismatched snapshot for %d", m.ID)
 		}
-		if err := ValidateUnit(u); err != nil {
+		if err := validateUnitUsing(u, decoder); err != nil {
 			return err
+		}
+		if p.CombatProfile != SkillCombatV2 && hasEffectsAttributes(u) {
+			return fmt.Errorf("worldtbs: unit %d effects require v2", u.ID)
+		}
+		if p.CombatProfile == "" && hasCombatAttributes(u) {
+			return fmt.Errorf("worldtbs: unit %d combat attributes require an explicit profile", u.ID)
+		}
+		if u.CriticalChanceBP > 0 && p.CombatSeed == "" {
+			return fmt.Errorf("worldtbs: unit %d critical chance requires a sealed combat seed", u.ID)
 		}
 		if m.Zone != u.Zone || m.Epoch != u.Epoch || p.Round <= u.Round {
 			return fmt.Errorf("worldtbs: stale route or round for %d", u.ID)
 		}
 		if m.MoveTo != 0 && m.MoveTo != m.Zone && (u.City || u.Epoch == math.MaxUint64) {
 			return fmt.Errorf("worldtbs: cannot hand off city or exhausted epoch for %d", u.ID)
+		}
+	}
+	if p.CombatProfile == SkillCombatV2 {
+		if err := validateEffectsRosterUsing(p, starts, decoder); err != nil {
+			return err
 		}
 	}
 	for _, o := range p.Orders {

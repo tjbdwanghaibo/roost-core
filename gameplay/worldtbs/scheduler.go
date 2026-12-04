@@ -12,6 +12,7 @@ import (
 type dagNode struct {
 	zone, dispatchTo      ZoneID
 	task                  *Task // live compute goes to the shared CPU pool, never a zone lane
+	cpu                   bool  // explicit pure-front work, without a synthetic Task
 	fast, collect, needed bool
 	work                  func(context.Context) error
 	after, next           []*dagNode
@@ -65,15 +66,11 @@ func (n *dagNode) afterPrior(s *stageGraph) {
 
 // 只建封口清单上的依赖：前相端点 -> 源区派线 -> 纯计算 -> 目标区主击归并
 // -> 源区归并已选反击。没有入线/出线的相直接沿用上一快照；双向攻击不会成环。
-func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit, published map[UnitID]bool) []*dagNode {
+func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit) []*dagNode {
 	p := x.plan
-	groups := recoveryGroups(p, published)
 	owners := make(map[UnitID]*ownerGraph, len(p.Members))
 	factions := make(map[UnitID]int32, len(p.Members))
 	for _, m := range p.Members {
-		if g := groups[m.ID]; g != nil && g.complete {
-			continue // a fully receipted front needs no stage/line graph
-		}
 		u := starts[m.ID]
 		u.Round = p.Round
 		owners[m.ID] = &ownerGraph{member: m, start: phaseFrame{Unit: u}}
@@ -97,7 +94,7 @@ func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit, published map[
 					hits = append(hits, l.hit)
 				}
 				var err error
-				s.middle, s.primaryFacts, s.counter, err = foldPrimary(s.before(), phase, hits, factions)
+				s.middle, s.primaryFacts, s.counter, err = foldPrimaryCombat(s.before(), phase, hits, factions, x.combat)
 				return err
 			}
 			s.returns = dagNode{zone: o.member.Zone, fast: true, after: []*dagNode{&s.primary}}
@@ -109,7 +106,7 @@ func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit, published map[
 					}
 				}
 				var err error
-				s.end, s.returnFacts, err = foldReturns(s.middle, phase, hits)
+				s.end, s.returnFacts, err = foldReturnsCombat(s.middle, phase, hits, x.combat)
 				return err
 			}
 			return s
@@ -117,9 +114,6 @@ func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit, published map[
 		for pos < len(p.Orders) && p.Orders[pos].Phase == phase {
 			o := p.Orders[pos]
 			pos++
-			if g := groups[o.Source]; g != nil && g.complete {
-				continue
-			}
 			so, t := owners[o.Source], stageFor(o.Target)
 			// ValidateRoster：城市不出击，且只在 Siege 相被攻击。所以 Siege 的出击方
 			// 本相不会成为目标，也等不到反击；开关打开时不给它建本相 stage。
@@ -162,9 +156,7 @@ func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit, published map[
 			so.direct = append(so.direct, &t.primary)
 		}
 	}
-	// Completely published fronts need no worker. A partially published front
-	// reconstructs from its original starts; its old receipts must match before
-	// this front publishes missing ones. Other fronts have no such dependency.
+	// Each admitted execution computes once. There is no historical resume graph.
 	planID := p.ID
 	result := &dagNode{zone: p.Members[0].Zone, fast: true, collect: true}
 	result.work = func(context.Context) error {
@@ -179,24 +171,12 @@ func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit, published map[
 		return nil
 	}
 	for _, m := range p.Members {
-		g := groups[m.ID]
-		if g != nil && g.complete {
-			continue
-		}
 		o := owners[m.ID]
 		n := &dagNode{zone: m.Zone, fast: true, work: func(context.Context) error { return e.commitOwner(planID, o) }}
 		if len(o.direct) > 0 {
 			n.after = o.direct
 		} else if last := o.last(); last != nil {
 			n.after = []*dagNode{&last.returns}
-		}
-		if g != nil && g.verify != nil {
-			if published[m.ID] {
-				// The store checks equality, without reinstalling the old state.
-				g.verify.after = append(g.verify.after, n)
-				continue
-			}
-			n.after = append(n.after, g.verify)
 		}
 		result.after = append(result.after, n)
 	}
@@ -223,11 +203,29 @@ func (e *Engine) buildGraph(x *execution, starts map[UnitID]Unit, published map[
 
 func (e *Engine) commitOwner(plan string, o *ownerGraph) error {
 	u := o.start.Unit
-	var facts []Fact
+	var facts, single []Fact
+	total, parts := 0, 0
 	for _, s := range o.stages {
 		u = s.end.Unit
-		facts = append(facts, s.primaryFacts...)
-		facts = append(facts, s.returnFacts...)
+		for _, segment := range [][]Fact{s.primaryFacts, s.returnFacts} {
+			if len(segment) > 0 {
+				total += len(segment)
+				parts++
+				single = segment
+			}
+		}
+	}
+	if _, builtin := e.store.(*MemoryStore); builtin && parts == 1 {
+		// This finished stage is immutable. The built-in store copies Facts
+		// before installing them, so an extra join copy adds no isolation.
+		facts = single
+	} else if total > 0 {
+		// Wrappers/custom stores still receive their own constructed slice.
+		facts = make([]Fact, 0, total)
+		for _, s := range o.stages {
+			facts = append(facts, s.primaryFacts...)
+			facts = append(facts, s.returnFacts...)
+		}
 	}
 	// Handoff is a boundary operation, even if a troop died this round.
 	if m := o.member; m.MoveTo != 0 && m.MoveTo != m.Zone {

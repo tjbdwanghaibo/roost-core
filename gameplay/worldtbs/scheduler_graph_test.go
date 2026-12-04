@@ -9,7 +9,7 @@ import (
 // graphFingerprint 给冻结图一个规范摘要：从 roots 按 next 顺序广度遍历并编号，逐节点记录
 // 所在区、派线目标区、快慢队列、是否收口、是否纯计算、入度和后继编号。摘要相同，即节点、
 // 边、根顺序和后继顺序都相同，工作池看到的是同一张图。不启动任何 worker。
-func graphFingerprint(t *testing.T, direct bool, p Plan, starts map[UnitID]Unit, published map[UnitID]bool) (string, int, []*dagNode) {
+func graphFingerprint(t *testing.T, direct bool, p Plan, starts map[UnitID]Unit) (string, int, []*dagNode) {
 	t.Helper()
 	p, err := NormalizePlan(p)
 	if err != nil {
@@ -19,7 +19,7 @@ func graphFingerprint(t *testing.T, direct bool, p Plan, starts map[UnitID]Unit,
 		t.Fatal(err)
 	}
 	e := &Engine{cfg: Config{DirectSiegeCommit: direct}}
-	roots := e.buildGraph(&execution{plan: p}, starts, published)
+	roots := e.buildGraph(&execution{plan: p}, starts)
 	ids := make(map[*dagNode]int)
 	var order []*dagNode
 	see := func(n *dagNode) int {
@@ -54,7 +54,6 @@ func TestFrozenGraphFingerprints(t *testing.T) {
 		name           string
 		plan           Plan
 		starts         map[UnitID]Unit
-		published      map[UnitID]bool
 		nodes, direct  int
 		sum, directSum string
 	}
@@ -95,15 +94,11 @@ func TestFrozenGraphFingerprints(t *testing.T) {
 	all = append(all, fixture{name: "prior-two-cities-handoff", plan: p, starts: starts, nodes: 34, direct: 30,
 		sum:       "508afda6307a0cf9e4e11f6be2d91c97db7525cd95c3d9fb2e845874b7b67850",
 		directSum: "bb5a67e10213ff20a9c7ff636cda6bc43b6150520881904beeef941adcbfe200"})
-	// 同一清单的部分回执重放：已发布席位只校验，缺失席位等校验后再发布。
-	all = append(all, fixture{name: "partial-replay", plan: p, starts: starts, published: map[UnitID]bool{2: true, 4: true}, nodes: 35, direct: 31,
-		sum:       "b60f049a7df3cd462b038220e997b3c1899728961d9623040489505e495ef4a7",
-		directSum: "ee67e53caeac28073315675a35a9d0de6eedfffab0d7ca44ea5f6ffbd1668c0d"})
 	for _, f := range all {
-		if sum, n, _ := graphFingerprint(t, false, f.plan, f.starts, f.published); sum != f.sum || n != f.nodes {
+		if sum, n, _ := graphFingerprint(t, false, f.plan, f.starts); sum != f.sum || n != f.nodes {
 			t.Errorf("%s: default graph changed: %d nodes, %s", f.name, n, sum)
 		}
-		if sum, n, _ := graphFingerprint(t, true, f.plan, f.starts, f.published); sum != f.directSum || n != f.direct {
+		if sum, n, _ := graphFingerprint(t, true, f.plan, f.starts); sum != f.directSum || n != f.direct {
 			t.Errorf("%s: direct siege graph changed: %d nodes, %s", f.name, n, sum)
 		}
 	}
@@ -124,7 +119,7 @@ func TestDirectSiegeCommitWaitsForEveryCity(t *testing.T) {
 			p.Members = append(p.Members, Member{ID: u.ID, Zone: u.Zone, Epoch: 1})
 		}
 		p.Orders = []Order{{Phase: Siege, Line: 1, Slot: 1, Source: 1, Target: 2}, {Phase: Siege, Line: 2, Slot: 2, Source: 1, Target: 3}}
-		_, _, nodes := graphFingerprint(t, direct, p, starts, nil)
+		_, _, nodes := graphFingerprint(t, direct, p, starts)
 		reach := func(from *dagNode) map[*dagNode]bool {
 			seen := make(map[*dagNode]bool)
 			q := []*dagNode{from}

@@ -12,10 +12,9 @@ import (
 )
 
 // Session is a single-owner, in-process encounter. Step seals one proposal and
-// publishes host state ONLY after all its engine receipts. On admission, wait
-// or partial commit failure call Step again with a live context: the original
-// plan, its candidate decisions and paid pending casts are retained. Close
-// after the last Step. Not a persistent command journal/host transaction.
+// publishes host state ONLY after all its engine receipts. Execution failures
+// end this encounter after workers drain; Step never resumes an old proposal.
+// Replay below is an offline deterministic calculation, not restart recovery.
 type Session struct {
 	in      Input
 	cat     catalog
@@ -23,7 +22,8 @@ type Session struct {
 	charges map[w.UnitID]uint16
 	pending []Cast
 	index   int
-	staged  *proposal
+	failed  error
+	store   w.SnapshotStore
 	engine  *w.Engine
 	obs     *observations
 	closed  bool
@@ -73,6 +73,7 @@ func newSession(in Input, workers int, open func([]w.Unit) (w.SnapshotStore, err
 	if err != nil {
 		return nil, err
 	}
+	s.store = store
 	s.engine, err = w.NewEngine(w.Config{RuleID: RuleID, Compute: s.obs.compute, ZoneWorkers: workers, ComputeWorkers: workers, MaxActive: 1, MaxAttempts: 2}, store)
 	if err != nil {
 		return nil, err
@@ -83,6 +84,14 @@ func (s *Session) Close() {
 	if !s.closed {
 		s.closed = true
 		s.engine.Close()
+		if closer, ok := s.store.(interface{ Close() error }); ok {
+			_ = closer.Close()
+		}
+		s.store = nil
+		s.units, s.charges, s.pending = nil, nil, nil
+		s.obs.mu.Lock()
+		s.obs.byKey = nil
+		s.obs.mu.Unlock()
 	}
 }
 
@@ -191,6 +200,9 @@ func (s *Session) prepare() (*proposal, error) {
 // an error, not a silent discard of the last paid cast. If nobody is eligible,
 // the round is a host-only cutoff (zero Plan), with no invented hit or receipt.
 func (s *Session) Step(ctx context.Context) (RoundTrace, error) {
+	if s.failed != nil {
+		return RoundTrace{}, s.failed
+	}
 	if s.closed || ctx == nil {
 		return RoundTrace{}, fmt.Errorf("fieldbattle: closed session or nil context")
 	}
@@ -203,28 +215,24 @@ func (s *Session) Step(ctx context.Context) (RoundTrace, error) {
 		}
 		return RoundTrace{}, io.EOF
 	}
-	if s.staged == nil {
-		d, err := s.prepare()
-		if err != nil {
-			return RoundTrace{}, err
-		}
-		s.staged = d
+	d, err := s.prepare()
+	if err != nil {
+		return RoundTrace{}, err
 	}
-	d := s.staged
 	var rows []w.Outcome
 	if len(d.trace.Plan.Members) > 0 {
 		run, err := s.engine.Submit(ctx, d.trace.Plan)
-		if err != nil {
-			return RoundTrace{}, err
+		if err == nil {
+			rows, err = run.Wait(ctx)
 		}
-		rows, err = run.Wait(ctx)
 		if err != nil {
-			return RoundTrace{}, err
+			s.failed = fmt.Errorf("%w: %w", w.ErrBattleEnded, err)
+			s.Close()
+			return RoundTrace{}, s.failed
 		}
 	}
 	tr := s.confirm(d, rows)
 	s.index++
-	s.staged = nil
 	return tr, nil
 }
 

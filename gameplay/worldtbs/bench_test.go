@@ -109,9 +109,11 @@ type benchReceipt struct {
 func benchVerify(t testing.TB, s *MemoryStore, receipts []benchReceipt) {
 	t.Helper()
 	for _, q := range receipts {
-		stored, complete := s.Results(q.plan.ID)
-		if !complete || len(stored) != len(q.plan.Members) || !reflect.DeepEqual(stored, q.out) {
-			t.Fatalf("%s: Wait did not return the complete committed receipt", q.plan.ID)
+		if len(q.out) != len(q.plan.Members) {
+			t.Fatalf("%s: Wait omitted owners", q.plan.ID)
+		}
+		if stored, complete := s.Results(q.plan.ID); complete || len(stored) != 0 {
+			t.Fatal("finished plan retained", q.plan.ID)
 		}
 		// The fixed rule deals 3 on each admitted line, split between shield
 		// and HP when necessary. Validate the numerator against actual facts,
@@ -209,8 +211,8 @@ func BenchmarkWorldRound(b *testing.B) {
 }
 
 // Same sealed inputs in independently seeded real ledgers; compare complete
-// state, ordered facts and ownership. Retransmit the oldest plan after newer
-// rounds too: a cached or rebuilt receipt must agree, without reverting state.
+// state, ordered facts and ownership. Read the caller-owned oldest Run after
+// newer rounds too; it must agree without retained history or reverting state.
 func TestWorldRoundWorkerReplay(t *testing.T) {
 	for _, scene := range []string{"wide", "mixed"} {
 		seeds, inputs := benchInputs(scene, 3)
@@ -218,16 +220,21 @@ func TestWorldRoundWorkerReplay(t *testing.T) {
 			e, s := benchWorld(t, seeds, 2, workers, DefaultCompute)
 			defer e.Close()
 			var receipts []benchReceipt
+			var firstRun *Run
 			for _, pair := range inputs {
 				for _, p := range []Plan{pair.main, pair.far} {
 					if p.ID != "" {
-						receipts = append(receipts, benchReceipt{p, benchWait(t, benchSubmit(t, e, p))})
+						run := benchSubmit(t, e, p)
+						if firstRun == nil {
+							firstRun = run
+						}
+						receipts = append(receipts, benchReceipt{p, benchWait(t, run)})
 					}
 				}
 			}
 			benchVerify(t, s, receipts)
 			p := inputs[0].main
-			if got := benchWait(t, benchSubmit(t, e, p)); !reflect.DeepEqual(got, receipts[0].out) {
+			if got := benchWait(t, firstRun); !reflect.DeepEqual(got, receipts[0].out) {
 				t.Fatalf("%s: replay diverged", p.ID)
 			}
 			for _, u := range seeds {

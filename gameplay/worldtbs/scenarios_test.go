@@ -124,7 +124,8 @@ func TestThreeZonesShareShieldAndReturnOnlyOnce(t *testing.T) {
 	var reference []tb.Outcome
 	for _, n := range []int{1, 2, 4} {
 		e, s := start(t, us, n, nil)
-		got := wait(t, submit(t, e, p))
+		run := submit(t, e, p)
+		got := wait(t, run)
 		if n == 1 {
 			reference = got
 		} else if !reflect.DeepEqual(reference, got) {
@@ -139,7 +140,7 @@ func TestThreeZonesShareShieldAndReturnOnlyOnce(t *testing.T) {
 		if len(facts(got, "counter_damage")) != 1 || len(facts(got, "shield")) != 1 {
 			t.Fatal(got)
 		}
-		if again := wait(t, submit(t, e, p)); !reflect.DeepEqual(again, got) {
+		if again := wait(t, run); !reflect.DeepEqual(again, got) {
 			t.Fatal("replay changed facts")
 		}
 	}
@@ -195,7 +196,9 @@ func TestRemoteFrontAdvancesPastAStalledCity(t *testing.T) {
 		}
 		return tb.DefaultCompute(ctx, k)
 	})
-	defer close(release)
+	var finish sync.Once
+	unblock := func() { finish.Do(func() { close(release) }) }
+	defer unblock()
 	p := tb.Plan{ID: "busy-map", Round: 1, Members: members(us), Orders: []tb.Order{order(20, tb.Siege, 1, 2), order(30, tb.Clash, 3, 4)}}
 	p.Members[3].MoveTo = 5
 	r := submit(t, e, p)
@@ -220,14 +223,19 @@ func TestRemoteFrontAdvancesPastAStalledCity(t *testing.T) {
 		t.Fatal("old zone was able to spend")
 	}
 	stale.Members[1] = tb.Member{ID: 4, Zone: 5, Epoch: 2}
-	wait(t, submit(t, e, stale))
-	if state(t, s, 4).HP != 12 {
-		t.Fatal("second round lost/duplicated")
+	if _, err := e.Submit(t.Context(), stale); err == nil {
+		t.Fatal("overlapping round escaped unfinished plan")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	if _, err := r.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("city unexpectedly settled, or wait cancelled the round:", err)
+	}
+	unblock()
+	wait(t, r)
+	wait(t, submit(t, e, stale))
+	if state(t, s, 4).HP != 12 {
+		t.Fatal("next round lost/duplicated")
 	}
 }
 

@@ -43,8 +43,11 @@ type execution struct {
 	admitted  chan struct{}
 	admitErr  error
 	preparing bool
+	begun     bool
+	finishing bool
 	running   int
 	failed    error
+	combat    *combatRules // immutable sealed attributes and random domain for owner folds
 }
 
 // NewEngine requires explicit positive limits; the caps also reject accidental
@@ -63,11 +66,26 @@ func NewEngine(cfg Config, store SnapshotStore) (*Engine, error) {
 	if cfg.ZoneWorkers < 1 || cfg.ZoneWorkers > 1024 || cfg.ComputeWorkers < 1 || cfg.ComputeWorkers > 1024 || cfg.MaxActive < 1 || cfg.MaxActive > MaxMembers || cfg.MaxAttempts < 1 || cfg.MaxAttempts > 1024 {
 		return nil, errors.New("worldtbs: need 1..1024 workers per pool, 1..8192 active plans, 1..1024 attempts")
 	}
+	if err := ValidateCombatProfile(cfg.CombatProfile, ""); err != nil {
+		return nil, err
+	}
+	if err := validateCombatRuleID(cfg.CombatProfile, cfg.RuleID); err != nil {
+		return nil, err
+	}
+	if cfg.CombatProfile == SkillCombatV2 {
+		if cfg.DirectSiegeCommit {
+			return nil, errors.New("worldtbs: direct siege commit is unavailable for v2")
+		}
+		if _, ok := store.(EffectsStore); !ok {
+			return nil, errors.New("worldtbs: v2 requires EffectsStore")
+		}
+	}
 	if cfg.Compute == nil {
-		if cfg.RuleID != "" && cfg.RuleID != DefaultRuleID {
+		defaultRule := defaultRuleForProfile(cfg.CombatProfile)
+		if cfg.RuleID != "" && cfg.RuleID != defaultRule {
 			return nil, errors.New("worldtbs: built-in compute requires default rule ID")
 		}
-		cfg.RuleID = DefaultRuleID
+		cfg.RuleID = defaultRule
 		cfg.Compute = DefaultCompute
 	} else if !validPlanID(cfg.RuleID) {
 		return nil, errors.New("worldtbs: custom compute requires an explicit valid rule ID")
@@ -88,7 +106,7 @@ func NewEngine(cfg Config, store SnapshotStore) (*Engine, error) {
 }
 
 func sameEnginePlan(a, b Plan) bool {
-	return a.ID == b.ID && a.RuleID == b.RuleID && a.Round == b.Round && slices.Equal(a.Members, b.Members) && slices.Equal(a.Orders, b.Orders)
+	return a.ID == b.ID && a.RuleID == b.RuleID && a.Round == b.Round && a.CombatProfile == b.CombatProfile && a.CombatSeed == b.CombatSeed && slices.Equal(a.Members, b.Members) && slices.Equal(a.Orders, b.Orders) && sameEffectsPlan(a, b)
 }
 
 // Submit's context covers admission only. Once Begin has claimed a manifest,
@@ -109,6 +127,9 @@ func (e *Engine) Submit(ctx context.Context, p Plan) (*Run, error) {
 	}
 	if p.RuleID != e.cfg.RuleID {
 		return nil, fmt.Errorf("worldtbs: plan rule %q does not match engine rule %q", p.RuleID, e.cfg.RuleID)
+	}
+	if p.CombatProfile != e.cfg.CombatProfile {
+		return nil, fmt.Errorf("worldtbs: plan combat profile %q does not match engine %q", p.CombatProfile, e.cfg.CombatProfile)
 	}
 	e.mu.Lock()
 	if e.closed {
@@ -182,25 +203,46 @@ func (e *Engine) prepare(x *execution) (roots []*dagNode, out []Outcome, err err
 	if err = x.ctx.Err(); err != nil {
 		return
 	}
-	starts, err := e.store.Begin(p)
+	if p.CombatProfile == SkillCombatV2 {
+		if e.cfg.DirectSiegeCommit {
+			return nil, nil, errors.New("worldtbs: direct siege commit is unavailable for v2")
+		}
+		if _, ok := e.store.(EffectsStore); !ok {
+			return nil, nil, errors.New("worldtbs: v2 requires EffectsStore")
+		}
+	}
+	var starts map[UnitID]Unit
+	if memory, ok := e.store.(*MemoryStore); ok {
+		starts, err = memory.begin(p, false)
+	} else {
+		// Never use an embedded/promoted marker interface: wrappers may add
+		// admission policy and their Begin must remain observable.
+		starts, err = e.store.Begin(p)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
+	x.begun = true
 	if err = validateRoster(p, starts); err != nil { // Submit 已归一化 p
 		return nil, nil, err
 	}
 	rows, complete := e.store.Results(p.ID)
-	published, err := checkPublished(p, rows, complete)
-	if err != nil {
-		return nil, nil, err
-	}
-	if complete {
-		return nil, sortedEngineResults(rows), nil
+	if complete || len(rows) != 0 {
+		return nil, nil, errors.New("worldtbs: cannot resume an already published execution")
 	}
 	if err = x.ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	return e.buildGraph(x, starts, published), nil, nil
+	if p.CombatProfile == SkillCombatV2 {
+		return e.buildEffectsGraph(x, starts), nil, nil
+	}
+	if p.CombatProfile != "" {
+		x.combat, err = newCombatRules(p, starts)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return e.buildGraph(x, starts), nil, nil
 }
 
 func checkPublished(p Plan, rows []Outcome, complete bool) (map[UnitID]bool, error) {
@@ -286,7 +328,26 @@ func (e *Engine) Close() {
 }
 
 func (e *Engine) finishLocked(x *execution, out []Outcome) {
+	if x.finishing {
+		return
+	}
+	x.finishing = true
 	x.cancel()
+	// No store call runs under Engine.mu. Keep the active handle installed
+	// until cleanup is complete so duplicates cannot start another execution.
+	if x.begun {
+		cause := x.failed
+		e.mu.Unlock()
+		err := finishStore(e.store, x.plan, cause)
+		e.mu.Lock()
+		if err != nil {
+			x.failed = errors.Join(x.failed, err)
+			out = nil
+		}
+	}
+	if x.failed != nil {
+		out = nil
+	}
 	delete(e.active, x.plan.ID)
 	x.run.err = x.failed
 	x.run.out = out
@@ -294,7 +355,21 @@ func (e *Engine) finishLocked(x *execution, out []Outcome) {
 	e.live.Done()
 }
 
+func finishStore(store SnapshotStore, p Plan, cause error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("worldtbs: finishing %q: %v", p.ID, v)
+		}
+	}()
+	return store.Finish(p, cause)
+}
+
 func (e *Engine) failLocked(x *execution, err error) {
+	// Selecting the terminal outcome precedes unlocking for Finish. Close
+	// joins that cleanup; it cannot retroactively turn a success into failure.
+	if x.finishing {
+		return
+	}
 	if x.failed == nil {
 		x.failed = err
 		x.cancel()
@@ -303,7 +378,7 @@ func (e *Engine) failLocked(x *execution, err error) {
 		}
 		e.compute.remove(x)
 	}
-	// A failure is not replayable until the old callbacks/commits have drained.
+	// Abandonment cannot release claims until all old callbacks have drained.
 	if !x.preparing && x.running == 0 {
 		e.finishLocked(x, nil)
 	}

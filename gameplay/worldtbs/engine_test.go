@@ -122,7 +122,7 @@ func TestEngineAdmissionAndNilBounds(t *testing.T) {
 	if _, err := e.Submit(context.Background(), p); err == nil {
 		t.Fatal("mismatch claimed")
 	}
-	if probe.count.Load() != 0 || len(s.PendingPlans()) != 0 {
+	if probe.count.Load() != 0 || len(s.PendingPlansForTest()) != 0 {
 		t.Fatal("rejected input reached ledger")
 	}
 	if len(e.active) != 0 {
@@ -250,10 +250,12 @@ func TestEngineRetryImmutableTaskAndReplayDetached(t *testing.T) {
 	if rows, ok := s.Results(p.ID); ok || len(rows) != 0 {
 		t.Fatal("failed compute became a hit", rows)
 	}
-	r2 := engineSubmit(t, e, p)
-	if r == r2 {
-		t.Fatal("failure memoized")
+	if _, err := e.Submit(t.Context(), p); !errors.Is(err, ErrBattleEnded) {
+		t.Fatal("failed execution resumed", err)
 	}
+	e.Close()
+	freshEngine := engineStart(t, c, engineStore(t, us))
+	r2 := engineSubmit(t, freshEngine, p)
 	out, err := engineWait(t, r2)
 	if err != nil || calls.Load() != 5 {
 		t.Fatal(err, calls.Load())
@@ -264,7 +266,7 @@ func TestEngineRetryImmutableTaskAndReplayDetached(t *testing.T) {
 	out[1].Facts[0].Amount = 999
 	out[0].Unit.ID = 123
 	fresh, err := engineWait(t, r2)
-	again, err2 := engineWait(t, engineSubmit(t, e, p))
+	again, err2 := engineWait(t, r2)
 	if err != nil || err2 != nil || fresh[0].Unit.ID != 1 || fresh[1].Facts[0].Amount != 4 || !reflect.DeepEqual(fresh, again) || calls.Load() != 5 {
 		t.Fatal(fresh, again, err, err2, calls.Load())
 	}

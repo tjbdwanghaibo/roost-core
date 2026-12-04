@@ -34,7 +34,7 @@ func (e *Engine) enqueueLocked(x *execution, n *dagNode) {
 	if n.dispatchTo != 0 {
 		group = n.dispatchTo
 	}
-	if n.task != nil && n.task.Source.HP > 0 && n.task.Target.HP > 0 {
+	if n.cpu || n.task != nil && n.task.Source.HP > 0 && n.task.Target.HP > 0 {
 		p = e.compute
 	}
 	re := p.index[x]

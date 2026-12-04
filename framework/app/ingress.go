@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// ErrDrainIncomplete 表示入口已关闭准入，但不能确认已接受的处理完成排空。
+// App 必须保留 Service、Mod 和单实例锁。它仅用于入口关闭，不改变其他
+// Stop/Shutdown 的错误分类；调用方可用 errors.Join 保留具体失败原因。
+var ErrDrainIncomplete = errors.New("app: input drain incomplete")
+
 // IngressCloser 由拥有外部输入的 Mod / Service 实现，或经 AddIngress 登记（运行中才建立的输入，例如 Service.Init 里
 // 订阅的 JetStream 消费者）。外部输入是别的进程 / 客户端能主动送进来、会触发本进程业务处理的东西：总线 RPC 与模块消息、
 // 消费者投递、运维命令。
@@ -19,7 +24,8 @@ import (
 //   - 关准入，幂等：之后到达的输入不进处理，答复确定的“没执行、可重试”（总线 RPC 答 errcode.CodeRetryable 或 no
 //     responders；消费者的消息留在流里交给别的实例或下次启动）；
 //   - 在 ctx 内等已经接受的处理完；ctx 先结束返回 ctx 错误，用新 ctx 再调用继续等同一次排空。App 把 ctx 错误当作
-//     停机不完整：不调 Service.Shutdown、不停 Mod、不释放单实例锁；
+//     停机不完整：不调 Service.Shutdown、不停 Mod、不释放单实例锁。不能确认排空完成的其他失败返回
+//     包含 ErrDrainIncomplete 的错误，不要伪造 ctx 超时或依赖主动 panic 传达；
 //   - 只停“接收”：出向能力（发消息、调别的服务）与对象本身的资源留到它自己的 Stop。
 //
 // 依赖序已经保证的输入（玩家 TCP、网关、实体定时器：它们的 Mod 依赖自己用到的 Mod，先停）不必实现。
@@ -70,8 +76,8 @@ func (r *Registry) closingIngress() []namedIngress {
 // closeIngress 是停机第一步：并发调用已 Start 的 Mod、Init 已返回的 Service（svc 非 nil 时）与 Registry 登记的全部
 // IngressCloser，在 ctx 内等它们都返回。并发是为了让各入口几乎同时关准入，排空时间取最长的一个而不是相加。
 //
-// complete 为 false 表示有输入没在 ctx 内排空（返回了 ctx 错误、或到期还没返回）：在途处理仍可能用着依赖，调用方
-// 不能接着停业务与 Mod。其他错误并入 err，不影响 complete。
+// complete 为 false 表示返回 ErrDrainIncomplete、ctx 错误、发生 panic 或到期仍未返回。
+// 在途处理可能仍使用依赖，调用方不能接着停业务与 Mod。普通错误并入 err，不影响 complete。
 func (run *appRun) closeIngress(ctx context.Context, registry *Registry, svc Service) (complete bool, err error) {
 	var closers []namedIngress
 	for _, mod := range append(append([]Mod(nil), run.startedSharedMods...), run.startedServiceMods...) {
@@ -88,7 +94,7 @@ func (run *appRun) closeIngress(ctx context.Context, registry *Registry, svc Ser
 
 // CloseRegisteredIngress 关闭经 AddIngress 登记的全部输入（并发，在 ctx 内等它们排空），之后 AddIngress 拒绝。App 停机
 // 第一步连同 Mod 与 Service 的输入一起关，不用调它；没有 App 而直接驱动 Mod / Service 的工具与测试用它得到同样的收尾。
-// 有输入没在 ctx 内排空时返回的错误 errors.Is ctx 的错误。
+// 未完成排空时返回的错误可由 errors.Is(err, ErrDrainIncomplete) 识别；ctx 错误和具体原因仍保留。
 func CloseRegisteredIngress(ctx context.Context, r *Registry) error {
 	_, err := closeInputs(ctx, r.closingIngress())
 	return err
@@ -126,14 +132,17 @@ func closeInputs(ctx context.Context, closers []namedIngress) (complete bool, er
 				continue
 			}
 			err = errors.Join(err, fmt.Errorf("app: close input %s: %w", result.name, result.err))
-			if result.panicked || stopIncomplete(result.err) {
-				// panic 时不知道排空到了哪里，与没排空同样处理。
+			if result.panicked || stopIncomplete(result.err) || errors.Is(result.err, ErrDrainIncomplete) {
+				// Panic and explicit failures both leave drain completion unknown.
 				complete = false
 			}
 		case <-ctx.Done():
 			// 还没返回的输入可能不配合 ctx：App 杀不掉它，按停机不完整返回，它留在自己的 goroutine 里继续。
-			return false, errors.Join(err, fmt.Errorf("app: %d input(s) did not drain within the shutdown budget: %w", pending, ctx.Err()))
+			return false, errors.Join(ErrDrainIncomplete, err, fmt.Errorf("app: %d input(s) did not drain within the shutdown budget: %w", pending, ctx.Err()))
 		}
+	}
+	if !complete && !errors.Is(err, ErrDrainIncomplete) {
+		err = errors.Join(ErrDrainIncomplete, err)
 	}
 	if err != nil {
 		slog.Error("closing inputs failed", "duration", time.Since(started), "complete", complete, "err", err)
