@@ -1,4 +1,5 @@
 #include "../src/stream_transport.hpp"
+#include "../src/dual_compact.hpp"
 #include "../include/roost/transport.h"
 #include "../third_party/kcp/ikcp.h"
 #include "../third_party/monocypher/monocypher.h"
@@ -49,6 +50,99 @@ using clock_type = std::chrono::steady_clock;
 void require(bool condition, const char *reason) {
   if (!condition)
     throw std::runtime_error(reason);
+}
+void test_delivery_ack() {
+  using namespace std::chrono_literals;
+  roost::detail::dual_wire::delivery_ack ack;
+  const auto start = clock_type::now();
+  require(!ack.ready(1, start, 750, true), "sparse KCP ACK must wait for DATA");
+  ack.on_queued_data = true;
+  require(!ack.piggyback_transmitted(1) && !ack.piggyback_transmitted(0),
+          "a congested KCP send queue cannot suppress a Session ACK");
+  require(!ack.ready(1, start+19ms, 750, true) && ack.ready(1, start+20ms, 750, true),
+          "congested DATA delayed Session ACK past its deadline");
+  ack.on_queued_data = true;
+  require(ack.piggyback_transmitted(0), "flushed DATA didn't carry its lane ACK");
+  ack.sent(1);
+  require(!ack.ready(4, start, 750, true) && ack.ready(5, start, 750, true),
+          "four newly received chunks must acknowledge immediately");
+  require(ack.ready(2, start, 750, false), "legacy and primary TCP ACKs must be immediate");
+  roost::detail::dual_wire::delivery_ack bulk;
+  require(!bulk.ready(1, start, 100, true) && !bulk.ready(1, start+11ms, 100, true) &&
+          bulk.ready(1, start+12ms, 100, true), "a lane's fixed delay is capped by failover/8");
+  require(!ack.ready(2, start+12ms, 750, true), "lanes shared their deadlines");
+}
+void test_compact_wire() {
+  namespace codec = roost::detail::dual_wire;
+  // 固定字节与 Go 的 RD05 测试共享；每个黄金值独立于本端编码器。
+  const bytes id{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+  const bytes body{0x39, 0x80, 0x01, 0x80, 0x80, 0x01, 0x03, 0xab};
+  auto msg = codec::decode_message(body);
+  require(msg.kind == 1 && msg.lane == 1 && msg.epoch == 2 && msg.more &&
+              msg.seq == 128 && msg.ack == 16384 && msg.held == 3 &&
+              msg.data == bytes{0xab} && codec::encode_message(msg) == body,
+          "compact DATA golden");
+  require(codec::encode_message(codec::message{2, 1, 0, 0, {}}) ==
+              bytes{2, 0, 0},
+          "compact ACK golden");
+  for (const auto &bad :
+       std::vector<bytes>{{0x41, 1, 0, 0, 1},
+                          {0x07, 0, 0},
+                          {0x22, 0, 0},
+                          {2, 0, 0, 1},
+                          {1, 0, 0, 0, 1},
+                          {1, 1, 0, 0},
+                          {2, 0, 1},
+                          {2, 0x80, 0, 0},
+                          {1, 0x80, 0, 0, 0, 1},
+                          {2, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                           0xff, 0x02, 0}}) {
+    bool refused = false;
+    try {
+      codec::decode_message(bad);
+    } catch (const std::runtime_error &) {
+      refused = true;
+    }
+    require(refused, "invalid compact body accepted");
+  }
+  for (unsigned link : {1u, 2u}) {
+    bytes expected{'R', 'D', '0', '5', uint8_t(link), uint8_t(link - 1)};
+    if (link == 2)
+      expected.insert(expected.end(), id.begin(), id.end());
+    expected.insert(expected.end(), {0x80, 1});
+    bytes encoded;
+    codec::append_header(encoded, link, uint8_t(link - 1), id, 128);
+    require(encoded == expected, "compact header golden");
+    const size_t header = expected.size();
+    expected.resize(header + 16);
+    uint64_t counter = 0;
+    require(codec::read_header(link, expected.data(), expected.size(), id,
+                               counter) == header &&
+                counter == 128,
+            "compact counter");
+    expected[header - 1] = 0; // Noncanonical 0x80 0x00.
+    require(!codec::read_header(link, expected.data(), expected.size(), id,
+                                counter),
+            "overlong counter");
+    expected[header - 2] = 0;
+    require(!codec::read_header(link, expected.data(), expected.size(), id,
+                                counter),
+            "zero counter");
+    expected = encoded;
+    expected.resize(header + 16);
+    expected[3] = '4';
+    require(!codec::read_header(link, expected.data(), expected.size(), id,
+                                counter),
+            "RD04 in compact session");
+  }
+  bytes largest;
+  const auto max_counter = std::numeric_limits<uint64_t>::max();
+  codec::append_header(largest, 2, 0, id, max_counter);
+  const auto max_header = largest.size();
+  largest.resize(max_header + 1152 + 16);
+  uint64_t decoded = 0;
+  require(largest.size() == 1200 && codec::read_header(2, largest.data(), largest.size(), id, decoded) == max_header &&
+          decoded == max_counter, "full KCP datagram plus largest RD05 UDP header and tag must fit 1200");
 }
 uint32_t now_ms() {
   return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -212,6 +306,7 @@ public:
             reinterpret_cast<sockaddr *>(&remote), &length));
         if (n < 0)
           break;
+        require(n <= 1200, "sealed UDP datagram exceeded the negotiated transport's MTU");
         ++udp_records;
         last_udp_packet = clock_type::now();
         remote_known = true;
@@ -311,6 +406,10 @@ private:
         hash(bytes(hello.begin(), hello.begin() + 96), 32, master);
     require(crypto_verify32(expected.data(), hello.data() + 96) == 0,
             "peer hello MAC");
+    require(std::memcmp(hello.data() + 92, "RC01", 4) == 0, "compact capability not signed");
+    require(std::all_of(hello.begin() + 56, hello.begin() + 88, [](uint8_t b) { return b == 0; }),
+            "Open must not offer an independent path-migration capability");
+    // This peer deliberately negotiates the fixed RD04 format.
     hello[4] = 4;
     hello[6] = uint8_t(timeout_units >> 8);
     hello[7] = uint8_t(timeout_units);
@@ -1211,13 +1310,32 @@ void test_negotiated_timeouts() {
   }
 }
 } // namespace
-int main() {
+void test_stock_kcp();
+int main(int argc, char **argv) {
+  // Pure codec, ACK state and stock KCP tests; no socket initialization or traffic.
+  if (argc == 2 && std::strcmp(argv[1], "--kcp-baseline") == 0) {
+    try {
+      test_compact_wire();
+      test_delivery_ack();
+      test_stock_kcp();
+      std::cout << "native in-memory KCP baseline passed\n";
+      return 0;
+    } catch (const std::exception &e) {
+      std::cerr << e.what() << '\n';
+      return 1;
+    }
+  }
+  // Do not fall through to loopback tests for unknown/retired focused flags.
+  if (argc != 1) return 2;
 #ifdef _WIN32
   WSADATA data{};
   if (WSAStartup(MAKEWORD(2, 2), &data))
     return 1;
 #endif
   try {
+    test_compact_wire();
+    test_delivery_ack();
+    test_stock_kcp();
     test_wakeup_coalescing_and_handoff();
     test_transport_consumes_wakeup();
     test_legacy_direct_write();

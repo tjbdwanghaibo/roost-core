@@ -41,6 +41,13 @@ const (
 // 不共用 KCP 序号或 PB Sequence 作加密 nonce。
 type hello [helloSize]byte
 
+// Open 和 Confirm 的空闲字段在旧版也受签名覆盖；Ready 使用已认证的超时高位确认协商。
+const compactOffer = "RC01"
+const compactReadyBit uint32 = 1 << 31
+
+func (h *hello) offerCompact()       { copy(h[92:96], compactOffer) }
+func (h *hello) offersCompact() bool { return string(h[92:96]) == compactOffer }
+
 func (h *hello) mode() Mode { return Mode(h[5]) }
 func (h *hello) valid() bool {
 	if string(h[:4]) != "RH04" || h[4] < helloOpen || h[4] > helloReady || h.mode() < TCP || h.mode() > Hybrid {
@@ -83,7 +90,20 @@ func identify(key []byte) sessionID {
 	return id
 }
 
+// UDP 记录在共享 socket 上先按公开 ID 分发；只有 AEAD 验证成功后才接受源地址和内容。
+func udpRecordSession(b []byte) (id sessionID, compact, ok bool) {
+	if len(b) > 1200 {
+		return id, false, false
+	}
+	if len(b) >= recordHeader+16 && string(b[:4]) == "RD04" && b[4] == linkUDP {
+		return sessionID(b[8:24]), false, true
+	}
+	id, ok = compactUDPID(b)
+	return id, true, ok
+}
+
 type protector struct {
+	compact  bool // 握手决定，整个 Session 使用同一种记录与消息格式。
 	id       sessionID
 	send     [2]cipher.AEAD
 	recv     [2]cipher.AEAD
@@ -109,6 +129,9 @@ func (p *protector) seal(link byte, payload []byte) []byte {
 }
 
 func (p *protector) sealRecord(link, flags byte, payload []byte) []byte {
+	if p.compact {
+		return p.sealCompactRecord(link, flags, payload)
+	}
 	i := int(link) - 1
 	if p.counters[i] == ^uint64(0) {
 		return nil
@@ -126,6 +149,9 @@ func (p *protector) sealRecord(link, flags byte, payload []byte) []byte {
 }
 
 func (p *protector) open(link byte, packet []byte) ([]byte, bool) {
+	if p.compact {
+		return p.openCompactRecord(link, packet)
+	}
 	if len(packet) < recordHeader+16 || len(packet) > maxRecord || string(packet[:4]) != "RD04" || packet[4] != link || packet[6] != 0 || packet[7] != 0 || string(packet[8:24]) != string(p.id[:]) {
 		return nil, false
 	}
@@ -199,13 +225,36 @@ func decodeMessage(b []byte) (message, error) {
 	return m, nil
 }
 
-func readRecord(r io.Reader) ([]byte, error) {
+func (p *protector) encodeMessage(m message) []byte {
+	if p.compact {
+		return appendCompactMessage(nil, m)
+	}
+	return encodeMessage(m)
+}
+
+func (p *protector) decodeMessage(b []byte) (message, error) {
+	if p.compact {
+		return decodeCompactMessage(b)
+	}
+	return decodeMessage(b)
+}
+
+func readRecord(r io.Reader) ([]byte, error) { return readRecordAtLeast(r, recordHeader+16) }
+
+func (p *protector) readRecord(r io.Reader) ([]byte, error) {
+	if p.compact {
+		return readRecordAtLeast(r, compactRecordPrefix+1+16)
+	}
+	return readRecord(r)
+}
+
+func readRecordAtLeast(r io.Reader, minimum uint32) ([]byte, error) {
 	var size [4]byte
 	if _, err := io.ReadFull(r, size[:]); err != nil {
 		return nil, err
 	}
 	n := binary.BigEndian.Uint32(size[:])
-	if n < recordHeader+16 || n > maxRecord {
+	if n < minimum || n > maxRecord {
 		return nil, ErrProtocol
 	}
 	b := make([]byte, int(n))

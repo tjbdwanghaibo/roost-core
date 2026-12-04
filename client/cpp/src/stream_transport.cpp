@@ -1,4 +1,5 @@
 #include "stream_transport.hpp"
+#include "dual_compact.hpp"
 #include "../third_party/kcp/ikcp.h"
 #include "../third_party/monocypher/monocypher.h"
 #include <algorithm>
@@ -182,17 +183,9 @@ struct replay_window {
     high = std::max(high, n);
   }
 };
-struct message {
-  uint8_t kind = 0;
-  uint32_t epoch = 1;
-  uint64_t seq = 0, ack = 0;
-  bytes data;
-  uint8_t lane = 0;
-  bool more = false;
-  // 接收窗口：发出方在本 lane 已确认（<= ack）但应用还没读走的块数。
-  uint32_t held = 0;
-};
-bytes encode(const message &m) {
+using dual_wire::message;
+bytes encode(const message &m, bool compact) {
+  if (compact) return dual_wire::encode_message(m);
   bytes b(message_header);
   b[0] = m.kind;
   b[1] = m.lane;
@@ -205,7 +198,8 @@ bytes encode(const message &m) {
   append(b, m.data);
   return b;
 }
-message decode(const bytes &b) {
+message decode(const bytes &b, bool compact) {
+  if (compact) return dual_wire::decode_message(b);
   if (b.size() < message_header || b.size() > message_header + chunk_size ||
       b[0] < 1 || b[0] > 6 || b[1] > 1 || b[2] > 1 || b[3] ||
       get32(b.data() + 24) != b.size() - message_header)
@@ -351,6 +345,7 @@ struct ordered_lane {
   uint64_t tx_seq = 0, tx_ack = 0, recv_seq = 0, sent_seq = 0, highest_sent = 0;
   uint64_t rescue_through = 0;
   bool ack_pending = false, kcp_pending_flush = false;
+  dual_wire::delivery_ack delivery_ack;
   clock::time_point last_ack = clock::now();
   ikcpcb *kcp = nullptr;
   // 接收侧：应用已读走的最高序号，及上次主动通告后读走的量（攒够窗口四分之一才补发 ACK）。
@@ -369,7 +364,7 @@ struct stream_transport::state : ordered_lane {
 
   unsigned mode, active;
   socket_type tcp = no_socket, udp = no_socket;
-  bool tcp_connected = false, ready = false, udp_failed = false;
+  bool tcp_connected = false, ready = false, udp_failed = false, compact = false;
   // 对端已正常关闭（msgClose 或 TCP EOF）：不再做网络 I/O，read 交付完已收齐的数据后报告关闭。
   bool peer_closed = false;
   size_t max_buffer, tx_bytes = 0, rx_bytes = 0, tcp_offset = 0, rx_offset = 0;
@@ -387,6 +382,7 @@ struct stream_transport::state : ordered_lane {
   std::deque<ready_chunk> rx;
   bytes tcp_input;
   bool standby_probe_pending = false;
+  clock::time_point next_standby_probe{};
   bool bulk_tcp_disabled = false;
   transport_wakeup *wakeup = nullptr;
   // KCP 由各自的 ordered_lane 持有。
@@ -490,6 +486,7 @@ struct stream_transport::state : ordered_lane {
       tcp_queue.emplace_back(hello.begin(), hello.end());
   }
   void sign_hello() {
+    std::memcpy(hello.data() + 92, "RC01", 4); // Open 和从 Cookie 恢复的 Confirm 都要签入能力。
     auto mac = hash(32, bytes(hello.begin(), hello.begin() + 96), master);
     std::copy(mac.begin(), mac.end(), hello.begin() + 96);
   }
@@ -511,7 +508,9 @@ struct stream_transport::state : ordered_lane {
     if (p[4] != 4)
       return false;
     auto capacity = get32(p + 88);
-    failover_ms = get32(p + 92);
+    const uint32_t negotiated = get32(p + 92);
+    compact = (negotiated & 0x80000000u) != 0;
+    failover_ms = negotiated & 0x7fffffffu;
     session_timeout_ms = (uint32_t(p[6]) << 8 | p[7]) * 100;
     if (capacity < chunk_size + message_header || capacity > max_buffer ||
         failover_ms < 100 || failover_ms >= session_timeout_ms ||
@@ -550,33 +549,47 @@ struct stream_transport::state : ordered_lane {
     if (counters[i] == std::numeric_limits<uint64_t>::max())
       fail("transport nonce exhausted");
     ++counters[i];
-    bytes b(record_header + plain.size() + 16);
-    std::copy_n(reinterpret_cast<const uint8_t *>("RD04"), 4, b.data());
-    b[4] = uint8_t(link);
-    b[5] = flags;
-    std::copy(id.begin(), id.end(), b.begin() + 8);
-    put64(b.data() + 24, counters[i]);
+    bytes b;
+    b.reserve(record_header + plain.size() + 16);
+    if (compact) {
+      dual_wire::append_header(b, link, flags, id, counters[i]);
+    } else {
+      b.resize(record_header);
+      std::memcpy(b.data(), "RD04", 4);
+      b[4] = uint8_t(link);
+      b[5] = flags;
+      std::copy(id.begin(), id.end(), b.begin() + 8);
+      put64(b.data() + 24, counters[i]);
+    }
+    const size_t header = b.size();
+    b.resize(header + plain.size() + 16);
     std::array<uint8_t, 24> nonce{};
-    std::copy_n(b.data() + 24, 8, nonce.data() + 16);
-    crypto_aead_lock(b.data() + record_header,
-                     b.data() + record_header + plain.size(),
-                     send_keys[i].data(), nonce.data(), b.data(), record_header,
+    put64(nonce.data() + 16, counters[i]);
+    crypto_aead_lock(b.data() + header, b.data() + header + plain.size(),
+                     send_keys[i].data(), nonce.data(), b.data(), header,
                      plain.data(), plain.size());
     return b;
   }
   bool unseal(unsigned link, const uint8_t *p, size_t size, bytes &plain) {
-    if (size < 48 || size > max_record || std::memcmp(p, "RD04", 4) ||
-        p[4] != link || p[6] || p[7] || std::memcmp(p + 8, id.data(), 16))
-      return false;
+    if (size > max_record) return false;
+    uint64_t seq;
+    size_t header = record_header;
+    if (compact) {
+      header = dual_wire::read_header(link, p, size, id, seq);
+      if (!header) return false;
+    } else {
+      if (size < header + 16 || std::memcmp(p, "RD04", 4) || p[4] != link ||
+          p[6] || p[7] || std::memcmp(p + 8, id.data(), 16))
+        return false;
+      seq = get64(p + 24);
+    }
     size_t i = link - 1;
-    auto seq = get64(p + 24);
-    if (!replay[i].allows(seq))
-      return false;
+    if (!replay[i].allows(seq)) return false;
     std::array<uint8_t, 24> nonce{};
-    std::copy_n(p + 24, 8, nonce.data() + 16);
-    plain.resize(size - 48);
+    put64(nonce.data() + 16, seq);
+    plain.resize(size - header - 16);
     if (crypto_aead_unlock(plain.data(), p + size - 16, recv_keys[i].data(),
-                           nonce.data(), p, 32, p + 32, plain.size()))
+                           nonce.data(), p, header, p + header, plain.size()))
       return false;
     replay[i].add(seq);
     return true;
@@ -598,7 +611,7 @@ struct stream_transport::state : ordered_lane {
   void notify_close() {
     if (!ready || !mode || peer_closed)
       return;
-    const auto close = encode(message{6, epoch, 0, 0, {}});
+    const auto close = encode(message{6, epoch, 0, 0, {}}, compact);
     if (tcp != no_socket && tcp_connected && tcp_queue.empty()) {
       auto b = seal(1, close);
       bytes frame(4);
@@ -627,7 +640,7 @@ struct stream_transport::state : ordered_lane {
   bool send_tcp(const message &m) {
     if (tcp == no_socket || !tcp_connected || tcp_queue.size() >= 8)
       return false;
-    auto b = seal(1, encode(with_window(m)));
+    auto b = seal(1, encode(with_window(m), compact));
     bytes frame(4);
     put32(frame.data(), uint32_t(b.size()));
     append(frame, b);
@@ -639,7 +652,7 @@ struct stream_transport::state : ordered_lane {
       return send_tcp(m);
     if (!kcp)
       return false;
-    auto b = encode(with_window(m));
+    auto b = encode(with_window(m), compact);
     // 累计确认和探测不占 KCP 的有序数据窗口；它们可丢失，后续消息
     // 会捎带更新的确认。认证、计数器和防重放仍与 UDP 数据共用。
     if (m.kind >= 2 && m.kind <= 4)
@@ -687,6 +700,16 @@ struct stream_transport::state : ordered_lane {
     // 确认前不扩大范围或重复重置发送前沿，也不延长原交付期限。
     stream.rescue_through = stream.tx.back().seq;
     stream.sent_seq = 0;
+  }
+  bool compact_kcp() const { return compact && epoch == 1 && mode != 1 && kcp; }
+  void flush_delivery_ack(ordered_lane &s, uint8_t lane_id) {
+    if (!s.ack_pending) return;
+    const bool delay = compact_kcp();
+    if (!s.delivery_ack.ready(s.recv_seq, clock::now(), failover_ms, delay)) return;
+    if (send_message(message{2, epoch, 0, s.recv_seq, {}, lane_id})) {
+      s.ack_pending = false;
+      s.delivery_ack.sent(s.recv_seq);
+    }
   }
   void receive(message m, unsigned link) {
     auto &stream = lane(m.lane);
@@ -815,7 +838,7 @@ struct stream_transport::state : ordered_lane {
     size_t offset = 0;
     while (tcp_input.size() - offset >= 4) {
       auto size = get32(tcp_input.data() + offset);
-      if (size < 48 || size > max_record)
+      if (size < (compact ? 23u : 48u) || size > max_record)
         fail("invalid transport record length");
       if (tcp_input.size() - offset < size + 4)
         break;
@@ -826,7 +849,7 @@ struct stream_transport::state : ordered_lane {
       if (record[5] != 0)
         fail("invalid TCP record flags");
       last_tcp = clock::now();
-      receive(decode(plain), 1);
+      receive(decode(plain, compact), 1);
       offset += size + 4;
       if (peer_closed)
         break;
@@ -855,7 +878,7 @@ struct stream_transport::state : ordered_lane {
       if (b[5] > 2)
         fail("invalid UDP record flags");
       if (b[5] == 1) {
-        auto control = decode(plain);
+        auto control = decode(plain, compact);
         if (control.epoch != 1 || control.kind < 2 || (control.kind > 4 && control.kind != 6))
           fail("invalid direct UDP control");
         receive(std::move(control), 2);
@@ -881,7 +904,7 @@ struct stream_transport::state : ordered_lane {
         bytes data(size);
         if (ikcp_recv(channel, reinterpret_cast<char *>(data.data()), size) != size)
           fail("invalid KCP message");
-        auto message = decode(data);
+        auto message = decode(data, compact);
         if (message.lane != lane_id) fail("KCP lane mismatch");
         receive(std::move(message), 2);
         if (peer_closed)
@@ -923,10 +946,9 @@ struct stream_transport::state : ordered_lane {
     }
     if (!mode)
       return;
-    auto age = [](clock::time_point t) {
-      return std::chrono::duration_cast<std::chrono::milliseconds>(
-                 clock::now() - t)
-          .count();
+    // 两处检查共享本次 pump 的时刻，不能在探测判定之后另读时钟跨过切换门限。
+    auto age = [now](clock::time_point t) {
+      return std::chrono::duration_cast<std::chrono::milliseconds>(now - t).count();
     };
     const bool udp_stalled = udp_failed || age(last_udp) >= failover_ms;
     if (mode != 1 && epoch == 1 && udp_stalled) {
@@ -946,8 +968,12 @@ struct stream_transport::state : ordered_lane {
         send_message(ping);
       // 备用 TCP 只保留一个等待 Pong 的探测。链路停滞时不能把旧
       // Ping/Pong 不断写到接管屏障之前；主 TCP 探活不受此等待限制。
-      if (mode == 3 && epoch == 1 && tcp != no_socket && !standby_probe_pending)
+      if (mode == 3 && epoch == 1 && tcp != no_socket &&
+          !standby_probe_pending && (!compact || now >= next_standby_probe)) {
         standby_probe_pending = send_tcp(ping);
+        if (standby_probe_pending)
+          next_standby_probe = now + std::chrono::milliseconds(failover_ms);
+      }
       // 最短允许的接管期限为 100ms，探测必须留出往返与 KCP update 的余量。
       next_probe = now + std::chrono::milliseconds(probe_ms);
     }
@@ -957,6 +983,10 @@ struct stream_transport::state : ordered_lane {
       if (stream->kcp_pending_flush) {
         stream->kcp_pending_flush = false;
         ikcp_flush(stream->kcp);
+      }
+      if (stream->delivery_ack.piggyback_transmitted(stream->kcp->nsnd_que)) {
+        stream->ack_pending = false;
+        stream->delivery_ack.sent(stream->recv_seq);
       }
     }
   }
@@ -980,10 +1010,10 @@ struct stream_transport::state : ordered_lane {
       const auto &head = stream.tx.front();
       const bool head_tcp = head.seq <= stream.sent_seq ? head.sent_tcp : head.prefer_tcp && tcp_connected;
       if (head_tcp) rescue_bulk_tcp(stream);
-      else switch_tcp();
+      else if (tcp_connected) switch_tcp();
     }
-    if (stream.ack_pending && send_message(message{2, epoch, 0, stream.recv_seq, {}, lane_id}))
-      stream.ack_pending = false;
+    const bool delay_ack = compact_kcp();
+    flush_delivery_ack(stream, lane_id);
     if (!stream.tx.empty() && age(stream.last_ack) >= session_timeout_ms)
       fail("delivery acknowledgement timeout");
     for (auto &item : stream.tx) {
@@ -993,6 +1023,8 @@ struct stream_transport::state : ordered_lane {
            tcp != no_socket && tcp_connected);
       const message data{1, epoch, item.seq, stream.recv_seq, item.data, lane_id, item.more};
       if (!(use_tcp ? send_tcp(data) : send_message(data))) break;
+      if (!use_tcp && delay_ack && stream.ack_pending)
+        stream.delivery_ack.on_queued_data = true;
       item.sent_tcp = use_tcp;
       stream.sent_seq = item.seq;
       stream.highest_sent = std::max(stream.highest_sent, item.seq);

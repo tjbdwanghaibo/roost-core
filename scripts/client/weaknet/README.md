@@ -93,8 +93,12 @@ Native 保留正式默认 128 个 pending requests、256 个 events、5s 请求�
 ```sh
 scripts/client/weaknet/vm.sh exec bash \
   "$PWD/scripts/client/weaknet/build-native-bench.sh"
-ROOST_NATIVE_LIBRARY=/absolute/path/libroost_client.dylib \
-  go test -race -tags nativebench ./scripts/client/weaknet-bench -run '^TestNative' -count=1
+# 本机适配器单测也须绑定这份从当前源码构建的库；普通 TCP 不要求 KCP 制品绑定。
+export ROOST_NATIVE_LIBRARY=/absolute/path/to/current-build/libroost_client.dylib
+bench_pkg=$(go list ./scripts/client/weaknet-bench)
+sdk_sha=$(shasum -a 256 "$ROOST_NATIVE_LIBRARY" | awk '{print $1}')
+go test -race -tags nativebench -ldflags "-X $bench_pkg.nativeKCPArtifactSHA256=$sdk_sha" \
+  ./scripts/client/weaknet-bench -run '^TestNative' -count=1
 python3 scripts/client/weaknet/compare.py --sdk native \
   --native-library "$PWD/artifacts/gate-weaknet/bin/native-linux/libroost_client.so" \
   --native-poll-ms 1 --profiles baseline,rtt40,loss1,loss5 --repeats 1 \

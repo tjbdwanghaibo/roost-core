@@ -41,6 +41,13 @@ func TestPlayerDualConfigDeclaration(t *testing.T) {
 			t.Fatalf("same-port collision = %v", problems)
 		}
 		server := renderPlayerTCPServer(m)
+		for _, rendered := range []string{server, renderPlayerTCPGuide(), playerGateConfigSection(m)} {
+			for _, old := range []string{"kcp_tuning", "KCPTuning", "disable_repair", "max_repair_copies", "kcp_ack_batch", "dual_ack_every", "dual_ack_max_delay"} {
+				if strings.Contains(rendered, old) {
+					t.Errorf("generated source, instructions or starter config still advertises %s", old)
+				}
+			}
+		}
 		for _, want := range []string{"mod.inner=gatewiring.NewGateMod(gateOptionsFromConfig(settings))", "options.TCP.Dual=" + renderPlayerDualConfig("settings.Gate.Dual"), "func (mod *GateMod) DualAddr() string"} {
 			if !strings.Contains(server, want) {
 				t.Fatalf("generated Gate does not use its dual settings: missing %q", want)
@@ -48,6 +55,63 @@ func TestPlayerDualConfigDeclaration(t *testing.T) {
 		}
 	}
 }
+
+// 同一工程在 add gate 前后各编译一次；关闭监听时，过期配置也不能静默生效。
+func TestGeneratedPlayerRejectsUnknownTransportKeys(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles embedded TCP and standalone Gate packages")
+	}
+	root, roost, _ := moduleProject(t, "transportkeys")
+	roost("module", "add", "login")
+	for _, section := range []string{"tcp", "gate"} {
+		t.Run(section, func(t *testing.T) {
+			if section == "gate" {
+				roost("add", "gate")
+			}
+			test := strings.ReplaceAll(generatedPlayerUnknownKeysTest, "@@SECTION@@", section)
+			writeProjectFile(t, root, "internal/access/player/tcp/unknown_keys_test.go", test)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "go", "test", "-mod=mod", "-count=1", "-run", "^TestRejectUnknownTransportKeys$", "./internal/access/player/tcp")
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "GOWORK=off")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("generated %s config: %v\n%s", section, err, out)
+			}
+		})
+	}
+}
+
+const generatedPlayerUnknownKeysTest = `package tcp
+
+import (
+ "strings"
+ "testing"
+ "github.com/spf13/viper"
+ "github.com/tjbdwanghaibo/roost-core/framework/app"
+)
+
+func TestRejectUnknownTransportKeys(t *testing.T) {
+ const section="@@SECTION@@"
+ load:=func(v *viper.Viper) error { var settings @@SECTION@@Config; return app.LoadConfig(v,&settings) }
+ for _,enabled:=range []bool{false,true} {
+  v:=viper.New(); v.SetConfigType("yaml")
+  if enabled && section=="tcp" {v.Set("player_access.tcp.enabled",true)}
+  if enabled && section=="gate" {
+   v.Set("player_access.gate.dual.addr",":7400"); v.Set("player_access.gate.dual.private_key",strings.Repeat("01",32))
+  }
+  if err:=load(v);err!=nil {t.Fatalf("omitted tuning on %s.dual: %v",section,err)}
+  for _,tc:=range []struct{key,value string}{
+   {"disable_repair","true"}, {"max_repair_copies","0"}, {"kcp_ack_batch","1"}, {"dual_ack_every","1"}, {"dual_ack_max_delay","1ms"},
+  } {
+   yaml:="player_access:\n  "+section+":\n    dual:\n      kcp_tuning:\n        "+tc.key+": "+tc.value+"\n"
+   if err:=v.ReadConfig(strings.NewReader(yaml));err!=nil {t.Fatal(err)}
+   want:="player_access."+section+".dual.kcp_tuning."+tc.key
+   if err:=load(v);err==nil || !strings.Contains(err.Error(),want+" is not a known key") {t.Errorf("enabled=%t: %s: %v",enabled,want,err)}
+  }
+ }
+}
+`
 
 // 真实生成工程：编译完整服务、执行 --check-config，再运行生成配置到 TCPServer 的 socket 路径。
 // NATS/etcd 不在此替身鉴权回归内；这里守住生成器的配置透传与启动前拒绝规则。

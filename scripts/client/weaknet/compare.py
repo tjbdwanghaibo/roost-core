@@ -14,6 +14,28 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[3]
 VM = ROOT / "scripts/client/weaknet/vm.sh"
 BIN = ROOT / "artifacts/gate-weaknet/bin"
+BENCH_SCHEMA = "weaknet-ordinary-v2"
+CONTRACTS = {"hybrid": "native-kcp-rd05-v1", "tcp": "plain-tcp"}
+STUDY_ROOT = ROOT / "artifacts/gate-weaknet/single-room-runtime100"
+PROTECTED_ROOTS = (STUDY_ROOT, STUDY_ROOT.with_name("single-room-tuning-1-20"), ROOT / "docs/performance/benchmarks")
+
+
+def current_output(output):
+    output = output.resolve()
+    return not output.exists() and not any(output.is_relative_to(p) for p in PROTECTED_ROOTS) and not any(
+        (p/k).is_file() for p in (output, *output.parents)
+        for k in ('index.json', 'environment.json', 'study.json', 'frozen/build-id.json', 'build-id.json'))
+
+
+def native_build_pin(build_info, actual_sha):
+    """The official builder links this exact pin into the independently verified client."""
+    flags = [s.get('Value', '') for s in build_info.get('Settings', []) if s.get('Key') == '-ldflags']
+    words = shlex.split(flags[0]) if len(flags) == 1 else []
+    prefix = 'main.nativeKCPArtifactSHA256='
+    pins = [v[len(prefix):] for i, v in enumerate(words) if v.startswith(prefix) and i and words[i-1] == '-X']
+    if len(actual_sha) != 64 or pins != [actual_sha]:
+        raise ValueError('Native KCP requires the exact SDK just built with client-native-linux; rebuild via build-native-bench.sh')
+    return actual_sha
 
 
 def shown(path, base=ROOT):
@@ -160,6 +182,13 @@ def stop_linux_server(process, pid_file, info_path, record, log):
 
 
 def run_case(case, output, args):
+    # Only append an attempt to its own versioned batch, never a historical driver.
+    if case['mode'] not in CONTRACTS or not 1 <= args.players <= 20 or any(output.resolve().is_relative_to(p) for p in PROTECTED_ROOTS):
+        raise ValueError('not an ordinary benchmark case or output root')
+    contract = CONTRACTS[case['mode']]
+    env = json.loads((output / 'environment.json').read_bytes())
+    if env.get('benchmark_schema') != BENCH_SCHEMA or env.get('transport_contracts', {}).get(case['mode']) != contract:
+        raise ValueError('batch did not register this transport contract')
     name = f"{case['scenario']}-{case['name']}-{case['mode']}-r{case['repeat']}"
     folder = output / name
     folder.mkdir()
@@ -168,7 +197,10 @@ def run_case(case, output, args):
     bind_host = "0.0.0.0" if linux_server else "127.0.0.1"
     server_binary = BIN / ("server-linux" if linux_server else "server")
     client_binary = BIN / ("client-native-linux" if args.sdk == "native" else "client-linux")
+    flags = ['-benchmark-schema', BENCH_SCHEMA]
     record = dict(case, folder=shown(folder, output), started=time.time(), players=args.players,
+                  benchmark_schema=BENCH_SCHEMA, transport_contract=contract,
+                  kcp_tuning={'policy_id': contract} if case['mode'] == 'hybrid' else None,
                   server_location=args.server_location, server_bind_host=bind_host,
                   client_target_host=target_host, server_binary=shown(server_binary))
     record.update(client_sdk=args.sdk, client_binary=shown(client_binary))
@@ -182,7 +214,7 @@ def run_case(case, output, args):
         # 只记服务端在哪类机器上，不记主机名：本机主机名会随证据进入公开仓库。
         record["server_host"] = "linux-vm" if linux_server else "local"
         server_args = [
-            str(server_binary), "-role", "server", "-scenario", case["scenario"],
+            str(server_binary), "-role", "server", "-scenario", case["scenario"], "-mode", case["mode"], *flags,
             "-players", str(args.players), "-host", bind_host,
             "-snapshot-bytes", str(case.get("snapshot", 1 << 20)),
             "-info", str(folder / "server-info.json"), "-out", str(folder / "server-final.json"),
@@ -201,13 +233,15 @@ def run_case(case, output, args):
             server_args = [str(VM), "exec", "bash", "-c", launch]
         server = subprocess.Popen(server_args, cwd=ROOT, stdout=server_log, stderr=subprocess.STDOUT)
         info = wait_json(folder / "server-info.json", server)
+        if (info.get('benchmark_schema'), info.get('transport_contract')) != (BENCH_SCHEMA, contract):
+            raise RuntimeError('server benchmark schema or transport mismatch')
         tcp_port = info["tcp"].rsplit(":", 1)[1]
         dual_port = info["dual"].rsplit(":", 1)[1]
         command([VM, "netem", "setup", target_host, dual_port, tcp_port], log=orchestration)
         port = tcp_port if case["mode"] == "tcp" else dual_port
         snapshot_after = args.warmup + (0.5 if args.suite == "smoke" else 4)
         client_args = [
-            str(client_binary), "-role", "client", "-scenario", case["scenario"],
+            str(client_binary), "-role", "client", "-scenario", case["scenario"], *flags,
             "-mode", case["mode"], "-host", target_host, "-port", port,
             "-key", info["public_key"], "-ticket", info["ticket"],
             "-players", str(args.players), "-duration", f"{args.duration}s",
@@ -227,6 +261,8 @@ def run_case(case, output, args):
                                        "PACKET_CAPTURE": "1" if args.capture else "0"},
                                   stdout=orchestration, stderr=subprocess.STDOUT)
         ready = wait_json(folder / "ready.json", client, 18)
+        if (ready.get('benchmark_schema'), ready.get('transport_contract')) != (BENCH_SCHEMA, contract):
+            raise RuntimeError('client benchmark schema or transport mismatch')
         record["client_start_unix_ns"] = ready["started_unix_ns"]
         started = True
         seen_ready = time.monotonic()
@@ -285,7 +321,7 @@ def run_case(case, output, args):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--suite", choices=("smoke", "full"), default="full")
     parser.add_argument("--server-location", choices=("macos", "linux"), default="linux",
@@ -330,10 +366,21 @@ def main():
     if not rows:
         parser.error("no cases selected")
     output = args.output.resolve()
-    if output.exists():
-        parser.error("output already exists; retain previous evidence")
+    if not current_output(output):
+        parser.error('choose a fresh output outside historical evidence or an existing batch')
+    modes = sorted({case['mode'] for case in rows})
+    native_sha = native_pin = None
+    if args.sdk == 'native':
+        native_sha = hashlib.sha256(args.native_library.read_bytes()).hexdigest()
+        if 'hybrid' in modes:
+            try:
+                build = command(['go', 'version', '-m', '-json', BIN / 'client-native-linux'])
+                native_pin = native_build_pin(json.loads(build.stdout), native_sha)
+            except (ValueError, RuntimeError) as exc:
+                parser.error(str(exc))
     output.mkdir(parents=True)
-    metadata = {"head": command(["git", "rev-parse", "HEAD"]).stdout.strip(),
+    metadata = {"benchmark_schema": BENCH_SCHEMA, "transport_contracts": {m: CONTRACTS[m] for m in modes},
+                "head": command(["git", "rev-parse", "HEAD"]).stdout.strip(),
                 "go": command(["go", "version"]).stdout.strip(),
                 "uname": command(["uname", "-srm"]).stdout.strip(),
                 "args": {k: shown(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
@@ -352,11 +399,13 @@ def main():
     if args.sdk == "native":
         metadata["binaries_sha256"]["client-native-linux"] = hashlib.sha256((BIN / "client-native-linux").read_bytes()).hexdigest()
         metadata["native"] = {"library": shown(args.native_library),
-                              "sha256": hashlib.sha256(args.native_library.read_bytes()).hexdigest(),
+                              "sha256": native_sha,
                               "poll_interval_ms": args.native_poll_ms,
                               "request_timeout_ms": 5000, "max_requests": 128, "max_events": 256,
                               "heartbeat_ms": 0,
                               "scope": "official C ABI request/admit/worker; Go domain observers; event polling included; not native renderer FPS"}
+        if native_pin is not None:
+            metadata['native']['kcp_artifact_sha256'] = native_pin
     metadata["selected_case_count"] = len(rows)
     metadata["server_location"] = args.server_location
     metadata["server_binary"] = shown(BIN / server_binary)

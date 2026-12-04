@@ -97,6 +97,166 @@ func TestUDPNewDataDoesNotWaitForUpdateDeadline(t *testing.T) {
 	}
 }
 
+func TestKCPNativeACKScheduling(t *testing.T) {
+	for _, format := range []string{"RD04", "RD05"} {
+		for _, tc := range []struct {
+			name              string
+			start, count, una uint32
+			acks              []uint32
+		}{
+			{"single", 0, 1, 1, []uint32{0}},
+			{"eight_contiguous", 0, 8, 8, []uint32{7}},
+			{"after_gap", 2, 2, 0, []uint32{2, 3}},
+			{"native_clocking", 0, 48, 48, []uint32{47}}, // MTU / segment header
+		} {
+			t.Run(format+"/"+tc.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c, wire, peer := captureUDPConn(t)
+					c.protect.compact, peer.compact = format == "RD05", format == "RD05"
+					for i := range tc.count {
+						sn := tc.start + i
+						body := peer.encodeMessage(message{kind: msgData, epoch: 1, seq: uint64(sn) + 1, payload: []byte{1}})
+						segment := make([]byte, upstream.IKCP_OVERHEAD)
+						copy(segment[:4], peer.id[:4])
+						segment[4] = upstream.IKCP_CMD_PUSH
+						binary.LittleEndian.PutUint16(segment[6:8], 128)
+						binary.LittleEndian.PutUint32(segment[12:16], sn)
+						binary.LittleEndian.PutUint32(segment[20:24], uint32(len(body)))
+						in := incoming{link: linkUDP, peer: c.udpPeer, packet: peer.seal(linkUDP, append(segment, body...))}
+						if err := c.handle(in, time.Now()); err != nil {
+							t.Fatal(err)
+						}
+						if i+1 < 48 && len(wire.packets) != 0 {
+							t.Fatalf("forced native ACK on input %d", i+1)
+						}
+					}
+					if tc.count == 48 && len(wire.packets) != 1 {
+						t.Fatal("native MTU clock did not flush ACKs")
+					}
+					time.Sleep(10 * time.Millisecond)
+					if err := c.pump(time.Now()); err != nil {
+						t.Fatal(err)
+					}
+					if tc.count == 1 && tc.start == 0 {
+						controls := 0
+						for _, record := range wire.packets {
+							if record[5] == udpControl {
+								controls++
+							}
+						}
+						if format == "RD04" && controls != 1 || format == "RD05" && controls != 0 {
+							t.Fatalf("%s: %d standalone controls for one block", format, controls)
+						}
+					}
+					packets, _ := capturePayloads(t, wire, peer)
+					if len(packets) != 1 || len(packets[0]) != len(tc.acks)*upstream.IKCP_OVERHEAD {
+						t.Fatalf("native ACK output: %x", packets)
+					}
+					for i, want := range tc.acks {
+						ack := packets[0][i*upstream.IKCP_OVERHEAD:]
+						if ack[4] != upstream.IKCP_CMD_ACK || binary.LittleEndian.Uint32(ack[12:16]) != want || binary.LittleEndian.Uint32(ack[16:20]) != tc.una {
+							t.Fatalf("unexpected ACK: %x", ack)
+						}
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestCompactKCPPiggybackRequiresAnOpenSendWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, wire, peer := captureUDPConn(t)
+		c.protect.compact, peer.compact = true, true
+		write := func(text string) {
+			t.Helper()
+			if _, err := c.Write([]byte(text)); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.pump(time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c.recvSeq, c.ackPending = 1, true
+		write("first")
+		if c.ackPending || c.ackSent != 1 || len(wire.packets) != 1 {
+			t.Fatal("first PUSH should carry the cumulative ACK")
+		}
+		wire.packets = nil // 保持第一个 PUSH 在途，占住初始拥塞窗口。
+		c.recvSeq, c.ackPending = 2, true
+		write("second")
+		if !c.ackPending || !c.kcp.HasUnsent() {
+			t.Fatal("queued DATA consumed the pending ACK")
+		}
+		time.Sleep(20 * time.Millisecond)
+		if err := c.pump(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		for _, record := range wire.packets {
+			if record[5] != udpControl {
+				continue
+			}
+			body, ok := peer.open(linkUDP, record)
+			m, err := peer.decodeMessage(body)
+			if !ok || err != nil || m.kind != msgAck || m.ack != 2 {
+				t.Fatalf("unexpected control record: %+v, %v", m, err)
+			}
+			return
+		}
+		t.Fatal("no authenticated cumulative ACK escaped the full send window")
+	})
+}
+
+func TestCompactKCPOutputMTU(t *testing.T) {
+	c, wire, peer := captureUDPConn(t)
+	c.protect.compact, peer.compact = true, true
+	c.protect.counters[linkUDP-1] = ^uint64(0) - 1 // Full ten-byte counter.
+	if _, err := c.Write(make([]byte, chunkSize)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.pump(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire.packets) != 1 || len(wire.packets[0]) != 1200 {
+		t.Fatal("a full PUSH with the longest RD05 header must fit in 1200 bytes")
+	}
+	payloads, pushes := capturePayloads(t, wire, peer)
+	if len(payloads) != 1 || len(payloads[0]) != 1152 || pushes != 1 {
+		t.Fatal("unexpected authenticated KCP output size")
+	}
+}
+
+func TestCompactKCPNoExtraCopiesAndRTO(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, wire, peer := captureUDPConn(t)
+		c.protect.compact, peer.compact = true, true
+		if _, err := c.Write([]byte("input")); err != nil {
+			t.Fatal(err)
+		}
+		pump := func() {
+			if err := c.pump(time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pump()
+		time.Sleep(20 * time.Millisecond)
+		pump()
+		if len(wire.packets) != 1 {
+			t.Fatalf("unexpected proactive write: %d datagrams", len(wire.packets))
+		}
+		// No peer ACK: the native RTO emits a newly sealed retransmission.
+		time.Sleep(190 * time.Millisecond)
+		pump()
+		if len(wire.packets) != 2 || bytes.Equal(wire.packets[0], wire.packets[1]) {
+			t.Fatal("missing native RTO write")
+		}
+		segments, pushes := capturePayloads(t, wire, peer)
+		if pushes != 2 || len(segments) != 2 || !bytes.Equal(segments[0][12:16], segments[1][12:16]) || !bytes.Equal(segments[0][upstream.IKCP_OVERHEAD:], segments[1][upstream.IKCP_OVERHEAD:]) {
+			t.Fatal("RTO did not retransmit the same PUSH and payload")
+		}
+	})
+}
+
 func TestUDPImmediateBatchPreservesCongestionWindowAndMessageBoundaries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, socket, peer := captureUDPConn(t)

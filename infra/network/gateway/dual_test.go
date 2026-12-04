@@ -242,7 +242,7 @@ func TestDualGateKeepsBindingDuringTakeover(t *testing.T) {
 
 // 外部 SDK 必须实跑；由 scripts/test-gate-dual.sh 编译并传入，普通 Go 回归明确跳过跨语言项。
 func TestDualGateNativeAndDotnet(t *testing.T) {
-	for _, sdk := range []string{"NATIVE", "DOTNET"} {
+	for _, sdk := range []string{"NATIVE", "DOTNET", "LEGACY_NATIVE"} {
 		path := os.Getenv("ROOST_DUAL_" + sdk)
 		if path == "" {
 			t.Run(sdk, func(t *testing.T) {
@@ -268,6 +268,9 @@ func TestDualGateNativeAndDotnet(t *testing.T) {
 				}
 				t.Log(string(output))
 				f.verify(t)
+				if f.connection.Load().Stats().CompactKCP != (sdk != "LEGACY_NATIVE") {
+					t.Fatal("unexpected KCP wire format for SDK generation")
+				}
 			})
 		}
 	}

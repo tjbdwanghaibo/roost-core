@@ -14,6 +14,9 @@ import (
 )
 
 func dialBenchClient(ctx context.Context, o options, player int) (transport.Conn, *transport.Traffic, error) {
+	if err := currentWorkload(o); err != nil {
+		return nil, nil, err
+	}
 	if o.SDK == "native" {
 		conn, err := dialNativeClient(ctx, o, player)
 		return conn, nil, err
@@ -29,6 +32,18 @@ func dialBenchClient(ctx context.Context, o options, player int) (transport.Conn
 	conn, err := transport.Dial(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
+	}
+	if o.Mode == "hybrid" {
+		source, ok := conn.(interface{ DualStats() (dualconn.Stats, bool) })
+		if !ok {
+			_ = conn.Close()
+			return nil, nil, errors.New("missing negotiated KCP observation")
+		}
+		stats, ok := source.DualStats()
+		if !ok || !negotiatedRD05(&stats) {
+			_ = conn.Close()
+			return nil, nil, errors.New("KCP Hybrid RD05 was not negotiated")
+		}
 	}
 	stopOnCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stopOnCancel()
@@ -54,6 +69,7 @@ type nativeFailure struct {
 }
 
 type nativeClientReport struct {
+	KCPArtifactSHA256                                          string `json:"kcp_artifact_sha256,omitempty"`
 	Library, WriteSemantics, ReadSemantics                     string
 	ABI, MaxRequests, MaxEvents, RequestTimeoutMS, HeartbeatMS uint32
 	PollIntervalNS                                             int64

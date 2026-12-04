@@ -23,8 +23,8 @@ type options struct {
 	Duration, Warmup, Drain, SnapshotAfter                    time.Duration
 }
 
-func main() {
-	var o options
+func (o *options) bindFlags(flag *flag.FlagSet) {
+	flag.Func("benchmark-schema", "expected current benchmark schema (checked by the runner)", checkTransportContract)
 	flag.BoolVar(&o.Diagnostic, "diagnostic", false, "record bounded socket and protocol progress at 100ms; use separate diagnostic runs")
 	flag.BoolVar(&o.SnapshotDownload, "snapshot-download", false, "export a background checkpoint on a separate route; does not replace forced recovery")
 	flag.StringVar(&o.Role, "role", "client", "server or client")
@@ -46,9 +46,35 @@ func main() {
 	flag.StringVar(&o.Info, "info", "", "server endpoint JSON output")
 	flag.StringVar(&o.Out, "out", "", "report path")
 	flag.StringVar(&o.Ready, "ready", "", "client ready/start JSON marker")
-	flag.Parse()
+}
+
+func (o *options) prepare(fs *flag.FlagSet) error {
+	if err := currentWorkload(*o); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected positional arguments")
+	}
+	for _, path := range []string{o.Out, o.Info, o.Ready} {
+		if err := currentOutputPath(path); err != nil {
+			return err
+		}
+	}
 	if o.Players < 1 || o.Players > 20 || o.Duration <= 0 || o.Warmup < 0 || o.Drain < 0 || o.SnapshotAfter < 0 || o.SnapshotBytes < 0 {
-		fatal(fmt.Errorf("invalid workload limits"))
+		return fmt.Errorf("invalid workload limits")
+	}
+	return nil
+}
+
+func main() {
+	if retiredBenchBuild {
+		fatal(errRetiredStudy)
+	}
+	var o options
+	o.bindFlags(flag.CommandLine)
+	flag.Parse()
+	if err := o.prepare(flag.CommandLine); err != nil {
+		fatal(err)
 	}
 	if o.Scenario != "lockstep" && o.Scenario != "room" {
 		fatal(fmt.Errorf("scenario must be lockstep or room"))
@@ -72,6 +98,9 @@ func main() {
 }
 func fatal(err error) { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 func writeJSON(path string, value any) error {
+	if err := currentOutputPath(path); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
@@ -82,8 +111,21 @@ func writeJSON(path string, value any) error {
 		return err
 	}
 	temp := path + ".tmp"
-	if err = os.WriteFile(temp, data, 0600); err != nil {
+	f, err := os.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(temp, path)
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	// Publish atomically without replacing an existing file (including a symlink).
+	if err := os.Link(temp, path); err != nil {
+		return err
+	}
+	return os.Remove(temp)
 }

@@ -61,6 +61,7 @@ func Dial(ctx context.Context, options DialOptions) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.offerCompact()
 	h.sign(key)
 	handshakeCtx, cancel := context.WithTimeout(ctx, options.HandshakeTimeout)
 	defer cancel()
@@ -145,6 +146,7 @@ func Dial(ctx context.Context, options DialOptions) (*Conn, error) {
 				if reply[4] == helloCookie {
 					h = reply
 					h[4] = helloConfirm
+					h.offerCompact()
 					h.sign(key)
 					continue
 				}
@@ -159,7 +161,9 @@ func Dial(ctx context.Context, options DialOptions) (*Conn, error) {
 		return nil, ErrProtocol
 	}
 	capacity := int(binary.BigEndian.Uint32(reply[88:92]))
-	failover := time.Duration(binary.BigEndian.Uint32(reply[92:96])) * time.Millisecond
+	failoverWord := binary.BigEndian.Uint32(reply[92:96])
+	compact := failoverWord&compactReadyBit != 0
+	failover := time.Duration(failoverWord&^compactReadyBit) * time.Millisecond
 	serverTimeout := time.Duration(binary.BigEndian.Uint16(reply[6:8])) * 100 * time.Millisecond
 	if options.SessionTimeout == 0 {
 		options.SessionTimeout = serverTimeout
@@ -178,6 +182,7 @@ func Dial(ctx context.Context, options DialOptions) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.protect.compact = compact
 	c.ownUDP = udp != nil
 	c.start()
 	success = true
@@ -210,9 +215,12 @@ func (c *Conn) readOwnUDP() {
 			time.Sleep(time.Millisecond)
 			continue
 		}
-		if n > 1200 || n < recordHeader+16 || peer.String() != c.udpPeer.String() {
+		if peer.String() != c.udpPeer.String() {
 			continue
 		}
-		c.feedUDP(append([]byte(nil), buf[:n]...), peer)
+		id, compact, ok := udpRecordSession(buf[:n])
+		if ok && id == c.protect.id && c.protect.compact == compact {
+			c.feedUDP(append([]byte(nil), buf[:n]...), peer)
+		}
 	}
 }

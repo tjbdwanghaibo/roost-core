@@ -10,3 +10,6 @@ const mtuLimit = 1500
 // 它不调整内部周期刷新时间；调用方先做一次空 Update 完成初始窗口初始化。
 // 新数据批次调用一次即可，不能先 Update 再无条件重复 Flush。
 func (kcp *KCP) Flush() { kcp.flush(IKCP_FLUSH_FULL) }
+
+// HasUnsent 表示仍有数据等待进入发送窗口，用于决定捎带 ACK 是否需要独立补发。
+func (kcp *KCP) HasUnsent() bool { return kcp.snd_queue.Len() != 0 }

@@ -8,7 +8,7 @@ Roost 客户端和服务端之间用一套自定义协议。协议负责分帧�
 
 - 公共 Go wire 实现 `client/wire`。
 - 纯 C# `netstandard2.1` 运行库，走 TCP 或 WebSocket，WebSocket 见[C# 经 WebSocket 连玩家接入](#c-经-websocket-连玩家接入含-unity-webgl)。
-- 可选 [Gate Dual 传输](../docs/framework/GATE-DUAL-TRANSPORT.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。Hybrid 换 Link 不触发断线，也不重置请求和视图。
+- 可选 [Gate Dual 传输](../docs/framework/GATE-DUAL-TRANSPORT.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。Hybrid 换 Link 不触发断线，也不重置请求和视图。紧凑 KCP 只靠原生 ACK 与重传；旧参数迁移、Room 双向与 Lockstep 下行的验收见[原生 KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
 - Unity 主线程适配。
 - 浏览器用的 TS SDK `@roost/client`，经 WebSocket 连玩家接入和开房间，见[TS 经 WebSocket 连玩家接入](#ts-经-websocket-连玩家接入网页)。
 

@@ -37,7 +37,7 @@ import (
 // playerGateDeclaration 是生成的 Gate Mod（accessplayertcp.NewGateMod）读的键。
 type playerGateDeclaration struct {
 	Gate struct {
-		Dual          playerDualDeclaration `config:"dual"`
+		Dual          playerDualDeclaration `config:"dual,closed"`
 		Namespace     string                `config:"namespace" example:"{project}.access" help:"独立 Gate 与 Game Ingress 之间内部主题的命名空间（roost add gate）：Gate 服务与玩家服务两端必须相同（roost project doctor 检查）；不写取 wiring/gate 缺省 roost.access"`
 		Addr          string                `config:"addr" listen:"always" default:"0.0.0.0:7000" example:"0.0.0.0:7000" help:"Gate 的客户端监听地址（玩家连的 TCP 端口；玩家服务自己不再监听）"`
 		AdvertiseAddr string                `config:"advertise_addr" example:"127.0.0.1:7000" help:"客户端连 Gate 的地址 host:port。Gate 把它登记进发现，玩家服务的 Game Ingress 把它写进自己的发现候选；登录入口给客户端的区服地址（login.presence.addr、portal.servers）应与它相同（roost project doctor 检查开发配置）"`

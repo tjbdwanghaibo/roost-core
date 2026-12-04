@@ -28,6 +28,7 @@ type event struct {
 	NS       int64  `json:"ns"`
 }
 type serverRecorder struct {
+	mode          string
 	mu            sync.Mutex
 	start         time.Time
 	events        []event
@@ -141,12 +142,14 @@ func (r *serverRecorder) snapshot(details map[string]any) any {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return struct {
-		Joins, Closes int64
-		Events        []event
-		Errors        []string
-		Details       map[string]any
-		Diagnostic    *serverDiagnostic `json:",omitempty"`
-	}{r.joins.Load(), r.closes.Load(), append([]event(nil), r.events...), append([]string(nil), r.errors...), details, r.diagnosticSnapshot()}
+		BenchmarkSchema   string `json:"benchmark_schema"`
+		TransportContract string `json:"transport_contract"`
+		Joins, Closes     int64
+		Events            []event
+		Errors            []string
+		Details           map[string]any
+		Diagnostic        *serverDiagnostic `json:",omitempty"`
+	}{benchmarkSchema, transportContract(r.mode), r.joins.Load(), r.closes.Load(), append([]event(nil), r.events...), append([]string(nil), r.errors...), details, r.diagnosticSnapshot()}
 }
 
 type benchHandshake struct {
@@ -154,7 +157,27 @@ type benchHandshake struct {
 	r *serverRecorder
 }
 
-func (h benchHandshake) BeforeACK(context.Context, gateway.ConnectionSession, string) error {
+func (h benchHandshake) BeforeACK(_ context.Context, session gateway.ConnectionSession, _ string) error {
+	// TCP takeover of an authenticated Hybrid session does not change its negotiated mode.
+	s, ok := session.(interface {
+		Diagnostic() gateway.TCPConnectionDiagnostic
+	})
+	if !ok {
+		return errors.New("missing benchmark transport observation")
+	}
+	stats := s.Diagnostic().Dual
+	switch h.r.mode {
+	case "hybrid":
+		if !negotiatedRD05(stats) {
+			return errors.New("current KCP bench requires negotiated RD05")
+		}
+	case "tcp":
+		if stats != nil {
+			return errors.New("expected plain TCP")
+		}
+	default:
+		return errors.New("unknown benchmark transport")
+	}
 	return nil
 }
 func (h benchHandshake) AfterACK(ctx context.Context, s gateway.ConnectionSession) error {
@@ -200,6 +223,9 @@ func parseInput(b []byte) (uint64, error) {
 	return v, nil
 }
 func runServer(ctx context.Context, o options) (returnErr error) {
+	if err := currentWorkload(o); err != nil {
+		return err
+	}
 	private, public, err := dualconn.GenerateKey()
 	if err != nil {
 		return err
@@ -222,7 +248,7 @@ func runServer(ctx context.Context, o options) (returnErr error) {
 		}
 		return data, nil
 	}, cfg.LoginTimeout)
-	records := &serverRecorder{start: time.Now()}
+	records := &serverRecorder{start: time.Now(), mode: o.Mode}
 	if o.Diagnostic {
 		cfg.WriteTrace, err = gateway.NewTCPWriteTrace(131072)
 		if err != nil {
@@ -373,7 +399,7 @@ func runServer(ctx context.Context, o options) (returnErr error) {
 		}
 	}()
 	defer httpServer.Close()
-	if err = writeJSON(o.Info, map[string]any{"tcp": server.Addr().String(), "dual": server.DualAddr().String(), "public_key": public, "ticket": o.Ticket, "control": control.Addr().String(), "scenario": o.Scenario, "players": o.Players, "details": scene.Details(), "started_unix_ns": records.start.UnixNano()}); err != nil {
+	if err = writeJSON(o.Info, map[string]any{"benchmark_schema": benchmarkSchema, "transport_contract": transportContract(o.Mode), "tcp": server.Addr().String(), "dual": server.DualAddr().String(), "public_key": public, "ticket": o.Ticket, "control": control.Addr().String(), "scenario": o.Scenario, "players": o.Players, "details": scene.Details(), "started_unix_ns": records.start.UnixNano()}); err != nil {
 		return err
 	}
 	tick := time.NewTicker(50 * time.Millisecond)

@@ -231,6 +231,7 @@ func (l *Listener) makeConn(h hello, key []byte, tcp net.Conn, peer net.Addr) (*
 	if capacity < chunkSize+messageHeader || capacity > 64<<20 {
 		return nil, hello{}, ErrCapacity
 	}
+	compact := h.offersCompact()
 	h[4] = helloReady
 	binary.BigEndian.PutUint16(h[6:8], uint16((l.config.SessionTimeout+100*time.Millisecond-1)/(100*time.Millisecond)))
 	if _, err := rand.Read(h[56:88]); err != nil {
@@ -239,13 +240,18 @@ func (l *Listener) makeConn(h hello, key []byte, tcp net.Conn, peer net.Addr) (*
 	cfg := l.config
 	cfg.MaxBufferedBytes = min(cfg.MaxBufferedBytes, int(capacity))
 	binary.BigEndian.PutUint32(h[88:92], uint32(cfg.MaxBufferedBytes))
-	binary.BigEndian.PutUint32(h[92:96], uint32(cfg.FailoverTimeout/time.Millisecond))
+	failover := uint32(cfg.FailoverTimeout / time.Millisecond)
+	if compact {
+		failover |= compactReadyBit
+	}
+	binary.BigEndian.PutUint32(h[92:96], failover)
 	h.sign(key)
 	sessionKey := digest(32, nil, key, h[56:88], []byte("session"))
 	conn, err := newConn(cfg, h.mode(), sessionKey, true, tcp, l.udp, peer, &l.budget)
 	if err != nil {
 		return nil, hello{}, err
 	}
+	conn.protect.compact = compact
 	conn.listenerWait = &l.wait
 	return conn, h, nil
 }
@@ -278,13 +284,11 @@ func (l *Listener) readUDP() {
 		if err != nil {
 			return
 		}
-		if n >= recordHeader+16 && n <= 1200 && string(buf[:4]) == "RD04" {
-			var id sessionID
-			copy(id[:], buf[8:24])
+		if id, compact, ok := udpRecordSession(buf[:n]); ok {
 			l.mu.Lock()
 			conn := l.sessions[id]
 			l.mu.Unlock()
-			if conn != nil && conn.mode != TCP {
+			if conn != nil && conn.mode != TCP && conn.protect.compact == compact {
 				conn.feedUDP(append([]byte(nil), buf[:n]...), peer)
 			}
 			continue

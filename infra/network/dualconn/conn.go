@@ -16,6 +16,7 @@ import (
 )
 
 const tcpOutputCapacity = 8
+const kcpOutputMTU = 1152 // With the largest compact header and AEAD tag: at most 1200 UDP payload bytes.
 
 // TCP 输入不排队：reader、run 各至多持有一条记录，writer 至多持有一条，
 // 另有固定输出队列。预留保证 ACK 不会被业务 tx/rx 占满共享预算而自锁。
@@ -79,6 +80,8 @@ type orderedLane struct {
 	bulkTCPRescueThrough          uint64
 	recvSeq, sentSeq, highestSent uint64
 	ackPending                    bool
+	ackDue                        time.Time // 短暂合并累计确认；同 lane 的 DATA 可捎带。
+	ackSent                       uint64
 	kcp                           *kcp.KCP
 	kcpNextSegment                uint32
 
@@ -201,6 +204,7 @@ func (c *Conn) lane(id byte) *orderedLane {
 // 单独统计。KCPPendingSegments 是 WaitSnd（排队加在途），不是拥塞窗口 cwnd。
 // KCPSentSegments 包含重传，只有 Diagnostics=true 时启用逐 segment 计数。
 type Stats struct {
+	CompactKCP                            bool // 已在握手协商紧凑编码（含 TCP-only）。
 	Mode                                  Mode
 	Active                                Mode
 	Switches                              uint64
@@ -224,7 +228,7 @@ type Stats struct {
 func (c *Conn) Stats() Stats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := Stats{Mode: c.mode, Active: c.active, Switches: c.switches, BulkTCPDisabled: c.bulkTCPDisabled, BulkTCPRescueThrough: max(c.bulkTCPRescueThrough, c.bulk.bulkTCPRescueThrough), UnacknowledgedBytes: c.txBytes, PeerUnreadBytes: c.peerHeldBytes, BufferedReceiveBytes: c.rxBytes,
+	s := Stats{CompactKCP: c.protect != nil && c.protect.compact, Mode: c.mode, Active: c.active, Switches: c.switches, BulkTCPDisabled: c.bulkTCPDisabled, BulkTCPRescueThrough: max(c.bulkTCPRescueThrough, c.bulk.bulkTCPRescueThrough), UnacknowledgedBytes: c.txBytes, PeerUnreadBytes: c.peerHeldBytes, BufferedReceiveBytes: c.rxBytes,
 		KCPPendingSegments: c.kcpPending, KCPPeakPendingSegments: c.kcpPeakPending, KCPSentSegments: c.kcpSent.Load(), KCPRetransmits: c.kcpRetransmits.Load(), Diagnostics: c.config.Diagnostics}
 	if len(c.tx) != 0 {
 		s.OldestUnacknowledgedAge = time.Since(c.tx[0].queued)
@@ -301,7 +305,7 @@ func (c *Conn) ensureKCP(id byte) *kcp.KCP {
 		_, err := c.udp.WriteTo(sealed, c.udpPeer)
 		c.udpWritten(err)
 	})
-	state.kcp.SetMtu(1152) // 加上 AEAD 和会话头后，UDP payload 不超过 1200。
+	state.kcp.SetMtu(kcpOutputMTU) // 加上 AEAD 和会话头后，UDP payload 不超过 1200。
 	state.kcp.WndSize(128, 128)
 	state.kcp.NoDelay(1, 10, 2, 0) // 保留拥塞控制；即时发送仍受拥塞窗口和接收窗口限制。
 	// 空刷新初始化 cwnd/周期时钟；此时没有数据，尚未把 Conn 交给 run。
@@ -390,7 +394,7 @@ func (c *Conn) feedUDP(packet []byte, peer net.Addr) {
 }
 func (c *Conn) readTCP() {
 	for {
-		b, err := readRecord(c.tcp)
+		b, err := c.protect.readRecord(c.tcp)
 		if err != nil {
 			c.feed(incoming{link: linkTCP, err: err})
 			return
@@ -797,7 +801,7 @@ func (c *Conn) sendTCP(m message) bool {
 	if len(c.tcpOutput) == cap(c.tcpOutput) {
 		return false
 	}
-	b := c.protect.seal(linkTCP, encodeMessage(c.withWindow(m)))
+	b := c.protect.seal(linkTCP, c.protect.encodeMessage(c.withWindow(m)))
 	if b == nil {
 		c.closeWith(ErrProtocol)
 		return false
@@ -821,19 +825,19 @@ func (c *Conn) send(m message) bool {
 	if m.kind == msgAck || m.kind == msgPing || m.kind == msgPong {
 		// 累计控制允许丢包与重复，后续控制或 DATA piggyback 会补上最新 ACK。
 		// 它不能占 KCP 的可靠窗口，否则下行排队也会阻塞反向交付确认。
-		b := c.protect.sealRecord(linkUDP, udpControl, encodeMessage(c.withWindow(m)))
+		b := c.protect.sealRecord(linkUDP, udpControl, c.protect.encodeMessage(c.withWindow(m)))
 		if b == nil {
 			c.udpFailed = true
 			return false
 		}
-		_, err := c.udp.WriteTo(b, c.udpPeer)
-		return c.udpWritten(err)
+		n, err := c.udp.WriteTo(b, c.udpPeer)
+		return c.udpWritten(err) && n == len(b)
 	}
 	stream := c.ensureKCP(m.lane)
 	if stream.WaitSnd() >= 128 {
 		return false
 	}
-	return stream.Send(encodeMessage(c.withWindow(m))) == 0
+	return stream.Send(c.protect.encodeMessage(c.withWindow(m))) == 0
 }
 
 // withWindow 填入本端在 m.lane 上已确认未读的块数；ack 总是该 lane 当时的 recvSeq。
@@ -1042,7 +1046,7 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 	}
 	if in.link == linkTCP {
 		c.lastTCP = now
-		m, err := decodeMessage(payload)
+		m, err := c.protect.decodeMessage(payload)
 		if err != nil {
 			return err
 		}
@@ -1052,7 +1056,7 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 		c.udpPeer = in.peer
 	}
 	if flags == udpControl {
-		m, err := decodeMessage(payload)
+		m, err := c.protect.decodeMessage(payload)
 		if err != nil {
 			return err
 		}
@@ -1067,7 +1071,8 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 		id = laneBulk
 	}
 	stream := c.ensureKCP(id)
-	if stream.Input(payload, kcp.IKCP_PACKET_REGULAR, true) < 0 {
+	// KCP alone schedules segment ACKs: preserve native clocking, UNA and fast retransmit.
+	if stream.Input(payload, kcp.IKCP_PACKET_REGULAR, false) < 0 {
 		return nil
 	}
 	c.lastUDP = now
@@ -1083,7 +1088,7 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 		if stream.Recv(b) != size {
 			return ErrProtocol
 		}
-		m, err := decodeMessage(b)
+		m, err := c.protect.decodeMessage(b)
 		if err != nil {
 			return err
 		}
@@ -1109,8 +1114,14 @@ func (c *Conn) loseTCP(err error) error {
 	}
 	c.tcpAlive = false
 	_ = c.tcp.Close()
-	for len(c.tcpOutput) != 0 {
-		<-c.tcpOutput
+	// 旧 writer 可能同时取走最后一帧。读取空队列时立刻退出。
+	for {
+		select {
+		case <-c.tcpOutput:
+			continue
+		default:
+		}
+		break
 	}
 	c.mu.Lock()
 	c.budget.release(c.transportBytes)
@@ -1171,6 +1182,10 @@ func (c *Conn) pump(now time.Time) error {
 		if state.kcp != nil {
 			if fresh {
 				state.kcp.Flush()
+				// DATA 真正进入发送窗口后才抵扣独立 ACK，拥塞队列里的 DATA 不能挡住回执。
+				if c.protect.compact && !state.kcp.HasUnsent() {
+					state.ackSent, state.ackDue, state.ackPending = state.recvSeq, time.Time{}, false
+				}
 			} else {
 				state.kcp.Update()
 			}
@@ -1212,6 +1227,27 @@ func (c *Conn) probeInterval() time.Duration {
 	return min(100*time.Millisecond, c.config.FailoverTimeout/4)
 }
 
+// 紧凑 KCP 允许反向 DATA 捎带会话确认。单向流量、拥塞和慢读仍需
+// 在有界时间内反馈，切换到 TCP 后立即通告前沿。
+func (c *Conn) ackReady(state *orderedLane, now time.Time) bool {
+	if !c.protect.compact || c.epoch == 2 || c.mode == TCP {
+		return true
+	}
+	if state.recvSeq-state.ackSent >= 4 {
+		return true
+	}
+	if state.ackDue.IsZero() {
+		state.ackDue = now.Add(min(20*time.Millisecond, c.config.FailoverTimeout/8))
+	}
+	return !now.Before(state.ackDue)
+}
+
+func (c *Conn) sendPendingACK(state *orderedLane, id byte, now time.Time) {
+	if state.ackPending && c.ackReady(state, now) && c.send(message{kind: msgAck, epoch: c.epoch, ack: state.recvSeq, lane: id}) {
+		state.ackSent, state.ackDue, state.ackPending = state.recvSeq, time.Time{}, false
+	}
+}
+
 func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error) {
 	c.mu.Lock()
 	pending := append([]chunk(nil), state.tx...)
@@ -1243,9 +1279,7 @@ func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error
 			return false, errors.New("dualconn: delivery acknowledgement timeout")
 		}
 	}
-	if state.ackPending && c.send(message{kind: msgAck, epoch: c.epoch, ack: state.recvSeq, lane: id}) {
-		state.ackPending = false
-	}
+	c.sendPendingACK(state, id, now)
 	newKCPData := false
 	for index, item := range pending {
 		if item.seq <= state.sentSeq {
@@ -1292,7 +1326,7 @@ func (c *Conn) lingerDone(now time.Time) bool {
 func (c *Conn) sendClose(now time.Time) {
 	m := message{kind: msgClose, epoch: c.epoch}
 	if c.tcpAlive {
-		if b := c.protect.seal(linkTCP, encodeMessage(m)); b != nil {
+		if b := c.protect.seal(linkTCP, c.protect.encodeMessage(m)); b != nil {
 			c.tcpWrite.Lock()
 			_ = c.tcp.SetWriteDeadline(now.Add(c.probeInterval()))
 			_ = writeRecord(c.tcp, b)
@@ -1301,7 +1335,7 @@ func (c *Conn) sendClose(now time.Time) {
 	}
 	if c.mode != TCP && c.epoch == 1 && c.udpPeer != nil && !c.udpFailed {
 		for range 2 {
-			if b := c.protect.sealRecord(linkUDP, udpControl, encodeMessage(m)); b != nil {
+			if b := c.protect.sealRecord(linkUDP, udpControl, c.protect.encodeMessage(m)); b != nil {
 				_, _ = c.udp.WriteTo(b, c.udpPeer)
 			}
 		}

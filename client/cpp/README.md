@@ -48,6 +48,18 @@ ABI 2 和旧二进制不兼容。库、头文件和托管绑定要一起更新�
 | `unity/NativeReconnect.cs` | 可选的重连策略。 |
 | `unreal/RoostClient.Build.cs` | UE 外部库接线参考。把 include 和对应平台的库放进这个模块。 |
 
+### KCP Dual 短帧
+
+当前客户端在已签名的 Open 与 UDP Confirm 中声明 `RC01`；Gate 确认后，该 Session 的 TCP 与 UDP 承载都使用 `RD05`。旧端应答时双方继续使用 `RD04`。接收端在握手时固定线格式，切换 Link 时保持该选择。新格式在 TCP 上省去 Session ID，UDP 仍携带完整的 16 字节 ID 供 Gate 路由。AEAD 计数器以及会话的块序号、累计确认和未消费块数都采用最短无符号变长整数，控制包省去数据序号。每个包继续使用完整的 16 字节认证标签。以计数器、确认值均小于 128 的独立 ACK 为例，编码为 3 字节会话消息、23 字节 UDP 认证头及 16 字节标签，UDP 载荷由 80 字节降至 42 字节。缓存准入仍为每块预留 32 字节元数据，传输压缩不会扩大每个连接能持有的块数。
+
+Native 不另存或补发实时小包密文。实时、恢复两条 lane 继续使用上游 KCP 的 ACK、正常 update/flush、拥塞控制及快重传。收包循环不单独冲刷 ACK。Dual 会话层按 lane 累计确认；已进入发送窗口的同 lane DATA 可捎带确认，否则累计四个新块或达到 `min(20ms, failover/8)` 的调度期限时独立确认。应用必须继续驱动 poll；传输确认不等于业务已处理。
+
+#### SDK 与 ABI 2
+
+使用普通 `roost_connect_dual`，或底层六参数 `roost_transport_create`。SDK 不提供实验性的 KCP 调参、计数或兼容壳。曾依赖这组工作树接口的 C/C++ 源码或绑定须删除相应调用并重新构建；已绑定这些符号的旧二进制不能直接替换动态库。它们不属于已提交的 ABI 2；现有的 `roost_options`、`roost_event`、托管插件调用和 ABI 版本保持不变。
+
+CMake 和手写清单都应直接编译固定的 `third_party/kcp/ikcp.c` 一次。离线检查开启 `ROOST_BUILD_TESTS` 与 `BUILD_SHARED_LIBS`，构建 `roost_transport_test`、`roost_abi_smoke` 后执行 `ctest -R '^native_(kcp_baseline|abi_smoke|public_headers|public_exports)$' --output-on-failure`。测试覆盖原生 KCP 收发、会话累计 ACK、普通 C 消费者和公共头/动态符号，不需 Gate。
+
 ## 线程规则
 
 - 生命周期操作和 Poll 只在消费线程调用。C++ 和 C# 便利层也只在消费线程使用。

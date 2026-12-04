@@ -60,6 +60,8 @@ type playerTCPDeclaration struct {
 		ShutdownTimeout     time.Duration `config:"shutdown_timeout" default:"10s" example:"10s" help:"The generated Mod declares it as its stop budget and the generated shutdown.total_timeout counts it."`
 		DispatchTimeout     time.Duration `config:"dispatch_timeout" example:"0s" help:"Bound of one request; unset or 0 follows nest.request_timeout."`
 		LoginTimeout        time.Duration `config:"login_timeout" example:"0s" help:"Share of the dispatch budget a login gives to claim + cold load; unset or 0 is min(2s, dispatch_timeout)."`
+		// 嵌入 TCP 不提供 KCP Dual。只封闭这个保留段；TCP 下仍可有认证器等业务声明的键。
+		Dual struct{} `config:"dual,closed"`
 		// 全进程出站驻留预算，口径与独立 Gate 的 outbound.resident_bytes 相同；缺省理由见 gateway.defaultOutboundResidentBytes。
 		OutboundResidentBytes int64 `config:"outbound.resident_bytes" default:"268435456" example:"268435456" min:"1" help:"全进程所有连接出站队列（排队 + 写协程在途）的字节合计上限，缺省 256 MiB；超出的推送被拒（ErrResidentBudgetExhausted，Sync 整轮重试），不断开连接。不小于 max_payload_bytes + 16。"`
 	} `config:"player_access.tcp"`

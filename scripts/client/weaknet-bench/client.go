@@ -283,8 +283,8 @@ func (c *benchClient) offer(ctx context.Context, o options) {
 }
 
 func runClient(ctx context.Context, o options) error {
-	if o.Mode != "tcp" && o.Mode != "hybrid" {
-		return errors.New("mode must be tcp or hybrid")
+	if err := currentWorkload(o); err != nil {
+		return err
 	}
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -334,7 +334,7 @@ func runClient(ctx context.Context, o options) error {
 				c.conn.Close()
 			}
 		}
-		_ = writeJSON(o.Out, map[string]any{"connect_errors": connectErrors, "options": o})
+		_ = writeJSON(o.Out, map[string]any{"benchmark_schema": benchmarkSchema, "transport_contract": transportContract(o.Mode), "connect_errors": connectErrors, "options": o})
 		return errors.New("one or more connections failed")
 	}
 	start := time.Now()
@@ -348,7 +348,7 @@ func runClient(ctx context.Context, o options) error {
 		producers.Add(1)
 		go func() { defer producers.Done(); c.offer(lifetime, o) }()
 	}
-	if err := writeJSON(o.Ready, map[string]any{"started_unix_ns": start.UnixNano(), "players": o.Players, "warmup_ns": int64(o.Warmup), "duration_ns": int64(o.Duration)}); err != nil {
+	if err := writeJSON(o.Ready, map[string]any{"benchmark_schema": benchmarkSchema, "transport_contract": transportContract(o.Mode), "started_unix_ns": start.UnixNano(), "players": o.Players, "warmup_ns": int64(o.Warmup), "duration_ns": int64(o.Duration)}); err != nil {
 		cancel()
 		for _, c := range clients {
 			c.conn.Close()
@@ -421,7 +421,7 @@ func runClient(ctx context.Context, o options) error {
 	}
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
-	report := map[string]any{"options": o, "started_unix_ns": start.UnixNano(), "elapsed_seconds": time.Since(start).Seconds(), "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "gomaxprocs": runtime.GOMAXPROCS(0), "heap_bytes": mem.HeapAlloc, "clients": rows}
+	report := map[string]any{"benchmark_schema": benchmarkSchema, "transport_contract": transportContract(o.Mode), "options": o, "started_unix_ns": start.UnixNano(), "elapsed_seconds": time.Since(start).Seconds(), "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "gomaxprocs": runtime.GOMAXPROCS(0), "heap_bytes": mem.HeapAlloc, "clients": rows}
 	if err := writeJSON(o.Out, report); err != nil {
 		return err
 	}

@@ -21,7 +21,7 @@ func nativeTestConn(t *testing.T, mode string, reply bool) (*nativeClientConn, c
 	t.Helper()
 	library := os.Getenv("ROOST_NATIVE_LIBRARY")
 	if library == "" {
-		t.Skip("set ROOST_NATIVE_LIBRARY to the built SDK for real C ABI socket tests")
+		t.Skip("set ROOST_NATIVE_LIBRARY to the built SDK; for go test, link its SHA-256 with -X <bench import path>.nativeKCPArtifactSHA256=<sha>")
 	}
 	private, public, err := dualconn.GenerateKey()
 	if err != nil {
@@ -97,6 +97,9 @@ func TestNativeCABIAuthenticatesCopiesAndMapsResponses(t *testing.T) {
 			}
 			_ = conn.Close()
 			report := conn.NativeReport()
+			if (mode == "hybrid" && (report.KCPArtifactSHA256 == "" || report.KCPArtifactSHA256 != nativeKCPArtifactSHA256)) || (mode != "hybrid" && report.KCPArtifactSHA256 != "") {
+				t.Fatal("wrong native KCP build proof")
+			}
 			if report.ReadyCount != 1 || report.Responses != 2 || len(report.PendingAtClose) != 0 || len(conn.pending) != 0 {
 				t.Fatalf("completed requests leaked mapping: %+v", report)
 			}

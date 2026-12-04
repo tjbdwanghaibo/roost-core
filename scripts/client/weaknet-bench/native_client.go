@@ -47,6 +47,9 @@ type nativeClientConn struct {
 }
 
 func dialNativeClient(ctx context.Context, o options, player int) (transport.Conn, error) {
+	if err := currentWorkload(o); err != nil {
+		return nil, err
+	}
 	if !filepath.IsAbs(o.NativeLibrary) || net.ParseIP(o.Host) == nil || o.NativePoll <= 0 {
 		return nil, errors.New("native benchmark requires an absolute library path, numeric host and positive poll interval")
 	}
@@ -103,6 +106,13 @@ func (c *nativeClientConn) owner(ctx context.Context, o options, player int) {
 		close(c.packets)
 		close(c.done)
 	}()
+	// ABI version and the absence of optional exports cannot identify a current SDK.
+	// Only the KCP arm requires the artifact pinned when building this client.
+	if o.Mode == "hybrid" {
+		if terminal = verifyNativeKCPArtifact(o.NativeLibrary, nativeKCPArtifactSHA256); terminal != nil {
+			return
+		}
+	}
 	path := C.CString(o.NativeLibrary)
 	var why *C.char
 	lib := C.bench_native_open(path, &why)
@@ -123,6 +133,9 @@ func (c *nativeClientConn) owner(ctx context.Context, o options, player int) {
 		RequestTimeoutMS: uint32(opts.request_timeout_ms), HeartbeatMS: uint32(opts.heartbeat_ms),
 		WriteSemantics: "C ABI request admission and payload copy; not socket completion or business ACK",
 		ReadSemantics:  "C ABI event delivery, copied before next poll; includes configured poll cadence; Go observer decodes domain state"}
+	if o.Mode == "hybrid" {
+		c.report.KCPArtifactSHA256 = nativeKCPArtifactSHA256
+	}
 	c.client = C.bench_native_create(lib, opts)
 	if c.client == nil {
 		terminal = errors.New("native roost_create failed")
