@@ -17,11 +17,12 @@ lobby 是开房间联机的大厅服。这种玩法里房主的客户端就是 h
 只开房间、不带 game 服务的新工程：
 
 ```sh
-roost project new <名> -template lobby   # 托管 account、lobby、relay
+roost project new party -module example.com/party -template lobby   # account、lobby、relay 和独立的 rank
+cd party
 roost module add portal                  # 客户端登录、拿 gt2 的 HTTP 入口
 ```
 
-已有工程用 `roost add lobby` 和 `roost add relay` 加上这两个托管服务。
+已有工程用 `roost add lobby` 和 `roost add relay` 添加大厅与转发。旧工程只运行 `roost project sync` 不会自动启用排行榜；要升级，在工程根运行 `roost add lobby`（自定义大厅名时用 `roost add lobby <大厅服务名>`）。它为大厅声明出站 Rank 依赖，复用或新增独立 Rank；部署时也要启动这个 Rank 进程。单独添加 Relay 不引入排行榜。
 
 客户端的调用顺序：
 
@@ -225,7 +226,7 @@ gt2 由 account 签发（`IssueGameToken`），寿命是 `account.games.<游戏>
 
 | 工程 | 命令 |
 |---|---|
-| 不带 game 的开房间工程（`roost project new <名> -template lobby`，只托管 account、lobby、relay） | `roost module add portal` |
+| 不带 game 的开房间工程（`roost project new <名> -template lobby`；独立的 rank 不承担登录） | `roost module add portal` |
 | 有 game 的工程 | `roost module add login portal`。login 管握手，portal 管入口 |
 
 两种装法都会连带装上 `account_auth`。它是 account 的登录协作者，提供开发登录 `login.dev_token`、渠道入口 `login_channels.go` 和玩家号计数器。托管 account 的服务没有 web Mod 时，安装会补上一个，开发端口是 8080 加 account 的端口块号。
@@ -447,7 +448,7 @@ lobby:
 
 进程装配（`framework: lobby` 托管服务）：
 
-- Mods：`redis`、`nats`、`etcd`、`account.NewClientMod()`、`lobby.NewMod(nil)`；
+- Mods：`redis`、`nats`、`etcd`、`account.NewClientMod()`、`lobby.NewMod(nil)`；带独立 Rank 的工程还在大厅装 `rank.NewClientMod()`，不装 Rank 的本地存储或服务端；
 - Service：`lobby.NewServer()`。
 
 各部分的职责：
@@ -459,6 +460,36 @@ lobby:
 | `Server.Shutdown` | 先退订，再停 HTTP，并在停机预算内等在途请求结束 |
 
 HTTP 的超时用 `httpserver` 的缺省值：读请求头 5s，读请求 15s，写响应 15s，空闲 60s。
+
+### 6.1 在大厅业务里访问独立排行榜
+
+玩家登录后仍通过 Lobby / Relay 开房联机，不直连 Rank。排行榜走另一条路径：**大厅业务 → Rank 客户端 → 内部 NATS RPC → 独立 Rank 进程 → Redis**。榜单键前缀由 Rank 所有；Lobby 不直接访问榜单 Redis，不注册 Rank 应答器。Rank 不属于 `account.services`，不要为它开玩家端口或加 `/rank` 路由。没有排行操作时，建房、进房和转发不等待 Rank。
+
+要在生成工程里写排行逻辑，可以运行 `roost add mod manager -service lobby`，在项目自有的 `services/lobby/managers.go` 登记业务 Manager。其 `Start` 从本进程取客户端并保存；获取客户端本身不发请求，也不代表远端已经就绪：
+
+```go
+// app 来自 framework/app，rank 来自 service/rank。
+func (m *SeasonBoard) Start(r *app.Registry) error {
+    client, ok := app.Lookup[rank.Rank](r, rank.CapabilityName)
+    if !ok || client == nil { return fmt.Errorf("大厅未装配 Rank 客户端") }
+    m.rank = client // SeasonBoard.rank 的类型为 rank.Rank
+    return nil
+}
+```
+
+例如，项目已有**可信结算记录**时，才能用其中的玩家 ID 和分数更新榜单。下例做的是「本赛季个人最高分」，不是每次都加分；榜名由服务端固定，`ownerID` 是项目校验过的非零 `int64` 玩家标识，不是 Relay 槽位。
+
+```go
+func (m *SeasonBoard) recordBest(ctx context.Context, season, ownerID, points int64, settlementID string) (rank.Entry, error) {
+    board := rank.Board{ID: "party_best", Scope: rank.ScopeGlobal, Season: season}
+    return m.rank.Submit(ctx, board, rank.Score{OwnerID: ownerID, Value: points},
+        rank.UpdateMax, settlementID)
+}
+```
+
+`recordBest` 成功时，`entry.Rank` 就是本次提交后的名次；之后可用 `m.rank.Rank(ctx, board, ownerID)` 重查。超时不能当作提交失败或成功的凭据，重试沿用同一结算 ID。
+
+`room.closed` 表示房间关了，不包含比分；房主也是玩家，转发成功不等于服务端承认比分。没有可信来源就不写榜。若改用累加榜 `UpdateAdd`，重试要沿用该笔结算的稳定 ID；Rank 只记有限个近期 ID，跨此窗口的重放须由业务结算账本防重。榜单不可用只处理本次排行操作，不回滚房间生命周期。游戏消息的合并、定向发送与事件保留见 [Relay 游戏层发送准则](RELAY.md#4b-游戏层发送准则)。
 
 ## 7. 限制
 

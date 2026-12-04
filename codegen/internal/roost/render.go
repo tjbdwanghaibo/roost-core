@@ -150,6 +150,11 @@ func renderProject(m Manifest) (map[string]plannedFile, error) {
 				if err := addGo(m.serviceDir(name)+"/collaborators.go", renderFrameworkCollaborators(m, name), false); err != nil {
 					return nil, err
 				}
+				if m.Services[name].Framework == "lobby" && contains(effectiveServiceMods(m, name), "manager") {
+					if err := addGo(m.serviceDir(name)+"/managers.go", renderServiceManagers(m.servicePackage(name)), false); err != nil {
+						return nil, err
+					}
+				}
 			}
 			add("configs/service/config."+name+".yaml", renderServiceConfig(m, name, false), false)
 			add("configs/service/config."+name+".prod.example.yaml", renderServiceConfig(m, name, true), false)
@@ -397,6 +402,7 @@ func renderBootstrap(m Manifest) string {
 		imports[modCatalog["etcd"].ImportPath] = modCatalog["etcd"].Alias
 	}
 	services := sortedServiceNames(m)
+	var aliasedClientKinds []string
 	for _, name := range services {
 		spec, hosted := frameworkCatalog[m.Services[name].Framework]
 		if !hosted || spec.hasCollaborators() {
@@ -404,15 +410,22 @@ func renderBootstrap(m Manifest) string {
 		}
 		if hosted {
 			imports[frameworkServiceModule+"/"+spec.ImportPath()] = "svc" + spec.Package
-			if !spec.Direct {
+			if !spec.Direct && (!lobbyRankAlias(m, name) || len(hostedModuleRuntimes(m, name)) > 0) {
 				imports[frameworkDomainModule+"/"+spec.ImportPath()] = "domain" + spec.Package
 			}
 		}
-		for _, used := range m.Services[name].Uses {
-			if spec, ok := frameworkCatalog[m.Services[used].Framework]; ok {
+		for _, target := range frameworkClientTargets(m, name) {
+			if spec, ok := frameworkCatalog[m.Services[target].Framework]; ok {
 				imports[frameworkServiceModule+"/"+spec.ImportPath()] = "svc" + spec.Package
+				if lobbyRankAlias(m, target) {
+					aliasedClientKinds = append(aliasedClientKinds, spec.Package)
+				}
 			}
 		}
+	}
+	if len(aliasedClientKinds) > 0 {
+		imports["github.com/spf13/viper"] = ""
+		imports["slices"] = ""
 	}
 	if _, enabled := m.Access["player"]; enabled {
 		imports[m.Project.Module+"/internal/access/player"] = "accessplayer"
@@ -489,6 +502,9 @@ func renderBootstrap(m Manifest) string {
 		}
 	}
 	b.WriteString(")\n")
+	for _, kind := range uniqueSorted(aliasedClientKinds) {
+		b.WriteString(aliasedClientSource(kind))
+	}
 	if instanceRuntime {
 		b.WriteString("\nvar EntityManager = entity.NewEntityManager()\n")
 		b.WriteString("var EntityAccess = entity.NewManagerAccess(EntityManager)\n")
@@ -552,7 +568,10 @@ func renderBootstrap(m Manifest) string {
 		b.WriteString("\t)\n")
 	}
 	for _, name := range services {
-		if spec, hosted := frameworkCatalog[m.Services[name].Framework]; hosted && spec.Direct {
+		if spec, hosted := frameworkCatalog[m.Services[name].Framework]; hosted && lobbyRankAlias(m, name) {
+			// The CLI, config path, discovery and NATS server_type all use the manifest name.
+			fmt.Fprintf(&b, "\ta.RegisterServer(app.ServiceName(%q), svc%s.NewServer()", name, spec.Package)
+		} else if hosted && spec.Direct {
 			// lobby、relay 不在总线上应答，没有 ServiceType：子命令名取 wiring 包的 ServiceName。
 			fmt.Fprintf(&b, "\ta.RegisterServer(svc%s.ServiceName, svc%s.NewServer()", spec.Package, spec.Package)
 		} else if hosted {
@@ -636,9 +655,9 @@ func serviceModConstructors(m Manifest, name string, allMods []string) []string 
 		out = append(out, localPreloadModCall(name))
 	}
 	if spec, hosted := frameworkCatalog[m.Services[name].Framework]; hosted {
-		// 托管进程自己调用的框架服务（lobby → account）：ClientMod 排在 owner Mod 之前。
-		for _, client := range spec.Clients {
-			out = append(out, fmt.Sprintf("svc%s.NewClientMod()", frameworkCatalog[client].Package))
+		// Lobby → account and, only when declared, rank. No ClientMod in the rank owner.
+		for _, target := range frameworkClientTargets(m, name) {
+			out = append(out, frameworkClientConstructor(m, target))
 		}
 		args := make([]string, 0, len(spec.ModArgs))
 		for _, arg := range spec.ModArgs {
@@ -665,11 +684,9 @@ func serviceModConstructors(m Manifest, name string, allMods []string) []string 
 		}
 		return out
 	}
-	used := append([]string(nil), m.Services[name].Uses...)
-	sort.Strings(used)
 	usesAccount := false
-	for _, target := range used {
-		out = append(out, fmt.Sprintf("svc%s.NewClientMod()", frameworkCatalog[m.Services[target].Framework].Package))
+	for _, target := range frameworkClientTargets(m, name) {
+		out = append(out, frameworkClientConstructor(m, target))
 		usesAccount = usesAccount || m.Services[target].Framework == "account"
 	}
 	// 承载玩家（access.player 指向它）且接了 account 的服务：启动自检本服没有被合服并入别处

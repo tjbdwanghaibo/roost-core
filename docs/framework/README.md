@@ -116,7 +116,7 @@
 | [回合 PvP、合作 Roguelike、异步社交经营](SESSION-GENRES.md) | 三类玩法，各有正式生成工程，包括公共的 Robot 网络用例。边界和命令见手册 |
 | [Robot](ROBOT.md) | Robot 的统一接入，13 类玩法的生成验收，负载测试和报告怎么读 |
 
-lobby 和 relay 用于房主客户端做 host 的开房间联机，工程里可以没有 game。生成工程用 `roost add lobby`、`roost add relay` 托管它们，或者直接用 `roost project new -template lobby` 起一个只托管 account、lobby、relay 的工程。用法见 `roost help lobby`。
+lobby 和 relay 用于房主客户端做 host 的开房间联机，工程里可以没有 game。生成工程用 `roost add lobby`、`roost add relay` 托管它们，或者直接用 `roost project new -template lobby` 起一个托管 account、lobby、relay 和独立 rank 的工程。排行榜仅供大厅业务通过内部 RPC 调用，不对玩家开放。用法见 `roost help lobby`。
 
 `gameplay/terrain` 只提供地形底座。`TerrainChunk` 实体、编辑事务和同步在 game-demo 模板里。
 

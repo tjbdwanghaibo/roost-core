@@ -4,7 +4,7 @@ relay 是开房间玩法的转发服。房主的客户端就是 host，玩法逻
 
 ## 最短接法
 
-新工程用 `roost project new <name> -module <go-module> -template lobby`，生成的工程只托管 account、lobby、relay 三个服务。已有工程用 `roost add relay`，工程里还没有托管 account 时会一并声明。
+新工程用 `roost project new <name> -module <go-module> -template lobby`，生成的工程托管 account、lobby、relay 和独立的 rank 四个服务。只有 lobby 调用 rank；对玩法载荷，relay 仍然只做透明转发。已有工程用 `roost add relay`，工程里还没有托管 account 时会一并声明。
 
 手写装配时只需要一行，NATS、etcd 的 Mod 照常作为共享 Mod：
 
@@ -339,6 +339,56 @@ relay 只按 seq 判断新旧，分不出“新任期里发来的旧状态”。
 
 - 停顿：发现断线约 2s（`host_idle_timeout`）+ 宽限期 5s + 新房主回 `HostReady` 的时间。
 - 丢失：最后一份快照之后的变化，最多一个 SDK 推送间隔（3s）。
+
+## 4B. 游戏层发送准则
+
+先问一句：**如果收件人只看到最后一条，玩法结果还对吗？** 以下是游戏在调用 SDK **之前**做的取舍，不改变[转发规则](#21-转发规则)。
+
+| 要表达什么 | 谁发、何时发 | 能否只留最新一条 |
+|---|---|---|
+| 成员意图：「我按了一次铃」 | 成员按下时通过游戏通道发给房主。房主按发送者槽位判断这次操作是否有效，不采信成员自报的结果。 | 看输入含义：只关心当前值的摇杆方向可以覆盖；两次按键要保留两次，不能合成一个「已按下」。 |
+| 完整状态：「这个光标现在在哪」 | 房主在游戏的发送时刻发当前完整位置；位置没变就不必每个渲染帧都发。 | 可以，前提是**同一对象、同一收件范围**，新值可独立使用，且玩法不需要中间轨迹。只覆盖尚未交给 SDK 的旧值。 |
+| 一次性事件：「这次铃响了」 | 房主每接受一次操作，就把这一次结果发给需要听见的成员。 | 不可以。位置能用末值重建，两次铃声却不能用一个「正在响」还原。即使玩法自行合批，也要保留每次事件及其顺序。 |
+
+### 发送前合并示例
+
+下面用 [TS SDK](../../client/ts/README.md)；`101`～`103` 是本例自选的游戏消息号，字节内容由游戏编码。成员填 `ALL` **不是广播**。房主就绪后，全员都要听见的铃声用 `ALL` 广播给在线成员（不含房主自己）；只给一个成员补状态，就传它的槽位。
+
+```ts
+import { ALL, type RelayClient } from "@roost/client/relay";
+
+// 成员每按一次调用一次；房主每确认一次调用一次。
+export const pressBell = (member: RelayClient, intent: Uint8Array) => member.sendGame(ALL, 101, intent);
+export const ringBell = (host: RelayClient, event: Uint8Array) => host.sendGame(ALL, 103, event);
+
+// 一个光标、一组收件人用一个发送器。广播用 cursorOutput(host)，定向用 cursorOutput(host, slot)。
+export function cursorOutput(host: RelayClient, target = ALL) {
+  let latest: Uint8Array | undefined;
+  return {
+    moved(fullPosition: Uint8Array) { latest = fullPosition; },
+    flush() { // 在游戏选定的发送时刻调用
+      if (!latest) return true;
+      if (!host.sendGame(target, 102, latest)) return false;
+      latest = undefined;
+      return true;
+    },
+  };
+}
+```
+
+例如两次 `flush()` 之间同一个光标移动 12 次，两次按铃都被房主接受：房主只交给 SDK **1 份**末位置，但要发 **2 次**铃响。这里数的是发送调用，不是网络包数。TCP 和 WebSocket 在同一条连接上按序传输；游戏通道不是 UDP，也没有让新帧越过已发送旧帧的「不可靠模式」。发送成功不等于收件人执行成功。
+
+### 增量基线与重连
+
+增量不能照搬完整位置的合并方法。**基线**是收件人已经应用的那份状态。比如成员已有游戏版本 10，`10 → 11` 只改横坐标，`11 → 12` 只改纵坐标：跳过第一条，坐标就会拼错。要省成一次发送，房主可以直接发完整版本 12；只有能针对该成员的基线重新算出 `10 → 12` 时，才发合并后的增量。这些版本属于游戏，不是 relay 帧头的 `seq`（槽位），也不是 `host_epoch`（房主任期）。
+
+| 时序 | 游戏该怎么做 |
+|---|---|
+| 成员断线 → 重新进房 → `Welcome` | 按新连接的角色和 epoch 行事。即使槽位和 epoch 都没变，也不能假定成员收到了离线期间的更新；等房主就绪，先向该槽位定向补当前全量，再从这份基线继续。 |
+| 房主掉线 → 宽限期 → `HostResumed` | 原房主回来，epoch **不变**。宽限期发给房主的游戏帧已被丢弃；不要盲目补发按铃意图。先用当前权威状态对齐；是否补办一笔未确定的操作，要由游戏核对。 |
+| 开始选人 → 候选接手状态并回 `HostReady` → `HostChanged` | 进入选人时 epoch **加一**，不是收到候选通知就能广播。新房主就绪后，以自己实际恢复的状态发新的全量；成员丢弃旧任期的基线及待发增量，再接新增量。 |
+
+断线或换主时也要丢弃上例的旧发送器。`HostChanging` 是给发送者的丢帧提示，不是逐帧回执；relay 和 SDK 不会为断线或换主后的恢复而缓存、去重或重放这些游戏帧。换主用的 `Snapshot` 是交给候选房主的恢复资料，不会自动补给普通成员。控制帧和时序分别见[换 host 的控制帧](#23-换-host-的控制帧)与[换 host](#4a-换-host)。
 
 ## 5. 与 lobby 的契约
 

@@ -8,7 +8,7 @@ roost module add account_auth
 
 没有模块依赖。[login](../login/README.md) 和 [portal](../portal/README.md) 都依赖它，装它们时会把它一起装上。
 
-它只写托管 account 的那个包（`services/account/`），不碰业务服务。所以不带 game 的开房间工程也能装，也就是 `roost project new <名> -template lobby` 生成的、只托管 account、lobby、relay 的工程。
+它只写托管 account 的那个包（`services/account/`），不碰业务服务。所以不带 game 的开房间工程也能装，例如 `roost project new <名> -template lobby` 生成的工程；独立 Rank 不参与认证。
 
 ## 安装
 

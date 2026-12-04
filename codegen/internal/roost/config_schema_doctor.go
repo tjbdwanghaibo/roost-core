@@ -171,7 +171,7 @@ func serviceConfigSchema(m Manifest, service string) (configschema.Schema, error
 	if framework := strings.TrimSpace(spec.Framework); framework != "" {
 		groups = append(groups, framework)
 	}
-	for _, target := range spec.Uses {
+	for _, target := range frameworkClientTargets(m, service) {
 		groups = append(groups, m.Services[target].Framework+".client")
 	}
 	if serviceSingletonEnabled(m, service) {

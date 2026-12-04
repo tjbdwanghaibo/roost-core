@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **开房间（Lobby / Relay）**：新建大厅工程独立部署 Rank，只有大厅业务通过内部 RPC 使用，不新增玩家榜单接口。另补[游戏层发送规则](docs/framework/RELAY.md#4b-游戏层发送准则)，区分可覆盖状态和不能跳过的事件，不改 Relay 协议或 SDK。
+
 - **基准证据不再带本机信息**（2026-12-02）：弱网与性能脚本的 `uname -a` 改为 `uname -srm`，不再写主机名；`scripts/client/weaknet/compare.py`、`summarize.py` 写进证据 JSON 的路径改为仓库相对路径或文件名，`case.json` 的 `server_hostname` 换成 `server_host`（`linux-vm` / `local`）。已提交的基准文本、zip 与 pprof 中的本机用户目录、临时目录、主机名和本机应用路径已替换为占位符（`<worktree>`、`$WORK`、`<host>` 等），数值不变。见[弱网工具说明](scripts/client/weaknet/README.md#证据与可重复性)。
 
 - **Dual 共享窗口与托管客户端背压收尾**（2026-12-02）：修复恢复 lane 已读走的窗口仍挡住实时写入的问题；Go 的阻塞写按 Session 计数，探测所有仍占用共享容量的 lane。修复 C# inbox 满时 native 未读数据让驱动线程忙转：raw poll 等新网络事件、wake 或协议定时器，关闭后的未读数据仍先交付；高层 native 读取已有数据仍立即返回。native 接管测试偶发失败已通过单 record 消费确定性定位为断言时序：完整字节交付可能早于后续重放副本被读取，现按各自完成条件在原期限内验证，未放宽协议期限或容量。Wire v4 和公开函数签名不变，需重建 native 插件。见 [Dual 设计与验证](docs/framework/GATE-DUAL-TRANSPORT.md#验证入口与使用边界)。

@@ -602,7 +602,7 @@ func (spec ModuleSpec) validate(source fs.FS) error {
 
 // needsBusinessService 报告模块要不要一个运行 Nest 的业务服务。不要的模块（account_auth、portal）只写托管框架服务
 // （services/<框架服务>/）、运维命令与工程级文件（错误码），入口若有也在托管服务的进程里启动（runtime.framework）；
-// 它们能装进没有业务服务的工程（-template lobby：只托管 account、lobby、relay）。needs.uses 不算：没有业务服务时
+// 它们能装进没有业务服务的工程（-template lobby：只托管框架服务）。needs.uses 不算：没有业务服务时
 // 它的意思是“工程必须已经托管这个框架服务”（checkModuleNeeds），有业务服务时照旧声明并加进业务服务的 uses。
 func (spec ModuleSpec) needsBusinessService() bool {
 	if spec.Entity != "" || len(spec.Entities) > 0 || len(spec.State) > 0 || len(spec.DAOs) > 0 || spec.Component != "" ||

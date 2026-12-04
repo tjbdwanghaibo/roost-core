@@ -227,6 +227,15 @@ func SyncProject(root string) (SyncResult, error) {
 // commit, nothing is committed and the staging tree is removed; a commit that
 // started is finished.
 func SyncProjectContext(ctx context.Context, root string) (SyncResult, error) {
+	return syncProjectConfigured(ctx, root, nil)
+}
+
+// stageConfigEdit applies an explicitly requested config edit to the staged tree
+// after new starter files exist. Only the returned paths join sync's guarded commit.
+// Ordinary sync never invokes these edits on application-owned files.
+type stageConfigEdit func(stage string, manifest Manifest) ([]string, error)
+
+func syncProjectConfigured(ctx context.Context, root string, configure stageConfigEdit) (SyncResult, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return SyncResult{}, err
@@ -280,6 +289,13 @@ func SyncProjectContext(ctx context.Context, root string) (SyncResult, error) {
 	result, err := syncManifest(stage, manifest)
 	if err != nil {
 		return SyncResult{}, inProjectPaths(err, stage, absRoot)
+	}
+	if configure != nil {
+		edited, err := configure(stage, manifest)
+		if err != nil {
+			return SyncResult{}, inProjectPaths(err, stage, absRoot)
+		}
+		refreshed = append(refreshed, edited...)
 	}
 	if err := generate(ctx, stage, GenerateOptions{Stdout: io.Discard}); err != nil {
 		return SyncResult{}, inProjectPaths(fmt.Errorf("refresh generated artifacts: %w", err), stage, absRoot)

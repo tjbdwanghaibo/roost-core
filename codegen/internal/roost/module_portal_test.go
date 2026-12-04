@@ -161,7 +161,7 @@ func TestModulePortalInstallsOnTheHostedAccountService(t *testing.T) {
 	}
 }
 
-// 不带 game 的开房间工程（-template lobby：只托管 account、lobby、relay，没有运行 Nest 的业务服务）：
+// 不带 game 的开房间工程（-template lobby：只托管 account、lobby、relay、rank，没有运行 Nest 的业务服务）：
 // roost module add portal 装上 account_auth 与 portal，记录的 service 为空；web Mod 由前置命令加在托管 account 的服务上，
 // 入口经 modulehost 在 account 进程里启动。装完 doctor 没有 FAIL（collaborators:account 通过），模块场景全过，
 // build / vet / id check / generate --check 通过。要业务服务的模块（login）在这种工程里装不上，并说清楚原因。
@@ -199,8 +199,8 @@ func TestModulePortalInstallsOnALobbyProjectWithoutGame(t *testing.T) {
 		strings.Join(portal.Requires, ",") != "account_auth" || portal.Runtime == nil || portal.Runtime.Framework != "account" {
 		t.Fatalf("records: account_auth %+v, portal %+v", auth, portal)
 	}
-	if !contains(manifest.Services["account"].Mods, "web") || len(manifest.Services) != 3 {
-		t.Fatalf("services after the install = %+v; want web on account and still only account, lobby, relay", manifest.Services)
+	if !contains(manifest.Services["account"].Mods, "web") || len(manifest.Services) != 4 {
+		t.Fatalf("services after the install = %+v; want web on account and still only account, lobby, relay, rank", manifest.Services)
 	}
 	for _, item := range checkFrameworkCollaborators(root, manifest) {
 		if item.Status != StatusOK {

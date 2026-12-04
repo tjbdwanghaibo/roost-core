@@ -1172,7 +1172,7 @@ roost module verify               # 模块自带场景 + build / vet / id check 
 
 #### 没有业务服务的工程
 
-`roost project new <名> -template lobby` 建的工程只托管 account、lobby、relay，没有运行 Nest 的业务服务。这种工程里只能装不需要业务服务的模块，也就是 `ModuleSpec.needsBusinessService` 为假的模块：
+`roost project new <名> -template lobby` 建的工程托管 account、lobby、relay、独立 rank，没有运行 Nest 的业务服务。这种工程里只能装不需要业务服务的模块，也就是 `ModuleSpec.needsBusinessService` 为假的模块：
 
 - 不带实体、状态、组件、协议、manager、saga、新服务和玩家接入。
 - 没有 `game/`、`internal/service/`、`internal/access/` 下的文件。

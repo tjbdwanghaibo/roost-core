@@ -386,7 +386,13 @@ func (m Manifest) validateFrameworkServices() error {
 				}
 			}
 			if len(service.Uses) > 0 {
-				joined = errors.Join(joined, fmt.Errorf("service %s hosts %s and cannot also declare uses; call other services from a business service", name, framework))
+				// The only explicit hosted-to-hosted edge is Lobby → one Rank owner.
+				// Leaving it absent is the legacy account-only assembly, not a migration error.
+				if framework != "lobby" {
+					joined = errors.Join(joined, fmt.Errorf("service %s hosts %s and cannot also declare uses; call other services from a business service", name, framework))
+				} else if len(service.Uses) != 1 || m.Services[service.Uses[0]].Framework != "rank" {
+					joined = errors.Join(joined, fmt.Errorf("service %s hosts lobby; uses may only select one hosted rank service (roost add lobby %s)", name, name))
+				}
 			}
 			if access, ok := m.Access["player"]; ok && access.Service == name {
 				joined = errors.Join(joined, fmt.Errorf("access.player cannot target framework service %s", name))
@@ -407,6 +413,68 @@ func (m Manifest) validateFrameworkServices() error {
 		}
 	}
 	return joined
+}
+
+// frameworkClientTargets returns service names (not framework kinds). Both bootstrap
+// and doctor need the same resolved targets, including the lobby's implicit account.
+func frameworkClientTargets(m Manifest, name string) []string {
+	spec := m.Services[name]
+	var targets []string
+	for _, kind := range frameworkCatalog[spec.Framework].Clients {
+		if target := hostedServiceOf(m, kind); target != "" {
+			targets = append(targets, target)
+		}
+	}
+	return append(targets, uniqueSorted(spec.Uses)...)
+}
+
+// lobbyRankAlias 限定本次显式接线的别名范围：只调整升级后的大厅及其实际依赖。
+// 不改变未接 rank 的工程，也不替其他框架服务迁移子命令或 RPC 身份。
+func lobbyRankAlias(m Manifest, name string) bool {
+	kind := m.Services[name].Framework
+	if name == kind || (kind != "lobby" && kind != "rank" && kind != "account") {
+		return false
+	}
+	for lobby, spec := range m.Services {
+		if spec.Framework == "lobby" && len(spec.Uses) == 1 && (name == lobby || name == spec.Uses[0] || (kind == "account" && name == hostedServiceOf(m, "account"))) {
+			return true
+		}
+	}
+	return false
+}
+
+func frameworkClientConstructor(m Manifest, target string) string {
+	kind := m.Services[target].Framework
+	client := fmt.Sprintf("svc%s.NewClientMod()", frameworkCatalog[kind].Package)
+	if !lobbyRankAlias(m, target) {
+		return client
+	}
+	return fmt.Sprintf("%sClientFor{%s, %q}", kind, client, target)
+}
+
+// Embed the concrete wiring client (including its optional interfaces). Only the
+// fallback RPC address changes; an explicitly configured address still wins.
+func aliasedClientSource(kind string) string {
+	return fmt.Sprintf(`
+type %[1]sClientFor struct {
+	*svc%[1]s.ClientMod
+	target string
+}
+
+func (c %[1]sClientFor) Init(cfg *viper.Viper) error {
+	cfg.SetDefault("%[1]s.service_type", c.target)
+	return c.ClientMod.Init(cfg)
+}
+
+func (c %[1]sClientFor) ConfigSchema() app.ConfigSchema {
+	schema := c.ClientMod.ConfigSchema()
+	schema.Keys = slices.Clone(schema.Keys) // wiring's declaration is shared
+	for i := range schema.Keys {
+		if schema.Keys[i].Name == "%[1]s.service_type" { schema.Keys[i].Default = c.target }
+	}
+	return schema
+}
+`, kind)
 }
 
 // renderFrameworkCollaborators is the business-owned file a hosted framework
@@ -800,8 +868,8 @@ func renderFrameworkServicesGuide(m Manifest) string {
 	b.WriteString("## 业务 Service 如何调用\n\n")
 	for _, name := range sortedServiceNames(m) {
 		service := m.Services[name]
-		if len(service.Uses) == 0 {
-			continue
+		if len(service.Uses) == 0 || m.isFrameworkService(name) {
+			continue // directServicesGuide documents lobby's raw capability lookup
 		}
 		fmt.Fprintf(&b, "`%s` 进程装配了以下 ClientMod，并在 internal/service/%s/framework_clients_gen.go 生成了类型化访问器：\n\n", name, name)
 		used := append([]string(nil), service.Uses...)

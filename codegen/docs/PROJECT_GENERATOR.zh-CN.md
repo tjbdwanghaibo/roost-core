@@ -152,7 +152,7 @@ roost-core 仓库的 `codegen/` 目录下有一个可以重复执行的安装脚
 | --- | --- |
 | `game` | 第一个业务服务，加上 nest 运行时和 Player、World 两个实体。缺省不托管任何框架服务 |
 | `game-demo` | 固定托管全部九个框架服务，再带一套完整的参考业务 |
-| `lobby` | 不带业务服务，只托管 account、lobby、relay，用于开房间联机，见 `roost help lobby` |
+| `lobby` | 托管 account、lobby、relay、独立 rank，不带 game 业务服务；Lobby 经内部 RPC 读写排行，不向玩家开放。见 `roost help lobby` 与 [大厅手册](../../docs/framework/LOBBY.md) |
 
 `game` 形态的 Player 自带主 DAO `db/def/player.go`。做预加载、往 Player 上加状态，都不用先跑 `roost add dao Player --entity Player`。再跑这条命令只会报已存在，不改文件。
 

@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/configschema"
 )
 
-// newLobbyProject 是 roost project new <name> -template lobby 的工程（只有托管的 account、lobby、relay）。
+// newLobbyProject 是 roost project new <name> -template lobby 的工程（只有托管的 account、lobby、relay 和 rank）。
 func newLobbyProject(t *testing.T) (string, Manifest) {
 	t.Helper()
 	_, root, err := NewProject(NewOptions{Name: "party", Module: "example.com/party", Out: filepath.Join(t.TempDir(), "party"), Template: lobbyTemplateName})
@@ -36,13 +36,13 @@ func lobbyRelayItem(t *testing.T, root string, m Manifest, name string) CheckIte
 	return CheckItem{}
 }
 
-// 不带 game 的工程：-template lobby 只托管 account、lobby、relay；bootstrap 按 wiring 的接线装它们（lobby 带 account 的
+// 不带 game 的工程：-template lobby 只托管 account、lobby、relay 和 rank；bootstrap 按 wiring 的接线装它们（lobby 带 account 与 rank 的
 // ClientMod，relay 没有协作者文件），配置能起服——lobby.games 有一个游戏、account.games 有同一个游戏、account.services
 // 列出 lobby 与 relay、两边 token_key_env 是同一个变量，run.sh 给开发密钥。
-func TestLobbyTemplateHostsAccountLobbyAndRelayWithoutGame(t *testing.T) {
+func TestLobbyTemplateHostsAccountLobbyRelayAndRankWithoutGame(t *testing.T) {
 	root, m := newLobbyProject(t)
-	if got := sortedServiceNames(m); strings.Join(got, ",") != "account,lobby,relay" {
-		t.Fatalf("services = %v, want account, lobby, relay only", got)
+	if got := sortedServiceNames(m); strings.Join(got, ",") != "account,lobby,rank,relay" {
+		t.Fatalf("services = %v, want account, lobby, rank, relay only", got)
 	}
 	for _, name := range sortedServiceNames(m) {
 		if !m.isFrameworkService(name) {
@@ -52,7 +52,9 @@ func TestLobbyTemplateHostsAccountLobbyAndRelayWithoutGame(t *testing.T) {
 	bootstrap := readProjectFile(t, root, "internal/bootstrap/generated.go")
 	for _, want := range []string{
 		"a.RegisterServer(svclobby.ServiceName, svclobby.NewServer(),",
-		"svcaccount.NewClientMod(),\n\t\tsvclobby.NewMod(serviceLobby.Tokens()))",
+		"svcaccount.NewClientMod(),\n\t\tsvcrank.NewClientMod(),\n\t\tsvclobby.NewMod(serviceLobby.Tokens()))",
+		"a.RegisterServer(app.ServiceName(domainrank.ServiceType), svcrank.NewServer(),",
+		"svcrank.NewMod(serviceRank.Metrics())",
 		"a.RegisterServer(svcrelay.ServiceName, svcrelay.NewServer(),\n\t\tkitnats.NewNatsMod(nil),\n\t\tkitetcd.NewEtcdMod(),\n\t\tsvcrelay.NewMod())",
 	} {
 		if !strings.Contains(bootstrap, want) {

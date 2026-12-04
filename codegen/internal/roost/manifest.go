@@ -211,9 +211,9 @@ type ServiceSpec struct {
 	// bootstrap registers that service's Server with its owner Mod; the Mod's
 	// collaborators come from internal/service/<name>/collaborators.go.
 	Framework string `yaml:"framework,omitempty"`
-	// Uses lists framework services (declared above) this business service
-	// calls. Each adds the ClientMod to this process and a typed accessor in
-	// internal/service/<name>/framework_clients_gen.go.
+	// Uses lists the framework services this process calls. Business services
+	// also get typed accessors. For a hosted lobby it may select just its rank
+	// owner; an old lobby with no uses still calls account only.
 	Uses []string `yaml:"uses,omitempty"`
 	// Rpcs lists the project's own cross-process services this business
 	// service owns (roost add rpc): internal/rpc/<name>, whose owner Mod the

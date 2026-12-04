@@ -1,6 +1,7 @@
 package roost
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +28,7 @@ import (
 //   - 配置段（directServiceConfigSection）：lobby.listen 用端口块的 8080+N，relay.listen / advertise_addr 用 7100+N、
 //     WebSocket 用 7200+N；lobby.games 写一个以工程名命名的游戏；两边 token_key_env 都是 ROOST_RELAY_TOKEN_KEY，
 //     subject、registry 前缀按工程名派生、两边相同。deploy/dev/run.sh 在变量没设时给一个开发用密钥。
-//   - roost project new -template lobby：只有 account、lobby、relay 三个托管服务，不带 game（开房间场景不要 game，方案 §1）。
+//   - roost project new -template lobby：只有 account、lobby、relay 和独立的 rank owner，不带 game。
 //   - doctor 的 lobby-relay:* 三项（checkLobbyRelay）。
 
 // relayTokenKeyEnv 是生成配置里 lobby.token_key_env 与 relay.token_key_env 的值（两边必须是同一个变量）。
@@ -432,6 +433,13 @@ func directServicesGuide(m Manifest) string {
 	b.WriteString("lobby（HTTP）与 relay（TCP / WebSocket）直接面向客户端，不在总线上应答，业务服务不能 uses 它们。客户端的路径：\n")
 	b.WriteString("account 登录拿账号票据 → 换游戏账号 token（portal 的 `POST /portal/game-token`）→ lobby 建房 / 加入，拿 relay 地址与令牌 → 连 relay。\n\n")
 	b.WriteString("- lobby 进程装 account 的 ClientMod，经 `ValidateGameToken` 认游戏账号 token；lobby.games 的每个游戏在 account 配置的 account.games 里都要有。\n")
+	for _, lobby := range servicesHosting(m, "lobby") {
+		if used := m.Services[lobby].Uses; len(used) != 0 {
+			fmt.Fprintf(&b, "- `%s` 的排行榜由独立的 `%s` 进程托管；本大厅只装 `rank.NewClientMod()`。大厅业务用 `app.Lookup[rank.Rank](registry, rank.CapabilityName)` 取总线客户端（rank 来自 service/rank），不对外新增接口。\n", lobby, used[0])
+		} else {
+			fmt.Fprintf(&b, "- `%s` 尚未接排行榜；需要时运行 `roost add lobby %s`。普通 sync 不升级旧大厅。\n", lobby, lobby)
+		}
+	}
 	b.WriteString("- account 配置的 account.services 列出本工程的 lobby、relay 与玩家服务（kind 分别是 lobby、relay、game），`roost project doctor` 的 lobby-relay:account-services 检查。\n")
 	fmt.Fprintf(&b, "- relay 令牌的 HMAC 密钥放在环境变量 %s（lobby.token_key_env 与 relay.token_key_env 必须是同一个变量，doctor 检查；值至少 16 字节）。`make dev-run` 在它没设时用开发密钥，部署时自己设置。\n", m.relayTokenKeyEnvName())
 	b.WriteString("- relay.advertise_addr 是客户端连 relay 的地址，经 etcd 广播给 lobby；生产配置不能是回环地址（doctor 检查）。\n")
@@ -443,8 +451,20 @@ func directServicesGuide(m Manifest) string {
 
 // addDirectService 是 roost add lobby / roost add relay：声明托管服务（没有托管 account 时一并声明 account），sync，
 // 再补 account 配置（account.services、lobby 的 account.games）与 token_key_env（工程里已有的 lobby / relay 改过变量名时跟着它）。
-// 已经是同名同种的托管服务时什么都不改（返回空列表）。
-func addDirectService(root string, m Manifest, options AddOptions) ([]string, error) {
+// 已有大厅只补 rank owner / 出站 uses，不触碰账号、令牌或业务配置；已经声明时不重复写。
+func addDirectService(root string, options AddOptions) ([]string, error) {
+	// Capture before loading. A concurrent edit must never become the expected
+	// preimage of an upgrade computed from an older manifest.
+	manifestBefore, err := os.ReadFile(filepath.Join(root, ManifestName))
+	if err != nil {
+		return nil, err
+	}
+	// A manually declared rank owner may not have been synced yet. Use the
+	// normal allocator before adding services, without moving any recorded port.
+	m, _, err := loadManifestAssigningPortBlocks(root)
+	if err != nil {
+		return nil, err
+	}
 	kind := options.Kind
 	name := toSnake(strings.TrimSpace(options.Name))
 	if name == "" {
@@ -453,45 +473,59 @@ func addDirectService(root string, m Manifest, options AddOptions) ([]string, er
 	if !validName(name) {
 		return nil, fmt.Errorf("invalid %s service name %q", kind, options.Name)
 	}
-	if existing, ok := m.Services[name]; ok {
-		if strings.TrimSpace(existing.Framework) == kind {
-			return nil, nil
-		}
+	existing, alreadyHosted := m.Services[name]
+	if alreadyHosted && existing.Framework != kind {
 		return nil, fmt.Errorf("service %q already exists; name the %s service another way: roost add %s <name>", name, kind, kind)
 	}
-	manifestBefore, err := os.ReadFile(filepath.Join(root, ManifestName))
-	if err != nil {
-		return nil, err
+	if alreadyHosted {
+		if kind != "lobby" {
+			return nil, nil
+		}
+		if len(existing.Uses) != 0 {
+			// May have been declared by hand but not generated. Do not report that
+			// the upgrade is complete until bootstrap actually reflects the manifest.
+			result, err := SyncProject(root)
+			return append(result.Created, result.Updated...), err
+		}
 	}
 	account := hostedServiceOf(m, "account")
 	if account == "" {
-		if _, taken := m.Services["account"]; taken {
+		if _, taken := m.Services["account"]; taken || name == "account" {
 			return nil, errors.New("the lobby and relay take their accounts from a hosted account service, and the name account is taken by a business service; host account under another name (services.<name>.framework: account) first")
 		}
 		account = "account"
 		m.Services[account] = ServiceSpec{Framework: "account"}
 	}
-	m.Services[name] = ServiceSpec{Framework: kind}
+	if !alreadyHosted {
+		m.Services[name] = ServiceSpec{Framework: kind}
+	}
+	if kind == "lobby" {
+		if err := connectLobbyRank(&m, name); err != nil {
+			return nil, err
+		}
+	}
 	if err := m.Validate(); err != nil {
 		return nil, fmt.Errorf("roost add %s: %w", kind, err)
 	}
-	if err := commitManifestSync(root, manifestBefore, m); err != nil {
+	var configure stageConfigEdit
+	if !alreadyHosted {
+		// Never commit a new lobby and then fail to configure account: a retry
+		// would see an already-declared service. A rank-only upgrade needs neither edit.
+		configure = func(stage string, m Manifest) ([]string, error) {
+			aligned, err := alignTokenKeyEnv(stage, m, name, options.Warnings)
+			if err != nil {
+				return nil, err
+			}
+			edited, err := configureAccountForLobbyRelay(stage, m, options.Warnings)
+			return append(aligned, edited...), err
+		}
+	}
+	result, err := commitManifestConfigured(context.Background(), root, manifestBefore, m, configure)
+	if err != nil {
 		return nil, err
 	}
-	changed := []string{ManifestName,
-		"configs/service/config." + name + ".yaml", "configs/service/config." + name + ".prod.example.yaml",
-		"internal/bootstrap/generated.go", "deploy/dev/run.sh", "deploy/k8s/base/" + name + ".yaml", "docs/SERVICES.zh-CN.md"}
-	if frameworkCatalog[kind].hasCollaborators() {
-		changed = append(changed, m.serviceDir(name)+"/collaborators.go")
-	}
-	edited, err := alignTokenKeyEnv(root, m, name, options.Warnings)
-	changed = append(changed, edited...)
-	if err != nil {
-		return uniqueOrdered(changed), err
-	}
-	edited, err = configureAccountForLobbyRelay(root, m, options.Warnings)
-	changed = append(changed, edited...)
-	return uniqueOrdered(changed), err
+	changed := append([]string{ManifestName}, result.Created...)
+	return append(changed, result.Updated...), nil
 }
 
 // serviceConfigRels 是一个服务的开发配置与生产示例（相对工程根）。
@@ -740,17 +774,39 @@ func sortedMapKeys[V any](values map[string]V) []string {
 	return keys
 }
 
-// applyLobbyTemplate 是 -template lobby 的清单：不要业务服务，只托管 account、lobby、relay（开房间场景，方案 §1 “不做 game”）。
+// connectLobbyRank 只在显式 add / 新建时调用，不从 Validate 或 sync 里改变旧清单。
+func connectLobbyRank(m *Manifest, lobby string) error {
+	owners := servicesHosting(*m, "rank")
+	owner := "rank"
+	switch len(owners) {
+	case 0:
+		if _, taken := m.Services[owner]; taken {
+			return fmt.Errorf("service name rank is taken; declare services.<another-name>.framework: rank, run roost project sync, then roost add lobby %s", lobby)
+		}
+		m.Services[owner] = ServiceSpec{Framework: "rank"}
+	case 1:
+		owner = owners[0]
+	default:
+		return fmt.Errorf("multiple rank owners (%s); declare services.%s with framework: lobby and uses: [<rank-owner-name>], then run roost project sync", strings.Join(owners, ", "), lobby)
+	}
+	spec := m.Services[lobby]
+	spec.Uses = []string{owner}
+	m.Services[lobby] = spec
+	return nil
+}
+
+// applyLobbyTemplate 保留开房间模板原来的端口块，在其后追加 rank（relay 的 7102/7202 不变）。
 func applyLobbyTemplate(m *Manifest, options NewOptions) error {
 	if len(options.Services) > 0 && !(len(options.Services) == 1 && toSnake(options.Services[0]) == "game") {
-		return errors.New("-template lobby has no business service; drop -services (it hosts account, lobby and relay)")
+		return errors.New("-template lobby has no business service; drop -services (it hosts account, lobby, relay and rank)")
 	}
 	m.Services = map[string]ServiceSpec{
 		"account": {Framework: "account"},
 		"lobby":   {Framework: "lobby"},
 		"relay":   {Framework: "relay"},
 	}
-	return nil
+	*m = m.withPortBlocks()
+	return connectLobbyRank(m, "lobby")
 }
 
 // ---- roost project doctor ----
@@ -980,7 +1036,8 @@ func printDirectServiceNext(stdout io.Writer, kind, name string, unchanged bool)
 	fmt.Fprintf(stdout, "next: set %s (at least 16 bytes; make dev-run uses a development key when it is unset), then make dev-run\n", relayTokenKeyEnv)
 	switch kind {
 	case "lobby":
-		fmt.Fprintf(stdout, "next: configs/service/config.%s.yaml lobby.games lists the game this lobby serves; account.games needs the same game (roost add lobby wrote both)\n", name)
+		fmt.Fprintf(stdout, "rank: service %s calls a separate rank owner; use app.Lookup[rank.Rank](registry, rank.CapabilityName) in lobby business code\n", name)
+		fmt.Fprintf(stdout, "next: configs/service/config.%s.yaml lobby.games lists the game this lobby serves; account.games needs the same game\n", name)
 		fmt.Fprintln(stdout, "next: clients get a game account token from the account portal (roost module add portal: POST /portal/game-token), then call the lobby; see docs/SERVICES.zh-CN.md")
 	case "relay":
 		fmt.Fprintf(stdout, "next: in production set relay.advertise_addr in configs/service/config.%s.prod.example.yaml to the address clients reach (roost project doctor refuses loopback)\n", name)

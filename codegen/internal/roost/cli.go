@@ -125,7 +125,7 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		newSkipDeps := fs.Bool("skip-deps", false, "write the project but do not resolve framework dependencies")
 		core := fs.String("roost-core-version", "", "roost-core version")
 		recipe := fs.String("recipe", "", "business composition on template game: casual or turn-pvp")
-		template := fs.String("template", "", "opt-in starting shape: game (the first service with the Nest runtime and the Player / World entities; framework services only as -framework names them or modules need them), or game-demo (game plus all nine framework services and a working Player write path: Profile/Bag components, a DAO, one Nest transaction and a TCP endpoint), or lobby (no business service: the hosted account, lobby and relay of a room-based game, see roost help lobby)")
+		template := fs.String("template", "", "opt-in starting shape: game (the first service with the Nest runtime and the Player / World entities; framework services only as -framework names them or modules need them), or game-demo (game plus all nine framework services and a working Player write path: Profile/Bag components, a DAO, one Nest transaction and a TCP endpoint), or lobby (no business service: the hosted account, lobby, relay and independent rank owner of a room-based game, see roost help lobby)")
 		frameworks := fs.String("framework", "", "framework services -template game hosts from the start: all, or a comma-separated list of "+strings.Join(frameworkServiceNames(), ",")+"; default none (roost module add declares the ones a module uses)")
 		if err := fs.Parse(args[2:]); err != nil {
 			return err
@@ -157,6 +157,7 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		}
 		fmt.Fprintf(stdout, "project ready: %s\n", target)
 		if *template == lobbyTemplateName {
+			fmt.Fprintln(stdout, "rank: independent rank owner; lobby calls it via rank.NewClientMod() (no rank client in relay)")
 			// 生成器只出框架骨架；account 的登录协作者与 HTTP 登录入口是模块，按需装（roost help lobby）。
 			fmt.Fprintln(stdout, "next: roost module add portal   # account's login collaborators (module account_auth) and the HTTP login entry: POST /portal/login with game returns the gt2 game account token the lobby takes; doctor's collaborators:account passes after it")
 		}

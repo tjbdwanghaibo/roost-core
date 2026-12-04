@@ -56,6 +56,9 @@ func Add(root string, options AddOptions) ([]string, error) {
 	if options.Warnings == nil {
 		options.Warnings = os.Stderr
 	}
+	if options.Kind == "lobby" || options.Kind == "relay" {
+		return addDirectService(root, options)
+	}
 	m, err := LoadManifest(root)
 	if err != nil {
 		return nil, err
@@ -78,10 +81,6 @@ func Add(root string, options AddOptions) ([]string, error) {
 	if options.Kind == "effect" {
 		// roost add effect player.level_up：名字是点分的 effect 主题，按自己的规则校验。
 		return addEffect(root, m, options)
-	}
-	if options.Kind == "lobby" || options.Kind == "relay" {
-		// roost add lobby / relay [name]：托管服务名缺省与命令同名（lobby_relay.go）。
-		return addDirectService(root, m, options)
 	}
 	name := strings.TrimSpace(options.Name)
 	if !validName(toSnake(name)) {
@@ -373,6 +372,10 @@ func commitManifestSync(root string, manifestBefore []byte, manifest Manifest) e
 // commitManifestSyncResult writes manifest and syncs the project from it; when
 // the sync fails or ctx ends before its commit, the manifest is rolled back.
 func commitManifestSyncResult(ctx context.Context, root string, manifestBefore []byte, manifest Manifest) (SyncResult, error) {
+	return commitManifestConfigured(ctx, root, manifestBefore, manifest, nil)
+}
+
+func commitManifestConfigured(ctx context.Context, root string, manifestBefore []byte, manifest Manifest, configure stageConfigEdit) (SyncResult, error) {
 	manifestPath := filepath.Join(root, ManifestName)
 	manifestRaw, err := manifest.Marshal()
 	if err != nil {
@@ -385,7 +388,7 @@ func commitManifestSyncResult(ctx context.Context, root string, manifestBefore [
 	if err := writeAtomic(manifestPath, manifestRaw, 0o644); err != nil {
 		return SyncResult{}, err
 	}
-	result, err := SyncProjectContext(ctx, root)
+	result, err := syncProjectConfigured(ctx, root, configure)
 	if err != nil {
 		rollbackErr := rollbackSync([]syncChange{manifestChange})
 		if rollbackErr != nil {
