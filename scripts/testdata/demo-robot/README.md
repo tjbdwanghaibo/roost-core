@@ -77,7 +77,7 @@ DEMO_ROBOT_COUNT=100 DEMO_ROBOT_MODE=burst \
 
 | 文件 | 内容 |
 | --- | --- |
-| `robot.json` | 正式 runner 的原始快照。包含分消息的请求结果（`requests`）和逐步计时（`steps`），含义见 [Robot 报告解释](../../../docs/framework/ROBOT.md) 的“请求与流量”一节 |
+| `robot.json` | 正式 runner 的原始快照。包含分消息的请求结果（`requests`）和逐步计时（`steps`），含义见 [Robot 压测与功能验收手册](../../../docs/genres/robot.md) 的“读懂压测报告与门槛”一节 |
 | `robot.log` | loadtest 进程输出 |
 | `loadtest-args.json` | 实际传给 loadtest 的参数 |
 | `test.log` | Go 夹具输出。`TestDemoRobotCapacity` 必须恰好 1 个 PASS、零 SKIP，否则本档不通过 |

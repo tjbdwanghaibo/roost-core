@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 业务时间只许前进（维护者决定，见 docs/framework/guide/10-time.md）。
+// 业务时间只许前进（维护者决定，见 docs/core/time-and-timers.md）。
 //
 // 业务时钟 = 真实时间 + time.logic_offset。偏移只在启动时生效，生产强制为 0；测试环境可以
 // 前拨，但同一套部署的业务时间不能往回走——活动、邮件、副本截止等业务时间戳都假定它单调，App 在这里

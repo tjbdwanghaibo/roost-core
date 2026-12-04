@@ -2,7 +2,7 @@
 
 这个目录是一个 Unity 6 观察客户端的源码，用来在 Unity 里看服务器原生 PhysX 跑出来的结果。它有两种用法。PhysicsComparison 场景把服务器状态和一个独立的 Unity PhysicsScene 并排对照。Room 和 UGC 场景经 Gate 连上正式的物理房间服务，用按钮或键盘控制房间里的球。
 
-想在本机看物理房间的同步效果、用 GoLand 调试房间链路，或者给自己的 Unity 工程接物理房间时，读这篇。服务端契约在[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md)。
+想在本机看物理房间的同步效果、用 GoLand 调试房间链路，或者给自己的 Unity 工程接物理房间时，读这篇。服务端契约在[物理房间 service](../../docs/services/physics-room.md)。
 
 ## 最短路径
 
@@ -51,7 +51,7 @@ scripts/physics/run-viewer-server.sh
 
 老工程如果还没有 JSON 模块，在 `Packages/manifest.json` 的 `dependencies` 里加上 `"com.unity.modules.jsonserialize": "1.0.0"`。新建的工程已经包含。键盘和按钮输入不需要额外的 Unity 输入包。
 
-**服务端和 Unity 工程必须一起更新。** 原生桥接 ABI、刚体载荷、RP4 帧头和 schema 3 关卡都不兼容旧版本，只更新一侧会连不上。旧工程连新服务时，第一帧就会报 `Room version`。更新时先停掉旧服务，再更新服务和客户端。更新 core 后要重新构建原生库和 Go 宿主。
+**服务端和 Unity 工程必须一起更新。** 原生桥接 ABI（版本 4，`rp_abi_version() == 4`）、刚体载荷、RP4 帧头和 schema 3 关卡都不兼容旧版本，只更新一侧会连不上。旧工程连新服务时，第一帧就会报 `Room version`。更新时先停掉旧服务，再更新服务和客户端。更新 core 后要重新构建原生库和 Go 宿主。
 
 ## 对照场景
 
@@ -119,13 +119,13 @@ Room 场景不带 `--level` 时跑的是这个场景，Crowd.unity 用的也是�
 
 改地形时要同时同步这份资源和 `client/physics-viewer/*.cs`，不能只改 Unity 里的外观。服务器的原生碰撞体支持旋转。
 
-这个场景的服务器资源测量见 [20 人 3D 报告](../../docs/performance/benchmarks/chunk-physx-3d-20261025/README.md)。
+这个场景的服务器资源测量见 [20 人 3D 报告](../../docs/performance/README.md)。
 
 ## 启动物理房间服务
 
 Room 和 UGC 场景都连这套服务。本机需要 NATS `127.0.0.1:4222` 和 etcd `127.0.0.1:2379`。etcd 用来存 App 单实例锁，也用来让 Gate 发现 Game。
 
-在 GoLand 里 Debug **Physics Stack**，或者分别 Debug 三个配置，顺序不限。看到 `physics gate ready` 之后再在 Unity 里 Play。命令行的等价写法见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“本机三进程”一节，也可以参考下文“启动带关卡的服务”里的命令。
+在 GoLand 里 Debug **Physics Stack**，或者分别 Debug 三个配置，顺序不限。看到 `physics gate ready` 之后再在 Unity 里 Play。命令行的等价写法见[物理房间 service](../../docs/services/physics-room.md) 的“本机三进程”一节，也可以参考下文“启动带关卡的服务”里的命令。
 
 | 进程 | 子命令 | sid | 职责 |
 | --- | --- | --- | --- |
@@ -197,7 +197,7 @@ Room 场景里没有 Rigidbody，客户端也不调用 `Physics.Simulate`。Unit
 
 ## UGC 关卡与本地预测
 
-Gate 连接的 Room 先从服务器取三样东西：固定的 Level JSON、它的 SHA-256、和认证绑定的 Body ID。然后按关卡描述创建 Box / Capsule / Sphere，不依赖本地 `PhysicsTerrain`，也不硬编码对象 ID。Crowd 和 Comparison 保持原来的对照用途。UGC 输入与采样确认的契约见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“Unity UGC 多人闯关”一节。
+Gate 连接的 Room 先从服务器取三样东西：固定的 Level JSON、它的 SHA-256、和认证绑定的 Body ID。然后按关卡描述创建 Box / Capsule / Sphere，不依赖本地 `PhysicsTerrain`，也不硬编码对象 ID。Crowd 和 Comparison 保持原来的对照用途。UGC 输入与采样确认的契约见[物理房间 service](../../docs/services/physics-room.md) 的“Unity UGC 多人闯关”一节。
 
 ### 启动带关卡的服务
 
@@ -259,7 +259,7 @@ Room 同步只认 RP4 帧头加 RC2 载荷：
 
 涉及的客户端文件是 `PackedBodyCodec.cs`、`ChunkReplica.cs`、`JointReplica.cs`、`CrowdViewer.cs`。Comparison 保留 RC1 无损编码作对照。旧的 crowd 测速脚本测不出 Room 的压缩收益。
 
-协议、实测载荷和测量范围见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“Room 同步压缩”一节。
+协议、实测载荷和测量范围见[物理房间 service](../../docs/services/physics-room.md) 的“Room 同步压缩”一节。
 
 ### 按接收者分频
 
@@ -270,7 +270,7 @@ Room 同步只认 RP4 帧头加 RC2 载荷：
 - 远处的规则平台、转轮读取 `Level.Motions`，用服务器姿态校准。收不到帧以后停止外推。
 - 近处对象保留高频状态。动态马达和被抓取的物体不使用固定轨迹。
 
-完整参数、关闭方法和统计见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“按接收者分频、字段裁剪与轨迹显示”一节。
+完整参数、关闭方法和统计见[物理房间 service](../../docs/services/physics-room.md) 的“按接收者分频、字段裁剪与轨迹显示”一节。
 
 ## 多刚体角色、骨骼与关节
 
@@ -311,11 +311,11 @@ viewer.JointChanged += change => {
 
 关节关系由 `ChunkReplica.Joints` 公开；`JointChanges` 是最近一次成功 Apply 的变化，`CrowdViewer.JointChanged` 在 Unity 主线程逐条通知。非法关系和姿态整帧原子拒绝，不会发布半个帧；重新连接先调用 `ChunkReplica.Reset`，丢弃全部旧基线，等待新完整帧。
 
-关节端点可能暂时不在 AOI 内；关系仍保留，不能把缺失刚体当成坏包。`ShowJoints` 在 Scene 视图（Gizmos）画绿色关系线，Broken 为红色，端点不可见时不画。A/B 的非零锚点是刚体局部坐标，B=0 表示世界锚点；删除关系不等于断裂。完整锚点、绑定名、骨骼路径均不随输入上行。
+关节端点可能暂时不在 AOI 内；关系仍保留，不能把缺失刚体当成坏包。`ShowJoints` 在 Scene 视图（Gizmos）画绿色关系线，Broken 为红色，端点不可见时不画。A/B 的非零锚点是刚体局部坐标，B=0 表示世界锚点；删除关系不等于断裂。完整锚点、绑定名、骨骼路径均不随输入上行。多刚体角色的复制带宽对比见[多刚体角色复制带宽报告](../../docs/performance/physics-rig.md)。
 
 ## 关卡流程：重生、检查点与 HUD
 
-带流程的关卡在客户端多三样东西。`export-level` 导出的示例就带流程。服务端契约见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“关卡流程”一节。
+带流程的关卡在客户端多三样东西。`export-level` 导出的示例就带流程。服务端契约见[物理房间 service](../../docs/services/physics-room.md) 的“关卡流程”一节。
 
 ### 传送
 
@@ -392,7 +392,7 @@ dotnet build client/physics-viewer/tests/unity-compile/UnityCompile.csproj \
 ROOST_PHYSICS_LOAD=1 go test -tags physx -run '^TestMultiRoomReplicationLoad$' -count=1 -timeout=2m -v ./wiring/physicsroom
 ```
 
-它运行真实的 Room / PhysX / Nest 和独立的逻辑客户端，不启动 Unity，也不经过 Gate/TCP。场景、原始统计的含义和共享索引基准见[物理房间 service](../../docs/framework/PHYSICS-ROOM-SERVICE.md) 的“多房间负载测量”一节。
+它运行真实的 Room / PhysX / Nest 和独立的逻辑客户端，不启动 Unity，也不经过 Gate/TCP。场景、原始统计的含义和共享索引基准见[物理房间 service](../../docs/services/physics-room.md) 的“多房间负载测量”一节。
 
 ## 限制
 
@@ -423,4 +423,4 @@ ROOST_PHYSICS_LOAD=1 go test -tags physx -run '^TestMultiRoomReplicationLoad$' -
 - 用 GoLand 断点让进程暂停太久，Unity 的网络读超时可能会断开。恢复服务后重新 Play 即可。
 - Room 的批处理截图用相机渲染，不含 IMGUI 按钮。按钮只在交互 Play 模式下显示。
 - Unity 6000.3.12f1 编辑器在批处理启动时出现过 QuickSearch 内部异常。检查结果不要以编辑器日志零异常为准。
-- 自动检查覆盖不到 Unity 编辑器里的场景交互、画面表现、双客户端、弱网和移动设备。重生时画面是否跳得干净、HUD 是否好读，都没有人工确认过。HUD 到终点后的 `flow: finishing result=clear` 是按代码格式写的，没有在 Unity 里实际走到终点看过。在目标 Unity 工程里自己试玩确认。
+- 自动检查只验证协议接线与数值条件，不覆盖交互表现、画面手感、双客户端、弱网和移动设备；上线前需在目标 Unity 工程里实际试玩确认。

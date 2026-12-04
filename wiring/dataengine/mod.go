@@ -120,7 +120,7 @@ type EffectsConfig struct {
 	Replicas        int           `config:"replicas" default:"1" min:"1" example:"1"`
 	// BestEffortQueue 是 best_effort effect（nest.EffectBestEffort）的进程内发送队列：事务持久之后入队，一个后台 goroutine
 	// 经 NATS 发出；满了丢弃并计 dataengine.effects.best_effort_total{result="dropped"}。
-	BestEffortQueue int `config:"best_effort_queue" default:"8192" min:"1" example:"8192" help:"best_effort effect 的进程内发送队列容量：事务持久之后入队、经 NATS（不经 JetStream / outbox）发出一次，\n队列满时丢弃并计 dataengine.effects.best_effort_total{result=\"dropped\"}（至多一次，见 docs/framework/impl/03-dataengine.md“effect 持久性与顺序”）"`
+	BestEffortQueue int `config:"best_effort_queue" default:"8192" min:"1" example:"8192" help:"best_effort effect 的进程内发送队列容量：事务持久之后入队、经 NATS（不经 JetStream / outbox）发出一次，\n队列满时丢弃并计 dataengine.effects.best_effort_total{result=\"dropped\"}（至多一次，见 docs/internals/03-dataengine.md“effect 持久性与顺序”）"`
 }
 
 // config 是 wiring/dataengine 读的键（维护者决定）。数字与时长写 0 的取 core 缺省（声明里 min:"0" 的键）；
@@ -130,7 +130,7 @@ type config struct {
 	mods.PersistenceConfig
 	mods.MongoDatabasePrefix                 // mongo.database_prefix：与 Mongo Mod 同一份声明，这里只用来核对加前缀后的库名长度
 	Database                 string          `config:"dataengine.database" default:"game" example:"game" help:"Data Engine 自己的集合（receipts / transactions / outbox）所在的库。写不带前缀的名字：Mongo 里是 <mongo.database_prefix>_<库名>，\n生成配置的前缀是工程名，所以共用一个 Mongo 的不同工程不撞库"`
-	Databases                DatabasesConfig `config:"dataengine.databases" example:"{main: game}" help:"DAO 逻辑库（标记里的 db=）→ 库名（不带前缀，Mongo 里再加 mongo.database_prefix）。没写的逻辑库库名就是逻辑名本身；生成配置把骨架的 main 映射到 game。\n只认代码声明过的逻辑库；物理名不能是系统库，按 sid 分库时加上 _<sid> 不超过 63 字节；两个逻辑库不能映射到同一个物理库。\nWAL 里有未投影记录时改映射会拒绝启动：先停写排空 WAL、迁移数据再改（docs/framework/PLAYER-MIGRATION.md）"`
+	Databases                DatabasesConfig `config:"dataengine.databases" example:"{main: game}" help:"DAO 逻辑库（标记里的 db=）→ 库名（不带前缀，Mongo 里再加 mongo.database_prefix）。没写的逻辑库库名就是逻辑名本身；生成配置把骨架的 main 映射到 game。\n只认代码声明过的逻辑库；物理名不能是系统库，按 sid 分库时加上 _<sid> 不超过 63 字节；两个逻辑库不能映射到同一个物理库。\nWAL 里有未投影记录时改映射会拒绝启动：先停写排空 WAL、迁移数据再改（docs/operations/player-migration.md）"`
 	StartupTimeout           time.Duration   `config:"dataengine.startup_timeout" default:"60s" min:"1ns" example:"60s" help:"启动排空（把 WAL 里未投影的记录写进 Mongo）的期限，期限内遇到写冲突等错误会退避重试。\n被 kill -9 的进程留下的 Mongo 事务最晚在 1.5 × transactionLifetimeLimitSeconds 才被服务端回收\n（部署要求 20s，即最晚 30s），缺省 60s 在此之上留 30s 余量。生成的部署启动等待按它计算：调大时同步调大"`
 	ShutdownTimeout          time.Duration   `config:"dataengine.shutdown_timeout" default:"30s" min:"1ns" example:"30s" help:"Stop budget declared to the App for draining WAL and projection; granted from\nshutdown.total_timeout after a 3s floor for each other Mod (scaled down with a warning\nonly when the rest cannot cover it). The generated shutdown.total_timeout counts it:\nraise that too when raising this."`
 	TransactionReceiptTTL    time.Duration   `config:"dataengine.transaction_receipt_ttl" default:"720h" min:"1ns" example:"720h"`

@@ -27,7 +27,7 @@ type BusItem struct {
 	Source         string `json:"source"`
 }
 
-// busChecklist 是按 A 的配置列出的持久总线清单（docs/framework/PLAYER-MIGRATION.md §6 的“持久总线消息清单”）。
+// busChecklist 是按 A 的配置列出的持久总线清单（docs/operations/player-migration.md §6 的“持久总线消息清单”）。
 func busChecklist(from side) []BusItem {
 	sid := strconv.FormatInt(int64(from.sid), 10)
 	items := []BusItem{

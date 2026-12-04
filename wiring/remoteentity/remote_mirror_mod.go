@@ -25,7 +25,7 @@ import (
 // 取消，剩下的是 L2 调用（受 snapshot_load_timeout 约束，缺省 2s）与已准入的复制 handler。
 const defaultMirrorShutdownTimeout = 5 * time.Second
 
-// RemoteMirrorMod 是只读服务的 Remote 快照装配（现行说明见 docs/framework/guide/05-remote-mirror.md）。
+// RemoteMirrorMod 是只读服务的 Remote 快照装配（现行说明见 docs/core/remote-mirror.md）。
 //
 // 它只装 remoteentity.SnapshotClient：读、兴趣续租、复制接收、权威回填与三步停机。没有写 Manager、Mongo 原子
 // backend、分布式锁或 finalizer。业务拿到 entity.RemoteSnapshotReadOnly（mods.ModRemoteMirror），

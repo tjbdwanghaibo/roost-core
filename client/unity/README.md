@@ -27,7 +27,7 @@ await client.Connection.ConnectAsync(ticketProvider);    // 在主线程上
 | | 托管路线（缺省） | 原生路线（可选） |
 |---|---|---|
 | 入口 | `GameClient` + `RoostClientDriver` | `NativeGameClient` + `RoostNativeDriver` |
-| 网络内核 | C#（`Roost.Client`），包括心跳、重连与 EntitySync | `client/cpp`，只连 TCP |
+| 网络内核 | C#（`Roost.Client`），包括心跳、重连与 EntitySync | `client/cpp`（原 TCP、KCP Dual 与可选 QUIC） |
 | 构建要求 | .NET SDK | CMake、C++17 编译器、.NET SDK、protoc，按平台构建原生插件 |
 | WebSocket / WebGL | 支持 | 不支持 |
 | 适合 | 大多数项目 | 要原生网络内核的项目，例如网络线程与 Unity 主线程隔离、移动端原生 socket 行为，或要与 C++ 客户端行为一致 |
@@ -135,7 +135,7 @@ python3 scripts/client/build-unity.py --target macos --output /tmp/roost-unity-s
 
 ## 原生路线接线
 
-原生路线的网络内核来自 `client/cpp`，只连 TCP。Unity 主线程通过 `RoostNativeDriver` 消费事件，不会再开第二条 C# TCP 连接。业务 PB 和 EntitySync 复用 `Roost.Client` 与项目生成的 DAO codec。
+原生路线的网络内核来自 `client/cpp`，支持原 TCP、KCP Dual 与可选 QUIC（不支持 WebSocket）。Unity 主线程通过 `RoostNativeDriver` 消费事件，不会再开第二条 C# TCP 连接。业务 PB 和 EntitySync 复用 `Roost.Client` 与项目生成的 DAO codec。
 
 网络 ABI 版本是 2。插件、绑定和 DLL 必须一起更新。
 
@@ -144,6 +144,14 @@ python3 scripts/client/build-unity.py --target macos --output /tmp/roost-unity-s
 3. 需要重连时创建 `NativeReconnect`。然后调用 `driver.Attach(game, reconnect)` 和 `game.Connect(...)`。`Attach` 把所有权交给 Driver，不要再另外调用 Pump 或 Tick。每帧回调预算默认 64，可以在 Inspector 里调。回调在 Unity 主线程上执行。
 4. 业务请求失败或超时，按业务的幂等规则处理。超时的请求可能已经执行，重连也不会自动重发。重连的票据 provider 只读取异步准备好的新票据，不能阻塞主线程。首次连接失败由业务处理。
 5. Driver 被禁用或进入后台时，停止重连并断开。重新启用或回到前台时发出 `ResumeRequested`，由业务重新取票登录，不会重用旧会话自动恢复。销毁或主动退出时调用 `Detach`，并先释放依赖 game 的 Lockstep 对象。不要在后台或禁用状态下调用 `Attach`。
+
+### 移动端前台切网
+
+默认 KCP 端口使用 `game.ConnectDual(address, port, ticket, serverPublicKey)`。客户端与 Gate 协商路径恢复后，Hybrid 会尝试把原会话迁到新 UDP，必要时通过新 TCP 续传。可选 QUIC 端口使用 `game.ConnectQuic(...)`，要求启用了 QUIC 的插件和有效的 Gate 证书。
+
+Android/iOS 的 `RoostNativeDriver` 和 `RoostClientDriver` 默认在 Update 中读取 `Application.internetReachability`。第一次上线建立基线，随后 Wi-Fi 与蜂窝网络互换，或离线后重新上线时，各通知一次。普通 TCP 连接继续使用自身的断线处理。SDK 收到切网通知后会在传输层认证新路径，业务继续按原频率 Pump。
+
+Unity 的这个属性只能区分网络类别。两个 Wi-Fi 间的无缝切换可能呈现同一类别。需要识别这类切换时，关闭 Driver 的 `Watch Network Changes`，将平台默认路由的变化事件投回 Unity 主线程，原生客户端调用 `game.NotifyNetworkChanged()`，托管客户端调用 `game.Connection.NotifyNetworkChanged()`。前台 Session 的失联探测也可在旧路径失效时触发恢复。原生 Driver 进入后台后仍沿用第 5 步的生命周期。
 
 业务 PB 的 `.proto` 是服务端协议源。C# 用服务端导出目录里 protoc 31.1 生成的那份，与 Google.Protobuf 3.31.1 同版本，客户端不用自己跑 protoc。SDK 不会靠反射猜业务路由。DAO 生成、回调语义和 C# API 见[客户端手册](../README.md)和 [native 手册](../cpp/README.md)。
 
@@ -181,7 +189,7 @@ ROOST_TEST_SYNC=1 python3 client/cpp/tests/game.py \
 
 `UnityAcceptanceBuild.Run` 先在 Editor 里加载插件，检查 ABI 和网络 worker，再生成场景，构建 ARM64 Development Player。架构通过 [Unity 的平台构建设置](https://github.com/Unity-Technologies/UnityCsReference/blob/master/Editor/Mono/BuildPipeline/DesktopStandaloneBuildWindowExtension.cs)指定，与包内的 ARM64 插件一致。
 
-示例里的按钮用来手动连接夹具。实际游戏要换成自己的消息 ID、票据获取与业务模型。容量与弱网测试的复跑命令见[客户端性能报告](../../docs/performance/CLIENT-20261101.md)。
+示例里的按钮用来手动连接夹具。实际游戏要换成自己的消息 ID、票据获取与业务模型。容量与弱网测试的复跑命令见[客户端性能报告](../../docs/performance/README.md)。
 
 ## 限制
 
@@ -189,7 +197,7 @@ ROOST_TEST_SYNC=1 python3 client/cpp/tests/game.py \
 - WebGL 只能走托管路线，只能经 WebSocket 连接，并且要用 `PumpDriven` 与浏览器传输。`RoostPlatform.Configure` 会替你配好；没设 `WebSocketUrl` 时它在 WebGL 上直接抛 `ArgumentException`。
 - 原生路线的插件、绑定和 DLL 绑在 ABI 2 上，任何一个更新了，三者都要一起换。
 - 旧版本打的原生包不带连接代号，要重新打包。
-- `build-unity.py` 能构建的平台并没有都实机跑过。各平台的实跑范围见[客户端性能报告](../../docs/performance/CLIENT-20261101.md)。
+- `build-unity.py` 能构建的平台并没有都实机跑过。各平台的实跑范围见[客户端性能报告](../../docs/performance/README.md)。
 - Android 的网络权限、设备签名和应用生命周期由业务工程负责。
 - 原生路线的请求超时后可能已经执行，重连不自动重发。业务要按幂等规则处理。
 - 原生路线切后台或禁用后不会自动恢复旧会话。回到前台收到 `ResumeRequested` 时，业务要重新取票登录。

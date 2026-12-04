@@ -2,7 +2,7 @@
 
 `client/relay` 是开房间场景的 Go 客户端：房主的客户端就是 host，服务器只转发。它包含两部分：`Lobby` 负责 lobby 的 HTTP 调用（建房、加入、离开），`Client` 负责到 relay 的 TCP 连接（收发帧、换 host）。它面向原生程序和测试工具；写 Go 客户端、或给开房间玩法写自动化测试时读这篇。
 
-服务端契约见 [LOBBY](../../docs/framework/LOBBY.md) 和 [RELAY](../../docs/framework/RELAY.md)。Go、C#、TS 三份开房间 SDK 的共同说明见 [client/README](../README.md) 的“开房间 SDK（lobby + relay）”一节。帧编解码直接用 `client/wire` 的 `EncodeRelay` / `ReadRelay`，这个包不另起一套。
+服务端契约见 [LOBBY](../../docs/networking/lobby.md) 和 [RELAY](../../docs/networking/relay.md)。Go、C#、TS 三份开房间 SDK 的共同说明见 [client/README](../README.md) 的“开房间 SDK（lobby + relay）”一节。帧编解码直接用 `client/wire` 的 `EncodeRelay` / `ReadRelay`，这个包不另起一套。
 
 ## 建房、连接、收发
 

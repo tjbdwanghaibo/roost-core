@@ -2,7 +2,7 @@
 
 这篇讲游戏内技能系统 `gameplay/skill` 的接入方法：怎么写一个技能定义，怎么把它编译成可执行的计划，怎么接上你自己的游戏世界。接入新技能或排查技能问题时查这篇。
 
-技能系统的职责和例子见 [Skill 的职责与例子](../framework/guide/08-skill.md)。DAO、事务、Host 这些概念不熟的话，先读[入门手册](../GETTING-STARTED.md)。
+技能系统的职责和例子见 [Skill 的职责与例子](../gameplay/combat-and-space.md)。DAO、事务、Host 这些概念不熟的话，先读[入门手册](../getting-started/quickstart.md)。
 
 ## 包和版本标识
 
@@ -121,7 +121,7 @@ Runtime 调用 Host 时持有自己的锁，所以 Host 要满足：
 4. 查询和提交都做 authority 和 revision 校验。
 5. 可预期的玩法失败编码成类型化结果返回，基础设施故障作为 error 返回。
 
-完整的接口约束写在 `gameplay/skill/host.go` 的注释里，架构和同步流程见 [Skill 的职责与例子](../framework/guide/08-skill.md)。
+完整的接口约束写在 `gameplay/skill/host.go` 的注释里，架构和同步流程见 [Skill 的职责与例子](../gameplay/combat-and-space.md)。
 
 ## Host 能力表
 

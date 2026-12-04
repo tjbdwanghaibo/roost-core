@@ -56,7 +56,7 @@ CLI、工程依赖与 skill 正文必须是同一个 `$V`。维护者用 roost-c
 
 **工程名决定共享资源的名字**。生成配置按 `$NAME` 派生 NATS / 流 / etcd 前缀与 Mongo 库名前缀 `mongo.database_prefix`。所以同一台机器上共用一套开发用 Mongo / NATS / etcd 的工程**名字不能重复**。
 
-Mongo 库名只在这个前缀一处带工程名。`dataengine.database`、`dataengine.databases`、`saga.database`、`remote_entity.mongo.database` 与业务代码自己打开的库，都写不带工程名的名字（生成值是 `game`、`saga`、`remote_entity`）。框架打开库时统一加 `<前缀>_`，例如工程 planet 的 DAO 文档在 `planet_game`。不要再手写带工程名的库名，否则成了 `planet_planet_…`。要库名完全按业务写的来，就把 `mongo.database_prefix` 写成空串；这时共用一个 Mongo 的工程可能撞库，要写进报告。约定见 [13-wiring](../../../framework/guide/13-wiring.md) 的“2.2 Mongo 库名前缀”一节。
+Mongo 库名只在这个前缀一处带工程名。`dataengine.database`、`dataengine.databases`、`saga.database`、`remote_entity.mongo.database` 与业务代码自己打开的库，都写不带工程名的名字（生成值是 `game`、`saga`、`remote_entity`）。框架打开库时统一加 `<前缀>_`，例如工程 planet 的 DAO 文档在 `planet_game`。不要再手写带工程名的库名，否则成了 `planet_planet_…`。要库名完全按业务写的来，就把 `mongo.database_prefix` 写成空串；这时共用一个 Mongo 的工程可能撞库，要写进报告。约定见 [13-wiring](../../../services/wiring.md) 的“2.2 Mongo 库名前缀”一节。
 
 ## 1. 问清需求
 
@@ -113,7 +113,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 - 只在一个平台上发行，可以直接用平台的大厅、邀请与中继；
 - 朋友之间的合作玩法，对作弊不敏感。
 
-**小房间、房主做主机，但不想绑定平台**（多平台、浏览器、自己的账号）：roost 有现成的大厅 lobby 与转发 relay，不需要 game 服务，见第 6 步。它不替你防作弊、不判定局内结果。网页与 Unity WebGL 客户端连不连得上 game 先查[客户端表](#客户端能连什么按客户端类型)，连不上时这是它们联机的路。
+**小房间、房主做主机，但不想绑定平台**（多平台、浏览器、自己的账号）：roost 有现成的大厅 lobby 与转发 relay，不需要 game 服务，见第 6 步。它不替你防作弊、不判定局内结果。如果客户端不支持直连 game（或需要自身视图同步而所选 SDK 暂未提供），先查[客户端表](#客户端能连什么按客户端类型)，再决定是否走这条路。
 
 **典型例子**：只在 Steam 上发行、要联机开房间、人数少——建议 Steam Lobby（建房、邀请）+ Netcode for GameObjects（房主当主机）+ Steam 传输层（P2P 与中继），不用 roost。别的引擎换成对应的联机层，思路相同。通用方案与交付的方案文档见 [steam-lobby-ngo.md](steam-lobby-ngo.md)。
 
@@ -145,7 +145,7 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 
 **第 2 档怎么做**（最容易判断错）：
 
-- **框架给的**：Player 与场景实体、Nest 事务；实体心跳最短 50ms（每秒 20 次）；移动拍 200ms（`actor`）；技能运行时 `gameplay/skill`（[技能](../../../framework/guide/08-skill.md)）；行为与 AI（`roost add behavior`）、持久定时器（Buff 到期、复活）；每张地图一个 Interest 做视野（AOI）；组队、副本、掉落与任务。
+- **框架给的**：Player 与场景实体、Nest 事务；实体心跳最短 50ms（每秒 20 次）；移动拍 200ms（`actor`）；技能运行时 `gameplay/skill`（[技能](../../../gameplay/combat-and-space.md)）；行为与 AI（`roost add behavior`）、持久定时器（Buff 到期、复活）；每张地图一个 Interest 做视野（AOI）；组队、副本、掉落与任务。
 - **现成模块覆盖到哪**：`actor`（移动、定身沉默）、`scene`（多图、切图、视野）、`monster`（巡逻、追击、死亡重生）、`skillbook`（技能目录）、`attribute` / `equipment`、`dungeon`、`team`。**没有现成的多人战斗**：`combat` 只是双人 PvP 会话（不支持怪物参战、第三人、范围选择、召唤物、投射物）；`monster` 自己不战斗（伤害由调用方算好传进来，没有仇恨表）；`dungeon` 信任调用方报告的击杀。
 - **所以多人战斗、打怪、范围技能要手写**：结论是“借鉴”，样板是 MMORPG 参考（`scripts/testdata/mmorpg/` 与 game-demo 的战斗、怪物、Buff），事务写法借鉴 `combat`；技能效果走 `gameplay/skill`。伤害结算在多实体 Nest 事务里重新检查场景、距离与怪物的 `LifeSeq`。
 - **设计上要配合的边界**（写进 DEMO 第 2 节）：没有延迟补偿与命中回溯，非指向技能在高延迟下会“看着躲开了仍被打中”，用前摇、预警圈、锁定或范围判定来吸收；客户端负责插值、动作与特效预表现，命中与数值以服务器为准；一个场景归一个进程，同屏规模按 [mmorpg.md](mmorpg.md) 的视野容量一行估算，超出时提出来。
@@ -234,19 +234,19 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 | 直接装 | 模块的能力覆盖这条需求，边界不冲突 | 第 8 步安装 |
 | 装了再扩展 | 模块覆盖大部分，差的那点落在它留给工程的文件、它发布的实体事件或登记点上 | 第 8 步安装，再按 README 的“复用方式”改、监听（`//roost:listen`）或登记；不改它别的文件 |
 | 借鉴 | 没有模块覆盖，但有形状接近的模块 | 第 9 步手写，写明样板与借鉴点 |
-| 手写 | 没有接近的模块，框架有对应能力 | 第 9 步手写，先读[能力清单](../../../framework/CAPABILITIES.md)“文档”列里的契约 |
+| 手写 | 没有接近的模块，框架有对应能力 | 第 9 步手写，先读[能力清单](../../../reference/capabilities.md)“文档”列里的契约 |
 | 做不了 | 只有设计 / 原型 / 不支持 | 告诉用户，给出处，不做 |
 
 - 不要因为“模块多带了点东西”就改成手写：模块自带的客户端协议用不上时告诉用户，由用户决定去留。也不要复制模块代码另改一份。
 - **要和已装模块联动时先找现成的事件**：看各模块的 `game/event/<模块>.go`（README 的“实体事件”一节），在自己的组件上写 `//roost:listen` 方法；不改发布方，不另写登记表。
 - 13 类玩法本身不是可安装的模块（没有 `roost module add slg` 这种命令）。每类的夹具是“装几个现成模块 + 手写模块没覆盖的部分”，装了哪些写在 `scripts/test-<玩法>-generated.sh` 的 `genre_modules` 里，选模块时可以照着看；夹具与 game-demo 不能直接装进别的工程。
 
-**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”；[能力清单](../../../framework/CAPABILITIES.md)的“框架没有或不适合的需求”与文末“限制”；主 [SKILL](../SKILL.md) 的 §5“公共限制”、§6“不适合 / 暂缓的类型”。再看[附录 B](#附录-b边界速查)。这些算冲突：
+**最后查限制**（规则 4）。每条需求连同它的结论，对照三处：候选模块 README 的“能力边界”；[能力清单](../../../reference/capabilities.md)的“框架没有或不适合的需求”与文末“限制”；主 [SKILL](../SKILL.md) 的 §5“公共限制”、§6“不适合 / 暂缓的类型”。再看[附录 B](#附录-b边界速查)。这些算冲突：
 
 - 要的量、频率、一致性超出写明的范围（例如要“永久防重”，而货币的去重窗口只留最近 128 次）；
 - 要的行为模块明确不做（例如要全服唯一的名字，而档案模块不查重）；
 - 依赖的能力在能力清单里状态是“原型”或“只有设计”，或者上面几处写明它只有离线验证、尚未确认、容量没达标。模块场景用替身提交器这件事不算冲突，统一写进报告的“验收到哪一步”；
-- 用户的客户端在[客户端表](#客户端能连什么按客户端类型)里对这条路写着“不支持”（例如网页客户端要连 game）；
+- 用户的客户端在[客户端表](#客户端能连什么按客户端类型)里对这条路写着“不支持”或缺少必需能力（例如 C++ 客户端要走 WebSocket，或网页客户端需要自身视图同步）；
 - 两条需求各自可行、放在一起互相矛盾。
 
 每个冲突写四样：
@@ -269,18 +269,18 @@ roost-core 是**专用服务器**框架：服务器权威、持久化、跨进�
 | 需求 | 接入方式 | 做法 |
 | --- | --- | --- |
 | 按请求交互、很少推送、不需要长期在线；或开房间、一局打完就散（卡牌、回合、休闲、房间合作） | **嵌入 TCP**（缺省） | `project new -template game` 缺省就是这样，玩家 TCP 嵌在 game 里 |
-| 长期在线、持续推送（同屏 / 大地图、实时同步、频繁世界广播：MMO、SLG 大地图） | **独立 Gate** | 装完登录链路（第 8 步）后执行 `"$ROOST" add gate`。它生成 Gate 服务、game 一侧的接线与配置，并关掉 game 的嵌入 TCP；Gate 接管原来给客户端的端口。之后用 `"$ROOST" project doctor` 的 `gate:*` 检查这套接法。参数看 `"$ROOST" help gate` 与 [GATEWAY](../../../framework/GATEWAY.md) 的“选择和装配接入方式”一节 |
+| 长期在线、持续推送（同屏 / 大地图、实时同步、频繁世界广播：MMO、SLG 大地图） | **独立 Gate** | 装完登录链路（第 8 步）后执行 `"$ROOST" add gate`。它生成 Gate 服务、game 一侧的接线与配置，并关掉 game 的嵌入 TCP；Gate 接管原来给客户端的端口。之后用 `"$ROOST" project doctor` 的 `gate:*` 检查这套接法。参数看 `"$ROOST" help gate` 与 [GATEWAY](../../../networking/gateway.md) 的“选择和装配接入方式”一节 |
 
 - 业余模式按上表定；专业模式进决策单。
 - 不要用 `project new -services game,gate` 造 Gate：那只会多一个名叫 gate 的普通业务服务。
 - 独立 Gate 没有做过跨机验证。多机部署前要自己补验收。
-- **Gate Dual**：生成独立 Gate 后配置 `player_access.gate.dual`，TCP/UDP 共端口并路由到同一个 Gate；客户端固定服务端公钥。TCP-only、KCP-only、Hybrid 三模式中 Hybrid 小消息默认 UDP、≥16KiB 的写入优先 TCP；UDP 故障后由原 TCP 续传且不触发业务断线。部署提供 Dual 地址与公钥，portal 仍只有 tcp/ws 地址选择，不能发送不存在的 `transport: dual`。见 [双链路手册](../../../framework/GATE-DUAL-TRANSPORT.md)。
+- **Gate Dual**：生成独立 Gate 后配置 `player_access.gate.dual`，TCP/UDP 共端口并路由到同一个 Gate；客户端固定服务端公钥。TCP-only、KCP-only、Hybrid 三模式中 Hybrid 小消息默认 UDP、≥16KiB 的写入优先 TCP；UDP 故障后由原 TCP 续传且不触发业务断线。部署提供 Dual 地址与公钥，portal 仍只有 tcp/ws 地址选择，不能发送不存在的 `transport: dual`。见 [双链路手册](../../../networking/gateway-dual-transport.md)。
 - **服务端的 WebSocket 接入**：在选定的接入上再执行 `"$ROOST" add transport websocket`（要求已有 tcp）。这条命令不改配置文件，要自己写：
   - 在 `player_access.tcp.websocket`（独立 Gate 是 `player_access.gate.websocket`）写 `addr: 0.0.0.0:7080` 与 `allowed_origins`（游戏页面的域名），写了 `addr` 才开监听。路径缺省 `/ws`。
   - **`allowed_origins` 为空时，所有浏览器页面都被拒绝。**
   - wss 由前置负载均衡终结。
   - 在七层负载均衡后面要写 `trusted_proxies`（负载均衡自己的地址，逗号分隔）。不写的话，全部连接按负载均衡一个 IP 计 `max_connections_per_ip`。
-  - 契约见 [GATEWAY](../../../framework/GATEWAY.md) 的“WebSocket 接入”一节。
+  - 契约见 [GATEWAY](../../../networking/gateway.md) 的“WebSocket 接入”一节。
 - **服务端开了 WebSocket，客户端不一定能用**：先查下面的客户端表。用户的客户端在“连 game”一列写着不支持时，作为冲突提出（第 4 步）。可选做法：
   - 改成表里能连的客户端或平台；
   - 开房间、房主做主机的玩法改走第 6 步的 lobby + relay；
@@ -331,7 +331,7 @@ roost 为此提供两个框架服务，都不需要 game 服务：
 - **大厅 lobby**：HTTP 接口，建房、列房、加入、离开、改状态。
 - **转发 relay**：客户端直连，服务器只转发、不解析载荷。
 
-契约见 [LOBBY](../../../framework/LOBBY.md)、[RELAY](../../../framework/RELAY.md)。
+契约见 [LOBBY](../../../networking/lobby.md)、[RELAY](../../../networking/relay.md)。
 
 | 需求 | 走哪条路 |
 | --- | --- |
@@ -588,7 +588,7 @@ client_export:
 | 一份可以领的东西 | `mailbox`、`purchase` | 领取账本；恰好一次 |
 | 两个玩家之间的关系 | `friends` | 两个 Player 同一笔多实体事务 |
 | 多人共用的对象 | `room`、`team` | 独立实体；成员引用与对象同事务；重连代际 |
-| 跟着 Player 走、但要自己的集合和 Entity 身份的数据（或要随主体跨进程托管） | 框架的 DAO 声明伴生，没有模块样板 | 父 DAO 字段写 `entity:"companion"`（或 `,remote=managed`），`roost generate` 自动装配；handler 里 `entity.GetCompanion`；`db/companion_manifest.json` 要提交；见 `roost help companion` 与 [DAO 声明的伴生](../../../framework/DAO-ENTITY-RELATIONS.md) |
+| 跟着 Player 走、但要自己的集合和 Entity 身份的数据（或要随主体跨进程托管） | 框架的 DAO 声明伴生，没有模块样板 | 父 DAO 字段写 `entity:"companion"`（或 `,remote=managed`），`roost generate` 自动装配；handler 里 `entity.GetCompanion`；`db/companion_manifest.json` 要提交；见 `roost help companion` 与 [DAO 声明的伴生](../../../core/dao-entity-relations.md) |
 | 跨进程、要补偿的流程 | `alliance` | 单写者服务 + Mirror + 路由 Saga |
 | 到点要发生的事 | `turn`、`activity` | 实体的持久定时器；超时推进幂等 |
 | 进入游戏时顺带做的事 | `enter` 的联动（`modules/*/with/enter`） | 事务外的 `OnEntered` 可重试；必须成功的监听事务内的 `event.EnterFirst` |
@@ -965,7 +965,7 @@ make dev-stop && make dev-down
 4. **修改与删除的额外限制**：
    - 号与存储键不改、不复用，只能加新的。旧的协议号、错误码、`store` 键弃用但保留，记进文档。
    - 模块不能卸载。停用模块提供的功能，做法是去掉入口、在文档里标“已停用”，状态与号留着。用户坚持彻底删时，按 `roost.yaml` 的 `modules.<name>` 清单手工删，并说明风险。
-   - 改持久化状态的含义（改名、单位、拆分合并）：先问工程是否已上线、有没有真实数据。已上线的要按 [schema 变更手册](../../../framework/SCHEMA-MIGRATION.md)离线迁移，这是冲突，提出来。未上线的直接改，历史里写“未上线，不做迁移”。
+   - 改持久化状态的含义（改名、单位、拆分合并）：先问工程是否已上线、有没有真实数据。已上线的要按 [schema 变更手册](../../../operations/schema-migration.md)离线迁移，这是冲突，提出来。未上线的直接改，历史里写“未上线，不做迁移”。
    - 已装模块的文件可能被上一轮改过，改之前读工程里现在的版本。
 5. **改完照第 10 步验收，并重跑以前所有的场景**（DEMO 第 8 节有清单）。以前的场景变红时，先判断原因：是旧需求被这一轮改了（照用户的决定改测试，写进历史），还是改坏了（修代码）。不能为了变绿删旧场景。最后再做一次第 11 步起服冒烟。
 6. **更新记忆**：DEMO 改成改完后的当前状态；HISTORY 末尾追加一节。
@@ -983,19 +983,19 @@ make dev-stop && make dev-down
 
 ### A1. 框架的核心编程思路
 
-三块基础各回答一个问题：Nest 决定何时、在什么锁下修改实体；DataEngine 决定修改怎么落盘与恢复；Sync 决定哪些已提交的状态给哪些客户端看（[总览](../../../framework/guide/00-overview.md)）。
+三块基础各回答一个问题：Nest 决定何时、在什么锁下修改实体；DataEngine 决定修改怎么落盘与恢复；Sync 决定哪些已提交的状态给哪些客户端看（[总览](../../../core/overview.md)）。
 
 | 做法 | 含义 | 出处 |
 | --- | --- | --- |
-| 状态在实体的 DAO 里 | 挂在已有实体上的状态是 DAO 的嵌套结构体；不挂在玩家身上的用独立实体。不用进程级全局变量存业务状态 | [Nest 与实体](../../../framework/guide/02-nest-entity.md) |
+| 状态在实体的 DAO 里 | 挂在已有实体上的状态是 DAO 的嵌套结构体；不挂在玩家身上的用独立实体。不用进程级全局变量存业务状态 | [Nest 与实体](../../../core/nest-entity.md) |
 | 改状态只在 Nest handler 里 | 一条请求是一笔事务；状态只经生成的 setter 改；回滚统一走 DAO | 同上 |
-| 同一个实体上的协作直接调组件 | 依赖的组件在同一个实体上时直接调（同一把锁、同一笔事务）；不在同一个实体上用多实体 handler；跨进程用 Remote / RPC / Saga | [Remote](../../../framework/guide/05-remote-mirror.md)、[Saga](../../../framework/guide/06-saga.md) |
-| handler 里不等待 | 不等网络、磁盘或另一个 Nest 请求；不自开 goroutine 访问实体 | [Nest 三池与 Await](../../../framework/NEST-AWAIT.md) |
-| 落盘交给 DataEngine | 不自己写库。请求返回的错误分清“明确被拒”与“结果未知”，结果未知不能当成没发生 | [DataEngine](../../../framework/guide/03-dataengine.md)；回复错误的判别见 [Nest 与实体](../../../framework/guide/02-nest-entity.md)第 6 节“判断回复错误” |
+| 同一个实体上的协作直接调组件 | 依赖的组件在同一个实体上时直接调（同一把锁、同一笔事务）；不在同一个实体上用多实体 handler；跨进程用 Remote / RPC / Saga | [Remote](../../../core/remote-mirror.md)、[Saga](../../../core/saga.md) |
+| handler 里不等待 | 不等网络、磁盘或另一个 Nest 请求；不自开 goroutine 访问实体 | [Nest 三池与 Await](../../../core/nest-await.md) |
+| 落盘交给 DataEngine | 不自己写库。请求返回的错误分清“明确被拒”与“结果未知”，结果未知不能当成没发生 | [DataEngine](../../../core/dataengine.md)；回复错误的判别见 [Nest 与实体](../../../core/nest-entity.md)第 6 节“判断回复错误” |
 | “只做一次”记在自己的状态里 | 首次发放、每日领取、订单到账：先判自己状态里的事实，再发放 | 第 9 步 |
-| 客户端看到的是已提交的状态 | 给客户端看的字段标 `sync`，提交后由 Sync 下发；协议推送只用于通知 | [Sync](../../../framework/guide/04-sync.md) |
-| 时间用业务时间 | handler 最后一个参数 `nowUnixMilli`；“今天”用业务日；随时间恢复的数值惰性结算；到点要做的事用实体的持久定时器 | [时间](../../../framework/guide/10-time.md) |
-| 身份取自会话 | 玩家是谁取已认证的连接，不取请求字段 | [玩家接入](../../../framework/PLAYER-ACCESS.md) |
+| 客户端看到的是已提交的状态 | 给客户端看的字段标 `sync`，提交后由 Sync 下发；协议推送只用于通知 | [Sync](../../../core/sync.md) |
+| 时间用业务时间 | handler 最后一个参数 `nowUnixMilli`；“今天”用业务日；随时间恢复的数值惰性结算；到点要做的事用实体的持久定时器 | [时间](../../../core/time-and-timers.md) |
+| 身份取自会话 | 玩家是谁取已认证的连接，不取请求字段 | [玩家接入](../../../networking/player-access.md) |
 | 号与存储键稳定 | 协议号、错误码、组件号、`store` 键分配后不改、不复用；不改 `_gen` 文件 | [tag 手册](../../../../codegen/docs/TAGS.zh-CN.md) |
 | 业务拒绝用错误码 | 从 `internal/errors` 返回带码的错误，端点转成应答里的 `Code` / `Reason` | 第 9 步 |
 
@@ -1072,7 +1072,7 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
    - 监听与发布方在同一实体、同一笔事务里立即执行：监听里只改同一个实体，不做 I/O。改别的实体走 Nest 发送，跨进程走 `nest.Emit`。
    - 监听里再 `Publish` 返回的错误必须原样返回（没有保存点）。拦截类事件（`TeamJoining`、`RoomJoining`、`ProfileRenaming` 等）的监听只检查、不改状态。
    - 事务之外的登记点（`gamelogin.OnEntering` / `OnEntered` / `OnCreating` / `OnCreatePrepare`、rehome 的 `OnApplying` 等）与扩展提供方不是实体事件，照旧在 `init` 里登记。
-   - 契约见 [Nest 与实体](../../../framework/guide/02-nest-entity.md)的“实体事件”一节。
+   - 契约见 [Nest 与实体](../../../core/nest-entity.md)的“实体事件”一节。
 5. **共用组件的状态类型共用，每个实体各存一份**：同一个嵌套结构体放进各自的 DAO，各自落盘、各自回滚。两个实体之间搬东西仍走多实体 handler、Remote 或 Saga。
 6. **测试**：每个宿主至少一条场景；共用组件另加一条，证明两个宿主的状态互不影响。组件包里的测试不能 import 实体包（会成环），要实体的测试放 `game/handler`。
 
@@ -1092,7 +1092,7 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
 不另建“全服单例实体”：ID 怎么定、多进程共库会不会写成两份、创建顺序，这些 World 已经解决了。确实需要时，按冲突向用户说明理由。
 
 - 全部 Mod 先启动（manager 在这一步 Start），之后才执行 `Service.Init`（World 在那里建出或载入）。所以 **manager 的 Start 里不能用 World**。
-- 起服就载入本服已有的某类实体：实体注解写 `preload=startup`（可加 `preload_order=<N>`，小的先）。它只载入已存在的文档，不创建实体。要一直在内存里就写 `lifetime=resident`：它隐含预加载，框架拒绝只从内存卸载它。用它时在报告里写明内存估算。规则见 [Nest 与实体](../../../framework/guide/02-nest-entity.md)的“起服预加载”与“常驻实体”两节。
+- 起服就载入本服已有的某类实体：实体注解写 `preload=startup`（可加 `preload_order=<N>`，小的先）。它只载入已存在的文档，不创建实体。要一直在内存里就写 `lifetime=resident`：它隐含预加载，框架拒绝只从内存卸载它。用它时在报告里写明内存估算。规则见 [Nest 与实体](../../../core/nest-entity.md)的“起服预加载”与“常驻实体”两节。
 - DAO 的 `dbscope`：归某一个服的本地实体用 `dbscope=sid`（`add dao --entity` 的缺省）；各服共享的（Remote 托管实体、跨服共享的配置性数据）才用 `dbscope=global`。预加载要求每个 DAO 都是 `sid`。拿不准就按 sid，并写明换服 / 合服时怎么搬。
 
 ### A4. 配置表：数值写进 configs/table，两端共用一份
@@ -1127,7 +1127,7 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
 - 记什么：改了玩家状态、以后要能回答“这名玩家什么时候做了什么”的操作。包括建角与进入、货币与道具增减（数量、来源）、购买与发货、领奖、改名、关系变化、换服、运维命令写玩家。每条带 `player_id` 与关键事实，用键值对。
 - 在哪里记：请求返回之后。也就是端点里 Nest 请求成功返回时，或服务端调生成的 Sender 返回之后。handler 里打的日志在回滚时也会留下，所以 handler 里只记拒绝或出错的原因。
 - 级别：成功用 `Info`；正常的业务拒绝不用打；不该发生的用 `Warn` / `Error`。
-- 不记：移动、心跳、每帧推进、视野、定时器每次触发、只读查询。这些用指标（[可观测性](../../../framework/guide/11-observability.md)）。
+- 不记：移动、心跳、每帧推进、视野、定时器每次触发、只读查询。这些用指标（[可观测性](../../../operations/observability-guide.md)）。
 - **不能记**：票据、令牌、凭据、密钥，哪怕是 `Debug`。
 
 ### A6. 让客户端看到状态
@@ -1143,7 +1143,7 @@ game/handler、controllers → game/view、组件包（要实体的具体类型�
 "$ROOST" project doctor || true            # 应出现一行 OK self-sync
 ```
 
-之后 Player 主 DAO 里标了 `sync` 的顶层字段都推给玩家本人，不用写打包器。说明见[处理玩家协议](../../../framework/PLAYER-ACCESS.md)第 7 节“玩家看自己的状态（self_sync）”。
+之后 Player 主 DAO 里标了 `sync` 的顶层字段都推给玩家本人，不用写打包器。说明见[处理玩家协议](../../../networking/player-access.md)第 7 节“玩家看自己的状态（self_sync）”。
 
 真实客户端要连上，还要实现 `internal/access/player/tcp/auth.go`（缺省拒绝一切），并执行 `"$ROOST" config enable player-tcp`。`"$ROOST" project doctor --workflow player-tcp` 会列出剩下的项。
 
@@ -1209,11 +1209,11 @@ func init() {
 - 一个 DAO 最多 64 个顶层字段，第 65 个在生成期被拒绝。完整 game-demo 的 Player 主 DAO 已到上限，不能再叠装 activity。
 - 独占新服务的模块（alliance）与带 Saga 的模块只在新生成或结构相同的工程上验证过。已有工程先 `module plan` 看它要动什么。
 - **玩家接入是 RS v2 帧，走原 TCP、WebSocket 或 Gate Dual。** HTTP 不是玩家协议：`roost add webroute` 的路由拿不到玩家身份、不做鉴权、缺省只绑回环地址，只适合管理面或放在鉴权代理之后。需求要求玩家走 REST，或在 WebSocket 上用别的消息格式时，按冲突提出。portal 的 HTTP 端点只负责登录、选服、换票，lobby 的只负责建房与加入。服务端能接什么与客户端能连什么是两回事，客户端一侧以[客户端表](#客户端能连什么按客户端类型)为准。
-- **一个账号在一个区服只有一个角色**（account 的建角约束，见[服务篇](../../../framework/guide/09-services.md)第 4 节“关键业务边界”）。需求要“同服多角色”时按冲突提出。同一个人在不同游戏（`account.games` 的不同条目）里是不同的账号号。
+- **一个账号在一个区服只有一个角色**（account 的建角约束，见[服务篇](../../../services/domain-services.md)第 4 节“关键业务边界”）。需求要“同服多角色”时按冲突提出。同一个人在不同游戏（`account.games` 的不同条目）里是不同的账号号。
 - lobby + relay 的多进程部署（account、lobby、两个 relay 与 Go SDK 玩家进程）只在单机跑过。跨机、两个 lobby 实例和容量都没有验证过。relay 进程崩溃时房间丢失。
 - 独立 Gate 的跨机部署没有验证过。
 - 登录链路的单机真实进程脚本是 `scripts/test-demo-login.sh`（game-demo 加 casual + naming 阶段：双 account、双 game 服、双 Gate、重启后重连）。跨机与别的配方不在它的范围内。
-- 细节与出处：[modules/README](../../../../modules/README.md)、[命令参考](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)的“业务模块：roost module”一节、[能力清单](../../../framework/CAPABILITIES.md)。
+- 细节与出处：[modules/README](../../../../modules/README.md)、[命令参考](../../../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)的“业务模块：roost module”一节、[能力清单](../../../reference/capabilities.md)。
 
 ## 附录 C：维护者用本地检出时
 

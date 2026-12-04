@@ -445,7 +445,7 @@ func directServicesGuide(m Manifest) string {
 	b.WriteString("- relay.advertise_addr 是客户端连 relay 的地址，经 etcd 广播给 lobby；生产配置不能是回环地址（doctor 检查）。\n")
 	b.WriteString("- lobby.games 的每个游戏在 account.games 里都要有（doctor 的 lobby-relay:account-games 检查），否则 lobby 对这个游戏的每个请求都答 401。\n")
 	fmt.Fprintf(&b, "- 部署模板发布 lobby 的 HTTP 端口、relay 的 TCP 与 WebSocket 端口（k8s 的容器与 Service 端口、NetworkPolicy 只放行带 player-access 标签的命名空间，生产 compose 的 ports），并把 relay 令牌密钥注入 lobby 与 relay：k8s 用 Secret %s（secret.relay-token.example.yaml）的 secretKeyRef，compose 与 shell 用环境变量 %s。负载均衡、TLS（wss）按自己的环境配置。\n", kubernetesRelayTokenSecret(m), m.relayTokenKeyEnvName())
-	b.WriteString("- 接口与契约见 roost-core 的 docs/framework/LOBBY.md 与 docs/framework/RELAY.md。\n\n")
+	b.WriteString("- 接口与契约见 roost-core 的 docs/networking/lobby.md 与 docs/networking/relay.md。\n\n")
 	return b.String()
 }
 

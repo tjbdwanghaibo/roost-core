@@ -19,7 +19,7 @@ roost module add activity_world
    1,4100,1767225600000
    ```
 
-2. 在 `configs/table/activity.csv` 里加一行 `Scope` 为 `world` 的定义，然后运行 `roost generate`。下面这行表示从开服时间起开放 7 天，逻辑名是 `launch_week`。各列的含义见 [activity](../activity/README.md)。
+2. 在 `configs/table/activity.csv` 里加一行 `scope` 为 `world` 的定义，然后运行 `roost generate`。下面这行表示从开服时间起开放 7 天，逻辑名是 `launch_week`。各列的含义见 [activity](../activity/README.md)。
 
    ```csv
    id,version,scope,trigger,event,start_milli,delay_millis,warmup_millis,open_millis,repeat,period,max_cycles,until_milli,catchup,logic,disabled
@@ -205,22 +205,17 @@ DAO 是 `ActivityWorldDao`，集合 `activity_world`，定义在 `db/def/activit
 roost module verify activity_world
 ```
 
-模块自带的用例是离线的。Nest、生成的 DAO 与组件、handler 和 Remote 准入检查是真实代码，Remote 所有权和提交用内存替身。用例装载自带的空 `activity`、`activity_scope` 表，不读工程的 `configs/data`，所以你加了自己的活动和逻辑号之后它照样能跑。
+模块自带的用例在离线环境下运行：Nest、生成的 DAO 与组件、handler 和 Remote 准入检查使用真实代码，Remote 所有权和存储提交使用内存实现。用例装载自带的空 `activity`、`activity_scope` 表，不读工程的 `configs/data`，添加自定义活动和逻辑号后仍可照常运行。
 
-要在真实的 Mongo、Redis、NATS 和 etcd 上验证迁移与崩溃恢复，在框架仓库里运行 [scripts/test-activity-real.sh](../../scripts/test-activity-real.sh)。它需要环境变量 `ROOST_DATAENGINE_IT_MONGO_URI`、`ROOST_DATAENGINE_IT_NATS_URL` 和 `ACTIVITY_REAL_OUT`。最后一个是输出目录，要写绝对路径。本机还要装有 `etcd` 和 `redis-server`。
+要在真实的 Mongo、Redis、NATS 和 etcd 上验证迁移与崩溃恢复，可在框架仓库运行 [scripts/test-activity-real.sh](../../scripts/test-activity-real.sh)。需要设置 `ROOST_DATAENGINE_IT_MONGO_URI`（MongoDB 副本集）、`ROOST_DATAENGINE_IT_NATS_URL` 和 `ACTIVITY_REAL_OUT`（输出目录的绝对路径），并确保本机已安装 `etcd` 和 `redis-server`。
 
 ## 限制
 
-- 模块不给玩家提供查看协议，阶段变化也不会推送给 game。game 要自己写端点，调 `Pulse` 取快照再转给客户端。
-- RPC 不校验调用方身份，也不校验玩家资格，只能给可信的服务器用。面向玩家的端点要先校验区服和资格。
-- 阶段推进不准点。Remote 实体不能挂本地持久定时器，期限存在 `ActivityBook` 里，靠恢复扫描推进。实体多或依赖慢时延迟会变长。业务在改玩法数据前要调 `CheckOpen`，它按冻结的期限拒绝过期请求，不依赖扫描是否及时。
-- 扫描只推进当前归本实例所有的实体。停机时在途调用被取消，重启后从头再扫。
-- 数量上限沿用 activity：每个宿主 128 个定义号，每次推进至多 32 个动作。
-- 带事件的 `Pulse` 重发时会不会重复触发业务，取决于你登记的 `Eligible` 和 `Enter`。要保证只生效一次，就在这两个回调里按实体的真实状态判断。
-- 创建时间一经写入就不能改。`activity_scope` 里的 `CreatedAt` 和已存的值不一致，或者晚于当前时间，对应实例会启动失败。
-- 把逻辑区服迁到别的实例后，要同步改 `BootstrapSID`。不要换一个新的逻辑号来代替，新逻辑号是另一个实体，原来的活动状态不会跟过去。
-- 排行、邮件这些外部能力要配在 `activity_world` 服务上，配在 game 上回调用不到。
-- 不要改 `internal/rpc/activity_world/mod.go` 里“先建档、再注册 RPC、最后开扫描”的顺序。`managers.go` 里登记扫描的那一行也不要删，删了服务会启动失败。
-- 成功日志在提交返回后才写，确认类调用重试时可能重复出现，不能当资产流水用。
-- activity 会给 `PlayerDao` 加一个顶层字段，而一个 DAO 最多 64 个顶层字段。`PlayerDao` 已经满了的工程再装会在生成时报错，要先把相关的字段合并成一个嵌套结构。
-- 长时间运行、活动奖励的真实外部副作用、跨机部署和容量都没有测试覆盖。上线前请按自己的实体数量和依赖延迟做压测。
+- 没有客户端协议，也不向 game 推送阶段变化；game 需自建端点校验区服和玩家资格后调 `Pulse` 转发，不能把可信 RPC 直接暴露给客户端。
+- 阶段推进依赖权威服务扫描（只扫本实例拥有的实体），不保证准点；玩法写入前必须调 `CheckOpen` 按冻结期限拦截过期请求。
+- 带事件的 `Pulse` 重发是否去重取决于 `Eligible` 和 `Enter`，需按实体真实状态做幂等判断。
+- 开服时间写入后不可修改，`activity_scope` 里的 `CreatedAt` 若与已存值不符或晚于当前时间会导致启动失败；逻辑区服迁移时应更新 `BootstrapSID`，不要换新逻辑号。
+- 排行、邮件等外部依赖要配在 `activity_world` 服务上；不要打乱 `internal/rpc/activity_world/mod.go` 中“建档 → 注册 RPC → 开启扫描”的启动顺序，也不要删掉 `managers.go` 的扫描登记行。
+- 每个宿主至多 128 个定义号、每次推进至多 32 个动作（沿用 activity 上限）；幂等确认日志可能重复，不能当资产流水使用。
+- 依赖的 activity 模块会给 `PlayerDao` 增加一个顶层字段，若已达 DAO 64 个顶层字段上限，需先合并已有字段。
+- 长时间运行、跨机部署以及带真实奖励外部副作用时的扫描延迟，上线前请按实际实体规模和依赖耗时压测。

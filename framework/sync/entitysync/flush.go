@@ -642,7 +642,7 @@ func evictSettlement(subj *subject, sub *subscription) settlement {
 // 有限，不含实体或会话身份）。
 const codecMetric = "entitysync_codec_resyncs_total"
 
-// codecMismatchLocked 守住线格式 v3 的前提“增量沿用基线全量的 codec”（docs/framework/ENTITY_SYNC.md“线格式”）：
+// codecMismatchLocked 守住线格式 v3 的前提“增量沿用基线全量的 codec”（docs/core/entity-sync.md“线格式”）：
 // 一份非空的非全量更新，载荷 codec 与会话持有的基线不同时，接收端会按基线的 codec 去解它——可能解错而不报错。
 // 这时不发这份增量：订阅转回待快照（基线作废），subject 排进下一次 Flush，会话收到当前状态的全量（Reason = Resync，
 // 带新 codec），之后的增量按新 codec 解。只影响基线 codec 不符的会话；同一份增量照常发给基线已是新 codec 的会话。

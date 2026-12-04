@@ -186,10 +186,10 @@ manager 启动时发布 `activity.ScanHost`，能力名是 `activity.ScanCapabil
 
 日志都在 `internal/rpc/activity_alliance/service.go` 里，级别是 Debug，提交返回之后才写。
 
-| 时机 | 记录的内容 |
-| --- | --- |
-| 带事件的 `Pulse` 成功 | 宿主、scope、事件名、活动数 |
-| `Complete` 成功 | 宿主、scope、活动号、代数、期次、阶段、流程版本 |
+| 时机 | 消息 | 字段 |
+| --- | --- | --- |
+| 带事件的 `Pulse` 成功 | `activity: trigger confirmed` | `owner_entity_id`、`scope`、`event`、`activities` |
+| `Complete` 成功 | `activity: completion confirmed` | `owner_entity_id`、`scope`、`definition`、`generation`、`cycle`、`phase`、`flow_version` |
 
 空事件的 `Pulse`（恢复扫描用的就是它）不记日志。
 
@@ -201,25 +201,24 @@ Remote 实体不能挂本地持久定时器，所以联盟活动的期限存在 
 
 入盟、退盟、成员所在的 game 变动，都不会重开或重置联盟的活动时间线。game 侧的联盟镜像不参与推进。
 
-## 限制
-
-- 没有客户端协议，阶段变化也不会推送给 game 或联盟成员。玩家要看到活动，需要你在 game 侧写端点去查。
-- RPC 不校验成员资格和操作权限。game 的端点必须自己验证，再转发给联盟服务。
-- 贡献归谁、退盟后还能不能领奖，模块不管。这些规则由业务自己定。
-- `created` 活动靠恢复扫描激活，不在建盟那一刻。`delay_millis` 和 `warmup_millis` 都为 0 的定义在被扫到之前不会进入开启阶段，而期限仍按建盟时间算，扫描晚了开启阶段的可用时间就短了。需要建盟瞬间开启时，建盟后自己调一次 `Pulse(ctx, target, "", 0)`。
-- 建盟时间只精确到秒，向下取整。`created` 活动的锚点带着这个误差。
-- 已解散的联盟没有创建事实，`created` 定义不会在它身上新激活。已经激活的时间线会继续被扫描推进到结束，模块不替业务清理。
-- 推进不是准点的。联盟很多时，一轮扫完的时间随联盟数增长。业务操作前调 `CheckOpen`，它按冻结的期限拒绝过期请求，扫描来晚了也不会放过过期操作。
-- 每个联盟最多 128 个定义号，每次推进最多 32 个阶段或流程动作。这两个上限来自 activity。
-- 成功日志在幂等确认时可能重复，不能当资产流水用。
-- 恢复扫描没有在长时间运行、大量联盟、跨机部署下测过，也没有测过和联盟写入持续并发、带真实奖励副作用的情形。上线前按你自己的联盟规模和依赖压一次。
-
 ## 测试
 
 ```sh
 roost module verify activity_alliance
 ```
 
-模块自带的用例是离线的。Nest、生成的 DAO 与组件、handler、Remote 准入检查用真实代码，Remote 所有权和提交用内存替身。
+模块自带的用例在离线环境下运行：Nest、生成的 DAO 与组件、handler 和 Remote 准入检查使用真实代码，Remote 所有权和存储提交使用内存实现。
 
-要在真实的 Mongo、NATS、etcd、Redis 上跑联盟迁移和崩溃恢复，用 [scripts/test-activity-real.sh](../../scripts/test-activity-real.sh)。它需要环境变量 `ROOST_DATAENGINE_IT_MONGO_URI`、`ROOST_DATAENGINE_IT_NATS_URL`，以及用绝对路径给出输出目录的 `ACTIVITY_REAL_OUT`。Mongo 要是副本集。etcd 和 Redis 由脚本自己起，`etcd`、`redis-server` 要在 `PATH` 里。
+要在真实的 Mongo、NATS、etcd、Redis 上验证联盟迁移和崩溃恢复，可运行 [scripts/test-activity-real.sh](../../scripts/test-activity-real.sh)。需要设置 `ROOST_DATAENGINE_IT_MONGO_URI`（MongoDB 副本集）、`ROOST_DATAENGINE_IT_NATS_URL` 和 `ACTIVITY_REAL_OUT`（输出目录的绝对路径），并确保 `etcd` 和 `redis-server` 在 `PATH` 中。
+
+## 限制
+
+- 没有客户端协议，阶段变化也不会主动推送给 game 或成员；需要在 game 侧自建端点查询并转发。
+- RPC 不校验成员资格和操作权限，game 侧端点必须在转发前完成校验。
+- 成员贡献归属、退盟后能否领奖等业务规则由工程自行实现。
+- `created` 活动默认靠恢复扫描激活；若 `delay_millis` 和 `warmup_millis` 都为 0 且希望建盟即开，请在建盟后续主动调一次 `Pulse(ctx, target, "", 0)`。
+- 建盟时间按秒落库，`created` 锚点存在 1 秒内向下取整误差。
+- 已解散联盟不再新激活 `created` 定义，但已激活的时间线仍会被扫描推进到结束，业务需自行决定是否清理。
+- 恢复扫描不保证准点，联盟数量大时单轮耗时会拉长；玩法写入前必须调 `CheckOpen` 按冻结期限拦截过期请求。
+- 每个联盟至多 128 个定义号、每次推进至多 32 个动作（沿用 activity 上限）；幂等确认日志可能重复，不能当资产流水使用。
+- 大规模联盟并发写入、长时间运行与带真实发奖副作用的恢复扫描延迟，上线前请按实际规模压测。

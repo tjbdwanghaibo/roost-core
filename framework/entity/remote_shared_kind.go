@@ -13,7 +13,7 @@ var remoteSharedKinds struct {
 // DeclareRemoteSharedKind 登记 kind 的每个实体生来就是共享模式：第一次认领（写准入的首写认领、ClaimRemoteOwnership）
 // 一条插入就写成共享的所有权记录，不经过“先独占认领、再切共享”的中间态，任何进程之后都按共享模式（分布式锁 +
 // 写许可）读写它；并发首写时插入输了的一方读回共享记录照常准入。这类实体不能退出共享模式（LeaveRemoteSharedMode
-// 拒绝）。契约见 docs/framework/REMOTE_ENTITY.md“共享 kind”。由生成代码调用。
+// 拒绝）。契约见 docs/core/remote-entity.md“共享 kind”。由生成代码调用。
 func DeclareRemoteSharedKind(kind EntityKind) {
 	remoteSharedKinds.Lock()
 	defer remoteSharedKinds.Unlock()

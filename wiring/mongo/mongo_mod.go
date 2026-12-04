@@ -41,7 +41,7 @@ func (m *MongoMod) Name() app.ModName { return mods.ModMongo }
 // config 是 mongo.* 的声明（维护者决定）。时长与连接池写 0 取驱动缺省。
 //
 // 连接串与账号可以从环境变量读（R11）：mongo.uri / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
-// （docs/framework/guide/13-wiring.md §2.1）。账号也可以写在 mongo.uri 的 userinfo 里，二选一，见 connection。
+// （docs/services/wiring.md §2.1）。账号也可以写在 mongo.uri 的 userinfo 里，二选一，见 connection。
 type config struct {
 	mods.MongoDatabasePrefix
 	URI                string        `config:"mongo.uri" default:"mongodb://localhost:27017" example:"mongodb://127.0.0.1:27017/?replicaSet=rs0"`

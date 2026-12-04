@@ -1,237 +1,131 @@
 # profile
 
-给玩家加一份档案：显示名、等级、等级内的经验。它带一条改名协议、服务端发经验的入口、升级时的钩子和事件，以及按玩家号读名字与等级的入口。
+给玩家加一份基础档案：显示名、等级和等级内经验。提供客户端改名协议、服务端发经验入口、升级钩子与事件，以及跨系统读取名片（名字与等级）的只读入口。
 
 ```sh
 roost module add profile
 ```
 
-依赖 enter，安装时会一起装上。业务服务要有 `nest` Mod。naming、attribute、dungeon 依赖它，装这些模块时会把它一起装上。
+依赖 [enter](../enter/README.md)，安装时会一起装上。业务服务需要 `nest` Mod。[naming](../naming/README.md)、[attribute](../attribute/README.md)、[dungeon](../dungeon/README.md) 依赖本模块。
 
 ## 用法
 
-档案是挂在 Player 上的一个组件。在已经锁住 Player 的 handler 里，通过 `Profile()` 拿到它：
+### 在服务端读写档案与发经验
+
+档案组件挂在 Player 上（`profile.CompTypeProfile`，接口在 `game/view/component_profile.go`）。在持有 Player 锁的 handler 中（目标声明为 `view.IProfileEntity` 或 `view.PlayerEntity`）通过 `Profile()` 调用：
 
 | 方法 | 作用 |
 | --- | --- |
-| `AddExp(amount int64) (int32, error)` | 发经验，够就升级，一次可以连升多级。返回升了几级。不判重，调一次加一次 |
-| `CheckAddExp(amount int64) error` | 只检查不执行。回答的业务码和 `AddExp` 相同，不写任何字段 |
-| `Rename(name string) (string, error)` | 在事务内写名字。做名字校验，不查重。返回存下的名字 |
-| `Card() ProfileCard` | 读名片 `ProfileCard{Name, Level}` |
-| `DisplayName() string` | 读名字 |
-| `Level() int32` | 读等级 |
-| `Exp() int64` | 读当前等级内的经验 |
+| `AddExp(amount int64) (int32, error)` | 发经验并在满足条件时连升多级，返回升了多少级；不判重 |
+| `CheckAddExp(amount int64) error` | 只检查经验与等级是否溢出，不写任何字段 |
+| `Rename(name string) (string, error)` | 事务内校验并写入显示名（不查重），返回去掉首尾空白后的名字 |
+| `Card() ProfileCard` | 读取名片 `ProfileCard{Name, Level}` |
+| `DisplayName() string`、`Level() int32`、`Exp() int64` | 分别读取名字、等级和当前等级内经验 |
 
-组件包 `game/components/profile` 里还有几个包级函数：
+包 `game/components/profile` 还提供以下包级函数：
 
 | 函数 | 作用 |
 | --- | --- |
-| `NormalizeProfileName(name string) (string, error)` | 只校验名字，返回去掉首尾空白的名字，不写实体。别的功能要按同一套规则校验名字时用它 |
-| `Rename(ctx, registry, playerID, name) (name string, handled bool, err error)` | 事务之外的改名入口。没有人登记改名器时 `handled` 为 false，什么都没做。装了 naming 时转给它 |
-| `RegisterRenamer(fn Renamer)` | 登记事务之外的正式改名入口。全进程只能登记一个，重复登记或传 nil 会 panic |
-| `HasRenamer() bool` | 有没有登记改名入口 |
-| `SwapRenamer(fn Renamer) Renamer` | 换掉已登记的改名入口并返回原来的。给场景测试用 |
-| `ExpPerLevel() int64` | 读每升一级需要的经验 |
-| `UseConfig(value Config)`、`CurrentConfig() Config` | 换上、读出当前配置。进程启动时由 bootstrap 调一次 `UseConfig` |
+| `NormalizeProfileName(name string) (string, error)` | 校验名字并返回去掉首尾空白后的结果，不写实体 |
+| `Rename(ctx, registry, playerID, name) (string, bool, error)` | 事务外的改名入口；未注册外部改名器时 `handled` 为 `false`，装了 naming 时自动转交它 |
+| `RegisterRenamer(fn Renamer)`、`HasRenamer()`、`SwapRenamer(fn)` | 注册/查询/测试替换事务外改名器（`Renamer` 签名为 `func(context.Context, *app.Registry, int64, string) (string, error)`）；重复注册或传 nil 会 panic |
+| `ExpPerLevel() int64`、`UseConfig(Config)`、`CurrentConfig() Config` | 读取或切换模块配置（进程启动时由 bootstrap 调用 `UseConfig`） |
 
-`Renamer` 的类型是 `func(context.Context, *app.Registry, int64, string) (string, error)`。
-
-### 在玩家自己的 handler 里发经验
-
-把 handler 的目标参数声明成 `view.IProfileEntity`。同一笔里还要用别的组件时，声明成 `view.PlayerEntity`。
+多方写入的事务中，建议先调 `CheckAddExp` 预检再写状态：
 
 ```go
 if err := target.Profile().CheckAddExp(amount); err != nil {
-	return err // 什么都还没写
+	return err
 }
 gained, err := target.Profile().AddExp(amount)
 if err != nil {
-	return err // 错误要原样返回，让整笔事务回滚
+	return err // 原样返回，让 Nest 回滚整笔事务
 }
 ```
 
-一笔事务里还要写别的字段或别的实体时，先用 `CheckAddExp` 把每一方都问一遍，都通过了再开始写。这样超出范围的发放在任何写入之前就被拒绝。
+**不要吞掉 `AddExp` 的错误。** 升级钩子或监听失败时等级已在事务里修改，必须交还 Nest 回滚。
 
-`AddExp` 不判重。请求可能重试时，在自己的状态里记下“这一次发过”，并让这个记录和经验在同一笔事务里提交。
-
-### 从别处给玩家发经验
-
-任务结算、关卡、后台任务这些不在该玩家事务里的地方，用生成的 Sender：
+不在该玩家事务里时，用生成的同步 Sender 发经验或读名片（两者仅限服务端调用，无客户端协议）：
 
 ```go
 gained, err := syncsender.NewProfileAddExpSender(client).Sync_ProfileAddExp(ctx, playerEntityID, amount)
-```
-
-返回这一次升了几级。它对应 handler `ProfileAddExp(amount)`，只给服务端用，没有协议和端点，客户端调不到。
-
-### 读别的玩家的名字和等级
-
-匹配按等级计分、榜单和好友列表显示名字时，按玩家的 Entity ID 读名片：
-
-```go
 card, err := syncsender.NewProfileCardSender(client).Sync_ProfileCard(ctx, playerEntityID)
 ```
 
-返回 `view.ProfileCard{Name, Level}`，组件包里有同名别名 `profile.ProfileCard`。它是值，离开实体锁之后可以继续用。对应的 handler `ProfileCard` 只读，不产生提交，同样只给服务端用。
-
-已经锁住同一个 Player 时，直接读 `owner.Profile().Level()`。
+`ProfileCard` handler 为只读操作，不产生持久提交。
 
 ### 让客户端改名
 
-模块自带协议 `ProfileRename`。改的是发请求的玩家自己的名字，玩家身份取自登录会话。应答里的 `Name` 是存下的名字，已经去掉首尾空白，客户端以它为准显示。
+客户端发 `ProfileRename` 协议（`protocol/def/profile_rename.go`），身份取自登录会话：
 
-改名 handler 在写名字之前，会在 Player 上发布拦截事件 `event.ProfileRenaming{Name}`。监听返回错误，这次改名就被拒绝，什么都不写。拦截监听只做检查，不改状态。
+| 协议 | 请求 | 应答 |
+| --- | --- | --- |
+| `ProfileRename` | `ProfileRenameRequest{Name}` | `ProfileRenameResponse{Code, Reason, Name}`（`Name` 为去空白后存下的名字） |
 
-装了 naming 时，这个协议自动改走全服唯一的改名流程。
+写名字之前，handler 会在 Player 上发布拦截事件 `event.ProfileRenaming{Name}`；任一监听返回错误都会拒绝此次改名且不写字段。安装了 [naming](../naming/README.md) 后，`ProfileRename` 端点自动转走全服唯一改名流程。
 
-### 发升级奖励
+没有单独的“读档案”协议，档案随玩家自身视图同步下发。
 
-升级奖励写在 `game/components/profile/levelup.go` 的 `onLevelUp(from, to int32) error` 里。这个文件归工程所有，`AddExp` 让玩家升级之后会调它一次。例如装了 wallet 时每升一级送 50 金币：
+### 升级钩子与升级事件
 
-```go
-func (component *Component) onLevelUp(from, to int32) error {
-	if _, err := component.owner.Wallet().Add(int64(to-from) * 50); err != nil {
-		return err
-	}
-	return nil
-}
-```
+一次 `AddExp` 触发升级（即使连升多级）只执行一次以下流程，全部在发经验的同一笔事务中：
 
-钩子和经验、等级在同一笔事务里，返回错误时整笔回滚。升级之后要通知事务之外的功能（发邮件、推送、统计）时，在钩子里发 effect（`roost add effect <topic> -consumer <service>`）。effect 在提交之后才送出，回滚则不送。
+1. 调用工程文件 `game/components/profile/levelup.go` 中的 `onLevelUp(from, to int32) error`，适合直接发同实体升级奖励（如 `owner.Wallet().Add(int64(to-from) * 50)`）；需通知外部服务（邮件、推送、统计）时在此发 effect（`roost add effect <topic> -consumer <service>`）。
+2. 发布实体事件 `event.ProfileLevelUp{From, To}`，由其他模块用 `//roost:listen` 订阅（写法见 [tag 手册](../../codegen/docs/TAGS.zh-CN.md)的“实体事件”一节）：
 
-### 在升级时做别的事
-
-工程钩子成功之后，组件在 Player 上发布实体事件 `event.ProfileLevelUp{From, To}`。别的模块在自己的组件或 Player 的方法上写一个监听，不用改 profile 的文件：
-
-```go
-//roost:listen priority=10
-func (c *Component) OnProfileLevelUp(ev event.ProfileLevelUp) error {
-	// 和发经验在同一笔事务里执行，只能改同一个 Player，不能做 I/O
-	return nil
-}
-```
-
-模块自己的监听放在本模块的 `with/profile/` 里。写完运行 `roost generate`，它按优先级排好登记顺序：`priority` 大的先执行；同优先级时实体自己的监听先，再按组件类型号。不写 `priority` 时是 0。`//roost:listen` 的写法见 [tag 手册](../../codegen/docs/TAGS.zh-CN.md)的“实体事件”一节。
-
-现有监听的优先级：
-
-| 模块 | 优先级 | 做什么 |
+| 监听模块 | 优先级 | 动作 |
 | --- | --- | --- |
 | activity | 40 | 重算活动条件 |
-| attribute | 30 | 按升的级数成长属性 |
+| attribute | 30 | 按升级数成长属性 |
 | mailbox | 20 | 按工程规则发升级奖励邮件 |
 | task | 10 | 推进任务事件 `profile.level_up` |
 
-任何一个监听返回错误，经验、等级和全部监听的写入一起回滚。
+钩子或任一监听返回错误，经验、等级及所有监听写入整笔回滚。
 
-### 改规则
+### 自定义规则
 
-模块装进工程后就是业务代码，直接改：
+- 调整每级固定经验：修改配置 `profile.exp_per_level`。
+- 更换经验曲线或增加等级上限：改 `game/components/profile/profile.go` 中的 `planExp`（保持 O(1) 计算，不要按级数循环）。
+- 调整名字规则：改 `NormalizeProfileName`（naming 和新建角色均复用它）。
+- 扩展档案字段：别人可见的放 `ProfileState`，仅本人可见的放 `ProfilePrivateState`。
 
-| 想做的事 | 改哪里 |
-| --- | --- |
-| 改每级需要的经验 | 配置 `profile.exp_per_level` |
-| 换经验曲线、加等级上限 | `game/components/profile/profile.go` 的 `planExp`。保持“不按升级数逐级循环” |
-| 改名字规则 | `NormalizeProfileName`。naming 和新建角色的名字检查都经过它 |
-| 加档案字段 | 别人能看的加在 `ProfileState`，只给本人的加在 `ProfilePrivateState` |
+## 配置与数据
 
-多角色、转职、多条经验线不适合直接用这个模块。可以借鉴两点：把档案按“别人可见”和“只给本人”拆成两个顶层字段，以及 `CheckAddExp` 这种“先全部检查、再全部写”的写法。
-
-## 协议
-
-| 协议 | 请求 | 应答 | 说明 |
-| --- | --- | --- | --- |
-| `ProfileRename` | `ProfileRenameRequest{Name}` | `ProfileRenameResponse{Code, Reason, Name}` | 改自己的名字 |
-
-没有“读档案”的请求协议。档案随玩家自身视图同步下发。
-
-## 数据
-
-两个字段都挂在 `PlayerDao` 上，都落库并同步。
-
-| 字段 | 内容 | 谁能看 |
-| --- | --- | --- |
-| `PlayerDao.Profile`（`ProfileState{Name, Level}`） | 名字、等级 | 别的玩家也可以看。给别的玩家做视图时，字段白名单里列它 |
-| `PlayerDao.ProfilePrivate`（`ProfilePrivateState{Exp}`） | 当前等级内的经验 | 只给本人。给别的玩家的视图不要列它 |
-
-`Name` 存的是去掉首尾空白之后的名字，没改过名时为空。`Exp` 在升级时会扣掉升级所需的部分。
-
-同步按 DAO 的顶层字段决定给谁，所以档案拆成了两个字段。没升级的发放只改 `ProfilePrivate`，别的玩家的视图不会为它收到增量。
-
-## 配置
-
-安装器把配置写进业务服务配置的 `profile:` 段。
+配置定义在 `game/components/profile/profile_config.go`，安装时写入业务服务配置的 `profile:` 段，支持 `--check-config` 和 `roost config check` 校验：
 
 | 键 | 缺省 | 范围 | 含义 |
 | --- | --- | --- | --- |
-| `profile.exp_per_level` | 100 | 至少 1 | 每升一级需要的经验。每一级都要这么多 |
+| `profile.exp_per_level` | `100` | 至少 1 | 每升一级所需经验（平曲线） |
 
-`--check-config` 和 `roost config check` 会按声明检查这个键。进程启动时装载一次。没有装载过配置的进程读到的是缺省值，模块自带的测试就是这样。
+名字最大长度由常量 `ProfileNameMaxRunes = 16` 控制（按 Unicode 字符数计算，一个汉字算 1）。
 
-名字长度上限是代码常量 `ProfileNameMaxRunes = 16`，不在配置里。
+数据定义在 `db/def/profile.go`，拆成两个顶层字段以隔离同步可见范围（未升级的经验变动只写 `ProfilePrivate`，不触发他人的视图增量）：
 
-## 事件
+| 字段 | 内容 | store 键 | 落库 | 下发给客户端 |
+| --- | --- | --- | --- | --- |
+| `PlayerDao.Profile`（`ProfileState{Name, Level}`） | 显示名、等级 | `profile` | 是 | 是，可加入他人视图白名单 |
+| `PlayerDao.ProfilePrivate`（`ProfilePrivateState{Exp}`） | 当前等级内经验 | `profile_private` | 是 | 是，仅本人可见 |
 
-| 事件 | 什么时候发布 | 监听返回错误时 |
-| --- | --- | --- |
-| `event.ProfileLevelUp{From, To}` | `AddExp` 升了级，并且 `onLevelUp` 成功之后 | 发经验的整笔事务回滚 |
-| `event.ProfileRenaming{Name}` | 改名 handler 写名字之前 | 这次改名被拒绝，什么都不写 |
+## 错误码与日志
 
-一次发放连升多级，`onLevelUp` 只调一次，`ProfileLevelUp` 也只发布一次，参数是起止等级。
-
-## 错误码
+错误码定义在 `internal/errors/profile.go`（被拒绝时不写任何字段）：
 
 | 码 | 含义 |
 | --- | --- |
-| `profile_name_empty` | 名字去掉首尾空白后为空 |
+| `profile_name_empty` | 去首尾空白后名字为空 |
 | `profile_name_long` | 名字超过 16 个字符 |
-| `profile_name_invalid` | 名字不是合法 UTF-8 |
+| `profile_name_invalid` | 不是合法 UTF-8 |
 | `profile_exp_invalid` | 经验数额不是正数 |
-| `profile_exp_overflow` | 经验或等级超出存储范围，或者存档里的值已经坏了 |
+| `profile_exp_overflow` | 经验或等级溢出，或存档已有负值 |
 
-被拒绝时不写任何字段。
-
-## 文件
-
-| 文件 | 内容 |
-| --- | --- |
-| `game/components/profile/profile.go` | 组件、类型号 `profile.CompTypeProfile`、工厂登记、`NormalizeProfileName`、`planExp` |
-| `game/components/profile/levelup.go` | 升级钩子 `onLevelUp`，归工程所有 |
-| `game/components/profile/rename.go` | 事务之外的改名入口和 `RegisterRenamer` |
-| `game/components/profile/profile_config.go` | 配置声明 |
-| `game/view/component_profile.go` | 组件对外的接口和 `ProfileCard` |
-| `game/handler/profile_rename.go`、`profile_add_exp.go`、`profile_card.go` | 三个 Nest handler。改名和发经验是 `rollback=undo`，持久级别用缺省的 async |
-| `game/controllers/profile.go` | 改名协议的端点 |
-| `game/event/profile.go` | 两个事件 |
-| `db/def/profile.go` | 状态定义 |
-| `protocol/def/profile_rename.go` | 改名协议 |
-| `internal/errors/profile.go` | 错误码 |
-
-## 日志
-
-- 改名成功记一条 Info，带玩家号和新名。装了 naming 时改名日志由它来记，带旧名、新名和请求键。
-- GM 发经验只在升级时记一条，带 `levels_gained`。升级奖励邮件另外记 from 和 to。
+日志：本地改名成功记录 Info `profile: rename completed`（安装 naming 后改由 naming 记日志）；GM 发经验升级时记录 Info `profile: level gain confirmed`。
 
 ## 和其他模块配合
 
-naming、attribute、dungeon 直接依赖本模块。其余几行是联动：两个模块都装着时，安装器会写入对应的联动文件。
-
-| 另一个模块 | 效果 |
-| --- | --- |
-| enter | 新玩家首次建档的那笔事务里把等级设为 1，和“已建档”标记一起提交。重进和冷加载不重置 |
-| enter | 新建角色（`EnterCreate`）的名字按 `NormalizeProfileName` 校验，不合规在建档之前被拒。没装 naming 时名字在新建事务里写进档案，装了时经唯一改名入口占名 |
-| gm | 多一条 GM 命令 `gm.player.add_exp`，参数 `{player_id, amount, note}`，经 `ProfileAddExp` 的 Sender 发经验。应答带 `player_id`、`entity_id`、`levels_gained` |
-| naming | 接管改名：登记改名器，并监听 `ProfileRenaming` 拒绝本地改名 |
-| attribute | 按等级算基础属性，升级时重算 |
-| dungeon | 通关发经验，先 `CheckAddExp` 再 `AddExp` |
-| task | 升级时把任务事件 `profile.level_up` 推进升的级数，和升级在同一笔事务里 |
-| activity | 升级时在同一笔事务里重算活动条件 |
-| mailbox | 升级时冻结奖励并发出 effect，消费者发一封奖励邮件。规则在归工程所有的 `MailboxProfileReward`，缺省不发 |
-| scene | 把 `Profile` 登记为场景里旁人可见的字段 |
-| itemuse | 多一种道具效果 `profile.exp`，使用道具时在同一笔事务里调 `AddExp` |
-| unlock | 功能解锁读玩家当前等级。它不监听升级，也不自动追溯 |
-
-初始等级不是一次升级，不调 `onLevelUp`，也不发布升级事件。建档之前已经被设成正等级的档保留原值。建档失败时初始等级和标记一起回滚，下次进入重试。
+- enter（`profile/with/enter`）：以 `priority=20` 监听 `event.EnterFirst`，首次建档时将等级设为 1（不触发升级钩子与事件，重进或已有正等级时不重置）；`EnterCreate` 名字校验复用 `NormalizeProfileName`。
+- gm（`profile/with/gm`）：注册 GM 命令 `gm.player.add_exp`，参数 `{player_id, amount, note}`，返回 `player_id`、`entity_id`、`levels_gained`。
+- naming：通过 `RegisterRenamer` 与监听 `event.ProfileRenaming` 接管改名，强制走全服唯一目录。
+- attribute / dungeon / task / activity / mailbox / scene / itemuse / unlock：分别接入升级成长、通关发经验、升级任务/活动/邮件、场景公开 `Profile`、经验书效果与等级解锁。
 
 ## 测试
 
@@ -239,26 +133,15 @@ naming、attribute、dungeon 直接依赖本模块。其余几行是联动：两
 roost module verify profile
 ```
 
-模块自带的用例使用真实的 Nest 引擎和生成的 Sender，提交器是替身，可以注入提交失败。
+自带用例使用真实 Nest 引擎、生成 Sender 与内存提交器，不经过真实数据库和网络。
 
 ## 限制
 
-- 名字不查重、不查敏感词，改名不收费也不限次数。要全服唯一请装 naming，其余规则自己加在受理逻辑里。
-- 名字最多 16 个字符，按字符数算，一个汉字算一个。上限是代码常量，要改就改 `ProfileNameMaxRunes`。
-- 没有等级上限，经验曲线是平的。要上限或按等级查表，改 `planExp`。
-- 改了 `profile.exp_per_level`，进程装载新值后对所有玩家生效，已存的等级内经验不会迁移。
-- 只存等级内的经验，不记累计经验。要累计值请自己加字段。
-- 没有头像、签名、称号这些字段，也没有客户端查别人档案的协议。服务端读别人的档案用 `ProfileCard`，给旁人看用视图的字段白名单。
-- `AddExp` 不判重，同一次发放调两次就加两次。调用方要自己记下“发过了”，并和经验放在同一笔事务里。
-- `AddExp` 返回错误时不要吞掉继续提交。升级钩子或监听失败时等级已经在事务里改过，吞掉错误会让等级升了、奖励没发。
-- `CheckAddExp` 只回答经验和等级放不放得下，不预演升级钩子和监听会不会失败。
-- 升级钩子和监听只能改同一个 Player，不能做外部 I/O。要通知别的服务就发 effect。
-- 一次大额发放可以连升很多级，钩子和监听只调一次。按 `to-from` 算总数，不要逐级循环做重活。
-- `BuildEntity` 出来的档等级是 0，还不是可进入游戏的角色。初始 1 级由 enter 的建档事务写入，构造实体的代码不要绕过 Nest 直接写持久字段。
-- 在 `EnterGame` 里直接建成的玩家不经过新建角色的名字检查，名字是空的，要用改名协议起名。
-- 档案靠玩家自身视图同步，客户端要打开自身视图才收得到。装 enter 时安装器会代办。
-- 所有入口只在持有这名 Player 的 game 进程里有效。
-- GM 命令 `gm.player.add_exp` 不判重、不自动重试。超时不等于没生效，重发前先核对等级。
-- 成功日志在提交返回之后才写，重试时可能重复，不能当流水账。
-- 用 game-demo 模板的工程里，模块的 `ProfileAddExp` 只改 Player，不记 World 上的全服累计经验。要记累计时用 demo 自己的 `AddExp` handler。
-- 模块自带的测试不经过真实的数据库和网络，上线前要在真实环境里自己验一遍。
+- 名字不查重、不查敏感词，改名不收费、不限次数；全服唯一需装 [naming](../naming/README.md)，其余受理规则自行补充。
+- 无等级上限、仅支持平经验曲线且只存等级内经验（不记累计经验）；调整 `profile.exp_per_level` 后对所有玩家立即生效，不自动迁移已有等级内经验。
+- 不含头像、签名、称号或客户端查他人档案协议；服务端读他人信息用 `ProfileCard`。
+- `AddExp` 与 GM 命令 `gm.player.add_exp` 均不判重；需防重发时调用方须在同事务自建去重状态，GM 超时前先核对等级。
+- `CheckAddExp` 只检查数值溢出，不预演升级钩子与监听是否失败；升级钩子和监听仅能改同实体且不能做外部 I/O，连升多级应按 `to - from` 批量计算。
+- 直接 `BuildEntity` 创建的空实体等级为 0，初始 1 级由 enter 建档事务写入；通过 `EnterGame` 直接建成的玩家不经新建角色名字校验，初始名字为空。
+- 成功日志在提交返回后写入，重试可能重复，不能当资产流水。
+- 所有入口仅在持有该 Player 的 game 进程内有效；在 `game-demo` 工程中，若需同步累计 World 全服经验请用 demo 自带的 `AddExp` handler。

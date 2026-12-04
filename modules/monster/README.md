@@ -224,31 +224,10 @@ Nest handler 在 `game/handler/monster_*.go`：
 
 ## 和其他模块配合
 
-- 装了 terrain：多一组场景测试 `terrain/with/monster`，核对关图时先清本图的怪，失败时保留资源供重试。不加运行时代码。
-- scene 关图时按实体种类调本模块的 `DrainScene`。terrain 先于 monster 停止时走的也是这条链。
+- 装了 [terrain](../terrain/README.md)：附带联动测试 `terrain/with/monster`，验证关图时先清走本图怪物并在失败时保留资源供重试，不增加运行时代码。
+- [scene](../scene/README.md) 关图时按实体种类回调本模块的 `DrainScene`；terrain 先于 monster 停机时也走同一条清理链路。
 
-本模块自己没有联动文件。
-
-## 限制
-
-- 没有战斗、仇恨、技能、掉落、击杀奖励和击杀记录，怪也不会攻击玩家。伤害数值由调用方算好传给 `Damage`，其余由你自己的玩法代码实现。
-- 不做寻路。巡逻角点遇到地形碰撞时由 actor 的移动处理，绕不过去就停在原地。
-- 没有刷怪点配置表和种群计划。需要多只怪时自己多次调 `Spawn`。
-- 怪不写 WAL 和 MongoDB。进程重启后只按启动规则重建，缺省就是场景 1 的那一只。运行中 `Spawn` 的怪不会跨重启恢复，要长期保留就自己保存规则，启动时重放。
-- 每个进程最多 256 个出生槽位（`MaxMonsters`），满了 `Spawn` 返回错误。
-- 进程的 `sid` 必须在 1 到 65535 之间，否则模块启动失败。
-- 怪物号是 `Static | sid<<34 | 序号`，序号只用第 0 到 32 位，最多 2^33−1。用完之后拒绝出生，不回绕。第 33 位留给 CellWorld 的出生号 `cellworldhost.SpawnID`，同一个 `sid` 下两种号不会重叠。
-- 重生队列容量 64。满了的那只怪由它下一秒的心跳重试，重生会晚一点。
-- `Damage` 不判重。同一条命里同一次攻击发两遍会扣两次。攻击的幂等要由调用方用自己的账本保证，不要把 `LifeSeq` 当请求键。
-- 怪感知到的是场景已提交的玩家位置快照，目标此刻可能已经不在那里。战斗要在自己的多实体事务里重新检查场景、距离和 `LifeSeq`。
-- 死亡等待重生的怪仍占场景的成员槽位，算进容量。这期间 scene 的 `Close` 会因为还有成员而拒绝关图，要关就用 scene 的 `Drain`，它会先清怪。
-- 重生等待按业务时间计算，不随场景倍速或时停改变。时钟回拨会推迟重生。
-- `monster_gone` 不核对查看者在哪个场景，因为死亡的怪没有场景可核对。任何已进入游戏的玩家都能知道某个怪物号现在不在场。
-- 模块启动时场景 1 必须已经开着，否则缺省那只怪放不出来，启动失败。scene 模块缺省会开场景 1。
-- 只在单个进程内有效。怪不跨进程迁移，没有跨进程切图和分布式容量，同一个 `sid` 不能同时跑两个写者。跨进程的大世界怪要用 [cellworld](../cellworld/README.md) 那一套调度，同一只怪只能归其中一套管。
-- `Start` 由生成的 bootstrap 自动接线，在框架 Mod 启动之后、业务 `Service.Init` 之前运行，所以用不到业务 `Init` 里才发布的能力。手动构造服务时要用 `NewWithModules()`，否则 `service.FromRegistry` 取不到 `Manager`。
-- 模块的运行期入口只支持启动一次、按顺序停机，不支持在同一进程里重启服务。
-- 持久的世界 Boss、跨进程的大世界怪、数量远超 256 的群怪不适合直接用这个模块。可以借鉴它的做法：用 `LifeSeq` 挡住上一条命的迟到命令，重生复用同一个 Entity ID，死亡和重生放在实体加场景的一笔事务里，用 `monster.Target` 挡住同 ID 重建之后的迟到操作。
+本模块自己没有 `with/` 联动文件。
 
 ## 测试
 
@@ -256,12 +235,26 @@ Nest handler 在 `game/handler/monster_*.go`：
 roost module verify monster
 ```
 
-用例都在 `game/modules/monster/service` 包里。它们使用真实的 Nest、实体 Manager 与 lifecycle、heartbeat、movement、Sync 和 AOI，持久提交和网络传输是替身。真实数据库、TCP 联网、跨进程故障、长期稳定性和大规模性能不在覆盖范围内。
+用例在 `game/modules/monster/service` 包中运行，使用真实 Nest、实体 Manager 与 lifecycle、heartbeat、movement、Sync 和 AOI，持久提交和网络传输采用内存实现，不覆盖真实数据库、TCP 联网、跨进程故障、长稳与大规模压测。
 
-想看一次巡逻决定的开销，在生成的工程里运行：
+测量单次巡逻决定的开销（含 Nest 派发与回滚，非整服吞吐）：
 
 ```sh
 go test -run '^$' -bench BenchmarkOrdinaryPatrolDecision -benchmem ./game/modules/monster/service
 ```
 
-它测的是同一只怪的同一个巡逻决定，包含 Nest 派发和回滚，不是整服吞吐。
+## 限制
+
+- 不含战斗、仇恨、技能、掉落、击杀奖励和击杀记录，怪物也不会主动攻击玩家；伤害数值由调用方计算后传入 `Damage`。
+- 不含寻路和刷怪点配置表：巡逻遇到地形阻挡会停在原地，多只怪需由业务代码多次调用 `Spawn`。
+- 怪物不落库（不写 WAL 和 MongoDB），进程重启后只按启动逻辑重建（默认只在场景 1 放一只），运行期动态 `Spawn` 的怪物需由业务自行保存规则并在启动时重放。
+- 单进程上限为 256 个出生槽位（`MaxMonsters`），重生队列容量为 64（队满时推迟到下一秒心跳重试）。
+- 进程 `sid` 必须在 1 到 65535 之间；怪物号编码为 `Static | sid<<34 | 序号`（序号占第 0–32 位，上限 2³³−1，用尽后不回绕；第 33 位预留给 CellWorld 的 `cellworldhost.SpawnID`，同一 `sid` 下互不重叠）。
+- `Damage` 不做幂等判重，同一条命重复发送会重复扣血；攻击幂等需由调用方账本保证，不能把 `LifeSeq` 当作请求键。
+- 感知只读场景已提交的玩家位置快照，执行战斗扣血时需在多实体事务内重新核对场景、距离和 `LifeSeq`。
+- 死亡等待重生的怪物仍占场景成员容量，此期间 `scene.Close` 会拒绝关图，关图需用 `scene.Drain` 先清怪；重生计时按业务时间计算，不跟随场景倍速或时停，时钟回拨会推迟重生。
+- `monster_gone` 不核对查看者所在场景，任何已进游戏的玩家查询死亡或不存在的怪物号都会收到该码。
+- 启动时场景 1 必须已开放（scene 模块默认会开 1 号图），否则默认出生会失败并阻断启动。
+- 仅在单个进程内有效，无跨进程迁移或分布式容量；跨进程大世界怪物应改用 [cellworld](../cellworld/README.md)，同一只怪不能同时归两套调度管。
+- `Start` 由生成的 bootstrap 在 `Service.Init` 之前自动接线，仅支持启动一次，不能依赖业务 `Init` 才发布的能力；手动构造服务时请使用 `NewWithModules()`。
+- 持久世界 Boss、跨进程大世界怪或规模远超 256 的群怪不适合直接使用本模块，但可借鉴其设计：用 `LifeSeq` 挡住旧命迟到伤害、重生复用同一 Entity ID、死亡与重生在 Monster+Scene 双实体事务提交、用 `monster.Target` 挡住同 ID 重建后的迟到操作。

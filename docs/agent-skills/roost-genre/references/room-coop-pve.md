@@ -10,9 +10,9 @@
 
 | 变体 | 手册（下称 TD / SE / AC §N） | 对应脚本 | 房间上的玩法字段 |
 | --- | --- | --- | --- |
-| 合作塔防 | `docs/framework/TOWER-DEFENSE-INTEGRATION.md` | `scripts/test-tower-defense-generated.sh` | `RoomDao` 末尾追加的 `TowerState` / `TowerWakeTimer` |
-| 合作生存撤离 | `docs/framework/SURVIVAL-EXTRACTION-INTEGRATION.md` | `scripts/test-survival-extraction-generated.sh` | `SurvivalState` / `SurvivalWakeTimer` |
-| 自走棋（八人） | `docs/framework/AUTO-CHESS-INTEGRATION.md` | `scripts/test-auto-chess-generated.sh` | `ChessState` / `ChessWakeTimer`，容量 8（`Room().Open(chess.Seats)`，`Seats = 8`） |
+| 合作塔防 | `docs/genres/tower-defense.md` | `scripts/test-tower-defense-generated.sh` | `RoomDao` 末尾追加的 `TowerState` / `TowerWakeTimer` |
+| 合作生存撤离 | `docs/genres/survival-extraction.md` | `scripts/test-survival-extraction-generated.sh` | `SurvivalState` / `SurvivalWakeTimer` |
+| 自走棋（八人） | `docs/genres/auto-chess.md` | `scripts/test-auto-chess-generated.sh` | `ChessState` / `ChessWakeTimer`，容量 8（`Room().Open(chess.Seats)`，`Seats = 8`） |
 
 本文命令对应本文所在版本的脚本。目标版本 `$V` 早于本文所在版本时，改读那个 tag 里的本文件（`$CORE/docs/agent-skills/roost-genre/references/room-coop-pve.md`），不要把这里的命令套上去。
 
@@ -20,7 +20,7 @@
 
 | 适用 | 不适用 / 要另想办法 |
 | --- | --- |
-| 回合 / 阶段 / 波次由服务器期限推进的房间玩法：共享资源（金币、卡池、资源点）、按序号的命令、断线托管、按排名或团队领奖 | 实时移动 / 射击（纵切里没有）；依赖高于 20 次 / 秒心跳的房间；物理闯关（另见 `docs/framework/PHYSICS-ROOM-SERVICE.md`）；在线推进靠心跳、局内记分板推给全体成员的短局派对玩法看 [party-room.md](party-room.md) |
+| 回合 / 阶段 / 波次由服务器期限推进的房间玩法：共享资源（金币、卡池、资源点）、按序号的命令、断线托管、按排名或团队领奖 | 实时移动 / 射击（纵切里没有）；依赖高于 20 次 / 秒心跳的房间；物理闯关（另见 `docs/services/physics-room.md`）；在线推进靠心跳、局内记分板推给全体成员的短局派对玩法看 [party-room.md](party-room.md) |
 
 ## 2. 命令
 
@@ -114,16 +114,16 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 
 | 类别 | 内容 | 出处 |
 | --- | --- | --- |
-| 框架能做 | 一局一锁的多人命令串行、期限与状态同事务、离线 / 重启后补触发一次、多实体领奖不重复、配置原子发布与按值冻结 | 三本手册的“第二部分：验收” |
-| 框架不能做 | 离线追帧：加载后只触发一次，补算由业务决定。寻路 / 阻路、怪物 AI、战斗模拟、卡池随机 | TD §6、AC §5、SE §6 |
-| 时序 | 最早期限已到、Tick 还没提交时，新命令一律被拒；等定时器提交后重发原命令。掉线席位不阻塞阶段推进 | TD §8、SE §6、AC §5 |
-| 一致性 | 每席命令序号单调，同序号同内容返回原回执。三个变体都是每席账本 128 条，满了拒绝新命令、不淘汰旧回执；正式服要归档 / 分片 | TD §5、SE §5、AC §6 |
-| 缺省模式没覆盖 | 无 WAL / Mongo；定时器经 `DeliverDue` 投递，实体一直在内存；多名“玩家”是同进程并发调用；四台 / 八个真实网络客户端、多进程与容量都没测。真实依赖档设 `ROOST_TOWER_DEFENSE_REAL=1` / `ROOST_SURVIVAL_EXTRACTION_REAL=1` / `ROOST_AUTO_CHESS_REAL=1`，并用 `ROOST_DATAENGINE_IT_MONGO_URI` 指向隔离的 Mongo 副本集，覆盖 SIGKILL 后冷加载、补触发一次、续局领奖 | TD §12、SE §12、AC §11；各手册“限制” |
-| 业务要自己补 | 阻路 / 寻路、怪物波次、塔数值；采集 / 制作 / 撤离规则；卡池 / 商店 / 战斗模拟、随机种子冻结；房间生命周期、掉线政策、开局匹配接线（match / session） | 各手册 §2 与“限制” |
+| 框架能做 | 一局一锁的多人命令串行、期限与状态同事务、离线 / 重启后补触发一次、多实体领奖不重复、配置原子发布与按值冻结 | TD §1～§3、SE §1～§3、AC §1～§3 |
+| 框架不能做 | 离线追帧：加载后只触发一次，补算由业务决定。寻路 / 阻路、怪物 AI、战斗模拟、卡池随机 | TD §4、SE §4、AC §4 |
+| 时序 | 最早期限已到、Tick 还没提交时，新命令一律被拒；等定时器提交后重发原命令。掉线席位不阻塞阶段推进 | TD §3、SE §3、AC §3 |
+| 一致性 | 每席命令序号单调，同序号同内容返回原回执。三个变体都是每席账本 128 条，满了拒绝新命令、不淘汰旧回执；正式服要归档 / 分片 | TD §3、SE §3、AC §3 |
+| 缺省模式没覆盖 | 无 WAL / Mongo；定时器经 `DeliverDue` 投递，实体一直在内存；多名“玩家”是同进程并发调用；四台 / 八个真实网络客户端、多进程与容量都没测。真实依赖档设 `ROOST_TOWER_DEFENSE_REAL=1` / `ROOST_SURVIVAL_EXTRACTION_REAL=1` / `ROOST_AUTO_CHESS_REAL=1`，并用 `ROOST_DATAENGINE_IT_MONGO_URI` 指向隔离的 Mongo 副本集，覆盖 SIGKILL 后冷加载、补触发一次、续局领奖 | TD §5、SE §5、AC §5；各手册 §4 |
+| 业务要自己补 | 阻路 / 寻路、怪物波次、塔数值；采集 / 制作 / 撤离规则；卡池 / 商店 / 战斗模拟、随机种子冻结；房间生命周期、掉线政策、开局匹配接线（match / session） | 各手册 §4 |
 
 **常见坑**：
 
-- 每张卡 / 每个塔一个实体：买卡变成跨实体事务。推荐一局一锁（AC §8）。
+- 每张卡 / 每个塔一个实体：买卡变成跨实体事务。推荐一局一锁（AC §1）。
 - 自己另建房间实体，不用 room 的 `Room`：要自己改锁档，自己做席位代际与连接围栏。
 - 名单监听必须对普通房放行（玩法状态字段为空的房间）。room 自带的场景用的就是普通房，不放行时 `module verify` 失败。
 - 连接标识从客户端 PB 里取，或用玩家号代替：旧连接就能操作新席位。必须用 `room.ConnectionKey(session)`。
@@ -131,5 +131,5 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 - 兑付药剂进 bag 要道具表：进程没装载 `configs/data`，或规则表另开了一个 `configdata.Store` 把它顶掉时，`Bag().Add` 答 `bag_item_invalid`，整笔兑付回滚。
 - 锁目标参数的接口名不含 `Entity`，又没写 `target(s)`：`generate` 报 `//roost:nest found no entity parameter`。
 - 先扣款再异步算路线：建塔要在局部副本上算完 BFS，不可达就整体拒绝。
-- 把实体持久创建当成业务初始化：初始资源与首次入场仍需自己的事务和幂等事实，见 [DataEngine](../../../framework/guide/03-dataengine.md)。
+- 把实体持久创建当成业务初始化：初始资源与首次入场仍需自己的事务和幂等事实，见 [DataEngine](../../../core/dataengine.md)。
 - 按离线时长逐次补扣环境伤害，或一次打完整局：本例都只推进一次。

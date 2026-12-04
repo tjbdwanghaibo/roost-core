@@ -1,12 +1,12 @@
 # 实时派对房间
 
-手册：`docs/framework/PARTY-ROOM-INTEGRATION.md`（下称 PARTY §N）。命令对应当前版本的 `scripts/test-party-room-generated.sh`，步骤与顺序照抄脚本。目标 roost-core 版本更早时，读那个 tag 里的本文件与脚本：派对房间各版本的夹具与命令不同，不要拿本篇命令套旧版本。
+手册：`docs/genres/party-room.md`（下称 PARTY）。命令对应当前版本的 `scripts/test-party-room-generated.sh`，步骤与顺序照抄脚本。目标 roost-core 版本更早时，读那个 tag 里的本文件与脚本：派对房间各版本的夹具与命令不同，不要拿本篇命令套旧版本。
 
 ## 1. 适用与不适用
 
 | 适用 | 不适用 / 要另想办法 |
 | --- | --- |
-| 2～8 人短局、服务器权威房间：抢答、计时、回合制、轻反应类聚会游戏。夹具是“抢星”：随机时刻放星、先抢得分、抢跑犯规、三回合 + 加时 + 硬期限。覆盖弹性人数匹配成局（2～8 人、等 20 秒）或房间码开房、房主转移、断线宽限重连、局内同一份记分板推给全体成员（与玩家自身视图同一条连接）、开局后第 1 回合内补位、结算发奖与座位归还 | 依赖高于 20 次 / 秒心跳、逐帧确定性或客户端预测的动作 / 物理对抗。心跳最短 50ms，这是心跳档位，不是 Sync 发送上限。逐帧确定性走 [moba-lockstep](moba-lockstep.md)，物理闯关看 `PHYSICS-ROOM-SERVICE.md`。要 UDP 接入、房间跨机接管、存储保证不超员的补位、大厅列表 / 短码服务的，框架没有 |
+| 2～8 人短局、服务器权威房间：抢答、计时、回合制、轻反应类聚会游戏。夹具是“抢星”：随机时刻放星、先抢得分、抢跑犯规、三回合 + 加时 + 硬期限。覆盖弹性人数匹配成局（2～8 人、等 20 秒）或房间码开房、房主转移、断线宽限重连、局内同一份记分板推给全体成员（与玩家自身视图同一条连接）、开局后第 1 回合内补位、结算发奖与座位归还 | 依赖高于 20 次 / 秒心跳、逐帧确定性或客户端预测的动作 / 物理对抗。心跳最短 50ms，这是心跳档位，不是 Sync 发送上限。逐帧确定性走 [moba-lockstep](moba-lockstep.md)，物理闯关看 `docs/services/physics-room.md`。要 UDP 接入、房间跨机接管、存储保证不超员的补位、大厅列表 / 短码服务的，框架没有 |
 
 与 [room-coop-pve](room-coop-pve.md) 的区别：那三篇每一步都由持久定时器推进；本篇在线推进靠**实体心跳**（100ms 档），持久定时器只做开局硬期限兜底（PARTY §1、§4）。
 
@@ -64,7 +64,7 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 
 然后按 SKILL.md §3.4 收尾（`<前缀>` = `PartyGame`）。顺序上的要点：
 
-- 场景前缀必须是 `TestPartyGame`。`add timer --entity PartyRoom` 会生成 `TestPartyRoomTimerTickHandlerMatchesTheDriver`，用 `^TestPartyRoom` 会多跑这一条。
+- 场景前缀用 `TestPartyGame`（与测试脚本的计数断言一致）；`add timer --entity PartyRoom` 生成的定时器绑定测试现名为 `TestEntityTimerBindingForPartyRoomTimer`。
 - `game/modules/partymatch` 与全部夹具要在 `project sync` 之前就位并 `fix_mod`，否则 `project sync` 报 `framework resolution failed ... go mod tidy: exit status 1`。实体标记（`sync=true` + 打包器）也要先改好，`project sync` 才过得了 `sync_groups` 的就绪检查。
 - `roost.yaml` 的 perl 改写依赖 enter 写出的 `        self_sync: true`。改不到时 `die`，不要静默继续。
 - `sync_group.go` 缺省版本的视图键是 `party_room`，本例打包器只认 `RoomSyncProfile`，所以必须用夹具覆盖。
@@ -82,14 +82,14 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 | 类别 | 内容 | 出处 |
 | --- | --- | --- |
 | 框架能做 | 一房一锁串行裁决；心跳与持久期限双驱动；回滚覆盖 DAO、心跳启停和定时器；多实体领奖原子幂等；组同步经提交门推同一份视图；match 弹性成局与 session | PARTY §12 |
-| 心跳 ≤ 20 次 / 秒 | 档位固定 50ms～60s 十档。这是心跳的上限，on_change Sync 没有 20Hz 硬上限 | PARTY §8；guide/10-time.md §4A |
-| 可变步长 | 上一拍没跑完就跳拍、不补发，`Elapsed` 夹在 `[0, max(1s, 档位)]`。规则按时间戳与事件顺序写，不按“第几拍”累加 | PARTY §8；guide/10-time.md §4A |
-| 心跳不持久 | 重启 / 卸载后要在 `onHeartbeatInit` 按持久阶段重新启动 | PARTY §4、§13 |
-| 接入 | 服务端玩家接入能接 TCP 与 WebSocket；KCP / UDP 只生成装配函数。派对游戏常在网页或 Unity WebGL 上发行，这两种客户端能连什么，先查 [compose.md](compose.md) 里“客户端能连什么（按客户端类型）”那张表 | PARTY §8；docs/framework/GATEWAY.md |
-| 房间无跨机接管 | 房间是开房进程的本地实体，崩溃后只能用同一份 WAL / Mongo 冷加载恢复 | PARTY §8 |
-| SyncBus 可丢 | 房间内同步不走 SyncBus；跨服务的房间事件（大厅、好友在玩）要业务自己对账 | PARTY §8；guide/04-sync.md §5 |
-| 房间同步 | 要求 self_sync。成员关系不持久，重启后靠玩家重连再 `Join`。没有房间数 / 成员数的容量数据。掉线出局的人宽限期满后不会自动退组 | PARTY §5、§8；ENTITY_SYNC.md“Groups” |
-| 弹性成局 | 等待时间按 Unix 秒取整。存储按自己的时钟判断，时钟不一致时可能被 `ErrGroupNotReady` 拒绝，下一轮再试。`FillAfterSeconds` 不得 ≥ `match.ticket_ttl` | guide/09-services.md §4 |
+| 心跳 ≤ 20 次 / 秒 | 档位固定 50ms～60s 十档。这是心跳的上限，on_change Sync 没有 20Hz 硬上限 | PARTY；`docs/core/time-and-timers.md` |
+| 可变步长 | 上一拍没跑完就跳拍、不补发，`Elapsed` 夹在 `[0, max(1s, 档位)]`。规则按时间戳与事件顺序写，不按“第几拍”累加 | PARTY；`docs/core/time-and-timers.md` |
+| 心跳不持久 | 重启 / 卸载后要在 `onHeartbeatInit` 按持久阶段重新启动 | PARTY |
+| 接入 | 服务端玩家接入能接 TCP 与 WebSocket；KCP / UDP 只生成装配函数。派对游戏常在网页或 Unity WebGL 上发行，这两种客户端能连什么，先查 [compose.md](compose.md) 里“客户端能连什么（按客户端类型）”那张表 | PARTY；`docs/networking/gateway.md` |
+| 房间无跨机接管 | 房间是开房进程的本地实体，崩溃后只能用同一份 WAL / Mongo 冷加载恢复 | PARTY |
+| SyncBus 可丢 | 房间内同步不走 SyncBus；跨服务的房间事件（大厅、好友在玩）要业务自己对账 | PARTY；`docs/core/sync.md` |
+| 房间同步 | 要求 self_sync。成员关系不持久，重启后靠玩家重连再 `Join`。没有房间数 / 成员数的容量数据。掉线出局的人宽限期满后不会自动退组 | PARTY；`docs/core/entity-sync.md`“Groups” |
+| 弹性成局 | 等待时间按 Unix 秒取整。存储按自己的时钟判断，时钟不一致时可能被 `ErrGroupNotReady` 拒绝，下一轮再试。`FillAfterSeconds` 不得 ≥ `match.ticket_ttl` | `docs/services/domain-services.md` |
 | 补位 | 存储原生补位未提供。业务层补位的限制：不超员靠进房 handler 按座位拒绝，不是存储保证，被拒的人要多排一次队；不跨分区；一名玩家同时排两个队列会被两边各成一局，业务要保证一人只排一个队列；截止没有回调，要周期性 `SyncRoom` 对账撤票；本例只补主动离开的座位；只在内存存储、单进程匹配循环上跑过 | PARTY §6A、§8 |
 | 推送带宽 | Board 带剩余毫秒时，`playing` 期间每 100ms 每房间一个增量。要省就让客户端按回合结束时刻自己倒计时 | PARTY §5 |
 | 缺省模式没覆盖 | 无 WAL / Mongo；组同步经替身接入层；match / session 只用内存存储。真实依赖档 `ROOST_PARTY_ROOM_REAL=1`（隔离 Mongo）覆盖：局内 SIGKILL → 冷加载、心跳按持久阶段重启并结算、发奖。恢复后的组同步重新登记与真实网络送达两档都没覆盖 | PARTY §12、§13 |

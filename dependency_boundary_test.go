@@ -465,7 +465,7 @@ func TestForbiddenCoreImport(t *testing.T) {
 
 // --- core 内三大块之间的依赖方向（F00，REFACTOR-2026-10-07-structural-guards §2）---
 //
-// nest 调度、dataengine、sync 是 core 的三块基础（docs/framework/impl/00-overview.md §1.1 的三个子图）。
+// nest 调度、dataengine、sync 是 core 的三块基础（docs/internals/00-overview.md §1.1 的三个子图）。
 // 块内随意；块与块之间只允许下表登记的这些边，表即 00-overview §1.1 依赖图里跨块的那几条（非测试 import）：
 //
 //	nest 块 → dataengine 块：nest 只认契约根包 dataengine（CommitRecord / Durability），entity 用 cache；
@@ -548,7 +548,7 @@ func crossPillarViolation(from, to string) (reason string, allowed int) {
 		}
 	}
 	return fromPillar + " 块的 " + from + " 不得 import " + toPillar + " 块的 " + to +
-		"（三大块之间只允许 allowedCrossPillarImports 登记的边，见 docs/framework/impl/00-overview.md §1）", -1
+		"（三大块之间只允许 allowedCrossPillarImports 登记的边，见 docs/internals/00-overview.md §1）", -1
 }
 
 func TestCorePillarDependencyDirection(t *testing.T) {

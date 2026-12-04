@@ -1,1 +1,0 @@
-{"far_input":"13f28b0918baaf8d9e681f84d4b4f6d16c9d1e39debbfccde3bc8f85e315c943","far_receipts":"3a764bd6d5708651b471f1ff488ae5ee530ca3af65361c89a3618d10852304ac","input":"ae6aba5f1bdc792339cb80a506e7e6cebd8169feaa8e24a31e2dd1ccf4de788d","plans":16,"receipts":"aee310c7414124acb2ccc1bfd958258d56ff74bd080b44357dc27a62783e5af2"}

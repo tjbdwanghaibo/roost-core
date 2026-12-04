@@ -8,7 +8,10 @@ roost module add scenespace
 
 没有依赖。[scene](../scene/README.md) 模块依赖它，装 scene 时会把它一起装上。
 
-装好后代码在 `game/modules/scene`（包名 `scene`），和完整 scene 模块用的是同一个包。这个模块只装空间规则，不装 Player 字段、Scene 实体、协议、服务入口和默认地图。需要多地图实体、场景交互和成员账本时，直接装 scene。
+装好后代码在 `game/modules/scene`（包名 `scene`），和完整 [scene](../scene/README.md) 模块共用同一个包，职责分工如下：
+
+- **只装 `scenespace`**：只拿空间、视野、静态区域/物件和成员准入规则，可借用宿主已有的同步管理器，不引入 `Scene` 实体、Player 字段、协议、服务入口或默认地图。适合已有地图管理器与会话体系的工程。
+- **直接装 [scene](../scene/README.md)**：在 `scenespace` 之上补齐 `Scene` 实体、多图与分线管理、`SceneChange`/`SceneInteract` 协议、公开字段白名单、时间域与默认 1 号图。大多数单进程多图工程直接装 `scene`。
 
 ## 在宿主里开一张图
 
@@ -146,11 +149,8 @@ roost module verify scenespace
 
 ## 限制
 
-- 同一批成员的视野只能由 `Space` 登记。装了之后不要再在宿主里手动给它们重复登记一次。
-- 关闭 `Space` 不会关闭借来的同步管理器。管理器的启停由宿主负责。
-- 宿主模式不建 AI 感知用的位置索引，`Sense` 总是返回空。需要怪物感知时用 `NewSpace`，或者在宿主里自己建索引。
-- `AdmitMember`、`DepartMember`、`BeginClosing`、`CloseIfEmpty` 只改账本。撤离实体、释放视野和同步服务这些副作用要宿主在提交后自己做。
-- 断线不会让玩家离开账本。玩家真正离场时，宿主要显式调用 `DepartMember`。
-- 索引在开图时固定，运行中不会自动切换。要换索引，重新开图。
-- `AOIIndex` 只决定 Interest 用哪种索引。`NewSpace` 为 `Sense` 建的索引始终是 Block，有自己的尺寸和内存开销，估算整张图的内存时要算上它。
-- `Nearby` 和 `Sense` 的结果基于已提交的位置，不能证明目标此刻还在场。要修改目标时，在包含目标的 Nest 事务里重新检查场景和距离。
+- 同一批成员的视野只能由 `Space` 登记，不要再在宿主里手动重复登记。
+- 宿主模式下关闭 `Space` 不会关闭借来的同步管理器，管理器启停由宿主负责；同时宿主模式不建 AI 感知位置索引，`Sense` 始终返回空，需要怪物感知时应使用 `NewSpace` 或由宿主自建索引。
+- `AdmitMember`、`DepartMember`、`BeginClosing`、`CloseIfEmpty` 只改成员账本，撤离实体和释放视野等提交后副作用需由宿主自行执行；断线不会自动离开账本，玩家真正离场时宿主必须调用 `DepartMember`。
+- `AOIIndex` 在开图时固定，运行期不会自动切换，换索引需要重新开图；且 `AOIIndex` 只影响 Interest，不影响 `NewSpace` 为 `Sense` 建的固定 Block 索引，估算内存时需把两者都算进去。
+- `Nearby` 和 `Sense` 返回的是已提交位置快照，修改目标前必须在包含目标的 Nest 事务里重新核对场景和距离。

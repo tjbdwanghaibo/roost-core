@@ -200,30 +200,22 @@ func ItemRule(itemID int64) (maxStack int64, ok bool)
 
 装进去之后这些都是工程自己的代码，可以直接改。
 
-## 限制
-
-- 只有堆叠数量。没有格子和位置，没有道具实例（强化等级、词条、绑定状态），没有过期、整理和交易。需要这些时另写组件，不要在它上面改；可以沿用它的做法：规则入口单独一个工程文件、组件只改 DAO、拒绝时不写任何字段、用减法比较防溢出。
-- bag 本身没有“使用道具”和穿戴。使用道具装 [itemuse](../itemuse/README.md)，穿戴装备装 [equipment](../equipment/README.md)。
-- 最多 200 种道具（`bag.MaxKinds`）。到上限后只拒绝新种类，已有的种类照常加减，扣到 0 腾出的位置可以再放新种类。
-- 单种数量硬上限 999999（`bag.MaxStack`）。道具表的 `max_stack` 填得更大也按它算。
-- 表名 `item` 是固定的。工程里已经有 `configs/schema/item.go` 或 `configs/table/item.csv` 时装不上。先把自己的表挪开，装完再把列合并进去。
-- 进程里没有装载配置时，道具表是空的，任何放入都返回 `bag_item_invalid`。安装器会在放了模块用例的包里写一个 `roost_config_data_test.go`，让这些包的测试先装载工程的 `configs/data`；你另起的测试包要自己装道具表。
-- 从道具表里删掉一行后，这种道具不能再放入，已经持有的仍然能数、能扣、能丢。
-- 单种上限调小到持有量以下时，只拒绝放入，不会扣掉已有的。
-- 每次变化同步的是整份背包（最多 200 种），不是只发变化的那几个键。
-- 单独装 bag 不会打开玩家 TCP 接入和自身视图，客户端收不到背包。装 [enter](../enter/README.md) 会一并打开；不装的话，要自己在 `roost.yaml` 里打开 `access.player.self_sync: true`（需要 tcp 传输），再运行 `roost project sync`，见[能力清单](../../docs/framework/CAPABILITIES.md)的“自身视图 self_sync”一行。
-- `Add`、`Sync_BagGrant` 和 `BagDiscard` 都不判重。`BagDiscard` 请求不带业务键，客户端超时后重发会再丢一次，数量不足时被拒。客户端应该以同步下来的背包为准，不要对丢弃做自动重发。
-- 没有道具流水，成功日志也不能当流水用。要对账请自己记。
-- 所有入口都只在持有该实体的进程里有效，没有跨进程的背包操作。一笔操作要同时改两个宿主（比如玩家把道具存进公会仓库），用多实体 handler、Remote 实体或 Saga 来写。
-- 丢弃协议、发放 handler 和各模块的联动只接在 Player 上。把组件挂到别的实体时，那个实体的入口要你自己写。
-- 丢弃用缺省的 async 持久级别。整机掉电时，最后一个组提交间隔里已经回复客户端的丢弃可能丢失，道具会回到背包，玩家可以再丢一次。
-
 ## 测试
 
 ```sh
 roost module verify bag
 ```
 
-模块自带的用例使用真实的 Nest 引擎、生成的 DAO 和 Sender，以及真实装载的测试道具表。提交器是内存替身，不落盘。用例不经过真实的数据库、WAL 和 TCP 客户端链路，也不检查同步载荷是否真的到达客户端。
+模块自带的用例使用真实的 Nest 引擎、生成的 DAO 和 Sender，以及真实装载的测试道具表；提交器是内存桩，不落盘，不经过真实的数据库、WAL 和 TCP 客户端链路。
 
-改了道具表不影响这条命令。大部分用例装载自带的道具行，只有 `TestBagAcceptsTheItemsOfTheProjectItemTable` 读工程的表，它只检查“表里的道具都放得进，表外的放不进”。
+改了道具表不影响这条命令：大部分用例装载自带的道具行，只有 `TestBagAcceptsTheItemsOfTheProjectItemTable` 读工程的表，检查表内道具可放入、表外被拒。
+
+## 限制
+
+- 只有堆叠数量，没有格子位置、道具实例（强化等级、词条、绑定状态）、过期、整理、交易、使用或穿戴。使用道具装 [itemuse](../itemuse/README.md)，穿戴装备装 [equipment](../equipment/README.md)；实例型背包请另写组件。
+- 最多 200 种道具（`bag.MaxKinds`），单种硬上限 999999（`bag.MaxStack`）。达到种类上限只拒绝新种类，扣到 0 后腾出位置；从道具表删行或调小上限后，已持有的照常可数、可扣、可丢，只是不能再放入。
+- 表名 `item` 固定，工程里已有 `configs/schema/item.go` 或 `configs/table/item.csv` 时装不上，需先挪开再合并列。进程未装载配置时任何放入都会返回 `bag_item_invalid`，自定义测试包需自行装表。
+- 每次变化同步整份背包，不是只发变更的键。单独装 bag 不会打开玩家 TCP 接入和自身视图，装 [enter](../enter/README.md) 会一并打开，否则需在 `roost.yaml` 开启 `access.player.self_sync: true` 并 `roost project sync`（见[能力清单](../../docs/reference/capabilities.md)）。
+- `Add`、`Sync_BagGrant` 和 `BagDiscard` 都不判重，`BagDiscard` 不带业务键，客户端不要对丢弃自动重发。模块没有道具流水，成功日志不能当流水用。
+- 所有入口只在持有该实体的进程内有效，且自带协议、发放 handler 与模块联动只接在 Player 上。跨宿主移动用多实体 handler、Remote 实体或 Saga。
+- 丢弃使用缺省的 async 持久级别，整机掉电时最后一个组提交间隔内已回复的丢弃可能丢失，道具会回到背包。

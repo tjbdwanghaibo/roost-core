@@ -68,7 +68,7 @@ CORE=$(go mod download -json "github.com/tjbdwanghaibo/roost-core@$V" | python3 
 
 - `$CORE/docs/agent-skills/roost-genre/SKILL.md`：正文入口，§0 是路由。
 - 按需求生成、加功能或改需求：读 `$CORE/docs/agent-skills/roost-genre/references/compose.md`，从开头的步骤总览照做。
-- 文中的 Markdown 链接一律按 `$CORE` 里的文件解析。模块说明在 `$CORE/modules/<name>/README.md`，能力清单在 `$CORE/docs/framework/CAPABILITIES.md`。
+- 文中的 Markdown 链接一律按 `$CORE` 里的文件解析。模块说明在 `$CORE/modules/<name>/README.md`，能力清单在 `$CORE/docs/reference/capabilities.md`。
 
 正文的命令默认按发布版写，和本入口一致。compose 附录 C“维护者用本地检出时”与你无关。
 

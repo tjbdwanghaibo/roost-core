@@ -1,2 +1,0 @@
-ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/lockstep	16.896s
-ok  	github.com/tjbdwanghaibo/roost-core/scripts/client/weaknet-bench	2.002s

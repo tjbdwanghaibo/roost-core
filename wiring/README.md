@@ -17,26 +17,64 @@ app.New("roost-example", "0.0.1").
 
 ## 选择要接入的能力
 
+### 核心运行时与引擎
+
 | 目录 | 接入什么 |
 | --- | --- |
-| [nest](nest) | Nest 调度 |
-| [dataengine](dataengine) | DataEngine，以及业务 effect 的消费入口 `SubscribeEffects` |
-| [remoteentity](remoteentity) | Remote 实体与 Mirror |
+| [nest](nest) | Nest 调度与实体提交运行时，同时以 `entity.runtime` 发布 `ManagerAccess` |
+| [dataengine](dataengine) | DataEngine、本地非托管实体起服预加载 `LocalPreloadMod`，以及业务 effect 消费入口 `SubscribeEffects` |
+| [remoteentity](remoteentity) | Remote 托管实体路由与转发（`RemoteEntityMod`）、跨服镜像（`RemoteMirrorMod`）与起服预加载（`NewRemotePreloadMod`） |
 | [syncbus](syncbus) | 服务间状态总线 SyncBus |
 | [saga](saga) | Saga 协调器，以及业务步骤运行时 `Steps` |
-| [mongo](mongo)、[redis](redis)、[nats](nats)、[etcd](etcd) | 外部资源的连接 |
-| [ops](ops) | 运维 HTTP，实现在 `infra/observe/ops` |
-| [statslog](statslog) | 周期统计，实现在 `framework/statslog` |
+| [lock](lock) | 进程内全局锁管理器（`LockMod`） |
+| [manager](manager) | 按服务隔离的内存单例管理器生命周期（`ManagerMod`，依赖排序启动、逆序停机与部分启动回滚） |
+| [configdata](configdata) | 游戏配置表运行时（`ConfigDataMod`），负责装载、原子热更、版本回滚、内容指纹与管理端接入 |
+| [entitylifecycle](entitylifecycle) | 实体显式建 / 读 / 删边界（登录建档、确保单例、运维删档）；每个实体包由 `roost generate` 自动生成 `lifecycle_gen.go` 封装它 |
 | [entitytimer](entitytimer) | 按实体的持久定时器驱动 `framework/nest/entitytimer`，接到 Nest 和 App 业务时钟。工程里用 `roost add timer` 打开 |
+| [heartbeat](heartbeat) | 按实体的心跳驱动 `gameplay/heartbeat.Driver`，接到 Nest、只读实体查找与 App 业务时钟 |
+| [modulehost](modulehost) | 业务模块宿主 Mod，承载已安装模块的生命周期与 `config:` 配置结构体声明、启动前校验与一次性装载 |
+| [mods](mods) | 公共 Mod 能力名表、连接与凭据 `_env` 环境变量覆盖规则、共享配置解析辅助 |
 
-账号、邮件、聊天、排行榜这些领域服务的接入方式见 [领域服务接入](SERVICES.md)。领域接口和运行实现在 `service/<领域>`，Wiring 提供本地 Mod、远端 ClientMod 和进程接线。
+### 外部基础设施连接
+
+| 目录 | 接入什么 |
+| --- | --- |
+| [mongo](mongo) | MongoDB 连接池与数据库句柄 |
+| [redis](redis) | Redis 客户端与 Lua 脚本能力 |
+| [nats](nats) | NATS / JetStream 总线连接 |
+| [etcd](etcd) | etcd 客户端、租约与单实例锁 / 服务发现 |
+
+### 网络接入、同步与实时房间
+
+| 目录 | 接入什么 |
+| --- | --- |
+| [gate](gate) | 独立玩家接入网关，封装 `AccountAuthenticator`（角色会话票据、进服票据、合服承载服与换服路由）及与 game 的入站/出站桥接 |
+| [selfsync](selfsync) | 玩家自身状态同步（`SelfSync`）与按组实体同步（`Groups`），共用同一条玩家连接与增量/重连全量协议 |
+| [web](web) | 业务 HTTP 路由监听 Mod，接入 `roost webroute` 生成的 `RegisterRoutes`，提供路由级指标与优雅停机 |
+| [lobby](lobby) | 开房间大厅服的 Mod 与 `app.Service`（HTTP 建房/列房/入离房接口、etcd relay 发现、NATS 房间事件与命令） |
+| [relay](relay) | 开房间转发服的 Mod 与 `app.Service`（TCP/WebSocket 监听、令牌验签与准入校验、帧转发、etcd 注册与 NATS 心跳上报） |
+| [physicsroom](physicsroom) | 进程内权威瞬态物理房间的宿主 Mod、定向 owner 客户端与 `app.Service` |
+
+### 观测与运维工具
+
+| 目录 | 接入什么 |
+| --- | --- |
+| [ops](ops) | 运维 HTTP 端点，实现在 `infra/observe/ops` |
+| [statslog](statslog) | 周期运行指标日志，实现在 `framework/statslog` |
+| [sidmerge](sidmerge) | 合服清单检查、数据库/outbox/saga/WAL 迁移与停服回退工具 |
+
+### 领域服务接入
+
+`account`、`activity`、`chat`、`directory`、`global`、`lobby`、`mail`、`match`、`physicsroom`、`platform`、`rank`、`relay`、`session` 共 13 个领域服务的职责、装配参数、存储与跨进程方式见 [领域服务接入](SERVICES.md)。领域接口与实现位于 `service/<领域>`，Wiring 在 `wiring/<领域>` 提供本地 Mod、远端 ClientMod 与进程接线。
+
+`examples/split` 提供同进程/拆进程装配示例；`wiring/integration` 提供跨服务的真实 Redis 集成测试。
 
 ## 处理跨服务的副作用
 
 一次修改要在别的服务上产生效果时，有两种写法：
 
-- 用 [saga](saga) 的 `Steps`。业务按名字登记原生步骤或 Mongo 步骤的步骤体，收件箱、durable、停止和指标由框架组装。`Steps` 不是 Mod，服务在 `Init` 里 `Start`，在 `Shutdown` 里 `Drain`。写法见 [Saga 使用](../docs/framework/guide/06-saga.md) 的“业务怎样写步骤”一节。
-- 用 [dataengine](dataengine) 的 `SubscribeEffects`。它是事务性 outbox 的消费端，业务只给处理函数。写法见 [DataEngine 使用](../docs/framework/guide/03-dataengine.md) 的“投影与幂等”一节。
+- 用 [saga](saga) 的 `Steps`。业务按名字登记原生步骤或 Mongo 步骤的步骤体，收件箱、durable、停止和指标由框架组装。`Steps` 不是 Mod，服务在 `Init` 里 `Start`，在 `Shutdown` 里 `Drain`。写法见 [Saga 使用](../docs/core/saga.md) 的“业务怎样写步骤”一节。
+- 用 [dataengine](dataengine) 的 `SubscribeEffects`。它是事务性 outbox 的消费端，业务只给处理函数。写法见 [DataEngine 使用](../docs/core/dataengine.md) 的“投影与幂等”一节。
 
 ## 声明配置
 
@@ -59,7 +97,7 @@ App 在任何 Mod `Init` 之前按这些声明检查一次配置，错误一次�
 
 ## 更多文档
 
-[使用说明](../docs/framework/guide/13-wiring.md) · [实现说明](../docs/framework/impl/13-wiring.md) · [全包索引](../docs/framework/PACKAGES.md) · [目录方案](../docs/framework/PACKAGE-REORGANIZATION.md)
+[使用说明](../docs/services/wiring.md) · [实现说明](../docs/internals/13-wiring.md) · [全包索引](../docs/reference/packages.md) · [目录方案](../docs/getting-started/architecture.md)
 
 ## 限制
 

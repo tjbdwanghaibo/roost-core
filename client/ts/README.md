@@ -140,7 +140,7 @@ C# 的 `Connection` 行为相同：已取消就不调用取票函数。
 
 gate 子路径只走 WebSocket。地址必须是 `ws://` 或 `wss://` 开头的完整 URL。
 
-页面来源要写进 Gate 的 `allowed_origins`。这一项为空时，所有浏览器都会被拒绝。配置方法见 [GATEWAY](../../docs/framework/GATEWAY.md) 的“WebSocket 接入”一节里限制浏览器来源的部分。
+页面来源要写进 Gate 的 `allowed_origins`。这一项为空时，所有浏览器都会被拒绝。配置方法见 [GATEWAY](../../docs/networking/gateway.md) 的“WebSocket 接入”一节里限制浏览器来源的部分。
 
 传输层是 `GateTransport` 接口（`connect` / `send` / `close` / `onData` / `onClose`），缺省实现是 `BrowserWebSocketTransport`。微信、抖音小游戏的传输以后按这个接口加，上层代码不用变。
 
@@ -178,7 +178,7 @@ roost client sync --from <服务端> --lang ts --to <目录>
 
 relay 子路径有两部分：`LobbyClient` 用 `fetch` 调 lobby 的 HTTP 接口，`RelayClient` 管 relay 的 WebSocket 连接和换 host。Web 端房主辅助 `WebHost` 在 `@roost/client/web`，见下一节。
 
-relay 的协议和行为见 [RELAY](../../docs/framework/RELAY.md)，三份 SDK 的共同说明见 [client/README](../README.md) 的“开房间 SDK（lobby + relay）”一节。
+relay 的协议和行为见 [RELAY](../../docs/networking/relay.md)，三份 SDK 的共同说明见 [client/README](../README.md) 的“开房间 SDK（lobby + relay）”一节。
 
 ```ts
 import { ALL, LobbyClient, RelayClient } from "@roost/client/relay";
@@ -306,7 +306,7 @@ relay 发来的换 host 帧和 SDK 的处理：
 
 #### epoch
 
-`Welcome` 带着房间此刻的 epoch，选人阶段进房的人拿到的是新的一轮。`Welcome` 固定 13 字节，帧格式见 [RELAY](../../docs/framework/RELAY.md) 的“控制帧”一节。
+`Welcome` 带着房间此刻的 epoch，选人阶段进房的人拿到的是新的一轮。`Welcome` 固定 13 字节，帧格式见 [RELAY](../../docs/networking/relay.md) 的“控制帧”一节。
 
 `connect` 和重连收到 `Welcome` 就更新 `epoch`。所以换过 host 之后才进房或重连回来的客户端，不用等下一次换 host 才知道当前任期。
 
@@ -332,7 +332,7 @@ relay 发来的换 host 帧和 SDK 的处理：
 
 `pushSnapshot` 在取状态（`snapshot.take()`）和压缩之前，记下当前连接与 `epoch`。异步过程结束、分配 seq 之前再核对一次。
 
-期间换了连接或房主任期，比如转出去又转回来、断线重连，`pushSnapshot` 返回 `undefined`：不发、不占 seq、不触发 `onSnapshotSent`。Go 和 C# 相同，relay 一侧的规则见 [RELAY](../../docs/framework/RELAY.md) 的“换 host”一节。
+期间换了连接或房主任期，比如转出去又转回来、断线重连，`pushSnapshot` 返回 `undefined`：不发、不占 seq、不触发 `onSnapshotSent`。Go 和 C# 相同，relay 一侧的规则见 [RELAY](../../docs/networking/relay.md) 的“换 host”一节。
 
 几次推送可以并发。游戏连着调，或者 `take` 比 `intervalMs` 慢、定时推送叠上来，都会出现这种情况。以发起顺序为准，后发起的胜出：比它晚发起的一份已经发出时，这一份同样返回 `undefined`，不发、不占 seq。
 
@@ -370,7 +370,7 @@ lobby 给开局后掉线的成员保留席位，再 join 会回到原座，满�
 
 #### 压缩方式标识
 
-非空的快照与交接数据在线上是 `[compressor.id 1B][压缩后的字节]`，由 `packState` / `unpackState` 处理，relay 不解析。格式见 [RELAY](../../docs/framework/RELAY.md) 的“状态字节的压缩方式”一节。
+非空的快照与交接数据在线上是 `[compressor.id 1B][压缩后的字节]`，由 `packState` / `unpackState` 处理，relay 不解析。格式见 [RELAY](../../docs/networking/relay.md) 的“状态字节的压缩方式”一节。
 
 收到时按标识选解压方式：
 

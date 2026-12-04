@@ -58,7 +58,7 @@ func TestJetStreamRPCConfigFromViperDisabledByDefault(t *testing.T) {
 	}
 }
 
-// 连接与凭据从环境变量读（R11，规则见 docs/framework/guide/13-wiring.md §2.1）：nats.url / nats.username / nats.password
+// 连接与凭据从环境变量读（R11，规则见 docs/services/wiring.md §2.1）：nats.url / nats.username / nats.password
 // 各有 `_env` 伴随键；Init 与运维工具用的 Connect 读同一份声明、走同一条规则。
 func TestNatsURLComesFromTheNamedEnvironmentVariable(t *testing.T) {
 	t.Setenv("ROOST_TEST_NATS_URL", "nats://env-nats:4222")

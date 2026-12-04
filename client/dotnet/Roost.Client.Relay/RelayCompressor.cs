@@ -8,7 +8,7 @@ namespace Roost.Client.Relay
     /// 压缩快照与交接数据（房主发出前压缩，新房主收到 YouAreHost 时解压）。relay 不压缩、不解压、不解析。
     /// 缺省 <see cref="RelayCompressors.Deflate"/>；游戏可以换成 LZ4 或 zstd 的实现（SDK 不带第三方依赖，接法见本工程 README）。
     /// <para>
-    /// Id 是压缩方式标识（三份 SDK 之间的约定，docs/framework/RELAY.md §2.3）：SDK 把它作为 1 个字节写在压缩后的状态字节前面，
+    /// Id 是压缩方式标识（三份 SDK 之间的约定，docs/networking/relay.md §2.3）：SDK 把它作为 1 个字节写在压缩后的状态字节前面，
     /// 收到时按它选解压方式——自己的 Compressor，或内置的 None（0）、Deflate（1）。0 与 1 归内置的两种，游戏自带的用 2～255
     /// （README 的示例里 zstd 用 2、LZ4 用 3）。标识不认识时 RelayYouAreHost.StateError 是 <see cref="RelayUnknownCompressionException"/>。
     /// </para>

@@ -34,7 +34,7 @@ const (
 // minFullEnvelopeBytes 是一个全量信封可能的最小长度（flags 与九个一字节字段），只用于从未捕获过的冷创建的预估。
 const minFullEnvelopeBytes = 10
 
-// EncodeSubjectUpdate 把一个 subject 的更新编码成一个帧组件的数据（信封 v3，见 docs/framework/ENTITY_SYNC.md“线格式”）：
+// EncodeSubjectUpdate 把一个 subject 的更新编码成一个帧组件的数据（信封 v3，见 docs/core/entity-sync.md“线格式”）：
 //
 //	flags(1)
 //	全量  uvarint SubjectID、SubjectKind、Version、BaseVersion、[Mask]、[Reason]、Codec，LOD(1)，uvarint Profile.SchemaVersion，

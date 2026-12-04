@@ -1,6 +1,6 @@
 // comparison-host 是原生 PhysX 与 Unity PhysicsScene 的数值对照验收宿主（原 cmd/physics-viewer 的 comparison 场景）。
 // 仅监听 loopback，无帐号、房间或业务；房间、输入、Gate 接入等运行链路属于正式服务（service/physicsroom、
-// wiring/physicsroom），见 docs/framework/PHYSICS-ROOM-SERVICE.md。这里只保留正式服务不提供的对照能力：
+// wiring/physicsroom），见 docs/services/physics-room.md。这里只保留正式服务不提供的对照能力：
 // 单个确定初态的世界、固定输入带、首个订阅建立后才开始推进、整场景广播给只做旁观对照的 Unity。
 package main
 

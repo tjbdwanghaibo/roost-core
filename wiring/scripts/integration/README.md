@@ -176,7 +176,7 @@ ROOST_REVIEW_CLUSTER=127.0.0.1:7000,127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003
 
 ## 跑鉴权实例上的凭据套件
 
-`wiring/mongo`、`wiring/redis`、`wiring/nats`、`wiring/etcd` 里有一组用例，验证连接 Mod 从环境变量读地址和凭据，也就是 `<键>_env` 这种写法，说明见 [Wiring 装配](../../../docs/framework/guide/13-wiring.md)的“连接与凭据的环境变量”一节。它们以 `ROOST_IT_AUTH_*` 准入，需要开了鉴权的实例。CI 和隔离环境都不开鉴权，所以由这个脚本自己起一套：
+`wiring/mongo`、`wiring/redis`、`wiring/nats`、`wiring/etcd` 里有一组用例，验证连接 Mod 从环境变量读地址和凭据，也就是 `<键>_env` 这种写法，说明见 [Wiring 装配](../../../docs/services/wiring.md)的“连接与凭据的环境变量”一节。它们以 `ROOST_IT_AUTH_*` 准入，需要开了鉴权的实例。CI 和隔离环境都不开鉴权，所以由这个脚本自己起一套：
 
 ```bash
 bash wiring/scripts/integration/auth-credentials.sh            # 端口 39717 / 39779 / 39722 / 39731-39732

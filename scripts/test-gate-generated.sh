@@ -5,7 +5,7 @@
 # 缺省 Gate 名 gate 与自定义名 edge（roost add gate edge）各做一遍：生成的两端接线必须写实际服务名
 # （gatewiring.Options.GateService / GameService，RV-20261116-02），自定义名要能编译、过 doctor 与 generate --check。
 # 不连 Mongo / NATS / Redis / etcd。真实进程演练（account + 经 Game Ingress 的 game + Gate、经 Gate 登录一次）不在这里，
-# 见 docs/framework/GATEWAY.md §2。成功后删除临时工程；失败或 ROOST_GATE_KEEP=1 时保留。
+# 见 docs/networking/gateway.md §2。成功后删除临时工程；失败或 ROOST_GATE_KEEP=1 时保留。
 set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/roost-gate-generated.XXXXXX")"

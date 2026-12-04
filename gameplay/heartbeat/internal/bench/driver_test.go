@@ -28,7 +28,7 @@ import (
 //	真实 Nest + 空 handler 的开环投递            → 本文件 TestDriverOpenLoop（HB_OPENLOOP=1；不设时跑一个几百毫秒的小档断言）
 //	快池被业务占满时的跳拍                       → 本文件 TestBusyShortPoolSkipsBeatsAndResumes（go test 里常跑）
 //
-// 命令与待补测见 docs/performance/HB-DRIVEN-LOAD-20261021.md。
+// 命令与待补测见 docs/performance/README.md。
 
 const driverKind entity.EntityKind = 203
 

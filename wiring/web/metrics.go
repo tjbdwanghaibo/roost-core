@@ -9,7 +9,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 路由级指标（docs/framework/OBSERVABILITY.md“业务 HTTP 路由”）。标签只取有界的值：
+// 路由级指标（docs/operations/observability.md“业务 HTTP 路由”）。标签只取有界的值：
 //
 //   - route：chi 匹配到的路由模板（例如 /items/{id}），不是原始路径；没有匹配到路由的请求（404 / 405）记 _unmatched；
 //   - method：标准方法原样，其余记 _other（没匹配到路由的请求可以带任意方法名）；

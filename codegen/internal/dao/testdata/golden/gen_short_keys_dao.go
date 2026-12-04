@@ -43,7 +43,7 @@ const (
 // RestorePersisted warns once per key and does not load the value, and the
 // next full write of the document drops it. Keep the old key with
 // store:"<old>" on the renamed field, or migrate the documents offline before
-// raising the schema (docs/framework/SCHEMA-MIGRATION.md).
+// raising the schema (docs/operations/schema-migration.md).
 type shortKeysDaoPersistDoc struct {
 	ID            int64                       `bson:"_id"`
 	SchemaVersion uint32                      `bson:"_schema"`

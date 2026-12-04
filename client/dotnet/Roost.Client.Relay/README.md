@@ -118,7 +118,7 @@ client.OnMemberPresence(p => { });               // 房主：成员的前台状�
 
 两者在调用者不是房主时抛 `InvalidOperationException`，压缩后超过 `SnapshotMaxBytes` 时抛 `ArgumentException`。
 
-定时快照在向游戏要状态之前就记下当时的任期。可以从多个线程并发调 `Snapshot`，以发起顺序为准，后发起的胜出。快照规则的完整说明见 [RELAY](../../../docs/framework/RELAY.md) 第 4A 节“换 host”里的“快照”。
+定时快照在向游戏要状态之前就记下当时的任期。可以从多个线程并发调 `Snapshot`，以发起顺序为准，后发起的胜出。快照规则的完整说明见 [RELAY](../../../docs/networking/relay.md) 第 4A 节“换 host”里的“快照”。
 
 `Transfer` 发出的帧带着这一任期的 epoch。帧发出后、到达 relay 前任期又变了的话，relay 回 `Rejected{StaleEpoch}`，经 `OnRejected` 通知。
 

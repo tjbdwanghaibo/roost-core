@@ -4,13 +4,25 @@
 
 Roost 客户端和服务端之间用一套自定义协议。协议负责分帧、路由编号和请求关联。业务载荷是什么由包头决定，可以是 PB、Sync 或 Lockstep。
 
-这个目录提供：
+这个目录按语言与用途拆分：
 
-- 公共 Go wire 实现 `client/wire`。
-- 纯 C# `netstandard2.1` 运行库，走 TCP 或 WebSocket，WebSocket 见[C# 经 WebSocket 连玩家接入](#c-经-websocket-连玩家接入含-unity-webgl)。
-- 可选 [Gate Dual 传输](../docs/framework/GATE-DUAL-TRANSPORT.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。Hybrid 换 Link 不触发断线，也不重置请求和视图。紧凑 KCP 只靠原生 ACK 与重传；旧参数迁移、Room 双向与 Lockstep 下行的验收见[原生 KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
-- Unity 主线程适配。
-- 浏览器用的 TS SDK `@roost/client`，经 WebSocket 连玩家接入和开房间，见[TS 经 WebSocket 连玩家接入](#ts-经-websocket-连玩家接入网页)。
+| 路径 | 职责 |
+| --- | --- |
+| `client/wire` | 公共 Go wire 编解码（RS v2、Auth 信封、Relay 帧） |
+| `client/spec` | 跨语言金样（`packets.json`、`relay-packets.json`、地形与岸线金样） |
+| `client/dotnet/Roost.Client` | 纯 C# `netstandard2.1` 运行库，含 TCP / WebSocket / 可选 Dual、`GameClient`、`EntityViews`、Lockstep 与 `Terrain/` 可编辑地形客户端 |
+| `client/dotnet/Roost.Client.Codecs` | Google.Protobuf 3.31.1 便利重载（与 `Roost.Client` 解耦） |
+| `client/dotnet/Roost.Client.Relay` | C# 开房间 SDK（lobby + relay，见 [Roost.Client.Relay/README](dotnet/Roost.Client.Relay/README.md)） |
+| `client/dotnet/Roost.Client.Demo` | Gate + 生成 game-demo 的端到端联调示例 |
+| `client/dotnet/unity-webgl-smoke` | Unity WebGL 单线程冒烟工程（见 [unity-webgl-smoke/README](dotnet/unity-webgl-smoke/README.md)） |
+| `client/unity` | Unity UPM 包源码、主线程 Driver 与 WebGL 桥接（见 [unity/README](unity/README.md)） |
+| `client/ts` | 浏览器 TS SDK `@roost/client`（gate / protobuf / relay / web，见 [ts/README](ts/README.md)） |
+| `client/relay` | Go 开房间 SDK（见 [relay/README](relay/README.md)） |
+| `client/cpp` | C++17 / C ABI 共享网络核心，支持原 TCP、KCP Dual 与可选 QUIC，含 `unreal/` UE External Module 接线（见 [cpp/README](cpp/README.md)） |
+| `client/physics-viewer` | Unity 6 物理房间观察客户端（见 [physics-viewer/README](physics-viewer/README.md)） |
+
+- 可选 [Gate Dual 传输](../docs/networking/gateway-dual-transport.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。Hybrid 换 Link 不触发断线，也不重置请求和视图。紧凑 KCP 只靠原生 ACK 与重传；旧参数迁移、Room 双向与 Lockstep 下行的验收见[原生 KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
+- 浏览器网页经 WebSocket 连玩家接入和开房间，见[TS 经 WebSocket 连玩家接入](#ts-经-websocket-连玩家接入网页)。
 
 Lockstep 已经接好：输入、Hash 和 Catchup 命令，C7 v1 广播和 C# 的有序消费，C9 v2 恢复失败通知，CA 01 快照恢复。
 
@@ -24,7 +36,7 @@ Unity 缺省也走托管路线：`GameClient` + `RoostClientDriver`，直接编�
 
 `Roost.Client` 本体没有第三方依赖。可选的 `Roost.Client.Codecs` 只依赖 Google.Protobuf 3.31.1，为生成的 PB 类型提供便利重载。
 
-DAO 默认按 **PB 字段补丁**同步，持久化仍是 BSON，协议见 [DAO 同步协议](../docs/framework/DAO-SYNC-PROTOBUF.md)。
+DAO 默认按 **PB 字段补丁**同步，持久化仍是 BSON，协议见 [DAO 同步协议](../docs/core/dao-sync-protobuf.md)。
 
 ```csharp
 using Roost.Client;
@@ -71,7 +83,7 @@ client.Request(requestId, responseId, request, Reply.Parser, reply => ..., error
 
 ### 校时、插值和诊断
 
-校时、表现插值、输入预测和阶段诊断见[网络体验接入](../docs/framework/NETWORK-EXPERIENCE.md)。这些能力要业务显式打开。打开后 EntitySync 仍然立即应用权威增量。
+校时、表现插值、输入预测和阶段诊断见[网络体验接入](../docs/networking/network-experience.md)。这些能力要业务显式打开。打开后 EntitySync 仍然立即应用权威增量。
 
 ```csharp
 var clock = new NetworkClock();
@@ -155,7 +167,7 @@ ID=0 的控制帧 flags 必须为 0。首包的 payload 是票据原始的 UTF-8
 
 ### 经 WebSocket 传帧
 
-玩家接入或 relay 开了 WebSocket 监听时，浏览器可以经 WebSocket 连接。每条二进制消息装一个 RS v2 帧，服务端发来的每条消息也恰好是一帧。握手、票据和心跳都和 TCP 一样，服务端说明见 [Gateway 手册](../docs/framework/GATEWAY.md)的“WebSocket 接入”一节。
+玩家接入或 relay 开了 WebSocket 监听时，浏览器可以经 WebSocket 连接。每条二进制消息装一个 RS v2 帧，服务端发来的每条消息也恰好是一帧。握手、票据和心跳都和 TCP 一样，服务端说明见 [Gateway 手册](../docs/networking/gateway.md)的“WebSocket 接入”一节。
 
 C# `Roost.Client` 用 `ConnectionOptions.WebSocketUrl` 连 WebSocket，见下文[C# 经 WebSocket 连玩家接入](#c-经-websocket-连玩家接入含-unity-webgl)。
 
@@ -167,7 +179,7 @@ C# `Roost.Client` 用 `ConnectionOptions.WebSocketUrl` 连 WebSocket，见下文
 
 正式 TCP 接收 PB 业务请求和显式注册的 Lockstep Notify。客户端发来的 Sync 请求在 Dispatch 前就被拒绝。载荷类型不符的帧在 decoder 和 handler 之前被拒绝。各种载荷类型共用同一个 `message_id` 注册表。
 
-原始 Sync 推送的载荷是帧协议 2 和 subject 信封 v3，格式见 [EntitySync 手册](../docs/framework/ENTITY_SYNC.md)的线格式一节。外层包头不受影响。
+原始 Sync 推送的载荷是帧协议 2 和 subject 信封 v3，格式见 [EntitySync 手册](../docs/core/entity-sync.md)的线格式一节。外层包头不受影响。
 
 ### 在各语言里解码
 
@@ -179,7 +191,7 @@ C# 用 `SubjectUpdate.Decode(data, baseline)` 或 `EntityViews`。C++ 用 `roost
 
 ## 鉴权首包的连接代号
 
-同一个 SessionID 的两条连接可能落在不同的 Gate 上。典型情形是客户端放弃了一次握手，立即连到另一个 Gate 重连。首包 payload 可以写成带**连接代号**的信封，让服务端认出那个迟到完成的旧握手。服务端的处理规则见 [Gateway 手册](../docs/framework/GATEWAY.md)“绑定与请求结果”一节里的“连接代号”。
+同一个 SessionID 的两条连接可能落在不同的 Gate 上。典型情形是客户端放弃了一次握手，立即连到另一个 Gate 重连。首包 payload 可以写成带**连接代号**的信封，让服务端认出那个迟到完成的旧握手。服务端的处理规则见 [Gateway 手册](../docs/networking/gateway.md)“绑定与请求结果”一节里的“连接代号”。
 
 | 偏移 | 大小 | 字段 | 语义 |
 | --- | ---: | --- | --- |
@@ -326,21 +338,25 @@ protoc 的查找顺序：
 #### 同步到客户端仓库
 
 ```sh
-roost client sync --from <服务端工程> [--lang csharp|ts] --to <客户端目录>
+roost client sync --from <服务端工程> [--lang csharp|ts] [--to <客户端目录>] [--config-code-to <代码目录> --config-data-to <数据目录>] [--dry-run]
 ```
 
 | 参数 | 含义 |
 | --- | --- |
-| `--from` | 服务端工程根，也就是带 `client_export` 的 `roost.yaml` 所在目录 |
-| `--to` | 接收导出文件和 `manifest.json` 的客户端目录 |
+| `--from` | 服务端工程根，也就是带 `client_export` 的 `roost.yaml` 所在目录（必填） |
+| `--to` | 接收协议导出文件和 `manifest.json` 的客户端目录 |
 | `--lang` | `csharp` 或 `ts`。服务端只声明一种语言时可以省略，两种都声明时必须写 |
+| `--config-code-to` | 接收配置表 C# 读取代码和 `config-manifest.json` 的目录（`client_export.config`）；必须与 `--config-data-to` 成对提供 |
+| `--config-data-to` | 接收配置表 JSON 数据文件的目录（`client_export.config`）；必须与 `--config-code-to` 成对提供 |
 | `--dry-run` | 只报告会发生什么，不写文件 |
+
+`--to` 与 `--config-code-to`/`--config-data-to` 至少提供一组，也可以同时提供。配置表目前只导出 C# 读取代码，因此 `--lang ts` 不能与 `--config-code-to`/`--config-data-to` 同时使用。
 
 这条命令做的事：
 
 1. 先核对服务端导出目录的哈希。
-2. 把 `csharp/` 或 `ts/` 平铺拷进客户端目录，另存一份 `manifest.json`。
-3. 对比上次同步的 manifest，报告新增、变化和删除的消息号与错误码。
+2. 协议部分把 `csharp/` 或 `ts/` 平铺拷进 `--to`，另存一份 `manifest.json`；配置部分把 `csharp/` 和 `data/` 分别拷进 `--config-code-to` 与 `--config-data-to`，并在代码目录另存 `config-manifest.json`。
+3. 对比上次同步的清单，报告新增、变化和删除的消息号、错误码或配置表与数据版本。
 4. 删掉上次同步写过、这次没有的文件。
 
 目录里的同名文件如果不是上次同步写的，命令拒绝覆盖。`--lang ts` 的报告会提示客户端工程装同版本的 `@bufbuild/protobuf`。命令不生成 Unity 的 `.meta`，Unity 导入时会自己生成。
@@ -484,7 +500,7 @@ SDK 自测命令见下文“本地验证与金样”。
 
 ## C# 经 WebSocket 连玩家接入（含 Unity WebGL）
 
-C# `Roost.Client` 可以经 WebSocket 连玩家接入，Unity WebGL 游戏靠它联机。浏览器网页用 TS 的 `@roost/client/gate`，见[下一节](#ts-经-websocket-连玩家接入网页)。C++ 客户端只连 TCP。
+C# `Roost.Client` 可以经 WebSocket 连玩家接入，Unity WebGL 游戏靠它联机。浏览器网页用 TS 的 `@roost/client/gate`，见[下一节](#ts-经-websocket-连玩家接入网页)。C++ 客户端不支持 WebSocket（支持原 TCP、KCP Dual 与可选 QUIC）。
 
 WebSocket 只是接入层。握手首包、连接代号、路由、请求关联、推送和心跳都和 TCP 共用同一套代码。心跳仍是 MsgID=0 的帧，不用 WebSocket ping。
 
@@ -496,7 +512,7 @@ WebSocket 只是接入层。握手首包、连接代号、路由、请求关联�
 roost add transport websocket
 ```
 
-然后在配置里写 `player_access.tcp.websocket.addr`（独立 Gate 写 `player_access.gate.websocket.addr`），约定端口是 7080。浏览器页面的来源要写进 `allowed_origins`。各键的含义和缺省值见 [GATEWAY](../docs/framework/GATEWAY.md) 的“WebSocket 接入”一节。
+然后在配置里写 `player_access.tcp.websocket.addr`（独立 Gate 写 `player_access.gate.websocket.addr`），约定端口是 7080。浏览器页面的来源要写进 `allowed_origins`。各键的含义和缺省值见 [GATEWAY](../docs/networking/gateway.md) 的“WebSocket 接入”一节。
 
 ### 用 WebSocket 连接
 
@@ -805,7 +821,7 @@ Go 客户端在 `framework/sync/lockstep` 和 `robot` 里，对应的接口如�
 
 失败语义和 C# 相同，一律终止：坏分块返回 `ErrFrameCorrupt`，摘要不符返回 `ErrSnapshotCorrupt`，hash 不符返回 `*SnapshotMismatchError`。
 
-服务端配置、快照来源的写法和限速链路实测，见[同步指南](../docs/framework/guide/04-sync.md)的“落后的会话怎样回来：追帧、快照或自动”一节。
+服务端配置、快照来源的写法和限速链路实测，见[同步指南](../docs/core/sync.md)的“落后的会话怎样回来：追帧、快照或自动”一节。
 
 ### 隔离比赛
 
@@ -998,8 +1014,8 @@ Unity 是 Y 轴向上：世界 X → Unity x，世界 Y → Unity z，高度 →
 
 接 `TerrainRebuildScheduler` 时：
 
-- 显示集合（`Want`）要比装入集合内收一圈，因为坡度要读 8 个邻块。
-- 显示半径约 100m。一块就绪要求 8 个邻块都已确认，服务端按块中心 ≤ 200m 下发。
+- 显示集合（`Want`）要比装入集合内收一圈，因为坡度要读除左下之外的 7 个邻块（连同本块共 8 块）。
+- 显示半径约 100m。一块就绪要求本块及除左下之外的 7 个邻块（共 8 块）都已确认，服务端按块中心 ≤ 200m 下发。
 - `Published` 的一批要在同一帧里整组替换网格。
 - `TryGetShown` 返回 `current = false` 表示正在显示的网格已过期：新结果还没到，或在等邻块。可以暂留显示，不能当权威数据。
 
@@ -1059,7 +1075,7 @@ dotnet run --project client/dotnet/Roost.Client.Terrain.Tests -- client/spec
 
 ## 开房间 SDK（lobby + relay）
 
-开房间场景里，房主的客户端就是 host，服务器只转发。Roost 为它提供三份客户端 SDK。服务端契约见 [LOBBY](../docs/framework/LOBBY.md) 和 [RELAY](../docs/framework/RELAY.md)。
+开房间场景里，房主的客户端就是 host，服务器只转发。Roost 为它提供三份客户端 SDK。服务端契约见 [LOBBY](../docs/networking/lobby.md) 和 [RELAY](../docs/networking/relay.md)。
 
 | SDK | 位置 | 接入 relay | 通知线程 |
 |---|---|---|---|
@@ -1310,7 +1326,7 @@ bash scripts/test-gate-client.sh
 
 脚本自动创建独立的本机 NATS，生成并启动验证宿主，编译 `Roost.Client.Demo`，然后验证业务 PB 请求 / 应答、真实 DAO PB 全量 / 增量、删除通知与重连。消息 ID 同样来自生成器，C# 不手写编号。
 
-它是可运行的接入参考和联合测试。存储投影、账号票据和生产部署的边界，见 [GATEWAY](../docs/framework/GATEWAY.md) 的“生成工程与标准 C# 客户端联合链路”一节。
+它是可运行的接入参考和联合测试。存储投影、账号票据和生产部署的边界，见 [GATEWAY](../docs/networking/gateway.md) 的“生成工程与标准 C# 客户端联合链路”一节。
 
 ## Native C++ 共享网络核心
 
@@ -1336,7 +1352,7 @@ bash scripts/test-gate-client.sh
 
 ### 平台与引擎
 
-- C++ 客户端只支持 TCP。
+- C++ 客户端不支持 WebSocket（支持原 TCP、KCP Dual 与可选 QUIC）。
 - C++ 客户端没有地形实现，Unreal 和 GDExtension 接可编辑地形要自己写。
 - `RoostSceneTime`、`RoostConnection` 的缺口关闭和 `GameClient` 的销毁边界只在 .NET 测试里跑过，没在 Unity Editor 或 Player（含 IL2CPP）里实跑。上线前在目标平台上自己验一遍。
 - `RoostClientDriver` 只在 Unity WebGL 构建里经 WebSocket 跑过。经 TCP 连服、桌面和移动 Player 没有跑过，用这些路线时要自己验证。

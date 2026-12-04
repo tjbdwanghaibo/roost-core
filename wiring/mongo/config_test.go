@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-// 连接与凭据从环境变量读（R11，与 cube fork 对齐；规则在 wiring/mods 的 EnvValues，见 docs/framework/guide/13-wiring.md §2.1）：
+// 连接与凭据从环境变量读（R11，与 cube fork 对齐；规则在 wiring/mods 的 EnvValues，见 docs/services/wiring.md §2.1）：
 // `mongo.<键>_env` 写了变量名，变量的值取代 `mongo.<键>`；变量没设置或为空时 Init 拒绝，错误点名键与变量名、不含任何值。
 
 func mongoConfig(t *testing.T, body string) *viper.Viper {

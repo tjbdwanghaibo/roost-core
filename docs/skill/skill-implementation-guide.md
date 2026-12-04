@@ -2,7 +2,7 @@
 
 这篇带你从一份 JSON 技能定义出发，顺着真实调用链读到确定性的世界交互。要修改 `gameplay/skill` 包、接入新的 Host，或者定位技能相关的问题时读它。
 
-先读 [Skill 的职责与例子](../framework/guide/08-skill.md)。DAO、事务、Host 这些概念不熟的话，从[入门手册](../GETTING-STARTED.md)开始。
+先读 [Skill 的职责与例子](../gameplay/combat-and-space.md)。DAO、事务、Host 这些概念不熟的话，从[入门手册](../getting-started/quickstart.md)开始。
 
 包里有大量 `wire_*`、`ir_*`、`program_*` 文件。不用一开始就逐个看，按下面的路线读就行。
 
@@ -226,7 +226,7 @@ World revision 是关键防线。Runtime 的 query 和 command 会带上期望�
 | `MaxStopPendingSpawns` | 256 | `stop_pending` 条目上限 |
 | `MaxAbandonedSpawns` | 1024 | `abandoned` 记录上限，只在 `Advance` 末尾清理 |
 
-更多细节看[施法语义](skill-casting-and-combat.md)里的“失败终态”，以及 `gameplay/skill/runtime_spawn_stop.go` 开头的状态迁移表和停止入口清单。
+更多细节看[施法语义](skill-casting-and-combat.md)里的“施法失败后的状态”与“停不下来的衍生物”，以及 `gameplay/skill/runtime_spawn_stop.go` 开头的状态迁移表和停止入口清单。
 
 ## 5. 高级能力的阅读地图
 

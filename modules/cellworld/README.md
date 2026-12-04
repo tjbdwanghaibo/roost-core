@@ -2,17 +2,19 @@
 
 把固定分区大世界（[CellWorld](../../gameplay/cellworld/README.md)）装进你的进程。CellWorld 把一张大地图切成固定网格，每个格（**Cell**）交给一个进程执行。这个模块负责进程一侧的装配：从 App 取 Nest、NATS、Redis 和单实例身份，建立共享授权和出生目录，启动 **Node**，停机时排空已接纳的工作。它还自带玩家在格上的实体 CellPlayer，以及 DAO 和 CellWorld 状态之间的映射。
 
-已有工程要自己选 Scene、怪物和视野方案时装它：
+已有工程要自定义网格拓扑、Scene、怪物或视野方案时直接装 `cellworld`（本模块）：
 
 ```sh
 roost module add cellworld
 ```
 
-从零开始的工程不用手装。下面这条命令生成一个只有标准登录、Base 和两格玩家的工程，说明见 [cellspace](../cellspace/README.md)：
+如果想从零跑通一个最小的两格分区移动工程（带默认 `CellRegion` 实体、`CellMove` 协议和断线重连），直接用 [cellspace](../cellspace/README.md) 或 `cellworld` 配方，不用手写底层装配：
 
 ```sh
 roost project new explorer -module example.com/explorer -template game -recipe cellworld
 ```
+
+两者的职责分工：`cellworld` 负责进程级分区装配（`cellworldhost`、`NewCellWorldHost` manager、`CellPlayer` 实体和 DAO 状态映射），不限定网格大小，也不带客户端移动协议；[cellspace](../cellspace/README.md) 在它之上补齐固定 2×1 两格区域、玩家 Base 心跳、`CellMove` 协议和连接接替。单进程多图玩法则应使用 [scene](../scene/README.md)。
 
 依赖 `nest`、`redis`、`nats`、`manager` 四个 Mod，以及 `entity`、`dao` 特性。cellspace 依赖它，装 cellspace 时会把它一起装上。game-demo 的分区场景用的也是这个模块。
 
@@ -244,7 +246,7 @@ CellWorld 的 handler 全部是 `rollback=undo`，持久化等级分两档：
 | 移动、战斗 | Base 转发意图，当前 Real 推进位置和战斗 HP。面板输入由 Base 编号后送给 Real | 请求发送成功时人还没动。以确认的权威状态或新视野为准 |
 | 跨格 | 源 Cell 冻结，目标 Cell 按新代际接权。中间可以暂时没有写者，不会有两个写者。Actor ID 不变 | 旧格的 Ghost 只能读。Base 的路由和客户端镜像会滞后，它们不授予写权 |
 | 当前 Cell 故障 | Base 看门狗用最近接受的恢复状态重进。新的写者要先取得有效授权，旧进程和旧版本不能再覆盖它 | 恢复出来的是最近一次被接受的回写，不是最后一个画面 |
-| 同一玩家重连 | 新 TCP 会话重建解码器和订阅。换连接不会取得写权。正式离场后再 Enter 和还在世界内重连是两条不同的路径 | 客户端要从新连接收到自己的状态，之后的移动由当前 Real 执行。缓存的画面或另一个角色登录都说明不了恢复成功 |
+| 同一玩家重连 | 新 TCP 会话重建解码器和订阅。换连接不会取得写权。彻底离场后再 Enter 和还在世界内重连是两条不同的路径 | 客户端要从新连接收到自己的状态，之后的移动由当前 Real 执行。缓存的画面或另一个角色登录都说明不了恢复成功 |
 
 ## 客户端请求的应答
 
@@ -297,7 +299,7 @@ CellWorld 的 handler 全部是 `rollback=undo`，持久化等级分两档：
 roost module verify cellworld
 ```
 
-模块自带的用例用替身 Redis、Nest 和 Transport，不连真实依赖。
+自带用例使用内存版 Redis、Nest 和 Transport，在进程内运行，不连接外部依赖。
 
 要在真实依赖下验证，在框架仓库里跑：
 
@@ -314,24 +316,18 @@ Player 和怪物的 DAO 映射在生成的 game-demo 工程里测：`./game/enti
 
 ## 限制
 
-- 网格是固定的，一个进程最多托管一个 Cell。不能动态拆格，也没有跨多个 Cell 的原子战斗结算。
-- 分区转发不是分布式原子操作。攻击从 Base 准入到 Cell 执行之间发生故障时，结果可能未知。客户端按 `unknown` 处理。
-- 模块没有玩家复活规则。死亡的玩家重新进场时 HP 仍是 0，复活要由业务自己写。
-- 被击杀的玩家要等击杀者所在的 Base 确认死亡回执，才能重新进场。那个 Base 一直不确认，他就一直进不来。回执表满是其中一种原因，所以要给 `NodeConfig.MaxDeathReceipts` 留够余量，并设计回执的归档方式。
-- 托管格的进程必须开启 `singleton.enabled`，否则 `New` 拒绝。
-- 租约检查和 Redis 写入之间没有原子性。已经失去租约但还没停下的进程，手里的授权还匹配时，仍可能写成功一次。单实例锁的本地有效期一过，进程会自行停止。
-- 授权记录和出生目录存在 Redis，不在 DataEngine 里。Redis 必须持久化，并且禁止淘汰这些键。记录丢失后不能靠旧的 Mongo 快照在线重建，要停写再按备份恢复。
-- Redis 键只按 `world` 区分。两套环境共用一个 Redis 时，world 名不能重复。
-- 所有节点要用相同的 world、网格和协议版本。新旧协议和 schema 不兼容，升级时先停旧节点，数据用离线迁移处理。
-- Cell 的 NATS 主题没有按主题的鉴权，结算方也不复核攻击距离。NATS 只能放在内网，各环境隔离，并开启连接级账号（`nats.username` / `nats.password`）。
-- 回写周期不是数据丢失的上限。位置、HP、Buff 和冷却按最近一次被接受的回写恢复。资产由 strict 的死亡回执单独保证。
-- Node 开始停机后，升级、穿装这类会刷新战斗面板的事务返回 `cellworld.ErrNodeStopping` 并回滚。停机前先停掉这些业务入口。
-- 框架不检查你调用 `Runtime.Start` 的时机。没有先 `Install` 就启动，Node 建 CellPlayer 时会报错。
-- 出生目录里已有的槽不能改名、删除或改规则，这些改动会被拒绝。要改就先离线处理旧槽。一个 home 最多 50000 个出生序号。
-- 会话绑定和在场状态不持久。Base 进程重启后，断线宽限的计时不保留，玩家按冷恢复重新进场。
-- 新连接接替之后，仍然连着的旧连接会继续收到同步帧。它没有写权，经 `Node.MoveSession` / `Node.AttackSession` 发来的请求返回 `cellworld.ErrStaleSession`。不要用“还能收到帧”判断一条连接是不是当前会话。
-- 同一个进程不要混用带会话的 `Node.AdmitSession` 和不带会话的 `Node.Enter` / `Node.EnsureEntered`。玩家断线宽限到期离场后，再经不带会话的入口进场，会在下一次 Base 心跳被立即判为离场。
-- 展示序号 `CellAttackSeq` 不持久。Base 重启后，新攻击的 `Seq` 可能和恢复出来的回执重复。客户端关联攻击结果要用 `AttackID`，不能只看 `Seq`。
-- 旧版的 `SceneActor` 不会自动迁移成 `CellPlayer`，做法见[从旧名 SceneActor 升级](#从旧名-sceneactor-升级)。
-- 模块和框架的测试没有覆盖 Linux、跨机部署和生产 Redis HA。上线前要在目标环境自己跑。
-- 协议层面的其余限制见 [CellWorld README](../../gameplay/cellworld/README.md) 的“限制”一节，包括视野截断、伤害去重表和死亡索引的容量。
+- 网格固定，一个进程最多托管一个 Cell；不支持动态拆格，也没有跨多个 Cell 的原子战斗结算。
+- 跨进程转发不是分布式原子操作，攻击从 Base 准入到 Cell 执行之间若发生故障，结果可能返回 `unknown`，客户端需按未知结果处理。
+- 不内置玩家复活规则，死亡玩家重新进场时 HP 仍为 0，复活由业务自行实现。
+- 被击杀玩家要等击杀者所在 Base 确认死亡回执后才能重新进场；回执表满会阻塞确认，需要给 `NodeConfig.MaxDeathReceipts` 留足余量并设计归档清理策略。
+- 托管格的进程必须开启 `singleton.enabled`，否则 `New` 拒绝启动。租约检查与 Redis 写入并非原子操作，失租进程在本地租约彻底过期前最多可能多写成功一次，随后自行停止。
+- 授权记录和出生目录保存在 Redis 而非 DataEngine 中：Redis 必须开启持久化且禁止淘汰权威键，记录丢失后无法靠 Mongo 快照在线重建，只能停写后从备份恢复；多套环境共用同一 Redis 时 `world` 名必须唯一。
+- 所有节点必须使用一致的 `world`、网格和协议版本，新旧协议与 schema 不兼容，升级前需先停旧节点并做离线迁移。
+- Cell 的 NATS 主题不带主题级鉴权，结算方也不复核攻击距离。NATS 必须部署在隔离内网并启用连接认证（`nats.username` / `nats.password`）。
+- 回写周期不是数据丢失上限，位置、HP、Buff 和冷却按最近一次被接受的回写恢复；资产发奖依赖 `strict` 级别的死亡回执单独保障。
+- Node 进入停机后，会刷新战斗面板的业务事务（如升级、穿装）将返回 `cellworld.ErrNodeStopping` 并回滚，停机前应先关闭业务准入；启动前必须先调用 `Install`，否则创建 `CellPlayer` 时会报错。
+- 出生目录已占用的槽位不可改名、删除或修改规则（需离线处理旧槽），单个 `home` 最多支持 50000 个出生序号。
+- 会话绑定与在场状态不落库，Base 重启后宽限计时丢失，按冷恢复重新进场；新连接接替后旧连接仍可能收到同步帧，但其 `Node.MoveSession` / `Node.AttackSession` 会返回 `cellworld.ErrStaleSession`；同一进程不要混用 `Node.AdmitSession` 与不带会话的 `Node.Enter` / `Node.EnsureEntered`。
+- 展示序号 `CellAttackSeq` 不落库，Base 重启后新攻击的 `Seq` 可能与已恢复回执重叠，客户端关联攻击结果必须以 `AttackID` 为准。
+- 旧版 `SceneActor` 不会自动迁移为 `CellPlayer`，需按[从旧名 SceneActor 升级](#从旧名-sceneactor-升级)手工处理。
+- 自带和框架测试未覆盖 Linux、跨机部署与生产 Redis HA，上线前需在目标环境自行验证。更多协议级上限（视野截断、伤害去重表、死亡索引容量）见 [CellWorld README](../../gameplay/cellworld/README.md)。

@@ -246,7 +246,7 @@ func TestAllianceE2EMirrorRevalidation(t *testing.T) {
 }
 
 // TestAllianceE2ERPCConcurrency：一个 alliance 实例上 RPC 的吞吐与延迟随并发的变化（总线接收端的派发规则，
-// docs/framework/guide/09-services.md“接收端并发与顺序”）。只起 3000 一个实例，调用方带路由缓存：
+// docs/services/domain-services.md“接收端并发与顺序”）。只起 3000 一个实例，调用方带路由缓存：
 //   - found：不带顺序键，各自执行；
 //   - info / join：路由 RPC，顺序键是联盟实体 ID——分散到 16 个联盟时并行，集中在一个联盟时按到达顺序逐个处理。
 //

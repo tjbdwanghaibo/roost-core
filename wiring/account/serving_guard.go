@@ -94,7 +94,7 @@ func (m *ServingGuardMod) Start() error {
 		switch {
 		case err == nil && server.MergedInto != 0:
 			return fmt.Errorf("%w: server %d was merged into %d (%s) and its roles are served there; do not start it. "+
-				"To bring it back, follow the revert in docs/framework/PLAYER-MIGRATION.md (accountctl unmerge-server -from %d)",
+				"To bring it back, follow the revert in docs/operations/player-migration.md (accountctl unmerge-server -from %d)",
 				ErrServerMerged, m.sid, server.MergedInto, server.MergeNote, m.sid)
 		case err == nil:
 			slog.Info("account serving guard: this server is not merged", "sid", m.sid)

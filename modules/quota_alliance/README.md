@@ -22,7 +22,7 @@ id,scope,period,limit
 安装做的事：
 
 - 给已有的 `alliance` 服务追加 `configdata`，让它读取和 game 同一套 `quota` 表。
-- 把 `game/components/quota.Component` 挂到权威 `Alliance` 上。`Alliance.QuotaBook()` 把账本交给 `AllianceDao.QuotaAlliance`，这个字段是 `persist,nosync`，落库但不下发客户端。
+- 把 `game/components/quota.Component` 挂到权威 `Alliance` 上。`AllianceDao.QuotaAlliance` 保存账本（`persist,nosync`，落库但不下发客户端），`Alliance.QuotaScope()` 固定返回 `"alliance"`，由生成器交接给 `QuotaBook()`。
 
 模块不新增组件号、协议、RPC 或定时任务。
 
@@ -56,7 +56,7 @@ a.Quota().Consume(allianceRuleID, amount)
 roost module verify quota_alliance
 ```
 
-用例使用真实生成的 `Alliance` 实体、DAO 和 Nest。Remote 所有权和持久化介质换成了测试替身。覆盖同一联盟多次共享消费、两个联盟之间和联盟与 Player 之间的隔离、业务失败回滚，以及失去写权时拒绝。用例不经过真实数据库，也不做多进程故障演练。
+用例使用真实生成的 `Alliance` 实体、DAO 和 Nest，Remote 所有权和持久化层使用内存实现，不经过真实数据库，也不做多进程故障演练。
 
 在 roost-core 源码树里，可以用和本树匹配的 `roost` CLI 检查四种安装方式：只装 quota、两种先后顺序、直接装 quota_alliance。需要可用的 Go 模块缓存：
 
@@ -68,8 +68,8 @@ bash modules/quota_alliance/tests/install-matrix.sh /绝对路径/roost /空的�
 
 ## 限制
 
-- `scope=alliance` 的规则在 Player 上用不了，`scope=player` 的规则在联盟上也用不了，都会返回 `quota.ErrRule`。给两种宿主分别建规则。
-- 只能在权威 `Alliance` 上扣。在玩家、`AllianceMember` 或只读镜像上代扣联盟次数是不行的，要把请求路由到联盟服务。
-- 不同联盟各记各的。成员入盟、退盟不会复制或迁移额度。
-- 所有 `alliance` 服务实例要用一致的业务时区、换日配置和规则数据，否则各实例换期和上限会对不上。
-- 不要在一个服务查剩余量、再到另一个服务扣。需要跨服务改多个账本时，另外设计玩法级的持久流程。
+- `scope=alliance` 的规则在 Player 上不可用，`scope=player` 的规则在联盟上也不可用，混用返回 `quota.ErrRule`。
+- 只能在权威 `Alliance` 的 `rollback=undo` 事务里扣除，不能在玩家、`AllianceMember` 或只读镜像上代扣，请求须路由到联盟服务。
+- 不同联盟各自记账，成员入盟、退盟不会复制或迁移额度。
+- 所有 `alliance` 服务实例须保持一致的业务时区、换日配置与规则表，否则各实例的换期和上限会错位。
+- 不要在一个服务查剩余量再到另一个服务扣除；跨服务改多个账本需由玩法自行设计持久流程。

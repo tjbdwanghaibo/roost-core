@@ -330,7 +330,7 @@ roost project doctor      # 看 gate:* 检查
 - game 的 `bootstrap.New()` 改走 Game Ingress，并登记发现。认证器是本模块 `auth.go` 的 `NewAuthenticator`，claims 和会话激活后的告知都靠它。
 - 改配置。game 的 `player_access.tcp.enabled` 设为 `false`。两端的 `player_access.gate.namespace` 相同，都打开单实例锁。`login.presence.addr` 写 Gate 的地址。
 
-命令的前提、生成物和拒绝条件见 `roost help gate`。运行时的约定见 [GATEWAY](../../docs/framework/GATEWAY.md)。
+命令的前提、生成物和拒绝条件见 `roost help gate`。运行时的约定见 [Gate 与 Game 接入](../../docs/networking/gateway.md)。
 
 独立 Gate 和嵌入 TCP 有两处不同：
 
@@ -447,35 +447,25 @@ login 和 enter 都装着时多三个联动文件。它们在玩家 TCP 接入�
 
 别的模块里只有 portal 带 `with/login`。
 
-## 限制
-
-- 模块不做渠道验签。装上之后什么都不配，account 仍然拒绝每一次登录。`roost project doctor` 的 `collaborators:account` 通过，只说明拒绝桩被换掉了。上线前要在 `login_channels.go` 里接渠道。
-- 知道 `login.dev_token` 的人可以用任何账号名登录。生产配置靠环境键加 `dev-` 前缀拒绝它。没写环境键的预发环境带着它，谁都可以冒充任何账号，所以预发配置里不要留这个键。
-- 新号用进服票据握手时，account 当场建出账号和玩家号的映射，占掉这个账号在这个服的名额和一个玩家号，不等游戏服建成。握手之后没新建就离开的账号，下次来还是那个玩家号。
-- 票据不能单张吊销。进服票据和会话令牌的有效期都是 `account.session_ttl`，缺省 30 分钟。封号对进服票据立即生效，对已签发的会话令牌不生效，最长要等它过期。要立刻踢人用 `entity.kick`。要让全部在外的票据作废，轮换 `account.session_secret`。
-- claims 是握手那一刻的快照。握手之后才合服、换服的，要等下一次握手才看得见。
-- 没装 rehome 时，换服在途的角色不会被源服拒绝。自己调 account 换服接口的工程，要自己在进入前检查里处理在途的角色。
-- 告知是尽力而为的：同时至多 256 条会话，超过的丢弃，每条会话的全部告知合计至多 5 秒，停机时在途的会被取消。必须成立的事不要放在告知里。
-- `EnterStatus` 带码拒绝后 300 毫秒，这名玩家在本进程的会话会被断开，慢的连接可能收不到那一帧。客户端没收到时照常发 `EnterGame`，得到的是同一个结论。
-- 装了 enter 之后，每条会话激活时都会多收一帧 `EnterStatus`，用会话令牌握手的会话也一样。客户端要按消息号或关联号取应答，不要假定握手后的第一帧是 `EnterGame` 的应答。
-- 工程自己维护驻留表时（比如 game-demo），告知读档装载的 Player 副本不经驻留表。握手之后不进入就断开的已有玩家，这份副本到进程重启才释放。
-- 在 game-demo 里连错服有两个码。`EnterGame` 和 `EnterCreate` 答 demo 自己的 `player_elsewhere`，会话激活后的告知推的是 `login_elsewhere`。客户端两个都要认。
-- game-demo 自带的 `demo` 渠道不验证身份，凭据 `demo:<open_id>` 谁都写得出来。对外之前要换掉 `services/account/login_channels.go`。
-- 玩家号计数器和 account 的数据同生共死。Redis 被清，或者换了 `account.key_prefix` 却没搬数据，计数器会从头再数，发出重复的号。Redis 出错时不发号，建角失败可以重试。
-- `accountctl` 的 `-prefix` 填错不会报错，只是写进了没人读的键里。登记之后用 `list-servers` 和一次真实的握手确认。
-- `accountctl` 自带的命令不含合服、换服的人工兜底。需要时自己加子命令。
-- 工程没有运行 Nest 的业务服务时装不上，比如 `-template lobby` 的工程，也就没有 `accountctl`。那种工程只装 portal，要吊销游戏账号 token 时经总线调 `RevokeGameTokens`。
-- `internal/access/player/tcp/auth.go` 或 `services/account/collaborators.go` 被改过、不再是生成的内容时，安装会被拒绝，工程保持不变。工程里已经有自己的 `cmd/accountctl/main.go` 时也装不上。
-- 工程已经有自己的认证体系时不用装。可以借鉴两点：把“拒绝”和“判断不了”分成两种错误，问不到 account 不当成坏票据，做法见 `refusedByAccount`。握手不拒绝归属，把带码的结论留到进入那一步。
-- 区服入口上报是自报的，account 不核对上报者真的是那个服。地址写错了，客户端会被导到错的地方，直到改配置重启或者期限过去。动态地址的新鲜度以期限为界，缺省 30 秒。
-- 独立 Gate 部署只在单机上用真实进程跑过，业务服务不叫 `game` 的工程也没有这样跑过。跨机部署上线前要自己演练。
-
 ## 测试
 
 ```sh
 roost module verify login
 ```
 
-模块自带的用例都是离线的。认证器和区服入口上报用真实的 `account.Service` 加内存存储，不经过真实的 TCP、NATS 和 Redis。`accountctl` 的子命令在内存存储上跑，真正去连 Redis 的那一段没有被执行。独立 Gate 下的告知是对 `SessionActive` 的直接调用，不经过真实的 Gate。
+模块自带的用例都是离线的：认证器和区服入口上报用真实的 `account.Service` 加内存存储，`accountctl` 的子命令也在内存存储上跑，独立 Gate 下的告知直接调用 `SessionActive`，不经过真实的 TCP、NATS、Redis 和 Gate。
 
 要跑真实进程的整条登录链路，用 roost-core 仓库的 `scripts/test-demo-login.sh`。
+
+## 限制
+
+- 渠道验签、开发令牌与玩家号计数器都由 [account_auth](../account_auth/README.md) 负责：上线前要接入真实渠道并从预发/生产配置去掉 `login.dev_token`，备份与迁移时连同 `<account.key_prefix>:player_id` 一起保留。
+- 新号用进服票据握手时，account 当场建立账号到玩家号的映射并占掉名额与玩家号，不等游戏服建成；没新建就离开的账号下次来还是同一个玩家号。
+- 票据不能单张吊销，有效期是 `account.session_ttl`（缺省 30 分钟）。封号对进服票据立即生效，对已签发的会话令牌不生效，要立刻踢人用 `entity.kick`；要让全部在外的票据作废，轮换 `account.session_secret`。
+- claims 是握手那一刻的快照，握手之后发生的合服或换服要等下次握手才看得见。没装 rehome 时源服不会拒绝换服在途的角色，自己调换服接口的工程要在进入前检查里拦住。
+- 告知是尽力而为的（在途上限 256、总期限 5 秒、停机取消），不能用来做必须生效的业务规则；`EnterStatus` 拒绝后 300 毫秒断开连接，客户端没收到时直接发 `EnterGame` 拿同一结论，且不要假定握手后第一帧一定是 `EnterGame` 应答。
+- 工程自己维护驻留表时（例如 game-demo），告知读档装载的 Player 副本不经驻留表，握手后不进入就断开的已有玩家会留在内存直到进程重启；game-demo 的 `EnterGame` / `EnterCreate` 返 `player_elsewhere` 而告知推 `login_elsewhere`，客户端两个都要认，对外前也要替换它的 `demo` 渠道。
+- `accountctl` 的 `-prefix` 填错不会报错，只是写进没人读的键里，登记后用 `list-servers` 和真实握手确认；自带子命令不含合服和换服的人工兜底，需要时自行登记。没有运行 Nest 的业务服务（例如 `-template lobby`）装不了本模块，也就没有 `accountctl`。
+- `internal/access/player/tcp/auth.go` 或 `services/account/collaborators.go` 被改过，或已有 `cmd/accountctl/main.go` 时，安装会被拒绝。
+- 区服入口上报是自报的，account 不核对上报者身份，动态地址的新鲜度以期限为界（缺省 30 秒）。
+- 独立 Gate 部署只在单机真实进程验证过，跨机部署和非 `game` 命名的业务服务上线前需要自行演练。

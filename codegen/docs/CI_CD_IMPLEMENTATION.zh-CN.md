@@ -57,10 +57,10 @@ scripts/release.sh vX.Y.Z
 | 依赖集合 | 含义 |
 | --- | --- |
 | minimum | 生成器声明的最低 core 版本，即 `codegen/internal/roost/manifest.go` 里的 `minimumVersions.Core`。工作流里 `-roost-core-version` 那一行是它唯一的副本，由测试逐字比对 |
-| released | 生成时解析并锁定的最新正式版本 |
+| released | 生成时解析并锁定的最新已发布版本 |
 | source-head | 工作区指向本 checkout，验证当前源码和生成器是同一代 |
 
-source-head 和 released 是两道独立的门禁。source-head 证明当前代码和生成器同代。released 必须在 `GOWORK=off` 下运行，并且只解析正式 tag。研发流程里不靠往 module 写临时 replace 来做 source-head。
+source-head 和 released 是两道独立的门禁。source-head 证明当前代码和生成器同代。released 必须在 `GOWORK=off` 下运行，并且只解析已发布的 tag。研发流程里不靠往 module 写临时 replace 来做 source-head。
 
 ### 验证历史项目能升级
 
@@ -97,7 +97,7 @@ roost framework verify \
   --lock framework-lock.json
 ```
 
-verify 从 Go module proxy 下载正式模块，检查 module path、checksum、replace 和伪版本依赖。任何一项不满足就拒绝。
+verify 从 Go module proxy 下载已发布模块，检查 module path、checksum、replace 和伪版本依赖。任何一项不满足就拒绝。
 
 `consumer_go` 只从这份清单读取，转换成 GitHub Actions 矩阵。`release:` 会被比对两次：`scripts/pretag.sh` 在打 tag 之前比一次，release 工作流在 tag 之后再比一次。
 
@@ -124,7 +124,7 @@ publish job 产出这些文件，并创建不可变的 GitHub Release：
 | 工作流 | 做什么 |
 | --- | --- |
 | `ci.yml` | 不更新依赖，只校验已提交的依赖锁、生成代码、配置和部署描述：Linux / Windows、race、生成幂等、全 Service 配置、ShellCheck、Compose、Kustomize 和镜像构建 |
-| `dependency-update.yml` | 定时或手动运行 `project upgrade`、`deps-update`、`roost-up`，测试通过后由机器人创建 PR，不直接推 main |
+| `dependency-update.yml` | 定时或手动依次运行 `go run github.com/tjbdwanghaibo/roost-core/codegen/cmd/roost@latest project upgrade --root . -core latest`、`make roost-up` 和 `make ci`，检查通过后由机器人创建 PR，不直接推 main |
 | `release.yml` | 在 `v*` tag 上构建 Linux amd64/arm64 二进制包、校验和、SBOM、provenance 和多架构 OCI 镜像。只有发布 job 有写权限 |
 | `security.yml` | govulncheck、Dependency Review 和 CodeQL |
 | `deploy-shell.yml`、`deploy-docker.yml`、`deploy-k8s.yml` | 用 GitHub Environment 晋级同一份不可变制品。production 要求仓库侧审批 |

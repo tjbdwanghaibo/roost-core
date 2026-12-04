@@ -16,7 +16,7 @@ import (
 //
 // WAL 记录里的库名是 DAO 的逻辑库名，投影时才按映射换成物理库。映射在 WAL 还有未投影记录时改变，
 // 这些记录就会投到新的物理库，而它们的前序版本在旧库——所以 DataEngine 启动时比较这里记下的映射与本次的映射，
-// 有未投影记录且映射变了就拒绝启动（改映射要先停写、排空 WAL、迁移数据，见 docs/framework/PLAYER-MIGRATION.md）。
+// 有未投影记录且映射变了就拒绝启动（改映射要先停写、排空 WAL、迁移数据，见 docs/operations/player-migration.md）。
 const DatabaseMappingFile = "databases.json"
 
 const databaseMappingVersion = 1

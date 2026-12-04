@@ -16,7 +16,7 @@ import (
 )
 
 // 衍生物“施放 → 移交 → 停止”端到端用例（维护者 2026-10-07：衍生物生命周期按这套用例收敛，不再逐条打补丁；
-// docs/framework/impl/08-skill.md §11）。
+// docs/internals/08-skill.md §11）。
 //
 // 在 MemoryHost 上跑真实的 Activate / Advance / Cancel / Interrupt / Shutdown，覆盖 area、projectile、beam、
 // orbit 四种衍生物，每种走一遍：召唤后立即 finish、召唤后 wait 再 finish（移交前后都在推进）、同上但施放中

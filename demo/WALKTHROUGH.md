@@ -2,13 +2,20 @@
 
 `roost project new … -template game-demo` 生成的工程里，每块功能为什么这样写：做了什么，刻意没做什么，边界在哪。照着 demo 写自己的功能，或者想知道某段 demo 代码能不能照搬时，读对应的一节。
 
-怎么生成、运行和验证，见同目录的 [README](README.md)。框架层的契约见 [docs/framework](../docs/framework/README.md)，本文只写 demo 自己的取舍。
+怎么生成、运行和验证，见同目录的 [README](README.md)。框架层的契约见[框架文档总览](../docs/README.md)，本文只写 demo 自己的取舍。
 
 文中路径都是生成后工程里的路径。在本目录里，同一个文件多一个 `.tmpl` 后缀。
 
+阅读动线：
+
+- **单服核心读写**：先看[链路](#链路) → 档案与升级邮件 → 实体锁档与跨实体事务，了解模块装配、DAO mutator 与事务边界。
+- **跨服务与异步协作**：再看匹配、聊天、副本、送礼 Saga 与公会，对照各类跨进程一致性模型。
+- **地图、同步与战斗**：接着看地图/移动/怪物、实体同步、属性/装备/排行榜/技能与锁步战斗。
+- **登录、运维与迁移**：最后看登录认证、GM 命令、schema 变更、合服/换服与机器人压测。
+
 ## 链路
 
-这一节逐层说明“加道具”这条写入链。六条路径（同步写、事件链、跨服务、saga、帧同步、配置）的横向对比，见[数据流：六条路径](../codegen/docs/DATA_FLOW.zh-CN.md)：每层守什么，失败在哪一层处理，重放靠什么幂等。协议、Controller 和 Nest handler 怎么分工，见[玩家协议处理教程](../docs/framework/PLAYER-ACCESS.md)。
+这一节逐层说明“加道具”这条写入链。六条路径（同步写、事件链、跨服务、saga、帧同步、配置）的横向对比，见[数据流：六条路径](../codegen/docs/DATA_FLOW.zh-CN.md)：每层守什么，失败在哪一层处理，重放靠什么幂等。协议、Controller 和 Nest handler 怎么分工，见[玩家协议处理教程](../docs/networking/player-access.md)。
 
 ```
 TCP (player access)
@@ -105,7 +112,7 @@ demo 演示的是接法，玩法不需要进入公共框架。另一方面，dem
 | 需求或疑点 | 处理层与现有接法 |
 | --- | --- |
 | 公会名字数、敏感词、全服重名 | 业务规则。demo 只做基本名字校验，允许同名。要唯一，可用 `service/directory` 预约与提交，不要求 Entity 内建唯一名称。 |
-| 资源产消、行军目标与速度、赛季分组、奖励额度、逾期补偿 | 业务决定状态和数值，用 DAO、Nest、业务钟、Timer、mail 等正式接口实现。缺少某种 SLG 玩法不等于框架有 bug。 |
+| 资源产消、行军目标与速度、赛季分组、奖励额度、逾期补偿 | 业务决定状态和数值，用 DAO、Nest、业务钟、Timer、mail 等标准接口实现。缺少某种 SLG 玩法不等于框架有 bug。 |
 | 已领奖的局能否再次发奖、示例排行榜能否被正常重放多加分 | 规则与实现分开。窗口由业务定义；demo 说窗口内只发一次，就必须正确持久记账。示例误用短期去重导致多计分，是 demo 的问题。 |
 | 玩家身份、Remote 所有权、锁、回滚、WAL 提交门与同步可见性 | 框架已经声明的保证，合法调用下违约要提框架问题。业务仍要选对身份来源、事务边界和结果未知时的处理。 |
 | 活动累计分被较旧的 RPC 回复覆盖 | demo 的并发接法问题。公共协调器的权威值可能是对的，而本地结算索引错了，要在示例写索引的位置修。 |
@@ -419,11 +426,11 @@ debit 和退款本来就是 Nest 事务，所以走**原生路径**。步骤体�
 
 于是背包变更和这次操作的回执是同一条 WAL 记录。回执存在发送方的 `PlayerDao.SagaReceipts` 里。重投，或者协调器超时后同一步的下一次尝试，会读到回执并回放已存的结果，不会再扣一次。提交前崩溃，两样都没发生。事务落盘后，消费者把结果发回协调器，PubAck 之后才 ack 命令。
 
-两个 handler 都声明 `durability=pipelined`，这是原生步骤的推荐写法。WAL 记录入队后就放开 Player 锁，结果仍在落盘之后才外发。框架会按这个声明处理 Nest 的 pipelined 白名单，并只为这些原生步骤打开异步完成，等 WAL 时不占 Nest short 池的 worker。配置里不用写 `nest.pipelined.*`，细节见 [Saga 契约](../docs/framework/SAGA.md)的“原生步骤的提交方式”。
+两个 handler 都声明 `durability=pipelined`，这是原生步骤的推荐写法。WAL 记录入队后就放开 Player 锁，结果仍在落盘之后才外发。框架会按这个声明处理 Nest 的 pipelined 白名单，并只为这些原生步骤打开异步完成，等 WAL 时不占 Nest short 池的 worker。配置里不用写 `nest.pipelined.*`，细节见 [Saga 契约](../docs/core/saga-reference.md)的“原生步骤的提交方式”。
 
 #### Mongo 步骤：deliver
 
-deliver 的业务是一次 bus 调用，不是 Nest 事务，没有东西可以绑定，所以登记为 `Steps.Mongo`。Mongo 收件箱按操作保存一份回执：已有结果的尝试直接回放，同一操作的两次尝试并发时在回执上冲突、其中一次回滚。契约见 [Saga 契约](../docs/framework/SAGA.md)的“Mongo 步骤”。
+deliver 的业务是一次 bus 调用，不是 Nest 事务，没有东西可以绑定，所以登记为 `Steps.Mongo`。Mongo 收件箱按操作保存一份回执：已有结果的尝试直接回放，同一操作的两次尝试并发时在回执上冲突、其中一次回滚。契约见 [Saga 契约](../docs/core/saga-reference.md)的“Mongo 步骤”。
 
 收件箱只管写进 handler 那笔 Mongo 事务的东西。邮件不在事务里，被回滚的尝试可能已经发出了邮件。所以 **mail 服务自己的幂等是必需的**：`Send` 按 RequestID 去重，RequestID 就是命令的 `IdempotencyKey`。
 
@@ -587,7 +594,7 @@ alliance 服务不产生、也不消费任何 effect。守卫是名单的缓存�
 2. 答复后，服务直接调对方的 `AcknowledgeWar`，按请求号幂等。
 3. 拿到最终答复才条件清掉标记。没拿到就按退避重试。
 
-进程重启时，启动扫描会补发未确认的宣战。扫描在后台跑，不挡起服，每页并发读 8 个联盟。每个读都要向所有权记录取一次写许可，逐个读时 1 万个联盟约 3 分钟才扫完。耗时随联盟数的变化见[宣战扫描基准](../docs/performance/benchmarks/alliance-warscan-20261106/README.md)。
+进程重启时，启动扫描会补发未确认的宣战。扫描在后台跑，不挡起服，每页并发读 8 个联盟。每个读都要向所有权记录取一次写许可，逐个读时 1 万个联盟约 3 分钟才扫完。耗时随联盟数的变化见[宣战扫描基准](../docs/performance/README.md)。
 
 扫描之后每分钟再跑一次，只读本进程还没接手的联盟，也就是运行中迁入的和新建的。这样，在迁移检查和 fencing 之间提交的宣战随联盟迁走后，由新 owner 接着问。
 
@@ -786,7 +793,7 @@ scene 只剩应用层的三件事：
 - 会话生命周期：`enter_game` 以 held 状态开会话，客户端发 `scene_ready` 后开始出帧，离场时关会话。
 - 地图尺寸与半径。
 
-设计与契约见 [Sync 设计与使用](../docs/framework/guide/04-sync.md) 和 [Entity Sync](../docs/framework/ENTITY_SYNC.md)。
+设计与契约见 [Sync 设计与使用](../docs/core/sync.md) 和 [Entity Sync](../docs/core/entity-sync.md)。
 
 ```
 Player 的 DAO setter ─ MarkSync(mask) ─▶ Player.PublishSyncDirty() ─▶ 主体标脏 ─▶ Manager 记 pending
@@ -961,7 +968,7 @@ demo 带了一个教学用的迁移：v1 把武器存成 Player 上扁平的 `we
 - 改写时 `_version` 加 1。没停干净的旧进程会因此写冲突，而不会把旧 schema 写回去。
 - `rollback` 只恢复仍是迁移写入的那一版。
 
-完整流程和边界见[业务 schema 变更](../docs/framework/SCHEMA-MIGRATION.md)。
+完整流程和边界见[业务 schema 变更](../docs/operations/schema-migration.md)。
 
 ## 把一个 sid 搬到另一台机器
 
@@ -977,7 +984,7 @@ demo 带了一个教学用的迁移：v1 把武器存成 Player 上扁平的 `we
 | `singleton` | 单实例锁现在被谁持有 |
 | `players` | 停旧进程后与新进程写入前，玩家文档是否一致 |
 
-步骤、所用的框架能力和本机演练见[静态 Player 迁移](../docs/framework/PLAYER-MIGRATION.md)。
+步骤、所用的框架能力和本机演练见[静态 Player 迁移](../docs/operations/player-migration.md)。
 
 ### 把一个服并入另一个服
 
@@ -992,7 +999,7 @@ demo 带了一个教学用的迁移：v1 把武器存成 Player 上扁平的 `we
 
 装配了 account 的 game 进程启动时会自检，本服已经被并入别的服就拒绝启动。
 
-步骤与回退见[静态 Player 迁移](../docs/framework/PLAYER-MIGRATION.md)的“合服：把服 A 并入服 B”一节。
+步骤与回退见[静态 Player 迁移](../docs/operations/player-migration.md)的“合服：把服 A 并入服 B”一节。
 
 ## 把一名玩家换到另一个服
 
@@ -1020,7 +1027,7 @@ demo 带了一个教学用的迁移：v1 把武器存成 Player 上扁平的 `we
 
 提交还是中止，按 account 带回的当前绑定判定，不按错误码判定。应答丢失后重发得到的 stale 错误，并不说明没有提交。
 
-Player 的 DAO 是 `dbscope=sid`，档在 `<库>_<sid>` 里。交出实体之后，先把他的文档复制到目标服的库，再提交；提交后删掉源服库里的那几份。搬档和整个流程见 [rehome 模块说明](../modules/rehome/README.md)的“一次换服的流程”一节。account 一侧的契约见[静态 Player 迁移](../docs/framework/PLAYER-MIGRATION.md)的“单个玩家换服（account 一侧）”一节。每一步失败之后去哪，写在 `game/modules/rehome/rehome_driver.go` 的注释里。
+Player 的 DAO 是 `dbscope=sid`，档在 `<库>_<sid>` 里。交出实体之后，先把他的文档复制到目标服的库，再提交；提交后删掉源服库里的那几份。搬档和整个流程见 [rehome 模块说明](../modules/rehome/README.md)的“一次换服的流程”一节。account 一侧的契约见[静态 Player 迁移](../docs/operations/player-migration.md)的“单个玩家换服（account 一侧）”一节。每一步失败之后去哪，写在 `game/modules/rehome/rehome_driver.go` 的注释里。
 
 客户端在被受理之后只认一个信号：连接断开。然后重新选角，角色所在的服变了，就是换成了。
 
@@ -1109,7 +1116,7 @@ Player 的 DAO 是 `dbscope=sid`，档在 `<库>_<sid>` 里。交出实体之后
 
 ## 兴趣与视野
 
-“谁该收到谁的状态”由 `framework/sync/entitysync/policy.Interest` 回答。scene（`internal/service/game/scene.go`）只给配置：地图尺寸、AOI 格边长、进圈和出圈半径。队伍在 `SetTeam` 里建成一个关系视野。设计与契约见 [Sync 设计与使用](../docs/framework/guide/04-sync.md) 和 [Block AOI](../docs/framework/INTEREST-BLOCK-AOI.md)。
+“谁该收到谁的状态”由 `framework/sync/entitysync/policy.Interest` 回答。scene（`internal/service/game/scene.go`）只给配置：地图尺寸、AOI 格边长、进圈和出圈半径。队伍在 `SetTeam` 里建成一个关系视野。设计与契约见 [Sync 设计与使用](../docs/core/sync.md) 和 [Block AOI](../docs/core/interest-block-aoi.md)。
 
 ### 距离视野和关系视野
 
@@ -1442,7 +1449,7 @@ World 有自己的 DAO（`PlayersEntered` / `MatchesFormed`）和 `Stats` 组件
 - `WorldStats` 是一个带返回值的读 handler。值在锁内读出、出锁后返回，端点从不直接碰 World。
 - `RecordEnter` 是投递（`Send_RecordEnter`），登录不等它。
 
-登录不等这笔计数，是因为 World 只有一个，每次登录都经过它，而 Nest 让同一实体的下一条消息等上一条做完。`RecordEnter` 声明了 `durability=pipelined completion=async`：下一条在本条入队后就开始，回复仍在持久之后。登录只投递这笔计数，登录潮里计数在 World 上排队补记，不占登录的请求预算。登录潮的测量见 [login-burst-20261115](../docs/performance/benchmarks/login-burst-20261115/README.md)。
+登录不等这笔计数，是因为 World 只有一个，每次登录都经过它，而 Nest 让同一实体的下一条消息等上一条做完。`RecordEnter` 声明了 `durability=pipelined completion=async`：下一条在本条入队后就开始，回复仍在持久之后。登录只投递这笔计数，登录潮里计数在 World 上排队补记，不占登录的请求预算。登录潮的测量见[登录潮性能基准](../docs/performance/README.md)。
 
 ### 活动关窗定时器
 
@@ -1460,7 +1467,7 @@ World 还有一组持久定时器：`Timer` 组件，类型号 2006。目前只�
 这套驱动的行为：
 
 - 期限只存在 DAO 里。每次调用从 `WorldDao.Timers` 现建调度器，钩子写回，用完丢弃。武装和触发与所在的事务是同一条 WAL 记录，回滚就是 DAO 的回滚。重启后从存储重建；停机期间到期的关窗节点，在 World 加载后补触发一次，框架不追帧。
-- 不轮询。驱动只记“已加载 World 的最早期限”，到了才经 Nest 正式准入投一次 Tick。索引在事务提交后才更新。服务里不需要每秒发 `Sync_TickWorldTimers` 的循环。
+- 不轮询。驱动只记“已加载 World 的最早期限”，到了才经 Nest 准入通道投一次 Tick。索引在事务提交后才更新。服务里不需要每秒发 `Sync_TickWorldTimers` 的循环。
 - 定时器是实体的基础设施，回调是组件的业务。这和 `roost add timer` 以及 turn、activity 模块的分法相同：定时器组件只登记、Tick、把到期节点交给组件，关窗的规则在 `ActivityPhase` 组件里。
 - 回调不做 I/O。`ActivityPhase.OnDue` 只记一条 `activity.phase_due` effect，提交后由服务里的消费者去调协调器。记不上就返回 30s 后重试，节点保留。
 - 每个进程都武装同一个窗口。`ActivityPhase.Schedule` 按活动 id 幂等，第二次调用返回已有节点，重启不会多出节点。
@@ -1619,7 +1626,7 @@ Player 加经验升级，World 累计 `ExpGranted`。两处变更进同一条 WA
 敏感词和全服唯一是业务规则，框架不处理，demo 也没有实现。两个公会可以同名，靠联盟号区分。
 
 - 敏感词检查加在 `ValidateName` 同一处。
-- 需要全服唯一的名字时，用框架已有的占名原语 `service/directory`，由 `wiring/directory` 装配，用法见 [Service 篇](../docs/framework/guide/09-services.md)的“关键业务边界”一节。建盟前先 `Reserve` 占名，成功后 `Commit`，失败 `Cancel`。预约带过期时间，进程中途崩溃时名字到期自动释放，不会被永久占住。
+- 需要全服唯一的名字时，用框架已有的占名原语 `service/directory`，由 `wiring/directory` 装配，用法见 [Service 篇](../docs/services/domain-services.md)的“关键业务边界”一节。建盟前先 `Reserve` 占名，成功后 `Commit`，失败 `Cancel`。预约带过期时间，进程中途崩溃时名字到期自动释放，不会被永久占住。
 
 ## 登录：入口 → 握手 → 先新建 → 进入
 
@@ -1677,7 +1684,7 @@ curl -s -X POST http://127.0.0.1:8081/portal/enter -H 'Content-Type: application
 | `services/account/portal/dev_walkthrough_test.go` | 在工程自带的开发配置上走 curl 三步：入口的 `Start` 读那份配置文件，两个渠道各走一遍，拿到的票据能握手成功 |
 | `cmd/loadtest/portal_login_test.go` | 机器人 `-login portal` 的凭据段（三次 HTTP 与握手票据），以及握手之后的几种情况：告知要新建 → `EnterCreate` → `EnterGame`、告知不用新建、告知带码、告知没来、`EnterGame` 带码。后者对着按脚本应答的游戏服 |
 | `cmd/loadtest/profile_rename_test.go` | 机器人的改名三步 |
-| `game/controllers/player_enter_login_scenario_test.go` | 整条链路落在 demo 登录流程上：真实的 account（内存存储）、登录模块的认证器与告知、demo 的 `EnterGame` / `EnterCreate`、真实的 Nest；持久层、驻留表与传输是替身 |
+| `game/controllers/player_enter_login_scenario_test.go` | 整条链路落在 demo 登录流程上：真实的 account（内存存储）、登录模块的认证器与告知、demo 的 `EnterGame` / `EnterCreate`、真实的 Nest；持久层、驻留表与传输使用内存模拟实现 |
 
 ### 握手：两种票据
 
@@ -1797,7 +1804,7 @@ demo 缺省用嵌入 TCP。独立 Gate 部署下 Gate 与 Game Ingress 各认证
 ### 示例范围
 
 - demo 在本机跑通只说明这些示例路径能组合运行；部署模式、远端故障和完整 SLG 玩法要在你自己的环境里验收。
-- 升级邮件链的模块场景用正式 Nest、生成 DAO 加替身提交器，消费重放用 mail 服务的内存存储；真实 JetStream / Mongo / Redis 的联合路径要你自己跑。
+- 升级邮件链的模块场景使用 Nest 运行时、生成 DAO 与内存模拟提交器，消费重放用 mail 服务的内存存储；真实 JetStream / Mongo / Redis 的联合路径要你自己跑。
 - purchase 的商品表和模拟渠道只是 demo 规则；上线前要接入真实支付渠道。
 
 ### 邮件、聊天与副本
@@ -1838,7 +1845,7 @@ demo 缺省用嵌入 TCP。独立 Gate 部署下 Gate 与 Game Ingress 各认证
 
 - 实体的 category 编进了实体 id，第一条文档落库后再改 category 等于一次数据迁移，要在落库前定好。
 - 合服时，如果两个服的普通场景是同一张图（块坐标与锚点相同），`sidmerge migrate` 把 A 的 `<库>_<A>` 拷进 B 时块与建筑的 `_id` 相同、内容不同，会整体停止并逐条报告冲突；先决定 A 的图怎么处理（丢弃、换图号或另开一张图）再重跑，terrain 模块按服分库的块与建筑也一样。
-- 换服的 demo 用例都是离线的（替身提交器，交出实体也是替身），两个真实 game 进程加 account 的端到端换服没有用例覆盖，上线前请自己演练。
+- 换服的 demo 用例都是离线的（使用内存模拟提交器与模拟的实体交接），两个真实 game 进程加 account 的端到端换服没有用例覆盖，上线前请自己演练。
 - 开着分区场景的服拒绝所有换服申请，因为 CellPlayer 还不能交接；这类服上的玩家目前无法换服。
 - 迁出表不持久化，进程重启后玩家归属要问 account；account 不可用时 saga 步骤会在本服重投。
 

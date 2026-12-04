@@ -121,14 +121,14 @@ func storedKeyChanges(owner, previousFile string, before storedShape, after []st
 		if !kept {
 			warnings = append(warnings, fmt.Sprintf("WARN: %s: stored key %q (%s %s) is no longer generated (it was in the previous %s). "+
 				"Documents already stored keep %q but it will not be read, and the next full write of each document deletes it; if this is a rename the new field starts at the zero value. "+
-				"To rename the Go field and keep using the data, give it store:%q; otherwise migrate the stored value offline before raising schema= (docs/framework/SCHEMA-MIGRATION.md). %s",
+				"To rename the Go field and keep using the data, give it store:%q; otherwise migrate the stored value offline before raising schema= (docs/operations/schema-migration.md). %s",
 				owner, old.Key, old.Field, old.Type, previousFile, old.Key, old.Key, schemaNote))
 			continue
 		}
 		if current.Type != old.Type {
 			warnings = append(warnings, fmt.Sprintf("WARN: %s: stored key %q changes type %s -> %s (field %s). "+
 				"Values already stored are decoded as the new type, and a value that cannot be decoded fails the load; "+
-				"unless the types are compatible, migrate the stored documents offline (docs/framework/SCHEMA-MIGRATION.md). %s",
+				"unless the types are compatible, migrate the stored documents offline (docs/operations/schema-migration.md). %s",
 				owner, old.Key, old.Type, current.Type, current.Field, schemaNote))
 		}
 	}
@@ -183,7 +183,7 @@ func daoStoredKeyWarnings(dao DaoDef, defs *Definitions, outFile string) []strin
 			note = fmt.Sprintf("schema= was raised from %d to %d.", before.schema, schema)
 		}
 	}
-	note += " Review offline migration before changing stored data (docs/framework/SCHEMA-MIGRATION.md)."
+	note += " Review offline migration before changing stored data (docs/operations/schema-migration.md)."
 	return append(warnings, storedKeyChanges(dao.Name, filepath.Base(outFile), before, after, note)...)
 }
 

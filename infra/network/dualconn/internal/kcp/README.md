@@ -2,7 +2,7 @@
 
 固定来源是 [xtaci/kcp-go v5.6.72](https://github.com/xtaci/kcp-go/tree/v5.6.72)。`UPSTREAM.json` 记录六个上游源码文件及 MIT `LICENSE` 的 SHA-256；这些文件保持逐字节一致，包含 `debug` 与非 `debug` 两种日志实现。
 
-本地扩展集中在 `flush.go`。`Flush` 执行上游完整刷新。`HasUnsent` 检查等待进入发送窗口的队列，拥塞时仍能独立发出累计 ACK。`mtuLimit=1500` 取自上游 `sess.go`，用于缓冲池的初始化与归还校验。没有移入实验 NoEarly、maxACK、重排 guard，没有修改重传、拥塞算法或默认参数。
+本地扩展集中在 `flush.go`。`Flush` 执行上游完整刷新。`HasUnsent` 检查等待进入发送窗口的队列，拥塞时仍能独立发出累计 ACK。`PathRTT` 读取平滑 RTT 和偏差，供 Hybrid 判断路径进展。`mtuLimit=1500` 取自上游 `sess.go`，用于缓冲池的初始化与归还校验。
 
 此边界让 `dualconn.Conn.run` 继续独占 KCP、加密计数器及 Session 队列，保持每次 KCP Send 的消息边界。上游公开 `UDPSession.WriteBuffers` 虽可直接 flush，但会按 MSS 多次 Send，并引入 reader、updater、post-processing 队列；它不能直接替换这里的有界单 owner 实现。
 

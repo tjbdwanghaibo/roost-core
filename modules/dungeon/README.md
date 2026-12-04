@@ -6,7 +6,7 @@
 roost module add dungeon
 ```
 
-依赖 [profile](../profile/README.md)，经验由它发放。profile 又依赖 [enter](../enter/README.md)，三个会一起装上。没有别的模块依赖 dungeon。装了 leaderboard 或 task 时会多出联动，见“和其他模块配合”。
+依赖 [profile](../profile/README.md)，经验由它发放。profile 又依赖 [enter](../enter/README.md)，三个会一起装上。没有别的模块依赖 dungeon。装了 [leaderboard](../leaderboard/README.md) 或 [task](../task/README.md) 时会多出联动，见[和其他模块配合](#和其他模块配合)。
 
 ## 用法
 
@@ -222,29 +222,26 @@ handler 在 `game/handler/dungeon.go` 和 `game/handler/dungeon_counts.go`，都
 - 装了 [leaderboard](../leaderboard/README.md)：领奖提交之后，把这名玩家该赛季的通关数用 `leaderboard.SubmitSeason` 投影到排行榜，只升不降。投影失败时应答里的 `BoardPending` 为 true。领奖窗口内再领一次会重试投影。窗口之外用 `controller.RefreshLeaderboard(ctx, playerID, season)`，它从 Player 保存的计数恢复排行榜，不会再发奖。
 - 装了 [task](../task/README.md)：副本首次领奖时，任务事件 `dungeon.claimed` 记 1 次，和领奖在同一笔事务里。重复领取不计。
 
-## 限制
-
-- `Defeated` 信任调用方，模块不判断战斗是否真的发生。击杀要由你的战斗服务证明。
-- 模块不含战斗、怪物、掉落表、多人副本、扫荡和体力消耗。多人副本、在副本进程内结算的实时战斗、客户端说了算的单机关卡都不适合直接用它。
-- 模块不负责把请求路由到持有这局 `Dungeon` 的 game 进程，也不做跨服战斗仲裁。`Dungeon` 和 `Player` 必须由同一个 game 进程持有才能领奖。
-- 副本实体不会自动销毁，关卡状态不会清除，ID 不会复用。领奖窗口和你要的保留期过后，归档和销毁由工程自己做。
-- 奖励固定为每局 100 经验，开局时写进 `DungeonDao.ExpReward`。没有按关卡或评分的奖励表，要改见“改关卡规则”和“换一种奖励”。
-- 通关后 4 小时内可以领奖，恰好第 4 小时仍然可领。时间以第一次通关时服务端保存的 `ResolvedAtUnix` 为准，不接受客户端时间。过了窗口返回 `dungeon_window`，已经领过的局也一样。
-- 一局的事件来源最多 4 个，每个来源只保留最近的序号和摘要。第 5 个来源的事件会被拒绝，所以来源名要固定成少数几个。
-- 领奖账本最多 128 条。一条记录要等领奖窗口关闭再过 10 分钟才会清理。账本满了返回 `dungeon_full`，不会淘汰仍然有效的记录。
-- 赛季计数最多 8 季。第 9 个赛季的首次领奖返回 `dungeon_full`，需要工程自己定归档规则并迁移。
-- 冷加载时关卡定义的 hash 对不上，存档会被拒绝恢复。修改已经有存档的 `Program()` 时，要保留旧定义或者显式迁移。两份 DAO 缺一半或者身份不符的存档不能继续领奖。
-- `event.DungeonClaimed` 的监听只能改同一个 Player。监听出错要把错误返回给 Nest，吞掉错误会提交半笔业务。
-- 排行榜投影在领奖事务之外，失败只置 `BoardPending` 并记一条 Warn，没有后台自动重试。看到 `BoardPending` 后要自己重试领取或调 `RefreshLeaderboard`。
-- 排行榜联动用的是 leaderboard 缺省的那张榜。工程同时给这张榜接了别的积分来源时，要自己统一规则。
-- 成功日志在提交返回之后才写，重复确认会重复打印，不能当资产流水用。
-- 模块自己不声明玩家接入方式，玩家 TCP 接入由连带装上的 enter 代办。要让真实客户端连上，还需要认证器并执行 `roost config enable player-tcp`，见 enter 的说明。
-- game-demo 参考工程里的副本仍是 demo 自己的实现，没有换成这个模块，不能拿它当这个模块的用法参考。
-
 ## 测试
 
 ```sh
 roost module verify dungeon
 ```
 
-模块自带的用例使用真实的 Nest、生成的 Sender 和 controller，以及两个 DAO 的持久形态。提交器和 rank 的传输是内存替身，不经过真实的 MongoDB、WAL、Redis 和 NATS，也不覆盖跨进程部署和崩溃后的恢复。
+自带用例在进程内运行，使用真实 Nest、生成的 Sender 与 controller 以及两个 DAO 的持久形态，提交器和排行榜传输采用内存实现，不经过真实 MongoDB、WAL、Redis 和 NATS，也不覆盖跨进程部署和崩溃后恢复。
+
+## 限制
+
+- `Defeated` 信任调用方，不校验战斗是否真实发生，击杀事实需由战斗服务保证。
+- 不含战斗、怪物、掉落表、多人副本、扫荡与体力消耗；实时多人副本或客户端判定的单机关卡不适合直接使用。
+- 不做跨服路由与跨服战斗仲裁，领奖时 `Dungeon` 和 `Player` 必须由同一个 game 进程持有。
+- 副本实体不会自动销毁，关卡状态不会清除，ID 不可复用；领奖窗口及保留期结束后需由工程自行归档和清理。
+- 通关奖励默认固定为 100 经验（开局写入 `DungeonDao.ExpReward`），不含按关卡或评分的奖励表；自定义规则见[改关卡规则](#改关卡规则)和[换一种奖励](#换一种奖励)。
+- 领奖窗口（4 小时，含边界）以首次通关时服务端保存的 `ResolvedAtUnix` 为准，超时返回 `dungeon_window`（已领过的局超时后再查同样返回该码）。
+- 单局最多 4 个事件来源（每个来源仅记最近序号和摘要），第 5 个来源会被拒绝，来源名应固定为少量常量；账本满 128 条（仅清理窗口关闭且过 10 分钟宽限的旧记录）或赛季满 8 季时返回 `dungeon_full`，不会淘汰有效记录，跨季归档需由工程自行设计。
+- 冷加载时关卡定义的 hash 与旧存档不一致会拒绝恢复，修改已上线的 `Program()` 必须保留旧定义或显式迁移；两份 DAO 残缺或身份不符时不能继续领奖。
+- `event.DungeonClaimed` 监听只能修改同一个 Player，出错必须把错误返回给 Nest，吞掉错误会导致半笔提交。
+- 排行榜投影在领奖事务之外执行，失败时仅置 `BoardPending` 并记一条 Warn，没有后台自动重试，需再次领奖或调 `RefreshLeaderboard` 恢复；默认使用 leaderboard 缺省榜，若该榜还有其他积分来源需自行统一规则。
+- 成功日志在提交返回后写入，重复确认会重复记录，不可当作资产流水。
+- 玩家 TCP 接入由连带安装的 [enter](../enter/README.md) 代办，接通真实客户端还需配置认证器并执行 `roost config enable player-tcp`。
+- `game-demo` 中的副本仍是独立实现，未切换到本模块，不能将其作为本模块的用法参考。

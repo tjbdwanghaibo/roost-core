@@ -1,5 +1,5 @@
 // Package heartbeat 是按实体的心跳：所有跑在 Nest 业务池上的实体周期逻辑（移动、actionflow / AI、周期效果、
-// 实体自己的逻辑帧）的底层。设计与实现说明见 docs/framework/impl/10-time.md §2B。
+// 实体自己的逻辑帧）的底层。设计与实现说明见 docs/internals/10-time.md §2B。
 //
 // 职责按文件分：
 //

@@ -10,7 +10,7 @@ import (
 )
 
 // Delivery 是心跳交给 Nest 的方式。缺省批量（DefaultDelivery）：进程 CPU 低于单目标，代价是同一快池上普通业务消息的
-// 尾延迟略高（测量见 docs/performance/NEST-BATCH-HEARTBEAT-20261021.md）；单目标保留为可选项。
+// 尾延迟略高（测量见 docs/performance/README.md）；单目标保留为可选项。
 type Delivery string
 
 const (
@@ -131,7 +131,7 @@ type deliverer interface {
 	deliverBatch(ctx context.Context, batch []*beatTicket, rejected func(*beatTicket, error))
 }
 
-// beatBatchSize 是一个 Nest 批量作业带的拍数（取值依据见 docs/performance/NEST-BATCH-HEARTBEAT-20261021.md）。
+// beatBatchSize 是一个 Nest 批量作业带的拍数（取值依据见 docs/performance/README.md）。
 const beatBatchSize = 64
 
 // dispatchDeliverer 是单目标投递（DeliveryDispatch）：每拍一条 Dispatch，走 Nest 正式准入。batchDeliverer 用它投

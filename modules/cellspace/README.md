@@ -20,13 +20,15 @@ roost module add cellspace
 
 ## 各部分的分工
 
-| 来源 | 提供什么 |
-| --- | --- |
-| cellworld | `CellPlayer`、稳定身份转换、玩家工厂、授权、交接、重建和快照映射 |
-| cellspace | 一个无集合的 `CellRegion` 区域、唯一的玩家 Base 心跳、`CellMove` 速度意图和两格的进程装配 |
-| cellworld 配方 | 接入标准模块的登录、建角与自身同步，为服务登记进场步骤，关闭前排空 Node |
+| 来源 | 提供什么 | 什么时候直接用它 |
+| --- | --- | --- |
+| [cellworld](../cellworld/README.md) | 底层分区装配：`CellPlayer`、稳定身份转换、玩家工厂、授权、交接、重建与状态映射，不绑定网格拓扑和移动协议 | 需要自定义网格尺寸、多格布局、怪物、战斗或自带 Scene 架构时直接装 `cellworld` |
+| `cellspace`（本模块） | 在 `cellworld` 之上提供开箱即用的 2×1 两格区域实体 `CellRegion`、玩家 Base 心跳组件、`CellMove` 速度协议与断线宽限管理 | 想快速跑通两格跨进程移动与断线重连，不想手写分区骨架时装它 |
+| `cellworld` 配方 | 组合标准登录、建角、自身同步、`cellspace` 及进程启动/停机排空接线 | 新工程一键起步时使用 `roost project new ... -recipe cellworld` |
 
-文中有三个词反复出现。**Base** 是持有 Player 的进程，玩家的长期身份和存档在这里。**Cell** 是负责一格的进程，玩家在格里的化身 `CellPlayer` 由它推进。**Entry** 是一次进场的序号，正式离场后再进场会换一个新的。
+单进程多图玩法请改用 [scene](../scene/README.md)，不要同时混装两套空间调度。
+
+文中有三个词反复出现。**Base** 是持有 Player 的进程，玩家的长期身份和存档在这里。**Cell** 是负责一格的进程，玩家在格里的化身 `CellPlayer` 由它推进。**Entry** 是一次进场的序号，彻底离场后再进场会换一个新的。
 
 ## 开启分区
 
@@ -208,14 +210,12 @@ python3 scripts/test-cellspace.py --out <一个还不存在的目录>
 
 ## 限制
 
-- 网格固定是两格一行，一个进程负责一格。要别的拓扑，直接用 cellworld 自己装配。
-- 不带怪物、战斗、掉落和地形，也不下发附近其他角色的镜像。客户端只能从自身同步看到自己。要完整的多人组合，参考 [game-demo](../../demo/README.md)。
-- `CellMove` 应答成功不等于已经移动。判断是否走到目标，要看同步下来的位置。
-- 断线时的停步不是瞬间生效的。Base 投递零速度后，要等 Cell 回写位置才能确认已经停下。
-- 连接绑定和在场状态都不落库。Base 进程重启后宽限计时一起丢失，玩家要重新进场，会拿到新的 Entry，位置从最近一次回写恢复。
-- 被接替的旧连接如果没有断开，仍会收到自身同步帧，画面跟着新连接走。它发的 `CellMove` 会被拒绝，客户端收到 `cellspace_stale_session` 后就关掉这条连接，不要用“还能收到帧”判断它是不是当前连接。
-- 连接接替按嵌入式 TCP 的进程内接入序号判断。它不是独立 Gate 的会话迁移，接到独立 Gate 后面时不要依赖这套规则。
-- 同一个玩家只通过 `Runtime.Enter` 进场。再混用 cellworld 里不带连接身份的 `Node.Enter` 或 `Node.EnsureEntered`，宽限到期离场过的玩家重新进场后会在下一次 Base 心跳被再次离场。
-- 同一个角色只能有一套移动调度。不要再给它装别的移动驱动。
-- Redis 里的授权数据只按世界名区分。两套环境共用一个 Redis 时，`cellspace.world` 不能重名。
-- 授权、交接、故障恢复这些底层行为的限制，见 [cellworld 模块说明](../cellworld/README.md) 和 [CellWorld 包说明](../../gameplay/cellworld/README.md)。
+- 网格固定为 2×1 两格、单进程管一格；需要自定义拓扑请直接使用 [cellworld](../cellworld/README.md) 装配。
+- 不含怪物、战斗、掉落、地形以及附近其他角色的镜像下发，客户端只能从自身同步看到自己。完整多人分区参考 [game-demo](../../demo/README.md)。
+- 断线后 Base 投递零速度并非瞬间生效，需等 Cell 回写位置后才确认停步。
+- 连接绑定与在场状态不落库，Base 重启后宽限计时丢失，玩家重新进场会拿到新 Entry，位置按最近一次回写恢复。
+- 被接替的旧连接若未断开仍可能收到自身同步帧，但它发出的 `CellMove` 会答 `cellspace_stale_session`，客户端收到该错误码时应主动关闭旧连接，不要以“能否收到帧”判断连接是否有效。
+- 连接接替依赖嵌入式 TCP 的进程内接入序号，不适用于独立 Gate 的会话迁移。
+- 同一玩家只能通过 `Runtime.Enter` 进场，不要混用 `cellworld` 中不带连接身份的 `Node.Enter` / `Node.EnsureEntered`，否则宽限到期离场后再进场的玩家会在下次 Base 心跳被再次离场；同一角色也只能挂一套移动调度。
+- Redis 授权键按世界名隔离，多套环境共用同一个 Redis 时 `cellspace.world` 不能重名。
+- 授权、交接与故障恢复等底层限制见 [cellworld 模块说明](../cellworld/README.md) 和 [CellWorld 包说明](../../gameplay/cellworld/README.md)。

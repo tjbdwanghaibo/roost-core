@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/syncbus"
 )
 
-// 本文件是 SyncBus 有限投递的兜底模板（docs/framework/guide/04-sync.md §5“丢失兜底”）。
+// 本文件是 SyncBus 有限投递的兜底模板（docs/core/sync.md §5“丢失兜底”）。
 //
 // SyncBus 默认当作可丢广播：JetStream 有 MaxDeliver、保留期限与容量，普通 NATS 最多一次。
 // 需要最终一致的订阅方必须自己闭环：

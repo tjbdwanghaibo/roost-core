@@ -19,7 +19,7 @@ import (
 // 只告警，不拒绝加载，也不读入（维护者 2026-10-19 决定：“旧字段就不 load 了，给一个业务层的约束或者通知就可以了”）：
 // 解码器忽略结构体之外的键，DAO 内存里没有它们，下一次整文档写回就把它们从库里去掉（单字段补丁只 $set 自己的键，
 // 不碰它们，但它们也不再被读取）。要保留数据，业务给改名的字段写原 bson 名，或在提升 schema 之前离线迁移
-// （docs/framework/SCHEMA-MIGRATION.md §1）。同一进程里同一 DAO 的同一个键只打一次 WARN，不按实体刷屏；每次出现都
+// （docs/operations/schema-migration.md §1）。同一进程里同一 DAO 的同一个键只打一次 WARN，不按实体刷屏；每次出现都
 // 计入 dataengine.dao.unknown_stored_key.total（标签只有 dao）。定义里有、文档里没有的键是“加字段”的正常情况
 // （解码给零值），不报。顶层以 _ 开头的键是框架元数据（_id、_schema、_version、_last_tx、_deleted、_deleted_at 等），
 // 不报；生成器保证 DAO 字段的键不以 _ 开头。
@@ -73,7 +73,7 @@ func (s *StoredKeySet) WarnUnknown(raw []byte) {
 			attrs = append(attrs, "first_id", id)
 		}
 		attrs = append(attrs, "hint", "the field was renamed, removed or made nopersist: this key is no longer read, and the next full write of the document deletes it; "+
-			"to keep the data give the field its old stored name with bson:\"...\", or migrate offline first (docs/framework/SCHEMA-MIGRATION.md). Logged once per key per process")
+			"to keep the data give the field its old stored name with bson:\"...\", or migrate offline first (docs/operations/schema-migration.md). Logged once per key per process")
 		slog.Warn("dataengine: stored document has a key the DAO does not declare; it is no longer read", attrs...)
 	})
 }

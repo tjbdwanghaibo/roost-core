@@ -6,7 +6,7 @@
 
     go run github.com/tjbdwanghaibo/roost-core/codegen/cmd/roost@latest project new planet -module github.com/your-account/planet
 
-各生成器的标记、参数和拒绝规则见[命令与标记参考](CODEGEN_REFERENCE.zh-CN.md)。入口和快速上手见 [README](../README.md)。生成器的实现和不变量见 [Codegen 实现与维护](../../docs/framework/impl/12-codegen.md)。
+各生成器的标记、参数和拒绝规则见[命令与标记参考](CODEGEN_REFERENCE.zh-CN.md)。入口和快速上手见 [README](../README.md)。生成器的实现和不变量见 [Codegen 实现与维护](../../docs/internals/12-codegen.md)。
 
 ## 1. 生成器管什么
 
@@ -31,7 +31,7 @@ roost-codegen 用 `roost.yaml` 管理项目结构、Service、Wiring Mod、代�
     go install github.com/tjbdwanghaibo/roost-core/codegen/cmd/roost@latest
     roost help
 
-内置帮助有 `roost help <能力>` 和 `roost <command> --help` 两种，专题清单见[命令与标记参考](CODEGEN_REFERENCE.zh-CN.md)的“内置帮助系统”一节。
+内置帮助有 `roost help <能力>` 和 `roost <command> --help` 两种，专题清单见[命令与标记参考](CODEGEN_REFERENCE.zh-CN.md)的“内置帮助”一节。
 
 ### 版本怎么跟随
 
@@ -141,7 +141,7 @@ roost-core 仓库的 `codegen/` 目录下有一个可以重复执行的安装脚
 | `-out` | 输出目录 |
 | `-template` | 起步形态：`game`、`game-demo` 或 `lobby`，见下表 |
 | `-framework` | `-template game` 一开始就托管的框架服务：`all` 或逗号分隔的服务名 |
-| `-recipe` | 在 `-template game` 上叠加的业务组合：`casual` 或 `turn-pvp` |
+| `-recipe` | 在 `-template game` 上叠加的业务组合：`casual`、`turn-pvp` 或 `cellworld` |
 | `-roost-core-version` | 明确的 roost-core 最低版本，缺省跟随最新 |
 
 `-services` 只声明普通业务服务。一个名叫 gate 的服务也只是空的业务服务，没有 Gate 接线。玩家要经独立 Gate 进来时，用 `roost add gate`，见下文“独立 Gate”。
@@ -152,7 +152,7 @@ roost-core 仓库的 `codegen/` 目录下有一个可以重复执行的安装脚
 | --- | --- |
 | `game` | 第一个业务服务，加上 nest 运行时和 Player、World 两个实体。缺省不托管任何框架服务 |
 | `game-demo` | 固定托管全部九个框架服务，再带一套完整的参考业务 |
-| `lobby` | 托管 account、lobby、relay、独立 rank，不带 game 业务服务；Lobby 经内部 RPC 读写排行，不向玩家开放。见 `roost help lobby` 与 [大厅手册](../../docs/framework/LOBBY.md) |
+| `lobby` | 托管 account、lobby、relay、独立 rank，不带 game 业务服务；Lobby 经内部 RPC 读写排行，不向玩家开放。见 `roost help lobby` 与 [大厅手册](../../docs/networking/lobby.md) |
 
 `game` 形态的 Player 自带主 DAO `db/def/player.go`。做预加载、往 Player 上加状态，都不用先跑 `roost add dao Player --entity Player`。再跑这条命令只会报已存在，不改文件。
 
@@ -222,7 +222,7 @@ Makefile 按 `versions.core` 运行生成器。
 | `game/modules/<包>/` | 功能包。包括模块自带的包（`game/modules/login`、`game/modules/mailbox`、`game/modules/alliance/runtime`……）和生成器的功能目录（`roost add skill` 的 `game/modules/skills`、`add effect` 的 `game/modules/effects`、`add heartbeat` 的 `game/modules/heartbeat`、`add attribute` 的 `game/modules/gameplay/attribute`）。包名和原来相同。`game/modules/` 只是目录，本身不放文件。`game/` 下只有本表列出的这几层和 `game/modules/`，模块清单的落点不合这条规则时，安装器拒绝加载 |
 | `game/modules/login/` | 登录链：票据校验和认证器（login 模块）；进入游戏的事务外登记点（`OnEntering` / `OnEntered` / `OnCreating` / `OnCreatePrepare`）和“先新建”（enter 模块）；工程的首次发放 `enter_first.go`，发放后在 Player 上发布实体事件 `event.EnterFirst`；新建时的角色名校验（enter×profile） |
 | `game/components/<功能>/` | 组件逻辑，宿主接口 `Owner`，工厂 `NewComponent`，文件名和包名相同（`bag/bag.go`）。`//roost:component` 类型号、`CompType<X>` 和工厂登记也在这里（模块清单的 `component_package`，实体字段写 `comp:"<包>.CompType<X>"`）。`roost add component` 也生成这种组件包。和别的功能的联动（`<功能>_<对方>.go`，含 `//roost:listen` 监听）也放这里 |
-| `game/event/` | 固定层：实体事件定义。每个模块一个 `<模块>.go`，只放值类型，只 import 标准库和 `db`，安装器会检查。见 [Nest 与实体](../../docs/framework/guide/02-nest-entity.md)的“实体事件”一节 |
+| `game/event/` | 固定层：实体事件定义。每个模块一个 `<模块>.go`，只放值类型，只 import 标准库和 `db`，安装器会检查。见 [Nest 与实体](../../docs/core/nest-entity.md)的“实体事件”一节 |
 | `game/controllers/` | 只有一个包，不允许子目录。生成器拥有 `controller.go`（Controller、FromRegistry、推送辅助、按模块懒建状态、启动期依赖检查 `CheckAtStart`）。每个模块一个 `<模块>.go`，联动写 `<模块>_<对方>.go`，测试同名加 `_test` |
 | `game/view/` | 只放接口：`component_<功能>.go`（组件接口和 `<功能>Holder`，Holder 里除了访问器还可以列宿主方法，由模块带来）、`entity_<实体>.go`（`<实体>Entity`，`roost generate` 生成）、`holder_entities_gen.go`（每个 Holder 一个窄接口 `I<功能>Entity`，作为 handler 的参数类型，生成）。组件包、`game/modules/login` 和联动只依赖它，所以不会反向引用实体包 |
 | `game/entities/<实体>/` | 实体本体；生成文件（`*_gen_wire.go`：组件访问器和纯 DAO 交接的宿主方法；`<实体>_event_gen.go`：实体事件监听登记；`lifecycle_gen.go`）；手写的宿主方法 `<模块>.go`。组件包写法的组件没有 `<x>_component.go` 接线文件 |
@@ -302,7 +302,7 @@ Makefile 按 `versions.core` 运行生成器。
 - 写了 `subjectPacker=` 时用业务自己的 packer，生成的那份会被删掉。
 - `project sync`、`generate`、`doctor` 会检查并给出改法。DAO 没有 sync 字段时 doctor 警告。
 
-详见 [PLAYER-ACCESS](../../docs/framework/PLAYER-ACCESS.md) 的“玩家看自己的状态（self_sync）”一节。
+详见 [PLAYER-ACCESS](../../docs/networking/player-access.md) 的“玩家看自己的状态（self_sync）”一节。
 
 `client_export` 的键：
 
@@ -514,7 +514,7 @@ Saga 命令会自动给目标 Service 加上 `saga`、`dataengine` 及其传递�
 `-native` 的每个步骤会生成正向和补偿两个 Nest handler：
 
 - 参数是 `saga.NativeStep`，在事务里调用 `step.Complete`。
-- 声明 `durability=pipelined`。注册走 `saga.MustRegisterNativeStepHandler`，框架启动时自动把它们加进 Nest pipelined 白名单，只为它们打开 Nest 异步完成。配置里没有对应开关。提交方式的细节见 [SAGA](../../docs/framework/SAGA.md) 的“原生步骤的提交方式”一节。
+- 声明 `durability=pipelined`。注册走 `saga.MustRegisterNativeStepHandler`，框架启动时自动把它们加进 Nest pipelined 白名单，只为它们打开 Nest 异步完成。配置里没有对应开关。提交方式的细节见 [SAGA](../../docs/core/saga-reference.md) 的“原生步骤的提交方式”一节。
 
 业务幂等键用 command 的 `IdempotencyKey`。原生步骤由收件箱保证至多一次生效。Mongo 步骤里在事务外发起的调用要用它做幂等。不要用投递次数或 `CommandID` 当业务幂等键。
 
@@ -559,7 +559,6 @@ protocol、entity、component 默认从 roost.yaml 的 ID 空间分配下一个�
     make new-entity NAME=Player
     make new-component NAME=Profile ENTITY=Player
     make new-handler NAME=RenamePlayer ENTITY=Player COMPONENT=Profile
-    make new-lifecycle NAME=Player ENTITY=Player SERVICE=game
     make new-endpoint NAME=RenamePlayer HANDLER=player
     make new-endpoint NAME=EnterGame HANDLER=player LIFECYCLE=Player   # 登录边界：GetOrCreate
     make new-skill NAME=Fireball
@@ -620,7 +619,7 @@ Gate 接过原来的 7000 端口，客户端地址和 `portal.servers` 不用改
 
 `roost project doctor` 的 `gate:*` 检查两端是否一致：Game Ingress、嵌入 TCP 已关闭、namespace、etcd 与 singleton、给客户端的地址。
 
-前提、拒绝条件和限制见 `roost help gate`。运行时契约见 [GATEWAY](../../docs/framework/GATEWAY.md)。
+前提、拒绝条件和限制见 `roost help gate`。运行时契约见 [GATEWAY](../../docs/networking/gateway.md)。
 
 ### 6.x 本工程自己的跨进程服务：`roost add rpc`
 
@@ -645,7 +644,7 @@ Gate 接过原来的 7000 端口，客户端地址和 `portal.servers` 不用改
 
 #### 停机
 
-停机时 handler 由 App 统一撤下，见 [App 生命周期](../../docs/framework/guide/01-app-lifecycle.md)。顺序是：
+停机时 handler 由 App 统一撤下，见 [App 生命周期](../../docs/core/app-lifecycle.md)。顺序是：
 
 1. App 停机的第一步，在 `Service.Shutdown` 和任何 Mod 停止之前，经 nats Mod 的 `CloseIngress` 撤下总线上的全部 handler。
 2. 之后到达本实例的请求答 `errcode.CodeRetryable`（没有执行）或 no responders。已经进入 handler 的请求答复完才往下走。
@@ -683,7 +682,7 @@ Gate 接过原来的 7000 端口，客户端地址和 `portal.servers` 不用改
 - 生成的客户端经框架的路由查找，把调用发给 target 的 owner。查找顺序是本进程缓存、Redis 路由登记、持久所有权记录。都没有就答“实体不存在”，请求不发出去。遇到“改投”改投一次，遇到 no responders 重新查找一次。
 - 生成的 handler 先做服务端前置检查。实体不存在或本实例不是 owner 时，请求不进 Nest。
 - 查找结果只是提示。写准入仍由所有权记录加 fence 裁决。
-- 不需要任何分片配置键。框架接口见[服务指南](../../docs/framework/guide/09-services.md)的“路由 RPC 与改投”一节。
+- 不需要任何分片配置键。框架接口见[服务指南](../../docs/services/domain-services.md)的“路由 RPC 与改投”一节。
 - 创建类方法（例如 `Found`）不标 route，照旧走 NATS 队列组随机路由。NATS 只在已注册 handler 的实例里选，新实例一加入就开始承接新建。随机路由下，同一个 requestID 的重发可能落到别的实例，所以它的回执要记在按稳定 ID 路由的实体上，例如发起者的成员守卫。
 - 路由是方法级策略。一个服务可以同时有 route、`affinity=` 和不标的方法，每个方法按自己的标记选路径。生成的客户端只要求该服务实际用到的策略所需的构造参数。
 
@@ -726,20 +725,20 @@ Gate 接过原来的 7000 端口，客户端地址和 `portal.servers` 不用改
 - doctor 的 `entity-owner` 项会报告别的服务的代码构造了这个 kind 的 Sender。检查范围是 `internal/service/<name>/`、该服务拥有的 `internal/rpc/<rpc>/` 和玩家接入代码。
 - 没写 `service=` 的 kind 保持原行为：任何带 Nest 的服务都注册、都能写。
 
-标记写法与拒绝规则见 [TAGS](TAGS.zh-CN.md)，实现见 [Codegen 实现与维护](../../docs/framework/impl/12-codegen.md)的“实体归属服务”一节。
+标记写法与拒绝规则见 [TAGS](TAGS.zh-CN.md)，实现见 [Codegen 实现与维护](../../docs/internals/12-codegen.md)的“实体归属服务”一节。
 
-#### 起服预加载：`preload=startup`
+#### 起服预加载：`preload=startup` 与 `preload_order`
 
-归属服务拥有的 Remote 托管 kind，就是它在 Redis 登记路由的 kind（`registry.RouteKinds("<service>")`）。
+数量可控、需要起服就常驻的类型（例如靠心跳推进活动阶段的联盟，或本服的常驻单例实体），可以在实体标记上写 `preload=startup`，并按需用 `preload_order=<N>`（非负整数，缺省 0，数字小的批次先加载）控制加载先后。不写则按需冷加载。
 
-数量可控、需要起服就常驻的类型（例如靠心跳推进活动阶段的联盟），在实体标记上再写 `preload=startup`。归属服务起服时，在路由 rpc 的 handler 注册之前，加载持久所有权记录里 owner 是本 sid 的这个 kind 的全部实体，并登记路由（`registry.PreloadKinds("<service>")`）。没写就不预加载，第一次访问时冷加载。
+两类实体的预加载机制如下：
+
+- **`remote=managed` 实体**：必须同时声明 `service=`。归属服务起服时，在路由 rpc 的 handler 注册之前，加载持久所有权记录里 owner 是本 sid 的该 kind 全部实体并登记路由（`registry.PreloadKinds("<service>")`）。两份 kind 列表经 ModOption 交给本服务的 `remote_entity`：`kitremoteentity.WithRouteKinds(registry.RouteKinds("<service>")...)` 和 `WithPreloadKinds(registry.PreloadKinds("<service>")...)`，不加 YAML 键；有预加载 kind 的服务还会装 `kitremoteentity.NewRemotePreloadMod()`。
+- **本地非 `remote=managed` 实体**：`lifetime=resident` 隐含 `preload=startup`。起服时由 `wiring/dataengine.LocalPreloadMod` 加载本服库（`<库>_<sid>`）中该 kind 的全部文档。因此这类实体的每个持久 DAO 都必须声明为 `dbscope=sid`（`dbscope=global` 会在生成期和运行期被拒绝）。
 
 规则：
 
-- `preload=` 只有 `startup` 一个取值。
-- 只能写在 `remote=managed` 并且声明了 `service=` 的实体上，否则生成期报错。
-- 两份 kind 列表经 ModOption 交给本服务的 `remote_entity`：`kitremoteentity.WithRouteKinds(registry.RouteKinds("<service>")...)` 和 `WithPreloadKinds(registry.PreloadKinds("<service>")...)`。传法与 `WithForeignKinds` 相同，不加 YAML 键。
-- 有预加载 kind 的服务还会装 `kitremoteentity.NewRemotePreloadMod()`。
+- `preload=` 只有 `startup` 一个取值；`preload_order=` 必须是非负整数。
 - 改了 `preload=` 之后先运行 `roost project sync`。bootstrap 与归属不一致时，generate 会拒绝。
 
 ### 6.y 按实体的持久定时器：`roost add timer`
@@ -981,7 +980,7 @@ doctor 的相关检查项：
 
 - 进程自己的 `--check-config` 检查真实生产配置的值，包括业务 Mod 的声明、跨键与跨 Mod 规则。它不报没有声明的键。
 - `roost config check` 先按声明查键，通过后交给编译出的进程跑同一个 `--check-config`。结论与 doctor 的 `config-check:<service>` 相同。工程编译不过时，它会明确提示跨 Mod 规则没有检查。
-- 框架配置声明在生成器里有一份快照（`codegen/internal/roost/kitconfig_gen.go`），维护方法见 [Codegen 实现与维护](../../docs/framework/impl/12-codegen.md)。
+- 框架配置声明在生成器里有一份快照（`codegen/internal/roost/kitconfig_gen.go`），维护方法见 [Codegen 实现与维护](../../docs/internals/12-codegen.md)。
 
 ## 14. 生产检查清单
 
@@ -991,7 +990,7 @@ doctor 的相关检查项：
 - ops admin 默认关闭。开启时使用外部密钥管理。
 - etcd advertise address 能被其他节点访问。
 - NATS reliable 模式同时启用 Redis。
-- QUIC 使用正式证书和固定 ALPN。
+- QUIC 使用受信任的 TLS 证书和固定 ALPN。
 - UDP/KCP 接入层配置鉴权、密钥轮换、Cookie、限速和 DDoS 防护。
 - 提交前执行 make ci。
 - 部署前执行 race 测试和优雅停服演练。
@@ -1221,7 +1220,7 @@ kubectl apply -k deploy/k8s/overlays/staging
 
 ### WAL 与副本数
 
-有 WAL 的工作负载固定单副本，并使用独占 PVC。WAL 目录和单写约束见 [Nest 事务与 WAL](../../docs/framework/NEST_TRANSACTION_WAL.md)。升级、回退和故障处理写在生成项目的 `docs/DEPLOYMENT.zh-CN.md` 里。
+有 WAL 的工作负载固定单副本，并使用独占 PVC。WAL 目录和单写约束见 [Nest 事务与 WAL](../../docs/core/nest-transaction-wal.md)。升级、回退和故障处理写在生成项目的 `docs/DEPLOYMENT.zh-CN.md` 里。
 
 ## 18. 生成项目里的文档
 
@@ -1255,7 +1254,7 @@ kubectl apply -k deploy/k8s/overlays/staging
 - 旧格式的 `shutdown:` 块、旧部署模板的宽限期写法和 `deploy/k8s/` 顶层的旧 base 文件按应用文件对待。sync 不改写也不删除，要手工删掉，或按当前模板重新生成。
 - EntityKind 是 uint8。旧脚手架给出的 Entity 1000..1999 区间无法转换，要改到 1..255 以内。
 - 共享资源名按工程名派生之前生成的工程，配置仍是 `roost` / `game` / `ROOST_*`，生成器不改写。之后追加的配置段会写新名字，两者不一致时要手工统一。
-- 开发配置里显式写了不带 sid 的 `dataengine.wal.dir: data/wal/dataengine` 时，同一配置起的多个进程会争同一把 WAL 锁。先排空目录里未投影的记录（见 [PLAYER-MIGRATION](../../docs/framework/PLAYER-MIGRATION.md)），再删掉这一行。
+- 开发配置里显式写了不带 sid 的 `dataengine.wal.dir: data/wal/dataengine` 时，同一配置起的多个进程会争同一把 WAL 锁。先排空目录里未投影的记录（见 [PLAYER-MIGRATION](../../docs/operations/player-migration.md)），再删掉这一行。
 - 早先生成的 rpc `mod.go` 里可能还留着 `StopWithContext`（调 `WithdrawRpc`）。handler 已由 App 统一撤下，第二次撤下是空操作，留着无害，可以删掉。
 
 ### 配置与 doctor

@@ -39,7 +39,7 @@ roost project next
 
 这是最轻量的学习项目：`-mods configdata` 只选了配置表这一个 Mod。
 
-`project new` 要访问 Go Proxy 和 GitHub，从正式发布的模块里解析 roost-core 的最新版本。wiring、skill 和生成器都是这个模块里的包。遇到网络错误先解决 GOPROXY 或 DNS，不要在 go.mod 里提交指向本地绝对路径的 `replace`。
+`project new` 要访问 Go Proxy 和 GitHub，从已发布的模块里解析 roost-core 的最新版本。wiring、skill 和生成器都是这个模块里的包。遇到网络错误先解决 GOPROXY 或 DNS，不要在 go.mod 里提交指向本地绝对路径的 `replace`。
 
 `project next` 输出六行左右：
 
@@ -249,7 +249,7 @@ Player 的 `//roost:entity` 标记不用改，也不用写 packer。生成器会
 
 要裁剪字段或者做别的视图，就自己写 packer，在标记里写 `subjectPacker=`。
 
-`roost project doctor` 的 `self-sync` 项检查是否就绪。DAO 没有 sync 字段时它给 warn。用法和客户端解码见 [PLAYER-ACCESS](../../docs/framework/PLAYER-ACCESS.md) 的“玩家看自己的状态（self_sync）”一节。
+`roost project doctor` 的 `self-sync` 项检查是否就绪。DAO 没有 sync 字段时它给 warn。用法和客户端解码见[处理玩家协议](../../docs/networking/player-access.md)的“玩家看自己的状态（self_sync）”一节。
 
 ## 5. 日常命令
 
@@ -416,7 +416,7 @@ Coins int64 `store:"gold"`
 
 > **警告**：键变了以后，老值不再加载，下一次整文档写回时就会被删掉。
 
-所以改名或删字段之前，要么保留原来的 `store` 键，要么先按 [schema 变更手册](../../docs/framework/SCHEMA-MIGRATION.md) 做离线迁移，再提升 `schema=`。
+所以改名或删字段之前，要么保留原来的 `store` 键，要么先按 [schema 变更手册](../../docs/operations/schema-migration.md) 做离线迁移，再提升 `schema=`。
 
 生成的 `gen_<x>_dao.go` 里有 `<dao>PersistDoc`，从这里能一眼看出每个字段存成什么键。
 

@@ -36,7 +36,7 @@ const (
 	timerDefaultComponent = "timer"
 	entityTimerImport     = "github.com/tjbdwanghaibo/roost-core/framework/nest/entitytimer"
 	entityTimerWiring     = "github.com/tjbdwanghaibo/roost-core/wiring/entitytimer"
-	entityTimerDocURL     = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/framework/guide/10-time.md#4-按实体的持久定时器"
+	entityTimerDocURL     = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/core/time-and-timers.md#4-按实体的持久定时器"
 )
 
 // timerNames 是一个 timers 条目展开后的全部名字，渲染与 add 共用。

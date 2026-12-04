@@ -6,15 +6,16 @@
 roost module add team
 ```
 
-依赖 [facebook](../facebook/README.md)，装 team 时会一起装上。邀请经被邀请人的 Facebook 收件箱投递，所以被邀请人连在哪个 game 上、在不在线都能收到。matchmaking 依赖 team，用它做整队排队。
+依赖 [facebook](../facebook/README.md)，装 team 时会一起装上。邀请经被邀请人的 Facebook 收件箱投递，所以被邀请人连在哪个 game 上、在不在线都能收到。[matchmaking](../matchmaking/README.md) 依赖 team，用它做整队排队。
 
 装之前要知道：
 
-- 需要 nest 和 remote_entity 两个 Mod。缺 remote_entity 时安装器会自动补上。
-- 运行时需要 Mongo、Redis 和 NATS。服务配置里的 sid 必须是正数，否则进程起不来。
-- 玩家侧的入口要求 Player 已经建好。新工程通常先装 enter，要鉴权再装 login，通过 `EnterGame` 建好 Player 后再发组队请求。
+- 需要 `nest` 和 `remote_entity` 两个 Mod。缺 `remote_entity` 时安装器会自动补上并追加配置段；如果该服务或 `shared_mods` 原来只装了只读的 `remote_mirror`，安装器会将其升级替换为 `remote_entity`，同时为其他未装 `remote_entity` 的服务保留 `remote_mirror`。
+- 需要玩家 TCP 接入，缺骨架时安装器会自动补上（鉴权和启用监听仍由工程配置）。
+- 运行时需要 Mongo、Redis 和 NATS。服务配置里的 `sid` 必须是正数，否则进程起不来。
+- 玩家侧的入口要求 Player 已经建好。新工程通常先装 [enter](../enter/README.md)，要鉴权再装 [login](../login/README.md)，通过 `EnterGame` 建好 Player 后再发组队请求。
 
-只在一个进程里存在、不用落库的临时小队，用 room 更轻。上百人的团体用 alliance。
+只在一个进程里存在、不用落库的临时小队，用 [room](../room/README.md) 更轻。上百人的团体用 [alliance](../alliance/README.md)。
 
 ## 客户端的组队流程
 
@@ -210,9 +211,9 @@ snapshot := target.TeamRoster().Info()
 
 ## 和其他模块配合
 
-- facebook：team 依赖它。邀请提交后经 `facebook.Deliver` 投递；`init` 里用 `facebook.OnInvite(team.EntityKindTeam, …)` 登记推送 `TeamInvited` 的处理；`TeamInvites` 经 `facebook.Invites` 读收件箱。代码在 `game/controllers/team.go`。
-- rehome：两个都装着时，多一组事务内的互相检查。在队伍里时不能换服，team 组件监听 `event.RehomeApplying`（priority 10），返回 `team_blocked`。换服意图没清掉之前不能建队或入队，team 组件监听 `event.TeamJoining`（priority 10）。
-- matchmaking：依赖 team。它在 `[Team, []Player]` 事务里用 `HoldMatch` 冻结名单，记下每名成员的排队意图，确定结果后用同一个键 `ReleaseMatch`。它还监听 `event.TeamJoining`（priority 20），排队中的玩家不能建队或入队。
+- [facebook](../facebook/README.md)：team 依赖它。邀请提交后经 `facebook.Deliver` 投递；`init` 里用 `facebook.OnInvite(team.EntityKindTeam, …)` 登记推送 `TeamInvited` 的处理；`TeamInvites` 经 `facebook.Invites` 读收件箱。代码在 `game/controllers/team.go`。
+- [rehome](../rehome/README.md)：两个都装着时，多一组事务内的互相检查。在队伍里时不能换服，team 组件监听 `event.RehomeApplying`（priority 10），返回 `team_blocked`。换服意图没清掉之前不能建队或入队，team 组件监听 `event.TeamJoining`（priority 10）。
+- [matchmaking](../matchmaking/README.md)：依赖 team。它在 `[Team, []Player]` 事务里用 `HoldMatch` 冻结名单，记下每名成员的排队意图，确定结果后用同一个键 `ReleaseMatch`。它还监听 `event.TeamJoining`（priority 20），排队中的玩家不能建队或入队。
 - game-demo 用 `event.TeamChanged` 更新分区场景的队伍视野缓存。这段代码在 demo 里，不在模块里。
 
 ## 测试
@@ -221,22 +222,15 @@ snapshot := target.TeamRoster().Info()
 roost module verify team
 ```
 
-模块自带的用例用真实的 Nest 引擎和生成的 DAO、Sender。提交器、Remote 的外部锁和权威回执是内存替身。装了 rehome 时，同一条命令会把 `team+rehome` 的联动用例单独列出来跑。
+模块自带的用例使用真实的 Nest 引擎和生成的 DAO、Sender，提交器、Remote 外部锁和权威回执使用内存实现。装了 rehome 时，同一条命令也会运行 `team+rehome` 联动用例。
 
 在私有的 Mongo、Redis、NATS 上跑两个 game 进程、经真实 TCP 建队、跨进程邀请和接受的用例，入口是 `scripts/test-social-real.sh`。
 
 ## 限制
 
-- 解散和队长离队不会在同一笔事务里改其他成员的档。其他成员身上的引用在他们下一次 `TeamInfo` 或 `TeamLeave` 时才清掉。其他成员的客户端在做组队操作前，先发一次 `TeamInfo`。
-- 装了 rehome 时，还没清掉的旧引用会挡住换服。玩家发一次 `TeamInfo` 就能解开。
-- 建队取号成功但事务没成，或者两个请求并发首次建队，会留下一个空的 Team。它是共享的空认领，不挡任何人。队伍号不复用。
-- 最后一人离开后，队伍留下一个空壳，号不复用。
-- 一名玩家同一时刻只能在一支队伍里。
-- 邀请的投递不在邀请的事务里。收件箱没记上时邀请照样有效，在线的被邀请人照样收到推送，但 `TeamInvites` 查不到它。让队长重发一次邀请即可。
-- 广播走普通 NATS 时至多送达一次。被邀请人没收到推送时，用 `TeamInvites` 补查。
-- 收件箱各来源合计最多 64 条，记满时新来源的邀请记不进去。
-- 没有成员变化的推送。需要实时名单的队伍界面，要自己在提交后发通知。
-- 没有踢人、主动转让队长、申请入队、拒绝邀请和队伍聊天。需要的话照“扩展”一节自己加。
-- Team 是共享 kind，每次读写都要拿一次分布式锁和写许可，比独占实体慢。不能把它改回独占。
-- 共享 kind 是进程级的登记。不同二进制对 Team 的声明不一致时，没声明的一方首次写会插入独占记录。同一个工程用同一份生成代码时不会出现。
-- 独立 Gate 部署、容量和持续压力没有测试覆盖。上线前要自己压测。
+- 一名玩家同一时刻只能在一支队伍里；解散或队长离队不会在同一笔事务里改其他成员的档，其他成员的旧引用在下次 `TeamInfo` 或 `TeamLeave` 时惰性清除（装了 rehome 时，未清除的旧引用会挡住换服，先发一次 `TeamInfo` 即可）。
+- 建队取号成功但事务失败、并发首次建队或最后一人离队，都会留下不可复用的空 Team 壳，不影响后续业务。
+- 邀请投递在事务之外：收件箱写失败不影响 Team 上的有效邀请，但 `TeamInvites` 查不到，让队长重发即可；NATS 广播至多送达一次，漏推送靠 `TeamInvites` 补查；收件箱跨来源合计最多 64 条，满时新来源邀请记不进去。
+- 不含成员变化推送、踢人、主动转让队长、申请入队、拒绝邀请和队伍聊天，有需要请按[扩展](#扩展)一节自行添加。
+- Team 是共享 kind，每次读写都要拿分布式锁与写许可，吞吐低于独占实体；同一工程各二进制须对 `ownership=shared` 保持一致声明，避免混跑导致独占插入。
+- 独立 Gate 部署、容量和持续压力需上线前自行压测。

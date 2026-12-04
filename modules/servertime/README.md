@@ -13,7 +13,7 @@ roost module add servertime
 两个术语：
 
 - **业务时间**是真实时间加上部署配置的偏移 `time.logic_offset`。生产环境偏移必须为 0。
-- **业务日**是按业务时区和每日重置时刻切出来的一天，写成 YYYYMMDD 的十进制数，例如 `20261110`。各功能存进状态的 `Day` 是同一种写法。
+- **业务日**是按业务时区和每日重置时刻切出来的一天，写成 YYYYMMDD 的十进制数，例如 20261110。各功能存进状态的 `Day` 是同一种写法。
 
 ## 客户端怎么用
 
@@ -118,28 +118,12 @@ if err := controllers.ServertimePushNow(ctx, registry, playerID); err != nil {
 | `time.business_day_start` | `00:00` | 每日重置时刻，业务时区的墙上时间 `HH:MM`。业务日从这一刻开始 |
 | `time.logic_offset` | 0 | 业务时钟偏移。只给测试环境前拨业务时间用，生产必须为 0 |
 
-业务时钟和业务日历的说明见[时间](../../docs/framework/guide/10-time.md)。
+业务时钟和业务日历的说明见[时间](../../docs/core/time-and-timers.md)。
 
 ## 和其他模块配合
 
 - 装了 enter：多一个联动文件 `game/controllers/servertime_enter.go`。它用 `gamelogin.OnEntered("servertime", …)` 登记一个进入钩子，玩家每次进入游戏都调一次 `ServertimePushNow`，重连也算。推送失败只由 enter 记一条日志，登录照常成功。
 - checkin、task、stamina、shop：它们的状态注释都要求客户端用这里下发的 `Day` 判断过期。这几个模块的代码不 import servertime，装它们时不会自动装上它。
-
-## 限制
-
-- 推送是尽力而为的。传输没装配、玩家没有连接、发送队列满都会让 `ServertimePushNow` 返回错误。调用方记日志就行，客户端没收到就自己发 `ServertimeSync`。
-- 推送只对连接在本进程的玩家有效。
-- 进入游戏时的推送在端点答复之前交给连接，客户端一般先收到 `ServertimeNow`、后收到 `EnterGame` 的应答。这个先后没有保证，客户端在等应答的时候也要能处理推送。
-- 客户端算出来的业务时间是估计值：刚同步完比服务器慢一个网络时延，时间久了还有走速差。重置时刻前后几秒里，“今天做过没有”“能不能领”以服务器对那条业务请求的应答为准。
-- 服务端不对 `ServertimeSync` 限流。每日重置之后在线客户端会集中来问一次，客户端要各自随机晚几秒。
-- 运行中改不了时间，也没有“时间变了”的广播。要改偏移、业务时区或重置时刻，改配置并重启进程。
-- 服务进程重启后，旧连接上的请求会失败。客户端要重新握手、进入游戏，再取一次时间。经独立 Gate 连接时也要这样处理，不能假定 Gate 保留旧会话。连接仍然可用的客户端靠定期再问发现时间变了。
-- 模块只告诉客户端重置在什么时候，服务端不会在重置时刻触发或通知任何事。要在那一刻发奖、清榜，用定时器或活动模块。
-- 有夏令时的业务时区，切换那一天是 23 或 25 小时，`NextResetUnixMilli` 不一定是 `DayStartUnixMilli` 之后 24 小时。重置时刻只看 `NextResetUnixMilli`，不要用 `UTCOffsetSeconds` 推算。
-- `PrevDay` 是当前业务日起点之前那一刻所在的业务日。不要拿日期数字减一来算“昨天”。
-- Nest handler 里不要调 `Now()`。它现读的时钟比这条消息冻结的时间晚，跨天那一刻两者可能不是同一个业务日。handler 里用 `At(nowUnixMilli)`。
-- 不要改 `servertime.go` 里 `At` 的算法。它和 `clock.BusinessDay` 读同一份日历，改了之后客户端看到的业务日会和各功能记进状态的 `Day` 对不上。
-- 每个场景不同的时间流速不归它管，那是 scene 的时间域。
 
 ## 测试
 
@@ -147,4 +131,14 @@ if err := controllers.ServertimePushNow(ctx, registry, playerID); err != nil {
 roost module verify servertime
 ```
 
-装了 enter 时，这条命令会连联动的用例一起跑。模块自带的用例用内存传输，不经过真实的 TCP 和 Gate。和 checkin 等模块的业务日一致，靠的是两边都用 `clock.BusinessDay`，用例没有调它们的 handler 来对比。
+装了 enter 时，这条命令会连联动的用例一起跑。模块自带的用例用内存传输，不经过真实的 TCP 和 Gate；与 checkin 等模块的业务日一致靠两边共用 `clock.BusinessDay` 保证。
+
+## 限制
+
+- 推送是尽力而为的且只对连接在本进程的玩家有效。传输未装配、无连接或发送队列满都会返回错误，调用方记日志即可，客户端没收到就自己发 `ServertimeSync`。
+- 进入游戏时的推送与 `EnterGame` 应答到达先后不保证，客户端等待应答时也要能处理推送。
+- 客户端推算出的业务时间是估计值，重置时刻前后几秒的业务判定以服务端应答为准。服务端不对 `ServertimeSync` 限流，跨日后客户端要随机延迟几秒再拉取。
+- 运行中不能改偏移、业务时区或重置时刻，也没有“时间变了”的广播，需要改配置并重启进程；重启后客户端要重新握手、进入游戏再对时（独立 Gate 部署同样如此）。
+- 模块不触发每日重置事件，要在重置时刻发奖或清榜请用定时器或活动模块。不同场景的时间流速不归它管，那是 scene 的时间域。
+- 有夏令时的业务时区，切换当天是 23 或 25 小时，重置时刻只看 `NextResetUnixMilli`，不要用 `UTCOffsetSeconds` 推算；“昨天”直接用 `PrevDay`，不要给日期数字减一。
+- Nest handler 里必须用 `At(nowUnixMilli)` 而不是 `Now()`，否则跨天瞬间可能与消息冻结的业务日不一致。不要改动 `servertime.go` 中 `At` 的日历算法。

@@ -24,7 +24,7 @@ const (
 	MaxComponentHeaderBytes = 12
 )
 
-// Encode 校验帧后编码（协议 2，见 docs/framework/ENTITY_SYNC.md“线格式”）：
+// Encode 校验帧后编码（协议 2，见 docs/core/entity-sync.md“线格式”）：
 //
 //	帧头   magic(2) 协议(1) kind(1) uvarint StreamID、Epoch、Tick、[delta: Tick−BaseTick]、SchemaVersion、对象数
 //	对象   操作(1) uvarint ID、Generation、[create: Archetype]、[非 remove: 组件数]

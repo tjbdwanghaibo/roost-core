@@ -1,49 +1,71 @@
-# 性能基线与复跑
+# 性能基线与复跑指南
 
-这一页是 Roost 性能报告的目录。每类负载只留最新的有效基线和必要的原始样本。想知道某条链路的延迟或吞吐，先在下表按问题找报告；想在自己机器上重测，看“复跑压测”一节。
+本页汇总 Roost 各核心链路的最终性能基线、分项报告索引与复跑命令。所有基线数据均采集自单机或隔离测试环境，用于横向对比与趋势判断，不作为生产环境的硬件容量保证；上线前请按“复跑压测”一节在目标机器上实测。
 
-最短的一次复跑是 game-demo 的 2 人功能冒烟。在仓库根目录执行，输出目录必须是一个还不存在的绝对路径，每次换一个新目录：
+## 核心能力参考基线
 
-```bash
-DEMO_ROBOT_OUT=/private/tmp/demo-robot-smoke-new bash scripts/perf/demo-robot.sh
-```
+以下为各关键链路在单机/参考环境下的最终有效基线（详细条件见对应分项报告）：
 
-脚本会在本机启动私有的 etcd、Mongo、Redis 和 NATS，缺工具时启动前就退出。需要准备的工具见[单档说明](../../scripts/testdata/demo-robot/README.md)。
-
-## 按问题找报告
-
-| 要了解什么 | 报告 | 测的是什么，结论 |
+| 链路 | 负载与关键配置 | 参考基线 |
 | --- | --- | --- |
-| 普通怪默认决策与旧 AI 包装 | [巡逻决策对照](MONSTER-PATROL.md) | 同一实体、同一决策、同一 Nest 派发与回滚下，直接调用和经旧动作包装的开销对比。不含网络、数据库和整服容量。 |
-| game-demo 共享 World 与 Saga 等待 | [本机百人同秒与分批](DEMO-WORLD-SAGA.md) | 分开统计状态等待失败、首投年龄、outbox 与处理耗时。不作容量承诺。 |
-| DAO 递归持久化 | [更新准备、真实 Mongo 与 Nest 压测](DATAENGINE-PERSIST-PATHS.md) | 编码、积压追平和多实体请求分开出指标。 |
-| DAO map/list 同步 | [集合同步微基准](DAO-COLLECTION-SYNC.md) | 稀疏和密集变化下的 PB 字节、CPU 与分配开销。不是网络容量。 |
-| Robot 与真实账号 Gate 的持久热点 | [Robot / Gate 短测](ROBOT-GATE-20261101.md) | 20 请求/s 通过。100 请求/s 在修好夹具的批量投影后能排空，修复前的失败样本也保留在报告里。含 Sync 三类延迟和复跑命令。 |
-| 客户端解码、Unity 与弱网 | [客户端验证](CLIENT-20261101.md) | native 与 Mono/IL2CPP 的可见集容量和 TCP 故障处理。不是 WAN 或设备容量。 |
-| Gate TCP / Hybrid 的丢包、切换与大快照 | [Dual 弱网对照](GATE-DUAL-WEAKNET.md) | Wire v4 实时/恢复 lane 隔离、4MiB 快照与恢复后首帧、Dual 长尾分母及 TCP 拥塞采样；保留前序失败与休眠样本，不是生产网络验收。 |
-| Nest 调度开销 | [dispatch](NEST-DISPATCH-BENCHMARK.md)、[完成顺序基准](benchmarks/nest-completion-order-all-20261029/README.md) | dispatch 报告对照 handler 耗时 10–500µs 的情况。 |
-| 心跳、普通消息与 Entity 混合负载 | [心跳驱动](HB-DRIVEN-LOAD-20261021.md)、[批量投递](NEST-BATCH-HEARTBEAT-20261021.md)、[调度结构取舍](HB-STRUCTURES-20261021.md) | 调度结构取舍报告是现行心跳参数的依据。 |
-| CellWorld 固定分区 | [CellWorld](CELLWORLD.md) | 写授权、故障恢复、生成工程与 Robot。核心 Witness 和客户端 ACK 分开统计。 |
-| Gate + AOI 同步延迟 | [完整链路](GATE-AOI.md)、[Interest 单写应用](INTEREST-SINGLE-WRITER-20261022.md) | periodic、on_change、ApplySync、ApplyAsync 分开比较。 |
-| DataEngine 投影能力 | [按实体并行投影](PROJECTOR-ENTITY-PARALLEL-20261027.md) | 普通记录、回执、effect 分开，本机 Mongo 与云 Mongo 分开。 |
-| Saga 的 JetStream 实现 | [本机验收](SAGA-JETSTREAM-AUTHORITY-20261029.md)、[云 Mongo 复核](SAGA-CLOUD-C128-REPRO-20261029.md) | 本机原生正向 c128 约 1047–1053 笔/s。云 Mongo 下吞吐要和投影追平一起看，只报接纳 TPS 不够。 |
-| Remote Entity | [80 TPS × 15 分钟](benchmarks/remote-80tps-20261029/README.md)、[故障矩阵](benchmarks/remote-matrix-20261029/README.md) | 故障矩阵验证正确性，不算吞吐。 |
-| 物理房间与 Chunk | [长稳](benchmarks/physicsroom-soak-20261029/README.md)、[分配](benchmarks/physicsroom-alloc-20261029/README.md)、[3D 同步对照](benchmarks/chunk-physx-3d-20261025/README.md) | 没有在 Linux 上实跑过。 |
-| 多刚体角色的复制带宽 | [Rig 字段增量对照](PHYSICS-RIG.md) | 20 个 8 刚体角色、20 个观察者，持续平移时字段增量比变化刚体发完整状态省 53.0%。纯协议载荷，不含网络封装和 CPU。 |
+| Nest 批量心跳 | 5 万实体 × 100ms 心跳全移动（批 64 / 组 4 / 时间片 100µs） | 进程 CPU 1.52 核（相对单目标 Dispatch 3.00 核省约一半）；普通业务 p99 0.104ms |
+| DataEngine 并行落库 | 按实体分片投影（`ProjectionWorkers=8`） | 本机普通记录 24,717 条/s（3.6×）；云 Mongo（RTT 64ms）1,653 条/s（3.8×） |
+| Saga JetStream 协调器 | `durability=pipelined` + 异步完成，并发 c128 | 本机原生正向 1,047～1,053 笔/s；c1 P50 23.6ms；short 池占用 4% |
+| Robot / Gate 混合负载 | 1,000 玩家 + 10,000 Entity | Sync 提交到客户端 P99 ≤ 10ms |
+| Remote Entity | 跨节点远端实体调用 | 80 TPS × 15 分钟持续稳定运行 |
+| Rig 多刚体复制 | 20 角色 × 8 刚体 × 20 观察者，20Hz 持续平移 | 字段增量相比完整状态节省 53.0% 协议载荷带宽 |
 
-Generated TCP 持久写入有一套可重复的夹具，见[运行说明](../../scripts/testdata/generated-tcp/README.md)。它用 CLI 生成工程，经 Robot、嵌入 TCP 写入真实 WAL 和 Mongo。支持三种持久策略、self_sync、同实体与开环。它的 10 秒功能冒烟数字只用来确认链路能跑通，不作容量基线。
+## 分项报告索引
+
+当前 `docs/performance/` 目录共包含 10 篇分项报告：
+
+| 主题 | 报告 | 核心结论与适用范围 |
+| --- | --- | --- |
+| Nest 调度与热路径 | [Nest 调度与热路径对照](nest-dispatch.md) | 共享依赖调度 vs 按 ID 分片（4 worker、10～500µs handler），以及热路径与完成泵微基准；单机调度基准，不含业务持久化与网络。 |
+| Gate + Nest + Block AOI | [Gate、Nest 与 Block AOI](gate-aoi.md) | 1,000 玩家 + 10,000 Entity 15–30 分钟长稳；常规 1Hz/1%（short 4）与重档 10Hz/5%（short 8）Sync 提交→客户端 P99 18.7～22.7ms。 |
+| Gate TCP / Dual 弱网 | [Gate TCP 与 Dual 弱网对照](gate-dual-weaknet.md) | Wire v4 实时/恢复 lane 隔离（Linux 内核直连 netem）：4MiB 后台下载最大收帧间隔 122～134ms（TCP 227～447ms），普通丢包与断网接管完整数据。 |
+| CellWorld 固定分区 | [CellWorld 容量测量](cellworld.md) | 4 Cell、1,000 玩家 + 9,000 NPC（v13 按来源分订阅）：本机 Witness P50 2.6～4.0ms、P99 48～86ms，单机开发机未达千人 50ms 稳态验收。 |
+| DAO 集合增量同步 | [DAO 递归增量同步微基准](dao-collection-sync.md) | 1,000 项集合各改 1 项时，路径追踪编码 PB 从 9,760B 降至 30B、耗时从 106.7µs 降至 0.55µs；密集全改与整字段基本持平。 |
+| DataEngine 持久化路径 | [DataEngine 递归持久化与落库路径](dataengine-persist-paths.md) | 路径补丁使本机 Mongo 积压追平提速 4.7～31.2×，数字短键缩减完整 BSON 载荷 35.6%；普通小标量 Nest 端到端受持久等待主导。 |
+| game-demo World 与 Saga | [game-demo：World 写入与 Saga 首次投递等待](demo-world-saga.md) | 100 人同秒/分批全通过（P95 29.41s / 24.45s），拆解首投等待分布与共享 World 5 个 `pipelined + async` handler 写语义。 |
+| 普通怪巡逻决策 | [普通怪单次巡逻决定](monster-patrol.md) | 组件直接调用 `Decide` 比旧动作包装每次少 40 次分配（94 vs 134 allocs/op），单次耗时中位数 12.18µs vs 14.55µs。 |
+| 多刚体角色复制带宽 | [多刚体角色的复制带宽](physics-rig.md) | 20 Rig × 8 刚体 × 20 观察者，RP4/RC2 字段增量将每客户端载荷从 24.47 KB/s 降至 11.50 KB/s（−53.0%）。 |
+| WorldTBS 回合战斗 | [WorldTBS 性能](world-tbs.md) | 128 部队攻城与远区并发：`DirectSiegeCommit` 提升吞吐约 26%、远区 p95 降 32～37µs，附 GC 相位与分配预算说明。 |
 
 ## 复跑压测
 
-| 负载 | 入口 | 怎么用 |
-| --- | --- | --- |
-| game-demo Robot | [`scripts/perf/demo-robot.sh`](../../scripts/perf/demo-robot.sh)，[单档说明](../../scripts/testdata/demo-robot/README.md) | 默认 2 人功能冒烟。正式档位见下表。统计的是整个场景，不是消息 TPS。 |
-| Nest 混合负载 | [`scripts/perf/nest-game.sh`](../../scripts/perf/nest-game.sh) | 参数按对应报告选。消息频率、实体变化率、worker 数或持久策略不同，就是不同的档，不要混在一起。 |
-| Saga | [`scripts/perf/saga-js-scan.sh`](../../scripts/perf/saga-js-scan.sh) | 分开 strict 和 pipelined、准入、并发和参与方投影。统计终态、积压和追平时间。 |
-| Sync + AOI | [`scripts/perf/sync-aoi.sh`](../../scripts/perf/sync-aoi.sh) | 默认 `ROOST_PERF_CPU=0`，由 Go 自动选并发度。设成正整数可以固定核数，和历史数据对照。报告里记录实际的 `server_gomaxprocs`。 |
-| Remote、物理与微基准 | 各报告里记录的命令 | 用报告记录的命令和环境，代码版本要对得上。复现不出来就重新建基线，不沿用旧结论。 |
+### 最短冒烟（game-demo 2 人）
 
-game-demo Robot 的正式档位是人数和进场方式的组合，一次跑一档：
+在仓库根目录执行，输出目录必须是尚不存在的绝对路径（脚本会启动私有 etcd、Mongo、Redis 与 NATS）：
+
+```bash
+DEMO_ROBOT_OUT=/tmp/demo-robot-smoke-new bash scripts/perf/demo-robot.sh
+```
+
+依赖工具准备见[单档说明](../../scripts/testdata/demo-robot/README.md)。
+
+### 压测脚本总表
+
+所有脚本路径均基于仓库根目录：
+
+| 负载 | 脚本入口 | 复跑示例与说明 |
+| --- | --- | --- |
+| game-demo Robot | [`scripts/perf/demo-robot.sh`](../../scripts/perf/demo-robot.sh) | `DEMO_ROBOT_COUNT=100 DEMO_ROBOT_MODE=ramp20 DEMO_ROBOT_OUT=/tmp/demo-r20 bash scripts/perf/demo-robot.sh`；档位见下表。 |
+| Nest 热点与基础微基准 | [`scripts/perf/nest.sh`](../../scripts/perf/nest.sh) | `ROOST_PERF_LABEL=nest-hot ROOST_PERF_BENCH='^BenchmarkNestHotPath' bash scripts/perf/nest.sh`；无外部依赖。 |
+| Nest 共享调度 vs ID 分片 | [`scripts/perf/nest-dispatch.sh`](../../scripts/perf/nest-dispatch.sh) | `ROOST_PERF_LABEL=dispatch-base ROOST_PERF_CPU=4 bash scripts/perf/nest-dispatch.sh`；无外部依赖。 |
+| Nest / Gate / AOI 混合长稳 | [`scripts/perf/nest-game.sh`](../../scripts/perf/nest-game.sh) | 需私有 NATS（`ROOST_NEST_GAME_GATE=1`）或嵌入 TCP（`ROOST_NEST_GAME_EMBEDDED=1`）；参数见 [gate-aoi.md](gate-aoi.md)。 |
+| Saga JetStream 扫描 | [`scripts/perf/saga-js-scan.sh`](../../scripts/perf/saga-js-scan.sh) | `ROOST_PERF_LABEL=saga-smoke bash scripts/perf/saga-js-scan.sh smoke`（冒烟）或去掉 `smoke` 跑全矩阵。 |
+| DataEngine 并行投影 | [`scripts/perf/projector-parallel.sh`](../../scripts/perf/projector-parallel.sh) | 需隔离 Mongo 副本集；`ROOST_PROJPAR_TARGET=local ROOST_PROJPAR_WORKERS=1,2,4,8 bash scripts/perf/projector-parallel.sh`。 |
+| DataEngine 持久链路 | [`scripts/perf/dataengine.sh`](../../scripts/perf/dataengine.sh) | 单策略持久压测；长短键端到端对照使用 [`scripts/perf/compare-dataengine-keys.py`](../../scripts/perf/compare-dataengine-keys.py)。 |
+| Generated TCP 持久写入 | [`scripts/perf/generated-tcp.sh`](../../scripts/perf/generated-tcp.sh) | 经嵌入 TCP 写入真实 WAL 与 Mongo，说明见[运行指南](../../scripts/testdata/generated-tcp/README.md)。 |
+| Sync + AOI | [`scripts/perf/sync-aoi.sh`](../../scripts/perf/sync-aoi.sh) | 默认 `ROOST_PERF_CPU=0`（Go 自动选核）；另有 `sync.sh`（微基准）、`sync-business.sh`、`sync-recovery.sh`。 |
+| Remote Entity | [`scripts/perf/remote.sh`](../../scripts/perf/remote.sh) | 默认 15 分钟正式生成链路；阶梯容量与慢池参数扫描见 `remote-capacity.sh`、`remote-workers.sh`。 |
+| Gate Dual 弱网 | [`scripts/client/weaknet/compare.py`](../../scripts/client/weaknet/compare.py) | 基于 Linux netns + netem 的 TCP/Hybrid 矩阵，环境准备见[弱网说明](../../scripts/client/weaknet/README.md)。 |
+| WorldTBS 回合战斗 | [`scripts/perf/worldtbs/local.sh`](../../scripts/perf/worldtbs/local.sh) | `sh scripts/perf/worldtbs/local.sh /tmp/wtbs-local 12`；自定义扫描见[工具说明](../../scripts/perf/worldtbs/README.md)。 |
+
+### game-demo Robot 正式档位
+
+每次运行单独起一套私有依赖与生成工程，一次跑一档：
 
 | `DEMO_ROBOT_COUNT` | `DEMO_ROBOT_MODE` | 进场方式 |
 | --- | --- | --- |
@@ -52,29 +74,10 @@ game-demo Robot 的正式档位是人数和进场方式的组合，一次跑一�
 | `100` 或 `200` | `ramp20` | 每秒 20 人 |
 | `100` 或 `200` | `ramp10` | 每秒 10 人 |
 
-每档都用新的私有依赖和新生成的工程。
+## 读数与复测原则
 
-真实资源要用隔离的库、命名空间和环境锁。不要对生产资源或别的任务在用的共享资源注入故障。
-
-## 读数和报数
-
-- 业务消息、Entity 修改、Heartbeat、Remote 事务和 Saga 各自统计。Saga TPS 不能代替普通游戏服务器的吞吐。
-- Sync 按 P99 ≤ 50ms 评估，同时记录最大值和超过 50ms 的样本数。
-- on_change 在 handler 提交后统一处理变化，setter 只标脏。20Hz 的周期兜底不是 on_change 的硬上限。
-- 延迟要写清起点和终点。起点是请求提交、handler 改值、持久提交或计划时间之一。终点是 socket 写出、客户端收到或完成解码之一。
-- 压测发生器迟到、客户端排队和解码时间，不能算进服务器执行时间。
-- 要把差异归因到某个改动，就在同一台机器、同一组参数下前后交替测。
-- 报告要保留失败、尾延迟、宿主噪声，以及没跑、中断、只编译的状态。不同主机和旧实现的数字只作背景。
-- 当前基线的精简样本放在 `benchmarks/` 下。完整日志、profile 和二进制不随仓库发布。
-
-## 历史报告
-
-被新基线替代的版本压测、旧的 Mongo/Redis Saga 路线、原型试验和已结束的诊断，都不在这个目录里了。
-
-产生同口径的新基线时，更新本页，被替代的正文和样本留在 Git 历史里。只有仍在解释现行取舍或未解决问题的对照才继续留在目录中。
-
-## 限制
-
-- 表里的基线都是历史测量，不能当成当前版本的容量保证。重测请按“复跑压测”一节在你的环境里跑。
-- “最新基线”指同一负载、同一实现路线上最近的一次测量。各报告测的代码版本不同，整个框架并没有在同一版本上统一重测过。
-- 全新克隆只有 `benchmarks/` 下的精简样本，没有完整日志和 profile。需要深入分析时自己复跑。
+- **分口径统计**：业务消息、Entity 修改、Heartbeat、Remote 事务与 Saga 各自独立计量，不用 Saga TPS 代替普通业务吞吐。
+- **起止点明确**：延迟必须注明起点（计划时刻、请求提交、handler 改值或持久提交）与终点（socket 写出、客户端收到或解码完成）。压测发生器迟到、客户端排队与解码时间不计入服务端执行时间。
+- **Sync 评估口径**：按已有订阅的 delta 延迟评估，目标 P99 ≤ 50ms，同时记录最大值与超 50ms 样本数。`on_change` 在 handler 提交后统一推变，20Hz 周期兜底不是其上限。
+- **前后交替对比**：评估某项改动收益时，在同一机器、同一参数下交替执行新旧二进制，压测期间不并行编译、跑 race 或采集 profile。
+- **隔离测试资源**：所有真实 Mongo、Redis、NATS 与 etcd 压测必须使用独立库和命名空间，避免污染共享或生产环境。

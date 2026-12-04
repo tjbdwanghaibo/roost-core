@@ -48,7 +48,7 @@ balance, err := target.Wallet().Apply(request.Key, -request.Amount)
 别的实体的结算、后台任务这些不在该玩家事务里的地方，用生成的 Sender：
 
 ```go
-err := sender.NewWalletGrantSender(client).Sync_WalletGrant(ctx, playerEntityID, key, amount)
+balance, err := sender.NewWalletGrantSender(client).Sync_WalletGrant(ctx, playerEntityID, key, amount)
 ```
 
 `amount` 必须是正数，内部走的是 `Apply`。这个入口只给服务端用，客户端调不到。
@@ -109,19 +109,19 @@ func (c *Component) OnWalletSpent(ev event.WalletSpent) error {
 - 装了 gm：多一条 GM 命令 `gm.player.coins`，参数 `{player_id, delta, note}`，直接改余额，不会自动重试。
 - 装了 task：每次扣款成功，任务事件 `wallet.spent` 记 1 次，和扣款在同一笔事务里。
 
-## 限制
-
-- 只有一种货币。要多种货币、玩家间转账或充值到账，需要自己扩展；充值到账可以装 purchase。
-- 业务键长度 1 到 64 字节（`wallet.KeyMaxLen`），只能用 ASCII 字母、数字和 `-`、`_`、`:`。
-- `Apply` 只记最近 128 个键（`wallet.ReceiptWindow`）。一个键之后又发生了 128 次带键的加减，再用它会被当成新请求执行。需要长期“只发一次”的奖励，由调用方在自己的状态里记下已经发过，然后用 `Add`。
-- 去重记录不是流水账，查不了历史。要对账请自己记流水。
-- 所有入口都只在持有该实体的进程里有效。一笔操作要同时改两个实体（比如玩家向公会金库捐款），用多实体 handler、Remote 实体或 Saga 来写。
-- 整机掉电时，最后一小段已经回复客户端的修改可能丢失。余额和去重记录会一起丢，所以同一个请求键重发只会再执行一次，不会执行两次。
-
 ## 测试
 
 ```sh
 roost module verify wallet
 ```
 
-模块自带的用例使用真实的 Nest 引擎和生成的代码，存储用内存替身，不经过真实的 TCP、MongoDB 和 WAL。
+模块自带的用例使用真实的 Nest 引擎和生成的代码，存储用内存提交器，不经过真实的 TCP、MongoDB 和 WAL。
+
+## 限制
+
+- 只有一种货币。要多种货币、玩家间转账或充值到账，需要自己扩展；充值到账可装 purchase。
+- 业务键长度 1 到 64 字节（`wallet.KeyMaxLen`），只能用 ASCII 字母、数字和 `-`、`_`、`:`。
+- `Apply` 只记最近 128 个键（`wallet.ReceiptWindow`），超过窗口后再复用旧键会被当成新请求执行。长期“只发一次”的奖励由调用方在自己的状态里记账并用 `Add`。
+- 去重记录不是流水账，要对账请自行记流水。
+- 所有入口只在持有该实体的进程内有效。跨实体变更（如玩家向公会金库捐款）用多实体 handler、Remote 实体或 Saga 来写。
+- 整机掉电时，最后一个组提交间隔内已回复的修改可能丢失；余额和去重记录同丢同留，用同一个请求键重发只会再执行一次。

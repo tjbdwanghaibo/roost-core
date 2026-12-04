@@ -395,7 +395,7 @@ type Directory interface {
 
 ## 给浏览器客户端 WebSocket 地址
 
-玩家接入同时有 TCP 与 WebSocket，浏览器和 Unity WebGL 用后者，见 [Gate 与 Game 接入](../../docs/framework/GATEWAY.md)的“WebSocket 接入”一节。客户端在请求里写 `transport` 选一种：
+玩家接入同时有 TCP 与 WebSocket，浏览器和 Unity WebGL 用后者，见 [Gate 与 Game 接入](../../docs/networking/gateway.md)的“WebSocket 接入”一节。客户端在请求里写 `transport` 选一种：
 
 | `transport` | 入口给的地址 |
 | --- | --- |
@@ -601,7 +601,7 @@ WebSocket 地址的规则在 `svcaccount.CheckWebSocketAddr`，account 收上报
 | `web.*` | 托管 account 的服务，web Mod | 入口的监听地址、超时、请求体上限。开发配置的端口是 8080 加这个服务的端口块号。生产环境 `web.addr` 不是回环地址时必须同时写 `web.allow_public_addr: true` |
 | `account.ticket_ttl` | account Mod | 账号票据的有效期，缺省 `10m`。不写进生成的配置 |
 | `account.session_ttl`、`account.session_secret` | account Mod | 进服票据的有效期与全部票据的签名密钥 |
-| `account.games`、`account.default_game`、`account.services` | account Mod | 这套 account 服务哪些游戏（`games.<游戏>.token_ttl`，至少一个）、登录不带游戏时落到哪个、接受本账号体系的服务（`services.<服务>.kind`）。生成的工程写一个以工程名命名的游戏。详见[服务篇](../../docs/framework/guide/09-services.md)的“account 的游戏账号 token 与多个服务” |
+| `account.games`、`account.default_game`、`account.services` | account Mod | 这套 account 服务哪些游戏（`games.<游戏>.token_ttl`，至少一个）、登录不带游戏时落到哪个、接受本账号体系的服务（`services.<服务>.kind`）。生成的工程写一个以工程名命名的游戏。详见[服务篇](../../docs/services/domain-services.md)的“account 的游戏账号 token 与多个服务” |
 | `login.presence.*` | game 服务，login 模块 | 动态地址的上报，见“[让 game 上报地址](#让-game-上报地址)” |
 | `login.dev_token` | 托管 account 的服务，account_auth 模块 | 开发登录的令牌 |
 
@@ -696,59 +696,39 @@ WebSocket 地址的规则在 `svcaccount.CheckWebSocketAddr`，account 收上报
 
 game 服的业务代码没有理由调入口。入口在另一个进程里，账号与角色的事实直接问 account。
 
-## 限制
-
-对外暴露之前：
-
-- 入口没有限流，也没有防撞库。四个端点谁都能调，`/portal/login` 每次都会去问渠道。对外时放在有限流的反向代理后面。
-- 凭据与票据都在请求体里明文传，web Mod 不终止 TLS。生产环境 web Mod 缺省只绑回环地址。对外要放在终止 TLS 的代理后面，并显式写 `web.allow_public_addr: true`。生成的生产示例配置里 `web.addr` 是占位值，上线前要改。
-- `portal.cors_origins` 不是访问控制。不在名单里的 Origin 发来的请求照常处理，只是浏览器读不到响应。非浏览器客户端不受 CORS 约束。要拒绝来源请在反向代理上做。
-- 入口把 account 的登录渠道经 HTTP 放到了客户端够得着的地方。知道 `login.dev_token` 的人可以用任何账号名登录，预发配置里不要留这个键。`-template game-demo` 工程的 `demo` 渠道（凭据 `demo:<open_id>`）不校验身份，对外之前必须换掉 `services/account/login_channels.go`。
-
-票据与账号：
-
-- 票据不能单张吊销。账号票据、进服票据与游戏账号 token 都是无状态的签名，有效期内可以重复使用。封号对已经发出去的票据立即生效，因为 account 每次校验都再读账号。
-- 游戏账号 token 只能按人整代吊销：account 的 `RevokeGameTokens`，运维用 login 模块的 `accountctl revoke-game-tokens`。这个人所有游戏在此之前签发的 token 全部失效。`-template lobby` 工程没装 login 就没有 `accountctl`，只能经总线调用。
-- 吊销不影响账号票据与进服票据。账号票据还在有效期内（`account.ticket_ttl`）时，仍能换到同一个游戏的新 token。吊销也不会把人从已经连上的 relay 房间里断开。
-- 玩家改密码后，要等他下一次经 `/portal/login` 登录（任何一个游戏），他所有游戏的旧 token 才自动失效，前提是渠道验证器返回了凭证版本。玩家不再登录时，旧 token 有效到过期。接法见 account_auth 的“改密码后吊销游戏账号 token”。要当场吊销就调 `RevokeGameTokens`。
-- 入口没有登出接口。
-- 封号是身份级的。封一个人就是封他所有游戏的账号（login 模块的 `accountctl ban`）。
-- 账号号按游戏分开。同一个人在每个游戏里是不同的账号号，账号票据、清单里的角色、进服票据、游戏账号 token 都属于登录的那个游戏。要玩另一个游戏就带那个游戏重新登录。入口拿不到别的游戏的账号号。
-- 游戏账号 token 只回答“哪个账号、哪个游戏”，不带区服和角色。入口不核对 token 用在哪个大厅，由大厅自己比较（`GameAccount.RequireGame`）。
-- 入口不建角、不选角，不知道玩家号和角色名。名字是游戏服的数据。
-
-清单与进服：
-
-- 清单的开销随区服数增长。每次 `/portal/servers` 是 1 次清单（account 读 1 + N 条记录）、1 次登记表（account 读一个 Redis 哈希），再加每个服 1 次角色查询。这些顺序执行，没有缓存，也不分页。`/portal/enter` 也多 1 次登记表。区服很多、请求很密时，把入口拆成独立服务并自己加缓存。
-- 清单要么完整要么失败。account、目录、登记表、任何一个服的角色记录问不到，整个请求答 500，不会回落到静态配置，客户端重试即可。某个服上本账号的记录对不上（`560113`）或合服别名有两跳时，也是整个请求失败。这种情况重试没有用，要检查 account 里的区服与角色记录。
-- `/portal/enter` 不看区服状态。维护中的服老号照常能进。新号被送去非 `open` 的服时拿得到进服票据，握手才被拒，而握手失败客户端拿不到原因。客户端要按清单里的 `status` 与 `role` 自己判断。
-- 账号和玩家号的映射在握手时才建。拿了进服票据而没去握手的新号，清单里仍是 `role: null`。握手过而没在游戏服新建的账号，清单里已经有 `role`，推荐规则会把那个服当作他玩过的服，游戏服那边仍会告知要新建。清单里的 `role` 说的是 account 的映射，不是游戏服的玩家数据。
-- 同一张账号票据对同一个服反复 `enter` 不会多出玩家，映射的唯一性由 account 保证。
-- `transport` 是 `tcp` 时地址可以是空的。零配置时清单与进服结果里 `addr` 为空、`addr_source` 是 `none`，票据照发。客户端要自己处理没有地址的情况。
-- `transport` 是 `ws` 时不回落。没有 WebSocket 地址的服在清单里照常列出、`addr` 为空，但不会被推荐，进它答 `portal_transport_unavailable`。
-- 一个服只有一个 WebSocket 地址，入口不在几个负载均衡地址之间挑。要多个入口时由负载均衡自己分。
-
-动态地址：
-
-- game 进程崩溃或断网之后，它的地址最多还会被发出去一个期限，缺省 30 秒。客户端连不上时，过一会儿重新拿清单。
-- 上报者自报服号，account 不核对。总线只在内网，调用方可信。
-- 登记表至多 1024 个没过期的服，一次登记的期限至多 600 秒。
-
-部署与升级：
-
-- 入口依赖 account 的这些总线接口：`ListServers`、`ListServices`、`ListServerPresence`、`RoleOnServer`、`IssueAccountTicket`、`ValidateAccountTicket`、`IssueEnterTicket`、`IssueGameToken`、`EnterServer`。入口拆出去之后如果比 account 进程新，请求会失败。升级时先升 account。
-- 握手那一侧要 login，或者工程自己的认证器。自己的认证器要认同一个 `enter:` 前缀。
-- 账号体系不在 roost 的 account 服务里时用不了这个模块。端点形状和“目录加推荐规则”的拆法可以借鉴，票据要换成自己的。
-- 客户端登录也走长连接、不走 HTTP 时用不了这个模块。可以借鉴三步的顺序，以及“入口不持有密钥、每次把票据交回账号服校验”的做法。
-
 ## 测试
 
 ```sh
 roost module verify portal
 ```
 
-模块自带的用例是离线的。它们用真实的 `account.Service`（内存存储，票据由它签、由它验）和真实的路由引擎（不开端口）。握手那一侧直接问 account 的 `EnterServer`，联动用例里用 login 真实的认证器。它们不经过真实的监听端口、总线、Redis 和 TCP。CORS 头的规则、登记表的过期与上限、game 一侧的上报，分别由 `infra/network/httpserver`、`service/account` 和 login 模块的用例覆盖。
+模块自带的用例都是离线的：用真实的 `account.Service`（内存存储）和路由引擎（不开端口），握手侧直接调用 `EnterServer`，联动用例使用 login 真实的认证器，不经过真实的监听端口、总线、Redis 和 TCP。
 
-要用真实进程走一遍 game-demo 的登录链路，仓库里有 `scripts/test-demo-login.sh`。合服后老角色的登录用 `scripts/test-demo-merge.sh`。两个脚本都需要本机的 MongoDB、NATS、Redis 和 etcd。
+要跑真实进程的登录链路，用仓库里的 `scripts/test-demo-login.sh` 和合服脚本 `scripts/test-demo-merge.sh`（需要本机 MongoDB、NATS、Redis 和 etcd）。动态地址经真实进程的整条上报链路、换服中角色、生产配置和跨机部署需要上线前单独验证。
 
-自带用例和这两个脚本都没有覆盖：动态地址经真实进程的整条上报链路（game 上报、NATS、account、Redis、入口）、换服中的角色、生产配置、跨机部署。上线前请自己验证这几项。
+## 限制
+
+对外暴露之前：
+
+- 入口没有限流与防撞库，也不终止 TLS，凭据与票据在请求体里明文传输。对外要放在终止 TLS、带限流的反向代理后面，改掉生产示例配置里的占位 `web.addr` 并显式写 `web.allow_public_addr: true`。
+- `portal.cors_origins` 只影响浏览器能否读取响应，不是访问控制。要拦截来源请在反向代理上做。
+- 预发/生产配置里不要留 `login.dev_token`，`-template game-demo` 的 `demo` 渠道对外前必须替换 `services/account/login_channels.go`。
+
+票据与账号：
+
+- 三种票据都是无状态签名，不能单张吊销，有效期内可复用；封号（身份级，覆盖该人在所有游戏的账号）对已发出的票据立即生效。入口没有登出接口。
+- 游戏账号 token 只能按人整代吊销（`RevokeGameTokens` 或 `accountctl revoke-game-tokens`；`-template lobby` 没有 `accountctl` 时只能经总线调）。吊销不影响有效期内仍在手上的账号票据、进服票据以及已连上的 relay 房间。改密自动吊销要等下次登录才触发，规则见 [account_auth](../account_auth/README.md)。
+- 账号号按游戏分开，换玩另一个游戏要带该游戏重新登录。游戏账号 token 不带区服和角色，由大厅自己校验游戏名（`GameAccount.RequireGame`）；入口也不建角、不选角，不知道玩家号和角色名。
+
+清单与进服：
+
+- `/portal/servers` 顺序查清单、登记表和每个服的角色，没有缓存和分页，开销随区服数增长；区服多或请求密时把入口拆成独立服务并自行加缓存。
+- 清单要么完整要么整次答 500，不会回落静态配置；单个服角色记录冲突（`560113`）或两跳合服别名也会让整次请求失败，需排查 account 数据。
+- `/portal/enter` 不检查区服状态。新号进非 `open` 服会拿到进服票据但握手被拒（且无错误码），客户端要结合清单的 `status` 与 `role` 先判断。
+- 清单里的 `role` 反映的是 account 的映射而非游戏服建档：拿票没握手时为 `null`，握过手没新建时已有 `role` 且会被推荐规则视作玩过的服。同一张账号票据反复 `enter` 不会多建映射。
+- `transport` 为 `tcp` 时允许返回空 `addr`（`addr_source: "none"`）并照发票据；为 `ws` 时不回落 TCP，无地址的服不会推荐且进服答 `portal_transport_unavailable`。每个服只配一个 WebSocket 地址，多入口靠前置负载均衡分流。
+
+动态地址与部署：
+
+- game 崩溃或断网后，动态地址最多残留一个期限（缺省 30 秒）；上报自报服号，account 不核对身份；登记表上限 1024 个未过期服，单次期限上限 600 秒。
+- 拆成独立服务时，升级要先升 account 再升入口。自写握手认证器时必须认同一个 `enter:` 前缀。模块依赖 roost 的 account 服务和 HTTP 登录形态，非 roost 账号体系或纯长连接登录无法直接使用。

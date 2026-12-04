@@ -30,12 +30,12 @@ const (
 	selfSyncEntity       = "player"
 	selfSyncEntityName   = "Player"
 	selfSyncProtocolPath = "protocol/def/self_sync.go"
-	selfSyncDocument     = "docs/framework/PLAYER-ACCESS.md#7-玩家看自己的状态self_sync"
+	selfSyncDocument     = "docs/networking/player-access.md#7-玩家看自己的状态self_sync"
 	// selfSyncDocumentURL 是给生成工程里的人看的地址：core 文档不在生成工程里，相对路径打不开。
 	selfSyncDocumentURL = "https://github.com/tjbdwanghaibo/roost-core/blob/main/" + selfSyncDocument
 	selfSyncImport      = "github.com/tjbdwanghaibo/roost-core/wiring/selfsync"
 	// syncGroupDocumentURL 是按组同步的说明（生成工程里的人看的地址）。
-	syncGroupDocumentURL = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/framework/ENTITY_SYNC.md#按组同步与-self_sync-共用连接groups"
+	syncGroupDocumentURL = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/core/entity-sync.md#4-政策选型与组同步groups"
 )
 
 // selfSyncEnabled 报告 access.player.self_sync 是否打开。

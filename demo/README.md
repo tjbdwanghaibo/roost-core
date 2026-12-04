@@ -4,11 +4,11 @@
 
 这个目录存放的就是它写进项目的文件。想看一个完整的 Roost 游戏工程长什么样，或者想照着改出自己的玩法，从这里开始。
 
-延伸阅读：
+延伸阅读与推荐动线：
 
-- 每块功能为什么这样写、刻意没做什么：[功能逐项说明](WALKTHROUGH.md)。
-- 一次请求的数据流：[数据流：六条路径](../codegen/docs/DATA_FLOW.zh-CN.md)。
-- 框架契约：[docs/framework](../docs/framework/README.md)。
+1. **先跑起来**：按本文的[生成](#生成) → [本地实跑](#本地实跑)跑通一套完整进程和机器人冒烟。
+2. **理解数据流与设计取舍**：先读[数据流：六条路径](../codegen/docs/DATA_FLOW.zh-CN.md)把握写入、同步、事件、Saga 与帧同步的整体路径，再按模块查阅[功能逐项说明](WALKTHROUGH.md)。
+3. **深入框架契约与可选场景**：框架各层契约见[框架文档总览](../docs/README.md)；按需开启分区大世界、可编辑地形、建筑与顺序回合演练见本文后半部分。
 
 ## 生成
 
@@ -63,9 +63,9 @@ codegen 的其他模板是用 `fmt.Sprintf` 拼出来的字符串字面量。dem
 | `services/account/portal/`、`game/modules/servertime/`、`game/controllers/servertime.go`、`protocol/def/servertime_*.go` | 登录入口（HTTP 的登录 / 清单 / 进服票据，挂在 account 进程上）与服务器时间，来自 [portal](../modules/portal/README.md) 与 [servertime](../modules/servertime/README.md) 业务模块。本目录只带一条在工程自带开发配置上走三步登录的场景 `services/account/portal/dev_walkthrough_test.go` |
 | `configs/` | 配置表 schema、CSV、生成数据与各服务配置 |
 | `cmd/loadtest`、`loadtest/` | 机器人压测与场景脚本（缺省 `-login bus`，`-login portal` 经登录入口）；`cmd/accountctl` 是操作员工具 |
-| `db/migrations/`、`cmd/schemamigrate` | Player schema 1 → 2 的离线迁移示例（plan / apply / verify / rollback），见 [schema 变更操作手册](../docs/framework/SCHEMA-MIGRATION.md) |
-| `cmd/sidmove` | 把一个 game sid 搬到另一台机器时的检查工具（WAL 已排空、单实例锁、玩家文档未变），见[玩家迁移参考流程](../docs/framework/PLAYER-MIGRATION.md) |
-| `cmd/sidmerge` | 把一个服并入另一个服（别名合服）的离线数据工具：合服清单、前置检查、按 sid 分库的迁移与回退。account 记录用 `cmd/accountctl merge-server`。见[玩家迁移参考流程](../docs/framework/PLAYER-MIGRATION.md)的第 6 节“合服” |
+| `db/migrations/`、`cmd/schemamigrate` | Player schema 1 → 2 的离线迁移示例（plan / apply / verify / rollback），见 [schema 变更操作手册](../docs/operations/schema-migration.md) |
+| `cmd/sidmove` | 把一个 game sid 搬到另一台机器时的检查工具（WAL 已排空、单实例锁、玩家文档未变），见[玩家迁移参考流程](../docs/operations/player-migration.md) |
+| `cmd/sidmerge` | 把一个服并入另一个服（别名合服）的离线数据工具：合服清单、前置检查、按 sid 分库的迁移与回退。account 记录用 `cmd/accountctl merge-server`。见[玩家迁移参考流程](../docs/operations/player-migration.md)的第 6 节“合服” |
 | `deploy/dev/` | 本机 compose、`run.sh` 与可选的 Prometheus + Grafana |
 
 ## 和业务模块的分工
@@ -115,7 +115,7 @@ make dev-stop
 | session | 9109 |
 | alliance | 9110 |
 
-托管服务按名字顺序从 9101 起排。第二个 game 进程（sid 1001）用生成的 `deploy/dev/second-game.sh`，见 [MMORPG 手册](../docs/framework/MMORPG-INTEGRATION.md)的“跑双 sid 跨服赠礼”一节。
+托管服务按名字顺序从 9101 起排。第二个 game 进程（sid 1001）用生成的 `deploy/dev/second-game.sh`，见 [MMORPG 手册](../docs/genres/mmorpg.md)的“跑双 sid 跨服赠礼”一节。
 
 ### 没有 Docker 时用隔离环境
 
@@ -245,11 +245,11 @@ Redis Cluster 用 `-redis-cluster <种子,…>`。`make dev-run` 已经代为执
 
 `scene.aoi_index` 在开图时固定，不会依据在线人数自动迁移。分区模式下这个键选的是 Base 的镜像主视野，不改变 Cell 的归属或授权。地形块的独立 Interest 仍用 Block。用完整模块的多地图工程可以按每张图设置 `scene.Config.AOIIndex`。
 
-`scene.player_capacity` 的名额和位置由 Player + Scene 在同一笔事务里登记。满员时答 `scene_full`，不 Join，不发进入通知，已有角色不用重建。最后一条连接断开只清理会话与视野，名额保留；重连复用原名额，正式离场或卸载才释放。怪、建筑、CellWorld 都不占这张账本。`MaxPlayersPerView` 是视野预算，和人数容量无关。
+`scene.player_capacity` 的名额和位置由 Player + Scene 在同一笔事务里登记。满员时答 `scene_full`，不 Join，不发进入通知，已有角色不用重建。最后一条连接断开只清理会话与视野，名额保留；重连复用原名额，主动离场或卸载才释放。怪、建筑、CellWorld 都不占这张账本。`MaxPlayersPerView` 是视野预算，和人数容量无关。
 
 ### 停机
 
-正常停机时，普通图不再接受新落位和迟到的 Join。在线和断线驻留的玩家都经正式离场事务保存最后位置。只有账本清空才能确认关图，失败或超时都不算成功。遇到 fail-stop 时，不会越过 Nest 围栏写档。同步桥和地形资源仍由服务按原顺序收尾。
+正常停机时，普通图不再接受新落位和迟到的 Join。在线和断线驻留的玩家都经离场事务保存最后位置。只有账本清空才能确认关图，失败或超时都不算成功。遇到 fail-stop 时，不会越过 Nest 围栏写档。同步桥和地形资源仍由服务按原顺序收尾。
 
 重启时从配置建图。普通图不提供在线关图或重开，也不删除地形或建筑存档。
 
@@ -288,7 +288,7 @@ Redis Cluster 用 `-redis-cluster <种子,…>`。`make dev-run` 已经代为执
 | --- | :-: | :-: | :-: | :-: | --- |
 | `profile`（名字、等级）、`equipment`、`alliance` | ✓ | ✓ | ✓ | ✓ | 头顶名字、等级、外观、公会名牌。`profile` 是 profile 模块的 `PlayerDao.Profile` |
 | `pos_x`、`pos_y`、`facing` | ✓ | ✓ | ✓ | | 分区场景的位置随 CellPlayer 的 mirror 走 |
-| `scene_id` | ✓ | ✓ | ✓ | | 只在全量里（2～5 字节）；多场景共用一个 Manager 的玩法（MMORPG 夹具）靠它 |
+| `scene_id` | ✓ | ✓ | ✓ | | 只在全量里（2～5 字节）；多场景共用一个 Manager 的玩法（MMORPG 场景示例）靠它 |
 | `cell_hp`、`cell_max_hp` | ✓ | ✓ | ✓ | | 血条 |
 | `profile_private`（经验）、`bag`、`wallet` | ✓ | | | ✓ | 私有。`profile_private` 是 profile 模块的 `PlayerDao.ProfilePrivate`；`bag` 是 bag 模块的嵌套状态（道具号 → 数量），整个结构体是一个同步字段；`wallet` 是 wallet 模块的金币余额（随 mailbox 模块装进来）。两本账本 `MailboxLedger`、`WalletLedger` 只落库，任何视图里都没有 |
 | `attribute_base`、`attribute_final`、`cell_attack`、`cell_power` | ✓ | | | | 私有（属性、战斗面板） |
@@ -341,7 +341,7 @@ Redis Cluster 用 `-redis-cluster <种子,…>`。`make dev-run` 已经代为执
 - 通用装配、CellPlayer 实体、分区状态的映射，以及 Player 上的恢复快照和死亡回执，来自 [cellworld 模块](../modules/cellworld/README.md)。demo 先单独装这个模块，装法见模块 README。
 - demo 自己写的是 Player 的 Base 字段与面板、走格的怪物、mirror 编码、攻击结论推送、奖励规则和分区地形。
 
-权威、迁移与恢复的规则见 [CellWorld 契约](../gameplay/cellworld/README.md)，测过的规模见 [容量与验收](../docs/performance/CELLWORLD.md)。
+权威、迁移与恢复的规则见 [CellWorld 契约](../gameplay/cellworld/README.md)，测过的规模见 [容量与验收](../docs/performance/cellworld.md)。
 
 ### 打开分区
 
@@ -406,7 +406,7 @@ scene:
 - 只有当前连接能发移动、攻击、`SceneReady` 和主视野请求。已被接替的连接收到 `partition_stale_session`。
 - 当前连接断开时，Base 提交一个零速度意图。实际在哪里停下以 Cell 为准。
 - 在 `scene.partition.reconnect_grace` 内重连，沿用同一个化身和 Entry。发 `SceneReady` 后会重新收到当前视野的全量。
-- 宽限到期仍然离线，玩家才正式离场。显式离场不等宽限。
+- 宽限到期仍然离线，玩家才彻底离场。显式离场不等宽限。
 
 `reconnect_grace` 只作用于嵌入式玩家 TCP。独立 Gate 部署仍走原来的转发会话路径。普通场景的驻留名额规则不受它影响。
 
@@ -451,7 +451,7 @@ ROOST_DATAENGINE_IT_MONGO_URI=… ROOST_DATAENGINE_IT_NATS_URL=… ROOST_DATAENG
 ROOST_SEAMLESS_ETCD_PORT=58379 ROOST_SEAMLESS_OUT=/abs/dir scripts/test-seamless-demo.sh
 ```
 
-Robot 用 `-scenario cellworld`。再加上 `ROOST_SEAMLESS_CAPACITY=1 ROOST_SEAMLESS_ROBOT_ONLY=1 ROOST_SEAMLESS_ROBOTS=1000`，就会跑 9000 NPC / 1000 玩家的容量配置。详细口径和依赖见 [容量与验收](../docs/performance/CELLWORLD.md)。
+Robot 用 `-scenario cellworld`。再加上 `ROOST_SEAMLESS_CAPACITY=1 ROOST_SEAMLESS_ROBOT_ONLY=1 ROOST_SEAMLESS_ROBOTS=1000`，就会跑 9000 NPC / 1000 玩家的容量配置。详细口径和依赖见 [容量与验收](../docs/performance/cellworld.md)。
 
 ## 可编辑地形
 
@@ -539,7 +539,7 @@ scene:
 
 地形包的 `BaseRevision` 和本进程写的某块记录不同时，这块上的旧编辑会被丢弃：
 
-1. 启动时经一笔正式的 strict 事务，把这块重置为“建了、还没改过”：Version 0，数据清空。玩家编辑的判重记在玩家的编辑账本里，不受影响。
+1. 启动时经一笔 `strict` 事务，把这块重置为“建了、还没改过”：Version 0，数据清空。玩家编辑的判重记在玩家的编辑账本里，不受影响。
 2. 这块改用新的原始块。启动日志 Warn `its edits were discarded`，点名块坐标与新旧版本，并计入 `discarded`。
 3. 重置失败时这块不装入，查询答 not loaded，也不能改。记录不动，日志 Error。
 
@@ -638,7 +638,7 @@ Service 的 `NestSyncObserver()` 在 Nest 构造前绑定，Init 创建 Scene �
 
 服务自建的观察者和 `self_sync` / `EntitySyncSetup` 或显式的第二个观察者冲突时，在 Provide 阶段拒绝启动。不要手工伪造绑定。
 
-生成的工程要和带这套接线的同一个 main 或 tag 的 core 配套使用。旧的功能和测量夹具里保留了 periodic 构造器，它不是生产缺省。
+生成的工程要和带这套接线的同一个 main 或 tag 的 core 配套使用。早期的功能和基准测试里保留了 periodic 构造器，它不是生产缺省。
 
 #### 上限与超额
 
@@ -1009,7 +1009,7 @@ Base 预扣，按结论退回多扣的部分：
 | `terrain_test.go` | 改块、回滚、重启一致、换版丢弃与笔刷。`TestTerrainBrush*` 覆盖重复 / 乱序只生效一次、窗口外与重启后的旧请求重放答过期且不写、拒绝零写入、改动点数配额、多块回滚连同账本不变、整字段守卫。`TestTerrainLastSeqTellsAClientWhereToContinue` 覆盖续号 |
 | `terrain_sync_test.go` | 走真实 TCP：客户端收到全量与增量、断线重连后逐点一致、视野满 64 块不断开会话、视野上限配大于 64 时收紧到最近的 64 块 |
 | `terrain_move_test.go` | 挖在前方、挖在脚下、抬地、陡坑困住后填平。不开地形的行为由 `TestWithoutASurfaceTheMapIsTheFlatGrid` 和原有移动用例覆盖 |
-| `terrain_partition_test.go` | 三个进程（两个格加一个只做 Base 的），真实 TCP 客户端：边界编辑到邻格 Ghost 与别的进程的客户端、小编辑是增量、玩家走远订阅跟着走、推送全丢由续期补齐、旧消息倒序重放不回退、重启补齐、换版撤回、单格入口改别的格的块仍拒绝。`TestTerrainPartitionWalkAcrossCellsFollowsTheEdits` 用真实 Map、改块事务和副本，以及真实 cellworld Node 积分替身 NPC，覆盖跨格行走 |
+| `terrain_partition_test.go` | 三个进程（两个格加一个只做 Base 的），真实 TCP 客户端：边界编辑到邻格 Ghost 与别的进程的客户端、小编辑是增量、玩家走远订阅跟着走、推送全丢由续期补齐、旧消息倒序重放不回退、重启补齐、换版撤回、单格入口改别的格的块仍拒绝。`TestTerrainPartitionWalkAcrossCellsFollowsTheEdits` 用真实 Map、改块事务和副本，以及真实 cellworld Node 驱动模拟 NPC，覆盖跨格行走 |
 | `terrain_building_test.go` | 校验、整平、判重、拆除、笔刷、绕行、并发、重启、换版、对账 |
 | `building_sync_test.go` | 真实 TCP 上另一个客户端在主视野里看到出现 / 改参数 / 拆除；走出主视野消失、回来再出现；拆除欠着 remove 时再放；与玩家 / 怪共享主视野名额与超额降级；demo 尺度测量；重启后同步与库一致；迟到的提交后通知不倒序；改参数的属主与判重；配置的跨行规则与热更新；配置漂移的对账 |
 | `terrain_relay_test.go` | 两个格加一个只做 Base 的进程，进程内网：跨格拒绝、转发、格拒绝与重发、答复 / 请求丢失、重复与迟到、格与 Base 重启、配额、建筑、Ghost 带占位、线上格式 |
@@ -1050,7 +1050,7 @@ go run ./cmd/loadtest -scenario turn -count 2
 
 它使用新身份，pool 机器人数要是偶数。
 
-仓库入口 `scripts/test-demo-turn.sh` 会实跑完整的 `make dev-smoke`，再用独立 Gate 运行 turn。它需要私有的 mirror-local 环境。正式配方的进程崩溃恢复由另一条 `scripts/test-turn-pvp-real.sh` 覆盖。
+仓库入口 `scripts/test-demo-turn.sh` 会实跑完整的 `make dev-smoke`，再用独立 Gate 运行 turn。它需要私有的 mirror-local 环境。`turn-pvp` 配方的进程崩溃恢复由另一条 `scripts/test-turn-pvp-real.sh` 覆盖。
 
 ## 改动 demo 之后的检查
 
@@ -1080,7 +1080,7 @@ go run ./cmd/loadtest -scenario turn -count 2
 
 - `scene.aoi_index` 在开图时固定，不随在线人数自动切换；要换索引，改配置后重启。
 - 普通图不提供在线关图或重开；地图只在进程启动时从配置建出，要重建地图就重启进程。
-- 普通图的玩家名额在断线时不释放，只有正式离场或卸载才释放；容量要按驻留玩家而不是在线连接估算。
+- 普通图的玩家名额在断线时不释放，只有主动离场或卸载才释放；容量要按驻留玩家而不是在线连接估算。
 - 同步视图的可见性只能按 DAO 顶层字段划分；嵌套结构体要部分可见时，像 profile 模块那样拆成多个顶层字段。
 
 ### 分区场景

@@ -51,9 +51,9 @@ import (
 const (
 	heartbeatDriverDir   = "game/modules/heartbeat"
 	heartbeatDriverAlias = "gameheartbeat"
-	heartbeatDocURL      = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/framework/guide/10-time.md#4a-实体心跳周期推进"
-	behaviorDocURL       = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/framework/guide/10-time.md#4c-行为控制behavior取代冲突与冻结"
-	timeDomainDocURL     = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/framework/guide/10-time.md#4d-场景时间域变速"
+	heartbeatDocURL      = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/core/time-and-timers.md#4a-实体心跳周期推进"
+	behaviorDocURL       = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/core/time-and-timers.md#4c-行为控制behavior取代冲突与冻结"
+	timeDomainDocURL     = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/core/time-and-timers.md#4d-场景时间域变速"
 )
 
 // HeartbeatSpec 是一个实体的心跳宿主组件（roost add heartbeat），可选带行为组件（roost add behavior）。

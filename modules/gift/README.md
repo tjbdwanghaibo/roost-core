@@ -111,7 +111,7 @@ roost module add gift
 - 业务拒绝：发送者背包不够、收件人没进过游戏、收件人邮箱已满、附件发不出去。步骤以不可重试的失败结束，协调器开始补偿。
 - 基础设施错误：Mongo、消息总线或 Nest 暂时不可用。步骤会重试，不算拒绝，不触发退款。
 
-原生步骤、Mongo 步骤和按 sid 路由的契约见 [Saga 文档](../../docs/framework/SAGA.md)。
+原生步骤、Mongo 步骤和按 sid 路由的契约见 [Saga 文档](../../docs/core/saga-reference.md)。
 
 ## 发送者换服时的处理
 
@@ -166,7 +166,7 @@ saga:
 steps, err := giftruntime.StartSteps(ctx, registry, owners)
 ```
 
-- `owners` 实现 `gift.Ownership`，只有一个方法 `AdmitBound(ctx, playerID) (gift.Admission, error)`。
+- `owners` 实现 `gift.Ownership`，只有一个方法 `AdmitBound(ctx, playerID) (gift.Admission, error)`。`StartSteps` 会将其登记到 `gift.OwnershipCapability` 供 `SenderSID` 查询。
 - 等宿主的写闸门就绪之后再调，只调一次。
 - 停机时调 `steps.Drain(ctx)`。它返回错误时再调 `steps.Stop()`。
 
@@ -202,23 +202,20 @@ steps, err := giftruntime.StartSteps(ctx, registry, owners)
 | `game/modules/gift/runtime/gift_saga.go` | `Start`、`StartSteps`、`Admit` 和四个步骤消费者 |
 | `saga/gift_item/` | 安装器声明的 Saga 定义 |
 
-## 限制
-
-- `SendGift` 成功只表示已经发起。要知道送没送到，客户端得用 `GiftStatus` 轮询到终态。
-- 发起时的背包检查不预留道具。扣物执行前道具被花掉了，赠礼以 `failed` 结束，什么都不扣。
-- `unknown` 分不出三种情况：启动意图还没到协调器，记录过了保留期，或者赠礼不是你的。刚发完的第一次轮询通常就是 `unknown`，接着查就行。终态记录缺省保留 1 小时，由 `saga.terminal_retention` 控制。
-- 轮询超时不等于赠礼失败。很多玩家同时送礼时，一笔赠礼可能要等几秒才到终态。客户端不要因为没等到结果就重发，重发是一笔新赠礼。
-- 收件人必须进过游戏。没有 Player 档的收件人会被拒绝，道具退回发送者。
-- 邮件送达后不回收。收件人过期没领，道具也不会退回发送者。
-- 退款可能失败并停在 `manual_required`：重试次数用完，或者退款时发送者的背包放不下这些道具。框架不会自动再发一份，你也不要据此自动补发。由运维查看 Saga 记录，排除原因后用 Saga 引擎的 `Resume` 让退款继续。
-- 赠礼依赖带 `server_id` 的登录会话、account 的角色绑定，以及每个服自己的 Player 库。**不要另开让客户端指定发送者或路由的入口**。发送者和执行扣物的服只能来自认证会话和当前绑定。
-- 整笔赠礼有 2 分钟的截止时间。到时还没投递成功，协调器不再发正向步骤，已经扣掉的道具走退款。
-- 模块没有吞吐数据，也没有容量保证。自带的用例也没有覆盖真实集群里的宕机恢复。上线前按自己的规模压测和演练。
-
 ## 测试
 
 ```sh
 roost module verify gift
 ```
 
-模块自带的用例覆盖业务键的生成与重放、发送者的归属检查、收件人存在与不存在，以及按收件人绑定的服查档。Mongo 用的是内存替身。
+模块自带的用例覆盖业务键生成与重放、发送者归属检查、收件人存在性以及按收件人绑定服查档，Mongo 使用内存实现。
+
+## 限制
+
+- `SendGift` 成功仅表示 Saga 已发起，且发起时的背包检查不预留道具（若扣物前道具已被消耗，赠礼以 `failed` 结束且不扣款）；结果需由客户端轮询 `GiftStatus` 至终态。
+- `GiftStatus` 返回 `unknown` 无法区分“启动意图尚未到达协调器”、“记录已过终态保留期（`saga.terminal_retention`，缺省 1 小时）”和“非本人赠礼”；高并发下轮询超时不代表失败，客户端不要因此重发，否则会发起一笔新赠礼。
+- 收件人必须已建档进过游戏，否则投递被拒并退还发送者；邮件一旦送达便不回收，过期未领也不会退回。
+- 退款重试耗尽或发送者背包放不下时，Saga 会停在 `manual_required`，框架不会自动补发，需运维排查后通过 Saga 引擎的 `Resume` 继续执行。
+- 赠礼强依赖带 `server_id` 的认证会话、account 角色绑定和分服 Player 库；**不要另开让客户端指定发送者或目标服的入口**。
+- 整笔赠礼截止时间为 2 分钟（`gift.Deadline`），超时未投递成功则不再执行正向步骤并退还已扣道具。
+- 高并发吞吐与真实集群中的宕机恢复，上线前请按实际规模压测并演练。

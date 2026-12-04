@@ -6,11 +6,19 @@
 roost module add scene
 ```
 
-依赖 actor 和 scenespace，装 scene 时会一起装上。还需要 nest 和 heartbeat 两个 Mod。安装器会顺带接好玩家 TCP 接入、`access.player.self_sync` 和实体生命周期。monster 和 terrain 依赖 scene。
+依赖 [actor](../actor/README.md) 和 [scenespace](../scenespace/README.md)，装 scene 时会一起装上。还需要 `nest` 和 `heartbeat` 两个 Mod。安装器会顺带接好玩家 TCP 接入、`access.player.self_sync` 和实体生命周期。[monster](../monster/README.md) 和 [terrain](../terrain/README.md) 依赖 scene。
+
+怎么在几个空间模块之间选：
+
+| 模块 | 职责与适用场景 |
+| --- | --- |
+| `scene`（本模块） | 单进程完整地图方案：含 `Scene` 实体、分线、进出与交互协议、公开字段同步、独立时间域和服务启动默认图。大多数单进程多图玩法直接装它 |
+| [scenespace](../scenespace/README.md) | 纯空间与视野层（只装 `game/modules/scene` 包），可借用宿主已有的同步管理器。工程已有自建地图与会话管理、只想复用空间规则时单装它 |
+| [cellworld](../cellworld/README.md) / [cellspace](../cellspace/README.md) | 跨进程固定分区大世界。一张无缝大图要拆给多个进程按格托管时用它们 |
 
 玩家怎么走由 actor 模块负责（`ActorMove` / `ActorStop`）。scene 给 actor 提供环境：在哪张图上走，谁能看见。
 
-空间、区域和视野规则来自 [scenespace](../scenespace/README.md)。生成的 Go 包仍是 `game/modules/scene`。工程如果已经有自己的地图和同步管理器，只想要空间层，可以单装 scenespace。
+空间、区域和视野规则来自 [scenespace](../scenespace/README.md)，生成的 Go 包仍是 `game/modules/scene`。
 
 ## 让玩家进入场景
 
@@ -358,32 +366,21 @@ scene 自带的联动，装了对应模块时生效：
 roost module verify scene
 ```
 
-用例使用真实的 Controller、生成的 Sender、Nest 多实体事务、DAO、movement、同步 AOI 和时间域。提交器和同步、网络传输用内存替身，不经过真实的存储和网络。
+用例在进程内运行，使用真实 Controller、生成的 Sender、Nest 多实体事务、DAO、movement、同步 AOI 和时间域，提交器和同步、网络传输使用内存实现，不经过真实存储和网络。
 
 ## 限制
 
-- 场景只在本进程内有效，成员、视野、时间域都以本进程为准。跨 game 进程切图、全服同图成员、分布式容量都要自己另做所有权交接。
-- 进程重启后，成员和时间域不会恢复。工程要用同样的配置重新 `Open` 每张图。
-- 一个进程至多 128 张图（`MaxScenes`），每张图容量 1 到 10000，超出时 `Open` 报错。
-- 每张图至多 64 个静态区域、256 个静态交互对象，超出时配置校验失败。
-- 每个观察者视野里至多 128 个实体（`MaxVisible: 128`）。满了以后，更近的实体会挤掉最远的那个，更远的实体要等它下次移动时才会再参与比较。
-- 一次 `SceneChange` 至多涉及两张图。
-- 不同分线是不同的 Scene 实体，互相看不见，也不共享成员和时间域。要跨线可见需要自己做。
-- `Sense` 和 `Nearby` 的结果只是候选。对目标做修改前，要在包含目标的事务里重新核对场景、距离和存活。
-- `SceneInteract` 只保留最后一份回执，只能防住紧接着的重发。更早的请求重发会答 `scene_sequence`。
-- 交互序号只落库不下发，也没有查询协议。客户端丢了序号（重装、换设备）只能逐个试，每次不对都答 `scene_sequence`。
-- `scene_stale` 的应答不带玩家实际所在的场景号。客户端按最近一次成功的 `SceneChange` 应答对齐。自身视图里的 `Actor.SceneID` 是完整的实体号，不能直接当 `SceneChange` 的场景号用。
-- 提交被拒、监听返回不带码的错误、找不到落脚点、结果未知时，`HandleSceneChange` 和 `HandleSceneInteract` 返回 Go error，接入层会断开这条连接。这和生成的端点答 `CodeInternal` 不同。客户端重连后发 `FromID == ToID` 重新对齐。
-- 断线但仍加载的角色继续占容量。容量紧的图要自己安排卸载。
-- `Close` 不会踢人。图里还有某种实体、而这种 kind 没登记 `RegisterDrainer` 时，`Drain` 返回错误。需要关图的模块要先登记清理。
-- 模块的 `runtime` 入口在框架 Mod 启动后、业务 `Service.Init` 前运行。它不能依赖业务 Init 里才发布的能力。
-- 生命周期只支持一次 Init 和串行 Shutdown，不支持在进程内重启。
-- 自动接线只在生成的 bootstrap 里生效。手动构造服务时要用 `NewWithModules()`。
-- `Manager` 在 runtime 启动并开好 1 号图之后才发布。在这之前到达的 `SceneChange` 和 `SceneInteract` 会失败，就绪后同一个控制器恢复可用。
-- Player 的同步 packer 必须是 actor 提供的 `NewActorPlayerSyncPacker`。工程已经有自定义 packer 时，安装会被拒绝。
-- 附近聊天是即时消息，没有历史、去重、离线补发和跨进程广播。`ChatHistory` 拒绝 `nearby`，推送失败不回滚任何状态。
-- 时间倍率只在 0 到 4 之间，不影响全局业务时间。combat 的 50ms 拍用墙钟，不跟随场景倍率。
-- `Config` 里的区域和对象是静态只读的。有状态的 NPC 或建筑要另建实体，用 `Enter` 放进场景。
-- scene 不做移动、怪物、战斗、掉落和场景内广播协议。移动在 actor，怪物在 monster，战斗在 combat。
-- 客户端不能开图，开图只能在服务端代码里调 `Open`。
-- 无缝大世界和跨进程分区不适合用 scene，用 [cellworld](../cellworld/README.md) 模块按固定分区做。需要全服唯一场景实例、或者做帧同步房间（用 room / turn）时，也不适合用 scene。
+- 场景仅在单个进程内有效，成员、视野和时间域都归本进程管理。跨进程切图、全服同图或无缝大世界请改用 [cellworld](../cellworld/README.md) / [cellspace](../cellspace/README.md)；帧同步或回合房间请改用 [room](../room/README.md) / [turn](../turn/README.md)。
+- 进程重启后成员和时间域不会从数据库恢复，需要按原配置重新 `Open` 每张图。
+- 单进程上限为 128 张图（`MaxScenes`），每张图容量 1 到 10000；每个观察者视野最多 128 个实体（`MaxVisible: 128`），满额时更近的实体会挤掉最远的，被挤掉的实体需下次移动才重新比较。
+- 不同分线是独立的 Scene 实体，互不可见也不共享时间域；一次 `SceneChange` 至多涉及两张图。
+- `SceneInteract` 只保留最后一份回执，更早序号重发会答 `scene_sequence`；交互序号只落库不下发且无查询协议，客户端丢失序号后需重新对齐。
+- `scene_stale` 应答不带玩家当前场景号，客户端需按最近一次成功的 `SceneChange` 对齐（自身视图里的 `Actor.SceneID` 是完整实体号，不能直接当场景号传）。
+- 提交被拒、事件监听返回不带业务码的错误、找不到落脚点或结果未知时，`HandleSceneChange` 和 `HandleSceneInteract` 会返回 Go error 并由接入层断开连接，客户端重连后发 `FromID == ToID` 对齐。
+- 断线但仍在内存中的角色继续占容量，容量紧张的图需由业务安排卸载。
+- 关图前，图内除玩家外的其他实体 kind 都必须登记 `RegisterDrainer`，否则 `Drain` 会拒绝关图。
+- `Manager` 在 runtime 启动并开好 1 号图之后才发布，在此之前到达的协议请求会失败；运行期入口仅支持一次启动和串行停机，手动构造服务需使用 `NewWithModules()`，且不要在启动期依赖业务 Init 才发布的能力。
+- 依赖 actor 提供的 `NewActorPlayerSyncPacker`，工程已有自定义同步打包器时安装会被拒绝。
+- `with/chat` 提供的 `nearby` 频道仅为本进程即时推送，无历史记录、离线补发或跨进程广播，`ChatHistory` 会拒绝 `nearby`，推送失败不回滚状态。
+- `Config` 中的区域与交互对象是只读静态配置，带状态的 NPC 或建筑应建独立实体再经 `Space().Enter` 放入。
+- 客户端不能开图，且模块不包含移动、怪物、战斗和掉落，相关能力分别由 [actor](../actor/README.md)、[monster](../monster/README.md) 和 [combat](../combat/README.md) 提供。

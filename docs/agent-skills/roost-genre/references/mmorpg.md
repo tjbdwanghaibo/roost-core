@@ -1,12 +1,12 @@
 # MMORPG
 
-手册：`docs/framework/MMORPG-INTEGRATION.md`（下称 MMO §N）。下面的命令与 `scripts/test-mmorpg-generated.sh`、`scripts/test-mmorpg-scenes.sh` 一致；目标 roost-core 版本更早时，读那个 tag 里的本文件。
+手册：`docs/genres/mmorpg.md`（下称 MMO §N）。下面的命令与 `scripts/test-mmorpg-generated.sh`、`scripts/test-mmorpg-scenes.sh` 一致；目标 roost-core 版本更早时，读那个 tag 里的本文件。
 
 ## 1. 适用与不适用
 
 | 适用 | 不适用 / 要另想办法 |
 | --- | --- |
-| 同进程多地图、服务器权威状态同步的 MMO：登录建角、移动与视野、组队、面对面交易、权威战斗与冷却、Buff / 死亡复活、掉落任务副本、背包装备、公会（Remote）、跨服赠礼（Saga）、邮件 / 支付 / 活动 / 排行 | 固定分区大世界（见 SKILL.md §6 与 cellworld 模块）；Player 跨 sid 无缝迁移（rehome 只做断线改绑）；跨服世界 Boss + 副本权限视野 + 活动结算的联合链没有现成实现和验收（MMO §6.3）；要公平的竞技副本单独走 moba-lockstep |
+| 同进程多地图、服务器权威状态同步的 MMO：登录建角、移动与视野、组队、面对面交易、权威战斗与冷却、Buff / 死亡复活、掉落任务副本、背包装备、公会（Remote）、跨服赠礼（Saga）、邮件 / 支付 / 活动 / 排行 | 固定分区大世界（见 SKILL.md §6 与 cellworld 模块）；Player 跨 sid 无缝迁移（rehome 只做断线改绑）；跨服世界 Boss + 副本权限视野 + 活动结算的联合链没有现成实现和验收（MMO §4）；要公平的竞技副本单独走 moba-lockstep |
 
 ## 2. 命令
 
@@ -34,7 +34,7 @@ go test -mod=mod -race -count=1 -timeout 3m -v -run '^TestMMORPGTwoScenesTCPTran
 - `bag`：材料道具 3001。
 - `task`：击杀任务 201。击杀时用 `Task().Report` 上报事件 `mmo.kill`，领奖用 `Task().Claim`。
 
-handler 收 `view.PlayerEntity`，在同一笔事务里调这些模块。队伍、场景、怪物、战斗、副本、交易托管手写。交易借鉴 friends 的两个 Player 同事务写法（MMO §4.5）。
+handler 收 `view.PlayerEntity`，在同一笔事务里调这些模块。队伍、场景、怪物、战斗、副本、交易托管手写。交易借鉴 friends 的两个 Player 同事务写法（MMO §2）。
 
 ```bash
 bash "$CORE/scripts/testdata/genre-common/modules.sh" add "$ROOST" wallet bag task
@@ -80,17 +80,17 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 
 | 类别 | 内容 | 出处 |
 | --- | --- | --- |
-| 框架能做 | 多实体同事务（交易三实体）、持久期限、同进程切图（Nest 提交 + Interest 两阶段）、Hold / Ready 与高 epoch 全量、Profile 字段白名单、Remote 公会、Saga 跨服赠礼 | MMO §3、§5、§6 |
-| 框架不能做 | Player 跨 sid 无缝迁移、副本 / 战场自动高可用、跨服撤权传播、已下发信息收回；寻路 / 巡逻组件（movement 只有 MapBasic / Move / MoveTo / Follow）；Skill Runtime 随 Nest 回滚 | MMO §6、§7；guide/10-time.md §4B；guide/08-skill.md |
-| 视野容量 | 本机两进程 loopback，1000 玩家、1 万实体、20Hz：每玩家 +4 视野时改值到客户端 P99 约 59～65ms，+16 视野 ApplyAsync 130～138ms；缺省 ApplySync 每玩家 ≤ 9 视野，更多要改 ApplyAsync 并按自身密度压测；`MaxObjects` 缺省 100，超出时降级（少看最远的目标），不断开会话 | guide/04-sync.md §2 的“上限”与“容量参考” |
-| 心跳 | 最短 50ms，移动建议 200ms | guide/10-time.md §4A |
-| 一致性 | 提交确认不等于 Mongo 已可见，要用 Flush / 投影等待；连接关闭或超时不等于撤销；视野可见不等于攻击 / 交易授权；Saga 不是跨服瞬时原子交易，业务键只在运行期间 + 终态保留期内唯一，“同一礼物永远只送一次”要在业务数据里记已用过的键 | MMO §3、§7；guide/06-saga.md |
-| 业务要自己补 | 战斗公式、射程、视线、反作弊；组队 / 交易 / 掉落规则；技能 Host 副作用与持久边界；寻路；副本准入与容量；公会命名与权限；切图失败的重试驱动 | MMO §3 |
-| 缺省模式不覆盖 | 无 WAL / Mongo。真实依赖档 `ROOST_MMORPG_REAL=1`（隔离 Mongo）：正常停机与 SIGKILL 后经投递循环恢复；`scripts/test-mmorpg-cross-sid.sh` 双服赠礼（Mongo + NATS，会建账号、写 Player 库，只对隔离环境跑）；game-demo `make dev-up && make dev-run && make dev-smoke` | MMO §11、§13 |
+| 框架能做 | 多实体同事务（交易三实体）、持久期限、同进程切图（Nest 提交 + Interest 两阶段）、Hold / Ready 与高 epoch 全量、Profile 字段白名单、Remote 公会、Saga 跨服赠礼 | MMO §1～§3 |
+| 框架不能做 | Player 跨 sid 无缝迁移、副本 / 战场自动高可用、跨服撤权传播、已下发信息收回；寻路 / 巡逻组件（movement 只有 MapBasic / Move / MoveTo / Follow）；Skill Runtime 随 Nest 回滚 | MMO §3、§4；`docs/core/time-and-timers.md` §5；`docs/skill/skill.md` |
+| 视野容量 | 本机两进程 loopback，1000 玩家、1 万实体、20Hz：每玩家 +4 视野时改值到客户端 P99 约 59～65ms，+16 视野 ApplyAsync 130～138ms；缺省 ApplySync 每玩家 ≤ 9 视野，更多要改 ApplyAsync 并按自身密度压测；`MaxObjects` 缺省 100，超出时降级（少看最远的目标），不断开会话 | `docs/core/sync.md` §2；`docs/core/entity-sync.md`；`docs/performance/gate-aoi.md` |
+| 心跳 | 最短 50ms，移动建议 200ms | `docs/core/time-and-timers.md` §4、§5 |
+| 一致性 | 提交确认不等于 Mongo 已可见，要用 Flush / 投影等待；连接关闭或超时不等于撤销；视野可见不等于攻击 / 交易授权；Saga 不是跨服瞬时原子交易，业务键只在运行期间 + 终态保留期内唯一，“同一礼物永远只送一次”要在业务数据里记已用过的键 | MMO §3；`docs/core/saga.md` §5 |
+| 业务要自己补 | 战斗公式、射程、视线、反作弊；组队 / 交易 / 掉落规则；技能 Host 副作用与持久边界；寻路；副本准入与容量；公会命名与权限；切图失败的重试驱动 | MMO §4 |
+| 缺省模式不覆盖 | 无 WAL / Mongo。真实依赖档 `ROOST_MMORPG_REAL=1`（隔离 Mongo）：正常停机与 SIGKILL 后经投递循环恢复；`scripts/test-mmorpg-cross-sid.sh` 双服赠礼（Mongo + NATS，会建账号、写 Player 库，只对隔离环境跑）；game-demo `make dev-up && make dev-run && make dev-smoke` | MMO §5 |
 
-玩家读取公会加成、资料这类允许快照语义的功能，用 [Remote 指南](../../../framework/guide/05-remote-mirror.md)第 7 节“写普通 Entity，读 Remote View”的链路。视图是预取时的快照，不能用来授权扣公会资源、审批成员；handler 要校验当前归属与引用一致。
+玩家读取公会加成、资料这类允许快照语义的功能，用 [Remote 指南](../../../core/remote-mirror.md)第 4 节“写本地 Entity，读 Remote View”的链路。视图是预取时的快照，不能用来授权扣公会资源、审批成员；handler 要校验当前归属与引用一致。
 
-常见坑（MMO §7）：
+常见坑（MMO §3、§4）：
 
 - 改了 SceneID 就当切图完成：持久事实、兴趣订阅、客户端基线都要更新。
 - 两个独立 Manager 的流拼到同一个客户端 Receiver；应用 Full 时不清旧对象。

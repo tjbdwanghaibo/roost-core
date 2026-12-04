@@ -1401,7 +1401,7 @@ func (n *Node) handleSpawn(es []fentity.IThreadSafeEntity, params []any, _ ...ne
 
 // ActorBeat 是角色 / NPC 的格内心跳回调：只锁角色本身，结果在提交后报给区域、发出 Offer / 回写 / Lost、销毁实体。
 // elapsed 是距上一拍的实际经过时间（heartbeat.Beat.Elapsed：首拍从启动起算，已按上限夹过）：位置按它积分，不按回调
-// 次数——驱动变慢、跳拍时角色照样按设定速度走完这段时间（docs/framework/impl/10-time.md“不以回调次数推算经过时间”）。
+// 次数——驱动变慢、跳拍时角色照样按设定速度走完这段时间（docs/internals/10-time.md“不以回调次数推算经过时间”）。
 func (n *Node) ActorBeat(a Actor, now time.Time, elapsed time.Duration) error {
 	if err := n.guardTransaction(); err != nil {
 		return err

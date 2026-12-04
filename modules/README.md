@@ -32,7 +32,7 @@ roost module verify                # 模块自带场景 + build / vet / id check
 
 ## 模块目录
 
-每个模块的说明在 `modules/<name>/README.md`，清单在同目录的 `module.yaml`。下面的表是索引，一个模块合不合用，看它自己的 README。`roost module list` 列出你手上这个版本带的全部模块。
+当前内置 **56** 个业务模块，每个模块的说明在 `modules/<name>/README.md`，清单在同目录的 `module.yaml`。下面的表是索引，一个模块合不合用，看它自己的 README。`roost module list` 列出你手上这个版本带的全部模块。
 
 “依赖”一列里的模块会随安装一起装上。“追加的状态”是安装后多出来的 DAO 字段。
 
@@ -111,13 +111,14 @@ roost module verify                # 模块自带场景 + build / vet / id check
 | [actor](actor/README.md) | 共用的 Body：移动、定身与沉默、心跳、存档位置、提交后的位置通知。可以独立安装 | 无。heartbeat 安装时代办 | Player 的 Actor / ActorSaved |
 | [scenespace](scenespace/README.md) | 普通地图的空间与视野。借用宿主的同步管理器，不自建会话或默认图 | 无 | 无 |
 | [scene](scene/README.md) | 场景。多地图和分线、进出与排空、Block AOI、时间域、区域回调与幂等交互。自身视图和公开视图分离 | actor、scenespace | SceneDao、Player 的场景交互回执 |
-| [monster](monster/README.md) | 怪物。正式的实体生命周期，在实体事务内直接决策巡逻与追击，死亡隐藏，同 ID 分代重生 | actor、scene | MonsterDao（运行时重建） |
+| [monster](monster/README.md) | 怪物。完整的实体生命周期，在实体事务内直接决策巡逻与追击，死亡隐藏，同 ID 分代重生 | actor、scene | MonsterDao（运行时重建） |
 | [terrain](terrain/README.md) | 可编辑地形。地形块、笔刷与建筑，玩家序号去重，从持久事实重建 View 与占位。单进程有界地图 | scene | TerrainChunk / TerrainBuilding、玩家编辑回执 |
-| [combat](combat/README.md) | 双人同意的战斗。正式技能 Runtime 与 CombatDAO，Buff 与冷却恢复 | actor、attribute、skillbook | CombatDAO、Player 的公开投影与私有 checkpoint |
-| [dungeon](dungeon/README.md) | 副本。正式 level 阶段推进、可信通关事件、领奖与赛季计数。客户端不能提交胜利 | profile | DungeonDao + LevelDAO、玩家领取账本 |
+| [combat](combat/README.md) | 双人同意的战斗。技能 Runtime 与 CombatDAO，Buff 与冷却恢复 | actor、attribute、skillbook | CombatDAO、Player 的公开投影与私有 checkpoint |
+| [dungeon](dungeon/README.md) | 副本。基于 level 的阶段推进、可信通关事件、领奖与赛季计数。客户端不能提交胜利 | profile | DungeonDao + LevelDAO、玩家领取账本 |
 | [skillbook](skillbook/README.md) | 技能目录。服务启动时编译 `game/modules/skills/*.json`，编译失败拒绝起服。`SkillCatalog` 查询同一份目录，返回排序后的技能 ID 与 warning 数。默认带一个可编译的技能，工程修改 JSON 与 `CompileEnvironment` | 无 | 无（服务级只读目录） |
 | [ai](ai/README.md) | 实体决策树选策，独立行为树跨拍执行。要显式接入，不接管 Monster 既有的 AI、心跳或动作 | 无。需要 Nest 和有 DAO 的 Player 示例宿主 | 私有决策游标、输入版本和期望执行策略 |
-| [worldtbs](worldtbs/README.md) | 服务端大世界回合战斗。活跃战线、区域权威结算、并行计算。带连续野战与跨区增援的示例，不接管地图和时钟 | 无 | 使用宿主提供的 worldtbs 账本，不修改 Player 或地图的 DAO |
+| [worldtbs](worldtbs/README.md) | 服务端大世界回合战斗。活跃战线、区域权威结算、并行计算，不跨重启恢复；带连续野战与跨区增援示例，支持与 `skillbook` 联动，不接管地图和时钟 | 无 | 仅内存战役状态，不修改 Player 或地图的 DAO，不落盘战斗恢复账本 |
+| [worldtbs_owner](worldtbs_owner/README.md) | WorldTBS 可选持久业务 owner 实体：基于真实 DAO 版本与代际拒旧、单 owner 原子提交单位状态与 `worldtbs charge`，接入 `ErrDrainIncomplete` 停机排空；不恢复战斗进度 | worldtbs。需要 nest、dataengine | `WorldTbsOwnerDao`（只落库） |
 | [cellworld](cellworld/README.md) | 固定 Cell 分区、共享授权、持久出生目录与停机排空。自带玩家在格上的 CellPlayer 实体、分区状态映射与 Node 安装点。玩家的最小接入用 cellworld 配方，含怪物与完整邻近视野的接线看 game-demo | 无。需要 nest、redis、nats | `PlayerDao.CellworldBase`（恢复快照、死亡回执）。Player 的路由、快照、面板字段由业务按模块 README 声明 |
 | [cellspace](cellspace/README.md) | 可选的两格玩家装配、区域和速度意图。新工程用 `-template game -recipe cellworld` 把它和登录、存档、进场组合起来 | cellworld、heartbeat | `CellPlayer` 由 cellworld 提供。区域不持久，不开分区不建化身 |
 
@@ -184,10 +185,12 @@ roost module verify                # 模块自带场景 + build / vet / id check
 | scene + chat | 同地图范围内的瞬时聊天：锁内取得收件人快照，锁外推送。不提供历史 |
 | scene + profile / attribute / equipment | 各自显式登记公开字段，快照与增量都检查权限 |
 | combat + scene / equipment | 公开战斗投影；真实换装对冻结输入的影响 |
-| combat + skillbook | 编译目录与 digest resolver 共用，正式 Nest 施放定身与到期 |
+| combat + skillbook | 编译目录与 digest resolver 共用，在 Nest 事务内施放定身与到期 |
+| worldtbs + skillbook | 正式技能目录驱动收费前摇与冻结齐射，v2 状态、反馈与连锁独立 proof 校验，按 owner 提交业务结果（并支持显式 C3 内存候选入口） |
+| worldtbs_owner + skillbook | 从持久 `WorldTbsOwnerDao` 读取当前状态，经正式 settled handler 原子提交全新技能交战结果，停机或旧实例排空后方可重新开战 |
 | terrain + monster | 关图时清掉本图怪物。失败保留资源与事实供重试 |
 | notice + gm | 运维命令统一登记，校验操作者与备注，执行前后审计 |
-| wallet / bag / profile / mailbox / rehome + gm | 经 GM 审计入口调用模块正式的事务或服务入口 |
+| wallet / bag / profile / mailbox / rehome + gm | 经 GM 审计入口调用模块自带的事务或服务入口 |
 
 ## 常见组合
 
@@ -254,7 +257,7 @@ roost project sync
 
 `roost module add` 按下面的顺序做。第 2～6 步任何一步失败，模块写过的业务文件与 `roost.yaml` 恢复原样。
 
-1. 补前置骨架。缺少的 configdata、heartbeat、directory、remote_entity、remote_mirror、saga、web、manager Mod 用正式的 `add mod` 代办。attribute feature 由模块启用并 `project sync`。实体还没有主 DAO 时执行 `roost add dao <Entity> --entity <Entity>`。模块有协议而工程还没有玩家接入时执行 `roost add access player --service <service>`。
+1. 补前置骨架。缺少的 configdata、heartbeat、directory、remote_entity、remote_mirror、saga、web、manager Mod 由安装器按 `roost add mod` 同等路径补齐。attribute feature 由模块启用并 `project sync`。实体还没有主 DAO 时执行 `roost add dao <Entity> --entity <Entity>`。模块有协议而工程还没有玩家接入时执行 `roost add access player --service <service>`。
 2. 写模块文件与自带实体。先写模板。`entities` 声明的实体分配实体号，由模块提供 Entity 与 DAO，安装器补 lifecycle。已有实体、DAO 或 lifecycle 的标准落点被占用时拒绝安装，不接管业务文件。
 3. 追加状态。把模块的状态字段追加到实体主 DAO 的末尾，类型是模块自带的嵌套结构体（`db/def/<module>.go`）。
 4. 接组件与附加 DAO。把模块组件接到实体上。`daos: [{field: combatState, type: CombatDAO, tag: combat_state}]` 追加独立 DAO 的聚合声明，复用同一份实例的加载、事务与恢复。字段或集合被占用时拒绝。`sync_packer` 只接明确的模块视图工厂，已有业务 packer 时拒绝覆盖。之后写联动文件。
@@ -274,6 +277,7 @@ roost project sync
 ```sh
 roost project new mygame -module example.com/studio/mygame -recipe casual
 roost project new arena -module example.com/studio/arena -recipe turn-pvp
+roost project new world -module example.com/studio/world -recipe cellworld
 ```
 
 | 配方 | 装的模块（另加它们的依赖） | 托管的框架服务 | 附带的规则 |
@@ -363,7 +367,7 @@ verify:
   pass: 17
 with:
   gm:
-    summary: 经 GM 审计入口调用本模块正式事务或服务入口
+    summary: 经 GM 审计入口调用本模块事务或服务入口
     verify:
       packages: [./game/modules/gm]
       run: ^TestWithWalletGM
@@ -403,7 +407,7 @@ with:
 | `replaces` | 要接管的生成桩，必须也在 `files/` 里。见[接管生成桩：replaces](#接管生成桩replaces) |
 | `next` | 安装后提示，安装器不执行。见[安装后提示：next](#安装后提示next) |
 | `with.<另一个模块>` | 一组联动：`summary`，可选 `requires` 和 `verify`。见[联动文件：with](#联动文件with) |
-| `verify` | 验收口径：在 `packages` 里跑名字匹配 `run` 的用例，恰好 `pass` 条通过、零跳过 |
+| `verify` | `roost module verify` 运行的包、用例正则（`run`）与期望通过的顶层用例数（`pass`，不允许跳过） |
 
 `files` 不写在清单里，由 `files/` 目录读出。清单与模板必须对得上：模板用到的每个 `{{ID:...}}` 都要声明，声明的每个名字都要用到。
 
@@ -657,7 +661,7 @@ with:
 
 联动接到对方留的两种接口上。
 
-第一种是**实体事件**，在事务之内。对方在同一个实体上 `Publish(event.X{...})`，联动文件在本模块自己的组件包里写一个带 `//roost:listen [priority=N]` 的方法 `On<X>(ev event.X) error`。例如 task 的 `with/checkin/game/components/task/task_checkin.go` 监听 `event.CheckinClaimed`。`roost generate` 把它登记到挂这个组件的实体上。监听与对方的写入在同一笔事务里，返回错误会让对方那一次操作整笔回滚。拦截类事件（`event.TeamJoining`、`event.RoomJoining` 等）的监听只读，返回带码错误表示拒绝。写新联动时先找对方 `game/event/<模块>.go` 里现成的事件，不要再写登记表。契约见 [Nest 与实体](../docs/framework/guide/02-nest-entity.md)的“实体事件”一节。
+第一种是**实体事件**，在事务之内。对方在同一个实体上 `Publish(event.X{...})`，联动文件在本模块自己的组件包里写一个带 `//roost:listen [priority=N]` 的方法 `On<X>(ev event.X) error`。例如 task 的 `with/checkin/game/components/task/task_checkin.go` 监听 `event.CheckinClaimed`。`roost generate` 把它登记到挂这个组件的实体上。监听与对方的写入在同一笔事务里，返回错误会让对方那一次操作整笔回滚。拦截类事件（`event.TeamJoining`、`event.RoomJoining` 等）的监听只读，返回带码错误表示拒绝。写新联动时先找对方 `game/event/<模块>.go` 里现成的事件，不要再写登记表。契约见 [Nest 与实体](../docs/core/nest-entity.md)的“实体事件”一节。
 
 第二种是**登记函数**，用于事务之外，或者对方要的是一个扩展提供方。对方提供登记函数，联动文件在本模块自己的包里用 `init` 登记。
 
@@ -678,7 +682,7 @@ with:
 - 联动文件归写它的模块所有，放在这个模块自己的包里，只 import 对方的登记点包或 `game/event`。对方不认识它。
 - 登记点只在 `init` 里登记，之后只读。这是“不用进程级全局变量”的唯一例外，和组件工厂的登记同理。登记点的包不 import controller 与实体包，所以谁都能 import 它而不成环。
 - 联动文件只能用模块已声明的号，不能申请新号，不能加状态字段。它可能在模块装好很久之后才写进工程。
-- 联动自带的场景以 `TestWith<本模块>` 开头，单独计数，`roost module verify` 里显示为 `<模块>+<另一个模块>`。两个模块各自的场景数不随对方装没装而变。
+- 联动自带的用例以 `TestWith<本模块>` 开头，单独运行，在 `roost module verify` 里显示为 `<模块>+<另一个模块>`，不影响双方各自的测试集合。
 - 整个模块库里不能有两处写同一个落点，目录校验会拒绝。
 
 ### 必须遵守的约定
@@ -791,7 +795,7 @@ handler 收生成的窄接口 `view.I<X>Entity`，调 `target.<X>()`。挂在几
 
 工程写了非空的 `nest.pipelined.allowlist` 时，要把这些 pipelined handler 列进去。生成的配置是 `[]`，表示全部允许。框架只自动补 saga 原生步骤。
 
-async 的含义：回复时这笔事务已经整条写进本进程的 WAL 文件，在操作系统页缓存里，还没 fsync。组提交在 `dataengine.wal.group_commit_interval` 内刷盘，不写取 10ms。详见 [Nest 与实体](../docs/framework/guide/02-nest-entity.md)的“提交与回复”一节。它的代价和兜底：
+async 的含义：回复时这笔事务已经整条写进本进程的 WAL 文件，在操作系统页缓存里，还没 fsync。组提交在 `dataengine.wal.group_commit_interval` 内刷盘，不写取 10ms。详见 [Nest 与实体](../docs/core/nest-entity.md)的“提交与回复”一节。它的代价和兜底：
 
 - 进程崩溃（kill -9、panic、OOM）不丢已回复的修改，重启后从 WAL 恢复。整机掉电、内核崩溃、虚机被强停时，最后一个组提交间隔内已经回复的修改可能丢失。
 - WAL 只丢尾部：丢了一笔，就不会留下它之后的提交。一笔事务里的几个实体一起丢或一起在。
@@ -802,22 +806,16 @@ async 的含义：回复时这笔事务已经整条写进本进程的 WAL 文件
 #### 测试
 
 - 测试只断言自己的事实，因为同一个 DAO 上还有别的模块的字段。例如断言“我的字段同步、我的账本不同步”，不要断言“同步字段恰好是这几个”。
-- 测试替身（getter、提交器）自己带一份，不借用别的模块的测试文件。那些文件归工程所有，可能被改。
-- `verify.pass` 数的是顶层场景。`roost module verify` 只数第一列的 `--- PASS` 行，一个顶层测试算一个场景。`t.Run` 的子测试是同一场景的几种情形，不另算。任何一层的 `--- SKIP` 都算跳过，要求为 0。
+- 测试用的内存桩（getter、提交器）自己带一份，不借用别的模块的测试文件。那些文件归工程所有，可能被改。
+- `verify` 里的 `pass` 只统计顶层 `TestXxx(t *testing.T)`，`t.Run` 子测试不另算，任何层级都不允许跳过。
 
-verify 只运行、只统计模块装进工程的那些测试文件里的用例。用例名从 `roost.yaml` 记下的模块文件里读出：模块自己的是 `modules.<name>.files`，联动的是 `with.<另一个模块>` 下记的文件。条件是 `_test.go`、按当前 GOOS / GOARCH 与构建约束会编译、名字匹配清单 `run` 的顶层 `TestXxx(t *testing.T)`。再拼成精确的 `-run '^(A|B|…)$'` 在 `packages` 里跑。所以：
+verify 只运行模块装进工程的测试文件里匹配 `run` 的顶层用例（从 `roost.yaml` 记录的文件清单里筛选）：
 
-- 工程自己的测试即使与模块场景同前缀，也不会被运行或计数，不用为此加构建标签。例如回合 PvP 的 `TestTurnPVPRealTimerRecovery` 之于 `^TestTurn`。
-- 模块的测试文件被工程删掉时，条数对不上，verify 失败。
-- 口径按模块装的那一版：安装时把清单的 `verify` 记进 `roost.yaml` 的 `modules.<name>.verify`，联动的记在 `with_verify.<另一个模块>`。工程可以不升级已装模块，模块目录后来改了场景数，verify 仍按记下的口径核对。更早装、没有这份记录的模块，版本又与当前目录不同时，跑它装进工程的全部顶层测试，要求通过、零跳过，不核对条数，并在 stderr 说明。
-- 应有哪些联动按模块目录推导，不只看 `roost.yaml` 已登记的：两个模块和这组联动 `requires` 的模块都装着，这一对就该在。缺 `with.<另一个模块>` 登记，或登记的文件不在磁盘上，verify 把 `<模块>+<另一个模块>` 记为失败并写明缺什么，比如合并分支时漏带了一组联动。用 `roost module add <模块> <另一个模块>` 点名这一对补回。前置模块还没装齐的联动照常跳过。
-- 这条要求只针对用当前模块目录这一版装的模块（`roost.yaml` 里记的 `digest` 与目录一致）。工程可以不升级已装模块：用别的版本装的模块当初可能还没有这组联动，缺了只在 stderr 提示、不算失败；点名补写也会拒绝，因为联动按当前版本的接口写，套在旧版本的模块上可能编译不过。
+- 工程自己的测试即使与模块用例同前缀，也不会被运行或计入，不用为此加构建标签。删掉模块测试文件会导致数量不匹配而失败。
+- 安装时会把当时的 `verify` 配置记入 `roost.yaml`，工程不升级模块也能继续按原口径运行；更早版本未记录的模块会运行它装进工程的全部顶层测试。
+- 联动完整性按当前模块目录推导：双方与前置模块都已安装且版本与目录一致时，缺少 `with` 登记或文件会报错，用 `roost module add <模块> <另一个模块>` 补回。
 
-模块场景会先装工程的配置表。安装器在每个放了模块测试文件（含联动的测试文件）的包里写一份公共夹具 `roost_config_data_test.go`，已经有就不动，之后归工程所有。它的 `init` 按 game 进程正式启动的方式装载工程的 `configs/data`：生成的 `RegisterGeneratedConfigData` 登记全部表，从 `configs/data` 装载一次，发布成进程当前配置。所以工程挂在模块流程上的业务，在模块场景里读到的是工程的表。例如 enter 的 `EnterFirst` 监听里发道具表里的道具。因此：
-
-- 模块测试不要再各自装工程的表。
-- 测试要特定的表时照旧自己装，结束时换回。换回的就是工程的表。
-- 要“没有装载配置”的情形，显式 `SetDefaultStore(nil)`。bag 的 `TestBagWithoutALoadedItemTableRefusesEveryGrant` 是例子。
+安装器会在放了模块测试文件的包里写入 `roost_config_data_test.go`（已有则不动），它在 `init` 中按 game 进程启动的方式注册并装载 `configs/data`，让挂在模块流程上的业务读到工程的配置表。因此模块测试不必各自装载工程表；需要专用测试表时自行装载并在结束时换回，需要测试未装载配置时显式调用 `SetDefaultStore(nil)`。
 
 ## 测试模块库
 
@@ -866,4 +864,4 @@ bash scripts/test-modules-generated.sh
 测试覆盖：
 
 - `roost module verify` 不跑带 `integration` 一类构建标签的真实依赖用例。要验真实依赖，单独带上标签跑这些用例。
-- 配方测试里 account 用真实服务加内存存储，邮件与排行的客户端、持久提交是替身。自身 Sync 解码和跨机故障没有覆盖，上线前用真实依赖自己验。
+- 配方测试里 account 用真实服务加内存存储，邮件与排行的客户端、持久提交用内存桩。自身 Sync 解码和跨机故障没有覆盖，上线前用真实依赖自己验。

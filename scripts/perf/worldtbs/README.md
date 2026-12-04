@@ -1,6 +1,6 @@
 # WorldTBS 性能工具
 
-这里是 WorldTBS 的本机性能对照工具：一个负载驱动和两个对照程序。用它比较默认构图和打开 `Config.DirectSiegeCommit` 的构图，看远区请求的延迟和整批吞吐差多少。结论和数据解读见 [WorldTBS 性能：现行结论与本机数据](../../../docs/performance/WORLD-TBS.md)。
+这里是 WorldTBS 的本机性能对照工具：一个负载驱动和两个对照程序。用它比较默认构图和打开 `Config.DirectSiegeCommit` 的构图，看远区请求的延迟和整批吞吐差多少。结论和数据解读见 [WorldTBS 性能：现行结论与本机数据](../../../docs/performance/world-tbs.md)。
 
 一切都在进程内完成，不安装服务，不连数据库，不改生产配置。所有 Go 文件带 `worldtbsperf` 构建标签，平时不参与构建。
 
@@ -121,17 +121,9 @@ go run -tags worldtbsperf ./scripts/perf/worldtbs/ab -arm default=/tmp/soak -arm
 | `-drop` | 16 | 每个保留窗口丢掉的开头轮数 |
 | `-out` | 空 | 每个进程追加一行 JSON 到这个文件 |
 
-## 读已有的本机结果
+## 已有本机结论
 
-已有结果放在 `docs/performance/benchmarks/` 下以 `worldtbs-` 开头的目录里，都来自同一台 darwin/arm64 开发机。每个目录有 `host.txt`、文本摘要和 `SHA256.txt`。逐进程原始数据（`*.jsonl.gz`）没有放进仓库，`SHA256.txt` 里留着它们的校验值。
-
-| 目录 | 内容 | 对照对象 |
-|---|---|---|
-| [`worldtbs-direct-20261129`](../../../docs/performance/benchmarks/worldtbs-direct-20261129/) | `local.sh` 的一次完整运行，12 组 | `default` 与 `direct` 是同一个驱动；`before`、`before-lean` 是减垃圾之前留下的可执行文件，只作参照 |
-| [`worldtbs-after-gc-20261128`](../../../docs/performance/benchmarks/worldtbs-after-gc-20261128/) | after 的 p95 归因：配对、GC 余量、常驻内存、按 GC 位置分类、分配剖面，12 组 | 三个只替换 `scheduler.go` 的构建：`stock` 是当时的默认构图；`named` 是显式前驱的补丁；`lean` 是现在 `DirectSiegeCommit` 的构图 |
-| [`worldtbs-sweep-20261129`](../../../docs/performance/benchmarks/worldtbs-sweep-20261129/) | 相位扫描，8 个延迟点 × C=1/2 × 20 组，带与不带 GC 占比各一轮 | 同上三个构建 |
-
-后两个目录的 `build.txt` 记着三份 `scheduler.go` 的 SHA-256、冻结图指纹和回执摘要。
+本机开发机上的 12 组对照、GC 相位归因与相位扫描结论已汇总至 [WorldTBS 性能报告](../../../docs/performance/world-tbs.md)；其他链路的性能基线与复跑入口见 [性能基线与复跑指南](../../../docs/performance/README.md)。逐进程原始数据（`*.jsonl.gz`）不随仓库提交，如需在目标机上复核，请按上文 `local.sh` 重新运行。
 
 ## 限制
 
@@ -139,4 +131,3 @@ go run -tags worldtbsperf ./scripts/perf/worldtbs/ab -arm default=/tmp/soak -arm
 - 已有结果来自一台同时跑着其他进程的开发机，数字不能直接搬到目标机。
 - 带 `-gc` 的运行有 `gctrace` 的打印扰动。它只用来回答慢请求落在哪一类、占比多少，延迟结论要取不带 `-gc` 的运行。
 - `local.sh` 期间并行跑别的测量会污染结果。请让它独占机器跑完。
-- `before`、`before-lean`、`stock`、`named`、`lean` 这些构建和产生后两个目录的构建脚本已不在仓库里，没法重建。这些数字只能作参照。

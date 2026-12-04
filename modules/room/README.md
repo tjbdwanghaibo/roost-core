@@ -6,7 +6,7 @@
 roost module add room
 ```
 
-没有依赖。matchroom 和 turn 依赖它，装它们时会把它一起装上。matchmaking 经 matchroom 用到它。
+没有依赖。[matchroom](../matchroom/README.md) 和 [turn](../turn/README.md) 依赖它，装它们时会把它一起装上。[matchmaking](../matchmaking/README.md) 经 matchroom 用到它。
 
 业务服务要有 `nest` Mod。模块带客户端协议和一个后台 manager，工程里还没有玩家 TCP 接入或 manager Mod 时，安装器会代办骨架。鉴权和启用监听仍然由你在工程里配置。
 
@@ -125,7 +125,7 @@ if seat.GetConnection() != connection {
 }
 ```
 
-`apperrors` 是工程的 `internal/errors` 包。塔防夹具 `scripts/testdata/tower-defense/handlers.go.txt` 里的 `towerMember` 就是这样分成两支的。
+`apperrors` 是工程的 `internal/errors` 包。需要区分“执行新命令”和“重放已有回执”的玩法，可以把认证分成这两支：新命令走 `Authorize`，回执重放与查询走 `Member` 加连接比对。
 
 ### 限制谁能入房
 
@@ -297,34 +297,31 @@ manager 订阅玩家接入层的连接关闭事件。登记过的连接关了，
 
 本模块没有 `with/` 联动。
 
-## 限制
-
-- 模块不做匹配、邀请码、全服房间目录、观战席、踢人和掉线保留时长，不分配房号，重启后也不清理房间。这些由你的玩法来加，匹配可以装 matchmaking。
-- 不限制一名玩家只能在一间房里。要限制就在你自己同时锁 Player 和 Room 的事务里加约束。
-- 房间不广播，也不装 EntitySync 订阅。成员变化和上下线要让别人知道，由你的玩法在提交成功后自己推。
-- 容量 1 到 64，一间房只有一个房主。大规模场景请用 scene 这类带视野的模块。
-- 连接标识至多 128 字节。代际计数到 `MaxInt64` 之后不再分配，入房和重连返回 `room_invalid`。
-- 已经关闭的房号不会再开。继续玩请开一间新房。
-- 在线状态不落库。进程重启或房间冷加载后，全部席位都是断线，玩法看到的是全员断线。成员在新连接上发 `RoomReconnect`，带上次的 `Epoch`，才重新上线并能续局。
-- 在同一个进程里用运维手段刷新，或者卸载再装载一间房，同样会清空在线状态。还连着的成员要换一条新连接再 `RoomReconnect`，在原连接上重发会被拒绝。
-- 客户端丢了本地保存的 `Epoch` 就接管不了旧席位。需要这种恢复途径时，由业务另加受信的入口。
-- 连接标识必须可信。直连 TCP 和 Gate 代理的 Session 都提供。自定义接入适配器要给每条物理连接一个唯一、不复用的标识，不要用账号的 SessionID 代替，否则旧连接能操作新席位。
-- `Managers()` 里没有 `NewRoomPresence()` 时，连接登记什么都不做，连接断了房间不会知道。这时由业务自己调 `room.Disconnect`。
-- 关闭事件丢失时，席位最多晚 30 秒才标成断线。断线调用连续失败 3 次后不再重试，只留一条 Warn。
-- 一间房只属于一个 game 进程，不能跨节点接管或迁移。
-- 整机掉电时，最后一小段已经回复客户端的席位变更可能丢失。进程崩溃不会丢已经回复的变更。
-- 自带用例没有覆盖经真实 TCP 或 Gate 的断线，也没有覆盖真实进程被杀后的重启。上线前请在自己的环境里验证。
-
 ## 测试
 
 ```sh
 roost module verify room
 ```
 
-模块自带的用例使用真实的 Nest 引擎、生成的 Sender 和 lifecycle。提交器和接入层是替身，不经过 Mongo、Redis 和真实网络。
+模块自带的用例使用真实的 Nest 引擎、生成的 Sender 和 lifecycle，存储提交器和玩家接入层使用内存模拟，不经过 Mongo、Redis、真实 TCP/Gate 和进程重启。
 
-要在真实的 account、match、Gate、NATS、Mongo 和文件 WAL 上跑名单入房、重连、关闭和进程被杀后的恢复，用回合 PvP 配方的脚本：
+要在真实的 account、match、Gate、NATS、Mongo 和文件 WAL 上验证名单入房、重连、关闭和进程重启恢复，可用回合 PvP 配方的脚本：
 
 ```sh
 ROOST_TURN_PVP_REAL=1 bash scripts/test-turn-pvp-generated.sh
 ```
+
+## 限制
+
+- 不做匹配、邀请码、全服房间目录、观战席、踢人、掉线保留时长、房号分配和重启清理；这些由玩法或上层模块提供（匹配可装 [matchmaking](../matchmaking/README.md)）。
+- 不限制一名玩家只能在一间房里；需要互斥请在同时锁住 Player 和 Room 的事务中加约束。
+- 不广播也不装 EntitySync 订阅，成员变化和上下线需要玩法在提交成功后自行推送。
+- 单房容量固定在 1 到 64 之间且只有一个房主，大规模场景请用 [scene](../scene/README.md) 这类带视野的模块。
+- 连接标识至多 128 字节；代际计数达到 `MaxInt64` 后不再分配，入房与重连返回 `room_invalid`。
+- 已关闭的房号不会重开，继续游玩请开新房。
+- 在线状态不落库：进程重启、房间冷加载或同一进程内运维刷新/重载后，全部席位变为断线，成员须在新连接上携带原 `Epoch` 发 `RoomReconnect` 恢复（在原连接上重发会被拒绝）。
+- 客户端丢掉本地保存的 `Epoch` 就无法接管旧席位，需要找回途径请另加受信入口。
+- 连接标识必须由服务端接入层为每条物理连接生成唯一、不复用的值（直连 TCP 和 Gate 代理的 Session 已满足）；自定义接入适配器不要用账号 SessionID 代替，否则旧连接能操作新席位。
+- `Managers()` 里未登记 `NewRoomPresence()` 时，连接断开不会自动标记断线，需业务自行调用 `room.Disconnect`；关闭事件丢失时，最多延后 30 秒由补扫发现，断线调用连续失败 3 次后放弃并记 Warn。
+- 房间归属单个 game 进程，不能跨节点接管或迁移。
+- 整机掉电时，最后一个组提交间隔内已回复客户端的席位变更可能丢失；单进程崩溃不会丢失已回复的变更。

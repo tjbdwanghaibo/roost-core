@@ -6,7 +6,7 @@ import (
 	"io"
 )
 
-// relay 帧（docs/framework/RELAY.md §2）：与 Gate 同一个 16 字节包头，区别只在两处。
+// relay 帧（docs/networking/relay.md §2）：与 Gate 同一个 16 字节包头，区别只在两处。
 //
 //   - flags 的 bits3..4 是 relay 通道：01 游戏通道、10 房间通道、11 控制帧。00 表示不是 relay 帧，
 //     只有连接上的第一帧（令牌，message_id=0、flags=0）这样写。bits0..2（推送位、载荷类型）在数据帧上由游戏自用，
@@ -182,7 +182,7 @@ func DecodeRelayMember(payload []byte) (RelayMember, error) {
 	return RelayMember{Reason: RelayReason(payload[0]), Account: string(payload[1:])}, nil
 }
 
-// 换 host 的控制帧（FEATURE-2026-11-16-lobby-relay §4.6；docs/framework/RELAY.md §2.3）。64～79 由 relay 发出，
+// 换 host 的控制帧（FEATURE-2026-11-16-lobby-relay §4.6；docs/networking/relay.md §2.3）。64～79 由 relay 发出，
 // 80～95 由客户端发出。epoch 都是 8 字节大端的 host_epoch：建房时为 0，每次换 host 加 1。
 const (
 	// RelayOpYouAreMember：relay → 不再是（或没能成为）房主的连接。Seq=自己的槽位；载荷 [epoch 8B]。
@@ -375,7 +375,7 @@ func DecodeRelayTransfer(payload []byte) (RelayTransfer, error) {
 
 // RelaySnapshot 是 RelayOpSnapshot 的载荷：[seq 8B][快照字节]。seq 在房间内必须递增（跨房主：新房主从
 // RelayYouAreHost.SnapshotSeq 往上接）；快照字节由房主客户端压缩，relay 不压缩、不解压、不解析。三份 SDK 之间另有约定：
-// 非空的快照字节（与交接数据）以 1 字节压缩方式标识开头（0 不压缩、1 原始 deflate，见 docs/framework/RELAY.md §2.3），
+// 非空的快照字节（与交接数据）以 1 字节压缩方式标识开头（0 不压缩、1 原始 deflate，见 docs/networking/relay.md §2.3），
 // relay 不看它。
 type RelaySnapshot struct {
 	Seq  uint64

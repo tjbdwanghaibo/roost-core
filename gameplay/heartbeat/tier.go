@@ -7,7 +7,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/misc"
 )
 
-// Resolution 是驱动的一格：每 10ms 推进一格，每格把到期的登记一次交出（取值依据见 docs/performance/HB-STRUCTURES-20261021.md）。
+// Resolution 是驱动的一格：每 10ms 推进一格，每格把到期的登记一次交出（取值依据见 docs/performance/README.md）。
 const Resolution = 10 * time.Millisecond
 
 // Periods 是全部固定档位：50ms / 100ms / 200ms / 500ms / 1s / 2s / 5s / 10s / 30s / 60s。
@@ -76,7 +76,7 @@ func cellOf(hash uint64, t tier) int64 {
 }
 
 // tierRing 是按档分环的调度结构（原型 internal/bench 的 TierRing 升级而来，压测见
-// docs/performance/HB-STRUCTURES-20261021.md）：每档一个环，环长 = 该档格数；登记只放进一格，格是切片、
+// docs/performance/README.md）：每档一个环，环长 = 该档格数；登记只放进一格，格是切片、
 // 登记记自己的下标，撤销 O(1)（与末尾交换）。每推进一格访问 10 个档各自的当前格。
 //
 // 不加锁：只在 Driver.mu 下使用。

@@ -16,7 +16,7 @@ import (
 // 要关闭的操作、要派发的命令。这里不读写日志、不发布、不计数、不记日志——那些留给调用方（分区循环，partition.go）。
 // “完成判定”“代际”“迟到成功补偿”等规则只有这一份（从原 Redis 协调器原样抽出）。
 //
-// 协调器写记录的唯一转移（saga 方向 ①，见 docs/framework/SAGA.md）：截止、人工 Compensate、定义缺失、超时、接收结果等
+// 协调器写记录的唯一转移（saga 方向 ①，见 docs/core/saga-reference.md）：截止、人工 Compensate、定义缺失、超时、接收结果等
 // 出口都只算出目标状态 after，交给 planTransition 统一决定关闭哪个操作、是否开新一生。“离开当前步骤时关闭哪个操作”若在
 // 各出口各写一遍，“放弃关闭”这条子规则就会在某个出口漏掉。行为回归见 completion_test.go 的
 // TestStepTransitionAloneDecidesTheIncarnation 与各出口的关闭 / 代际用例。

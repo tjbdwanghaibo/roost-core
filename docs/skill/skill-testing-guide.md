@@ -2,7 +2,7 @@
 
 这是一份给 `gameplay/skill` 开发者的速查清单：源码按什么顺序读，改完跑哪些测试，新增 Fixture 要补什么。接入 Skill 或定位问题时翻这一篇。
 
-Skill 是做什么的、怎么用，先读 [Skill 的职责与例子](../framework/guide/08-skill.md)。DAO、事务、Host 这些名词不熟，从[入门手册](../GETTING-STARTED.md)开始。想逐层弄懂实现，读[实现学习手册](skill-implementation-guide.md)。
+Skill 是做什么的、怎么用，先读 [Skill 的职责与例子](../gameplay/combat-and-space.md)。DAO、事务、Host 这些名词不熟，从[入门手册](../getting-started/quickstart.md)开始。想逐层弄懂实现，读[实现学习手册](skill-implementation-guide.md)。
 
 日常最常用的是这条完整验收：
 

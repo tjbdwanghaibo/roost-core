@@ -363,7 +363,7 @@ func TestIdleBeatIntegratesWholePeriodAndFreezesInsideBand(t *testing.T) {
 	}
 }
 
-// 积分按经过时间，不按回调次数（docs/framework/impl/10-time.md）：心跳驱动变慢、跳拍时（Beat.Elapsed 是三个周期），
+// 积分按经过时间，不按回调次数（docs/internals/10-time.md）：心跳驱动变慢、跳拍时（Beat.Elapsed 是三个周期），
 // 快档角色一拍走完三个周期的位移；中途越界时仍在走到边界带的那一步冻结（离本格至多 H + 一个 Period 的位移）。
 // Elapsed 为 0（同一刻的重复拍）不移动。
 func TestActorIntegratesTheElapsedTimeNotTheBeatCount(t *testing.T) {

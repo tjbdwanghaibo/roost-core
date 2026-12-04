@@ -47,7 +47,7 @@ func handlerTransfer(from BagOwner, to BagOwner, cmd TransferCommand) error {
 
 `durability=pipelined` 生成的代码照样要过 Nest 的 committer 能力检查和 handler allowlist。
 
-`durability=pipelined completion=async` 让热点实体上的同步请求不必每次 fsync 只处理一条。代价是 AfterCommit 改在完成池上执行。怎么选持久级别见 [Pipelined 提交](../../docs/framework/NEST_PIPELINED_COMMIT.md) 的“选择持久级别”一节。
+`durability=pipelined completion=async` 让热点实体上的同步请求不必每次 fsync 只处理一条。代价是 AfterCommit 改在完成池上执行。怎么选持久级别见 [Pipelined 提交](../../docs/core/nest-pipelined-commit.md) 的“选择持久级别”一节。
 
 ## 生成的文件
 
@@ -143,7 +143,7 @@ handler 元数据、参数顺序、类型和线协议都不变。调用者仍按
 
 用 `roost add timer --entity <Entity>` 生成这一套，说明见 [生成器参考](CODEGEN_REFERENCE.zh-CN.md) 的“roost add timer”一节。game-demo 的 World 没用生成器，手写了同样的接入，见[这个模板](../../demo/game/entities/world/timer_component.go.tmpl)。
 
-驱动按已加载实体的最早期限投递 Tick。离线期间到期的定时器，在实体加载后只触发一次，框架不追帧。详见 [时间与定时器](../../docs/framework/guide/10-time.md) 的“按实体的持久定时器”一节。
+驱动按已加载实体的最早期限投递 Tick。离线期间到期的定时器，在实体加载后只触发一次，框架不追帧。详见 [时间与定时器](../../docs/core/time-and-timers.md) 的“按实体的持久定时器”一节。
 
 ## 锁与跨实体规则
 
@@ -215,7 +215,7 @@ Entity release 只处理生命周期和 sync，不编码 BSON，也不触发落�
 
 Mongo 步骤使用 `MongoStepInbox`：在一个 Mongo 事务里读回执、执行、写回执。不要在这个 Mongo 事务里同时写 Nest 实体。
 
-详见 [Saga 使用篇](../../docs/framework/guide/06-saga.md) 的“2.1 登记步骤”一节。
+详见 [Saga 使用篇](../../docs/core/saga.md) 的“2.1 登记步骤”一节。
 
 ## 从历史快照数据迁移
 
@@ -225,7 +225,7 @@ Mongo 步骤使用 `MongoStepInbox`：在一个 Mongo 事务里读回执、执�
 2. 启用 writer v2。
 3. 重新生成 DAO，完成一次性数据验证。
 
-现行的 schema 变更按 [schema 变更操作手册](../../docs/framework/SCHEMA-MIGRATION.md) 做。
+现行的 schema 变更按 [schema 变更操作手册](../../docs/operations/schema-migration.md) 做。
 
 ## 把旧项目迁到现行写法
 

@@ -24,7 +24,7 @@ sync:
 
 这四个键对应 `entitysync.ManagerConfig` 的 `Mode`、`Interval`、`OnChangeBatchWindow`、`MaxFrozenBytes`。配置文件里写了就覆盖 `EntitySyncSetup.Config` 的同名字段。`interval` 和 `max_frozen_bytes` 写 0 不覆盖，`on_change_batch_window` 写 0 也会覆盖。`EntitySyncSetup.Configure` 最后执行，可以再改。
 
-登记实体、打开会话、订阅的写法见 [Entity Sync](../../docs/framework/ENTITY_SYNC.md)，整块的设计和用法见 [Sync 指南](../../docs/framework/guide/04-sync.md)。
+登记实体、打开会话、订阅的写法见 [Entity Sync](../../docs/core/entity-sync.md)，整块的设计和用法见 [Sync 指南](../../docs/core/sync.md)。
 
 ## 选包
 

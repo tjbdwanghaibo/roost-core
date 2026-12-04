@@ -16,7 +16,7 @@ import (
 // （game-demo 模板）时运行 `go run ./cmd/sidmerge checklist`，把合服清单（roost-core wiring/sidmerge.BuildChecklist，
 // 与 sidmerge migrate -dry-run 同一份）概括成一行：哪些逻辑库按 sid 分库（合服时要搬）、哪些共享（两侧部署必须
 // 同一位置）、哪些持久总线用法按 sid 寻址、多少项需要业务语义的合并。它不连任何依赖，所以不检查 WAL、outbox、saga
-// 与冲突：那些只能在停服窗口里由 sidmerge migrate -dry-run 查（docs/framework/PLAYER-MIGRATION.md §6）。
+// 与冲突：那些只能在停服窗口里由 sidmerge migrate -dry-run 查（docs/operations/player-migration.md §6）。
 //
 // 生成器不能 import 运行时，清单经工程里的命令取得；这里只解码用到的字段。没有 cmd/sidmerge 的工程不报这一项。
 func checkMergeReadiness(ctx context.Context, root string, goAvailable bool) (CheckItem, bool) {
@@ -101,6 +101,6 @@ func summarizeMergeChecklist(raw []byte) (string, error) {
 	}
 	return fmt.Sprintf("merging a server: dbscope=sid databases moved by sidmerge migrate: %s; databases both deployments must map to the same place: %s (their non-sid DAOs); "+
 		"persistent bus items addressed to a sid (confirm by hand): %s; %d business merges to plan. "+
-		"Full list: go run ./cmd/sidmerge checklist; runbook: docs/framework/PLAYER-MIGRATION.md §6",
+		"Full list: go run ./cmd/sidmerge checklist; runbook: docs/operations/player-migration.md §6",
 		none(scoped), none(colocated), none(addressed), len(list.Business)), nil
 }

@@ -32,7 +32,7 @@ func positionSubject(id int64, namespace string) *entity.SubjectSyncState {
 
 // 一个观察者看着 subject 移动：之后的每一步是一份只带位置的增量。帧里除载荷之外的字节：
 // 一帧只有这一个对象时不超过 24 字节（帧头 + 对象头 + 组件头 + 信封）；同一帧四个对象时每个对象的边际开销不超过 12 字节。
-// 上限对应线格式 v3 在小计数（tick、版本、对象引用都在一字节 varint 以内）下的实际值，见 docs/framework/ENTITY_SYNC.md“线格式”。
+// 上限对应线格式 v3 在小计数（tick、版本、对象引用都在一字节 varint 以内）下的实际值，见 docs/core/entity-sync.md“线格式”。
 // 修前（帧头 32、对象头 9、组件头 9、信封 64 加命名空间与视图键字符串）一帧一个对象的开销是 125 字节。
 func TestAPositionDeltaCarriesLittleBesidesThePosition(t *testing.T) {
 	transport := newRecordingTransport()

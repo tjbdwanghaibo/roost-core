@@ -277,7 +277,7 @@ JSON 的解析是封闭的，写了未知字段就是解析错误。所以 `wire
 - 表达式只有一组固定的算子。算术：`add` / `sub` / `mul` / `div` / `min` / `max` / `clamp` / `scale_bp`。比较：`eq` / `ne` / `lt` / `lte` / `gt` / `gte`。布尔：`and` / `or` / `not`。可选值守卫：`exists`。实现在 [compile_typecheck.go](compile_typecheck.go)。
 - 每个数值都有**量纲**：ticks、world distance、basis points、combat amount、资源量等，见 [quantity.go](quantity.go)。量纲对不上是编译错误。比如 windup 表达式必须算出 ticks，`scale_bp` 的第二个参数必须是 basis points。
 - 可以引用 `$caster`、`$input.target`、`$memory.<name>`、`$local.<result>.<field>` 等。`read_attribute` 读宿主属性目录里的条目，可以用 `snapshot` 指定采样点。
-- 要给属性或资源目录加条目（比如加一个 `attack_haste_bp` 用来按攻速缩放前摇），做法见[施法语义与战斗内容电池](../../docs/skill/skill-casting-and-combat.md)的“宿主如何提供攻速属性”一节。改完目录要重算摘要：`environment.Digest = skill.AuthorityDigest(environment)`。
+- 要给属性或资源目录加条目（比如加一个 `attack_haste_bp` 用来按攻速缩放前摇），做法见[施法语义与战斗内容电池](../../docs/skill/skill-casting-and-combat.md)的“在 Host 里提供攻速属性”一节。改完目录要重算摘要：`environment.Digest = skill.AuthorityDigest(environment)`。
 
 ## 看懂编译检查
 
@@ -343,7 +343,7 @@ target_validity → immunity → avoidance → damage_type → penetration → e
 2. 再推进 Runtime。扣费交给 Runtime 的 commit 路径，它会调 `Host.PayCosts`。不要在 Runtime 之外先手工扣资源。
 3. 失败用 Runtime 自己的终态表达：定义里的预期失败结果分支，或 `CastFailed`。推进 Runtime 之后不要再让 handler 失败。
 
-原因见[限制](#限制)的第 4 条。完整的规则在[施法语义与战斗内容电池](../../docs/skill/skill-casting-and-combat.md)的“Runtime 不在事务里”和“掷点、buff 推进与资源池的接入契约”两节。
+原因见[限制](#限制)的第 4 条。完整的规则在[施法语义与战斗内容电池](../../docs/skill/skill-casting-and-combat.md)的“Runtime 不在事务里”、“确定性掷点（暴击/闪避概率 → 事实）”和“推进 buff 到期”三节。
 
 ## 同步给客户端
 
@@ -363,7 +363,7 @@ target_validity → immunity → avoidance → damage_type → penetration → e
 
 全局冷却也走这条通道。它是 `"$gcd"` 下的普通冷却条目，客户端按普通冷却渲染就行。多次提交时取最晚的到期时间。
 
-完整的发布和恢复流程见[游戏技能、战斗与空间](../../docs/framework/guide/08-skill.md)和 [Visual 与数据同步生产指南](../../docs/skill/visual-sync-production-guide.md)。
+完整的发布和恢复流程见[游戏技能、战斗与空间](../../docs/gameplay/combat-and-space.md)和 [Visual 与数据同步生产指南](../../docs/skill/visual-sync-production-guide.md)。
 
 ## 回放和恢复
 

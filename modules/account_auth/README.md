@@ -29,7 +29,7 @@ roost module add account_auth
 
 `services/account/collaborators.go` 被改过、不再是生成的桩时，安装会被拒绝，工程保持不变。
 
-装上之后什么都不配，account 仍然拒绝每一次登录。接下来要做的事在 `roost module plan` 和 `roost module add` 输出的 `todo:` 行里，也就是下面三节：打开开发登录，接正式渠道，给客户端一个登录入口。
+装上之后什么都不配，account 仍然拒绝每一次登录。接下来要做的事在 `roost module plan` 和 `roost module add` 输出的 `todo:` 行里，也就是下面三节：打开开发登录，接入业务渠道，给客户端一个登录入口。
 
 ## 打开开发登录
 
@@ -48,13 +48,13 @@ login:
 | `OpenID` | 随便一个账号名，不能为空 |
 | `Credential` | `login.dev_token` 的值，后面可以接 `#<密码版本>` |
 
-登录之后的流程与正式渠道完全一样。
+登录之后的流程与真实渠道完全一样。
 
 凭据后面接 `#<密码版本>` 用来模拟改密码，例如 `dev-local#2`。版本与上次不同时，这个账号此前的游戏账号 token 全部失效，规则见“[改密码后吊销游戏账号 token](#改密码后吊销游戏账号-token)”。不带 `#` 的凭据不给版本，account 不动。
 
 `login.dev_token` 不写或留空，开发登录就是关的。生产配置里写了它，account 进程不启动。生产配置指 `env`、`app.env`、`environment` 任意一个是 `prod` 或 `production`。
 
-## 接正式渠道
+## 接入渠道
 
 应用商店、平台 SDK、自建账号都接在 `services/account/login_channels.go` 的 `verifyChannel` 里。除了渠道 `dev`，每一次登录都会走到这里，缺省全部拒绝。
 
@@ -177,21 +177,19 @@ account 只在内部总线上，客户端连不到它。两种做法：
 | `svcaccount.ErrIdentityInvalid`（560101） | 登录提交的 `Channel` 或 `OpenID` 为空，验证器返回的渠道或 `OpenID` 为空，或者 `CredentialVersion` 超过 128 字节 |
 | `svcaccount.ErrVerifierUnavailable` | 问不到渠道。account 原样返回，不会改成“被拒绝” |
 
-## 限制
-
-- 模块不做任何渠道验签。`verifyChannel` 缺省一个渠道都没接，doctor 的 `collaborators:account` 变 OK 只说明拒绝桩被换掉了。上线前要自己接渠道。
-- 开发令牌只是一道门槛。知道 `login.dev_token` 的人可以用任何账号名登录，所以只把它写在开发配置里。
-- 生产环境拒绝开发令牌，靠的是配置里的环境键（`env: prod` 等）加 `dev-` 前缀。没写环境键的预发环境带着令牌，谁都可以冒充任何账号。预发配置里不要留这个键，发布前用 `roost config check --production` 检查，它按 `dev-` 前缀认开发值。
-- 玩家号计数器和 account 的数据同生共死。Redis 被清，或者换了 `account.key_prefix` 却没搬数据，计数器会从头再数，发出重复的号。备份和迁移时把 `<account.key_prefix>:player_id` 这个键算在内。
-- 有玩家之后不要调小 `login_player_id.go` 里的 `firstPlayerID`，调小会把已经发出去的号再发一遍。
-- 凭证版本带来的吊销在下一次登录时才生效。玩家改了密码却没有再登录，旧 token 一直有效到过期。要立刻吊销，调 `RevokeGameTokens`。
-- 工程已经有自己的 account 协作者时装不上。保留你自己的实现就行，可以借鉴的是两点：“拒绝”和“问不到渠道”分成两种错误，返回渠道确认的身份。
-- 自带的用例不经过真实的 Redis、真实的渠道和真实进程。接了渠道之后，验签和超时的行为要自己测。
-
 ## 测试
 
 ```sh
 roost module verify account_auth
 ```
 
-它跑 `services/account` 包里名字匹配 `^TestLogin` 的用例，覆盖四件事：开发令牌的对、错、关和生产配置拒绝，开发凭据带密码版本时旧的游戏账号 token 被拒，渠道缺省全拒，计数器的键和 Redis 出错时不发号。用例里的 account 是真实的 `svcaccount.Service`，存储在内存里，Redis 是只实现 INCR 的替身。
+它跑 `services/account` 包里名字匹配 `^TestLogin` 的用例，覆盖四件事：开发令牌的对、错、关和生产配置拒绝，开发凭据带密码版本时旧的游戏账号 token 被拒，渠道缺省全拒，计数器的键和 Redis 出错时不发号。用例里的 account 是真实的 `svcaccount.Service`，存储在内存里，Redis 用只实现 INCR 的内存桩。
+
+## 限制
+
+- 模块不做任何渠道验签。doctor 的 `collaborators:account` 变 OK 只说明拒绝桩被换掉了，上线前要在 `login_channels.go` 里接入真实渠道。
+- 知道 `login.dev_token` 的人可以用任何账号名登录。生产配置靠环境键（`env: prod` 等）加 `dev-` 前缀拦住它，没写环境键的预发环境不会触发，预发配置里不要留这个键，发布前用 `roost config check --production` 检查。
+- 玩家号计数器和 account 的数据同生共死。Redis 被清或换了 `account.key_prefix` 却没搬数据时，计数器会从头再数并发出重复号，备份和迁移要把 `<account.key_prefix>:player_id` 算在内；已有玩家之后不要调小 `login_player_id.go` 里的 `firstPlayerID`。
+- 凭证版本带来的吊销在下一次登录时才生效。玩家改密后没有再登录，旧 token 一直有效到过期，要当场吊销就调 `RevokeGameTokens`。
+- 工程已经有自己的 account 协作者时装不上。保留自己的实现即可，只需区分“拒绝”和“问不到渠道”两种错误并返回渠道确认的 `OpenID`。
+- 自带用例不经过真实的 Redis、渠道和进程，接入渠道后的验签与超时要单独验证。

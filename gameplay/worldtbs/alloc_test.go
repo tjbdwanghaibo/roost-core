@@ -34,7 +34,7 @@ func cityRoundAlloc(t *testing.T, cfg Config) (bytes, objects uint64) {
 }
 
 // 每轮垃圾决定 GC 多久触发一次，进而决定紧随其后的请求有多大机会撞上标记阶段
-// （见 docs/performance/WORLD-TBS.md）。预算留约一成余量；超出说明提交路径上又多了
+// （见 docs/performance/world-tbs.md）。预算留约一成余量；超出说明提交路径上又多了
 // 重复校验、重复复制或每单位的额外分配，应先确认必要再放宽。
 func TestCityRoundAllocationBudget(t *testing.T) {
 	for _, tc := range []struct {

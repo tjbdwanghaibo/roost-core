@@ -16,7 +16,7 @@ roost help
 | [README](../README.md) | 入口和快速上手 |
 | [标记与字段 tag 手册](TAGS.zh-CN.md) | 只查标记写法时先看它。DAO、Entity、Nest、PB 有同名 tag，按声明位置区分 |
 | [项目生成器](PROJECT_GENERATOR.zh-CN.md) | 工程生成、`roost.yaml`、Mod 装配、升级和部署生成物 |
-| [实现与维护](../../docs/framework/impl/12-codegen.md) | 生成器的实现和必须保持的不变量 |
+| [实现与维护](../../docs/internals/12-codegen.md) | 生成器的实现和必须保持的不变量 |
 
 所有生成器都遵守同一套规则：
 
@@ -33,6 +33,7 @@ roost help
 roost help                  # 能力目录
 roost help <capability>     # 某个能力的配置和例子
 roost help all              # 全部专题
+roost help-make             # 打印生成工程 Makefile 的快捷目标与脚手架入口
 roost <command> --help      # 某条命令的帮助
 ```
 
@@ -53,7 +54,7 @@ roost add saga --help
 
 生成项目的 Makefile 里有 `project-upgrade`、`deps-update`、`roost-up`、`codegen-up` 几个更新入口。它们和版本策略的说明在[项目生成器](PROJECT_GENERATOR.zh-CN.md)的“安装和运行”一节。
 
-### 校验框架发布清单
+### 校验框架发布清单与 DAO 同步兼容性
 
 发布框架时用 `roost framework verify`。它校验 `ci/framework-release.yaml` 里的精确版本集合，并生成 `framework-lock.json`：
 
@@ -62,6 +63,14 @@ roost framework verify [--manifest path] [--expected-release version] [--lock pa
 ```
 
 `--manifest` 缺省是 `ci/framework-release.yaml`，`--lock` 缺省是 `framework-lock.json`。清单里出现 `latest`、replace 或框架内部的伪版本依赖时，命令会拒绝。发布顺序和 GitHub Environment 的配置见 [CI/CD 实现](CI_CD_IMPLEMENTATION.zh-CN.md)。
+
+发版前检查客户端 DAO 同步 schema 是否破坏向后兼容，用 `roost framework verify-dao-sync`：
+
+```bash
+roost framework verify-dao-sync --previous <上一发布版 dao_sync.proto> --current <候选 dao_sync.proto>
+```
+
+命令调用 `protoc`（优先读环境变量 `ROOST_PROTOC`，否则从 `PATH` 查找）把两份独立的 `proto3`（`package roost.dao.sync`）编译为描述符后逐项比对：拒绝删消息、删字段、重排字段号、字段号被其他字段复用、改变字段形状（类型 / repeated / map）、在旧尾号之内插号，以及移除已声明的 `reserved` 名称或编号区间；只允许在已有消息末尾追加新编号字段或新增消息。业务项目需自行保管上一发布版的 `dao_sync.proto` 作为基线。
 
 ## 1. 项目生成器：roost project
 
@@ -103,15 +112,17 @@ roost project new hello_roost -module example.com/hello_roost \
 
 ```bash
 roost project new mygame -module example.com/mygame -recipe casual
-roost project new arena -module example.com/arena -recipe turn-pvp
+roost project new arena  -module example.com/arena  -recipe turn-pvp
+roost project new world  -module example.com/world  -recipe cellworld
 ```
 
 | 配方 | 组合 |
 | --- | --- |
-| `casual` | 休闲养成 |
-| `turn-pvp` | 回合制房间 |
+| `casual` | 休闲养成：登录入口、首次发放、签到、任务、体力、商店、背包与邮件 |
+| `turn-pvp` | 回合制房间：登录入口、进入、档案、成员席位、回合推进与排行榜查询 |
+| `cellworld` | 固定两格大世界的最小玩家配方：Base、Cell、入场、跨格、重连（不含战斗、怪物、场景玩法） |
 
-配方可以和 `-services` 一起用。它复用模块的安装和同步逻辑，带正式的 Account session 鉴权，并在工程里放一份 `RECIPE.md`。规则、验证方式和边界见[业务模块](../../modules/README.md)的“从配方创建工程”一节。
+配方可以和 `-services` 一起用。它复用模块的安装和同步逻辑，自带完整的 Account session 鉴权，并在工程里放一份 `RECIPE.md`。规则、验证方式和边界见[业务模块](../../modules/README.md)的“从配方创建工程”一节。
 
 ### 1.2 同步、预览和诊断
 
@@ -566,7 +577,7 @@ func handler<Name><Step>(target view.I<Component>Entity, step saga.NativeStep) e
 - 写了 `nest.pipelined.allowlist` 名单时，自动把原生步骤 handler 补进去。
 - 只为这些 handler 打开 Nest 异步完成。它按 handler 生效，没有开关配置。
 
-原生步骤保持 `durability=pipelined`，这是推荐写法。原因见 [SAGA](../../docs/framework/SAGA.md) 的“原生步骤的提交方式”一节。
+原生步骤保持 `durability=pipelined`，这是推荐写法。原因见 [SAGA](../../docs/core/saga-reference.md) 的“原生步骤的提交方式”一节。
 
 #### -native 与 -routed 的规则
 
@@ -599,7 +610,7 @@ if err := steps.Drain(ctx); err != nil { steps.Stop() }
 - 参与方的投影积压超过 `saga.admission.high_records` 时，新的 saga 被拒绝，返回 `saga.ErrBackpressure`。启动 effect 会重试。
 - 在一台 macOS 机器上（三节点 JetStream R3，推荐配置），原生正向步骤 128 并发约 1050 笔/秒。Linux 和跨机器没有测过。
 
-数据见 [Saga JetStream 协调器性能验收](../../docs/performance/SAGA-JETSTREAM-AUTHORITY-20261029.md)。
+数据见 [Saga JetStream 协调器性能验收](../../docs/performance/demo-world-saga.md)。
 
 量大时按 sid 分片成多进程：改变实体的步骤用 `-routed` 只投给属主 sid，并给原生步骤加 `kitsaga.WithAdmit` 准入。
 
@@ -668,7 +679,7 @@ subscription.Drain()
 - 按 sid 寻址的持久总线用法。
 - 需要业务语义的合并项数。
 
-WAL、outbox、saga 和冲突只能在停服窗口里用 `sidmerge migrate -dry-run` 检查。步骤见 [玩家迁移](../../docs/framework/PLAYER-MIGRATION.md) 的“合服：把服 A 并入服 B”一节。
+WAL、outbox、saga 和冲突只能在停服窗口里用 `sidmerge migrate -dry-run` 检查。步骤见 [玩家迁移](../../docs/operations/player-migration.md) 的“合服：把服 A 并入服 B”一节。
 
 ### 认证器的两个可选接口
 
@@ -810,7 +821,7 @@ Player 的 `//roost:entity` 标记不用改。开关打开时，entity 生成器
 
 关闭开关后再跑 sync，生成文件恢复原样，默认 packer 被删除，工程不再引用 `wiring/selfsync`。
 
-运行时契约与客户端解码见 [处理玩家协议](../../docs/framework/PLAYER-ACCESS.md) 的“玩家看自己的状态（self_sync）”一节。
+运行时契约与客户端解码见 [处理玩家协议](../../docs/networking/player-access.md) 的“玩家看自己的状态（self_sync）”一节。
 
 ### 按组推送的实体：access.player.sync_groups
 
@@ -823,7 +834,7 @@ Player 的 `//roost:entity` 标记不用改。开关打开时，entity 生成器
 - 实体标记要写 `sync=true`。generate 和 doctor 会检查实体存在、标记和声明文件。
 - 成员关系由业务 handler 调 `SyncGroup.Join / Leave / Disband` 维护，事务内调用，提交后生效。生成器不提供成员规则。
 
-运行时契约见 [Entity Sync](../../docs/framework/ENTITY_SYNC.md) 的“把组实体推给成员（Groups）”一节。
+运行时契约见 [Entity Sync](../../docs/core/entity-sync.md) 的“把组实体推给成员（Groups）”一节。
 
 ### PB 请求与响应直接接入 Nest
 
@@ -878,7 +889,7 @@ roost generate
 go test ./codegen/internal/roost -run 'TestEndpoint|TestAddEndpoint|TestSelfSyncGeneratedProjectOverRealTCP' -count=1
 ```
 
-其中的真实 TCP 夹具覆盖请求 / 响应、错误与空响应、认证目标、DAO 写入、Sync 增量和重连全量。它的持久提交器是替身，不连真实数据库。
+其中的真实 TCP 端到端测试覆盖请求 / 响应、错误与空响应、认证目标、DAO 写入、Sync 增量和重连全量；测试里用内存模拟提交器，不连真实数据库。
 
 ### Controller 的手写入口与自动转交
 
@@ -922,7 +933,7 @@ Entity 当前状态的校验仍然要在 Nest handler 的锁里做。不要在 C
 - `--lifecycle` 登录入口是独立的业务骨架，不走 Nest 转交。
 - 已有的业务 endpoint 不会自动拆分。要接入时，在同包的 `Handle<Protocol>` 方法上加标记，把转交代码换成 `dispatch<Protocol>` 调用，保留自己的授权逻辑，再运行 generate。
 
-`TestEndpointRegenerationPreservesApplication` 测重生成、文件移动、冲突和退役。`TestSelfSyncGeneratedProjectOverRealTCP` 测手写拒绝实际生效、自动转交、PB 响应、Sync 和重连，并执行 `generate --check`。这两个测试的存储都是替身。
+`TestEndpointRegenerationPreservesApplication` 测重生成、文件移动、冲突和退役。`TestSelfSyncGeneratedProjectOverRealTCP` 测手写拒绝实际生效、自动转交、PB 响应、Sync 和重连，并执行 `generate --check`。这两个测试使用内存模拟存储。
 
 ### 给实体加持久定时器：roost add timer
 
@@ -958,7 +969,7 @@ roost add timer --entity <Entity> [--component Timer] [--service <service>] [--i
 - 同一实例的报告带单调序号，晚到的旧报告直接丢弃。
 - 实例卸载、删档或撤销新建（`OnDestroy`）之后，永久离开索引。
 
-只有最早期限到了，驱动才通过 `nest.Client.Dispatch` 给那一个实体投递 Tick。这走的是正式准入，不按在线人数轮询。投递前先核对实例：已经移除，或者已被同 ID 的新实例取代，就丢弃这次投递。驱动不会唤醒不在内存里的实体。
+只有最早期限到了，驱动才通过 `nest.Client.Dispatch` 给那一个实体投递 Tick。这走的是标准准入流程，不按在线人数轮询。投递前先核对实例：已经移除，或者已被同 ID 的新实例取代，就丢弃这次投递。驱动不会唤醒不在内存里的实体。
 
 投递后如果没收到该实例的报告（handler 报错、回滚、提交被拒），按 `entitytimer.DefaultRedeliver`（10s）重投。准入失败时 1s 后重试。
 
@@ -967,7 +978,7 @@ roost add timer --entity <Entity> [--component Timer] [--service <service>] [--i
 - 在 Nest 消息里，它是这条消息冻结的业务时间。Tick 的触发时刻、handler 里增删改的起点都是它。
 - 驱动自己的循环现读进程业务时钟。这个时钟包含 `time.logic_offset`，在 App 启动时设定。
 
-指标前缀是 `entitytimer.*`，说明见 [可观测性](../../docs/framework/OBSERVABILITY.md) 的“实体定时器”一节。
+指标前缀是 `entitytimer.*`，说明见 [可观测性](../../docs/operations/observability.md) 的“实体定时器”一节。
 
 #### 离线期间的到期
 
@@ -989,7 +1000,7 @@ roost add timer --entity <Entity> [--component Timer] [--service <service>] [--i
 
 #### 持久与恢复
 
-节点只存在 DAO 里，走 DataEngine 的正式链路，不另建存储。种子随 upsert 推进并持久化，重建时不复用 ID。Scheduler 保证每个分配过的 ID 至少经过一次 upsert。
+节点只存在 DAO 里，走 DataEngine 的标准持久化路径，不另建存储。种子随 upsert 推进并持久化，重建时不复用 ID。Scheduler 保证每个分配过的 ID 至少经过一次 upsert。
 
 #### 拒绝的情况
 
@@ -1009,7 +1020,7 @@ roost add timer --entity <Entity> [--component Timer] [--service <service>] [--i
 
 生成器的测试在 `codegen/internal/roost/add_timer_test.go`。它测生成物的形状与归属、改名与显式 ID、拒绝的输入和清单校验。
 
-其中 `TestEntityTimerGeneratedProjectEndToEnd` 按新手流程生成工程，经正式 Nest 与 `wiring/entitytimer`，在 `-race` 下跑这些场景：在线到期、周期续期、离线错过多个周期后加载只触发一次、卸载后不投递、重载后 ID 不复用、多个定时器取最早期限、删档后不触发。
+其中 `TestEntityTimerGeneratedProjectEndToEnd` 按新手流程生成工程，接入 Nest 与 `wiring/entitytimer`，在 `-race` 下跑这些场景：在线到期、周期续期、离线错过多个周期后加载只触发一次、卸载后不投递、重载后 ID 不复用、多个定时器取最早期限、删档后不触发。
 
 core 侧的测试在 `framework/nest/entitytimer`。
 
@@ -1081,7 +1092,7 @@ doctor 和 `--check-config` 用的是同一份声明。服务的 Init / Shutdown
 - `combatcomponent.CombatComponent.AttachBeat`：Buff 心跳。
 - `combatcomponent.NewRuntimeBeat`：技能心跳。
 
-详见 [时间与定时器](../../docs/framework/guide/10-time.md) 的“技能与 Buff：推进与驱动”一节。
+详见 [时间与定时器](../../docs/core/time-and-timers.md) 的“技能与 Buff：推进与驱动”一节。
 
 心跳只是驱动方式之一。推进规则在 `skill.Stepper` 和 `CombatComponent.DriveBuffs` 里。不在快池上的定步长循环（比如 Lockstep 房间）直接用它们，按帧调用 `StepToTick` / `StepBuffsToTick`。
 
@@ -1097,7 +1108,7 @@ doctor 和 `--check-config` 用的是同一份声明。服务的 Init / Shutdown
 - `--id` 越界或已被占用。
 - 对 timedomain：实体没有 DAO，或者 DAO 里这三个字段只有一部分、类型不同。
 
-Remote 托管实体和 noPersist 实体都可以装。Remote 托管实体的心跳只在当前拥有方跳。实体处于 Remote 共享模式时不允许挂载心跳，见 [时间与定时器](../../docs/framework/guide/10-time.md) 的“实体心跳”一节。
+Remote 托管实体和 noPersist 实体都可以装。Remote 托管实体的心跳只在当前拥有方跳。实体处于 Remote 共享模式时不允许挂载心跳，见 [时间与定时器](../../docs/core/time-and-timers.md) 的“实体心跳”一节。
 
 #### 跑测试
 
@@ -1125,7 +1136,7 @@ roost module verify               # 模块自带场景 + build / vet / id check 
 | `list` | 列出模块、依赖与它追加的状态字段 | 不需要在工程里执行 |
 | `plan <name…>` | 算出安装顺序（依赖在前）、会先执行的 `roost add`、会新声明的托管框架服务（`framework_services`）、追加的 DAO 字段、分配的号、写入的文件 | 不改动工程 |
 | `add <name…>` | 按同一份计划安装，运行全部生成器 | 已安装的模块不再处理；不覆盖业务文件 |
-| `verify [name…]` | 每个已装模块跑自带场景，要求通过的顶层场景数等于清单里的数（子测试不另算）、任何一层零跳过；再跑 `go build`、`go vet`、`roost id check`、`roost generate --check`。只运行、只统计模块装进工程的测试文件里的用例：用例名从 `roost.yaml` 记下的模块文件（联动是 `with.<另一个模块>` 的文件）里读出、与清单的 `run` 取交集，拼成精确的 `-run '^(A|B|…)$'`，工程自己的同前缀测试不算进去 | 场景用替身提交器，不连真实依赖。场景之前先按正式启动的方式装载工程的 `configs/data`（安装器写的 `roost_config_data_test.go`，见下面第 3 步） |
+| `verify [name…]` | 按各模块安装时的版本口径运行自带场景：优先按安装时记在 `roost.yaml` 的 `verify` / `with_verify` 核对顶层场景通过数（子测试不另算）且任何一层零跳过；未记口径但与当前目录版本（digest）一致时用当前目录口径；来自更早未记口径版本的模块则跑完它装进工程的全部顶层测试并要求零跳过（不核对条数）。联动按同版本目录推导缺失即报错，跨版本缺失只提示不失败。用例名只取模块装进工程的测试文件与清单 `run` 的交集，拼成精确的 `-run '^(A|B|…)$'`，避免误计工程自己的同前缀测试。最后运行 `go build`、`go vet`、`roost id check`、`roost generate --check` | 场景使用内存模拟提交器，不连真实数据库或消息队列。场景之前先按 game 进程启动时的常规方式装载工程的 `configs/data`（安装器写的 `roost_config_data_test.go`，见下面第 3 步） |
 
 需要回合与超时的工程可以用 `roost module add turn`，它会自动装 room。模块清单的 `timer_types` 按 Entity 分配持久定时器类型号，复用实体已有的定时器。安装失败时，类型号、回调登记和生成的接线一起回滚。`module plan --json` 的 `timer` 列出实际用的组件和分配结果，边界见 [turn](../../modules/turn/README.md)。
 
@@ -1145,7 +1156,7 @@ roost module verify               # 模块自带场景 + build / vet / id check 
 3. 组件与文件：模板先渲染进工程，再追加状态、接组件。`daos` 追加独立的 DAO 聚合声明。`sync_packer` 接明确的同步工厂，已有业务工厂时拒绝覆盖。自带实体最后补 lifecycle。
    - 落点已有内容不同的文件时拒绝安装，报 `already exists and is not this module's file`，不覆盖。
    - 唯一的例外是清单 `replaces` 列出的生成桩，目前是托管服务里默认拒绝一切的 `services/<name>/collaborators.go`。它和生成器写出的内容逐字节相同时会被替换，`plan` 里会标明。改过一个字符就拒绝，报 `has been edited since it was generated`。
-   - 模块场景的公共夹具：每个放了模块测试文件（包括联动的测试文件）的包里，安装器写一份 `roost_config_data_test.go`。已经有就不动。之后它归工程所有，不记在任何模块名下。它的 `init` 按 game 进程正式启动的方式装载工程的 `configs/data`：生成的 `RegisterGeneratedConfigData` 把全部表登记进一个新建的 Registry（不碰缺省 Registry），从 `configs/data` 装载一次，发布成进程当前配置。这样工程挂在模块流程上的业务（比如 `EnterFirst` 监听里发道具表里的道具）在模块场景里也能读到工程的表。它和模块文件在同一个回滚边界里。
+   - 模块场景的配置加载辅助：每个放了模块测试文件（包括联动的测试文件）的包里，安装器写一份 `roost_config_data_test.go`。已经有就不动。之后它归工程所有，不记在任何模块名下。它的 `init` 按 game 进程启动时的常规方式装载工程的 `configs/data`：生成的 `RegisterGeneratedConfigData` 把全部表登记进一个新建的 Registry（不碰缺省 Registry），从 `configs/data` 装载一次，发布成进程当前配置。这样工程挂在模块流程上的业务（比如 `EnterFirst` 监听里发道具表里的道具）在模块场景里也能读到工程的表。它和模块文件在同一个回滚边界里。
    - 联动文件：模块可以带与另一个模块的联动，放在 `modules/<name>/with/<另一个模块>/`。这次装的模块和已装的、或同一次装的模块凑成一对，而这一对有联动时，安装器在全部模块写完之后把联动文件写进工程。归属记在拥有它的模块的 `modules.<name>.with.<另一个模块>` 下。`plan` / `add` 输出 `glue <模块> with <另一个模块>`，`--json` 里是 `glue` 数组。落点已有内容不同的文件时拒绝，报 `already exists and is not this glue file`。两个模块都早已装好时不补。`verify` 把联动自带的场景单独列一项 `<模块>+<另一个模块>`。
 4. 分配号：实体号、协议号、错误码、组件号都从 `roost.yaml` 的 `ids` 段分配。一次装多个模块时不会相撞。已装模块记录里的号，即使对应文件被删了，也不会再发出。
 5. 记录：`roost.yaml` 的 `modules.<name>` 记下摘要、号、状态字段、文件、目标 service、requires，以及可选的 runtime 和 config。
@@ -1271,7 +1282,7 @@ type EquipInfo struct {
 - 服务配置 `dataengine.databases`，逻辑名映射到物理名。
 - 启动装配时传 `kitdataengine.WithDatabaseResolver`。
 
-DataEngine Mod 启动时把映射合成一张冻结的表。投影、冷加载、墓碑、Remote 存储和工具都经这张表换算。规则与校验见 [DataEngine 指南](../../docs/framework/guide/03-dataengine.md)“投影与幂等”一节下的“逻辑库名与物理库名”。
+DataEngine Mod 启动时把映射合成一张冻结的表。投影、冷加载、墓碑、Remote 存储和工具都经这张表换算。规则与校验见 [DataEngine 指南](../../docs/core/dataengine.md)“投影与幂等”一节下的“逻辑库名与物理库名”。
 
 生成的配置写 `databases: {main: game}`。`dataengine.database` 是 Data Engine 自己的集合（receipts / transactions / outbox）所在的库，也写 `game`。这些库名都不带前缀。
 
@@ -1282,7 +1293,7 @@ DataEngine Mod 启动时把映射合成一张冻结的表。投影、冷加载�
 
 业务代码要直接读写 DAO 文档时，用 `kitdataengine.DAOCollection(mongo, databases, db.NewPlayerDao(), sid)` 拿集合。不要把 `db.<Type>DBName` 当库名用，它是逻辑名。
 
-改映射要先停写、排空 WAL、迁移数据，步骤见 [静态 Player 迁移](../../docs/framework/PLAYER-MIGRATION.md)的“改 DAO 库名映射”一节。
+改映射要先停写、排空 WAL、迁移数据，步骤见 [静态 Player 迁移](../../docs/operations/player-migration.md)的“改 DAO 库名映射”一节。
 
 ### WAL 目录
 
@@ -1359,7 +1370,7 @@ DAO 和它的生成嵌套类型里，每个生成字段都必须声明 `store:"x
 2. 运行时，生成的 `RestorePersisted` 遇到库里有、结构体里没有的键，会打印 `dataengine: stored document has a key the DAO does not declare`，带 `dao`、`key`、`first_id` 字段。每个进程、每个 DAO、每个键只打一次。同时计数 `dataengine.dao.unknown_stored_key.total{dao}`。文档照常加载，但这个键的值不会读入。
 3. 这些旧键不再加载，下一次整文档写回时被删掉。单字段补丁不碰它们，但它们也不再被读取。
 
-**警告**：改名或删字段之前，要么保留原 `store` 键，要么先离线迁移再提高 `schema=`。否则旧数据不再加载，一写回就丢失。迁移步骤见 [schema 变更](../../docs/framework/SCHEMA-MIGRATION.md)。
+**警告**：改名或删字段之前，要么保留原 `store` 键，要么先离线迁移再提高 `schema=`。否则旧数据不再加载，一写回就丢失。迁移步骤见 [schema 变更](../../docs/operations/schema-migration.md)。
 
 ### 读写 DAO 字段
 
@@ -1433,7 +1444,7 @@ DAO 和嵌套 struct 允许的形状相同。`//roost:redisdao` 整值读写，�
 
 生成器还产出这些东西：字段 mask、undo、事务内 `PersistChange`、字段级 Patch、BSON marshal/unmarshal、`MutationParticipant`、`RestorePersisted` 和 `DirtyTracker()`。
 
-`RestorePersisted` 只接受 `schema=` 声明的当前版本，不做迁移。改形状要按 [schema 变更](../../docs/framework/SCHEMA-MIGRATION.md)离线转换。
+`RestorePersisted` 只接受 `schema=` 声明的当前版本，不做迁移。改形状要按 [schema 变更](../../docs/operations/schema-migration.md)离线转换。
 
 三个机制要了解：
 
@@ -1640,7 +1651,7 @@ DAO 已经表达了从属关系时，在父 DAO 的字段上写 `entity:"compani
 
 手写的实体用 `//roost:entity ... companionOf=<主实体>`。生成器在总 registry 的 `post` 阶段登记这对类型，并生成 `Create<子>ForPrincipal(access, principal.ID())`。任一端是 `remote=managed` 时，创建后还要在已拿到写许可的 Nest handler 里调用 `entity.AttachCompanion(child.ID())`。
 
-两种方式在 handler 里都用 `entity.GetCompanion[*<包>.<类型>]()` 取已挂接的伴生。tag 写法和约束见 [tag 手册](TAGS.zh-CN.md)的“DAO 声明的伴生”和“手写实体之间的显式伴生”两节，生命周期见 [DAO 声明的伴生、managed 与 Mirror](../../docs/framework/DAO-ENTITY-RELATIONS.md)。
+两种方式在 handler 里都用 `entity.GetCompanion[*<包>.<类型>]()` 取已挂接的伴生。tag 写法和约束见 [tag 手册](TAGS.zh-CN.md)的“DAO 声明的伴生”和“手写实体之间的显式伴生”两节，生命周期见 [DAO 声明的伴生、managed 与 Mirror](../../docs/core/dao-entity-relations.md)。
 
 ## 6. Nest handler 生成器
 
@@ -1667,7 +1678,7 @@ func handlerQuery(player view.PlayerEntity) (PlayerView, error) { return PlayerV
 | `target` / `targets` | 实体名 / 逗号分隔的实体名 | 锁目标，按个数取开头的参数；不写时把类型名含 `Entity` 的参数（及其切片）推断为锁目标 |
 | `rollback` | `state`、`undo` | 全状态快照或生成 setter 的逆操作；热路径推荐 `undo` |
 | `durability` | `memory`、`async`、`strict`、`pipelined` | 内存、WAL admission、严格提交、流水线持久确认（受运行时准入约束） |
-| `completion` | `async` | 只能配 `durability=pipelined`：异步完成（`HandlerMeta.AsyncCompletion`）。Enqueue 之后作业结束，同一实体的下一条消息不等这条持久，回复与 AfterCommit 在持久后按提交序由完成池执行；AfterCommit 不带请求上下文、不持实体锁、不能同步等同一实体的 Nest 请求。热点单例实体上的同步写用它，见 [Nest Pipelined 提交](../../docs/framework/NEST_PIPELINED_COMMIT.md)的“选择持久级别”一节 |
+| `completion` | `async` | 只能配 `durability=pipelined`：异步完成（`HandlerMeta.AsyncCompletion`）。Enqueue 之后作业结束，同一实体的下一条消息不等这条持久，回复与 AfterCommit 在持久后按提交序由完成池执行；AfterCommit 不带请求上下文、不持实体锁、不能同步等同一实体的 Nest 请求。热点单例实体上的同步写用它，见 [Nest Pipelined 提交](../../docs/core/nest-pipelined-commit.md)的“选择持久级别”一节 |
 | `sync` | flag | 生成同步 Sender |
 
 不写时默认 `rollback=state durability=async`，业务修改先进入 Nest WAL。生成器写出的骨架和示例都用缺省的 async，不写 `durability`。`strict` 仍是运行时支持的取值，它在返回前确认 WAL fsync。只有明确不持久化的 handler 才显式写 `durability=memory`。
@@ -1688,7 +1699,7 @@ func handlerQuery(player view.PlayerEntity) (PlayerView, error) { return PlayerV
 
 sender / syncsender 是 handler 包的子包，签名里的参数和结果类型原样搬进去。所以这些类型不能声明在 handler 包里：子包看不见它，又不能反向导入 handler 包，因为 handler 会调用 sender，导入会成环。生成器遇到这种类型直接报错 `type X is declared in package handler ... move X to a package the handler imports`。把类型移到实体包，或者别的 handler 已导入的包就行。demo 的结果类型都放在实体包里。
 
-执行池（short / long / io）、`businessPool` 和 `SendOptionIO` 见 [Nest 业务执行模型](NEST_RUNTIME.zh-CN.md)和 [Nest 三池](../../docs/framework/NEST-AWAIT.md)。
+执行池（short / long / io）、`businessPool` 和 `SendOptionIO` 见 [Nest 业务执行模型](NEST_RUNTIME.zh-CN.md)和 [Nest 三池](../../docs/core/nest-await.md)。
 
 ### Remote View 字段
 
@@ -1700,7 +1711,7 @@ managed Entity 的视图纳入同一个 Remote 提交和 outbox。普通本地 E
 - 没标的字段不进入视图。
 - 嵌套投影包含其中的持久字段。
 
-完整的类型范围、升级和版本水位边界见 [Remote 指南](../../docs/framework/guide/05-remote-mirror.md)的“写普通 Entity，读 Remote View”一节。
+完整的类型范围、升级和版本水位边界见 [Remote 指南](../../docs/core/remote-mirror.md)的“写普通 Entity，读 Remote View”一节。
 
 ### Remote read 请求
 
@@ -1716,11 +1727,11 @@ type QueryRequest struct {
 
 生成器按请求声明所在的文件生成 `<source>_remote_nest_gen.go`，不要求同包里有 handler 标记。生成的方法有 `RemoteAccess()`、`TargetPlayer()` / `MustTargetPlayer()`。多个 handler 共用同一个类型时不重复生成。
 
-请求要放在扫描范围内，正式工程是 `game`。不要放进 handler 包，否则 Sender 会循环依赖。
+请求要放在扫描范围内，生成工程默认扫 `game`。不要放进 handler 包，否则 Sender 会循环依赖。
 
 tag 支持 `consistency=cached|monotonic|strong`、`tenant`、`policy`、`allow_stale`、`min_version`、`ttl_ms`。scope 来自视图的 `RemoteScope()`。没指定最低版本时，使用引用里的 Version。表达式里的请求接收者统一叫 `req`。
 
-Nest 自动在 I/O 池预取，业务池里的访问器只读取已经准备好的快照。业务不直接调用 Mirror 回源。使用示例、装配和一致性边界见 [Remote 指南](../../docs/framework/guide/05-remote-mirror.md)的“写普通 Entity，读 Remote View”一节。
+Nest 自动在 I/O 池预取，业务池里的访问器只读取已经准备好的快照。业务不直接调用 Mirror 回源。使用示例、装配和一致性边界见 [Remote 指南](../../docs/core/remote-mirror.md)的“写普通 Entity，读 Remote View”一节。
 
 ## 7. Protocol 生成器
 
@@ -2250,7 +2261,7 @@ curl http://127.0.0.1:8080/shop_price  # web.addr，见 configs/service/config.g
 | 请求体超限 | 413 | `{"ok":false,"error":"request body too large"}` |
 | handler panic | 500 | `{"ok":false,"error":"internal server error"}`。日志 `http server panic` 带 `route` 路由模板和原始 `path`，进程不受影响 |
 
-路由级指标 `web.request.total{route,method,class}` 和 `web.request.duration{route,method}` 按路由模板计，见 [OBSERVABILITY](../../docs/framework/OBSERVABILITY.md) 的“业务 HTTP 路由（wiring/web）”一节。5xx 另有一条带路由模板的 `web: request failed` Warn，可以和上面的错误日志按 `request_id` 对上。
+路由级指标 `web.request.total{route,method,class}` 和 `web.request.duration{route,method}` 按路由模板计，见 [OBSERVABILITY](../../docs/operations/observability.md) 的“业务 HTTP 路由（wiring/web）”一节。5xx 另有一条带路由模板的 `web: request failed` Warn，可以和上面的错误日志按 `request_id` 对上。
 
 ### 生命周期与鉴权
 
@@ -2486,7 +2497,7 @@ type Mail interface {
 3. 业务条件写在 `LazyBroadcastConfig.Eligible`。
 4. 撤回用 `Mail.RevokeBroadcast`。
 
-game-demo 在进入游戏时这样调用，代码在 mailbox 与 enter 模块的联动 `game/controllers/mailbox_enter.go` 里。`Broadcast()` 仍返回 `nil` 时，这一步什么都不合并。语义见 [Service 指南](../../docs/framework/guide/09-services.md) 的“Mail：发全服邮件”一节。
+game-demo 在进入游戏时这样调用，代码在 mailbox 与 enter 模块的联动 `game/controllers/mailbox_enter.go` 里。`Broadcast()` 仍返回 `nil` 时，这一步什么都不合并。语义见 [Service 指南](../../docs/services/domain-services.md) 的“Mail：发全服邮件”一节。
 
 ### 在 CI 里检查
 
@@ -2749,7 +2760,7 @@ git diff --check
 - Saga 容量数据只在单台 macOS 机器上测过，Linux 和跨机器部署要自己压测。
 - PB 直连的 handler 返回 `nil, nil` 时，提交已经完成且不会撤销，客户端只收到内部错误，调用方不能盲目重试，handler 要保证总是返回响应或 error。
 - Controller 手写层在提交之后处理响应失败不会回滚 Nest 的提交，需要回滚语义的校验要放进 Nest handler 的锁里做。
-- endpoint 的端到端测试用的是替身持久提交器，真实数据库下的行为要在你自己的环境里验收。
+- endpoint 的端到端测试用的是内存模拟提交器，真实数据库下的行为要在你自己的环境里验收。
 
 ### 定时器与心跳
 
@@ -2764,7 +2775,7 @@ git diff --check
 - `roost module` 没有卸载命令，模块装上后不能用命令移除。
 - 模块安装时先执行的前置骨架命令（如 `roost add dao`、`roost add access player`）在后续步骤失败时不回退，重试前可以按 `plan` 的列表检查工程。
 - 一个 DAO 最多 64 个顶层字段，第 65 个在生成期拒绝，装模块前留意主 DAO 剩余的字段数。
-- `roost module verify` 的场景用替身提交器，不连真实依赖，真实依赖下的行为要另外验证。
+- `roost module verify` 的场景用内存模拟提交器，不连真实依赖，真实依赖下的行为要另外验证。
 
 ### DAO
 

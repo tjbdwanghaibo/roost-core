@@ -14,14 +14,14 @@ package main
 //	go run ./cmd/accountctl transfer-role list [-from 1000]
 //
 // merge-server records that server -from is merged into -into (alias merge,
-// roost-core docs/framework/PLAYER-MIGRATION.md §6): the roles of -from keep
+// roost-core docs/operations/player-migration.md §6): the roles of -from keep
 // their identity and are served by -into's game process from then on; -from
 // is closed. Servers previously merged into -from are re-pointed at -into in
 // the same run, so an alias is always one hop. It is one step of the offline
 // runbook — the data that belongs to the sid is moved by cmd/sidmerge first.
 //
 // show-role and transfer-role are the manual fallback for moving one role to
-// another server (roost-core docs/framework/PLAYER-MIGRATION.md, "单个玩家换服").
+// another server (roost-core docs/operations/player-migration.md, "单个玩家换服").
 // Normally the source game process begins and commits a transfer over the
 // bus; an operator steps in when that process is gone or stuck. show-role
 // prints where the role is bound and the transfer in flight or last settled.

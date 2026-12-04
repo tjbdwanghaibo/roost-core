@@ -12,8 +12,8 @@ import (
 
 // Saga 步骤运行时与性能报告的链接：生成的骨架注释与 roost help 引用同一份。
 const (
-	sagaGuideURL        = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/framework/guide/06-saga.md"
-	sagaCapacityDocURL  = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/performance/SAGA-JETSTREAM-AUTHORITY-20261029.md"
+	sagaGuideURL        = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/core/saga.md"
+	sagaCapacityDocURL  = "https://github.com/tjbdwanghaibo/roost-core/blob/main/docs/performance/demo-world-saga.md"
 	sagaCapacitySummary = "a native step's result goes back to the coordinator as soon as its Nest transaction is durable (native steps are generated durability=pipelined: the lock is released before the WAL fsync and Nest's async completion frees the short-pool worker, so keep the WAL on a fast disk); new sagas are refused with saga.ErrBackpressure (a start effect is retried) while a participant's projection backlog is above saga.admission.high_records; the formal implementation measured about 1050 sagas/s (native forward steps, 128 concurrent) on one macOS machine (three-node JetStream R3, this recommended configuration); Linux and cross-machine runs are not measured"
 )
 
@@ -275,7 +275,7 @@ const (
 // Definition lists the steps. Their timeout and retry budget is configuration,
 // not code: saga.step_defaults gives every step its Timeout, MaxAttempts and
 // backoff, and saga.steps.%s.<step>.<field> overrides one step (see the
-// roost-core docs/framework/SAGA.md, step budgets). One operation of a step may take up
+// roost-core docs/core/saga-reference.md, step budgets). One operation of a step may take up
 // to MaxAttempts attempts; the framework makes sure at most one of them takes
 // effect (roost-core SAGA.md, 原生步骤执行契约 / Mongo 步骤).
 func Definition() saga.Definition {

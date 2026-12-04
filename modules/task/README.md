@@ -6,9 +6,9 @@
 roost module add task
 ```
 
-依赖 wallet，装 task 时会把它一起装上，同时装上“消费计数”联动。还要求工程有 nest Mod 和配置表功能，实体名是 `Player`，目录是 `-template game` 生成的形状。没有别的模块依赖 task。
+依赖 [wallet](../wallet/README.md)，装 task 时会把它一起装上，同时装上“消费计数”联动。还要求工程有 nest Mod 和配置表功能，实体名是 `Player`，目录是 `-template game` 生成的形状。没有别的模块依赖 task。
 
-checkin、shop、stamina、profile、dungeon、bag、leaderboard 中任意一个也装着时，对应的联动文件会自动写入，见[和其他模块配合](#和其他模块配合)。
+[checkin](../checkin/README.md)、[shop](../shop/README.md)、[stamina](../stamina/README.md)、[profile](../profile/README.md)、[dungeon](../dungeon/README.md)、[bag](../bag/README.md)、[leaderboard](../leaderboard/README.md) 中任意一个也装着时，对应的联动文件会自动写入，见[和其他模块配合](#和其他模块配合)。
 
 ## 加一个任务
 
@@ -180,7 +180,7 @@ id,event,period,target,previous,reward_kind,reward_id,reward_count,disabled,obje
 
 进度没有单独的推送，经 `PlayerDao.Task` 的自身视图同步，只有玩家本人可见。
 
-跨日、跨周后如果还没有新的推进，同步下来的仍是旧周期的记录。客户端要拿 `Day`、`Weekly.Day` 和当前业务日比对，不一致就把累计进度和领奖标记按过期处理。装了 servertime 时，当前业务日用它下发的 `Day`。
+跨日、跨周后如果还没有新的推进，同步下来的仍是旧周期的记录。客户端要拿 `Day`、`Weekly.Day` 和当前业务日比对，不一致就把累计进度和领奖标记按过期处理。装了 [servertime](../servertime/README.md) 时，当前业务日用它下发的 `Day`。
 
 持有任务的数量另读背包：取 `PlayerDao.Bag.Items[object_id]`（没有条目按 0），显示 `min(当前量, target) / target`。“已领”仍读对应周期的 `Claimed`，解锁仍看前置在本周期有没有领奖。当前库存不是周期计数，跨日时不要把它显示成 0。客户端没有背包视图时，不要从任务进度猜库存，等收到权威状态或者领奖应答再更新。
 
@@ -253,7 +253,7 @@ task 的 `with/` 下有八组联动，都是另一个模块也装着时才写入
 
 排行榜联动不在事务里。排行提交发生在 Player 事务之外，钩子经独立的 `Sync_TaskReport` 尽力推进。推进失败不会撤销排行提交，只由 leaderboard 的钩子执行器记一条 Warn。任务表里没有未停用的 `leaderboard.submitted` 任务时，钩子直接返回，不发 Nest 请求。缺省的表里就没有这种任务。
 
-scene 模块的实体事件 `event.SceneRegion`（进入或离开区域）可以用来推进任务，但模块库里没有现成的监听，需要自己写。
+[scene](../scene/README.md) 模块的实体事件 `event.SceneRegion`（进入或离开区域）可以用来推进任务，但模块库里没有现成的监听，需要自己写。
 
 ## 测试
 
@@ -261,29 +261,22 @@ scene 模块的实体事件 `event.SceneRegion`（进入或离开区域）可以
 roost module verify task
 ```
 
-模块自带的用例使用真实的 Nest 引擎、生成的 DAO 和 Sender、真实的配置装载。提交器是不落盘的替身，排行榜联动里的 Rank 也是替身，不经过真实的 TCP、WAL、MongoDB、NATS，也不跨进程。
+模块自带的用例使用真实的 Nest 引擎、生成的 DAO 和 Sender、真实的配置装载；存储层使用内存提交器，排行榜联动里的 Rank 使用内存模拟，不经过真实的 TCP、WAL、MongoDB、NATS，也不跨进程。
 
-用例装载的是自带的样例任务表（`game/handler/task_test.go` 的 `taskSampleRows`，和缺省的三行相同），写到临时目录里装载，不读工程的 `configs/table/task.csv`。`with/bag` 和 `with/shop` 的用例还自带两件道具（1001、1002）和两件商品（1 号、1001 号），盖在工程表的同号行上，工程别的表原样带上。所以你改任务表、道具表、商品表不会影响这些用例。
+用例装载的是自带的样例任务表（`game/handler/task_test.go` 的 `taskSampleRows`，和缺省的三行相同），写到临时目录里装载，不读工程的 `configs/table/task.csv`。`with/bag` 和 `with/shop` 的用例还自带两件道具（1001、1002）和两件商品（1 号、1001 号），覆盖工程表的同号行，工程别的表原样带上。所以修改工程任务表、道具表、商品表不会破坏自带用例。
 
 工程自己的表由 `roost generate` 时的表校验、`TestTaskCatalogEntriesAreUsable`（任务）和 bag 的 `TestBagAcceptsTheItemsOfTheProjectItemTable`（道具）检查。
 
 ## 限制
 
-- 客户端不能推进任务，任务完成后也不会自动发奖。领奖要客户端发 `TaskClaim`。
-- 没有任务接取和放弃、按等级或条件的可见性、多目标任务、积分制活跃度宝箱、任务完成推送。需要的话在自己的功能里实现。
-- 成就点数和多级成就、需要接取的支线、多条件组合目标、全服进度任务、要求恰好一次的跨服务事件，都不适合直接用这个模块。可以借鉴它的做法：周期记录用“所属周期戳加惰性清零”，任务目录随配置表建一次索引并在建索引时判环，事件提供方负责只上报一次。
-- `Report` 和 `Advance` 调一次算一次，task 不为事件去重。事件提供方要只在事实第一次生效时上报。
-- 经 Sender 发的 `Sync_TaskReport`、`Sync_TaskAdvance` 不带去重，消息重发会多记。调用方要自己保证只发一次。
-- 事务内的事件回调出错时，错误必须交还 Nest。吞掉错误会提交半笔业务。
-- 排行榜联动是事务外的尽力通知，同分重放也会计数。不要用它发恰好一次的结算奖励，结算奖励用结算模块自己的首次提交事件，比如 `dungeon.claimed`。
-- 跨日、跨周后没有新推进时，客户端看到的仍是旧周期的记录。客户端要按 `Day`、`Weekly.Day` 和当前业务日比对。
-- 过期没领的每日、每周任务不能补领。
-- 奖励按领取时的配置读。改了目标或奖励会影响还没领的任务。
-- 任务号只接受 1～4096。超出范围的行不可用。
-- 任务号、周期、前置关系和对象语义上线后不要改，也不要复用已发布的号。要下线用 `disabled`，要换对象就新建一个任务号，否则会沿用旧进度。
-- 不可用的行在装载时不会报错：`Report` 跳过它，`Advance` 和 `Claim` 答 `task_unknown`。用 `TestTaskCatalogEntriesAreUsable` 检查你的表。
-- `RegisterTaskReward` 只能在 `init` 里调用。种类为空、回调不全或者重名时会 panic。
-- 持有任务只看领奖那一刻的库存，不记录曾经达标。
-- 购物任务的 `item` 行只统计从商店获得的道具，邮件、GM 等其他来源不计。
-- 领奖日志可能因为幂等确认重复出现，不能当资产流水用。
-- 所有入口都只在持有这名 Player 的进程里有效。
+- 客户端不能推进任务，任务完成后也不会自动发奖，须由客户端发 `TaskClaim` 领取。
+- 不带接取/放弃、可见性条件、多目标组合、积分活跃度宝箱和完成推送；成就点数、多级成就、全服进度或跨服务恰好一次任务请另行实现。
+- `Report`、`Advance` 和服务端 Sender（`Sync_TaskReport`、`Sync_TaskAdvance`）都不判重，调用方须确保只在事实首次生效时上报；事务内事件监听返回的错误必须原样交还 Nest，避免提交半笔业务。
+- 排行榜联动在事务外尽力推进，同分重放也会计数，不能用来发要求恰好一次的结算奖励（结算奖励请使用结算模块自己的首次提交事件，如 `dungeon.claimed`）。
+- 跨日、跨周后在下次有效推进前仍保留旧周期记录，客户端需用 `Day`、`Weekly.Day` 与当前业务日比对；过期未领的每日、每周任务不能补领。
+- 奖励按领取时的配置表读取，热更目标或奖励会影响未领任务。
+- 任务号范围固定为 `1`～`4096`。任务号、周期、前置关系和对象语义上线后不要修改或复用，下线请改 `disabled`、变更规则请用新号。
+- 不可用的配置行在装载时不报错（`Report` 跳过，`Advance`/`Claim` 答 `task_unknown`），改表后请跑 `TestTaskCatalogEntriesAreUsable` 检查。
+- `RegisterTaskReward` 只能在 `init` 中调用，空名、缺回调或重名会 panic。
+- 持有任务只在领奖那一刻核对背包库存，不记录历史达标；购物任务的 `item` 行只统计商店购入，不统计邮件或 GM 发放。
+- 领奖日志在提交返回后写入，幂等重放可能重复，不能用作资产流水；所有入口仅在持有该 Player 的进程内有效。

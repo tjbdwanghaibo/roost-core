@@ -27,8 +27,8 @@ curl -fsSL https://raw.githubusercontent.com/tjbdwanghaibo/roost-core/main/claud
 前置条件：
 
 - Go 1.27 及以上，git、curl、python3，能访问 GitHub 与 Go 模块代理。
-- 起服冒烟要 docker。
-- 客户端是 Unity / C# 时，导出协议要 protoc 31.1。怎么准备写在正文 compose 第 1 步。
+- 起服冒烟需要 docker。
+- 导出 C# 或 TS 协议需要 protoc 31.1（导出 TS 另需 node 22 及以上与 protoc-gen-es 2.17.0）。准备方式见正文 compose 第 1 步。
 
 ## 可选：禁止 agent 修改入口文件
 
@@ -51,7 +51,7 @@ skill 规定使用它的 agent 只读。正文在 Go 模块缓存里，本来就
 1. 开场一次问完几个白话问题：客户端用什么做、工程在哪，大概多少人在线，局外有没有要保存的东西，有没有实时战斗，你想让 AI 先做完（业余，默认）、逐项确认（专业）还是只给决策清单；
 2. 判断需求是否真的需要这套服务器框架；
 3. 拆需求、分服务器与客户端、复用模块、手写其余、离线验收，再真起服务做一次登录冒烟；
-4. 在生成的工程里写三份文档：`docs/DEMO.zh-CN.md`（当前状态）、`docs/CLIENT.zh-CN.md`（客户端对接的单一入口，导出目录里的 `shared/README.md` 与它相同）、`docs/DEMO-HISTORY.zh-CN.md`（逐次变更，也是之后增改需求时的记忆）。专业模式还有决策单 `docs/DECISIONS.zh-CN.md`。
+4. 在生成的工程里交付文档与导出目录：`docs/DEMO.zh-CN.md`（当前状态）、`docs/CLIENT.zh-CN.md`（客户端对接入口，同步复制到 `shared/README.md`）、`docs/DEMO-HISTORY.zh-CN.md`（逐次变更，后续增改需求的记忆），以及 `shared/` 导出目录（协议 C#/TS 代码、proto 副本与配置表 C# 代码和 JSON 数据）。专业模式与“只给决策”模式另含决策单 `docs/DECISIONS.zh-CN.md`。
 
 之后在同一个工程里继续提需求或改需求即可。
 

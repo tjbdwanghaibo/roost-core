@@ -310,7 +310,7 @@ ROOST_CELLWORLD_PERF=1 ROOST_CELLWORLD_PERF_COUNT=1000 ROOST_CELLWORLD_PERF_NPCS
 | `ROOST_CELLWORLD_PERF_PLAYERS` | `cell` 测热点，`spread` 是分散，缺省 `spread` |
 | `ROOST_CELLWORLD_PERF_SECONDS` | 测量时长，秒 |
 
-GOMAXPROCS 沿用环境，不强制限制。测量时不要同时跑 race 测试、编译这类重负载。测量范围和结果见[容量与验收](../../docs/performance/CELLWORLD.md)。
+GOMAXPROCS 沿用环境，不强制限制。测量时不要同时跑 race 测试、编译这类重负载。测量范围和结果见[容量与验收](../../docs/performance/cellworld.md)。
 
 真实账号、TCP、存储和进程重启用 `scripts/test-seamless-demo.sh`。它只使用调用方给的私有依赖实例，参数说明在脚本开头。和容量有关的开关：
 

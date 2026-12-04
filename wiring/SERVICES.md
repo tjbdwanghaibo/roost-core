@@ -40,7 +40,7 @@ svc, ok := app.Lookup[maildomain.Mail](registry, maildomain.CapabilityName)
 
 持有进程里这个能力是本地的 `*Service`，其他进程里是 `BusClient`。能力在注册时包装过，只满足接口，所以按 `*maildomain.Service` 或 `*maildomain.BusClient` 去取，两种部署下都取不到。同一个进程同时注册 Mod 和 ClientMod 会在启动时失败，因为两者发布同一个能力名。
 
-使用说明和业务边界见 [Service 使用说明](../docs/framework/guide/09-services.md)。
+使用说明和业务边界见 [Service 使用说明](../docs/services/domain-services.md)。
 
 ## 服务一览
 
@@ -49,13 +49,15 @@ svc, ok := app.Lookup[maildomain.Mail](registry, maildomain.CapabilityName)
 | `directory` | 唯一键预留的两阶段提交原语。被 `account` 嵌入，没有 RPC 面 |
 | `rank` | 榜单提交与查询。排名需要的信息都编进 sorted set 的 member，读一页只要一次往返，排名和分数不会不一致 |
 | `match` | 匹配：队列状态机、原子成组提交（分区内 `Commit`，同一逻辑队列跨分区 `CommitAcross`）、Redis 存储（每个分区一个键，hash tag 是逻辑队列）、`Matchmaker` RPC。大队列按 `Partition` 拆键 |
-| `account` | 账号与角色目录、角色会话令牌 |
+| `account` | 账号与角色目录、角色会话令牌、换服与合服承载服映射，以及基于独立 Redis 哈希表的区服在线状态登记（`RedisPresenceStore`） |
 | `global` | 跨服路由绑定，迁移用 epoch 做 CAS。进程存活由 App 单实例锁提供（`app.SingletonLiveness.Live`），这里没有游戏服租约 |
 | `activity` | 跨服活动协调：从首个 notify 起算的宽限窗、先预留后应用的进度账本、拒绝即审计、带 ACK 令牌的结果投递 |
 | `chat` | 频道消息的发布、历史和保留。`PublishRequest` 里没有发送者或可信字段，系统消息只能走 `PublishSystem` 加服务端签发的 `SystemToken` |
 | `mail` | 邮件：信封、邮箱状态机、三段式领取、Redis 存储、错误码段和 `Mail` RPC。领取令牌由服务端生成，同一封邮件始终是同一个 |
 | `platform` | 渠道边缘：凭证换会话，支付回调换恰好一次发货。订单是仅插入的持久记录。验签通过只是发货的前提之一 |
 | `session` | 有界 run 原语：幂等的 `Enter`、每个 owner 一个活 run、资源恰好释放一次、运维操作面、Redis 存储和 `Session` RPC |
+| `lobby` | 开房间大厅服：提供 HTTP 建房/列房/加入/离开/改状态接口，依赖 `account` 校验游戏账号令牌，通过 etcd 发现负载最低的 `relay` 实例并签发 relay 令牌，通过 Redis（CAS + ZSET 索引）维护房间目录，并与 `relay` 经 NATS 交换房间事件和离房命令 |
+| `relay` | 开房间转发服：只读帧头（通道、槽位）转发而不解析玩法载荷，承载游戏通道、房间通道与控制帧；本地验签令牌并向 `lobby` 做进房准入核验，支持房主断线宽限期、最新快照缓存与自动换 host，向 etcd 广播实例负载并经 NATS 上报房间心跳 |
 | `physicsroom` | 进程内权威的瞬态物理房间，见下面的“物理房间”一节 |
 
 共享件：
@@ -84,7 +86,8 @@ svc, ok := app.Lookup[maildomain.Mail](registry, maildomain.CapabilityName)
 
 其他参数：
 
-- 除 `physicsroom` 外，每个服务的 `NewMod` 都收一个 `servicemetrics.Reporter`。传 `nil` 表示不上报，不会让任何操作失败。
+- 除 `physicsroom` 和 `relay` 外，每个服务的 `NewMod` 都收一个 `servicemetrics.Reporter`。传 `nil` 表示不上报，不会让任何操作失败。
+- `lobby` 与 `relay` 不经 `servicerpc` 暴露总线 ClientMod：客户端直接走 HTTP 连接 `lobby`、走 TCP / WebSocket 连接 `relay`，两者之间通过 etcd（实例发现）和 NATS（房间事件、进房验权与离房命令）协同，`lobby` 内部经 `account.NewClientMod()` 校验游戏账号令牌。
 - `mail.NewMod` 的广播投递可以传 `nil`。这时 `Send` 会直接拒绝全服广播，只发单人邮件的部署不用接它。
 - 每个服务的 `<服务>.key_prefix` 必填，没有缺省。缺省值在每套部署里都一样，共用一个 Redis 的两套部署会静默共享状态。
 
@@ -180,22 +183,27 @@ claim 在清理成功之后才释放，这是故意的。代价是一个永远�
 
 薄构造器唯一的职责是键命名空间：多个存储共用一个前缀，彼此不能撞。`wiring/integration` 会驱动所有服务，然后 `SCAN` 回读 Redis，检查每个服务的新键都落在配置的前缀下，并且落在自己的子命名空间里。
 
-需要自己写后端的只有两处：`rank` 的 sorted set，和 `mail` 的 `EnvelopeStore`。信封写一次不再改，读路径是批量的（一次 `IRedis.MGet`），所以这个契约有 `GetMany`。
+除直接套用 `versionstore.RedisStore` 外，有几处按自身读写模式实现了专门的 Redis 存储或扩展：
+
+- `rank`：基于 Redis sorted set 存储榜单成员与分数，一次分页往返即可拿到一致的排名与分值。
+- `mail` 的 `EnvelopeStore`：信封写一次不再修改，读路径是批量的（一次 `IRedis.MGet`），因此契约提供 `GetMany`。
+- `account` 的在线状态表（`service/account/redis_presence.go`）：`RedisPresenceStore` 直接基于单个 Redis 哈希键加 Lua 脚本实现（使用 Redis 服务器 `TIME` 判定租约与在线归属），不走 `versionstore`。
+- `lobby` 的 `RedisRooms`（`service/lobby/redis_store.go`）：在 `versionstore.RedisStore` 信封与键 TTL 之上，使用同槽 Lua 脚本同步维护按 `game:mode` 排序的可加入房间 ZSET 索引。
 
 ## 写一个新服务
 
 新服务按这些约定写：
 
 1. 共享状态的变更只走 `versionstore`。不要自己手写“读-改-写”。
-2. 生产包里不放内存版的权威数据。测试替身放在 `_test.go` 或单独的测试包里，比如 `mongotest`。
+2. 生产包里不放内存版的权威数据。测试用的内存实现放在 `_test.go` 或单独的测试包里，比如 `mongotest`。
 3. 每个服务有自己的错误码段。把 sentinel 直接写成 `errcode.Define(Code…, …)`，`errcode.ClientError` 就能穿过任意层 `fmt.Errorf` 找到错误码，不需要另写一张映射表。纯客户端错误不返回 `CodeInternal`，没分类的错误如实报 `CodeInternal`。
 4. 至少一次的路径要幂等。幂等键由服务端生成或经账本预留，不采信客户端。
 5. 玩家身份由已认证的入口绑定。`PublishSystem` 的令牌只约束进程内调用。
 6. 每个服务都要有指标：队列深度、丢弃计数等。统一走 `infra/observe/servicemetrics` 的 `Reporter`，方法按事件命名（`Accepted`、`Refused`、`Replayed`、`Dropped`、`Conflict`、`Depth`），写错事件名是编译错误。按对象分开记深度用可选的 `KeyedReporter.DepthOf`，键只能来自有界集合，比如配置的队列或榜单 id。`Reporter` 为 `nil` 时不上报，所以调用点都可以无条件写。
 7. 列表接口都要有上界，并且不能用 `0` 绕过。
-8. 测试用求值型替身（`infra/storage/mongo/mongotest`），并发不变量要有并发测试。
+8. 单元测试可使用带语义求值的内存模拟实现（例如 `infra/storage/mongo/mongotest`），并发不变量必须配并发测试。
 9. 每个修掉的缺陷都要有一条回归测试，回退修复后它会变红。
-10. 用 Go 重新实现 Lua 脚本语义的替身查不出脚本文本本身的错误。这部分用 `//go:build integration` 的真实 Redis 测试覆盖，脚本尽量写小。
+10. 用 Go 代码模拟 Lua 脚本语义的单元测试查不出脚本文本本身的语法或运行时错误。这部分必须用 `//go:build integration` 的真实 Redis 测试覆盖，脚本尽量写小。
 
 CAS 冲突不在服务里报。`infra/storage/versionstore` 统一计数：
 
@@ -238,7 +246,7 @@ go run github.com/tjbdwanghaibo/roost-core/codegen/cmd/servicerpc -dir . -emit t
 
 ## 物理房间
 
-`service/physicsroom` 和 `wiring/physicsroom` 是物理世界的进程内权威，不做持久化。一个房间固定在一个 owner SID 上，进程重启房间就结束。它不能用普通服务的随机路由装配：领域 RPC 由接口生成，装配时显式用 `NewOwnerClient` 或 `NewClientMod(ownerSID, timeout)` 指定 owner。详见 [物理房间 service](../docs/framework/PHYSICS-ROOM-SERVICE.md)。
+`service/physicsroom` 和 `wiring/physicsroom` 是物理世界的进程内权威，不做持久化。一个房间固定在一个 owner SID 上，进程重启房间就结束。它不能用普通服务的随机路由装配：领域 RPC 由接口生成，装配时显式用 `NewOwnerClient` 或 `NewClientMod(ownerSID, timeout)` 指定 owner。详见 [物理房间 service](../docs/services/physics-room.md)。
 
 ## 测试
 
@@ -252,7 +260,7 @@ REDIS_ADDR=127.0.0.1:6379 go test -race -tags integration ./wiring/integration/
 
 - 没有设置 `REDIS_ADDR` 时，`wiring/integration` 里的测试全部跳过，看起来是绿的。改了存储、脚本或 Mod 装配后，要连上真实 Redis 跑一遍上面的命令。
 - `directory` 对同一个 owner 是幂等的，不能当互斥锁用。需要“只准尝试一次”时，用 versionstore 的 `Create`。
-- 求值型替身查不出 Lua 脚本文本的错误。改了脚本要跑真实 Redis 的集成测试。
+- 用 Go 模拟的单元测试查不出 Lua 脚本文本的错误。改了脚本要跑真实 Redis 的集成测试。
 - 服务间总线信任调用方进程给出的身份。不要让总线能从部署外访问。
 - 总线不带部署的 `SystemAuthenticator` 能认的调用方身份时，跨进程的 `chat.PublishSystem` 一律返回 `ErrSystemDenied`。
 - `Admin` 不上总线。运维操作只能在持有进程里做，入口由部署自己提供。

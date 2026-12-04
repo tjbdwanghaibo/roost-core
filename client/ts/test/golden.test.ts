@@ -74,7 +74,7 @@ const sent: Record<string, RelayFrame> = {
   relay_mute: frame(RelayChannel.Control, 3, RelayOp.Mute, [1]),
   relay_ping: frame(RelayChannel.Control, 0, RelayOp.Ping, [0, 0, 0, 42]),
   relay_pong: frame(RelayChannel.Control, 0, RelayOp.Pong, [0, 0, 0, 42]),
-  // 换 host（docs/framework/RELAY.md §2.3），共 13 条。状态字节以压缩方式标识开头（0 不压缩）
+  // 换 host（docs/networking/relay.md §2.3），共 13 条。状态字节以压缩方式标识开头（0 不压缩）
   relay_you_are_member: frame(RelayChannel.Control, 1, RelayOp.YouAreMember, encodeEpoch(2n)),
   relay_you_are_host_snapshot: frame(
     RelayChannel.Control,

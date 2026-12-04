@@ -13,7 +13,7 @@ package roostcore_test
 // 旧缺口：这四处没有任何测试引用（生成仪表盘只核对两个名字），F04-5、总览仪表盘查不存在的
 // entitysync_flush_gate_deferred_total（F11 N1）、demo 仪表盘按不存在的 subject 标签聚合（F11 N2）都由此漏入。
 //
-// 收集口径（与 docs/framework/guide/11-observability.md §6.3 的扫描相同）：
+// 收集口径（与 docs/operations/observability-guide.md §6.3 的扫描相同）：
 //   - Go 源码（非测试、非 testdata）里对 IncCounter / SetGauge / AddGauge / ObserveDuration / ObserveHistogram 的调用，
 //     名字参数是字面量、包级常量（本包或别的包）、函数内的字符串局部变量，或一层包装函数的形参
 //     （kit/statslog 的 publishCounts）——包装函数的调用方传进来的字面量照样收；
@@ -885,7 +885,7 @@ func readDashboardExprsRaw(t *testing.T, path string) []string {
 }
 
 const (
-	observabilityDoc     = "docs/framework/OBSERVABILITY.md"
+	observabilityDoc     = "docs/operations/observability.md"
 	overviewDashboard    = "observability/grafana-roost-overview.json"
 	demoDashboard        = "demo/deploy/dev/observability/grafana/dashboards/roost-demo.json.tmpl"
 	demoObservabilityDoc = "demo/deploy/dev/observability/README.md.tmpl"

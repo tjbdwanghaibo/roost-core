@@ -27,7 +27,7 @@ func TestEtcdRegistrationHasOneExplicitOwner(t *testing.T) {
 	}
 }
 
-// 连接与凭据从环境变量读（R11，规则见 docs/framework/guide/13-wiring.md §2.1）：etcd.endpoints 的变量值按逗号分隔，
+// 连接与凭据从环境变量读（R11，规则见 docs/services/wiring.md §2.1）：etcd.endpoints 的变量值按逗号分隔，
 // 每项去掉两端空白（与配置里的写法相同）。
 func TestEtcdEndpointsAndCredentialsComeFromTheNamedEnvironmentVariables(t *testing.T) {
 	t.Setenv("ROOST_TEST_ETCD_ENDPOINTS", "etcd-a:2379, etcd-b:2379")

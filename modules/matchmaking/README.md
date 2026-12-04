@@ -6,7 +6,7 @@
 roost module add matchmaking
 ```
 
-依赖 team 和 matchroom。安装时会把它们连同它们依赖的 facebook、room 一起装上。安装器还会在 `roost.yaml` 里声明托管的 match 服务，并把 `match` 加进业务服务的 `uses`。没有别的模块依赖它。用 `-recipe turn-pvp` 或 `-template game-demo` 建的工程已经带着它。
+依赖 [team](../team/README.md) 和 [matchroom](../matchroom/README.md)。安装时会把它们连同它们依赖的 [facebook](../facebook/README.md)、[room](../room/README.md) 一起装上。安装器还会在 `roost.yaml` 里声明托管的 match 服务，并把 `match` 加进业务服务的 `uses`。没有别的模块依赖它。用 `-recipe turn-pvp` 或 `-template game-demo` 建的工程已经带着它。
 
 业务服务要先有 `nest` Mod，没有的话安装器会给出要执行的命令。进程要有正数的 `sid`，否则模块启动时 `Start` 返回错误。玩家 TCP 接入没有的话，安装器会代为加上。
 
@@ -218,7 +218,7 @@ func (c *Component) OnMatchmakingStarting(ev event.MatchmakingStarting) error {
 | `(*Runtime).State(ctx, playerID int64) (MatchSnapshot, error)` | 只读这名玩家当前的匹配快照，不推进 |
 | `(*Runtime).Step(ctx) error` | 做一轮配对。`Start` 每 500 毫秒调一次 |
 | `Start(registry *app.Registry) (func(context.Context) error, error)` | 模块的启动入口，装配时自动调用。发布运行时并启动配对循环，返回停止函数 |
-| `NewRuntime(client, match, rooms, sid, resident) (*Runtime, error)` | 自己装配依赖，或者在离线测试里注入替身 |
+| `NewRuntime(client, match, rooms, sid, resident) (*Runtime, error)` | 自己装配依赖，或在离线测试里注入内存实现 |
 
 `NewRuntime` 的参数依次是 `nest.Client`、`match.Matchmaker`、带 `Open(context.Context, string, []int64) (int64, error)` 方法的开房对象、`sid int32`、判断玩家是否驻留在本进程的 `func(int64) bool`。
 
@@ -341,23 +341,16 @@ Player 参数的类型是生成的 `view.IMatchmakingEntity`，Team 是 `view.Te
 roost module verify matchmaking
 ```
 
-用例使用真实的 Nest 引擎和 match 服务的 `MemoryStore`。Remote 和 WAL 的提交是替身，开房用测试夹具里的单间房。
+用例使用真实的 Nest 引擎和 match 服务的 `MemoryStore`，Remote 和 WAL 提交使用内存实现，开房使用单间房模拟，不经过真实的 Redis、Mongo、NATS 和 TCP；真实依赖下的恢复请上线前按实际环境验证。
 
 ## 限制
 
-- 配对规则是固定的：同服、同人数的两支队伍成一局。没有 MMR，没有按等级或分数配对，没有跨池扩圈，没有补位。需要这些就改 `matcher.go` 和 `queue`。
-- 只在单个 game 进程里配对和开房，不跨服，也没有跨服的房间路由。跨服匹配、带分数的匹配、一局多于两支队伍且人数不等的玩法，请自己写。可以借鉴 `runtime.go` 里 `resume` 的做法：意图落库，每一步幂等，查询就是恢复，再用 `Sequence` 挡住旧请求重放。
-- 不推送匹配结果，客户端要自己轮询 `MatchStatus`。
-- 不决定胜负，不发奖励，不替玩家入房。
-- 队伍至多 8 人。每个池每轮只看最早的 64 张票，排在后面的要等前面的成局、取消或过期。模块没有吞吐承诺，也没有容量数据，上线前请自己压测。
-- 排队结束后不发 `MatchClear`，这名玩家就一直不能再排队，不能建队或入队，装了 rehome 时也不能换服。客户端要在每次结束后清理。
-- “发出了取消”不等于“取消成功”。以应答的 `Phase` 为准，成局在先时结果是 `matched`。
-- 60 秒的过期只对从未绑定过票的意图生效。已经绑定票的排队要等 match 服务给出结论。
-- match 服务里已结束的记录缺省只保留 10 分钟（`match.retention`）。票已经绑定、结果还没写回玩家的档就过了保留期，再查会得到 `matchmaking_unknown`，排队意图和名单冻结都保留，不会自动解除。查询和恢复要在保留期内完成。
-- `matchmaking_unknown` 既不是取消也不是超时。要由运营按存储和业务记录核对之后处理，不要删数据强行重排。
-- 协议在 Mod 的 Provide 阶段注册，运行时到模块启动时才发布。这之间到达的请求会直接失败，不会排上队，客户端重试即可。
-- 写入走缺省的 async 持久级别。进程崩溃不会丢已经回复的阶段推进，但整机掉电时，最后一个组提交间隔里已经回复的推进可能丢失。玩家的档会退回更早的阶段，而 match 服务可能已经收到了这次排队。这种情形没有测试覆盖，恢复后是否仍然只开一间房请自己验证。
-- 匹配房的持久映射不会自动清理。清理策略要和业务的留存策略一起定。
-- 模块装进工程后是你的业务代码，升级 core 不会改写它。排队中不能建队和入队靠的是 `game/components/matchmaking/matchmaking.go` 里的 `OnTeamJoining` 监听，早先安装的工程里如果没有，要自己补上。
-- `-template game-demo` 里的 `duel` 和 `ranked` 锁步对战用的是另一套匹配，不走本模块。
-- 自带用例是离线的，没有经过真实的 Redis、Mongo、NATS 和 TCP。上线前请在自己的环境里验证真实依赖下的恢复。
+- 默认只做同服、同人数的两支队伍配对（每队至多 8 人，每池每轮扫描最早 64 张票），不含 MMR、扩圈、补位或跨服匹配与跨服房间路由；需要更复杂的规则请改 `matcher.go` 和 `queue` 或自行实现。
+- 不推送匹配结果，也不替玩家入房或判定胜负，客户端需轮询 `MatchStatus` 并在成局后发 `RoomJoin`。
+- 排队结束后不发 `MatchClear`，玩家就无法再次排队、建队、入队或换服，客户端须在每次结束后主动清理。
+- 取消与成局由 match 服务原子决胜，应以 `MatchCancel` 应答的 `Phase` 为准（成局在先时返回 `matched`）；60 秒自动过期仅针对从未绑定票的意图，已绑票的排队须等待 match 服务结论。
+- 已结束记录在 match 服务里缺省只保留 `match.retention`（10 分钟）：结果未写回玩家档就超期时，查询返回 `matchmaking_unknown` 且意图与名单冻结保持不解除，须由运营核对存储与业务记录后处理，不要删数据强行重排。
+- 协议在 Mod 的 Provide 阶段注册，运行时到模块 `Start` 才发布，启动窗口内的请求会直接失败，客户端重试即可。
+- 写入走缺省的 async 持久级别：进程崩溃不丢已回复推进，但整机掉电可能丢失最后一个组提交间隔内的推进，导致玩家档退回较早阶段而 match 服务已收票，上线前需按部署拓扑验证断电恢复。
+- 匹配房的持久映射不会自动清理，清理策略需与业务留存策略一并制定。
+- `-template game-demo` 里的 `duel` 和 `ranked` 锁步对战走另一套匹配，不使用本模块。

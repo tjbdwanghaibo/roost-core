@@ -314,32 +314,25 @@ enter 自带一个联动，装了 profile 就有：
 | [portal](../portal/README.md) | 只有测试：一条从 HTTP 登录到进入游戏的整链路场景 |
 | [rules](../rules/README.md) | 直接依赖 enter，登记了进入钩子 `OnEntered("rules", …)` |
 
-## 限制
-
-- 模块不做鉴权。握手票据怎么验、玩家号从哪来，由 login 或你自己的 `auth.go` 负责。
-- 模块不管名字规则。没有功能登记 `OnCreating`，也没有 `event.EnterCreate` 的监听时，`EnterCreate` 的名字没人看，可以为空，只受 256 字节的请求边界限制。要名字规则就装 profile，或者自己登记。
-- 在 `EnterGame` 里直接建成的玩家没有名字。装了 profile 时用改名协议 `ProfileRename` 起名。
-- 没有人调 `RequireCreateFirst` 时，所有会话都走加载或创建。这时 `EnterGame` 不会答 `enter_need_create`，`EnterStatus` 的 `NeedCreate` 总是 false。
-- 进入钩子不在事务里，失败只记日志，重连和重发登录帧都会再调。必须成立的事写进 `enter_first.go`，或者写成 `event.EnterFirst` 的监听。
-- `EnterStatus` 只是告知，可能丢，也可能过时。客户端以 `EnterGame` 和 `EnterCreate` 的应答为准，一两秒没收到推送就直接发 `EnterGame`。
-- 拒绝后断开的是这名玩家在本进程的全部会话，因为传输没有只断一条会话的入口。慢的连接可能没收到那一帧就被断开。客户端没收到时照常发 `EnterGame`，得到的是同一个码。
-- 装了 login 后，每条会话激活时都会多收一帧 `EnterStatus`，不需要先新建的会话也一样。客户端要按消息号或关联号取应答，不要假定握手后的第一帧是 `EnterGame` 的应答。
-- `Announce` 读档时装载的 Player 内存副本不经工程自己的驻留表。工程像 game-demo 那样自己维护驻留表时，握手之后不进入就断开的已有玩家，这份副本到进程重启才释放。
-- `Announce` 每次调用都经 `FromRegistry` 新建一个 Controller。不要把每进程状态（名单、缓存）挂在 Controller 的字段上，改用进程级对象。
-- 经 `Enter`、`EnterSession`、`EnterSessionWithPlacement` 的端点不要再手动运行检查或钩子，否则会跑两遍。绕开这套骨架的工程要自己保证顺序与次数。
-- `place` 返回错误时，本次不跑钩子、不答成功，但已经提交的首次初始化不会撤销。`place` 必须可以安全重试。
-- `First=true` 的应答丢了、客户端重发时，`First` 已经是 false。不要让客户端靠 `First` 做必须发生一次的事。
-- claims 可以为 nil，并且与会话共用同一个 map。检查与钩子只读它，把“没有这个键”当成正常情况处理。
-- 进入前检查占用登录请求的时间预算。要问别的进程时用传进来的 `ctx`。
-- 成功日志在幂等重试时可能重复，不能当资产流水。
-- 模块需要 nest Mod、实体 `Player` 与它的 lifecycle，并且只在承载这名玩家的 game 进程内有效。
-
 ## 测试
 
 ```sh
 roost module verify enter
 ```
 
-模块自带的用例都是离线的。新建与进入的事务用真实的 Nest 加替身提交器，不落盘。`EnterStatus` 用玩家传输的替身。它们不经过真实的 TCP、Redis 和 MongoDB。
+模块自带的用例都是离线的：新建与进入事务用真实的 Nest 加内存提交器，不落盘；`EnterStatus` 用内存传输桩，不经过真实的 TCP、Redis 和 MongoDB。
 
 要跑真实进程的整条登录链路，用 roost-core 仓库的 `scripts/test-demo-login.sh`，需要的环境变量见脚本开头。
+
+## 限制
+
+- 模块不做鉴权，也不管名字规则。没有功能登记 `OnCreating` 或监听 `event.EnterCreate` 时，`EnterCreate` 的名字可以为空，只受 256 字节请求边界限制；直接经 `EnterGame` 建成的玩家没有名字，装了 profile 时用 `ProfileRename` 起名。
+- 没有人调 `RequireCreateFirst` 时，所有会话都走加载或创建，不会答 `enter_need_create`，`EnterStatus` 的 `NeedCreate` 总是 false。
+- 进入钩子不在事务里，失败只记日志，重连和重发都会再调。必须和建档同成同败的事写进 `enter_first.go` 或监听 `event.EnterFirst`。
+- `EnterStatus` 只是告知，可能丢或过时；且拒绝后 300 毫秒会断开该玩家在本进程的全部会话，慢连接可能收不到那一帧。客户端一律以 `EnterGame` / `EnterCreate` 的应答为准，等一两秒没收到推送就直接发 `EnterGame`。
+- 装了 login 后，每条会话激活都会多收一帧 `EnterStatus`。客户端按消息号或关联号匹配应答，不要假定握手后的第一帧是 `EnterGame` 的应答。
+- `Announce` 读档不经工程自己的驻留表，且每次调用都会经 `FromRegistry` 新建 Controller。握手后不进入就断开的已有玩家会留在内存直到进程重启；进程级状态（名单、缓存）不要挂在 Controller 字段上。
+- 经 `Enter`、`EnterSession`、`EnterSessionWithPlacement` 的端点不要再手动调用检查或钩子，避免重复执行。`place` 返回错误时已提交的首次初始化不会撤销，`place` 必须可安全重试。
+- `First=true` 的应答丢失后，客户端重发得到的 `First` 为 false。不要让客户端依赖 `First` 做只执行一次的动作。
+- `Claims` 可以为 nil 且与会话共用同一个 map，检查与钩子只读它并把缺键当成正常情况。进入前检查占用登录请求时间预算，外部调用要传入 `ctx`。
+- 成功日志在幂等重试时可能重复，不能当资产流水。模块需要 nest Mod 和 `Player` 实体，只在承载这名玩家的 game 进程内有效。

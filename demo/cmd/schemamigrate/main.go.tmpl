@@ -6,7 +6,7 @@
 //	go run ./cmd/schemamigrate -mongo "$URI" rollback   # 新程序写入前，用备份原样恢复
 //
 // 只能在停写之后运行：所有写 Player 集合的 game 进程已经正常停机（DataEngine 停机把 WAL 全部投影
-// 进 Mongo），新程序还没有启动。完整步骤与回退边界见 roost-core 的 docs/framework/SCHEMA-MIGRATION.md。
+// 进 Mongo），新程序还没有启动。完整步骤与回退边界见 roost-core 的 docs/operations/schema-migration.md。
 // 每个子命令打印一份 JSON 报告；失败时以非零码退出。
 package main
 

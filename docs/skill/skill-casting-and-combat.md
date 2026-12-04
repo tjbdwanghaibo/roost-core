@@ -2,7 +2,7 @@
 
 这篇讲技能 Runtime 里施法的几条固定规则，以及两个现成的战斗包。施法规则包括：施法互斥、全局冷却、随攻速缩放的施法时间、定义里各处能读哪些引用。战斗包是 `combat`（确定性的伤害、buff、属性数学）和 `combatcomponent`（把它接进 roost-core 实体）。
 
-写技能定义、接 Host，或者排查“这个引用为什么编译不过”“回滚后技能为什么还在冷却”时查这篇。没读过 [Skill 的职责与例子](../framework/guide/08-skill.md) 的话先读它；DAO、事务、Host 这些概念不熟，从[入门手册](../GETTING-STARTED.md)开始。
+写技能定义、接 Host，或者排查“这个引用为什么编译不过”“回滚后技能为什么还在冷却”时查这篇。没读过 [Skill 的职责与例子](../gameplay/combat-and-space.md) 的话先读它；DAO、事务、Host 这些概念不熟，从[入门手册](../getting-started/quickstart.md)开始。
 
 ## 包与版本
 
@@ -423,7 +423,13 @@ buff 到期的规则写在 `CombatComponent.DriveBuffs` 里，和具体的驱动
 | 快池上的实体 | 用心跳驱动 `CombatComponent.AttachBeat(BeatConfig{Host, Clock, ...})`。有工作时挂心跳，每拍一步，清空后停 |
 | 房间自己的定步长循环 | 直接 `DriveBuffs`，每帧调 `StepBuffsToTick(帧 tick)` |
 
-`StatusBridge.CurrentTick` 接 `CombatComponent.CurrentTick`，和驱动用同一个 `skill.TickClock`。
+`StatusBridge.CurrentTick` 的类型为 `func() skill.Tick`，而 `CombatComponent.CurrentTick()` 返回 `int64`，接线时用显式转换包装：
+
+```go
+bridge.CurrentTick = func() skill.Tick { return skill.Tick(comp.CurrentTick()) }
+```
+
+这样状态时长与驱动的到期判定共用同一个 `skill.TickClock`。
 
 `TickBuffs(now)` 仍是推进一步的原语，但驱动不直接调它。`Runtime.Advance` 不会扫描其他 DAO。Runtime 自己由 `skill.Stepper` 推进，心跳驱动是 `combatcomponent.NewRuntimeBeat`。
 

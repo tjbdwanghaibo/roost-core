@@ -18,7 +18,7 @@ import (
 // 记录只有一跳（拍平，维护者 2026-10-20 决定）：A 并入 B 时，原来并入 A 的服一并改指 B；B 自己不能已并入
 // 别处。解析因此只看一跳，遇到第二跳就是数据被手工改坏或两次合服并发，拒绝而不猜。
 //
-// 合服是停服窗口内的离线操作，由一个运维按 runbook（docs/framework/PLAYER-MIGRATION.md §6）执行；MergeServer
+// 合服是停服窗口内的离线操作，由一个运维按 runbook（docs/operations/player-migration.md §6）执行；MergeServer
 // 不上总线（没有 //roost:rpc），只在持有 account 存储凭据的进程里调用（game-demo 的 cmd/accountctl）。
 // 每条记录的写是版本比较（versionstore.Update 的 CAS，mutate 对当前值重新校验），跨记录的写不是原子的：
 // 写入顺序保证任何中途停下的状态都不会产生两跳，结束时再复核一次，并发合服造成的两跳报 ErrServerMergeCycle

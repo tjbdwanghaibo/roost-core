@@ -198,7 +198,7 @@ out, err := syncsender.NewCombatCastSender(client).MultiSync_CombatCast(ctx, cas
 | `combat_invalid` | 请求非法，比如对手是自己，或者玩家没有属性 |
 | `combat_sequence` | 序号既不是上一个加 1，也不是最近一次的原样重试 |
 | `combat_conflict` | 序号和最近一次相同，但参数不同 |
-| `combat_boundary` | 检查点和实际战斗数据对不上，比如有代码绕过会话改了生命。检查点超过大小上限时也答这个码 |
+| `combat_boundary` | 检查点和实际战斗数据对不上（例如有代码绕过会话改了生命或 Buff）、检查点恢复失败、会话代际耗尽，或保存运行时检查点时超过 `CombatRuntimeMaxBytes`（512 KiB） |
 | `combat_busy` | 参与者属于另一场会话，或者这两人并没有绑定 |
 | `combat_scene` | 双方不在同一个有效空间 |
 | `combat_range` | 超出施法距离 |
@@ -206,6 +206,8 @@ out, err := syncsender.NewCombatCastSender(client).MultiSync_CombatCast(ctx, cas
 | `combat_dead` | 有参与者已经死亡 |
 | `combat_silenced` | 施法者处于沉默状态，不能施法。眩晕也会带上沉默 |
 | `combat_skill` | 技能被拒绝：技能号不存在、冷却中、时钟回拨、同一拍内输入变化等 |
+
+注意：保存宿主检查点（`Host.Save()`）超过 256 条未压缩事件或超过 `MaxHostBytes`（256 KiB）时，返回的是未映射业务码的普通错误 `combat.ErrBoundary`。它经 controller 的 `errcode.ClientError` 后直接落入通用内部错误（`errcode.CodeInternal`），**不会**返回 `combat_boundary`，客户端和调用方不要指望靠捕获 `combat_boundary` 来处理宿主检查点超限。
 
 ## 日志
 
@@ -233,28 +235,10 @@ out, err := syncsender.NewCombatCastSender(client).MultiSync_CombatCast(ctx, cas
 
 ## 和其他模块配合
 
-- actor：组件在 `Body.Host` 上登记心跳 `combat.duel`，并把 Buff 标签绑定到 `actor.Rooted` 和 `actor.Silenced`。眩晕因此会让 actor 的移动和施法门控同时生效。
-- skillbook：`game/modules/skillbook/combat_environment.go` 用 `OnCompileEnvironment("combat", …)` 往技能编译环境里登记 `stun`、`silence` 两个状态。
-- 装了 scene：`game/components/combat/combat_scene.go` 用 `OnSceneFields("combat", "Combat")` 把公开投影 `Combat` 开放给附近玩家。`CombatPrivate` 不公开。
-- 装了 [equipment](../equipment/README.md)：没有额外的业务文件，只多一组联动测试。换装带来的属性变化同样在下一拍才进入战斗。
-
-## 限制
-
-- 会话固定两人，不支持怪物参战。多人团战、打怪需要自己写，可以借鉴这里的做法：附加 DAO 持有战斗权威，运行时每次从完整检查点恢复，检查点和权威数据用哈希绑定，后台推进只传实体号和代际。
-- 模块不判定胜负，不发奖励，不记战绩。需要的话按“加胜负判定和奖励”一节自己加。
-- 一方死亡后会话不会自动结束。要有人发 `CombatLeave`，或者双方不在同一个空间，才会结束。
-- 技能宿主只支持对两名参与者读属性、读位置、造成战斗效果和加状态。范围选择、召唤物、投射物、持久技能变量会返回 `ErrUnsupported`，写技能时不要用。
-- 战斗用服务端墙钟，1 拍 50 毫秒，不跟随 scene 的时间倍速。
-- 一场会话同时最多 4 个进行中的施法、32 个排队任务。运行时检查点超过 512 KiB 或宿主检查点超过 256 KiB 时答 `combat_boundary`。
-- 只缓存最近一次请求的结果。更旧的序号一律被拒，客户端重试只能重发最近一次。
-- 同一拍内位置或属性变了，新的施法会被拒（`combat_skill`），等下一拍重发。
-- 距离只在施法准入时检查。要做“走远就打不到”，需要自己在技能或结算里加判断。
-- 自动推进是尽力而为的。队满或事务失败时这一拍不会推进，下一拍重试。客户端需要及时的结果时，用 `CombatStep` 显式推进。
-- 会话期间不要在模块之外直接改 `CombatDAO` 里的生命或 Buff。下一次推进会发现数据和检查点对不上，答 `combat_boundary`。
-- 不要改 `game/modules/combat/host.go` 里的检查点格式和哈希校验。恢复会话靠它们核对检查点和战斗数据是否一致。
-- 两名玩家要在同一个 game 进程里，没有跨服战斗。scene 的空间也归单个进程所有，没有跨进程切图。
-- `combat.Start` 只在生成的 bootstrap 里自动接线。手动构造服务时要用生成的 `NewWithModules()`，否则施法会答 `combat_skill`，后台也不会推进。
-- 模块的运行期入口在业务 Service 的 Init 之前启动，在业务停止之后停止，只支持启动一次。在 `combat.Start` 里不要依赖业务 Init 才发布的能力。启动和停机的顺序见 [modules](../README.md) 的“服务级启动与停机”一节。
+- [actor](../actor/README.md)：组件在 `Body.Host` 上登记心跳 `combat.duel`，并把 Buff 标签绑定到 `actor.Rooted` 和 `actor.Silenced`。眩晕因此会让 actor 的移动和施法门控同时生效。
+- [skillbook](../skillbook/README.md)：`game/modules/skillbook/combat_environment.go` 用 `OnCompileEnvironment("combat", …)` 往技能编译环境里登记 `stun`、`silence` 两个状态。
+- 装了 [scene](../scene/README.md)：`game/components/combat/combat_scene.go` 用 `OnSceneFields("combat", "Combat")` 把公开投影 `Combat` 开放给附近玩家。`CombatPrivate` 不公开。
+- 装了 [equipment](../equipment/README.md)：不新增业务文件，仅附带联动测试。换装带来的属性变化同样在下一拍才进入战斗。
 
 ## 测试
 
@@ -262,6 +246,17 @@ out, err := syncsender.NewCombatCastSender(client).MultiSync_CombatCast(ctx, cas
 roost module verify combat
 ```
 
-模块自带的用例在 `./game/handler`，名字以 `TestCombat` 开头。和 skillbook 的联动用例会一起跑。装了 scene、equipment 时，它们的联动用例也由这条命令一起跑。
+用例在 `./game/handler` 下运行（`^TestCombat`），并与 skillbook 及已安装的 scene、equipment 联动用例一起执行。自带用例使用进程内内存提交器，覆盖生成的 PB、controller、Nest 和技能运行时，不经过真实数据库和 TCP 网络，也未覆盖跨服和长稳运行。
 
-用例是离线的：用真实生成的 PB、controller、Nest 和技能运行时，提交器是替身。跨服、真实数据库恢复、经 TCP 的客户端链路和长时间运行都没有覆盖。
+## 限制
+
+- 会话固定两人，不支持怪物参战。多人团战或 PVE 需要自建战斗模块，可复用这里的思路：附加 DAO 持有战斗权威，运行时从完整检查点恢复并与权威数据哈希绑定，后台推进只传实体号和代际。
+- 不判定胜负，不发奖励，不记战绩，需要时按“加胜负判定和奖励”一节自行扩展。
+- 技能宿主只支持对两名参与者读属性、读位置、造成战斗效果和加状态。范围选择、召唤物、投射物、持久技能变量会返回 `ErrUnsupported`，写技能时不要用。
+- 战斗使用服务端墙钟（1 拍 50 毫秒），不跟随 scene 的时间倍速。
+- 单场会话同时最多 4 个进行中的施法、32 个排队任务。保存运行时检查点超过 512 KiB 返回 `combat_boundary`；保存宿主检查点超过 256 条未压缩事件或 256 KiB 返回 `combat.ErrBoundary`，经 controller 映射为内部错误（`errcode.CodeInternal`），不会返回 `combat_boundary`。
+- 自动推进是尽力而为的，队满或事务失败时等下一拍重试；需要即时结果时由客户端发 `CombatStep` 显式推进。
+- 会话期间不要绕过本模块直接修改 `CombatDAO` 的生命或 Buff，否则下次推进校验哈希不通过会答 `combat_boundary`；也不要改动 `game/modules/combat/host.go` 的检查点格式与哈希校验。
+- 两名玩家必须在同一个 game 进程内，不支持跨服战斗。
+- `combat.Start` 仅在生成的 bootstrap 里自动接线。手动构造服务时请使用 `NewWithModules()`，否则施法答 `combat_skill` 且后台不会推进。
+- 运行期入口在业务 Service 的 Init 之前启动、业务停止之后停机，且仅支持启动一次。不要在 `combat.Start` 中依赖业务 Init 才发布的能力，启动与停机顺序见 [modules](../README.md#服务级启动与停机)。

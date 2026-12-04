@@ -4,7 +4,7 @@
 // 运行时不做转换：生成 DAO 的 RestorePersisted 与 DataEngine 的 EntityRepository 只接受
 // `//roost:dao ... schema=N` 声明的当前版本，旧版本和未来版本都在水合前以
 // dataengine.ErrSchemaMismatch 拒绝。所以迁移是一次运维操作，不是加载路径上的一步；
-// 完整流程（停写 → 备份 → 转换 → 校验 → 切换版本 → 回退）见 docs/framework/SCHEMA-MIGRATION.md
+// 完整流程（停写 → 备份 → 转换 → 校验 → 切换版本 → 回退）见 docs/operations/schema-migration.md
 // 与本目录的 offline.go。
 package migrations
 

@@ -2,7 +2,7 @@
 
 这个目录讲游戏里的技能，比如火球、治疗、召唤。代码在 `gameplay/skill` 包里，和 roost-core 用同一个 tag 发布。这里的 Skill 和给开发用的 AI 提示词无关。
 
-想先看整体设计，读[技能、战斗与空间](../framework/guide/08-skill.md)。要写技能 DSL、接战斗属性或者做表现同步时，回到这里按需查。
+想先看整体设计，读[技能、战斗与空间](../gameplay/combat-and-space.md)。要写技能 DSL、接战斗属性或者做表现同步时，回到这里按需查。
 
 ## 最短上手
 
@@ -17,8 +17,8 @@ GOWORK=off go run ./fireball
 
 | 你要做的事 | 读哪篇 |
 | --- | --- |
-| 了解整体设计和边界 | [技能、战斗与空间](../framework/guide/08-skill.md) |
-| 查实现、类型和回归测试入口 | [技能实现篇](../framework/impl/08-skill.md) |
+| 了解整体设计和边界 | [技能、战斗与空间](../gameplay/combat-and-space.md) |
+| 查实现、类型和回归测试入口 | [技能实现篇](../internals/08-skill.md) |
 | 写 DSL，做最小接入 | [稳定 Skill API 与最小接入](skill.md) |
 | 理解施法和战斗语义 | [施法语义与战斗内容](skill-casting-and-combat.md) |
 | 按实现细节深入学习 | [详细实现手册](skill-implementation-guide.md) |

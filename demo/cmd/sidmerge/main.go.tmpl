@@ -1,5 +1,5 @@
 // Command sidmerge 是别名合服（把服 A 并入服 B）的离线数据工具，逻辑在 roost-core 的 wiring/sidmerge，步骤见
-// roost-core 的 docs/framework/PLAYER-MIGRATION.md §6。只在停服窗口里运行：A、B 的 game 进程都已正常停机。
+// roost-core 的 docs/operations/player-migration.md §6。只在停服窗口里运行：A、B 的 game 进程都已正常停机。
 //
 //	go run ./cmd/sidmerge checklist [-config F] [-sid N]
 //	    只读配置的合服清单：哪些逻辑库按 sid 分库（要搬）、哪些共享（两侧必须同一位置）、持久总线消息、需要业务语义的合并。

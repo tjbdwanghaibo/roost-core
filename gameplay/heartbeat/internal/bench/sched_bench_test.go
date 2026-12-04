@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// 对比一：调度结构微基准（不经 Nest）。命令见 docs/performance/HB-STRUCTURES-20261021.md。
+// 对比一：调度结构微基准（不经 Nest）。命令见 docs/performance/README.md。
 //
 //	op=add               在已有 n 个登记的结构上登记一个新登记（每 1024 个做一次不计时的撤销）
 //	op=remove            撤销一个随机挑出的已有登记（每 1024 个做一次不计时的重新登记）

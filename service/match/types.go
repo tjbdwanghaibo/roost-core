@@ -126,7 +126,7 @@ const (
 	//     （同一 requestID，秒级）、玩家轮询自己的票与成局成员（game-demo 的 PollMatch）。10 分钟比重试窗口长两个数量级，
 	//     是缺省票期限 DefaultTicketTTL 的两倍：排队后掉线的玩家在票的整个等待期之后再过 5 分钟回来，仍能读到结果。
 	//   - 更长的“这一局是谁”不由匹配服务回答：开局后业务自己保存 Match ID → 房间宿主 → 结算实体的路由
-	//     （见 docs/framework/MOBA-INTEGRATION.md），匹配记录不是对局档案。
+	//     （见 docs/genres/moba.md），匹配记录不是对局档案。
 	//   - 代价是每次读写的状态大小：实测每名成局玩家约 580 字节 JSON（票 + 请求记录 + 比赛里的成员，不含 Payload），
 	//     每秒成局 1 人的队列在 10 分钟里约多 0.35 MB，小于满队列（MaxQueueLength 张等待票）本身的状态。
 	//     吞吐更高的队列可调小 match.retention，但不要短于匹配器与客户端的重试窗口。

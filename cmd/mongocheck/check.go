@@ -11,7 +11,7 @@ import (
 )
 
 // guideSection 是每条结论附带的说明位置：DataEngine 设计篇的“DataEngine 对 MongoDB 的最低要求”一节。
-const guideSection = "docs/framework/guide/03-dataengine.md#dataengine-对-mongodb-的最低要求"
+const guideSection = "docs/core/dataengine.md#dataengine-对-mongodb-的最低要求"
 
 // requiredLifetimeSeconds 是部署要求的 transactionLifetimeLimitSeconds，与 dataengine.startup_timeout 缺省 60s 配套
 // （被 kill -9 的进程留下的事务最晚在 1.5 倍时回收，即 30s，留 30s 余量；wiring/dataengine/mod.go StartupTimeout）。

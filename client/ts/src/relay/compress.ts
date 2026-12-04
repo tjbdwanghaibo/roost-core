@@ -2,7 +2,7 @@
 // 不解析。缺省用浏览器自带的 CompressionStream('deflate-raw')，不加依赖；node 里没有它时退到 node:zlib 的 raw deflate，
 // 两边字节互通。压缩方式可以换：实现 Compressor（LZ4、zstd 由游戏自带库实现，接法见 client/ts/README.md）。
 //
-// 压缩方式标识（三份 SDK 之间的约定，docs/framework/RELAY.md §2.3）：非空的状态字节在线上是 [标识 1B][压缩后的字节]
+// 压缩方式标识（三份 SDK 之间的约定，docs/networking/relay.md §2.3）：非空的状态字节在线上是 [标识 1B][压缩后的字节]
 // （packState），收到时按标识选解压方式（unpackState）：自己的 Compressor，或内置的不压缩（0）、raw deflate（1）。
 // 标识不认识抛 UnknownCompressionError，房间里混用了游戏自带的压缩方式时据此给出明确的错误。
 

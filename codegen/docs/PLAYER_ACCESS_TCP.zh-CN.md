@@ -3,7 +3,7 @@
 玩家客户端通过 TCP 直接连到业务进程时，用的就是这套接入：listener、帧协议、主动推送和资源上限由生成代码提供，登录票据的校验由应用在 `auth.go` 里实现。
 `access.player` 是与传输无关的协议分发层，TCP 是单独声明的一种传输。两者分开，所以测试可以绕过 socket，以后加别的传输也不影响 Entity、Component 和 Nest handler。
 
-给服务加玩家 TCP 接入、写登录鉴权、从业务代码推送消息、准备上线时读这篇。独立 Gate 部署和浏览器用的 WebSocket 监听见[网关设计](../../docs/framework/GATEWAY.md)；WebSocket 监听要求先有 tcp，用 `roost add transport websocket` 添加。
+给服务加玩家 TCP 接入、写登录鉴权、从业务代码推送消息、准备上线时读这篇。独立 Gate 部署和浏览器用的 WebSocket 监听见[网关设计](../../docs/networking/gateway.md)；WebSocket 监听要求先有 tcp，用 `roost add transport websocket` 添加。
 
 最短路径：
 

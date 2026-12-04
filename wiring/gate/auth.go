@@ -24,7 +24,7 @@ import (
 // 单个角色换服（service/account 的 transfer.go）再记两项：BindEpochClaim（绑定代数，没换过服是 "0"）总是写；
 // TransferClaim（account.TransferClaimValue：目标 sid 与换服 ID）只在换服在途时写。在途的角色仍按源服路由，
 // 认证器不拒绝——握手失败客户端拿不到原因，放不放行由登录端点决定。这两项与上面两项一样不随 Gate 转交的
-// 绑定到 game（独立 Gate 下 game 侧的换服判定是后续的事，见 docs/framework/PLAYER-MIGRATION.md）。
+// 绑定到 game（独立 Gate 下 game 侧的换服判定是后续的事，见 docs/operations/player-migration.md）。
 type AccountAuthenticator struct{ Accounts account.Accounts }
 
 func (auth AccountAuthenticator) Authenticate(ctx context.Context, ticket string, _ net.Addr) (gateway.Principal, error) {

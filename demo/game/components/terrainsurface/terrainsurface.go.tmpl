@@ -277,7 +277,7 @@ func (component *Component) Data() (terrain.Chunk, bool, error) {
 // 丢弃只丢地形改动。
 //
 // 为什么是“重置”而不是删档：TerrainChunk 的 ID 由块坐标确定，DataEngine 删档会留下墓碑，删过档的 ID 不能再用
-// （docs/framework/guide/03-dataengine.md“删档后该 ID 不可再用”），这一块就再也改不了了。重置走同一条正式写路径
+// （docs/core/dataengine.md“删档后该 ID 不可再用”），这一块就再也改不了了。重置走同一条正式写路径
 // （Nest 事务 → WAL → 投影），库里留下的是 Version 0 的空记录，装入时按原始块看待。
 func (component *Component) Discard(staleRevision, currentRevision int64) bool {
 	dao := component.owner.Dao()

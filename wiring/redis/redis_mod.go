@@ -51,7 +51,7 @@ type ClusterConfig struct {
 // 单实例锁不用 Redis（2026-11-16 起改存 etcd，见 wiring/etcd 的 SingletonStore）。
 //
 // 地址与凭据可以从环境变量读（R11）：redis.addr / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
-// （docs/framework/guide/13-wiring.md §2.1）。redis.cluster_addrs 没有 `_env`：服务 Mod 按它判断是否 Cluster、检查 hash tag
+// （docs/services/wiring.md §2.1）。redis.cluster_addrs 没有 `_env`：服务 Mod 按它判断是否 Cluster、检查 hash tag
 // （ClusterConfig），从环境变量读就得让每个服务 Mod 都解析一遍，下游也没有这种写法。
 type Config struct {
 	Addr         string `config:"redis.addr" example:"127.0.0.1:6379" help:"单机 Redis 地址"`

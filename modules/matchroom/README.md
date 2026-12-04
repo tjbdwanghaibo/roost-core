@@ -6,7 +6,7 @@
 roost module add matchroom
 ```
 
-依赖 room，安装时会一起装上。matchmaking 依赖本模块，要现成的匹配就直接装 matchmaking。
+依赖 [room](../room/README.md)，安装时会一起装上。[matchmaking](../matchmaking/README.md) 依赖本模块，要现成的匹配就直接装 matchmaking。
 
 业务服务要有 `nest` 和 `mongo` 两个 Mod，进程要有正数的 `sid`。缺任何一样，`matchroom.FromRegistry` 会返回错误。
 
@@ -170,23 +170,21 @@ err := syncsender.NewMatchroomOpenSender(client).Sync_MatchroomOpen(ctx, roomEnt
 
 本模块没有 `with/` 联动。
 
-## 限制
-
-- 模块只做移交。匹配、通知成员、替成员入房都要你自己做，或者装 matchmaking。
-- 名单开房后不能改，也不能补位。需要中途加人或观战席的房间，请自己写，可以借鉴这里“外部身份到本地资源号”的持久映射写法：唯一键插入定胜负，取号和初始化分开，各自可以重试。
-- 只在拥有这间 Room 的那个 game 进程里有效，不能跨进程接管或迁移。同一个 MatchID 在另一个 `sid` 上再来，或者带着不同的名单再来，会被拒绝并返回 `matchroom: conflicting handoff`。
-- 已经开过的普通房不能改造成匹配房。要匹配房就从 `Open` 开始。
-- `_match_rooms` 没有 TTL，映射不会自动清理。清理前先确认没有还会重放这个 MatchID 的业务。
-- 工程里别的代码如果直接调 `room.Open` 自己分配房号，要用同一个 `_room_id_sequence`，或者用确定不会重叠的号段，否则会撞号。
-- 房间不限制一名玩家只能在一间房里。同一名玩家出现在两局的名单里时，两间房他都进得去，要限制就在匹配那一侧保证。
-- 房间不广播。成员上下线、进出要让别人知道，由你的玩法在提交成功后自己推。
-- 掉线后席位一直保留，没有保留时长，也不会自动踢人。要超时踢人或托管，由你的玩法自己加。
-- 在线状态不落库。进程重启或房间重新装载后，所有席位都是断线，成员要用 `RoomReconnect` 重新上线。
-- 自动标记断线只覆盖本进程的连接，并且要求 `Managers()` 里登记了 room 的 `NewRoomPresence()`。连接不在这个 game 进程上，或者没有登记时，由业务自己调 `room.Disconnect`。
-- 自带用例里的 Mongo 是内存替身 mongotest，没有覆盖真实 Mongo 的故障恢复，也没有覆盖跨进程的情形。上线前请在自己的环境里验证。
-
 ## 测试
 
 ```sh
 roost module verify matchroom
 ```
+
+模块自带的用例使用真实的 Nest 引擎和生成的代码，Mongo 使用内存模拟 `mongotest`，不覆盖真实 Mongo 的故障恢复与跨进程场景，上线前请按实际环境验证。
+
+## 限制
+
+- 只做移交，不含匹配、通知成员和替成员入房；需要完整匹配请装 [matchmaking](../matchmaking/README.md)。
+- 名单开房后不可修改也不能补位；需要中途加人或观战席请自行实现。
+- 房间归属单个 game 进程，不支持跨进程接管或迁移；同一个 MatchID 在另一个 `sid` 上或带着不同名单重试会返回 `matchroom: conflicting handoff`。
+- 已开过的普通房不能改造成匹配房，必须直接用 `Rooms.Open` 开房。
+- `_match_rooms` 没有 TTL，不会自动清理；手工清理前先确认不会再重放对应的 MatchID。
+- 工程里别处直接调 `room.Open` 时，房号需共用 `_room_id_sequence` 或划出互不重叠的号段，避免撞号。
+- 不限制一名玩家同时出现在两局的名单中，单人互斥需在匹配侧保证。
+- 房间不广播、不设掉线保留时长、重启后在线状态重置等特性继承自 [room](../room/README.md)，其余房间限制见其“限制”一节。

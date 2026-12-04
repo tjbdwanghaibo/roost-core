@@ -26,20 +26,38 @@ roost project next
     roost env doctor
     roost help beginner
 
-`roost help` 列出全部能力。`roost help <能力>` 给出这个能力的用途、命令、配置或标记，以及最小示例，不用打开仓库文档。专题清单见[命令与标记参考](docs/CODEGEN_REFERENCE.zh-CN.md)的“内置帮助系统”一节。Windows 的安装和 PATH 设置见[项目生成器](docs/PROJECT_GENERATOR.zh-CN.md)的“Windows 安装与 PATH”一节。
+`roost help` 列出全部能力。`roost help <能力>` 给出这个能力的用途、命令、配置或标记，以及最小示例，不用打开仓库文档。专题清单见[命令与标记参考](docs/CODEGEN_REFERENCE.zh-CN.md)的“内置帮助”一节。查看生成工程自带的 Makefile 快捷目标列表可以运行 `roost help-make`。Windows 的安装和 PATH 设置见[项目生成器](docs/PROJECT_GENERATOR.zh-CN.md)的“Windows 安装与 PATH”一节。
 
 ## 创建项目
 
-    roost project new planet -module github.com/your-account/planet -services game,lobby \
-      -mods configdata,etcd,redis,mongo,nats,syncbus,remote_entity
+按需组合服务和 Mod：
 
-`-services` 声明普通业务服务。这里是 game 和 lobby 两个进程。
+```sh
+roost project new planet -module github.com/your-account/planet -services game,lobby \
+  -mods configdata,etcd,redis,mongo,nats,syncbus,remote_entity
+```
 
-完全没用过的话，先用 `-mods configdata` 建一个轻量项目。这样不用先弄懂 MongoDB、Redis、NATS、Nest WAL 和跨服能力。
+`-services` 声明普通业务服务。这里是 `game` 和 `lobby` 两个进程。
 
-进入项目后，第一条命令是 `roost project next`（或 `make next`）。它按项目的实际进度，只给你下一个动作和原因。
+也可以直接选用起步形态（`-template`）或玩法配方（`-recipe`）：
 
-`-features` 和 `-mods` 的完整清单、`roost.yaml` 字段、生成的 CI/CD 和部署模板，见[项目生成器](docs/PROJECT_GENERATOR.zh-CN.md)。
+```sh
+# 起步形态：game（单业务服务 + Nest + Player/World，可用 -framework 按需加托管框架服务）、
+# game-demo（完整演示工程 + 全部九个框架服务）、lobby（不带 game，托管 account/lobby/relay/rank；Rank 只供大厅内部调用）
+roost project new planet -module github.com/your-account/planet -template game -framework rank,chat
+roost project new party  -module github.com/your-account/party  -template lobby
+
+# 在 game 形态上叠加业务配方：casual（休闲养成）、turn-pvp（回合制房间）、cellworld（固定两格大世界）
+roost project new mygame -module github.com/your-account/mygame -recipe casual
+roost project new arena  -module github.com/your-account/arena  -recipe turn-pvp
+roost project new world  -module github.com/your-account/world  -recipe cellworld
+```
+
+第一次上手建议用 `-mods configdata` 建一个轻量项目，不用先搭 MongoDB、Redis、NATS、Nest WAL 和跨服依赖。
+
+进入项目后，先跑 `roost project next`（或 `make next`）。它会根据当前工程状态，给出下一步最合适的动作和理由。
+
+`-features`、`-mods`、`-template` 和 `-recipe` 的完整清单，`roost.yaml` 字段，以及 CI/CD 和部署模板，见[项目生成器](docs/PROJECT_GENERATOR.zh-CN.md)。
 
 ### 让玩家经独立 Gate 接入
 
@@ -67,24 +85,27 @@ roost project next
 
 第一条业务不需要手写协议 Registry、Entity 工厂、Manager、import、字段 tag 或 Sender 接线：
 
-    roost add access player --service game
-    roost add transport tcp
-    roost add entity Player
-    roost add component Profile --entity Player
-    roost add dao Player --entity Player
-    roost add handler RenamePlayer --entity Player --component Profile
-    roost add protocol RenamePlayer --group game --handler player
-    # 编辑 Request 字段和 handler 参数后
-    roost add endpoint RenamePlayer --handler player
-    roost add lifecycle Player --service game
-    roost add protocol EnterGame --group game --handler player
-    roost add endpoint EnterGame --handler player --lifecycle Player   # 登录时 GetOrCreate
-    roost generate
-    roost project doctor --workflow first-business
+```sh
+roost add access player --service game
+roost add transport tcp
+roost add entity Player
+roost add component Profile --entity Player
+roost add dao Player --entity Player
+roost add handler RenamePlayer --entity Player --component Profile
+roost add protocol RenamePlayer --group game --handler player
+# 编辑 Request 字段和 handler 参数后
+roost add endpoint RenamePlayer --handler player
+roost add protocol EnterGame --group game --handler player
+roost add endpoint EnterGame --handler player --lifecycle Player   # 登录时调 GetOrCreate
+roost generate
+roost project doctor --workflow first-business
+```
 
-Component 和 DAO 会自动挂到目标 Entity 上。每个组件写在自己的包 `game/components/<包>/` 里，对外接口在 `game/view/component_<包>.go`。实体结构体只挂字段。
+每个实体包都会由 `roost generate` 自动生成 `lifecycle_gen.go`（封装 `wiring/entitylifecycle`），无需再单独运行 `roost add lifecycle`（该子命令已于 v1.47.0 移除），登录或建档边界直接调用 `<entity>.LifecycleFromRegistry(registry)` 即可。
 
-玩法方法写在组件里。handler 收到生成的 `view.I<X>Entity`，经访问器调用组件方法，再通过 DAO 的生成方法改状态。
+Component 和 DAO 会自动挂到目标 Entity 上。每个组件写在自己的包 `game/components/<包>/` 里，对外接口在 `game/view/component_<包>.go`，实体结构体只声明挂载字段。
+
+玩法逻辑写在组件里。handler 接收生成的窄接口 `view.I<X>Entity`，经访问器调用组件方法，再通过 DAO 生成的 mutator 修改状态。
 
 生成项目里的 `docs/FIRST_BUSINESS.zh-CN.md` 有完整的、可以照抄的例子。
 
@@ -134,6 +155,24 @@ type HeroDao struct {
 
 每个生成器都能单独运行（`cmd/<name>`），也可以由 `roost generate` 按依赖顺序统一编排。每个生成器的写法、参数和拒绝规则见[命令与标记参考](docs/CODEGEN_REFERENCE.zh-CN.md)。
 
+## 常用 CLI 命令
+
+除 `roost project`、`roost generate` 和 `roost add` 外，日常开发与发布还会用到以下顶层子命令：
+
+| 命令 | 做什么 |
+| --- | --- |
+| `roost module <list\|plan\|add\|verify>` | 查看、规划、安装和验收内置业务模块 |
+| `roost client sync --from <srv> [--lang csharp\|ts] [--to <dir>] [--config-code-to <dir> --config-data-to <dir>] [--dry-run]` | 把服务端导出的协议（C# / TS）和配置表（C# 代码与 JSON 数据）同步到客户端仓库，并打印消息号、错误码、表结构与数据版本差异 |
+| `roost config check [--service <svc> \| --all] [--file <path>] [--production] [--keys-only] [--json]` | 按 Mod 与业务配置声明检查配置键、跨 Mod 规则及多服务一致性 |
+| `roost config enable\|disable player-tcp [--service <svc>] [--file <path>]` | 安全开关玩家 TCP 监听；开启前会确认 `auth.go` 已替换默认的拒绝骨架 |
+| `roost id next <kind> [--group <g>]` / `roost id check` | 从 `roost.yaml` 的 ID 空间分配下一个空闲编号，或校验编号冲突与越界 |
+| `roost id entity <entity-id>` / `--unique <id> (--entity <Name> \| --kind <n> --category <n> [--remote])` | 在完整 `EntityID`（Mongo 文档 `_id`、日志里的 `entity=`）与原始唯一 ID / kind / category 之间双向换算 |
+| `roost framework verify` | 校验框架发布清单 `ci/framework-release.yaml` 并产出 `framework-lock.json` |
+| `roost framework verify-dao-sync --previous <old> --current <new>` | 调用 `protoc` 校验候选 `dao_sync.proto` 相对上一发布版的前向兼容性（拒绝删字段、改号、改类型或破坏 `reserved`） |
+| `roost format check` | 检查工程内 Go 源码是否符合 `gofmt` 格式 |
+| `roost help-make` | 打印生成工程 Makefile 提供的常用目标与脚手架快捷入口 |
+| `roost version` / `roost env doctor` | 查看生成器版本，检查本机 `go`、`git`、`make`、`docker` 与 Go 环境配置 |
+
 ## 其他文档
 
 | 文档 | 写什么 |
@@ -147,7 +186,7 @@ type HeroDao struct {
 | [CFGGEN_META](docs/CFGGEN_META.zh-CN.md) | cfggen schema 的字段级参考 |
 | [数据流：六条路径](docs/DATA_FLOW.zh-CN.md) | 生成工程里一次请求的字节往哪走、每层守什么、失败在哪层处理 |
 | [CI/CD 实施方案](docs/CI_CD_IMPLEMENTATION.zh-CN.md) | 框架发布列车与生成工程的质量门禁、兼容矩阵、交付方式 |
-| [Codegen 实现与维护](../docs/framework/impl/12-codegen.md) | 生成器实现、必须保持的不变量、源码与回归入口 |
+| [Codegen 实现与维护](../docs/internals/12-codegen.md) | 生成器实现、必须保持的不变量、源码与回归入口 |
 
 ## 读生成器源码
 
@@ -166,7 +205,7 @@ type HeroDao struct {
 | `add.go` | 脚手架 |
 | `id.go` | ID 空间扫描 |
 
-各生成器共同的实现约定，包括语法级 AST 解析、内容哈希幂等、`--check` 隔离、`-force` 语义和 golden 测试，以及必须保持的不变量，见 [Codegen 实现与维护](../docs/framework/impl/12-codegen.md)。
+各生成器共同的实现约定，包括语法级 AST 解析、内容哈希幂等、`--check` 隔离、`-force` 语义和 golden 测试，以及必须保持的不变量，见 [Codegen 实现与维护](../docs/internals/12-codegen.md)。
 
 ## 限制
 

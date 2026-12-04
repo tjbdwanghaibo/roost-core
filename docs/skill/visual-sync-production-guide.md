@@ -2,7 +2,7 @@
 
 这篇讲怎么把 Skill 的视觉表现和技能状态，从服务端 Runtime 可靠地送到客户端。它覆盖 `gameplay/skill`、`skillsync` 和 `framework/sync/syncstream` 三部分：各自管什么、按什么顺序接入、断线和重启后怎么恢复、要盯哪些指标、上线前要跑哪些检查。
 
-接入 Skill 同步或者排查同步问题时读这篇。Skill 本身是什么、能做什么，先看 [Skill 设计与使用](../framework/guide/08-skill.md)。DAO、事务、Host 这些名词不熟的话，从 [入门手册](../GETTING-STARTED.md) 开始。
+接入 Skill 同步或者排查同步问题时读这篇。Skill 本身是什么、能做什么，先看 [Skill 设计与使用](../gameplay/combat-and-space.md)。DAO、事务、Host 这些名词不熟的话，从 [入门手册](../getting-started/quickstart.md) 开始。
 
 ## 接入一览
 

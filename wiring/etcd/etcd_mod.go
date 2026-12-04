@@ -53,7 +53,7 @@ func (m *EtcdMod) Name() app.ModName { return mods.ModEtcd }
 // config 是 etcd.* 的声明（维护者决定）。
 //
 // 地址与凭据可以从环境变量读（R11）：etcd.endpoints / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
-// （docs/framework/guide/13-wiring.md §2.1）；endpoints 的变量值按逗号分隔。
+// （docs/services/wiring.md §2.1）；endpoints 的变量值按逗号分隔。
 type config struct {
 	app.ServiceIdentity
 	Endpoints     []string `config:"etcd.endpoints" default:"localhost:2379" example:"127.0.0.1:2379" help:"etcd 地址（逗号分隔或 YAML 列表）"`

@@ -129,7 +129,7 @@ Nest handler 在 `game/handler/`，目标参数是 `view.IFacebookEntity`，都�
 category=entity.EntityCategoryRemote remote=managed service=<game> ownership=shared
 ```
 
-它和 team 的 Team 一样归 game 服务，是共享 kind，不挂心跳。共享 kind 的机制见 [Remote 实体](../../docs/framework/REMOTE_ENTITY.md)。
+它和 team 的 Team 一样归 game 服务，是共享 kind，不挂心跳。共享 kind 的机制见 [Remote 实体](../../docs/core/remote-entity.md)。
 
 Facebook 的号由玩家号直接算出来：`entity.BuildEntityID(玩家号, facebook.EntityKindFacebook)`。它和 Player 用同一个唯一号，只是 kind 不同。所以不需要发号器，只用 `GetOrCreate`，不用 `Create`。号和承载 sid 无关，玩家换服时 Facebook 不用搬。
 
@@ -178,25 +178,22 @@ Facebook 的号由玩家号直接算出来：`entity.BuildEntityID(玩家号, fa
 
 team 依赖它（`requires: [facebook]`）。队伍邀请提交之后经 `Deliver` 投给被邀请人，`TeamInvites` 读收件箱，`OnInvite` 登记的处理推 `TeamInvited`。用法见 [team](../team/README.md)。
 
-## 限制
-
-- 收件箱只是提示。邀请是否成立以来源实体为准，收件箱里的记录可能已经被接受、撤销或者满员。查询时逐条到来源实体核对，接受时由来源实体的事务再查一次。
-- 投递在来源事务之后，不在同一笔事务里。投递失败时邀请照样有效，只是收件箱里可能没有这一条。业务要求“邀请成功，收件箱里就一定有”时，把 Facebook 放进来源的同一笔事务，代价是多拿一个共享 Remote 的分布式锁。
-- 重发邀请会再投一次，推送可能重复。客户端按来源号合并。
-- 告知是广播，没有按收件人所在的 game 路由。每次投递，每个 game 进程都要判断一次收件人在不在线。
-- 普通 NATS 下告知至多一次，丢了不会补发，由客户端查收件箱补上。离线玩家收不到推送，登录后查收件箱。
-- 记录用的是 async 持久级别。`Deliver` 返回时记录已经写进本进程的 WAL，Mongo 里的权威要等投影。别的 game 这时立刻查这个收件箱，可能还看不到。收件人凭推送里的来源号仍然能接受。
-- 收件箱记满 64 条时，新来源的邀请记不进去，`Deliver` 返回 `ErrNotRecorded`，告知照发。
-- 邀请一个从没登录过、甚至不存在的玩家号，也会建出一个 Facebook。每个号最多一个，里面只有一份收件箱。
-- Facebook 是共享 kind，每次读写都要走共享准入：一把分布式锁加一次写许可，没有独占实体的快路径。它也不能退出共享模式。
-- 没有拒绝邀请、已读标记、离线推送补发，也没有好友申请之类的其他社交记录。需要的话自己加。
-
 ## 测试
 
 ```sh
 roost module verify facebook
 ```
 
-handler 的用例使用真实的 Nest 引擎和生成的 DAO、Sender，提交器、Remote 外部锁和权威回执是内存替身。模块入口的用例用替身检查投递和告知的顺序，不经过真实的 Mongo、Redis、NATS。
+handler 用例使用真实的 Nest 引擎和生成的 DAO、Sender，存储提交器、Remote 外部锁和权威回执使用内存实现；模块入口用例使用内存测试桩检查投递和告知顺序，不经过真实 Mongo、Redis 和 NATS。
 
-跨进程的用例在框架仓库里，是 `scripts/test-social-real.sh` 跑的 `TestAllianceE2ESocialTeamInvite`。它生成 game-demo，起两个 game 进程，连真实的 Mongo、Redis、NATS，验证邀请能投给连在另一个 game 上的玩家和离线的玩家。运行前要用 `scripts/mirror-local.sh up` 起一套自己的依赖环境，其中包括 toxiproxy。这个用例跑的是 JetStream，普通 NATS 的告知路径只有替身用例覆盖。
+跨进程端到端用例在框架仓库中通过 `scripts/test-social-real.sh` 运行（`TestAllianceE2ESocialTeamInvite`）：启动两个 game 进程，连接真实 Mongo、Redis 和 NATS（JetStream），验证向跨进程在线玩家和离线玩家投递邀请。运行前需先通过 `scripts/mirror-local.sh up` 启动私有依赖环境（含 toxiproxy）。
+
+## 限制
+
+- 收件箱仅作提示，邀请是否有效以来源实体权威为准；查询时应逐条核对来源，接受时由来源实体事务再次校验。
+- 投递在来源事务之后独立执行，投递失败不会撤销来源实体上的邀请；若需强一致，需把 Facebook 放进来源同一事务（代价是增加一次共享 Remote 分布式锁）。
+- 告知经同步总线向所有 game 进程广播，不按目标服路由；重发邀请可能带来重复推送，客户端按来源号合并。普通 NATS 下告知至多一次，离线或丢推送靠登录后查收件箱补齐。
+- 写入使用缺省 `async` 持久级别，`Deliver` 返回时已落本进程 WAL，Mongo 权威需等待投影，其他 game 立即读收件箱可能短暂看不到（收件人凭推送里的来源号仍可接受）。
+- 收件箱各来源合计上限 64 条（`MaxInvites`），记满时新来源返回 `ErrNotRecorded`，告知照发；向从未登录或不存在的玩家号投递也会创建对应的 Facebook 实体。
+- Facebook 是共享 kind，每次读写都要经过共享准入（分布式锁加写许可），没有独占实体的快路径，也不能退出共享模式。
+- 不内置拒绝邀请、已读标记、离线推送补发或其他社交记录，需要时在工程内扩展。

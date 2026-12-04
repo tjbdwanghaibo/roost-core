@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/configschema"
 )
 
-// 配置声明（维护者决定；现行说明见 docs/framework/guide/07-config.md）。
+// 配置声明（维护者决定；现行说明见 docs/core/config.md）。
 //
 // 每个 Mod 把自己读的键写成一个带 tag 的结构体，实现 ConfigSchema 返回它的声明，在 Init 里用 LoadConfig 读：
 //
@@ -301,7 +301,7 @@ type appConfig struct {
 	Singleton singletonConfig `config:"singleton"`
 }
 
-// timeConfig 是业务时间的三个键（docs/framework/guide/10-time.md）。业务时区与重置时刻 shared：同一工程各服务取同一个值，
+// timeConfig 是业务时间的三个键（docs/core/time-and-timers.md）。业务时区与重置时刻 shared：同一工程各服务取同一个值，
 // 否则活动窗口、每日重置在两个服务里切在不同时刻（roost config check --all、doctor config-across-services 检查）。
 type timeConfig struct {
 	LogicOffset      time.Duration `config:"logic_offset" help:"业务时钟偏移（只给测试环境前拨业务时间用，生产必须为 0）"`

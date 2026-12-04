@@ -114,7 +114,7 @@ ops 提供两个端点：
 
 几条命令的细节：
 
-- `gm.player.coins`、`gm.player.add_item`、`gm.player.add_exp` 经生成的 Sender 进正式的 Nest 事务。调用一次就执行一次，不判重。
+- `gm.player.coins`、`gm.player.add_item`、`gm.player.add_exp` 经生成的 Sender 走 Nest 事务。调用一次就执行一次，不判重。
 - `gm.mail.send` 发单人补偿邮件。`subject` 不能为空。`request_id` 是你自己定的稳定业务键，1 到 64 字节，和 `trace_id` 无关。同一件事不管重试几次、换哪个进程，都用同一个 `request_id`，重发得到的是同一个 `mail_id`。附件的写法见 mailbox 的 README。
 - `gm.player.rehome` 发起单个玩家换服。它不受玩家冷却和目标白名单约束，但各模块登记的换服检查照样生效。
 - `gm.notice.announce` 发公告，`gm.notice.marquee` 发跑马灯。`key` 是稳定业务键，同一个键的内容不能变。命令直接调 notice 的服务端入口，不经 Nest。
@@ -209,26 +209,23 @@ err := gm.Replace(registry, gm.ProfileAddExpCommand(grantExp))
 
 具体的玩家变更由各模块的联动自己记。wallet 记 `wallet: GM adjustment confirmed`，bag 记 `bag: GM grant confirmed`，profile 只在升了级时记 `profile: level gain confirmed`。这些日志在事务提交返回之后才写。
 
-## 限制
-
-- `operator` 是调用方自己填的名字，模块不认证它。模块不做个人账号、权限分级和双人审批，拿到 admin token 的人能执行全部命令。需要这些时，在前面加一层自己的运营后台，把这个模块当作执行层。
-- 加减币、加道具、加经验不判重，也不自动重试。网络超时或 504 不等于没生效，不要盲目重发。先按 `trace_id` 查日志确认。需要可以放心重试的补偿，用 `gm.mail.send` 加稳定的 `request_id`。
-- 公告和跑马灯靠 `key` 去重。同一个键重发不会多存历史，但在线推送可能重复。
-- 命令不会创建玩家。目标玩家由 Nest 冷加载，没建档的玩家不会被自动创建。
-- 命令只作用于本进程能加载到的实体。
-- 现有命令都针对单个玩家。没有全服发放，也没有按条件筛选。
-- 审计只是日志。不记 token，不记整份 payload，也不落库，留存多久取决于你的日志系统。同一个请求重试并再次确认时，日志会再记一次，不要把日志当资产流水用。
-- `gm.mail.send` 先用一条只读的 Nest 请求确认收件人存在，再在实体锁之外调 mail 服务。它不改玩家余额，奖励在玩家领取附件时才到账。道具在不在表里、背包有没有空间，也要到领取时才核对。
-- `gm.player.rehome` 返回 `accepted` 只表示已受理。最终绑定到哪个服，要查 account 的角色记录。
-- 换服提交之后、删除源库之前源服崩溃，源库会留下一份旧档。源服重启时由 rehome 的起服核对认出并清理，仍需运维介入的情形见 [rehome](../rehome/README.md) 的说明。
-- 模块需要 ops Mod。admin 命令表取不到时，`Start` 返回 `gm_unavailable`。
-
 ## 测试
 
 ```sh
 roost module verify gm
 ```
 
-模块自带的用例直接对 admin 命令表执行，不经过真实的 ops HTTP。各联动的用例里，提交器、mail RPC、chat 服务、account 和实体交出都是替身。
+模块自带的用例直接对 admin 命令表执行，不经过真实的 ops HTTP；各联动的用例里，提交器、mail RPC、chat 服务、account 和实体交出都是内存桩。
 
-要走真实入口，可以在框架仓库里跑 [scripts/test-operations-real.sh](../../scripts/test-operations-real.sh)。它生成 game-demo，经真实的 ops HTTP 发补偿邮件并让玩家通过 TCP 领取，再用 `gm.player.rehome` 把玩家换到另一个服。脚本需要你提供 Mongo 副本集和 NATS（环境变量 `ROOST_DATAENGINE_IT_MONGO_URI`、`ROOST_DATAENGINE_IT_NATS_URL`），用 `OPERATIONS_REAL_OUT` 指定一个绝对路径存放输出，并且本机要装有 `etcd` 和 `redis-server`。
+要走真实入口，可以在框架仓库里跑 [scripts/test-operations-real.sh](../../scripts/test-operations-real.sh)。它生成 game-demo，经真实的 ops HTTP 发补偿邮件并让玩家通过 TCP 领取，再用 `gm.player.rehome` 把玩家换到另一个服。脚本需要提供 Mongo 副本集和 NATS（环境变量 `ROOST_DATAENGINE_IT_MONGO_URI`、`ROOST_DATAENGINE_IT_NATS_URL`），用 `OPERATIONS_REAL_OUT` 指定绝对路径存放输出，并且本机要装有 `etcd` 和 `redis-server`。
+
+## 限制
+
+- `operator` 由调用方自填，模块不做个人账号认证、权限分级或双人审批，拿到 admin token 就能执行全部命令。需要权限控制时在前面加运营后台，把本模块当执行层。
+- 加减币、加道具、加经验不判重也不自动重试。超时或 504 不等于没生效，先按 `trace_id` 查日志再决定是否补发；需要可放心重试的补偿，用带稳定 `request_id` 的 `gm.mail.send`。
+- 公告和跑马灯靠 `key` 去重，重发不会多存历史，但在线推送可能重复。
+- 命令只作用于本进程能加载到的单个已有玩家，不会自动建档，也没有全服发放或按条件筛选。
+- 审计只是日志（不记 token、不记整份 payload、不落库），重试确认时会再记一条，不能当资产流水用。
+- `gm.mail.send` 先只读确认收件人存在再在锁外发邮件，不改玩家余额，道具合法性与背包容量到领取附件时才核对。
+- `gm.player.rehome` 返回 `accepted` 只表示已受理，最终绑定看 account 的角色记录；源服在提交后崩溃的清理边界见 [rehome](../rehome/README.md)。
+- 模块需要 ops Mod，admin 命令表取不到时 `Start` 返回 `gm_unavailable`。

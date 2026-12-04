@@ -356,7 +356,7 @@ type Bag struct {
 		`if this is a rename the new field starts at the zero value`,
 		"migrate the stored value offline before raising schema=",
 		`store:"gold"`,
-		"docs/framework/SCHEMA-MIGRATION.md",
+		"docs/operations/schema-migration.md",
 		`WARN: WalletDao: new stored key "coins" (Coins int64)`,
 		`WARN: WalletDao: stored key "level" changes type int32 -> string`,
 		"schema= is still 1",

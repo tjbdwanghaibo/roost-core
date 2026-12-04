@@ -101,20 +101,20 @@ scripts/release.sh v1.2.3
 
 | 脚本 | 覆盖的玩法场景 | 真实模式开关 | 手册 |
 | --- | --- | --- | --- |
-| `test-slg-generated.sh` | 建造与行军、重放与取消退款、失败回滚、离线收益、地块竞争、研究与建造并行、联盟活动 | `ROOST_SLG_REAL=1` | [SLG](../docs/framework/SLG-INTEGRATION.md) |
-| `test-mmorpg-generated.sh` | 组队与解散、并发转账、托管交易、战斗冷却与掉落任务、副本、Buff、死亡与复活、带版本的切图 | `ROOST_MMORPG_REAL=1` | [MMORPG](../docs/framework/MMORPG-INTEGRATION.md) |
-| `test-mmorpg-scenes.sh` | 生成 game-demo 后放入多地图接法：一个 Manager，每张地图一个 Interest。在 demo 玩家 TCP 和 `frame.Receiver` 上检查切图删除与全量、准入失败后 held 重试、旧 epoch、重连、字段隐私 | 无 | [MMORPG](../docs/framework/MMORPG-INTEGRATION.md) |
-| `test-moba-generated.sh` | 匹配排队、会话输入、断线追帧与观战、真实 loopback KCP 丢包、5v5 ban/pick、检查点快照恢复、结算重放 | `ROOST_MOBA_REAL=1` | [MOBA](../docs/framework/MOBA-INTEGRATION.md) |
-| `test-card-rpg-generated.sh` | 配置热更、属性生成、抽卡并发重放与保底、养成与编队、回合、领奖与扫荡 | `ROOST_CARD_RPG_REAL=1` | [卡牌 RPG](../docs/framework/CARD-RPG-INTEGRATION.md) |
-| `test-tower-defense-generated.sh` | BFS 绕路与封堵、同格并发建造、出售退款、准备与掉线、四人胜利与并发领奖 | `ROOST_TOWER_DEFENSE_REAL=1` | [塔防](../docs/framework/TOWER-DEFENSE-INTEGRATION.md) |
-| `test-survival-extraction-generated.sh` | 物资守恒、共享资源点采集、制作、死亡掉落与拾取、撤离与兑付、重连 | `ROOST_SURVIVAL_EXTRACTION_REAL=1` | [生存撤离](../docs/framework/SURVIVAL-EXTRACTION-INTEGRATION.md) |
-| `test-merge-casual-generated.sh` | 棋盘、仓库与生产器、订单与出售撤销、离线批次原子性、设备接管、限时挑战、广告验签 | `ROOST_MERGE_CASUAL_REAL=1` | [合成休闲](../docs/framework/MERGE-CASUAL-INTEGRATION.md) |
-| `test-idle-sim-generated.sh` | 三工坊并行、取消退款、仓库与订单、倍率与升级、固定离线窗口、每日奖励 | `ROOST_IDLE_SIM_REAL=1` | [放置模拟](../docs/framework/IDLE-SIM-INTEGRATION.md) |
-| `test-auto-chess-generated.sh` | 合星与卡池守恒、战斗、八席并发购买、期限与掉线、终局排名与领奖 | `ROOST_AUTO_CHESS_REAL=1` | [自走棋](../docs/framework/AUTO-CHESS-INTEGRATION.md) |
-| `test-party-room-generated.sh` | 成局开房、房间码、房主转移、心跳推进回合并把记分板推给全体、输入去重、重连宽限、领奖与关房 | `ROOST_PARTY_ROOM_REAL=1` | [派对房间](../docs/framework/PARTY-ROOM-INTEGRATION.md) |
-| `test-turn-pvp-generated.sh` | 装 turn 和 wallet 模块，手写生命、胜负、攻击回执和超时处理 | `ROOST_TURN_PVP_REAL=1` | [会话类玩法](../docs/framework/SESSION-GENRES.md) |
-| `test-coop-roguelike-generated.sh` | 装 room 和 wallet 模块，手写同时投票、路线种子、三关推进和领奖 | `ROOST_COOP_ROGUELIKE_REAL=1` | [会话类玩法](../docs/framework/SESSION-GENRES.md) |
-| `test-social-sim-generated.sh` | 装 friends 和 wallet 模块，手写种植、帮助缩短成熟时间和收获 | `ROOST_SOCIAL_SIM_REAL=1` | [会话类玩法](../docs/framework/SESSION-GENRES.md) |
+| `test-slg-generated.sh` | 建造与行军、重放与取消退款、失败回滚、离线收益、地块竞争、研究与建造并行、联盟活动 | `ROOST_SLG_REAL=1` | [SLG](../docs/genres/slg.md) |
+| `test-mmorpg-generated.sh` | 组队与解散、并发转账、托管交易、战斗冷却与掉落任务、副本、Buff、死亡与复活、带版本的切图 | `ROOST_MMORPG_REAL=1` | [MMORPG](../docs/genres/mmorpg.md) |
+| `test-mmorpg-scenes.sh` | 生成 game-demo 后放入多地图接法：一个 Manager，每张地图一个 Interest。在 demo 玩家 TCP 和 `frame.Receiver` 上检查切图删除与全量、准入失败后 held 重试、旧 epoch、重连、字段隐私 | 无 | [MMORPG](../docs/genres/mmorpg.md) |
+| `test-moba-generated.sh` | 匹配排队、会话输入、断线追帧与观战、真实 loopback KCP 丢包、5v5 ban/pick、检查点快照恢复、结算重放 | `ROOST_MOBA_REAL=1` | [MOBA](../docs/genres/moba.md) |
+| `test-card-rpg-generated.sh` | 配置热更、属性生成、抽卡并发重放与保底、养成与编队、回合、领奖与扫荡 | `ROOST_CARD_RPG_REAL=1` | [卡牌 RPG](../docs/genres/card-rpg.md) |
+| `test-tower-defense-generated.sh` | BFS 绕路与封堵、同格并发建造、出售退款、准备与掉线、四人胜利与并发领奖 | `ROOST_TOWER_DEFENSE_REAL=1` | [塔防](../docs/genres/tower-defense.md) |
+| `test-survival-extraction-generated.sh` | 物资守恒、共享资源点采集、制作、死亡掉落与拾取、撤离与兑付、重连 | `ROOST_SURVIVAL_EXTRACTION_REAL=1` | [生存撤离](../docs/genres/survival-extraction.md) |
+| `test-merge-casual-generated.sh` | 棋盘、仓库与生产器、订单与出售撤销、离线批次原子性、设备接管、限时挑战、广告验签 | `ROOST_MERGE_CASUAL_REAL=1` | [合成休闲](../docs/genres/merge-casual.md) |
+| `test-idle-sim-generated.sh` | 三工坊并行、取消退款、仓库与订单、倍率与升级、固定离线窗口、每日奖励 | `ROOST_IDLE_SIM_REAL=1` | [放置模拟](../docs/genres/idle-sim.md) |
+| `test-auto-chess-generated.sh` | 合星与卡池守恒、战斗、八席并发购买、期限与掉线、终局排名与领奖 | `ROOST_AUTO_CHESS_REAL=1` | [自走棋](../docs/genres/auto-chess.md) |
+| `test-party-room-generated.sh` | 成局开房、房间码、房主转移、心跳推进回合并把记分板推给全体、输入去重、重连宽限、领奖与关房 | `ROOST_PARTY_ROOM_REAL=1` | [派对房间](../docs/genres/party-room.md) |
+| `test-turn-pvp-generated.sh` | 装 turn 和 wallet 模块，手写生命、胜负、攻击回执和超时处理 | `ROOST_TURN_PVP_REAL=1` | [会话类玩法](../docs/genres/session-genres.md) |
+| `test-coop-roguelike-generated.sh` | 装 room 和 wallet 模块，手写同时投票、路线种子、三关推进和领奖 | `ROOST_COOP_ROGUELIKE_REAL=1` | [会话类玩法](../docs/genres/session-genres.md) |
+| `test-social-sim-generated.sh` | 装 friends 和 wallet 模块，手写种植、帮助缩短成熟时间和收获 | `ROOST_SOCIAL_SIM_REAL=1` | [会话类玩法](../docs/genres/session-genres.md) |
 
 ### 保留生成的工程
 
@@ -142,9 +142,10 @@ ROOST_CARD_RPG_REAL=1 ./scripts/test-card-rpg-generated.sh
 | --- | --- | --- |
 | `test-gate-generated.sh` | `game` 模板装 login、enter、portal 后 `roost add gate`，缺省名 `gate` 和自定义名 `edge` 各做一遍。之后 build / vet、`roost project doctor`（含 `gate:*` 检查和 `--check-config`）、`roost generate --check` 都通过，再跑一次 `roost add gate` 和 `roost project sync` 不改工程 | 离线，约 30 秒。`ROOST_GATE_KEEP=1` 保留工程 |
 | `test-sync-modes-generated.sh` | DAO / Entity 生成器 → Nest → periodic 和 on_change 两种 Sync 模式 | 离线 |
-| `test-level-generated.sh` | 通用 LevelComponent：组件工厂、DAO、Sender、事务回滚、计时终局、提交后动作回执。见 [Level 手册](../docs/framework/LEVEL-COMPONENT.md) | 离线 |
+| `test-level-generated.sh` | 通用 LevelComponent：组件工厂、DAO、Sender、事务回滚、计时终局、提交后动作回执。见 [Level 手册](../docs/gameplay/level-component.md) | 离线 |
 | `test-heartbeat-generated.sh` | `roost add behavior --ai --state`、`add heartbeat`、`add timedomain` 之后 build / vet / `-race` 测试通过，并跑一条心跳推进动作的端到端用例 | 离线。`ROOST_HEARTBEAT_KEEP=1` 保留工程 |
 | `test-modules-generated.sh` | 业务模块安装：新工程、自定义 module 名、带依赖安装、重复安装无变化、增量安装、全部模块换顺序一次装完 | 离线。`ROOST_MODULES_KEEP=1` 保留工程 |
+| `test-worldtbs-owner-generated.sh` | `game` 模板安装 `worldtbs_owner` 与 `skillbook`，校验模块 verify、`-race` 测试、build/vet、`roost id check` 与 `roost generate --check`；设 `ROOST_WORLDTBS_REAL=1` 追加 8 条隔离 Mongo + 文件 WAL 真实持久验收；设 `ROOST_WORLDTBS_MEMORY_CANDIDATES=1` 追加 `-tags=worldtbsmemorycandidate` 内存候选回归 | 必填新输出目录 `ROOST_WORLDTBS_OUTPUT`（保留生成工程与证据）；默认离线，开启 `ROOST_WORLDTBS_REAL=1` 需 `ROOST_DATAENGINE_IT_MONGO_URI` |
 | `test-dataengine-generated.sh` | DataEngine 持久化：三次独立进程共用一个测试库和 WAL，覆盖三种持久化策略、共享实体的四文档交易、错误和 panic 回滚、ack 丢失重放、末文档冲突原子回滚 | `ROOST_DATAENGINE_IT_MONGO_URI`。只删本次生成的 `roost_generated_it_*` 库 |
 | `test-remote-generated.sh` | Remote 链路，见下一节 | 隔离环境的 Mongo、Redis、NATS |
 | `test-demo-generated.sh` | 用 `project new -template game-demo --skip-deps` 生成工程并 replace 指回本仓，跑只在生成的 game-demo 里才有的真实依赖用例，再跑 `codegen/internal/roost` 的 `TestGateGeneratedBusinessConsumer`。各用例的门变量（如 `ROOST_REVIEW_REDIS`、`ROOST_PURCHASE_REDIS_ADDR`）写在脚本开头 | 隔离环境的 Mongo、Redis、NATS |
@@ -250,7 +251,7 @@ scripts/test-alliance-e2e.sh
 
 ### 跨服赠礼
 
-`scripts/test-mmorpg-cross-sid.sh` 对已经启动的双 sid（1000 / 1001）game-demo 运行：真实账号错服拒绝、双向赠礼 Saga、已领邮件重领不加物品、无效收件人补偿。资源地址、前缀、库名和玩家 TCP 端点都从环境变量取。起栈步骤见 [MMORPG 手册](../docs/framework/MMORPG-INTEGRATION.md)。
+`scripts/test-mmorpg-cross-sid.sh` 对已经启动的双 sid（1000 / 1001）game-demo 运行：真实账号错服拒绝、双向赠礼 Saga、已领邮件重领不加物品、无效收件人补偿。资源地址、前缀、库名和玩家 TCP 端点都从环境变量取。起栈步骤见 [MMORPG 手册](../docs/genres/mmorpg.md)。
 
 ### 其他演练入口
 
@@ -264,6 +265,8 @@ scripts/test-alliance-e2e.sh
 | `test-activity-real.sh` | 活动模块组合的真实进程验收 |
 | `test-social-real.sh` | 复用联盟端到端的真实进程，跑社交用例 |
 | `test-seamless-demo.sh`、`test-seamless-reconnect.py`、`test-cellspace.py` | 分区大世界（CellWorld）的多进程验收和 TCP 重连 |
+| `test-gate-dual.sh` | 真实 Gate 对接 C++、托管 .NET 和 Unity 原生绑定，验证 Dual TCP / KCP / Hybrid 登录、切路与重连 |
+| `test-gate-quic.sh` | 真实 Gate 对接 C++、托管 .NET 和 Unity 原生绑定，验证 QUIC 登录、换路、Hybrid 接管及证书拒绝 |
 | `test-gate-real.sh` | 真实 account、Gate、生成的业务和 WAL / Mongo，用 C# 客户端连 |
 | `test-gate-client.sh` | 用隔离 NATS 跑生成的 game-demo，接选定的 C# 或 C++ 客户端 |
 | `test-client-dotnet.sh`、`test-client-ts.sh`、`test-client-cpp.sh` | C#、TS、C++ 客户端 SDK 的测试。前两个 `pretag.sh` 也会按改动范围跑 |
@@ -309,7 +312,7 @@ scripts/nats-cluster.sh test
 
 ## 测性能
 
-`perf/` 下的脚本按标签命名结果，标签只能用字母、数字、`_` 和 `-`。Remote、DataEngine、`nest-msg.sh`、`sync-business.sh` 和 `sync-aoi.sh` 各用一个按标签命名的目录，同名目录已经存在时拒绝运行，不会覆盖旧结果。`nest.sh` 和 `sync.sh` 把 `<标签>.txt` 等文件写进同一个输出目录，同名时会覆盖。
+`perf/` 下的脚本按标签命名结果，标签只能用字母、数字、`_` 和 `-`。Remote、DataEngine、`nest-msg.sh`、`sync-business.sh` 和 `sync-aoi.sh` 各用一个按标签命名的目录，同名目录已经存在时拒绝运行，不会覆盖旧结果。`nest.sh` 和 `sync.sh` 把 `<标签>.txt` 等文件写进同一个输出目录，同名时会覆盖。其余专项压测入口（如 `demo-robot.sh`、`generated-tcp.sh`、`nest-dispatch.sh`、`nest-game.sh`、`projector-parallel.sh`、`saga-js-scan.sh`、`sync-recovery.sh`、`worldtbs/local.sh`）的复跑说明汇总在 [性能基线与复跑指南](../docs/performance/README.md)。
 
 ### Remote 负载
 
@@ -367,7 +370,7 @@ Remote 负载的参数：
 | `ROOST_REMOTE_REQUEST_TIMEOUT` | 计时请求的超时，只用于区间核验的负对照 | 30s |
 | `ROOST_REMOTE_HEAP_PROFILE_MINUTES` | 在这些分钟和结束时写 heap profile，例如 `5,10` | 关 |
 
-Remote 负载不配置 long 池。变量名里的 FAST / SLOW 是旧池名，为了让复跑命令不变而保留，分别对应 short 池和 io 池。Nest 的三个池用 `NestOptionWithWorkerPools(short, long, io)` 配置，每个池的 QueueCap 是整池的等待容量，见 [Nest 三池](../docs/framework/NEST-AWAIT.md)。
+Remote 负载不配置 long 池。变量名里的 FAST / SLOW 是旧池名，为了让复跑命令不变而保留，分别对应 short 池和 io 池。Nest 的三个池用 `NestOptionWithWorkerPools(short, long, io)` 配置，每个池的 QueueCap 是整池的等待容量，见 [Nest 三池](../docs/core/nest-await.md)。
 
 ### DataEngine 真实 Mongo 压测
 
@@ -455,13 +458,13 @@ scripts/gapmap.sh [--max N] [--group G] [pkg...]
 ## 检查文档链接
 
 ```sh
-python3 scripts/check-doc-anchors.py                 # 查 git 跟踪的全部 .md
-python3 scripts/check-doc-anchors.py docs/framework  # 只查指定路径
+python3 scripts/check-doc-anchors.py            # 查 git 跟踪的全部 .md
+python3 scripts/check-doc-anchors.py docs/core  # 只查指定路径
 ```
 
 每个相对链接的目标文件必须存在。带 `#锚点` 且目标是 `.md` 时，锚点必须等于目标文件某个标题按 GitHub 规则生成的 slug。退出码 0 表示没有断链，1 表示有断链并逐条列出。
 
-根包的 `TestTrackedMarkdownRelativeLinksResolve` 只查目标文件存在，不查锚点。改了[框架文档](../docs/framework/README.md)之后手动跑这个脚本，要做到零断链。
+根包的 `TestTrackedMarkdownRelativeLinksResolve` 只查目标文件存在，不查锚点。改了[框架文档](../docs/README.md)之后手动跑这个脚本，要做到零断链。
 
 ## 限制
 

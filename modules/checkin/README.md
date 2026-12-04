@@ -123,7 +123,7 @@ func (c *Component) OnCheckinClaimed(ev event.CheckinClaimed) error {
 - 改数额或封顶：改 `CheckinBaseReward`、`CheckinStreakCap`，或者直接改 `Claim` 里算 `reward` 的那几行。常量可以改名或删掉，测试不引用它们。
 - 改成道具或多种奖励：在 `Claim` 里把 `Wallet().Add` 换成同一个实体上别的组件的调用，或者再加一个调用。保持在同一笔事务里。
 
-改了规则，要同时改 `game/handler/checkin_test.go` 里写死样例数字的两条用例：
+改了规则，要同时改 `game/handler/checkin_test.go` 里写死样例数字的用例：
 
 | 用例 | 写死的内容 |
 | --- | --- |
@@ -146,7 +146,7 @@ func (c *Component) OnCheckinClaimed(ev event.CheckinClaimed) error {
 
 | 字段 | 类型 | 内容 |
 | --- | --- | --- |
-| `LastDay` | int64 | 最近一次签到的业务日，写成 `YYYYMMDD` 的十进制数，例如 `20261110`。0 表示从未签到 |
+| `LastDay` | int64 | 最近一次签到的业务日，写成 `YYYYMMDD` 的十进制数，例如 20261110。0 表示从未签到 |
 | `Streak` | int32 | 连续签到天数，断签后从 1 重新计 |
 | `Total` | int32 | 累计签到次数 |
 
@@ -182,24 +182,19 @@ func (c *Component) OnCheckinClaimed(ev event.CheckinClaimed) error {
 - 装了 [task](../task/README.md)：签到成功时任务事件 `checkin.claimed` 记 1 次，和签到在同一笔事务里。实现是 task 组件上监听 `event.CheckinClaimed` 的 `OnCheckinClaimed`。
 - 装了 servertime：客户端用它下发的 `Day`、`PrevDay` 判断签到进度是否过期。
 
-## 限制
-
-- 没有补签、按月的签到日历、累计签到里程碑奖励、道具奖励和奖励配置表，只发金币。月历式签到和补签需要另写状态结构，不适合在这个模块上改。
-- 断签后连续天数从 1 重新计，不保留历史最高值。要显示最高连续天数，自己加字段记。
-- 进度只在签到时更新。跨天后客户端和服务端读到的都还是上一次的记录，要按[客户端显示进度](#客户端显示进度)里的表比对当前业务日。
-- 判断“今天签过没有”用的是 `LastDay >= 今天`。业务时钟被往回拨之后，在重新走过上次签到那一天之前都不能再签。
-- 模块只能装在名为 `Player` 的实体上，文件按 `-template game` 的目录布局写。实体叫别的名字的工程装不了。
-- 组件的宿主类型是 `view.PlayerEntity`，不能挂到别的实体上。
-- 所有入口都只在持有这名 `Player` 的进程里有效。
-- wallet 的 `Apply` 只记最近 128 个键，不能用来保证长期“每天只发一次”。签到靠 `LastDay` 判重，用 `Add` 发奖。改 `Claim` 时保持这个做法。
-- handler 用缺省的 `async` 持久级别。整机掉电时，最后一小段已经回复客户端的签到可能丢失。进度和金币在同一笔事务里，会一起丢，玩家可以重新签到。
-
 ## 测试
 
 ```sh
 roost module verify checkin
 ```
 
-它运行 `./game/handler` 下名字匹配 `^TestCheckin` 的用例。用例使用真实的 Nest 引擎、生成的 DAO 和 Sender、真实的 wallet 组件。提交器是不落盘的替身，业务时钟由用例拨动，按缺省的 UTC 零点切日。
+用例使用真实的 Nest 引擎、生成的 DAO 和 Sender 以及真实的 wallet 组件，存储提交器使用内存实现，业务时钟在用例内按缺省 UTC 零点推进，不经过真实数据库和 TCP 链路。若部署使用非 UTC 业务时区或涉及夏令时切换，上线前请补充对应时区的用例。
 
-用例不经过真实的数据库和客户端 TCP 链路，也没有覆盖非 UTC 业务时区和夏令时切换当天。代码按日历计算，但你的业务时区不是 UTC 或者有夏令时的话，上线前请自己补用例。
+## 限制
+
+- 只发金币，不支持补签、按月签到日历、累计里程碑奖励、道具奖励或奖励配置表；月历式签到和补签需要另建状态结构。
+- 断签后连续天数从 1 重新计，不记录历史最高连续天数；跨天后进度不会自动清零，需按当前业务日比对 `LastDay` 判断显示。
+- 以 `LastDay >= 今天` 判定当日是否已签，若业务时钟被往回拨，在重新走过上次签到日之前无法再次签到。
+- 安装器按 `-template game` 布局接线，组件宿主类型为 `view.PlayerEntity`，只支持挂载到名为 `Player` 的实体，且所有入口仅在持有该 `Player` 的进程内有效。
+- 长期“每日一次”防重依赖 `LastDay`，修改 `Claim` 时不要改成依赖 `wallet.Apply`（其去重窗口只有 128 个键）。
+- handler 采用缺省 `async` 持久级别，整机掉电时最后一个组提交间隔内已回复的签到可能丢失，但进度与金币同事务同丢同留，玩家可重新签到。

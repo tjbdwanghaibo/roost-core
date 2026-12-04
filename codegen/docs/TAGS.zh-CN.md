@@ -38,7 +38,7 @@
 | `//roost:listen` | 实体方法或组件方法；标成实体事件的监听，生成 `<实体>_event_gen.go` 里的登记（见[实体事件](#实体事件roostlisten)） | 可选 `priority=<整数>`，范围 -1000～1000，缺省 0，大的先执行 |
 | `//roost:mirror` | 手写只读 DTO；生成读取器 | `entityKind`、`coll`，对应拥有者 kind 与 DAO 集合 |
 | `//roost:endpoint` | 手写的 `Controller.Handle<Protocol>` 方法；持续生成同包的 dispatch 转交 | 必需 `nest=<Nest handler>`。可选 `target=<实体>`：handler 收的组件挂在多个实体上时，用它指定寻址哪个实体，对应 `roost add endpoint --target`。协议名由方法名推导 |
-| `//roost:nest` | 业务 handler 函数；生成分发包装、Sender | `target` 或 `targets`、`rollback`、`durability`、`sync`。参数是挂在几种实体上的组件窄接口 `view.I<X>Entity`，而这些实体归属不同服务时，必须写 `target=<实体>` |
+| `//roost:nest` | 业务 handler 函数；生成分发包装、Sender | `target` 或 `targets`、`rollback`、`durability`、`completion`、`sync`。参数是挂在几种实体上的组件窄接口 `view.I<X>Entity`，而这些实体归属不同服务时，必须写 `target=<实体>` |
 | `//roost:proto` | 协议定义文件；指定 PB 包 | `package`、`go_package` |
 | `//roost:protocol` | 协议接口 | `group`、`handler`；`controller` / `domain` 是 handler 的替代拼写，推荐只写 `handler` |
 | `//roost:msg` | 协议接口方法 | `id`、`name`、`tags`、`handler`（也识别 `controller` / `domain`） |
@@ -146,7 +146,7 @@ type AllianceDao struct {
 - 视图载荷是完整的 BSON Snapshot。客户端的 EntitySync 仍然走原来的 PB 增量路径。
 - 生成器不做跨 DAO 聚合或派生计算。
 
-完整的类型范围、注册、版本水位和升级说明见 [Remote 指南](../../docs/framework/guide/05-remote-mirror.md)。
+完整的类型范围、注册、版本水位和升级说明见 [Remote 指南](../../docs/core/remote-mirror.md)。
 
 ### store 键与变更告警
 
@@ -185,7 +185,7 @@ type Equipment struct {
 
 - PB 的字段名和编号仍由同步定义生成。`store:"1"` 和 PB field 1 没有关系，也不会让 PB 变小。
 - 通用的 `SyncFields().WireName` / `Values()` 的字典键沿用 BSON 名。按字符串选字段的 Profile 或业务消费者要一起更新。
-- 数字短键省下的是重复的字段名、更新路径和未压缩 BSON 的字节。数据见[对照报告](../../docs/performance/DATAENGINE-PERSIST-PATHS.md)。
+- 数字短键省下的是重复的字段名、更新路径和未压缩 BSON 的字节。数据见[对照报告](../../docs/performance/dataengine-persist-paths.md)。
 
 重新生成时，键或 `omitempty` 变了会打印：
 
@@ -224,7 +224,8 @@ type Player struct {
 | `syncNamespace` | 同步 wire namespace |
 | `subjectPacker` | packer 工厂表达式；只有 `sync=true` 时可写 |
 | `service` | 归属服务：只有这个服务写这个 kind，见下文“实体归属服务”。不写时任何带 Nest 的服务都能写 |
-| `preload=startup` | 起服预加载：归属服务起服时，加载持久 owner 是本 sid 的这个 kind 的全部实体，并登记路由。只能写在 `remote=managed` 且声明了 `service=` 的实体上；不写就按需冷加载 |
+| `preload=startup` | 起服预加载，不写则按需冷加载。支持两类实体：① `remote=managed` 且声明了 `service=` 的实体：归属服务起服时加载持久所有权属于本 sid 的全部实体并登记路由；② 本地非 `remote=managed` 实体（`lifetime=resident` 隐含 `preload=startup`）：起服时由 `wiring/dataengine.LocalPreloadMod` 加载本服库里该 kind 的全部文档，其持久 DAO 必须全部声明为 `dbscope=sid`（不能使用 `dbscope=global`） |
+| `preload_order=N` | 起服预加载的批次优先级，取值非负整数（缺省 0），写入 `EntityBuilderParam.LoadPriority`。数值小的批次先加载，用来约束多个预加载 kind 之间的启动先后顺序 |
 | `snapshots=none` | 不写、不发布 Remote 快照（缺省 `published`），见下文 |
 | `ownership=shared` | 共享 kind（缺省 `exclusive`），见下文 |
 | `comp:"CompTypeProfile"` / `comp:"bag.CompTypeBag"` | 组件类型号表达式。不带包名是实体包里的组件；带包名是组件包写法，字段类型是 `*bag.Component`，类型号与工厂登记在组件包里，见下文“组件包写法”。可加 `,cold` 声明按需初始化 |
@@ -243,7 +244,7 @@ type Player struct {
 - 生成的登记调用 `entity.DeclareRemoteSharedKind`。
 - 每次读写都走共享准入，也就是分布式锁加写许可。
 
-共享 kind 的完整契约见 [Remote Entity 手册](../../docs/framework/REMOTE_ENTITY.md)的“共享 kind（ownership=shared）”一节。
+共享 kind 的完整契约见 [Remote Entity 手册](../../docs/core/remote-entity.md)的“共享 kind（ownership=shared）”一节。
 
 不再使用的写法：
 
@@ -277,7 +278,7 @@ type PlayerActivity struct {
 
 运行 `roost generate` 后：
 
-- `game/entities/playerinventory/entity_declared.go` 和 `game/entities/playeractivity/entity_declared.go` 是生成的实体骨架。工厂、生命周期、view 接口和总 registry 由正式生成链路维护。
+- `game/entities/playerinventory/entity_declared.go` 和 `game/entities/playeractivity/entity_declared.go` 是生成的实体骨架。工厂、生命周期、view 接口和总 registry 由标准生成流水线维护。
 - 业务方法写在同包的 `business.go` 里，不要改生成的骨架。
 - 类型名是 DAO 名去掉末尾的 `Dao` / `DAO`。例如 `PlayerInventoryDao` 和 `PlayerInventory` 都对应 `PlayerInventory`，两者不能同时声明。
 
@@ -302,7 +303,7 @@ ID 和 Kind：
 - 不能重复归属、形成链或环，也不能和手写的同名实体冲突。
 - managed 主 Entity 的伴生也必须是 managed。`ownership=shared` 不参加伴生关系。
 
-权限和生命周期的细节见 [DAO 声明的伴生、managed 与 Mirror](../../docs/framework/DAO-ENTITY-RELATIONS.md)。
+权限和生命周期的细节见 [DAO 声明的伴生、managed 与 Mirror](../../docs/core/dao-entity-relations.md)。
 
 ### 手写实体之间的显式伴生
 
@@ -442,7 +443,7 @@ func (c *Component) OnProfileLevelUp(ev event.ProfileLevelUp) error {
 - `game/event` 里的某个事件没有任何监听。
 - `Publish(event.X{...})` 和监听之间构成环，提示 `hint: event cycle …`。
 
-运行时语义：同一实体、同一笔事务、同步、立即、深度优先。错误必须原样外传。拦截类事件的监听只读。有三道运行时上限。在 memory 事务和 `rollback=none` 里错误照样外传，但修改不会撤销。完整契约见 [Nest 与实体指南](../../docs/framework/guide/02-nest-entity.md)的“3A. 实体事件”一节。
+运行时语义：同一实体、同一笔事务、同步、立即、深度优先。错误必须原样外传。拦截类事件的监听只读。有三道运行时上限。在 memory 事务和 `rollback=none` 里错误照样外传，但修改不会撤销。完整契约见 [Nest 与实体指南](../../docs/core/nest-entity.md)的“3A. 实体事件”一节。
 
 新玩法要和别的模块联动时，先在 `game/event/*.go` 里找现成的事件，在自己的组件上写监听。不要改发布方的文件，也不要再写一张 `OnXxx` 登记表。
 
@@ -462,9 +463,10 @@ func handlerRename(target view.IProfileEntity, name string) error {
 | `target` / `targets` | 自动推断；显式可写单个 / 逗号分隔目标 | 声明调度、锁定的实体参数；推断识别类型名含 Entity 的参数及其切片。参数是 view 类型时，`target=<实体名>` 还决定 handler 归哪个服务（见上一节） |
 | `rollback` | 默认 `state`；另有 `undo` | 全状态回滚或 setter 逆操作回滚 |
 | `durability` | 默认 `async`；`memory`、`async`、`strict`、`pipelined` | 内存、WAL 准入、严格持久确认、流水线持久确认 |
+| `completion` | 默认空；唯一合法值 `async` | 只能与 `durability=pipelined` 搭配，生成 `nest.HandlerMeta.AsyncCompletion`。启用后，WAL 入队即结束业务 worker 上的本次作业，同一实体的下一条消息不必等待本条持久落盘，回复和 `AfterCommit` 在持久后由完成池按提交序执行 |
 | `sync` | 默认不启用 | 生成同步 Sender；不决定数据同步频率 |
 
-`pipelined` 只在运行时允许的范围内、通过准入后才生效，不要当成随手加的性能开关。原生 Saga 步骤要求 `strict` 或 `pipelined`。具体的执行顺序见 [Nest 业务执行模型](NEST_RUNTIME.zh-CN.md)。
+`pipelined` 只在运行时允许的范围内、通过准入后才生效，不要当成随手加的性能开关。`completion=async` 单独使用或搭配其他 `durability` 会在生成期报错；启用后 `AfterCommit` 不携带请求上下文、不持有实体锁，适合热点单例实体上的同步写。原生 Saga 步骤要求 `strict` 或 `pipelined`。具体的执行顺序见 [Nest 业务执行模型](NEST_RUNTIME.zh-CN.md) 与 [Nest Pipelined 提交](../../docs/core/nest-pipelined-commit.md)。
 
 ### 用 PB 类型作 handler 参数
 
@@ -506,7 +508,7 @@ type AllianceRead struct {
 | --- | --- |
 | `db.AllianceMemberSnapshot` | 必填的 Snapshot 类型，使用源文件的包别名 |
 | `required` | 缺省可选；启用后缺失视图不能继续执行 handler |
-| `consistency=monotonic` | 默认；也支持 `cached`、`strong`，实际保证由正式 resolver 提供 |
+| `consistency=monotonic` | 默认；也支持 `cached`、`strong`，实际保证由运行时 resolver 提供 |
 | `alias=alliance` | 预取键别名；默认从字段名去掉 Ref / ViewRef 等后缀推导 |
 | `accessor=Alliance` | 生成访问器名；默认从 alias 推导 |
 | `min_version=req.Version` | 最低版本表达式；未写则取引用中的 Version |

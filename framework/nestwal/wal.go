@@ -169,7 +169,7 @@ type WAL struct {
 	diskBytes    atomic.Int64
 	batchBuffers sync.Pool
 
-	// pipelined 提交状态（见 docs/framework/NEST_PIPELINED_COMMIT.md）：
+	// pipelined 提交状态（见 docs/core/nest-pipelined-commit.md）：
 	//   - enqueueMu 让 LSN 分配与入队原子化，LSN 顺序即物理日志顺序；
 	//   - reservedBytes 把容量检查前移到 Enqueue，Enqueue 是票据记录唯一的拒绝点；
 	//   - writtenLSN（stateMu 保护）是已物理写入的最大票据 LSN，fsync 成功后据此完成票据。
