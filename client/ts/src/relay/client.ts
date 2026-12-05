@@ -262,6 +262,11 @@ class Session {
   }
 }
 
+/** DL1 单帧载荷上限的缺省值：relay 的 max_payload_bytes 的缺省。 */
+const DEFAULT_DELIVERY_FRAME = 64 * 1024;
+/** relay 在 snapshot_max_bytes 之外给一份基线的元数据留的字节数。 */
+const DELIVERY_ENVELOPE_ALLOWANCE = 8192;
+
 function now(): number {
   return globalThis.performance ? globalThis.performance.now() : Date.now();
 }
@@ -368,7 +373,10 @@ const builtinControl: Record<number, (client: RelayClient, frame: RelayFrame, se
 export class RelayClient {
   private readonly deliveryState?: DeliveryConnection;
   private readonly deliveryPolicy?: DeliveryPolicy;
+  /** 一份基线（Latest / Checkpoint 的整份 DL1 正文）的上限，收发两向都用。 */
   private readonly baselineLimit: number;
+  /** 一个 DL1 帧的载荷上限；超过它的基线分片发送。 */
+  private readonly deliveryFrameLimit: number;
   private lastIdentity?: DeliveryIdentity;
   private readonly opts: Required<Omit<RelayClientOptions, "delivery" | "password" | "reconnect" | "compressor" | "snapshot">> & {
     password?: string;
@@ -458,8 +466,13 @@ export class RelayClient {
       },
     };
     this.compressor = options.compressor ?? defaultCompressor();
-    this.baselineLimit = Math.min(DELIVERY_BASELINE_MAX, options.delivery?.maxBaselineBytes ?? DELIVERY_BASELINE_MAX);
+    // relay 组装一份基线的上限是 min(384 KiB, snapshot_max_bytes + 8192)：玩法字节不超过 snapshot_max_bytes，
+    // 另留 8192 字节给元数据。本地用同一个数，超过它的发出去只会被 relay 断开。
+    this.baselineLimit = Math.min(DELIVERY_BASELINE_MAX, options.delivery?.maxBaselineBytes ?? DELIVERY_BASELINE_MAX, this.opts.snapshotMaxBytes + DELIVERY_ENVELOPE_ALLOWANCE);
     if (!Number.isInteger(this.baselineLimit) || this.baselineLimit < 6) throw new Error("relay: invalid DL1 baseline limit");
+    // relay 的 max_payload_bytes 缺省 64 KiB，比本 SDK 的收帧上限（缺省 1 MiB）小得多；发 DL1 帧按前者算。
+    this.deliveryFrameLimit = Math.min(options.delivery?.maxFrameBytes ?? DEFAULT_DELIVERY_FRAME, this.opts.maxPayloadBytes);
+    if (!Number.isInteger(this.deliveryFrameLimit) || this.deliveryFrameLimit < 1) throw new Error("relay: invalid DL1 frame limit");
     if (options.delivery) {
       this.deliveryPolicy = options.delivery.policy;
       if (this.deliveryPolicy !== "session" && this.deliveryPolicy !== "recoverable") throw new Error("relay: invalid DL1 policy");
@@ -467,11 +480,16 @@ export class RelayClient {
         () => ({ epoch: this.epochValue, host: this.isHost, candidate: this.stage === "candidate", changing: this.changing }),
         (message) => {
           const s = this.current; if (!s) return false;
-          const max = this.opts.maxPayloadBytes, term = this.deliveryState!.termSignal;
-          const limit = message.kind === DeliveryKind.Latest ? this.baselineLimit : message.kind === DeliveryKind.Checkpoint ? Math.min(this.baselineLimit,this.opts.snapshotMaxBytes) : 0;
-          if (message.body.length > Math.max(max,limit)) throw new RelayProtocolError("DL1 body exceeds limit");
+          const max = this.deliveryFrameLimit, term = this.deliveryState!.termSignal;
+          // 只有完整状态和检查点能分片，上限是基线上限；其他消息必须装进一帧。超限在本地报错：发出去的结果是
+          // relay 按超大帧断开连接。
+          const baseline = message.kind === DeliveryKind.Latest || message.kind === DeliveryKind.Checkpoint;
+          const limit = baseline ? this.baselineLimit : max;
+          if (message.body.length > limit || (message.kind === DeliveryKind.Checkpoint && message.body.length > this.opts.snapshotMaxBytes)) {
+            throw new RelayProtocolError("DL1 body exceeds limit");
+          }
           const payload = encodeDelivery(message), large = payload.length > max;
-          if (large && (payload.length > limit || max <= DELIVERY_CHUNK_HEADER)) throw new RelayProtocolError("DL1 envelope exceeds limit");
+          if (payload.length > limit || (large && max <= DELIVERY_CHUNK_HEADER)) throw new RelayProtocolError("DL1 envelope exceeds limit");
           const send = (msgId: number, bytes: Uint8Array) => s.send(encodeFrame({channel:RelayChannel.Control,slot:0,msgId,payload:bytes},max));
           if (!large && !s.hashWrites) return send(RelayOp.DeliveryUp,payload);
           // SHA-256 is asynchronous in a browser. Do not let a strict event or a second baseline
@@ -1010,8 +1028,6 @@ export class RelayClient {
     try {
       if (frame.channel === RelayChannel.Control && (frame.msgId === RelayOp.DeliveryChunkUp || frame.msgId === RelayOp.DeliveryChunkDown)) {
         if (!session.chunks || frame.msgId !== RelayOp.DeliveryChunkDown || frame.slot !== 0 || frame.payload.length > this.opts.maxPayloadBytes) throw new RelayProtocolError("unexpected DL1 chunk frame");
-        if (frame.payload[1] === DeliveryKind.Checkpoint && frame.payload.length >= 6 &&
-            new DataView(frame.payload.buffer,frame.payload.byteOffset).getUint32(2) > this.opts.snapshotMaxBytes) throw new RelayProtocolError("DL1 checkpoint exceeds limit");
         const first = !session.chunks.incomplete;
         const completed = session.chunks.push(frame.payload);
         if (first) this.deliveryState!.beginChunks();

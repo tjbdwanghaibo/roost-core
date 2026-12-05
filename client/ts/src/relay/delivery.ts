@@ -10,8 +10,16 @@ export interface DeliverySeat extends DeliveryIdentity { readonly room: string; 
 export type DeliveryHandler = (message: DeliveryMessage, signal: AbortSignal) => void | boolean | Promise<void | boolean>;
 export interface DeliveryOptions {
   policy: DeliveryPolicy;
-  /** Maximum reassembled DL1 envelope; hard limit 384 KiB. Checkpoints also obey snapshotMaxBytes. */
+  /**
+   * 整份 Latest / Checkpoint（编码后的 DL1 正文，分片的是重组之后）的上限。协议硬上限 384 KiB；还不超过
+   * snapshotMaxBytes + 8192，这是 relay 组装一份基线的上限。检查点的玩法字节另外不超过 snapshotMaxBytes。
+   */
   maxBaselineBytes?: number;
+  /**
+   * DL1 单帧的载荷上限，缺省 64 KiB，要与 relay 的 max_payload_bytes 一致；同时不超过 maxPayloadBytes。
+   * 编码后超过它的 Latest / Checkpoint 自动分片；其他消息不能分片，本地抛错。
+   */
+  maxFrameBytes?: number;
   /** Loaded together with this seat's gameplay state (never use a server ACK or a legacy snapshot sequence).
    * Include streams at cursor 0 if offline events on those streams must be recovered before the first live frame. */
   loadCursors?: (seat: Readonly<DeliverySeat>) => Iterable<readonly [string, bigint]>;

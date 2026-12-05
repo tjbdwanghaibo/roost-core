@@ -1,7 +1,7 @@
 import {test, type TestContext} from "node:test";
 import assert from "node:assert/strict";
 import {DeliveryKind as K, decodeDelivery, encodeDelivery, encodeDeliveryChunks, DeliveryChunkReader, RelayClient, RelayOp, RelayChannel, RelayReason,
-  encodeEpoch, encodeHostChanged, encodeYouAreHost, StateSource, LobbyClient, LocalRunner, WebHost,
+  encodeEpoch, encodeHostChanged, encodeYouAreHost, StateSource, LobbyClient, LocalRunner, WebHost, RelayProtocolError,
   type DeliveryOptions, type DeliveryMeta, type Disconnect, type RelayConnectTicket, type RelayClientOptions} from "../src/index.js";
 import {DeliveryConnection} from "../src/relay/delivery.js";
 import {control,FakeRelay,sleep} from "./fake.js";
@@ -350,4 +350,46 @@ test("frames received before a host change still reach gameplay in arrival order
   assert.deepEqual(term1(K.Resume),[["",0n],["play",3n]]);
   assert.deepEqual(term1(K.Applied),[["play",3n]]);
   assert.equal(uplinks(ws,K.Applied).length,1); // nothing is acknowledged on behalf of the ended term
+});
+
+// --- frame and baseline limits ---
+
+test("DL1 frames respect the relay frame limit by default: a larger Latest or Checkpoint is chunked, anything else or anything over the baseline cap is refused locally", async t => {
+  const frame=64*1024, h=await setup(t,{},true), tx=h.client.delivery!;
+  assert.equal(tx.publishLatest({key:"k",msg:2,version:1n},new Uint8Array(100*1024).fill(7)),true);
+  assert.equal(tx.checkpoint(9n,new Uint8Array(200*1024).fill(8)),true);
+  assert.equal(tx.commitEvent({request:"after",msg:1,stream:"s"},empty),true);
+  await h.ws.waitFor("the event written behind both baselines",()=>uplinks(h.ws,K.Event).length===1);
+  assert.equal(Math.max(...h.ws.frames.map(f=>f.payload.length))<=frame,true,"a frame exceeds the 64 KiB relay limit");
+  const reader=new DeliveryChunkReader(), bodies:number[]=[];
+  for(const f of h.ws.controls(RelayOp.DeliveryChunkUp)){const done=reader.push(f.payload);if(done)bodies.push((await done.verify()).body.length);}
+  assert.deepEqual(bodies,[100*1024,200*1024]);
+  assert.throws(()=>tx.commitEvent({request:"big",msg:1,stream:"s"},new Uint8Array(frame)),RelayProtocolError); // an Event cannot be chunked
+  assert.throws(()=>tx.publishLatest({key:"k",msg:2,version:2n},new Uint8Array(385*1024)),RelayProtocolError); // over the 384 KiB protocol cap
+  // A relay configured with another max_payload_bytes: the DL1 frame limit follows maxFrameBytes.
+  const small=await setup(t,{maxFrameBytes:200},true), carried=()=>small.ws.controls(RelayOp.DeliveryChunkUp).reduce((n,f)=>n+f.payload.length-42,0);
+  assert.equal(small.client.delivery!.publishLatest({key:"k",msg:2,version:1n},new Uint8Array(500)),true);
+  await small.ws.waitFor("chunks of at most 200 bytes",()=>carried()>500);
+  assert.ok(small.ws.frames.every(f=>f.payload.length<=200));
+  assert.throws(()=>new RelayClient(undefined,{game:"g",delivery:{policy:"session",maxFrameBytes:0}}));
+});
+
+test("a host may checkpoint a body as large as snapshotMaxBytes: the relay's envelope allowance is not counted against it", async t => {
+  const h=await setup(t,{},true,{maxPayloadBytes:200,snapshotMaxBytes:1000}), tx=h.client.delivery!;
+  assert.equal(tx.checkpoint(7n,new Uint8Array(1000).fill(5)),true);
+  assert.throws(()=>tx.checkpoint(7n,new Uint8Array(1001)),RelayProtocolError);
+  const carried=()=>h.ws.controls(RelayOp.DeliveryChunkUp).reduce((n,f)=>n+f.payload.length-42,0);
+  await h.ws.waitFor("checkpoint chunks",()=>carried()>1000);
+  assert.ok(carried()<=1000+8192);
+});
+
+test("a candidate restores a chunked checkpoint whose envelope exceeds snapshotMaxBytes by its metadata", async t => {
+  const restored:number[]=[], reasons:string[]=[];
+  const {client,ws}=await setup(t,{restoreCheckpoint:m=>void restored.push(m.body.length)},false,{maxPayloadBytes:200,snapshotMaxBytes:1000});
+  client.onDisconnected(d=>void reasons.push(RelayReason[d.reason]));candidate(ws,1n);
+  const meta={generation:high,epoch:1n,stream:"authority",cursor:7n};
+  for(const p of await encodeDeliveryChunks(encodeDelivery({kind:K.Checkpoint,meta,body:new Uint8Array(1000).fill(5)}),200))
+    ws.push(control(RelayOp.DeliveryChunkDown,0,p));
+  await ws.waitFor("nothing",()=>true);await sleep(20);
+  assert.deepEqual(reasons,[]);assert.deepEqual(restored,[1000]);
 });
