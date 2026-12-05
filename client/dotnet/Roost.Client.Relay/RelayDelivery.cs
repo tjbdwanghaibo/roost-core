@@ -60,6 +60,7 @@ namespace Roost.Client.Relay
                 floors.Clear();
             }
             progressRoom = s.Room; progressIncarnation = s.Incarnation; progressSlot = s.Welcome.Slot;
+            s.Progress = applied; // 这条连接上收到的帧只记进这个席位的进度，见 DeliveryHandle.SeatLocked
             deliveryHandle = null; // Never reuse a state baseline, repair request or candidate proof on a new connection.
         }
 
@@ -74,6 +75,10 @@ namespace Roost.Client.Relay
             }
         }
 
+        /// <summary>
+        /// 连上（含重连）与确认进入新任期（HostChanged）之后都走这里：发一次发现，relay 逐条点名本席仍可读的流（resume_required），
+        /// 句柄再从本地游标续读、并把这条流的确认补发一次（见 DeliveryHandle.Receive）。旧连接、旧任期里在途的请求与确认不作数。
+        /// </summary>
         private void ResumeStreams(RelaySession s)
         {
             if (s.Delivery == "") return;
@@ -84,6 +89,21 @@ namespace Roost.Client.Relay
                 h = GetDelivery();
             }
             h.Resume(""); // Discovery only. The server returns the streams this incarnation/seat may still read.
+        }
+
+        /// <summary>
+        /// 确认某条流已应用到本地游标，经眼下的句柄发出。事件可能在旧句柄名下被应用（换任期或断线之后才 Pump 到），那个句柄
+        /// 已经写不出去；此刻没有连接时不发，进度仍记着，下次连上后 relay 点名这条流时补发。
+        /// </summary>
+        private void Acknowledge(string stream)
+        {
+            DeliveryHandle h;
+            lock (gate)
+            {
+                if (disposed || current == null || current.Delivery == "") return;
+                h = GetDelivery();
+            }
+            h.Applied(stream);
         }
 
         /// <summary>上行调用成功只表示写出，不表示 admitted/committed/applied；终态、gap、caught_up、need_full 等均由 Receipt 说明。</summary>
@@ -98,6 +118,12 @@ namespace Roost.Client.Relay
             internal DeliveryHandle(RelayClient c, RelaySession s, ulong epoch, bool host, bool candidate)
             { this.c = c; session = s; Epoch = epoch; this.host = host; this.candidate = candidate; }
             internal bool LiveLocked() => !c.disposed && c.deliveryHandle == this && c.current == session && !session.Stop.IsCancellationRequested && c.role.Epoch == Epoch && c.candidate == candidate && c.role.IsHost == host;
+
+            /// <summary>
+            /// 这个句柄的连接所在的席位，仍是客户端眼下的席位进度（同一房间实例、同一席位；Dispose、换席位、恢复存档之后不是）。
+            /// 收到的帧按它决定还交不交给玩法：句柄过期（换了任期或角色、连接结束）只是不能再写，已收到的帧照到达顺序交付。
+            /// </summary>
+            internal bool SeatLocked() => !c.disposed && ReferenceEquals(c.applied, session.Progress);
 
             // All metadata used for an outbound command is created here; no public path accepts forged cursors/from or a raw Applied/Ready.
             private bool Send(DeliveryKind kind, DeliveryMeta meta, ReadOnlyMemory<byte> body = default)
@@ -120,6 +146,8 @@ namespace Roost.Client.Relay
                 return session.Write(data);
             }
 
+            private static string Text(string? value) => value ?? "";
+
             public bool SubmitIntent(string request, uint msg, ReadOnlyMemory<byte> body) => !host && !candidate &&
                 Send(DeliveryKind.Intent, new DeliveryMeta { Request = request, Msg = msg }, body);
             public bool CommitEvent(string request, uint msg, ReadOnlyMemory<byte> body, string stream = "", uint target = 0, string group = "", uint from = 0, string intentRef = "") =>
@@ -134,40 +162,105 @@ namespace Roost.Client.Relay
             public bool Checkpoint(ulong cursor, ReadOnlyMemory<byte> state) => host && Send(DeliveryKind.Checkpoint, new DeliveryMeta { Cursor = cursor }, state);
             public bool RejectIntent(uint from, string intentRef) => host && Send(DeliveryKind.RejectIntent, new DeliveryMeta { From = from, Ref = intentRef });
             public bool Query(string request) => Send(DeliveryKind.Query, new DeliveryMeta { Request = request });
-            public bool NeedFull(uint msg, string key, string stream = "", ulong version = 0) =>
-                Send(DeliveryKind.NeedFull, new DeliveryMeta { Msg = msg, Stream = stream, Key = key, Version = version });
+            /// <summary>
+            /// 请求某个状态的完整值。target / group 填收到的那份状态的受众：同一个 msg、key 同时发给一个组和一个单席时，relay 靠它
+            /// 分清要补哪一份（都不填时只在唯一匹配时受理）。
+            /// </summary>
+            public bool NeedFull(uint msg, string key, string stream = "", ulong version = 0, uint target = 0, string group = "") =>
+                Send(DeliveryKind.NeedFull, new DeliveryMeta { Msg = msg, Stream = Text(stream), Key = Text(key), Version = version, Target = target, Group = Text(group) });
 
-            private bool SendCursor(DeliveryKind kind, string stream, ulong? gapFrom = null)
-            {
-                ulong cursor;
-                lock (c.gate)
-                {
-                    if (!LiveLocked()) return false;
-                    if (kind == DeliveryKind.Applied)
-                    {
-                        c.floors.TryGetValue(stream, out var floor);
-                        if (stream.Length == 0 || !c.applied.TryGetValue(stream, out cursor) || cursor <= floor) return false;
-                    }
-                    else
-                    {
-                        cursor = stream.Length == 0 ? 0 : gapFrom ?? c.ResumeCursorLocked(stream);
-                        if (gapFrom.HasValue && requests.TryGetValue(stream, out var prior) && prior.gap && prior.cursor == cursor) return true;
-                        if (stream.Length != 0) requests[stream] = (cursor, gapFrom.HasValue);
-                    }
-                }
-                return Send(kind, new DeliveryMeta { Stream = stream, Cursor = cursor });
-            }
-            public bool Resume(string stream) => SendCursor(DeliveryKind.Resume, stream);
-            /// <summary>仅重发本地已确认前缀的 ACK；没有任意指定游标的入口。</summary>
-            public bool Applied(string stream) => SendCursor(DeliveryKind.Applied, stream);
+            /// <summary>
+            /// 一条具名流上已发出、还没有结果的 Resume。Gap：缺口触发的请求，同一游标只发一次，玩法应用不了的那一段不会反复重放；
+            /// Stalled：重放到了但玩法没应用（或页末、边界超前于本地游标），之后的提示可以在同一游标再要一次。
+            /// </summary>
+            private sealed class ResumeRequest { internal ulong Cursor; internal bool Gap, Stalled; }
+            private enum ResumeMode { Explicit, Hint, Gap }
 
-            // Per-connection, per-term. Requests are shared with public Resume and protected by gate.
+            // Per-connection, per-term. Requests and acks are shared with the public Resume/Applied and protected by gate.
             private readonly Dictionary<(string, string, string, uint, uint, uint), ulong> versions = new Dictionary<(string, string, string, uint, uint, uint), ulong>();
-            private readonly Dictionary<string, (ulong cursor, bool gap)> requests = new Dictionary<string, (ulong, bool)>(StringComparer.Ordinal);
+            private readonly Dictionary<string, ResumeRequest> requests = new Dictionary<string, ResumeRequest>(StringComparer.Ordinal);
+            /// <summary>本句柄（这条连接、这个任期）已写出的 Applied 游标：补发确认时每条流每个游标只补一次。</summary>
+            private readonly Dictionary<string, ulong> acks = new Dictionary<string, ulong>(StringComparer.Ordinal);
             private bool checkpoint, readySent;
             private string? recoveryStream;
             private ulong recoveryCursor;
             private ulong? boundary;
+
+            /// <summary>
+            /// 续读某条流时的本地可信游标。席位流：玩法已应用的游标与订阅下限的较大者。候选的恢复流：检查点加上已应用的权威尾段
+            /// （恢复从不记成席位进度，所以不能拿席位游标去续）。
+            /// </summary>
+            private ulong LocalCursorLocked(string stream) => candidate && stream == recoveryStream ? recoveryCursor : c.ResumeCursorLocked(stream);
+
+            /// <summary>
+            /// 发一条 Resume。空流名是发现，不合并。具名流：显式请求（玩法调用、订阅下限变了之后的重试）总是发出；提示（发现点名、
+            /// 页末已应用）在同一游标已有未停滞的请求时不再发；缺口请求只和同一游标的上一条缺口请求合并。
+            /// </summary>
+            private bool SendResume(string stream, ResumeMode mode, ulong gapFrom = 0)
+            {
+                ulong cursor = 0; ResumeRequest? prior = null, mine = null;
+                lock (c.gate)
+                {
+                    if (!LiveLocked()) return false;
+                    if (stream.Length != 0)
+                    {
+                        cursor = mode == ResumeMode.Gap ? gapFrom : LocalCursorLocked(stream);
+                        if (requests.TryGetValue(stream, out prior) && prior.Cursor == cursor &&
+                            ((mode == ResumeMode.Hint && !prior.Stalled) || (mode == ResumeMode.Gap && prior.Gap))) return true;
+                        mine = new ResumeRequest { Cursor = cursor, Gap = mode == ResumeMode.Gap };
+                        requests[stream] = mine; // 先登记再写：对端的答复可能在写调用返回之前就到
+                    }
+                }
+                bool sent = false;
+                try { return sent = Send(DeliveryKind.Resume, new DeliveryMeta { Stream = stream, Cursor = cursor }); }
+                finally
+                {
+                    // 没写出去的登记不能挡住之后的提示。
+                    if (!sent && mine != null)
+                        lock (c.gate)
+                        {
+                            if (requests.TryGetValue(stream, out var now) && now == mine)
+                            {
+                                if (prior != null) requests[stream] = prior; else requests.Remove(stream);
+                            }
+                        }
+                }
+            }
+
+            public bool Resume(string stream) => SendResume(Text(stream), ResumeMode.Explicit);
+
+            /// <summary>仅重发本地已确认前缀的 ACK；没有任意指定游标的入口。</summary>
+            public bool Applied(string stream)
+            {
+                stream = Text(stream);
+                ulong cursor;
+                lock (c.gate)
+                {
+                    if (!LiveLocked()) return false;
+                    c.floors.TryGetValue(stream, out var floor);
+                    if (stream.Length == 0 || !c.applied.TryGetValue(stream, out cursor) || cursor <= floor) return false;
+                }
+                if (!Send(DeliveryKind.Applied, new DeliveryMeta { Stream = stream, Cursor = cursor })) return false;
+                lock (c.gate) { if (!acks.TryGetValue(stream, out var sent) || sent < cursor) acks[stream] = cursor; }
+                return true;
+            }
+
+            /// <summary>
+            /// relay 点名一条流（resume_required）时，把本地游标的确认在本句柄上补一次。上一条连接或上一个任期里发出的 Applied
+            /// 可能没被收下（写出后断线，或任期已换、被答 stale 而回执带着新任期被旧句柄丢弃）；relay 不会从 Resume 的游标推断确认，
+            /// 不补的话这条流不再有新事件时，本席的欠账一直挂着。本句柄已经写出过这个游标就不再发。
+            /// </summary>
+            private void RepeatApplied(string stream)
+            {
+                lock (c.gate)
+                {
+                    if (!LiveLocked()) return;
+                    c.applied.TryGetValue(stream, out var cursor);
+                    if (acks.TryGetValue(stream, out var sent) && sent >= cursor) return;
+                }
+                Applied(stream);
+            }
+
             public bool Ready(ulong cursor)
             {
                 lock (c.gate)
@@ -180,99 +273,150 @@ namespace Roost.Client.Relay
                 return false;
             }
 
-            private void RequestGap(string stream, ulong cursor) => SendCursor(DeliveryKind.Resume, stream, cursor);
-
+            /// <summary>
+            /// 在 Pump 线程上处理一条已收到的下行。句柄可能已经过期（帧到达之后换了任期、角色，或连接结束）：这时写不出去，
+            /// 但帧照样按到达顺序交给玩法，事件进度照记；只有权威恢复材料例外，它只对发出它的那一轮候选有用。
+            /// </summary>
             internal void Receive(DeliveryMessage message, Func<DeliveryHandle, DeliveryMessage, bool>? handler)
             {
                 var m = message.Meta;
                 // Snapshot keys and cursor BEFORE invoking user code (DeliveryMeta is a public codec DTO).
-                string stream = m.Stream; ulong cursor = m.Cursor, version = m.Version;
+                string stream = m.Stream, code = m.Code; ulong cursor = m.Cursor, version = m.Version;
                 var stateKey = (stream, m.Group, m.Key, m.From, m.Target, m.Msg);
+                var repair = new DeliveryMeta { Msg = m.Msg, Stream = stream, Key = m.Key, Group = m.Group, Target = m.Target, Version = version };
+                bool recovery;
                 switch (message.Kind)
                 {
                     case DeliveryKind.Event:
-                        if (candidate && stream == recoveryStream)
-                        {
-                            if (!checkpoint || cursor <= recoveryCursor) return;
-                            if (cursor - recoveryCursor != 1) { lock (c.gate) boundary = null; RequestGap(stream, recoveryCursor); return; }
-                            if (handler?.Invoke(this, message) == true) { lock (c.gate) { recoveryCursor = cursor; boundary = null; requests.Remove(stream); } }
-                            return; // authority restoration is never a seat ACK
-                        }
-                        Dictionary<string, ulong> progress; ulong previous;
+                    {
+                        ulong previous; ResumeRequest? asked;
                         lock (c.gate)
                         {
-                            progress = c.applied;
-                            if (c.floors.TryGetValue(stream, out var floor) && cursor <= floor) return;
-                            previous = c.ResumeCursorLocked(stream);
+                            if (!SeatLocked()) return;
+                            recovery = candidate && stream == recoveryStream;
+                            // 检查点没应用成的尾段不能当普通席位事件绕过去；过期候选的尾段不再交给玩法。
+                            if (recovery && (!checkpoint || !LiveLocked())) return;
+                            c.floors.TryGetValue(stream, out var floor);
+                            if (!recovery && cursor <= floor) return;
+                            previous = recovery ? recoveryCursor : c.ResumeCursorLocked(stream);
+                            requests.TryGetValue(stream, out asked);
                         }
-                        if (cursor <= previous) { Applied(stream); return; }
+                        if (cursor <= previous) { if (!recovery) c.Acknowledge(stream); return; } // 重复投递只补确认，不再交给玩法
                         if (cursor - previous != 1)
                         {
-                            RequestGap(stream, previous);
+                            if (recovery) lock (c.gate) boundary = null;
+                            SendResume(stream, ResumeMode.Gap, previous);
                             return;
                         }
-                        if (handler?.Invoke(this, message) == true)
+                        if (handler?.Invoke(this, message) != true)
                         {
-                            // Even when the socket dies DURING Apply, this is the gameplay truth. Never transplant it into a new seat.
-                            lock (c.gate) { progress[stream] = cursor; requests.Remove(stream); }
-                            Applied(stream);
+                            // 玩法没应用不是进度。标成停滞后提示可以在同一游标再要一次；缺口请求仍只发一次。
+                            lock (c.gate) { if (asked != null && requests.TryGetValue(stream, out var same) && same == asked) asked.Stalled = true; }
+                            return;
                         }
+                        lock (c.gate)
+                        {
+                            if (requests.TryGetValue(stream, out var pending) && pending.Cursor < cursor) requests.Remove(stream); // 更新的请求留着
+                            if (recovery) { recoveryCursor = cursor; boundary = null; }
+                            // Even when the socket dies or the term changes DURING Apply, this is the gameplay truth. Never transplant it into a new seat.
+                            else session.Progress[stream] = cursor;
+                        }
+                        if (!recovery) c.Acknowledge(stream); // authority restoration is never a seat ACK
                         return;
+                    }
                     case DeliveryKind.Latest:
                     case DeliveryKind.Delta:
+                    {
                         bool known = versions.TryGetValue(stateKey, out var prior);
                         if (known && version <= prior) return;
-                        ulong dependency, resume; lock (c.gate) { c.applied.TryGetValue(stream, out dependency); resume = c.ResumeCursorLocked(stream); }
-                        if (m.After > dependency) { RequestGap(stream, resume); NeedFull(m.Msg, m.Key, stream, version); return; }
-                        if (message.Kind == DeliveryKind.Delta && (!known || prior != m.Base))
-                        { NeedFull(m.Msg, m.Key, stream, version); return; }
+                        ulong dependency, resume;
+                        lock (c.gate)
+                        {
+                            if (!SeatLocked()) return;
+                            c.applied.TryGetValue(stream, out dependency); resume = c.ResumeCursorLocked(stream);
+                        }
+                        if (m.After > dependency) { SendResume(stream, ResumeMode.Gap, resume); Send(DeliveryKind.NeedFull, repair); return; }
+                        if (message.Kind == DeliveryKind.Delta && (!known || prior != m.Base)) { Send(DeliveryKind.NeedFull, repair); return; }
                         if (handler?.Invoke(this, message) == true) versions[stateKey] = version;
                         return;
+                    }
                     case DeliveryKind.Checkpoint:
-                        if (!candidate) return;
-                        lock (c.gate) { checkpoint = false; boundary = null; readySent = false; recoveryStream = stream; }
+                        lock (c.gate)
+                        {
+                            if (!candidate || !LiveLocked()) return; // 过期候选拿它已经换不来 Ready
+                            checkpoint = false; boundary = null; readySent = false; recoveryStream = stream;
+                        }
                         versions.Clear();
                         if (handler?.Invoke(this, message) == true) { lock (c.gate) { checkpoint = true; recoveryCursor = cursor; } }
                         return;
                     case DeliveryKind.Receipt:
-                        string code = m.Code;
-                        if (code == "caught_up" && !(candidate && stream == recoveryStream))
+                    {
+                        bool proven = false, retry = false, page = false, restorable; ulong local;
+                        lock (c.gate)
                         {
-                            ulong local; lock (c.gate) local = c.ResumeCursorLocked(stream);
-                            if (cursor > local) { RequestGap(stream, local); return; }
-                        }
-                        if (code == "caught_up" || code == "gap") { lock (c.gate) requests.Remove(stream); }
-                        if (code == "resume_required" && stream.Length != 0) Resume(stream); // 发现只从本地续，不采用提示水位
-                        else if (code == "resume_page" && stream.Length != 0 && cursor > 0)
-                        {
-                            // 只有本地进度确实到达页末才能自动续下一页。
-                            ulong local; lock (c.gate) local = c.ResumeCursorLocked(stream);
-                            if (local >= cursor) Resume(stream);
+                            if (!SeatLocked()) return;
+                            recovery = candidate && stream == recoveryStream;
+                            if (recovery && !LiveLocked()) return;
+                            restorable = !recovery || checkpoint;
+                            local = LocalCursorLocked(stream);
+                            requests.TryGetValue(stream, out var asked);
+                            switch (code)
+                            {
+                                case "reset":
+                                    // 订阅下限是席位上的事实，句柄过期也要记；它不是玩法进度，不进 Applied。
+                                    c.floors.TryGetValue(stream, out var floor);
+                                    if (stream.Length != 0 && m.Key.Length == 0 && cursor > floor)
+                                    {
+                                        c.floors[stream] = cursor;
+                                        retry = asked != null && asked.Cursor < cursor; // unsolicited revocation alone must not request private history
+                                    }
+                                    if (recovery) boundary = null;
+                                    break;
+                                case "gap":
+                                    if (recovery) boundary = null;
+                                    requests.Remove(stream);
+                                    break;
+                                case "caught_up":
+                                    proven = recovery && checkpoint && recoveryCursor == cursor;
+                                    if (recovery) boundary = proven ? cursor : (ulong?)null;
+                                    if (asked != null)
+                                    {
+                                        // 本地到了这个边界：它答复的请求结束了，但比它更新的请求（更大的游标）留着。没到：停滞。
+                                        if (recovery ? proven : local >= cursor) { if (asked.Cursor <= cursor) requests.Remove(stream); }
+                                        else if (local < cursor) asked.Stalled = true;
+                                    }
+                                    break;
+                                case "resume_page":
+                                    // 只有本地进度确实到达页末才能自动续下一页；没到就停在这里，等玩法显式 Resume 或新的提示。
+                                    page = restorable && stream.Length != 0 && cursor > 0 && local >= cursor;
+                                    if (asked != null && local < cursor) asked.Stalled = true;
+                                    break;
+                            }
                         }
                         if (code == "reset")
                         {
                             foreach (var k in versions.Keys.Where(k => (stream == "" || k.Item1 == stream) &&
                                 (m.Group == "" || k.Item2 == m.Group) && (m.Key == "" || k.Item3 == m.Key)).ToArray()) versions.Remove(k);
-                            bool retry = false;
-                            lock (c.gate)
-                            {
-                                if (!LiveLocked()) return;
-                                c.floors.TryGetValue(stream, out var oldFloor);
-                                if (stream.Length != 0 && m.Key.Length == 0 && cursor > oldFloor)
-                                {
-                                    c.floors[stream] = cursor;
-                                    retry = requests.TryGetValue(stream, out var sent) && sent.cursor < cursor;
-                                }
-                            }
-                            if (retry) Resume(stream); // unsolicited revocation alone must not request private history
                         }
-                        bool proven = candidate && checkpoint && stream == recoveryStream && code == "caught_up" && recoveryCursor == cursor;
-                        if (candidate && stream == recoveryStream && (code == "caught_up" || code == "gap" || code == "reset"))
-                        { lock (c.gate) boundary = proven ? cursor : (ulong?)null; }
-                        handler?.Invoke(this, message);
+                        if (code == "caught_up" && (recovery ? !proven : local < cursor))
+                        {
+                            // 对端给了边界，玩法还没应用到：不当成追平交给玩法。从本地游标再要一次（同一游标的缺口请求只发一次）。
+                            if (restorable && local < cursor) SendResume(stream, ResumeMode.Gap, local);
+                            return;
+                        }
+                        handler?.Invoke(this, message); // 回执是通知，返回值不看
+                        if (retry) SendResume(stream, ResumeMode.Explicit); // 具名请求按新的订阅下限重试一次
+                        else if (page) SendResume(stream, ResumeMode.Hint);
+                        else if (code == "resume_required" && restorable)
+                        {
+                            SendResume(stream, ResumeMode.Hint); // 发现只从本地续，不采用提示里的水位
+                            if (!recovery) RepeatApplied(stream);
+                        }
                         if (proven && c.options.AutoHostReady) Ready(cursor); // never legacy HostReady
                         return;
+                    }
                 }
+                lock (c.gate) if (!SeatLocked()) return;
                 handler?.Invoke(this, message);
             }
         }
@@ -303,11 +447,16 @@ namespace Roost.Client.Relay
                 if ((message.Kind == DeliveryKind.Event && message.Meta.Cursor == 0) ||
                     ((message.Kind == DeliveryKind.Latest || message.Kind == DeliveryKind.Delta) && (message.Meta.Version == 0 || message.Meta.Key.Length == 0)))
                     throw new InvalidDataException("DL1 event lacks a cursor or state lacks its key/version.");
+                // 发现的答复逐条点名流；没有流名的 resume_required 无从续读，是协议错误（与 Go SDK 相同）。
+                if (message.Kind == DeliveryKind.Receipt && message.Meta.Code == "resume_required" && message.Meta.Stream.Length == 0)
+                    throw new InvalidDataException("DL1 discovery receipt lacks a stream.");
             }
+            // 帧绑定到达时的句柄：之后换了任期或角色、连接结束，都只是让它写不出去，已收到的帧仍按到达顺序交给玩法
+            // （回执不会因为紧跟着一条换主帧就丢掉）。只有 Dispose、换了席位或恢复了存档之后才丢弃，见 DeliveryHandle.SeatLocked。
             Post(() =>
             {
                 Func<DeliveryHandle, DeliveryMessage, bool>? handler;
-                lock (gate) { if (!h.LiveLocked()) return; handler = onDelivery; }
+                lock (gate) { if (!h.SeatLocked()) return; handler = onDelivery; }
                 h.Receive(message, handler);
             });
             return RelayReason.None;

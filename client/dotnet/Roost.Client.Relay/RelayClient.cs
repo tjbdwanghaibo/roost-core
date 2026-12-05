@@ -188,6 +188,11 @@ namespace Roost.Client.Relay
         public readonly SemaphoreSlim Wake = new SemaphoreSlim(0);
         private readonly object writeLock = new object();
         public readonly DeliveryChunks.Reader Baseline = new DeliveryChunks.Reader();
+        /// <summary>
+        /// 这条连接所在席位的 DL1 进度表（装上连接时由 RelayClient 指给它，由 RelayClient.gate 保护）。同一房间实例、同一席位的
+        /// 前后几条连接共用一张；这条连接上收到的帧只记进这一张，客户端换了席位或恢复了存档之后它就不再是当前进度。
+        /// </summary>
+        public Dictionary<string, ulong> Progress = new Dictionary<string, ulong>(StringComparer.Ordinal);
         private long lastReceive;
         /// <summary>最近一次发 Ping 的时刻（Clock.Elapsed.Ticks）；只由心跳（后台任务，或 PumpDriven 下 Pump 里的 Tick）读写。</summary>
         public long LastPing;
@@ -362,14 +367,15 @@ namespace Roost.Client.Relay
                     lock (client.gate)
                     {
                         if (client.current?.Delivery.Length > 0 && changed.Epoch < client.role.Epoch) return RelayReason.None;
-                        switched = client.current; client.deliveryHandle = null;
                         bool wasHost = client.role.IsHost, isHost = frame.Slot == client.role.Slot;
+                        switched = client.current; client.deliveryHandle = null;
                         client.role = new RelayWelcome(client.role.Slot, isHost, frame.Slot, changed.Epoch);
                         client.candidate = false;
                         if (isHost && !wasHost) client.BecomeHostLocked();
                     }
                     client.RoleChanged();
-                    if (switched != null) client.ResumeStreams(switched); // Pump may still have un-applied events fenced to the former term.
+                    // 新任期确认了：旧任期里在途的 Resume、Applied 可能已被 relay 以 stale 拒掉，走与重连后相同的路重新发现。
+                    if (switched != null) client.ResumeStreams(switched);
                     client.ResendPresence(); // 新房主不知道之前的上报：设过状态的人各自再报一次
                     client.Post(() => { Action<RelayHostEvent>? h; lock (client.gate) h = client.hostChanged; h?.Invoke(changed); });
                     return RelayReason.None;

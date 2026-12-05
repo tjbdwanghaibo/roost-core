@@ -97,4 +97,64 @@ internal static partial class Program
             Check(Writes(DeliveryKind.Resume).SequenceEqual(new ulong[] {0}), "new seat cannot inherit the subscription floor or applied cursor");
         }
     }
+
+    // 成员分页追赶到一半换了房主：进入新任期后要重新发现、从本地游标续读，并把旧任期里可能没被收下的确认补一次。
+    private static async Task NewTermRediscoversStreamsAndRepeatsTheApplied()
+    {
+        using var rig = new DeliveryRig();
+        await rig.Connect(2, false, 1, 5);
+        rig.Receipt("resume_required", "pages"); rig.Pump();
+        rig.Event(1, "pages"); rig.Event(2, "pages"); rig.Receipt("resume_page", "pages", 2); rig.Pump();
+        Check(rig.Cursors(DeliveryKind.Resume, "pages").SequenceEqual(new ulong[] { 0, 2 }) && rig.Cursors(DeliveryKind.Applied, "pages").SequenceEqual(new ulong[] { 1, 2 }) &&
+            rig.Up().All(m => m.Meta.Epoch == 5), "first page applied; the next page was requested under the former term");
+        // 这时 relay 已在任期 6：上面的 Applied(2) 与 Resume(2) 被答 stale，回执带新任期，旧句柄不认。之后只有 HostChanged 到达。
+        int before = rig.Up().Count;
+        List<DeliveryMessage> Since() => rig.Up().Skip(before).ToList();
+        rig.Control(RelayOps.HostChanged, 3, RelayCodec.EncodeHostChanged(6, "a3"));
+        rig.Settle(); rig.Epoch = 6;
+        Check(Since().Count == 1 && Since()[0].Kind == DeliveryKind.Resume && Since()[0].Meta.Stream == "" && Since()[0].Meta.Epoch == 6, "entering a new term rediscovers the streams");
+        rig.Receipt("resume_required", "pages"); rig.Pump();
+        Check(Since().Count(m => m.Kind == DeliveryKind.Resume && m.Meta.Stream == "pages" && m.Meta.Cursor == 2 && m.Meta.Epoch == 6) == 1,
+            "the stream resumes from the local cursor under the new term");
+        Check(Since().Count(m => m.Kind == DeliveryKind.Applied && m.Meta.Stream == "pages" && m.Meta.Cursor == 2 && m.Meta.Epoch == 6) == 1,
+            "an Applied the former term may not have accepted is repeated under the new term: [" + string.Join(",", Since().Select(m => m.Kind + "/" + m.Meta.Stream + "@" + m.Meta.Cursor)) + "]");
+        rig.Receipt("resume_required", "pages"); rig.Pump();
+        Check(Since().Count(m => m.Kind == DeliveryKind.Applied) == 1, "the repeated Applied is sent once per term, not per hint");
+        rig.Event(3, "pages"); rig.Event(4, "pages"); rig.Receipt("caught_up", "pages", 4); rig.Pump();
+        var last = rig.Up().Last(m => m.Kind == DeliveryKind.Applied);
+        Check(rig.Client.CaptureDeliveryProgress().Applied["pages"] == 4 && last.Meta.Cursor == 4 && last.Meta.Epoch == 6 && rig.Seen.Last().Meta.Code == "caught_up",
+            "the stream flows again after the switch");
+    }
+
+    // 落后的席位每次提交都会收到一条 resume_required；本地游标没动时只该要一次重放。较早请求的迟到边界不能把更新的请求清掉。
+    private static async Task ResumeHintsCoalesceAndBoundariesKeepNewerRequests()
+    {
+        using var rig = new DeliveryRig();
+        await rig.Connect(2, false, 1, 5);
+        string Resumes() => string.Join(",", rig.Cursors(DeliveryKind.Resume, "play"));
+        rig.Receipt("resume_required", "play"); rig.Receipt("resume_required", "play"); rig.Receipt("resume_required", "play"); rig.Pump();
+        Check(Resumes() == "0", "hints at an unchanged cursor request one replay: [" + Resumes() + "]");
+        rig.Accept = _ => false; rig.Event(1); rig.Pump(); rig.Accept = _ => true;
+        rig.Receipt("resume_required", "play"); rig.Receipt("resume_required", "play"); rig.Pump();
+        Check(Resumes() == "0,0", "after gameplay declined the replay a hint may ask once more: [" + Resumes() + "]");
+        Check(rig.Client.GetDelivery().Resume("play") && Resumes() == "0,0,0", "an explicit Resume is always written");
+        for (ulong n = 1; n <= 7; n++) rig.Event(n);
+        rig.Event(9); rig.Pump();
+        Check(Resumes() == "0,0,0,7", "a gap is requested from the applied prefix: [" + Resumes() + "]");
+        rig.Receipt("caught_up", "play", 5); // 更早一次请求的边界，此时才到
+        rig.Event(10); rig.Pump();
+        Check(Resumes() == "0,0,0,7", "a late boundary below the outstanding request does not reopen it: [" + Resumes() + "]");
+    }
+
+    // 同一个 msg/key 可以同时发给一个组和一个单席。请求完整值时带上原来的受众，relay 才分得清要补哪一份。
+    private static async Task NeedFullNamesTheOriginalAudience()
+    {
+        using var rig = new DeliveryRig();
+        await rig.Connect(2, false, 1, 5);
+        rig.Feed(DeliveryKind.Delta, new DeliveryMeta { Msg = 203, Stream = "play", Key = "bag", Group = "red", From = 1, Version = 2, Base = 1 });
+        rig.Feed(DeliveryKind.Latest, new DeliveryMeta { Msg = 203, Stream = "play", Key = "bag", Target = 2, From = 1, Version = 3, After = 5 });
+        rig.Pump();
+        var asked = rig.Up().Where(m => m.Kind == DeliveryKind.NeedFull).Select(m => m.Meta.Group + "/" + m.Meta.Target + "/" + m.Meta.Key + "@" + m.Meta.Version).ToArray();
+        Check(asked.SequenceEqual(new[] { "red/0/bag@2", "/2/bag@3" }), "NeedFull carries the group or target of the state it could not apply: [" + string.Join(",", asked) + "]");
+    }
 }

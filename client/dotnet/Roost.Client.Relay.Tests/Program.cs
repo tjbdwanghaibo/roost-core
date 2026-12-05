@@ -39,7 +39,12 @@ internal static partial class Program
             Golden(Path.Combine(root, "client", "spec", "relay-packets.json"));
             DeliveryGolden(Path.Combine(root, "client", "spec", "relay-delivery.json"));
             await DeliveryTimeline();
+            await ReceivedFramesReachGameplayInArrivalOrder();
+            await CandidateRecoveryContinuesFromItsOwnCursor();
             await DeliverySubscriptionFloors();
+            await NewTermRediscoversStreamsAndRepeatsTheApplied();
+            await ResumeHintsCoalesceAndBoundariesKeepNewerRequests();
+            await NeedFullNamesTheOriginalAudience();
             await DeliveryTcpTests();
             await DeliveryOutboxTimeline();
             await DeliveryChunkTests(Path.Combine(root, "client", "spec", "relay-delivery-chunks.json"));
@@ -317,6 +322,9 @@ internal static partial class Program
         public FakeMessageTransport(params byte[][] messages) { script = new Queue<byte[]>(messages); }
 
         public List<byte[]> Sent { get { lock (inbox) return sent.ToList(); } }
+
+        /// <summary>喂进来的消息都已读走，读循环正停在等下一条上：之前的帧都分发完了（一条消息一帧时成立）。</summary>
+        public bool Idle { get { lock (inbox) return !closed && inbox.Count == 0 && current == null && waiter != null; } }
 
         public void Feed(byte[] frame)
         {

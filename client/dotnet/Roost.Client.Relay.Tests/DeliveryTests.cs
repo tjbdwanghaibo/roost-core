@@ -42,12 +42,12 @@ internal static partial class Program
 
     private sealed class TicketHttp : ILobbyHttp
     {
-        public string Generation = "18446744073709551614", Incarnation = "room-instance";
+        public string Generation = "18446744073709551614", Incarnation = "room-instance", Delivery = "recoverable";
         public string? LastBody, LastUrl; public int Calls;
         public Task<LobbyHttpResponse> SendAsync(string method, string url, string bearer, string? jsonBody, CancellationToken cancellation)
         {
             LastBody = jsonBody; LastUrl = url; Calls++;
-            return Task.FromResult(new LobbyHttpResponse(200, "{\"room\":{\"id\":\"r\",\"delivery\":\"recoverable\"},\"relay_addr\":\"ws://fake\",\"token\":\"rt2.fake\",\"delivery\":\"recoverable\",\"incarnation\":\"" + Incarnation + "\",\"generation\":\"" + Generation + "\"}"));
+            return Task.FromResult(new LobbyHttpResponse(200, "{\"room\":{\"id\":\"r\",\"delivery\":\"" + Delivery + "\"},\"relay_addr\":\"ws://fake\",\"token\":\"rt2.fake\",\"delivery\":\"" + Delivery + "\",\"incarnation\":\"" + Incarnation + "\",\"generation\":\"" + Generation + "\"}"));
         }
     }
 
@@ -105,13 +105,14 @@ internal static partial class Program
         Check(Writes(one).Any(x => x.Kind == DeliveryKind.Resume && x.Meta.Stream == "old" && x.Meta.Cursor == 9007199254740993) &&
             Writes(one).Any(x => x.Kind == DeliveryKind.Resume && x.Meta.Stream == "offline-only" && x.Meta.Cursor == 0) &&
             !c.CaptureDeliveryProgress().Applied.ContainsKey("offline-only"), "discovery does not trust a receipt cursor or mark it applied");
-        Check(!Writes(one).Any(m => m.Kind == DeliveryKind.Applied) && !h.Applied("play"), "false application callback does not ACK even after Pump");
+        // The restored cursor of "old" is acknowledged again once the relay names that stream; "play" was never applied.
+        Check(!Writes(one).Any(m => m.Kind == DeliveryKind.Applied && m.Meta.Stream == "play") && !h.Applied("play"), "false application callback does not ACK even after Pump");
         received.Clear(); accept = true; Event(3); Event(1); Event(1); Event(2); Drain();
         Check(received.Where(x => x.kind == DeliveryKind.Event).Select(x => x.n).SequenceEqual(new ulong[]{1,2}) && Writes(one).Any(m => m.Kind == DeliveryKind.Resume && m.Meta.Stream == "play" && m.Meta.Cursor == 0) && Writes(one).Last(m => m.Kind == DeliveryKind.Applied).Meta.Cursor == 2, "gap resume, replay, duplicate suppression and cumulative app ACK");
         State(DeliveryKind.Delta, 2, 1); State(DeliveryKind.Latest, 2); State(DeliveryKind.Delta, 3, 2); State(DeliveryKind.Latest, 1); State(DeliveryKind.Latest, 4, after:5); Drain();
         Check(received.Where(x => x.kind == DeliveryKind.Latest || x.kind == DeliveryKind.Delta).Select(x => x.n).SequenceEqual(new ulong[]{2,3}) && Writes(one).Count(m => m.Kind == DeliveryKind.NeedFull) == 2, "delta needs applied baseline; stale and causally premature full values suppressed");
-        // Stop before the next queued frame is Pumped: never count network arrival as application.
-        Event(3); one.Dispose(); await c.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        // The connection ends here. What a frame read just before the end does is pinned by ReceivedFramesReachGameplayInArrivalOrder.
+        one.Dispose(); await c.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         http.Generation = second.ToString(); await c.RejoinAsync(); live = two; epoch = 6; generation = second;
         Check(!h.Query("i") && !c.GetDelivery().Ready(0) && Writes(two).Any(m => m.Kind == DeliveryKind.Resume && m.Meta.Stream == ""), "new term discovers streams; stale handle cannot write");
         Feed(DeliveryKind.Receipt, new DeliveryMeta { Code = "resume_required", Stream = "play" });
@@ -137,5 +138,218 @@ internal static partial class Program
         await c.RejoinAsync(); live = three; epoch = 8;
         Feed(DeliveryKind.Receipt, new DeliveryMeta { Code = "resume_required", Stream = "play" }); Drain();
         Check(!c.CaptureDeliveryProgress().Applied.ContainsKey("play") && Writes(three).Any(m => m.Kind == DeliveryKind.Resume && m.Meta.Stream == "play" && m.Meta.Cursor == 0) && rightThread, "different seat starts clean; delivery callbacks only via Pump");
+    }
+
+    /// <summary>
+    /// 离线 DL1 时间线的脚手架：假 lobby、假消息连接。Settle 不调 Pump，只等网络线程把喂进去的帧都分发完，
+    /// 用来摆出“帧已收到、还没 Pump”的时刻；Pump 先 Settle 再派发，所以喂进去的帧这一轮一定都交付了。
+    /// </summary>
+    private sealed class DeliveryRig : IDisposable
+    {
+        public readonly TicketHttp Http = new TicketHttp();
+        public readonly RelayClient Client;
+        /// <summary>OnDelivery 收到的消息，按交付顺序。</summary>
+        public readonly List<DeliveryMessage> Seen = new List<DeliveryMessage>();
+        /// <summary>回调的先后：DL1 消息、换主、断线与重连。</summary>
+        public readonly List<string> Order = new List<string>();
+        public Func<DeliveryMessage, bool> Accept = _ => true;
+        public FakeMessageTransport Live = null!;
+        public ulong Epoch;
+        private readonly LobbyClient lobby;
+        private readonly Queue<FakeMessageTransport> sockets = new Queue<FakeMessageTransport>();
+
+        public DeliveryRig(Action<RelayClientOptions>? configure = null)
+        {
+            lobby = new LobbyClient("http://fake", "gt", Http);
+            var options = new RelayClientOptions { Game = Game, Transport = RelayTransport.Ws, TransportFactory = () => { lock (sockets) return sockets.Dequeue(); } };
+            configure?.Invoke(options);
+            Client = new RelayClient(lobby, options);
+            Client.OnDelivery((_, m) =>
+            {
+                Seen.Add(m);
+                Order.Add(m.Kind == DeliveryKind.Receipt ? "receipt:" + m.Meta.Code : m.Kind.ToString().ToLowerInvariant() + ":" + m.Meta.Cursor);
+                return Accept(m);
+            });
+            Client.OnHostChanged(e => Order.Add("host_changed:" + e.Epoch));
+            Client.OnYouAreMember(e => Order.Add("you_are_member:" + e));
+            Client.Disconnected += d => Order.Add("disconnected:" + d.Reason + (d.Reconnecting ? "+" : ""));
+            Client.Reconnected += w => Order.Add("reconnected:" + w.Slot);
+        }
+
+        public ulong Generation => ulong.Parse(Http.Generation);
+        public string Log => string.Join(",", Order);
+        public static byte[] Frame(uint op, uint slot, byte[] payload) => RelayCodec.Encode(new RelayFrame(RelayChannel.Control, slot, op, payload));
+        public static byte[] Offer(ulong epoch) => RelayCodec.EncodeYouAreHost(new RelayYouAreHost(epoch, RelayStateSource.None, 0, TimeSpan.Zero, Array.Empty<RelaySeat>(), null));
+
+        /// <summary>排一条连接：对端收到令牌后先回这条 Welcome。</summary>
+        public FakeMessageTransport Socket(uint slot, bool host, uint hostSlot, ulong epoch)
+        {
+            var socket = new FakeMessageTransport(Frame(RelayOps.Welcome, slot, RelayCodec.EncodeWelcome(new RelayWelcome(slot, host, hostSlot, epoch))));
+            lock (sockets) sockets.Enqueue(socket);
+            return socket;
+        }
+
+        public Task<RoomTicket> Ticket() => lobby.JoinRoomAsync("r", new JoinRoomRequest { Game = Game, Delivery = Http.Delivery });
+
+        public async Task Connect(uint slot, bool host, uint hostSlot, ulong epoch)
+        {
+            Live = Socket(slot, host, hostSlot, epoch); Epoch = epoch;
+            await Client.ConnectAsync(await Ticket());
+        }
+
+        public void Control(uint op, uint slot, byte[] payload) => Live.Feed(Frame(op, slot, payload));
+        public void Feed(DeliveryKind kind, DeliveryMeta meta, params byte[] body)
+        {
+            meta.Epoch = Epoch; meta.Generation = Generation;
+            Control(RelayOps.DeliveryDown, 0, DeliveryCodec.Encode(new DeliveryMessage(kind, meta, body)));
+        }
+        public void Event(ulong cursor, string stream = "play") =>
+            Feed(DeliveryKind.Event, new DeliveryMeta { Stream = stream, Request = stream + "-" + cursor, Cursor = cursor, Msg = 202 }, 7);
+        public void Receipt(string code, string stream = "", ulong cursor = 0, string request = "") =>
+            Feed(DeliveryKind.Receipt, new DeliveryMeta { Code = code, Stream = stream, Cursor = cursor, Request = request });
+
+        /// <summary>某条连接上写出的 DL1 上行，按写出顺序。</summary>
+        public List<DeliveryMessage> Up(FakeMessageTransport? socket = null) => (socket ?? Live).Sent.Select(bytes => RelayCodec.Decode(bytes))
+            .Where(f => f.Channel == RelayChannel.Control && f.MessageId == RelayOps.DeliveryUp).Select(f => DeliveryCodec.Decode(f.Payload.Span)).ToList();
+        public ulong[] Cursors(DeliveryKind kind, string stream) => Up().Where(m => m.Kind == kind && m.Meta.Stream == stream).Select(m => m.Meta.Cursor).ToArray();
+
+        public void Settle()
+        {
+            var until = DateTime.UtcNow.AddSeconds(4);
+            while (!Live.Idle)
+            {
+                if (DateTime.UtcNow > until) throw new Exception("DL1 rig: the network side did not drain");
+                Thread.Sleep(1);
+            }
+        }
+        public void Pump() { Settle(); Client.Pump(); }
+        public void PumpUntil(Func<bool> done, string what)
+        {
+            var until = DateTime.UtcNow.AddSeconds(4);
+            while (true)
+            {
+                Client.Pump();
+                if (done()) return;
+                if (DateTime.UtcNow > until) throw new Exception("DL1 rig: timed out waiting for " + what + ": " + Log);
+                Thread.Sleep(1);
+            }
+        }
+        public void Dispose() => Client.Dispose();
+    }
+
+    // 网络线程收到的帧要等 Pump 才交给玩法；其间换了角色、连接结束了，都不能把已收到的帧丢掉。
+    private static async Task ReceivedFramesReachGameplayInArrivalOrder()
+    {
+        using (var rig = new DeliveryRig())
+        {
+            // 房主提交后收到 committed，紧跟着转交生效（任期 5，自己降为成员），两帧都在 Pump 之前到。
+            await rig.Connect(1, true, 1, 4);
+            Check(rig.Client.GetDelivery().CommitEvent("e1", 202, new byte[] { 1 }, "play"), "host commits an event");
+            rig.Receipt("committed", cursor: 1, request: "e1");
+            rig.Control(RelayOps.YouAreMember, 1, RelayCodec.EncodeEpoch(5));
+            rig.Settle();
+            Check(rig.Client.Role.Epoch == 5 && !rig.Client.IsHost && rig.Order.Count == 0, "the role switched on the network side before any Pump");
+            rig.Client.Pump();
+            Check(rig.Order.SequenceEqual(new[] { "receipt:committed", "you_are_member:5" }), "a receipt received before a role switch still reaches gameplay, in arrival order: " + rig.Log);
+        }
+        using (var rig = new DeliveryRig())
+        {
+            // 成员：第 2 条事件在 HostChanged 之前收到。旧任期的句柄已经写不出去，确认要按新任期发。
+            await rig.Connect(2, false, 1, 5);
+            rig.Event(1); rig.Pump();
+            rig.Event(2);
+            rig.Control(RelayOps.HostChanged, 3, RelayCodec.EncodeHostChanged(6, "a3"));
+            rig.Settle();
+            Check(rig.Client.Role.Epoch == 6 && rig.Client.CaptureDeliveryProgress().Applied["play"] == 1 && rig.Cursors(DeliveryKind.Applied, "play").SequenceEqual(new ulong[] { 1 }),
+                "network arrival alone is neither application nor an ACK");
+            rig.Client.Pump();
+            Check(rig.Order.SequenceEqual(new[] { "event:1", "event:2", "host_changed:6" }), "an event received before the host changed is applied before the change is announced: " + rig.Log);
+            var ack = rig.Up().Last(m => m.Kind == DeliveryKind.Applied);
+            Check(rig.Client.CaptureDeliveryProgress().Applied["play"] == 2 && ack.Meta.Cursor == 2 && ack.Meta.Epoch == 6, "its ACK goes out under the term that is current when gameplay applied it");
+        }
+        using (var rig = new DeliveryRig())
+        {
+            // 房间关闭前的最后一条事件与关闭帧同一批到达。
+            await rig.Connect(2, false, 1, 5);
+            rig.Event(1);
+            rig.Control(RelayOps.Closed, 0, new[] { (byte)RelayReason.RoomClosed });
+            await rig.Client.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            rig.Client.Pump();
+            Check(rig.Order.SequenceEqual(new[] { "event:1", "disconnected:RoomClosed" }) && rig.Client.CaptureDeliveryProgress().Applied.TryGetValue("play", out var last) && last == 1,
+                "the last event before the room closed is applied before the disconnect is announced: " + rig.Log);
+        }
+        foreach (uint seat in new uint[] { 2, 9 })
+        {
+            // 断线时队列里还有一条没 Pump 的事件。回到原席位：它仍按序应用，确认在新连接上发；换了席位：旧席位的帧不算进新席位。
+            using var rig = new DeliveryRig();
+            await rig.Connect(2, false, 1, 5);
+            rig.Event(1); rig.Settle();
+            var old = rig.Live; old.Dispose();
+            await rig.Client.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            rig.Live = rig.Socket(seat, false, 1, 5);
+            await rig.Client.RejoinAsync();
+            Check(!rig.Client.CaptureDeliveryProgress().Applied.ContainsKey("play") && rig.Up(old).All(m => m.Kind != DeliveryKind.Applied), "a frame that was never pumped is not progress");
+            rig.Pump();
+            var applied = rig.Client.CaptureDeliveryProgress().Applied;
+            if (seat == 2)
+                Check(rig.Order.SequenceEqual(new[] { "event:1", "disconnected:Disconnected" }) && applied.TryGetValue("play", out var n) && n == 1 && rig.Cursors(DeliveryKind.Applied, "play").SequenceEqual(new ulong[] { 1 }),
+                    "back on the same seat, the queued event is applied in order and acknowledged on the new connection: " + rig.Log);
+            else
+                Check(rig.Order.SequenceEqual(new[] { "disconnected:Disconnected" }) && applied.Count == 0 && rig.Up().All(m => m.Kind != DeliveryKind.Applied),
+                    "a frame of the former seat never becomes progress of another seat: " + rig.Log);
+        }
+        using (var rig = new DeliveryRig())
+        {
+            // 候选超时被换下：还没 Pump 的检查点与权威尾段只对那一轮候选有用，不再交给玩法。
+            await rig.Connect(2, false, 1, 5);
+            rig.Control(RelayOps.YouAreHost, 2, DeliveryRig.Offer(6));
+            rig.Settle(); rig.Epoch = 6;
+            rig.Feed(DeliveryKind.Checkpoint, new DeliveryMeta { Stream = "authority", Cursor = 8 }, 1); rig.Event(9, "authority"); rig.Receipt("caught_up", "authority", 9);
+            rig.Control(RelayOps.YouAreMember, 2, RelayCodec.EncodeEpoch(6));
+            rig.Pump();
+            Check(rig.Order.SequenceEqual(new[] { "you_are_member:6" }) && rig.Up().All(m => m.Kind != DeliveryKind.Ready), "authority restoration queued for a candidacy that ended is not handed to gameplay: " + rig.Log);
+        }
+    }
+
+    // 候选恢复：检查点之后的权威尾段可以分页下发。候选在恢复流上的本地游标是它应用到的恢复游标，
+    // 不是席位流的 Applied（恢复从不算席位确认）。
+    private static async Task CandidateRecoveryContinuesFromItsOwnCursor()
+    {
+        async Task<DeliveryRig> Candidate()
+        {
+            var rig = new DeliveryRig(o => o.AutoHostReady = true);
+            await rig.Connect(2, false, 1, 5);
+            rig.Control(RelayOps.YouAreHost, 2, DeliveryRig.Offer(6));
+            rig.Settle(); rig.Epoch = 6; rig.Client.Pump();
+            rig.Feed(DeliveryKind.Checkpoint, new DeliveryMeta { Stream = "authority", Cursor = 8 }, 1);
+            return rig;
+        }
+        ulong[] Asked(DeliveryRig r) => r.Cursors(DeliveryKind.Resume, "authority");
+        int Readies(DeliveryRig r, ulong cursor) => r.Up().Count(m => m.Kind == DeliveryKind.Ready && m.Meta.Cursor == cursor && m.Meta.Epoch == 6);
+        bool Boundary(DeliveryRig r) => r.Seen.Any(m => m.Kind == DeliveryKind.Receipt && m.Meta.Code == "caught_up");
+        using (var rig = await Candidate())
+        {
+            rig.Event(9, "authority"); rig.Event(10, "authority"); rig.Receipt("resume_page", "authority", 10); rig.Pump();
+            Check(Asked(rig).SequenceEqual(new ulong[] { 10 }), "a candidate that applied the whole page asks for the next one from its recovery cursor: [" + string.Join(",", Asked(rig)) + "]");
+            rig.Event(11, "authority"); rig.Event(13, "authority"); rig.Event(14, "authority"); rig.Pump();
+            Check(Asked(rig).SequenceEqual(new ulong[] { 10, 11 }), "a hole in the tail is requested once, from the recovery cursor: [" + string.Join(",", Asked(rig)) + "]");
+            rig.Receipt("caught_up", "authority", 14); rig.Pump();
+            Check(Asked(rig).SequenceEqual(new ulong[] { 10, 11 }) && Readies(rig, 14) == 0 && !Boundary(rig), "a boundary ahead of what gameplay applied is neither readiness nor shown as caught up");
+            rig.Event(12, "authority"); rig.Event(13, "authority"); rig.Event(14, "authority"); rig.Receipt("caught_up", "authority", 14); rig.Pump();
+            Check(Readies(rig, 14) == 1 && Boundary(rig) && rig.Up().All(m => m.Kind != DeliveryKind.Applied) && rig.Client.CaptureDeliveryProgress().Applied.Count == 0,
+                "the proven boundary alone enables Ready; restoration is never a seat ACK");
+        }
+        using (var rig = await Candidate())
+        {
+            // 玩法暂时应用不了最后一条：边界超前时从恢复游标再要一次，重放仍被拒就停下，不循环。
+            rig.Accept = m => !(m.Kind == DeliveryKind.Event && m.Meta.Cursor == 10);
+            rig.Event(9, "authority"); rig.Event(10, "authority"); rig.Receipt("caught_up", "authority", 10); rig.Pump();
+            rig.Event(10, "authority"); rig.Receipt("caught_up", "authority", 10); rig.Pump();
+            Check(Asked(rig).SequenceEqual(new ulong[] { 9 }) && Readies(rig, 10) == 0, "a declined tail is requested again once, not in a loop: [" + string.Join(",", Asked(rig)) + "]");
+            rig.Accept = _ => true;
+            Check(rig.Client.GetDelivery().Resume("authority") && Asked(rig).SequenceEqual(new ulong[] { 9, 9 }), "an explicit Resume of the recovery stream starts at the recovery cursor: [" + string.Join(",", Asked(rig)) + "]");
+            rig.Event(10, "authority"); rig.Receipt("caught_up", "authority", 10); rig.Pump();
+            Check(Readies(rig, 10) == 1, "Ready follows once gameplay applied the tail");
+        }
     }
 }

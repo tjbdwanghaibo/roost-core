@@ -59,6 +59,7 @@ internal static partial class Program
                 await Write(RelayOps.Welcome, 3, RelayCodec.EncodeWelcome(new RelayWelcome(3,false,1,7))); await Up(DeliveryKind.Resume,"",0);
                 await Down(DeliveryKind.Receipt,new DeliveryMeta{Code="resume_required",Stream="play",Cursor=400});
                 await Up(DeliveryKind.Resume,"play",(ulong)n);
+                if (n==1) await Up(DeliveryKind.Applied,"play",1); // the ACK written on the first connection is repeated once the relay names the stream
                 if (n==1) { await Down(DeliveryKind.Receipt,new DeliveryMeta{Code="resume_required",Stream="offline-only"}); await Up(DeliveryKind.Resume,"offline-only",0); }
                 await Down(DeliveryKind.Event,new DeliveryMeta{Request="a",Msg=202,Stream="play",Cursor=1}); await Up(DeliveryKind.Applied,"play",1);
                 if (n==1) { await Down(DeliveryKind.Event,new DeliveryMeta{Request="b",Msg=202,Stream="offline-only",Cursor=1}); await Up(DeliveryKind.Applied,"offline-only",1); await Write(RelayOps.Closed,0,new[]{(byte)RelayReason.RoomClosed}); }
