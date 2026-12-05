@@ -269,6 +269,14 @@ export class DeliveryConnection implements RelayDelivery {
   resume(stream: string) { return this.resumeLocal(stream, false); }
   private resumeLocal(stream: string, automatic: boolean) {
     const c = this.current; if (!c) return false;
+    const r = this.recovery;
+    if (r && r.stream === stream && this.role().candidate) {
+      // 候选在恢复流上的进度是它连续应用到的权威游标，不是席位游标，这条保留流也不记进席位游标表。检查点应用后
+      // 一律从权威游标续读：relay 收到就作废此前给出的追平边界、重放并重新给，所以本地边界同时清掉。检查点还没
+      // 应用时没有权威游标，从 0 起，relay 多半答 gap，那时本地也还没有边界。
+      if (r.cursor !== undefined) r.boundary = false;
+      return this.sendResume(c, stream, r.cursor ?? 0n);
+    }
     const cursor = resumeCursor(c.state,stream), last = c.requests.get(stream);
     if (automatic && last?.inFlight && last.cursor === cursor) return true;
     know(c.state, stream);

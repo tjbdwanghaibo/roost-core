@@ -535,6 +535,33 @@ test("a candidate readies again on a boundary the relay gives anew; a tail it ha
   boundary(other.ws,41n);granted(other.ws);await drain();assert.equal(other.client.isHost,true);assert.deepEqual(reasons,[]);
 });
 
+test("a candidate's own Resume on the recovery stream starts at its recovery cursor, withdraws its boundary and leaves no seat cursor", async t => {
+  const reasons:string[]=[], a={epoch:1n,stream:"authority"};
+  const start=async()=>{
+    const s=await setup(t,{restoreCheckpoint:()=>true,replayHostEvent:()=>true,onError:()=>{}});
+    s.client.onDisconnected(d=>void reasons.push(RelayReason[d.reason]));
+    candidate(s.ws,1n);down(s.ws,K.Checkpoint,{...a,cursor:40n},Uint8Array.of(1));down(s.ws,K.Event,{...a,cursor:41n});
+    down(s.ws,K.Receipt,{...a,code:"caught_up",cursor:41n});await drain();
+    assert.equal(s.client.delivery!.ready(1n,41n),true);return s;
+  };
+  const resumes=(ws:FakeRelay)=>uplinks(ws,K.Resume).map(m=>[m.meta.stream??"",m.meta.cursor??0n]);
+  const {client,ws,sockets,welcome}=await start();
+  assert.equal(client.delivery!.resume("authority"),true);
+  assert.deepEqual(resumes(ws),[["",0n],["authority",41n]]);
+  // The relay withdraws the boundary it gave when this Resume arrives, and always gives one again.
+  assert.equal(client.delivery!.ready(1n,41n),false);
+  down(ws,K.Receipt,{...a,code:"caught_up",cursor:41n});await drain();
+  assert.equal(client.delivery!.ready(1n,41n),true);assert.deepEqual(uplinks(ws,K.Ready).map(m=>m.meta.cursor),[41n,41n]);
+  // The reserved stream is not one of the seat's streams: the next connection does not ask for it.
+  ws.close();await client.done;welcome.epoch=1n;await client.rejoin();await drain();
+  assert.deepEqual(resumes(sockets[1]),[["",0n]]);
+  // The relay may already have accepted the first Ready: the grant that follows is still a valid one.
+  const other=await start();reasons.length=0;
+  assert.equal(other.client.delivery!.resume("authority"),true);
+  other.ws.push(control(RelayOp.HostChanged,2,encodeHostChanged(1n,"member")));await drain();
+  assert.equal(other.client.isHost,true);assert.deepEqual(reasons,[]);
+});
+
 // --- protocol violations and local checks ---
 
 test("an event without a cursor, a state without key or version and an unnamed resume_required end the session as protocol errors", async t => {
