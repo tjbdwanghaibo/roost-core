@@ -432,12 +432,18 @@ func (d *Delivery) resumeNamed(stream string, mode resumeMode, cursor uint64, wr
 	c := d.c
 	c.mu.Lock()
 	var prev *resumeRequest
+	recovery := false
 	for {
 		if !d.currentLocked() {
 			c.mu.Unlock()
 			return ErrDeliveryStale
 		}
-		if mode != resumeGap { // a gap may concern the separate authority recovery cursor
+		// 候选在恢复流上的进度是它连续应用到的权威游标，哪种 Resume 都从那里续读；席位流的 Applied
+		// 在这条保留流上恒为 0，落在检查点之前。
+		recovery = c.host.candidate && c.dl.checkpoint && stream == c.dl.recoveryStream
+		if recovery {
+			cursor = c.dl.recoveryCursor
+		} else if mode != resumeGap {
 			cursor = max(c.dl.progress.Applied[stream], c.dl.floors[stream])
 		}
 		prev = c.dl.requests[stream]
@@ -457,6 +463,9 @@ func (d *Delivery) resumeNamed(stream string, mode resumeMode, cursor uint64, wr
 			return nil
 		}
 		break
+	}
+	if recovery {
+		c.dl.boundary = false // relay 收到这条 Resume 就作废此前给出的追平边界，等它重新给
 	}
 	req := &resumeRequest{cursor: cursor, gap: mode == resumeGap, writing: make(chan struct{})}
 	c.dl.requests[stream] = req // reserve before the peer can respond

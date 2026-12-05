@@ -317,6 +317,60 @@ func TestDL1CandidateReadyFencedByCheckpointAndTail(t *testing.T) {
 	}
 }
 
+// 候选在恢复流上的进度是它连续应用到的权威游标，不是席位流的 Applied。玩法暂时应用不了某条权威事件时，
+// 追平边界到了也不能 Ready；之后玩法显式 Resume 恢复流，必须从那个权威游标续读，relay 才能把缺的那一段
+// 重放出来。从 0 或席位游标续读会落在检查点之前，relay 只能回答 gap，候选只剩超时一条路。
+func TestDL1CandidateRetriesRecoveryFromItsAuthorityCursor(t *testing.T) {
+	p, _ := dlPair(t, Options{}, false, nil)
+	p.epoch++
+	able := false
+	p.c.OnDelivery(func(_ *Delivery, m wire.DeliveryMessage) bool { return m.Kind != wire.DeliveryEvent || able })
+	p.control(wire.RelayOpYouAreHost, 2, wire.EncodeRelayYouAreHost(wire.RelayYouAreHost{Epoch: p.epoch}))
+	m := wire.DeliveryMeta{Stream: "authority", Cursor: 40}
+	p.down(wire.DeliveryCheckpoint, m, []byte("saved"))
+	m.Cursor = 41
+	p.down(wire.DeliveryEvent, m, nil) // 玩法此刻应用不了
+	boundary := m
+	boundary.Code = "caught_up"
+	p.down(wire.DeliveryReceipt, boundary, nil)
+	p.barrier() // 边界到了，但没有可以自动重试的依据
+	d, err := p.c.Delivery()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Ready(41); !errors.Is(err, ErrDeliveryNotReady) {
+		t.Fatal("Ready past an unapplied authority event:", err)
+	}
+	able = true
+	if err := d.Resume("authority"); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.up(wire.DeliveryResume).Meta; got.Stream != "authority" || got.Cursor != 40 {
+		t.Fatalf("the candidate has applied the authority log through 40, but resumed %q from %d", got.Stream, got.Cursor)
+	}
+	p.down(wire.DeliveryEvent, m, nil)
+	p.down(wire.DeliveryReceipt, boundary, nil)
+	p.barrier()
+	// relay 收到恢复流上的 Resume 就作废此前给出的边界并重新给一次：新边界到达之前本地也不能 Ready。
+	if err := d.Resume("authority"); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.up(wire.DeliveryResume).Meta.Cursor; got != 41 {
+		t.Fatal(got)
+	}
+	if err := d.Ready(41); !errors.Is(err, ErrDeliveryNotReady) {
+		t.Fatal("Ready on a boundary the relay has withdrawn:", err)
+	}
+	p.down(wire.DeliveryReceipt, boundary, nil)
+	p.barrier()
+	if err := d.Ready(41); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.up(wire.DeliveryReady).Meta.Cursor; got != 41 {
+		t.Fatal(got)
+	}
+}
+
 func TestDL1PublicCommands(t *testing.T) {
 	p, d := dlPair(t, Options{}, true, nil)
 	meta := wire.DeliveryMeta{Request: "event", Stream: "duel", Msg: 101, Group: "g"}
