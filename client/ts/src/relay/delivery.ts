@@ -522,7 +522,9 @@ export class DeliveryConnection implements RelayDelivery {
           }
         }
         if (m.meta.code === "applied" && (c.unacked.get(stream) ?? cursor + 1n) <= cursor) c.unacked.delete(stream);
-        if (m.meta.code === "gap") { if (live) c.requests.delete(stream); if (r?.stream === stream) r.boundary = false; this.error(new Error(`relay: DL1 history gap on ${stream}`),m); }
+        // 恢复流上的 gap 是 relay 对游标越界的 Resume 的回答：它没有重放，此前给出的追平边界照旧有效，也不会
+        // 再发 caught_up，所以不动 r.boundary。
+        if (m.meta.code === "gap") { if (live) c.requests.delete(stream); this.error(new Error(`relay: DL1 history gap on ${stream}`),m); }
         if (m.meta.code === "caught_up") {
           // A terminal boundary below a newer request's start cannot settle that request.
           if (requested && requested.cursor <= cursor) requested.inFlight = false;

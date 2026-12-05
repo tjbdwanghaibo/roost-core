@@ -491,6 +491,22 @@ test("receipts for a refused handover, an invalidated baseline, a full seat and 
   assert.equal(client.delivery!.cursor("play"),8n);
 });
 
+test("a gap on the recovery stream leaves the proven boundary in place: the relay will not repeat it", async t => {
+  const errors:Error[]=[];let asked=false;
+  const {client,ws}=await setup(t,{restoreCheckpoint:()=>{asked=client.delivery!.resume("authority");return true;},replayHostEvent:()=>true,onError:e=>void errors.push(e)});
+  candidate(ws,1n);const a={epoch:1n,stream:"authority"};
+  // Asked before the checkpoint was applied, the Resume carries no authority cursor: it is out of the relay's range.
+  down(ws,K.Checkpoint,{...a,cursor:5n},Uint8Array.of(1));await drain();assert.equal(asked,true);
+  assert.deepEqual(uplinks(ws,K.Resume).filter(m=>m.meta.stream==="authority").map(m=>m.meta.cursor??0n),[0n]);
+  down(ws,K.Event,{...a,cursor:6n});down(ws,K.Receipt,{...a,code:"caught_up",cursor:6n});
+  // The relay answers that Resume with gap(checkpoint cursor): it replays nothing and its boundary at 6 stands.
+  down(ws,K.Receipt,{...a,code:"gap",cursor:5n});await drain();
+  assert.equal(client.delivery!.cursor("authority"),0n); // recovery progress is not a seat cursor
+  down(ws,K.Receipt,{...a,code:"reset",cursor:5n});await drain(); // nor does a reset withdraw the boundary
+  assert.equal(client.delivery!.ready(1n,6n),true);assert.deepEqual(uplinks(ws,K.Ready).map(m=>m.meta.cursor),[6n]);
+  assert.equal(errors.length,1); // the gap itself is still reported
+});
+
 // --- protocol violations and local checks ---
 
 test("an event without a cursor, a state without key or version and an unnamed resume_required end the session as protocol errors", async t => {
