@@ -9,7 +9,7 @@ export type { DeliveryMessage, DeliveryMeta } from "./delivery-codec.js";
 export { DeliveryBacklogError } from "./delivery.js";
 export type { DeliveryAudience, DeliveryHandler, DeliveryOptions, DeliverySeat, EventRequest, RelayDelivery, StateRequest } from "./delivery.js";
 export * from "./compress.js";
-export { RelayClient, RelayClosedError, RelayClientClosedError, SnapshotTooSoonError } from "./client.js";
+export { DeliveryTicketError, RelayClient, RelayClosedError, RelayClientClosedError, SnapshotTooSoonError } from "./client.js";
 export type {
   Disconnect,
   HostChange,

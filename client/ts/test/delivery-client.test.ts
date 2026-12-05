@@ -426,3 +426,11 @@ test("an event without a cursor, a state without key or version and an unnamed r
     assert.deepEqual(reasons,["Protocol"],K[kind]);
   }
 });
+
+test("a rejoin ticket for another room identity ends the reconnect at once instead of being retried", async t => {
+  const {client,ws,json,requests}=await setup(t,{},false,{reconnect:{maxAttempts:3,minBackoffMs:1,maxBackoffMs:2}});
+  const last=new Promise<Disconnect>(resolve=>client.onDisconnected(d=>{if(!d.reconnecting)resolve(d);}));
+  json.incarnation="B";ws.close();
+  const end=await last;
+  assert.equal(requests.length,1);assert.ok(end.error instanceof RelayProtocolError,String(end.error));
+});

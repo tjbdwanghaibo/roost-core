@@ -193,6 +193,17 @@ export class RelayClosedError extends Error {
   }
 }
 
+/**
+ * 票据与本客户端要的交付策略、或与上一条连接的房间身份对不上（策略、令牌版本、incarnation、接管代次）。
+ * 重连时遇到它不再重试：再向 lobby 要一张票也是同一个房间身份。
+ */
+export class DeliveryTicketError extends RelayProtocolError {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeliveryTicketError";
+  }
+}
+
 export class RelayClientClosedError extends Error {
   constructor() {
     super("relay: client closed");
@@ -1172,20 +1183,20 @@ export class RelayClient {
 
   private dialTicket(t: RelayConnectTicket, rejoin: boolean): Promise<Session> {
     if (t.delivery !== this.deliveryPolicy || (t.room.delivery !== undefined && t.room.delivery !== t.delivery) ||
-        (rejoin && t.room.id !== this.roomId)) throw new RelayProtocolError("DL1 ticket/room policy mismatch");
+        (rejoin && t.room.id !== this.roomId)) throw new DeliveryTicketError("DL1 ticket/room policy mismatch");
     if (!t.delivery) {
-      if (!/^rt1\.[\x21-\x7e]+$/.test(t.token) || t.incarnation !== undefined || t.generation !== undefined) throw new RelayProtocolError("invalid legacy ticket");
+      if (!/^rt1\.[\x21-\x7e]+$/.test(t.token) || t.incarnation !== undefined || t.generation !== undefined) throw new DeliveryTicketError("invalid legacy ticket");
       return this.dial(t.relayAddr,t.token);
     }
     if (!t.room.id || !/^rt2\.[\x21-\x7e]+$/.test(t.token) || !t.incarnation || typeof t.incarnation !== "string" ||
         typeof t.generation !== "bigint" || t.generation < 1n || t.generation > 0xffffffffffffffffn ||
         (t.room.incarnation !== undefined && t.room.incarnation !== t.incarnation) || (t.room.generation !== undefined && t.room.generation !== t.generation)) {
-      throw new RelayProtocolError("invalid DL1 ticket");
+      throw new DeliveryTicketError("invalid DL1 ticket");
     }
     const p = this.lastIdentity;
     if (p && ((rejoin && t.incarnation !== p.incarnation) || (t.incarnation === p.incarnation && t.room.id === this.roomId &&
         (t.generation < p.generation || (t.delivery === "session" && t.generation !== p.generation)))) ) {
-      throw new RelayProtocolError("DL1 room identity or takeover generation changed unexpectedly");
+      throw new DeliveryTicketError("DL1 room identity or takeover generation changed unexpectedly");
     }
     return this.dial(t.relayAddr, `DL1\n${t.token}`, {delivery:t.delivery, generation:t.generation, incarnation:t.incarnation});
   }
@@ -1282,9 +1293,10 @@ function retryableReason(reason: RelayReason): boolean {
 
 /**
  * 一次重连尝试的失败值不值得再试：lobby 的 5xx、网络错误、relay 向 lobby 验权失败（lobby_unavailable）值得；
- * lobby 的 4xx（含被踢的 403 kicked）与 relay 的终止性 Closed（含 lobby_rejected）不值得。
+ * lobby 的 4xx（含被踢的 403 kicked）、relay 的终止性 Closed（含 lobby_rejected）与票据身份不符不值得。
  */
 function retryableError(error: unknown): boolean {
+  if (error instanceof DeliveryTicketError) return false;
   if (error instanceof LobbyError) return error.temporary;
   if (error instanceof RelayClosedError) {
     return retryableReason(error.reason) || error.reason === RelayReason.TokenRejected || error.reason === RelayReason.LobbyUnavailable;
