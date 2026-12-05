@@ -22,6 +22,11 @@ go test -mod=readonly -run '^$' -bench '^BenchmarkRelayDeliveryTCP$' -benchtime=
 - `TestTCPSlowSeat`：只给一个已接入的真实 TCP 连接加一次可控写暂停，明确等写线程拿走版本 1 再发其余轨迹。快席已完整应用才能放开慢席。受控慢席 DL1 的实际顺序必须为 **1、4、Event 1、8、Event 2、12**（数字为位置版本）；原协议慢席须收到全部 12 个位置和两笔操作。不用发送计数、sleep 或自写替代队列来证明覆盖。
 - `TestTCPResumeFromAppliedBook`：成员已应用第 1 笔、尚未 ACK 就断线，确认房主收到离席通知后产生第 2、3 笔。快席继续；成员重新验权回到原槽位，从本地游标续读，核对 `caught_up`，再验证第 4 笔实时操作。重复回放与重复应用分开。
 - `TestTCPResumeDiscoversUnseenOfflineStream` 与 `TestGoSDKDiscoversUnseenOfflineStream`：离线后才产生一个全新的严格流，旧流也有新操作；房主提交后不再发包。固定线客户端上行空流 `Resume`，仅对 `resume_required` 返回的名称按本地游标续读（未知为 0）；另一次由真正的 Go SDK 从原槽位存档连接，**应用从不调 Resume，也不告知 SDK 新流名**。逐流检查业务账本，不能以收到 `caught_up` 代替应用。
+- `TestGoSDKCatchUpSurvivesHostChange`：真实 Go SDK 当成员，离线积下 20 笔、回房分页追赶到一半时房主把权威转交给第三席。换主期间按旧任期发出的确认和翻页请求都被拒收；新任期确认后 SDK 自己重新发现并续读，补齐历史，再收到新房主提交的第 21 笔。应用不调 Resume、不重连。新房主（固定线）就任时读到自己席位流欠账的 `reset` 边界。
+- `TestGoSDKLargeLatestPassesDefaultRelay`：缺省配置的 Relay（单帧 64 KiB），真实 Go SDK 不改缺省值发 96 KiB 的 Latest：分片通过、房主收到完整内容，成员连接保留。
+- `TestGoSDKCandidateRestoresPagedAuthorityTail`：真实 Go SDK 当候选，检查点之后的权威尾部 900 条（缺省一页 128 帧，服务端分页）。SDK 不发任何恢复流 Resume，900 条各应用一次，在追平边界 Ready，成为房主后的第一笔提交拿到 `committed`。SDK 上行由旁录的原始字节核对。
+- `TestGoSDKCandidateRetriesDeclinedAuthorityEvent`：尾部 300 条，玩法对第 150 条返回 false。SDK 自动从权威游标 149 重取一次，再失败就停，边界到了也不 Ready；玩法恢复后显式 `Resume("authority")`，补齐并成为房主。恢复流上每条 Resume 的游标都是 149，重放与在途帧交错时没有重复应用。
+- `TestGoSDKCandidateReadiesAfterRelayAnswersGap`：检查点在第 5 条，候选加载检查点之前就 Resume 恢复流（游标 0）。Relay 回 `gap(5)`、不重放、已排出的边界照旧有效；SDK 在这条 gap 之后仍能 `Ready(15)` 并成为房主。
 - `TestTCPProtocolIsolation`：握手能力标识与票据版本不匹配、客户端与房间模式不匹配，均不得顶掉已有效入席的相同账号；有权的正常路径实际收到业务帧。旧房间不接受 DL1 上行，扩展房间不走旧游戏通道。
 
 **基准口径**：每次迭代新建一房，使用未包裹的 TCP 客户端/服务端，执行并校验完整轨迹。`ns/op` 含建房、全部席位握手、收尾；`delivery-us/trace` 是驱动开始本轮广播至所有在线收件人核对终值和事件完成，含房主处理栅栏，不含建连和最终成员 ACK 栅栏。`event-p{50,95,99}-us` 与 `state-p{50,95,99}-us` 为同一进程的单调时钟，从房主发出该条业务帧前，到收件人读出、验证及应用，跨席/迭代合并；被合法覆盖的旧值不伪造采样。不是服务端确切落日志时刻到游戏画面呈现时延。`RS-up-B/trace`、`RS-down-B/trace` 是上下行实际成功读写的 RS 帧字节（含 DL1 信封、提交/应用回执与累计 ACK，排除建连和测试专用 Ping/Pong）；`RS-game-fanout-B/trace` 仅计成员实际收到的 Event/Latest 或等价原协议玩法帧。它们不是含 IP/TCP 头的抓包字节。每个 DL1 房间另把**含握手、栅栏**的全程客户端下行字节与生产 `Server.DeliveryStats().FanoutBytes` 对账。生产 `Replaced` 必须等于应扇出的版本数减实际显示数，不能把拒绝或退席算作优化。`queue-peak-B` / `writing-peak-B` 为本次迭代集合中，服务端记录的单席待写 / 已交写线程字节峰值（含建连，两个峰值不可直接相加）。此处不能推断广域网弱网表现、多机可接管性、CPU/内存上限或上线 SLA。

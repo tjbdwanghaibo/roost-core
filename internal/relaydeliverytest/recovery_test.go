@@ -1,9 +1,13 @@
 package relaydeliverytest
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"slices"
 	"sync"
 	"testing"
@@ -342,6 +346,371 @@ func TestGoSDKCatchUpSurvivesHostChange(t *testing.T) {
 		}
 		if got := client.DeliveryProgress().Applied[stream]; got != live {
 			t.Fatalf("SDK progress %d, want %d", got, live)
+		}
+	})
+}
+
+// uplinkTap 原样记下真实 SDK 写给 relay 的字节，事后按固定线格式解出它在恢复流上发过哪些 Resume。
+// 它只旁录，不改、不延迟任何一次写。
+type uplinkTap struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+type tapConn struct {
+	net.Conn
+	tap *uplinkTap
+}
+
+func (c tapConn) Write(b []byte) (int, error) {
+	c.tap.mu.Lock()
+	c.tap.buf.Write(b)
+	c.tap.mu.Unlock()
+	return c.Conn.Write(b)
+}
+func (u *uplinkTap) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return tapConn{conn, u}, nil
+}
+func (u *uplinkTap) recoveryResumes(t testing.TB) (cursors []uint64) {
+	t.Helper()
+	u.mu.Lock()
+	r := bufio.NewReader(bytes.NewReader(bytes.Clone(u.buf.Bytes())))
+	u.mu.Unlock()
+	for {
+		p, err := wire.ReadRelay(r, wire.DefaultMaxPayload)
+		if errors.Is(err, io.EOF) {
+			return cursors
+		}
+		if err != nil {
+			t.Fatalf("SDK uplink is not a frame sequence: %v", err)
+		}
+		if p.Flags != wire.FlagRelayControl || p.MsgID != opUp {
+			continue
+		}
+		p.MsgID = opDown // 上下行信封同一格式，借下行解码器读
+		if m, err := unpack(p); err != nil {
+			t.Fatalf("SDK wrote a malformed DL1 frame: %v", err)
+		} else if m.kind == resume && m.meta.Stream == authority {
+			cursors = append(cursors, m.meta.Cursor)
+		}
+	}
+}
+
+// candidateGame 是候选一侧的玩法：当成员时逐条应用席位流 play 并由 SDK 确认；成为候选后加载检查点、
+// 逐条应用恢复流上的权威操作。两份进度分开记，只有连续的下一条才算应用。SDK 的回调串行。
+type candidateGame struct {
+	mu       sync.Mutex
+	base     uint64 // 期望的检查点权威游标
+	snapshot string
+	seat     int // 席位流连续应用到第几条
+	restored int // 权威状态恢复到第几条；-1 表示还没加载检查点
+	applies  int // 恢复流上成功应用的次数（重复应用会让它超过尾部长度）
+	receipts []wire.DeliveryMeta
+	bad      error
+
+	decline      func(n int) bool // 返回 true：这一次应用不了第 n 条权威操作
+	onCheckpoint func(d *sdk.Delivery)
+	onReceipt    func(d *sdk.Delivery, m wire.DeliveryMeta)
+}
+
+func (g *candidateGame) fail(format string, args ...any) bool {
+	if g.bad == nil {
+		g.bad = fmt.Errorf(format, args...)
+	}
+	return false
+}
+func (g *candidateGame) deliver(d *sdk.Delivery, m wire.DeliveryMessage) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	x := m.Meta
+	switch m.Kind {
+	case wire.DeliveryCheckpoint:
+		if x.Stream != authority || x.Cursor != g.base || string(m.Body) != g.snapshot {
+			return g.fail("wrong checkpoint %+v %q", x, m.Body)
+		}
+		if g.onCheckpoint != nil {
+			g.onCheckpoint(d)
+		}
+		g.restored = int(g.base)
+		return true
+	case wire.DeliveryEvent:
+		n := int(x.Cursor)
+		if x.Msg != eventID || x.Request != request(n) || !bytes.Equal(m.Body, item(event, n).body) {
+			return g.fail("foreign event %+v", x)
+		}
+		if x.Stream == stream {
+			if n != g.seat+1 {
+				return g.fail("seat stream gap or repeat: %d after %d", n, g.seat)
+			}
+			g.seat = n
+			return true
+		}
+		if x.Stream != authority || x.Code != stream || g.restored < 0 || n != g.restored+1 {
+			return g.fail("authority tail gap, repeat or early entry: %+v after %d", x, g.restored)
+		}
+		if g.decline != nil && g.decline(n) {
+			return false
+		}
+		g.restored = n
+		g.applies++
+		return true
+	case wire.DeliveryReceipt:
+		g.receipts = append(g.receipts, x)
+		if g.onReceipt != nil {
+			g.onReceipt(d, x)
+		}
+	}
+	return false
+}
+
+// sdkCandidate 在一个两席的会话房里把 2 号席换成真实 Go SDK，房主（固定线）提交 base 条操作、存检查点、
+// 再提交到 tail 条，SDK 当成员逐条应用并确认；然后房主把权威转交给它。返回时 Transfer 已发出，候选恢复
+// 由 SDK 和 game 自己完成。fence 等 SDK 此前的上行都被 relay 处理完。
+type sdkCandidate struct {
+	client  *sdk.Client
+	tap     *uplinkTap
+	slot    uint32
+	term    uint64
+	changed chan sdk.HostEvent
+	fence   func()
+}
+
+func startSDKCandidate(t *testing.T, f *room, ctx context.Context, opts sdk.Options, game *candidateGame, base, tail int) *sdkCandidate {
+	t.Helper()
+	host, offline := f.seats[0], f.seats[1]
+	if err := offline.Close(); err != nil {
+		t.Fatal(err)
+	}
+	expectMember(t, host, wire.RelayOpMemberLeft, 2, offline.slot)
+	c := &sdkCandidate{tap: &uplinkTap{}, changed: make(chan sdk.HostEvent, 1), term: host.welcome.Epoch + 1}
+	opts.Game, opts.Delivery, opts.Dial = "court", sdk.DeliverySession, c.tap.dial
+	c.client = sdk.NewClient(nil, opts)
+	t.Cleanup(func() {
+		_ = c.client.Close()
+		select {
+		case <-c.client.Done():
+		case <-time.After(ioLimit):
+			t.Error("SDK did not shut down")
+		}
+	})
+	game.base, game.restored = uint64(base), -1
+	c.client.OnDelivery(game.deliver)
+	c.client.OnHostChanged(func(e sdk.HostEvent) { c.changed <- e })
+	pongs := make(chan string, 4)
+	c.client.OnControl(wire.RelayOpPong, func(p sdk.Frame) {
+		if len(p.Payload) != 8 { // SDK 自己的心跳 Ping 是 8 字节
+			pongs <- string(p.Payload)
+		}
+	})
+	fences := 0
+	c.fence = func() {
+		t.Helper()
+		// 第一个 Pong 回来时此前排给 SDK 的下行都已交给回调、确认已写出；第二个回来时 relay 已处理完那些确认。
+		for range 2 {
+			fences++
+			tag := fmt.Sprintf("sdk-fence-%d", fences)
+			if err := c.client.SendControl(wire.RelayOpPing, 0, []byte(tag)); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case got := <-pongs:
+				if got != tag {
+					t.Fatalf("pong %q, want %q", got, tag)
+				}
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for the SDK's fence")
+			}
+		}
+	}
+	r := sdk.Room{ID: "court", Game: "court", Incarnation: "court-instance-1", Generation: "1", Delivery: sdk.DeliverySession}
+	w, err := c.client.Connect(ctx, sdk.Ticket{Room: r, RelayAddr: f.addr, Token: f.ticket(t, 2, true), Delivery: r.Delivery, Generation: r.Generation, Incarnation: r.Incarnation})
+	if err != nil || w.Slot != offline.slot || w.Host {
+		t.Fatalf("SDK join %+v: %v", w, err)
+	}
+	c.slot = w.Slot
+	expectMember(t, host, wire.RelayOpMemberJoined, 2, w.Slot)
+	commit := func(from, to int) {
+		t.Helper()
+		for from < to {
+			n := min(100, to-from)
+			batch := make([]int, n)
+			for i := range batch {
+				batch[i] = from + i + 1
+			}
+			submitEvents(t, host, batch...)
+			from += n
+			c.fence() // 成员边收边确认，席位欠账不成为房主提交的瓶颈
+		}
+	}
+	commit(0, base)
+	game.mu.Lock()
+	game.snapshot = fmt.Sprintf("court-at-%d", base)
+	game.mu.Unlock()
+	send(t, host, (message{checkpoint, meta{Generation: 1, Epoch: host.welcome.Epoch, Cursor: uint64(base)}, []byte(game.snapshot)}).packet())
+	commitFence(t, host, nil, true) // 检查点没有成功回执；被拒会在 Pong 之前出现
+	commit(base, tail)
+	game.mu.Lock()
+	seat, bad := game.seat, game.bad
+	game.mu.Unlock()
+	if bad != nil || seat != tail {
+		t.Fatalf("member applied %d of %d before the transfer: %v", seat, tail, bad)
+	}
+	send(t, host, &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpTransfer, Seq: c.slot, Payload: wire.EncodeRelayTransfer(wire.RelayTransfer{Epoch: host.welcome.Epoch})})
+	return c
+}
+
+// promoted 等 SDK 成为新任期的房主，并核对它恢复出的权威状态：检查点之后的每一条恰好应用一次。
+func (c *sdkCandidate) promoted(t *testing.T, ctx context.Context, game *candidateGame, tail int) {
+	t.Helper()
+	select {
+	case e := <-c.changed:
+		if e.Epoch != c.term || e.HostSlot != c.slot {
+			t.Fatalf("SDK saw the wrong host change: %+v", e)
+		}
+	case <-ctx.Done():
+		game.mu.Lock()
+		defer game.mu.Unlock()
+		t.Fatalf("the SDK candidate never became host: restored %d of %d, resumes on the recovery stream %v, receipts %+v, game error %v",
+			game.restored, tail, c.tap.recoveryResumes(t), game.receipts, game.bad)
+	}
+	game.mu.Lock()
+	defer game.mu.Unlock()
+	if game.bad != nil {
+		t.Fatal(game.bad)
+	}
+	if game.restored != tail || game.applies != tail-int(game.base) {
+		t.Fatalf("became host with authority state at %d after %d applications; the tail is %d..%d", game.restored, game.applies, game.base+1, tail)
+	}
+	if !c.client.IsHost() {
+		t.Fatal("HostChanged named this seat but the SDK does not consider itself host")
+	}
+}
+
+// 候选恢复的权威尾部由 relay 按候选连接的发送进度分页（缺省一页 128 帧），页与页之间没有边界回执，也不需要候选
+// 翻页。真实 Go SDK 当候选、尾部 900 条：它不发任何 Resume，按序把 900 条各应用一次，在追平边界上 Ready，
+// 成为房主后提交的操作被 relay 接受。
+func TestGoSDKCandidateRestoresPagedAuthorityTail(t *testing.T) {
+	withRoom(t, 2, true, 0, func(f *room) {
+		const tail = 900
+		ctx, cancel := context.WithTimeout(context.Background(), 4*ioLimit)
+		defer cancel()
+		game := &candidateGame{}
+		committed := make(chan struct{})
+		game.onReceipt = func(_ *sdk.Delivery, m wire.DeliveryMeta) {
+			if m.Code == "committed" && m.Request == request(tail+1) {
+				close(committed)
+			}
+		}
+		c := startSDKCandidate(t, f, ctx, sdk.Options{AutoHostReady: true}, game, 0, tail)
+		c.promoted(t, ctx, game, tail)
+		if got := c.tap.recoveryResumes(t); len(got) != 0 {
+			t.Fatalf("a contiguous paged tail needs no Resume from the candidate; it sent %v", got)
+		}
+		d, err := c.client.Delivery()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := item(event, tail+1)
+		if err := d.CommitEvent(wire.DeliveryMeta{Request: request(tail + 1), Msg: eventID, Stream: stream}, next.body); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-committed:
+		case <-ctx.Done():
+			t.Fatal("the new host's first commit was not accepted")
+		}
+	})
+}
+
+// 玩法一时应用不了某条权威操作（回调返回 false）：SDK 因为后面的接不上自动重取一次，同一处再失败就停下，
+// 追平边界到了也不 Ready。玩法恢复后显式 Resume 恢复流，relay 从候选已应用到的权威游标重放并重新给出边界，
+// 候选补齐后 Ready 成为房主。重放与已在路上的帧交错时不能重复应用，也不能卡在一次被拒的 Ready 上。
+func TestGoSDKCandidateRetriesDeclinedAuthorityEvent(t *testing.T) {
+	withRoom(t, 2, true, 0, func(f *room) {
+		const tail, hard = 300, 150
+		ctx, cancel := context.WithTimeout(context.Background(), 4*ioLimit)
+		defer cancel()
+		game := &candidateGame{}
+		able, declined := false, 0
+		stuck := make(chan struct{})
+		game.decline = func(n int) bool {
+			if n != hard || able {
+				return false
+			}
+			if declined++; declined == 2 {
+				close(stuck)
+			}
+			return true
+		}
+		c := startSDKCandidate(t, f, ctx, sdk.Options{AutoHostReady: true}, game, 0, tail)
+		select {
+		case <-stuck:
+		case <-ctx.Done():
+			t.Fatalf("the declined entry was not offered again: resumes %v", c.tap.recoveryResumes(t))
+		}
+		game.mu.Lock()
+		able = true
+		game.mu.Unlock()
+		d, err := c.client.Delivery()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Resume(authority); err != nil {
+			t.Fatal(err)
+		}
+		c.promoted(t, ctx, game, tail)
+		got := c.tap.recoveryResumes(t)
+		if len(got) < 2 || slices.ContainsFunc(got, func(cursor uint64) bool { return cursor != hard-1 }) {
+			t.Fatalf("every Resume on the recovery stream must start from the applied authority cursor %d (one automatic, one explicit); sent %v", hard-1, got)
+		}
+	})
+}
+
+// 候选在加载检查点之前就 Resume 恢复流（它此时没有权威游标，从 0 起），而检查点在第 5 条：relay 只回答
+// gap(检查点游标)，不重放，已经排出的追平边界照旧有效，也不会再发一次。候选补齐尾部后，在这条 gap 之后
+// 仍然能 Ready。
+func TestGoSDKCandidateReadiesAfterRelayAnswersGap(t *testing.T) {
+	withRoom(t, 2, true, 0, func(f *room) {
+		const base, tail = 5, 15
+		ctx, cancel := context.WithTimeout(context.Background(), ioLimit)
+		defer cancel()
+		game := &candidateGame{}
+		var callErr error
+		game.onCheckpoint = func(d *sdk.Delivery) { callErr = d.Resume(authority) }
+		answered := make(chan struct{})
+		game.onReceipt = func(d *sdk.Delivery, m wire.DeliveryMeta) {
+			if m.Code == "gap" && m.Stream == authority {
+				if callErr == nil {
+					callErr = d.Ready(tail)
+				}
+				close(answered)
+			}
+		}
+		c := startSDKCandidate(t, f, ctx, sdk.Options{}, game, base, tail)
+		select {
+		case <-answered:
+		case <-ctx.Done():
+			t.Fatalf("no gap answer on the recovery stream: resumes %v", c.tap.recoveryResumes(t))
+		}
+		game.mu.Lock()
+		err, receipts := callErr, slices.Clone(game.receipts)
+		game.mu.Unlock()
+		boundary := slices.IndexFunc(receipts, func(m wire.DeliveryMeta) bool {
+			return m.Code == "caught_up" && m.Stream == authority && m.Cursor == tail
+		})
+		gap := slices.IndexFunc(receipts, func(m wire.DeliveryMeta) bool { return m.Code == "gap" && m.Stream == authority && m.Cursor == base })
+		if boundary < 0 || gap < boundary {
+			t.Fatalf("expected the boundary at %d and then gap(%d): %+v", tail, base, receipts)
+		}
+		if err != nil {
+			t.Fatalf("the relay kept the boundary at %d and will not repeat it, but the candidate could not Ready after the gap: %v", tail, err)
+		}
+		c.promoted(t, ctx, game, tail)
+		if got := c.tap.recoveryResumes(t); !slices.Equal(got, []uint64{0}) {
+			t.Fatalf("resumes on the recovery stream: %v", got)
 		}
 	})
 }
