@@ -605,92 +605,95 @@ func TestInterestManagerRefusesOutOfBoundsAndUnknownIDs(t *testing.T) {
 
 // 以优化前完整候选遍历作对照，覆盖容量、同批多原因、退出和 ID 重建。
 func TestAOICandidatesMatchReference(t *testing.T) {
-	for _, limit := range []int{0, 1, 12, 64} {
-		for _, workers := range []int{1, 4} {
-			t.Run(fmt.Sprintf("limit=%d/workers=%d", limit, workers), func(t *testing.T) {
-				config := AOIConfig{Bounds: spatial.Rect{Max: spatial.Point{X: 2000, Y: 2000}}, BlockSize: 100, EnterRadius: 160, LeaveRadius: 200, MaxVisible: limit, Bands: []int64{50, 100}}
-				actual, err := NewAOI(config)
-				if err != nil {
-					t.Fatal(err)
-				}
-				reference, err := NewAOI(config)
-				if err != nil {
-					t.Fatal(err)
-				}
-				check := func(err error) {
-					t.Helper()
+	for _, mode := range []AOIIndexMode{IndexBlock, IndexCrossList, IndexKDTree} {
+		for _, limit := range []int{0, 1, 12, 64} {
+			for _, workers := range []int{1, 4} {
+				t.Run(fmt.Sprintf("%s/limit=%d/workers=%d", mode, limit, workers), func(t *testing.T) {
+					config := AOIConfig{IndexMode: mode, Bounds: spatial.Rect{Max: spatial.Point{X: 2000, Y: 2000}}, BlockSize: 100, EnterRadius: 160, LeaveRadius: 200, MaxVisible: limit, Bands: []int64{50, 100}}
+					actual, err := NewAOI(config)
 					if err != nil {
 						t.Fatal(err)
 					}
-				}
-				rng := rand.New(rand.NewPCG(13, 29))
-				point := func() spatial.Point { return spatial.Point{X: 400 + rng.Int64N(600), Y: 400 + rng.Int64N(600)} }
-				for id := int64(1); id <= 80; id++ {
-					at := point()
-					for _, a := range []*AOI{actual, reference} {
-						check(a.AddSubject(id, at))
+					config.IndexMode = IndexBlock // 对照固定用块索引的完整遍历，三种索引都要与它逐事件一致
+					reference, err := NewAOI(config)
+					if err != nil {
+						t.Fatal(err)
 					}
-				}
-				for id := int64(1); id <= 24; id++ {
-					at := point()
-					for _, a := range []*AOI{actual, reference} {
-						check(a.AddObserver(id, id, at, ObserverView{}))
-					}
-				}
-				compare := func() {
-					t.Helper()
-					if a, r := actual.Flush(), reference.Flush(); !reflect.DeepEqual(a, r) {
-						t.Fatalf("spatial events differ:\n%v\n%v", a, r)
-					}
-					if a, r := actual.FlushBlocks(), reference.FlushBlocks(); !reflect.DeepEqual(a, r) {
-						t.Fatalf("coverage events differ:\n%v\n%v", a, r)
-					}
-					for id := int64(1); id <= 24; id++ {
-						if !reflect.DeepEqual(actual.Visible(id), reference.Visible(id)) || !reflect.DeepEqual(actual.observers[id].blockVisible, reference.observers[id].blockVisible) {
-							t.Fatalf("observer %d differs", id)
+					check := func(err error) {
+						t.Helper()
+						if err != nil {
+							t.Fatal(err)
 						}
 					}
-				}
-				compare()
-				for batch := range 80 {
-					actual.beginBatch()
-					reference.beginBatch()
-					for operation := range 12 {
-						sid, oid := 1+rng.Int64N(80), 1+rng.Int64N(24)
+					rng := rand.New(rand.NewPCG(13, 29))
+					point := func() spatial.Point { return spatial.Point{X: 400 + rng.Int64N(600), Y: 400 + rng.Int64N(600)} }
+					for id := int64(1); id <= 80; id++ {
 						at := point()
-						blocks := []int64{actual.BlockAt(at), actual.BlockAt(point())}
 						for _, a := range []*AOI{actual, reference} {
-							switch (batch + operation) % 5 {
-							case 0:
-								check(a.MoveSubject(sid, at))
-							case 1:
-								check(a.MoveObserver(oid, at))
-							case 2:
-								check(a.SetObservedBlocks(sid, blocks))
-							case 3:
-								check(a.RemoveObserver(oid))
-								check(a.AddObserver(oid, oid, at, ObserverView{}))
-							case 4:
-								check(a.RemoveSubject(sid))
-								check(a.AddSubject(sid, at))
+							check(a.AddSubject(id, at))
+						}
+					}
+					for id := int64(1); id <= 24; id++ {
+						at := point()
+						for _, a := range []*AOI{actual, reference} {
+							check(a.AddObserver(id, id, at, ObserverView{}))
+						}
+					}
+					compare := func() {
+						t.Helper()
+						if a, r := actual.Flush(), reference.Flush(); !reflect.DeepEqual(a, r) {
+							t.Fatalf("spatial events differ:\n%v\n%v", a, r)
+						}
+						if a, r := actual.FlushBlocks(), reference.FlushBlocks(); !reflect.DeepEqual(a, r) {
+							t.Fatalf("coverage events differ:\n%v\n%v", a, r)
+						}
+						for id := int64(1); id <= 24; id++ {
+							if !reflect.DeepEqual(actual.Visible(id), reference.Visible(id)) || !reflect.DeepEqual(actual.observers[id].blockVisible, reference.observers[id].blockVisible) {
+								t.Fatalf("observer %d differs", id)
 							}
 						}
 					}
-					for _, o := range reference.dirty {
-						o.dirty = dirtySpatial | dirtyCoverage
-					}
-					reference.serialWork = aoiWorkspace{}
-					reference.workerWork = nil
-					actual.endBatch(workers)
-					reference.batching = false
-					for _, o := range reference.dirty {
-						reference.evaluateObserverReference(o, &aoiWorkspace{}, o.dirty)
-						o.dirty = 0
-					}
-					clear(reference.dirty)
 					compare()
-				}
-			})
+					for batch := range 80 {
+						actual.beginBatch()
+						reference.beginBatch()
+						for operation := range 12 {
+							sid, oid := 1+rng.Int64N(80), 1+rng.Int64N(24)
+							at := point()
+							blocks := []int64{actual.BlockAt(at), actual.BlockAt(point())}
+							for _, a := range []*AOI{actual, reference} {
+								switch (batch + operation) % 5 {
+								case 0:
+									check(a.MoveSubject(sid, at))
+								case 1:
+									check(a.MoveObserver(oid, at))
+								case 2:
+									check(a.SetObservedBlocks(sid, blocks))
+								case 3:
+									check(a.RemoveObserver(oid))
+									check(a.AddObserver(oid, oid, at, ObserverView{}))
+								case 4:
+									check(a.RemoveSubject(sid))
+									check(a.AddSubject(sid, at))
+								}
+							}
+						}
+						for _, o := range reference.dirty {
+							o.dirty = dirtySpatial | dirtyCoverage
+						}
+						reference.serialWork = aoiWorkspace{}
+						reference.workerWork = nil
+						actual.endBatch(workers)
+						reference.batching = false
+						for _, o := range reference.dirty {
+							reference.evaluateObserverReference(o, &aoiWorkspace{}, o.dirty)
+							o.dirty = 0
+						}
+						clear(reference.dirty)
+						compare()
+					}
+				})
+			}
 		}
 	}
 }
@@ -858,88 +861,97 @@ func TestAOISelectiveRecomputeMatchesFullRecompute(t *testing.T) {
 	}{
 		{IndexBlock, 1}, {IndexBlock, 4}, {IndexCrossList, 1}, {IndexCrossList, 4}, {IndexKDTree, 1}, {IndexKDTree, 4},
 	} {
-		workers := tc.workers
-		t.Run(fmt.Sprintf("%s/%d", tc.mode, workers), func(t *testing.T) {
-			config := AOIConfig{IndexMode: tc.mode, Bounds: spatial.Rect{Max: spatial.Point{X: 2000, Y: 2000}}, BlockSize: 100, EnterRadius: 160, LeaveRadius: 200, MaxVisible: 12, Bands: []int64{50, 100}}
-			actual, err := NewAOI(config)
+		// origin 400 是全正坐标；-300 让活动区横跨原点，负坐标的分块和排序也要一致。
+		for _, origin := range []int64{400, -300} {
+			for _, seed := range []uint64{29, 101, 2027} {
+				testAOISelectiveRecompute(t, tc.mode, tc.workers, origin, seed)
+			}
+		}
+	}
+}
+
+func testAOISelectiveRecompute(t *testing.T, mode AOIIndexMode, workers int, origin int64, seed uint64) {
+	t.Run(fmt.Sprintf("%s/%d/origin=%d/seed=%d", mode, workers, origin, seed), func(t *testing.T) {
+		bounds := spatial.Rect{Min: spatial.Point{X: origin - 400, Y: origin - 400}, Max: spatial.Point{X: origin + 1600, Y: origin + 1600}}
+		config := AOIConfig{IndexMode: mode, Bounds: bounds, BlockSize: 100, EnterRadius: 160, LeaveRadius: 200, MaxVisible: 12, Bands: []int64{50, 100}}
+		actual, err := NewAOI(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.IndexMode = IndexBlock // independent reference: force full recompute over Block candidates
+		reference, err := NewAOI(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(err error) {
+			t.Helper()
 			if err != nil {
 				t.Fatal(err)
 			}
-			config.IndexMode = IndexBlock // independent reference: force full recompute over Block candidates
-			reference, err := NewAOI(config)
-			if err != nil {
-				t.Fatal(err)
+		}
+		rng := rand.New(rand.NewPCG(13, seed))
+		point := func() spatial.Point { return spatial.Point{X: origin + rng.Int64N(600), Y: origin + rng.Int64N(600)} }
+		for id := int64(1); id <= 80; id++ {
+			at := point()
+			for _, a := range []*AOI{actual, reference} {
+				check(a.AddSubject(id, at))
 			}
-			check := func(err error) {
-				t.Helper()
-				if err != nil {
-					t.Fatal(err)
-				}
+		}
+		for id := int64(1); id <= 24; id++ {
+			at := point()
+			for _, a := range []*AOI{actual, reference} {
+				check(a.AddObserver(id, id, at, ObserverView{}))
 			}
-			rng := rand.New(rand.NewPCG(13, 29))
-			point := func() spatial.Point { return spatial.Point{X: 400 + rng.Int64N(600), Y: 400 + rng.Int64N(600)} }
-			for id := int64(1); id <= 80; id++ {
-				at := point()
-				for _, a := range []*AOI{actual, reference} {
-					check(a.AddSubject(id, at))
-				}
+		}
+		compare := func() {
+			t.Helper()
+			if a, r := actual.Flush(), reference.Flush(); !reflect.DeepEqual(a, r) {
+				t.Fatalf("spatial events differ:\n%v\n%v", a, r)
+			}
+			if a, r := actual.FlushBlocks(), reference.FlushBlocks(); !reflect.DeepEqual(a, r) {
+				t.Fatalf("coverage events differ:\n%v\n%v", a, r)
 			}
 			for id := int64(1); id <= 24; id++ {
+				if !reflect.DeepEqual(actual.Visible(id), reference.Visible(id)) || !reflect.DeepEqual(actual.observers[id].blockVisible, reference.observers[id].blockVisible) {
+					t.Fatalf("observer %d differs", id)
+				}
+			}
+		}
+		compare()
+		for batch := range 80 {
+			actual.beginBatch()
+			reference.beginBatch()
+			for operation := range 12 {
+				sid, oid := 1+rng.Int64N(80), 1+rng.Int64N(24)
 				at := point()
+				blocks := []int64{actual.BlockAt(at), actual.BlockAt(point())}
 				for _, a := range []*AOI{actual, reference} {
-					check(a.AddObserver(id, id, at, ObserverView{}))
-				}
-			}
-			compare := func() {
-				t.Helper()
-				if a, r := actual.Flush(), reference.Flush(); !reflect.DeepEqual(a, r) {
-					t.Fatalf("spatial events differ:\n%v\n%v", a, r)
-				}
-				if a, r := actual.FlushBlocks(), reference.FlushBlocks(); !reflect.DeepEqual(a, r) {
-					t.Fatalf("coverage events differ:\n%v\n%v", a, r)
-				}
-				for id := int64(1); id <= 24; id++ {
-					if !reflect.DeepEqual(actual.Visible(id), reference.Visible(id)) || !reflect.DeepEqual(actual.observers[id].blockVisible, reference.observers[id].blockVisible) {
-						t.Fatalf("observer %d differs", id)
+					switch (batch + operation) % 5 {
+					case 0:
+						check(a.MoveSubject(sid, at))
+					case 1:
+						check(a.MoveObserver(oid, at))
+					case 2:
+						check(a.SetObservedBlocks(sid, blocks))
+					case 3:
+						check(a.RemoveObserver(oid))
+						check(a.AddObserver(oid, oid, at, ObserverView{}))
+					case 4:
+						check(a.RemoveSubject(sid))
+						check(a.AddSubject(sid, at))
 					}
 				}
 			}
+			for _, o := range reference.dirty {
+				o.dirty = dirtySpatial | dirtyCoverage
+			}
+			reference.serialWork = aoiWorkspace{}
+			reference.workerWork = nil
+			actual.endBatch(workers)
+			reference.endBatch(1)
 			compare()
-			for batch := range 80 {
-				actual.beginBatch()
-				reference.beginBatch()
-				for operation := range 12 {
-					sid, oid := 1+rng.Int64N(80), 1+rng.Int64N(24)
-					at := point()
-					blocks := []int64{actual.BlockAt(at), actual.BlockAt(point())}
-					for _, a := range []*AOI{actual, reference} {
-						switch (batch + operation) % 5 {
-						case 0:
-							check(a.MoveSubject(sid, at))
-						case 1:
-							check(a.MoveObserver(oid, at))
-						case 2:
-							check(a.SetObservedBlocks(sid, blocks))
-						case 3:
-							check(a.RemoveObserver(oid))
-							check(a.AddObserver(oid, oid, at, ObserverView{}))
-						case 4:
-							check(a.RemoveSubject(sid))
-							check(a.AddSubject(sid, at))
-						}
-					}
-				}
-				for _, o := range reference.dirty {
-					o.dirty = dirtySpatial | dirtyCoverage
-				}
-				reference.serialWork = aoiWorkspace{}
-				reference.workerWork = nil
-				actual.endBatch(workers)
-				reference.endBatch(1)
-				compare()
-			}
-		})
-	}
+		}
+	})
 }
 
 // denseSaturatedAOI 是与 sync-aoi 多视野同形的小场景：目标按 30 的间距排成网格，观察者多于目标、站在网格点上，
