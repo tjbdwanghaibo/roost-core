@@ -1,6 +1,6 @@
 {
   "scope": "Current working tree; loopback only. Selected stdout lines of the unmodified offline/real gates. Not a physical-machine or public-network test.",
-  "head_before_uncommitted_changes": "00aa3eab65bdcd3874e04eb9121ea1fe7681d66d",
+  "head_before_uncommitted_changes": "666d59e6c49da46f299f9e650975367603fa62d2",
   "commands": [
     "scripts/test-relay-delivery.sh offline",
     "scripts/test-relay-delivery.sh real"

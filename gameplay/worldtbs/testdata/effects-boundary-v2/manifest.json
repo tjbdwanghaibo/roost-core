@@ -90,7 +90,7 @@
   "ordinary_tests_regenerate": false,
   "overlay_host_commit": "7ca822b679de297cb54ddd945445342240fd562b",
   "overlay_sha256": "af224446260c95ec201fca5bf90d9e640129b0e255c5493f375e0c655d082207",
-  "prepare_source_sha256": "282057918f26337d0c696e316d07abcf3fa6bd04f63ffbfa4114d65ba6ea954e",
+  "prepare_source_sha256": "e4e44b9acd2b327a9336b881d728a91477c55e82c992f8e63beb53246e3e584d",
   "producer_commit": "7f46b1973d032739972159d15bb4dfbe1867967d",
   "producer_source_sha256": "278b5cc0d377cc3450e7d180863b51661cef21e290abf00845b4f9668f8ad034",
   "removed_candidate_go": [

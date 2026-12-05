@@ -1020,7 +1020,7 @@ func TestGeneratedScriptsAreInPretag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 保留旧命名的发现能力。0ed520bd 将原先的十本 *-INTEGRATION.md 手册迁到 genres/；
+	// 保留旧命名的发现能力。07fd2b18 将原先的十本 *-INTEGRATION.md 手册迁到 genres/；
 	// README 是目录，Robot 与 SESSION-GENRES 原来就是独立说明，不各自对应一条同名纵切。
 	modern, err := filepath.Glob(filepath.FromSlash("docs/genres/*.md"))
 	if err != nil {

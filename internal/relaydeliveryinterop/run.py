@@ -4,7 +4,7 @@ import argparse, concurrent.futures, json, os, queue, shutil, subprocess, sys, t
 from pathlib import Path
 S=Path(__file__).resolve().parent
 ROOT=S.parents[1]
-OLD='00aa3eab65bdcd3874e04eb9121ea1fe7681d66d'
+OLD='666d59e6c49da46f299f9e650975367603fa62d2'
 
 def require(test, msg):
     if not test: raise RuntimeError(msg)

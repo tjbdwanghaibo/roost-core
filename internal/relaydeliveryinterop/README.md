@@ -6,7 +6,7 @@
 python3 internal/relaydeliveryinterop/run.py --work "${TMPDIR:-/tmp}/dl1-sdk-interop"
 ```
 
-需要本机 Go（符合根模块的版本）、Node ≥22、`client/ts/node_modules` 中匹配锁文件的 TypeScript、.NET 10 SDK 及 .NET Standard 2.1 引用包。为使运行不依赖外网，使用已有 Go 模块和 NuGet 缓存；如 SDK 未内置 `NETStandard.Library.Ref`，先在本机正常还原一次 `Roost.Client.Relay`。旧版对照需要本地 Git 对象 `00aa3eab65bdcd3874e04eb9121ea1fe7681d66d`。`--work` 必须是专用临时目录；构建与 JSONL 观测留在此目录，不往生产代码、SDK 工程、用户配置、Redis 或外部消息总线写入数据。
+需要本机 Go（符合根模块的版本）、Node ≥22、`client/ts/node_modules` 中匹配锁文件的 TypeScript、.NET 10 SDK 及 .NET Standard 2.1 引用包。为使运行不依赖外网，使用已有 Go 模块和 NuGet 缓存；如 SDK 未内置 `NETStandard.Library.Ref`，先在本机正常还原一次 `Roost.Client.Relay`。旧版对照需要本地 Git 对象 `666d59e6c49da46f299f9e650975367603fa62d2`。`--work` 必须是专用临时目录；构建与 JSONL 观测留在此目录，不往生产代码、SDK 工程、用户配置、Redis 或外部消息总线写入数据。
 
 - **真实部分**：Go `service/lobby` 的 HTTP 处理器、签票和实时入场验权；一个正式 `service/relay.Server`，同时通过原生 TCP 与 `wsconn` 接入；当前的 Go、编译自本仓源码的 TS 和 C# Relay/Lobby SDK。Go 房主、Go/TCP、TS/WS、C#/TCP、C#/WS 共享同一房间、实例身份和代次。TS 在 Node 的 WebSocket 实现上运行；C# 用 .NET 桌面运行时和正式 TCP / WS 传输。
 - **测试依赖**：仅回环地址，测试游戏账号，静态服务发现，进程内转送报告/入场请求，Lobby 的内存房间目录。关闭某个已接受的连接制造掉线，绝不改变或生成该连接上的任何交付帧。
