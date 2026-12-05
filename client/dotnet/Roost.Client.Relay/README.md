@@ -59,7 +59,7 @@ bool wrote = delivery.SubmitIntent(requestId, 101, bytes);
 
 入席和重连都发现当前有权读取的流，遇 `resume_required` 从该流**本地**已应用游标（未知为 0）追赶。房主换了（`HostChanged`）之后也重新发现一遍。relay 点名一条流时，SDK 除了续读，还把这条流本地游标的确认在新连接或新任期上补发一次（上一次发的可能没被收下）。同一游标的自动续读只发一次；`handle.Resume(stream)` 是显式请求，每次都发。重连不继承状态基线；Delta 缺已应用基线时请求 `NeedFull`，带上那份状态的受众。自己调 `NeedFull` 时把收到的 `Target` / `Group` 填进同名参数：同一个 msg、key 既发给组又发给单席时，relay 靠它分清补哪一份。保存玩法时配套 `CaptureDeliveryProgress()`，恢复同一份玩法时在连接前 `RestoreDeliveryProgress(...)`；自行隔离不同账号的存档。进程内重连只续同一实例、同一席位的进度；游标不是玩法存档。
 
-候选通过检查点和连续权威尾段恢复，只有对应 `caught_up` 与已应用进度相同，`Ready(cursor)` 才能发出（`AutoHostReady` 也必须等同一证明）。收到 `HostChanged` 才能发布权威操作。`HostReady`、裸 DL1 控制帧或旧游戏通道不能绕过该条件。权威尾段分页下发时，SDK 在整页应用完之后从自己的恢复游标要下一页（`resume_page`）；`caught_up` 的边界比已应用进度靠前时，从恢复游标再要一次，这条回执不交给回调，也不算恢复证明。
+候选通过检查点和连续权威尾段恢复，只有对应 `caught_up` 与已应用进度相同，`Ready(cursor)` 才能发出（`AutoHostReady` 也必须等同一证明）。收到 `HostChanged` 才能发布权威操作。`HostReady`、裸 DL1 控制帧或旧游戏通道不能绕过该条件。权威尾段分页下发时，SDK 在整页应用完之后从自己的恢复游标要下一页（`resume_page`）；`caught_up` 的边界比已应用进度靠前时，从恢复游标再要一次，这条回执不交给回调，也不算恢复证明。relay 只认最近一次边界上的 `Ready`：候选自己对恢复流 `Resume` 之后，要等 relay 重新给出边界才能再 `Ready`（之前那次可能被答 `not_ready`），每次证实的边界都可以再发一次；relay 对越界的 Resume 只答 `gap`，原边界照旧有效。
 
 `DeliveryFrameBytes` 缺省 64 KiB（与 Relay 的配置一致，同时受 `MaxPayloadBytes` 限制）。超单帧只有 Latest/Checkpoint 支持有序 SHA-256 分片，硬限 384 KiB，组装限时 5 秒；失败不发部分内容给玩法。其余消息不能借分片超限，发送时抛 `InvalidDataException`。`DeliveryOutbox` 入队时按同一规则检查，发不出去的大小当场抛出，不进队列。详见 [DL1 线规](../../../docs/networking/relay-delivery-wire.md)。
 

@@ -259,6 +259,9 @@ namespace Roost.Client.Relay
                         cursor = mode == ResumeMode.Gap ? gapFrom : LocalCursorLocked(stream);
                         if (requests.TryGetValue(stream, out prior) && prior.Cursor == cursor &&
                             ((mode == ResumeMode.Hint && !prior.Stalled) || (mode == ResumeMode.Gap && prior.Gap))) return true;
+                        // 候选对恢复流的 Resume（游标在检查点与尾部之间）：relay 收到就作废此前给出的追平边界，重放完再给。
+                        // 本地同步作废，免得凭旧边界发一条必被 not_ready 拒绝的 Ready。
+                        if (candidate && checkpoint && stream == recoveryStream) boundary = null;
                         mine = new ResumeRequest { Cursor = cursor, Gap = mode == ResumeMode.Gap };
                         requests[stream] = mine; // 先登记再写：对端的答复可能在写调用返回之前就到
                     }
@@ -422,15 +425,18 @@ namespace Roost.Client.Relay
                                         c.floors[stream] = cursor;
                                         retry = asked != null && asked.Cursor < cursor; // unsolicited revocation alone must not request private history
                                     }
-                                    if (recovery) boundary = null;
                                     break;
                                 case "gap":
-                                    if (recovery) boundary = null;
+                                    // 恢复流上的 gap 是 relay 对游标越界的 Resume 的回答：它没有重放，此前给出的追平边界照旧有效，
+                                    // 也不会再发 caught_up，所以这里不动 boundary（清掉的话候选只能等超时）。
                                     requests.Remove(stream);
                                     break;
                                 case "caught_up":
                                     proven = recovery && checkpoint && recoveryCursor == cursor;
                                     if (recovery) boundary = proven ? cursor : (ulong?)null;
+                                    // relay 只认最近一次边界上的 Ready：边界重新给出（恢复流的 Resume 让它重放过）时，此前发的 Ready
+                                    // 可能已被 not_ready 拒绝，在这个边界上要能再发一次。
+                                    if (proven) readySent = false;
                                     if (asked != null)
                                     {
                                         // 本地到了这个边界：它答复的请求结束了，但比它更新的请求（更大的游标）留着。没到：停滞。

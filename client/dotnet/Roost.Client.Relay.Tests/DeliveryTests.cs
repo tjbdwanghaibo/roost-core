@@ -364,6 +364,60 @@ internal static partial class Program
         }
     }
 
+    // relay 在恢复流上只认“最近一次追平边界”上的 Ready。候选的 Resume 游标越界时它只答 gap、不重放，原边界照旧有效、
+    // 不会重发；游标在范围内时它重放并重新给边界，这期间到达的 Ready 得到 not_ready。
+    private static async Task CandidateKeepsAProvenBoundaryAndReadiesOnEachOne()
+    {
+        async Task<DeliveryRig> Candidate(bool auto)
+        {
+            var rig = new DeliveryRig(o => o.AutoHostReady = auto);
+            await rig.Connect(2, false, 1, 5);
+            rig.Control(RelayOps.YouAreHost, 2, DeliveryRig.Offer(6));
+            rig.Settle(); rig.Epoch = 6; rig.Client.Pump();
+            return rig;
+        }
+        ulong[] Asked(DeliveryRig r) => r.Cursors(DeliveryKind.Resume, "authority");
+        int Readies(DeliveryRig r, ulong cursor) => r.Up().Count(m => m.Kind == DeliveryKind.Ready && m.Meta.Cursor == cursor && m.Meta.Epoch == 6);
+        using (var rig = await Candidate(auto: false))
+        {
+            // 检查点还没应用时就要了一次恢复流：候选在这条流上还没有权威游标，这条 Resume 从 0 起，relay 答 gap。
+            rig.Accept = m => { if (m.Kind == DeliveryKind.Checkpoint) rig.Client.GetDelivery().Resume("authority"); return true; };
+            rig.Feed(DeliveryKind.Checkpoint, new DeliveryMeta { Stream = "authority", Cursor = 8 }, 1);
+            rig.Event(9, "authority"); rig.Receipt("caught_up", "authority", 9); rig.Receipt("gap", "authority", 8); rig.Pump();
+            bool ready = rig.Client.GetDelivery().Ready(9);
+            Check(Asked(rig).SequenceEqual(new ulong[] { 0 }) && ready && Readies(rig, 9) == 1,
+                $"a gap answer on the recovery stream leaves the proven boundary usable: asked [{string.Join(",", Asked(rig))}], Ready(9)={ready}, written {Readies(rig, 9)}");
+        }
+        using (var rig = await Candidate(auto: true))
+        {
+            rig.Feed(DeliveryKind.Checkpoint, new DeliveryMeta { Stream = "authority", Cursor = 40 }, 1);
+            rig.Event(41, "authority"); rig.Receipt("caught_up", "authority", 41); rig.Pump();
+            Check(Readies(rig, 41) == 1, "the first proven boundary is answered with Ready");
+            // relay 正在为一条更早的 Resume 重放：这次 Ready 被拒；重放对候选全是重复，之后边界重新给出。
+            rig.Receipt("not_ready"); rig.Event(41, "authority"); rig.Receipt("caught_up", "authority", 41); rig.Pump();
+            Check(Readies(rig, 41) == 2, "a boundary the relay gives again is answered with Ready again: " + Readies(rig, 41) + " written");
+            // 候选自己再要一次恢复流：relay 收到就作废边界，本地也不能再凭旧边界 Ready；重新给出、且确实应用到那里才行。
+            bool resumed = rig.Client.GetDelivery().Resume("authority"), early = rig.Client.GetDelivery().Ready(41);
+            rig.Event(42, "authority"); rig.Pump();
+            rig.Receipt("caught_up", "authority", 43); rig.Pump();
+            Check(resumed && !early && Asked(rig).SequenceEqual(new ulong[] { 41, 42 }) && Readies(rig, 41) == 2 && Readies(rig, 42) == 0 && Readies(rig, 43) == 0,
+                $"its own Resume voids the local boundary, and a boundary ahead of the applied tail is never ready: resumed={resumed}, early Ready={early}, asked [{string.Join(",", Asked(rig))}]");
+            rig.Event(43, "authority"); rig.Receipt("caught_up", "authority", 43); rig.Pump();
+            Check(Readies(rig, 43) == 1, "Ready follows the boundary gameplay actually reached");
+        }
+        using (var rig = await Candidate(auto: false))
+        {
+            rig.Feed(DeliveryKind.Checkpoint, new DeliveryMeta { Stream = "authority", Cursor = 8 }, 1);
+            rig.Event(9, "authority"); rig.Receipt("caught_up", "authority", 9); rig.Pump();
+            var h = rig.Client.GetDelivery();
+            bool resumed = h.Resume("authority"), early = h.Ready(9);
+            rig.Receipt("caught_up", "authority", 9); rig.Pump();
+            bool again = h.Ready(9);
+            Check(resumed && !early && again && Readies(rig, 9) == 1,
+                $"between its own recovery Resume and the boundary given again the candidate does not send a Ready the relay would refuse: early Ready={early}, after the new boundary={again}, written {Readies(rig, 9)}");
+        }
+    }
+
     // relay 的拒绝类回执只是通知：交给回执回调，不结束连接，SDK 不据此自己发任何东西；带流名的 reset 只抬高该流的订阅下限。
     private static async Task RefusalReceiptsOnlyNotifyGameplay()
     {
