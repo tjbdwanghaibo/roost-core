@@ -311,3 +311,25 @@ test("a backlog the application cannot absorb drops the connection recoverably a
   down(sockets[1],K.Event,{stream:"s",cursor:2n});down(sockets[1],K.Event,{stream:"s",cursor:3n});await drain();
   assert.equal(calls,3);assert.equal(client.delivery!.cursor("s"),3n);
 });
+
+// --- host term change ---
+
+test("a host change during paged catch-up restarts discovery, Resume and the unconfirmed ACK under the new term", async t => {
+  const {ws,client}=await setup(t,{loadCursors:()=>[["arena",2n]],applyEvent:()=>true});
+  const sent=(k:K,epoch:bigint)=>uplinks(ws,k).filter(m=>(m.meta.epoch??0n)===epoch).map(m=>[m.meta.stream??"",m.meta.cursor??0n]);
+  const hostChanged=(epoch:bigint)=>ws.push(control(RelayOp.HostChanged,3,encodeHostChanged(epoch,"next-host")));
+  for(let cursor=3n;cursor<=18n;cursor++) down(ws,K.Event,{stream:"arena",cursor});
+  down(ws,K.Receipt,{code:"resume_page",stream:"arena",cursor:18n});await drain();
+  assert.deepEqual(sent(K.Resume,0n),[["",0n],["arena",2n],["arena",18n]]);
+  // The relay has already moved to term 1. It refuses that Resume and the last ACKs as stale under a term this
+  // seat does not know yet, and keeps the seat in catch-up: no live event will arrive until the seat asks again.
+  down(ws,K.Receipt,{code:"stale",epoch:1n});hostChanged(1n);await drain();
+  assert.deepEqual(sent(K.Resume,1n),[["",0n],["arena",18n]]);
+  assert.deepEqual(sent(K.Applied,1n),[["arena",18n]]);
+  for(const cursor of [19n,20n]) down(ws,K.Event,{stream:"arena",cursor,epoch:1n});
+  down(ws,K.Receipt,{code:"caught_up",stream:"arena",cursor:20n,epoch:1n});await drain();
+  assert.equal(client.delivery!.cursor("arena"),20n);assert.deepEqual(sent(K.Applied,1n).at(-1),["arena",20n]);
+  // An ACK the relay has confirmed is not repeated by the next term; the cursor is still announced.
+  down(ws,K.Receipt,{code:"applied",stream:"arena",cursor:20n,epoch:1n});await drain();hostChanged(2n);await drain();
+  assert.deepEqual(sent(K.Resume,2n),[["",0n],["arena",20n]]);assert.deepEqual(sent(K.Applied,2n),[]);
+});

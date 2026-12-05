@@ -324,6 +324,7 @@ const builtinControl: Record<number, (client: RelayClient, frame: RelayFrame, se
     client["epochValue"] = epoch;
     client["changing"] = false;
     client["role"] = { ...client["role"], hostSlot: frame.slot };
+    client["deliveryState"]?.termConfirmed();
     client["handlers"].hostResumed?.({ epoch, slot: frame.slot });
     return RelayReason.None;
   },
@@ -914,6 +915,7 @@ export class RelayClient {
       if (this.stage !== "member") this.becomeMember();
     }
     this.resendPresence(); // 新房主不知道之前的上报：设过状态的人各自再报一次
+    this.deliveryState?.termConfirmed(); // DL1：成员在新任期重新发现并续读
     this.hooks.hostChanged?.(change);
     this.handlers.hostChanged?.(change);
   }

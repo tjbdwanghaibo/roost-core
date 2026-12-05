@@ -39,7 +39,9 @@ function resumeCursor(state: SeatState, stream: string): bigint {
 // Keep the last accepted cursor even after a failed apply: repeated gaps at that point must
 // not spin, but a fresh discovery/page hint may retry once the request is no longer in flight.
 interface ResumeRequest { cursor: bigint; inFlight: boolean }
-interface Connection { seat: DeliverySeat; state: SeatState; requests: Map<string,ResumeRequest>; chunkBarriers: number }
+// unacked：这条连接上已应用、relay 还没用 applied 回执确认的游标（流 → 游标）。换任期时旧任期发出的确认可能
+// 已被 relay 按 stale 拒收，进入新任期后要重发。
+interface Connection { seat: DeliverySeat; state: SeatState; requests: Map<string,ResumeRequest>; chunkBarriers: number; unacked: Map<string,bigint> }
 // 接收队列的一项。m 是到达的帧；key 只有还能被同键新值替换的 Latest 才有。
 interface Job { c: Connection; size: number; m?: DeliveryMessage; key?: string; run: () => Promise<void> }
 interface Recovery { epoch: bigint; stream?: string; cursor?: bigint; life: AbortController; broken?: boolean; boundary?: boolean; sent?: boolean; pending: number }
@@ -198,12 +200,30 @@ export class DeliveryConnection implements RelayDelivery {
     }
     // A new slot/generation, changed authorization or a new producer cannot inherit delta baselines.
     state.versions = new Map();
-    const c: Connection = {seat, state, requests: new Map(), chunkBarriers: 0};
+    const c: Connection = {seat, state, requests: new Map(), chunkBarriers: 0, unacked: new Map()};
     this.previous = this.current = c;
+    this.announce(c);
+  }
+  // 向 relay 报告本席从哪里续读：先发现（列出本席有权读的流），再对每条已知的流从本地可信游标 Resume，最后补发
+  // 还没被确认的应用确认。新连接和“同一连接上确认进入新任期”走同一条路径；排在接收队列里，所以先到的帧应用完
+  // 之后才报告。term 是触发它的那个任期：轮到它时任期又变了就不发，由更新的那一次负责。
+  private announce(c: Connection, term?: AbortController) {
     this.enqueue(c, 0, async () => {
+      if (term && term !== this.term) return;
       this.send(K.Resume, {stream: "", cursor: 0n}); // discovery, NOT a seat stream or an applied cursor
-      for (const s of state.cursors.keys()) if (s !== "") this.resumeLocal(s, true);
+      for (const s of c.state.cursors.keys()) if (s !== "") this.resumeLocal(s, true);
+      for (const s of c.unacked.keys()) this.applied(s);
     });
+  }
+  /**
+   * 新房主已就绪（HostChanged / HostResumed），本席是成员。换主期间 relay 的任期先变，本席还带着旧任期发出的
+   * Resume 和 Applied 会被按 stale 拒收，relay 那边这条流停在追赶状态、不再下发实时事件；roleControl 又清掉了
+   * 在途请求的记录。所以确认新任期后重新发现并续读，否则这条流要等到重连才恢复。
+   * 新房主自己不做：它的玩法状态刚从检查点和权威尾部重建，不能再按成员身份重放一遍席位流。
+   */
+  termConfirmed() {
+    const c = this.current, role = this.role();
+    if (c && !role.host && !role.candidate) this.announce(c, this.term);
   }
   detach() {
     const c = this.current;
@@ -330,6 +350,7 @@ export class DeliveryConnection implements RelayDelivery {
           catch (e) { if (requested) requested.inFlight = false; throw e; } // permit a new hint, not a gap replay loop
           c.state.cursors.set(stream,cursor); // even if the socket died during application: never apply twice
         }
+        c.unacked.set(stream, c.state.cursors.get(stream) ?? 0n);
         if (!signal.aborted) this.applied(stream);
         return;
       }
@@ -364,6 +385,7 @@ export class DeliveryConnection implements RelayDelivery {
             if (requested && requested.cursor < cursor) this.resume(stream);
           }
         }
+        if (m.meta.code === "applied" && (c.unacked.get(stream) ?? cursor + 1n) <= cursor) c.unacked.delete(stream);
         if (m.meta.code === "gap") { c.requests.delete(stream); if (r?.stream === stream) r.boundary = false; this.error(new Error(`relay: DL1 history gap on ${stream}`),m); }
         if (m.meta.code === "caught_up") {
           // A terminal boundary below a newer request's start cannot settle that request.
