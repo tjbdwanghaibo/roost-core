@@ -377,3 +377,37 @@ func TestDeliveryRoomRecoveredRoomEndsAfterCandidateWait(t *testing.T) {
 	next.reports.wait(t, func(e relay.Report) bool { return e.Type == relay.EventClosed && e.Room == "late" })
 	next.rejected(dlrToken(next, "late", "host", "recoverable", 2), wire.RelayReasonRoomNotFound)
 }
+
+// 检查点被接受时没有正向回执。承诺是：结果排在同一连接后续帧的应答之前——被拒的检查点先回 rejected 再回 Pong；
+// 被接受的检查点直接回 Pong，此时可接管房的存储里已经是这份检查点（另一个实例接管时拿到它）。
+func TestDeliveryRoomCheckpointOutcomePrecedesLaterReplies(t *testing.T) {
+	s := delivery.NewMemoryStore()
+	h := dlrHarness(t, s)
+	host, _ := dlrConnect(h, "silent", "host", "recoverable", 1)
+	peer, _ := dlrConnect(h, "silent", "peer", "recoverable", 1)
+	host.expectMember(wire.RelayOpMemberJoined, peer.slot, wire.RelayReasonNone, "peer")
+	ping := func() { host.send(wire.FlagRelayControl, wire.RelayOpPing, 0, []byte("after")) }
+
+	dlrSend(host, wire.DeliveryCheckpoint, 1, 0, wire.DeliveryMeta{Cursor: 5}, "ahead-of-tail")
+	ping()
+	if m := dlrReceipt(host, "rejected"); m.Meta.Request != "" {
+		t.Fatalf("refused checkpoint receipt %+v", m.Meta)
+	}
+	if p := host.read(); p.MsgID != wire.RelayOpPong {
+		t.Fatalf("expected Pong after the refusal, got op=%d payload=%x", p.MsgID, p.Payload)
+	}
+
+	dlrSend(host, wire.DeliveryCheckpoint, 1, 0, wire.DeliveryMeta{}, "game-at-zero")
+	ping()
+	if p := host.read(); p.MsgID != wire.RelayOpPong {
+		t.Fatalf("an accepted checkpoint answered something before the later Pong: op=%d payload=%x", p.MsgID, p.Payload)
+	}
+	n := dlrHarness(t, s)
+	candidate, _ := dlrConnect(n, "silent", "peer", "recoverable", 2)
+	if p := candidate.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("expected offer, got %+v", p)
+	}
+	if cp := dlrDown(candidate, wire.DeliveryCheckpoint); string(cp.Body) != "game-at-zero" {
+		t.Fatalf("the store did not hold the accepted checkpoint: %+v %q", cp.Meta, cp.Body)
+	}
+}
