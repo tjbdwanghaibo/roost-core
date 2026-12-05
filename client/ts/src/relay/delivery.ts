@@ -36,6 +36,7 @@ export interface DeliveryOptions {
 }
 export interface DeliveryAudience { target?: number; group?: string }
 export interface EventRequest extends DeliveryAudience { request: string; msg: number; stream?: string; ref?: string; from?: number }
+/** after：收到的席位先在 stream 上应用到这个游标才应用这份状态。只能配具名的 stream 和单席 target，见 validAfter。 */
 export interface StateRequest extends DeliveryAudience { key: string; msg: number; version: bigint; after?: bigint; stream?: string }
 
 interface Baseline { version: bigint; stream: string; group?: string; key: string }
@@ -99,16 +100,21 @@ function checkDownlink(m: DeliveryMessage) {
       if (m.meta.code === "resume_required" && !m.meta.stream) throw new RelayProtocolError("resume_required missing stream");
   }
 }
+// 状态的 after 是“这个席位在该流上先应用到第几条”。各席的流序号从自己获得读权时起算，互不相同，所以它只能配
+// 一条具名的流和单席 target：广播或组发布带上它，序号较小的席位永远等不到。relay 准入时同样拒收。
+export function validAfter(m: Pick<DeliveryMeta,"after"|"stream"|"target">): boolean {
+  return !m.after || (!!m.stream && !!m.target);
+}
 // 发送方自己负责的字段在写出之前先查（与 Go 客户端相同）：请求 ID、裁决引用成对、状态的键与版本、增量基线、
-// 提示的寿命、组名。这些写法 relay 一律拒收，回执里还可能没有能对上的请求 ID。角色与消息策略仍由 relay 裁定。
+// 前置游标的受众、提示的寿命、组名。这些写法 relay 一律拒收，回执里还可能没有能对上的请求 ID。角色与消息策略仍由 relay 裁定。
 function checkPublication(kind: K, m: DeliveryMeta) {
   let ok = true;
   switch (kind) {
     case K.Intent: case K.Query: ok = !!m.request; break;
     case K.Event: ok = !!m.request && !m.from === !m.ref; break;
-    case K.Latest: ok = !!m.key && !!m.version; break;
-    case K.Delta: ok = !!m.key && !!m.version && (m.base ?? 0n) < m.version; break;
-    case K.Transient: ok = !!m.ttl; break;
+    case K.Latest: ok = !!m.key && !!m.version && validAfter(m); break;
+    case K.Delta: ok = !!m.key && !!m.version && (m.base ?? 0n) < m.version && validAfter(m); break;
+    case K.Transient: ok = !!m.ttl && validAfter(m); break;
     case K.Group: ok = !!m.group; break;
     case K.RejectIntent: ok = !!m.ref && !!m.from; break;
   }

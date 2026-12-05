@@ -36,12 +36,16 @@ test("one actual DL1 uplink for 12 samples, both events in order; old queue neve
 test("scope, prerequisite changes (even switching back), group grants, Delta and Event delimit replacement",()=>{
   const sent:DeliveryMessage[]=[]; const q=queue(m=>{sent.push(m);return true;});
   const add=(v:bigint,x:DeliveryMeta={})=>assert.ok(q.publishLatest({...pose(v),...x},empty));
-  add(1n,{group:"blue"});add(3n,{group:"blue"});add(2n,{group:"blue"});add(4n,{target:3});add(5n,{group:"blue"});
-  add(6n,{group:"blue",after:1n});add(7n,{group:"blue"});const slots=[2];assert.ok(q.setGroup("blue",slots));slots[0]=99;
+  // A prerequisite cursor counts one seat's stream, so only a single-seat value may carry it.
+  add(1n,{group:"blue"});add(3n,{group:"blue"});add(2n,{group:"blue"});add(4n,{target:3});add(5n,{target:3,after:1n});
+  add(6n,{target:3});add(7n,{group:"blue"});const slots=[2];assert.ok(q.setGroup("blue",slots));slots[0]=99;
   add(8n,{group:"blue"});assert.ok(q.publishDelta({...pose(9n),group:"blue",base:8n},empty));add(10n,{group:"blue"});
   assert.ok(q.commitEvent({msg:202,request:"e"},empty));add(11n,{group:"blue"});add(12n,{group:"blue"});assert.ok(q.flush());
   assert.deepEqual(sent.map(m=>m.meta.version??m.kind),[3n,4n,5n,6n,7n,K.Group,8n,9n,10n,K.Event,12n]);
-  assert.deepEqual(sent[5].meta.slots,[2]);assert.equal(sent[1].meta.target,3);assert.equal(sent[3].meta.after,1n);assert.equal(sent[7].meta.base,8n);
+  assert.deepEqual(sent[5].meta.slots,[2]);assert.equal(sent[1].meta.target,3);assert.equal(sent[2].meta.after,1n);assert.equal(sent[3].meta.after,undefined);assert.equal(sent[7].meta.base,8n);
+  // A broadcast or group value with a prerequisite would wait forever at seats whose count is lower: never queued.
+  for(const x of [{group:"blue"},{},{target:3,stream:""}]) assert.throws(()=>q.publishLatest({...pose(20n),...x,after:1n},empty),RangeError);
+  assert.throws(()=>q.publishDelta({...pose(20n),group:"blue",after:1n,base:19n},empty),RangeError);assert.equal(q.pendingFrames,0);
   // Distinct streams/messages/object incarnations never replace; surviving full values retain sample order.
   add(13n);add(1n,{stream:"private"});add(1n,{msg:204});add(1n,{key:"ball:7:2/pose"});add(14n);assert.ok(q.flush());
   assert.deepEqual(sent.slice(-4).map(m=>[m.meta.stream,m.meta.msg,m.meta.key,m.meta.version]),[["private",203,"ball:7:1/pose",1n],["play",204,"ball:7:1/pose",1n],["play",203,"ball:7:2/pose",1n],["play",203,"ball:7:1/pose",14n]]);

@@ -493,6 +493,21 @@ test("tickets, Welcome and YouAreHost are checked like the Go client: session ge
   assert.deepEqual(reasons,["Protocol"]);assert.equal(client.hostRole,"member"); // an offer addressed to another seat
 });
 
+test("a state's prerequisite cursor is valid only for one seat on a named stream: broadcast and group values carrying it are refused locally", async t => {
+  const {client,ws}=await setup(t,{},true), d=client.delivery!, state={key:"k",msg:1,version:2n,after:1n};
+  const bad:(()=>unknown)[]=[
+    ()=>d.publishLatest({...state,stream:"s"},empty), // every reader of the stream
+    ()=>d.publishLatest({...state,stream:"s",group:"blue"},empty),
+    ()=>d.publishLatest({...state,target:2},empty), // no stream whose events the seat could count
+    ()=>d.publishDelta({...state,stream:"s",group:"blue",base:1n},empty),
+  ];
+  for(const [i,send] of bad.entries()) assert.throws(send,RelayProtocolError,`case ${i}`);
+  assert.equal(uplinks(ws,K.Latest).length+uplinks(ws,K.Delta).length,0);
+  assert.equal(d.publishLatest({...state,stream:"s",target:2},empty),true);
+  assert.equal(d.publishDelta({...state,stream:"s",target:2,version:3n,base:2n},empty),true);
+  assert.deepEqual([...uplinks(ws,K.Latest),...uplinks(ws,K.Delta)].map(m=>[m.meta.target,m.meta.after]),[[2,1n],[2,1n]]);
+});
+
 test("sender-owned fields are checked before anything is written; an oversized unchunked baseline is a protocol error", async t => {
   const h=await setup(t,{},true), d=h.client.delivery!, before=h.ws.frames.length;
   const bad:(()=>unknown)[]=[

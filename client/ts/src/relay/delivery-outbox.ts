@@ -1,5 +1,5 @@
 import { decodeDelivery, encodeDelivery, DeliveryKind as K, type DeliveryMessage, type DeliveryMeta } from "./delivery-codec.js";
-import { admissible, type EventRequest, type RelayDelivery, type StateRequest } from "./delivery.js";
+import { admissible, validAfter, type EventRequest, type RelayDelivery, type StateRequest } from "./delivery.js";
 
 export interface DeliveryOutboxOptions {
   /** Defaults: 128 queued frames, 4 MiB of DL1 data and 128 unsettled business IDs. */
@@ -14,6 +14,7 @@ export interface DeliveryOutboxOptions {
 type Writer = Pick<RelayDelivery, "publishLatest"|"publishDelta"|"commitEvent"|"submitIntent"|"setGroup">;
 interface Entry { message: DeliveryMessage; size: number }
 const empty = new Uint8Array(0);
+const afterScope = "a DL1 state with a prerequisite cursor (after) needs a named stream and a single target";
 
 /** Optional, bounded publisher for ONE captured connection/term. Construct with `const d = client.delivery;
  * if (!d) throw Error('DL1 required'); const q = new DeliveryOutbox(d, {intervalMs: 16});`.
@@ -94,10 +95,12 @@ export class DeliveryOutbox {
    * Bad metadata throws; so does a publication too large for the handle to ever send (its own error). */
   publishLatest({msg,key,stream,target,group,version,after}: StateRequest, body: Uint8Array) {
     if (!key || !version) throw new RangeError("DL1 latest requires key/version");
+    if (!validAfter({after,stream,target})) throw new RangeError(afterScope);
     return this.push(K.Latest,{msg,key,stream,target,group,version,after},body);
   }
   publishDelta({msg,key,stream,target,group,version,after,base}: StateRequest & {base: bigint}, body: Uint8Array) {
     if (!key || !version || base >= version) throw new RangeError("invalid DL1 delta key/version/base");
+    if (!validAfter({after,stream,target})) throw new RangeError(afterScope);
     return this.push(K.Delta,{msg,key,stream,target,group,version,after,base},body);
   }
   commitEvent({request,msg,stream,target,group,ref,from}: EventRequest, body: Uint8Array) {
