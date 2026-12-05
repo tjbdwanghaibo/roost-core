@@ -6,7 +6,7 @@ import type { DeliveryIdentity, DeliveryPolicy } from "./lobby.js";
 export interface DeliverySeat extends DeliveryIdentity { readonly room: string; readonly slot: number }
 /** Return only after the gameplay change AND its cursor/version are applied. A rejection is not an ACK.
  * Do not emit new requests from an invalidated async callback: check signal.aborted first.
- * 换主之前已经收到、还在排队的帧仍按到达顺序交给回调，这时 signal 一开始就是中止的：照常应用，不要据此发新请求。 */
+ * 换主或断线之前已经收到、还在排队的帧仍按到达顺序交给回调，这时 signal 一开始就是中止的：照常应用，不要据此发新请求。 */
 export type DeliveryHandler = (message: DeliveryMessage, signal: AbortSignal) => void | boolean | Promise<void | boolean>;
 export interface DeliveryOptions {
   policy: DeliveryPolicy;
@@ -50,7 +50,13 @@ function resumeCursor(state: SeatState, stream: string): bigint {
 interface ResumeRequest { cursor: bigint; inFlight: boolean }
 // unacked：这条连接上已应用、relay 还没用 applied 回执确认的游标（流 → 游标）。换任期时旧任期发出的确认可能
 // 已被 relay 按 stale 拒收，进入新任期后要重发。
-interface Connection { seat: DeliverySeat; state: SeatState; requests: Map<string,ResumeRequest>; chunkBarriers: number; unacked: Map<string,bigint> }
+// 已应用和已确认都是席位的进度，同一席位重连时与 state 一起带到新连接。
+// abandoned：这条连接上还没开始应用的帧不再交给玩法（接收队列溢出、应用关闭客户端）。
+// drained：断线后等这条连接的帧交付完的一方（见 detach）。
+interface Connection {
+  seat: DeliverySeat; state: SeatState; requests: Map<string,ResumeRequest>; chunkBarriers: number; unacked: Map<string,bigint>;
+  abandoned?: boolean; drained?: () => void;
+}
 // 接收队列的一项。m 是到达的帧；key 只有还能被同键新值替换的 Latest 才有。
 interface Job { c: Connection; size: number; m?: DeliveryMessage; key?: string; run: () => Promise<void> }
 interface Recovery { epoch: bigint; stream?: string; cursor?: bigint; life: AbortController; broken?: boolean; boundary?: boolean; sent?: boolean; pending: number }
@@ -281,16 +287,17 @@ export class DeliveryConnection implements RelayDelivery {
     }
     // A new slot/generation, changed authorization or a new producer cannot inherit delta baselines.
     state.versions = new Map();
-    const c: Connection = {seat, state, requests: new Map(), chunkBarriers: 0, unacked: new Map()};
+    if (this.current) this.abandon(this.current); // 连接层总是先 detach；没有的话旧连接的帧不该排到新连接后面
+    const c: Connection = {seat, state, requests: new Map(), chunkBarriers: 0, unacked: same ? p.unacked : new Map()};
     this.previous = this.current = c;
     this.announce(c);
   }
   // 向 relay 报告本席从哪里续读：先发现（列出本席有权读的流），再对每条已知的流从本地可信游标 Resume，最后补发
   // 还没被确认的应用确认。新连接和“同一连接上确认进入新任期”走同一条路径；排在接收队列里，所以先到的帧应用完
-  // 之后才报告。term 是触发它的那个任期：轮到它时任期又变了就不发，由更新的那一次负责。
+  // 之后才报告。term 是触发它的那个任期：轮到它时任期又变了就不发，由更新的那一次负责；连接已经断开也不发。
   private announce(c: Connection, term?: AbortController) {
     this.enqueue(c, 0, async () => {
-      if (term && term !== this.term) return;
+      if (this.current !== c || (term && term !== this.term)) return;
       this.send(K.Resume, {stream: "", cursor: 0n}); // discovery, NOT a seat stream or an applied cursor
       for (const s of c.state.cursors.keys()) if (s !== "") this.resumeLocal(s, true);
       for (const s of c.unacked.keys()) this.applied(s);
@@ -306,12 +313,36 @@ export class DeliveryConnection implements RelayDelivery {
     const c = this.current, role = this.role();
     if (c && !role.host && !role.candidate) this.announce(c, this.term);
   }
-  detach() {
+  /**
+   * 连接结束。
+   * deliver 为 true（对端关闭、网络断开、房间关闭等）：这条连接上已经收到的帧仍按到达顺序交给玩法。回执不会重发，
+   * 跟着连接丢掉应用就永远收不到。任期此时已中止，回调拿到的 signal 是中止的，不上行；应用确认记在 unacked 里，
+   * 同一席位重连后由 announce 补发。返回这些帧交付完的时刻，连接层等到它再向应用报告断开和重连；没有收到而
+   * 未交付的帧返回 undefined。正在应用的那一帧也要等：它后面的帧排在它之后。
+   * deliver 为 false（接收队列溢出、应用关闭客户端）：还没开始应用的帧丢弃。前者是玩法处理不过来，继续交付
+   * 没有意义，Event 由重连后的续读补回；后者是应用不要了。
+   */
+  detach(deliver: boolean): Promise<void> | undefined {
     const c = this.current;
     this.current = undefined; this.roleControl();
     if (!c) return;
-    // 断开的连接上还没开始应用的帧不会再交给玩法：现在就让出队列额度，重连后的发现与续读才排得进来。
+    if (!deliver) { this.abandon(c); return; }
+    // 发现与续读这类内部项大小为 0，不是收到的帧：只剩它们时不用等。
+    if (!(this.active?.size || this.queue.some(job => job.size > 0))) return;
+    // 在这条连接的帧后面排一个空项，轮到它时前面的都交付完了。它不占队列额度：队列满着也要排得进去。
+    return new Promise(resolve => { c.drained = resolve; this.queue.push({c, size: 0, run: async () => resolve()}); });
+  }
+  // 这条连接上还没开始应用的帧不再交给玩法：现在就让出队列额度（重连后的发现与续读才排得进来），等着它们
+  // 交付完的断线处理立即继续。正在应用的那一帧照常跑完。
+  private abandon(c: Connection) {
+    c.abandoned = true;
     this.queue = this.queue.filter(job => { if (job.c === c) this.bytes -= job.size; return job.c !== c; });
+    c.drained?.();
+  }
+  /** 应用关闭客户端：断线后还在交付的帧到此为止。 */
+  discard() {
+    const c = this.current ?? this.previous;
+    if (c) this.abandon(c);
   }
   roleControl() {
     this.term.abort(); this.term = new AbortController(); this.endRecovery(); this.latest.clear();
@@ -336,7 +367,7 @@ export class DeliveryConnection implements RelayDelivery {
     for (let job = this.queue.shift(); job; job = this.queue.shift()) {
       this.active = job;
       if (job.key !== undefined && this.latest.get(job.key) === job) this.latest.delete(job.key); // 开始应用后不能再替换
-      try { if (this.current === job.c) await job.run(); }
+      try { if (!job.c.abandoned) await job.run(); }
       catch (e) { try { this.error(e,job.m); } catch { /* an error observer cannot poison the subsequent queue */ } }
       this.bytes -= job.size; this.active = undefined;
     }
@@ -353,7 +384,7 @@ export class DeliveryConnection implements RelayDelivery {
         let m: DeliveryMessage;
         try { m = await chunks.verify(); } catch (e) { if (this.current === c) invalid(e as Error); return; }
         // 与不分片的帧一样，按收齐那一刻的任期判断是否过期；之后才换的任期不让它作废（见 receive）。
-        if (this.current !== c || (m.meta.epoch ?? 0n) !== epoch || m.meta.generation !== c.seat.generation) return;
+        if (c.abandoned || (m.meta.epoch ?? 0n) !== epoch || m.meta.generation !== c.seat.generation) return;
         try { checkDownlink(m); } catch (e) { invalid(e as Error); return; }
         await this.apply(c,r,m,term.signal);
       } finally { c.chunkBarriers--; }

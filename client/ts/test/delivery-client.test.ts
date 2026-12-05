@@ -183,10 +183,11 @@ test("same seat missing ACL resets while offline retries a stale Resume once at 
 test("disconnect while apply is pending: old ACK fenced, same seat resumes from applied state; no repeat side effect",async t=>{
   const gate=deferred(), started=deferred();let calls=0;
   const {client,ws,json,sockets,requests}=await setup(t,{applyEvent:async()=>{calls++;started.resolve();await gate.promise;}});
-  const old=client.delivery!; down(ws,K.Event,{stream:"s",cursor:1n});await started.promise;ws.close();await client.done;
+  const old=client.delivery!; down(ws,K.Event,{stream:"s",cursor:1n});await started.promise;ws.close();await sleep(5);
+  // The drop is reported once gameplay has finished the frame it was applying; its ACK cannot use the dead connection.
+  gate.resolve();await client.done;assert.equal(uplinks(ws,K.Applied).length,0);
   json.generation=String(high+1n);await client.rejoin();assert.equal(old.submitIntent("old",1,empty),false);assert.equal(sockets[1].token,"DL1\nrt2.signed");
-  down(sockets[1],K.Event,{stream:"s",cursor:1n,generation:high+1n});assert.equal(uplinks(sockets[1],K.Applied).length,0);
-  gate.resolve();await drain();assert.equal(calls,1);assert.equal(uplinks(ws,K.Applied).length,0);
+  down(sockets[1],K.Event,{stream:"s",cursor:1n,generation:high+1n});await drain();assert.equal(calls,1);
   assert.deepEqual(uplinks(sockets[1],K.Resume).map(m=>[m.meta.stream??"",m.meta.cursor??0n]),[["",0n],["s",1n]]);
   assert.equal(uplinks(sockets[1],K.Applied)[0].meta.generation,high+1n);assert.equal(requests[0].body.delivery,"recoverable");
   sockets[1].close();await client.done; json.generation=String(high);await assert.rejects(client.rejoin());json.incarnation="B";await assert.rejects(client.rejoin());assert.equal(sockets.length,2);
@@ -306,7 +307,9 @@ test("a backlog the application cannot absorb drops the connection recoverably a
   down(ws,K.Event,{stream:"s",cursor:1n});await started.promise;
   for(let cursor=2n;cursor<=1100n;cursor++) down(ws,K.Event,{stream:"s",cursor});
   assert.deepEqual(notices.map(d=>[RelayReason[d.reason],d.reconnecting,d.error?.name]),[["Disconnected",true,"DeliveryBacklogError"]]);
-  await back;gate.resolve();await drain();
+  // The reconnect does not wait for the stuck handler. The relay offers the event it was applying once more:
+  // queued behind it, that copy is recognized as applied.
+  await back;down(sockets[1],K.Event,{stream:"s",cursor:1n});gate.resolve();await drain();
   assert.equal(calls,1); // the backlog of the dead connection is not applied behind the caller's back
   assert.deepEqual(uplinks(sockets[1],K.Resume).map(m=>[m.meta.stream??"",m.meta.cursor??0n]),[["",0n],["s",1n]]);
   down(sockets[1],K.Event,{stream:"s",cursor:2n});down(sockets[1],K.Event,{stream:"s",cursor:3n});await drain();
@@ -351,6 +354,40 @@ test("frames received before a host change still reach gameplay in arrival order
   assert.deepEqual(term1(K.Resume),[["",0n],["play",3n]]);
   assert.deepEqual(term1(K.Applied),[["play",3n]]);
   assert.equal(uplinks(ws,K.Applied).length,1); // nothing is acknowledged on behalf of the ended term
+});
+
+// --- disconnect ---
+
+test("frames received before the connection drops reach gameplay in arrival order before the disconnect is reported; the ACK follows on the seat's next connection", async t => {
+  const gate=deferred(), started=deferred(), seen:string[]=[];
+  const {ws,client,sockets}=await setup(t,{
+    applyEvent:async (m,signal)=>{seen.push(`event:${m.meta.cursor}:${signal.aborted?"ended":"live"}`);if(m.meta.cursor===1n){started.resolve();await gate.promise;}},
+    applyState:m=>void seen.push(`state:${m.meta.version}`),
+    onReceipt:m=>void seen.push(`${m.meta.code}:${m.meta.request??m.meta.stream??""}`)},
+    false,{reconnect:{maxAttempts:2,minBackoffMs:1,maxBackoffMs:2}});
+  client.onDisconnected(d=>void seen.push(`disconnect:${RelayReason[d.reason]}`));
+  const back=new Promise<void>(resolve=>client.onReconnected(()=>resolve()));
+  down(ws,K.Event,{stream:"play",cursor:1n});await started.promise;
+  down(ws,K.Event,{stream:"play",cursor:2n});down(ws,K.Receipt,{code:"committed",request:"intent-7"});
+  down(ws,K.Latest,{key:"ball",msg:3,version:4n});
+  ws.close();await sleep(5);gate.resolve();await back;await drain();
+  // A receipt is never sent again: dropping it with the connection would lose it for good.
+  assert.deepEqual(seen,["event:1:live","event:2:ended","committed:intent-7","state:4","disconnect:Disconnected"]);
+  // Nothing is sent on the dead connection; the next one announces the cursor and repeats the ACK it owes.
+  assert.deepEqual(uplinks(ws,K.Applied),[]);
+  const next=(k:K)=>uplinks(sockets[1],k).map(m=>[m.meta.stream??"",m.meta.cursor??0n]);
+  assert.deepEqual(next(K.Resume),[["",0n],["play",2n]]);assert.deepEqual(next(K.Applied),[["play",2n]]);
+});
+
+test("closing the client ends the delivery of frames still queued from a dropped connection", async t => {
+  const gate=deferred(), started=deferred(), seen:string[]=[];
+  const {ws,client}=await setup(t,{applyEvent:async m=>{seen.push(`event:${m.meta.cursor}`);if(m.meta.cursor===1n){started.resolve();await gate.promise;}}});
+  client.onDisconnected(d=>void seen.push(`disconnect:${RelayReason[d.reason]}:${d.error?.name}`));
+  down(ws,K.Event,{stream:"play",cursor:1n});await started.promise;
+  down(ws,K.Event,{stream:"play",cursor:2n});down(ws,K.Event,{stream:"play",cursor:3n});
+  ws.close();await sleep(5);client.close();await client.done; // does not wait for the handler that is still running
+  gate.resolve();await drain();
+  assert.deepEqual(seen,["event:1","disconnect:None:RelayClientClosedError"]);
 });
 
 // --- frame and baseline limits ---

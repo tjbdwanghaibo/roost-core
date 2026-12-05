@@ -860,6 +860,7 @@ export class RelayClient {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.deliveryState?.discard(); // 断线后还在交付的帧到此为止，等着它们的断线处理立即继续
     this.current?.abort(RelayReason.None, new RelayClientClosedError());
   }
 
@@ -1116,7 +1117,13 @@ export class RelayClient {
 
   /** 一条连接结束：通知，按策略自动重连。 */
   private async ended(session: Session, reason: RelayReason, error?: Error): Promise<void> {
-    if (this.current === session) { this.current = undefined; this.deliveryState?.detach(); }
+    if (this.current === session) {
+      this.current = undefined;
+      // DL1：正常断线时，这条连接上已经收到的帧先按到达顺序交给玩法（回执不会重发），之后才向应用报告断开、
+      // 重连。接收队列溢出和应用关闭客户端不等，见 DeliveryConnection.detach。
+      const drained = this.deliveryState?.detach(!this.closed && !(error instanceof DeliveryBacklogError));
+      if (drained) await drained;
+    }
     this.syncSnapshotTimer();
     if (this.closed) {
       this.emitDisconnect({ reason: RelayReason.None, error: new RelayClientClosedError(), reconnecting: false });
