@@ -52,8 +52,12 @@ checked_go() {
 # Take all test functions from the named DL1 files, not similarly named integration/Redis tests.
 # Lobby's backend helper always registers both variants: select (and require PASS for) memory here.
 unit_files() {
-  local pkg=$1 backend=$2 names pattern expected; shift 2
-  names=$(sed -nE 's/^func (Test[A-Za-z0-9_]+)\(.*/\1/p' "$@")
+  local pkg=$1 backend=$2 names pattern expected file files=(); shift 2
+  # A glob also matches integration-tagged files; those are not compiled here and have their own runner.
+  for file do
+    [[ $(head -n 1 "$file") == '//go:build integration'* ]] || files+=("$file")
+  done
+  names=$(sed -nE 's/^func (Test[A-Za-z0-9_]+)\(.*/\1/p' "${files[@]}")
   [[ -n $names ]] || fail "no tests found in $*"
   pattern="^($(printf '%s\n' "$names" | paste -sd '|' -))$"
   expected=$names
