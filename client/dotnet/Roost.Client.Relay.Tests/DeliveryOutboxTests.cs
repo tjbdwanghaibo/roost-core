@@ -53,13 +53,22 @@ internal static partial class Program
     {
         var sent=new List<DeliveryMessage>(); using var q=new DeliveryOutbox(m=>{sent.Add(m);return true;});
         void Pose(ulong v, ulong after=0, uint target=0, string group="g") => Check(q.PublishLatest(203,"ball:7:1/pose",v,default,target,group,"play",after),"sample admitted");
-        Pose(1);Pose(3);Pose(2);Pose(4,target:2,group:"");Pose(5);Pose(6,1);Pose(7);
-        var slots=new uint[]{2,3};Check(q.SetGroup("g",slots),"group barrier admitted");slots[0]=99;Pose(8);
-        Check(q.PublishDelta(203,"ball:7:1/pose",9,8,default,group:"g",stream:"play"),"delta barrier admitted");Pose(10);
-        Check(q.CommitEvent("shot",202,default),"event barrier admitted");Pose(11);Pose(12);
-        Check(q.Flush() && sent.Select(m=>m.Meta.Version).SequenceEqual(new ulong[]{3,4,5,6,7,0,8,9,10,0,12}) &&
-            sent[1].Meta.Target==2 && sent[3].Meta.After==1 && sent[5].Kind==DeliveryKind.Group && sent[5].Meta.Slots.SequenceEqual(new uint[]{2,3}) &&
-            sent[7].Kind==DeliveryKind.Delta && sent[7].Meta.Base==8 && sent[9].Meta.Request=="shot","audience/dependency changes, grants, deltas and strict events delimit replacement");
+        // after 只配单席 target：同一席上依赖变了（5 无依赖 → 6、7 等事件 1）不替换，依赖相同的 7 替换 6。
+        Pose(1);Pose(3);Pose(2);Pose(4,target:2,group:"");Pose(5,target:2,group:"");Pose(6,1,2,"");Pose(7,1,2,"");Pose(8);
+        var slots=new uint[]{2,3};Check(q.SetGroup("g",slots),"group barrier admitted");slots[0]=99;Pose(9);
+        Check(q.PublishDelta(203,"ball:7:1/pose",10,9,default,group:"g",stream:"play"),"delta barrier admitted");Pose(11);
+        Check(q.CommitEvent("shot",202,default),"event barrier admitted");Pose(12);Pose(13);
+        Check(q.Flush() && sent.Select(m=>m.Meta.Version).SequenceEqual(new ulong[]{3,5,7,8,0,9,10,11,0,13}) &&
+            sent[1].Meta.Target==2 && sent[1].Meta.After==0 && sent[2].Meta.Target==2 && sent[2].Meta.After==1 && sent[4].Kind==DeliveryKind.Group && sent[4].Meta.Slots.SequenceEqual(new uint[]{2,3}) &&
+            sent[6].Kind==DeliveryKind.Delta && sent[6].Meta.Base==9 && sent[8].Meta.Request=="shot","audience/dependency changes, grants, deltas and strict events delimit replacement");
+        // 广播或组的状态带 after、或 after 不指明流：relay 准入时就拒绝，不该进队列占着队头。
+        bool Refused(Func<bool> publish) { try { publish(); return false; } catch (ArgumentException) { return true; } }
+        int pending=q.PendingFrames;
+        bool group=Refused(()=>q.PublishLatest(203,"ball:7:1/pose",20,default,group:"g",stream:"play",after:1)),
+            broadcast=Refused(()=>q.PublishDelta(203,"ball:7:1/pose",21,20,default,stream:"play",after:1)),
+            unnamed=Refused(()=>q.PublishLatest(203,"ball:7:1/pose",22,default,target:2,after:1));
+        Check(group && broadcast && unnamed && q.PendingFrames==pending,
+            $"state that waits on an event is admitted only for one seat and a named stream: group refused={group}, broadcast refused={broadcast}, unnamed stream refused={unnamed}, pending={q.PendingFrames-pending}");
     }
 
     private static void OutboxFailureAndBounds(bool settle)

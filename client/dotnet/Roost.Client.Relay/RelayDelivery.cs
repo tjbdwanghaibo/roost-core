@@ -183,8 +183,8 @@ namespace Roost.Client.Relay
                 {
                     case DeliveryKind.Intent: case DeliveryKind.Query: ok = m.Request.Length != 0; break;
                     case DeliveryKind.Event: ok = m.Request.Length != 0 && (m.From == 0) == (m.Ref.Length == 0); break;
-                    case DeliveryKind.Latest: ok = m.Key.Length != 0 && m.Version != 0; break;
-                    case DeliveryKind.Delta: ok = m.Key.Length != 0 && m.Version != 0 && m.Base < m.Version; break;
+                    case DeliveryKind.Latest: ok = m.Key.Length != 0 && m.Version != 0 && AfterAllowed(m); break;
+                    case DeliveryKind.Delta: ok = m.Key.Length != 0 && m.Version != 0 && m.Base < m.Version && AfterAllowed(m); break;
                     case DeliveryKind.Transient: ok = m.TTL != 0; break;
                     case DeliveryKind.Group: ok = m.Group.Length != 0; break;
                     case DeliveryKind.RejectIntent: ok = m.From != 0 && m.Ref.Length != 0; break;
@@ -193,6 +193,11 @@ namespace Roost.Client.Relay
                 if (!ok) throw new ArgumentException("Invalid DL1 " + kind + " fields.");
                 return m;
             }
+            /// <summary>
+            /// 状态的 after 是“这个席位先在该流上应用到第几条”。各席的流序号从自己获得读权时起算、互不相同，所以它只能配
+            /// 单席 target 和具名流；广播或组带 after 会让序号较小的席位永远等不到，relay 准入时拒绝，这里（和发件箱入队）先拒绝。
+            /// </summary>
+            internal static bool AfterAllowed(DeliveryMeta m) => m.After == 0 || (m.Stream.Length != 0 && m.Target != 0);
             private static string Text(string? value) => value ?? "";
 
             public bool SubmitIntent(string request, uint msg, ReadOnlyMemory<byte> body) => !host && !candidate &&

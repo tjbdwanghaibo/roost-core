@@ -115,16 +115,19 @@ namespace Roost.Client.Relay
             }
             finally { Monitor.Exit(gate); }
         }
+        /// <summary>after 只配单席 target 和具名流（规则见 DeliveryHandle.AfterAllowed）；否则 relay 必拒，入队时就抛 ArgumentException。</summary>
+        private static DeliveryMeta After(DeliveryMeta meta) =>
+            RelayClient.DeliveryHandle.AfterAllowed(meta) ? meta : throw new ArgumentException("DL1 state may wait on an event only for one target seat and a named stream.");
         /// <summary>false 表示未接受（包括 writer 忙）；元数据格式错误抛 ArgumentException，句柄发不出的大小抛 InvalidDataException。Key 应包括对象代次和属性组。</summary>
         public bool PublishLatest(uint msg, string key, ulong version, ReadOnlyMemory<byte> body, uint target=0, string group="", string stream="", ulong after=0)
         {
             if (string.IsNullOrEmpty(key) || version==0) throw new ArgumentException("DL1 latest requires key/version.");
-            return Push(DeliveryKind.Latest,new DeliveryMeta { Msg=msg, Key=key, Version=version, Target=target, Group=group, Stream=stream, After=after },body);
+            return Push(DeliveryKind.Latest,After(new DeliveryMeta { Msg=msg, Key=key, Version=version, Target=target, Group=group, Stream=stream, After=after }),body);
         }
         public bool PublishDelta(uint msg, string key, ulong version, ulong baseline, ReadOnlyMemory<byte> body, uint target=0, string group="", string stream="", ulong after=0)
         {
             if (string.IsNullOrEmpty(key) || version==0 || baseline>=version) throw new ArgumentException("Invalid DL1 delta key/version/base.");
-            return Push(DeliveryKind.Delta,new DeliveryMeta { Msg=msg, Key=key, Version=version, Base=baseline, Target=target, Group=group, Stream=stream, After=after },body);
+            return Push(DeliveryKind.Delta,After(new DeliveryMeta { Msg=msg, Key=key, Version=version, Base=baseline, Target=target, Group=group, Stream=stream, After=after }),body);
         }
         public bool CommitEvent(string request, uint msg, ReadOnlyMemory<byte> body, string stream="", uint target=0, string group="", uint from=0, string intentRef="")
         {

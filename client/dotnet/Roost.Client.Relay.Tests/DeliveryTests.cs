@@ -453,8 +453,15 @@ internal static partial class Program
                 ("a latest without a version", () => member.PublishLatest(203, "k", 0, default)),
                 ("a delta whose base is not below its version", () => member.PublishDelta(203, "k", 2, 2, default)),
                 ("a transient without a ttl", () => member.EmitTransient(204, 0, default)),
+                // after 是“这个席位在该流上先应用到第几条”，各席的流序号互不相同，只能配单席 target 和具名流。
+                ("a broadcast latest that waits on an event", () => member.PublishLatest(203, "k", 1, default, stream: "play", after: 1)),
+                ("a group delta that waits on an event", () => member.PublishDelta(203, "k", 2, 1, default, group: "g", stream: "play", after: 1)),
+                ("a targeted latest that waits on an event of no stream", () => member.PublishLatest(203, "k", 1, default, target: 1, after: 1)),
             }) Expect(Refused<ArgumentException>(call), what + " is refused locally");
             Expect(rig.Up().Count == before, "no malformed member message was written");
+            Expect(member.PublishLatest(203, "k", 1, default, target: 1, stream: "play", after: 1) && member.PublishDelta(203, "k", 2, 1, default, target: 1, stream: "play", after: 1) &&
+                rig.Up().Skip(before).Select(m => (m.Kind, m.Meta.Target, m.Meta.After)).SequenceEqual(new[] { (DeliveryKind.Latest, 1u, 1UL), (DeliveryKind.Delta, 1u, 1UL) }),
+                "state for one seat may wait on an event of a named stream");
         }
         using (var rig = new DeliveryRig())
         {
