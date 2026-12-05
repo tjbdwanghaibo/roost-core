@@ -286,6 +286,12 @@ func (l *Ledger) audience(a Actor, seats map[uint32]Seat, m wire.DeliveryMeta) (
 // validateMeta is a per-direction allowlist, not just validation of fields
 // that happen to be consumed by the current implementation. In particular a
 // publisher cannot mint an application ACK or a server subscription boundary.
+// validAfter：状态的 After 是“这个席位在该流上先应用到第几条”，各席的流序号从自己获得读权时起算，
+// 互不相同。所以它只能配单席 Target；广播或组发布带 After 会让序号较小的席位永远等不到，准入时就拒绝。
+func validAfter(x wire.DeliveryMeta) bool {
+	return x.After == 0 || x.Stream != "" && x.Target != 0
+}
+
 func validateMeta(m wire.DeliveryMessage) bool {
 	x := m.Meta
 	if len(m.Body) > wire.DeliveryMaxAssembly || len(x.Slots) > maxSeats || x.Target != 0 && x.Group != "" {
@@ -315,7 +321,7 @@ func validateMeta(m wire.DeliveryMessage) bool {
 		x.Request, x.Stream, x.Group, x.Ref = "", "", "", ""
 		x.Msg, x.Target, x.From = 0, 0, 0
 	case wire.DeliveryLatest, wire.DeliveryDelta:
-		if x.Key == "" || x.Version == 0 || x.Msg == 0 || x.After != 0 && x.Stream == "" {
+		if x.Key == "" || x.Version == 0 || x.Msg == 0 || !validAfter(x) {
 			return false
 		}
 		if m.Kind == wire.DeliveryDelta {
@@ -328,7 +334,7 @@ func validateMeta(m wire.DeliveryMessage) bool {
 		x.Msg, x.Target = 0, 0
 		x.After, x.Version = 0, 0
 	case wire.DeliveryTransient:
-		if x.Msg == 0 || x.TTL == 0 || x.TTL > maxTTL || x.After != 0 && x.Stream == "" {
+		if x.Msg == 0 || x.TTL == 0 || x.TTL > maxTTL || !validAfter(x) {
 			return false
 		}
 		x.Stream, x.Group = "", ""

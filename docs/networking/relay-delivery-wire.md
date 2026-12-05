@@ -16,7 +16,7 @@ Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`s
 |---|---|
 | 1 Intent | 成员向房主提交待裁决意图。携 request、msg、body；重试同 ID。下发给房主时由 Relay 标记 from。 |
 | 2 Event | 房主提交权威操作，或下行应收事件。request 是该操作自身 ID；裁决意图时 ref=原意图 ID、from=原意图席位（须匹配待决记录）。下行 cursor 是该席该流的连续序号。 |
-| 3 Latest | 完整状态：msg、key（对象代次和属性组应编码在其中）、version、body。只覆盖同域较旧未写值。 |
+| 3 Latest | 完整状态：msg、key（对象代次和属性组应编码在其中）、version、body。只覆盖同域较旧未写值。房主可带 `stream` + `after`：目标席位在该流上应用到第 `after` 条之后才下发，由该席的 Applied 放行。流序号是各席自己的（从获得读权时起算），所以 `after` 只能配单席 `target`；广播或组发布带 `after` 回 `rejected`，需要门控的广播改为逐席发布，或把依赖的数据放进事件正文。Delta、Transient 的 `after` 同此。成员上行状态不能带 `after`。 |
 | 4 Delta | 相对状态：在 Latest 字段外带 base；不匹配时不能应用。 |
 | 5 Transient | 到期提示：msg、ttl、body；不进严格日志。 |
 | 6 Applied | 玩法应用后由该席按 stream、cursor 累计确认；不能确认未获投递的未来。 |

@@ -264,15 +264,26 @@ func TestDL1OriginBudgetDeferredFull(t *testing.T) {
 	if _, err := l.Handle(h, event); err != nil {
 		t.Fatal(err)
 	}
-	m := wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: wire.DeliveryMeta{Msg: 17, Stream: "ops", After: 1, Key: "ball", Version: 1, Generation: 1}, Body: []byte("pose")}
-	_, cost, err := r.quoteDelivery(h, m)
-	if err != nil {
-		t.Fatal(err)
+	// 依赖水位只能配单席目标：给两个席位各发一份带 After 的完整值，发布时都还不能下发。
+	var cost int64
+	var pending []wire.DeliveryMessage
+	for _, slot := range []uint32{2, 3} {
+		m := wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: wire.DeliveryMeta{Msg: 17, Target: slot, Stream: "ops", After: 1, Key: "ball", Version: 1, Generation: 1}, Body: []byte("pose")}
+		_, c, err := r.quoteDelivery(h, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cost += c
+		pending = append(pending, m)
 	}
 	r.delivery.budget = newBucket(int(cost))
-	out, err := r.handleBudgetedDelivery(h, m)
-	if err != nil || len(out) != 0 || r.delivery.budget.tokens != 0 {
-		t.Fatalf("deferred full not prepaid: %v %+v left=%g", err, out, r.delivery.budget.tokens)
+	for _, m := range pending {
+		if out, err := r.handleBudgetedDelivery(h, m); err != nil || len(out) != 0 {
+			t.Fatalf("deferred full not prepaid: %v %+v left=%g", err, out, r.delivery.budget.tokens)
+		}
+	}
+	if r.delivery.budget.tokens != 0 {
+		t.Fatalf("deferred full not prepaid: left=%g", r.delivery.budget.tokens)
 	}
 	// With zero tokens both readers can retrieve the now-applicable full.
 	var actual int64

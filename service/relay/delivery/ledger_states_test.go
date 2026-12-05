@@ -188,6 +188,34 @@ func TestStateDL1PrerequisiteRequiresGameplayACK(t *testing.T) {
 	}
 }
 
+// After 是某一个席位在该流上已应用的序号，只对单席 Target 有意义：各席的流序号从自己获得读权时起算，
+// 广播或组发布只带一个 After，晚进房的席位够不到这个水位，事件不再产生时永远拿不到末值。
+// 所以带 After 的广播/组状态在准入处拒绝、不留任何记录；指向单席的照常按该席的确认放行。
+func TestStateDL1PrerequisiteOnlyForSingleSeatTarget(t *testing.T) {
+	seats := []Seat{{1, "h", true}, {2, "early", true}, {3, "late", true}}
+	l := NewLedger()
+	h := stateActorDL1(1, seats)
+	stateHandleDL1(t, l, h, wire.DeliveryGroup, wire.DeliveryMeta{Group: "blue", Slots: []uint32{2, 3}}, nil)
+	stateHandleDL1(t, l, h, wire.DeliveryEvent, wire.DeliveryMeta{Request: "kick-off", Stream: "ops", Msg: 2}, []byte("go"))
+	for _, group := range []string{"", "blue"} {
+		stateDenyDL1(t, l, h, wire.DeliveryLatest, wire.DeliveryMeta{Group: group, Stream: "ops", After: 1, Key: "ball", Msg: 41, Version: 1})
+		stateDenyDL1(t, l, h, wire.DeliveryDelta, wire.DeliveryMeta{Group: group, Stream: "ops", After: 1, Key: "ball", Msg: 41, Version: 2, Base: 1})
+		stateDenyDL1(t, l, h, wire.DeliveryTransient, wire.DeliveryMeta{Group: group, Stream: "ops", After: 1, Msg: 41, TTL: 50})
+	}
+	if len(l.States) != 0 {
+		t.Fatalf("a refused publication left a route: %+v", l.States)
+	}
+	x := wire.DeliveryMeta{Target: 3, Stream: "ops", After: 1, Key: "ball", Msg: 41, Version: 1}
+	if out := stateHandleDL1(t, l, h, wire.DeliveryLatest, x, []byte("pose")); len(out) != 0 {
+		t.Fatal("delivered before the seat applied its prerequisite", out)
+	}
+	out := stateHandleDL1(t, l, stateActorDL1(3, seats), wire.DeliveryApplied, wire.DeliveryMeta{Stream: "ops", Cursor: 1}, nil)
+	if len(out) != 2 {
+		t.Fatalf("the seat's own ACK must release its dependent value: %+v", out)
+	}
+	stateWantDL1(t, out[1:], 3, wire.DeliveryLatest, 1, 1, "pose")
+}
+
 func TestStateDL1NeedFullDoesNotEchoRejectedFullForever(t *testing.T) {
 	seats := []Seat{{1, "h", true}, {2, "p", true}}
 	l := NewLedger()
