@@ -34,6 +34,9 @@ type conn struct {
 	assembly       wire.DeliveryAssembler // 一条连接一个上行组装器，仅读循环访问，绝不转移给重连席位
 	assembling     bool
 	assemblyVoid   bool // 组装期间任期或读权变了：这笔基线收齐后不提交，只回执
+	assemblyDrop   bool // 这一笔超过期限已作废并回执：不再缓冲，剩下的片照序收下丢掉，直到收完或新的一笔从 offset=0 开始
+	assemblyTotal  uint32
+	assemblyGot    uint32 // 这一笔声明的总长和已按序收到的字节，作废后靠它们核对剩下的片
 	assemblyStart  deliveryAssemblyTerm
 	assemblyUntil  time.Time
 	rightsRevision atomic.Uint64 // 退权能与读线程交错；一笔基线不能跨退权沿用旧授权
@@ -121,9 +124,8 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 			}
 		}
 		now := time.Now()
-		if c.assembling && !now.Before(c.assemblyUntil) {
-			c.assembly.Reset()
-			c.assembling = false
+		if reason := c.expireAssembly(r, c.server.now()); reason != wire.RelayReasonNone {
+			return reason
 		}
 		c.lastFrame.Store(now.UnixNano())
 		if !c.frames.take(now, 1) {
@@ -288,6 +290,27 @@ type deliveryAssemblyTerm struct {
 // deliveryChunk 收一片上行大基线。一笔基线只在同一个任期、同一份读权下收齐才交给房间；组装期间房间那边
 // 变了（换主、房主掉线进宽限期、这条连接被移出某个组）不是这条连接的协议错误：这笔基线作废，剩下的分片
 // 照收不用，收齐后回执说明，连接保留。分片序列本身不合法、基线写的不是首片时的任期、成员上传检查点才断开。
+// expireAssembly 结束一笔从首片起超过期限还没收齐的上行基线：放掉缓冲，回执 timeout，连接保留——弱网上行慢
+// 不是协议错误，客户端对 protocol 不重连。这一笔剩下的片由 deliveryChunk 照序收下丢掉，不再占缓冲。
+func (c *conn) expireAssembly(r *room, now time.Time) wire.RelayReason {
+	if !c.assembling || now.Before(c.assemblyUntil) {
+		return wire.RelayReasonNone
+	}
+	c.assembly.Reset()
+	c.assembling, c.assemblyDrop = false, true
+	return r.voidDelivery(c, "", "timeout")
+}
+
+// chunkSpan 读一片声明的总长、offset 和片段长度（片头格式见 wire.SplitDelivery）。完整校验仍由组装器做。
+func chunkSpan(p []byte) (total, off, n uint32, ok bool) {
+	if len(p) <= wire.DeliveryChunkHeaderSize {
+		return 0, 0, 0, false
+	}
+	total, off = binary.BigEndian.Uint32(p[2:6]), binary.BigEndian.Uint32(p[6:10])
+	n = uint32(len(p) - wire.DeliveryChunkHeaderSize)
+	return total, off, n, off <= total && n <= total-off
+}
+
 func (c *conn) deliveryChunk(r *room, payload []byte) wire.RelayReason {
 	r.mu.Lock()
 	seated := !r.closed && r.members[c.slot] == c && r.matchesDelivery(c.claims)
@@ -297,9 +320,25 @@ func (c *conn) deliveryChunk(r *room, payload []byte) wire.RelayReason {
 	if !seated {
 		return wire.RelayReasonProtocol
 	}
-	now := time.Now()
+	now := c.server.now()
+	if reason := c.expireAssembly(r, now); reason != wire.RelayReasonNone {
+		return reason
+	}
+	total, off, n, sized := chunkSpan(payload)
+	if c.assemblyDrop {
+		if sized && off != 0 {
+			if total != c.assemblyTotal || off != c.assemblyGot {
+				return wire.RelayReasonProtocol
+			}
+			c.assemblyGot += n
+			c.assemblyDrop = c.assemblyGot < total
+			return wire.RelayReasonNone
+		}
+		c.assemblyDrop = false // 新的一笔从 offset=0 开始；格式不对的片由下面的组装器按协议错误处理
+	}
 	if !c.assembling {
 		c.assemblyStart, c.assemblyUntil, c.assemblyVoid = term, now.Add(wire.DeliveryAssemblyTimeout), false
+		c.assemblyTotal, c.assemblyGot = total, 0
 	}
 	if !stable || c.assemblyStart != term {
 		c.assemblyVoid = true
@@ -309,6 +348,7 @@ func (c *conn) deliveryChunk(r *room, payload []byte) wire.RelayReason {
 	if err != nil {
 		return wire.RelayReasonProtocol
 	}
+	c.assemblyGot += n
 	c.assembling = full == nil
 	if c.assembling {
 		return wire.RelayReasonNone
@@ -320,7 +360,7 @@ func (c *conn) deliveryChunk(r *room, payload []byte) wire.RelayReason {
 		return wire.RelayReasonProtocol
 	}
 	if c.assemblyVoid {
-		return r.voidDelivery(c, m)
+		return r.voidDelivery(c, m.Meta.Request, "")
 	}
 	// 房间在实际裁决/提交的锁内再验当下的连接、任期、策略和受众。
 	return r.handleDelivery(c, m)

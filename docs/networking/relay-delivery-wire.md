@@ -49,4 +49,6 @@ Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`s
 
 上行组装期间房间那边发生变化（房主任期变了、房主掉线进入宽限期或正在换主、这条连接被移出某个组或失去角色）时，这笔基线作废：Relay 把剩余分片收完后不提交、不转发，回 `Receipt(stale)`，房间尚未回到稳定阶段时回 `not_ready`；连接保留，发布方按当前任期重新发布。别人的组变化不影响正在上传的连接。分片序列不合法、基线里的 epoch 不是首片到达时的任期、非房主上传 Checkpoint 仍按协议错误断开。
 
+上行组装从首片到达起 5 秒内没收齐（弱网上行慢）时，这笔基线也只是作废：Relay 放掉已收的部分，回 `Receipt(timeout)`（不带 request），连接保留。回执在期限过后的下一帧到达时发出，不论那一帧是不是分片。这一笔剩下的片照序收下丢掉、不再缓冲，直到收完或下一笔从 offset=0 开始；丢弃期间跳片、总长对不上仍按协议错误断开。发布方可以重新发布，但链路在 5 秒内传不完的基线重发也过不了，应当缩小基线。每条连接仍然只有一笔组装缓冲，每一片照常计入上行限速。
+
 Go wire 接口：`wire.DeliveryMeta`，`wire.DeliveryMessage{Kind uint8, Meta DeliveryMeta, Body []byte}`，`wire.EncodeDelivery(DeliveryMessage) ([]byte,error)`，`wire.DecodeDelivery([]byte) (DeliveryMessage,error)`；`wire.RelayOpDeliveryUp`、`wire.RelayOpDeliveryDown`。金样单独放在 `client/spec/relay-delivery.json`，不改旧金样。

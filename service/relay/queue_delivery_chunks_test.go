@@ -214,3 +214,92 @@ func TestDL1ChunkReadBindingAndInterleavedControl(t *testing.T) {
 		})
 	}
 }
+
+// 一笔分片基线从首片起 5 秒内没收齐（弱网上行慢）：只作废这一笔——不提交、不转发、不留缓冲，上传方收到
+// timeout 回执，连接保留；它剩下的片照序收下丢掉；之后从 offset=0 重新上传的基线照常提交。
+// 作废之后片序仍然要对：跳片是协议错误。
+func TestDL1ChunkUploadTimeoutVoidsOnlyThatBaseline(t *testing.T) {
+	for _, tail := range []string{"in-order", "another-frame-first", "skipped-part"} {
+		t.Run(tail, func(t *testing.T) {
+			s := budgetServer()
+			now := time.Unix(1234, 0)
+			s.now = func() time.Time { return now }
+			r := budgetRoom(t, s, "session", "slow", 2)
+			host, member := r.members[1], r.members[2]
+			upload := func(version uint64) [][]byte {
+				m := wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: wire.DeliveryMeta{Msg: 17, Key: "board", Version: version, Generation: 1}, Body: bytes.Repeat([]byte("x"), 5000)}
+				_, parts, _, _ := dlQueueChunkFixture(t, m, s.config.MaxPayloadBytes)
+				if len(parts) < 5 {
+					t.Fatalf("%d parts", len(parts))
+				}
+				return parts
+			}
+			push := func(part []byte) wire.RelayReason {
+				return host.control(r, &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpDeliveryChunkUp, Payload: part})
+			}
+			receipts := func() (codes []string) {
+				for e := host.deliveryQ.pending.Front(); e != nil; e = e.Next() {
+					f, err := wire.ReadRelay(bytes.NewReader(e.Value.(*deliveryFrame).data), 1<<20)
+					if err != nil {
+						t.Fatal(err)
+					}
+					m, err := wire.DecodeDelivery(f.Payload)
+					if err != nil || m.Kind != wire.DeliveryReceipt || m.Meta.Request != "" {
+						t.Fatalf("uploader got %+v %v", m.Meta, err)
+					}
+					codes = append(codes, m.Meta.Code)
+				}
+				return codes
+			}
+
+			slow := upload(1)
+			for _, part := range slow[:2] {
+				if got := push(part); got != wire.RelayReasonNone || !host.assembling {
+					t.Fatalf("first parts: %v", got)
+				}
+			}
+			now = now.Add(wire.DeliveryAssemblyTimeout)
+			if tail == "another-frame-first" {
+				// 读循环每收到一帧（例如 Ping）都先检查期限：缓冲在这时放掉，回执也在这时发出。
+				if got := host.expireAssembly(r, now); got != wire.RelayReasonNone || host.assembling {
+					t.Fatalf("deadline noticed on another frame: %v, still assembling %v", got, host.assembling)
+				}
+			}
+			if tail == "skipped-part" {
+				if got := push(slow[2]); got != wire.RelayReasonNone {
+					t.Fatalf("a baseline that missed the assembly deadline closed the uploader: %v", got)
+				}
+				if got := push(slow[4]); got != wire.RelayReasonProtocol {
+					t.Fatalf("a skipped part of the voided baseline was tolerated: %v", got)
+				}
+				return
+			}
+			for i, part := range slow[2:] {
+				if got := push(part); got != wire.RelayReasonNone {
+					t.Fatalf("a baseline that missed the assembly deadline closed the uploader at part %d: %v", i+2, got)
+				}
+				if host.assembling {
+					t.Fatalf("part %d of a voided baseline was buffered again", i+2)
+				}
+			}
+			if got := receipts(); !slices.Equal(got, []string{"timeout"}) {
+				t.Fatalf("voided baseline answered %v; want one timeout receipt", got)
+			}
+			if len(r.delivery.ledger.States) != 0 || member.deliveryQ.pending.Len() != 0 {
+				t.Fatal("a baseline that missed its deadline was committed or forwarded")
+			}
+
+			for i, part := range upload(2) {
+				if got := push(part); got != wire.RelayReasonNone {
+					t.Fatalf("re-upload part %d: %v", i, got)
+				}
+			}
+			if got := receipts(); !slices.Equal(got, []string{"timeout"}) {
+				t.Fatalf("the re-upload answered %v", got)
+			}
+			if len(r.delivery.ledger.States) != 1 || member.deliveryQ.pending.Len() != 1 {
+				t.Fatalf("the re-uploaded baseline was not committed and forwarded: %d states, %d queued for the member", len(r.delivery.ledger.States), member.deliveryQ.pending.Len())
+			}
+		})
+	}
+}

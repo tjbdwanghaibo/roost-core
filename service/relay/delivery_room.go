@@ -302,9 +302,10 @@ func (r *room) handleDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason 
 	return reason
 }
 
-// voidDelivery 回答一笔作废的分片基线（见 conn.deliveryChunk）：不提交、不转发。房间正在换主或等房主回来时
-// 回 not_ready，发布方等房主就绪后重发；否则是任期或读权已经变了，回 stale，按当前任期重发。
-func (r *room) voidDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason {
+// voidDelivery 回答一笔作废的分片基线（见 conn.deliveryChunk）：不提交、不转发。code 为空时按房间状态选：
+// 正在换主或等房主回来回 not_ready，发布方等房主就绪后重发；否则是任期或读权已经变了，回 stale，按当前任期重发。
+// 超过组装期限的由调用方给 timeout。
+func (r *room) voidDelivery(c *conn, request, code string) wire.RelayReason {
 	reason := wire.RelayReasonNone
 	if !r.do(func(e *effects) {
 		if r.closed || r.members[c.slot] != c {
@@ -312,11 +313,13 @@ func (r *room) voidDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason {
 			return
 		}
 		e.readFence = true
-		code := "stale"
-		if r.phase != phaseStable {
-			code = "not_ready"
+		if code == "" {
+			code = "stale"
+			if r.phase != phaseStable {
+				code = "not_ready"
+			}
 		}
-		r.rejectLocked(c, m.Meta.Request, code)
+		r.rejectLocked(c, request, code)
 	}) {
 		return wire.RelayReasonLobbyUnavailable
 	}
