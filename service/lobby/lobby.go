@@ -85,7 +85,7 @@ var (
 	ErrRoomStarted = errors.New("lobby: room has started")
 	// ErrTransportUnavailable：房间所在的 relay 没有客户端要的接入方式（tcp / ws）。HTTP 409。
 	ErrTransportUnavailable = errors.New("lobby: the room's relay does not offer this transport")
-	// ErrNoRelay：etcd 里没有可用的 relay 实例。HTTP 503。
+	// ErrNoRelay：etcd 里没有可用的 relay 实例；会话房所在的 relay 这一次没在发现里读到时也是它，可重试。HTTP 503。
 	ErrNoRelay = errors.New("lobby: no relay instance is available")
 )
 

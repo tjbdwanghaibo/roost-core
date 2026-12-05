@@ -259,6 +259,66 @@ func TestSessionDoesNotRecreateAfterProcessLoss(t *testing.T) {
 	})
 }
 
+// 会话房所在 relay 的广告在一次发现读取里缺席（etcd 租约抖动），不等于进程退出，对局还在那个进程上：
+//   - 没资格进房的人照常按密码、人数规则被拒，也不能借这次请求改动房间；
+//   - 有资格的人这一次拿到可重试的 ErrNoRelay，房间不关；
+//   - 广告回来（同一个启动身份）后原席位照常进房，房间实例与代次不变，relay 的报告继续被接受。
+//
+// 进程确实没了时房间仍会结束：心跳不再续命，过了 room TTL 按不存在处理；同名实例换了启动身份则立即结束
+// （TestSessionDoesNotRecreateAfterProcessLoss）。
+func TestSessionRoomSurvivesAMissedRelayLookup(t *testing.T) {
+	const ttl = time.Minute
+	backends(t, ttl, func(t *testing.T, h *harness) {
+		deliveryHarness(h, time.Hour)
+		x := h.create(t, "gt-host", CreateRequest{Mode: "football", Delivery: DeliverySession, Password: "pw"})
+		id := x.Room.ID
+		r := h.room(t, id)
+		h.report(t, announcement(r, 1, "acc-host"))
+		advertised := h.svc.cfg.Relays
+		req := JoinRequest{Delivery: DeliverySession}
+
+		h.svc.cfg.Relays = fakeRelays{}
+		if _, err := h.join("gt-alice", id, JoinRequest{Delivery: DeliverySession, Password: "wrong"}); !errors.Is(err, ErrWrongPassword) {
+			t.Errorf("wrong password while the relay is not advertised = %v; want %v", err, ErrWrongPassword)
+		}
+		if h.room(t, id).Closed {
+			t.Error("a refused join closed the room")
+		}
+		if _, err := h.join("gt-host", id, req); !errors.Is(err, ErrNoRelay) {
+			t.Errorf("host rejoin while the relay is not advertised = %v; want the retryable %v", err, ErrNoRelay)
+		}
+		if got := h.room(t, id); got.Closed || len(got.Members) != 1 {
+			t.Errorf("a lookup that missed the relay changed the room: closed %v, seats %s", got.Closed, seats(got))
+		}
+
+		h.svc.cfg.Relays = advertised
+		y, err := h.join("gt-host", id, req)
+		if err != nil {
+			t.Fatalf("host rejoin after the advertisement came back: %v", err)
+		}
+		if y.Incarnation != x.Incarnation || y.Generation != 1 || y.RelayAddr != x.RelayAddr {
+			t.Fatalf("rejoin ticket moved the room: %+v; created as %+v", y, x)
+		}
+		h.report(t, announcement(r, 2, "acc-host"))
+		if got := h.room(t, id); got.RelaySeq != 2 {
+			t.Fatalf("relay reports no longer accepted after the advertisement came back: relay_seq %d", got.RelaySeq)
+		}
+
+		// 同名实例换了启动身份（原进程确实没了）时，没资格的请求同样先被拒，房间由有资格的请求或 room TTL 结束。
+		h.svc.cfg.Relays = fakeRelays{capable("football", "other-boot", "football_v1", testDigest, 0)}
+		if _, err := h.join("gt-alice", id, JoinRequest{Delivery: DeliverySession, Password: "wrong"}); !errors.Is(err, ErrWrongPassword) || h.room(t, id).Closed {
+			t.Fatalf("wrong password after the relay restarted = %v, closed %v", err, h.room(t, id).Closed)
+		}
+
+		// 广告一直不回来：没有被接受的心跳续命，过了 room TTL 房间明确结束。
+		h.svc.cfg.Relays = fakeRelays{}
+		h.clock.Advance(ttl)
+		if _, err := h.join("gt-host", id, req); !errors.Is(err, ErrRoomMissing) {
+			t.Fatalf("session room outlived room TTL without its relay: %v", err)
+		}
+	})
+}
+
 // 第一位调用者先读到已经过时的发现快照 B，在另一位把 A→C 提交后才返回。
 // 不能把 B 分给同一代次，也不能用旧快照把新所有者 C 再驱逐到 B。
 type delayedDiscovery struct {

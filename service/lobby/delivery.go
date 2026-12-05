@@ -72,6 +72,17 @@ func (r Room) liveRoute(relays []Relay) (Relay, bool) {
 	return Relay{}, false
 }
 
+// relayRestarted 报告发现快照里是否有同名实例在用另一个启动身份广告。boot_id 每个进程固定、续租时不换，
+// 所以这等于原进程已经退出；单纯读不到广告不算，租约抖动时进程和它上面的房间都还在。
+func (r Room) relayRestarted(relays []Relay) bool {
+	for _, ad := range relays {
+		if ad.Instance == r.Relay.Instance && ad.BootID != r.Relay.BootID {
+			return true
+		}
+	}
+	return false
+}
+
 // joinDelivery 先取目录代次，再读发现快照。CAS 发现代次变了必须重新发现，绝不拿旧快照接管更新的所有者。
 // 原子范围是房间目录、保留席位和票据参数；日志本身的加载、持久写 fence 和缺日志时拒绝恢复由 Relay 独立完成。
 func (s *Service) joinDelivery(ctx context.Context, account, id string, req JoinRequest, transport Transport) (Ticket, error) {
@@ -103,7 +114,16 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 			}
 			ad, live := r.liveRoute(ads)
 			if !live && r.Delivery == DeliverySession {
-				r.Closed = true // 会话房已终止，即使同名 relay 稍后再出现也不复活。
+				// 会话房不换 relay。先按进房规则核对调用者：没资格的请求照常被拒，不能借“查不到 relay”改动房间。
+				if _, err := s.reserve(r, account, req.Password, now); err != nil {
+					return false, err
+				}
+				if !r.relayRestarted(ads) {
+					// 只是这一次没读到广告（租约抖动、发现延迟），对局可能还在原进程上：让调用方重试，什么都不提交。
+					// 原进程真的没了时，它的心跳不再续命，房间过了 room TTL 按不存在处理。
+					return false, ErrNoRelay
+				}
+				r.Closed = true // 原进程已退出，房间随它结束；同名 relay 之后怎样广告都不复活。
 				return true, nil
 			}
 			r.pruneReservations(now)
