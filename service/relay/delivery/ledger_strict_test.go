@@ -222,9 +222,11 @@ func TestLedgerRecoveryCheckpointTailAndPendingAfterReady(t *testing.T) {
 	dlReject(t, l, c, wire.DeliveryMessage{Kind: wire.DeliveryReady, Meta: wire.DeliveryMeta{Epoch: 1, Cursor: 2}}, ErrUnauthorized)
 	dlReject(t, l, h, wire.DeliveryMessage{Kind: wire.DeliveryEvent, Meta: dlEvent("stale", "play")}, ErrUnauthorized)
 	out = dlRun(t, l, c, wire.DeliveryReady, wire.DeliveryMeta{Cursor: 3}, "")
-	if len(out) != 2 {
+	if len(out) != 3 {
 		t.Fatal(out)
 	}
+	dlWant(t, out[:1], 2, "reset", 2) // 新房主当成员时欠的 play 流 1、2 两条不再是义务
+	out = out[1:]
 	for i, name := range []string{"i-one", "i-two"} {
 		m := out[i].Message
 		if out[i].Slot != 2 || m.Kind != wire.DeliveryIntent || m.Meta.Request != name || m.Meta.Epoch != 1 || m.Meta.From != 3 {
@@ -416,5 +418,44 @@ func TestLedgerMemberExhaustsOnlyItsOwnRequestShare(t *testing.T) {
 			t.Fatalf("decided=%v: retry of a known ID refused after the share ran out: %v", decide, err)
 		}
 		dlClone(t, l)
+	}
+}
+
+// 候选在检查点和权威尾部上追平、Ready 成为房主后，它当成员时还欠着的席位流事件不再是交付义务：权威状态里
+// 都有了。这些欠账在 Ready 时结束，不再占它的欠账字节、不再挡住检查点裁剪事件；它在这些流上得到 reset 边界，
+// 迟到的旧确认也回答这个边界，以后再当成员时从边界之后接着收。
+func TestLedgerPromotedHostHasNoLeftoverSeatDebts(t *testing.T) {
+	s := []Seat{{1, "old", true}, {2, "next", true}}
+	l := NewLedger()
+	h, c := dlActor(1, s...), dlActor(2, s...)
+	dlRun(t, l, h, wire.DeliveryCheckpoint, wire.DeliveryMeta{}, "game-at-zero")
+	for i := 1; i <= 5; i++ {
+		dlRun(t, l, h, wire.DeliveryEvent, dlEvent(fmt.Sprintf("e%d", i), "play"), "turn")
+	}
+	dlRun(t, l, c, wire.DeliveryApplied, wire.DeliveryMeta{Stream: "play", Cursor: 2}, "") // 还欠 3、4、5
+	c.Candidate, c.Epoch = true, 1
+	if _, err := l.Restore(c, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	granted := dlRun(t, l, c, wire.DeliveryReady, wire.DeliveryMeta{Cursor: 5}, "")
+	c.Host, c.Candidate = true, false
+	dlRun(t, l, c, wire.DeliveryCheckpoint, wire.DeliveryMeta{Cursor: 5}, "game-at-five")
+	if r := l.Readers[2]; len(l.Events) != 0 || r == nil || r.Bytes != 0 {
+		t.Fatalf("the promoted host still holds its old seat debts: %d events kept past the checkpoint, reader %+v", len(l.Events), r)
+	}
+	dlWant(t, granted, 2, "reset", 5)
+	late := dlRun(t, l, c, wire.DeliveryApplied, wire.DeliveryMeta{Stream: "play", Cursor: 3}, "")
+	dlWant(t, late, 2, "reset", 5)
+	l = dlClone(t, l)
+	// 再降为成员：新事件从边界之后接着编号。
+	h.Epoch, h.Host, h.Candidate = 2, false, true
+	if _, err := l.Restore(h, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	dlRun(t, l, h, wire.DeliveryReady, wire.DeliveryMeta{Cursor: 5}, "")
+	h.Host, h.Candidate, c.Host, c.Epoch = true, false, false, 2
+	out := dlRun(t, l, h, wire.DeliveryEvent, dlEvent("e6", "play"), "turn")
+	if len(out) != 2 || out[1].Slot != 2 || out[1].Message.Meta.Cursor != 6 {
+		t.Fatalf("seat stream after returning to member: %+v", out)
 	}
 }

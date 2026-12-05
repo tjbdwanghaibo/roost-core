@@ -98,6 +98,12 @@ func TestDeliveryRoomCrashBoundariesAndRecoveredAuthority(t *testing.T) {
 					t.Fatal(p)
 				}
 			}
+			if tc.cursor == 1 {
+				// 它当成员时欠的那条 play 事件已经在权威尾部里应用过，席位流上只留一个边界。
+				if m := dlrReceipt(candidate, "reset"); m.Meta.Stream != "play" || m.Meta.Cursor != 1 {
+					t.Fatalf("seat debt boundary %+v", m.Meta)
+				}
+			}
 			dlrSend(candidate, wire.DeliveryEvent, 2, 1, wire.DeliveryMeta{Msg: dlrMsg, Stream: "play", Request: "two"}, "next")
 			dlrReceipt(candidate, "committed")
 			if !tc.fail {

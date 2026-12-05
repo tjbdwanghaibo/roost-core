@@ -876,6 +876,33 @@ func (l *Ledger) resetGroup(slot uint32, g string, online, remove bool) []Output
 	}
 	return out
 }
+
+// endSeatDebts 结束新房主当成员时欠下的席位流事件。它刚在检查点和完整的权威尾部上追平，这些事件的内容已经
+// 在它的权威状态里；留着欠账只会占它的席位字节、让事件过了检查点也裁不掉。每条有欠账的流给它一个 reset
+// 边界：之前排给它的旧事件不必再确认，以后它再当成员时从边界之后接着收。
+func (l *Ledger) endSeatDebts(slot uint32) []Output {
+	r := l.Readers[slot]
+	if r == nil {
+		return nil
+	}
+	var out []Output
+	for _, name := range slices.Sorted(maps.Keys(r.Streams)) {
+		p := r.Streams[name]
+		if p.Reset == p.High {
+			continue
+		}
+		for _, id := range p.IDs {
+			l.release(id, slot)
+		}
+		p.IDs = nil
+		p.Reset, p.Offered, p.Catching = p.High, p.High, false
+		o := receipt(slot, "reset", "", name, p.Reset)
+		o.Message.Meta.Group = p.Group
+		out = append(out, o)
+	}
+	return out
+}
+
 func (l *Ledger) authority(a Actor, m wire.DeliveryMessage) ([]Output, error) {
 	if m.Kind == wire.DeliveryReady {
 		if !a.Candidate || l.Checkpoint == nil || l.offerSlot != a.Slot || l.offerTerm != a.Epoch || l.offerTail != l.Tail || m.Meta.Cursor != l.Tail {
@@ -885,7 +912,7 @@ func (l *Ledger) authority(a Actor, m wire.DeliveryMessage) ([]Output, error) {
 		l.Term = a.Epoch
 		// The room publishes HostChanged BEFORE delivering this batch. These
 		// callbacks may now adjudicate, not during a read-only candidate offer.
-		return l.pendingFor(a), nil
+		return append(l.endSeatDebts(a.Slot), l.pendingFor(a)...), nil
 	}
 	if !a.Host {
 		return nil, ErrUnauthorized
