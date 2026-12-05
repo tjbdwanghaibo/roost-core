@@ -477,6 +477,20 @@ test("the recovery allowance ends at the relay's authority log: a candidate floo
   assert.deepEqual(reasons,["Disconnected:DeliveryBacklogError"]);gate.resolve();
 });
 
+test("receipts for a refused handover, an invalidated baseline, a full seat and a reset after Ready reach the receipt callback and stall nothing", async t => {
+  const seen:string[]=[], errors:Error[]=[], reasons:string[]=[];
+  const {client,ws}=await setup(t,{applyEvent:()=>true,onReceipt:m=>void seen.push(`${m.meta.code}:${m.meta.stream??""}:${m.meta.target??0}:${m.meta.cursor??0n}`),
+    onError:e=>void errors.push(e)},true);
+  client.onDisconnected(d=>void reasons.push(RelayReason[d.reason]));
+  down(ws,K.Receipt,{code:"stale"});down(ws,K.Receipt,{code:"not_ready"});down(ws,K.Receipt,{code:"need_checkpoint"});
+  down(ws,K.Receipt,{code:"capacity",request:"e9",target:3,stream:"play"});down(ws,K.Receipt,{code:"reset",stream:"play",cursor:7n});
+  down(ws,K.Event,{stream:"play",cursor:7n});down(ws,K.Event,{stream:"play",cursor:8n});await drain();
+  assert.deepEqual(seen,["stale::0:0","not_ready::0:0","need_checkpoint::0:0","capacity:play:3:0","reset:play:0:7"]);
+  assert.deepEqual([errors,reasons],[[],[]]);
+  // The reset moved this seat's start on the stream: what lies at or below it is not owed, the next event applies.
+  assert.equal(client.delivery!.cursor("play"),8n);
+});
+
 // --- protocol violations and local checks ---
 
 test("an event without a cursor, a state without key or version and an unnamed resume_required end the session as protocol errors", async t => {
