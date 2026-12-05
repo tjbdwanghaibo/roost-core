@@ -1,4 +1,4 @@
-// Package relay 是 relay 转发服（docs/framework/RELAY.md；方案 FEATURE-2026-11-16-lobby-relay §4.4）。
+// Package relay 是 relay 转发服（docs/networking/relay.md；方案 FEATURE-2026-11-16-lobby-relay §4.4）。
 //
 // relay 只转发、不做逻辑：玩法跑在房主的客户端上，relay 只读 client/wire 的帧头（通道、槽位），不解析载荷。
 //
@@ -20,6 +20,7 @@ package relay
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -28,10 +29,11 @@ import (
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
 )
 
-// 缺省值（docs/framework/RELAY.md §4 有取值理由）。
+// 缺省值（docs/networking/relay.md §4 有取值理由）。
 const (
 	DefaultMaxPayloadBytes     = 64 << 10
 	DefaultFramesPerSecond     = 200
@@ -61,6 +63,14 @@ const (
 type Config struct {
 	// Instance 是本实例名：令牌里的 relay 实例必须等于它，etcd 广播与 NATS 报告也带它。
 	Instance string
+	// DL1 is opt-in. Policies are immutable for a running server: policy → business message → (1 << DL1 kind).
+	DeliveryPolicies map[string]map[uint32]uint32
+	// DeliveryRoomBytesPerSecond 是每个 DL1 房间新发玩法的扇出 RS 字节上限；突发量为一秒。
+	// 严格事件包含离线席义务；恢复既有债务不再扣费。不改变 rt1 或房间社交通道限额。
+	DeliveryRoomBytesPerSecond int
+	// Store must fence by both generation and process boot ID. Session rooms never use it.
+	DeliveryStore  delivery.Store
+	DeliveryBootID string
 	// TokenKey 是与 lobby 共用的令牌密钥（relay.token_key_env，token.KeyFromEnv 读），至少 token.MinKeyBytes 字节。
 	TokenKey []byte
 	// MaxPayloadBytes 是单帧载荷上限；超过的帧（包括令牌首帧之后的任何帧）断开连接。
@@ -120,6 +130,7 @@ func (c Config) WithDefaults() Config {
 	setInt(&c.FramesPerSecond, DefaultFramesPerSecond)
 	setInt(&c.RoomFramesPerSecond, DefaultRoomFramesPerSecond)
 	setInt(&c.RoomBytesPerSecond, DefaultRoomBytesPerSecond)
+	setInt(&c.DeliveryRoomBytesPerSecond, DefaultDeliveryRoomBytesPerSecond)
 	setInt(&c.SendQueueFrames, DefaultSendQueueFrames)
 	setInt(&c.SendQueueBytes, DefaultSendQueueBytes)
 	setDur(&c.IdleTimeout, DefaultIdleTimeout)
@@ -147,6 +158,8 @@ func (c Config) Validate() error {
 	case c.MaxPayloadBytes <= 0 || c.FramesPerSecond <= 0 || c.RoomFramesPerSecond <= 0 || c.RoomBytesPerSecond <= 0 ||
 		c.SendQueueFrames <= 0 || c.SendQueueBytes <= 0:
 		return errors.New("relay: limits must be positive")
+	case c.DeliveryRoomBytesPerSecond <= 0:
+		return errors.New("relay: delivery_room_bytes_per_second must be positive")
 	case c.RoomBytesPerSecond < c.MaxPayloadBytes:
 		// 否则一帧满载的房间帧永远发不出去。
 		return fmt.Errorf("relay: room_bytes_per_second %d is below max_payload_bytes %d", c.RoomBytesPerSecond, c.MaxPayloadBytes)
@@ -195,10 +208,15 @@ type Admission interface {
 // AdmitRequest 是一次验权的内容。Create 为 true 表示 relay 上还没有这个房间、这条连接拿的是 host 令牌，
 // 要用它建房：lobby 额外核对账号是房间记录里的房主。
 type AdmitRequest struct {
-	Room    string
-	Account string
-	Relay   string
-	Create  bool
+	Room        string
+	Account     string
+	Relay       string
+	Create      bool
+	Delivery    string
+	Policy      string
+	Incarnation string
+	Generation  uint64
+	BootID      string
 }
 
 // AdmissionFunc 把函数当 Admission 用。
@@ -215,6 +233,7 @@ var ErrStopped = errors.New("relay: server stopped")
 // Server 是一个 relay 实例：持有本实例上的全部房间与连接。
 type Server struct {
 	config    Config
+	dlMetrics deliveryMetrics
 	report    Reporter
 	admission Admission
 	now       func() time.Time
@@ -222,7 +241,8 @@ type Server struct {
 	mu        sync.Mutex
 	stopping  bool
 	rooms     map[string]*room
-	closed    map[string]time.Time // 关过的房间号 → 记到什么时候（ClosedRoomRetention）
+	opening   map[string]chan struct{} // serialize durable opens per room, without holding mu across storage I/O
+	closed    map[string]time.Time     // 关过的房间号 → 记到什么时候（ClosedRoomRetention）
 	listeners map[net.Listener]struct{}
 	conns     map[*conn]struct{}
 	wg        sync.WaitGroup
@@ -245,13 +265,21 @@ func NewServer(config Config, report Reporter, admission Admission) (*Server, er
 	if report == nil {
 		report = ReporterFunc(func(Report) {})
 	}
+	if config.DeliveryBootID == "" {
+		config.DeliveryBootID = rand.Text()
+	}
+	config.DeliveryPolicies = clonePolicies(config.DeliveryPolicies)
 	stopped, stop := context.WithCancel(context.Background())
 	return &Server{config: config, report: report, admission: admission, now: time.Now, stopped: stopped, stop: stop,
-		rooms: map[string]*room{}, closed: map[string]time.Time{}, listeners: map[net.Listener]struct{}{}, conns: map[*conn]struct{}{}}, nil
+		rooms: map[string]*room{}, opening: map[string]chan struct{}{}, closed: map[string]time.Time{}, listeners: map[net.Listener]struct{}{}, conns: map[*conn]struct{}{}}, nil
 }
 
 // Config 返回取过缺省值的设置。
-func (s *Server) Config() Config { return s.config }
+func (s *Server) Config() Config {
+	c := s.config
+	c.DeliveryPolicies = clonePolicies(c.DeliveryPolicies)
+	return c
+}
 
 // Serve 在 listener 上接受连接，直到 listener 出错或 Shutdown。可以对多个 listener（TCP、WebSocket）各调用一次，
 // 同一个房间里的连接可以来自不同的 listener。Shutdown 关闭 listener 后返回 nil。
@@ -316,8 +344,28 @@ func (s *Server) Run(ctx context.Context) error {
 func (s *Server) tick() {
 	now := s.now()
 	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return
+	}
 	rooms := make([]*room, 0, len(s.rooms))
 	for _, r := range s.rooms {
+		if d := r.delivery; d != nil && d.mode == "recoverable" {
+			// A fenced heartbeat can wait on a slow room transaction or JetStream. Never
+			// block the common ticker (and unrelated room leases), or queue ticks for that room.
+			if !d.beating {
+				d.beating = true
+				s.wg.Add(1) // under mu, before Shutdown can start Wait
+				go func() {
+					defer s.wg.Done()
+					r.heartbeat(now)
+					s.mu.Lock()
+					d.beating = false
+					s.mu.Unlock()
+				}()
+			}
+			continue
+		}
 		rooms = append(rooms, r)
 	}
 	for id, until := range s.closed {
@@ -399,11 +447,12 @@ func (s *Server) serveConn(c *conn) {
 		c.finish(reason, reason != wire.RelayReasonDisconnected)
 		return
 	}
-	if reason = s.checkWithLobby(claims); reason != wire.RelayReasonNone {
+	var fence admissionFence
+	if reason = s.checkWithLobby(claims, &fence); reason != wire.RelayReasonNone {
 		c.finish(reason, true)
 		return
 	}
-	r, reason := s.admit(claims, c)
+	r, reason := s.admit(claims, c, fence)
 	if reason != wire.RelayReasonNone {
 		c.finish(reason, true)
 		return
@@ -413,10 +462,17 @@ func (s *Server) serveConn(c *conn) {
 	r.leave(c)
 }
 
+// 在向目录验权之前读，入席事务内比对。命令确认之后，不能让更早获得 OK 的连接重新创造已撤销的席位。
+// 不在房锁内做 RPC；并发撤权时宁可让这一条连接重试，不阻塞玩法操作。
+type admissionFence struct {
+	room     *room
+	leaveSeq uint64
+}
+
 // checkWithLobby 先按本地状态挡掉显然进不来的连接（房间不在而令牌不是 host、关过的房间号、本地记着被踢），
 // 再向 lobby 验权（§4.3）。lobby 拒绝、出错、超时都拒绝这条连接。本地的被踢记录只挡“踢出”报到 lobby 之前的
 // 那一小段时间；lobby 的被踢名单才是权威。
-func (s *Server) checkWithLobby(claims token.Claims) wire.RelayReason {
+func (s *Server) checkWithLobby(claims token.Claims, fence *admissionFence) wire.RelayReason {
 	now := s.now()
 	s.mu.Lock()
 	if s.stopping {
@@ -426,16 +482,28 @@ func (s *Server) checkWithLobby(claims token.Claims) wire.RelayReason {
 	r := s.rooms[claims.Room]
 	until, closed := s.closed[claims.Room]
 	s.mu.Unlock()
-	create := r == nil
+	restore := claims.Delivery == "recoverable" && claims.Generation > 1
+	create := r == nil && !restore
 	switch {
-	case create && ((closed && now.Before(until)) || claims.Role != token.RoleHost):
+	case !s.supportsDelivery(claims) || (r != nil && !r.matchesDelivery(claims)):
+		return wire.RelayReasonLobbyRejected
+	case r == nil && ((closed && now.Before(until)) || (!restore && claims.Role != token.RoleHost)):
 		return wire.RelayReasonRoomNotFound
-	case !create && r.isKicked(claims.Account):
+	case r != nil && r.isKicked(claims.Account):
 		return wire.RelayReasonKicked
+	}
+	if r != nil && claims.Delivery != "" {
+		r.mu.Lock()
+		*fence = admissionFence{room: r, leaveSeq: r.leaveSeq}
+		r.mu.Unlock()
 	}
 	ctx, cancel := context.WithTimeout(s.stopped, s.config.AdmitTimeout)
 	defer cancel()
-	err := s.admission.Admit(ctx, AdmitRequest{Room: claims.Room, Account: claims.Account, Relay: s.config.Instance, Create: create})
+	req := AdmitRequest{Room: claims.Room, Account: claims.Account, Relay: s.config.Instance, Create: create}
+	if claims.Delivery != "" {
+		req.Delivery, req.Policy, req.Incarnation, req.Generation, req.BootID = claims.Delivery, claims.Policy, claims.Incarnation, claims.Generation, s.config.DeliveryBootID
+	}
+	err := s.admission.Admit(ctx, req)
 	switch {
 	case err == nil:
 		return wire.RelayReasonNone
@@ -449,7 +517,10 @@ func (s *Server) checkWithLobby(claims token.Claims) wire.RelayReason {
 
 // admit 把通过验签的连接放进房间：房间不存在时，只有 host 令牌能建房（关过的房间号在 ClosedRoomRetention 内不能重建）；
 // 房间已存在时由 room.join 按房间状态定角色（§4.6.5），不看令牌里的角色。
-func (s *Server) admit(claims token.Claims, c *conn) (*room, wire.RelayReason) {
+func (s *Server) admit(claims token.Claims, c *conn, fence admissionFence) (*room, wire.RelayReason) {
+	if claims.Delivery != "" {
+		return s.admitDelivery(claims, c, fence)
+	}
 	now := s.now()
 	s.mu.Lock()
 	if s.stopping {
@@ -458,7 +529,7 @@ func (s *Server) admit(claims token.Claims, c *conn) (*room, wire.RelayReason) {
 	}
 	r := s.rooms[claims.Room]
 	if r == nil {
-		if until, closed := s.closed[claims.Room]; (closed && now.Before(until)) || claims.Role != token.RoleHost {
+		if until, closed := s.closed[claims.Room]; (closed && now.Before(until)) || s.opening[claims.Room] != nil || claims.Role != token.RoleHost {
 			s.mu.Unlock()
 			return nil, wire.RelayReasonRoomNotFound
 		}
@@ -469,18 +540,38 @@ func (s *Server) admit(claims token.Claims, c *conn) (*room, wire.RelayReason) {
 		return r, wire.RelayReasonNone
 	}
 	s.mu.Unlock()
-	return r, r.join(claims, c, now)
+	return r, r.join(claims, c, now, fence)
 }
 
 // Leave 是 lobby 发来的 leave 命令（service/lobby.CommandLeave）：把 account 移出 room，等同于它自己断开；
 // 是房主时按房主离开处理。房间或账号不在时什么也不做（命令可能迟到）。
-func (s *Server) Leave(room, account string) {
+func (s *Server) Leave(room, account string) { s.LeaveBound(room, account, "", 0, "") }
+
+// LeaveBound 保留旧签名。没有操作号的命令不能删除 DL1 席位：仅写者身份不能区分同号重进。
+func (s *Server) LeaveBound(room, account, incarnation string, generation uint64, bootID string) {
+	s.LeaveBoundSeq(room, account, incarnation, generation, bootID, 0)
+}
+
+// LeaveBoundSeq 在正确写者的房间事务里应用指定的目录离席操作；0 仅供 rt1 的未绑定命令。
+func (s *Server) LeaveBoundSeq(room, account, incarnation string, generation uint64, bootID string, leaveSeq uint64) {
+	if account == "" {
+		return
+	}
 	s.mu.Lock()
 	r := s.rooms[room]
 	s.mu.Unlock()
-	if r != nil {
-		r.remove(account)
+	if r == nil {
+		return
 	}
+	d := r.delivery
+	if d == nil {
+		if incarnation != "" || generation != 0 || bootID != "" || leaveSeq != 0 {
+			return
+		}
+	} else if incarnation != d.incarnation || generation != d.generation || bootID != s.config.DeliveryBootID || leaveSeq == 0 {
+		return
+	}
+	r.remove(account, leaveSeq)
 }
 
 // forgetRoom 在房间关闭后把它从表里摘掉，并记下房间号，挡住还没过期的 host 令牌重建同一个房间。

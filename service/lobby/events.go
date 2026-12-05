@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 )
 
@@ -38,6 +39,8 @@ const (
 	// ReasonLeft 是 member_left 报告里“主动离开”的原因（wire.RelayReasonLeft：lobby 的 leave 或 RelayOpLeave）。
 	// 其余原因（disconnected、idle_timeout 等）都是掉线：已开始的房间里掉线的人席位留着。
 	ReasonLeft = "left"
+	// ReasonRouteLost：本 Relay 已丧失该房写权，可能仍在服务其他房间；与 shutdown 一样只撤路由，不结束可接管的游戏。
+	ReasonRouteLost = "route_lost"
 
 	// VerifyQueue 是验权请求的队列组：多个 lobby 实例只有一个答复。
 	VerifyQueue = "lobby"
@@ -53,14 +56,18 @@ const (
 //
 // Relay 必须等于房间记录里的 relay 实例，不等就整条忽略（不是这个房间的 relay 发的）。
 type RoomEvent struct {
-	Type    string   `json:"type"`
-	Room    string   `json:"room"`
-	Relay   string   `json:"relay"`
-	Seq     uint64   `json:"seq"`
-	Online  []string `json:"online,omitempty"`
-	Host    string   `json:"host,omitempty"`
-	Epoch   uint64   `json:"epoch"`
-	Account string   `json:"account,omitempty"`
+	Type        string   `json:"type"`
+	Room        string   `json:"room"`
+	Relay       string   `json:"relay"`
+	Seq         uint64   `json:"seq"`
+	Incarnation string   `json:"incarnation,omitempty"`
+	Generation  uint64   `json:"generation,string,omitempty"`
+	BootID      string   `json:"boot_id,omitempty"`
+	LeaveSeq    uint64   `json:"leave_seq,string,omitempty"` // DL1 当前写者已提交的连续离席水位（包括心跳）
+	Online      []string `json:"online,omitempty"`
+	Host        string   `json:"host,omitempty"`
+	Epoch       uint64   `json:"epoch"`
+	Account     string   `json:"account,omitempty"`
 	// Reason 只在 member_left / closed 上有；lobby 只认 member_left 的两种：ReasonKicked 把 Account 记进被踢名单，
 	// ReasonLeft 清掉他的 Connected（主动离开，已开始的房间也不再给他留席位；按成员自己的序号收敛，见 Member.PresenceSeq）。
 	Reason string `json:"reason,omitempty"`
@@ -68,9 +75,58 @@ type RoomEvent struct {
 
 // RelayCommand 是 lobby 发给 relay 的命令。
 type RelayCommand struct {
-	Type    string `json:"type"`
-	Room    string `json:"room"`
-	Account string `json:"account"`
+	Type        string `json:"type"`
+	Room        string `json:"room"`
+	Account     string `json:"account"`
+	Incarnation string `json:"incarnation,omitempty"`
+	Generation  uint64 `json:"generation,string,omitempty"`
+	BootID      string `json:"boot_id,omitempty"`
+	LeaveSeq    uint64 `json:"leave_seq,string,omitempty"` // 只用于 DL1，与账号、实例绑定的一笔撤权
+}
+
+func (r Room) leaveCommand(account string) RelayCommand {
+	cmd := RelayCommand{Type: CommandLeave, Room: r.ID, Account: account}
+	if r.Delivery != "" {
+		// 每次只投递队首，后一笔不会因前一条消息丢失而跳号。持久化先于投递。
+		if len(r.Leaving) != 0 {
+			cmd.Account, cmd.LeaveSeq = r.Leaving[0], r.LeaveSeq-uint64(len(r.Leaving))+1
+		}
+		cmd.Incarnation, cmd.Generation, cmd.BootID = r.Incarnation, r.Generation, r.Relay.BootID
+	}
+	return cmd
+}
+
+// ackLeaves 只认当前写者的已提交前缀，不把 disconnected、收不到在线名单或没有编号的 left 当作 ACL 已撤。
+// 离席报告可能丢失；后来的心跳或接管后由同一份持久日志恢复的水位，是同样的提交证明。
+func (r *Room) ackLeaves(watermark, reportSeq uint64) {
+	r.numberLeaves()
+	base := r.LeaveSeq - uint64(len(r.Leaving))
+	if watermark <= base || watermark > r.LeaveSeq {
+		return
+	}
+	n := int(watermark - base)
+	for _, account := range r.Leaving[:n] {
+		i := r.memberIndex(account)
+		if account == r.Host {
+			r.HostReleased = true
+			if i >= 0 {
+				m := &r.Members[i]
+				m.Online, m.Connected, m.ReservedUntilUnix = false, false, 0
+				m.PresenceSeq = max(m.PresenceSeq, reportSeq)
+			}
+		} else if i >= 0 {
+			r.Members = slices.Delete(r.Members, i, i+1)
+		}
+	}
+	r.Leaving = slices.Delete(r.Leaving, 0, n)
+}
+
+// 新旧协议不能互认。扩展房只接受冻结的房间实例、代次、启动身份全部相符的消息。
+func (r Room) matchesWriter(incarnation string, generation uint64, bootID string) bool {
+	if r.Delivery == "" {
+		return incarnation == "" && generation == 0 && bootID == ""
+	}
+	return !r.RouteLost && incarnation != "" && generation != 0 && bootID != "" && r.Incarnation == incarnation && r.Generation == generation && r.Relay.BootID == bootID
 }
 
 // EventSubject 是 relay 报告房间事件的主题。
@@ -99,14 +155,43 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 	if event.Room == "" || event.Relay == "" {
 		return fmt.Errorf("%w: relay event without room or relay", ErrBadRequest)
 	}
+	lostWriter := event.Type == EventClosed && (event.Reason == "shutdown" || event.Reason == ReasonRouteLost)
+	// 失去发现租约的旧进程即使继续发送递增心跳，也不能替不可达的房间无限续期。
+	// 发现快照先于 CAS；之后若已有接管，新代次检查仍拒绝它。
+	var ads []Relay
+	if event.Generation != 0 && !lostWriter {
+		var err error
+		ads, err = s.cfg.Relays.Relays(ctx)
+		if err != nil {
+			return err
+		}
+	}
 	now := s.cfg.Now()
 	var stillOnline []string // 经 lobby 离开、更新的报告里仍在线的人：放锁后再发一次 leave 命令
-	_, err := s.cfg.Rooms.Update(ctx, event.Room, func(room *Room) (bool, error) {
+	updated, err := s.cfg.Rooms.Update(ctx, event.Room, func(room *Room) (bool, error) {
 		stillOnline = stillOnline[:0]
-		if room.gone(now) || room.Relay.Instance != event.Relay {
+		if room.gone(now) || room.Relay.Instance != event.Relay || !room.matchesWriter(event.Incarnation, event.Generation, event.BootID) {
+			return false, nil
+		}
+		if room.Delivery != "" && !lostWriter {
+			if _, live := room.liveRoute(ads); !live {
+				return false, nil
+			}
+		}
+		fresh := event.Seq > room.RelaySeq
+		if room.Delivery != "" && !fresh && (event.Seq == 0 || event.Type == EventClosed) {
 			return false, nil
 		}
 		if event.Type == EventClosed {
+			if room.Delivery == DeliveryRecoverable && lostWriter {
+				// 进程停机不等于游戏结束；只撤销这个写者，不延长恢复期。
+				room.RouteLost = true
+				room.RelaySeq = event.Seq
+				for i := range room.Members {
+					room.Members[i].Online = false
+				}
+				return true, nil
+			}
 			room.Closed = true
 			return true, nil
 		}
@@ -121,7 +206,16 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 		}
 		// 房主：按 epoch 做 CAS，只认更大的。
 		if event.Epoch > room.HostEpoch && event.Host != "" {
+			if room.HostReleased && room.Host != event.Host {
+				if i := room.memberIndex(room.Host); i >= 0 {
+					room.Members = slices.Delete(room.Members, i, i+1)
+				}
+				room.HostReleased = false
+			}
 			room.Host, room.HostEpoch = event.Host, event.Epoch
+		}
+		if room.Delivery != "" {
+			room.ackLeaves(event.LeaveSeq, event.Seq)
 		}
 		// 每个成员“连上过 / 主动离开”的事实按他自己的序号收敛，新旧报告都看（notePresence）。
 		room.notePresence(event, now)
@@ -132,15 +226,22 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 			// 这条确认就是它的序号：还占着席位的（房主经 lobby 离开时席位不动）记成这个序号上的主动离开。否则他自己先
 			// 掉线（原因 disconnected，不是 left）时，离开前那条连接的旧在线报告晚到，会在记录清掉后把他记回“连上过”，
 			// 换完 host 后已开始的房间仍给他留座。这里 event.Seq 大于房间水位，也就大于任何成员已记下的 PresenceSeq。
-			if event.Type == EventMemberLeft && event.Account != "" {
+			if room.Delivery == "" && event.Type == EventMemberLeft && event.Account != "" {
 				if i := room.memberIndex(event.Account); i >= 0 && room.leaving(event.Account) {
 					room.Members[i].Connected, room.Members[i].PresenceSeq = false, event.Seq
 				}
 				room.clearLeaving(event.Account)
 			}
-			for _, account := range event.Online {
-				if room.leaving(account) {
-					stillOnline = append(stillOnline, account)
+			if room.Delivery != "" {
+				// 扩展房的私密交付义务独立于在线 socket。接管或命令丢失后，对离线席也重发撤权直到确认。
+				if len(room.Leaving) != 0 {
+					stillOnline = append(stillOnline, room.Leaving[0])
+				}
+			} else {
+				for _, account := range event.Online {
+					if room.leaving(account) {
+						stillOnline = append(stillOnline, account)
+					}
 				}
 			}
 			room.applyOnline(event.Online, event.Seq, now)
@@ -149,7 +250,9 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 			room.Members = append(room.Members, Member{Account: room.Host})
 		}
 		// 每一条被接受的报告都续命（只有 relay 的报告续命，见 Room.AliveUntilUnixMilli），也写一次记录。
-		room.keepAlive(now, s.cfg.Rooms.TTL())
+		if room.Delivery == "" || fresh {
+			room.keepAlive(now, s.cfg.Rooms.TTL())
+		}
 		return true, nil
 	})
 	if errors.Is(err, ErrRoomMissing) {
@@ -157,7 +260,7 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 	}
 	if err == nil {
 		for _, account := range stillOnline {
-			s.sendRelayCommand(event.Relay, RelayCommand{Type: CommandLeave, Room: event.Room, Account: account})
+			s.sendRelayCommand(event.Relay, updated.leaveCommand(account))
 		}
 	}
 	return err
@@ -229,10 +332,15 @@ func VerifySubject(subject string) string { return subject + ".verify" }
 
 // RelayVerifyRequest 是 relay 发来的验权请求。Create 为 true 表示 relay 上还没有这个房间、要用这条连接建房。
 type RelayVerifyRequest struct {
-	Room    string `json:"room"`
-	Account string `json:"account"`
-	Relay   string `json:"relay"`
-	Create  bool   `json:"create,omitempty"`
+	Room        string `json:"room"`
+	Account     string `json:"account"`
+	Relay       string `json:"relay"`
+	Create      bool   `json:"create,omitempty"`
+	Delivery    string `json:"delivery,omitempty"`
+	Policy      string `json:"policy,omitempty"`
+	Incarnation string `json:"incarnation,omitempty"`
+	Generation  uint64 `json:"generation,string,omitempty"`
+	BootID      string `json:"boot_id,omitempty"`
 }
 
 // RelayVerifyReply 是验权的答复。OK 为 false 时 Reason 是下面的 Verify* 之一；VerifyUnavailable 表示 lobby 自己
@@ -259,6 +367,14 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 	if req.Room == "" || req.Account == "" || req.Relay == "" {
 		return RelayVerifyReply{Reason: VerifyBadRequest}
 	}
+	var ads []Relay
+	if req.Generation != 0 {
+		var err error
+		ads, err = s.cfg.Relays.Relays(ctx)
+		if err != nil {
+			return RelayVerifyReply{Reason: VerifyUnavailable}
+		}
+	}
 	room, found, err := s.cfg.Rooms.Get(ctx, req.Room)
 	now := s.cfg.Now()
 	switch {
@@ -267,10 +383,15 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 		return RelayVerifyReply{Reason: VerifyUnavailable}
 	case !found || room.gone(now):
 		return RelayVerifyReply{Reason: VerifyRoomNotFound}
-	case room.Relay.Instance != req.Relay:
+	case room.Relay.Instance != req.Relay || !room.matchesWriter(req.Incarnation, req.Generation, req.BootID) || room.Delivery != req.Delivery || room.Policy != req.Policy:
 		return RelayVerifyReply{Reason: VerifyWrongRelay}
 	case room.kicked(req.Account):
 		return RelayVerifyReply{Reason: VerifyKicked}
+	case room.Delivery != "" && room.leaving(req.Account):
+		return RelayVerifyReply{Reason: VerifyNotMember}
+	case req.Create && room.Generation > 1:
+		// 迁移后的 caller 只能加载同实例的持久日志，不准走新的建房初始化流程。
+		return RelayVerifyReply{Reason: VerifyRoomNotFound}
 	case req.Create && req.Account != room.Host:
 		return RelayVerifyReply{Reason: VerifyNotHost}
 	case req.Create && room.RelaySeq > 0:
@@ -279,8 +400,14 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 		return RelayVerifyReply{Reason: VerifyRoomNotFound}
 	}
 	room.pruneReservations(now)
-	if room.memberIndex(req.Account) < 0 {
+	i := room.memberIndex(req.Account)
+	if i < 0 || (room.Generation > 1 && room.RelaySeq == 0 && !room.Members[i].Connected && req.Account != room.Host) {
 		return RelayVerifyReply{Reason: VerifyNotMember}
+	}
+	if room.Delivery != "" {
+		if _, live := room.liveRoute(ads); !live {
+			return RelayVerifyReply{Reason: VerifyWrongRelay}
+		}
 	}
 	return RelayVerifyReply{OK: true}
 }

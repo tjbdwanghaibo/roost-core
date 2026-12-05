@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -123,7 +124,7 @@ func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
 			if err == nil && kv != nil {
 				last = kv.Value
 				var got Advertisement
-				if json.Unmarshal([]byte(kv.Value), &got) == nil && got == want {
+				if json.Unmarshal([]byte(kv.Value), &got) == nil && reflect.DeepEqual(got, want) {
 					return
 				}
 			}

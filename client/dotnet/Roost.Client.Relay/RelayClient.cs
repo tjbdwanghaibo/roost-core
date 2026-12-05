@@ -26,6 +26,8 @@ namespace Roost.Client.Relay
         public TimeSpan WriteTimeout { get; set; } = TimeSpan.FromSeconds(10);
         /// <summary>收帧的载荷上限；要不小于 relay 的 max_payload_bytes。实际的收帧上限还要装得下 YouAreHost（见 SnapshotMaxBytes），取两者的大值。</summary>
         public int MaxPayloadBytes { get; set; } = RelayCodec.DefaultMaxPayload;
+        /// <summary>DL1 单帧载荷上限，与 Relay 的 max_payload_bytes 对齐（缺省 64 KiB）；同时受 MaxPayloadBytes 限制。</summary>
+        public int DeliveryFrameBytes { get; set; } = 64 << 10;
         /// <summary>断线后自动重连的次数，0 不自动重连（缺省，与 Roost.Client 的 AutoReconnect 一致）。</summary>
         public int ReconnectAttempts { get; set; }
         public TimeSpan ReconnectMinBackoff { get; set; } = TimeSpan.FromMilliseconds(500);
@@ -179,17 +181,21 @@ namespace Roost.Client.Relay
     {
         public readonly IRelayTransport Transport;
         public readonly RelayWelcome Welcome;
+        public readonly string Delivery, Incarnation, Room;
+        public readonly ulong Generation;
         public readonly CancellationTokenSource Stop = new CancellationTokenSource();
         /// <summary>角色变了：叫醒心跳任务按新角色重算间隔。</summary>
         public readonly SemaphoreSlim Wake = new SemaphoreSlim(0);
         private readonly object writeLock = new object();
+        public readonly DeliveryChunks.Reader Baseline = new DeliveryChunks.Reader();
         private long lastReceive;
         /// <summary>最近一次发 Ping 的时刻（Clock.Elapsed.Ticks）；只由心跳（后台任务，或 PumpDriven 下 Pump 里的 Tick）读写。</summary>
         public long LastPing;
 
-        public RelaySession(IRelayTransport transport, RelayWelcome welcome, long now, long pingClock)
+        public RelaySession(IRelayTransport transport, RelayWelcome welcome, long now, long pingClock, RoomTicket ticket)
         {
             Transport = transport; Welcome = welcome; lastReceive = now; LastPing = pingClock;
+            Delivery = ticket.Delivery; Generation = ticket.Generation; Incarnation = ticket.Incarnation; Room = ticket.Room.Id;
         }
 
         public void Touch(long now) => Interlocked.Exchange(ref lastReceive, now);
@@ -204,9 +210,26 @@ namespace Roost.Client.Relay
             }
         }
 
+        // Same serializer as Ping/legacy/control writes; fragments from other calls can never interleave.
+        public bool WriteFragments(byte[] envelope, int slice, int limit)
+        {
+            lock (writeLock)
+            {
+                var clock = Stopwatch.StartNew();
+                foreach (byte[] part in DeliveryChunks.Split(envelope, slice, limit))
+                {
+                    if (clock.Elapsed.Ticks >= DeliveryChunks.Lifetime) { Abort(); return false; }
+                    byte[] frame = RelayCodec.Encode(new RelayFrame(RelayChannel.Control, 0, RelayOps.DeliveryChunkUp, part), slice);
+                    try { Transport.Send(frame); } catch (Exception) { Abort(); return false; }
+                }
+                return true;
+            }
+        }
+
         /// <summary>立即关连接（不发任何帧）；读循环随之结束。</summary>
         public void Abort()
         {
+            Baseline.Reset();
             try { Stop.Cancel(); } catch (ObjectDisposedException) { }
             Transport.Dispose();
         }
@@ -214,7 +237,7 @@ namespace Roost.Client.Relay
 
     /// <summary>
     /// 一个玩家在一个房间里的 relay 连接（TCP 或 WebSocket，见 Transport / TransportFactory；含断线重连），方案 FEATURE-2026-11-16-lobby-relay §4.5，
-    /// 契约见 docs/framework/RELAY.md。
+    /// 契约见 docs/networking/relay.md。
     ///
     /// 线程：网络在后台线程收发；业务通知（帧、成员上下线、禁言、断线、重连）只由 <see cref="Pump"/> 在调用它的线程派发
     /// （Unity 每帧在主线程调用一次），与 Roost.Client 的 GameClient 相同。Send 一类方法可以从任意线程调用。
@@ -230,7 +253,7 @@ namespace Roost.Client.Relay
     /// ReconnectAttempts 大于 0 时自动按退避重试。只有连接自己断掉或 relay 判空闲超时才重连；被踢、房间关闭、被顶号、
     /// 经 lobby 离开、relay 停机都不重连。
     /// </summary>
-    public sealed class RelayClient : IDisposable
+    public sealed partial class RelayClient : IDisposable
     {
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
@@ -285,8 +308,12 @@ namespace Roost.Client.Relay
                 [RelayOps.YouAreHost] = (client, frame) =>
                 {
                     var offer = RelayCodec.DecodeYouAreHost(frame.Payload.Span);
+                    bool extendedOffer;
                     lock (client.gate)
                     {
+                        extendedOffer = client.current?.Delivery.Length > 0;
+                        if (extendedOffer && offer.Epoch < client.role.Epoch) return RelayReason.None;
+                        client.deliveryHandle = null;
                         client.role = new RelayWelcome(frame.Slot, false, 0, offer.Epoch);
                         client.candidate = true;
                         // 新房主的快照 seq 从 relay 存着的那份往上接（§4.6.3），也不低于这一轮 epoch 的下限（见 SeqFloor）。
@@ -304,7 +331,7 @@ namespace Roost.Client.Relay
                         Action<RelayYouAreHost>? handler;
                         lock (client.gate) handler = client.youAreHost;
                         handler?.Invoke(offer);
-                        if (client.options.AutoHostReady) client.HostReady(offer.Epoch);
+                        if (client.options.AutoHostReady && !extendedOffer) client.HostReady(offer.Epoch);
                     });
                     return RelayReason.None;
                 },
@@ -313,6 +340,8 @@ namespace Roost.Client.Relay
                     ulong epoch = RelayCodec.DecodeEpoch(frame.Payload.Span);
                     lock (client.gate)
                     {
+                        if (client.current?.Delivery.Length > 0 && epoch < client.role.Epoch) return RelayReason.None;
+                        client.deliveryHandle = null;
                         client.role = new RelayWelcome(client.role.Slot, false, 0, epoch); // 还在选人
                         client.candidate = false;
                     }
@@ -329,14 +358,18 @@ namespace Roost.Client.Relay
                 [RelayOps.HostChanged] = (client, frame) =>
                 {
                     var changed = RelayCodec.DecodeHostChanged(frame.Slot, frame.Payload.Span);
+                    RelaySession? switched;
                     lock (client.gate)
                     {
+                        if (client.current?.Delivery.Length > 0 && changed.Epoch < client.role.Epoch) return RelayReason.None;
+                        switched = client.current; client.deliveryHandle = null;
                         bool wasHost = client.role.IsHost, isHost = frame.Slot == client.role.Slot;
                         client.role = new RelayWelcome(client.role.Slot, isHost, frame.Slot, changed.Epoch);
                         client.candidate = false;
                         if (isHost && !wasHost) client.BecomeHostLocked();
                     }
                     client.RoleChanged();
+                    if (switched != null) client.ResumeStreams(switched); // Pump may still have un-applied events fenced to the former term.
                     client.ResendPresence(); // 新房主不知道之前的上报：设过状态的人各自再报一次
                     client.Post(() => { Action<RelayHostEvent>? h; lock (client.gate) h = client.hostChanged; h?.Invoke(changed); });
                     return RelayReason.None;
@@ -346,6 +379,8 @@ namespace Roost.Client.Relay
                     var resumed = new RelayHostEvent(RelayCodec.DecodeEpoch(frame.Payload.Span), frame.Slot, "");
                     lock (client.gate)
                     {
+                        if (client.current?.Delivery.Length > 0 && resumed.Epoch < client.role.Epoch) return RelayReason.None;
+                        client.deliveryHandle = null;
                         client.role = new RelayWelcome(client.role.Slot, client.role.IsHost, frame.Slot, resumed.Epoch);
                     }
                     client.Post(() => { Action<RelayHostEvent>? h; lock (client.gate) h = client.hostResumed; h?.Invoke(resumed); });
@@ -501,7 +536,7 @@ namespace Roost.Client.Relay
             if (ticket == null) throw new ArgumentNullException(nameof(ticket));
             Reserve();
             RelaySession session;
-            try { session = await DialAsync(ticket.RelayAddr, ticket.Token, cancellation).ConfigureAwait(pumpDriven); }
+            try { session = await DialAsync(ticket, cancellation).ConfigureAwait(pumpDriven); }
             catch { Release(); throw; }
             Start(ticket.Room.Id, session);
             return session.Welcome;
@@ -644,6 +679,7 @@ namespace Roost.Client.Relay
         {
             lock (gate)
             {
+                if (current?.Delivery.Length > 0) throw new InvalidOperationException("Use a DL1 checkpoint in this room.");
                 if (!role.IsHost) throw new InvalidOperationException("Only the room host may send snapshots.");
                 return new HostTerm(current, role.Epoch, ++snapshotStarted);
             }
@@ -694,7 +730,14 @@ namespace Roost.Client.Relay
         {
             var data = RelayCodec.Encode(frame, frameLimit);
             RelaySession? session;
-            lock (gate) session = current;
+            lock (gate)
+            {
+                session = current;
+                if (session != null && ((frame.Channel == RelayChannel.Control && (frame.MessageId == RelayOps.DeliveryUp || frame.MessageId == RelayOps.DeliveryDown ||
+                        frame.MessageId == RelayOps.DeliveryChunkUp || frame.MessageId == RelayOps.DeliveryChunkDown)) ||
+                    (session.Delivery != "" && (frame.Channel == RelayChannel.Game || (frame.Channel == RelayChannel.Control &&
+                     (frame.MessageId == RelayOps.HostReady || frame.MessageId == RelayOps.Snapshot)))))) return false;
+            }
             return session != null && session.Write(data);
         }
 
@@ -789,7 +832,7 @@ namespace Roost.Client.Relay
                     session.Abort();
                     throw new ObjectDisposedException(nameof(RelayClient));
                 }
-                roomId = room; current = session; SetWelcomeLocked(session.Welcome);
+                roomId = room; current = session; SetWelcomeLocked(session.Welcome); InstallDeliveryLocked(session);
                 if (!pumpDriven) completion = Task.Run(() => RunAsync(session));
             }
             // PumpDriven：读循环在调用线程上起（锁外：第一段可能同步跑到收帧、分发），之后的续行回到调用者的上下文。
@@ -798,6 +841,7 @@ namespace Roost.Client.Relay
                 var run = RunAsync(session);
                 lock (gate) completion = run;
             }
+            ResumeStreams(session);
             ResendPresence(); // 连上之前（或上一轮连接里）设过的前台状态告诉房主
         }
 
@@ -840,8 +884,9 @@ namespace Roost.Client.Relay
                     lock (gate)
                     {
                         if (disposed) { next.Abort(); return; }
-                        current = next; SetWelcomeLocked(next.Welcome);
+                        current = next; SetWelcomeLocked(next.Welcome); InstallDeliveryLocked(next);
                     }
+                    ResumeStreams(next);
                     ResendPresence();
                     var welcome = next.Welcome;
                     Post(() => Reconnected?.Invoke(welcome));
@@ -862,7 +907,7 @@ namespace Roost.Client.Relay
                 {
                     var frame = await RelayCodec.ReadAsync(session.Transport, frameLimit, session.Stop.Token, pumpDriven).ConfigureAwait(pumpDriven);
                     session.Touch(Clock.ElapsedTicks);
-                    var reason = Dispatch(frame);
+                    var reason = Dispatch(session, frame);
                     if (reason != RelayReason.None) return (reason, new RelayClosedException(reason));
                 }
             }
@@ -875,17 +920,29 @@ namespace Roost.Client.Relay
             }
         }
 
-        private RelayReason Dispatch(RelayFrame frame)
+        private RelayReason Dispatch(RelaySession session, RelayFrame frame)
         {
+            session.Baseline.ResetIfExpired(Clock.Elapsed.Ticks);
+            if (session.Baseline.Pending && frame.Channel == RelayChannel.Control)
+            {
+                // A heartbeat/social notification is independent. A new ordered operation may not overtake an unfinished baseline.
+                if (frame.MessageId == RelayOps.DeliveryDown) throw new InvalidDataException("Interrupted DL1 baseline.");
+                if (frame.MessageId == RelayOps.YouAreHost || frame.MessageId == RelayOps.YouAreMember || frame.MessageId == RelayOps.HostChanged ||
+                    frame.MessageId == RelayOps.HostResumed || frame.MessageId == RelayOps.HostChanging) session.Baseline.Reset();
+            }
             switch (frame.Channel)
             {
                 case RelayChannel.Game:
+                    if (session.Delivery != "") throw new InvalidDataException("Legacy game data in a DL1 room.");
                     Post(() => GameFrame?.Invoke(frame));
                     return RelayReason.None;
                 case RelayChannel.Room:
                     Post(() => RoomFrame?.Invoke(frame));
                     return RelayReason.None;
                 case RelayChannel.Control:
+                    if (frame.MessageId == RelayOps.DeliveryDown || frame.MessageId == RelayOps.DeliveryChunkDown) return QueueDelivery(session, frame);
+                    if (frame.MessageId == RelayOps.DeliveryUp || frame.MessageId == RelayOps.DeliveryChunkUp || (session.Delivery != "" && frame.MessageId == RelayOps.Welcome))
+                        throw new InvalidDataException("Unexpected relay control frame.");
                     var reason = BuiltinControl.TryGetValue(frame.MessageId, out var builtin) ? builtin(this, frame) : RelayReason.None;
                     Action<RelayFrame>? user;
                     lock (gate) controlHandlers.TryGetValue(frame.MessageId, out user);
@@ -918,18 +975,20 @@ namespace Roost.Client.Relay
         /// </summary>
         private long Tick(RelaySession session, long now)
         {
+            session.Baseline.ResetIfExpired(now);
             if (TimeSpan.FromSeconds((double)(Clock.ElapsedTicks - session.LastReceive) / Stopwatch.Frequency) > options.ReadTimeout)
             {
                 session.Abort();
                 return -1;
             }
             long readCheck = Math.Max(1, options.ReadTimeout.Ticks / 4);
+            if (session.Delivery != "") readCheck = Math.Min(readCheck, TimeSpan.TicksPerSecond);
             long interval;
             long snapshotDue = long.MaxValue;
             lock (gate)
             {
                 interval = role.IsHost || candidate ? options.HostPingInterval.Ticks : options.PingInterval.Ticks;
-                if (role.IsHost && options.SnapshotState != null && !autoQueued)
+                if (session.Delivery == "" && role.IsHost && options.SnapshotState != null && !autoQueued)
                     snapshotDue = Math.Max(snapshotAt, autoAt) < 0 ? now : Math.Max(snapshotAt, autoAt) + options.SnapshotInterval.Ticks;
                 if (snapshotDue <= now)
                 {
@@ -1058,13 +1117,17 @@ namespace Roost.Client.Relay
         {
             string? room = RoomId;
             if (lobby == null || room == null) throw new InvalidOperationException("Rejoin needs a lobby and a room from an earlier ConnectAsync.");
-            var ticket = await lobby.JoinRoomAsync(room, new JoinRoomRequest { Game = options.Game, Password = options.Password, Transport = options.Transport }, cancellation).ConfigureAwait(pumpDriven);
-            return await DialAsync(ticket.RelayAddr, ticket.Token, cancellation).ConfigureAwait(pumpDriven);
+            var ticket = await lobby.JoinRoomAsync(room, new JoinRoomRequest { Game = options.Game, Password = options.Password, Transport = options.Transport, Delivery = lastPolicy }, cancellation).ConfigureAwait(pumpDriven);
+            if (ticket.Room.Id != room || ticket.Incarnation != lastIncarnation || ticket.Generation < lastGeneration ||
+                (lastPolicy != DeliveryPolicy.Recoverable && ticket.Generation != lastGeneration))
+                throw new InvalidDataException("Rejoin ticket is not a continuation of this room instance.");
+            return await DialAsync(ticket, cancellation).ConfigureAwait(pumpDriven);
         }
 
         /// <summary>拨号、发令牌首帧、等第一帧：Welcome 就进房成功，Closed 就是 relay 拒绝。relay 总是先发 Welcome。</summary>
-        private async Task<RelaySession> DialAsync(string address, string token, CancellationToken cancellation)
+        private async Task<RelaySession> DialAsync(RoomTicket ticket, CancellationToken cancellation)
         {
+            string address = ticket.RelayAddr, token = ticket.HandshakeToken();
             var transport = NewTransport();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
             // 连接超时：PumpDriven 时由 Pump 按时钟取消（WebGL 上 CancelAfter 的计时器不跑；不 Pump 就不超时），否则 CancelAfter。
@@ -1084,7 +1147,7 @@ namespace Roost.Client.Relay
                     if (first.Channel != RelayChannel.Control || first.MessageId != RelayOps.Welcome)
                         throw new InvalidDataException("First relay frame is not a welcome.");
                     var welcome = RelayCodec.DecodeWelcome(first.Slot, first.Payload.Span);
-                    return new RelaySession(transport, welcome, Clock.ElapsedTicks, Clock.Elapsed.Ticks);
+                    return new RelaySession(transport, welcome, Clock.ElapsedTicks, Clock.Elapsed.Ticks, ticket);
                 }
             }
             catch (Exception error) when (!(error is RelayClosedException) && timeout.IsCancellationRequested)

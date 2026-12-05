@@ -1,4 +1,4 @@
-// relay 帧的编解码（docs/framework/RELAY.md §2）：与 Gate 同一个 16 字节 RS v2 包头（大端，共用 src/wire/header.ts），
+// relay 帧的编解码（docs/networking/relay.md §2）：与 Gate 同一个 16 字节 RS v2 包头（大端，共用 src/wire/header.ts），
 // flags 的 bits3..4 是通道。
 // 规则与 Go 的 client/wire（Header.ValidateRelay、EncodeRelay）一致，字节由 client/spec/relay-packets.json 核对。
 
@@ -28,7 +28,7 @@ export enum RelayChannel {
 
 /**
  * 控制帧操作码。1～15 由 relay 发出，16～31 由房主发出，32～ 任何一端；64～127 是换 host 与前台上报
- * （docs/framework/RELAY.md §2.3）：64～79 由 relay 发出，80～95 由客户端发出。
+ * （docs/networking/relay.md §2.3）：64～79 由 relay 发出，80～95 由客户端发出。
  */
 export const RelayOp = {
   Welcome: 1,
@@ -54,6 +54,8 @@ export const RelayOp = {
   Rejected: 69,
   /** relay → 当前房主：成员上报的前台状态。seq 是成员槽位，载荷 1 字节：1 前台、0 后台。 */
   MemberPresence: 70,
+  DeliveryDown: 71,
+  DeliveryChunkDown: 72,
   /** 房主 → relay：转交给 seq 上的在线成员，载荷是交接数据。 */
   Transfer: 80,
   /** 任何人 → relay：离开房间，relay 回 Closed{left} 后断开。 */
@@ -69,6 +71,8 @@ export const RelayOp = {
    * （MemberPresence）；没有已就绪的房主、或发送者就是房主时丢弃。
    */
   Presence: 85,
+  DeliveryUp: 86,
+  DeliveryChunkUp: 87,
 } as const;
 
 /** Successors 里槽位个数的上限。 */
@@ -271,7 +275,7 @@ export function encodeMember(member: Member): Uint8Array {
   return payload;
 }
 
-// ---- 换 host 的控制帧（docs/framework/RELAY.md §2.3；Go 的 client/wire/relay.go）。整数都是大端。----
+// ---- 换 host 的控制帧（docs/networking/relay.md §2.3；Go 的 client/wire/relay.go）。整数都是大端。----
 
 /** YouAreHost 里状态字节的来源。 */
 export enum StateSource {
@@ -404,7 +408,7 @@ export function decodeYouAreHost(payload: Uint8Array): YouAreHost {
 
 /**
  * Transfer 的载荷：[epoch 8B][交接数据]。epoch 是房主发起转交时的任期，relay 只在它等于此刻的 epoch 时执行，
- * 否则回 Rejected{StaleEpoch}（旧任期的交接数据不开启新任期，见 docs/framework/RELAY.md §2.3）。
+ * 否则回 Rejected{StaleEpoch}（旧任期的交接数据不开启新任期，见 docs/networking/relay.md §2.3）。
  */
 export function encodeTransfer(epoch: bigint, data: Uint8Array): Uint8Array {
   const payload = new Uint8Array(8 + data.length);

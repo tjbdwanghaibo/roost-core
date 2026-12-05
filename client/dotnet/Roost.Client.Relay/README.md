@@ -24,6 +24,41 @@ client.Kick(3); client.Mute(3, true);            // 只有房主，否则 Invali
 var left = await client.LeaveAsync();            // relay 上发 Leave、再经 lobby 离开、Dispose；left.RoomGone：房间早就不在；只断开用 Dispose
 ```
 
+## DL1：意图、权威操作与状态
+
+普通房间不设 `Delivery`，沿用 rt1、`SendGame` 及原换主流程。扩展房的 `CreateRoomRequest.Delivery` 与 `JoinRoomRequest.Delivery` 填游戏在 Lobby 注册的 `DeliveryPolicy.Session` 或 `DeliveryPolicy.Recoverable`。不匹配即报错，不回落到旧通道。建房或加入得到的 `RoomTicket` 原样交给 `ConnectAsync`；SDK 发送 `DL1\n` + rt2 票据，继承票据的实例身份与接管代次。`SendRoom` 仍是没有交付保证的社交消息。
+
+```csharp
+client.OnDelivery((handle, message) => {                 // 只由 Pump 在游戏线程调用
+    switch (message.Kind) {
+        case DeliveryKind.Event:
+            // 以业务 ID 幂等；持久玩法把效果与这个游标一起提交。失败或只放进工作队列要返回 false。
+            return game.ApplyEvent(message.Meta.Stream, message.Meta.Cursor, message.Meta.Request, message.Body);
+        case DeliveryKind.Latest: case DeliveryKind.Delta:
+            return game.ApplyState(message);             // true 才更新本地已应用版本
+        case DeliveryKind.Checkpoint:
+            return game.RestoreCheckpoint(message);
+        case DeliveryKind.Receipt:
+            game.ShowResult(message.Meta);               // committed/admitted/gap/...；非应用确认
+            break;
+    }
+    return false;
+});
+await client.ConnectAsync(ticket);
+var delivery = client.GetDelivery();                    // 在开始异步操作前捕获；连接、角色或任期改变后失效
+// 成员：一次逻辑操作的 request 在重试、查询时不变
+bool wrote = delivery.SubmitIntent(requestId, 101, bytes);
+// 房主可 CommitEvent、RejectIntent、SetGroup、Checkpoint；状态与提示用 PublishLatest / PublishDelta / EmitTransient。
+```
+
+`true` 的发送结果只表示本地写出；按稳定 ID 调 `Query` 查询权威结果。业务回调返回 `false`、抛错或缺席都不会推进游标；尚未应用的事件准备好后用 `handle.Resume(stream)` 从本地前缀重投。重复事件只重发已有 ACK；缺口只发 Resume，不应用后续游标。适配器若异步执行玩法，不能把“异步任务已启动”当成功，须在返回 true 前保证效果已完成且可幂等重查。
+
+入席和重连都发现当前有权读取的流，遇 `resume_required` 从该流**本地**已应用游标（未知为 0）追赶。重连不继承状态基线；Delta 缺已应用基线时请求 `NeedFull`。保存玩法时配套 `CaptureDeliveryProgress()`，恢复同一份玩法时在连接前 `RestoreDeliveryProgress(...)`；自行隔离不同账号的存档。进程内重连只续同一实例、同一席位的进度；游标不是玩法存档。
+
+候选通过检查点和连续权威尾段恢复，只有对应 `caught_up` 与已应用进度相同，`Ready(cursor)` 才能发出（`AutoHostReady` 也必须等同一证明）。收到 `HostChanged` 才能发布权威操作。`HostReady`、裸 DL1 控制帧或旧游戏通道不能绕过该条件。
+
+`DeliveryFrameBytes` 缺省 64 KiB（与 Relay 的配置一致，同时受 `MaxPayloadBytes` 限制）。超单帧只有 Latest/Checkpoint 支持有序 SHA-256 分片，硬限 384 KiB，组装限时 5 秒；失败不发部分内容给玩法。其余消息不能借分片超限。详见 [DL1 线规](../../../docs/networking/relay-delivery-wire.md)。
+
 ## 线程和 Pump
 
 网络在后台线程收发。所有通知只由 `Pump` 在调用它的线程上派发，这一点和 `GameClient` 相同。回调里抛出的异常交给 `Error` 事件。
@@ -118,7 +153,7 @@ client.OnMemberPresence(p => { });               // 房主：成员的前台状�
 
 两者在调用者不是房主时抛 `InvalidOperationException`，压缩后超过 `SnapshotMaxBytes` 时抛 `ArgumentException`。
 
-定时快照在向游戏要状态之前就记下当时的任期。可以从多个线程并发调 `Snapshot`，以发起顺序为准，后发起的胜出。快照规则的完整说明见 [RELAY](../../../docs/networking/relay.md) 第 4A 节“换 host”里的“快照”。
+定时快照在向游戏要状态之前就记下当时的任期。可以从多个线程并发调 `Snapshot`，以发起顺序为准，后发起的胜出。快照规则的完整说明见 [RELAY](../../../docs/networking/relay.md)“换 host”一节里的“快照”。
 
 `Transfer` 发出的帧带着这一任期的 epoch。帧发出后、到达 relay 前任期又变了的话，relay 回 `Rejected{StaleEpoch}`，经 `OnRejected` 通知。
 

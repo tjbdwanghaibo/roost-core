@@ -5,13 +5,12 @@
 //
 //	relay → lobby  NATS  <relay.subject>.events                 房间报告（service/relay.Report，JSON）
 //	lobby → relay  NATS  <relay.subject>.relay.<instance>       命令 {"type":"leave","room":..,"account":..}
-//	relay → lobby  etcd  <relay.registry_prefix><instance>       {"instance","tcp_addr","ws_addr","rooms"}，挂在本进程的租约上
+//	relay → lobby  etcd  <relay.registry_prefix><instance>       {"instance","tcp_addr","ws_addr","rooms"}；DL1 加 delivery_profiles、delivery_policies、boot_id。挂在本进程的租约上
 //	relay → lobby  NATS  <relay.subject>.verify (request)        每条连接进房前验权 {"room","account","relay","create"} → {"ok","reason"}
 package relay
 
-import domain "github.com/tjbdwanghaibo/roost-core/service/relay"
-
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -21,6 +20,8 @@ import (
 	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
+	domain "github.com/tjbdwanghaibo/roost-core/service/relay"
+	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
@@ -34,7 +35,7 @@ const runtimeName app.ModName = "relay.runtime"
 // ServiceName 是 relay 进程的 app.Service 名。
 const ServiceName app.ServiceName = "relay"
 
-// config 是 relay.* 的声明。限额的缺省值与 service/relay 的 Default* 相同，取值理由见 docs/framework/RELAY.md §4。
+// config 是 relay.* 的声明。限额的缺省值与 service/relay 的 Default* 相同，取值理由见 docs/networking/relay.md §4。
 type config struct {
 	app.ServiceIdentity
 	Relay struct {
@@ -50,6 +51,10 @@ type config struct {
 		WSPath           string   `config:"ws_path" default:"/relay" example:"/relay" help:"WebSocket 升级的路径（精确匹配）"`
 		WSAdvertiseAddr  string   `config:"ws_advertise_addr" example:"wss://relay1.example.com/relay" help:"客户端连 WebSocket 用的完整 ws:// 或 wss:// URL（含路径），经 etcd 广播给 lobby；开了 ws_listen 就必填。wss 由前置负载均衡终结"`
 		WSAllowedOrigins []string `config:"ws_allowed_origins" example:"https://play.example.com" help:"允许的游戏页面 Origin（不带 Origin 的原生客户端总是放行）；空表示拒绝所有浏览器页面，写法见 infra/network/wsconn"`
+
+		DeliveryPolicies           map[string]map[string][]string `config:"delivery_policies" help:"DL1 白名单；不写或空表保持原协议。按策略名、业务消息号列出允许的语义，如 party_v1: {'42': [intent, event]}；可用 intent、event、latest、delta、transient。非空启用 session，策略名须与 lobby 一致"`
+		DeliveryRoomBytesPerSecond int                            `config:"delivery_room_bytes_per_second" default:"8388608" min:"1" example:"8388608" help:"每个 DL1 房每秒允许新发的扇出 RS 字节，突发额度为一秒；严格操作连离线义务一起预留。超额明确 busy，已欠的补发不二次扣费；不影响原协议"`
+		DeliveryBucket             string                         `config:"delivery_bucket" help:"可接管房间专用的 JetStream 存储名，同部署各 Relay 必须一致。空值不访问存储、不开 recoverable；配置后要求非空 delivery_policies 与可用的 File 三副本存储，否则启动失败"`
 
 		MaxPayloadBytes     int           `config:"max_payload_bytes" default:"65536" min:"1" example:"65536" help:"单帧载荷上限，超过断开连接"`
 		FramesPerSecond     int           `config:"frames_per_second" default:"200" min:"1" example:"200" help:"每条连接每秒帧数上限（所有通道合计，突发量同为一秒的额度），超过断开连接"`
@@ -71,6 +76,8 @@ type config struct {
 		SnapshotMaxBytes    int           `config:"snapshot_max_bytes" default:"262144" min:"1" max:"16777216" example:"262144" help:"单份快照（压缩后）与转交交接数据的字节上限，超限拒收并告诉房主；relay 快照内存约为 房间数 × 它"`
 		AdmitTimeout        time.Duration `config:"admit_timeout" default:"2s" min:"1ms" example:"2s" help:"每条连接向 lobby 验权（<subject>.verify）的期限；超时或 lobby 不可用都拒绝这条连接"`
 	} `config:"relay"`
+	// 由 ValidateConfig 解析，Init 与 --check-config 用同一套策略校验。
+	policies map[string]map[uint32]uint32
 }
 
 // Mod 装配 relay。它不起 goroutine、不开监听：那些在 Server.Serve 里，停机由 Server.Shutdown 收掉。
@@ -126,7 +133,7 @@ func (m *Mod) Init(cfg *viper.Viper) error {
 	if err != nil {
 		return fmt.Errorf("relay mod: relay.token_key_env: %w", err)
 	}
-	m.domain = domain.Config{Instance: instance, TokenKey: key,
+	m.domain = domain.Config{Instance: instance, TokenKey: key, DeliveryPolicies: m.settings.policies, DeliveryRoomBytesPerSecond: c.DeliveryRoomBytesPerSecond,
 		MaxPayloadBytes: c.MaxPayloadBytes, FramesPerSecond: c.FramesPerSecond,
 		RoomFramesPerSecond: c.RoomFramesPerSecond, RoomBytesPerSecond: c.RoomBytesPerSecond,
 		SendQueueFrames: c.SendQueueFrames, SendQueueBytes: c.SendQueueBytes,
@@ -148,20 +155,51 @@ func (m *Mod) Provide(r *app.Registry) error {
 		return fmt.Errorf("relay mod: capability %q not found", mods.ModEtcd)
 	}
 	c := m.settings.Relay
-	server, err := domain.NewServer(m.domain, natsReporter{client: raw, subject: EventSubject(c.Subject)},
+	config := m.domain
+	if c.DeliveryBucket != "" {
+		log, ok := app.Lookup[fnats.JetStreamLog](r, mods.ModNatsLog)
+		if !ok || log == nil {
+			return fmt.Errorf("relay mod: relay.delivery_bucket requires capability %q", mods.ModNatsLog)
+		}
+		// Provide 不收 app 的 ctx。限制建桶/查现有设置的时间；不可用绝不回落到内存或 R1。
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		store, err := delivery.NewJetStreamStore(ctx, log, c.DeliveryBucket)
+		if err != nil {
+			return fmt.Errorf("relay mod: relay.delivery_bucket %q: %w", c.DeliveryBucket, err)
+		}
+		if store == nil {
+			return fmt.Errorf("relay mod: relay.delivery_bucket %q returned no durable store", c.DeliveryBucket)
+		}
+		config.DeliveryStore = store
+	}
+	server, err := domain.NewServer(config, natsReporter{client: raw, subject: EventSubject(c.Subject)},
 		natsAdmission{client: raw, subject: VerifySubject(c.Subject)})
 	if err != nil {
 		return fmt.Errorf("relay mod: %w", err)
 	}
-	advert := Advertisement{Instance: server.Config().Instance, TCPAddr: c.AdvertiseAddr}
-	rt := &runtime{server: server, nats: raw, listen: c.Listen, commandSubject: CommandSubject(c.Subject, server.Config().Instance)}
+	active := server.Config()
+	advert := Advertisement{Instance: active.Instance, TCPAddr: c.AdvertiseAddr}
+	if len(active.DeliveryPolicies) != 0 {
+		// BootID 由 NewServer 随机产生；绝不能从配置复用，或在租约续订时更换。
+		advert.BootID = active.DeliveryBootID
+		advert.DeliveryProfiles = []string{"session"}
+		advert.DeliveryPolicies = make(map[string]string, len(active.DeliveryPolicies))
+		for name, messages := range active.DeliveryPolicies {
+			advert.DeliveryPolicies[name] = delivery.PolicyDigest(messages)
+		}
+		if active.DeliveryStore != nil {
+			advert.DeliveryProfiles = append(advert.DeliveryProfiles, "recoverable")
+		}
+	}
+	rt := &runtime{server: server, nats: raw, listen: c.Listen, commandSubject: CommandSubject(c.Subject, active.Instance)}
 	if c.WSListen != "" {
 		advert.WSAddr = c.WSAdvertiseAddr
 		rt.wsListen = c.WSListen
 		// 一条消息装一帧：消息上限取客户端可能发来的最大一帧（快照帧可以比普通帧大，Config.MaxFrameBytes）；
 		// 升级请求的期限沿用令牌首帧的期限。
 		rt.ws = wsconn.Config{Path: c.WSPath, AllowedOrigins: c.WSAllowedOrigins,
-			MaxMessageBytes: int64(server.Config().MaxFrameBytes()), HandshakeTimeout: server.Config().AuthTimeout}
+			MaxMessageBytes: int64(active.MaxFrameBytes()), HandshakeTimeout: active.AuthTimeout}
 	}
 	rt.advertiser = newAdvertiser(etcdClient, c.RegistryPrefix, c.RegistryTTL, advert, server)
 	return mods.RegisterAll(r, mods.Capability{Name: CapabilityName, Value: server}, mods.Capability{Name: runtimeName, Value: rt})

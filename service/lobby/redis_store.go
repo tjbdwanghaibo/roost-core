@@ -14,17 +14,19 @@ import (
 //
 // 键：
 //
-//	<prefix>:room:<房间号>              房间记录（versionstore 信封 + JSON），PX = room TTL，每次写入重置；
-//	                                    房间本身的寿命是记录里的 alive_until_unix_ms，只由 relay 的报告续命
+//	<prefix>:room:<房间号>              房间记录（versionstore 信封 + JSON），普通房 PX = room TTL，
+//	                                    恢复房 PX = recovery_until_unix_ms 的剩余时间；两者的逻辑期限都不靠反复 join 续命
 //	<prefix>:rooms:<game>:<mode>        可加入房间的索引（ZSET，成员是房间号，分数是 -建房秒，新房在前）
 //
 // 记录与索引在同一个脚本里写，所以 Redis Cluster 上两者必须同槽：prefix 带 hash tag（例如 roost:{party}:lobby）。
 // 这里用记录的键 TTL 而不是 directory 那样的过期字段：房间号每次随机生成、从不复用，记录过期后版本从 1 重来
 // 不会让任何 compare 失效；Update 遇到不存在的房间直接报 ErrRoomMissing，过期的房间不会被心跳“复活”。
 type RedisRooms struct {
-	store  *versionstore.RedisStore[string, Room]
-	prefix string
-	ttl    time.Duration
+	store   *versionstore.RedisStore[string, Room]
+	client  versionstore.RedisClient
+	options versionstore.RedisConfig[string, Room]
+	prefix  string
+	ttl     time.Duration
 }
 
 // NewRedisRooms 建 Redis 房间目录。prefix 必填；ttl 是房间记录的寿命，必须为正。
@@ -35,8 +37,8 @@ func NewRedisRooms(client versionstore.RedisClient, prefix string, ttl time.Dura
 	if ttl <= 0 {
 		return nil, fmt.Errorf("lobby: room ttl must be positive; a room record without expiry outlives a crashed relay")
 	}
-	rooms := &RedisRooms{prefix: prefix, ttl: ttl}
-	store, err := versionstore.NewRedisStore(client, versionstore.RedisConfig[string, Room]{
+	rooms := &RedisRooms{prefix: prefix, ttl: ttl, client: client}
+	rooms.options = versionstore.RedisConfig[string, Room]{
 		Prefix: prefix + ":room:",
 		KeyOf:  func(id string) string { return id },
 		Codec:  versionstore.JSONCodec[Room]{},
@@ -45,7 +47,8 @@ func NewRedisRooms(client versionstore.RedisClient, prefix string, ttl time.Dura
 			KeyOf: func(room Room) string { return rooms.indexKey(room.Game, room.Mode) },
 			Entry: func(room Room) (float64, bool) { return -float64(room.CreatedAtUnix), room.listable() },
 		},
-	})
+	}
+	store, err := versionstore.NewRedisStore(client, rooms.options)
 	if err != nil {
 		return nil, fmt.Errorf("lobby: %w", err)
 	}
@@ -53,12 +56,32 @@ func NewRedisRooms(client versionstore.RedisClient, prefix string, ttl time.Dura
 	return rooms, nil
 }
 
+var errRecoveryExpiryChanged = errors.New("lobby: recovery expiry changed during update")
+
 func (r *RedisRooms) indexKey(game, mode string) string {
 	return r.prefix + ":rooms:" + game + ":" + mode
 }
 
+// writer 复用相同 key / 索引 / CAS 后端，仅改本次 CAS 的 PX，不另写 EXPIRE，防止两步之间崩溃。
+// 绝对恢复截止点保存在 CAS 记录里；重连、续票、重新路由均不会扩大它。
+func (r *RedisRooms) writer(deadline int64) (*versionstore.RedisStore[string, Room], error) {
+	if deadline == 0 {
+		return r.store, nil
+	}
+	opt := r.options
+	opt.TTL = time.Until(time.UnixMilli(deadline))
+	if opt.TTL < time.Millisecond {
+		return nil, ErrRoomMissing
+	}
+	return versionstore.NewRedisStore(r.client, opt)
+}
+
 func (r *RedisRooms) Create(ctx context.Context, room Room) (bool, error) {
-	_, created, err := r.store.Create(ctx, room.ID, room)
+	writer, err := r.writer(room.RecoveryUntilUnixMilli)
+	if err != nil {
+		return false, err
+	}
+	_, created, err := writer.Create(ctx, room.ID, room)
 	return created, err
 }
 
@@ -68,18 +91,34 @@ func (r *RedisRooms) Get(ctx context.Context, id string) (Room, bool, error) {
 }
 
 func (r *RedisRooms) Update(ctx context.Context, id string, mutate func(*Room) (bool, error)) (Room, error) {
-	result, _, err := r.store.Update(ctx, id, func(current Room, found bool) (Room, bool, error) {
-		if !found {
-			return Room{}, false, ErrRoomMissing
+	// versionstore 的 PX 是 writer 配置，不是记录字段。第一次读取同时执行 mutate；普通房原路径一次 CAS。
+	// 恢复房先按目标绝对期限选 writer；重读发现期限已被真正的新心跳推进时再选，不能提交带旧 PX 的新记录。
+	var deadline int64
+	for attempt := 0; attempt < 8; attempt++ {
+		writer, err := r.writer(deadline)
+		if err != nil {
+			return Room{}, err
 		}
-		next := copyRoom(current)
-		save, err := mutate(&next)
-		if err != nil || !save {
-			return current, false, err
+		result, _, err := writer.Update(ctx, id, func(current Room, found bool) (Room, bool, error) {
+			if !found {
+				return Room{}, false, ErrRoomMissing
+			}
+			next := copyRoom(current)
+			save, err := mutate(&next)
+			if err != nil || !save {
+				return current, false, err
+			}
+			if next.RecoveryUntilUnixMilli != deadline {
+				deadline = next.RecoveryUntilUnixMilli
+				return current, false, errRecoveryExpiryChanged
+			}
+			return next, true, nil
+		})
+		if !errors.Is(err, errRecoveryExpiryChanged) {
+			return result.Value, err
 		}
-		return next, true, nil
-	})
-	return result.Value, err
+	}
+	return Room{}, errRecoveryExpiryChanged
 }
 
 // List 读索引里分数最小（最新）的一批房间号，逐个读记录；记录已经过期的，把索引项删掉再补读一批，

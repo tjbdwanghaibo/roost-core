@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -463,7 +464,7 @@ func (f *fakeEtcd) waitValue(t *testing.T, key string, want Advertisement) {
 	for time.Now().Before(deadline) {
 		if value, ok := f.value(key); ok {
 			var got Advertisement
-			if json.Unmarshal([]byte(value), &got) == nil && got == want {
+			if json.Unmarshal([]byte(value), &got) == nil && reflect.DeepEqual(got, want) {
 				return
 			}
 		}

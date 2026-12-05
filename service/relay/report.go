@@ -20,10 +20,15 @@ const (
 // Report 是一条房间报告。JSON 字段名是与 lobby 的约定（service/lobby.RoomEvent）；Slot 是附加字段，
 // lobby 不读，留给日志与排查。
 type Report struct {
-	Type  string `json:"type"`
-	Room  string `json:"room"`
-	Relay string `json:"relay"` // 本实例名（Config.Instance），与令牌里的实例名相同
-	Seq   uint64 `json:"seq"`
+	Type        string `json:"type"`
+	Room        string `json:"room"`
+	Relay       string `json:"relay"` // 本实例名（Config.Instance），与令牌里的实例名相同
+	Seq         uint64 `json:"seq"`
+	Incarnation string `json:"incarnation,omitempty"`
+	Generation  uint64 `json:"generation,string,omitempty"`
+	BootID      string `json:"boot_id,omitempty"`
+	// LeaveSeq 是 DL1 房间已提交的目录撤权的连续水位。随普通快照重报，报告丢失不遗失撤权确认。
+	LeaveSeq uint64 `json:"leave_seq,string,omitempty"`
 	// Online 是此刻在线的账号（含房主），按槽位排列。
 	Online []string `json:"online,omitempty"`
 	// Host / Epoch 是最近一个已就绪的房主与它的代次（建房时为 0，换 host 每次加 1，lobby 只接受更大的值）。

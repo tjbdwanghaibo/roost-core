@@ -2,6 +2,11 @@
 // （RelayClient）。方案 FEATURE-2026-11-16-lobby-relay §4.7.5；帧格式与 Go 的 client/wire 相同（client/spec/relay-packets.json）。
 export * from "./codec.js";
 export * from "./lobby.js";
+export * from "./delivery-outbox.js";
+export { DeliveryKind, encodeDelivery, decodeDelivery } from "./delivery-codec.js";
+export { DELIVERY_CHUNK_HEADER, DELIVERY_BASELINE_MAX, DeliveryChunkReader, encodeDeliveryChunks } from "./delivery-chunks.js";
+export type { DeliveryMessage, DeliveryMeta } from "./delivery-codec.js";
+export type { DeliveryAudience, DeliveryHandler, DeliveryOptions, DeliverySeat, EventRequest, RelayDelivery, StateRequest } from "./delivery.js";
 export * from "./compress.js";
 export { RelayClient, RelayClosedError, RelayClientClosedError, SnapshotTooSoonError } from "./client.js";
 export type {
@@ -12,6 +17,7 @@ export type {
   LeaveResult,
   ReconnectPolicy,
   RelayClientOptions,
+  RelayConnectTicket,
   SentSnapshot,
   SnapshotOptions,
   WebSocketLike,

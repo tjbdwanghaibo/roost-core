@@ -17,7 +17,7 @@ namespace Roost.Client.Relay
         public readonly Dictionary<string, string> Raw = new Dictionary<string, string>(StringComparer.Ordinal);
 
         public string? String(string key) => Values.TryGetValue(key, out var value) ? value as string : null;
-        public long Long(string key) => Values.TryGetValue(key, out var value) && value is double number ? (long)number : 0;
+        public long Long(string key) => Raw.TryGetValue(key, out var raw) && long.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number) ? number : 0;
         public ulong ULong(string key) => Raw.TryGetValue(key, out var raw) && ulong.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
         public bool Bool(string key) => Values.TryGetValue(key, out var value) && value is bool flag && flag;
         public JsonObject? Object(string key) => Values.TryGetValue(key, out var value) ? value as JsonObject : null;
@@ -25,39 +25,61 @@ namespace Roost.Client.Relay
         public string? RawValue(string key) => Raw.TryGetValue(key, out var raw) && raw != "null" ? raw : null;
     }
 
+    // Keep numeric lexemes distinct from JSON strings, including inside arrays. Never round via double.
+    internal sealed class JsonNumber
+    {
+        public readonly string Text;
+        public JsonNumber(string text) { Text = text; }
+    }
+
     internal static class MiniJson
     {
         public static object? Parse(string text)
         {
             int index = 0;
-            var value = ParseValue(text, ref index);
+            var value = ParseValue(text, ref index, 0);
             SkipSpace(text, ref index);
             if (index != text.Length) throw new InvalidDataException("Trailing characters after JSON value.");
             return value;
         }
 
-        private static object? ParseValue(string text, ref int index)
+        private static object? ParseValue(string text, ref int index, int depth)
         {
+            if (depth > 64) throw new InvalidDataException("JSON nesting limit exceeded.");
             SkipSpace(text, ref index);
             if (index >= text.Length) throw new InvalidDataException("Unexpected end of JSON.");
             char c = text[index];
             switch (c)
             {
-                case '{': return ParseObject(text, ref index);
-                case '[': return ParseArray(text, ref index);
+                case '{': return ParseObject(text, ref index, depth + 1);
+                case '[': return ParseArray(text, ref index, depth + 1);
                 case '"': return ParseString(text, ref index);
                 case 't': Expect(text, ref index, "true"); return true;
                 case 'f': Expect(text, ref index, "false"); return false;
                 case 'n': Expect(text, ref index, "null"); return null;
             }
             int start = index;
-            while (index < text.Length && "+-0123456789.eE".IndexOf(text[index]) >= 0) index++;
-            if (start == index || !double.TryParse(text.Substring(start, index - start), NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
-                throw new InvalidDataException($"Invalid JSON value at {start}.");
-            return number;
+            if (c == '-') index++;
+            if (index < text.Length && text[index] == '0') index++;
+            else Digits(text, ref index);
+            if (index < text.Length && text[index] == '.') { index++; Digits(text, ref index); }
+            if (index < text.Length && (text[index] == 'E' || text[index] == 'e'))
+            {
+                index++;
+                if (index < text.Length && (text[index] == '+' || text[index] == '-')) index++;
+                Digits(text, ref index);
+            }
+            return new JsonNumber(text.Substring(start, index - start));
         }
 
-        private static JsonObject ParseObject(string text, ref int index)
+        private static void Digits(string text, ref int index)
+        {
+            int start = index;
+            while (index < text.Length && text[index] >= '0' && text[index] <= '9') index++;
+            if (start == index) throw new InvalidDataException("Expected a JSON digit.");
+        }
+
+        private static JsonObject ParseObject(string text, ref int index, int depth)
         {
             var result = new JsonObject();
             index++; // {
@@ -73,7 +95,8 @@ namespace Roost.Client.Relay
                 index++;
                 SkipSpace(text, ref index);
                 int start = index;
-                result.Values[key] = ParseValue(text, ref index);
+                if (result.Values.ContainsKey(key)) throw new InvalidDataException("Duplicate JSON key: " + key);
+                result.Values[key] = ParseValue(text, ref index, depth);
                 result.Raw[key] = text.Substring(start, index - start);
                 SkipSpace(text, ref index);
                 if (index < text.Length && text[index] == ',') { index++; continue; }
@@ -82,7 +105,7 @@ namespace Roost.Client.Relay
             }
         }
 
-        private static List<object?> ParseArray(string text, ref int index)
+        private static List<object?> ParseArray(string text, ref int index, int depth)
         {
             var result = new List<object?>();
             index++; // [
@@ -90,7 +113,7 @@ namespace Roost.Client.Relay
             if (index < text.Length && text[index] == ']') { index++; return result; }
             while (true)
             {
-                result.Add(ParseValue(text, ref index));
+                result.Add(ParseValue(text, ref index, depth));
                 SkipSpace(text, ref index);
                 if (index < text.Length && text[index] == ',') { index++; continue; }
                 if (index < text.Length && text[index] == ']') { index++; return result; }
@@ -106,6 +129,7 @@ namespace Roost.Client.Relay
             {
                 char c = text[index++];
                 if (c == '"') return builder.ToString();
+                if (c < 0x20) throw new InvalidDataException("Unescaped control character in JSON string.");
                 if (c != '\\') { builder.Append(c); continue; }
                 if (index >= text.Length) break;
                 char escape = text[index++];
@@ -121,7 +145,9 @@ namespace Roost.Client.Relay
                     case 't': builder.Append('\t'); break;
                     case 'u':
                         if (index + 4 > text.Length) throw new InvalidDataException("Truncated JSON \\u escape.");
-                        builder.Append((char)int.Parse(text.Substring(index, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                        if (!ushort.TryParse(text.Substring(index, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code))
+                            throw new InvalidDataException("Invalid JSON unicode escape.");
+                        builder.Append((char)code);
                         index += 4;
                         break;
                     default: throw new InvalidDataException("Invalid JSON escape.");
@@ -173,6 +199,8 @@ namespace Roost.Client.Relay
                 {
                     case '"': builder.Append("\\\""); break;
                     case '\\': builder.Append("\\\\"); break;
+                    case '\b': builder.Append("\\b"); break;
+                    case '\f': builder.Append("\\f"); break;
                     case '\n': builder.Append("\\n"); break;
                     case '\r': builder.Append("\\r"); break;
                     case '\t': builder.Append("\\t"); break;

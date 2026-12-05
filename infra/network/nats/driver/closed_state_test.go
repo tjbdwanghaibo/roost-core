@@ -233,6 +233,10 @@ var closedStateChecks = map[string]closedStateCheck{
 		_, err := e.log.DurableAckFloors(e.ctx, "ROOST_CLOSED_LOG")
 		return err
 	}},
+	"JetStreamLogClient.ExactKeyValue": {want: wantErrClosed, call: func(e *closedStateEnv) error {
+		_, err := e.log.ExactKeyValue(e.ctx, fnats.LogKVConfig{Bucket: "ROOST_CLOSED_EXACT_KV", Replicas: 3, History: 1, MaxBytes: 1 << 20, MaxValueSize: 16 << 10})
+		return err
+	}},
 	"JetStreamLogClient.KeyValue": {want: wantErrClosed, call: func(e *closedStateEnv) error {
 		_, err := e.log.KeyValue(e.ctx, fnats.LogKVConfig{Bucket: "ROOST_CLOSED_KV", Replicas: 1})
 		return err

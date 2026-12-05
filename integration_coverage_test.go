@@ -84,6 +84,13 @@ func integrationTestPackages(t *testing.T) (redisOnly, fullEnv, cluster []string
 			kind = "redis"
 		case strings.Contains(text, "ROOST_REVIEW_CLUSTER"):
 			kind = ""
+		// DL1's store fault test owns (and kills) its three nodes; do not exempt other
+		// integration files in the store package. The standalone process-death package
+		// is run in full by its own runner, not on the shared fault-matrix services.
+		case filepath.ToSlash(path) == "service/relay/delivery/store_jetstream_integration_test.go" && strings.Contains(text, `os.Getenv("ROOST_DELIVERY_STORE_R3_TEST")`):
+			kind = ""
+		case dir == "wiring/integration/relaydeliveryrecovery":
+			kind = ""
 		}
 		if kind != "" {
 			kinds[dir][kind] = true
@@ -281,6 +288,23 @@ func TestFaultMatrixScriptNamesEveryFullEnvironmentSuite(t *testing.T) {
 	if strings.Contains(string(raw), "ROOST_CORE_DIR") {
 		t.Errorf("%s still looks for a sibling roost-core checkout; since the consolidation the core suites are in this module and the path does not exist (the script printed \"NOT run\" and exited 0)", script)
 	}
+}
+
+// The dedicated DL1 recovery package owns its dependencies and has no environment gate.
+// Require the unfiltered package invocation AND the real drill's PASS, not just the preflight.
+func TestRelayDeliveryPrivateRecoveryHasAnEntry(t *testing.T) {
+	raw, err := os.ReadFile("scripts/test-relay-delivery.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "checked_go ") && strings.Contains(line, "TestRecoverableRoomProcessDeath") &&
+			slices.Equal(goTestPackageArgs(line), []string{"./wiring/integration/relaydeliveryrecovery"}) &&
+			!strings.Contains(line, "-run") && !strings.Contains(line, "-skip") {
+			return
+		}
+	}
+	t.Fatal("DL1 real runner must execute all integration tests in ./wiring/integration/relaydeliveryrecovery and require TestRecoverableRoomProcessDeath to PASS")
 }
 
 // Suites keyed on ROOST_REVIEW_CLUSTER need a real Redis Cluster, which
@@ -509,6 +533,7 @@ var optInEntries = []struct {
 	// JetStream 日志原语的真实语义与 leader kill：私有三节点集群，地址与数据目录由脚本 test 子命令导出。
 	{"ROOST_NATS_CLUSTER", filepath.Join("scripts", "nats-cluster.sh"), false},
 	{"ROOST_GATE_NATIVE_CROSS_EXE", filepath.Join("scripts", "test-gate-client.sh"), false},
+	{"ROOST_DELIVERY_STORE_R3_TEST", filepath.Join("scripts", "test-relay-delivery.sh"), true},
 }
 
 func TestOptInRealDependencySuitesHaveAnEntry(t *testing.T) {

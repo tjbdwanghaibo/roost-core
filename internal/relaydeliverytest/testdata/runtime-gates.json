@@ -1,0 +1,71 @@
+{
+  "scope": "Current working tree; loopback only. Selected stdout lines of the unmodified offline/real gates. Not a physical-machine or public-network test.",
+  "head_before_uncommitted_changes": "00aa3eab65bdcd3874e04eb9121ea1fe7681d66d",
+  "commands": [
+    "scripts/test-relay-delivery.sh offline",
+    "scripts/test-relay-delivery.sh real"
+  ],
+  "offline": [
+    "# tests 28",
+    "# pass 28",
+    "# fail 0",
+    "# skipped 0",
+    "offline SDK: 529 checks passed (Go peer not started)",
+    "DL1 PASS: offline (zero unexpected SKIP)"
+  ],
+  "real": [
+    "recovery_test.go:141: room=0b243655144be95b incarnation=R4WW7MO4NYRI47LTUJVO7S7VEI gen=1 committed=1,2,3; SDK member applied=1 then offline; writer revision=9",
+    "recovery_test.go:182: SIGKILL/reap pid=30672, lost lease; Lobby re-signed same room/incarnation for relay-b pid=30677 gen=2 (wrong digest and missing profile skipped)",
+    "recovery_test.go:237: B loaded checkpoint@1 score=11; applied authority tail 2,3 to score=22; early Event=rejected; Ready@2=not_ready; Ready@3 promoted epoch=1; old writer Save=ErrStoreFenced",
+    "recovery_test.go:288: room=0b243655144be95b generation=2 new committed cursor=4, retained SDK seat=2 applied 1|2,3,4 exactly once; final score=27",
+    "OBSERVED one room + incarnation: Go host/Go TCP, TS WS, C# TCP, C# WS",
+    "OBSERVED old SDK: legacy room welcome=true; strict Lobby=409/delivery_mismatch; strict Relay Closed=token_rejected",
+    "OBSERVED TS and C# intents delivered to Go host with the right sender seat and opaque bytes",
+    "OBSERVED all four member applications observed both ordered shots and final position v12 with no later position required",
+    "OBSERVED TS WS and both C# transports rejoined the original seats after events 3 and 4 committed offline",
+    "APPLIED go event cursors 1..7 once; latest versions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12]",
+    "APPLIED ts event cursors 1..7 once; latest versions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 12]",
+    "APPLIED cs-tcp event cursors 1..7 once; latest versions: [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 12]",
+    "APPLIED cs-ws event cursors 1..7 once; latest versions: [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 12]",
+    "OBSERVED Go TCP rejoins across event 6; every application applied strict cursors 1..7 exactly once, including replay-to-live",
+    "OBSERVED previously unseen offline stream discovered and applied at cursor 1 by all four seats; no extra publish or stream hint",
+    "OBSERVED all four real SDK seats resumed 20 offline events over the page boundary (23 then 27), each applied once",
+    "INTEROP PASS (8 real-peer groups; application trace and clean process exits, not component self-tests)",
+    "DL1 PASS: real (zero unexpected SKIP)"
+  ],
+  "store_probe_local_not_player_latency": [
+    {
+      "image_bytes": 1024,
+      "kind": "fenced_R3_save_loopback",
+      "n": 64,
+      "p50_us": 291,
+      "p95_us": 456,
+      "p99_us": 518,
+      "verified_generation": 2,
+      "verified_revision": 72,
+      "warmup": 8
+    },
+    {
+      "image_bytes": 32768,
+      "kind": "fenced_R3_save_loopback",
+      "n": 64,
+      "p50_us": 627,
+      "p95_us": 3918,
+      "p99_us": 4099,
+      "verified_generation": 2,
+      "verified_revision": 72,
+      "warmup": 8
+    },
+    {
+      "image_bytes": 262144,
+      "kind": "fenced_R3_save_loopback",
+      "n": 64,
+      "p50_us": 1556,
+      "p95_us": 4919,
+      "p99_us": 8795,
+      "verified_generation": 2,
+      "verified_revision": 72,
+      "warmup": 8
+    }
+  ]
+}

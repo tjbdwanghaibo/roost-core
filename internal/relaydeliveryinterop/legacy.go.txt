@@ -1,0 +1,48 @@
+// This program compiles against the pinned, unmodified pre-DL1 SDK, not the current checkout.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	sdk "github.com/tjbdwanghaibo/roost-core/client/relay"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"os"
+	"time"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	l := sdk.NewLobby(os.Args[1], sdk.StaticGameToken("old"), nil)
+	legacy, e := l.CreateRoom(ctx, sdk.CreateRoomRequest{Game: "legacy", Mode: "old", MaxMembers: 2, Transport: sdk.TransportTCP})
+	if e != nil {
+		panic(e)
+	}
+	c := sdk.NewClient(l, sdk.Options{Game: "legacy"})
+	w, e := c.Connect(ctx, legacy)
+	if e != nil || !w.Host {
+		panic(fmt.Sprintf("legacy control room: %+v %v", w, e))
+	}
+	defer c.Close()
+	_, e = l.JoinRoom(ctx, os.Args[2], sdk.JoinRoomRequest{Game: "dl1interop", Transport: sdk.TransportTCP})
+	var le *sdk.LobbyError
+	if !errors.As(e, &le) || le.Status != 409 || le.Code != "delivery_mismatch" {
+		panic(fmt.Sprintf("legacy Lobby mismatch: %v", e))
+	}
+	// A genuine valid strict ticket (for this account) from the modern Lobby, on stdin only:
+	// isolates first-frame capability rejection from Lobby request/version refusal and token expiry.
+	var strict sdk.Ticket
+	if e = json.NewDecoder(os.Stdin).Decode(&strict); e != nil {
+		panic(e)
+	}
+	old := sdk.NewClient(l, sdk.Options{Game: "dl1interop"})
+	defer old.Close()
+	_, e = old.Connect(ctx, strict)
+	var ce *sdk.ClosedError
+	if !errors.As(e, &ce) || ce.Reason != wire.RelayReasonTokenRejected {
+		panic(fmt.Sprintf("expected explicit relay refusal not timeout: %v", e))
+	}
+	fmt.Printf("old SDK: legacy room welcome=true; strict Lobby=%d/%s; strict Relay Closed=%v\n", le.Status, le.Code, ce.Reason)
+}

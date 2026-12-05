@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace Roost.Client.Relay
 {
-    /// <summary>relay 帧的通道：RS v2 包头 flags 的 bits3..4（docs/framework/RELAY.md §2，与 Go 的 client/wire 一致）。</summary>
+    /// <summary>relay 帧的通道：RS v2 包头 flags 的 bits3..4（docs/networking/relay.md §2，与 Go 的 client/wire 一致）。</summary>
     public enum RelayChannel : byte
     {
         /// <summary>不是 relay 帧：只有连接上的第一帧（令牌）这样写。</summary>
@@ -22,7 +22,7 @@ namespace Roost.Client.Relay
     }
 
     /// <summary>控制帧操作码（控制帧的 message_id）。1～15 由 relay 发出，16～31 由房主发出，32～ 任何一端；
-    /// 换 host 与前台上报（docs/framework/RELAY.md §2.3）：64～79 由 relay 发出，80～95 由客户端发出。</summary>
+    /// 换 host 与前台上报（docs/networking/relay.md §2.3）：64～79 由 relay 发出，80～95 由客户端发出。</summary>
     public static class RelayOps
     {
         public const uint Welcome = 1;
@@ -48,6 +48,8 @@ namespace Roost.Client.Relay
         public const uint Rejected = 69;
         /// <summary>relay → 当前房主：成员上报的前台状态。Slot=成员槽位；载荷 1 字节：1 前台、0 后台。</summary>
         public const uint MemberPresence = 70;
+        public const uint DeliveryDown = 71;
+        public const uint DeliveryChunkDown = 72;
         /// <summary>房主 → relay：主动转交给槽位 Slot。载荷是交接数据。</summary>
         public const uint Transfer = 80;
         /// <summary>任何人 → relay：离开房间，relay 回 Closed{left} 后断开。无载荷。</summary>
@@ -63,6 +65,8 @@ namespace Roost.Client.Relay
         /// （MemberPresence）；没有已就绪的房主、或发送者就是房主时丢弃。
         /// </summary>
         public const uint Presence = 85;
+        public const uint DeliveryUp = 86;
+        public const uint DeliveryChunkUp = 87;
         /// <summary>Ping 载荷的上限；超出的 Ping 被 relay 当协议错误断开。</summary>
         public const int MaxPingBytes = 16;
         /// <summary>Successors 里槽位的个数上限。</summary>
@@ -423,7 +427,7 @@ namespace Roost.Client.Relay
             return payload;
         }
 
-        // ---------- 换 host（docs/framework/RELAY.md §2.3，与 Go 的 client/wire 一致） ----------
+        // ---------- 换 host（docs/networking/relay.md §2.3，与 Go 的 client/wire 一致） ----------
 
         /// <summary>只带 epoch 的载荷（YouAreMember、HostChanging、HostResumed、HostReady）：[epoch 8B]。</summary>
         public static byte[] EncodeEpoch(ulong epoch)
@@ -503,7 +507,7 @@ namespace Roost.Client.Relay
 
         /// <summary>
         /// Transfer：[epoch 8B][交接数据]。epoch 是房主发起转交时的任期，relay 只在它等于此刻的 epoch 时执行，否则回
-        /// Rejected{StaleEpoch}（旧任期的交接数据不开启新任期，见 docs/framework/RELAY.md §2.3）。
+        /// Rejected{StaleEpoch}（旧任期的交接数据不开启新任期，见 docs/networking/relay.md §2.3）。
         /// </summary>
         public static byte[] EncodeTransfer(ulong epoch, ReadOnlySpan<byte> data)
         {

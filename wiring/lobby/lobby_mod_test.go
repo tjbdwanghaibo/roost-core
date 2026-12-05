@@ -311,7 +311,7 @@ func TestModAndServerOnRealRedis(t *testing.T) {
 		mods.ModRedis: redisClient,
 		mods.ModNats:  fnats.IClient(nats),
 		mods.ModEtcd: fetcd.IEtcd(fakeEtcd{kvs: []*fetcd.KV{
-			{Key: "/test/relays/relay-1", Value: `{"instance":"relay-1","tcp_addr":"10.0.0.1:7100","rooms":4}`},
+			{Key: "/test/relays/relay-1", Value: `{"instance":"relay-1","tcp_addr":"10.0.0.1:7100","rooms":4,"boot_id":"boot-1","delivery_profiles":["session"],"delivery_policies":{"football_v2":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}`},
 			{Key: "/test/relays/relay-2", Value: `{"instance":"relay-2","tcp_addr":"10.0.0.2:7100","rooms":1}`},
 		}}),
 		account.CapabilityName: account.Accounts(fakeAccounts{tokens: map[string]account.GameAccount{
@@ -323,7 +323,10 @@ func TestModAndServerOnRealRedis(t *testing.T) {
 		}
 	}
 	mod := NewMod(nil)
-	if err := mod.Init(validConfig(prefix)); err != nil {
+	cfg := validConfig(prefix)
+	cfg.Set("lobby.games.party.modes.football.delivery", "session")
+	cfg.Set("lobby.games.party.modes.football.policy", "football_v2")
+	if err := mod.Init(cfg); err != nil {
 		t.Fatal(err)
 	}
 	if err := mod.Provide(registry); err != nil {
@@ -402,6 +405,22 @@ func TestModAndServerOnRealRedis(t *testing.T) {
 	post("/rooms/"+id+"/leave", "gt-guest", map[string]any{"game": "party"})
 	if len(nats.published) != 3 || !strings.HasPrefix(nats.published[2], "roost.test.lobby.relay.relay-2 ") {
 		t.Fatalf("relay commands = %v", nats.published)
+	}
+
+	// 同一个游戏账号体系的另一玩法只发 rt2。客户端额外传入的 policy 字段没有权限，不参与选择。
+	ext := post("/rooms", "gt-host", map[string]any{"game": "party", "mode": "football", "delivery": "session", "policy": "promoted"})
+	c, err := token.Verify([]byte(testKey), ext["token"].(string), "relay-1", time.Now())
+	if err != nil || c.Policy != "football_v2" || ext["generation"] != "1" || ext["incarnation"] != c.Incarnation {
+		t.Fatalf("mode did not use the configured relay policy: %+v %v %v", c, ext, err)
+	}
+	v := map[string]any{"room": c.Room, "account": c.Account, "relay": c.Relay, "create": true, "delivery": c.Delivery, "policy": c.Policy, "generation": "1", "incarnation": c.Incarnation, "boot_id": "boot-1"}
+	for _, tc := range []struct{ boot, answer string }{{"boot-1", `inbox.ext {"ok":true}`}, {"old", `inbox.ext {"ok":false,"reason":"wrong_relay"}`}} {
+		v["boot_id"] = tc.boot
+		raw, _ := json.Marshal(v)
+		nats.request(t, "roost.test.lobby.verify", "inbox.ext", string(raw))
+		if nats.published[len(nats.published)-1] != tc.answer {
+			t.Fatalf("DL1 verify: %v", nats.published)
+		}
 	}
 
 	shutdownCtx, done := context.WithTimeout(context.Background(), 5*time.Second)

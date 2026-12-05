@@ -1,6 +1,6 @@
 package relay
 
-// 换 host（方案 FEATURE-2026-11-16-lobby-relay §4.6；契约 docs/framework/RELAY.md §2.3、§4A）：解 relay 发来的
+// 换 host（方案 FEATURE-2026-11-16-lobby-relay §4.6；契约 docs/networking/relay.md §2.3、§4A）：解 relay 发来的
 // 64～69 控制帧、记当前角色，发 80～84 控制帧，当房主时定时推快照、压缩快照与交接数据。
 //
 // 角色的变化只按 relay 的控制帧走（relay 是角色的权威，§4.6.5）：
@@ -121,7 +121,7 @@ var (
 // Compressor 压缩快照与交接数据（房主发出前压缩，新房主收到 YouAreHost 时解压）。relay 不压缩、不解压、不解析。
 // 缺省 Deflate；游戏可以换成 LZ4 或 zstd 的实现（SDK 不带第三方依赖，接法见 client/relay/README.md）。
 //
-// ID 是压缩方式标识（SDK 之间的约定，docs/framework/RELAY.md §2.3）：SDK 把它作为 1 个字节写在压缩后的状态字节前面，
+// ID 是压缩方式标识（SDK 之间的约定，docs/networking/relay.md §2.3）：SDK 把它作为 1 个字节写在压缩后的状态字节前面，
 // 收到时按它选解压方式——自己的 Compressor，或内置的 NoCompression（0）、Deflate（1）。0 与 1 归内置的两种，游戏自带的
 // 用 2～255（README 的示例里 zstd 用 2、LZ4 用 3）。标识不认识时 YouAreHost.StateErr 是 ErrUnknownCompression。
 // Decompress 解出的字节超过 limit 时返回错误（防解压炸弹）。
@@ -326,6 +326,16 @@ func (c *Client) Role() Role {
 // HostReady 告诉 relay 自己已接手（epoch 是 YouAreHost 里的）。relay 广播 HostChanged 之后自己才是房主；
 // 迟到的、epoch 不对的 HostReady 被 relay 忽略。
 func (c *Client) HostReady(epoch uint64) error {
+	c.mu.Lock()
+	d, err := c.deliveryLocked()
+	cursor := c.dl.recoveryCursor
+	c.mu.Unlock()
+	if err == nil {
+		if d.epoch != epoch {
+			return ErrDeliveryStale
+		}
+		return d.Ready(cursor)
+	}
 	return c.SendControl(wire.RelayOpHostReady, 0, wire.EncodeRelayEpoch(epoch))
 }
 
@@ -341,6 +351,9 @@ func (c *Client) Transfer(slot uint32, handoff []byte) error {
 	c.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if sess.dl.policy != DeliveryLegacy && len(handoff) != 0 {
+		return ErrDeliveryMode
 	}
 	data, err := c.compressState(handoff)
 	if err != nil {
@@ -411,6 +424,9 @@ func (c *Client) hostTerm() (hostTerm, error) {
 	sess, epoch, err := c.currentTermLocked()
 	if err != nil {
 		return hostTerm{}, err
+	}
+	if sess.dl.policy != DeliveryLegacy {
+		return hostTerm{}, ErrDeliveryMode
 	}
 	c.host.snapStarted++
 	return hostTerm{sess: sess, epoch: epoch, ticket: c.host.snapStarted}, nil
@@ -524,7 +540,7 @@ func (c *Client) autoSnapshot() {
 func (c *Client) snapshotDue() (time.Time, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.role.Host || c.opts.SnapshotState == nil {
+	if !c.role.Host || c.opts.SnapshotState == nil || c.current != nil && c.current.dl.policy != DeliveryLegacy {
 		return time.Time{}, false
 	}
 	last := c.host.snapAt
@@ -573,6 +589,18 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 			return wire.RelayReasonProtocol, err
 		}
 		c.mu.Lock()
+		if !c.acceptTermLocked(offer.Epoch) {
+			c.mu.Unlock()
+			return wire.RelayReasonNone, nil
+		}
+		extended := c.current != nil && c.current.dl.policy != DeliveryLegacy
+		if extended && f.Slot != c.role.Slot {
+			c.mu.Unlock()
+			return wire.RelayReasonProtocol, ErrDeliveryTicket
+		}
+		if extended {
+			c.resetTermLocked()
+		}
 		c.role.Slot, c.role.Host, c.role.HostSlot, c.role.Epoch = f.Slot, false, 0, offer.Epoch
 		c.host.candidate = true
 		// 新房主的快照 seq 从 relay 存着的那份往上接（§4.6.3），也不低于这一轮 epoch 的下限（见 seqFloor）。
@@ -590,7 +618,7 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 		if h.youAreHost != nil {
 			h.youAreHost(event)
 		}
-		if c.opts.AutoHostReady {
+		if c.opts.AutoHostReady && !extended {
 			_ = c.HostReady(offer.Epoch)
 		}
 		return wire.RelayReasonNone, nil
@@ -601,6 +629,13 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 			return wire.RelayReasonProtocol, err
 		}
 		c.mu.Lock()
+		if !c.acceptTermLocked(epoch) {
+			c.mu.Unlock()
+			return wire.RelayReasonNone, nil
+		}
+		if c.current != nil && c.current.dl.policy != DeliveryLegacy {
+			c.resetTermLocked()
+		}
 		c.role.Host, c.role.HostSlot, c.role.Epoch = false, 0, epoch // 还在选人
 		c.host.candidate = false
 		c.mu.Unlock()
@@ -610,11 +645,20 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 		}
 		return wire.RelayReasonNone, nil
 	},
-	wire.RelayOpHostChanging: func(_ *Client, h handlers, f Frame) (wire.RelayReason, error) {
+	wire.RelayOpHostChanging: func(c *Client, h handlers, f Frame) (wire.RelayReason, error) {
 		epoch, err := wire.DecodeRelayEpoch(f.Payload)
 		if err != nil {
 			return wire.RelayReasonProtocol, err
 		}
+		c.mu.Lock()
+		if c.current != nil && c.current.dl.policy != DeliveryLegacy {
+			if !c.acceptTermLocked(epoch) {
+				c.mu.Unlock()
+				return wire.RelayReasonNone, nil
+			}
+			c.role.Epoch = epoch
+		}
+		c.mu.Unlock()
 		if h.hostChanging != nil {
 			h.hostChanging(epoch)
 		}
@@ -626,7 +670,18 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 			return wire.RelayReasonProtocol, err
 		}
 		c.mu.Lock()
+		if !c.acceptTermLocked(changed.Epoch) {
+			c.mu.Unlock()
+			return wire.RelayReasonNone, nil
+		}
 		wasHost := c.role.Host
+		if c.current != nil && c.current.dl.policy != DeliveryLegacy {
+			if f.Slot == c.role.Slot && !wasHost && (!c.host.candidate || !c.dl.readySent) {
+				c.mu.Unlock()
+				return wire.RelayReasonProtocol, ErrDeliveryNotReady
+			}
+			c.resetTermLocked()
+		}
 		c.role.HostSlot, c.role.Host, c.role.Epoch = f.Slot, f.Slot == c.role.Slot, changed.Epoch
 		c.host.candidate = false
 		if c.role.Host && !wasHost {
@@ -656,6 +711,10 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 			return wire.RelayReasonProtocol, err
 		}
 		c.mu.Lock()
+		if !c.acceptTermLocked(epoch) {
+			c.mu.Unlock()
+			return wire.RelayReasonNone, nil
+		}
 		c.role.HostSlot, c.role.Epoch = f.Slot, epoch
 		c.mu.Unlock()
 		if h.hostResumed != nil {

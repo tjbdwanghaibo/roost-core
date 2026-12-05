@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// lobby 的 HTTP 接口（契约见 docs/framework/LOBBY.md §2）。全部是 JSON，每个请求带 Authorization: Bearer gt2...；
+// lobby 的 HTTP 接口（契约见 docs/networking/lobby.md §2）。全部是 JSON，每个请求带 Authorization: Bearer gt2...；
 // 请求里的 game 必须等于 gt2 里的游戏。
 
 // Transport 是向 lobby 要的 relay 接入方式：tcp 时 relay_addr 是 host:port，ws 时是完整的 ws:// / wss:// URL。
@@ -23,6 +23,15 @@ type Transport string
 const (
 	TransportTCP Transport = "tcp"
 	TransportWS  Transport = "ws"
+)
+
+// DeliveryPolicy chooses the wire contract. The empty value keeps the original relay protocol.
+type DeliveryPolicy string
+
+const (
+	DeliveryLegacy      DeliveryPolicy = ""
+	DeliverySession     DeliveryPolicy = "session"
+	DeliveryRecoverable DeliveryPolicy = "recoverable"
 )
 
 // RoomState 是房主设置的房间状态。
@@ -35,16 +44,19 @@ const (
 
 // Room 是 lobby 返回的房间（LOBBY.md §2 的 room）。
 type Room struct {
-	ID          string    `json:"id"`
-	Game        string    `json:"game"`
-	Mode        string    `json:"mode"`
-	Name        string    `json:"name"`
-	MaxMembers  int       `json:"max_members"` // 含房主
-	Members     int       `json:"members"`     // 占着席位的人数（在线、预留期内与房主）
-	HasPassword bool      `json:"has_password"`
-	State       RoomState `json:"state"`
-	Host        string    `json:"host"`
-	HostEpoch   uint64    `json:"host_epoch"`
+	Delivery    DeliveryPolicy `json:"delivery,omitempty"`
+	Incarnation string         `json:"incarnation,omitempty"`
+	Generation  string         `json:"generation,omitempty"`
+	ID          string         `json:"id"`
+	Game        string         `json:"game"`
+	Mode        string         `json:"mode"`
+	Name        string         `json:"name"`
+	MaxMembers  int            `json:"max_members"` // 含房主
+	Members     int            `json:"members"`     // 占着席位的人数（在线、预留期内与房主）
+	HasPassword bool           `json:"has_password"`
+	State       RoomState      `json:"state"`
+	Host        string         `json:"host"`
+	HostEpoch   uint64         `json:"host_epoch"`
 	// Attrs 是建房时写的自定义属性，lobby 原样存、原样给，不解析。
 	Attrs         json.RawMessage `json:"attrs,omitempty"`
 	CreatedAtUnix int64           `json:"created_at_unix"`
@@ -52,14 +64,18 @@ type Room struct {
 
 // Ticket 是建房、加入的答复：房间、relay 地址与 relay 令牌。令牌寿命很短（缺省 30s），只用来建立连接。
 type Ticket struct {
-	Room      Room   `json:"room"`
-	RelayAddr string `json:"relay_addr,omitempty"`
-	Token     string `json:"token,omitempty"`
-	ExpiresAt int64  `json:"expires_at,omitempty"` // relay 令牌的过期时刻（Unix 秒）
+	Delivery    DeliveryPolicy `json:"delivery,omitempty"`
+	Incarnation string         `json:"incarnation,omitempty"`
+	Generation  string         `json:"generation,omitempty"` // canonical decimal, never a floating point number
+	Room        Room           `json:"room"`
+	RelayAddr   string         `json:"relay_addr,omitempty"`
+	Token       string         `json:"token,omitempty"`
+	ExpiresAt   int64          `json:"expires_at,omitempty"` // relay 令牌的过期时刻（Unix 秒）
 }
 
 // CreateRoomRequest 是 POST /rooms 的请求，调用者成为房主。
 type CreateRoomRequest struct {
+	Delivery   DeliveryPolicy  `json:"delivery,omitempty"`
 	Game       string          `json:"game"`
 	Mode       string          `json:"mode"`
 	MaxMembers int             `json:"max_members,omitempty"` // 含房主；0 取 lobby 对这个游戏的上限
@@ -72,9 +88,10 @@ type CreateRoomRequest struct {
 // JoinRoomRequest 是 POST /rooms/{id}/join 的请求。对已在房间里的人是幂等的（不再查密码、人数和“已开始”），
 // 断线重连就走这一条。
 type JoinRoomRequest struct {
-	Game      string    `json:"game"`
-	Password  string    `json:"password,omitempty"`
-	Transport Transport `json:"transport,omitempty"`
+	Delivery  DeliveryPolicy `json:"delivery,omitempty"`
+	Game      string         `json:"game"`
+	Password  string         `json:"password,omitempty"`
+	Transport Transport      `json:"transport,omitempty"`
 }
 
 // SetRoomStateRequest 是 POST /rooms/{id}/state 的请求，只有当前房主能调；State 与 Attrs 至少写一个。
@@ -166,8 +183,16 @@ func NewLobby(baseURL string, token GameTokenSource, httpClient *http.Client) *L
 // CreateRoom 建房，调用者是房主。拿到的 Ticket 交给 Client.Connect。
 func (l *Lobby) CreateRoom(ctx context.Context, req CreateRoomRequest) (Ticket, error) {
 	var ticket Ticket
-	err := l.call(ctx, http.MethodPost, "/rooms", req, &ticket)
-	return ticket, err
+	if err := req.Delivery.validate(); err != nil {
+		return Ticket{}, err
+	}
+	if err := l.call(ctx, http.MethodPost, "/rooms", req, &ticket); err != nil {
+		return Ticket{}, err
+	}
+	if _, err := ticket.deliveryContext(req.Delivery); err != nil {
+		return Ticket{}, err
+	}
+	return ticket, nil
 }
 
 // ListRooms 列出 game / mode 下可加入的房间（未满、未开始、未过期、房主已连上 relay），新建的在前。
@@ -187,8 +212,19 @@ func (l *Lobby) ListRooms(ctx context.Context, game, mode string, limit int) ([]
 // JoinRoom 加入房间，或给已在房间里的人（含房主）重新签一张 relay 令牌。
 func (l *Lobby) JoinRoom(ctx context.Context, roomID string, req JoinRoomRequest) (Ticket, error) {
 	var ticket Ticket
-	err := l.call(ctx, http.MethodPost, "/rooms/"+url.PathEscape(roomID)+"/join", req, &ticket)
-	return ticket, err
+	if err := req.Delivery.validate(); err != nil {
+		return Ticket{}, err
+	}
+	if err := l.call(ctx, http.MethodPost, "/rooms/"+url.PathEscape(roomID)+"/join", req, &ticket); err != nil {
+		return Ticket{}, err
+	}
+	if _, err := ticket.deliveryContext(req.Delivery); err != nil {
+		return Ticket{}, err
+	}
+	if req.Delivery != DeliveryLegacy && ticket.Room.ID != roomID {
+		return Ticket{}, ErrDeliveryTicket
+	}
+	return ticket, nil
 }
 
 // LeaveRoom 离开房间：让出席位，lobby 再让 relay 断开这个账号（Closed{left}）。房主离开由 relay 走换 host。

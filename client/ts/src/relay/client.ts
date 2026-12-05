@@ -1,4 +1,4 @@
-// relay 的 WebSocket 连接（方案 FEATURE-2026-11-16-lobby-relay §4.7.5；契约 docs/framework/RELAY.md）。
+// relay 的 WebSocket 连接（方案 FEATURE-2026-11-16-lobby-relay §4.7.5；契约 docs/networking/relay.md）。
 // 每条 WebSocket 二进制消息发一帧 client/wire 帧；收的时候按字节流解（FrameReader），不依赖消息边界。
 
 import {
@@ -32,7 +32,10 @@ import {
   type YouAreHost,
 } from "./codec.js";
 import { MAX_STATE_BYTES, defaultCompressor, packState, unpackState, type Compressor } from "./compress.js";
-import type { LobbyClient } from "./lobby.js";
+import { DeliveryConnection, type DeliveryOptions, type RelayDelivery } from "./delivery.js";
+import { DELIVERY_BASELINE_MAX, DELIVERY_CHUNK_HEADER, DELIVERY_CHUNK_TIMEOUT_MS, DeliveryChunkReader, encodeDeliveryChunks } from "./delivery-chunks.js";
+import { DeliveryKind, decodeDelivery, encodeDelivery } from "./delivery-codec.js";
+import type { DeliveryIdentity, DeliveryPolicy, LobbyClient } from "./lobby.js";
 import { LobbyError } from "./lobby.js";
 
 import type { WebSocketLike } from "../wire/websocket.js";
@@ -47,7 +50,13 @@ export interface ReconnectPolicy {
   maxBackoffMs?: number;
 }
 
+export interface RelayConnectTicket extends Partial<DeliveryIdentity> {
+  room: { id: string } & Partial<DeliveryIdentity>;
+  relayAddr: string; token: string;
+}
 export interface RelayClientOptions {
+  /** Explicit opt-in, also required on lobby create/join. No silent fallback to rt1. */
+  delivery?: DeliveryOptions;
   /** 房间的游戏，重连调 lobby 的 join 时用。 */
   game: string;
   /** 房间密码，重连时带上：席位已被让出（预留过期）的人重新加入要它。 */
@@ -207,6 +216,10 @@ class Session {
   earlyEnd: { reason: RelayReason; error?: Error } | undefined;
 
   /** 最近一次发 Ping 的时刻（成员按它定期测 RTT）。 */
+  chunkTimer?: ReturnType<typeof setTimeout>;
+  hashWrites?: Promise<void>;
+  hashBytes = 0;
+  hashCount = 0;
   lastPing = now();
   /** 最近一次发帧的时刻：任何一帧都重置 relay 的空闲计时，房主的心跳只在这么久没发东西时补一个 Ping。 */
   lastSend = now();
@@ -214,6 +227,8 @@ class Session {
   constructor(
     readonly ws: WebSocketLike,
     readonly reader: FrameReader,
+    readonly delivery?: DeliveryIdentity,
+    readonly chunks?: DeliveryChunkReader,
   ) {}
 
   send(data: Uint8Array): boolean {
@@ -241,6 +256,7 @@ class Session {
   end(reason: RelayReason, error?: Error): void {
     if (this.ended) return;
     this.ended = true;
+    clearTimeout(this.chunkTimer); this.chunks?.clear();
     if (this.timer !== undefined) clearInterval(this.timer);
     this.onEnd(reason, error);
   }
@@ -349,7 +365,11 @@ const builtinControl: Record<number, (client: RelayClient, frame: RelayFrame, se
  * relay 停机都不重连。
  */
 export class RelayClient {
-  private readonly opts: Required<Omit<RelayClientOptions, "password" | "reconnect" | "compressor" | "snapshot">> & {
+  private readonly deliveryState?: DeliveryConnection;
+  private readonly deliveryPolicy?: DeliveryPolicy;
+  private readonly baselineLimit: number;
+  private lastIdentity?: DeliveryIdentity;
+  private readonly opts: Required<Omit<RelayClientOptions, "delivery" | "password" | "reconnect" | "compressor" | "snapshot">> & {
     password?: string;
     reconnect: Required<ReconnectPolicy>;
     snapshot?: SnapshotOptions;
@@ -437,7 +457,42 @@ export class RelayClient {
       },
     };
     this.compressor = options.compressor ?? defaultCompressor();
+    this.baselineLimit = Math.min(DELIVERY_BASELINE_MAX, options.delivery?.maxBaselineBytes ?? DELIVERY_BASELINE_MAX);
+    if (!Number.isInteger(this.baselineLimit) || this.baselineLimit < 6) throw new Error("relay: invalid DL1 baseline limit");
+    if (options.delivery) {
+      this.deliveryPolicy = options.delivery.policy;
+      if (this.deliveryPolicy !== "session" && this.deliveryPolicy !== "recoverable") throw new Error("relay: invalid DL1 policy");
+      this.deliveryState = new DeliveryConnection(options.delivery,
+        () => ({ epoch: this.epochValue, host: this.isHost, candidate: this.stage === "candidate", changing: this.changing }),
+        (message) => {
+          const s = this.current; if (!s) return false;
+          const max = this.opts.maxPayloadBytes, term = this.deliveryState!.termSignal;
+          const limit = message.kind === DeliveryKind.Latest ? this.baselineLimit : message.kind === DeliveryKind.Checkpoint ? Math.min(this.baselineLimit,this.opts.snapshotMaxBytes) : 0;
+          if (message.body.length > Math.max(max,limit)) throw new RelayProtocolError("DL1 body exceeds limit");
+          const payload = encodeDelivery(message), large = payload.length > max;
+          if (large && (payload.length > limit || max <= DELIVERY_CHUNK_HEADER)) throw new RelayProtocolError("DL1 envelope exceeds limit");
+          const send = (msgId: number, bytes: Uint8Array) => s.send(encodeFrame({channel:RelayChannel.Control,slot:0,msgId,payload:bytes},max));
+          if (!large && !s.hashWrites) return send(RelayOp.DeliveryUp,payload);
+          // SHA-256 is asynchronous in a browser. Do not let a strict event or a second baseline
+          // slip onto this socket before an earlier hash finishes. No coalescing at this layer.
+          if (s.hashBytes + payload.length > 2*1024*1024 || s.hashCount >= 256) throw new RelayProtocolError("DL1 pending hash write limit");
+          s.hashBytes += payload.length; s.hashCount++;
+          const live = () => this.current === s && !s.ended && !term.aborted;
+          const p = (s.hashWrites ?? Promise.resolve()).then(async () => {
+            if (!live()) return;
+            if (!large) { send(RelayOp.DeliveryUp,payload); return; }
+            const chunks = await encodeDeliveryChunks(payload,max);
+            if (live()) for (const bytes of chunks) if (!send(RelayOp.DeliveryChunkUp,bytes)) break;
+          }).catch(e => { if (live()) s.abort(RelayReason.Protocol,e as Error); });
+          s.hashWrites = p;
+          void p.then(() => { s.hashBytes -= payload.length; s.hashCount--; if (s.hashWrites === p) s.hashWrites = undefined; });
+          return true;
+        });
+    }
   }
+
+  /** A capability for the live socket and host term. Capture before awaiting gameplay work. */
+  get delivery(): RelayDelivery | undefined { return this.deliveryState?.handle(); }
 
   /** 游戏通道：房主收到成员的帧（slot 是成员槽位），成员收到房主的帧（slot 是房主槽位）。 */
   onGame(fn: Handler<RelayFrame>): void {
@@ -466,7 +521,7 @@ export class RelayClient {
   onReconnected(fn: Handler<Welcome>): void {
     this.handlers.reconnected = fn;
   }
-  // 换 host（方案 §4.6、§4.7.5；docs/framework/RELAY.md §2.3、§4A）。
+  // 换 host（方案 §4.6、§4.7.5；docs/networking/relay.md §2.3、§4A）。
   /**
    * 自己被选为新房主候选（YouAreHost）。fn 用 takeover.state 恢复玩法状态，准备好后调 hostReady()；开了 autoHostReady
    * 时 fn 返回（返回 Promise 的等它完成）后 SDK 自动回 HostReady，fn 抛错或 Promise 失败则不回。之后收到
@@ -571,11 +626,11 @@ export class RelayClient {
   }
 
   /** 用 lobby 给的 Ticket（transport 为 ws 的建房或加入的答复）连上 relay，等到 Welcome。relay 拒绝时抛 RelayClosedError。 */
-  async connect(ticket: { room: { id: string }; relayAddr: string; token: string }): Promise<Welcome> {
+  async connect(ticket: RelayConnectTicket): Promise<Welcome> {
     this.reserve();
     let session: Session;
     try {
-      session = await this.dial(ticket.relayAddr, ticket.token);
+      session = await this.dialTicket(ticket, false);
     } catch (error) {
       this.running = false;
       throw error;
@@ -632,12 +687,14 @@ export class RelayClient {
    */
   async transfer(slot: number, handoff: Uint8Array = new Uint8Array(0)): Promise<boolean> {
     this.requireHost("transfer");
+    if (this.deliveryState && handoff.length) throw new Error("relay: use a DL1 checkpoint, not legacy handoff state");
     // 这次转交属于发起时的连接与房主任期（同 pushSnapshot）：压缩是异步的，期间房主可能转出去又转回来（A→B→A，epoch 0→2）
     // 或断线重连，旧任期的交接数据不能开启新任期（v1.55.0 审查 RV-20261118-07，与 Go / C# SDK 相同）。帧里带上这一任期的
     // epoch：发出之后、到达 relay 之前任期又变了的，relay 回 Rejected{StaleEpoch}（经 onRejected 通知）。
     const session = this.current;
     const epoch = this.epochValue;
     if (!session) return false;
+    if (session.hashWrites) await session.hashWrites;
     const data = await packState(this.compressor, handoff); // 空的交接数据不带压缩方式标识
     this.checkStateSize(data.length);
     if (!this.role.host || this.current !== session || this.epochValue !== epoch) return false;
@@ -678,6 +735,7 @@ export class RelayClient {
    */
   async pushSnapshot(data?: Uint8Array): Promise<bigint | undefined> {
     this.requireHost("push a snapshot");
+    if (this.deliveryState) return undefined; // use a cursor-bound DL1 checkpoint
     this.restartSnapshotTimer();
     // 这一份属于发起时的连接与房主任期（epoch）。取状态、压缩都是异步的，期间房主可能换了一圈（A→B→A，epoch 0→2）
     // 或断线重连：旧任期的状态拿新任期的 seq 发出去，relay 会把它当成新任期最新的一份存下，下一任房主恢复的就是旧状态。
@@ -712,7 +770,7 @@ export class RelayClient {
    * 迟到的、epoch 不对的 HostReady 被 relay 忽略。不是候选或没有连接时返回 false。
    */
   hostReady(epoch: bigint = this.epochValue): boolean {
-    if (this.stage !== "candidate") return false;
+    if (this.deliveryState || this.stage !== "candidate") return false;
     return this.sendControl(RelayOp.HostReady, 0, encodeEpoch(epoch));
   }
 
@@ -736,6 +794,9 @@ export class RelayClient {
 
   /** 发一帧（每帧一条 WebSocket 二进制消息）。没有连接时返回 false。 */
   send(frame: RelayFrame): boolean {
+    if (frame.channel === RelayChannel.Control && [RelayOp.DeliveryUp,RelayOp.DeliveryDown,RelayOp.DeliveryChunkUp,RelayOp.DeliveryChunkDown].some(op => op === frame.msgId)) return false;
+    if (this.deliveryState && (frame.channel === RelayChannel.Game || (frame.channel === RelayChannel.Control &&
+        (frame.msgId === RelayOp.HostReady || frame.msgId === RelayOp.Snapshot || frame.msgId === RelayOp.Transfer)))) return false;
     const data = encodeFrame(frame, this.opts.maxPayloadBytes);
     return this.current?.send(data) ?? false;
   }
@@ -808,6 +869,7 @@ export class RelayClient {
   private takeOver(session: Session, info: YouAreHost): void {
     this.stage = "candidate";
     this.epochValue = info.epoch;
+    this.deliveryState?.beginRecovery(info.epoch);
     // 与 Go / C# 相同：seq 取 max(本地, YouAreHost 的 seq, epoch<<32)，下一份加 1。epoch<<32 保证大于以前任何房主
     // 用本 SDK 发过的 seq（每个房主 2^32 份以内），旧房主最后一份快照没到 relay 时也不会 stale_seq。
     this.raiseSnapshotSeq(info.snapshotSeq);
@@ -833,7 +895,7 @@ export class RelayClient {
       } catch {
         return; // 游戏接不了手：不回 HostReady，relay 超时后换下一个候选
       }
-      if (this.opts.autoHostReady && stillCandidate()) this.hostReady(info.epoch);
+      if (!this.deliveryState && this.opts.autoHostReady && stillCandidate()) this.hostReady(info.epoch);
     })();
   }
 
@@ -864,7 +926,7 @@ export class RelayClient {
   /** 定时快照只在“有连接、是房主、配了 take 且间隔大于 0”时开着。 */
   private syncSnapshotTimer(): void {
     const interval = this.opts.snapshot?.intervalMs ?? 3000;
-    const want = this.current !== undefined && this.stage === "host" && this.opts.snapshot !== undefined && interval > 0;
+    const want = !this.deliveryState && this.current !== undefined && this.stage === "host" && this.opts.snapshot !== undefined && interval > 0;
     if (want && this.snapshotTimer === undefined) {
       this.snapshotTimer = setInterval(() => void this.pushSnapshot().catch(() => {}), interval);
     } else if (!want && this.snapshotTimer !== undefined) {
@@ -917,6 +979,11 @@ export class RelayClient {
 
   /** 把进房的连接接到本客户端：处理积压的帧、开心跳、接上结束处理。 */
   private attach(session: Session): void {
+    if (session.delivery) {
+      try { this.deliveryState!.attach(session.delivery, this.roomId, session.welcome); }
+      catch (e) { this.running = false; session.abort(RelayReason.Protocol); throw e; }
+    }
+    this.lastIdentity = session.delivery;
     this.current = session;
     this.welcomed(session.welcome);
     const pending = session.pending;
@@ -937,7 +1004,45 @@ export class RelayClient {
   }
 
   private dispatch(session: Session, frame: RelayFrame): void {
+    if (session !== this.current || session.ended) return;
     try {
+      if (frame.channel === RelayChannel.Control && (frame.msgId === RelayOp.DeliveryChunkUp || frame.msgId === RelayOp.DeliveryChunkDown)) {
+        if (!session.chunks || frame.msgId !== RelayOp.DeliveryChunkDown || frame.slot !== 0 || frame.payload.length > this.opts.maxPayloadBytes) throw new RelayProtocolError("unexpected DL1 chunk frame");
+        if (frame.payload[1] === DeliveryKind.Checkpoint && frame.payload.length >= 6 &&
+            new DataView(frame.payload.buffer,frame.payload.byteOffset).getUint32(2) > this.opts.snapshotMaxBytes) throw new RelayProtocolError("DL1 checkpoint exceeds limit");
+        const first = !session.chunks.incomplete;
+        const completed = session.chunks.push(frame.payload);
+        if (first) this.deliveryState!.beginChunks();
+        if (!completed && !session.chunkTimer) session.chunkTimer = setTimeout(() => session.abort(RelayReason.Protocol,new RelayProtocolError("DL1 incomplete baseline expired")), DELIVERY_CHUNK_TIMEOUT_MS);
+        if (completed) {
+          clearTimeout(session.chunkTimer); session.chunkTimer = undefined;
+          this.deliveryState!.receiveChunks(completed,e => session.abort(RelayReason.Protocol,e));
+        }
+        return;
+      }
+      if (frame.channel === RelayChannel.Control && (frame.msgId === RelayOp.DeliveryUp || frame.msgId === RelayOp.DeliveryDown)) {
+        if (session.chunks?.incomplete) throw new RelayProtocolError("DL1 frame interleaved with partial baseline");
+        if (!session.delivery || frame.msgId !== RelayOp.DeliveryDown || frame.slot !== 0 || frame.payload.length > this.opts.maxPayloadBytes) {
+          throw new RelayProtocolError("unexpected DL1 control frame");
+        }
+        this.deliveryState!.receive(decodeDelivery(frame.payload), frame.payload.length);
+        return;
+      }
+      if (session.delivery && frame.channel === RelayChannel.Game) throw new RelayProtocolError("legacy game frame in DL1 room");
+      if (session.delivery && frame.channel === RelayChannel.Control) {
+        if (frame.msgId === RelayOp.Welcome) throw new RelayProtocolError("unexpected second welcome");
+        if (frame.msgId >= RelayOp.YouAreMember && frame.msgId <= RelayOp.HostResumed) {
+          if (frame.payload.length < 8) throw new RelayProtocolError("truncated role frame");
+          const epoch = decodeEpoch(frame.payload.subarray(0,8));
+          if (epoch < this.epochValue) return;
+          if (frame.msgId === RelayOp.HostChanged && frame.slot === this.role.slot &&
+              !(this.stage === "host" && epoch === this.epochValue) && !this.deliveryState!.readySent(epoch)) {
+            throw new RelayProtocolError("DL1 host grant without recovery Ready");
+          }
+          if (epoch !== this.epochValue || frame.msgId !== RelayOp.YouAreHost) this.deliveryState!.roleControl();
+          if (frame.msgId === RelayOp.HostChanging) this.epochValue = epoch;
+        }
+      }
       switch (frame.channel) {
         case RelayChannel.Game:
           this.hooks.game?.(frame);
@@ -968,14 +1073,15 @@ export class RelayClient {
 
   /** 一条连接结束：通知，按策略自动重连。 */
   private async ended(session: Session, reason: RelayReason, error?: Error): Promise<void> {
-    if (this.current === session) this.current = undefined;
+    if (this.current === session) { this.current = undefined; this.deliveryState?.detach(); }
     this.syncSnapshotTimer();
     if (this.closed) {
       this.emitDisconnect({ reason: RelayReason.None, error: new RelayClientClosedError(), reconnecting: false });
       this.stop();
       return;
     }
-    const retry = this.opts.reconnect.maxAttempts > 0 && retryableReason(reason);
+    const retry = this.opts.reconnect.maxAttempts > 0 && (retryableReason(reason) ||
+      (session.delivery?.delivery === "recoverable" && reason === RelayReason.Shutdown));
     this.emitDisconnect({ reason, error, reconnecting: retry });
     if (!retry) {
       this.stop();
@@ -1004,7 +1110,8 @@ export class RelayClient {
       this.stop();
       return;
     }
-    this.attach(next);
+    try { this.attach(next); }
+    catch (e) { this.emitDisconnect({ reason: RelayReason.Protocol, error: e as Error, reconnecting: false }); this.stop(); return; }
     this.hooks.reconnected?.(next.welcome);
     this.handlers.reconnected?.(next.welcome);
   }
@@ -1039,12 +1146,32 @@ export class RelayClient {
 
   private async rejoinOnce(): Promise<Session> {
     if (!this.lobby || !this.roomId) throw new Error("relay: rejoin needs a lobby and a room from an earlier connect");
-    const ticket = await this.lobby.joinRoom(this.roomId, { game: this.opts.game, password: this.opts.password, transport: "ws" });
-    return this.dial(ticket.relayAddr, ticket.token);
+    const ticket = await this.lobby.joinRoom(this.roomId, { game: this.opts.game, password: this.opts.password, transport: "ws", delivery: this.deliveryPolicy });
+    return this.dialTicket(ticket, true);
+  }
+
+  private dialTicket(t: RelayConnectTicket, rejoin: boolean): Promise<Session> {
+    if (t.delivery !== this.deliveryPolicy || (t.room.delivery !== undefined && t.room.delivery !== t.delivery) ||
+        (rejoin && t.room.id !== this.roomId)) throw new RelayProtocolError("DL1 ticket/room policy mismatch");
+    if (!t.delivery) {
+      if (!/^rt1\.[\x21-\x7e]+$/.test(t.token) || t.incarnation !== undefined || t.generation !== undefined) throw new RelayProtocolError("invalid legacy ticket");
+      return this.dial(t.relayAddr,t.token);
+    }
+    if (!t.room.id || !/^rt2\.[\x21-\x7e]+$/.test(t.token) || !t.incarnation || typeof t.incarnation !== "string" ||
+        typeof t.generation !== "bigint" || t.generation < 1n || t.generation > 0xffffffffffffffffn ||
+        (t.room.incarnation !== undefined && t.room.incarnation !== t.incarnation) || (t.room.generation !== undefined && t.room.generation !== t.generation)) {
+      throw new RelayProtocolError("invalid DL1 ticket");
+    }
+    const p = this.lastIdentity;
+    if (p && ((rejoin && t.incarnation !== p.incarnation) || (t.incarnation === p.incarnation && t.room.id === this.roomId &&
+        (t.generation < p.generation || (t.delivery === "session" && t.generation !== p.generation)))) ) {
+      throw new RelayProtocolError("DL1 room identity or takeover generation changed unexpectedly");
+    }
+    return this.dial(t.relayAddr, `DL1\n${t.token}`, {delivery:t.delivery, generation:t.generation, incarnation:t.incarnation});
   }
 
   /** 开 WebSocket、首帧发令牌、等第一帧：Welcome 就进房成功，Closed 就是 relay 拒绝。relay 总是先发 Welcome。 */
-  private dial(url: string, token: string): Promise<Session> {
+  private dial(url: string, token: string, identity?: DeliveryIdentity): Promise<Session> {
     if (!/^wss?:\/\//.test(url)) {
       return Promise.reject(new Error(`relay: ${url} is not a ws:// or wss:// URL (ask the lobby for transport ws)`));
     }
@@ -1057,7 +1184,7 @@ export class RelayClient {
         return;
       }
       ws.binaryType = "arraybuffer";
-      const session = new Session(ws, new FrameReader(this.readLimit));
+      const session = new Session(ws, new FrameReader(this.readLimit), identity, identity ? new DeliveryChunkReader(this.baselineLimit) : undefined);
       let settled = false;
       const fail = (error: Error) => {
         if (settled) return;

@@ -483,7 +483,7 @@ export class WebHost {
     this.client = new RelayClient(options.lobby, {
       ...options.relay,
       compressor: this.compressor,
-      autoHostReady: true, // 规则的 restore 是同步的：onYouAreHost 返回就能接手
+      autoHostReady: !options.relay.delivery, // DL1: only a verified checkpoint and authority tail can unlock Ready
       snapshot: { take: () => (this.runner.running ? this.runner.snapshot() : undefined), intervalMs: options.relay.snapshotIntervalMs },
     });
     this.wire();
@@ -508,12 +508,14 @@ export class WebHost {
 
   /** 建房并连上 relay（自己是房主，规则从空状态开始）。 */
   async create(req: CreateRoomRequest): Promise<Welcome> {
-    return this.enter(await this.options.lobby.createRoom({ ...req, transport: "ws" }));
+    const policy = this.options.relay.delivery?.policy;
+    if (req.delivery !== undefined && req.delivery !== policy) throw new Error("relay: WebHost/create delivery mismatch");
+    return this.enter(await this.options.lobby.createRoom({ ...req, delivery: policy, transport: "ws" }));
   }
 
   /** 加入房间（或用 join 的幂等性重新拿令牌回到房间）。 */
   async join(roomId: string, password?: string): Promise<Welcome> {
-    return this.enter(await this.options.lobby.joinRoom(roomId, { game: this.options.relay.game, password, transport: "ws" }));
+    return this.enter(await this.options.lobby.joinRoom(roomId, { game: this.options.relay.game, password, transport: "ws", delivery: this.options.relay.delivery?.policy }));
   }
 
   /**
@@ -521,6 +523,7 @@ export class WebHost {
    * 快照 seq 从存档往上接；已经换了房主（宽限期过了）时以成员身份回来，存档作废。没有存档返回 undefined。
    */
   async resume(): Promise<Welcome | undefined> {
+    if (this.options.relay.delivery) return undefined; // legacy sessionStorage has no trusted DL1 cursors
     const saved = this.store?.load(this.options.account);
     if (!saved || saved.game !== this.options.relay.game) return undefined;
     this.client.raiseSnapshotSeq(saved.seq);
@@ -529,6 +532,7 @@ export class WebHost {
 
   /** 自己的一个操作：房主直接交给规则，成员发给房主（游戏通道）。 */
   input(msgId: number, payload: Uint8Array): boolean {
+    if (this.options.relay.delivery) return false; // submitIntent on the negotiated handle instead
     if (this.client.hostRole === "host") {
       this.runner.input(this.client.welcome.slot, msgId, payload);
       return true;
@@ -544,7 +548,7 @@ export class WebHost {
   async handOff(target: number | undefined = this.pickSuccessor()): Promise<number | undefined> {
     if (this.client.hostRole !== "host") return undefined;
     if (target === undefined || !this.client.onlineMembers.has(target)) return undefined;
-    const handoff = await this.runner.snapshot();
+    const handoff = this.options.relay.delivery ? new Uint8Array(0) : await this.runner.snapshot();
     if (this.client.hostRole !== "host" || !this.client.onlineMembers.has(target)) return undefined;
     return (await this.client.transfer(target, handoff)) ? target : undefined;
   }
@@ -598,6 +602,7 @@ export class WebHost {
 
   /** 进房（含自动重连）后按角色开停规则：是房主就从存档（刷新）或空状态开始。 */
   private async entered(welcome: Welcome): Promise<void> {
+    if (this.options.relay.delivery) { this.runner.stop(); return; } // DL1 uses explicit gameplay/recovery hooks
     if (!welcome.host) {
       this.runner.stop();
       this.store?.clear(); // 已经不是房主：存档作废
@@ -641,7 +646,7 @@ export class WebHost {
     const client = this.client;
     this.runner.onStep = (frames) => {
       client.pulse(); // Worker 的消息不受主线程计时器限流：顺带让房主的心跳按时发
-      if (client.hostRole !== "host") return;
+      if (this.options.relay.delivery || client.hostRole !== "host") return;
       const self = client.welcome.slot;
       for (const out of frames) {
         if (out.target === ALL || out.target === self) this.frameHandler?.({ channel: RelayChannel.Game, slot: self, msgId: out.msgId, flags: out.flags ?? 0, payload: out.payload });
@@ -654,6 +659,7 @@ export class WebHost {
         else this.frameHandler?.(frame);
       },
       youAreHost: (takeover) => {
+        if (this.options.relay.delivery) { this.runner.stop(); return; }
         this.runner.start(takeover.state);
         this.saveIdentity();
         if (this.doc?.visibilityState === "hidden") this.visibilityChanged();

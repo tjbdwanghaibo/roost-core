@@ -33,6 +33,8 @@ import (
 const (
 	// Version 是令牌的版本前缀。
 	Version = "rt1"
+	// DeliveryVersion 在人数之后追加 profile、接管代次、base64url 实例身份与玩法规则名，全部参与签名。
+	DeliveryVersion = "rt2"
 	// MaxBytes 是一张令牌的长度上限；更长的不做任何计算，直接无效。
 	MaxBytes = 1024
 	// DefaultTTL 是缺省有效期：令牌只用于建立连接，连上以后与它无关（§4.3）。
@@ -68,6 +70,11 @@ type Claims struct {
 	MaxMembers int
 	// ExpiresAt 是过期时刻，按 Unix 秒取整（向下）。
 	ExpiresAt time.Time
+	// 以下四项必须同时出现或同时缺省；空策略仍签原样的 rt1。
+	Delivery    string
+	Generation  uint64
+	Incarnation string
+	Policy      string
 }
 
 var (
@@ -93,13 +100,21 @@ func Sign(key []byte, claims Claims) (string, error) {
 	case claims.ExpiresAt.IsZero():
 		return "", errors.New("relay token: expiry is required")
 	}
-	body := strings.Join([]string{
+	parts := []string{
 		Version,
 		strconv.FormatInt(claims.ExpiresAt.Unix(), 10),
 		encode(claims.Relay), encode(claims.Room), encode(claims.Account),
 		string(claims.Role),
 		strconv.Itoa(claims.MaxMembers),
-	}, ".")
+	}
+	if claims.Delivery != "" || claims.Generation != 0 || claims.Incarnation != "" || claims.Policy != "" {
+		if !claims.validDelivery() {
+			return "", errors.New("relay token: incomplete or unknown delivery policy")
+		}
+		parts[0] = DeliveryVersion
+		parts = append(parts, claims.Delivery, strconv.FormatUint(claims.Generation, 10), encode(claims.Incarnation), encode(claims.Policy))
+	}
+	body := strings.Join(parts, ".")
 	signed := body + "." + base64.RawURLEncoding.EncodeToString(mac(key, body))
 	if len(signed) > MaxBytes {
 		return "", fmt.Errorf("relay token: %d bytes exceeds %d; shorten the relay, room or account names", len(signed), MaxBytes)
@@ -119,14 +134,16 @@ func Verify(key []byte, token, relay string, now time.Time) (Claims, error) {
 		return Claims{}, ErrInvalid
 	}
 	parts := strings.Split(token, ".")
-	if len(parts) != segments || parts[0] != Version {
+	extended := len(parts) == segments+4 && parts[0] == DeliveryVersion
+	if !extended && (len(parts) != segments || parts[0] != Version) {
 		return Claims{}, ErrInvalid
 	}
-	presented, err := base64.RawURLEncoding.DecodeString(parts[segments-1])
+	signature := parts[len(parts)-1]
+	presented, err := base64.RawURLEncoding.DecodeString(signature)
 	if err != nil {
 		return Claims{}, ErrInvalid
 	}
-	body := token[:len(token)-len(parts[segments-1])-1]
+	body := token[:len(token)-len(signature)-1]
 	if !hmac.Equal(presented, mac(key, body)) {
 		return Claims{}, ErrInvalid
 	}
@@ -149,7 +166,20 @@ func Verify(key []byte, token, relay string, now time.Time) (Claims, error) {
 	if err != nil || claims.MaxMembers < 1 || claims.MaxMembers > MaxMembersLimit {
 		return Claims{}, ErrInvalid
 	}
+	if extended {
+		claims.Delivery = parts[7]
+		claims.Generation, err = strconv.ParseUint(parts[8], 10, 64)
+		claims.Incarnation, ok1 = decode(parts[9])
+		claims.Policy, ok2 = decode(parts[10])
+		if err != nil || strconv.FormatUint(claims.Generation, 10) != parts[8] || !ok1 || !ok2 || !claims.validDelivery() {
+			return Claims{}, ErrInvalid
+		}
+	}
 	return claims, nil
+}
+
+func (c Claims) validDelivery() bool {
+	return (c.Delivery == "session" || c.Delivery == "recoverable") && c.Generation > 0 && c.Incarnation != "" && c.Policy != ""
 }
 
 // KeyFromEnv 读 name 指向的环境变量作为密钥：变量必须已设置，去掉两端空白后至少 MinKeyBytes 字节。

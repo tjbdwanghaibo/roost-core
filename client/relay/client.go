@@ -1,5 +1,5 @@
 // Package relay 是开房间场景（房主的客户端就是 host）的 Go 客户端 SDK：lobby 的 HTTP 调用（Lobby）与 relay 的 TCP 连接
-// （Client）。方案 FEATURE-2026-11-16-lobby-relay §4.5；契约见 docs/framework/LOBBY.md、docs/framework/RELAY.md。
+// （Client）。方案 FEATURE-2026-11-16-lobby-relay §4.5；契约见 docs/networking/lobby.md、docs/networking/relay.md。
 //
 // 帧格式不另起一套：relay 帧就是 client/wire 的 RS v2 帧，通道（游戏 / 房间 / 控制）在 flags 的 bits3..4，seq 是槽位，
 // 编解码直接用 wire.EncodeRelay / ReadRelay。C# 与 TS 两份 SDK 用 client/spec/relay-packets.json 对齐同一组字节。
@@ -118,6 +118,11 @@ type ReconnectPolicy struct {
 
 // Options 是 Client 的设置。零值字段取缺省值。
 type Options struct {
+	// Delivery must match the requested Lobby policy and ticket; no automatic downgrade.
+	Delivery DeliveryPolicy
+	// DeliveryBaselineMaxBytes bounds the entire reassembled Latest/Checkpoint envelope.
+	// Zero defaults to 384 KiB; larger values do not raise the protocol cap.
+	DeliveryBaselineMaxBytes int
 	// Game 是房间的游戏，Rejoin 调 lobby 的 join 时用。必填。
 	Game string
 	// Password 是房间密码，Rejoin 时带上：席位已被让出（预留过期）的人重新加入要它。
@@ -169,6 +174,9 @@ func (o Options) withDefaults() Options {
 			*v = d
 		}
 	}
+	if o.DeliveryBaselineMaxBytes <= 0 || o.DeliveryBaselineMaxBytes > wire.DeliveryMaxAssembly {
+		o.DeliveryBaselineMaxBytes = wire.DeliveryMaxAssembly
+	}
 	setDur(&o.ConnectTimeout, 10*time.Second)
 	setDur(&o.PingInterval, 10*time.Second)
 	setDur(&o.ReadTimeout, 30*time.Second)
@@ -195,6 +203,7 @@ func (o Options) withDefaults() Options {
 
 // handlers 是回调。由 Client.mu 保护，调用时先在锁内取出、锁外调用。
 type handlers struct {
+	delivery                 func(*Delivery, wire.DeliveryMessage) bool
 	game, room               func(Frame)
 	memberJoined, memberLeft func(Member)
 	muted                    func(bool)
@@ -211,12 +220,14 @@ type handlers struct {
 
 // session 是一条已进房的 relay 连接。
 type session struct {
-	netConn net.Conn
-	reader  *bufio.Reader
-	welcome Welcome
-	writeMu sync.Mutex
-	stop    chan struct{} // 连接结束时关闭，停掉心跳
-	wake    chan struct{} // 角色变了：叫醒心跳 goroutine 按新角色重算间隔（容量 1）
+	dl       deliveryContext        // immutable, authenticated by the token handshake
+	assembly wire.DeliveryAssembler // used by this socket's reader only; never carried through reconnect
+	netConn  net.Conn
+	reader   *bufio.Reader
+	welcome  Welcome
+	writeMu  sync.Mutex
+	stop     chan struct{} // 连接结束时关闭，停掉心跳
+	wake     chan struct{} // 角色变了：叫醒心跳 goroutine 按新角色重算间隔（容量 1）
 }
 
 // Client 是一个玩家在一个房间里的 relay 连接（含断线重连）。用 NewClient 建，Close 之后不能再用。
@@ -234,8 +245,9 @@ type Client struct {
 	running bool // 有连接，或正在重连
 	roomID  string
 	current *session
-	role    Welcome   // 当前角色：Welcome 给出，换 host 的控制帧更新（host.go）
-	host    hostState // 候选、快照 seq 与时刻
+	role    Welcome       // 当前角色：Welcome 给出，换 host 的控制帧更新（host.go）
+	host    hostState     // 候选、快照 seq 与时刻
+	dl      deliveryState // protected by mu; no payload or token retained
 	// presence 是 SetForeground 记下的前台状态，换 host、重连后重发（host.go）。
 	presence presenceState
 	rtt      time.Duration
@@ -295,7 +307,7 @@ func (c *Client) Connect(ctx context.Context, ticket Ticket) (Welcome, error) {
 	if err := c.reserve(); err != nil {
 		return Welcome{}, err
 	}
-	sess, err := c.dial(ctx, ticket.RelayAddr, ticket.Token)
+	sess, err := c.dial(ctx, ticket, false)
 	if err != nil {
 		c.release()
 		return Welcome{}, err
@@ -349,6 +361,7 @@ func (c *Client) start(roomID string, sess *session) error {
 		return ErrClosed
 	}
 	c.roomID, c.current = roomID, sess
+	c.installDeliveryLocked(sess)
 	c.setWelcomeLocked(sess.welcome)
 	done := make(chan struct{})
 	c.done = done
@@ -475,15 +488,21 @@ func (c *Client) SendControl(op, slot uint32, payload []byte) error {
 // Send 发一帧。数据帧带上 Flags 的游戏位，控制帧只带通道位。没有连接时返回 ErrNotConnected；
 // 写失败时断开连接（之后按 Disconnect 通知）并返回错误。
 func (c *Client) Send(f Frame) error {
-	data, err := encodeFrame(f, c.frameLimit)
-	if err != nil {
-		return err
-	}
 	c.mu.Lock()
 	sess := c.current
 	c.mu.Unlock()
 	if sess == nil {
 		return ErrNotConnected
+	}
+	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryUp || f.MsgID == wire.RelayOpDeliveryDown || f.MsgID == wire.RelayOpDeliveryChunkUp || f.MsgID == wire.RelayOpDeliveryChunkDown) {
+		return ErrDeliveryMode // use the checked, session-bound API, never a raw ACK/Ready
+	}
+	if sess.dl.policy != DeliveryLegacy && (f.Channel == wire.RelayGame || f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpHostReady || f.MsgID == wire.RelayOpSnapshot)) {
+		return ErrDeliveryMode
+	}
+	data, err := encodeFrame(f, c.frameLimit)
+	if err != nil {
+		return err
 	}
 	return c.write(sess, data)
 }
@@ -525,9 +544,24 @@ func (c *Client) write(sess *session, data []byte) error {
 
 // dial 拨号、发令牌首帧（message_id=0、flags=0，载荷是 rt1 令牌原文）、等第一帧：Welcome 就进房成功，
 // Closed 就是 relay 拒绝（*ClosedError）。relay 总是先发 Welcome，之后才有别的帧。
-func (c *Client) dial(ctx context.Context, addr, relayToken string) (*session, error) {
+func (c *Client) dial(ctx context.Context, ticket Ticket, rejoin bool) (*session, error) {
+	addr := ticket.RelayAddr
 	if addr == "" || strings.Contains(addr, "://") {
 		return nil, fmt.Errorf("relay: %q is not a TCP address (the Go SDK connects over TCP; ask the lobby for transport %q)", addr, TransportTCP)
+	}
+	dl, err := ticket.deliveryContext(c.opts.Delivery)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	prev, lastEpoch := c.dl.context, c.role.Epoch
+	c.mu.Unlock()
+	if !dl.canReplace(prev, rejoin) {
+		return nil, ErrDeliveryTicket
+	}
+	relayToken := ticket.Token
+	if dl.policy != DeliveryLegacy {
+		relayToken = "DL1\n" + relayToken
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.opts.ConnectTimeout)
 	defer cancel()
@@ -538,6 +572,13 @@ func (c *Client) dial(ctx context.Context, addr, relayToken string) (*session, e
 	// ctx 结束时打断下面阻塞的读写。
 	stop := context.AfterFunc(ctx, func() { _ = netConn.SetDeadline(time.Unix(1, 0)) })
 	sess, err := c.handshake(netConn, relayToken)
+	if err == nil && dl.policy != DeliveryLegacy {
+		if sess.welcome.Slot == 0 || (prev.sameRoom(dl) && sess.welcome.Epoch < lastEpoch) {
+			err = fmt.Errorf("%w: invalid Welcome slot or regressed epoch", ErrDeliveryTicket)
+		} else {
+			sess.dl = dl
+		}
+	}
 	if !stop() || err != nil {
 		_ = netConn.Close()
 		if err == nil || ctx.Err() != nil {
@@ -588,7 +629,7 @@ func (c *Client) run(sess *session, done chan struct{}) {
 		if closed {
 			reason, err = wire.RelayReasonNone, ErrClosed
 		}
-		retry := !closed && c.opts.Reconnect.MaxAttempts > 0 && retryableReason(reason)
+		retry := !closed && c.opts.Reconnect.MaxAttempts > 0 && (retryableReason(reason) || sess.dl.policy == DeliveryRecoverable && reason == wire.RelayReasonShutdown)
 		c.emitDisconnect(Disconnect{Reason: reason, Err: err, Reconnecting: retry})
 		if !retry {
 			c.release()
@@ -601,6 +642,7 @@ func (c *Client) run(sess *session, done chan struct{}) {
 				err = ErrClosed
 			} else {
 				c.current = next
+				c.installDeliveryLocked(next)
 				c.setWelcomeLocked(next.welcome)
 			}
 			c.mu.Unlock()
@@ -635,6 +677,9 @@ func (c *Client) run(sess *session, done chan struct{}) {
 // serve 收帧、分发，直到连接结束；返回结束原因（relay 的 Closed 原因，或 RelayReasonDisconnected / Protocol）。
 func (c *Client) serve(sess *session) (wire.RelayReason, error) {
 	go c.heartbeat(sess)
+	if sess.dl.policy != DeliveryLegacy {
+		go c.resumeStreams(sess)
+	}
 	defer close(sess.stop)
 	defer sess.netConn.Close()
 	for {
@@ -696,7 +741,14 @@ func (c *Client) dispatch(p *wire.Packet) (wire.RelayReason, error) {
 	c.mu.Lock()
 	h := c.h
 	user := c.h.control[p.MsgID]
+	extended := c.current != nil && c.current.dl.policy != DeliveryLegacy
 	c.mu.Unlock()
+	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryDown || f.MsgID == wire.RelayOpDeliveryChunkDown) {
+		return c.receiveDelivery(h.delivery, f)
+	}
+	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryUp || f.MsgID == wire.RelayOpDeliveryChunkUp) || extended && f.Channel == wire.RelayGame {
+		return wire.RelayReasonProtocol, ErrDeliveryMode
+	}
 	switch f.Channel {
 	case wire.RelayGame:
 		if h.game != nil {
@@ -730,6 +782,10 @@ var controlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.Rela
 			return wire.RelayReasonProtocol, err
 		}
 		c.mu.Lock()
+		if c.current != nil && c.current.dl.policy != DeliveryLegacy { // Welcome is a handshake frame, not a new identity mid-session.
+			c.mu.Unlock()
+			return wire.RelayReasonProtocol, ErrDeliveryTicket
+		}
 		c.setWelcomeLocked(Welcome{Slot: f.Slot, Host: welcome.Host, HostSlot: welcome.HostSlot, Epoch: welcome.Epoch})
 		c.mu.Unlock()
 		c.roleChanged()
@@ -830,17 +886,20 @@ func (c *Client) rejoin(ctx context.Context) (*session, error) {
 	if c.lobby == nil || room == "" {
 		return nil, errors.New("relay: rejoin needs a lobby and a room from an earlier Connect")
 	}
-	ticket, err := c.lobby.JoinRoom(ctx, room, JoinRoomRequest{Game: c.opts.Game, Password: c.opts.Password, Transport: TransportTCP})
+	ticket, err := c.lobby.JoinRoom(ctx, room, JoinRoomRequest{Game: c.opts.Game, Password: c.opts.Password, Transport: TransportTCP, Delivery: c.opts.Delivery})
 	if err != nil {
 		return nil, err
 	}
-	return c.dial(ctx, ticket.RelayAddr, ticket.Token)
+	return c.dial(ctx, ticket, true)
 }
 
 // retryableError 报告一次重连尝试的失败值不值得再试：lobby 的 5xx、网络错误值得；lobby 的 4xx（房间没了、
 // 被拒、被踢、满员）与 relay 的终止性 Closed 不值得。令牌被拒也再试一次：每次尝试都拿新令牌。relay 向 lobby 验权：
 // lobby 不让进（lobby_rejected）不再试；lobby 暂时不可用（lobby_unavailable）按退避再试。
 func retryableError(err error) bool {
+	if errors.Is(err, ErrDeliveryTicket) {
+		return false
+	}
 	var lobbyErr *LobbyError
 	if errors.As(err, &lobbyErr) {
 		return lobbyErr.Temporary()

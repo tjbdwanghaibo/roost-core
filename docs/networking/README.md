@@ -35,6 +35,7 @@ flowchart TD
 | [网络体验：时间、调度、预测与诊断](network-experience.md) | 延迟分段诊断、服务端时钟估计、表现插值、单连接同步限速与客户端输入预测 |
 | [大厅服 lobby](lobby.md) | 无玩法房间的创建、列表检索、准入校验与转发令牌签发 |
 | [转发服 relay](relay.md) | 房主与成员间的数据帧转发、心跳检测以及房主掉线后的自动交接 |
+| [Relay DL1 交付](relay-delivery.md) | 可选的会话/可接管房：广播、逐席操作、状态覆盖与慢席隔离；[SDK 接入](relay-delivery-examples.md) · [故障验收与上线边界](relay-delivery-acceptance.md) |
 
 ## 演进与排查要点
 

@@ -1,0 +1,350 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+)
+
+// A real framed duplex socket with a deterministic peer. A marker response from the SDK's
+// reader proves all preceding callbacks and writes completed; no sleep-based absence assertions.
+type dlPeer struct {
+	t          *testing.T
+	sock       net.Conn
+	packets    chan *wire.Packet
+	c          *Client
+	dials      chan net.Conn
+	gen, epoch uint64
+}
+
+func dlTake[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case x := <-ch:
+		return x
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for peer frame")
+		var z T
+		return z
+	}
+}
+func dlTicket(p DeliveryPolicy, gen string) Ticket {
+	return Ticket{Delivery: p, Room: Room{ID: "room", Delivery: p}, Generation: gen, Incarnation: "inc-a", RelayAddr: "loop:1", Token: "rt2.test"}
+}
+func dlPair(t *testing.T, opts Options, host bool, configured func(*Client)) (*dlPeer, *Delivery) {
+	t.Helper()
+	profile := DeliveryRecoverable
+	opts.Delivery = profile
+	local, remote := net.Pipe()
+	dials := make(chan net.Conn, 1)
+	dials <- local
+	opts.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		select {
+		case conn := <-dials:
+			return conn, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	p := &dlPeer{dials: dials, t: t, sock: remote, gen: 9007199254740993, epoch: 7, packets: make(chan *wire.Packet, 64)}
+	c := NewClient(nil, opts)
+	p.c = c
+	c.OnControl(505, func(Frame) { _ = c.SendControl(506, 0, nil) })
+	if configured != nil {
+		configured(c)
+	}
+	go func() {
+		for {
+			packet, err := wire.ReadRelay(remote, wire.DefaultMaxPayload)
+			if err != nil {
+				return
+			}
+			p.packets <- packet
+		}
+	}()
+	dialed := make(chan error, 1)
+	go func() { _, e := c.Connect(context.Background(), dlTicket(profile, "9007199254740993")); dialed <- e }()
+	token := dlTake(t, p.packets)
+	if token.Flags != 0 || token.MsgID != 0 || token.Seq != 0 || string(token.Payload) != "DL1\nrt2.test" {
+		t.Fatalf("token: %+v", token)
+	}
+	slot := uint32(2)
+	if host {
+		slot = 1
+	}
+	p.control(wire.RelayOpWelcome, slot, wire.EncodeRelayWelcome(wire.RelayWelcome{Host: host, HostSlot: 1, Epoch: 7}))
+	if err := dlTake(t, dialed); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close(); _ = remote.Close(); dlTake(t, c.Done()) })
+	d, err := c.Delivery()
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := p.up(wire.DeliveryResume)
+	if msg.Meta.Cursor != 0 || msg.Meta.Stream != "" {
+		t.Fatal("missing initial discovery", msg)
+	}
+	return p, d
+}
+func (p *dlPeer) control(op, slot uint32, b []byte) {
+	p.t.Helper()
+	_ = p.sock.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	if e := wire.WriteRelay(p.sock, []*wire.Packet{{Flags: wire.FlagRelayControl, MsgID: op, Seq: slot, Payload: b}}, wire.DefaultMaxPayload); e != nil {
+		p.t.Fatal(e)
+	}
+}
+func (p *dlPeer) down(kind uint8, m wire.DeliveryMeta, b []byte) {
+	p.t.Helper()
+	m.Epoch = p.epoch
+	m.Generation = p.gen
+	p.rawDown(kind, m, b)
+}
+func (p *dlPeer) rawDown(kind uint8, m wire.DeliveryMeta, b []byte) {
+	p.t.Helper()
+	data, e := wire.EncodeDelivery(wire.DeliveryMessage{Kind: kind, Meta: m, Body: b})
+	if e != nil {
+		p.t.Fatal(e)
+	}
+	p.control(wire.RelayOpDeliveryDown, 0, data)
+}
+func (p *dlPeer) up(kind uint8) wire.DeliveryMessage {
+	p.t.Helper()
+	frame := dlTake(p.t, p.packets)
+	if frame.MsgID != wire.RelayOpDeliveryUp || frame.Flags != wire.FlagRelayControl || frame.Seq != 0 {
+		p.t.Fatalf("not DL1 up: %+v", frame)
+	}
+	m, e := wire.DecodeDelivery(frame.Payload)
+	if e != nil || m.Kind != kind || m.Meta.Epoch != p.epoch || m.Meta.Generation != p.gen {
+		p.t.Fatalf("up: %+v %v (wanted kind %d)", m, e, kind)
+	}
+	return m
+}
+func (p *dlPeer) barrier() {
+	p.t.Helper()
+	p.control(505, 0, nil)
+	if f := dlTake(p.t, p.packets); f.MsgID != 506 {
+		p.t.Fatalf("unexpected pre-marker frame: %+v", f)
+	}
+}
+
+func TestDL1TicketNegotiation(t *testing.T) {
+	for _, p := range []DeliveryPolicy{DeliverySession, DeliveryRecoverable} {
+		tkt := dlTicket(p, "1")
+		gotReq := make(chan string, 2)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotReq <- body["delivery"].(string)
+			_ = json.NewEncoder(w).Encode(tkt)
+		}))
+		defer srv.Close()
+		l := NewLobby(srv.URL, StaticGameToken("gt2.test"), srv.Client())
+		c, err := l.CreateRoom(context.Background(), CreateRoomRequest{Delivery: p})
+		if err != nil || c.Delivery != p || dlTake(t, gotReq) != string(p) {
+			t.Fatal(c, err)
+		}
+		j, err := l.JoinRoom(context.Background(), "room", JoinRoomRequest{Delivery: p})
+		if err != nil || j.Generation != "1" || dlTake(t, gotReq) != string(p) {
+			t.Fatal(j, err)
+		}
+		for _, change := range []func(*Ticket){func(x *Ticket) { x.Delivery = "" }, func(x *Ticket) { x.Token = "rt1.bad" }, func(x *Ticket) { x.Token = "DL1\nrt2.x" }, func(x *Ticket) { x.Generation = "01" }, func(x *Ticket) { x.Generation = "0" }, func(x *Ticket) { x.Incarnation = "" }, func(x *Ticket) { x.Room.Delivery = "other" }} {
+			x := tkt
+			change(&x)
+			if _, e := x.deliveryContext(p); !errors.Is(e, ErrDeliveryTicket) {
+				t.Fatal("accepted invalid ticket", x, e)
+			}
+		}
+		if _, e := tkt.deliveryContext(DeliveryLegacy); !errors.Is(e, ErrDeliveryTicket) {
+			t.Fatal("legacy silently upgraded", e)
+		}
+	}
+	old := Ticket{Token: "rt1.legacy"}
+	if _, e := old.deliveryContext(DeliveryLegacy); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := old.deliveryContext(DeliveryRecoverable); e == nil {
+		t.Fatal("silent downgrade")
+	}
+}
+
+func TestDL1ApplyGapBaselineAndDiscovery(t *testing.T) {
+	var events, states []uint64
+	success := false
+	p, d := dlPair(t, Options{}, false, nil)
+	p.c.OnDelivery(func(_ *Delivery, m wire.DeliveryMessage) bool {
+		switch m.Kind {
+		case wire.DeliveryEvent:
+			events = append(events, m.Meta.Cursor)
+			return success
+		case wire.DeliveryLatest, wire.DeliveryDelta:
+			states = append(states, m.Meta.Version)
+			return true
+		}
+		return false
+	})
+	p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Code: "resume_required", Stream: "fresh", Cursor: 200}, nil)
+	if got := p.up(wire.DeliveryResume).Meta; got.Stream != "fresh" || got.Cursor != 0 {
+		t.Fatal(got)
+	}
+	e := wire.DeliveryMeta{Request: "e-1", Stream: "fresh", Cursor: 1, Msg: 100}
+	p.down(wire.DeliveryEvent, e, []byte{1})
+	p.barrier()
+	if p.c.DeliveryProgress().Applied["fresh"] != 0 {
+		t.Fatal("ACK on receipt")
+	}
+	success = true
+	e.Cursor = 3
+	p.down(wire.DeliveryEvent, e, nil)
+	if m := p.up(wire.DeliveryResume); m.Meta.Cursor != 0 {
+		t.Fatal(m)
+	}
+	p.barrier()
+	if len(events) != 1 {
+		t.Fatal("gap applied", events)
+	}
+	e.Cursor = 1
+	p.down(wire.DeliveryEvent, e, nil)
+	if p.up(wire.DeliveryApplied).Meta.Cursor != 1 {
+		t.Fatal("first ACK")
+	}
+	p.down(wire.DeliveryEvent, e, nil)
+	p.up(wire.DeliveryApplied)
+	p.barrier()
+	if len(events) != 2 {
+		t.Fatal("duplicate applied", events)
+	}
+	e.Cursor = 2
+	e.Epoch = p.epoch - 1
+	e.Generation = p.gen
+	p.rawDown(wire.DeliveryEvent, e, nil)
+	e.Epoch = p.epoch
+	e.Generation = p.gen - 1
+	p.rawDown(wire.DeliveryEvent, e, nil)
+	p.barrier()
+	if len(events) != 2 {
+		t.Fatal("stale frame applied")
+	}
+	b := wire.DeliveryMeta{Key: "ball:1", Msg: 200, Stream: "fresh", Version: 11, Base: 10}
+	p.down(wire.DeliveryDelta, b, nil)
+	if m := p.up(wire.DeliveryNeedFull); m.Meta.Key != b.Key {
+		t.Fatal(m)
+	}
+	b.Version = 10
+	p.down(wire.DeliveryLatest, b, nil)
+	b.Version = 11
+	p.down(wire.DeliveryDelta, b, nil)
+	p.down(wire.DeliveryLatest, b, nil)
+	p.barrier()
+	if len(states) != 2 || states[0] != 10 || states[1] != 11 {
+		t.Fatal(states)
+	}
+	p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Code: "reset", Stream: "fresh"}, nil)
+	b.Version = 12
+	b.Base = 11
+	p.down(wire.DeliveryDelta, b, nil)
+	p.up(wire.DeliveryNeedFull)
+	p.barrier()
+	if len(states) != 2 {
+		t.Fatal("stale baseline")
+	}
+	if e := p.c.SendGame(0, 3, nil); !errors.Is(e, ErrDeliveryMode) {
+		t.Fatal(e)
+	}
+	if e := d.CommitEvent(wire.DeliveryMeta{Request: "forged"}, nil); !errors.Is(e, ErrNotRoomHost) {
+		t.Fatal(e)
+	}
+}
+
+func TestDL1CandidateReadyFencedByCheckpointAndTail(t *testing.T) {
+	p, old := dlPair(t, Options{AutoHostReady: true}, false, nil)
+	p.epoch++
+	valid := false
+	p.c.OnDelivery(func(_ *Delivery, m wire.DeliveryMessage) bool {
+		if m.Kind == wire.DeliveryCheckpoint {
+			return valid
+		}
+		return true
+	})
+	p.control(wire.RelayOpYouAreHost, 2, wire.EncodeRelayYouAreHost(wire.RelayYouAreHost{Epoch: p.epoch}))
+	p.barrier()
+	if err := old.SubmitIntent("late", 1, nil); !errors.Is(err, ErrDeliveryStale) {
+		t.Fatal(err)
+	}
+	if err := p.c.HostReady(p.epoch); !errors.Is(err, ErrDeliveryNotReady) {
+		t.Fatal(err)
+	}
+	m := wire.DeliveryMeta{Stream: "authority", Cursor: 40}
+	p.down(wire.DeliveryCheckpoint, m, []byte("saved"))
+	m.Cursor = 41
+	p.down(wire.DeliveryEvent, m, nil)
+	m.Code = "caught_up"
+	p.down(wire.DeliveryReceipt, m, nil)
+	p.barrier()
+	valid = true
+	m.Cursor = 40
+	p.down(wire.DeliveryCheckpoint, m, []byte("saved"))
+	m.Cursor = 42
+	p.down(wire.DeliveryEvent, m, nil)
+	if got := p.up(wire.DeliveryResume).Meta.Cursor; got != 40 {
+		t.Fatal(got)
+	}
+	p.down(wire.DeliveryReceipt, m, nil)
+	p.barrier()
+	m.Cursor = 41
+	p.down(wire.DeliveryEvent, m, nil)
+	m.Cursor = 42
+	p.down(wire.DeliveryEvent, m, nil)
+	p.barrier()
+	p.down(wire.DeliveryReceipt, m, nil)
+	if p.up(wire.DeliveryReady).Meta.Cursor != 42 {
+		t.Fatal("unproven cursor")
+	}
+	if p.c.IsHost() {
+		t.Fatal("Ready alone gave write rights")
+	}
+	p.control(wire.RelayOpHostChanged, 2, wire.EncodeRelayHostChanged(wire.RelayHostChanged{Epoch: p.epoch, Account: "candidate"}))
+	p.barrier()
+	if !p.c.IsHost() {
+		t.Fatal("no promotion")
+	}
+}
+
+func TestDL1PublicCommands(t *testing.T) {
+	p, d := dlPair(t, Options{}, true, nil)
+	meta := wire.DeliveryMeta{Request: "event", Stream: "duel", Msg: 101, Group: "g"}
+	call := func(kind uint8, err error) wire.DeliveryMessage {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.up(kind)
+	}
+	call(wire.DeliveryGroup, d.SetGroup("g", []uint32{2}))
+	call(wire.DeliveryEvent, d.CommitEvent(meta, []byte{0, 255}))
+	meta.Key = "ball"
+	meta.Version = 4
+	call(wire.DeliveryLatest, d.PublishLatest(meta, []byte{1}))
+	meta.Base = 4
+	meta.Version = 5
+	call(wire.DeliveryDelta, d.PublishDelta(meta, nil))
+	meta.TTL = 20
+	call(wire.DeliveryTransient, d.EmitTransient(meta, nil))
+	call(wire.DeliveryCheckpoint, d.Checkpoint(8, []byte("opaque")))
+	call(wire.DeliveryRejectIntent, d.RejectIntent(2, "i"))
+	call(wire.DeliveryQuery, d.Query("i"))
+	p2, m := dlPair(t, Options{}, false, nil)
+	if e := m.SubmitIntent("i", 7, []byte("intent")); e != nil {
+		t.Fatal(e)
+	}
+	if got := p2.up(wire.DeliveryIntent); got.Meta.Request != "i" || string(got.Body) != "intent" {
+		t.Fatal(got)
+	}
+}

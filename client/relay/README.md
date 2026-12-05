@@ -26,6 +26,43 @@ left, err := client.Leave(ctx)                         // 离开房间，见下�
 
 `Connect` 只认 TCP 地址。建房和加入时向 lobby 要 `transport: tcp`，这也是缺省值。ticket 的 `RelayAddr` 是 `ws://` 时，`Connect` 直接报错。
 
+## DL1：显式选择、玩法确认与接管
+
+旧房不传 `Delivery`，仍走原始 rt1/游戏通道。对 DL1 房，**在 Lobby 请求和 Client.Options 两处使用同一个策略**；收到错误或 `ErrDeliveryTicket` 不要改用旧票重试。见[联调契约](../../docs/networking/relay-delivery-wire.md)。
+
+```go
+policy := relay.DeliverySession // 或 relay.DeliveryRecoverable
+c := relay.NewClient(lobby, relay.Options{Game: game, Delivery: policy,
+    Reconnect: relay.ReconnectPolicy{MaxAttempts: 5}, AutoHostReady: true})
+c.OnDelivery(func(d *relay.Delivery, m wire.DeliveryMessage) bool {
+    switch m.Kind {
+    case wire.DeliveryEvent:      return gameState.ApplyEvent(m)      // 玩法和 cursor 一起落地后才 true
+    case wire.DeliveryLatest, wire.DeliveryDelta: return gameState.ApplyState(m)
+    case wire.DeliveryCheckpoint: return gameState.RestoreCheckpoint(m)
+    case wire.DeliveryIntent:     adjudicate(d, m) // m.Meta.From/Request，裁决时原样作 From/Ref
+    case wire.DeliveryNeedFull:   publishAuthorizedFull(d, m)
+    case wire.DeliveryReceipt:    observe(m.Meta.Code, m.Meta.Request, m.Meta.Cursor)
+    case wire.DeliveryTransient:  showEffect(m)
+    }
+    return false // 通知无需 ACK；未完成的玩法帧绝不因到达而确认
+})
+ticket, err := lobby.CreateRoom(ctx, relay.CreateRoomRequest{Game:game, Mode:mode, Delivery:policy})
+// 成员改用 lobby.JoinRoom(ctx, id, relay.JoinRoomRequest{Game:game, Delivery:policy})
+if err != nil { return err }
+if _, err := c.Connect(ctx, ticket); err != nil { return err }
+d, err := c.Delivery() // 先取得当前连接和任期的能力，再开始可能很慢的工作
+if err != nil { return err }
+```
+
+`d.SubmitIntent(request, msg, body)`、`d.CommitEvent(meta, body)`、`d.PublishLatest(meta, body)`、`d.PublishDelta(meta, body)`、`d.EmitTransient(meta, body)`；`meta` 为 `wire.DeliveryMeta`，广播不用填 `Target`，单席和 `Group` 二选一。`d.SetGroup(name, slots)`、`d.Checkpoint(authorityCursor, state)`、`d.RejectIntent(from, ref)`、`d.Query(request)`、`d.NeedFull(meta)` 都返回 `error`。直接方法不排队。写成功只说明此次写 socket 成功：意图看 `admitted`，权威操作看 `committed` 或业务拒绝；回包丢失按同一 ID 查询/重试。不要用新 ID 假装旧操作失败。
+
+* 严格事件使用**该席该流**游标，连续且回调返回 `true` 才自动累计 Applied；重复只重发 ACK，缺口只发 `Resume`。`d.Applied(stream)` / `d.Resume(stream)` 只能重发自己的玩法游标，不接受任意数值。`gap` 是超窗/不能补齐，不是追平。阻塞或排队不算已经应用；返回 false 后可显式 `Resume` 再试。`Latest`/`Delta` 只在基线、版本、显式前置游标有效时交付；无基线的 Delta 触发 NeedFull，要求生产者提供当前有权看到的完整值。
+* 入席与重连都先用空 stream、cursor 0 发现遗漏的新流，收到 `resume_required` 再按本地游标续。相同房间实例和席位的游标可延续；`DeliveryProgress()` 拷贝它们，`RestoreDeliveryProgress(progress)` 在未连时恢复。跨进程请将玩法状态、房间实例、席位、游标**一起**恢复；SDK 无法替业务补做落盘或跨系统幂等。旧句柄不能跨连接、房间或任期使用。
+* 候选收到 YouAreHost 不会自动发旧 HostReady。业务必须加载 DL1 检查点、应用其权威尾流；`caught_up` 的任期、流和边界与实际恢复一致后才能 `d.Ready(cursor)`，或由 `AutoHostReady` 代发。发出后仍要等 `HostChanged` 才可提交；旧 `Snapshot`/带数据的 `Transfer` 不是 DL1 检查点。游戏通道在扩展房禁用；房间社交通道仍不保证交付。
+* 超过单帧的 Latest/Checkpoint 使用受限的分块信封；完整数据校验通过后才有一次回调。`Options.MaxPayloadBytes` 必须与 Relay 单帧配置相配，`DeliveryBaselineMaxBytes` 为完整基线信封上限（不超过 384 KiB）。其余 kind 超单帧直接返回错误。
+
+验收：仓库根目录 `go test -race ./client/relay -run '^TestDL1' -count=5`；不依赖服务端实现的独立 socket 路径可在 `client/relay` 目录执行 `go test -race client.go host.go lobby.go delivery.go delivery_receive.go golden_test.go delivery_test.go delivery_recovery_test.go -count=5`。旧金样仍是原文件；测试用受控帧边界而非 sleep 判断是否 ACK/Ready。
+
 ## 离开房间
 
 `Leave(ctx)` 分三步：
@@ -102,7 +139,7 @@ Welcome 带着房间此刻的 epoch。选人阶段进房的，拿到的是新的
 | 压缩期间换了连接或房主任期，例如转出去又转回来、断线重连 | `ErrSnapshotStale`，不占 seq |
 | 比它晚发起的一份已经发出 | `ErrSnapshotStale`，不占 seq |
 
-定时快照在向游戏要状态之前就记下任期，规则见 RELAY 文档换 host 一节（§4A）里的“快照”。
+定时快照在向游戏要状态之前就记下任期，规则见 [RELAY](../../docs/networking/relay.md)“换 host”一节里的“快照”。
 
 `Snapshot` 可以从几个 goroutine 并发调用，也可以和定时快照重叠。以发起顺序为准，后发起的胜出。
 
@@ -131,7 +168,7 @@ Welcome 带着房间此刻的 epoch。选人阶段进房的，拿到的是新的
 
 `Deflate` 的压缩器与解压器用 `sync.Pool` 在多次调用之间复用，压出的字节和每次新建时相同。
 
-非空的快照与交接数据在线上是 `[Compressor.ID() 1B][压缩后的字节]`，格式见 RELAY 文档的 §2.3，relay 不解析。收到时按标识选解压方式：自己配置的 `Compressor`，或者内置的 `NoCompression`（0）、`Deflate`（1）。内置的两种谁都解得开。
+非空的快照与交接数据在线上是 `[Compressor.ID() 1B][压缩后的字节]`，格式见 [RELAY](../../docs/networking/relay.md)“状态字节的压缩方式”一节，relay 不解析。收到时按标识选解压方式：自己配置的 `Compressor`，或者内置的 `NoCompression`（0）、`Deflate`（1）。内置的两种谁都解得开。
 
 游戏自带的压缩方式，房间里每个客户端都要配上。否则新房主的 `StateErr` 是 `relay.ErrUnknownCompression`，用 `errors.Is` 判断。标识对、内容坏，得到的是解压错误。
 

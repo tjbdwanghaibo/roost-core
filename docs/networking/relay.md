@@ -231,6 +231,7 @@ WebSocket 接入（`relay.ws_listen`）的规则：
 | `frames_per_second` | 200 | 断开（`rate_limited`） | 60Hz 游戏帧 + 房间帧 + 心跳的数倍；所有通道合计，突发量是一秒的额度 |
 | `room_frames_per_second` | 30 | 丢这一帧，连接保留 | 聊天、表情、语音包（20ms 一包 = 50/s 时需调高）；语音不能挤掉游戏通道 |
 | `room_bytes_per_second` | 64 KiB | 丢这一帧，连接保留 | 语音 16～64 kbps 的数倍；不能小于 `max_payload_bytes` |
+| `delivery_room_bytes_per_second` | 8 MiB/s，每房 | DL1 新发布超额回 `busy`，不进入提交；不影响其他房 | 按收件人数与 RS 字节预算，严格操作预留离线义务；已经提交的回放不重复扣费。不是全进程或物理网卡限速 |
 | `send_queue_frames` | 1024 | 断开这一条（`slow_consumer`） | 排队 + 正在写的帧；放帧的一方从不等待 |
 | `send_queue_bytes` | 4 MiB | 同上 | 至少两个满帧 |
 | `idle_timeout` | 30s | 断开（`idle_timeout`） | 客户端约 10s 发一次 Ping |
@@ -342,7 +343,7 @@ relay 只按 seq 判断新旧，分不出“新任期里发来的旧状态”。
 
 ## 4B. 游戏层发送准则
 
-先问一句：**如果收件人只看到最后一条，玩法结果还对吗？** 以下是游戏在调用 SDK **之前**做的取舍，不改变[转发规则](#21-转发规则)。
+先问一句：**如果收件人只看到最后一条，玩法结果还对吗？** 以下是游戏在调用 SDK **之前**做的取舍，不改变[转发规则](#21-转发规则)。如果需要由 Relay 为不同收件人合并队列、补齐操作或跨进程接管房间，需为玩法显式启用 [DL1 交付策略](relay-delivery.md)。[接入示例](relay-delivery-examples.md)与[验收边界](relay-delivery-acceptance.md)单列；本节仍适用于原协议。
 
 | 要表达什么 | 谁发、何时发 | 能否只留最新一条 |
 |---|---|---|

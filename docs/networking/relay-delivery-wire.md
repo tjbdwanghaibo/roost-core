@@ -1,0 +1,36 @@
+# Relay DL1 扩展：联调契约
+
+对应[交付设计](relay-delivery.md)。以下是实现契约，部署、互通及未通过项以最终验收为准。不是 Gate、KCP 的扩展。
+
+## 能力协商
+
+Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`session`（会话房）、`recoverable`（可接管房）。扩展房使用签名的 `rt2.` 令牌；票据带 `delivery`、`policy`（玩法规则名）、`generation`（十进制字符串，实例接管代次，从 1 起）、`incarnation`（不复用的房间身份）。扩展客户端发送的首帧仍为 token 帧，正文是 ASCII `DL1\n` 然后紧接原 `rt2.` 票据；空策略仍按原样发送 `rt1.`。两者不匹配必须在占用席位前拒绝。Welcome 帧保持原样；扩展房只用 DL1 操作提交权威玩法数据，不能借原游戏通道绕过。旧版房间不接受 DL1 命令。房间通道的社交帧不具备交付保证。
+
+## 帧与字段
+
+使用 RS v2 控制帧：上行 message_id=86，下行 message_id=71，外层 seq=0。扩展正文为 `version:u8=1 | kind:u8 | metaLen:u16be | meta:UTF-8 JSON 对象 | body:原始字节`。元数据至多 4096 字节，帧总长另受服务端上限约束；批量或更大基线不能绕开上限。元数据禁止重复键、未知字段、非法 UTF-8 和类型不符。字段缺席即零值；元数据无秘密身份凭证。JSON 成员顺序不参与请求身份比较。payload 不做 base64。
+
+元数据 Go 名 / JSON 名：`Request/request`（字符串；同一发送者一次逻辑请求重试不变），`Stream/stream`、`Key/key`、`Group/group`、`Code/code`、`Ref/ref`（字符串）；`Msg/msg`、`Target/target`、`From/from`（uint32，JSON 数字），`Slots/slots`（uint32 数组）；`Epoch/epoch`、`Cursor/cursor`、`Version/version`、`Base/base`、`After/after`、`Generation/generation`（uint64，在线上为规范十进制字符串，不能经 JS Number 舍入）。`TTL/ttl` 是 uint32 毫秒。`Target=0` 广播，指定 Target 是单席，Group 是当前经授权的命名组，不同时指定。From 和服务端游标不得由普通发布者伪造。Epoch 绑定房主任期，连接和接管代次另外核对。客户端从票据和 Welcome 获得上下文。
+
+| kind | 方向与用途 |
+|---|---|
+| 1 Intent | 成员向房主提交待裁决意图。携 request、msg、body；重试同 ID。下发给房主时由 Relay 标记 from。 |
+| 2 Event | 房主提交权威操作，或下行应收事件。request 是该操作自身 ID；裁决意图时 ref=原意图 ID、from=原意图席位（须匹配待决记录）。下行 cursor 是该席该流的连续序号。 |
+| 3 Latest | 完整状态：msg、key（对象代次和属性组应编码在其中）、version、body。只覆盖同域较旧未写值。 |
+| 4 Delta | 相对状态：在 Latest 字段外带 base；不匹配时不能应用。 |
+| 5 Transient | 到期提示：msg、ttl、body；不进严格日志。 |
+| 6 Applied | 玩法应用后由该席按 stream、cursor 累计确认；不能确认未获投递的未来。 |
+| 7 Resume | 指定非空 stream、本地可信 cursor 接续历史。空 stream 且 cursor=0 是发现：只列该席有权读取的流，每条回 `Receipt(resume_required,stream)`。SDK 在进房/重连时发现，并从本地游标（未知流为 0）续读；无需等待下一条实时事件。发现通知 `resume_required` 只触发从本地续读（生产端发 cursor=0；SDK 不信提示里的更大值）。分页通知另用 `resume_page`，正数 cursor 是本页末序，仅当本地可信水位已到末序才自动取下一页；玩法未应用不能借翻页跳过。超窗明确回答，不伪造追平。 |
+| 8 Group | 房主按 group、slots 提交目标成员集合；撤权优先于新的投递和重放。 |
+| 9 Checkpoint | 房主提交不透明的完整玩法检查点、其关联权威 cursor；接管/换主恢复时下发。 |
+| 10 Ready | 候选已恢复到指定权威 cursor、epoch，允许恢复写入。原 HostReady 不对扩展房授予提前写权。先向新房主交付 `HostChanged`，再重送此前已 admitted、待裁决的原 ID 意图。 |
+| 11 Query | 按 request 查询自己先前提交的结果。 |
+| 12 Receipt | 仅下行。code 区分 admitted、committed、applied、rejected、unknown、gap、caught_up、need_full 等；可携 request/cursor/stream。一个发送调用返回不等于玩法已完成。`reset` 可撤销组状态；携非空 `stream,group` 及正 `cursor` 时，它是该席已结束订阅义务的边界，不是玩法 Applied。重获授权后从此边界或更大的本地已应用游标续读；普通 `gap` 绝不能冒充这种授权变更。 |
+| 13 RejectIntent | 房主明确拒绝某成员的待裁决意图（from、ref 绑定原意图），返回稳定的终态。 |
+| 14 NeedFull | 客户端缺少基线，请求该对象的授权完整状态；有权负责该状态的生产者处理，不发给无关席位。 |
+
+### 大基线分块
+
+超单帧的 `Latest` 完整值或 `Checkpoint` 使用上行控制码 87 / 下行 72，外层 `seq=0`。每片正文为 `1:u8 | kind:u8 | 完整DL1正文长度:u32be | offset:u32be | 完整正文SHA-256:32B | 连续片段`，头部 42 字节。每连接每方向只组装一笔，首片 offset=0，同一笔的 kind、长度与摘要固定，片段不得为空；在 5 秒内严格顺序收齐。完整正文硬上限 384 KiB，也受本地检查点与连接预算的更小限制。只有收齐、摘要和内部 kind、代次均符合时才交玩法；断线、无效序列均不产生部分基线。普通事件不借分块绕过消息上限。
+
+Go wire 接口：`wire.DeliveryMeta`，`wire.DeliveryMessage{Kind uint8, Meta DeliveryMeta, Body []byte}`，`wire.EncodeDelivery(DeliveryMessage) ([]byte,error)`，`wire.DecodeDelivery([]byte) (DeliveryMessage,error)`；`wire.RelayOpDeliveryUp`、`wire.RelayOpDeliveryDown`。金样单独放在 `client/spec/relay-delivery.json`，不改旧金样。

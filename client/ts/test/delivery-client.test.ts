@@ -1,0 +1,281 @@
+import {test, type TestContext} from "node:test";
+import assert from "node:assert/strict";
+import {DeliveryKind as K, decodeDelivery, encodeDelivery, encodeDeliveryChunks, DeliveryChunkReader, RelayClient, RelayOp, RelayChannel, RelayReason,
+  encodeEpoch, encodeHostChanged, encodeYouAreHost, StateSource, LobbyClient, LocalRunner, WebHost,
+  type DeliveryOptions, type DeliveryMeta, type RelayConnectTicket, type RelayClientOptions} from "../src/index.js";
+import {DeliveryConnection} from "../src/relay/delivery.js";
+import {control,FakeRelay,sleep} from "./fake.js";
+
+const high = 9007199254740993n;
+const ticket: RelayConnectTicket = {room:{id:"dx",delivery:"recoverable"}, token:"rt2.signed",relayAddr:"ws://fake/relay",delivery:"recoverable",incarnation:"A",generation:high};
+const empty = new Uint8Array(0);
+function deferred() { let resolve!: () => void; const promise = new Promise<void>(r=>resolve=r); return {resolve,promise}; }
+const drain = () => sleep(0);
+function lobbyFake() {
+  const requests: {url:string; body: Record<string,unknown>}[] = [];
+  const json = {room:{id:"dx",delivery:"recoverable"},token:ticket.token,relay_addr:ticket.relayAddr,
+    delivery:"recoverable",incarnation:"A",generation:String(high),expires_at:0};
+  const lobby = new LobbyClient("http://lobby","gt2.test",async (url,opt) => {
+    requests.push({url:String(url),body:JSON.parse(String(opt?.body))}); return new Response(JSON.stringify(json));
+  }); return {lobby,json,requests};
+}
+async function setup(t: TestContext, opts: Partial<DeliveryOptions> = {}, host=false, extra:Partial<RelayClientOptions> = {}) {
+  const http = lobbyFake(); const sockets: FakeRelay[]=[];
+  const client = new RelayClient(http.lobby, {game:"party", autoHostReady:true, ...extra,
+    delivery:{policy:"recoverable",...opts},webSocket:()=>{const ws = new FakeRelay({slot:host?1:2,host,hostSlot:1,epoch:0n}); sockets.push(ws); return ws;} });
+  t.after(()=>client.close()); await client.connect(ticket); return {client,ws:sockets[0],sockets,...http};
+}
+const uplinks = (ws:FakeRelay,k:K) => ws.controls(RelayOp.DeliveryUp).map(f=>{assert.equal(f.slot,0);return decodeDelivery(f.payload);}).filter(m=>m.kind===k);
+function down(ws:FakeRelay,k:K,meta:DeliveryMeta,body = empty) {
+  ws.push(control(RelayOp.DeliveryDown,0,encodeDelivery({kind:k,meta:{generation:high,...meta},body})));
+}
+function candidate(ws:FakeRelay,epoch:bigint) {
+  ws.push(control(RelayOp.YouAreHost,2,encodeYouAreHost({epoch,source:StateSource.None,snapshotSeq:111n,snapshotAgeMs:0,members:[],state:empty})));
+}
+
+test("create/join explicitly negotiate, parse a lossless ticket, and refuse downgrade before WS construction",async t=>{
+  const {lobby,requests,json}=lobbyFake();
+  assert.equal((await lobby.createRoom({game:"g",mode:"m",delivery:"recoverable"})).generation,high);
+  assert.equal((await lobby.joinRoom("dx",{game:"g",delivery:"recoverable"})).incarnation,"A");
+  assert.deepEqual(requests.map(r=>[r.url,r.body.delivery,r.body.transport]),[["http://lobby/rooms","recoverable","ws"],["http://lobby/rooms/dx/join","recoverable","ws"]]);
+  await assert.rejects(lobby.joinRoom("dx",{game:"g"}));
+  json.generation="01"; await assert.rejects(lobby.joinRoom("dx",{game:"g",delivery:"recoverable"}));
+  const count={opens:0};const client = new RelayClient(undefined,{game:"g",delivery:{policy:"recoverable"},webSocket:()=>{count.opens++;throw Error();}});
+  for (const patch of [{token:"rt1.bad"},{generation:0n},{generation:1 as unknown as bigint},{incarnation:""},{delivery:undefined}, {room:{id:"dx",generation:1n}}])
+    await assert.rejects(client.connect({...ticket,...patch}));
+  const legacy = new RelayClient(undefined,{game:"g",webSocket:()=>{count.opens++;throw Error();}});await assert.rejects(legacy.connect(ticket));assert.equal(count.opens,0);
+  const {client:c,ws}=await setup(t);assert.equal(ws.token,"DL1\nrt2.signed");
+  assert.equal(c.sendGame(0,1,empty),false); assert.equal(c.sendControl(RelayOp.DeliveryUp,0,empty),false);
+  assert.equal(c.sendRoom(0,22,empty),true);assert.equal(ws.frames.at(-1)?.channel,RelayChannel.Room);
+});
+
+test("local state+cursor only: discovery of offline streams, apply before ACK, gap, duplicate and explicit history loss",async t=>{
+  const gate=deferred(), started=deferred(), calls:bigint[]=[],errors:Error[]=[],receipt:string[]=[];
+  const {ws,client}=await setup(t,{loadCursors:()=>[["play",high]],applyEvent:async m=>{calls.push(m.meta.cursor!);started.resolve();await gate.promise;},
+    onError:e=>void errors.push(e),onReceipt:m=>void receipt.push(m.meta.code!)});
+  assert.deepEqual(uplinks(ws,K.Resume).map(m=>[m.meta.stream??"",m.meta.cursor??0n]),[["",0n],["play",high]]);
+  down(ws,K.Receipt,{code:"resume_required",stream:"offline",cursor:9999n});await drain();assert.deepEqual(uplinks(ws,K.Resume).at(-1)?.meta,{stream:"offline",generation:high});
+  assert.equal(client.delivery?.cursor("offline"),0n);
+  down(ws,K.Event,{stream:"play",cursor:high+1n});await started.promise;down(ws,K.Event,{stream:"play",cursor:high+1n});down(ws,K.Event,{stream:"play",cursor:high+3n});
+  assert.equal(uplinks(ws,K.Applied).length,0);gate.resolve();await drain();
+  assert.deepEqual(calls,[high+1n]);assert.deepEqual(uplinks(ws,K.Applied).map(m=>m.meta.cursor),[high+1n,high+1n]);assert.equal(uplinks(ws,K.Resume).at(-1)?.meta.cursor,high+1n);
+  down(ws,K.Receipt,{code:"gap",stream:"play",cursor:high+100n});down(ws,K.Receipt,{code:"caught_up",stream:"play",cursor:high+100n});await drain();
+  assert.equal(client.delivery?.cursor("play"),high+1n);assert.ok(errors.length>=2);assert.ok(!receipt.includes("caught_up"));
+});
+
+test("eager, discovery and reached page hints share one in-flight Resume per stream and local cursor",async t=>{
+  const {ws,client}=await setup(t,{loadCursors:()=>[["arena",2n],["team",1n]],applyEvent:()=>true});
+  const trail=()=>uplinks(ws,K.Resume).map(m=>[m.meta.stream??"",m.meta.cursor??0n]);
+  const eager=[["",0n],["arena",2n],["team",1n]];
+  assert.deepEqual(trail(),eager); // known streams do not wait for the discovery response
+  const hint=(stream:string)=>down(ws,K.Receipt,{code:"resume_required",stream,cursor:high});
+  hint("arena");hint("overtime");hint("team");hint("overtime");
+  for(let cursor=3n;cursor<=18n;cursor++) down(ws,K.Event,{stream:"arena",cursor});
+  const page=()=>down(ws,K.Receipt,{code:"resume_page",stream:"arena",cursor:18n});
+  page();page();down(ws,K.Receipt,{code:"caught_up",stream:"arena",cursor:2n}); // older boundary cannot settle Resume(18)
+  hint("arena");await drain();
+  assert.deepEqual(trail(),[...eager,["overtime",0n],["arena",18n]]);
+  assert.equal(client.delivery!.cursor("overtime"),0n);assert.equal(client.delivery!.cursor("arena"),18n);
+  assert.deepEqual(uplinks(ws,K.Applied).map(m=>m.meta.cursor),Array.from({length:16},(_,i)=>BigInt(i+3)));
+});
+
+test("explicit same-point retries bypass coalescing; a new term and a new connection start fresh",async t=>{
+  const {ws,client,sockets}=await setup(t,{loadCursors:()=>[["match",high]]});
+  const hint=(socket:FakeRelay,epoch:bigint)=>down(socket,K.Receipt,{code:"resume_required",stream:"match",epoch});
+  const epochs=(socket:FakeRelay)=>uplinks(socket,K.Resume).filter(m=>m.meta.stream==="match").map(m=>[m.meta.epoch??0n,m.meta.cursor]);
+  const d=client.delivery!;assert.equal(d.resume("match"),true);assert.equal(d.resume("match"),true);
+  hint(ws,0n);await drain();assert.deepEqual(epochs(ws),[[0n,high],[0n,high],[0n,high]]);
+  ws.push(control(RelayOp.YouAreMember,0,encodeEpoch(1n)));assert.equal(d.resume("match"),false);
+  hint(ws,0n);hint(ws,1n);hint(ws,1n);await drain();
+  assert.deepEqual(epochs(ws),[[0n,high],[0n,high],[0n,high],[1n,high]]);
+  ws.close();await client.done;await client.rejoin();hint(sockets[1],0n);await drain();
+  assert.deepEqual(epochs(sockets[1]),[[0n,high]]);
+});
+
+test("gameplay failure releases discovery without a gap replay loop; terminal receipts allow a fresh hint",async t=>{
+  const stream="score",errors:Error[]=[];
+  const {ws,client}=await setup(t,{loadCursors:()=>[[stream,5n]],applyEvent:()=>false,onError:e=>void errors.push(e)});
+  const receipt=(code:string,cursor?:bigint)=>down(ws,K.Receipt,{stream,code,cursor});
+  const hints=()=>{receipt("resume_required");receipt("resume_required");};
+  const writes=()=>uplinks(ws,K.Resume).filter(m=>m.meta.stream===stream).map(m=>m.meta.cursor);
+  down(ws,K.Event,{stream,cursor:6n});down(ws,K.Event,{stream,cursor:7n});down(ws,K.Event,{stream,cursor:8n});
+  await drain();assert.equal(errors.length,1);assert.deepEqual(writes(),[5n]);
+  hints();await drain();assert.deepEqual(writes(),[5n,5n]); // no terminal receipt needed to recover a failed apply
+  // Neither an unreached page nor an unproven caught_up may advance gameplay or loop at the gap.
+  for(const code of ["resume_page","caught_up"]) {
+    const before=writes();receipt(code,8n);await drain();assert.deepEqual(writes(),before);
+    hints();await drain();assert.deepEqual(writes(),[...before,5n]);
+  }
+  for(const [code,cursor] of [["caught_up",5n],["gap",99n]] as const) {
+    const before=writes();receipt(code,cursor);hints();await drain();assert.deepEqual(writes(),[...before,5n]);
+  }
+  assert.equal(client.delivery!.cursor(stream),5n);assert.equal(uplinks(ws,K.Applied).length,0);
+});
+
+test("refused writes and throwing queue admissions neither reserve a cursor nor cancel an earlier request",async()=>{
+  const stream="offline",attempts:bigint[]=[],errors:Error[]=[];
+  let outcome:"refuse"|"throw"|"accept"="refuse";
+  const d=new DeliveryConnection({policy:"recoverable",onError:e=>void errors.push(e)},
+    ()=>({host:false,candidate:false,changing:false,epoch:0n}),m=>{
+      if(m.kind!==K.Resume || m.meta.stream!==stream) return true;
+      attempts.push(m.meta.cursor!);
+      if(outcome==="throw") throw new Error("queue full");
+      return outcome==="accept";
+    });
+  const hint=()=>d.receive({kind:K.Receipt,meta:{generation:high,stream,code:"resume_required"},body:empty},0);
+  d.attach({delivery:"recoverable",generation:high,incarnation:"A"},"dx",{slot:2,host:false,hostSlot:1,epoch:0n});
+  hint();await drain();outcome="throw";hint();await drain();outcome="accept";hint();hint();await drain();
+  assert.deepEqual(attempts,[0n,0n,0n]);assert.deepEqual(errors.map(e=>e.message),["queue full"]);
+  // The third write is still in flight: neither form of failed explicit retry settles it.
+  outcome="refuse";assert.equal(d.resume(stream),false);outcome="accept";hint();await drain();
+  assert.deepEqual(attempts,[0n,0n,0n,0n]);
+  outcome="throw";assert.throws(()=>d.resume(stream),/queue full/);outcome="accept";hint();await drain();
+  assert.deepEqual(attempts,[0n,0n,0n,0n,0n]);
+});
+
+test("private subscription floor: unapplied 1, revoke/rejoin, only 2 is ACKed; gap is not a floor",async t=>{
+  const stream="tactics", group="red", events:bigint[]=[], resets:bigint[]=[], caught:bigint[]=[];
+  const {client,ws,sockets}=await setup(t,{applyEvent:m=>{events.push(m.meta.cursor!);return m.meta.cursor===2n;},
+    onReceipt:m=>{if(m.meta.stream===stream && m.meta.code==="reset")resets.push(m.meta.cursor!);
+      if(m.meta.code==="caught_up")caught.push(m.meta.cursor!);}});
+  const d=client.delivery!, acl=()=>{down(ws,K.Receipt,{code:"reset",group});down(ws,K.Receipt,{code:"reset",group,stream,cursor:1n});};
+  down(ws,K.Event,{group,stream,cursor:1n});acl();acl();await drain(); // removal, then reauthorization (same floor)
+  assert.deepEqual(resets,[1n,1n]);assert.equal(d.cursor(stream),0n);assert.equal(d.applied(stream),false);
+  assert.equal(uplinks(ws,K.Resume).length,1); // only initial discovery; no private Resume on ACL notifications
+  down(ws,K.Receipt,{code:"gap",stream,cursor:8n});down(ws,K.Receipt,{code:"caught_up",group,stream,cursor:1n});
+  down(ws,K.Event,{group,stream,cursor:1n});await drain(); // ended prefix is not a gameplay duplicate to ACK
+  assert.deepEqual(caught,[1n]);assert.deepEqual(events,[1n]);assert.equal(uplinks(ws,K.Applied).length,0);
+  assert.equal(d.resume("other"),true);assert.equal(uplinks(ws,K.Resume).at(-1)?.meta.cursor??0n,0n); // floor is per stream
+  assert.equal(d.resume(stream),true);assert.equal(uplinks(ws,K.Resume).at(-1)?.meta.cursor,1n);
+  down(ws,K.Event,{group,stream,cursor:2n});await drain();assert.deepEqual(events,[1n,2n]);
+  assert.deepEqual(uplinks(ws,K.Applied).map(x=>x.meta.cursor),[2n]);assert.equal(d.cursor(stream),2n);
+  ws.close();await client.done;await client.connect({...ticket,incarnation:"B"});
+  client.delivery!.resume(stream);assert.equal(uplinks(sockets[1],K.Resume).at(-1)?.meta.cursor??0n,0n); // different identity
+});
+
+test("paged subscription waits for gameplay, then explicit recovery can reach and continue the page",async t=>{
+  const stream="pages";let recovered=false;
+  const {client,ws}=await setup(t,{applyEvent:m=>m.meta.cursor===1n || recovered});
+  const page=(cursor:bigint)=>down(ws,K.Receipt,{stream,code:cursor===0n?"resume_required":"resume_page",cursor});
+  const event=(cursor:bigint)=>down(ws,K.Event,{stream,cursor});
+  const writes=(k:K)=>uplinks(ws,k).filter(m=>m.meta.stream===stream).map(m=>m.meta.cursor??0n);
+  page(0n);await drain();assert.deepEqual(writes(K.Resume),[0n]);
+  event(1n);event(2n);event(3n);await drain();assert.deepEqual(writes(K.Resume),[0n,1n]); // gap after 2 failed
+  page(3n);event(2n);event(3n);event(4n);page(4n);await drain();
+  assert.deepEqual(writes(K.Resume),[0n,1n]);assert.deepEqual(writes(K.Applied),[1n]);assert.equal(client.delivery!.cursor(stream),1n);
+  recovered=true;assert.equal(client.delivery!.resume(stream),true);event(2n);event(3n);event(4n);page(4n);await drain();
+  assert.deepEqual(writes(K.Applied),[1n,2n,3n,4n]);assert.deepEqual(writes(K.Resume),[0n,1n,1n,4n]);
+});
+
+test("same seat missing ACL resets while offline retries a stale Resume once at the authenticated floor",async t=>{
+  const stream="tactics",group="red",calls:bigint[]=[];
+  const {client,ws,sockets}=await setup(t,{applyEvent:m=>{calls.push(m.meta.cursor!);return m.meta.cursor===2n;}});
+  down(ws,K.Event,{group,stream,cursor:1n});await drain();ws.close();await client.done;await client.rejoin();
+  const next=sockets[1],requests=()=>uplinks(next,K.Resume).filter(m=>m.meta.stream===stream).map(m=>m.meta.cursor??0n);
+  assert.deepEqual(requests(),[0n]); // group changed twice offline; first Resume knows only real gameplay
+  down(next,K.Receipt,{code:"reset",stream,group,cursor:1n});down(next,K.Receipt,{code:"reset",stream,group,cursor:1n});await drain();
+  assert.deepEqual(requests(),[0n,1n]);assert.equal(client.delivery!.cursor(stream),0n);assert.equal(uplinks(next,K.Applied).length,0);
+  down(next,K.Event,{stream,group,cursor:2n});down(next,K.Receipt,{code:"caught_up",stream,group,cursor:2n});await drain();
+  assert.deepEqual(calls,[1n,2n]);assert.deepEqual(uplinks(next,K.Applied).map(m=>m.meta.cursor),[2n]);assert.deepEqual(requests(),[0n,1n]);
+});
+
+test("disconnect while apply is pending: old ACK fenced, same seat resumes from applied state; no repeat side effect",async t=>{
+  const gate=deferred(), started=deferred();let calls=0;
+  const {client,ws,json,sockets,requests}=await setup(t,{applyEvent:async()=>{calls++;started.resolve();await gate.promise;}});
+  const old=client.delivery!; down(ws,K.Event,{stream:"s",cursor:1n});await started.promise;ws.close();await client.done;
+  json.generation=String(high+1n);await client.rejoin();assert.equal(old.submitIntent("old",1,empty),false);assert.equal(sockets[1].token,"DL1\nrt2.signed");
+  down(sockets[1],K.Event,{stream:"s",cursor:1n,generation:high+1n});assert.equal(uplinks(sockets[1],K.Applied).length,0);
+  gate.resolve();await drain();assert.equal(calls,1);assert.equal(uplinks(ws,K.Applied).length,0);
+  assert.deepEqual(uplinks(sockets[1],K.Resume).map(m=>[m.meta.stream??"",m.meta.cursor??0n]),[["",0n],["s",1n]]);
+  assert.equal(uplinks(sockets[1],K.Applied)[0].meta.generation,high+1n);assert.equal(requests[0].body.delivery,"recoverable");
+  sockets[1].close();await client.done; json.generation=String(high);await assert.rejects(client.rejoin());json.incarnation="B";await assert.rejects(client.rejoin());assert.equal(sockets.length,2);
+});
+
+test("rejected/absent gameplay does not ACK, reset or wrong baseline demands Full, prerequisite cannot be skipped",async t=>{
+  const states:bigint[]=[],errors:Error[]=[];const {client,ws}=await setup(t,{applyState:m=>void states.push(m.meta.version!),onError:e=>void errors.push(e)});
+  down(ws,K.Event,{stream:"s",cursor:1n});await drain();assert.equal(uplinks(ws,K.Applied).length,0);assert.equal(client.delivery?.cursor("s"),0n);assert.equal(errors.length,1);
+  const push=(k:K,v:bigint,b?:bigint,after?:bigint)=>down(ws,k,{stream:"s",msg:3,key:"ball:7",version:v,base:b,after});
+  push(K.Delta,2n,1n);push(K.Latest,3n);push(K.Delta,4n,3n);push(K.Latest,3n);push(K.Delta,6n,5n);push(K.Latest,7n,undefined,4n);
+  down(ws,K.Receipt,{code:"reset",key:"ball:7"});push(K.Delta,5n,4n);await drain();assert.deepEqual(states,[3n,4n]);assert.equal(uplinks(ws,K.NeedFull).length,4);
+});
+
+test("all application sends and delivery callbacks use actual relay control frames; stable IDs, roles, no invented terminal status",async t=>{
+  const seen:K[]=[];const notice=(m:{kind:K})=>void seen.push(m.kind);
+  const {ws,client}=await setup(t,{onIntent:notice,onTransient:notice,onNeedFull:notice,onReceipt:notice},true);
+  const d=client.delivery!,state={key:"x",msg:2,version:5n};
+  assert.equal(d.commitEvent({request:"e",ref:"i",from:2,msg:1,group:"g",stream:"play"},Uint8Array.of(255)),true);
+  assert.equal(d.publishLatest(state,empty),true);assert.equal(d.publishDelta({...state,base:4n},empty),true);assert.equal(d.emitTransient({target:2,msg:4,ttl:3},empty),true);
+  assert.equal(d.setGroup("g",[2]),true);assert.equal(d.checkpoint(high,Uint8Array.of(1)),true);assert.equal(d.rejectIntent(2,"id"),true);assert.equal(d.query("e"),true);
+  assert.equal(d.submitIntent("bad",1,empty),false);assert.equal(d.ready(0n,0n),false);assert.deepEqual(seen,[]);
+  assert.deepEqual(ws.controls(RelayOp.DeliveryUp).slice(1).map(f=>decodeDelivery(f.payload).kind),[K.Event,K.Latest,K.Delta,K.Transient,K.Group,K.Checkpoint,K.RejectIntent,K.Query]);
+  assert.deepEqual(uplinks(ws,K.Event)[0].meta,{request:"e",stream:"play",ref:"i",from:2,msg:1,group:"g",generation:high});
+  for(const k of [K.Intent,K.Transient,K.NeedFull,K.Receipt])down(ws,k,{request:"i",code:k===K.Receipt?"admitted":undefined});await drain();assert.deepEqual(seen,[K.Intent,K.Transient,K.NeedFull,K.Receipt]);
+  const m=await setup(t);const md=m.client.delivery!;assert.equal(md.submitIntent("id",1,empty),true);md.submitIntent("id",1,empty);assert.deepEqual(uplinks(m.ws,K.Intent).map(v=>v.meta.request),["id","id"]);
+  assert.equal(md.commitEvent({request:"x",msg:1},empty),false);
+});
+
+test("WebHost never starts legacy runner nor sends HostReady during DL1 recovery; wait for applied checkpoint, tail and caught_up",async t=>{
+  const {lobby,requests}=lobbyFake(), starts:unknown[]=[];const runner=new LocalRunner({restore:s=>void starts.push(s),input:()=>{},step:()=>{},snapshot:()=>empty});
+  const gate=deferred(),started=deferred(), history:string[]=[];let ws!:FakeRelay;
+  const web = new WebHost({lobby,account:"member",runner,storage:null,relay:{game:"g",delivery:{policy:"recoverable",restoreCheckpoint:async()=>{history.push("checkpoint");started.resolve();await gate.promise;},
+    replayHostEvent:m=>void history.push(`tail:${m.meta.cursor}`),onReceipt:m=>void history.push(m.meta.code!)},webSocket:()=>ws=new FakeRelay({slot:2,host:false,hostSlot:1})}});
+  t.after(()=>web.close()); await web.join("dx");assert.equal(requests[0].body.delivery,"recoverable");const c=web.client;
+  const old=c.delivery!;candidate(ws,high);assert.equal(old.query("stale"),false);const d=c.delivery!;
+  assert.equal(c.hostReady(high),false);assert.equal(c.sendControl(RelayOp.HostReady,0,encodeEpoch(high)),false);assert.equal(d.ready(high,40n),false);
+  const meta={epoch:high,stream:"authority"};down(ws,K.Checkpoint,{...meta,cursor:40n},Uint8Array.of(1));await started.promise;
+  down(ws,K.Event,{...meta,cursor:41n});down(ws,K.Receipt,{...meta,code:"caught_up",cursor:41n});assert.equal(d.ready(high,41n),false);
+  gate.resolve();await drain();assert.deepEqual(history,["checkpoint","tail:41","caught_up"]);assert.deepEqual(starts,[]);assert.equal(ws.controls(RelayOp.HostReady).length,0);
+  assert.equal(d.recoveredCursor,41n);assert.equal(uplinks(ws,K.Applied).length,0);assert.equal(d.ready(high,40n),false);assert.equal(d.ready(high,41n),true);assert.equal(uplinks(ws,K.Ready).length,1);assert.equal(c.isHost,false);
+  ws.push(control(RelayOp.HostChanged,2,encodeHostChanged(high,"member")));assert.equal(c.isHost,true);assert.equal(web.input(1,empty),false);assert.deepEqual(starts,[]);
+});
+
+test("large Latest/Checkpoint automatic chunk transport: hash before subsequent strict event; no partial application",async t=>{
+  const body=new Uint8Array(404).fill(93);const h=await setup(t,{},true,{maxPayloadBytes:120});
+  const tx=h.client.delivery!;assert.equal(tx.publishLatest({key:"k",msg:2,version:high},body),true);
+  assert.equal(tx.commitEvent({request:"e",msg:1,stream:"s"},empty),true);body.fill(0);
+  await h.ws.waitFor("event written after hashed baseline",()=>uplinks(h.ws,K.Event).length===1);
+  const chain=h.ws.frames.slice(1);assert.equal(chain.at(-1)?.msgId,86);assert.ok(chain.slice(0,-1).every(f=>f.msgId===87 && !f.slot && f.payload.length<=120));
+  const reader=new DeliveryChunkReader();let restored:Uint8Array|undefined;
+  for(const f of chain.slice(0,-1)){const done=reader.push(f.payload);if(done)restored=(await done.verify()).body;}
+  assert.equal(restored?.length,404);assert.ok(restored?.every(n=>n===93));
+  const calls:string[]=[],gate=deferred(),started=deferred();const rx=await setup(t,{applyState:async()=>{calls.push("baseline");started.resolve();await gate.promise;},applyEvent:()=>void calls.push("event")},false,{maxPayloadBytes:120});
+  for(const f of chain.slice(0,-2))rx.ws.push(control(72,0,f.payload));await drain();assert.equal(calls.length,0);
+  rx.ws.push(control(72,0,chain.at(-2)!.payload));down(rx.ws,K.Event,{stream:"s",cursor:1n});await started.promise;assert.deepEqual(calls,["baseline"]);assert.equal(uplinks(rx.ws,K.Applied).length,0);
+  gate.resolve();await drain();assert.deepEqual(calls,["baseline","event"]);assert.equal(uplinks(rx.ws,K.Applied).length,1);
+  assert.throws(()=>tx.commitEvent({request:"too-big",msg:1},body));
+  const r=await setup(t,{restoreCheckpoint:()=>void calls.push("bad")},false,{maxPayloadBytes:120});candidate(r.ws,1n);
+  const pieces=Array.from(await encodeDeliveryChunks(encodeDelivery({kind:K.Checkpoint,meta:{generation:high,epoch:1n,stream:"a",cursor:1n},body}),120));
+  pieces.at(-1)![43]^=1;for(const p of pieces)r.ws.push(control(72,0,p));await r.client.done;assert.ok(!calls.includes("bad"));
+});
+
+test("a new partial or asynchronously restoring Checkpoint fences even an earlier verified Ready boundary",async t=>{
+  const gate=deferred(), entered=deferred(), restored:bigint[]=[], replayed:bigint[]=[];
+  const {client,ws}=await setup(t,{restoreCheckpoint:async m=>{
+    if(m.body.length>100){entered.resolve();await gate.promise;}restored.push(m.meta.cursor!);
+  },replayHostEvent:m=>void replayed.push(m.meta.cursor!)},false,{maxPayloadBytes:160});
+  candidate(ws,1n);const d=client.delivery!, a={epoch:1n,stream:"authority",generation:high};
+  down(ws,K.Checkpoint,{...a,cursor:3n},Uint8Array.of(1));down(ws,K.Receipt,{...a,code:"caught_up",cursor:3n});await drain();
+  const parts=Array.from(await encodeDeliveryChunks(encodeDelivery({kind:K.Checkpoint,meta:{...a,cursor:10n},body:new Uint8Array(500).fill(7)}),160));
+  ws.push(control(72,0,parts[0]));assert.equal(d.ready(1n,3n),false);
+  for(const p of parts.slice(1))ws.push(control(72,0,p));down(ws,K.Event,{...a,cursor:11n});down(ws,K.Receipt,{...a,cursor:11n,code:"caught_up"});
+  await entered.promise;assert.equal(d.ready(1n,3n),false);assert.equal(d.ready(1n,11n),false);assert.deepEqual(replayed.slice(),[]);
+  gate.resolve();await drain();assert.deepEqual(restored,[3n,10n]);assert.deepEqual(replayed,[11n]);assert.equal(d.ready(1n,11n),true);
+  assert.equal(uplinks(ws,K.Ready).length,1);assert.equal(ws.controls(RelayOp.HostReady).length,0);
+});
+
+test("failed recovery cannot be skipped by a tail, stale generation, caught_up or legacy HostReady",async t=>{
+  const calls:K[]=[];const {client,ws}=await setup(t,{restoreCheckpoint:async()=>{throw Error("incompatible save");},
+    applyEvent:m=>void calls.push(m.kind),replayHostEvent:m=>void calls.push(m.kind)});
+  candidate(ws,3n);const d=client.delivery!;const meta={epoch:3n,stream:"authority"};
+  down(ws,K.Checkpoint,{...meta,cursor:10n},Uint8Array.of(1));down(ws,K.Event,{...meta,cursor:11n});
+  down(ws,K.Receipt,{...meta,cursor:11n,code:"caught_up"});down(ws,K.Event,{epoch:2n,stream:"play",cursor:1n});down(ws,K.Event,{epoch:3n,generation:high-1n,stream:"play",cursor:1n});
+  await drain();assert.deepEqual(calls,[]);assert.equal(d.ready(3n,11n),false);assert.equal(uplinks(ws,K.Applied).length,0);
+  ws.push(control(RelayOp.YouAreMember,0,encodeEpoch(4n)));assert.equal(d.query("old"),false);
+});
+
+test("wrong room, direction, outer slot and unsupported DOWN kind never enter gameplay", async t=>{
+  for(const [op,slot,k] of [[86,0,K.Event],[71,1,K.Event],[71,0,K.Ready],[87,0,K.Latest]]) {
+    const {ws,client}=await setup(t); const reason=deferred();client.onDisconnected(d=>{assert.equal(d.reason,RelayReason.Protocol);reason.resolve();});
+    ws.push(control(op,slot,encodeDelivery({kind:k,meta:{generation:high},body:empty})));await reason.promise;
+  }
+});

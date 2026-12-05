@@ -98,17 +98,22 @@ func TestRelayMatchesTheLobbyContract(t *testing.T) {
 	if err := json.Unmarshal(data, &registered); err != nil {
 		t.Fatal(err)
 	}
-	if registered != (lobby.Relay{Instance: advert.Instance, TCPAddr: advert.TCPAddr, WSAddr: advert.WSAddr, Rooms: advert.Rooms}) {
+	if !reflect.DeepEqual(registered, lobby.Relay{Instance: advert.Instance, TCPAddr: advert.TCPAddr, WSAddr: advert.WSAddr, Rooms: advert.Rooms}) {
 		t.Fatalf("lobby reads the advertisement as %+v", registered)
 	}
 
-	data, err = json.Marshal(lobby.RelayCommand{Type: lobby.CommandLeave, Room: "r", Account: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cmd command
-	if err := json.Unmarshal(data, &cmd); err != nil || cmd != (command{Type: commandLeave, Room: "r", Account: "a"}) {
-		t.Fatalf("relay reads the lobby command as %+v: %v", cmd, err)
+	for _, sent := range []lobby.RelayCommand{
+		{Type: lobby.CommandLeave, Room: "r", Account: "a"},
+		{Type: lobby.CommandLeave, Room: "r", Account: "a", Incarnation: "room-inc", Generation: 1<<63 + 1, BootID: "boot"},
+	} {
+		data, err = json.Marshal(sent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cmd command
+		if err := json.Unmarshal(data, &cmd); err != nil || cmd != (command{Type: commandLeave, Room: "r", Account: "a", Incarnation: sent.Incarnation, Generation: sent.Generation, BootID: sent.BootID}) {
+			t.Fatalf("relay reads the lobby command as %+v: %v", cmd, err)
+		}
 	}
 }
 

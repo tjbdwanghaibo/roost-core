@@ -1,0 +1,218 @@
+// Copied to a private .go file by run.py; not part of any production Go package.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	sdk "github.com/tjbdwanghaibo/roost-core/client/relay"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
+	"github.com/tjbdwanghaibo/roost-core/service/lobby"
+	svc "github.com/tjbdwanghaibo/roost-core/service/relay"
+	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
+)
+
+const game = "dl1interop"
+const boot = "interop-session-boot"
+
+type directory struct{ ad lobby.Relay }
+
+func (d directory) Relays(context.Context) ([]lobby.Relay, error) { return []lobby.Relay{d.ad}, nil }
+
+type identities struct{}
+
+func (identities) ValidateGameToken(_ context.Context, t, g string) (string, error) {
+	if (g == game || g == "legacy") && (t == "host" || t == "go" || t == "ts" || t == "cs-tcp" || t == "cs-ws" || t == "old") {
+		return t, nil
+	}
+	return "", lobby.ErrUnauthorized
+}
+
+type unusedCommands struct{}
+
+func (unusedCommands) Publish(string, []byte) error { return fmt.Errorf("unexpected command") }
+
+// Treat the real transport as opaque. The test closes the Nth successful accept,
+// not a seat in the relay, so reconnect must perform a normal Lobby join + dial.
+type tap struct {
+	net.Listener
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+func (t *tap) Accept() (net.Conn, error) {
+	c, e := t.Listener.Accept()
+	if e == nil {
+		t.mu.Lock()
+		t.conns = append(t.conns, c)
+		t.mu.Unlock()
+	}
+	return c, e
+}
+func (t *tap) count() int { t.mu.Lock(); defer t.mu.Unlock(); return len(t.conns) }
+func (t *tap) drop(i int) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if i < 1 || i > len(t.conns) {
+		return fmt.Errorf("connection %d not found", i)
+	}
+	return t.conns[i-1].Close()
+}
+
+var outMu sync.Mutex
+
+func emit(v map[string]any) {
+	outMu.Lock()
+	defer outMu.Unlock()
+	if e := json.NewEncoder(os.Stdout).Encode(v); e != nil {
+		panic(e)
+	}
+}
+func check(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func makeSDK(url, account string) (*sdk.Lobby, *sdk.Client) {
+	l := sdk.NewLobby(url, sdk.StaticGameToken(account), nil)
+	c := sdk.NewClient(l, sdk.Options{Game: game, Delivery: sdk.DeliverySession})
+	book := make(map[string]int)
+	position := 0
+	c.OnDelivery(func(_ *sdk.Delivery, m wire.DeliveryMessage) bool {
+		// The gameplay book lives across socket changes, independent of SDK cursor tracking.
+		if m.Kind == wire.DeliveryEvent {
+			book[m.Meta.Stream]++
+		}
+		if m.Kind == wire.DeliveryLatest && len(m.Body) == 3 {
+			position = int(m.Body[2])
+		}
+		emit(map[string]any{"type": "message", "who": account, "kind": m.Kind, "meta": m.Meta, "body": hex.EncodeToString(m.Body), "book": book[m.Meta.Stream], "position": position})
+		return true
+	})
+	c.OnDisconnected(func(d sdk.Disconnect) {
+		emit(map[string]any{"type": "disconnected", "who": account, "reason": fmt.Sprint(d.Reason)})
+	})
+	return l, c
+}
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	key := make([]byte, 32)
+	_, e := rand.Read(key)
+	check(e)
+	tcp, e := net.Listen("tcp", "127.0.0.1:0")
+	check(e)
+	ts := &tap{Listener: tcp}
+	ws, e := wsconn.Listen("127.0.0.1:0", wsconn.Config{Path: "/relay", MaxMessageBytes: 300000, HandshakeTimeout: 4 * time.Second})
+	check(e)
+	wsTap := &tap{Listener: ws}
+	rules := map[uint32]uint32{4101: 1 << wire.DeliveryEvent, 4102: 1 << wire.DeliveryLatest, 4103: 1 << wire.DeliveryIntent}
+	ad := lobby.Relay{Instance: "interop", BootID: boot, TCPAddr: tcp.Addr().String(), WSAddr: "ws://" + ws.Addr().String() + "/relay", DeliveryProfiles: []string{"session"}, DeliveryPolicies: map[string]string{"moves": delivery.PolicyDigest(rules)}}
+	rooms, e := lobby.NewMemoryRooms(3*time.Minute, nil)
+	check(e)
+	ls, e := lobby.New(lobby.Config{Rooms: rooms, Games: map[string]lobby.GameRule{game: {MaxMembers: 8, Delivery: "session", Policy: "moves"}, "legacy": {MaxMembers: 4}}, Tokens: identities{}, Relays: directory{ad}, Commands: unusedCommands{}, Subject: "interop", RelayTokenKey: key})
+	check(e)
+	http := httptest.NewServer(ls.Handler(nil))
+	defer http.Close()
+	reports := make(chan svc.Report, 256)
+	go func() {
+		for r := range reports {
+			b, e := json.Marshal(r)
+			check(e)
+			check(ls.HandleRelayEventData(ctx, b))
+		}
+	}()
+	rs, e := svc.NewServer(svc.Config{Instance: ad.Instance, TokenKey: key, DeliveryBootID: boot, HostIdleTimeout: time.Minute, DeliveryPolicies: map[string]map[uint32]uint32{"moves": rules}}, svc.ReporterFunc(func(r svc.Report) { reports <- r }), svc.AdmissionFunc(func(ctx context.Context, r svc.AdmitRequest) error {
+		q := lobby.RelayVerifyRequest{Room: r.Room, Account: r.Account, Relay: r.Relay, Create: r.Create, Delivery: r.Delivery, Policy: r.Policy, Incarnation: r.Incarnation, Generation: r.Generation, BootID: r.BootID}
+		a := ls.VerifyRelayConnection(ctx, q)
+		if !a.OK {
+			return fmt.Errorf("%w: %s", svc.ErrAdmissionDenied, a.Reason)
+		}
+		return nil
+	}))
+	check(e)
+	go rs.Serve(ts)
+	go rs.Serve(wsTap)
+	go rs.Run(ctx)
+	defer rs.Shutdown(ctx)
+	hl, h := makeSDK(http.URL, "host")
+	defer h.Close()
+	ht, e := hl.CreateRoom(ctx, sdk.CreateRoomRequest{Game: game, Delivery: sdk.DeliverySession, Transport: sdk.TransportTCP, Mode: "mix", MaxMembers: 8})
+	check(e)
+	hw, e := h.Connect(ctx, ht)
+	check(e)
+	if !hw.Host || !strings.HasPrefix(ht.Token, "rt2.") || ht.Generation != "1" || ht.Incarnation == "" {
+		panic("unnegotiated host")
+	}
+	goLobby, fast := makeSDK(http.URL, "go")
+	defer fast.Close()
+	gt, e := goLobby.JoinRoom(ctx, ht.Room.ID, sdk.JoinRoomRequest{Game: game, Transport: sdk.TransportTCP, Delivery: sdk.DeliverySession})
+	check(e)
+	gw, e := fast.Connect(ctx, gt)
+	check(e)
+	if gw.Host || gt.Incarnation != ht.Incarnation || gt.Generation != ht.Generation {
+		panic("mismatched Go identity")
+	}
+	d, e := h.Delivery()
+	check(e)
+	emit(map[string]any{"type": "ready", "url": http.URL, "room": ht.Room.ID, "incarnation": ht.Incarnation, "generation": ht.Generation, "slot": gw.Slot, "host": hw.Slot})
+	s := bufio.NewScanner(os.Stdin)
+	for s.Scan() {
+		line := s.Text()
+		a := strings.Fields(line)
+		if len(a) == 0 {
+			continue
+		}
+		switch a[0] {
+		case "event":
+			n, e := strconv.Atoi(a[1])
+			check(e)
+			check(d.CommitEvent(wire.DeliveryMeta{Request: fmt.Sprintf("shot-%d", n), Msg: 4101, Stream: "arena"}, []byte{0, 255, byte(n)}))
+		case "latest":
+			n, e := strconv.Atoi(a[1])
+			check(e)
+			check(d.PublishLatest(wire.DeliveryMeta{Msg: 4102, Stream: "arena", Key: "ball#1/xy", Version: uint64(n)}, []byte{0, 128, byte(n)}))
+		case "drop":
+			n, e := strconv.Atoi(a[2])
+			check(e)
+			if a[1] == "tcp" {
+				check(ts.drop(n))
+			} else {
+				check(wsTap.drop(n))
+			}
+		case "unseen":
+			check(d.CommitEvent(wire.DeliveryMeta{Request: "bonus-1", Msg: 4101, Stream: "overtime"}, []byte{0, 238, 1}))
+		case "mark":
+			if a[1] == "tcp" {
+				emit(map[string]any{"type": "mark", "cmd": line, "n": ts.count()})
+			} else {
+				emit(map[string]any{"type": "mark", "cmd": line, "n": wsTap.count()})
+			}
+		case "go-rejoin":
+			<-fast.Done()
+			w, e := fast.Rejoin(ctx)
+			check(e)
+			if w.Slot != gw.Slot {
+				panic("Go seat changed")
+			}
+		case "quit":
+			return
+		default:
+			panic(line)
+		}
+		emit(map[string]any{"type": "done", "cmd": line})
+	}
+	check(s.Err())
+}

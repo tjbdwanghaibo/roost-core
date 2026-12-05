@@ -167,9 +167,13 @@ func (s *Server) closeListeners() {
 
 // command 是 lobby 发来的命令（service/lobby.RelayCommand）。
 type command struct {
-	Type    string `json:"type"`
-	Room    string `json:"room"`
-	Account string `json:"account"`
+	Type        string `json:"type"`
+	Room        string `json:"room"`
+	Account     string `json:"account"`
+	Incarnation string `json:"incarnation,omitempty"`
+	Generation  uint64 `json:"generation,string,omitempty"`
+	BootID      string `json:"boot_id,omitempty"`
+	LeaveSeq    uint64 `json:"leave_seq,string,omitempty"`
 }
 
 // commandLeave 与 service/lobby.CommandLeave 同值。
@@ -184,7 +188,7 @@ func handleCommand(server *domain.Server, data []byte) {
 	}
 	switch cmd.Type {
 	case commandLeave:
-		server.Leave(cmd.Room, cmd.Account)
+		server.LeaveBoundSeq(cmd.Room, cmd.Account, cmd.Incarnation, cmd.Generation, cmd.BootID, cmd.LeaveSeq)
 	default:
 		slog.Warn("relay: unknown lobby command", "type", cmd.Type)
 	}
@@ -197,6 +201,7 @@ type natsReporter struct {
 }
 
 func (r natsReporter) Report(report domain.Report) {
+	// Report 直接按 Lobby 契约编码，包括 DL1 的写者身份与已提交离席水位 leave_seq。
 	data, err := json.Marshal(report)
 	if err == nil {
 		err = r.client.PublishOnce(r.subject, data)
@@ -208,10 +213,15 @@ func (r natsReporter) Report(report domain.Report) {
 
 // verifyRequest / verifyReply 是向 lobby 验权的请求与答复（service/lobby.RelayVerifyRequest / RelayVerifyReply 的 JSON）。
 type verifyRequest struct {
-	Room    string `json:"room"`
-	Account string `json:"account"`
-	Relay   string `json:"relay"`
-	Create  bool   `json:"create,omitempty"`
+	Room        string `json:"room"`
+	Account     string `json:"account"`
+	Relay       string `json:"relay"`
+	Create      bool   `json:"create,omitempty"`
+	Delivery    string `json:"delivery,omitempty"`
+	Policy      string `json:"policy,omitempty"`
+	Incarnation string `json:"incarnation,omitempty"`
+	Generation  uint64 `json:"generation,string,omitempty"`
+	BootID      string `json:"boot_id,omitempty"`
 }
 
 type verifyReply struct {
@@ -231,7 +241,8 @@ type natsAdmission struct {
 }
 
 func (a natsAdmission) Admit(ctx context.Context, request domain.AdmitRequest) error {
-	data, err := json.Marshal(verifyRequest{Room: request.Room, Account: request.Account, Relay: request.Relay, Create: request.Create})
+	data, err := json.Marshal(verifyRequest{Room: request.Room, Account: request.Account, Relay: request.Relay, Create: request.Create,
+		Delivery: request.Delivery, Policy: request.Policy, Incarnation: request.Incarnation, Generation: request.Generation, BootID: request.BootID})
 	if err != nil {
 		return err
 	}
@@ -254,10 +265,13 @@ func (a natsAdmission) Admit(ctx context.Context, request domain.AdmitRequest) e
 
 // Advertisement 是 relay 实例在 etcd 里的广播（service/lobby.Relay 的 JSON）。
 type Advertisement struct {
-	Instance string `json:"instance"`
-	TCPAddr  string `json:"tcp_addr,omitempty"`
-	WSAddr   string `json:"ws_addr,omitempty"`
-	Rooms    int    `json:"rooms"`
+	Instance         string            `json:"instance"`
+	TCPAddr          string            `json:"tcp_addr,omitempty"`
+	WSAddr           string            `json:"ws_addr,omitempty"`
+	Rooms            int               `json:"rooms"`
+	DeliveryProfiles []string          `json:"delivery_profiles,omitempty"`
+	DeliveryPolicies map[string]string `json:"delivery_policies,omitempty"` // 策略名 → 实际生效的规则摘要
+	BootID           string            `json:"boot_id,omitempty"`
 }
 
 // advertiseInterval 是检查房间数变化的间隔：房间数变了才重写键，合并成每秒最多一次（与 lobby 的约定）。

@@ -12,10 +12,16 @@ namespace Roost.Client.Relay
     /// <summary>向 lobby 要的 relay 接入方式：Tcp 给 host:port，Ws 给 ws:// / wss:// URL（RelayClientOptions.Transport 选连哪种）。</summary>
     public enum RelayTransport { Tcp, Ws }
 
+    public static class DeliveryPolicy
+    {
+        public const string Session = "session", Recoverable = "recoverable";
+        internal static string? Wire(string? value) => string.IsNullOrEmpty(value) ? null : value == Session || value == Recoverable ? value : throw new ArgumentException("Unknown delivery policy.");
+    }
+
     /// <summary>房主设置的房间状态。</summary>
     public enum RoomState { Open, Started }
 
-    /// <summary>lobby 返回的房间（docs/framework/LOBBY.md §2 的 room）。</summary>
+    /// <summary>lobby 返回的房间（docs/networking/lobby.md §2 的 room）。</summary>
     public sealed class RoomInfo
     {
         public string Id { get; internal set; } = "";
@@ -30,6 +36,9 @@ namespace Roost.Client.Relay
         public RoomState State { get; internal set; }
         public string Host { get; internal set; } = "";
         public ulong HostEpoch { get; internal set; }
+        public string Delivery { get; internal set; } = "";
+        public string Incarnation { get; internal set; } = "";
+        public ulong Generation { get; internal set; }
         /// <summary>建房时写的自定义属性（JSON 原文），lobby 不解析；没有时为 null。</summary>
         public string? AttrsJson { get; internal set; }
         public long CreatedAtUnix { get; internal set; }
@@ -43,7 +52,8 @@ namespace Roost.Client.Relay
                 Name = json.String("name") ?? "", MaxMembers = (int)json.Long("max_members"), Members = (int)json.Long("members"),
                 HasPassword = json.Bool("has_password"), State = json.String("state") == "started" ? RoomState.Started : RoomState.Open,
                 Host = json.String("host") ?? "", HostEpoch = json.ULong("host_epoch"), AttrsJson = json.RawValue("attrs"),
-                CreatedAtUnix = json.Long("created_at_unix"),
+                CreatedAtUnix = json.Long("created_at_unix"), Delivery = RoomTicket.StringField(json, "delivery"),
+                Incarnation = RoomTicket.StringField(json, "incarnation"), Generation = RoomTicket.GenerationField(json),
             };
         }
     }
@@ -57,9 +67,30 @@ namespace Roost.Client.Relay
         public string Token { get; }
         /// <summary>relay 令牌的过期时刻（Unix 秒）。</summary>
         public long ExpiresAt { get; }
+        public string Delivery { get; }
+        public string Incarnation { get; }
+        public ulong Generation { get; }
         public RoomTicket(RoomInfo room, string relayAddr, string token, long expiresAt)
         {
             Room = room; RelayAddr = relayAddr; Token = token; ExpiresAt = expiresAt;
+            Delivery = room.Delivery; Generation = room.Generation; Incarnation = room.Incarnation;
+        }
+        public RoomTicket(RoomInfo room, string relayAddr, string token, long expiresAt, string delivery, ulong generation, string incarnation)
+            : this(room, relayAddr, token, expiresAt)
+        { Delivery = delivery; Generation = generation; Incarnation = incarnation; }
+
+        internal static string StringField(JsonObject json, string key) => !json.Values.TryGetValue(key, out var v) ? "" : v as string ?? throw new InvalidDataException("Invalid ticket " + key);
+        internal static ulong GenerationField(JsonObject json) => json.Values.TryGetValue("generation", out var v) ? DeliveryCodec.Decimal64(v) : 0;
+
+        internal string HandshakeToken()
+        {
+            if (string.IsNullOrEmpty(Token) || Token.Length <= 4 || Token.IndexOf('\r') >= 0 || Token.IndexOf('\n') >= 0 ||
+                (Room.Delivery != "" && Room.Delivery != Delivery) || (Room.Incarnation != "" && Room.Incarnation != Incarnation) ||
+                (Room.Generation != 0 && Room.Generation != Generation)) throw new ArgumentException("Invalid relay ticket.");
+            if (Delivery == "" && Generation == 0 && Incarnation == "" && Token.StartsWith("rt1.", StringComparison.Ordinal)) return Token;
+            if (!string.IsNullOrEmpty(Room.Id) && (Delivery == DeliveryPolicy.Session || Delivery == DeliveryPolicy.Recoverable) && Generation != 0 && !string.IsNullOrEmpty(Incarnation)
+                && Token.StartsWith("rt2.", StringComparison.Ordinal)) return "DL1\n" + Token;
+            throw new ArgumentException("Relay token version and delivery context do not match.");
         }
     }
 
@@ -73,12 +104,14 @@ namespace Roost.Client.Relay
         public string? Password { get; set; }
         /// <summary>自定义属性（JSON 原文，不超过 1KB）。</summary>
         public string? AttrsJson { get; set; }
+        public string Delivery { get; set; } = "";
         public RelayTransport Transport { get; set; } = RelayTransport.Tcp;
     }
 
     /// <summary>加入请求。对已在房间里的人是幂等的（不再查密码、人数和“已开始”），断线重连就走这一条。</summary>
     public sealed class JoinRoomRequest
     {
+        public string Delivery { get; set; } = "";
         public string Game { get; set; } = "";
         public string? Password { get; set; }
         public RelayTransport Transport { get; set; } = RelayTransport.Tcp;
@@ -101,6 +134,7 @@ namespace Roost.Client.Relay
         TransportUnavailable, TooLarge, NoRelay, Unavailable,
         /// <summary>403：被房主踢出过这个房间（lobby 的被踢名单）。</summary>
         Kicked,
+        DeliveryMismatch, RecoveryOnly,
     }
 
     /// <summary>lobby 答的非 200。</summary>
@@ -114,7 +148,7 @@ namespace Roost.Client.Relay
             ["room_full"] = LobbyErrorCode.RoomFull, ["room_started"] = LobbyErrorCode.RoomStarted,
             ["transport_unavailable"] = LobbyErrorCode.TransportUnavailable, ["too_large"] = LobbyErrorCode.TooLarge,
             ["no_relay"] = LobbyErrorCode.NoRelay, ["unavailable"] = LobbyErrorCode.Unavailable,
-            ["kicked"] = LobbyErrorCode.Kicked,
+            ["kicked"] = LobbyErrorCode.Kicked, ["delivery_mismatch"] = LobbyErrorCode.DeliveryMismatch, ["recovery_only"] = LobbyErrorCode.RecoveryOnly,
         };
 
         /// <summary>HTTP 状态码。</summary>
@@ -173,7 +207,7 @@ namespace Roost.Client.Relay
     }
 
     /// <summary>
-    /// lobby 的 HTTP 客户端（docs/framework/LOBBY.md §2）。每个请求带 Authorization: Bearer gt2...（游戏账号 token）；
+    /// lobby 的 HTTP 客户端（docs/networking/lobby.md §2）。每个请求带 Authorization: Bearer gt2...（游戏账号 token）；
     /// 请求的 game 必须等于 token 里的游戏。线程安全。
     ///
     /// pumpDriven（与 RelayClientOptions.PumpDriven 一起打开，Unity WebGL 必开）：每次等待之后回到调用者的上下文
@@ -217,10 +251,10 @@ namespace Roost.Client.Relay
             var body = MiniJson.WriteObject(new Dictionary<string, object?>
             {
                 ["game"] = request.Game, ["mode"] = request.Mode, ["max_members"] = request.MaxMembers == 0 ? (object?)null : request.MaxMembers,
-                ["name"] = request.Name, ["password"] = request.Password,
+                ["name"] = request.Name, ["password"] = request.Password, ["delivery"] = DeliveryPolicy.Wire(request.Delivery),
                 ["attrs"] = request.AttrsJson == null ? null : new RawJson(request.AttrsJson), ["transport"] = TransportName(request.Transport),
             });
-            return Ticket(await CallAsync("POST", "/rooms", body, cancellation).ConfigureAwait(pumpDriven));
+            return Ticket(await CallAsync("POST", "/rooms", body, cancellation).ConfigureAwait(pumpDriven), request.Delivery);
         }
 
         /// <summary>列出 game / mode 下可加入的房间（未满、未开始、未过期、房主已连上 relay），新建的在前。limit 为 0 取 lobby 的缺省。</summary>
@@ -238,9 +272,9 @@ namespace Roost.Client.Relay
         {
             var body = MiniJson.WriteObject(new Dictionary<string, object?>
             {
-                ["game"] = request.Game, ["password"] = request.Password, ["transport"] = TransportName(request.Transport),
+                ["game"] = request.Game, ["password"] = request.Password, ["transport"] = TransportName(request.Transport), ["delivery"] = DeliveryPolicy.Wire(request.Delivery),
             });
-            return Ticket(await CallAsync("POST", RoomPath(roomId, "join"), body, cancellation).ConfigureAwait(pumpDriven));
+            return Ticket(await CallAsync("POST", RoomPath(roomId, "join"), body, cancellation).ConfigureAwait(pumpDriven), request.Delivery);
         }
 
         /// <summary>离开房间：让出席位，lobby 再让 relay 断开这个账号（Closed{left}）。房主离开由 relay 走换 host。</summary>
@@ -265,8 +299,20 @@ namespace Roost.Client.Relay
 
         private static string TransportName(RelayTransport transport) => transport == RelayTransport.Ws ? "ws" : "tcp";
 
-        private static RoomTicket Ticket(JsonObject reply) =>
-            new RoomTicket(RoomInfo.From(reply.Object("room")), reply.String("relay_addr") ?? "", reply.String("token") ?? "", reply.Long("expires_at"));
+        private static RoomTicket Ticket(JsonObject reply, string requested)
+        {
+            var room = RoomInfo.From(reply.Object("room"));
+            string delivery = reply.Values.ContainsKey("delivery") ? RoomTicket.StringField(reply, "delivery") : room.Delivery;
+            ulong generation = reply.Values.ContainsKey("generation") ? RoomTicket.GenerationField(reply) : room.Generation;
+            string incarnation = reply.Values.ContainsKey("incarnation") ? RoomTicket.StringField(reply, "incarnation") : room.Incarnation;
+            if (delivery != (requested ?? "") || (room.Delivery != "" && room.Delivery != delivery) ||
+                (room.Generation != 0 && room.Generation != generation) || (room.Incarnation != "" && room.Incarnation != incarnation))
+                throw new InvalidDataException("Lobby returned a different delivery context.");
+            var ticket = new RoomTicket(room, reply.String("relay_addr") ?? "", reply.String("token") ?? "", reply.Long("expires_at"), delivery, generation, incarnation);
+            try { ticket.HandshakeToken(); }
+            catch (ArgumentException e) { throw new InvalidDataException("Invalid lobby ticket.", e); }
+            return ticket;
+        }
 
         /// <summary>发一个请求：带上 gt2；200 解成 JSON 对象，其余答复换成 LobbyException。</summary>
         private async Task<JsonObject> CallAsync(string method, string path, string? body, CancellationToken cancellation)

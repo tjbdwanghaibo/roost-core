@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,9 +26,16 @@ type conn struct {
 	netConn net.Conn
 	reader  *bufio.Reader
 	account string
+	claims  token.Claims // 首帧验签并核对协商之后才设置；之后只读
 	slot    uint32
 
 	frames, roomFrames, roomBytes bucket
+
+	assembly       wire.DeliveryAssembler // 一条连接一个上行组装器，仅读循环访问，绝不转移给重连席位
+	assembling     bool
+	assemblyStart  deliveryAssemblyTerm
+	assemblyUntil  time.Time
+	rightsRevision atomic.Uint64 // 退权能与读线程交错；一笔基线不能跨退权沿用旧授权
 
 	// 空闲检测不用读期限：WebSocket 接入（coder/websocket 的 NetConn）在读期限到期时直接关掉整条连接，relay 就来不及
 	// 告诉客户端原因。改由计时器检查最后一帧的时间，超时走 finish（先发 Closed{idle_timeout} 再关），TCP 与 WebSocket 一样。
@@ -39,7 +47,8 @@ type conn struct {
 	changingSeen uint64
 
 	mu           sync.Mutex
-	queue        [][]byte
+	queue        [][]byte       // 原协议路径
+	deliveryQ    *deliveryQueue // 仅已协商的连接；与 queue 同受 mu 保护
 	queuedFrames int
 	queuedBytes  int
 	closing      bool
@@ -55,22 +64,38 @@ func newConn(s *Server, netConn net.Conn) *conn {
 		wake: make(chan struct{}, 1), writerDone: make(chan struct{})}
 }
 
-// readToken 读第一帧：message_id=0、flags=0 的令牌帧，载荷是 lobby 签的 rt1 令牌，按本实例名与共用密钥验签。
+const deliveryHello = "DL1\n"
+
+// readToken 在占用席位、访问 lobby 之前把首帧协商与签名策略绑定。裸 rt2 和带 DL1 的 rt1 都不能降级进房。
 func (c *conn) readToken() (token.Claims, wire.RelayReason) {
 	cfg := c.server.config
 	c.watchIdle(cfg.AuthTimeout)
-	p, err := wire.ReadRelay(c.reader, token.MaxBytes)
+	p, err := wire.ReadRelay(c.reader, token.MaxBytes+len(deliveryHello))
 	if err != nil {
 		return token.Claims{}, readFailure(err)
 	}
 	if p.RelayChannel() != wire.RelayNone || p.MsgID != 0 {
 		return token.Claims{}, wire.RelayReasonProtocol
 	}
-	claims, err := token.Verify(cfg.TokenKey, string(p.Payload), cfg.Instance, c.server.now())
-	if err != nil {
+	signed, negotiated := strings.CutPrefix(string(p.Payload), deliveryHello)
+	if !negotiated && len(signed) > token.MaxBytes {
+		return token.Claims{}, wire.RelayReasonFrameTooBig
+	}
+	claims, err := token.Verify(cfg.TokenKey, signed, cfg.Instance, c.server.now())
+	if err != nil || negotiated != strings.HasPrefix(signed, token.DeliveryVersion+".") || negotiated != (claims.Delivery != "") {
 		return token.Claims{}, wire.RelayReasonTokenRejected
 	}
-	c.account = claims.Account
+	c.mu.Lock()
+	if c.closing { // 验签期间已超时或停机，不能重新开一条写队列
+		reason := c.reason
+		c.mu.Unlock()
+		return token.Claims{}, reason
+	}
+	c.account, c.claims = claims.Account, claims
+	if negotiated {
+		c.deliveryQ = new(deliveryQueue)
+	}
+	c.mu.Unlock()
 	c.idleLimit.Store(int64(cfg.IdleTimeout))
 	c.touch()
 	c.idleTimer.Reset(cfg.IdleTimeout) // 上限可能比 AuthTimeout 短：按新上限重新计时
@@ -84,7 +109,19 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 		if err != nil {
 			return readFailure(err)
 		}
+		if c.claims.Delivery != "" { // 慢席的终帧在写线程排队期间也不再处理后续上行
+			c.mu.Lock()
+			closing, reason := c.closing, c.reason
+			c.mu.Unlock()
+			if closing {
+				return reason
+			}
+		}
 		now := time.Now()
+		if c.assembling && !now.Before(c.assemblyUntil) {
+			c.assembly.Reset()
+			c.assembling = false
+		}
 		c.lastFrame.Store(now.UnixNano())
 		if !c.frames.take(now, 1) {
 			return wire.RelayReasonRateLimited
@@ -94,6 +131,9 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 		}
 		switch p.RelayChannel() {
 		case wire.RelayGame:
+			if c.claims.Delivery != "" {
+				return wire.RelayReasonProtocol
+			}
 			r.forwardGame(c, p)
 		case wire.RelayRoom:
 			// 房间通道超出自己的限额只丢这一帧，不断开：语音的突发不能把游戏连接拖下线。
@@ -170,6 +210,22 @@ func stateFrameHardLimit(cfg Config) int { return 2*cfg.SnapshotMaxBytes + 8 }
 // （都在 room 里核对）；前台上报只检查格式、转给房主；不认识的操作码丢弃，留给以后的协议扩展。
 func (c *conn) control(r *room, p *wire.Packet) wire.RelayReason {
 	switch p.MsgID {
+	case wire.RelayOpDeliveryDown, wire.RelayOpDeliveryChunkDown: // 下行操作码绝不作为上行解释
+		return wire.RelayReasonProtocol
+	case wire.RelayOpDeliveryChunkUp: // 大基线上行；RS 单片仍由 readFrame 检查正常 MaxPayloadBytes
+		if c.claims.Delivery == "" || p.Seq != 0 {
+			return wire.RelayReasonProtocol
+		}
+		return c.deliveryChunk(r, p.Payload)
+	case wire.RelayOpDeliveryUp:
+		if c.claims.Delivery == "" || p.Seq != 0 {
+			return wire.RelayReasonProtocol
+		}
+		m, err := wire.DecodeDelivery(p.Payload)
+		if err != nil {
+			return wire.RelayReasonProtocol
+		}
+		return r.handleDelivery(c, m)
 	case wire.RelayOpPing:
 		if len(p.Payload) > wire.RelayMaxPingBytes {
 			return wire.RelayReasonProtocol
@@ -207,7 +263,9 @@ func (c *conn) control(r *room, p *wire.Packet) wire.RelayReason {
 		if err != nil {
 			return wire.RelayReasonProtocol
 		}
-		r.hostReady(c, epoch)
+		if c.claims.Delivery == "" { // DL1 候选必须用带恢复水位的 Ready，旧帧不能解冻
+			r.hostReady(c, epoch)
+		}
 	case wire.RelayOpPresence:
 		if _, err := wire.DecodeRelayPresence(p.Payload); err != nil {
 			return wire.RelayReasonProtocol
@@ -215,6 +273,43 @@ func (c *conn) control(r *room, p *wire.Packet) wire.RelayReason {
 		r.presence(c, p.Payload)
 	}
 	return wire.RelayReasonNone
+}
+
+// deliveryAssemblyTerm 防止客户端预写“未来任期”的基线，等切主后才补最后一片；
+// 同一连接的普通帧（例如 Ping）可交错，不保留首片时的写权来代替最终的房间鉴权。
+type deliveryAssemblyTerm struct {
+	epoch, change, generation, rights uint64
+	host                              bool
+}
+
+func (c *conn) deliveryChunk(r *room, payload []byte) wire.RelayReason {
+	r.mu.Lock()
+	active := !r.closed && r.phase == phaseStable && r.members[c.slot] == c && r.matchesDelivery(c.claims)
+	term := deliveryAssemblyTerm{epoch: r.epoch, change: r.changeGen, generation: c.claims.Generation, rights: c.rightsRevision.Load(), host: r.host == c}
+	r.mu.Unlock()
+	if !active || (c.assembling && c.assemblyStart != term) {
+		return wire.RelayReasonProtocol
+	}
+	now := time.Now()
+	if !c.assembling {
+		c.assemblyStart, c.assemblyUntil = term, now.Add(wire.DeliveryAssemblyTimeout)
+	}
+	cfg := c.server.config
+	full, err := c.assembly.Push(payload, min(wire.DeliveryMaxAssembly, cfg.SnapshotMaxBytes+8192), now)
+	if err != nil {
+		return wire.RelayReasonProtocol
+	}
+	c.assembling = full == nil
+	if c.assembling {
+		return wire.RelayReasonNone
+	}
+	m, err := wire.DecodeDelivery(full)
+	if err != nil || (m.Kind != wire.DeliveryLatest && m.Kind != wire.DeliveryCheckpoint) ||
+		m.Meta.Generation != term.generation || m.Meta.Epoch != term.epoch || (m.Kind == wire.DeliveryCheckpoint && !term.host) {
+		return wire.RelayReasonProtocol
+	}
+	// 房间在实际裁决/提交的锁内再验当下的连接、任期、策略和受众。
+	return r.handleDelivery(c, m)
 }
 
 // watchIdle 开始空闲检测：limit 内没有新帧就 finish(RelayReasonIdleTimeout)。计时器每个上限周期最多触发一次。
@@ -255,17 +350,26 @@ func (c *conn) checkIdle() {
 func (c *conn) enqueueControl(op, slot uint32, payload []byte) {
 	data, err := wire.EncodeRelay([]*wire.Packet{{Flags: wire.FlagRelayControl, MsgID: op, Seq: slot, Payload: payload}}, max(len(payload), 1))
 	if err == nil {
-		c.enqueue(data)
+		c.enqueueFrame(data, deliveryControl)
 	}
 }
 
 // enqueue 把一帧编码好的字节放进发送队列，不阻塞。队列（含正在写的一批）放不下时，按慢连接断开这一条：
 // 立即关 socket，不再给它写任何东西。data 可能与别的收件人共用，只读。
-func (c *conn) enqueue(data []byte) {
+func (c *conn) enqueue(data []byte) { c.enqueueFrame(data, deliveryLossy) }
+
+func (c *conn) enqueueFrame(data []byte, class deliveryClass) {
 	cfg := c.server.config
 	c.mu.Lock()
 	if c.closing {
 		c.mu.Unlock()
+		return
+	}
+	if c.deliveryQ != nil {
+		// 普通房间社交帧无保证，不允许占控制、玩法操作或末状态的保留额度。
+		c.pushDeliveryLocked(deliveryFrame{data: data, class: class}, time.Now())
+		c.mu.Unlock()
+		c.signal()
 		return
 	}
 	if c.queuedFrames+1 > cfg.SendQueueFrames || c.queuedBytes+len(data) > cfg.SendQueueBytes {
@@ -282,8 +386,8 @@ func (c *conn) enqueue(data []byte) {
 	c.signal()
 }
 
-// finish 结束这条连接（只有第一次生效）。notify 为 true 时先把 RelayOpClosed{reason} 排在队尾，写 goroutine 把队列写完后
-// 关 socket；为 false 时立即关 socket。
+// finish 只有第一次生效。旧房 notify=true 仍排空队列；DL1 丢掉尚未提交 writer 的积压，防止退权后继续发给旧席位。
+// writer 在途批次结束后独自写 Closed{reason} 并关闭；notify=false 立即关 socket。
 func (c *conn) finish(reason wire.RelayReason, notify bool) {
 	c.mu.Lock()
 	if c.closing {
@@ -291,7 +395,14 @@ func (c *conn) finish(reason wire.RelayReason, notify bool) {
 		return
 	}
 	c.closing, c.reason = true, reason
-	if notify {
+	if c.deliveryQ != nil {
+		if reason == wire.RelayReasonSlowConsumer {
+			c.server.dlMetrics.slowConsumers.Add(1)
+		}
+		// 不给已顶号、离开或被踢的连接排空私密积压。已提交给 writer 的部分无法收回。
+		c.discardDeliveryLocked()
+		c.deliveryQ.notifyClose = notify
+	} else if notify {
 		data, err := wire.EncodeRelay([]*wire.Packet{{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpClosed, Payload: []byte{byte(reason)}}}, 1)
 		if err == nil {
 			c.queue = append(c.queue, data)
@@ -323,7 +434,7 @@ func (c *conn) signal() {
 	}
 }
 
-// writeLoop 是唯一写 socket 的 goroutine：每次取走整个队列一次写出，写完再扣计数；
+// writeLoop 是唯一写 socket 的 goroutine：原路径取走整个队列；DL1 只交付一个小批，写完才扣计数；
 // 写出错或超过 WriteTimeout 就关连接。连接 finish 之后把剩下的队列写完再关 socket。
 //
 // 队列里每一项是一个完整的帧。net.Buffers 在 TCP 上合成一次 writev；在别的 net.Conn 上逐项 Write——WebSocket
@@ -334,8 +445,15 @@ func (c *conn) writeLoop() {
 	cfg := c.server.config
 	for {
 		c.mu.Lock()
-		batch, closing := c.queue, c.closing
-		c.queue = nil
+		var batch [][]byte
+		var charged deliveryUsage
+		dl := c.deliveryQ != nil
+		if dl {
+			batch, charged = c.takeDeliveryLocked(time.Now())
+		} else {
+			batch, c.queue = c.queue, nil
+		}
+		closing := c.closing
 		c.mu.Unlock()
 		if len(batch) == 0 {
 			if closing {
@@ -351,14 +469,30 @@ func (c *conn) writeLoop() {
 		// 写完不清：换期限即生效，上一批的期限不作用于这一批。WebSocket 连接上这一点由 wsconn 保证（期限只在一次写
 		// 进行期间交给库），否则 Pong 恰好落在上一批期限的到期点时连接会被库关掉（2026-11-17）。
 		_ = c.netConn.SetWriteDeadline(time.Now().Add(cfg.WriteTimeout))
-		buffers := net.Buffers(batch)
-		_, err := buffers.WriteTo(c.netConn)
+		var err error
+		if dl {
+			var written int64
+			written, err = writeDeliveryBatch(c.netConn, batch)
+			c.server.dlMetrics.fanoutBytes.Add(written)
+		} else {
+			buffers := net.Buffers(batch)
+			_, err = buffers.WriteTo(c.netConn)
+		}
 		c.mu.Lock()
 		c.queuedFrames -= len(batch)
 		c.queuedBytes -= size
+		if dl {
+			c.deliveryQ.used.subtract(charged)
+			c.deliveryQ.writingBytes = 0
+		}
 		c.mu.Unlock()
 		if err != nil {
-			c.finish(wire.RelayReasonDisconnected, false)
+			reason := wire.RelayReasonDisconnected
+			var timeout net.Error
+			if dl && errors.As(err, &timeout) && timeout.Timeout() {
+				reason = wire.RelayReasonSlowConsumer
+			}
+			c.finish(reason, false)
 			return
 		}
 	}

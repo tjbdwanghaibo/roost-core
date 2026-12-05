@@ -2,9 +2,11 @@ package lobby
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
@@ -24,10 +26,14 @@ import (
 //   - tcp_addr 是 host:port，ws_addr 是完整的 ws:// 或 wss:// URL（含路径）；没有开某种接入就不写那个字段；
 //   - rooms 是这个实例当前的房间数，房间数变了就更新（relay 侧合并成每秒最多一次即可）。
 type Relay struct {
-	Instance string `json:"instance"`
-	TCPAddr  string `json:"tcp_addr,omitempty"`
-	WSAddr   string `json:"ws_addr,omitempty"`
-	Rooms    int    `json:"rooms"`
+	Instance         string   `json:"instance"`
+	TCPAddr          string   `json:"tcp_addr,omitempty"`
+	WSAddr           string   `json:"ws_addr,omitempty"`
+	Rooms            int      `json:"rooms"`
+	BootID           string   `json:"boot_id,omitempty"`
+	DeliveryProfiles []string `json:"delivery_profiles,omitempty"`
+	// 名称 → Relay 实际启用的有序消息规则表的 SHA-256（64 个小写十六进制字符）。
+	DeliveryPolicies map[string]string `json:"delivery_policies,omitempty"`
 }
 
 // Addr 是这个实例给 transport 的地址；没有时为空。
@@ -75,10 +81,26 @@ func (e EtcdRelays) Relays(ctx context.Context) ([]Relay, error) {
 
 // pickRelay 选房间数最少、且有 transport 地址的实例；房间数相同时取实例名最小的（结果确定，便于排查）。
 func pickRelay(relays []Relay, transport Transport) (Relay, bool) {
+	return pickDeliveryRelay(relays, transport, "", "", "")
+}
+
+func (r Relay) supports(profile, policy, requiredDigest string) bool {
+	if profile == "" {
+		return true
+	}
+	digest := r.DeliveryPolicies[policy]
+	if r.BootID == "" || !slices.Contains(r.DeliveryProfiles, profile) || len(digest) != 64 || strings.ToLower(digest) != digest {
+		return false
+	}
+	_, err := hex.DecodeString(digest)
+	return err == nil && (requiredDigest == "" || digest == requiredDigest)
+}
+
+func pickDeliveryRelay(relays []Relay, transport Transport, profile, policy, digest string) (Relay, bool) {
 	var best Relay
 	found := false
 	for _, relay := range relays {
-		if relay.Addr(transport) == "" {
+		if relay.Addr(transport) == "" || !relay.supports(profile, policy, digest) {
 			continue
 		}
 		if !found || relay.Rooms < best.Rooms || (relay.Rooms == best.Rooms && relay.Instance < best.Instance) {

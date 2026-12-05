@@ -2,6 +2,7 @@ package lobby
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -18,8 +19,9 @@ import (
 
 // CreateRequest 是 POST /rooms 的请求体。
 type CreateRequest struct {
-	Game string `json:"game"`
-	Mode string `json:"mode"`
+	Delivery string `json:"delivery,omitempty"`
+	Game     string `json:"game"`
+	Mode     string `json:"mode"`
 	// MaxMembers 含房主；0 取 lobby.games.<game>.max_members，不能超过它。
 	MaxMembers int    `json:"max_members"`
 	Name       string `json:"name"`
@@ -32,6 +34,7 @@ type CreateRequest struct {
 
 // JoinRequest 是 POST /rooms/{id}/join 的请求体。
 type JoinRequest struct {
+	Delivery  string    `json:"delivery,omitempty"`
 	Game      string    `json:"game"`
 	Password  string    `json:"password,omitempty"`
 	Transport Transport `json:"transport,omitempty"`
@@ -78,6 +81,10 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 	if err != nil {
 		return Ticket{}, err
 	}
+	delivery := rule.modeRule(req.Mode)
+	if req.Delivery != delivery.Delivery {
+		return Ticket{}, ErrDeliveryMismatch
+	}
 	if !labelPattern.MatchString(req.Mode) {
 		return Ticket{}, fmt.Errorf("%w: mode must match %s", ErrBadRequest, labelPattern)
 	}
@@ -97,7 +104,7 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 	if err != nil {
 		return Ticket{}, err
 	}
-	relay, ok := pickRelay(relays, transport)
+	relay, ok := pickDeliveryRelay(relays, transport, delivery.Delivery, delivery.Policy, "")
 	if !ok {
 		return Ticket{}, fmt.Errorf("%w for transport %s", ErrNoRelay, transport)
 	}
@@ -107,6 +114,17 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 		Game: req.Game, Mode: req.Mode, Name: req.Name, MaxMembers: req.MaxMembers, State: StateOpen,
 		Attrs: req.Attrs, Host: account, Relay: relay, CreatedAtUnix: now.Unix(),
 		Members: []Member{{Account: account, ReservedUntilUnix: s.reservedUntil(now)}},
+	}
+	if delivery.Delivery != "" {
+		room.Delivery, room.Policy = delivery.Delivery, delivery.Policy
+		room.PolicyDigest = relay.DeliveryPolicies[delivery.Policy]
+		room.Incarnation, room.Generation = rand.Text(), 1
+		if room.Delivery == DeliveryRecoverable {
+			room.RecoveryWindow = delivery.RecoveryWindow
+			if room.RecoveryWindow == 0 {
+				room.RecoveryWindow = DefaultRecoveryWindow
+			}
+		}
 	}
 	room.keepAlive(now, s.cfg.Rooms.TTL())
 	// 房间号随机生成；撞上已有的（64 位随机数，实际不会发生）换一个再试。
@@ -149,7 +167,7 @@ func (s *Service) ListRooms(ctx context.Context, gameToken, game, mode string, l
 	views := make([]RoomView, 0, len(rooms))
 	for _, room := range rooms {
 		room.pruneReservations(now)
-		if !room.gone(now) && room.listable() {
+		if !room.gone(now) && now.UnixMilli() < room.AliveUntilUnixMilli && room.listable() {
 			views = append(views, room.View())
 		}
 	}
@@ -170,36 +188,22 @@ func (s *Service) JoinRoom(ctx context.Context, gameToken, roomID string, req Jo
 	if err != nil {
 		return Ticket{}, err
 	}
+	// 旧客户端完全不依赖发现服务；非空声明走扩展房路由，不允许降级。
+	if req.Delivery != "" {
+		return s.joinDelivery(ctx, account, roomID, req, transport)
+	}
 	now := s.cfg.Now()
 	room, err := s.cfg.Rooms.Update(ctx, roomID, func(room *Room) (bool, error) {
 		if room.Game != req.Game || room.gone(now) {
 			return false, ErrRoomMissing
 		}
+		if room.Delivery != req.Delivery {
+			return false, ErrDeliveryMismatch
+		}
 		if room.Relay.Addr(transport) == "" {
 			return false, fmt.Errorf("%w: %s", ErrTransportUnavailable, transport)
 		}
-		if room.kicked(account) {
-			return false, ErrKicked
-		}
-		room.pruneReservations(now)
-		if i := room.memberIndex(account); i >= 0 {
-			room.Members[i].ReservedUntilUnix = s.reservedUntil(now)
-			room.clearLeaving(account)
-			return true, nil
-		}
-		switch {
-		case room.State != StateOpen:
-			return false, ErrRoomStarted
-		case !passwordMatches(room.PasswordHash, room.ID, req.Password):
-			return false, ErrWrongPassword
-		case len(room.Members) >= room.MaxMembers:
-			return false, ErrRoomFull
-		}
-		// 新席位的事实从房间当前水位起算（Member.PresenceSeq）：同一账号上一个席位留下的、还在路上的旧报告
-		// 不能把这个还没连上 relay 的预留记成“连上过”。
-		room.Members = append(room.Members, Member{Account: account, ReservedUntilUnix: s.reservedUntil(now), PresenceSeq: room.RelaySeq})
-		room.clearLeaving(account)
-		return true, nil
+		return s.reserve(room, account, req.Password, now)
 	})
 	if err != nil {
 		return Ticket{}, err
@@ -207,12 +211,42 @@ func (s *Service) JoinRoom(ctx context.Context, gameToken, roomID string, req Jo
 	return s.ticket(room, account, transport, now)
 }
 
+// reserve 必须在同一次 RoomStore.Update 里执行；任何失败都不提交路由或席位。
+func (s *Service) reserve(room *Room, account, password string, now time.Time) (bool, error) {
+	if room.kicked(account) {
+		return false, ErrKicked
+	}
+	// 同一账号立即重进也不能先恢复上一席的私密回放，再等异步 leave 撤权。
+	if room.Delivery != "" && room.leaving(account) {
+		return false, ErrLeavePending
+	}
+	room.pruneReservations(now)
+	if i := room.memberIndex(account); i >= 0 {
+		room.Members[i].ReservedUntilUnix = s.reservedUntil(now)
+		room.clearLeaving(account)
+		return true, nil
+	}
+	switch {
+	case room.State != StateOpen:
+		return false, ErrRoomStarted
+	case !passwordMatches(room.PasswordHash, room.ID, password):
+		return false, ErrWrongPassword
+	case room.occupiedSeats() >= room.MaxMembers:
+		return false, ErrRoomFull
+	}
+	// 新席位的事实从房间当前水位起算（Member.PresenceSeq）：同一账号上一个席位留下的、还在路上的旧报告
+	// 不能把这个还没连上 relay 的预留记成“连上过”。
+	room.Members = append(room.Members, Member{Account: account, ReservedUntilUnix: s.reservedUntil(now), PresenceSeq: room.RelaySeq})
+	room.clearLeaving(account)
+	return true, nil
+}
+
 // LeaveRoom 离开房间。
 //
 // 成员：立即让出席位，并让 relay 断开他（RelayCommand leave）。房主：席位不动，让 relay 走换 host（§4.6.1“房主离开”），
 // 新房主由 relay 的 host_changed 报告回来；同时清掉他的 Connected，换完 host 后他按没开局的规则让出席位（已开始的
 // 房间也不给主动离开的人留座）。relay 还没报告过这个房间（房主从没连上）时没有可换的人，直接关房。
-// 不在房间里的人调用是空操作。
+// DL1 的容量直到已提交离席水位覆盖该请求才让出；重试同一笔只重发队首。其余不在房间里的人调用是空操作。
 func (s *Service) LeaveRoom(ctx context.Context, gameToken, roomID string, req LeaveRequest) (Ticket, error) {
 	account, _, err := s.authenticate(ctx, gameToken, req.Game)
 	if err != nil {
@@ -225,28 +259,33 @@ func (s *Service) LeaveRoom(ctx context.Context, gameToken, roomID string, req L
 		if room.Game != req.Game || room.gone(now) {
 			return false, ErrRoomMissing
 		}
+		if room.Delivery != "" && room.leaving(account) {
+			previous := room.LeaveSeq
+			room.numberLeaves()
+			notifyRelay = len(room.Leaving) != 0
+			return room.LeaveSeq != previous, nil // 重发已提交的队首，不重复写目录或分配序号
+		}
 		if account == room.Host {
-			if room.RelaySeq == 0 {
+			if room.RelaySeq == 0 && room.Generation <= 1 {
 				room.Closed = true
 				return true, nil
 			}
 			notifyRelay = true
 			i := room.memberIndex(account)
-			if i < 0 || !room.Members[i].Connected {
+			if i < 0 || (!room.Members[i].Connected && room.Delivery == "") {
 				return false, nil
 			}
 			room.Members[i].Connected = false
-			room.markLeaving(account)
-			return true, nil
+			return true, room.markLeaving(account)
 		}
 		i := room.memberIndex(account)
 		if i < 0 {
 			return false, nil
 		}
 		room.Members = append(room.Members[:i], room.Members[i+1:]...)
-		notifyRelay = room.RelaySeq > 0
+		notifyRelay = room.RelaySeq > 0 || room.Delivery != ""
 		if notifyRelay {
-			room.markLeaving(account)
+			return true, room.markLeaving(account)
 		}
 		return true, nil
 	})
@@ -254,7 +293,7 @@ func (s *Service) LeaveRoom(ctx context.Context, gameToken, roomID string, req L
 		return Ticket{}, err
 	}
 	if notifyRelay {
-		s.sendRelayCommand(room.Relay.Instance, RelayCommand{Type: CommandLeave, Room: room.ID, Account: account})
+		s.sendRelayCommand(room.Relay.Instance, room.leaveCommand(account))
 	}
 	return Ticket{Room: room.View()}, nil
 }
@@ -279,7 +318,7 @@ func (s *Service) SetRoomState(ctx context.Context, gameToken, roomID string, re
 		if room.Game != req.Game || room.gone(now) {
 			return false, ErrRoomMissing
 		}
-		if room.Host != account {
+		if room.Host != account || (room.Delivery != "" && room.leaving(account)) {
 			return false, ErrNotHost
 		}
 		if req.State != "" {
@@ -306,11 +345,13 @@ func (s *Service) ticket(room Room, account string, transport Transport, now tim
 	signed, err := token.Sign(s.cfg.RelayTokenKey, token.Claims{
 		Relay: room.Relay.Instance, Room: room.ID, Account: account, Role: role,
 		MaxMembers: room.MaxMembers, ExpiresAt: expiresAt,
+		Delivery: room.Delivery, Policy: room.Policy, Incarnation: room.Incarnation, Generation: room.Generation,
 	})
 	if err != nil {
 		return Ticket{}, err
 	}
-	return Ticket{Room: room.View(), RelayAddr: room.Relay.Addr(transport), Token: signed, ExpiresAt: expiresAt.Unix()}, nil
+	return Ticket{Room: room.View(), RelayAddr: room.Relay.Addr(transport), Token: signed, ExpiresAt: expiresAt.Unix(),
+		Delivery: room.Delivery, Incarnation: room.Incarnation, Generation: room.Generation}, nil
 }
 
 // reservedUntil 是新签令牌的席位留到的时刻：令牌寿命加上 relay 报告回来的余量。
@@ -386,6 +427,12 @@ func errorStatus(err error) (int, string) {
 		return 409, "room_full"
 	case errors.Is(err, ErrRoomStarted):
 		return 409, "room_started"
+	case errors.Is(err, ErrDeliveryMismatch):
+		return 409, "delivery_mismatch"
+	case errors.Is(err, ErrLeavePending):
+		return 409, "leave_pending"
+	case errors.Is(err, ErrRecoveryOnly):
+		return 409, "recovery_only"
 	case errors.Is(err, ErrTransportUnavailable):
 		return 409, "transport_unavailable"
 	case errors.Is(err, ErrNoRelay):

@@ -207,6 +207,14 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 [`relay.Server.Stats()`](../../service/relay/relay.go) 返回本实例已建成的房间数 `Rooms` 和已接受的连接数 `Connections`（含等待令牌的连接）。[Relay 服务发现](../../wiring/relay/server.go) 将其中的房间数写入 etcd 实例公告；这两个数不是 `/metrics` 导出的序列，也不能用来判断消息是否已送达玩家。
 
+### Relay DL1 房间交付
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `relay.delivery.store.save` | Histogram | 可接管房一次 `Store.Save` 调用的耗时，无标签。包含失败、结果未知；不含本地序列化。不是提交到玩家应用的耗时。 |
+
+`Server.DeliveryStats()` 另提供单实例、无标签的数值快照；`DeliveryStats.Metrics()` 可交给 Prometheus 文本导出。读取不会清零。`EnqueuedBytes` 包括后来被替换的值；`FanoutBytes` 仅计算实际连接写入的 RS 字节（含短写），不含 TCP/TLS/IP 开销。`QueuePeakBytes` 不含已交给 writer 的一批，后者单列为 `WritingPeakBytes`；两者各自的峰值不一定同时发生。服务端统计不等同于逐席玩法应用或屏幕显示。
+
 ### 帧同步（framework/sync/lockstep）
 
 这一组指标名是 `framework/sync/lockstep` 的导出常量 `Metric*`。写面板或告警时可以直接引用这些常量。

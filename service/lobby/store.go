@@ -3,6 +3,7 @@ package lobby
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -11,8 +12,8 @@ import (
 
 // RoomStore 是房间目录。
 //
-// 每次写入都把记录的键寿命重置为 room TTL；房间本身的寿命另记在 Room.AliveUntilUnixMilli，只由 relay 的报告续命
-// （Service 按 TTL() 设），过了它 Service 按房间不在处理，记录等键寿命到期自己消失。
+// 普通房每次写入都把键寿命重置为心跳 TTL；逻辑寿命另记在 Room.AliveUntilUnixMilli。恢复房只把键保留到
+// RecoveryUntilUnixMilli，过了心跳 TTL 也能在有限窗口内重新路由。只有确认的 relay 进展能推进扩展房的期限。
 // 列表用的是按 game/mode 的索引，索引项与记录在同一次写入里增删（不在列表里的房间——已开始、满员、已关、
 // relay 还没报告——写入时就从索引撤下）。记录过期不会撤索引项，List 读到时顺手清掉。
 type RoomStore interface {
@@ -33,6 +34,9 @@ type RoomStore interface {
 func copyRoom(room Room) Room {
 	room.Members = slices.Clone(room.Members)
 	room.Kicked = slices.Clone(room.Kicked)
+	room.Leaving = slices.Clone(room.Leaving)
+	room.Relay.DeliveryProfiles = slices.Clone(room.Relay.DeliveryProfiles)
+	room.Relay.DeliveryPolicies = maps.Clone(room.Relay.DeliveryPolicies)
 	room.Attrs = slices.Clone(room.Attrs)
 	return room
 }
@@ -70,13 +74,20 @@ func (m *MemoryRooms) live(id string) (memoryRoom, bool) {
 	return entry, ok
 }
 
+func (m *MemoryRooms) deadline(room Room) time.Time {
+	if room.Delivery == DeliveryRecoverable {
+		return time.UnixMilli(room.RecoveryUntilUnixMilli)
+	}
+	return m.now().Add(m.ttl)
+}
+
 func (m *MemoryRooms) Create(_ context.Context, room Room) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, taken := m.live(room.ID); taken {
 		return false, nil
 	}
-	m.rooms[room.ID] = memoryRoom{room: copyRoom(room), expiresAt: m.now().Add(m.ttl)}
+	m.rooms[room.ID] = memoryRoom{room: copyRoom(room), expiresAt: m.deadline(room)}
 	return true, nil
 }
 
@@ -102,7 +113,7 @@ func (m *MemoryRooms) Update(_ context.Context, id string, mutate func(*Room) (b
 	if !save {
 		return copyRoom(entry.room), nil
 	}
-	m.rooms[id] = memoryRoom{room: copyRoom(next), expiresAt: m.now().Add(m.ttl)}
+	m.rooms[id] = memoryRoom{room: copyRoom(next), expiresAt: m.deadline(next)}
 	return next, nil
 }
 

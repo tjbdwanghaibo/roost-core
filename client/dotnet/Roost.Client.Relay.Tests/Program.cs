@@ -32,11 +32,18 @@ internal static partial class Program
 
     private static async Task<int> Main(string[] args)
     {
-        string root = args.Length > 0 ? args[0] : FindRepoRoot();
+        bool local = args.Contains("--offline-sdk", StringComparer.Ordinal);
+        string root = args.FirstOrDefault(a => a != "--offline-sdk") ?? FindRepoRoot();
         try
         {
             Golden(Path.Combine(root, "client", "spec", "relay-packets.json"));
-            Console.WriteLine("golden: ok");
+            DeliveryGolden(Path.Combine(root, "client", "spec", "relay-delivery.json"));
+            await DeliveryTimeline();
+            await DeliverySubscriptionFloors();
+            await DeliveryTcpTests();
+            await DeliveryOutboxTimeline();
+            await DeliveryChunkTests(Path.Combine(root, "client", "spec", "relay-delivery-chunks.json"));
+            Console.WriteLine("legacy/DL1 golden, negotiation, application and recovery timelines: ok");
             await MessageBoundaries();
             Console.WriteLine("frames across message boundaries (fake transport): ok");
             await UnknownControlOp();
@@ -45,6 +52,7 @@ internal static partial class Program
             Console.WriteLine("compressors: ok");
             await HostFramesAgainstFakeRelay(Path.Combine(root, "client", "spec", "relay-packets.json"));
             Console.WriteLine("host frames against a fake relay: ok");
+            if (local) { Console.WriteLine($"offline SDK: {checks} checks passed (Go peer not started)"); return 0; }
             var binary = await Peer.BuildAsync(root);
             try { return await AgainstPeers(root, binary); }
             finally { try { Directory.Delete(Path.GetDirectoryName(binary)!, true); } catch (IOException) { } }
@@ -309,6 +317,13 @@ internal static partial class Program
         public FakeMessageTransport(params byte[][] messages) { script = new Queue<byte[]>(messages); }
 
         public List<byte[]> Sent { get { lock (inbox) return sent.ToList(); } }
+
+        public void Feed(byte[] frame)
+        {
+            TaskCompletionSource<bool>? wake;
+            lock (inbox) { inbox.Enqueue(frame); wake = waiter; waiter = null; }
+            wake?.TrySetResult(true);
+        }
 
         public Task ConnectAsync(string address, CancellationToken cancellation) { Address = address; return Task.CompletedTask; }
 

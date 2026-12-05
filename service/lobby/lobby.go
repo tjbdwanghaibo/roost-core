@@ -4,13 +4,14 @@
 // 报告维护房间目录（人数、房主、关房）。不做玩法校验：只看人数、密码和房主身份。
 //
 // 结构：
-//   - 房间目录在 Redis（RoomStore），每条记录带 TTL，只由 relay 的报告续命（Room.AliveUntilUnixMilli）；relay 不再报告
-//     （崩溃、房间关闭）时房间在 room TTL 后不在了，客户端反复 join 也不续命。
+//   - 房间目录在 Redis（RoomStore）。普通房和 session 随心跳 TTL 过期；recoverable 在最后有效心跳后多保留有限窗口，
+//     已授权的原席位才能触发恢复；客户端反复 join 与重新路由不续命。
 //     lobby 进程无状态，可以多开；同一个房间的并发修改（加入、relay 报告、房主改状态）都经 RoomStore.Update 的
 //     compare-and-set，不存在“读、判断、写”的窗口。
 //   - 身份只认 account 签发的游戏账号 token（gt2），校验交给 account 的 ValidateGameToken（GameTokenValidator），
 //     lobby 不持有 account 的密钥。
-//   - relay 实例从 etcd 发现（RelayDirectory），建房时选房间数最少的那个；房间固定在这个实例上，不迁移。
+//   - relay 实例从 etcd 发现（RelayDirectory），兼容的候选中选房间数最少者。普通房与 session 固定路由；
+//     recoverable 仅在原进程消失、换 boot 或明确报告失去写权时 CAS 到同策略摘要的 Relay。
 //   - relay 经 NATS 报告房间事件（RoomEvent，HandleRelayEvent 处理）；lobby 经 NATS 让 relay 执行 leave（RelayCommand）。
 //   - relay 令牌由 service/relay/token 签发：角色按 Redis 里的当前房主填（§4.6.5），lobby 与 relay 短暂不一致时以 relay 为准。
 package lobby
@@ -104,6 +105,21 @@ type Publisher interface {
 type GameRule struct {
 	// MaxMembers 是这个游戏的房间人数上限（含房主）。建房不写 max_members 时取它。
 	MaxMembers int
+	// Delivery 由服务端固定；客户端声明它能理解的 profile，不选择权限或降低可靠等级。
+	Delivery string
+	// Policy 是 Relay 已注册的玩法消息规则名；旧房为空。
+	Policy string
+	// RecoveryWindow 是失去心跳后仍可恢复的额外期限。只用于 recoverable，0 取 DefaultRecoveryWindow。
+	RecoveryWindow time.Duration
+	// Modes 按玩法覆盖整款游戏的交付规则，席位上限仍取游戏级别。
+	Modes map[string]ModeRule
+}
+
+// ModeRule 是 lobby.games.<game>.modes.<mode> 的完整覆盖（不继承默认规则的部分字段）。
+type ModeRule struct {
+	Delivery       string
+	Policy         string
+	RecoveryWindow time.Duration
 }
 
 // Config 是 Service 的依赖与参数。
@@ -165,6 +181,9 @@ func New(cfg Config) (*Service, error) {
 		if !labelPattern.MatchString(name) {
 			return nil, fmt.Errorf("lobby: game name %q must match %s", name, labelPattern)
 		}
+		if err := rule.ValidateDelivery(); err != nil {
+			return nil, fmt.Errorf("lobby: game %s: %w", name, err)
+		}
 		if rule.MaxMembers < 1 || rule.MaxMembers > token.MaxMembersLimit {
 			return nil, fmt.Errorf("lobby: game %s max members %d is outside 1..%d", name, rule.MaxMembers, token.MaxMembersLimit)
 		}
@@ -197,8 +216,18 @@ type Room struct {
 	// Host 是当前房主账号，HostEpoch 是 relay 的 host_epoch：只接受更大的 epoch 改写（§4.6.4 第 7 步）。
 	Host      string `json:"host"`
 	HostEpoch uint64 `json:"host_epoch"`
-	// Relay 是建房时选中的 relay 实例与它的对外地址；房间固定在它上面。
+	// Relay 是当前代次的 relay 实例、boot 与对外地址。
 	Relay Relay `json:"relay"`
+	// 以下为建房时冻结的权限和实例身份；只能由路由 CAS 提高 Generation。
+	Delivery               string        `json:"delivery,omitempty"`
+	Policy                 string        `json:"policy,omitempty"`
+	PolicyDigest           string        `json:"policy_digest,omitempty"`
+	Incarnation            string        `json:"incarnation,omitempty"`
+	Generation             uint64        `json:"generation,omitempty"`
+	RecoveryWindow         time.Duration `json:"recovery_window_ns,omitempty"`
+	RecoveryUntilUnixMilli int64         `json:"recovery_until_unix_ms,omitempty"`
+	// RouteLost 表示当前进程已明确停机，不再接受它的心跳或验权。
+	RouteLost bool `json:"route_lost,omitempty"`
 	// Members 是占着席位的人（含房主），规则见 holdsSeat。
 	Members []Member `json:"members"`
 	// Kicked 是被房主踢出过的账号（relay 报告 member_left、原因 kicked 时记下）：之后 join 与 relay 的验权都拒绝它，
@@ -206,8 +235,13 @@ type Room struct {
 	Kicked []string `json:"kicked,omitempty"`
 	// Leaving 是经 lobby 离开、relay 还没确认的账号（2026-11-17，交接 A1）。relay 的在线名单是带延迟的快照：
 	// 离开之前发出、离开之后才处理到的报告里还有他。名单里的人不会被这种报告补回席位，也不会被重新记成 Connected；
-	// relay 报告他 member_left（序号更大）或者他重新 join 成功时清掉；更新的报告仍说他在线时，lobby 再发一次 leave 命令。
+	// 普通房在 member_left 或重新 join 后清掉。DL1 只能按下面 LeaveSeq 的已提交水位释放。
 	Leaving []string `json:"leaving,omitempty"`
+	// DL1：Leaving 是未确认撤权的有界 FIFO；最后分配号是 LeaveSeq，第一个号由队列长度推导。
+	// 只在整房实例结束时重置，接管不重置。已确认的账号不留墓碑。
+	LeaveSeq uint64 `json:"leave_seq,string,omitempty"`
+	// 此任房主已确认撤权，但 relay 可能还在等候选 ready，不能再以现房主身份发票或改房间。
+	HostReleased bool `json:"host_released,omitempty"`
 	// RelaySeq 是已应用的 relay 报告的最大序号；0 表示 relay 还没报告过（房主还没连上）。
 	RelaySeq      uint64 `json:"relay_seq,omitempty"`
 	CreatedAtUnix int64  `json:"created_at_unix"`
@@ -247,6 +281,7 @@ type RoomView struct {
 	MaxMembers    int             `json:"max_members"`
 	Members       int             `json:"members"`
 	HasPassword   bool            `json:"has_password"`
+	Delivery      string          `json:"delivery,omitempty"`
 	State         RoomState       `json:"state"`
 	Host          string          `json:"host"`
 	HostEpoch     uint64          `json:"host_epoch"`
@@ -261,42 +296,83 @@ type Ticket struct {
 	RelayAddr string   `json:"relay_addr,omitempty"`
 	Token     string   `json:"token,omitempty"`
 	// ExpiresAt 是 relay 令牌的过期时刻（Unix 秒）。
-	ExpiresAt int64 `json:"expires_at,omitempty"`
+	ExpiresAt   int64  `json:"expires_at,omitempty"`
+	Delivery    string `json:"delivery,omitempty"`
+	Incarnation string `json:"incarnation,omitempty"`
+	Generation  uint64 `json:"generation,string,omitempty"`
 }
 
 // View 返回客户端可见的部分。
 func (r Room) View() RoomView {
 	return RoomView{
-		ID: r.ID, Game: r.Game, Mode: r.Mode, Name: r.Name, MaxMembers: r.MaxMembers, Members: len(r.Members),
+		ID: r.ID, Game: r.Game, Mode: r.Mode, Name: r.Name, MaxMembers: r.MaxMembers, Members: r.occupiedSeats(),
 		HasPassword: r.PasswordHash != "", State: r.State, Host: r.Host, HostEpoch: r.HostEpoch, Attrs: r.Attrs,
-		CreatedAtUnix: r.CreatedAtUnix,
+		CreatedAtUnix: r.CreatedAtUnix, Delivery: r.Delivery,
 	}
+}
+
+// occupiedSeats 包括扩展房尚未获确认的撤权：在 Relay 证明旧席的读取权已销毁前，不复用它的空间。
+// 这也把待确认撤权的数量限制在房间容量之内。普通房沿用原样的立即让座行为。
+func (r Room) occupiedSeats() int {
+	n := len(r.Members)
+	if r.Delivery != "" {
+		for _, account := range r.Leaving {
+			if r.memberIndex(account) < 0 {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // listable 报告房间能不能出现在列表里：可加入、未满、relay 已报告房主连上、没关。
 func (r Room) listable() bool {
-	return !r.Closed && r.State == StateOpen && r.RelaySeq > 0 && len(r.Members) < r.MaxMembers
+	return !r.Closed && !r.RouteLost && r.State == StateOpen && r.RelaySeq > 0 && r.occupiedSeats() < r.MaxMembers
 }
 
 // gone 报告房间对客户端与 relay 来说已经不在：已关闭，或最后一条 relay 报告（没有报告过就是建房）之后过了 room TTL。
 // 存储里的记录可能还在（加入、离开等写入重置了键的 TTL），等键自己过期。
 func (r Room) gone(now time.Time) bool {
-	return r.Closed || now.UnixMilli() >= r.AliveUntilUnixMilli
+	deadline := r.AliveUntilUnixMilli
+	if r.Delivery == DeliveryRecoverable {
+		deadline = r.RecoveryUntilUnixMilli
+	}
+	return r.Closed || now.UnixMilli() >= deadline
 }
 
 // keepAlive 把寿命延长到 now 起一个 room TTL：只在建房与接受 relay 报告时调用。
 func (r *Room) keepAlive(now time.Time, ttl time.Duration) {
 	r.AliveUntilUnixMilli = now.Add(ttl).UnixMilli()
+	if r.Delivery == DeliveryRecoverable {
+		r.RecoveryUntilUnixMilli = now.Add(ttl + r.RecoveryWindow).UnixMilli()
+	}
 }
 
 func (r Room) kicked(account string) bool { return slices.Contains(r.Kicked, account) }
 
-func (r Room) leaving(account string) bool { return slices.Contains(r.Leaving, account) }
+func (r Room) leaving(account string) bool {
+	return (r.HostReleased && account == r.Host) || slices.Contains(r.Leaving, account)
+}
 
-func (r *Room) markLeaving(account string) {
+// 兼容尚未带离席序号的目录记录。那些命令在新 relay 上不能生效，按原队列从 1 重新发送。
+func (r *Room) numberLeaves() {
+	if r.Delivery != "" && r.LeaveSeq == 0 {
+		r.LeaveSeq = uint64(len(r.Leaving))
+	}
+}
+
+func (r *Room) markLeaving(account string) error {
 	if !r.leaving(account) {
+		if r.Delivery != "" {
+			r.numberLeaves()
+			if r.LeaveSeq == ^uint64(0) {
+				return errors.New("lobby: room leave sequence exhausted")
+			}
+			r.LeaveSeq++
+		}
 		r.Leaving = append(r.Leaving, account)
 	}
+	return nil
 }
 
 func (r *Room) clearLeaving(account string) {
@@ -320,10 +396,10 @@ func (r Room) memberIndex(account string) int {
 //   - 房间已开始时，relay 报告过连上的人（Connected）掉线后也一直占着，直到主动离开、被踢或关房；他再 join 就回到
 //     原座（方案 §6 第 12 条）。拿了令牌却从没连上的人不算：预留过期照样让出，因为 relay 上没有他的座位，房主也踢不到他。
 //
-// 没开局的房间（以及改回 open 的房间）：不在线、过了预留期就让出。
+// 普通房没开局（以及改回 open）时，不在线、过了预留期就让出。扩展房已连过的席位即便在 open 也保留，不能因 socket 断开丢失重放义务。
 func (r *Room) holdsSeat(member Member, now time.Time) bool {
 	return member.Online || member.Account == r.Host || member.ReservedUntilUnix > now.Unix() ||
-		(r.State == StateStarted && member.Connected)
+		((r.State == StateStarted || r.Delivery != "") && member.Connected)
 }
 
 // pruneReservations 按 holdsSeat 去掉不再占席位的人。
