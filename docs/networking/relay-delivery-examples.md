@@ -138,7 +138,7 @@ func ballTrace(q *relay.DeliveryOutbox, from uint32) error {
 
 `Welcome` 后，从 `c.Delivery()` 取一次 `d`，用 `q, err := relay.NewDeliveryOutbox(d, relay.OutboxOptions{MaxFrames:16, MaxBytes:16384, MaxRequests:8})` 创建[单任期队列](../../client/relay/delivery_outbox.go)，检查错误后将 `q` 交给仿真和收据处理。上例只用手动 `Flush()`；停更后也要排出末值的游戏可以给 `OutboxOptions.Interval` 正时长，定期检查 `q.Failure()`。同个生产者的发布和 Event 走同一队列，不能另一条 goroutine 直接 `d.CommitEvent` 抢到尚未 flush 的状态之前。
 
-`PublishLatest` / `CommitEvent` 在此处返回 `nil` 只表示**队列接纳**，`Flush` 成功只是写 transport。收到**本房本席该 ID 的已验证终态**时调用 `q.Settle(id)` 释放请求额度；不在 `admitted`、写成功或超时时释放。`q.Pending()` 返回待发帧数、记账字节和未终结请求数。写失败会冻结头部与后缀，`id := q.FailedRequest()` 非空时用 `d.Query(id)` 查可能已写出的严格操作（句柄已失效则重新验权，在同一房间、同一认证身份下查原 ID）；按核实结果 `Settle`、或以同内容/同 ID 显式 `Retry()`，不把旧队列移植到新句柄。生命周期结束时 `q.Close()`，它不撤销已提交的结果。业务另存 ID 和正文以便跨连接对账。
+`PublishLatest` / `CommitEvent` 在此处返回 `nil` 只表示**队列接纳**，`Flush` 成功只是写 transport。收到**本房本席该 ID 的已验证终态**时调用 `q.Settle(id)` 释放请求额度；不在 `admitted`、写成功或超时时释放。`q.Pending()` 返回待发帧数、记账字节和未终结请求数。句柄在本地必定发不出去的发布（信封过大、角色不允许、句柄已过期）在入队时就返回错误，不进队列。写失败会冻结头部与后缀，而且对这条句柄是终局：连接随即关闭，原句柄不会再写成功，`Retry()` 只在原句柄上重试，不会把队列带到新连接或新任期。出口是：记下 `id := q.FailedRequest()`（非空说明队头是可能已写出的严格操作），重连并重新验权后在同一房间、同一认证身份下用新句柄 `d.Query(id)` 查原 ID，按核实结果 `q.Settle(id)`；然后 `q.Close()`，在新句柄上新建 Outbox，由业务账本把还没有终态的操作按原 ID、原正文重新入队。`q.Close()` 不撤销已提交的结果。业务另存 ID 和正文以便跨连接对账。
 
 建房与成员加入分别用各自账号的 `relay.NewLobby(url, relay.StaticGameToken(gt2), nil)`；成员用 `JoinRoom`、`Connect` 后的 `d.SubmitIntent(id, 101, body)`。成员也可建自己的 Outbox；不能替房主发布权威结果。
 
