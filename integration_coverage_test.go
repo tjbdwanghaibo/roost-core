@@ -91,6 +91,10 @@ func integrationTestPackages(t *testing.T) (redisOnly, fullEnv, cluster []string
 			kind = ""
 		case dir == "wiring/integration/relaydeliveryrecovery":
 			kind = ""
+		// 可接管房的接管用例只用私有三节点集群，由 scripts/nats-cluster.sh test 运行（optInEntries 核对入口），
+		// 不上共享的故障矩阵；service/relay 下别的 integration 文件不在此列。
+		case filepath.ToSlash(path) == "service/relay/delivery_room_jetstream_integration_test.go" && strings.Contains(text, `os.Getenv("ROOST_NATS_CLUSTER_URL")`):
+			kind = ""
 		}
 		if kind != "" {
 			kinds[dir][kind] = true

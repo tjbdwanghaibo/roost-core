@@ -18,16 +18,15 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
 )
 
-// 显式开启：ROOST_RELAY_DL1_NATS_URL 指向一个至少三节点、开了 JetStream 的 NATS 集群（逗号分隔多个地址）。
+// 显式开启：ROOST_NATS_CLUSTER_URL 指向一个至少三节点、开了 JetStream 的 NATS 集群（逗号分隔多个地址）。
+// 固定入口是 scripts/nats-cluster.sh test，它起一个私有的三节点集群并导出这个变量。
 // 测试只用自己新建的桶（名字带进程号和时间），结束时删掉，不碰集群上别的流。
-//
-//	ROOST_RELAY_DL1_NATS_URL=nats://... go test -tags integration -run '^TestDeliveryRoomTakeoverOnJetStream$' ./service/relay
 //
 // 换一台 Relay 接管可接管房时，检查点、权威尾部和席位都来自 JetStream 里的房间镜像，不来自进程内存。
 func TestDeliveryRoomTakeoverOnJetStream(t *testing.T) {
-	urls := os.Getenv("ROOST_RELAY_DL1_NATS_URL")
+	urls := os.Getenv("ROOST_NATS_CLUSTER_URL")
 	if urls == "" {
-		t.Skip("set ROOST_RELAY_DL1_NATS_URL to a three-node JetStream cluster")
+		t.Skip("set ROOST_NATS_CLUSTER_URL to a three-node JetStream cluster (scripts/nats-cluster.sh test)")
 	}
 	cfg := fnats.DefaultConfig(urls)
 	c, err := driver.NewClient(cfg, driver.ClientOptions{})
