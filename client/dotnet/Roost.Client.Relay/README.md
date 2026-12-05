@@ -96,6 +96,8 @@ lobby 答 `RoomNotFound` 时，`LeaveAsync` 也算离开成功，不抛异常，
 
 断线重连和 `RejoinAsync` 都先调 lobby 的 join 拿新令牌，再连 relay，所以开局后掉线也能回到原座。重连时 lobby 答 `LobbyRejected` 就停止，答 `LobbyUnavailable` 按退避再试。
 
+relay 停机（`Closed{Shutdown}`）时，可接管房（`DeliveryPolicy.Recoverable`）按 `ReconnectAttempts` 重连，由 lobby 指到接手的 relay；普通房和会话房不重连。
+
 读超时由心跳任务检查，不依赖 `ReadAsync` 的取消，因为在 Unity Mono 上取消不一定生效。
 
 扩展点是 `OnControl` 和 `SendControl`。`OnControl` 给某个控制帧操作码注册回调，这个操作码的每一帧都经 `Pump` 交给它，内置处理过的操作码先做内置处理。SDK 不认识、也没注册回调的操作码直接丢弃。`SendControl` 发控制帧。

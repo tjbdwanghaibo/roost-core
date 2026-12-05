@@ -256,7 +256,8 @@ namespace Roost.Client.Relay
     /// Snapshot；新房主回 HostReady。收到 HostChanging 时 SDK 不缓存、不重发，要不要重发由游戏决定。
     /// 断线后重连要重新向 lobby 要令牌：RejoinAsync 调 lobby 的 join（对已在房间里的人幂等）再连 relay；
     /// ReconnectAttempts 大于 0 时自动按退避重试。只有连接自己断掉或 relay 判空闲超时才重连；被踢、房间关闭、被顶号、
-    /// 经 lobby 离开、relay 停机都不重连。
+    /// 经 lobby 离开都不重连。relay 停机（Closed{Shutdown}）只有可接管房（DeliveryPolicy.Recoverable）重连：房间会在另一台
+    /// relay 上续局；普通房与会话房随 relay 结束。
     /// </summary>
     public sealed partial class RelayClient : IDisposable
     {
@@ -876,7 +877,9 @@ namespace Roost.Client.Relay
                     bool closed;
                     lock (gate) { closed = disposed; current = null; }
                     if (closed) return;
-                    bool retry = options.ReconnectAttempts > 0 && Retryable(reason);
+                    // relay 停机：可接管房由 lobby 指到另一台 relay 续局，回得去；别的房间随这台 relay 结束（与 Go / TS SDK 相同）。
+                    bool retry = options.ReconnectAttempts > 0 &&
+                        (Retryable(reason) || (reason == RelayReason.Shutdown && session.Delivery == DeliveryPolicy.Recoverable));
                     PostDisconnect(new RelayDisconnect(reason, error, retry));
                     if (!retry) return;
                     RelaySession next;

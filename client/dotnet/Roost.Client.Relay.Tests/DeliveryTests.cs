@@ -352,4 +352,34 @@ internal static partial class Program
             Check(Readies(rig, 10) == 1, "Ready follows once gameplay applied the tail");
         }
     }
+
+    // relay 关停（Closed{Shutdown}）：可接管房换一台 relay 续局，SDK 按重连策略回去；会话房随 relay 结束，不重连。
+    private static async Task RelayShutdownReconnectsOnlyARecoverableRoom()
+    {
+        foreach (string policy in new[] { DeliveryPolicy.Recoverable, DeliveryPolicy.Session })
+        {
+            using var rig = new DeliveryRig(o => { o.ReconnectAttempts = 2; o.ReconnectMinBackoff = TimeSpan.FromMilliseconds(5); });
+            rig.Http.Delivery = policy;
+            if (policy == DeliveryPolicy.Session) rig.Http.Generation = "1";
+            await rig.Connect(2, false, 1, 5);
+            var next = rig.Socket(2, false, 1, 5);
+            int joins = rig.Http.Calls;
+            if (policy == DeliveryPolicy.Recoverable) rig.Http.Generation = ulong.MaxValue.ToString(); // 接管后的新代次
+            rig.Control(RelayOps.Closed, 0, new[] { (byte)RelayReason.Shutdown });
+            rig.PumpUntil(() => rig.Order.Contains("reconnected:2") || rig.Order.Contains("disconnected:Shutdown"), "the shutdown to be reported");
+            if (policy == DeliveryPolicy.Recoverable)
+            {
+                Check(rig.Order.SequenceEqual(new[] { "disconnected:Shutdown+", "reconnected:2" }) && rig.Http.Calls == joins + 1,
+                    "a recoverable room reconnects after its relay shut down: " + rig.Log);
+                var up = rig.Up(next);
+                Check(up.Count == 1 && up[0].Kind == DeliveryKind.Resume && up[0].Meta.Stream == "" && up[0].Meta.Generation == ulong.MaxValue,
+                    "the new connection rediscovers its streams under the takeover generation");
+            }
+            else
+            {
+                await rig.Client.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                Check(rig.Order.SequenceEqual(new[] { "disconnected:Shutdown" }) && rig.Http.Calls == joins, "a session room ends with its relay: " + rig.Log);
+            }
+        }
+    }
 }
