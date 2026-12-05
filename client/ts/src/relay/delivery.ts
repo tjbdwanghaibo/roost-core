@@ -59,18 +59,23 @@ interface Connection {
   abandoned?: boolean; drained?: () => void;
 }
 // 接收队列的一项。m 是到达的帧；key 只有还能被同键新值替换的 Latest 才有。
-interface Job { c: Connection; size: number; m?: DeliveryMessage; key?: string; run: () => Promise<void> }
+// recovery：候选恢复用的帧，按 MAX_RECOVERY_FRAMES 计，不占席位实时流的 MAX_QUEUE_FRAMES。
+interface Job { c: Connection; size: number; m?: DeliveryMessage; key?: string; recovery?: boolean; run: () => Promise<void> }
 interface Recovery { epoch: bigint; stream?: string; cursor?: bigint; life: AbortController; broken?: boolean; boundary?: boolean; sent?: boolean; pending: number }
 interface Role { epoch: bigint; host: boolean; candidate: boolean; changing: boolean }
 const empty = new Uint8Array(0);
 const MAX_KEYS = 4096;
 const MAX_QUEUE_FRAMES = 1024, MAX_QUEUE_BYTES = 16 * 1024 * 1024;
+// 候选恢复用的帧（检查点和它之后的权威尾部）单独计数。relay 按自己的发送进度把尾部连续发完，中间不等候选确认，
+// 回放慢一点整段尾部就都排在这里；它的长度由 relay 的权威日志封顶（4096 条事件），再加一份检查点。
+// 字节仍与其他帧共用 MAX_QUEUE_BYTES。
+const MAX_RECOVERY_FRAMES = 4096 + 1;
 // 可覆盖状态的身份：任期、生产者、流、对象键、消息号与受众都相同才是同一个值的新旧版本。
 function stateKey(m: DeliveryMeta): string {
   return JSON.stringify([String(m.epoch ?? 0n), m.from ?? 0, m.stream ?? "", m.key, m.msg ?? 0, m.group ?? "", m.target ?? 0]);
 }
 /**
- * 玩法处理跟不上：等待应用的帧超过 1024 帧或 16 MiB。连接按 Disconnected 结束（不是协议错误），配置了自动重连就重连，
+ * 玩法处理跟不上：等待应用的帧超过 1024 帧或 16 MiB（候选恢复用的检查点和权威尾部另计，最多 4097 帧）。连接按 Disconnected 结束（不是协议错误），配置了自动重连就重连，
  * 没配置的由业务调 rejoin；已应用的游标留在本地，重连后从它续读。这条连接上还没应用的帧不再交给玩法：
  * Event 由续读补回，其中的回执不会重发，要用 query 按原请求 ID 查询。
  */
@@ -173,6 +178,7 @@ export class DeliveryConnection implements RelayDelivery {
   private active?: Job;
   private draining = false;
   private bytes = 0;
+  private recovering = 0; // 队列里（含正在应用的）候选恢复用的帧数
   // 队尾“同一顺序区间”里还没开始应用的 Latest：状态身份 → 队列项。排进 Event、回执、检查点、分片、发现等任何
   // 别的帧或角色变化都是边界，清空它；Transient 不是边界；Delta 只隔断它自己那个状态（它依赖前面那份完整值）。
   private latest = new Map<string, Job>();
@@ -342,7 +348,7 @@ export class DeliveryConnection implements RelayDelivery {
   // 交付完的断线处理立即继续。正在应用的那一帧照常跑完。
   private abandon(c: Connection) {
     c.abandoned = true;
-    this.queue = this.queue.filter(job => { if (job.c === c) this.bytes -= job.size; return job.c !== c; });
+    this.queue = this.queue.filter(job => { if (job.c === c) this.release(job); return job.c !== c; });
     c.drained?.();
   }
   /** 应用关闭客户端：断线后还在交付的帧到此为止。 */
@@ -361,10 +367,13 @@ export class DeliveryConnection implements RelayDelivery {
     this.opts.onError?.(err, m);
   }
   // boundary 为 false 只用于 Latest / Delta / Transient：它们不隔断前面排着的 Latest 被新值替换。
-  private enqueue(c: Connection, size: number, run: () => Promise<void>, m?: DeliveryMessage, boundary = true): Job {
-    if (this.queue.length + (this.active ? 1 : 0) >= MAX_QUEUE_FRAMES || this.bytes + size > MAX_QUEUE_BYTES) throw new DeliveryBacklogError();
-    const job: Job = {c, size, m, run};
-    this.queue.push(job); this.bytes += size;
+  // recovery 为 true 的是候选恢复用的帧，帧数单独封顶：普通成员没有这类帧，它的实时流上限不变。
+  private enqueue(c: Connection, size: number, run: () => Promise<void>, m?: DeliveryMessage, boundary = true, recovery = false): Job {
+    const frames = this.queue.length + (this.active ? 1 : 0) - this.recovering;
+    const full = recovery ? this.recovering >= MAX_RECOVERY_FRAMES : frames >= MAX_QUEUE_FRAMES;
+    if (full || this.bytes + size > MAX_QUEUE_BYTES) throw new DeliveryBacklogError();
+    const job: Job = {c, size, m, run, recovery};
+    this.queue.push(job); this.bytes += size; if (recovery) this.recovering++;
     if (boundary) this.latest.clear();
     if (!this.draining) { this.draining = true; void Promise.resolve().then(() => this.drain()); }
     return job;
@@ -375,10 +384,12 @@ export class DeliveryConnection implements RelayDelivery {
       if (job.key !== undefined && this.latest.get(job.key) === job) this.latest.delete(job.key); // 开始应用后不能再替换
       try { if (!job.c.abandoned) await job.run(); }
       catch (e) { try { this.error(e,job.m); } catch { /* an error observer cannot poison the subsequent queue */ } }
-      this.bytes -= job.size; this.active = undefined;
+      this.release(job); this.active = undefined;
     }
     this.draining = false;
   }
+  // 一项离开队列（应用完或被丢弃）：让出它占的额度。
+  private release(job: Job) { this.bytes -= job.size; if (job.recovery) this.recovering--; }
   beginChunks() { if (this.current) this.current.chunkBarriers++; }
   // Shares exactly the same ordered gameplay queue as subsequent Events, receipts and Ready boundaries.
   receiveChunks(chunks: CompletedChunks, invalid: (e: Error) => void) {
@@ -394,7 +405,7 @@ export class DeliveryConnection implements RelayDelivery {
         try { checkDownlink(m); } catch (e) { invalid(e as Error); return; }
         await this.apply(c,r,m,term.signal);
       } finally { c.chunkBarriers--; }
-    });
+    }, undefined, true, !!r && chunks.kind === K.Checkpoint);
   }
   receive(m: DeliveryMessage, size: number) {
     const c = this.current, r = this.recovery;
@@ -424,7 +435,7 @@ export class DeliveryConnection implements RelayDelivery {
     const job = this.enqueue(c, size, async () => {
       try { await this.apply(c,r,job.m!,term.signal); }
       finally { if (barrier) r.pending--; }
-    }, m, m.kind !== K.Latest && m.kind !== K.Delta && m.kind !== K.Transient);
+    }, m, m.kind !== K.Latest && m.kind !== K.Delta && m.kind !== K.Transient, !!barrier);
     if (barrier) r.pending++;
     if (key !== undefined) { job.key = key; this.latest.set(key,job); } // 没换成的也以最新排进来的一份为准
   }

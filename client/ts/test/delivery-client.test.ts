@@ -452,6 +452,31 @@ test("a candidate follows a paged authority tail from its recovery cursor and is
   assert.equal(client.isHost,true);assert.equal(uplinks(ws,K.Resume).filter(m=>!m.meta.stream).length,1);
 });
 
+test("a candidate whose replay yields to the event loop absorbs the longest authority tail one room image holds", async t => {
+  let replayed=0;const reasons:string[]=[];
+  const {client,ws}=await setup(t,{restoreCheckpoint:()=>true,replayHostEvent:async()=>{await new Promise(r=>setImmediate(r));replayed++;}});
+  client.onDisconnected(d=>void reasons.push(`${RelayReason[d.reason]}:${d.error?.name}`));
+  candidate(ws,1n);const a={epoch:1n,stream:"authority"}, tail=1190n;
+  // The relay pages the tail by its own send progress: nothing but the transport paces the frames.
+  down(ws,K.Checkpoint,{...a,cursor:40n},Uint8Array.of(1));
+  for(let n=1n;n<=tail;n++) down(ws,K.Event,{...a,cursor:40n+n,code:"play"},Uint8Array.of(1,2,3,4));
+  down(ws,K.Receipt,{...a,code:"caught_up",cursor:40n+tail});
+  while(replayed<Number(tail) && !reasons.length) await sleep(1);
+  await drain();assert.deepEqual(reasons,[]);assert.equal(replayed,Number(tail));
+  assert.equal(client.delivery!.ready(1n,40n+tail),true);
+});
+
+test("the recovery allowance ends at the relay's authority log: a candidate flooded past it is dropped like any backlog", async t => {
+  const gate=deferred(), reasons:string[]=[];
+  const {client,ws}=await setup(t,{restoreCheckpoint:()=>true,replayHostEvent:()=>gate.promise});
+  client.onDisconnected(d=>void reasons.push(`${RelayReason[d.reason]}:${d.error?.name}`));
+  candidate(ws,1n);const a={epoch:1n,stream:"authority"};
+  down(ws,K.Checkpoint,{...a,cursor:40n},Uint8Array.of(1));
+  for(let n=1n;n<=4096n;n++) down(ws,K.Event,{...a,cursor:40n+n});
+  assert.deepEqual(reasons,[]);down(ws,K.Event,{...a,cursor:40n+4097n});
+  assert.deepEqual(reasons,["Disconnected:DeliveryBacklogError"]);gate.resolve();
+});
+
 // --- protocol violations and local checks ---
 
 test("an event without a cursor, a state without key or version and an unnamed resume_required end the session as protocol errors", async t => {
