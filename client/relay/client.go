@@ -121,7 +121,9 @@ type Options struct {
 	// Delivery must match the requested Lobby policy and ticket; no automatic downgrade.
 	Delivery DeliveryPolicy
 	// DeliveryBaselineMaxBytes bounds the entire reassembled Latest/Checkpoint envelope.
-	// Zero defaults to 384 KiB; larger values do not raise the protocol cap.
+	// Larger values do not raise the 384 KiB protocol cap.
+	// 缺省是 relay 重组基线的预算：SnapshotMaxBytes + 8192（不超过协议上限），所以 SnapshotMaxBytes 与 relay 的
+	// snapshot_max_bytes 一致时不用单独配置；配得比 relay 的预算大，超出的基线会让 relay 断开连接。
 	DeliveryBaselineMaxBytes int
 	// DeliveryFrameBytes 是 DL1 上行单帧的载荷上限，要与 relay 的 max_payload_bytes 一致，缺省 64 KiB（relay 的缺省），
 	// 同时不超过 MaxPayloadBytes。relay 收到超过它自己上限的帧会直接断开连接，所以编码后的 DL1 信封超过这个值时：
@@ -181,9 +183,6 @@ func (o Options) withDefaults() Options {
 			*v = d
 		}
 	}
-	if o.DeliveryBaselineMaxBytes <= 0 || o.DeliveryBaselineMaxBytes > wire.DeliveryMaxAssembly {
-		o.DeliveryBaselineMaxBytes = wire.DeliveryMaxAssembly
-	}
 	setDur(&o.ConnectTimeout, 10*time.Second)
 	setDur(&o.PingInterval, 10*time.Second)
 	setDur(&o.ReadTimeout, 30*time.Second)
@@ -202,6 +201,11 @@ func (o Options) withDefaults() Options {
 	if o.SnapshotMaxBytes <= 0 {
 		o.SnapshotMaxBytes = 256 << 10
 	}
+	// relay 重组一条基线的预算是 min(协议上限, snapshot_max_bytes + 8192)，超过就断开连接；缺省跟着它走。
+	if o.DeliveryBaselineMaxBytes <= 0 {
+		o.DeliveryBaselineMaxBytes = o.SnapshotMaxBytes + 8192
+	}
+	o.DeliveryBaselineMaxBytes = min(o.DeliveryBaselineMaxBytes, wire.DeliveryMaxAssembly)
 	if o.Compressor == nil {
 		o.Compressor = Deflate
 	}

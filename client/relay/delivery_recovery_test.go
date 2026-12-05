@@ -437,6 +437,50 @@ func TestDL1UplinkHonoursRelayFrameLimit(t *testing.T) {
 	}
 }
 
+// relay 重组一条上行基线的预算是 min(384 KiB, snapshot_max_bytes + 8192)，分片集超过预算它就按协议错误断开
+// 连接。没有单独配置基线上限时，客户端的上限跟着 SnapshotMaxBytes（要与 relay 的 snapshot_max_bytes 一致）走：
+// 信封恰好等于预算的基线分片发出，多一个字节就在本地拒绝，不写 socket。
+func TestDL1BaselineLimitFollowsRelayAssemblyBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		opts   Options
+		budget int
+	}{
+		{"default relay", Options{}, 256<<10 + 8192},
+		{"smaller snapshot_max_bytes", Options{SnapshotMaxBytes: 64 << 10}, 64<<10 + 8192},
+		{"snapshot_max_bytes above the protocol cap", Options{SnapshotMaxBytes: 1 << 20}, wire.DeliveryMaxAssembly},
+		{"explicit baseline limit", Options{DeliveryBaselineMaxBytes: 100 << 10}, 100 << 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, d := dlPair(t, tc.opts, true, nil)
+			meta := wire.DeliveryMeta{Key: "ball", Msg: 3, Version: 1, Epoch: p.epoch, Generation: p.gen}
+			header, err := wire.EncodeDelivery(wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: meta})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fits := tc.budget - len(header) // 信封恰好等于预算的正文长度
+			if err := d.PublishLatest(meta, make([]byte, fits)); err != nil {
+				t.Fatalf("a baseline of exactly the relay's budget (%d bytes): %v", tc.budget, err)
+			}
+			var relay wire.DeliveryAssembler
+			for full := []byte(nil); full == nil; {
+				pkt := dlTake(t, p.packets)
+				if pkt.MsgID != wire.RelayOpDeliveryChunkUp {
+					t.Fatalf("expected a chunk: %+v", pkt.MsgID)
+				}
+				if full, err = relay.Push(pkt.Payload, tc.budget, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			meta.Version++
+			if err := d.PublishLatest(meta, make([]byte, fits+1)); !errors.Is(err, wire.ErrPacketTooBig) {
+				t.Fatalf("a %d-byte baseline was written (err=%v); the relay reassembles at most %d bytes and disconnects on more", tc.budget+1, err, tc.budget)
+			}
+			p.barrier()
+		})
+	}
+}
+
 func TestDL1ChunkedBaselinesAtomicBoundAndNoInterleave(t *testing.T) {
 	const frame = 180
 	p, d := dlPair(t, Options{MaxPayloadBytes: frame, DeliveryBaselineMaxBytes: 4096}, true, nil)

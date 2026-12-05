@@ -59,7 +59,7 @@ if err != nil { return err }
 * 严格事件使用**该席该流**游标，连续且回调返回 `true` 才自动累计 Applied；重复只重发 ACK，缺口只发 `Resume`。`d.Applied(stream)` / `d.Resume(stream)` 只能重发自己的玩法游标，不接受任意数值。`gap` 是超窗/不能补齐，不是追平。阻塞或排队不算已经应用；返回 false 后可显式 `Resume` 再试。`Latest`/`Delta` 只在基线、版本、显式前置游标有效时交付；无基线的 Delta 触发 NeedFull，要求生产者提供当前有权看到的完整值。
 * 入席与重连都先用空 stream、cursor 0 发现遗漏的新流，收到 `resume_required` 再按本地游标续。换主后成员收到 `HostChanged` 时，SDK 在调用 `OnHostChanged` 之前按同样的步骤重新发现、对每条已知流续读，并重发 relay 还没确认的累计 Applied（换主期间按旧任期发出的请求会被 relay 拒收）；应用不用为此自己调 `Resume`。相同房间实例和席位的游标可延续；`DeliveryProgress()` 拷贝它们，`RestoreDeliveryProgress(progress)` 在未连时恢复。跨进程请将玩法状态、房间实例、席位、游标**一起**恢复；SDK 无法替业务补做落盘或跨系统幂等。旧句柄不能跨连接、房间或任期使用。
 * 候选收到 YouAreHost 不会自动发旧 HostReady。业务必须加载 DL1 检查点、应用其权威尾流；`caught_up` 的任期、流和边界与实际恢复一致后才能 `d.Ready(cursor)`，或由 `AutoHostReady` 代发。发出后仍要等 `HostChanged` 才可提交；旧 `Snapshot`/带数据的 `Transfer` 不是 DL1 检查点。恢复流（`stream` 为 `authority`）上序号不连续时 SDK 自己从已连续应用到的权威游标 `Resume`；回调对某条权威事件返回 false 时，SDK 至多因为后面的事件接不上而重取一次，同一处再失败就不再自动重试；玩法能应用了再调 `d.Resume("authority")`，同样从那个权威游标续读，新的 `caught_up` 到达之前不能 `Ready`。游戏通道在扩展房禁用；房间社交通道仍不保证交付。
-* 上行按编码后的 DL1 信封是否超过 `Options.DeliveryFrameBytes` 决定怎么发。它缺省 64 KiB，要与 Relay 的 `max_payload_bytes` 一致（Relay 收到超过自己上限的帧会断开连接），且不超过 `MaxPayloadBytes`。超过它的 Latest/Checkpoint 使用受限的分块信封，完整数据校验通过后才有一次回调；`DeliveryBaselineMaxBytes` 为完整基线信封上限（不超过 384 KiB）。其余 kind 超单帧直接返回 `wire.ErrPacketTooBig`，不写 socket。
+* 上行按编码后的 DL1 信封是否超过 `Options.DeliveryFrameBytes` 决定怎么发。它缺省 64 KiB，要与 Relay 的 `max_payload_bytes` 一致（Relay 收到超过自己上限的帧会断开连接），且不超过 `MaxPayloadBytes`。超过它的 Latest/Checkpoint 使用受限的分块信封，完整数据校验通过后才有一次回调；`DeliveryBaselineMaxBytes` 为完整基线信封上限，缺省是 Relay 重组基线的预算 `SnapshotMaxBytes + 8192`（不超过 384 KiB 的协议上限，缺省配置下为 264 KiB），超过它的基线本地返回 `wire.ErrPacketTooBig`。其余 kind 超单帧直接返回 `wire.ErrPacketTooBig`，不写 socket。
 
 验收：仓库根目录 `go test -race ./client/relay -run '^TestDL1' -count=5`；不依赖服务端实现的独立 socket 路径可在 `client/relay` 目录执行 `go test -race client.go host.go lobby.go delivery.go delivery_receive.go golden_test.go delivery_test.go delivery_recovery_test.go -count=5`。旧金样仍是原文件；测试用受控帧边界而非 sleep 判断是否 ACK/Ready。
 
@@ -240,6 +240,7 @@ Go SDK 不自动排候选顺序。房主收到上报后要不要调 `SetSuccesso
 | `ReadTimeout` | 30s | 这么久一帧都没收到就当断线。不大于 `PingInterval` 时改用 `PingInterval` 的 3 倍 |
 | `MaxPayloadBytes` | 1 MiB（`wire.DefaultMaxPayload`） | 收帧的载荷上限，要不小于 relay 的 `max_payload_bytes` |
 | `DeliveryFrameBytes` | 64 KiB | DL1 上行单帧的载荷上限，要与 relay 的 `max_payload_bytes` 一致，且不超过 `MaxPayloadBytes`；超过它的 Latest/Checkpoint 分片，其余 kind 本地报错 |
+| `DeliveryBaselineMaxBytes` | `SnapshotMaxBytes` + 8192，至多 384 KiB | DL1 一条完整 Latest/Checkpoint 信封的上限（收发都用），就是 relay 重组基线的预算；`SnapshotMaxBytes` 与 relay 一致时不用单独配 |
 | `SnapshotState` | nil | 设了之后当房主时定时推快照；返回 nil 时这一轮不推 |
 | `SnapshotInterval` | 3s | 定时快照的间隔 |
 | `SnapshotMinInterval` | 1s | 两份快照的最小间隔 |
