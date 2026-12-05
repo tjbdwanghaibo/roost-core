@@ -125,6 +125,8 @@ seats() {
   need go
   local n profile protocol
   local expected='TestTCPMatrix TestTCPSlowSeat/session=true TestTCPSlowSeat/session=false TestTCPProtocolIsolation/session=true TestTCPProtocolIsolation/session=false TestTCPResumeFromAppliedBook TestTCPResumeDiscoversUnseenOfflineStream TestGoSDKDiscoversUnseenOfflineStream'
+  expected+=' TestGoSDKCatchUpSurvivesHostChange TestGoSDKCandidateRestoresPagedAuthorityTail TestGoSDKCandidateRetriesDeclinedAuthorityEvent'
+  expected+=' TestGoSDKCandidateReadiesAfterRelayAnswersGap TestGoSDKLargeLatestPassesDefaultRelay TestGoSDKExplicitLeaveRejoinStartsNewSeatStream'
   for n in 2 8 20 60 100; do for profile in operations state mixed; do for protocol in legacy session; do
     expected+=" TestTCPMatrix/seats=$n/$profile/$protocol"
   done; done; done
