@@ -411,3 +411,58 @@ func TestDeliveryRoomCheckpointOutcomePrecedesLaterReplies(t *testing.T) {
 		t.Fatalf("the store did not hold the accepted checkpoint: %+v %q", cp.Meta, cp.Body)
 	}
 }
+
+// 账本跨房主任期保留，成员在换主之后把本地游标再确认一次（旧任期里发的那条可能没被收下）：已确认过的位置
+// 回 applied，不是拒绝；仍带旧任期的确认回 stale；确认没下发过的位置才回 rejected。
+func TestDeliveryRoomRepeatedAppliedAfterHostChange(t *testing.T) {
+	h := dlrTailHarness(t, nil, 0)
+	host, _ := dlrConnect(h, "reack", "host", "session", 1)
+	next, _ := dlrConnect(h, "reack", "next", "session", 1)
+	host.expectMember(wire.RelayOpMemberJoined, next.slot, wire.RelayReasonNone, "next")
+	watcher, _ := dlrConnect(h, "reack", "watcher", "session", 1)
+	host.expectMember(wire.RelayOpMemberJoined, watcher.slot, wire.RelayReasonNone, "watcher")
+	dlrSend(host, wire.DeliveryCheckpoint, 1, 0, wire.DeliveryMeta{}, "game-at-zero")
+	dlrBarrier(host)
+	for i := 1; i <= 3; i++ {
+		dlrSend(host, wire.DeliveryEvent, 1, 0, wire.DeliveryMeta{Msg: dlrMsg, Stream: "play", Request: fmt.Sprint("e", i)}, "turn")
+		dlrReceipt(host, "committed")
+		for _, c := range []*client{next, watcher} {
+			if m := dlrDown(c, wire.DeliveryEvent); m.Meta.Cursor != uint64(i) {
+				t.Fatalf("live event %d arrived as %+v", i, m.Meta)
+			}
+		}
+	}
+	applied := func(epoch, cursor uint64, code string) wire.DeliveryMeta {
+		t.Helper()
+		dlrSend(watcher, wire.DeliveryApplied, 1, epoch, wire.DeliveryMeta{Stream: "play", Cursor: cursor}, "")
+		m := dlrReceipt(watcher, code)
+		if m.Meta.Request != "" {
+			t.Fatalf("Applied(%d) in term %d answered %+v", cursor, epoch, m.Meta)
+		}
+		return m.Meta
+	}
+	if m := applied(0, 3, "applied"); m.Cursor != 3 {
+		t.Fatalf("first confirmation %+v", m)
+	}
+
+	host.send(wire.FlagRelayControl, wire.RelayOpTransfer, next.slot, wire.EncodeRelayTransfer(wire.RelayTransfer{}))
+	if p := next.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("expected offer, got %+v", p)
+	}
+	dlrRestoreTail(t, next, 1, 1, 3)
+	for {
+		if p := watcher.read(); p.MsgID == wire.RelayOpHostChanged {
+			break
+		} else if p.MsgID == wire.RelayOpDeliveryDown {
+			t.Fatalf("unexpected DL1 frame before the host change: %x", p.Payload)
+		}
+	}
+	if m := applied(1, 3, "applied"); m.Cursor != 3 || m.Stream != "play" {
+		t.Fatalf("the repeated confirmation in the new term answered %+v; want applied(play, 3)", m)
+	}
+	if m := applied(1, 2, "applied"); m.Cursor != 3 {
+		t.Fatalf("an older confirmation answered %+v; want applied(play, 3)", m)
+	}
+	applied(0, 3, "stale")
+	applied(1, 4, "rejected")
+}

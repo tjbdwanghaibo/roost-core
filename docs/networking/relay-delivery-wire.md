@@ -19,7 +19,7 @@ Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`s
 | 3 Latest | 完整状态：msg、key（对象代次和属性组应编码在其中）、version、body。只覆盖同域较旧未写值。房主可带 `stream` + `after`：目标席位在该流上应用到第 `after` 条之后才下发，由该席的 Applied 放行。流序号是各席自己的（从获得读权时起算），所以 `after` 只能配单席 `target`；广播或组发布带 `after` 回 `rejected`，需要门控的广播改为逐席发布，或把依赖的数据放进事件正文。Delta、Transient 的 `after` 同此。成员上行状态不能带 `after`。 |
 | 4 Delta | 相对状态：在 Latest 字段外带 base；不匹配时不能应用。 |
 | 5 Transient | 到期提示：msg、ttl、body；不进严格日志。 |
-| 6 Applied | 玩法应用后由该席按 stream、cursor 累计确认；不能确认未获投递的未来。 |
+| 6 Applied | 玩法应用后由该席按 stream、cursor 累计确认。账本跨房主任期和重连保留，所以换任期、重连之后把本地游标再确认一次是安全的，答复都不带 request：游标不超过已确认位置回 `applied(stream, 已确认位置)`，什么都不改；这条流的读权已被收回（移出组）或游标落在已结束的订阅义务之前，回 `reset(stream, group, 边界游标)`，和收回时发的那条相同，客户端把它当下界，不是失败；游标超过已下发的位置、或该席从没有过这条流，回 `rejected`，不能确认未获投递的未来。带旧任期的确认回 `stale`，按当前任期重发。回滚到旧存档的客户端从 Resume 的 `gap` 得知缺口，Applied 不报告缺口。恢复流 `authority` 没有 Applied。 |
 | 7 Resume | 指定非空 stream、本地可信 cursor 接续历史。空 stream 且 cursor=0 是发现：只列该席有权读取的流，每条回 `Receipt(resume_required,stream)`。SDK 在进房/重连时发现，并从本地游标（未知流为 0）续读；无需等待下一条实时事件。发现通知 `resume_required` 只触发从本地续读（生产端发 cursor=0；SDK 不信提示里的更大值）。分页通知另用 `resume_page`，正数 cursor 是本页末序，仅当本地可信水位已到末序才自动取下一页；玩法未应用不能借翻页跳过。超窗明确回答，不伪造追平。 |
 | 8 Group | 房主按 group、slots 提交目标成员集合；撤权优先于新的投递和重放。 |
 | 9 Checkpoint | 房主提交不透明的完整玩法检查点、其关联权威 cursor；接管/换主恢复时下发。扩展房还没有检查点时，房主的主动转交（原协议 `Transfer`）在入口被拒：房主收到 `Receipt(need_checkpoint)`，仍是房主，房间不变。检查点被接受时没有正向回执；被拒时回 `rejected`（cursor 不等于当前权威尾部）、`capacity`、`too_big` 或 `stale`，都不带 request。同一连接按序处理：检查点之后发的帧（例如 Ping）得到了应答而期间没有这些回执，检查点就已被接受，可接管房此时也已写入持久存储。 |

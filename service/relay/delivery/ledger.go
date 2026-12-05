@@ -721,25 +721,27 @@ func (l *Ledger) progress(a Actor, seats map[uint32]Seat, m wire.DeliveryMessage
 		return l.RestoreTail(a, x.Cursor, 0, 0)
 	}
 	p := l.readLane(a.Slot, x.Stream)
-	if p == nil || (p.Group != "" && !l.Groups[p.Group][a.Slot]) {
-		if m.Kind == wire.DeliveryApplied {
-			return nil, ErrInvalid
-		}
-		return []Output{receipt(a.Slot, "gap", "", x.Stream, 0)}, nil
-	}
-	low := p.High - uint64(len(p.IDs))
+	revoked := p != nil && p.Group != "" && !l.Groups[p.Group][a.Slot]
 	if m.Kind == wire.DeliveryApplied {
-		if x.Cursor > p.Offered {
+		// 客户端在换任期、重连后会把本地游标再确认一次，所以重复的确认必须有确定的答复，不能当成失败。
+		// 只有确认没下发过的位置才拒绝：这个席位从没有过这条流，或游标超过已下发的位置。
+		if p == nil || x.Cursor > p.Offered {
 			return nil, ErrInvalid
 		}
-		if x.Cursor < p.Reset {
+		// 读权已收回的流（移出组时欠账已经结束在 Reset）和落在边界之前的确认：回这条流的 reset 边界，
+		// 和收回时发给在线席位的那条相同；当时离线的席位从这里得知。
+		if revoked || x.Cursor < p.Reset {
 			o := receipt(a.Slot, "reset", "", x.Stream, p.Reset)
 			o.Message.Meta.Group = p.Group
 			return []Output{o}, nil
 		}
-		if x.Cursor < low {
-			return []Output{receipt(a.Slot, "gap", "", x.Stream, low)}, nil
-		}
+	}
+	if p == nil || revoked {
+		return []Output{receipt(a.Slot, "gap", "", x.Stream, 0)}, nil
+	}
+	low := p.High - uint64(len(p.IDs))
+	if m.Kind == wire.DeliveryApplied {
+		// 累计确认：不超过已确认位置的重复确认什么都不改，照实回答已确认到哪。
 		if x.Cursor > low {
 			n := x.Cursor - low
 			for _, id := range p.IDs[:n] {
