@@ -382,4 +382,98 @@ internal static partial class Program
             }
         }
     }
+
+    // 重入拿到的票据不是原房间实例的延续（同一个房间号下已是另一局）：再试也不会变，自动重连立即停下。
+    private static async Task AutoReconnectStopsWhenTheTicketIsAnotherRoomInstance()
+    {
+        using var rig = new DeliveryRig(o => { o.ReconnectAttempts = 3; o.ReconnectMinBackoff = o.ReconnectMaxBackoff = TimeSpan.FromMilliseconds(5); });
+        await rig.Connect(2, false, 1, 5);
+        int joins = rig.Http.Calls;
+        rig.Http.Incarnation = "another-instance";
+        rig.Live.Dispose();
+        await rig.Client.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        rig.Client.Pump();
+        Check(rig.Http.Calls == joins + 1 && rig.Order.SequenceEqual(new[] { "disconnected:Disconnected+", "disconnected:Disconnected" }),
+            "a ticket for another room instance ends the reconnect at once: " + (rig.Http.Calls - joins) + " joins, " + rig.Log);
+    }
+
+    // 对端违反协议时结束连接，调用方填错发送字段时本地拒绝；两者都不该变成一帧发出去再等对端回执。
+    private static async Task DeliveryRefusesMalformedPeerAndCallerInput()
+    {
+        var failed = new List<string>();
+        void Expect(bool ok, string what) { if (ok) checks++; else failed.Add(what); }
+        async Task<bool> Fails<T>(Func<Task> action) where T : Exception { try { await action(); return false; } catch (T) { return true; } }
+        bool Refused<T>(Action action) where T : Exception { try { action(); return false; } catch (T) { return true; } }
+
+        var broken = new (string what, Action<DeliveryRig> feed)[]
+        {
+            ("a discovery receipt without a stream", r => r.Receipt("resume_required")),
+            ("HostChanged naming this seat without its proven Ready", r => r.Control(RelayOps.HostChanged, 2, RelayCodec.EncodeHostChanged(6, "me"))),
+            ("YouAreHost addressed to another seat", r => r.Control(RelayOps.YouAreHost, 3, DeliveryRig.Offer(6))),
+        };
+        foreach (var (what, feed) in broken)
+        {
+            using var rig = new DeliveryRig();
+            await rig.Connect(2, false, 1, 5);
+            feed(rig);
+            await Task.WhenAny(rig.Client.Completion, Task.Delay(TimeSpan.FromSeconds(1)));
+            rig.Client.Pump();
+            Expect(rig.Client.Completion.IsCompleted && rig.Order.LastOrDefault() == "disconnected:Protocol", what + " ends the connection as a protocol error (saw: " + rig.Log + ")");
+        }
+        using (var rig = new DeliveryRig())
+        {
+            rig.Socket(0, false, 1, 5);
+            Expect(await Fails<InvalidDataException>(async () => await rig.Client.ConnectAsync(await rig.Ticket())), "a DL1 Welcome without a seat is refused");
+        }
+        using (var rig = new DeliveryRig())
+        {
+            await rig.Connect(2, false, 1, 5);
+            rig.Live.Dispose();
+            await rig.Client.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            rig.Socket(2, false, 1, 4);
+            Expect(await Fails<InvalidDataException>(() => rig.Client.RejoinAsync()), "a Welcome whose term went backwards for the same room instance is refused");
+        }
+        using (var rig = new DeliveryRig())
+        {
+            rig.Http.Delivery = DeliveryPolicy.Session; rig.Http.Generation = "1";
+            var ticket = await rig.Ticket();
+            rig.Socket(2, false, 1, 5);
+            var forged = new RoomTicket(ticket.Room, ticket.RelayAddr, ticket.Token, 0, DeliveryPolicy.Session, 2, ticket.Incarnation);
+            Expect(await Fails<ArgumentException>(() => rig.Client.ConnectAsync(forged)), "a session room has no takeover generation other than 1");
+        }
+        using (var rig = new DeliveryRig())
+        {
+            await rig.Connect(2, false, 1, 5);
+            var member = rig.Client.GetDelivery(); int before = rig.Up().Count;
+            foreach (var (what, call) in new (string, Action)[]
+            {
+                ("an intent without a request", () => member.SubmitIntent("", 101, default)),
+                ("a query without a request", () => member.Query("")),
+                ("a latest without a key", () => member.PublishLatest(203, "", 1, default)),
+                ("a latest without a version", () => member.PublishLatest(203, "k", 0, default)),
+                ("a delta whose base is not below its version", () => member.PublishDelta(203, "k", 2, 2, default)),
+                ("a transient without a ttl", () => member.EmitTransient(204, 0, default)),
+            }) Expect(Refused<ArgumentException>(call), what + " is refused locally");
+            Expect(rig.Up().Count == before, "no malformed member message was written");
+        }
+        using (var rig = new DeliveryRig())
+        {
+            await rig.Connect(1, true, 1, 4);
+            var host = rig.Client.GetDelivery(); int before = rig.Up().Count;
+            foreach (var (what, call) in new (string, Action)[]
+            {
+                ("an event without a request", () => host.CommitEvent("", 202, default, "play")),
+                ("an event answering an intent without naming its seat", () => host.CommitEvent("e", 202, default, "play", intentRef: "i")),
+                ("a group without a name", () => host.SetGroup("", new uint[] { 2 })),
+                ("an intent rejection without its seat", () => host.RejectIntent(0, "i")),
+                ("an intent rejection without its intent", () => host.RejectIntent(2, "")),
+            }) Expect(Refused<ArgumentException>(call), what + " is refused locally");
+            Expect(rig.Up().Count == before, "no malformed host message was written");
+            // DL1 房换主走检查点，relay 不转交 handoff 字节；带着它转交只会让游戏以为数据交过去了。
+            int Transfers() => rig.Live.Sent.Count(bytes => RelayCodec.Decode(bytes).MessageId == RelayOps.Transfer);
+            Expect(Refused<InvalidOperationException>(() => rig.Client.Transfer(2, new byte[] { 1 })) && Transfers() == 0, "handoff bytes are refused in a DL1 room");
+            Expect(rig.Client.Transfer(2, default) == RelayTransferResult.Sent && Transfers() == 1, "a transfer without handoff bytes still goes out");
+        }
+        if (failed.Count != 0) throw new Exception("Check failed: " + string.Join("; ", failed));
+    }
 }

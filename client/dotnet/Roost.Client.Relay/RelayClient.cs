@@ -176,6 +176,23 @@ namespace Roost.Client.Relay
         public RelayClosedException(RelayReason reason) : base("relay: closed by relay: " + reason) { Reason = reason; }
     }
 
+    /// <summary>
+    /// 票据或 Welcome 与要进的房间实例对不上：重入拿到的不是原实例的延续（另一个 incarnation、更小的接管代次、倒退的任期），
+    /// 或 lobby 给的交付上下文与请求的不同。再试也不会变，自动重连遇到它立即停下（与 Go 的 ErrDeliveryTicket 相同）。
+    /// 抛出的类型仍是 InvalidDataException（密封类，派生不了；按这个类型捕获的代码不受影响），用 Data 里的标记区分。
+    /// </summary>
+    internal static class TicketMismatch
+    {
+        private const string Mark = "roost.relay.ticket";
+        internal static InvalidDataException New(string message, Exception? inner = null)
+        {
+            var error = new InvalidDataException(message, inner);
+            error.Data[Mark] = true;
+            return error;
+        }
+        internal static bool Is(Exception error) => error is InvalidDataException && error.Data.Contains(Mark);
+    }
+
     /// <summary>一条已进房的 relay 连接。网络线程独占读；写由 writeLock 串行（IRelayTransport.Send 不并发）。</summary>
     internal sealed class RelaySession
     {
@@ -319,6 +336,8 @@ namespace Roost.Client.Relay
                     {
                         extendedOffer = client.current?.Delivery.Length > 0;
                         if (extendedOffer && offer.Epoch < client.role.Epoch) return RelayReason.None;
+                        // DL1 房的席位在握手时定下，候选资格只发给本席；发给别的槽位说明对端与本端对房间的认识已经不一致。
+                        if (extendedOffer && frame.Slot != client.role.Slot) throw new InvalidDataException("DL1 host offer addressed to another seat.");
                         client.deliveryHandle = null;
                         client.role = new RelayWelcome(frame.Slot, false, 0, offer.Epoch);
                         client.candidate = true;
@@ -369,6 +388,9 @@ namespace Roost.Client.Relay
                     {
                         if (client.current?.Delivery.Length > 0 && changed.Epoch < client.role.Epoch) return RelayReason.None;
                         bool wasHost = client.role.IsHost, isHost = frame.Slot == client.role.Slot;
+                        // DL1 房只有交出恢复证明（Ready）的候选才能成为房主；没发过 Ready 就被点名，不能据此开始写权威数据。
+                        if (client.current?.Delivery.Length > 0 && isHost && !wasHost && !(client.candidate && client.deliveryHandle?.ReadySentLocked == true))
+                            throw new InvalidDataException("DL1 host change names this seat without its Ready.");
                         switched = client.current; client.deliveryHandle = null;
                         client.role = new RelayWelcome(client.role.Slot, isHost, frame.Slot, changed.Epoch);
                         client.candidate = false;
@@ -619,6 +641,7 @@ namespace Roost.Client.Relay
         /// <summary>
         /// 把房主主动转交给槽位上的在线成员（只有房主能发，否则抛 InvalidOperationException）。handoff 经 Compressor 压缩（带标识）后不超过
         /// SnapshotMaxBytes（否则抛 ArgumentException），relay 原样放进新房主的 YouAreHost；目标不在线或是自己时 relay 回 Rejected{BadTarget}。
+        /// DL1 房里 handoff 必须为空（否则抛 InvalidOperationException）：新房主从检查点恢复，先 Checkpoint 再转交。
         /// 这次转交属于调用时的连接与房主任期（同 Snapshot，见 HostTerm）：压缩期间网络线程可能已经把房主换了一圈（A→B→A）或断线重连，
         /// 这时返回 Stale、不发出——旧任期的交接数据不能开启新任期（v1.55.0 审查 RV-20261118-07，与 Go / TS SDK 相同）。帧里带上这一任期的
         /// epoch：发出之后、到达 relay 之前任期又变了的，relay 回 Rejected{StaleEpoch}（经 OnRejected 通知），房间不变。
@@ -634,6 +657,8 @@ namespace Roost.Client.Relay
                 epoch = role.Epoch;
             }
             if (session == null) return RelayTransferResult.NotConnected;
+            // DL1 房换主靠检查点与权威尾段，relay 不把 handoff 交给新房主；收下它只会让游戏以为数据交过去了（与 Go SDK 相同）。
+            if (session.Delivery != "" && !handoff.IsEmpty) throw new InvalidOperationException("A DL1 room hands over through its checkpoint; transfer without handoff bytes.");
             var data = CompressState(handoff);
             lock (gate)
             {
@@ -1112,7 +1137,9 @@ namespace Roost.Client.Relay
                     last = error;
                     // lobby 的 5xx、网络错误再试；lobby 的 4xx（房间没了、被拒、被踢）与 relay 的终止性 Closed 不再试。令牌被拒换新令牌再试；
                     // relay 向 lobby 验权：lobby 不让进（LobbyRejected）停，lobby 暂时不可用（LobbyUnavailable）按退避再试。
-                    bool retry = error is LobbyException lobbyError ? lobbyError.IsTemporary
+                    // 票据不是原房间实例的延续（TicketMismatch）不再试：同一个房间号下已经是另一局。
+                    bool retry = TicketMismatch.Is(error) ? false
+                        : error is LobbyException lobbyError ? lobbyError.IsTemporary
                         : error is RelayClosedException closed ? Retryable(closed.Reason) || closed.Reason == RelayReason.TokenRejected || closed.Reason == RelayReason.LobbyUnavailable
                         : true;
                     if (!retry) throw;
@@ -1129,7 +1156,7 @@ namespace Roost.Client.Relay
             var ticket = await lobby.JoinRoomAsync(room, new JoinRoomRequest { Game = options.Game, Password = options.Password, Transport = options.Transport, Delivery = lastPolicy }, cancellation).ConfigureAwait(pumpDriven);
             if (ticket.Room.Id != room || ticket.Incarnation != lastIncarnation || ticket.Generation < lastGeneration ||
                 (lastPolicy != DeliveryPolicy.Recoverable && ticket.Generation != lastGeneration))
-                throw new InvalidDataException("Rejoin ticket is not a continuation of this room instance.");
+                throw TicketMismatch.New("Rejoin ticket is not a continuation of this room instance.");
             return await DialAsync(ticket, cancellation).ConfigureAwait(pumpDriven);
         }
 
@@ -1156,6 +1183,13 @@ namespace Roost.Client.Relay
                     if (first.Channel != RelayChannel.Control || first.MessageId != RelayOps.Welcome)
                         throw new InvalidDataException("First relay frame is not a welcome.");
                     var welcome = RelayCodec.DecodeWelcome(first.Slot, first.Payload.Span);
+                    if (ticket.Delivery != "")
+                    {
+                        // DL1 的进度按席位记，任期只增不减：没有席位的 Welcome、同一房间实例里倒退的任期都不是可以接着用的身份。
+                        bool regressed;
+                        lock (gate) regressed = lastPolicy == ticket.Delivery && roomId == ticket.Room.Id && lastIncarnation == ticket.Incarnation && welcome.Epoch < role.Epoch;
+                        if (welcome.Slot == 0 || regressed) throw TicketMismatch.New("DL1 welcome has no seat or an earlier host term.");
+                    }
                     return new RelaySession(transport, welcome, Clock.ElapsedTicks, Clock.Elapsed.Ticks, ticket);
                 }
             }

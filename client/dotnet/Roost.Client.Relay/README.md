@@ -53,6 +53,8 @@ bool wrote = delivery.SubmitIntent(requestId, 101, bytes);
 
 `true` 的发送结果只表示本地写出；按稳定 ID 调 `Query` 查询权威结果。业务回调返回 `false`、抛错或缺席都不会推进游标；尚未应用的事件准备好后用 `handle.Resume(stream)` 从本地前缀重投。重复事件只重发已有 ACK；缺口只发 Resume，不应用后续游标。适配器若异步执行玩法，不能把“异步任务已启动”当成功，须在返回 true 前保证效果已完成且可幂等重查。
 
+发送方自己负责的字段填错时抛 `ArgumentException`，不发出：Intent、Event、Query 没有 request，Event 的 `from` 与 `intentRef` 只填了一个，Latest、Delta 没有 key 或 version，Delta 的 base 不小于 version，Transient 没有 ttl，组没有名字，`RejectIntent` 缺席位或意图 ID。
+
 已经收到、还没 `Pump` 到的帧不会因为后面跟着换主或断线而丢：它们仍按到达顺序交给回调，排在 `HostChanged`、`Disconnected` 通知之前，`committed` 这类回执照常送达，事件应用后照常记进度。这时回调拿到的 handle 已经失效，写不出去；应用后的确认由 SDK 经当前连接发出，没有连接时留到重连后补。只有 `Dispose`、换了席位或恢复了另一份存档之后，旧连接上剩下的帧才丢弃。过期候选的检查点与权威尾段不再交付。
 
 入席和重连都发现当前有权读取的流，遇 `resume_required` 从该流**本地**已应用游标（未知为 0）追赶。房主换了（`HostChanged`）之后也重新发现一遍。relay 点名一条流时，SDK 除了续读，还把这条流本地游标的确认在新连接或新任期上补发一次（上一次发的可能没被收下）。同一游标的自动续读只发一次；`handle.Resume(stream)` 是显式请求，每次都发。重连不继承状态基线；Delta 缺已应用基线时请求 `NeedFull`，带上那份状态的受众。自己调 `NeedFull` 时把收到的 `Target` / `Group` 填进同名参数：同一个 msg、key 既发给组又发给单席时，relay 靠它分清补哪一份。保存玩法时配套 `CaptureDeliveryProgress()`，恢复同一份玩法时在连接前 `RestoreDeliveryProgress(...)`；自行隔离不同账号的存档。进程内重连只续同一实例、同一席位的进度；游标不是玩法存档。
@@ -94,7 +96,7 @@ lobby 答 `RoomNotFound` 时，`LeaveAsync` 也算离开成功，不抛异常，
 | 读超时（一帧都没收到就当断线） | `ReadTimeout` | 30s |
 | 自动重连次数 | `ReconnectAttempts` | 0（不自动重连） |
 
-断线重连和 `RejoinAsync` 都先调 lobby 的 join 拿新令牌，再连 relay，所以开局后掉线也能回到原座。重连时 lobby 答 `LobbyRejected` 就停止，答 `LobbyUnavailable` 按退避再试。
+断线重连和 `RejoinAsync` 都先调 lobby 的 join 拿新令牌，再连 relay，所以开局后掉线也能回到原座。重连时 lobby 答 `LobbyRejected` 就停止，答 `LobbyUnavailable` 按退避再试。拿到的票据不是原房间实例的延续（实例变了、接管代次变小、任期倒退）时也立即停止。
 
 relay 停机（`Closed{Shutdown}`）时，可接管房（`DeliveryPolicy.Recoverable`）按 `ReconnectAttempts` 重连，由 lobby 指到接手的 relay；普通房和会话房不重连。
 
@@ -155,7 +157,7 @@ client.OnMemberPresence(p => { });               // 房主：成员的前台状�
 | `NotConnected` | 没有连接，或写失败 |
 | `Stale` | 压缩交接数据期间换了连接或房主任期，没有发出 |
 
-两者在调用者不是房主时抛 `InvalidOperationException`，压缩后超过 `SnapshotMaxBytes` 时抛 `ArgumentException`。
+两者在调用者不是房主时抛 `InvalidOperationException`，压缩后超过 `SnapshotMaxBytes` 时抛 `ArgumentException`。DL1 房换主靠检查点，`Transfer` 的 handoff 必须为空，否则抛 `InvalidOperationException`；先 `Checkpoint` 再转交。
 
 定时快照在向游戏要状态之前就记下当时的任期。可以从多个线程并发调 `Snapshot`，以发起顺序为准，后发起的胜出。快照规则的完整说明见 [RELAY](../../../docs/networking/relay.md)“换 host”一节里的“快照”。
 

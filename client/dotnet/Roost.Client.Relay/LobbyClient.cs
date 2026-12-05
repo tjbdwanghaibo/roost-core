@@ -88,7 +88,8 @@ namespace Roost.Client.Relay
                 (Room.Delivery != "" && Room.Delivery != Delivery) || (Room.Incarnation != "" && Room.Incarnation != Incarnation) ||
                 (Room.Generation != 0 && Room.Generation != Generation)) throw new ArgumentException("Invalid relay ticket.");
             if (Delivery == "" && Generation == 0 && Incarnation == "" && Token.StartsWith("rt1.", StringComparison.Ordinal)) return Token;
-            if (!string.IsNullOrEmpty(Room.Id) && (Delivery == DeliveryPolicy.Session || Delivery == DeliveryPolicy.Recoverable) && Generation != 0 && !string.IsNullOrEmpty(Incarnation)
+            // 会话房不跨 relay 接管，代次只能是 1；可接管房的代次从 1 起、每次接管加 1。
+            if (!string.IsNullOrEmpty(Room.Id) && (Delivery == DeliveryPolicy.Recoverable ? Generation != 0 : Delivery == DeliveryPolicy.Session && Generation == 1) && !string.IsNullOrEmpty(Incarnation)
                 && Token.StartsWith("rt2.", StringComparison.Ordinal)) return "DL1\n" + Token;
             throw new ArgumentException("Relay token version and delivery context do not match.");
         }
@@ -307,10 +308,10 @@ namespace Roost.Client.Relay
             string incarnation = reply.Values.ContainsKey("incarnation") ? RoomTicket.StringField(reply, "incarnation") : room.Incarnation;
             if (delivery != (requested ?? "") || (room.Delivery != "" && room.Delivery != delivery) ||
                 (room.Generation != 0 && room.Generation != generation) || (room.Incarnation != "" && room.Incarnation != incarnation))
-                throw new InvalidDataException("Lobby returned a different delivery context.");
+                throw TicketMismatch.New("Lobby returned a different delivery context.");
             var ticket = new RoomTicket(room, reply.String("relay_addr") ?? "", reply.String("token") ?? "", reply.Long("expires_at"), delivery, generation, incarnation);
             try { ticket.HandshakeToken(); }
-            catch (ArgumentException e) { throw new InvalidDataException("Invalid lobby ticket.", e); }
+            catch (ArgumentException e) { throw TicketMismatch.New("Invalid lobby ticket.", e); }
             return ticket;
         }
 
