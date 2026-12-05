@@ -434,19 +434,20 @@ test("a candidate restores a chunked checkpoint whose envelope exceeds snapshotM
 
 // --- candidate recovery over a paged authority tail ---
 
-test("a candidate follows a paged authority tail from its recovery cursor and is Ready only at the final boundary", async t => {
+test("a candidate asks once, from its recovery cursor, for an authority event it missed and is Ready only at the boundary", async t => {
   const replayed:bigint[]=[];
   const {client,ws}=await setup(t,{restoreCheckpoint:()=>true,replayHostEvent:m=>void replayed.push(m.meta.cursor!),onError:()=>{}});
   candidate(ws,1n);const d=client.delivery!, a={epoch:1n,stream:"authority"};
   const resumes=()=>uplinks(ws,K.Resume).filter(m=>m.meta.stream==="authority").map(m=>m.meta.cursor);
-  const event=(cursor:bigint)=>down(ws,K.Event,{...a,cursor}), page=(cursor:bigint)=>down(ws,K.Receipt,{...a,code:"resume_page",cursor});
-  down(ws,K.Checkpoint,{...a,cursor:40n},Uint8Array.of(1));event(42n);await drain(); // 41 is missing
+  const event=(cursor:bigint)=>down(ws,K.Event,{...a,cursor});
+  down(ws,K.Checkpoint,{...a,cursor:40n},Uint8Array.of(1));event(42n);event(43n);await drain(); // 41 is missing
   assert.deepEqual(resumes(),[40n]);assert.deepEqual(replayed,[]);
-  event(41n);event(42n);page(42n);page(42n);await drain();
-  assert.deepEqual(replayed,[41n,42n]);assert.deepEqual(resumes(),[40n,42n]); // next page, asked once
-  assert.equal(d.ready(1n,42n),false); // the end of a page is not the recovery boundary
+  // The relay replays from that cursor page by page; the recovery stream has no page receipts and needs no paging here.
+  event(41n);event(42n);await drain();
+  assert.deepEqual(replayed,[41n,42n]);assert.deepEqual(resumes(),[40n]);
+  assert.equal(d.ready(1n,42n),false); // the end of what has arrived is not the recovery boundary
   event(43n);down(ws,K.Receipt,{...a,code:"caught_up",cursor:43n});await drain();
-  assert.deepEqual(resumes(),[40n,42n]);assert.equal(d.ready(1n,43n),true);assert.equal(uplinks(ws,K.Ready).length,1);
+  assert.deepEqual(resumes(),[40n]);assert.equal(d.ready(1n,43n),true);assert.equal(uplinks(ws,K.Ready).length,1);
   // The new host has just rebuilt its state from the authority log: it does not rediscover seat streams.
   ws.push(control(RelayOp.HostChanged,2,encodeHostChanged(1n,"member")));await drain();
   assert.equal(client.isHost,true);assert.equal(uplinks(ws,K.Resume).filter(m=>!m.meta.stream).length,1);

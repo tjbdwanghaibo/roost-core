@@ -510,12 +510,7 @@ export class DeliveryConnection implements RelayDelivery {
           if (live) this.resumeLocal(stream, true); // discovery ignores the advertised watermark
           else know(c.state, stream);
         } else if (m.meta.code === "resume_page" && stream && cursor > 0n) {
-          if (r && r === this.recovery && r.stream === stream) {
-            // 候选的权威尾部分页下发。这条流的进度是恢复游标，不在席位游标里：检查点校验通过、尾部连续应用到
-            // 本页末序，才从恢复游标取下一页；同一点只问一次。没到页末（缺口、回放失败）不翻页。
-            if (!r.broken && r.cursor === cursor) { if (!(requested?.inFlight && requested.cursor === cursor)) this.sendResume(c,stream,cursor); }
-            else if (requested) requested.inFlight = false;
-          } else if (resumeCursor(c.state,stream) >= cursor) { if (live) this.resumeLocal(stream, true); }
+          if (resumeCursor(c.state,stream) >= cursor) { if (live) this.resumeLocal(stream, true); }
           else if (requested) requested.inFlight = false; // page ended without reaching its boundary; wait for a new hint
         }
         if (m.meta.code === "reset") {
