@@ -266,3 +266,55 @@ func TestStateDL1BoundedAndRefusalIsAtomic(t *testing.T) {
 		t.Fatal("TTL effect entered the durable ledger", err)
 	}
 }
+
+// 成员上行完整值占路由表和镜像预算。一个成员只能占满自己的份额：之后别的成员的上行状态和房主的发布
+// 照常接受；已有的键仍可更新。
+func TestStateDL1MemberExhaustsOnlyItsOwnUplinkShare(t *testing.T) {
+	seats := []Seat{{1, "h", true}, {2, "noisy", true}, {3, "quiet", true}}
+	l := NewLedger()
+	h, noisy, quiet := stateActorDL1(1, seats), stateActorDL1(2, seats), stateActorDL1(3, seats)
+	put := func(a Actor, key string, version uint64, size int) error {
+		_, err := l.Handle(a, wire.DeliveryMessage{Kind: wire.DeliveryLatest,
+			Meta: wire.DeliveryMeta{Key: key, Msg: 7, Version: version, Epoch: a.Epoch, Generation: 3}, Body: bytes.Repeat([]byte{'s'}, size)})
+		return err
+	}
+	n := 0
+	for ; n <= maxRoutes; n++ {
+		if err := put(noisy, fmt.Sprint("k", n), 1, 16); err != nil {
+			if !errors.Is(err, ErrCapacity) || n == 0 {
+				t.Fatalf("uplink state %d: %v", n, err)
+			}
+			break
+		}
+	}
+	if n > maxRoutes {
+		t.Fatal("one member was never refused")
+	}
+	if err := put(quiet, "aim", 1, 16); err != nil {
+		t.Fatalf("after one member filled its share (%d routes), another member's uplink state: %v", n, err)
+	}
+	if err := put(h, "ball", 1, 16); err != nil {
+		t.Fatalf("after one member filled its share (%d routes), the host's state: %v", n, err)
+	}
+	if err := put(noisy, "k0", 2, 16); err != nil {
+		t.Fatalf("update of an existing key refused: %v", err)
+	}
+	// 字节份额同理：一个成员的大状态不能占掉别人的预算。
+	for i := 0; ; i++ {
+		if err := put(noisy, "k0", uint64(3+i), (64<<10)*(i+1)); err != nil {
+			if !errors.Is(err, ErrCapacity) {
+				t.Fatal(err)
+			}
+			break
+		}
+		if i > 16 {
+			t.Fatal("one member's state bytes were never refused")
+		}
+	}
+	if err := put(quiet, "aim", 2, 64<<10); err != nil {
+		t.Fatalf("after one member filled its byte share, another member's uplink state: %v", err)
+	}
+	if err := put(h, "ball", 2, 64<<10); err != nil {
+		t.Fatalf("after one member filled its byte share, the host's state: %v", err)
+	}
+}

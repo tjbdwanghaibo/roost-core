@@ -229,6 +229,19 @@ func (l *Ledger) handleStateDL1(a Actor, seats map[uint32]Seat, m wire.DeliveryM
 	if weight+next.weight() > imageBudget {
 		return nil, ErrCapacity
 	}
+	if next.Uplink {
+		// 上行状态占路由表和镜像：成员只能占自己的份额，占满不影响别的成员和房主的发布。
+		mine, all := l.memberUse(next.Owner, a.Epoch)
+		if old != nil {
+			w := old.weight()
+			mine.routes, all.routes, mine.bytes, all.bytes = mine.routes-1, all.routes-1, mine.bytes-w, all.bytes-w
+		} else if mine.routes >= a.share(memberRoutes) || all.routes >= memberRoutes {
+			return nil, ErrCapacity
+		}
+		if w := next.weight(); mine.bytes+w > a.share(memberBudget) || all.bytes+w > memberBudget {
+			return nil, ErrCapacity
+		}
+	}
 	if next.Uplink || len(next.Targets) != 0 {
 		m = owned(m) // one copy for all immutable outputs and the retained Full
 		if m.Kind == wire.DeliveryLatest {

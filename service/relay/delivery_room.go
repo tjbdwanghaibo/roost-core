@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -260,12 +261,18 @@ func (r *room) handleDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason 
 		out, err := r.handleBudgetedDelivery(a, m)
 		if err != nil {
 			code := "rejected"
-			switch err {
-			case errDeliveryBusy:
+			var blocked *delivery.CapacityError
+			switch {
+			case err == errDeliveryBusy:
 				code = "busy"
-			case errDeliveryOversize:
+			case err == errDeliveryOversize:
 				code = "too_big"
-			case delivery.ErrCapacity:
+			case errors.As(err, &blocked):
+				// 是某个席位的欠账卡住了这次提交：回执带上它的槽位和流。
+				r.deliverLocked([]delivery.Output{{Slot: c.slot, Message: wire.DeliveryMessage{Kind: wire.DeliveryReceipt,
+					Meta: wire.DeliveryMeta{Request: m.Meta.Request, Code: "capacity", Target: blocked.Slot, Stream: blocked.Stream}}}})
+				return
+			case errors.Is(err, delivery.ErrCapacity):
 				code = "capacity"
 			}
 			r.rejectLocked(c, m.Meta.Request, code)

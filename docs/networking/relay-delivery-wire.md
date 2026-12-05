@@ -25,7 +25,7 @@ Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`s
 | 9 Checkpoint | 房主提交不透明的完整玩法检查点、其关联权威 cursor；接管/换主恢复时下发。扩展房还没有检查点时，房主的主动转交（原协议 `Transfer`）在入口被拒：房主收到 `Receipt(need_checkpoint)`，仍是房主，房间不变。 |
 | 10 Ready | 候选已恢复到指定权威 cursor、epoch，允许恢复写入。原 HostReady 不对扩展房授予提前写权。先向新房主交付 `HostChanged`，再重送此前已 admitted、待裁决的原 ID 意图。 |
 | 11 Query | 按 request 查询自己先前提交的结果。 |
-| 12 Receipt | 仅下行。code 区分 admitted、committed、applied、rejected、unknown、gap、caught_up、need_full 等；可携 request/cursor/stream。一个发送调用返回不等于玩法已完成。`reset` 可撤销组状态；携非空 `stream,group` 及正 `cursor` 时，它是该席已结束订阅义务的边界，不是玩法 Applied。重获授权后从此边界或更大的本地已应用游标续读；普通 `gap` 绝不能冒充这种授权变更。 |
+| 12 Receipt | 仅下行。code 区分 admitted、committed、applied、rejected、unknown、gap、caught_up、need_full 等；可携 request/cursor/stream。`capacity` 表示额度或欠账到了上限：房主的严格事件因某个席位未确认的欠账被拒时，回执的 `target` 是那个席位、`stream` 是那条流；其余情况（成员用完自己的份额、整房历史或镜像预算已满）不带 `target`。一个发送调用返回不等于玩法已完成。`reset` 可撤销组状态；携非空 `stream,group` 及正 `cursor` 时，它是该席已结束订阅义务的边界，不是玩法 Applied。重获授权后从此边界或更大的本地已应用游标续读；普通 `gap` 绝不能冒充这种授权变更。 |
 | 13 RejectIntent | 房主明确拒绝某成员的待裁决意图（from、ref 绑定原意图），返回稳定的终态。 |
 | 14 NeedFull | 客户端缺少基线，请求该对象的授权完整状态；有权负责该状态的生产者处理，不发给无关席位。 |
 

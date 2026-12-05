@@ -760,6 +760,7 @@ func (r *room) kick(from *conn, slot uint32) {
 			delete(r.seats, target.account)
 			if r.delivery != nil {
 				r.delivery.ledger.Revoke(slot)
+				r.delivery.ledger.Forget(target.account)
 			}
 			r.retireLocked(target, wire.RelayReasonKicked)
 			r.removeLocked(target, wire.RelayReasonKicked, eff)
@@ -772,6 +773,7 @@ func (r *room) kick(from *conn, slot uint32) {
 			r.kicked[account] = true
 			if r.delivery != nil {
 				r.delivery.ledger.Revoke(slot)
+				r.delivery.ledger.Forget(account)
 			}
 			delete(r.seats, account)
 			r.controlLocked(from, wire.RelayOpMemberLeft, slot, wire.EncodeRelayMember(wire.RelayMember{Reason: wire.RelayReasonKicked, Account: account}))

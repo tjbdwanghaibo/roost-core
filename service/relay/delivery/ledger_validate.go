@@ -170,7 +170,7 @@ func (l *Ledger) UnmarshalBinaryForRoom(b []byte, seats map[string]uint32, nextS
 	for key, r := range next.Requests {
 		if p := r.Pending; p != nil {
 			account := accounts[p.Meta.From]
-			if account == "" || key != requestKey(account, p.Meta.Request) {
+			if account == "" || key != requestKey(account, p.Meta.Request) || r.Owner != ownerTag(account) {
 				return ErrStoreCorrupt
 			}
 		}
@@ -226,6 +226,10 @@ func (l *Ledger) validRestoredRequestsDL1(digests map[uint64]string, sources map
 	settled := 0
 	for key, r := range l.Requests {
 		if r == nil || !validRestoredHashDL1(key) || !validRestoredHashDL1(r.Digest) {
+			return false
+		}
+		// 事件自己的结果（带权威游标）属于房主，没有来源标记；意图的结果必须带。
+		if (r.Cursor != 0) != (r.Owner == "") || (r.Owner != "" && len(r.Owner) != len(ownerTag(""))) {
 			return false
 		}
 		if r.Pending != nil {

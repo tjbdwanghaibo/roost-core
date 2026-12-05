@@ -371,3 +371,50 @@ func TestLedgerRecoveryTailPagesKeepReadyFence(t *testing.T) {
 	dlReject(t, l, p, wire.DeliveryMessage{Kind: wire.DeliveryApplied, Meta: wire.DeliveryMeta{Epoch: 1, Stream: authorityStream, Cursor: 1}}, ErrInvalid)
 	dlRun(t, l, c, wire.DeliveryReady, wire.DeliveryMeta{Cursor: tail}, "")
 }
+
+// 请求 ID 的去重表整房共用、不回收。一个成员只能用完自己的份额：它被拒绝之后，别的成员照常提交意图，
+// 房主照常提交事件；它没被裁决的意图也只占自己的待决份额。用完份额不改变已有 ID 的裁决。
+func TestLedgerMemberExhaustsOnlyItsOwnRequestShare(t *testing.T) {
+	s := []Seat{{1, "host", true}, {2, "noisy", true}, {3, "quiet", true}}
+	h, noisy, quiet := dlActor(1, s...), dlActor(2, s...), dlActor(3, s...)
+	intent := func(l *Ledger, a Actor, id string) error {
+		_, err := l.Handle(a, wire.DeliveryMessage{Kind: wire.DeliveryIntent, Meta: wire.DeliveryMeta{Request: id, Msg: 101}, Body: []byte("press")})
+		return err
+	}
+	flood := func(l *Ledger, decide bool) int {
+		t.Helper()
+		for n := 0; n <= maxRequests; n++ {
+			id := fmt.Sprint("n", n)
+			if err := intent(l, noisy, id); err != nil {
+				if !errors.Is(err, ErrCapacity) || n == 0 {
+					t.Fatalf("intent %d: %v", n, err)
+				}
+				return n
+			}
+			if decide {
+				dlRun(t, l, h, wire.DeliveryRejectIntent, wire.DeliveryMeta{From: 2, Ref: id}, "")
+			}
+		}
+		t.Fatal("one member was never refused")
+		return 0
+	}
+	for _, decide := range []bool{true, false} {
+		l := NewLedger()
+		n := flood(l, decide)
+		if err := intent(l, quiet, "q1"); err != nil {
+			t.Fatalf("decided=%v: after one member used up its share (%d intents), another member's intent: %v", decide, n, err)
+		}
+		if _, err := l.Handle(h, wire.DeliveryMessage{Kind: wire.DeliveryEvent, Meta: dlEvent("host-turn", "play"), Body: []byte("turn")}); err != nil {
+			t.Fatalf("decided=%v: after one member used up its share (%d intents), the host's commit: %v", decide, n, err)
+		}
+		want := "admitted"
+		if decide {
+			want = "rejected"
+		}
+		dlWant(t, dlRun(t, l, noisy, wire.DeliveryQuery, wire.DeliveryMeta{Request: "n0"}, ""), 2, want, 0)
+		if err := intent(l, noisy, "n0"); err != nil {
+			t.Fatalf("decided=%v: retry of a known ID refused after the share ran out: %v", decide, err)
+		}
+		dlClone(t, l)
+	}
+}

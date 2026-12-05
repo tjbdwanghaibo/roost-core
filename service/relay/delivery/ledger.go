@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -35,6 +37,12 @@ type Actor struct {
 	Candidate bool
 	Epoch     uint64
 	Seats     []Seat
+}
+
+// share 是成员来源的某项整房额度里一个账号的份额：按在册席位（含离线保留的）除去房主均分，至少为 1。
+// 有人进房后每人的份额变小；已经占用超过新份额的账号不能再新增，已有的不回收。
+func (a Actor) share(pool int) int {
+	return max(1, pool/max(1, len(a.Seats)-1))
 }
 
 // Output is immutable. Slot zero is a route to the current ready host only,
@@ -65,7 +73,7 @@ func NewLedger() *Ledger { return &Ledger{} }
 
 // A bounded, checksummed ledger image. Do not accept a truncated but otherwise
 // decodable prefix, and never install a new state until the image checks out.
-const ledgerMagic = "DLJ1"
+const ledgerMagic = "DLJ2" // DLJ2：意图结果带来源账号标记（result.Owner）；旧镜像不读
 
 func (l *Ledger) MarshalBinary() ([]byte, error) {
 	if l == nil {
@@ -118,6 +126,8 @@ type result struct {
 	Cursor  uint64                `json:"n,omitempty"` // authority cursor (for the writer only)
 	Pending *wire.DeliveryMessage `json:"p,omitempty"`
 	Order   uint64                `json:"o,omitempty"` // deterministic admission order for Restore
+	// Owner 标记成员意图的来源账号（ownerTag），用来按账号核算份额、踢人后释放；房主事件自己的结果为空。
+	Owner string `json:"a,omitempty"`
 }
 type reader struct {
 	Streams map[string]*lane `json:"s"`
@@ -152,7 +162,70 @@ const (
 	maxRoutes               = 1024
 	maxTTL                  = 60000                       // milliseconds
 	imageBudget             = MaxStoreDataBytes - 64*1024 // room metadata and image envelope reserve
+
+	// 成员来源的保留量（意图结果、上行状态）最多占整房额度的一半，另一半留给房主的提交和发布；
+	// 这一半再按 Actor.share 分到每个账号。一个成员用完自己的份额，不影响别的成员和房主。
+	memberRequests = maxRequests / 2
+	memberRoutes   = maxRoutes / 2
+	memberBudget   = imageBudget / 2
 )
+
+// CapacityError 是指明原因的 ErrCapacity：席位 Slot 在流 Stream 上还没确认的欠账到了上限，房主发往它的
+// 严格事件因此被拒。房间把它写进 capacity 回执，房主据此决定等它还是踢它。
+type CapacityError struct {
+	Slot   uint32
+	Stream string
+}
+
+func (e *CapacityError) Error() string {
+	return "delivery: capacity exhausted by seat " + strconv.FormatUint(uint64(e.Slot), 10) + " on stream " + strconv.Quote(e.Stream)
+}
+func (e *CapacityError) Is(target error) bool { return target == ErrCapacity }
+
+// ownerTag 是账号在镜像里的短标记：只用来把结果归到同一个账号名下，不用来认证。
+func ownerTag(account string) string {
+	sum := sha256.Sum256([]byte(account))
+	return base64.RawURLEncoding.EncodeToString(sum[:9])
+}
+
+// memberUse 是成员来源保留量的一次核算：结果个数、其中待决的个数、上行状态路由数、镜像字节。
+type memberUse struct{ results, pending, routes, bytes int }
+
+// memberUse 统计账号 account 和全体成员各占了多少。任期早于 epoch 的上行状态在下一次状态发布时回收，不计入。
+func (l *Ledger) memberUse(account string, epoch uint64) (mine, all memberUse) {
+	tag := ownerTag(account)
+	for _, r := range l.Requests {
+		if r.Owner == "" {
+			continue
+		}
+		w := resultWeight(r)
+		all.results++
+		all.bytes += w
+		if r.Pending != nil {
+			all.pending++
+		}
+		if r.Owner == tag {
+			mine.results++
+			mine.bytes += w
+			if r.Pending != nil {
+				mine.pending++
+			}
+		}
+	}
+	for _, s := range l.States {
+		if !s.Uplink || s.Message.Meta.Epoch < epoch {
+			continue
+		}
+		w := s.weight()
+		all.routes++
+		all.bytes += w
+		if s.Owner == account {
+			mine.routes++
+			mine.bytes += w
+		}
+	}
+	return mine, all
+}
 
 func validText(s string, limit int) bool {
 	return len(s) <= limit && utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r == 127 }) < 0
@@ -207,6 +280,9 @@ func metaWeight(m wire.DeliveryMeta) int {
 func msgWeight(m wire.DeliveryMessage) int { return 64 + metaWeight(m.Meta) + (len(m.Body)+2)/3*4 }
 func resultWeight(r *result) int {
 	n := 224
+	if r.Owner != "" {
+		n += 24
+	}
 	if r.Pending != nil {
 		n += msgWeight(*r.Pending)
 	}
@@ -283,15 +359,15 @@ func (l *Ledger) audience(a Actor, seats map[uint32]Seat, m wire.DeliveryMeta) (
 	return slots, nil
 }
 
-// validateMeta is a per-direction allowlist, not just validation of fields
-// that happen to be consumed by the current implementation. In particular a
-// publisher cannot mint an application ACK or a server subscription boundary.
 // validAfter：状态的 After 是“这个席位在该流上先应用到第几条”，各席的流序号从自己获得读权时起算，
 // 互不相同。所以它只能配单席 Target；广播或组发布带 After 会让序号较小的席位永远等不到，准入时就拒绝。
 func validAfter(x wire.DeliveryMeta) bool {
 	return x.After == 0 || x.Stream != "" && x.Target != 0
 }
 
+// validateMeta is a per-direction allowlist, not just validation of fields
+// that happen to be consumed by the current implementation. In particular a
+// publisher cannot mint an application ACK or a server subscription boundary.
 func validateMeta(m wire.DeliveryMessage) bool {
 	x := m.Meta
 	if len(m.Body) > wire.DeliveryMaxAssembly || len(x.Slots) > maxSeats || x.Target != 0 && x.Group != "" {
@@ -492,8 +568,13 @@ func (l *Ledger) strict(a Actor, seats map[uint32]Seat, m wire.DeliveryMessage) 
 		}
 		m = owned(m)
 		m.Meta.From = a.Slot
-		r := &result{Digest: sum, Code: "admitted", Pending: &m, Order: last + 1}
-		if l.weight()+resultWeight(r) > imageBudget {
+		account := seats[a.Slot].Account
+		r := &result{Digest: sum, Code: "admitted", Pending: &m, Order: last + 1, Owner: ownerTag(account)}
+		w := resultWeight(r)
+		// 去重表不回收：成员只能用自己的份额，用完不影响别的成员，也不占房主提交要用的那一半。
+		mine, all := l.memberUse(account, a.Epoch)
+		if mine.results >= a.share(memberRequests) || all.results >= memberRequests || mine.pending >= a.share(maxPending) ||
+			mine.bytes+w > a.share(memberBudget) || all.bytes+w > memberBudget || l.weight()+w > imageBudget {
 			return nil, ErrCapacity
 		}
 		makeMap(&l.Requests)
@@ -525,17 +606,18 @@ func (l *Ledger) strict(a Actor, seats map[uint32]Seat, m wire.DeliveryMessage) 
 	for _, slot := range slots {
 		r := l.Readers[slot]
 		p := l.readLane(slot, x.Stream)
-		if r == nil {
-			cost += 96
-		} else if r.Bytes+w > maxSeatDebtBytes {
-			return nil, ErrCapacity
-		}
 		if w > maxSeatDebtBytes {
 			return nil, ErrCapacity
 		}
+		// 以下三处是这个席位自己的欠账到了上限：指明是谁，房主才知道该等它确认还是踢它。
+		if r == nil {
+			cost += 96
+		} else if r.Bytes+w > maxSeatDebtBytes {
+			return nil, &CapacityError{slot, x.Stream}
+		}
 		if p == nil {
 			if r != nil && len(r.Streams) >= maxStreamsPerSeat {
-				return nil, ErrCapacity
+				return nil, &CapacityError{slot, x.Stream}
 			}
 			cost += laneWeight(x.Stream, &lane{Group: x.Group})
 		} else {
@@ -546,7 +628,7 @@ func (l *Ledger) strict(a Actor, seats map[uint32]Seat, m wire.DeliveryMessage) 
 				cost += 6 * (len(x.Group) - len(p.Group))
 			}
 			if p.High == math.MaxUint64 || len(p.IDs) >= maxOutstandingPerStream {
-				return nil, ErrCapacity
+				return nil, &CapacityError{slot, x.Stream}
 			}
 		}
 		cost += 21
@@ -868,6 +950,43 @@ func (l *Ledger) Revoke(slot uint32) {
 		l.offerSlot, l.offerTerm, l.offerTail = 0, 0, 0
 	}
 	l.revokeStatesDL1(slot)
+}
+
+// Forget 释放一个被踢账号占用的去重表份额，在 Revoke 之后调用。被踢的账号在房间存续期间不能再进，它的请求
+// ID 不会再有重试，保留裁决只是白占整房的额度。仍被未裁剪事件引用的裁决留着：恢复校验靠它对上事件。
+// 只是离开的账号不走这里——它可能带着同一个 ID 回来重试，裁决必须留着。
+func (l *Ledger) Forget(account string) {
+	if l == nil {
+		return
+	}
+	tag := ownerTag(account)
+	referenced := make(map[string]bool)
+	for _, e := range l.Events {
+		if ref := e.Message.Meta.Ref; ref != "" {
+			referenced[requestKey(account, ref)] = true
+		}
+	}
+	removed := false
+	for key, r := range l.Requests {
+		if r.Owner == tag && r.Pending == nil && !referenced[key] {
+			delete(l.Requests, key)
+			removed = true
+		}
+	}
+	if !removed {
+		return
+	}
+	// 待决次序不能超过剩下的非事件结果个数（恢复校验）：按原先后重新编号。
+	var pending []*result
+	for _, r := range l.Requests {
+		if r.Pending != nil {
+			pending = append(pending, r)
+		}
+	}
+	slices.SortFunc(pending, func(a, b *result) int { return cmp.Compare(a.Order, b.Order) })
+	for i, r := range pending {
+		r.Order = uint64(i + 1)
+	}
 }
 
 // Restore and RestoreTail are the ONLY exposure of the authority log, including
