@@ -9,7 +9,10 @@ robots="${DEMO_ROBOT_COUNT:-2}"
 mode="${DEMO_ROBOT_MODE:-burst}"
 port_shift="${DEMO_ROBOT_PORT_SHIFT:-31000}"
 etcd_port="${DEMO_ROBOT_ETCD_PORT:-35479}"
-offset="${DEMO_ROBOT_MIRROR_OFFSET:-37000}"
+# 私有 mirror 里端口最大的是 Mongo（27017 + 偏移），缺省偏移要让它落在本机临时端口段之外，
+# 否则会被某条出站连接临时占用：macOS 的临时端口从 49152 起，Linux 缺省是 32768～60999。
+if [[ "$(uname -s)" == Darwin ]]; then default_offset=21000; else default_offset=37000; fi
+offset="${DEMO_ROBOT_MIRROR_OFFSET:-$default_offset}"
 case "$robots" in 2|100|200);; *) echo 'DEMO_ROBOT_COUNT must be 2 (smoke), 100 or 200' >&2; exit 2;; esac
 case "$mode" in burst) step="$robots"; interval=0;; ramp20) step=20; interval=1s;; ramp10) step=10; interval=1s;; *) echo 'mode must be burst, ramp20 or ramp10' >&2; exit 2;; esac
 for value in "$port_shift" "$etcd_port" "$offset"; do

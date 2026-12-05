@@ -63,7 +63,7 @@ DEMO_ROBOT_COUNT=100 DEMO_ROBOT_MODE=burst \
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `DEMO_ROBOT_MIRROR_OFFSET` | `37000` | 私有 mirror 的端口偏移，最大 `38135`，不能是共享环境用的 `1000` |
+| `DEMO_ROBOT_MIRROR_OFFSET` | macOS `21000`，其他 `37000` | 私有 mirror 的端口偏移，最大 `38135`，不能是共享环境用的 `1000`。缺省值让端口最大的 Mongo（27017 + 偏移）落在系统临时端口段之外 |
 | `DEMO_ROBOT_PORT_SHIFT` | `31000` | 11 个服务的端口偏移，最大 `56235` |
 | `DEMO_ROBOT_ETCD_PORT` | `35479` | 私有 etcd 的端口 |
 
