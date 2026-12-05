@@ -32,7 +32,7 @@ import {
   type YouAreHost,
 } from "./codec.js";
 import { MAX_STATE_BYTES, defaultCompressor, packState, unpackState, type Compressor } from "./compress.js";
-import { DeliveryConnection, type DeliveryOptions, type RelayDelivery } from "./delivery.js";
+import { DeliveryBacklogError, DeliveryConnection, type DeliveryOptions, type RelayDelivery } from "./delivery.js";
 import { DELIVERY_BASELINE_MAX, DELIVERY_CHUNK_HEADER, DELIVERY_CHUNK_TIMEOUT_MS, DeliveryChunkReader, encodeDeliveryChunks } from "./delivery-chunks.js";
 import { DeliveryKind, decodeDelivery, encodeDelivery } from "./delivery-codec.js";
 import type { DeliveryIdentity, DeliveryPolicy, LobbyClient } from "./lobby.js";
@@ -1067,6 +1067,8 @@ export class RelayClient {
       }
     } catch (error) {
       if (error instanceof RelayProtocolError) session.abort(RelayReason.Protocol, error);
+      // 玩法处理跟不上不是对端违反协议：按断线结束，走重连，从本地已应用的游标续读。
+      else if (error instanceof DeliveryBacklogError) session.abort(RelayReason.Disconnected, error);
       else throw error;
     }
   }

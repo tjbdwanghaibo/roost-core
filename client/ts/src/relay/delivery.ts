@@ -40,10 +40,28 @@ function resumeCursor(state: SeatState, stream: string): bigint {
 // not spin, but a fresh discovery/page hint may retry once the request is no longer in flight.
 interface ResumeRequest { cursor: bigint; inFlight: boolean }
 interface Connection { seat: DeliverySeat; state: SeatState; requests: Map<string,ResumeRequest>; chunkBarriers: number }
+// 接收队列的一项。m 是到达的帧；key 只有还能被同键新值替换的 Latest 才有。
+interface Job { c: Connection; size: number; m?: DeliveryMessage; key?: string; run: () => Promise<void> }
 interface Recovery { epoch: bigint; stream?: string; cursor?: bigint; life: AbortController; broken?: boolean; boundary?: boolean; sent?: boolean; pending: number }
 interface Role { epoch: bigint; host: boolean; candidate: boolean; changing: boolean }
 const empty = new Uint8Array(0);
 const MAX_KEYS = 4096;
+const MAX_QUEUE_FRAMES = 1024, MAX_QUEUE_BYTES = 16 * 1024 * 1024;
+// 可覆盖状态的身份：任期、生产者、流、对象键、消息号与受众都相同才是同一个值的新旧版本。
+function stateKey(m: DeliveryMeta): string {
+  return JSON.stringify([String(m.epoch ?? 0n), m.from ?? 0, m.stream ?? "", m.key, m.msg ?? 0, m.group ?? "", m.target ?? 0]);
+}
+/**
+ * 玩法处理跟不上：等待应用的帧超过 1024 帧或 16 MiB。连接按 Disconnected 结束（不是协议错误），配置了自动重连就重连，
+ * 没配置的由业务调 rejoin；已应用的游标留在本地，重连后从它续读。这条连接上还没应用的帧不再交给玩法：
+ * Event 由续读补回，其中的回执不会重发，要用 query 按原请求 ID 查询。
+ */
+export class DeliveryBacklogError extends Error {
+  constructor() {
+    super("relay: DL1 application queue exhausted");
+    this.name = "DeliveryBacklogError";
+  }
+}
 function checkCounter(n: bigint) {
   if (typeof n !== "bigint" || n < 0n || n > 0xffffffffffffffffn) throw new RelayProtocolError("invalid DL1 cursor");
 }
@@ -82,9 +100,14 @@ export class DeliveryConnection implements RelayDelivery {
   private previous?: Connection;
   private recovery?: Recovery;
   private term = new AbortController();
-  private tail: Promise<void> = Promise.resolve();
-  private pending = 0;
+  // 收到还没应用的帧，按到达顺序排队，一次只应用一帧（跨重连也是）。active 是正在应用的那一帧，仍计入两项上限。
+  private queue: Job[] = [];
+  private active?: Job;
+  private draining = false;
   private bytes = 0;
+  // 队尾“同一顺序区间”里还没开始应用的 Latest：状态身份 → 队列项。排进 Event、回执、检查点、分片、发现等任何
+  // 别的帧或角色变化都是边界，清空它；Transient 不是边界；Delta 只隔断它自己那个状态（它依赖前面那份完整值）。
+  private latest = new Map<string, Job>();
   lastError: Error | undefined;
   constructor(private readonly opts: DeliveryOptions, private readonly role: () => Role,
     private readonly write: (m: DeliveryMessage) => boolean) {}
@@ -182,9 +205,15 @@ export class DeliveryConnection implements RelayDelivery {
       for (const s of state.cursors.keys()) if (s !== "") this.resumeLocal(s, true);
     });
   }
-  detach() { this.current = undefined; this.roleControl(); }
+  detach() {
+    const c = this.current;
+    this.current = undefined; this.roleControl();
+    if (!c) return;
+    // 断开的连接上还没开始应用的帧不会再交给玩法：现在就让出队列额度，重连后的发现与续读才排得进来。
+    this.queue = this.queue.filter(job => { if (job.c === c) this.bytes -= job.size; return job.c !== c; });
+  }
   roleControl() {
-    this.term.abort(); this.term = new AbortController(); this.endRecovery();
+    this.term.abort(); this.term = new AbortController(); this.endRecovery(); this.latest.clear();
     if (this.current) { this.current.state.versions = new Map(); this.current.requests = new Map(); }
   }
   beginRecovery(epoch: bigint) { this.roleControl(); this.recovery = {epoch, life: new AbortController(), pending: 0}; }
@@ -193,14 +222,24 @@ export class DeliveryConnection implements RelayDelivery {
     const err = this.lastError = e instanceof Error ? e : new Error(String(e));
     this.opts.onError?.(err, m);
   }
-  private enqueue(c: Connection, size: number, job: () => Promise<void>, m?: DeliveryMessage) {
-    if (this.pending >= 1024 || this.bytes + size > 16 * 1024 * 1024) throw new RelayProtocolError("DL1 application queue exhausted");
-    this.pending++; this.bytes += size;
-    this.tail = this.tail.then(async () => {
-      try { if (this.current === c) await job(); }
-      catch (e) { this.error(e,m); }
-      finally { this.pending--; this.bytes -= size; }
-    }).catch(() => {}); // an error observer cannot poison the subsequent queue
+  // boundary 为 false 只用于 Latest / Delta / Transient：它们不隔断前面排着的 Latest 被新值替换。
+  private enqueue(c: Connection, size: number, run: () => Promise<void>, m?: DeliveryMessage, boundary = true): Job {
+    if (this.queue.length + (this.active ? 1 : 0) >= MAX_QUEUE_FRAMES || this.bytes + size > MAX_QUEUE_BYTES) throw new DeliveryBacklogError();
+    const job: Job = {c, size, m, run};
+    this.queue.push(job); this.bytes += size;
+    if (boundary) this.latest.clear();
+    if (!this.draining) { this.draining = true; void Promise.resolve().then(() => this.drain()); }
+    return job;
+  }
+  private async drain() {
+    for (let job = this.queue.shift(); job; job = this.queue.shift()) {
+      this.active = job;
+      if (job.key !== undefined && this.latest.get(job.key) === job) this.latest.delete(job.key); // 开始应用后不能再替换
+      try { if (this.current === job.c) await job.run(); }
+      catch (e) { try { this.error(e,job.m); } catch { /* an error observer cannot poison the subsequent queue */ } }
+      this.bytes -= job.size; this.active = undefined;
+    }
+    this.draining = false;
   }
   beginChunks() { if (this.current) this.current.chunkBarriers++; }
   // Shares exactly the same ordered gameplay queue as subsequent Events, receipts and Ready boundaries.
@@ -227,15 +266,28 @@ export class DeliveryConnection implements RelayDelivery {
     if (m.kind === K.Event && !r) { const s = m.meta.stream ?? ""; limit(c.state.cursors,s); if (!c.state.cursors.has(s)) c.state.cursors.set(s,0n); }
     const term = this.term;
     const barrier = r && (m.kind === K.Checkpoint || m.kind === K.Event);
-    if (barrier) r.pending++;
-    this.enqueue(c, size, async () => {
+    // 同一个状态的新完整值到了，而旧值还排着没开始应用：原位换成新值（允许跳版本，不倒退）。只在队尾没有被
+    // Event 等边界隔开的区间里找，旧值之后的事件不会因此先于它依赖的状态。新值的前置游标（after）比旧值高时不换：
+    // 旧值此刻可能已经可以应用，新值还不行。
+    const key = m.kind === K.Latest ? stateKey(m.meta) : undefined;
+    if (m.kind === K.Delta) this.latest.delete(stateKey(m.meta));
+    const waiting = key === undefined ? undefined : this.latest.get(key);
+    if (waiting && (waiting.m!.meta.version ?? 0n) < (m.meta.version ?? 0n) && (m.meta.after ?? 0n) <= (waiting.m!.meta.after ?? 0n)) {
+      if (this.bytes - waiting.size + size > MAX_QUEUE_BYTES) throw new DeliveryBacklogError();
+      this.bytes += size - waiting.size; waiting.size = size; waiting.m = m;
+      return;
+    }
+    const job = this.enqueue(c, size, async () => {
+      const m = job.m!;
       if (this.term !== term) {
         if (m.kind === K.Event && !r) this.resume(m.meta.stream ?? "");
         return;
       }
       try { await this.apply(c,r,m,term.signal); }
       finally { if (barrier) r.pending--; }
-    }, m);
+    }, m, m.kind !== K.Latest && m.kind !== K.Delta && m.kind !== K.Transient);
+    if (barrier) r.pending++;
+    if (key !== undefined) { job.key = key; this.latest.set(key,job); } // 没换成的也以最新排进来的一份为准
   }
   private async call(handler: DeliveryHandler | undefined, m: DeliveryMessage, signal: AbortSignal) {
     if (!handler) throw new Error(`relay: DL1 ${K[m.kind]} needs a gameplay handler`);
@@ -283,7 +335,7 @@ export class DeliveryConnection implements RelayDelivery {
       }
       case K.Latest: case K.Delta: {
         if (!m.meta.key || !version) throw new RelayProtocolError("DL1 state without key/version");
-        const key = JSON.stringify([String(m.meta.epoch ?? 0n), m.meta.from ?? 0, stream, m.meta.key, m.meta.msg ?? 0, m.meta.group ?? "", m.meta.target ?? 0]);
+        const key = stateKey(m.meta);
         const versions = c.state.versions, seen = versions.get(key)?.version;
         const scope = {version, stream, group:m.meta.group, key:m.meta.key};
         if (seen !== undefined && version <= seen) return;

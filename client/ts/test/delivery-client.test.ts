@@ -2,7 +2,7 @@ import {test, type TestContext} from "node:test";
 import assert from "node:assert/strict";
 import {DeliveryKind as K, decodeDelivery, encodeDelivery, encodeDeliveryChunks, DeliveryChunkReader, RelayClient, RelayOp, RelayChannel, RelayReason,
   encodeEpoch, encodeHostChanged, encodeYouAreHost, StateSource, LobbyClient, LocalRunner, WebHost,
-  type DeliveryOptions, type DeliveryMeta, type RelayConnectTicket, type RelayClientOptions} from "../src/index.js";
+  type DeliveryOptions, type DeliveryMeta, type Disconnect, type RelayConnectTicket, type RelayClientOptions} from "../src/index.js";
 import {DeliveryConnection} from "../src/relay/delivery.js";
 import {control,FakeRelay,sleep} from "./fake.js";
 
@@ -278,4 +278,36 @@ test("wrong room, direction, outer slot and unsupported DOWN kind never enter ga
     const {ws,client}=await setup(t); const reason=deferred();client.onDisconnected(d=>{assert.equal(d.reason,RelayReason.Protocol);reason.resolve();});
     ws.push(control(op,slot,encodeDelivery({kind:k,meta:{generation:high},body:empty})));await reason.promise;
   }
+});
+
+// --- queue: coalescing and overflow ---
+
+test("a queued Latest is replaced by a newer value of the same key, never across an Event", async t => {
+  const gate=deferred(), started=deferred(), seen:string[]=[];
+  const {ws}=await setup(t,{
+    applyState:async m=>{seen.push(`${m.meta.key}:${m.meta.version}`);if(seen.length===1){started.resolve();await gate.promise;}},
+    applyEvent:m=>void seen.push(`shot:${m.meta.cursor}`)});
+  const latest=(key:string,version:bigint)=>down(ws,K.Latest,{key,msg:3,version});
+  latest("ball",1n);await started.promise; // already being applied: cannot be withdrawn
+  latest("ball",2n);latest("ball",3n);latest("cursor",1n);latest("ball",4n);
+  down(ws,K.Event,{stream:"play",cursor:1n}); // order boundary: the position before the shot stays before it
+  latest("ball",5n);latest("ball",6n);
+  gate.resolve();await drain();
+  assert.deepEqual(seen,["ball:1","ball:4","cursor:1","shot:1","ball:6"]);
+});
+
+test("a backlog the application cannot absorb drops the connection recoverably and resumes from the local cursor", async t => {
+  const gate=deferred(), started=deferred();let calls=0;
+  const {client,ws,sockets}=await setup(t,{applyEvent:async()=>{if(++calls===1){started.resolve();await gate.promise;}}},
+    false,{reconnect:{maxAttempts:2,minBackoffMs:1,maxBackoffMs:2}});
+  const notices:Disconnect[]=[];client.onDisconnected(d=>void notices.push(d));
+  const back=new Promise<void>(resolve=>client.onReconnected(()=>resolve()));
+  down(ws,K.Event,{stream:"s",cursor:1n});await started.promise;
+  for(let cursor=2n;cursor<=1100n;cursor++) down(ws,K.Event,{stream:"s",cursor});
+  assert.deepEqual(notices.map(d=>[RelayReason[d.reason],d.reconnecting,d.error?.name]),[["Disconnected",true,"DeliveryBacklogError"]]);
+  await back;gate.resolve();await drain();
+  assert.equal(calls,1); // the backlog of the dead connection is not applied behind the caller's back
+  assert.deepEqual(uplinks(sockets[1],K.Resume).map(m=>[m.meta.stream??"",m.meta.cursor??0n]),[["",0n],["s",1n]]);
+  down(sockets[1],K.Event,{stream:"s",cursor:2n});down(sockets[1],K.Event,{stream:"s",cursor:3n});await drain();
+  assert.equal(calls,3);assert.equal(client.delivery!.cursor("s"),3n);
 });
