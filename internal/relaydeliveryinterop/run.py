@@ -10,7 +10,7 @@ def require(test, msg):
     if not test: raise RuntimeError(msg)
 
 def build(w, target):
-    env=os.environ.copy(); env.update(GOCACHE=str(w/'go-cache'), GOPROXY='off',GOTOOLCHAIN='local',GOTELEMETRY='off',GOWORK='off',GOFLAGS='-mod=readonly',GOSUMDB='off',
+    env=os.environ.copy(); env.update(GOCACHE=env.get('GOCACHE') or str(w/'go-cache'), GOPROXY='off',GOTOOLCHAIN='local',GOTELEMETRY='off',GOWORK='off',GOFLAGS='-mod=readonly',GOSUMDB='off',
         DOTNET_CLI_HOME=str(w/'dotnet-home'),DOTNET_NOLOGO='1',DOTNET_CLI_TELEMETRY_OPTOUT='1',DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='true')
     (w/'empty-feed').mkdir(exist_ok=True)
     def cmd(args,cwd=ROOT):
@@ -51,9 +51,10 @@ class Actor:
     def read(self):
         try:
             for s in self.p.stdout:
-                self.log.write(s);self.log.flush()
                 try:row=json.loads(s)
                 except ValueError: continue
+                # Keep endpoint/room identifiers for live coordination only, not in the saved gameplay trace.
+                self.log.write(json.dumps({k:v for k,v in row.items() if k not in ('url','room','incarnation')})+'\n');self.log.flush()
                 with self.cv:self.rows.append(row);self.cv.notify_all()
         finally:
             with self.cv:self.closed=True;self.cv.notify_all()
@@ -79,6 +80,21 @@ class Actor:
         except (OSError,subprocess.TimeoutExpired): self.p.kill();self.p.wait(2)
         self.reader.join(1);self.err.close();self.log.close();return self.p.returncode
 
+def open_room(w,start):
+    host=start('peer',[w/'peer'])
+    init=host.wait('Go TCP session negotiation',lambda r:r['type']=='ready')
+    url,room,inc=init['url'],init['room'],init['incarnation']
+    require(init['slot']!=init['host'] and init['generation']=='1','Go seats')
+    csdll=w/'dotnet-out/bin/Probe/debug/Probe.dll'
+    seats={'go':(host,init['slot'],'tcp',2)}
+    for who,tr in [('ts','ws'),('cs-tcp','tcp'),('cs-ws','ws')]:
+        args=(['node',w/'probe.mjs',url,room,inc] if who=='ts' else ['dotnet',csdll,url,room,inc,who])
+        a=start(who,args);u=a.wait('negotiated seat',lambda r:r['type']=='ready')
+        require(u['incarnation']==inc and u['transport']==tr,'wrong negotiated identity or transport')
+        n=host.cmd('mark '+tr);nr=host.wait('accepted connection ordinal',lambda r:r['type']=='mark',n)['n'];seats[who]=(a,u['slot'],tr,nr)
+    require(len({init['host'],*[v[1] for v in seats.values()]})==5,'duplicate welcome slots')
+    return host,init,seats
+
 def scenario(w):
     actors=[]; checked=[]; completed=False
     def start(name,args):a=Actor(name,args,w);actors.append(a);return a
@@ -86,12 +102,8 @@ def scenario(w):
         return a.wait(desc,lambda r:r['type']=='message' and r['who']==who and r['kind']==kind and pred(r))
     def passed(label):checked.append(label);print('OBSERVED',label,flush=True)
     try:
-        host=start('peer',[w/'peer']);init=host.wait('Go TCP session negotiation',lambda r:r['type']=='ready');url,room,inc=init['url'],init['room'],init['incarnation'];require(init['slot']!=init['host'] and init['generation']=='1','Go seats')
-        code='dl1interop';peerArgs=[url,room,inc];csdll=w/'dotnet-out/bin/Probe/debug/Probe.dll'; seats={'go':(host,init['slot'],'tcp',2)}
-        for who,tr in [('ts','ws'),('cs-tcp','tcp'),('cs-ws','ws')]:
-            a=start(who,(['node',w/'probe.mjs',*peerArgs] if who=='ts' else ['dotnet',csdll,*peerArgs,who]));u=a.wait('negotiated seat',lambda r:r['type']=='ready');require(u['incarnation']==inc and u['transport']==tr,'wrong negotiated identity or transport')
-            n=host.cmd('mark '+tr);nr=host.wait('accepted connection ordinal',lambda r:r['type']=='mark',n)['n'];seats[who]=(a,u['slot'],tr,nr)
-        require(len({init['host'],*[v[1] for v in seats.values()]})==5,'duplicate welcome slots');passed('one room + incarnation: Go host/Go TCP, TS WS, C# TCP, C# WS')
+        host,init,seats=open_room(w,start);url,room=init['url'],init['room'];code='dl1interop'
+        passed('one room + incarnation: Go host/Go TCP, TS WS, C# TCP, C# WS')
         # A control run on the same new server plus a pinned, real old Go SDK. Do not log the issued ticket.
         req=urllib.request.Request(url+'/rooms/'+room+'/join',data=json.dumps({'game':code,'delivery':'session','transport':'tcp'}).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer old'})
         with urllib.request.urlopen(req,timeout=4) as resp:ticket=json.load(resp)
@@ -155,11 +167,11 @@ def scenario(w):
     finally:
         exits={a.name:a.stop() for a in reversed(actors)}
         if completed: require(all(v==0 for v in exits.values()),'participant shutdown did not finish normally: '+str(exits))
-    print(f'INTEROP PASS ({len(checked)} real-peer groups; application trace and clean process exits, not component self-tests)',flush=True)
+    return len(checked)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--work',type=Path,help='dedicated scratch directory');p.add_argument('--build',choices=['all','go','ts','cs','legacy']);p.add_argument('--run-built',action='store_true',help='run previously built binaries in --work (default rebuilds all)');a=p.parse_args()
-    w=a.work or Path(tempfile.mkdtemp(prefix='roost-dl1-sdk-'));w=w.resolve();w.mkdir(parents=True,exist_ok=True);print('scratch:',w,flush=True)
+    w=a.work or Path(tempfile.mkdtemp(prefix='roost-dl1-sdk-'));w=w.resolve();w.mkdir(parents=True,exist_ok=True)
     if not a.run_built:
         t=['go','legacy','ts','cs'] if a.build in (None,'all') else [a.build]
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
@@ -168,5 +180,13 @@ def main():
                 try:f.result()
                 except Exception as e:errs.append(str(e))
             require(not errs,'\n'.join(errs))
-    if not a.build:scenario(w)
+    if not a.build:
+        sys.dont_write_bytecode=True  # imported fixture code must not write a cache into the checkout
+        from handover import handover_round
+        original=scenario(w)
+        cycle=('ts','cs-tcp','cs-ws')
+        for i,who in enumerate(cycle):
+            handover_round(w,Actor,open_room,who,slow=cycle[(i+1)%len(cycle)])
+            handover_round(w,Actor,open_room,who,slow=None)
+        print(f'INTEROP PASS ({original} original real-peer groups and six independent handover rooms; application traces and clean process exits)',flush=True)
 if __name__=='__main__':main()

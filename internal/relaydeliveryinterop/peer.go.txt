@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -101,6 +102,12 @@ func makeSDK(url, account string) (*sdk.Lobby, *sdk.Client) {
 		emit(map[string]any{"type": "message", "who": account, "kind": m.Kind, "meta": m.Meta, "body": hex.EncodeToString(m.Body), "book": book[m.Meta.Stream], "position": position})
 		return true
 	})
+	c.OnMemberLeft(func(m sdk.Member) {
+		emit(map[string]any{"type": "left", "who": account, "slot": m.Slot})
+	})
+	c.OnHostChanged(func(e sdk.HostEvent) {
+		emit(map[string]any{"type": "changed", "who": account, "slot": e.HostSlot, "epoch": e.Epoch, "self": c.IsHost()})
+	})
 	c.OnDisconnected(func(d sdk.Disconnect) {
 		emit(map[string]any{"type": "disconnected", "who": account, "reason": fmt.Sprint(d.Reason)})
 	})
@@ -167,7 +174,7 @@ func main() {
 	}
 	d, e := h.Delivery()
 	check(e)
-	emit(map[string]any{"type": "ready", "url": http.URL, "room": ht.Room.ID, "incarnation": ht.Incarnation, "generation": ht.Generation, "slot": gw.Slot, "host": hw.Slot})
+	emit(map[string]any{"type": "ready", "url": http.URL, "room": ht.Room.ID, "incarnation": ht.Incarnation, "generation": ht.Generation, "slot": gw.Slot, "host": hw.Slot, "epoch": hw.Epoch, "queueFrames": svc.DefaultSendQueueFrames})
 	s := bufio.NewScanner(os.Stdin)
 	for s.Scan() {
 		line := s.Text()
@@ -176,6 +183,18 @@ func main() {
 			continue
 		}
 		switch a[0] {
+		case "checkpoint":
+			n, e := strconv.Atoi(a[1])
+			check(e)
+			var score [4]byte
+			binary.BigEndian.PutUint32(score[:], uint32(n*(n+1)/2))
+			check(d.Checkpoint(uint64(n), score[:]))
+			// Checkpoint has no positive receipt. Query a known commit afterwards on this connection.
+			check(d.Query(fmt.Sprintf("shot-%d", n)))
+		case "transfer":
+			slot, e := strconv.ParseUint(a[1], 10, 32)
+			check(e)
+			check(h.Transfer(uint32(slot), nil))
 		case "event":
 			n, e := strconv.Atoi(a[1])
 			check(e)

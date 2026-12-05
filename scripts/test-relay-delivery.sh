@@ -139,6 +139,12 @@ interop() {
   for peer in go ts cs-tcp cs-ws; do
     grep -Eq "^APPLIED $peer " "$work/interop.log" || fail "no real application trace for $peer"
   done
+  local marker
+  for peer in ts cs-tcp cs-ws; do
+    for marker in "MEMBER_TERM $peer" "CANDIDATE_TAIL $peer" "CANDIDATE_GAP $peer" "GO_APPLIED after-$peer" "NO_CHECKPOINT before-$peer"; do
+      [[ $(grep -c "^$marker " "$work/interop.log" || true) == 1 ]] || fail "missing or repeated handover result: $marker"
+    done
+  done
   grep -Eq '^INTEROP PASS \(' "$work/interop.log" || fail 'no real SDK application-trace PASS'
 }
 

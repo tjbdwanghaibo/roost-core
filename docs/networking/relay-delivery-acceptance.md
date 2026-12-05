@@ -9,7 +9,7 @@
 - Go 的新旧 wire、令牌和 Lobby 测试均以 `-race -count=1` 通过。14 条 DL1 正例覆盖 kind 1–14；旧金样独立保留。分片有 Latest 与 Checkpoint 两套逐字节金样，另验 5 秒期限、乱序、虚报长度、摘要或内部类型不匹配；损坏的分片不能成为部分玩法状态。
 - File/R3 存储测试使用三个独立数据目录的本机 `nats-server v2.14.5`。实际桶 leader 被停止后，另一个写者从剩余两节点取回已确认的镜像，包括调用方没收到成功回包的那次提交；失去多数派时没有成功确认。幸存的两个节点冷重启后仍可读取，结束墓碑仍有效。单独测试了配额满拒绝、配置不符不改桶。不是跨物理机掉电试验。
 
-- 正式离线 SDK 入口实跑：`scripts/test-relay-delivery.sh ts` 从当前 TS 源码构建后 28 项通过、0 跳过；`scripts/test-relay-delivery.sh dotnet` 从源码构建后 529 项检查通过，0 个编译警告。两档均不启动 Go 联机对端，不据此宣称跨端互通。
+- `scripts/test-relay-delivery.sh offline` 从当前源码构建：TS 的 DL1 专项 55 项通过、0 跳过；C# 离线检查 604 项通过、0 个编译警告。这两项不启动 Go 联机对端，不据此宣称跨端互通。
 - 周期心跳使用同代同 owner 的 leader 读取核验修订号。`TestDeliveryRoomBlockedLeaseCheckDoesNotStallOtherRoom` 连续三轮 `-race` 通过：主动卡住一个可接管房的核验，另一房仍连续报告心跳；被卡房没有成功续期，没有堆积核验，也没有为心跳重写完整镜像。
 
 ## 真实连接与故障演练
@@ -21,6 +21,8 @@
 | [可接管房真实进程故障](../../wiring/integration/relaydeliveryrecovery/README.md) | A 已确认操作 1–3，成员应用 1 后离线。SIGKILL 并回收 A；原租约和普通心跳期限过期，真实 Lobby 基于 Redis 目录给 B 签同房同 incarnation 的第 2 代票。B 加载检查点 1（得分 11），补权威 2、3（22）；旧式 Ready、提前 Event、错误水位均不授写权，Ready@3 才成功。旧写者 Save 返回 `ErrStoreFenced`。原席续接 2、3 和新提交 4，实际应用 `1 | 2,3,4`，最后得分 27。 | 两个 Relay、三个 File 节点、Redis、etcd 均为同机独立进程；账号提供方为夹具，非生产 IAM。 |
 | 提交前后边界 | `TestDeliveryRoomCrashBoundariesAndRecoveredAuthority` 对确定失败、已写入但答复丢失、正常确认三种时点分别用可控 Store + 真实房间 TCP 验证。`TestDeliveryRoomUndecidedIntentAfterRecoveredHostGrant` 验证已接管未裁决的意图，在候选已获新房主身份之后，仍能按原 ID 裁决。 | 可控 Store 的故障注入不是每个时点都真杀进程；不把它算作跨机断电。 |
 | 长尾部的候选恢复 | `TestDeliveryRoomCandidateRestoresLongAuthorityTail` 用真实房间 TCP 分别走主动转交和换 Relay 接管：检查点之后 800、1100、1190 条权威事件，候选按序收齐、读到追平边界后 Ready；发送队列压到 64 帧时 1100 条照样收齐（一页 8 条）。`TestDeliveryRoomTakeoverOnJetStream`（需显式开启）把房间镜像写进本机三节点 File/R3 的 JetStream 桶：300 条尾部、64 帧队列，另一个 Relay 实例从桶里恢复，候选续读后 Ready 并继续提交；第一个候选掉线后，后到的席位照常恢复。 | 小事件（4 字节正文）下一份镜像放得下的尾部上限约 1190 条，更长的尾部房主先得到 `capacity`，没有测。JetStream 一档是同机进程，候选连接是回环，不是弱网；整段恢复仍受房主就绪时限约束。 |
+
+**真实 SDK 换主补测：** 在上述普通同房场景之外，`real` 入口从源码重建并跑六个独立会话房。TS/WS、C#/TCP、C#/WS 分别当候选。长尾房从检查点 5 恢复其后的 140 条权威事件，收到 `HostChanged` 后提交第 146 条，Go/TCP 等他席实际读回得分 10,731。同时一名普通成员在旧任期应用第 126 条前暂停，新主就任才继续；同一连接经历旧页尾 141、新任期追平 145，最终 1–146 各应用一次。另一组短尾房依次观察到 `caught_up(15)`、`gap(5)`，在 15 上 Ready 得到授主并完成下一笔提交。另核对了未存检查点时拒绝主动转交，原房主可继续提交。这些都是同一 Relay 内的换主，不能替代进程级接管演练，也没有测试玩法拒用权威事件后能否在同轮重试。
 
 **百人混合轨迹没有节省总带宽。** 每轮 12 个 128 字节的位置和 2 个 32 字节的操作，广播至 99 个收件人。三次本机基准的均值：两种协议均实际应用 198 笔操作；旧协议下行 180,576 B、上行 1,824 B，DL1 下行 277,918 B、上行 9,676 B。DL1 替换了平均 192.7 个中间位置，但这批小消息的元数据与回执开销更大。计量为 RS 帧字节，含业务确认，不含 TCP/IP 头。旧协议没有这套应用确认和追赶能力。使用 DL1 是为交付语义，是否省流量要按玩法载荷与发送时钟另测。[逐席顺序](../../internal/relaydeliverytest/testdata/tcp-session/ledgers.txt) · [全部人数和轨迹的基准](../../internal/relaydeliverytest/testdata/tcp-session/benchmark.txt)。
 
