@@ -147,6 +147,7 @@ func TestDL1WarmResumeHintsAndPages(t *testing.T) {
 	p.barrier()
 	apply(19, 22)
 	receipt("caught_up", arena, 22)
+	p.barrier() // the boundary ends the request from 18 before the explicit retries start new ones
 	for range 2 {
 		if err := d.Resume(arena); err != nil {
 			t.Fatal(err)
