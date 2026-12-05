@@ -455,7 +455,7 @@ lobby 对这类房间的报告多做几件事：
 - 只有 `seq` 更大的报告续命，`room.closed` 也只认 `seq` 更大的。
 - `room.closed` 的原因是 `shutdown` 或 `route_lost` 时，可接管房不关闭，只记下这个写者已经失效，等原席位 join 触发接管。会话房照常关闭。
 
-验权另有三条：在等离开确认的账号答 `not_member`；接管之后（`generation` 大于 1）`create` 为 true 的请求答 `room_not_found`，新 relay 只能加载已有的房间；relay 的广播不在时答 `wrong_relay`。
+验权另有三条：在等离开确认的账号答 `not_member`；接管之后（`generation` 大于 1）`create` 为 true 的请求答 `room_not_found`，新 relay 只能加载已有的房间；广播的核对和 join 用同一个判据：这个实例名这一次完全没读到广播（可能只是 etcd 租约抖动，发请求的进程明明还在）答 `unavailable`，客户端重连时再验；同名实例在用另一个 `boot_id` 或对不上的策略摘要广播，答 `wrong_relay`。
 
 #### RelayCommand
 
@@ -485,7 +485,7 @@ lobby 只读房间记录、不写，按下表的顺序核对，答复 `{"ok":tru
 | `not_host` | `create` 为 true（relay 上还没有这个房间），账号却不是记录里的房主 |
 | `room_not_found` | `create` 为 true，但房间已经被 relay 报告过（`relay_seq > 0`）。这说明 relay 在 `room_ttl` 内重启过，房间随旧进程丢了，**不会在新进程上重建**（重启即丢房）。目录随后在 `room_ttl` 内消失 |
 | `not_member` | 账号不占席位：没 join，或已离开、席位已按 §2.1 让出 |
-| `unavailable` | lobby 读 Redis 出错；relay 按 lobby 不可用处理 |
+| `unavailable` | lobby 读 Redis 或发现出错，或扩展房所在 relay 的广播这一次没读到；relay 按 lobby 不可用处理，三个 SDK 对 `lobby_unavailable` 按退避重连 |
 | `bad_request` | 请求解不开或缺字段 |
 
 验权只核对能不能进房，不核对角色。换 host 之后目录里的房主可能比 relay 晚一步，角色以 relay 为准。

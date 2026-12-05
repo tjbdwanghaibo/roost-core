@@ -351,6 +351,49 @@ func TestSessionRoomSurvivesAMissedRelayLookup(t *testing.T) {
 	})
 }
 
+// 验权和 join 用同一个判据：发来验权请求的正是房间记录里的那个进程（实例名、启动身份、代次都对），只是它的广告
+// 这一次没读到（etcd 租约抖动）——这不是“房间不在你这”。答 unavailable，relay 按 lobby 不可用结束这次连接，
+// 客户端按退避重连；广告回来后同一个请求通过。同名实例换了启动身份，或广告还在但策略摘要对不上，才是确定的 wrong_relay。
+func TestVerifyIsRetryableWhenTheRelayLookupMissed(t *testing.T) {
+	for _, tc := range []struct{ mode, profile, policy string }{{"football", DeliverySession, "football_v1"}, {"cards", DeliveryRecoverable, "cards_v2"}} {
+		t.Run(tc.profile, func(t *testing.T) {
+			backends(t, time.Minute, func(t *testing.T, h *harness) {
+				deliveryHarness(h, time.Hour)
+				ctx := t.Context()
+				x := h.create(t, "gt-host", CreateRequest{Mode: tc.mode, Delivery: tc.profile})
+				r := h.room(t, x.Room.ID)
+				h.report(t, announcement(r, 1, "acc-host"))
+				advertised := h.svc.cfg.Relays
+				q := verifySeat(r, "acc-host", false)
+				if got := h.svc.VerifyRelayConnection(ctx, q); !got.OK {
+					t.Fatalf("seated host with the relay advertised: %+v", got)
+				}
+
+				h.svc.cfg.Relays = fakeRelays{}
+				if got := h.svc.VerifyRelayConnection(ctx, q); got.OK || got.Reason != VerifyUnavailable {
+					t.Errorf("verification while the relay's advertisement was not read = %+v; want the retryable %q", got, VerifyUnavailable)
+				}
+				h.svc.cfg.Relays = fakeRelays{capable(r.Relay.Instance, "other-boot", tc.policy, testDigest, 0)}
+				if got := h.svc.VerifyRelayConnection(ctx, q); got.Reason != VerifyWrongRelay {
+					t.Errorf("verification after the instance restarted under another boot = %+v; want %q", got, VerifyWrongRelay)
+				}
+				h.svc.cfg.Relays = fakeRelays{capable(r.Relay.Instance, r.Relay.BootID, tc.policy, strings.Repeat("0", 64), 0)}
+				if got := h.svc.VerifyRelayConnection(ctx, q); got.Reason != VerifyWrongRelay {
+					t.Errorf("verification with a drifted policy digest = %+v; want %q", got, VerifyWrongRelay)
+				}
+
+				h.svc.cfg.Relays = advertised
+				if got := h.svc.VerifyRelayConnection(ctx, q); !got.OK {
+					t.Fatalf("verification after the advertisement came back: %+v", got)
+				}
+				if got := h.room(t, r.ID); got.Closed || got.Generation != r.Generation {
+					t.Fatalf("verification changed the room: closed %v generation %d", got.Closed, got.Generation)
+				}
+			})
+		})
+	}
+}
+
 // 第一位调用者先读到已经过时的发现快照 B，在另一位把 A→C 提交后才返回。
 // 不能把 B 分给同一代次，也不能用旧快照把新所有者 C 再驱逐到 B。
 type delayedDiscovery struct {

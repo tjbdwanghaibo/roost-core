@@ -343,8 +343,8 @@ type RelayVerifyRequest struct {
 	BootID      string `json:"boot_id,omitempty"`
 }
 
-// RelayVerifyReply 是验权的答复。OK 为 false 时 Reason 是下面的 Verify* 之一；VerifyUnavailable 表示 lobby 自己
-// 出了错（Redis 不可达），relay 按 lobby 不可用处理。
+// RelayVerifyReply 是验权的答复。OK 为 false 时 Reason 是下面的 Verify* 之一；VerifyUnavailable 表示 lobby 这一次
+// 答不了（Redis 或发现不可达，或这个 relay 的广告这一次没读到），relay 按 lobby 不可用处理，客户端会重试。
 type RelayVerifyReply struct {
 	OK     bool   `json:"ok"`
 	Reason string `json:"reason,omitempty"`
@@ -357,7 +357,7 @@ const (
 	VerifyKicked       = "kicked"         // 账号在被踢名单里
 	VerifyNotMember    = "not_member"     // 账号不占席位（没 join，或已离开、席位已让出）
 	VerifyNotHost      = "not_host"       // 建房的连接不是目录里的房主
-	VerifyUnavailable  = "unavailable"    // lobby 读目录出错
+	VerifyUnavailable  = "unavailable"    // lobby 读目录或发现出错，或发请求的 relay 的广告这一次没读到
 	VerifyBadRequest   = "bad_request"    // 请求解不开或缺字段
 )
 
@@ -406,6 +406,12 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 	}
 	if room.Delivery != "" {
 		if _, live := room.liveRoute(ads); !live {
+			// 走到这里，发请求的就是房间记录里的那个进程（实例名、启动身份、代次都核对过）。发现快照里完全没有这个
+			// 实例名，只说明这一次没读到它的广告（租约抖动、发现延迟），和 join 一样不当成进程换了：答 unavailable，
+			// relay 按 lobby 不可用结束这次连接，客户端按退避重连。同名实例在用别的启动身份或策略摘要广告才是确定的拒绝。
+			if !slices.ContainsFunc(ads, func(ad Relay) bool { return ad.Instance == room.Relay.Instance }) {
+				return RelayVerifyReply{Reason: VerifyUnavailable}
+			}
 			return RelayVerifyReply{Reason: VerifyWrongRelay}
 		}
 	}
