@@ -753,6 +753,11 @@ func TestEveryConnectionIsCheckedWithTheLobby(t *testing.T) {
 	host.expect(wire.RelayGame, 1, 2, "still connected")
 }
 
+var dl1Policies = map[string]map[uint32]uint32{"p": {1: 1 << wire.DeliveryEvent}}
+
+// dl1TightQueueBytes 满足原协议的下限（一份带快照的 you_are_host 加一个满帧），但它的四分之三放不下缺省上限的检查点。
+const dl1TightQueueBytes = 348 << 10
+
 func TestConfigValidation(t *testing.T) {
 	allow := relay.AdmissionFunc(func(context.Context, relay.AdmitRequest) error { return nil })
 	for name, config := range map[string]relay.Config{
@@ -762,10 +767,21 @@ func TestConfigValidation(t *testing.T) {
 		"queue below 2 frames":   {Instance: "r", TokenKey: testKey, MaxPayloadBytes: 1024, SendQueueBytes: 1024},
 		"queue below a snapshot": {Instance: "r", TokenKey: testKey, SnapshotMaxBytes: 1 << 20, SendQueueBytes: 1 << 20},
 		"huge snapshot":          {Instance: "r", TokenKey: testKey, SnapshotMaxBytes: 64 << 20, SendQueueBytes: 256 << 20},
+		// 开了 DL1 的实例：发送队列按类别保留额度，候选的严格类额度要放得下一份最大的检查点加一页权威尾部，
+		// 否则候选一恢复就被当成慢连接断开。
+		"DL1 queue bytes below a checkpoint and a restore page": {Instance: "r", TokenKey: testKey, DeliveryPolicies: dl1Policies, SendQueueBytes: dl1TightQueueBytes},
+		"DL1 queue frames below a chunked baseline":             {Instance: "r", TokenKey: testKey, DeliveryPolicies: dl1Policies, SendQueueFrames: 4},
 	} {
 		if _, err := relay.NewServer(config, nil, allow); err == nil {
 			t.Fatalf("%s accepted", name)
 		}
+	}
+	// 同样的队列对没开 DL1 的实例仍然够用：原协议没有分类额度。
+	if _, err := relay.NewServer(relay.Config{Instance: "r", TokenKey: testKey, SendQueueBytes: dl1TightQueueBytes}, nil, allow); err != nil {
+		t.Fatalf("legacy relay with the same queue refused: %v", err)
+	}
+	if _, err := relay.NewServer(relay.Config{Instance: "r", TokenKey: testKey, DeliveryPolicies: dl1Policies}, nil, allow); err != nil {
+		t.Fatalf("DL1 relay with default queues refused: %v", err)
 	}
 	if _, err := relay.NewServer(relay.Config{Instance: "r", TokenKey: testKey}, nil, nil); err == nil {
 		t.Fatal("a relay without the lobby check accepted")

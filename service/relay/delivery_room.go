@@ -112,7 +112,7 @@ func (r *room) actorLocked(c *conn) delivery.Actor {
 func (r *room) offerDeliveryLocked(c *conn) {
 	d := r.delivery
 	d.offered, d.restoring = false, false
-	events, bytes := r.restorePage()
+	events, bytes := r.server.config.restorePage()
 	out, err := d.ledger.Restore(r.actorLocked(c), events, bytes)
 	if err != nil || len(out) == 0 || out[0].Message.Kind != wire.DeliveryCheckpoint || len(out[0].Message.Body) == 0 {
 		r.rejectLocked(c, "", "need_checkpoint")
@@ -120,13 +120,6 @@ func (r *room) offerDeliveryLocked(c *conn) {
 	}
 	d.restoring, d.restoreAt = true, out[0].Message.Meta.Cursor
 	r.routeRestoreLocked(c, out)
-}
-
-// restorePage 是一页权威尾部的大小：发送队列的八分之一。严格类至少保留四分之一的队列，
-// 所以一页加上候选自己席位流的追赶页也放得下；同一时刻队列里最多驻留一页恢复帧。
-func (r *room) restorePage() (events, bytes int) {
-	cfg := r.server.config
-	return max(cfg.SendQueueFrames/8, 1), max(cfg.SendQueueBytes/8, 1)
 }
 
 // routeRestoreLocked 把一页恢复输出排给候选并推进分页状态。页里带追平边界就是恢复流发完了；
@@ -160,7 +153,7 @@ func (r *room) continueRestore(c *conn) {
 			e.publish = append(e.publish, func() { c.onRestoreDrained(func() { r.continueRestore(c) }) })
 			return
 		}
-		events, bytes := r.restorePage()
+		events, bytes := r.server.config.restorePage()
 		out, err := d.ledger.RestoreTail(r.actorLocked(c), d.restoreAt, events, bytes)
 		if err != nil {
 			d.restoring = false
@@ -270,6 +263,8 @@ func (r *room) handleDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason 
 			switch err {
 			case errDeliveryBusy:
 				code = "busy"
+			case errDeliveryOversize:
+				code = "too_big"
 			case delivery.ErrCapacity:
 				code = "capacity"
 			}

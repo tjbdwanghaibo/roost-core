@@ -131,7 +131,8 @@ func TestDL1OriginBudget100SeatEncodedCosts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.delivery.budget = newBucket(int(quote) - 1)
+			r.delivery.budget = newBucket(int(quote))
+			r.delivery.budget.tokens-- // 额度够大、此刻差一个字节：稍后可重试
 			if _, err = r.handleBudgetedDelivery(a, m); err != errDeliveryBusy {
 				t.Fatalf("one byte short: %v", err)
 			}
@@ -223,6 +224,32 @@ func TestDL1OriginBudgetRefillAndMixedCursorWidths(t *testing.T) {
 	if n != 99 || actual != total || r.delivery.budget.tokens != 0 {
 		t.Fatalf("mixed cursors: n=%d actual=%d quote=%d remaining=%g", n, actual, total, r.delivery.budget.tokens)
 	}
+}
+
+// busy 的意思是“稍后有额度再试”。一笔发布的报价超过房间一秒的额度（也是桶的容量）时，等多久都凑不够：
+// 回确定的 too_big，不回 busy；报价刚好等于一秒额度的照常提交。
+func TestDL1OriginBudgetOversizeIsNotBusy(t *testing.T) {
+	s := budgetServer()
+	now := s.now()
+	s.now = func() time.Time { return now }
+	r := budgetRoom(t, s, "session", "oversize", 4)
+	m := wire.DeliveryMessage{Kind: wire.DeliveryEvent, Meta: wire.DeliveryMeta{Stream: "play", Msg: 17, Request: "wide", Generation: 1}, Body: []byte("turn")}
+	_, total, err := r.quoteDelivery(r.actorLocked(r.host), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.delivery.budget = newBucket(int(total) - 1)
+	for range 2 {
+		budgetSend(t, r, r.host, m)
+		budgetReceipt(t, r.host, "too_big", "wide")
+		now = now.Add(time.Hour) // 再等也不会有这么多额度
+	}
+	if r.delivery.ledger.Tail != 0 {
+		t.Fatal("refused publication committed")
+	}
+	r.delivery.budget = newBucket(int(total))
+	budgetSend(t, r, r.host, m)
+	budgetReceipt(t, r.host, "committed", "wide")
 }
 
 // A new group member must not inherit an older Delta's repair. Credit the

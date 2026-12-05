@@ -23,6 +23,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"regexp"
 	"sync"
@@ -175,6 +176,49 @@ func (c Config) Validate() error {
 		// 新房主的发送队列要放得下一份带快照的 you_are_host 和一个满帧，否则候选会被当成慢连接断开。
 		return fmt.Errorf("relay: send_queue_bytes %d must hold a you_are_host with a full snapshot plus a full frame (%d)",
 			c.SendQueueBytes, c.SnapshotMaxBytes+c.MaxPayloadBytes+2*wire.HeaderSize+youAreHostOverhead)
+	}
+	return c.validateDeliveryQueue()
+}
+
+// restorePage 是候选恢复时一页权威尾部的大小：发送队列的八分之一（帧数和字节）。严格类至少保留四分之一的
+// 队列，所以一页加上候选自己席位流的追赶页也放得下；同一时刻队列里最多驻留一页恢复帧。
+func (c Config) restorePage() (events, bytes int) {
+	return max(c.SendQueueFrames/8, 1), max(c.SendQueueBytes/8, 1)
+}
+
+// validateDeliveryQueue：开了 DL1 的实例，发送队列按类别保留额度（deliveryFits：控制帧与完整值各八分之一，
+// 严格类四分之一），一类消息能用到的不是整条队列。这里核对两种必须放得下的最大项，放不下的话它们一入队，
+// 连接就被当成慢连接断开：
+//   - 候选恢复：一份最大的检查点，加一页权威尾部（一页至少一条满帧事件），同在严格类；
+//   - 一份最大的 Latest 完整值，在完整值类。
+func (c Config) validateDeliveryQueue() error {
+	if len(c.DeliveryPolicies) == 0 {
+		return nil
+	}
+	baseline := min(wire.DeliveryMaxAssembly, c.SnapshotMaxBytes+8192) // 与 forwardable、encodeDeliveryFrames 的上限一致
+	frames, size := 1, int64(baseline)+wire.HeaderSize
+	if baseline > c.MaxPayloadBytes {
+		span := c.MaxPayloadBytes - wire.DeliveryChunkHeaderSize
+		if span <= 0 {
+			return fmt.Errorf("relay: max_payload_bytes %d cannot carry a DL1 baseline chunk (header %d)", c.MaxPayloadBytes, wire.DeliveryChunkHeaderSize)
+		}
+		frames, size = (baseline+span-1)/span, deliveryRSBytes(int64(baseline), c.MaxPayloadBytes)
+	}
+	holds := func(class deliveryClass, moreFrames, moreBytes int) bool {
+		var f, b [deliveryClasses]int
+		f[class] = frames + moreFrames
+		b[class] = int(min(size+int64(moreBytes), math.MaxInt))
+		return deliveryFits(c.SendQueueFrames, f) && deliveryFits(c.SendQueueBytes, b)
+	}
+	pageFrames, pageBytes := c.restorePage()
+	pageBytes = max(pageBytes, c.MaxPayloadBytes+wire.HeaderSize)
+	if !holds(deliveryStrict, pageFrames, pageBytes) {
+		return fmt.Errorf("relay: with DL1 enabled, three quarters of the send queue (%d frames, %d bytes) must hold a full checkpoint (%d frames, %d bytes) plus one restore page (%d frames, %d bytes)",
+			c.SendQueueFrames, c.SendQueueBytes, frames, size, pageFrames, pageBytes)
+	}
+	if !holds(deliveryState, 0, 0) {
+		return fmt.Errorf("relay: with DL1 enabled, five eighths of the send queue (%d frames, %d bytes) must hold a full Latest baseline (%d frames, %d bytes)",
+			c.SendQueueFrames, c.SendQueueBytes, frames, size)
 	}
 	return nil
 }

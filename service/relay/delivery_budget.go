@@ -16,6 +16,10 @@ const DefaultDeliveryRoomBytesPerSecond = 8 << 20
 
 var errDeliveryBusy = errors.New("relay: insufficient DL1 room publication bandwidth")
 
+// errDeliveryOversize：一笔发布的扇出报价超过房间一秒的额度。桶的容量就是一秒，等多久都凑不够，
+// 所以这是确定的拒绝（回执 too_big），不能回 busy 让发布方一直重试。
+var errDeliveryOversize = errors.New("relay: DL1 publication exceeds the room's one-second publication budget")
+
 // deliveryRSBytes counts all outer headers, including the individual RS and
 // fragment headers of chunked Latest. Admission need not copy or hash any body.
 func deliveryRSBytes(size int64, maxPayload int) int64 {
@@ -108,6 +112,9 @@ func (r *room) handleBudgetedDelivery(a delivery.Actor, m wire.DeliveryMessage) 
 					return l.Handle(a, m)
 				}
 			}
+		}
+		if float64(total) > b.rate {
+			return nil, errDeliveryOversize
 		}
 		return nil, errDeliveryBusy
 	}

@@ -231,7 +231,7 @@ WebSocket 接入（`relay.ws_listen`）的规则：
 | `frames_per_second` | 200 | 断开（`rate_limited`） | 60Hz 游戏帧 + 房间帧 + 心跳的数倍；所有通道合计，突发量是一秒的额度 |
 | `room_frames_per_second` | 30 | 丢这一帧，连接保留 | 聊天、表情、语音包（20ms 一包 = 50/s 时需调高）；语音不能挤掉游戏通道 |
 | `room_bytes_per_second` | 64 KiB | 丢这一帧，连接保留 | 语音 16～64 kbps 的数倍；不能小于 `max_payload_bytes` |
-| `delivery_room_bytes_per_second` | 8 MiB/s，每房 | DL1 新发布超额回 `busy`，不进入提交；不影响其他房 | 按收件人数与 RS 字节预算，严格操作预留离线义务；已经提交的回放不重复扣费。不是全进程或物理网卡限速 |
+| `delivery_room_bytes_per_second` | 8 MiB/s，每房 | DL1 新发布超额回 `busy`（稍后重试），不进入提交；单笔发布的扇出报价超过一秒额度时回 `too_big`（重试也不会成功）；不影响其他房 | 按收件人数与 RS 字节预算，严格操作预留离线义务；已经提交的回放不重复扣费。不是全进程或物理网卡限速 |
 | `send_queue_frames` | 1024 | 断开这一条（`slow_consumer`） | 排队 + 正在写的帧；放帧的一方从不等待 |
 | `send_queue_bytes` | 4 MiB | 同上 | 至少两个满帧 |
 | `idle_timeout` | 30s | 断开（`idle_timeout`） | 客户端约 10s 发一次 Ping |
@@ -250,6 +250,7 @@ WebSocket 接入（`relay.ws_listen`）的规则：
 几个限额之间的关系：
 
 - `send_queue_bytes` 至少要放得下一份带满快照的 `YouAreHost` 和一个满帧，即 `snapshot_max_bytes + max_payload_bytes + 16 KiB` 余量。否则候选会被当成慢连接断开。
+- 配了 DL1 策略的实例，发送队列按类别保留额度（控制帧与完整值各八分之一，严格操作四分之一），一类消息用不到整条队列。启动时另外核对：队列的四分之三（帧数和字节）放得下一份最大的检查点（`min(384 KiB, snapshot_max_bytes + 8 KiB)`，按 `max_payload_bytes` 分片）加一页恢复尾部（队列的八分之一，至少一个满帧）；队列的八分之五放得下一份同样大小的 Latest 完整值。不满足时拒绝启动。
 - 快照与转交帧不受 `max_payload_bytes` 限制。relay 读帧时先看帧头，这两种帧的载荷上限是 `snapshot_max_bytes + 8`，8 字节是快照的 seq 或转交的 epoch。超过它但不到两倍的，载荷直接丢掉、不进内存，回 `Rejected{too_big}`。
 - 所以 WebSocket 单条消息的上限取 `max(max_payload_bytes, 2 × snapshot_max_bytes + 8) + 16`。
 
