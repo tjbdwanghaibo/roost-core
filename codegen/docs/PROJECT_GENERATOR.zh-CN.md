@@ -943,7 +943,7 @@ doctor 的相关检查项：
 | `saga-steps:<saga>` | 只读。`roost add saga` 生成的 `steps.go` 有 `StartSteps` / `RegisterSteps`，工程里却没有非测试文件导入该 saga 包并调用它，或调用处所在的包没有 `Steps.Drain(ctx)` | WARN，不让 doctor 失败 |
 | `effect-consumer:<service>/<func>` | 只读。`roost add effect` 生成的 `start<Topic>EffectConsumer` 在服务包里没有被调用 | WARN，不让 doctor 失败 |
 | `skills:catalog` | 工程有 `game/modules/skills/catalog.go` 时运行 `go test ./game/modules/skills/`。生成的 `catalog_test.go` 用 `CompileAll` 编译全部技能 JSON | 写坏的定义为 FAIL，带编译器原话；没有 `catalog_test.go` 为 WARN，下一次 `roost add skill` 会补上。工程编译不过时不报这一项 |
-| `config-reads` | 扫工程源码：直接调 viper 读方法或 `app.Config*` 单键读取，或者声明了却没有任何代码读的字段。与 app / wiring 的守卫是同一份实现（`internal/configschema/guard.go`） | FAIL |
+| `config-reads` | 扫工程源码：直接调 viper 读方法或 `app.Config*` 单键读取，或者声明了却没有任何代码读的字段。保留段（空结构体加 `closed`，只用来拒绝段下的键）没有值，不要求被读。与 app / wiring 的守卫是同一份实现（`internal/configschema/guard.go`） | FAIL |
 | `time:logic_offset` | dev、prod example、k8s secret example 三套配置里，各服务的业务时钟偏移是否一致 | 不一致为 FAIL，点名服务、文件与取值 |
 | `shutdown:<service>` | 见 [§17](#17-生产部署生成物) | |
 | `client-export:fresh` | 声明了 `client_export` 并且导出协议时出现，不跑 protoc。导出目录的每个文件与 `manifest.json` 里的哈希一致，`protocol/def`、DAO 同步字段与错误码在上次生成之后都没有变过 | 不符为 FAIL，提示重新生成并提交导出目录 |

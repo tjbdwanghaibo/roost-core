@@ -19,6 +19,7 @@ import (
 //     或 app.ConfigBool 一类单键读取。读到的键不在任何声明里，App 启动检查、生成器与 doctor 都看不到它。
 //   - 声明了没读（UnreadFields）：带 config tag 的结构体字段，在同一个包里没有被读（没有任何选择子 .Field）。
 //     声明了不读的键会被生成器写进配置、被检查当成合法，运维改了它却什么也不发生。
+//     保留段（空结构体加 closed）不算：它没有值，段下的任何键都被拒绝，不存在“改了没反应”。
 //
 // 两者都是按名字的语法检查，不做类型推导：误报时改名或改写法，不加豁免。
 
@@ -167,7 +168,7 @@ func UnreadFields(packages map[string][]string) ([]string, error) {
 						}
 						tag, _ := strconv.Unquote(field.Tag.Value)
 						key, ok := reflect.StructTag(tag).Lookup("config")
-						if !ok {
+						if !ok || reservedSection(field.Type, key) {
 							continue
 						}
 						for _, name := range field.Names {
@@ -186,6 +187,15 @@ func UnreadFields(packages map[string][]string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// reservedSection 判断一个字段是不是保留段：类型是空结构体，tag 带 closed。这种声明只占住段名，
+// 让段下写的任何键在检查时报错（例如嵌入 TCP 不提供 Dual，就封住 player_access.tcp.dual）。
+// 它没有可读的值，所以不要求有代码读它。空结构体不带 closed 时什么也不拒绝，仍按没读报出。
+func reservedSection(typ ast.Expr, key string) bool {
+	empty, ok := typ.(*ast.StructType)
+	_, options, _ := strings.Cut(key, ",")
+	return ok && empty.Fields.NumFields() == 0 && options == "closed"
 }
 
 func parseGoFiles(fset *token.FileSet, files []string) (map[string]*ast.File, error) {
