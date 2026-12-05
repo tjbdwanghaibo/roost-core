@@ -29,6 +29,8 @@ type scenario interface {
 }
 
 type scenarioConfig struct {
+	ls5              *ls5Authority // terminal evidence only; nil outside the LS5 lockstep run
+	SingleRoomStudy  bool          // 专用 VM 的固定百人运行时世界；不改变通用关卡格式。
 	SnapshotDownload bool
 	Players          int
 	SnapshotBytes    int

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"io"
 	"testing"
@@ -35,6 +36,32 @@ func TestBenchKCPFlags(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestBenchReportOptionsHideConnectionSetup(t *testing.T) {
+	o := options{Mode: "hybrid", Players: 20, Host: "host", Port: 1234, Ticket: "ticket", Key: "key", Info: "info", Out: "out", Ready: "ready", NativeLibrary: "library"}
+	fields := reportFields(t, o)
+	for _, key := range []string{"Host", "Port", "Ticket", "Key", "Info", "Out", "Ready", "NativeLibrary", "KCPDisableRepair", "KCPRepairCopies", "KCPACKBatch", "DualACKEvery", "DualACKMaxDelayMS"} {
+		if _, exists := fields[key]; exists {
+			t.Errorf("report exports %s", key)
+		}
+	}
+	if string(fields["Mode"]) != `"hybrid"` || string(fields["Players"]) != "20" {
+		t.Fatal("missing non-sensitive reproduction parameters")
+	}
+}
+
+func reportFields(t *testing.T, v any) map[string]json.RawMessage {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	return fields
 }
 
 func TestBenchRequiresNegotiatedRD05(t *testing.T) {

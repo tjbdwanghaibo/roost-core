@@ -338,9 +338,27 @@ func runClient(ctx context.Context, o options) error {
 		return errors.New("one or more connections failed")
 	}
 	start := time.Now()
+	ready := map[string]any{"benchmark_schema": benchmarkSchema, "transport_contract": transportContract(o.Mode), "started_unix_ns": start.UnixNano(), "players": o.Players, "warmup_ns": int64(o.Warmup), "duration_ns": int64(o.Duration)}
+	var frameClock *rollingFrameClock
+	if ls5LedgerEnabled && o.SingleRoomStudy && o.Scenario == "lockstep" {
+		monoStart, monoError := monotonicOrigin(start)
+		var err error
+		// 与 ready 共用一次 CLOCK_MONOTONIC 标定，所有玩家共用 start。
+		ready["started_monotonic_ns"], ready["monotonic_uncertainty_ns"] = monoStart, monoError
+		frameClock, err = readRollingFrameClock(monoStart, monoError)
+		if err != nil {
+			for _, c := range clients {
+				c.conn.Close()
+			}
+			return err
+		}
+	}
 	var workers, producers sync.WaitGroup
 	for _, c := range clients {
 		c.start = start
+		if ls5LedgerEnabled && o.SingleRoomStudy && o.Scenario == "lockstep" {
+			c.observe.(*lockstepObserver).ls5 = newLS5Consumer(c.start)
+		}
 		workers.Add(3)
 		go func() { defer workers.Done(); c.read(lifetime) }()
 		go func() { defer workers.Done(); c.write(lifetime) }()
@@ -348,7 +366,7 @@ func runClient(ctx context.Context, o options) error {
 		producers.Add(1)
 		go func() { defer producers.Done(); c.offer(lifetime, o) }()
 	}
-	if err := writeJSON(o.Ready, map[string]any{"benchmark_schema": benchmarkSchema, "transport_contract": transportContract(o.Mode), "started_unix_ns": start.UnixNano(), "players": o.Players, "warmup_ns": int64(o.Warmup), "duration_ns": int64(o.Duration)}); err != nil {
+	if err := writeJSON(o.Ready, ready); err != nil {
 		cancel()
 		for _, c := range clients {
 			c.conn.Close()
@@ -422,6 +440,9 @@ func runClient(ctx context.Context, o options) error {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	report := map[string]any{"benchmark_schema": benchmarkSchema, "transport_contract": transportContract(o.Mode), "options": o, "started_unix_ns": start.UnixNano(), "elapsed_seconds": time.Since(start).Seconds(), "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "gomaxprocs": runtime.GOMAXPROCS(0), "heap_bytes": mem.HeapAlloc, "clients": rows}
+	if frameClock != nil {
+		report["frame_clock"] = frameClock
+	}
 	if err := writeJSON(o.Out, report); err != nil {
 		return err
 	}
@@ -454,6 +475,7 @@ func distributionOf(v []float64) distribution {
 }
 
 type clientRow struct {
+	LockstepLedger                                                        *ls5ClientReport    `json:"lockstep_ledger,omitempty"`
 	Native                                                                *nativeClientReport `json:",omitempty"`
 	Diagnostic                                                            *clientDiagnostic   `json:",omitempty"`
 	ExpectedOffered, NotGenerated, WriteFailed, Unacknowledged, Unapplied int
@@ -486,6 +508,11 @@ func (c *benchClient) result(o options) clientRow {
 	}
 	r.Diagnostic = c.diagnostic
 	r.CaptureEndNS = c.captureEndNS
+	if ls5LedgerEnabled {
+		if consumer, ok := c.observe.(*lockstepObserver); ok && consumer.ls5 != nil {
+			r.LockstepLedger = consumer.ls5.report(c.captureEndNS)
+		}
+	}
 	var ack, applied, ackFromPlan, appliedFromPlan, queue, late, gaps []float64
 	end := int64(o.Warmup + o.Duration)
 	period := 50 * time.Millisecond

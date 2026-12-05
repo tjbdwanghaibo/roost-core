@@ -106,6 +106,9 @@ func newLockstepScenario(cfg scenarioConfig) (scenario, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ls5LedgerEnabled && cfg.ls5 != nil {
+		cfg.ls5.created(config)
+	}
 	return s, nil
 }
 
@@ -186,6 +189,9 @@ func (s *lockstepScenario) Tick(ctx context.Context) error {
 	defer s.mu.Unlock()
 	if s.closed {
 		return lockstep.ErrMatchClosed
+	}
+	if ls5LedgerEnabled && s.cfg.ls5 != nil {
+		ctx = s.cfg.ls5.observeTick(ctx)
 	}
 	frame, err := s.match.Tick(ctx)
 	if frame.ID == 0 {
@@ -367,6 +373,7 @@ func (s *lockstepScenario) Details() map[string]any {
 }
 
 type lockstepObserver struct {
+	ls5         *ls5Consumer
 	waitingLive bool
 	player      int
 	assembler   *lockstep.FrameAssembler
@@ -438,6 +445,9 @@ func (o *lockstepObserver) Observe(packet *wire.Packet) (observed, error) {
 	if o.waitingLive && packet.MsgID == stateMessage && len(delivery.Frames) > 0 {
 		result.RecoveryResumed = true
 		o.waitingLive = false
+	}
+	if ls5LedgerEnabled && o.ls5 != nil {
+		o.ls5.consumed(delivery, o.assembler)
 	}
 	return result, nil
 }

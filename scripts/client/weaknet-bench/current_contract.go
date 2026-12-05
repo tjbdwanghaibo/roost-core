@@ -33,7 +33,7 @@ func checkTransportContract(s string) error {
 }
 
 func currentWorkload(o options) error {
-	if retiredBenchBuild {
+	if retiredBenchBuild || o.SingleRoomStudy {
 		return errRetiredStudy
 	}
 	if transportContract(o.Mode) == "" {

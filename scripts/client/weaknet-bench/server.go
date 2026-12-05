@@ -139,6 +139,10 @@ func (r *serverRecorder) failure(err error) {
 	}
 }
 func (r *serverRecorder) snapshot(details map[string]any) any {
+	return r.snapshotWithClock(details, nil)
+}
+
+func (r *serverRecorder) snapshotWithClock(details map[string]any, clock *rollingFrameClock) any {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return struct {
@@ -148,8 +152,9 @@ func (r *serverRecorder) snapshot(details map[string]any) any {
 		Events            []event
 		Errors            []string
 		Details           map[string]any
-		Diagnostic        *serverDiagnostic `json:",omitempty"`
-	}{benchmarkSchema, transportContract(r.mode), r.joins.Load(), r.closes.Load(), append([]event(nil), r.events...), append([]string(nil), r.errors...), details, r.diagnosticSnapshot()}
+		Diagnostic        *serverDiagnostic  `json:",omitempty"`
+		FrameClock        *rollingFrameClock `json:"frame_clock,omitempty"`
+	}{benchmarkSchema, transportContract(r.mode), r.joins.Load(), r.closes.Load(), append([]event(nil), r.events...), append([]string(nil), r.errors...), details, r.diagnosticSnapshot(), clock}
 }
 
 type benchHandshake struct {
@@ -259,7 +264,15 @@ func runServer(ctx context.Context, o options) (returnErr error) {
 			Clock:         "server local monotonic elapsed NS; TCPWriteEvent.At is server wall-clock UnixNS for log correlation only, do not subtract wall or client clocks",
 			ByteSemantics: "TCPWriteTrace counts logical net.Conn write completion: plain TCP socket bytes; Dual reliable-session admission, not physical transport ACK"}
 	}
-	scfg := scenarioConfig{Players: o.Players, SnapshotBytes: o.SnapshotBytes, SnapshotDownload: o.SnapshotDownload, Period: 50 * time.Millisecond, Runtime: rt, Record: records.record}
+	scfg := scenarioConfig{SingleRoomStudy: o.SingleRoomStudy, Players: o.Players, SnapshotBytes: o.SnapshotBytes, SnapshotDownload: o.SnapshotDownload, Period: 50 * time.Millisecond, Runtime: rt, Record: records.record}
+	var frameClock *rollingFrameClock
+	if ls5LedgerEnabled && scfg.SingleRoomStudy && o.Scenario == "lockstep" {
+		frameClock, err = readRollingFrameClock(monotonicOrigin(records.start))
+		if err != nil {
+			return err
+		}
+		scfg.ls5 = newLS5Authority(records.start)
+	}
 	var scene scenario
 	var sceneMu sync.Mutex
 	sceneStopped := false
@@ -284,8 +297,11 @@ func runServer(ctx context.Context, o options) (returnErr error) {
 		if scene != nil {
 			details = scene.Details()
 		}
+		if ls5LedgerEnabled && scfg.ls5 != nil {
+			details = scfg.ls5.terminalDetails(details)
+		}
 		if o.Out != "" {
-			returnErr = errors.Join(returnErr, writeJSON(o.Out, records.snapshot(details)))
+			returnErr = errors.Join(returnErr, writeJSON(o.Out, records.snapshotWithClock(details, frameClock)))
 		}
 		records.mu.Lock()
 		failed := len(records.errors) != 0

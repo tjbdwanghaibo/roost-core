@@ -14,13 +14,14 @@ import (
 )
 
 type options struct {
-	SnapshotDownload                                          bool
-	Diagnostic                                                bool
-	Role, Scenario, Mode, Host, Key, Ticket, Info, Out, Ready string
-	SDK, NativeLibrary                                        string
-	NativePoll                                                time.Duration
-	Port, Players, SnapshotBytes                              int
-	Duration, Warmup, Drain, SnapshotAfter                    time.Duration
+	// Endpoint/credential and local path flags are needed to run, not to report results.
+	Host, Key, Ticket, Info, Out, Ready, NativeLibrary string `json:"-"`
+	Port                                               int    `json:"-"`
+	Role, Scenario, Mode, SDK                          string
+	SingleRoomStudy                                    bool `json:",omitempty"`
+	SnapshotDownload, Diagnostic                       bool
+	Players, SnapshotBytes                             int
+	NativePoll, Duration, Warmup, Drain, SnapshotAfter time.Duration
 }
 
 func (o *options) bindFlags(flag *flag.FlagSet) {
@@ -67,6 +68,7 @@ func (o *options) prepare(fs *flag.FlagSet) error {
 }
 
 func main() {
+	// Retired tags must produce a runnable refusal, never a revived historical launcher.
 	if retiredBenchBuild {
 		fatal(errRetiredStudy)
 	}
