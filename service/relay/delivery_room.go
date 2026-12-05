@@ -19,9 +19,13 @@ type roomDelivery struct {
 	generation, revision                    uint64
 	ledger                                  *delivery.Ledger
 	budget                                  bucket // DL1 origin bandwidth, guarded by tx; transient across takeover
-	offered                                 bool   // Restore supplied a checkpoint AND a contiguous boundary to this candidate
+	offered                                 bool   // the checkpoint AND the contiguous tail boundary were queued to this candidate
 	offeredCursor                           uint64
-	beating                                 bool // guarded by server.mu; at most one durable heartbeat outstanding
+	// 候选恢复的分页状态（房间锁内）：检查点已交给候选、权威尾部还没发完时 restoring 为真，restoreAt 是已经
+	// 排给它的最高权威游标。下一页只在它的连接把上一页写出去之后才生成（conn.onRestoreDrained）。
+	restoring bool
+	restoreAt uint64
+	beating   bool // guarded by server.mu; at most one durable heartbeat outstanding
 }
 
 func clonePolicies(p map[string]map[uint32]uint32) map[string]map[uint32]uint32 {
@@ -103,27 +107,90 @@ func (r *room) actorLocked(c *conn) delivery.Actor {
 	return a
 }
 
+// offerDeliveryLocked 开始一次候选恢复：检查点和权威尾部的第一页。尾部按候选连接的发送队列分页，
+// 追平边界只跟在最后一页后面，Ready 的围栏不因分页提前打开。
 func (r *room) offerDeliveryLocked(c *conn) {
-	out, err := r.delivery.ledger.Restore(r.actorLocked(c))
-	if err == nil {
-		checkpoint := false
-		for _, o := range out {
-			if o.Slot != c.slot {
-				continue
-			}
-			if o.Message.Kind == wire.DeliveryCheckpoint && len(o.Message.Body) != 0 {
-				checkpoint = true
-			}
-			if checkpoint && o.Message.Kind == wire.DeliveryReceipt && o.Message.Meta.Code == "caught_up" {
-				r.delivery.offered, r.delivery.offeredCursor = true, o.Message.Meta.Cursor
-			}
-		}
-	}
-	if !r.delivery.offered {
+	d := r.delivery
+	d.offered, d.restoring = false, false
+	events, bytes := r.restorePage()
+	out, err := d.ledger.Restore(r.actorLocked(c), events, bytes)
+	if err != nil || len(out) == 0 || out[0].Message.Kind != wire.DeliveryCheckpoint || len(out[0].Message.Body) == 0 {
 		r.rejectLocked(c, "", "need_checkpoint")
 		return
 	}
+	d.restoring, d.restoreAt = true, out[0].Message.Meta.Cursor
+	r.routeRestoreLocked(c, out)
+}
+
+// restorePage 是一页权威尾部的大小：发送队列的八分之一。严格类至少保留四分之一的队列，
+// 所以一页加上候选自己席位流的追赶页也放得下；同一时刻队列里最多驻留一页恢复帧。
+func (r *room) restorePage() (events, bytes int) {
+	cfg := r.server.config
+	return max(cfg.SendQueueFrames/8, 1), max(cfg.SendQueueBytes/8, 1)
+}
+
+// routeRestoreLocked 把一页恢复输出排给候选并推进分页状态。页里带追平边界就是恢复流发完了；
+// 否则等这条连接把已排的恢复帧写完，再由写线程回来取下一页。
+func (r *room) routeRestoreLocked(c *conn, out []delivery.Output) {
+	d := r.delivery
+	for _, o := range out {
+		switch m := o.Message; {
+		case m.Kind == wire.DeliveryEvent:
+			d.restoreAt = m.Meta.Cursor
+		case m.Kind == wire.DeliveryReceipt && m.Meta.Code == "caught_up":
+			d.offered, d.offeredCursor, d.restoring = true, m.Meta.Cursor, false
+		}
+	}
 	r.routeDeliveryLocked(out, true)
+	if d.restoring {
+		r.stage.publish = append(r.stage.publish, func() { c.onRestoreDrained(func() { r.continueRestore(c) }) })
+	}
+}
+
+// continueRestore 由候选连接的写线程在恢复帧写完后调用（不持任何锁）。候选已经换人、超时或房间已关时什么也不做。
+func (r *room) continueRestore(c *conn) {
+	r.do(func(e *effects) {
+		d := r.delivery
+		if r.closed || r.phase != phaseMigrating || r.candidate != c || !d.restoring {
+			return
+		}
+		e.readFence = true // 只读账本，但旧写者不能继续向候选暴露权威日志
+		if c.restorationQueued() {
+			// 候选的 Resume 刚排进了一页：等那一页写完再回来。
+			e.publish = append(e.publish, func() { c.onRestoreDrained(func() { r.continueRestore(c) }) })
+			return
+		}
+		events, bytes := r.restorePage()
+		out, err := d.ledger.RestoreTail(r.actorLocked(c), d.restoreAt, events, bytes)
+		if err != nil {
+			d.restoring = false
+			r.rejectLocked(c, "", "need_checkpoint")
+			return
+		}
+		r.routeRestoreLocked(c, out)
+	})
+}
+
+// resumeRestoreLocked 处理候选对恢复流的 Resume：它在恢复流上发现缺口（玩法拒绝了某条、或前一页被撤掉）后，
+// 从自己已连续应用到的权威游标续读。还没写出的旧恢复帧先撤掉，再从该游标重新分页；此前的追平边界作废。
+func (r *room) resumeRestoreLocked(c *conn, a delivery.Actor, m wire.DeliveryMessage, e *effects) {
+	d := r.delivery
+	if !a.Candidate || (!d.restoring && !d.offered) {
+		r.rejectLocked(c, "", "rejected")
+		return
+	}
+	out, err := d.ledger.Handle(a, m)
+	if err != nil {
+		r.rejectLocked(c, "", "rejected")
+		return
+	}
+	if len(out) == 1 && out[0].Message.Kind == wire.DeliveryReceipt && out[0].Message.Meta.Code == "gap" {
+		r.deliverLocked(out) // 游标不在检查点与尾部之间：照实回答，不打断正在进行的分页
+		return
+	}
+	c.dropRestoration()
+	d.offered, d.restoring, d.restoreAt = false, true, m.Meta.Cursor
+	r.routeRestoreLocked(c, out)
 }
 
 // The queue tag is not serialized or accepted as a client group. It lets demotion revoke the
@@ -187,6 +254,10 @@ func (r *room) handleDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason 
 			}
 		case wire.DeliveryReceipt:
 			reason = wire.RelayReasonProtocol
+			return
+		}
+		if m.Kind == wire.DeliveryResume && m.Meta.Stream == delivery.AuthorityStream {
+			r.resumeRestoreLocked(c, a, m, e)
 			return
 		}
 		out, err := r.handleBudgetedDelivery(a, m)

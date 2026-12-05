@@ -380,7 +380,7 @@ func TestDL1OriginBudgetBusySlowReplay(t *testing.T) {
 			a := r.actorLocked(fast)
 			a.Epoch = next.epoch
 			a.Candidate = true
-			out, err := next.delivery.ledger.Restore(a)
+			out, err := next.delivery.ledger.Restore(a, 0, 0)
 			if err != nil || len(out) != 3 || string(out[0].Message.Body) != "before" || out[1].Message.Meta.Request != "one" || string(out[1].Message.Body) != "turn" || out[2].Message.Meta.Code != "caught_up" || out[2].Message.Meta.Cursor != 1 {
 				t.Fatalf("takeover: %+v %v", out, err)
 			}

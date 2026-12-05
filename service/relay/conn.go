@@ -51,10 +51,12 @@ type conn struct {
 	deliveryQ    *deliveryQueue // 仅已协商的连接；与 queue 同受 mu 保护
 	queuedFrames int
 	queuedBytes  int
-	closing      bool
-	reason       wire.RelayReason // 第一次 finish 的原因，离房通知与报告用它
-	wake         chan struct{}
-	writerDone   chan struct{}
+	// restoreDrained 是候选恢复的续页回调（onRestoreDrained）；写线程在恢复帧写完后取走并调用一次。
+	restoreDrained func()
+	closing        bool
+	reason         wire.RelayReason // 第一次 finish 的原因，离房通知与报告用它
+	wake           chan struct{}
+	writerDone     chan struct{}
 }
 
 func newConn(s *Server, netConn net.Conn) *conn {
@@ -445,6 +447,13 @@ func (c *conn) writeLoop() {
 	cfg := c.server.config
 	for {
 		c.mu.Lock()
+		// 上一批已经写完：恢复帧都交给 socket 了，就让房间排下一页。回调自己取房间锁，这里先放掉 conn.mu。
+		if drained := c.restoreDrained; drained != nil && !c.closing && c.deliveryQ.rolePending == 0 {
+			c.restoreDrained = nil
+			c.mu.Unlock()
+			drained()
+			continue
+		}
 		var batch [][]byte
 		var charged deliveryUsage
 		dl := c.deliveryQ != nil

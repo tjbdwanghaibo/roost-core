@@ -72,6 +72,7 @@ type deliveryQueue struct {
 	used         deliveryUsage // 与 conn.queued* 一样，包括在写的数据
 	writingBytes int           // 已从 FIFO 摘除、仍计入 used 的一批
 	notifyClose  bool          // writer 完成已提交批次后现编 Closed，不突破上限
+	rolePending  int           // FIFO 里绑定当前角色的帧数（候选的恢复流、给房主的意图/上行状态）
 	nextExpiry   time.Time     // 最早可能到期的提示；没有到期可能性时，提示洪峰不反复扫描整条队列
 }
 
@@ -232,6 +233,9 @@ func (c *conn) pushDeliveryLocked(f deliveryFrame, now time.Time) bool {
 		return true
 	}
 	e := q.pending.PushBack(&f)
+	if f.scope.group == dlRoleQueue {
+		q.rolePending++
+	}
 	q.trackExpiry(f.expires)
 	switch f.class {
 	case deliveryState:
@@ -257,6 +261,9 @@ func (c *conn) detachDeliveryLocked(e *list.Element) *deliveryFrame {
 	f := q.pending.Remove(e).(*deliveryFrame)
 	if f.class == deliveryState && q.latest[f.scope] == e {
 		delete(q.latest, f.scope)
+	}
+	if f.scope.group == dlRoleQueue {
+		q.rolePending--
 	}
 	return f
 }
@@ -295,6 +302,34 @@ func (c *conn) revokeDelivery(group string) {
 		return
 	}
 	c.trimDeliveryLocked(func(f *deliveryFrame) bool { return f.scope.group == group })
+}
+
+// onRestoreDrained 登记候选恢复的续页回调：这条连接 FIFO 里的恢复帧都交给 socket 之后，写线程调用它一次。
+// 同一时刻只留一个回调；连接结束后不再调用。回调在写线程上、不持 conn.mu 时执行。
+func (c *conn) onRestoreDrained(fn func()) {
+	c.mu.Lock()
+	if c.deliveryQ != nil && !c.closing {
+		c.restoreDrained = fn
+	}
+	c.mu.Unlock()
+	c.signal()
+}
+
+// restorationQueued 报告 FIFO 里是否还有没交给写线程的角色帧。
+func (c *conn) restorationQueued() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.deliveryQ != nil && c.deliveryQ.rolePending != 0
+}
+
+// dropRestoration 撤掉还没交给写线程的恢复帧；候选要求从更早的游标重放时用，避免同一段尾部在队列里驻留两份。
+// 不动权限代次：这不是退权。
+func (c *conn) dropRestoration() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.deliveryQ != nil {
+		c.trimDeliveryLocked(func(f *deliveryFrame) bool { return f.scope.group == dlRoleQueue })
+	}
 }
 
 // 大基线向 writer 交接整项以免消息穿插，但 socket 调用仍是小批；一个逻辑项共用一个写期限，

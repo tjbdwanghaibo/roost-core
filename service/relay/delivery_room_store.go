@@ -185,7 +185,7 @@ func (r *room) openDelivery(claims token.Claims, c *conn, e *effects) wire.Relay
 		r.offerLocked(c, r.server.now())
 		// A higher lease alone is not proof of recoverability. No Welcome/offer, heartbeat,
 		// replacement authority or new initial image when the durable checkpoint is missing.
-		if !d.offered {
+		if !d.offered && !d.restoring {
 			return wire.RelayReasonLobbyRejected
 		}
 	} else {

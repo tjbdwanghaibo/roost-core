@@ -132,6 +132,9 @@ type lane struct {
 	IDs      []uint64 `json:"i,omitempty"` // from High-len(IDs)+1 through High
 }
 
+// AuthorityStream 是候选恢复流的保留流名：检查点、权威尾部和它的追平边界都在这条流上，席位流不能叫这个名字。
+const AuthorityStream = authorityStream
+
 const (
 	authorityStream         = "authority"
 	maxSeats                = token.MaxMembersLimit
@@ -293,7 +296,8 @@ func validateMeta(m wire.DeliveryMessage) bool {
 			return false
 		}
 	}
-	if x.Code != "" || x.Stream == authorityStream && m.Kind != wire.DeliveryCheckpoint && m.Kind != wire.DeliveryReady {
+	// 保留流只出现在检查点、Ready，以及候选对恢复流的 Resume；Applied 与业务发布都不能用它。
+	if x.Code != "" || x.Stream == authorityStream && m.Kind != wire.DeliveryCheckpoint && m.Kind != wire.DeliveryReady && m.Kind != wire.DeliveryResume {
 		return false
 	}
 	x.Epoch, x.Generation = 0, 0
@@ -621,6 +625,13 @@ func (l *Ledger) progress(a Actor, seats map[uint32]Seat, m wire.DeliveryMessage
 		}
 		return append(out, l.reconnectStatesDL1(a, seats)...), nil
 	}
+	if x.Stream == authorityStream {
+		// 恢复流不是席位流：只有当前候选能从它已连续应用到的权威游标续读，没有 Applied。
+		if !a.Candidate {
+			return nil, ErrUnauthorized
+		}
+		return l.RestoreTail(a, x.Cursor, 0, 0)
+	}
 	p := l.readLane(a.Slot, x.Stream)
 	if p == nil || (p.Group != "" && !l.Groups[p.Group][a.Slot]) {
 		if m.Kind == wire.DeliveryApplied {
@@ -853,48 +864,102 @@ func (l *Ledger) Revoke(slot uint32) {
 	l.revokeStatesDL1(slot)
 }
 
-// Restore is the ONLY exposure of the authority log, including private
-// events for which a successor had no rights as an ordinary reader. Its
+// Restore and RestoreTail are the ONLY exposure of the authority log, including
+// private events for which a successor had no rights as an ordinary reader. The
 // reserved stream never overlaps a seat stream. Code on an authority-replay
 // Event carries the original business stream; From/Ref/Target/Group and
-// Request are unchanged. A boundary is emitted only after a contiguous tail.
-func (l *Ledger) Restore(a Actor) ([]Output, error) {
-	if l == nil || (!a.Host && !a.Candidate) || a.Epoch < l.Term {
-		return nil, ErrUnauthorized
-	}
-	if _, err := roster(a); err != nil {
+// Request are unchanged.
+//
+// Restore opens a recovery: the checkpoint and the first page of the tail after
+// it. The caller keeps paging with RestoreTail from the last cursor it handed to
+// the candidate, at the pace that connection can absorb. A page is bounded by
+// events and bytes (ledger weight, an upper bound of the encoded frames); it
+// always makes progress by at least one event. Zero limits select the ordinary
+// replay page.
+func (l *Ledger) Restore(a Actor, events, bytes int) ([]Output, error) {
+	base, err := l.restorable(a)
+	if err != nil {
 		return nil, err
 	}
-	if l.Checkpoint == nil {
-		return nil, ErrInvalid
-	}
 	cp := *l.Checkpoint
-	base := cp.Meta.Cursor
-	if base > l.Tail || l.Tail-base > maxEvents {
-		return nil, ErrStoreCorrupt
-	}
 	cp.Meta.Stream = authorityStream
 	cp.Meta.Epoch = a.Epoch
-	out := []Output{{a.Slot, cp}}
-	for i := base; i < l.Tail; {
-		i++
-		e := l.Events[i]
+	tail, err := l.RestoreTail(a, base, events, bytes)
+	if err != nil {
+		return nil, err
+	}
+	return append([]Output{{a.Slot, cp}}, tail...), nil
+}
+
+func (l *Ledger) restorable(a Actor) (base uint64, err error) {
+	if l == nil || (!a.Host && !a.Candidate) || a.Epoch < l.Term {
+		return 0, ErrUnauthorized
+	}
+	if _, err := roster(a); err != nil {
+		return 0, err
+	}
+	if l.Checkpoint == nil {
+		return 0, ErrInvalid
+	}
+	base = l.Checkpoint.Meta.Cursor
+	if base > l.Tail || l.Tail-base > maxEvents {
+		return 0, ErrStoreCorrupt
+	}
+	return base, nil
+}
+
+// RestoreTail replays the authority log after cursor `after`. The caught_up
+// boundary, and with it the candidate's right to Ready, exists only on the page
+// that reaches Tail: any replay that stops short withdraws an earlier boundary,
+// so paging can never certify a tail the candidate was not handed contiguously.
+// A cursor outside checkpoint..Tail is answered with gap(checkpoint cursor).
+func (l *Ledger) RestoreTail(a Actor, after uint64, events, bytes int) ([]Output, error) {
+	base, err := l.restorable(a)
+	if err != nil {
+		return nil, err
+	}
+	if after < base || after > l.Tail {
+		o := receipt(a.Slot, "gap", "", authorityStream, base)
+		o.Message.Meta.Epoch = a.Epoch
+		return []Output{o}, nil
+	}
+	if events <= 0 {
+		events = replayPageEvents
+	}
+	if bytes <= 0 {
+		bytes = replayPageBytes
+	}
+	out := make([]Output, 0, min(l.Tail-after, uint64(events))+1)
+	size, end := 0, after
+	for end < l.Tail {
+		e := l.Events[end+1]
 		if e == nil {
 			return nil, ErrStoreCorrupt
 		}
+		n := msgWeight(e.Message)
+		if len(out) > 0 && (len(out) == events || size+n > bytes) {
+			break
+		}
+		size += n
+		end++
 		d := e.Message
 		d.Meta.Code = d.Meta.Stream
-		d.Meta.Stream, d.Meta.Epoch, d.Meta.Cursor = authorityStream, a.Epoch, i
+		d.Meta.Stream, d.Meta.Epoch, d.Meta.Cursor = authorityStream, a.Epoch, end
 		out = append(out, Output{a.Slot, d})
+	}
+	if a.Candidate {
+		l.offerSlot, l.offerTerm, l.offerTail = 0, 0, 0
+		l.Term = a.Epoch
+	}
+	if end < l.Tail {
+		return out, nil
 	}
 	o := receipt(a.Slot, "caught_up", "", authorityStream, l.Tail)
 	o.Message.Meta.Epoch = a.Epoch
-	out = append(out, o)
 	if a.Candidate {
 		l.offerSlot, l.offerTerm, l.offerTail = a.Slot, a.Epoch, l.Tail
-		l.Term = a.Epoch
 	}
-	return out, nil
+	return append(out, o), nil
 }
 func (l *Ledger) pendingFor(a Actor) []Output {
 	var out []Output

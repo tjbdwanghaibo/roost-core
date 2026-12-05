@@ -379,7 +379,7 @@ func (r *room) pickCandidateLocked() *conn {
 func (r *room) offerLocked(c *conn, now time.Time) {
 	r.candidate = c
 	if r.delivery != nil {
-		r.delivery.offered = false
+		r.delivery.offered, r.delivery.restoring = false, false
 	}
 	offer := wire.RelayYouAreHost{Epoch: r.epoch, Members: r.seatsLocked()}
 	// 快照 seq 在房间内跨房主递增：不管这一轮交出的是交接数据还是快照，都带上 relay 存着的最新 seq，

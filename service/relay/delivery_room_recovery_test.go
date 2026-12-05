@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -125,4 +126,195 @@ func TestDeliveryRoomFencedLeaveAndRejoin(t *testing.T) {
 	}
 	h.server.LeaveBoundSeq("leave", "guest", "id-leave", 1, h.server.Config().DeliveryBootID, 1)
 	dlrBarrier(fresh) // duplicate operation sees a new seat for the same account
+}
+
+// dlrTail 让房主在检查点@0 之后提交 n 条小事件；成员边收边确认，使它自己的席位欠账不成为瓶颈，
+// 权威尾部（检查点之后的全部事件）仍完整保留。
+func dlrTail(t *testing.T, host, member *client, gen uint64, n int) {
+	t.Helper()
+	dlrSend(host, wire.DeliveryCheckpoint, gen, 0, wire.DeliveryMeta{}, "game-at-zero")
+	dlrBarrier(host)
+	const step = 100
+	for done := 0; done < n; {
+		batch := min(step, n-done)
+		for i := 1; i <= batch; i++ {
+			dlrSend(host, wire.DeliveryEvent, gen, 0, wire.DeliveryMeta{Msg: dlrMsg, Stream: "play", Request: fmt.Sprint("e", done+i)}, "turn")
+		}
+		for i := 1; i <= batch; i++ {
+			if m := dlrReceipt(host, "committed"); m.Meta.Cursor != uint64(done+i) {
+				t.Fatalf("commit %d answered %+v", done+i, m.Meta)
+			}
+			if m := dlrDown(member, wire.DeliveryEvent); m.Meta.Cursor != uint64(done+i) {
+				t.Fatalf("live event %d arrived as %+v", done+i, m.Meta)
+			}
+		}
+		done += batch
+		dlrSend(member, wire.DeliveryApplied, gen, 0, wire.DeliveryMeta{Stream: "play", Cursor: uint64(done)}, "")
+		dlrReceipt(member, "applied")
+	}
+}
+
+// dlrAuthorityEvents 读恢复流上连续的权威事件 from..to；skip 列出的回执码允许穿插其间（返回是否见到）。
+func dlrAuthorityEvents(t *testing.T, candidate *client, from, to int, skip string) (skipped bool) {
+	t.Helper()
+	for i := from; i <= to; {
+		p := candidate.read()
+		if p.MsgID != wire.RelayOpDeliveryDown {
+			t.Fatalf("authority tail stopped before entry %d of %d: op=%d payload=%x", i, to, p.MsgID, p.Payload)
+		}
+		m, err := wire.DecodeDelivery(p.Payload)
+		if err == nil && skip != "" && m.Kind == wire.DeliveryReceipt && m.Meta.Code == skip {
+			skipped = true
+			continue
+		}
+		if err != nil || m.Kind != wire.DeliveryEvent || m.Meta.Stream != "authority" || m.Meta.Code != "play" || m.Meta.Cursor != uint64(i) || m.Meta.Request != fmt.Sprint("e", i) {
+			t.Fatalf("authority tail entry %d of %d: kind=%d %+v %v", i, to, m.Kind, m.Meta, err)
+		}
+		i++
+	}
+	return skipped
+}
+
+// dlrBoundaryReady 读追平边界并在该游标 Ready，得到房主身份。
+func dlrBoundaryReady(t *testing.T, candidate *client, gen, epoch uint64, n int) {
+	t.Helper()
+	if m := dlrReceipt(candidate, "caught_up"); m.Meta.Cursor != uint64(n) || m.Meta.Stream != "authority" {
+		t.Fatalf("boundary %+v, want %d", m.Meta, n)
+	}
+	dlrSend(candidate, wire.DeliveryReady, gen, epoch, wire.DeliveryMeta{Cursor: uint64(n)}, "")
+	if p := candidate.read(); p.MsgID != wire.RelayOpHostChanged || p.Seq != candidate.slot {
+		t.Fatalf("Ready at the boundary did not grant the host role: %+v", p)
+	}
+}
+
+// dlrRestoreTail 以候选身份读完整段恢复流：检查点、连续的权威尾部 1..n、追平边界；之后 Ready 才得到房主身份。
+func dlrRestoreTail(t *testing.T, candidate *client, gen, epoch uint64, n int) {
+	t.Helper()
+	if cp := dlrDown(candidate, wire.DeliveryCheckpoint); string(cp.Body) != "game-at-zero" || cp.Meta.Cursor != 0 || cp.Meta.Stream != "authority" {
+		t.Fatalf("checkpoint %+v", cp.Meta)
+	}
+	dlrAuthorityEvents(t, candidate, 1, n, "")
+	dlrBoundaryReady(t, candidate, gen, epoch, n)
+}
+
+func dlrTailHarness(t *testing.T, s delivery.Store, queueFrames int) *harness {
+	return newHarness(t, false, func(c *relay.Config) {
+		c.HostIdleTimeout = 30 * time.Second
+		c.FramesPerSecond = 1 << 20 // 测的是恢复下发，不是上行限速
+		c.SendQueueFrames = queueFrames
+		c.DeliveryStore = s
+		c.DeliveryPolicies = map[string]map[uint32]uint32{"game-v1": {dlrMsg: 1<<wire.DeliveryIntent | 1<<wire.DeliveryEvent | 1<<wire.DeliveryLatest}}
+	})
+}
+
+// 检查点之后的权威尾部不论多长，候选都能按序收齐并 Ready：尾部超过候选连接发送队列能容纳的帧数时，
+// 服务端分页下发，不把候选当慢连接踢掉。1190 条接近这种小事件在一份镜像预算里放得下的上限（再多房主的提交
+// 先得到 capacity）；64 帧队列对 1100 条是队列容量的 17 倍，证明能恢复的尾部长度不受队列容量限制。
+func TestDeliveryRoomCandidateRestoresLongAuthorityTail(t *testing.T) {
+	for _, tc := range []struct{ tail, queue int }{{800, 0}, {1100, 0}, {1190, 0}, {1100, 64}} {
+		t.Run(fmt.Sprintf("transfer/tail=%d/queue=%d", tc.tail, tc.queue), func(t *testing.T) {
+			h := dlrTailHarness(t, nil, tc.queue)
+			host, _ := dlrConnect(h, "tail", "host", "session", 1)
+			member, _ := dlrConnect(h, "tail", "member", "session", 1)
+			host.expectMember(wire.RelayOpMemberJoined, member.slot, wire.RelayReasonNone, "member")
+			dlrTail(t, host, member, 1, tc.tail)
+			host.send(wire.FlagRelayControl, wire.RelayOpTransfer, member.slot, wire.EncodeRelayTransfer(wire.RelayTransfer{}))
+			if p := member.read(); p.MsgID != wire.RelayOpYouAreHost {
+				t.Fatalf("expected offer, got %+v", p)
+			}
+			dlrRestoreTail(t, member, 1, 1, tc.tail)
+		})
+		t.Run(fmt.Sprintf("takeover/tail=%d/queue=%d", tc.tail, tc.queue), func(t *testing.T) {
+			store := delivery.NewMemoryStore()
+			old := dlrTailHarness(t, store, tc.queue)
+			host, _ := dlrConnect(old, "tail", "host", "recoverable", 1)
+			member, _ := dlrConnect(old, "tail", "member", "recoverable", 1)
+			host.expectMember(wire.RelayOpMemberJoined, member.slot, wire.RelayReasonNone, "member")
+			dlrTail(t, host, member, 1, tc.tail)
+			next := dlrTailHarness(t, store, tc.queue)
+			candidate, w := dlrConnect(next, "tail", "member", "recoverable", 2)
+			if w.Host || w.Epoch != 1 || candidate.slot != member.slot {
+				t.Fatalf("takeover welcome %+v slot %d", w, candidate.slot)
+			}
+			if p := candidate.read(); p.MsgID != wire.RelayOpYouAreHost {
+				t.Fatalf("expected offer, got %+v", p)
+			}
+			dlrRestoreTail(t, candidate, 2, 1, tc.tail)
+		})
+	}
+}
+
+// 候选在恢复流上发现缺口后，用保留流 authority 的 Resume 从自己已连续应用到的权威游标续读：服务端从该游标重放
+// 权威尾部并重新给出追平边界。游标超出检查点..尾部时回答 gap(检查点游标)，不影响已给出的边界；不是当前候选的
+// 连接读不到恢复流。
+func TestDeliveryRoomCandidateResumesAuthorityTailFromItsCursor(t *testing.T) {
+	const tail = 40
+	h := dlrTailHarness(t, nil, 0)
+	host, _ := dlrConnect(h, "resume", "host", "session", 1)
+	member, _ := dlrConnect(h, "resume", "member", "session", 1)
+	host.expectMember(wire.RelayOpMemberJoined, member.slot, wire.RelayReasonNone, "member")
+	dlrTail(t, host, member, 1, tail)
+	host.send(wire.FlagRelayControl, wire.RelayOpTransfer, member.slot, wire.EncodeRelayTransfer(wire.RelayTransfer{}))
+	if p := host.read(); p.MsgID != wire.RelayOpYouAreMember {
+		t.Fatalf("expected demotion, got %+v", p)
+	}
+	if p := member.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("expected offer, got %+v", p)
+	}
+	dlrDown(member, wire.DeliveryCheckpoint)
+	dlrAuthorityEvents(t, member, 1, tail, "")
+	if m := dlrReceipt(member, "caught_up"); m.Meta.Cursor != tail {
+		t.Fatalf("boundary %+v", m.Meta)
+	}
+
+	dlrSend(member, wire.DeliveryResume, 1, 1, wire.DeliveryMeta{Stream: "authority", Cursor: 25}, "")
+	dlrAuthorityEvents(t, member, 26, tail, "")
+	if m := dlrReceipt(member, "caught_up"); m.Meta.Cursor != tail || m.Meta.Stream != "authority" {
+		t.Fatalf("boundary after resume %+v", m.Meta)
+	}
+	dlrSend(member, wire.DeliveryResume, 1, 1, wire.DeliveryMeta{Stream: "authority", Cursor: tail + 1}, "")
+	if m := dlrReceipt(member, "gap"); m.Meta.Stream != "authority" || m.Meta.Cursor != 0 {
+		t.Fatalf("resume past the tail answered %+v", m.Meta)
+	}
+	dlrSend(host, wire.DeliveryResume, 1, 1, wire.DeliveryMeta{Stream: "authority"}, "")
+	dlrReceipt(host, "rejected")
+
+	dlrSend(member, wire.DeliveryReady, 1, 1, wire.DeliveryMeta{Cursor: tail}, "")
+	if p := member.read(); p.MsgID != wire.RelayOpHostChanged || p.Seq != member.slot {
+		t.Fatalf("Ready at the boundary did not grant the host role: %+v", p)
+	}
+}
+
+// 恢复流分页不放松 Ready 的围栏：候选读完第一页就在页尾游标 Ready，得到 not_ready；只有读到追平边界、
+// 在边界游标上 Ready 才成为房主。64 帧队列时一页是 8 条。
+func TestDeliveryRoomPagedRestoreRefusesReadyBeforeBoundary(t *testing.T) {
+	const tail, page = 100, 8
+	h := dlrTailHarness(t, nil, 64)
+	host, _ := dlrConnect(h, "fence", "host", "session", 1)
+	member, _ := dlrConnect(h, "fence", "member", "session", 1)
+	host.expectMember(wire.RelayOpMemberJoined, member.slot, wire.RelayReasonNone, "member")
+	dlrTail(t, host, member, 1, tail)
+	host.send(wire.FlagRelayControl, wire.RelayOpTransfer, member.slot, wire.EncodeRelayTransfer(wire.RelayTransfer{}))
+	if p := member.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("expected offer, got %+v", p)
+	}
+	dlrDown(member, wire.DeliveryCheckpoint)
+	dlrAuthorityEvents(t, member, 1, page, "")
+	dlrSend(member, wire.DeliveryReady, 1, 1, wire.DeliveryMeta{Cursor: page}, "")
+	// 拒绝回执排在它被处理那一刻的队尾：可能穿插在后续页之间，也可能紧挨着追平边界。
+	refused, boundary := dlrAuthorityEvents(t, member, page+1, tail, "not_ready"), false
+	for !refused || !boundary {
+		switch m := dlrDown(member, wire.DeliveryReceipt); {
+		case m.Meta.Code == "not_ready" && !refused:
+			refused = true
+		case m.Meta.Code == "caught_up" && m.Meta.Cursor == tail && !boundary:
+			boundary = true
+		default:
+			t.Fatalf("Ready at a page end: unexpected receipt %+v", m.Meta)
+		}
+	}
+	dlrSend(member, wire.DeliveryReady, 1, 1, wire.DeliveryMeta{Cursor: tail}, "")
+	if p := member.read(); p.MsgID != wire.RelayOpHostChanged || p.Seq != member.slot {
+		t.Fatalf("Ready at the boundary did not grant the host role: %+v", p)
+	}
 }

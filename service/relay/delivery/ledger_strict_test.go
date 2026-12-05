@@ -182,7 +182,7 @@ func TestLedgerRecoveryCheckpointTailAndPendingAfterReady(t *testing.T) {
 	c := dlActor(2, s...)
 	c.Candidate = true
 	c.Epoch = 1
-	if out, err := l.Restore(c); err == nil || len(out) != 0 {
+	if out, err := l.Restore(c, 0, 0); err == nil || len(out) != 0 {
 		t.Fatal("offered without checkpoint")
 	}
 	for i := 1; i <= 2; i++ {
@@ -198,11 +198,11 @@ func TestLedgerRecoveryCheckpointTailAndPendingAfterReady(t *testing.T) {
 	dlRun(t, l, p, wire.DeliveryIntent, wire.DeliveryMeta{Request: "i-one", Msg: 101}, "one")
 	dlRun(t, l, p, wire.DeliveryIntent, wire.DeliveryMeta{Request: "i-two", Msg: 101}, "two")
 	l = dlClone(t, l)
-	if _, err := l.Restore(p); !errors.Is(err, ErrUnauthorized) {
+	if _, err := l.Restore(p, 0, 0); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("ordinary reader got recovery", err)
 	}
 	dlReject(t, l, c, wire.DeliveryMessage{Kind: wire.DeliveryReady, Meta: wire.DeliveryMeta{Epoch: c.Epoch, Cursor: 3}}, ErrUnauthorized)
-	out, err := l.Restore(c)
+	out, err := l.Restore(c, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,4 +306,68 @@ func TestLedgerRevokeSeatEndsPendingButKeepsRetryIdentity(t *testing.T) {
 	if !reflect.DeepEqual(b1, b2) {
 		t.Fatal("image not deterministic")
 	}
+}
+
+// 恢复流分页时 Ready 的围栏不放松：追平边界只跟在读到 Tail 的那一页后面，之前候选不能 Ready；候选在恢复流上
+// Resume 会从给定游标重放，重放没到 Tail 就撤回此前的边界。普通成员读不到恢复流，范围外的游标得到
+// gap(检查点游标) 且不改变已经给出的边界。
+func TestLedgerRecoveryTailPagesKeepReadyFence(t *testing.T) {
+	s := []Seat{{1, "old", true}, {2, "next", true}, {3, "member", true}}
+	l := NewLedger()
+	h, p, c := dlActor(1, s...), dlActor(3, s...), dlActor(2, s...)
+	c.Candidate, c.Epoch = true, 1
+	dlRun(t, l, h, wire.DeliveryCheckpoint, wire.DeliveryMeta{}, "game-at-zero")
+	const tail = 40
+	for i := 1; i <= tail; i++ {
+		dlRun(t, l, h, wire.DeliveryEvent, dlEvent(fmt.Sprintf("e%d", i), "play"), "turn")
+	}
+	ready := wire.DeliveryMessage{Kind: wire.DeliveryReady, Meta: wire.DeliveryMeta{Epoch: 1, Cursor: tail}}
+	page := func(out []Output, from, to uint64, boundary bool) {
+		t.Helper()
+		want := int(to - from + 1)
+		if boundary {
+			want++
+		}
+		if len(out) != want {
+			t.Fatalf("page %d..%d boundary=%v: %d outputs %+v", from, to, boundary, len(out), out)
+		}
+		for i := from; i <= to; i++ {
+			m := out[i-from].Message
+			if m.Kind != wire.DeliveryEvent || m.Meta.Stream != authorityStream || m.Meta.Code != "play" || m.Meta.Cursor != i || m.Meta.Epoch != 1 {
+				t.Fatalf("page %d..%d entry %d: %+v", from, to, i, m.Meta)
+			}
+		}
+		if boundary {
+			dlWant(t, out[len(out)-1:], c.Slot, "caught_up", tail)
+		}
+	}
+	out, err := l.Restore(c, 10, 1<<20)
+	if err != nil || len(out) != 11 || out[0].Message.Kind != wire.DeliveryCheckpoint {
+		t.Fatalf("first page: %+v %v", out, err)
+	}
+	page(out[1:], 1, 10, false)
+	dlReject(t, l, c, ready, ErrUnauthorized)
+	if out, err = l.RestoreTail(c, 10, 30, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	page(out, 11, tail, true)
+
+	// 候选从更早的游标续读：一页没读到 Tail，此前的边界作废。
+	page(dlRun(t, l, c, wire.DeliveryResume, wire.DeliveryMeta{Stream: authorityStream, Cursor: 5}, ""), 6, 21, false)
+	dlReject(t, l, c, ready, ErrUnauthorized)
+	if out, err = l.RestoreTail(c, 21, 100, 1); err != nil {
+		t.Fatal(err)
+	}
+	page(out, 22, 22, false) // 字节上限再小，一页也至少前进一条
+	page(dlRun(t, l, c, wire.DeliveryResume, wire.DeliveryMeta{Stream: authorityStream, Cursor: 30}, ""), 31, tail, true)
+
+	out = dlRun(t, l, c, wire.DeliveryResume, wire.DeliveryMeta{Stream: authorityStream, Cursor: tail + 1}, "")
+	if len(out) != 1 || out[0].Message.Meta.Stream != authorityStream {
+		t.Fatalf("resume past the tail: %+v", out)
+	}
+	dlWant(t, out, c.Slot, "gap", 0)
+	p.Epoch = 1
+	dlReject(t, l, p, wire.DeliveryMessage{Kind: wire.DeliveryResume, Meta: wire.DeliveryMeta{Epoch: 1, Stream: authorityStream}}, ErrUnauthorized)
+	dlReject(t, l, p, wire.DeliveryMessage{Kind: wire.DeliveryApplied, Meta: wire.DeliveryMeta{Epoch: 1, Stream: authorityStream, Cursor: 1}}, ErrInvalid)
+	dlRun(t, l, c, wire.DeliveryReady, wire.DeliveryMeta{Cursor: tail}, "")
 }
