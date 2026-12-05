@@ -123,6 +123,10 @@ type Options struct {
 	// DeliveryBaselineMaxBytes bounds the entire reassembled Latest/Checkpoint envelope.
 	// Zero defaults to 384 KiB; larger values do not raise the protocol cap.
 	DeliveryBaselineMaxBytes int
+	// DeliveryFrameBytes 是 DL1 上行单帧的载荷上限，要与 relay 的 max_payload_bytes 一致，缺省 64 KiB（relay 的缺省），
+	// 同时不超过 MaxPayloadBytes。relay 收到超过它自己上限的帧会直接断开连接，所以编码后的 DL1 信封超过这个值时：
+	// Latest / Checkpoint 分片发送，其余 kind 本地返回 wire.ErrPacketTooBig。
+	DeliveryFrameBytes int
 	// Game 是房间的游戏，Rejoin 调 lobby 的 join 时用。必填。
 	Game string
 	// Password 是房间密码，Rejoin 时带上：席位已被让出（预留过期）的人重新加入要它。
@@ -165,6 +169,9 @@ type Options struct {
 	Compressor Compressor
 }
 
+// defaultDeliveryFrameBytes 等于 relay 的 max_payload_bytes 缺省值。
+const defaultDeliveryFrameBytes = 64 << 10
+
 func (o Options) withDefaults() Options {
 	if o.Dial == nil {
 		o.Dial = (&net.Dialer{}).DialContext
@@ -188,6 +195,9 @@ func (o Options) withDefaults() Options {
 	setDur(&o.SnapshotMinInterval, time.Second)
 	if o.MaxPayloadBytes <= 0 {
 		o.MaxPayloadBytes = wire.DefaultMaxPayload
+	}
+	if o.DeliveryFrameBytes <= 0 {
+		o.DeliveryFrameBytes = defaultDeliveryFrameBytes
 	}
 	if o.SnapshotMaxBytes <= 0 {
 		o.SnapshotMaxBytes = 256 << 10

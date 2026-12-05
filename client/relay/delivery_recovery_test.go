@@ -358,6 +358,85 @@ func TestDL1ResumeOldWriteFailureAfterNewSuccess(t *testing.T) {
 	}
 }
 
+// relay 按自己的单帧上限（缺省 64 KiB）断开发来超大帧的连接，与客户端能收多大的帧无关。
+// 所以上行按“编码后的 DL1 信封是否超过 DL1 帧上限”决定：没超过发单帧；超过的 Latest / Checkpoint 分片，
+// 每片都不超过帧上限；其余 kind 不能分片，本地报错，不写 socket。
+func TestDL1UplinkHonoursRelayFrameLimit(t *testing.T) {
+	const relayFrame = 64 << 10
+	for _, tc := range []struct {
+		name  string
+		opts  Options
+		frame int
+	}{{"default", Options{}, relayFrame}, {"configured", Options{DeliveryFrameBytes: 8 << 10}, 8 << 10}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, d := dlPair(t, tc.opts, true, nil)
+			meta := wire.DeliveryMeta{Key: "ball", Msg: 3, Version: 1}
+			envelope := func(body int) int {
+				t.Helper()
+				m := meta
+				m.Epoch, m.Generation = p.epoch, p.gen
+				b, err := wire.EncodeDelivery(wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: m, Body: make([]byte, body)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return len(b)
+			}
+			fits := tc.frame - envelope(0) // 信封恰好等于帧上限的正文长度
+			send := func(body int) (ops []uint32, total int) {
+				t.Helper()
+				blob := bytes.Repeat([]byte{7}, body)
+				errs := make(chan error, 1)
+				go func() { errs <- d.PublishLatest(meta, blob) }()
+				var assembler wire.DeliveryAssembler
+				for {
+					pkt := dlTake(t, p.packets)
+					if len(pkt.Payload) > tc.frame {
+						t.Fatalf("a %d-byte envelope went out as a %d-byte frame; the relay's limit is %d", envelope(body), len(pkt.Payload), tc.frame)
+					}
+					ops = append(ops, pkt.MsgID)
+					complete := pkt.Payload
+					if pkt.MsgID == wire.RelayOpDeliveryChunkUp {
+						var err error
+						if complete, err = assembler.Push(pkt.Payload, 0, time.Now()); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if complete != nil {
+						m, err := wire.DecodeDelivery(complete)
+						if err != nil || m.Kind != wire.DeliveryLatest || !bytes.Equal(m.Body, blob) {
+							t.Fatalf("baseline did not survive: %v", err)
+						}
+						if err := dlTake(t, errs); err != nil {
+							t.Fatal(err)
+						}
+						return ops, len(complete)
+					}
+				}
+			}
+			if ops, n := send(fits); len(ops) != 1 || ops[0] != wire.RelayOpDeliveryUp || n != tc.frame {
+				t.Fatalf("an envelope of exactly the frame limit must be one plain frame: ops=%v bytes=%d", ops, n)
+			}
+			meta.Version++
+			if ops, n := send(fits + 1); len(ops) != 2 || ops[0] != wire.RelayOpDeliveryChunkUp || n != tc.frame+1 {
+				t.Fatalf("one byte over the frame limit must be chunked: ops=%v bytes=%d", ops, n)
+			}
+			meta.Version++
+			if ops, _ := send(3 * tc.frame); len(ops) < 4 {
+				t.Fatalf("large baseline: ops=%v", ops)
+			}
+			// 事件不能分片，基线信封不能超过协议硬上限：都在本地拒绝，之后的标记帧前没有任何上行。
+			if err := d.CommitEvent(wire.DeliveryMeta{Request: "big", Msg: 1}, make([]byte, tc.frame)); !errors.Is(err, wire.ErrPacketTooBig) {
+				t.Fatalf("oversize event: %v", err)
+			}
+			meta.Version++
+			if err := d.PublishLatest(meta, make([]byte, wire.DeliveryMaxAssembly)); !errors.Is(err, wire.ErrPacketTooBig) {
+				t.Fatalf("baseline above the protocol cap: %v", err)
+			}
+			p.barrier()
+		})
+	}
+}
+
 func TestDL1ChunkedBaselinesAtomicBoundAndNoInterleave(t *testing.T) {
 	const frame = 180
 	p, d := dlPair(t, Options{MaxPayloadBytes: frame, DeliveryBaselineMaxBytes: 4096}, true, nil)

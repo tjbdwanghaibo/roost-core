@@ -228,10 +228,17 @@ func (c *Client) OnDelivery(fn func(*Delivery, wire.DeliveryMessage) bool) {
 	c.mu.Unlock()
 }
 
+// deliveryFrameLimit 是 DL1 上行单帧的载荷上限：relay 的单帧上限（DeliveryFrameBytes），且不超过本端的帧上限。
+func (c *Client) deliveryFrameLimit() int {
+	return min(c.opts.DeliveryFrameBytes, c.opts.MaxPayloadBytes)
+}
+
 func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
 	c := d.c
 	baseline := kind == wire.DeliveryLatest || kind == wire.DeliveryCheckpoint
-	limit := c.opts.MaxPayloadBytes
+	// 单帧装不下的信封只有基线可以分片；其余 kind 的上限就是单帧。
+	frame := c.deliveryFrameLimit()
+	limit := frame
 	if baseline {
 		limit = c.opts.DeliveryBaselineMaxBytes
 	}
@@ -274,8 +281,8 @@ func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
 		return wire.ErrPacketTooBig
 	}
 	var data []byte
-	if len(payload) > c.opts.MaxPayloadBytes {
-		parts, splitErr := wire.SplitDelivery(payload, c.opts.MaxPayloadBytes, limit)
+	if len(payload) > frame {
+		parts, splitErr := wire.SplitDelivery(payload, frame, limit)
 		if splitErr != nil {
 			return splitErr
 		}
@@ -284,9 +291,9 @@ func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
 			frames[i] = &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpDeliveryChunkUp, Payload: part}
 		}
 		// One writer critical section covers every chunk, including concurrent Latest/Checkpoint sends.
-		data, err = wire.EncodeRelay(frames, c.opts.MaxPayloadBytes)
+		data, err = wire.EncodeRelay(frames, frame)
 	} else {
-		data, err = encodeFrame(Frame{Channel: wire.RelayControl, MsgID: wire.RelayOpDeliveryUp, Payload: payload}, c.opts.MaxPayloadBytes)
+		data, err = encodeFrame(Frame{Channel: wire.RelayControl, MsgID: wire.RelayOpDeliveryUp, Payload: payload}, frame)
 	}
 	if err != nil {
 		return err

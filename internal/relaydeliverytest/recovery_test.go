@@ -341,6 +341,66 @@ func TestGoSDKCatchUpSurvivesHostChange(t *testing.T) {
 	})
 }
 
+// 缺省配置的 relay 单帧上限是 64 KiB，超过的帧按协议错误断开连接。真实 Go SDK 不改任何缺省值，
+// 发一份超过单帧、远小于基线上限的 Latest：它必须分片通过 relay、完整到达房主，成员的连接保留。
+func TestGoSDKLargeLatestPassesDefaultRelay(t *testing.T) {
+	withRoom(t, 2, true, 0, func(f *room) {
+		host, offline := f.seats[0], f.seats[1]
+		if err := offline.Close(); err != nil {
+			t.Fatal(err)
+		}
+		expectMember(t, host, wire.RelayOpMemberLeft, 2, offline.slot)
+		client := sdk.NewClient(nil, sdk.Options{Game: "court", Delivery: sdk.DeliverySession})
+		defer func() {
+			_ = client.Close()
+			select {
+			case <-client.Done():
+			case <-time.After(ioLimit):
+				t.Error("SDK did not shut down")
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), ioLimit)
+		defer cancel()
+		r := sdk.Room{ID: "court", Game: "court", Incarnation: "court-instance-1", Generation: "1", Delivery: sdk.DeliverySession}
+		w, err := client.Connect(ctx, sdk.Ticket{Room: r, RelayAddr: f.addr, Token: f.ticket(t, 2, true), Delivery: r.Delivery, Generation: r.Generation, Incarnation: r.Incarnation})
+		if err != nil || w.Slot != offline.slot {
+			t.Fatalf("SDK join %+v: %v", w, err)
+		}
+		expectMember(t, host, wire.RelayOpMemberJoined, 2, w.Slot)
+		d, err := client.Delivery()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := bytes.Repeat([]byte{0xe0, 0x00, 0xff}, 32<<10) // 96 KiB
+		if err := d.PublishLatest(wire.DeliveryMeta{Msg: latestID, Key: key, Version: 1}, body); err != nil {
+			t.Fatal(err)
+		}
+		var assembly wire.DeliveryAssembler
+		for {
+			p := read(t, host)
+			if p.Flags != wire.FlagRelayControl || p.MsgID != wire.RelayOpDeliveryChunkDown || p.Seq != 0 {
+				t.Fatalf("host expected the member's baseline in chunks, got op=%d slot=%d bytes=%d payload=%x", p.MsgID, p.Seq, len(p.Payload), p.Payload[:min(len(p.Payload), 16)])
+			}
+			full, err := assembly.Push(p.Payload, 0, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if full == nil {
+				continue
+			}
+			m, err := wire.DecodeDelivery(full)
+			if err != nil || m.Kind != wire.DeliveryLatest || m.Meta.From != w.Slot || m.Meta.Key != key || m.Meta.Version != 1 || !bytes.Equal(m.Body, body) {
+				t.Fatalf("baseline changed in transit: %+v %v", m.Meta, err)
+			}
+			break
+		}
+		checkPong(t, host, "after-state") // 之后没有成员离席通知
+		if _, err := client.Delivery(); err != nil {
+			t.Fatalf("member lost its connection: %v", err)
+		}
+	})
+}
+
 func expectClosed(t testing.TB, c *peer, allowed ...wire.RelayReason) {
 	t.Helper()
 	p := read(t, c)
