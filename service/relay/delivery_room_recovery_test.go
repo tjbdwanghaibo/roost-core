@@ -318,3 +318,56 @@ func TestDeliveryRoomPagedRestoreRefusesReadyBeforeBoundary(t *testing.T) {
 		t.Fatalf("Ready at the boundary did not grant the host role: %+v", p)
 	}
 }
+
+// dlrTakeover 在旧 Relay 上留下检查点和 3 条权威尾部，再起一台新 Relay 接管同一个持久房间。
+func dlrTakeover(t *testing.T, wait time.Duration) *harness {
+	t.Helper()
+	store := delivery.NewMemoryStore()
+	old := dlrTailHarness(t, store, 0)
+	host, _ := dlrConnect(old, "late", "host", "recoverable", 1)
+	member, _ := dlrConnect(old, "late", "member", "recoverable", 1)
+	host.expectMember(wire.RelayOpMemberJoined, member.slot, wire.RelayReasonNone, "member")
+	dlrTail(t, host, member, 1, 3)
+	return newHarness(t, false, func(c *relay.Config) {
+		c.HostIdleTimeout = 30 * time.Second
+		c.EmptyRoomTimeout = wait
+		c.DeliveryStore = store
+		c.DeliveryPolicies = map[string]map[uint32]uint32{"game-v1": {dlrMsg: 1<<wire.DeliveryIntent | 1<<wire.DeliveryEvent | 1<<wire.DeliveryLatest}}
+	})
+}
+
+// 可接管房在新 Relay 上恢复后，第一个连上的席位成为候选；它在别人到达前掉线，房间不能就此永久结束：
+// 没有候选时在时限内等后来的席位，后到的席位照常拿到检查点和尾部并成为房主。
+func TestDeliveryRoomRecoveredRoomWaitsForLateCandidate(t *testing.T) {
+	next := dlrTakeover(t, time.Minute)
+	first, _ := dlrConnect(next, "late", "member", "recoverable", 2)
+	if p := first.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("expected offer, got %+v", p)
+	}
+	_ = first.conn.Close()
+	next.reports.wait(t, func(e relay.Report) bool { return e.Type == relay.EventMemberLeft && e.Account == "member" })
+
+	late := next.raw()
+	late.sendToken(dlrToken(next, "late", "host", "recoverable", 2))
+	p := late.read()
+	if p.MsgID != wire.RelayOpWelcome {
+		t.Fatalf("the room ended when its only candidate dropped; a later seat got op=%d payload=%x", p.MsgID, p.Payload)
+	}
+	late.slot = p.Seq
+	if p := late.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("the late seat was not offered the host role: %+v", p)
+	}
+	dlrRestoreTail(t, late, 2, 1, 3)
+}
+
+// 等候选有时限：超时没有席位到来，房间显式结束，之后同一房间不能再打开。
+func TestDeliveryRoomRecoveredRoomEndsAfterCandidateWait(t *testing.T) {
+	next := dlrTakeover(t, 50*time.Millisecond)
+	first, _ := dlrConnect(next, "late", "member", "recoverable", 2)
+	if p := first.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("expected offer, got %+v", p)
+	}
+	_ = first.conn.Close()
+	next.reports.wait(t, func(e relay.Report) bool { return e.Type == relay.EventClosed && e.Room == "late" })
+	next.rejected(dlrToken(next, "late", "host", "recoverable", 2), wire.RelayReasonRoomNotFound)
+}

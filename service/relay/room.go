@@ -75,6 +75,8 @@ type room struct {
 	handoff    []byte          // 主动转交带来的交接数据，这一轮的每个候选都拿它
 	hasHandoff bool
 	changeGen  uint64 // 每次房主离开（进宽限期或选人）加 1：每个成员每次最多收到一条 host_changing
+	// waitUntil：可接管房没有候选可选时等后来席位的截止时间（awaitCandidateLocked）；新房主就绪后清零。
+	waitUntil time.Time
 
 	timer    *time.Timer // 宽限期或 host_ready 期限
 	timerGen uint64      // 计时器代次：停掉或重排后，已经在路上的旧回调看到代次不符就什么也不做
@@ -177,6 +179,8 @@ func (r *room) joinLocked(account string, c *conn, now time.Time, eff *effects) 
 		r.welcomeLocked(c)
 		if old == r.candidate { // 候选换了连接：把 you_are_host 重新发给新连接，重新计时
 			r.offerLocked(c, now)
+		} else {
+			r.offerArrivalLocked(c, now)
 		}
 		if to := r.hostSideLocked(); to != nil && to != c {
 			r.controlLocked(to, wire.RelayOpMemberJoined, slot, wire.EncodeRelayMember(wire.RelayMember{Reason: wire.RelayReasonReplaced, Account: account}))
@@ -224,6 +228,7 @@ func (r *room) joinLocked(account string, c *conn, now time.Time, eff *effects) 
 	if to := r.hostSideLocked(); to != nil {
 		r.controlLocked(to, wire.RelayOpMemberJoined, slot, wire.EncodeRelayMember(wire.RelayMember{Account: account}))
 	}
+	r.offerArrivalLocked(c, now)
 	r.joinedLocked(c, now, eff)
 	return wire.RelayReasonNone
 }
@@ -350,12 +355,51 @@ func (r *room) startMigrationLocked(old *conn, target uint32, handoff []byte, ha
 }
 
 // offerNextLocked 按候选顺序选下一个人（§4.6.2）；没人可选就关房（§4.6.4 第 5 步“都失败”）。
+// 可接管房先在时限内等后来的席位（awaitCandidateLocked），超时才关。
 func (r *room) offerNextLocked(eff *effects) {
 	if c := r.pickCandidateLocked(); c != nil {
 		r.offerLocked(c, r.server.now())
 		return
 	}
+	if r.awaitCandidateLocked() {
+		return
+	}
 	r.closeLocked(wire.RelayReasonRoomClosed, eff)
+}
+
+// awaitCandidateLocked：可接管房的状态在持久存储里，关房会写下永久的结束标记，之后哪一代都打不开。接管后席位
+// 是陆续回来的，第一个候选掉线或没在期限内就绪时不能就此结束：留在选人阶段、不设候选，等新连接进房
+// （joinLocked 把房主身份交给它）。截止时间从第一次无人可选起算，取 EmptyRoomTimeout，中途失败的候选不延长它；
+// 到期仍没有房主才关房。会话房不等：它没有可以留给后来者的持久状态。返回 false 表示不等或已到期。
+func (r *room) awaitCandidateLocked() bool {
+	if r.delivery == nil || r.delivery.mode != "recoverable" {
+		return false
+	}
+	now := r.server.now()
+	if r.waitUntil.IsZero() {
+		r.waitUntil = now.Add(r.server.config.EmptyRoomTimeout)
+	}
+	left := r.waitUntil.Sub(now)
+	if left <= 0 {
+		return false
+	}
+	r.scheduleLocked(left, func(gen uint64) {
+		r.do(func(eff *effects) {
+			if !r.closed && r.phase == phaseMigrating && r.candidate == nil && gen == r.timerGen {
+				r.closeLocked(wire.RelayReasonRoomClosed, eff)
+			}
+		})
+	})
+	return true
+}
+
+// offerArrivalLocked：房间正在等候选（选人阶段、没有候选）时，新进房的连接就是下一个候选；
+// 同一个席位换了连接回来也算一次新的尝试。
+func (r *room) offerArrivalLocked(c *conn, now time.Time) {
+	if r.phase == phaseMigrating && r.candidate == nil {
+		delete(r.tried, c.slot)
+		r.offerLocked(c, now)
+	}
 }
 
 // pickCandidateLocked：按房主声明的候选顺序取第一个此刻在线、这一轮没试过的成员；没有声明或候选都不在时，
@@ -441,6 +485,7 @@ func (r *room) hostReadyLocked(c *conn, epoch uint64, eff *effects) {
 	}
 	r.stopTimerLocked()
 	r.phase, r.host, r.candidate = phaseStable, c, nil
+	r.waitUntil = time.Time{}
 	r.hostAccount, r.hostSlot, r.hostEpoch = c.account, c.slot, r.epoch
 	r.handoff, r.hasHandoff, r.tried, r.successors = nil, false, nil, nil
 	c.setIdleLimit(r.server.config.HostIdleTimeout)

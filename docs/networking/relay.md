@@ -237,7 +237,7 @@ WebSocket 接入（`relay.ws_listen`）的规则：
 | `idle_timeout` | 30s | 断开（`idle_timeout`） | 客户端约 10s 发一次 Ping |
 | `auth_timeout` | 5s | 断开（`idle_timeout`） | |
 | `write_timeout` | 10s | 断开这一条 | 一次写 socket 的期限 |
-| `empty_room_timeout` | 10m | 关房 | 房主等人进房的上限 |
+| `empty_room_timeout` | 10m | 关房 | 房主等人进房的上限；DL1 可接管房没有候选可选时，等后来席位的上限也是它 |
 | `closed_room_retention` | 2m | — | 不短于 lobby 的令牌有效期（缺省 30s） |
 | `heartbeat_interval` | 5s | — | 明显短于 `lobby.room_ttl`（推荐 room_ttl/3） |
 | `host_idle_timeout` | 2s | 房主连接断开（`idle_timeout`），进宽限期 | 房主约每 0.6s 发一帧；一直在广播时不用另发 Ping |
@@ -311,7 +311,7 @@ WebSocket 接入（`relay.ws_listen`）的规则：
    - 没有声明或候选都不在，取在线成员里槽位最小的，也就是最早进房的。
    - 旧房主不当这一轮的候选。
    - 给选中的人发 `YouAreHost{epoch, 成员名单, 交接数据或快照}`。选人期间成员进出的 `MemberJoined` / `MemberLeft` 发给这个候选。
-5. 候选要在 `host_ready_timeout` 内回 `HostReady{epoch}`。超时的候选收到 `YouAreMember{epoch}`，换下一个；断开的换下一个；都不行就关房。迟到的、epoch 不对的、不是当前候选发的 `HostReady` 忽略。
+5. 候选要在 `host_ready_timeout` 内回 `HostReady{epoch}`。超时的候选收到 `YouAreMember{epoch}`，换下一个；断开的换下一个；都不行就关房（DL1 可接管房先等后来的席位，见[候选恢复流](relay-delivery-wire.md#候选恢复流)）。迟到的、epoch 不对的、不是当前候选发的 `HostReady` 忽略。
 6. 收到 `HostReady`：它成为新房主，房间里在线的每个人收到 `HostChanged{epoch, 槽位, 账号}`，转发恢复。候选顺序清空，由新房主重新声明。
 7. 向 lobby 报告 `room.host_changed`（第 5 节），lobby 按 epoch 做 CAS。
 
