@@ -492,15 +492,9 @@ export class RelayClient {
         (message) => {
           const s = this.current; if (!s) return false;
           const max = this.deliveryFrameLimit, term = this.deliveryState!.termSignal;
-          // 只有完整状态和检查点能分片，上限是基线上限；其他消息必须装进一帧。超限在本地报错：发出去的结果是
-          // relay 按超大帧断开连接。
-          const baseline = message.kind === DeliveryKind.Latest || message.kind === DeliveryKind.Checkpoint;
-          const limit = baseline ? this.baselineLimit : max;
-          if (message.body.length > limit || (message.kind === DeliveryKind.Checkpoint && message.body.length > this.opts.snapshotMaxBytes)) {
-            throw new RelayProtocolError("DL1 body exceeds limit");
-          }
+          this.deliveryFits(message.kind, message.body.length, 0); // 先看正文：超限的不必编码
           const payload = encodeDelivery(message), large = payload.length > max;
-          if (payload.length > limit || (large && max <= DELIVERY_CHUNK_HEADER)) throw new RelayProtocolError("DL1 envelope exceeds limit");
+          this.deliveryFits(message.kind, message.body.length, payload.length);
           const send = (msgId: number, bytes: Uint8Array) => s.send(encodeFrame({channel:RelayChannel.Control,slot:0,msgId,payload:bytes},max));
           if (!large && !s.hashWrites) return send(RelayOp.DeliveryUp,payload);
           // SHA-256 is asynchronous in a browser. Do not let a strict event or a second baseline
@@ -517,8 +511,21 @@ export class RelayClient {
           s.hashWrites = p;
           void p.then(() => { s.hashBytes -= payload.length; s.hashCount--; if (s.hashWrites === p) s.hashWrites = undefined; });
           return true;
-        });
+        },
+        (kind, body, envelope) => this.deliveryFits(kind, body, envelope));
     }
+  }
+
+  /**
+   * 一条 DL1 发布按大小能否发出，不能就抛错。body 是玩法字节数，envelope 是编码后的整份 DL1 正文（还没编码时给 0）。
+   * 只有完整状态和检查点能分片，上限是基线上限；其他消息必须装进一帧。超限在本地报错：发出去的结果是 relay 按
+   * 超大帧断开连接。
+   */
+  private deliveryFits(kind: DeliveryKind, body: number, envelope: number): void {
+    const max = this.deliveryFrameLimit;
+    const limit = kind === DeliveryKind.Latest || kind === DeliveryKind.Checkpoint ? this.baselineLimit : max;
+    if (body > limit || (kind === DeliveryKind.Checkpoint && body > this.opts.snapshotMaxBytes)) throw new RelayProtocolError("DL1 body exceeds limit");
+    if (envelope > limit || (envelope > max && max <= DELIVERY_CHUNK_HEADER)) throw new RelayProtocolError("DL1 envelope exceeds limit");
   }
 
   /** A capability for the live socket and host term. Capture before awaiting gameplay work. */

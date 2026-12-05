@@ -1,5 +1,5 @@
 import { RelayProtocolError, type Welcome } from "./codec.js";
-import { DeliveryKind as K, type DeliveryMessage, type DeliveryMeta } from "./delivery-codec.js";
+import { DeliveryKind as K, encodeDelivery, type DeliveryMessage, type DeliveryMeta } from "./delivery-codec.js";
 import type { CompletedChunks } from "./delivery-chunks.js";
 import type { DeliveryIdentity, DeliveryPolicy } from "./lobby.js";
 
@@ -108,6 +108,18 @@ function checkPublication(kind: K, m: DeliveryMeta) {
   }
   if (!ok) throw new RelayProtocolError(`invalid DL1 ${K[kind]} publication`);
 }
+// 句柄 → 它对一条发布的本地结论（DeliveryConnection.admits）。不放进 RelayDelivery：那是给玩法的接口，
+// 这个问题只有 DeliveryOutbox 在入队前问。
+const admissions = new WeakMap<object, (kind: K, meta: DeliveryMeta, body: number) => boolean>();
+/**
+ * 句柄此刻会不会在本地拒绝这条发布（body 是玩法字节数，不需要内容）。true：会交给连接去写；false：角色不允许
+ * 或句柄已过期；抛错：大小或字段不合法，抛的就是句柄发送时会抛的那个错误。不是本 SDK 发出的句柄（测试替身）
+ * 不查，返回 true。
+ */
+export function admissible(handle: object, kind: K, meta: DeliveryMeta, body: number): boolean {
+  const admits = admissions.get(handle);
+  return admits ? admits(kind, meta, body) : true;
+}
 // 记下一条欠着本席事件的流（游标从 0 起），断线或换任期后的续读才会带上它。
 function know(state: SeatState, stream: string) {
   limit(state.cursors, stream); if (!state.cursors.has(stream)) state.cursors.set(stream, 0n);
@@ -153,14 +165,16 @@ export class DeliveryConnection implements RelayDelivery {
   // 别的帧或角色变化都是边界，清空它；Transient 不是边界；Delta 只隔断它自己那个状态（它依赖前面那份完整值）。
   private latest = new Map<string, Job>();
   lastError: Error | undefined;
+  // fits：一条发布按大小能否发出（正文字节数、编码后的信封字节数），不能就抛错；写出时和入队前问的是同一个。
   constructor(private readonly opts: DeliveryOptions, private readonly role: () => Role,
-    private readonly write: (m: DeliveryMessage) => boolean) {}
+    private readonly write: (m: DeliveryMessage) => boolean,
+    private readonly fits: (kind: K, body: number, envelope: number) => void = () => {}) {}
 
   handle(): RelayDelivery | undefined {
     const c = this.current, term = this.term, self = this;
     if (!c) return undefined;
     const live = () => this.current === c && this.term === term;
-    return {
+    const handle: RelayDelivery = {
       seat: c.seat, get lastError() { return self.lastError; },
       get recoveredCursor() { return live() ? self.recoveredCursor : undefined; },
       cursor: s => c.state.cursors.get(s) ?? 0n,
@@ -171,39 +185,63 @@ export class DeliveryConnection implements RelayDelivery {
       query: id => live() && this.query(id), resume: s => live() && this.resume(s), applied: s => live() && this.applied(s),
       needFull: m => live() && this.needFull(m), ready: (e,n) => live() && this.ready(e,n),
     };
+    admissions.set(handle, (kind,meta,body) => live() && this.admits(c,kind,meta,body));
+    return handle;
   }
   get termSignal() { return this.term.signal; }
   get seat() { return this.current?.seat; }
   get recoveredCursor() { return this.recovery?.broken ? undefined : this.recovery?.cursor; }
   cursor(stream: string) { return (this.current ?? this.previous)?.state.cursors.get(stream) ?? 0n; }
+  // 此刻的角色能不能发这个 kind：意图只有成员发；裁决、分组、检查点只有就任的房主发；状态和提示房主、成员都能发；
+  // 候选期和换主期间这些都不发。续读、确认、查询等不分角色。
+  private permits(kind: K): boolean {
+    const r = this.role();
+    switch (kind) {
+      case K.Intent: return !r.host && !r.candidate && !r.changing;
+      case K.Event: case K.Group: case K.Checkpoint: case K.RejectIntent: return r.host && !r.candidate && !r.changing;
+      case K.Latest: case K.Delta: case K.Transient: return !r.candidate && !r.changing;
+      default: return true;
+    }
+  }
+  // 给一条发布带上当前任期和接管代次：发出去的元数据就是这一份。
+  private stamp(c: Connection, meta: DeliveryMeta): DeliveryMeta {
+    return {...meta, epoch: this.role().epoch, generation: c.seat.generation};
+  }
   private send(kind: K, meta: DeliveryMeta, body: Uint8Array = empty): boolean {
     const c = this.current;
-    if (!c) return false;
+    if (!c || !this.permits(kind)) return false;
     checkPublication(kind, meta);
-    return this.write({kind, meta: {...meta, epoch: this.role().epoch, generation: c.seat.generation}, body});
+    return this.write({kind, meta: this.stamp(c, meta), body});
   }
-  private writer() { const r = this.role(); return !!this.current && r.host && !r.candidate && !r.changing; }
-  submitIntent(request: string, msg: number, body: Uint8Array) {
-    const r = this.role(); return !r.host && !r.candidate && !r.changing && this.send(K.Intent, {request, msg}, body);
+  // 不写出、不需要正文内容，给出 send 对同一条发布的本地结论：角色、发送方字段、带上任期后的元数据能否编码、
+  // 信封大小（信封就是这段头部后面接正文）。false 与抛错的含义同 send。连接层暂时写不进去（socket 不可写、
+  // 等待哈希的写太多）不在这里判断，那不是这条发布本身的问题。
+  private admits(c: Connection, kind: K, meta: DeliveryMeta, body: number): boolean {
+    if (!this.permits(kind)) return false;
+    checkPublication(kind, meta);
+    const header = encodeDelivery({kind, meta: this.stamp(c, meta), body: empty});
+    this.fits(kind, body, header.length + body);
+    return true;
   }
+  submitIntent(request: string, msg: number, body: Uint8Array) { return this.send(K.Intent, {request, msg}, body); }
   commitEvent(m: EventRequest, body: Uint8Array) {
     const {request, msg, stream, ref, from, target, group} = m;
-    return this.writer() && this.send(K.Event, {request, msg, stream, ref, from, target, group}, body);
+    return this.send(K.Event, {request, msg, stream, ref, from, target, group}, body);
   }
   publishLatest(m: StateRequest, body: Uint8Array) {
     const {key, msg, version, after, stream, group, target} = m;
-    return !this.role().candidate && !this.role().changing && this.send(K.Latest, {key, msg, version, after, stream, group, target}, body);
+    return this.send(K.Latest, {key, msg, version, after, stream, group, target}, body);
   }
   publishDelta(m: StateRequest & {base: bigint}, body: Uint8Array) {
     const {key, msg, version, base, after, stream, group, target} = m;
-    return !this.role().candidate && !this.role().changing && this.send(K.Delta, {key, msg, version, base, after, stream, group, target}, body);
+    return this.send(K.Delta, {key, msg, version, base, after, stream, group, target}, body);
   }
   emitTransient(m: DeliveryAudience & {msg: number; ttl: number}, body: Uint8Array) {
-    const {msg, ttl, group, target} = m; return !this.role().candidate && !this.role().changing && this.send(K.Transient, {msg, ttl, group, target}, body);
+    const {msg, ttl, group, target} = m; return this.send(K.Transient, {msg, ttl, group, target}, body);
   }
-  setGroup(group: string, slots: number[]) { return this.writer() && this.send(K.Group, {group, slots}); }
-  checkpoint(cursor: bigint, body: Uint8Array, stream?: string) { return this.writer() && this.send(K.Checkpoint, {cursor, stream}, body); }
-  rejectIntent(from: number, ref: string) { return this.writer() && this.send(K.RejectIntent, {from, ref}); }
+  setGroup(group: string, slots: number[]) { return this.send(K.Group, {group, slots}); }
+  checkpoint(cursor: bigint, body: Uint8Array, stream?: string) { return this.send(K.Checkpoint, {cursor, stream}, body); }
+  rejectIntent(from: number, ref: string) { return this.send(K.RejectIntent, {from, ref}); }
   query(request: string) { return this.send(K.Query, {request}); }
   resume(stream: string) { return this.resumeLocal(stream, false); }
   private resumeLocal(stream: string, automatic: boolean) {

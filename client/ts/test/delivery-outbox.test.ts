@@ -1,8 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DeliveryOutbox, type DeliveryOutboxOptions} from "../src/relay/delivery-outbox.js";
-import {decodeDelivery, DeliveryKind as K, type DeliveryMessage, type DeliveryMeta} from "../src/relay/delivery-codec.js";
-import {RelayClient, RelayOp, type RelayConnectTicket} from "../src/relay/index.js";
+import {decodeDelivery, encodeDelivery, DeliveryKind as K, type DeliveryMessage, type DeliveryMeta} from "../src/relay/delivery-codec.js";
+import {RelayClient, RelayOp, RelayProtocolError, type RelayConnectTicket} from "../src/relay/index.js";
 import {FakeRelay} from "./fake.js";
 
 const pose = (version: bigint) => ({key:"ball:7:1/pose",stream:"play",msg:203,version});
@@ -75,4 +75,39 @@ test("clock drains trailing value without new input; failure stops future ticks"
   const q=queue(m=>{seen.push(m.meta.version!);return m.meta.version!==3n;},{intervalMs:16});
   assert.ok(q.publishLatest(pose(1n),empty));t.mock.timers.tick(15);assert.ok(q.publishLatest(pose(2n),empty));t.mock.timers.tick(1);assert.deepEqual(seen,[2n]);
   assert.ok(q.publishLatest(pose(3n),empty));t.mock.timers.tick(16);assert.ok(q.failure);t.mock.timers.tick(1000);assert.equal(q.flush(),false);assert.deepEqual(seen,[2n,3n]);q.close();
+});
+
+// A host on a live fake relay (term 4, session room): the outbox is built on its real handle.
+async function hosted(t: {after(fn:()=>void):void}) {
+  const sockets: FakeRelay[]=[];
+  const client = new RelayClient(undefined,{game:"party",delivery:{policy:"session"},webSocket:()=>{
+    const ws=new FakeRelay({slot:1,host:true,hostSlot:1,epoch:4n});sockets.push(ws);return ws;
+  }});
+  t.after(()=>client.close());
+  await client.connect({room:{id:"r",delivery:"session"},relayAddr:"ws://fake",token:"rt2.test",delivery:"session",incarnation:"r-1",generation:1n});
+  const sent=()=>sockets[0].controls(RelayOp.DeliveryUp).map(f=>decodeDelivery(f.payload)).filter(m=>m.kind!==K.Resume);
+  return {client,ws:sockets[0],sent};
+}
+
+test("a publication the handle can never send is refused when queued, with the handle's own error, and holds nothing",async t=>{
+  const {client,ws,sent}=await hosted(t);
+  const q=new DeliveryOutbox(client.delivery!); t.after(()=>q.close());
+  const idle=()=>assert.deepEqual([q.pendingFrames,q.pendingBytes,q.unsettledRequests],[0,0,0]);
+  // An event cannot be chunked: over the 64 KiB frame limit it could only ever freeze the head.
+  assert.throws(()=>q.commitEvent({request:"big",msg:202,stream:"play"},new Uint8Array(70_000)),RelayProtocolError);idle();
+  // A full value may be chunked, but not past the baseline cap.
+  assert.throws(()=>q.publishLatest(pose(1n),new Uint8Array(300_000)),RelayProtocolError);idle();
+  // Metadata that fits on its own but not once the handle adds its term and generation.
+  const header=(key:string)=>encodeDelivery({kind:K.Latest,meta:{...pose(1n),key},body:empty}).length;
+  const key="k".repeat(1+4096+4-header("k"));assert.equal(header(key),4100);
+  assert.throws(()=>q.publishLatest({...pose(1n),key},empty),RelayProtocolError);idle();
+  // The host's role cannot submit an intent: not admitted, and the request ID stays free.
+  assert.equal(q.submitIntent("mine",1,empty),false);idle();
+  // What the handle can send is queued behind none of them and written in order.
+  assert.ok(q.publishLatest(pose(2n),new Uint8Array(1000)));assert.ok(q.commitEvent({request:"e1",msg:202,stream:"play"},empty));
+  assert.ok(q.flush());assert.equal(q.failure,undefined);
+  assert.deepEqual(sent().map(m=>[m.kind,m.meta.version??m.meta.request]),[[K.Latest,2n],[K.Event,"e1"]]);
+  // An expired handle admits nothing more.
+  ws.close();await client.done;
+  assert.equal(q.publishLatest(pose(3n),empty),false);assert.equal(q.pendingFrames,0);
 });

@@ -1,5 +1,5 @@
 import { decodeDelivery, encodeDelivery, DeliveryKind as K, type DeliveryMessage, type DeliveryMeta } from "./delivery-codec.js";
-import type { EventRequest, RelayDelivery, StateRequest } from "./delivery.js";
+import { admissible, type EventRequest, type RelayDelivery, type StateRequest } from "./delivery.js";
 
 export interface DeliveryOutboxOptions {
   /** Defaults: 128 queued frames, 4 MiB of DL1 data and 128 unsettled business IDs. */
@@ -20,7 +20,11 @@ const empty = new Uint8Array(0);
  * Use one queue for ordered gameplay publications, including group changes; flush before unrelated
  * direct writes if their order matters. For an external revocation, abandon the old scope, don't
  * flush private samples under a fresh grant. An accepted enqueue isn't a write, and a write isn't a commit.
- * Keep original IDs/commands in a game ledger for reconciliation across reconnect/process loss. */
+ * Keep original IDs/commands in a game ledger for reconciliation across reconnect/process loss.
+ *
+ * 入队时先问句柄：它在本地必定拒绝的发布（超过帧上限又不能分片、超过基线上限、带上任期后元数据超长、角色不允许、
+ * 句柄已过期）不进队列，不占字节和请求 ID。所以 flush 的失败只剩连接层的：socket 写不进去、等待哈希的写太多、
+ * 连接或任期已经换了。 */
 export class DeliveryOutbox {
   private readonly items: Entry[] = [];
   private readonly requests = new Map<string, boolean>(); // false: not attempted (cannot settle yet)
@@ -57,7 +61,10 @@ export class DeliveryOutbox {
   private remove(i: number) { this.used -= this.items[i].size; this.items.splice(i, 1); }
 
   private push(kind: K, meta: DeliveryMeta, body: Uint8Array): boolean {
-    if (this.stopped || this.writing || this.fault || body.byteLength > this.maxBytes) return false;
+    if (this.stopped || this.writing || this.fault) return false;
+    // 发不出去的发布不能进队列：它多半没有请求 ID，settle 丢不掉，会把后面的发布永久挡住。
+    if (!admissible(this.handle, kind, meta, body.byteLength)) return false;
+    if (body.byteLength > this.maxBytes) return false;
     const header = encodeDelivery({kind,meta,body:empty}); // validate/count before copying a potentially large body
     const size = header.length + body.byteLength;
     if (size > this.maxBytes) return false;
@@ -80,7 +87,8 @@ export class DeliveryOutbox {
     if (owned.meta.request) this.requests.set(owned.meta.request, false);
     this.arm(); return true;
   }
-  /** false: not admitted (full, paused, duplicate request, etc.). Bad metadata throws. */
+  /** false: not admitted (full, paused, duplicate request, role not allowed, handle expired, etc.).
+   * Bad metadata throws; so does a publication too large for the handle to ever send (its own error). */
   publishLatest({msg,key,stream,target,group,version,after}: StateRequest, body: Uint8Array) {
     if (!key || !version) throw new RangeError("DL1 latest requires key/version");
     return this.push(K.Latest,{msg,key,stream,target,group,version,after},body);
@@ -128,7 +136,9 @@ export class DeliveryOutbox {
     } catch(e) { this.fault = e instanceof Error ? e : new Error(String(e)); return false; }
     finally { this.writing = false; }
   }
-  /** Explicitly retry identical data/ID on this SAME handle. Reconcile an unknown result first. */
+  /** Explicitly retry identical data/ID on this SAME handle. Reconcile an unknown result first.
+   * 只在原句柄上重试，不会把队列带到新的连接或任期：断线、换任期之后原句柄只会再拒绝，这时 close，在新句柄上
+   * 另建一个，由玩法账本按原 ID 重新入队。 */
   retry(): boolean { if (this.writing) return false; this.fault=undefined; return this.flush(); }
   /** Call only for a verified terminal result in this seat/room, NOT an admitted intent, local
    * write or timeout. A terminal result for the uncertain head unblocks the untouched suffix. */
