@@ -48,6 +48,7 @@ internal static partial class Program
             await NeedFullNamesTheOriginalAudience();
             await DeliveryTcpTests();
             await DeliveryOutboxTimeline();
+            await OutboxRefusesAtAdmissionWhatTheHandleCanNeverSend();
             await DeliveryChunkTests(Path.Combine(root, "client", "spec", "relay-delivery-chunks.json"));
             Console.WriteLine("legacy/DL1 golden, negotiation, application and recovery timelines: ok");
             await MessageBoundaries();

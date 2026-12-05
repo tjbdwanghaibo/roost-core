@@ -17,7 +17,9 @@ namespace Roost.Client.Relay
 
     /// <summary>只绑定传入的一条 DL1 连接/任期。new DeliveryOutbox(client.GetDelivery(), options)。
     /// 同一生产者的操作、完整值、增量与改组都走同一队列；必须排序的其他 API 先串行 Flush 再直接写。
-    /// 外部撤权时弃用旧范围的待发队列，不能把旧私密数据带到新权限下。入队成功不是写出，写出也不是提交。玩法负责持久保存稳定 ID 和不可变命令，以便重连或崩溃后核对。</summary>
+    /// 外部撤权时弃用旧范围的待发队列，不能把旧私密数据带到新权限下。入队成功不是写出，写出也不是提交。玩法负责持久保存稳定 ID 和不可变命令，以便重连或崩溃后核对。
+    /// 句柄本地一定发不出去的大小（超过单帧且不能分片，或超过组装上限）在入队时就抛 InvalidDataException：放进队列只会在队头
+    /// 每次 Flush 都失败，非请求项又无从 Settle，后面的全被挡住。</summary>
     public sealed class DeliveryOutbox : IDisposable
     {
         private sealed class Entry
@@ -29,6 +31,8 @@ namespace Roost.Client.Relay
         private readonly LinkedList<Entry> items = new LinkedList<Entry>();
         private readonly Dictionary<string,bool> requests = new Dictionary<string,bool>(StringComparer.Ordinal);
         private readonly Func<DeliveryMessage,bool> send;
+        /// <summary>入队前按句柄的发送规则查大小（DeliveryHandle.CheckSize）；测试用的裸写函数没有这一层。</summary>
+        private readonly Action<DeliveryKind,DeliveryMeta,int>? admit;
         private readonly int maxFrames, maxBytes, maxRequests;
         private readonly TimeSpan interval;
         private Timer? timer;
@@ -36,7 +40,7 @@ namespace Roost.Client.Relay
         private bool closed, writing;
         private Exception? failure;
 
-        public DeliveryOutbox(RelayClient.DeliveryHandle handle, DeliveryOutboxOptions? options = null) : this(Bind(handle), options) { }
+        public DeliveryOutbox(RelayClient.DeliveryHandle handle, DeliveryOutboxOptions? options = null) : this(Bind(handle), options) { admit = handle.CheckSize; }
         private static Func<DeliveryMessage,bool> Bind(RelayClient.DeliveryHandle handle)
         {
             if (handle == null) throw new ArgumentNullException(nameof(handle));
@@ -88,6 +92,7 @@ namespace Roost.Client.Relay
                 if (closed || writing || failure != null || body.Length > maxBytes) return false;
                 var header = DeliveryCodec.Encode(new DeliveryMessage(kind,meta)); // validate/count before copying body
                 if (header.Length > maxBytes - body.Length) return false;
+                admit?.Invoke(kind, meta, body.Length); // 句柄永远发不出的大小：抛异常，不入队
                 int size = header.Length + body.Length;
                 LinkedListNode<Entry>? replace = null;
                 if (kind == DeliveryKind.Latest) for (var node = items.Last; node != null; node=node.Previous)
@@ -110,7 +115,7 @@ namespace Roost.Client.Relay
             }
             finally { Monitor.Exit(gate); }
         }
-        /// <summary>false 表示未接受（包括 writer 忙）；元数据格式错误抛异常。Key 应包括对象代次和属性组。</summary>
+        /// <summary>false 表示未接受（包括 writer 忙）；元数据格式错误抛 ArgumentException，句柄发不出的大小抛 InvalidDataException。Key 应包括对象代次和属性组。</summary>
         public bool PublishLatest(uint msg, string key, ulong version, ReadOnlyMemory<byte> body, uint target=0, string group="", string stream="", ulong after=0)
         {
             if (string.IsNullOrEmpty(key) || version==0) throw new ArgumentException("DL1 latest requires key/version.");

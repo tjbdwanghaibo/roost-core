@@ -78,4 +78,27 @@ internal static partial class Program
         Check(bq.PublishLatest(1,"x",1,default),"initial sample");int n=200-bq.PendingBytes;
         Check(bq.PublishLatest(1,"x",2,new byte[n]) && bq.PendingBytes==200 && !bq.PublishLatest(1,"x",3,new byte[n+1]) && bq.Flush() && got==2,"exact byte budget, oversize replacement leaves accepted value intact");
     }
+
+    // 进了队列的项只能按序写出。句柄本地一定发不出去的大小要在接纳处就拒绝：否则它卡在队头，
+    // 没有请求 ID 的 Latest/Delta 连 Settle 都摘不掉，后面的项永远发不出去。
+    private static async Task OutboxRefusesAtAdmissionWhatTheHandleCanNeverSend()
+    {
+        using var rig = new DeliveryRig();
+        await rig.Connect(1, true, 1, 4);
+        using var q = new DeliveryOutbox(rig.Client.GetDelivery());
+        bool Refused(Func<bool> publish) { try { publish(); return false; } catch (InvalidDataException) { return true; } }
+        // Delta 不能分片，超过单帧（缺省 64 KiB）就发不出去；Latest 可以分片，但有组装上限。
+        bool delta = Refused(() => q.PublishDelta(203, "bag", 2, 1, new byte[70 << 10], stream: "play"));
+        bool latest = Refused(() => q.PublishLatest(203, "map", 1, new byte[300 << 10]));
+        bool next = q.PublishLatest(203, "ball", 1, new byte[] { 1 }), flushed = q.Flush();
+        Check(delta && latest && next && flushed && q.PendingFrames == 0,
+            $"an item the handle can never send is refused at admission and never blocks the queue: delta refused={delta}, latest refused={latest}, flushed={flushed}, " +
+            $"failure={q.Failure?.Message}, pending={q.PendingFrames}, retry={q.Retry()}, settle={q.Settle("")}");
+        // 边界：编码后恰好一帧的事件接纳并写出，多一个字节就拒绝。
+        var probe = new DeliveryMeta { Request = "edge", Msg = 202, Stream = "play", Epoch = 4, Generation = rig.Generation };
+        int room = (64 << 10) - DeliveryCodec.Encode(new DeliveryMessage(DeliveryKind.Event, probe)).Length;
+        Check(Refused(() => q.CommitEvent("edge", 202, new byte[room + 1], "play")) && q.CommitEvent("edge", 202, new byte[room], "play") && q.Flush() &&
+            rig.Up().Last().Body.Length == room, "whatever is admitted passes the handle's own size check");
+        Check(q.PublishLatest(203, "map", 2, new byte[100 << 10]) && q.Flush() && q.Failure == null, "a Latest within the assembly limit is admitted and goes out in fragments");
+    }
 }

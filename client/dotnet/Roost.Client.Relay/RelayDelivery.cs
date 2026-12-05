@@ -125,18 +125,43 @@ namespace Roost.Client.Relay
             /// </summary>
             internal bool SeatLocked() => !c.disposed && ReferenceEquals(c.applied, session.Progress);
 
+            /// <summary>本地一定发不出去的正文大小：超过单帧，且不是可分片的 Latest / Checkpoint 或超过组装上限。</summary>
+            private void CheckBody(DeliveryKind kind, int body)
+            {
+                int frameLimit = c.DeliveryFrameLimit;
+                if (frameLimit <= 0 || body > Math.Max(frameLimit, DeliveryChunks.Allowed(kind) ? c.DeliveryAssemblyLimit : 0)) throw new InvalidDataException("DL1 payload exceeds the limit.");
+            }
+
+            /// <summary>编码后的整条消息（元数据 + 正文）超过单帧时，只有 Latest / Checkpoint 能在组装上限内分片。</summary>
+            private void CheckEncoded(DeliveryKind kind, long encoded)
+            {
+                int frameLimit = c.DeliveryFrameLimit;
+                if (encoded > frameLimit && (!DeliveryChunks.Allowed(kind) || encoded > c.DeliveryAssemblyLimit || frameLimit <= DeliveryChunks.Header))
+                    throw new InvalidDataException("Only a bounded Latest or Checkpoint may exceed the DL1 frame limit.");
+            }
+
+            /// <summary>
+            /// 与 Send 同一套大小规则，不写出：DeliveryOutbox 在接纳处调用，接纳了的项一定过得了发送时的本地检查。
+            /// 超限抛 InvalidDataException。meta 的 Epoch / Generation 会被填成本句柄的值（它们计入编码长度）。
+            /// </summary>
+            internal void CheckSize(DeliveryKind kind, DeliveryMeta meta, int body)
+            {
+                CheckBody(kind, body);
+                meta.Epoch = Epoch; meta.Generation = Generation;
+                CheckEncoded(kind, (long)DeliveryCodec.Encode(new DeliveryMessage(kind, meta)).Length + body);
+            }
+
             // All metadata used for an outbound command is created here; no public path accepts forged cursors/from or a raw Applied/Ready.
             private bool Send(DeliveryKind kind, DeliveryMeta meta, ReadOnlyMemory<byte> body = default)
             {
                 lock (c.gate) if (!LiveLocked()) return false;
+                CheckBody(kind, body.Length);
                 int frameLimit = c.DeliveryFrameLimit;
-                if (frameLimit <= 0 || body.Length > Math.Max(frameLimit, DeliveryChunks.Allowed(kind) ? c.DeliveryAssemblyLimit : 0)) throw new InvalidDataException("DL1 payload exceeds the limit.");
                 meta.Epoch = Epoch; meta.Generation = Generation;
                 var payload = DeliveryCodec.Encode(new DeliveryMessage(kind, meta, body));
+                CheckEncoded(kind, payload.Length);
                 if (payload.Length > frameLimit)
                 {
-                    if (!DeliveryChunks.Allowed(kind) || payload.Length > c.DeliveryAssemblyLimit || frameLimit <= DeliveryChunks.Header)
-                        throw new InvalidDataException("Only a bounded Latest or Checkpoint may exceed the DL1 frame limit.");
                     lock (c.gate) if (!LiveLocked()) return false;
                     return session.WriteFragments(payload, frameLimit, c.DeliveryAssemblyLimit);
                 }

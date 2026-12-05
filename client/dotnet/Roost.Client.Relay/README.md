@@ -59,7 +59,7 @@ bool wrote = delivery.SubmitIntent(requestId, 101, bytes);
 
 候选通过检查点和连续权威尾段恢复，只有对应 `caught_up` 与已应用进度相同，`Ready(cursor)` 才能发出（`AutoHostReady` 也必须等同一证明）。收到 `HostChanged` 才能发布权威操作。`HostReady`、裸 DL1 控制帧或旧游戏通道不能绕过该条件。权威尾段分页下发时，SDK 在整页应用完之后从自己的恢复游标要下一页（`resume_page`）；`caught_up` 的边界比已应用进度靠前时，从恢复游标再要一次，这条回执不交给回调，也不算恢复证明。
 
-`DeliveryFrameBytes` 缺省 64 KiB（与 Relay 的配置一致，同时受 `MaxPayloadBytes` 限制）。超单帧只有 Latest/Checkpoint 支持有序 SHA-256 分片，硬限 384 KiB，组装限时 5 秒；失败不发部分内容给玩法。其余消息不能借分片超限。详见 [DL1 线规](../../../docs/networking/relay-delivery-wire.md)。
+`DeliveryFrameBytes` 缺省 64 KiB（与 Relay 的配置一致，同时受 `MaxPayloadBytes` 限制）。超单帧只有 Latest/Checkpoint 支持有序 SHA-256 分片，硬限 384 KiB，组装限时 5 秒；失败不发部分内容给玩法。其余消息不能借分片超限，发送时抛 `InvalidDataException`。`DeliveryOutbox` 入队时按同一规则检查，发不出去的大小当场抛出，不进队列。详见 [DL1 线规](../../../docs/networking/relay-delivery-wire.md)。
 
 ## 线程和 Pump
 
