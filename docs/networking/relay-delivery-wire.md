@@ -45,4 +45,6 @@ Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`s
 
 超单帧的 `Latest` 完整值或 `Checkpoint` 使用上行控制码 87 / 下行 72，外层 `seq=0`。每片正文为 `1:u8 | kind:u8 | 完整DL1正文长度:u32be | offset:u32be | 完整正文SHA-256:32B | 连续片段`，头部 42 字节。每连接每方向只组装一笔，首片 offset=0，同一笔的 kind、长度与摘要固定，片段不得为空；在 5 秒内严格顺序收齐。完整正文硬上限 384 KiB，也受本地检查点与连接预算的更小限制。只有收齐、摘要和内部 kind、代次均符合时才交玩法；断线、无效序列均不产生部分基线。普通事件不借分块绕过消息上限。
 
+上行组装期间房间那边发生变化（房主任期变了、房主掉线进入宽限期或正在换主、这条连接被移出某个组或失去角色）时，这笔基线作废：Relay 把剩余分片收完后不提交、不转发，回 `Receipt(stale)`，房间尚未回到稳定阶段时回 `not_ready`；连接保留，发布方按当前任期重新发布。别人的组变化不影响正在上传的连接。分片序列不合法、基线里的 epoch 不是首片到达时的任期、非房主上传 Checkpoint 仍按协议错误断开。
+
 Go wire 接口：`wire.DeliveryMeta`，`wire.DeliveryMessage{Kind uint8, Meta DeliveryMeta, Body []byte}`，`wire.EncodeDelivery(DeliveryMessage) ([]byte,error)`，`wire.DecodeDelivery([]byte) (DeliveryMessage,error)`；`wire.RelayOpDeliveryUp`、`wire.RelayOpDeliveryDown`。金样单独放在 `client/spec/relay-delivery.json`，不改旧金样。

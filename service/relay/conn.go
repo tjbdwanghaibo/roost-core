@@ -33,6 +33,7 @@ type conn struct {
 
 	assembly       wire.DeliveryAssembler // 一条连接一个上行组装器，仅读循环访问，绝不转移给重连席位
 	assembling     bool
+	assemblyVoid   bool // 组装期间任期或读权变了：这笔基线收齐后不提交，只回执
 	assemblyStart  deliveryAssemblyTerm
 	assemblyUntil  time.Time
 	rightsRevision atomic.Uint64 // 退权能与读线程交错；一笔基线不能跨退权沿用旧授权
@@ -284,17 +285,24 @@ type deliveryAssemblyTerm struct {
 	host                              bool
 }
 
+// deliveryChunk 收一片上行大基线。一笔基线只在同一个任期、同一份读权下收齐才交给房间；组装期间房间那边
+// 变了（换主、房主掉线进宽限期、这条连接被移出某个组）不是这条连接的协议错误：这笔基线作废，剩下的分片
+// 照收不用，收齐后回执说明，连接保留。分片序列本身不合法、基线写的不是首片时的任期、成员上传检查点才断开。
 func (c *conn) deliveryChunk(r *room, payload []byte) wire.RelayReason {
 	r.mu.Lock()
-	active := !r.closed && r.phase == phaseStable && r.members[c.slot] == c && r.matchesDelivery(c.claims)
+	seated := !r.closed && r.members[c.slot] == c && r.matchesDelivery(c.claims)
+	stable := r.phase == phaseStable
 	term := deliveryAssemblyTerm{epoch: r.epoch, change: r.changeGen, generation: c.claims.Generation, rights: c.rightsRevision.Load(), host: r.host == c}
 	r.mu.Unlock()
-	if !active || (c.assembling && c.assemblyStart != term) {
+	if !seated {
 		return wire.RelayReasonProtocol
 	}
 	now := time.Now()
 	if !c.assembling {
-		c.assemblyStart, c.assemblyUntil = term, now.Add(wire.DeliveryAssemblyTimeout)
+		c.assemblyStart, c.assemblyUntil, c.assemblyVoid = term, now.Add(wire.DeliveryAssemblyTimeout), false
+	}
+	if !stable || c.assemblyStart != term {
+		c.assemblyVoid = true
 	}
 	cfg := c.server.config
 	full, err := c.assembly.Push(payload, min(wire.DeliveryMaxAssembly, cfg.SnapshotMaxBytes+8192), now)
@@ -305,10 +313,14 @@ func (c *conn) deliveryChunk(r *room, payload []byte) wire.RelayReason {
 	if c.assembling {
 		return wire.RelayReasonNone
 	}
+	start := c.assemblyStart
 	m, err := wire.DecodeDelivery(full)
 	if err != nil || (m.Kind != wire.DeliveryLatest && m.Kind != wire.DeliveryCheckpoint) ||
-		m.Meta.Generation != term.generation || m.Meta.Epoch != term.epoch || (m.Kind == wire.DeliveryCheckpoint && !term.host) {
+		m.Meta.Generation != start.generation || m.Meta.Epoch != start.epoch || (m.Kind == wire.DeliveryCheckpoint && !start.host) {
 		return wire.RelayReasonProtocol
+	}
+	if c.assemblyVoid {
+		return r.voidDelivery(c, m)
 	}
 	// 房间在实际裁决/提交的锁内再验当下的连接、任期、策略和受众。
 	return r.handleDelivery(c, m)

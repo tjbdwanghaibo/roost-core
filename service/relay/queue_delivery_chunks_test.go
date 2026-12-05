@@ -120,14 +120,17 @@ func TestDL1ChunkWriterKeepsRSFramesAndInFlightBudget(t *testing.T) {
 	t.Logf("96 KiB checkpoint: %d ordered RS writes, %d encoded bytes resident until the logical item completes", len(frames), total)
 }
 
+// 一笔分片基线只在同一任期、同一份读权下收齐才提交。分片序列不合法、连接已被顶替、接管代次不符、基线写的是
+// 未来任期：协议错误，断开。组装期间房间那边变了（换主 epoch、房主进宽限期 grace、本连接被退权 revoked）：
+// 这笔基线作废、回执说明，连接保留。
 func TestDL1ChunkReadBindingAndInterleavedControl(t *testing.T) {
-	for _, transition := range []string{"epoch", "generation", "replaced", "revoked", "future", "wrong-seq", "wrong-direction", "legacy", "local-limit", "bad-digest"} {
+	for _, transition := range []string{"epoch", "grace", "generation", "replaced", "revoked", "future", "wrong-seq", "wrong-direction", "legacy", "local-limit", "bad-digest"} {
 		t.Run(transition, func(t *testing.T) {
 			c, _ := newDeliveryQueueTestConn(t, 64, 1<<20)
 			c.slot = 1
 			c.account = "a"
 			c.claims = token.Claims{Delivery: "session", Generation: 1, Incarnation: "room@1", MaxMembers: 4, Policy: "rules"}
-			r := &room{epoch: 5, maxMembers: 4, host: c, members: map[uint32]*conn{1: c}, delivery: &roomDelivery{mode: "session", generation: 1, incarnation: "room@1", policy: "rules"}}
+			r := &room{server: c.server, epoch: 5, maxMembers: 4, host: c, members: map[uint32]*conn{1: c}, delivery: &roomDelivery{mode: "session", generation: 1, incarnation: "room@1", policy: "rules"}}
 			m := wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: wire.DeliveryMeta{Epoch: 5, Generation: 1, Key: "b", Version: 2}, Body: bytes.Repeat([]byte("x"), 10000)}
 			if transition == "future" {
 				m.Meta.Epoch++
@@ -161,21 +164,52 @@ func TestDL1ChunkReadBindingAndInterleavedControl(t *testing.T) {
 			if x := c.control(r, &wire.Packet{MsgID: wire.RelayOpPing, Payload: []byte("ping")}); x != wire.RelayReasonNone || c.queuedFrames != 1 || !c.assembling {
 				t.Fatalf("interleaved control %v", x)
 			}
+			voided := ""
 			switch transition {
 			case "epoch":
 				r.epoch++
+				voided = "stale"
+			case "grace":
+				r.host, r.phase = nil, phaseGrace
+				voided = "not_ready"
 			case "generation":
 				r.delivery.generation++
 			case "replaced":
 				r.members[c.slot] = nil
 			case "revoked":
 				c.revokeDelivery("red")
+				voided = "stale"
 			case "bad-digest":
 				parts[1][len(parts[1])-1] ^= 1
 			}
 			p.Payload = parts[1]
-			if got := c.control(r, p); got != wire.RelayReasonProtocol {
-				t.Fatalf("stale/invalid assembly submitted: %v", got)
+			got = c.control(r, p)
+			if voided == "" {
+				if got != wire.RelayReasonProtocol {
+					t.Fatalf("stale/invalid assembly submitted: %v", got)
+				}
+				return
+			}
+			if got != wire.RelayReasonNone || c.assembling {
+				t.Fatalf("a room-side change closed the uploading connection: %v", got)
+			}
+			var out []wire.DeliveryMessage
+			for e := c.deliveryQ.pending.Front(); e != nil; e = e.Next() {
+				f, err := wire.ReadRelay(bytes.NewReader(e.Value.(*deliveryFrame).data), 1<<20)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if f.MsgID == wire.RelayOpPong {
+					continue
+				}
+				m, err := wire.DecodeDelivery(f.Payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, m)
+			}
+			if len(out) != 1 || out[0].Kind != wire.DeliveryReceipt || out[0].Meta.Code != voided {
+				t.Fatalf("voided baseline: want only receipt %q, got %+v", voided, out)
 			}
 		})
 	}

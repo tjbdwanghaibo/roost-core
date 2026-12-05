@@ -260,6 +260,10 @@ func (r *room) handleDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason 
 			r.resumeRestoreLocked(c, a, m, e)
 			return
 		}
+		var grouped map[uint32]bool
+		if m.Kind == wire.DeliveryGroup {
+			grouped = maps.Clone(r.delivery.ledger.Groups[m.Meta.Group])
+		}
 		out, err := r.handleBudgetedDelivery(a, m)
 		if err != nil {
 			code := "rejected"
@@ -277,8 +281,9 @@ func (r *room) handleDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason 
 		if m.Kind == wire.DeliveryGroup {
 			// Purge only removed seats (keeping a retained seat's queued obligations). A writer
 			// batch already handed off before the revocation is no longer retractable.
-			for slot, member := range r.members {
-				if !slices.Contains(m.Meta.Slots, slot) {
+			// 从没进过这个组的席位没有可撤的东西，也不该因为别人的组变化而动它的权限代次。
+			for slot := range grouped {
+				if member := r.members[slot]; member != nil && !slices.Contains(m.Meta.Slots, slot) {
 					member.revokeDelivery(m.Meta.Group)
 				}
 			}
@@ -289,6 +294,27 @@ func (r *room) handleDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason 
 			r.hostReadyLocked(c, a.Epoch, e)
 		}
 		r.deliverLocked(out)
+	}) {
+		return wire.RelayReasonLobbyUnavailable
+	}
+	return reason
+}
+
+// voidDelivery 回答一笔作废的分片基线（见 conn.deliveryChunk）：不提交、不转发。房间正在换主或等房主回来时
+// 回 not_ready，发布方等房主就绪后重发；否则是任期或读权已经变了，回 stale，按当前任期重发。
+func (r *room) voidDelivery(c *conn, m wire.DeliveryMessage) wire.RelayReason {
+	reason := wire.RelayReasonNone
+	if !r.do(func(e *effects) {
+		if r.closed || r.members[c.slot] != c {
+			reason = wire.RelayReasonReplaced
+			return
+		}
+		e.readFence = true
+		code := "stale"
+		if r.phase != phaseStable {
+			code = "not_ready"
+		}
+		r.rejectLocked(c, m.Meta.Request, code)
 	}) {
 		return wire.RelayReasonLobbyUnavailable
 	}
