@@ -203,13 +203,9 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 | `remote_entity.preload_total{result}` | Counter | 起服预加载每个实体的结果。`ok` 是加载成功。`skipped` 表示枚举之后所有权已变。`empty` 是空认领，即所有权属于本 sid 但权威里没有聚合。`deleted` 表示删过档。`error` 表示加载失败，留给按需冷加载，应为零 |
 | `remote_entity.empty_claim_total{event}` | Counter | 空认领的累积计数，删除方法见 [Remote Entity 协议](../core/remote-entity.md)的“路由登记”一节。`event=left`：本进程的写准入插入了第一代所有权记录，但这个实体最终没有提交落进权威，例如建盟被业务拒绝，或对内存里新建、还没提交的实例只做了读。实体在内存和权威里都不存在时，请求答 `entity_not_found`、不认领，也不计数。`event=deleted`：运维命令 `remote_entity.empty_claims delete=true` 删掉的条数。`left` 持续增长说明空认领在累积，每条占一条 `_remote_entity_meta`，按需运行删空认领。两者之差不是现存数：留下的空认领之后可能被同 ID 的首写填上，提交前崩溃留下的空认领也不计入 `left`。要看现存数，用不带 `delete` 的命令列出；对重启时会预加载的 kind，看 `preload_total{result="empty"}` |
 
-### Relay DL1 房间交付
+### Relay 实例规模（不经指标注册表）
 
-| 指标 | 类型 | 含义 |
-|---|---|---|
-| `relay.delivery.store.save` | Histogram | 可接管房一次 `Store.Save` 调用的耗时，无标签。包含失败、结果未知；不含本地序列化。不是提交到玩家应用的耗时。 |
-
-`Server.DeliveryStats()` 另提供单实例、无标签的数值快照；`DeliveryStats.Metrics()` 可交给 Prometheus 文本导出。读取不会清零。`EnqueuedBytes` 包括后来被替换的值；`FanoutBytes` 仅计算实际连接写入的 RS 字节（含短写），不含 TCP/TLS/IP 开销。`QueuePeakBytes` 不含已交给 writer 的一批，后者单列为 `WritingPeakBytes`；两者各自的峰值不一定同时发生。服务端统计不等同于逐席玩法应用或屏幕显示。
+[`relay.Server.Stats()`](../../service/relay/relay.go) 返回本实例已建成的房间数 `Rooms` 和已接受的连接数 `Connections`（含等待令牌的连接）。[Relay 服务发现](../../wiring/relay/server.go) 将其中的房间数写入 etcd 实例公告；这两个数不是 `/metrics` 导出的序列，也不能用来判断消息是否已送达玩家。
 
 ### 帧同步（framework/sync/lockstep）
 

@@ -121,6 +121,7 @@ genre_scripts=(
   scripts/test-social-sim-generated.sh
   scripts/test-modules-generated.sh
   scripts/test-gate-generated.sh
+  scripts/test-worldtbs-owner-generated.sh
 )
 prev_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)"
 if [[ -z "$prev_tag" ]]; then
@@ -160,9 +161,28 @@ else
   echo "pretag: genre vertical slices and offline generator scripts (generated projects, offline default mode)"
   genre_logs="$(mktemp -d "${TMPDIR:-/tmp}/roost-pretag-genres.XXXXXX")"
   genre_start=$SECONDS
+  # WorldTBS 需要上层持串行锁和全新的保留目录，不能放进下面的并行批次或随 genre_logs 一并清理。
+  parallel_scripts=()
+  for script in "${genre_scripts[@]}"; do
+    if [[ "$script" == scripts/test-worldtbs-owner-generated.sh ]]; then
+      (
+        source wiring/scripts/integration/lib/common.sh
+        require_safe_root
+        mkdir -p "$ROOST_IT_ROOT"
+        record_port_offset
+        acquire_acceptance_lock
+        evidence="$(mktemp -d "${TMPDIR:-/tmp}/roost-pretag-worldtbs.XXXXXX")"
+        echo "pretag: WorldTBS offline (retained evidence: $evidence)"
+        ROOST_WORLDTBS_REAL=0 ROOST_WORLDTBS_MEMORY_CANDIDATES=0 ROOST_WORLDTBS_OUTPUT="$evidence/run" \
+          bash "$script" >"$evidence/offline.log" 2>&1 || fail "WorldTBS offline failed (log: $evidence/offline.log)"
+      )
+    else
+      parallel_scripts+=("$script")
+    fi
+  done
   # The child Bash, not this shell, expands the positional parameters in its command.
   # shellcheck disable=SC2016
-  if ! printf '%s\n' "${genre_scripts[@]}" | env -u ROOST_SLG_REAL -u ROOST_MMORPG_REAL -u ROOST_MOBA_REAL -u ROOST_MOBA_ROUTING \
+  if [[ -n "${parallel_scripts[0]:-}" ]] && ! printf '%s\n' "${parallel_scripts[@]}" | env -u ROOST_SLG_REAL -u ROOST_MMORPG_REAL -u ROOST_MOBA_REAL -u ROOST_MOBA_ROUTING \
       -u ROOST_CARD_RPG_REAL -u ROOST_TOWER_DEFENSE_REAL -u ROOST_SURVIVAL_EXTRACTION_REAL -u ROOST_MERGE_CASUAL_REAL \
       -u ROOST_IDLE_SIM_REAL -u ROOST_AUTO_CHESS_REAL -u ROOST_PARTY_ROOM_REAL \
       -u ROOST_TURN_PVP_REAL -u ROOST_COOP_ROGUELIKE_REAL -u ROOST_SOCIAL_SIM_REAL \

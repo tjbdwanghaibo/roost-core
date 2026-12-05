@@ -11,7 +11,7 @@
   的包（含测试依赖，go list -test -deps 的传递闭包）。根包总是跑（文档链接、提交引用等门禁在那里）。
 - 生成工程脚本与 codegen/internal/roost：生成的工程经 replace 编译本仓库，所以它们还依赖“生成代码会 import 的包”——
   模板、modules、demo、scripts/testdata 里出现的本仓库 import 路径的依赖闭包。改动的非测试包落在这个闭包里，或者改了
-  codegen/、modules/、demo/、scripts/testdata/，全部生成工程脚本都跑，codegen/internal/roost 也跑；否则只跑自己被改过的脚本。
+  codegen/、modules/、demo/、scripts/testdata/，全部生成工程脚本都跑，codegen/internal/roost 也跑；否则选脚本自身与它的专项依赖。
   只改 _test.go 不影响生成的工程。
 - C# SDK：改了 client/dotnet/、client/unity/（Roost.Client.Tests 链接其中的 RoostClientDriver 与 WebGL 桥接）、
   scripts/test-client-dotnet.sh、infra/network/gateway/ 或共同对端（client/spec/、client/wire/、service/relay/、
@@ -29,6 +29,8 @@ FULL_FILE_LIMIT = 300
 GENRE_SCRIPTS = []  # 由 pretag.sh 作为参数传入：清单只写在 pretag.sh 一处（根包守卫 TestGeneratedScriptsAreInPretag 读它）
 FULL_TRIGGERS = {"go.mod", "go.sum", "scripts/pretag.sh", "scripts/release.sh", "scripts/pretag-scope.py"}
 GENERATOR_DIRS = ("codegen/", "modules/", "demo/", "scripts/testdata/")
+# WorldTBS 离线验收也使用这套锁；仅改共用锁库时，其他无关玩法无需重跑。
+SCRIPT_INPUTS = {"scripts/test-worldtbs-owner-generated.sh": {"wiring/scripts/integration/lib/common.sh"}}
 CODEGEN_PKG_SUFFIX = "/codegen/internal/roost"
 # 发版提交自己改的文件（release.sh 写版本号）：不算生成器改动。
 RELEASE_FILES = {"codegen/ci/framework-release.yaml", "CHANGELOG.md", ".github/workflows/upgrade-compat.yml"}
@@ -146,7 +148,7 @@ def main():
         genres = list(GENRE_SCRIPTS)
         affected.add(codegen_pkg)
     else:
-        genres = [s for s in GENRE_SCRIPTS if s in changed]
+        genres = [s for s in GENRE_SCRIPTS if s in changed or not SCRIPT_INPUTS.get(s, set()).isdisjoint(changed)]
 
     affected.add(pkgs["."])
     go_packages = sorted(affected)

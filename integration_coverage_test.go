@@ -558,6 +558,7 @@ var generatedRealDependencyEntries = []struct {
 	{"codegen/internal/entity/testdata/dataengine", "scripts/test-dataengine-generated.sh", "^TestGeneratedDataEngine"},
 	{"codegen/internal/entity/testdata/remoteflow", "scripts/test-remote-generated.sh", "^TestGeneratedRemote"},
 	{"scripts/testdata/remoteflow", "scripts/test-remote-generated.sh", "^TestGeneratedRemote"},
+	{"scripts/testdata/worldtbs-owner", "scripts/test-worldtbs-owner-generated.sh", "^TestWorldtbsOwnerReal"},
 	{"modules/alliance/files/internal/service/alliance/admin_test.go.tmpl", "scripts/test-demo-generated.sh", "^TestAllianceStopFoundingSendsNewAlliancesToTheOtherInstances$"},
 	{"modules/purchase/files/game/modules/purchase/queue_integration_test.go.tmpl", "scripts/test-demo-generated.sh", "^TestPurchaseRedis"},
 	{"modules/mailbox/files/game/controllers/mailbox_integration_test.go.tmpl", "scripts/test-demo-generated.sh", "^TestMailboxRealDependencies"},
@@ -804,8 +805,9 @@ func TestGeneratedProjectRealDependencyTestsHaveAnEntry(t *testing.T) {
 		t.Fatal("no generated-project real-dependency test found; the discovery rules or the layout changed")
 	}
 
-	// 每个入口脚本：-run 原样出现，并在 dataengine-env.sh test 里以缺省模式调用（不带改变选用范围的变量）。
-	envTest := shellFunctionBody(t, envScript, "environment_test")
+	// 每个入口脚本：-run 原样出现，并在 dataengine-env.sh test 内以真实功能模式调用。
+	envTest := strings.Join(shellFunctionBody(t, envScript, "environment_test"), "\n")
+	commands := strings.Split(strings.ReplaceAll(envTest, "\\\n", " "), "\n")
 	modeVariables := regexp.MustCompile(`\b(ROOST_REMOTE_FAULT|ROOST_REMOTE_LOAD|ROOST_REMOTE_RUN|ROOST_DATAENGINE_PERF)=`)
 	for _, entry := range generatedRealDependencyEntries {
 		script, err := os.ReadFile(filepath.FromSlash(entry.script))
@@ -816,14 +818,19 @@ func TestGeneratedProjectRealDependencyTestsHaveAnEntry(t *testing.T) {
 		if !strings.Contains(string(script), "'"+entry.run+"'") {
 			t.Errorf("%s no longer selects '%s' (the -run for %s)", entry.script, entry.run, entry.source)
 		}
+		call := "bash " + entry.script
+		if entry.script == "scripts/test-worldtbs-owner-generated.sh" {
+			// 缺省是离线构建，不会执行任何 TestWorldtbsOwnerReal*。
+			call = "ROOST_WORLDTBS_REAL=1 " + call
+		}
 		called := false
-		for _, line := range envTest {
-			if strings.Contains(line, "bash "+entry.script) && !modeVariables.MatchString(line) {
+		for _, line := range commands {
+			if strings.HasSuffix(" "+strings.TrimSpace(line), " "+call) && !modeVariables.MatchString(line) {
 				called = true
 			}
 		}
 		if !called {
-			t.Errorf("%s environment_test does not run `bash %s` in its default mode, so %s is run by nobody (nightly fault-matrix calls dataengine-env.sh test)", envScript, entry.script, entry.source)
+			t.Errorf("%s environment_test does not run `%s` in functional test mode, so %s is run by nobody (nightly fault-matrix calls dataengine-env.sh test)", envScript, call, entry.source)
 		}
 	}
 	for _, other := range generatedRealDependencyElsewhere {
@@ -946,32 +953,35 @@ func TestPhysicsServiceRunnerCoversNativeIntegration(t *testing.T) {
 // 每次发版在缺省模式（离线、替身提交器）跑一遍；三个离线生成器专项（heartbeat / level / sync-modes）同批跑
 // （维护者 2026-10-31 决定纳入）。pretagExemptGeneratedScripts 是不进 pretag 的生成工程脚本（目前都要外部依赖），
 // 每条写明由谁跑；新增的 scripts/test-*-generated.sh 要么在 pretag 里，要么在这里登记原因。
-// 玩法接入手册（docs/framework/*-INTEGRATION.md）点名的其他验收脚本同样适用：scripts/test-mmorpg-scenes.sh
+// 玩法接入手册（现为 docs/genres/<玩法>.md）点名的其他验收脚本同样适用：scripts/test-mmorpg-scenes.sh
 // 不匹配 *-generated.sh，v1.35.0 起 DAO 同步载荷换成 PB 后它的 BSON 客户端一直红，直到 2026-11-04 才发现。
 var pretagExemptGeneratedScripts = map[string]string{
-	"scripts/test-mmorpg-cross-sid.sh":     "需要已启动的双 sid game-demo 与隔离 Mongo / NATS / Redis / etcd；按 MMORPG-INTEGRATION §13 手动跑",
+	"scripts/test-mmorpg-cross-sid.sh":     "需要已启动的双 sid game-demo 与隔离 Mongo / NATS / Redis / etcd；按 docs/genres/mmorpg.md 的跨服验收手动跑",
 	"scripts/test-dataengine-generated.sh": "需要隔离 Mongo；由 wiring/scripts/integration/dataengine-env.sh test 跑（见 generatedRealDependencyEntries）",
 	"scripts/test-remote-generated.sh":     "需要隔离 Mongo / Redis / NATS；由 dataengine-env.sh test 与 mirror-local.sh 跑",
 	"scripts/test-demo-generated.sh":       "需要隔离 Mongo / Redis / NATS；由 dataengine-env.sh test 与 mirror-local.sh 跑；game-demo 的离线 build / vet / test 在 go test ./... 与 release.sh 里",
-	"scripts/test-alliance-e2e.sh":         "联盟服务真实依赖端到端：需要 scripts/mirror-local.sh 起的私有环境（含 toxiproxy）与 etcd，约 7 分钟（本机实测 400s，含生成与编译）；按 MMORPG-INTEGRATION“公会与跨服读取”手动跑",
+	"scripts/test-alliance-e2e.sh":         "联盟服务真实依赖端到端：需要 scripts/mirror-local.sh 起的私有环境（含 toxiproxy）与 etcd，约 7 分钟（本机实测 400s，含生成与编译）；按 docs/genres/mmorpg.md“双 SID 跨服赠礼与独立公会服务”手动跑",
 }
 
 // TestGeneratedScriptsAreInPretag：每个 scripts/test-*-generated.sh，以及玩法接入手册点名的每个 scripts/test-*.sh，
-// 都在 scripts/pretag.sh 的非注释行里出现，或登记在 pretagExemptGeneratedScripts。保证的是“发版时调用”这一层：
-// 只查脚本路径写在 pretag 的命令里，不检查脚本本身是否真的跑到了用例（那由各脚本自己的通过数断言负责）；
+// 都在 scripts/pretag.sh 交给范围选择器的脚本清单里，或登记在 pretagExemptGeneratedScripts。
+// 分支、日志或注释里单独提到脚本不算选入；脚本内部的通过数由各自的运行断言负责。
 // 登记了豁免却已删除（或手册不再点名）的脚本同样报错，免得豁免表过期。
 func TestGeneratedScriptsAreInPretag(t *testing.T) {
 	raw, err := os.ReadFile(filepath.FromSlash("scripts/pretag.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var commands strings.Builder
-	for _, line := range strings.Split(string(raw), "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
+	list := regexp.MustCompile(`(?ms)^genre_scripts=\(\n(.*?)^\)$`).FindSubmatch(raw)
+	if list == nil {
+		t.Fatal("scripts/pretag.sh has no genre_scripts list")
+	}
+	inList := map[string]bool{}
+	for _, line := range strings.Split(string(list[1]), "\n") {
+		line, _, _ = strings.Cut(line, "#")
+		for _, script := range strings.Fields(line) {
+			inList[script] = true
 		}
-		commands.WriteString(line)
-		commands.WriteByte('\n')
 	}
 	scripts, err := filepath.Glob(filepath.FromSlash("scripts/test-*-generated.sh"))
 	if err != nil {
@@ -984,6 +994,23 @@ func TestGeneratedScriptsAreInPretag(t *testing.T) {
 	manuals, err := filepath.Glob(filepath.FromSlash("docs/framework/*-INTEGRATION.md"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// 保留旧命名的发现能力。0ed520bd 将原先的十本 *-INTEGRATION.md 手册迁到 genres/；
+	// README 是目录，Robot 与 SESSION-GENRES 原来就是独立说明，不各自对应一条同名纵切。
+	modern, err := filepath.Glob(filepath.FromSlash("docs/genres/*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldCount := len(manuals)
+	for _, path := range modern {
+		switch filepath.Base(path) {
+		case "README.md", "robot.md", "session-genres.md":
+			continue
+		}
+		manuals = append(manuals, path)
+	}
+	if len(manuals) == oldCount {
+		t.Fatal("no individual genre manual found in docs/genres: check whether the manuals moved")
 	}
 	named := regexp.MustCompile(`scripts/test-[a-z0-9-]+\.sh`)
 	for _, manual := range manuals {
@@ -1006,7 +1033,7 @@ func TestGeneratedScriptsAreInPretag(t *testing.T) {
 	for _, path := range scripts {
 		script := filepath.ToSlash(path)
 		seen[script] = true
-		inPretag := strings.Contains(commands.String(), script)
+		inPretag := inList[script]
 		why, exempt := pretagExemptGeneratedScripts[script]
 		switch {
 		case inPretag && exempt:
@@ -1022,9 +1049,9 @@ func TestGeneratedScriptsAreInPretag(t *testing.T) {
 			t.Errorf("pretagExemptGeneratedScripts names %s, which no longer exists", script)
 		}
 	}
-	// 每个玩法接入手册（docs/framework/<玩法>-INTEGRATION.md）都有自己的纵切脚本，脚本必须在 pretag 里。
+	// 每个新旧布局的单玩法手册都有自己的纵切脚本，不能靠豁免跳过。
 	for _, manual := range manuals {
-		name := strings.ToLower(strings.TrimSuffix(filepath.Base(manual), "-INTEGRATION.md"))
+		name := strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(filepath.Base(manual), ".md"), "-INTEGRATION"))
 		script := "scripts/test-" + name + "-generated.sh"
 		if !seen[script] {
 			t.Errorf("%s has no %s", filepath.ToSlash(manual), script)

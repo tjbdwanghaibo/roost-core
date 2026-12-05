@@ -18,7 +18,7 @@ rdwn-client 10.237.83.2/30：上行 netem
 
 默认使用 `--server-location linux`，Room 与 Lockstep 都在专用 VM host namespace 运行；客户端仍位于隔离 namespace。两端 veth 的 TSO/GSO/GRO 被关闭，让 `tc` 按实际网络包处理，不把合并的 TCP 大段当一个丢包样本。VM default route 和 eth0 qdisc 不变；SSH 和故障注入进程不进入被测路径。
 
-`--server-location macos` 保留作诊断：客户端仅有到 `192.168.5.2` 的 `/32` 路由，经过 VM NAT、Lima usernet 再连接 Mac 回环 Gate。12-02 包级证据与纯 Python socket 复现发现该用户态 TCP 路径会在持续写入时停止下行，不能据此评价协议可靠性。默认切到 Linux 内核路径是验收环境修正，没有修改或升级宿主共享的 Lima/gVisor；根因证据见[弱网报告](../../../docs/performance/GATE-DUAL-WEAKNET.md)。
+`--server-location macos` 保留作诊断：客户端仅有到 `192.168.5.2` 的 `/32` 路由，经过 VM NAT、Lima usernet 再连接 Mac 回环 Gate。12-02 包级证据与纯 Python socket 复现发现该用户态 TCP 路径会在持续写入时停止下行，不能据此评价协议可靠性。默认切到 Linux 内核路径是验收环境修正，没有修改或升级宿主共享的 Lima/gVisor；根因证据见[弱网报告](../../../docs/performance/gate-dual-weaknet.md)。
 
 这是 VZ 虚拟机内的模拟网络，服务端与客户端共享 4 vCPU；不能描述为 Linux 裸机、真实无线网络或跨机生产容量。Mac/Linux 旧新数据不是单变量的框架性能前后对照。
 

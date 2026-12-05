@@ -115,7 +115,7 @@ func TestStoredKeySetWarnsOncePerKey(t *testing.T) {
 	if n := strings.Count(text, "key=coins"); n != 1 {
 		t.Fatalf("coins warned %d times, want once:\n%s", n, text)
 	}
-	for _, want := range []string{"level=WARN", "dao=WalletDao", "first_id=1", "no longer read", "next full write", "SCHEMA-MIGRATION"} {
+	for _, want := range []string{"level=WARN", "dao=WalletDao", "first_id=1", "no longer read", "next full write", "docs/operations/schema-migration.md"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("warning lacks %q:\n%s", want, text)
 		}

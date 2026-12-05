@@ -167,12 +167,18 @@ environment_test() {
 	# codegen/internal/roost 写进 game-demo 的用例）：它们只在复制或新生成的工程里运行，go test ./... 看不到；之前只有
 	# 性能脚本（固定跑压测用例）和故障矩阵（固定 ROOST_REMOTE_FAULT、只跑 NestFlow）调用前两个入口，持久拒绝 / 收尾 /
 	# 三进程恢复等功能用例与 game-demo 的真实依赖用例没人跑。三个脚本各用唯一库名 / 键前缀与临时目录、跑完清理；
-	# 是功能验收，不是负载。integration_coverage_test.go 的 TestGeneratedProjectRealDependencyTestsHaveAnEntry 钉住这三行。
+	# 是功能验收，不是负载。TestGeneratedProjectRealDependencyTestsHaveAnEntry 守住各入口与运行模式。
 	(
 		cd "$module_root"
 		bash scripts/test-dataengine-generated.sh
 		bash scripts/test-remote-generated.sh
 		bash scripts/test-demo-generated.sh
+		# 沿用 environment_test 持有的验收锁。生成工程、真实 Mongo/WAL 的日志与数据独立保留，失败也不清理。
+		worldtbs_dir="$(mktemp -d "$ROOST_IT_ROOT/worldtbs-owner.XXXXXX")"
+		roost_it_log "WorldTBS evidence: $worldtbs_dir/run"
+		# 夹具只接受一个本地 seed；驱动按同一 replicaSet 发现其余节点，不改变其他套件的三节点 URI。
+		ROOST_DATAENGINE_IT_MONGO_URI="mongodb://127.0.0.1:$(mongo_node_port 1)/?replicaSet=$ROOST_IT_MONGO_REPLICA_SET" \
+			ROOST_WORLDTBS_OUTPUT="$worldtbs_dir/run" ROOST_WORLDTBS_REAL=1 bash scripts/test-worldtbs-owner-generated.sh
 		# DAO 生成器 golden 的运行时用例（含真实 Mongo 上旧持久键不再读取、整文档写回去掉，DESIGN-TODO D13）：对本检出编译。
 		ROOST_CORE_REPLACE="$module_root" bash codegen/scripts/dao-golden-runtime.sh
 	)

@@ -15,7 +15,8 @@ import tempfile
 sys.dont_write_bytecode = True  # 载入 pretag-scope.py 时不在 scripts/ 下留 __pycache__
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE = "example.test/scope"
-GENRES = ["scripts/test-slg-generated.sh"]
+WORLD = "scripts/test-worldtbs-owner-generated.sh"
+GENRES = ["scripts/test-slg-generated.sh", WORLD]
 
 
 def load():
@@ -83,7 +84,13 @@ def main():
         expect(["client/dotnet/Roost.Client/Connection.cs"], scope="affected", run_ts="0", run_dotnet="1")
         expect(["docs/README.md"], scope="affected", run_ts="0", run_dotnet="0")
         expect(["client/spec/packets.json"], scope="affected", run_ts="1", run_dotnet="1")
-        expect(["scripts/pretag-scope.py"], scope="full", run_ts="1", run_dotnet="1")
+        all_genres = "(" + " ".join("'" + s + "'" for s in GENRES) + ")"
+        expect(["scripts/pretag-scope.py"], scope="full", genre_scripts=all_genres, run_ts="1", run_dotnet="1")
+        expect([WORLD], scope="affected", genre_scripts=f"('{WORLD}')")
+        expect(["wiring/scripts/integration/lib/common.sh"], scope="affected", genre_scripts=f"('{WORLD}')")
+        expect(["scripts/testdata/worldtbs-owner/runtime_test.go"], scope="affected", genre_scripts=all_genres)
+        expect(["modules/worldtbs_owner/module.yaml"], scope="affected", genre_scripts=all_genres)
+        expect(["docs/genres/mmorpg.md"], scope="affected", genre_scripts="()")
     if failures:
         for failure in failures:
             print("FAIL " + failure)
