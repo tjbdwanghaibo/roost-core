@@ -276,8 +276,8 @@ func TestDeliveryOutboxIntervalsAndClock(t *testing.T) {
 	pose(3, 0, "g", 0)
 	pose(2, 0, "g", 0)
 	pose(4, 0, "", 2)
-	pose(5, 0, "g", 0)
-	pose(6, 1, "g", 0)
+	pose(5, 1, "", 2) // after 不同的两份不能互相覆盖；after 只配单席
+	pose(6, 1, "", 2)
 	pose(7, 0, "g", 0)
 	slots := []uint32{2, 3}
 	outboxOK(t, q.SetGroup("g", slots))
@@ -292,7 +292,7 @@ func TestDeliveryOutboxIntervalsAndClock(t *testing.T) {
 	pose(11, 0, "g", 0)
 	pose(12, 0, "g", 0)
 	outboxOK(t, q.Flush())
-	want := []string{"3/g/0/3/0", "3//2/4/0", "3/g/0/5/0", "3/g/0/6/1", "3/g/0/7/0", "group[2 3]", "3/g/0/8/0", "4/g/0/9/0", "3/g/0/10/0", "shot", "3/g/0/12/0"}
+	want := []string{"3/g/0/3/0", "3//2/4/0", "3//2/6/1", "3/g/0/7/0", "group[2 3]", "3/g/0/8/0", "4/g/0/9/0", "3/g/0/10/0", "shot", "3/g/0/12/0"}
 	if !reflect.DeepEqual(seen, want) {
 		t.Fatal(seen, want)
 	}

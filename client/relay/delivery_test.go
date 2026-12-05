@@ -395,6 +395,60 @@ func TestDL1CandidateRetriesRecoveryFromItsAuthorityCursor(t *testing.T) {
 	}
 }
 
+// 状态的 after 是“这个席位在该流上先应用到第几条”。各席的流序号从自己获得读权时起算，互不相同，
+// 所以它只能配单席 Target：广播或组发布带 after，序号较小的席位永远等不到。relay 对这样的发布答
+// rejected；客户端在本地就拒绝，不写 socket，Outbox 也不接纳。
+func TestDL1StateAfterNeedsSingleSeatTarget(t *testing.T) {
+	p, d := dlPair(t, Options{}, true, nil)
+	q, err := NewDeliveryOutbox(d, OutboxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	state := wire.DeliveryMeta{Msg: 203, Stream: "play", Key: "ball", Version: 2, After: 1}
+	spark := wire.DeliveryMeta{Msg: 204, Stream: "play", TTL: 100, After: 1}
+	for _, tc := range []struct {
+		name   string
+		target uint32
+		group  string
+		stream string
+	}{{"broadcast", 0, "", "play"}, {"group", 0, "g", "play"}, {"seat without a stream", 2, "", ""}} {
+		s, e := state, spark
+		s.Target, s.Group, s.Stream = tc.target, tc.group, tc.stream
+		e.Target, e.Group, e.Stream = tc.target, tc.group, tc.stream
+		delta := s
+		delta.Base = 1
+		for what, err := range map[string]error{
+			"Latest": d.PublishLatest(s, nil), "Delta": d.PublishDelta(delta, nil), "Transient": d.EmitTransient(e, nil),
+			"queued Latest": q.PublishLatest(s, nil), "queued Delta": q.PublishDelta(delta, nil),
+		} {
+			if !errors.Is(err, wire.ErrInvalidPacket) {
+				t.Fatalf("%s %s with after=1: err=%v; no single seat's cursor can satisfy it", tc.name, what, err)
+			}
+		}
+	}
+	if n, _, _ := q.Pending(); n != 0 {
+		t.Fatal("refused state was queued:", n)
+	}
+	p.barrier() // 以上都没有写 socket
+	state.Target, spark.Target = 2, 2
+	if err := q.PublishLatest(state, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.up(wire.DeliveryLatest).Meta; m.After != 1 || m.Target != 2 {
+		t.Fatal(m)
+	}
+	if err := d.EmitTransient(spark, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.up(wire.DeliveryTransient).Meta; m.After != 1 || m.Target != 2 {
+		t.Fatal(m)
+	}
+}
+
 func TestDL1PublicCommands(t *testing.T) {
 	p, d := dlPair(t, Options{}, true, nil)
 	meta := wire.DeliveryMeta{Request: "event", Stream: "duel", Msg: 101, Group: "g"}

@@ -351,6 +351,12 @@ func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
 
 // Validate sender-owned fields before queueing; Relay still authenticates roles and registered message semantics.
 func validatePublication(kind uint8, m wire.DeliveryMeta) error {
+	// 状态的 After 是某一个席位在该流上的序号，各席从自己获得读权时起算、互不相同：只能配单席 Target。
+	// 广播或组发布带 After，relay 答 rejected。
+	state := kind == wire.DeliveryLatest || kind == wire.DeliveryDelta || kind == wire.DeliveryTransient
+	if state && m.After != 0 && (m.Stream == "" || m.Target == 0) {
+		return wire.ErrInvalidPacket
+	}
 	switch kind {
 	case wire.DeliveryIntent:
 		if m.Request == "" {
