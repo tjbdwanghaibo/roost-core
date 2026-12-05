@@ -305,6 +305,11 @@ func TestGoSDKCatchUpSurvivesHostChange(t *testing.T) {
 		if p := read(t, successor); p.MsgID != wire.RelayOpHostChanged || p.Seq != successor.slot {
 			t.Fatalf("successor was not promoted: op=%d slot=%d", p.MsgID, p.Seq)
 		}
+		// 新房主当成员时没确认的那 20 条席位流事件，内容已在它恢复的权威状态里：就任时 relay 结清这笔欠账，
+		// 给它一个 reset 边界，正好落在它那条席位流的末尾。
+		if m := readMessage(t, successor); m.kind != receipt || m.meta.Code != "reset" || m.meta.Stream != stream || m.meta.Cursor != backlog || m.meta.Request != "" || m.meta.Epoch != term {
+			t.Fatalf("expected the new host's seat-stream debt to end at %d: kind=%d %+v", backlog, m.kind, m.meta)
+		}
 		close(release)
 		select {
 		case e := <-changed:
