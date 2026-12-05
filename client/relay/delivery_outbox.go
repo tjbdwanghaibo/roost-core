@@ -34,20 +34,31 @@ type outboxFrame struct {
 // DeliveryOutbox is an optional FIFO for ONE connection/term's game publications. Use one outbox
 // per producer and route permission changes (SetGroup) through the same queue. On external
 // revocation, abandon the old scope; don't flush old private data using a fresh grant. Admission
-// returns ErrOutboxBusy instead of waiting behind another caller or a blocked socket. For unqueued
+// returns ErrOutboxBusy instead of waiting behind a blocked socket. For unqueued
 // operations that depend on order, serialize producers, Flush, then call the captured handle.
 // A queued request is not a write; a write is not a commit. Keep the original business IDs and
 // immutable command data in gameplay's own ledger for queries/recovery across reconnects or crashes.
+//
+// 入队时就拒绝句柄在本地必定发不出去的发布（过大、角色不允许、句柄已过期），返回句柄自己的错误，不占队列。
+// 所以 Flush 的失败只剩两种，对这条句柄都是终局：写 socket 失败（连接随即关闭）、连接或任期已经换了。
+// 失败后的队列不会自己恢复：按 FailedRequest 核对队头，Close，在新连接 / 新任期的句柄上新建 Outbox，
+// 由玩法账本按原 ID 重新入队。
+//
+// mu 只保护队列状态，不跨网络写持有：写 socket 期间 writing 为 true，入队、Flush、Retry 返回 ErrOutboxBusy，
+// 查询与 Close 立即返回。
 type DeliveryOutbox struct {
 	mu                sync.Mutex
 	opts              OutboxOptions
 	write             func(uint8, wire.DeliveryMeta, []byte) error
+	admissible        func(uint8, wire.DeliveryMeta, int) error // 句柄的本地结论；nil 时不查
 	frames            []outboxFrame
 	bytes             int
 	requests          map[string]bool // false: never attempted; true: written or result unknown
 	timer             *time.Timer
+	armed             uint64 // 发送时钟的代次：到期回调凭它确认自己还是当前这一次
 	failure           error
 	closed            bool
+	writing           bool   // 队头正在锁外写 socket；此时只有 Close 能动 frames
 	epoch, generation uint64 // immutable even after reconnect
 }
 
@@ -59,6 +70,7 @@ func NewDeliveryOutbox(d *Delivery, opts OutboxOptions) (*DeliveryOutbox, error)
 	}
 	q, err := newDeliveryOutbox(d.send, opts)
 	if err == nil {
+		q.admissible = d.admissible
 		q.epoch, q.generation = d.Epoch(), d.Generation()
 	}
 	return q, err
@@ -84,16 +96,9 @@ func (q *DeliveryOutbox) armLocked() {
 	if q.opts.Interval == 0 || q.timer != nil || q.closed || q.failure != nil || len(q.frames) == 0 {
 		return
 	}
-	var timer *time.Timer
-	timer = time.AfterFunc(q.opts.Interval, func() {
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		if q.timer == timer {
-			q.timer = nil
-			_ = q.flushLocked()
-		}
-	})
-	q.timer = timer
+	q.armed++
+	clock := q.armed
+	q.timer = time.AfterFunc(q.opts.Interval, func() { _ = q.flush(clock, false) })
 }
 func (q *DeliveryOutbox) stopLocked() {
 	if q.timer != nil {
@@ -106,19 +111,26 @@ func (q *DeliveryOutbox) removeLocked(i int) {
 	q.frames = slices.Delete(q.frames, i, i+1)
 }
 func (q *DeliveryOutbox) push(kind uint8, m wire.DeliveryMeta, body []byte) error {
-	// Do not turn callers blocked behind a slow socket into a second, unbounded queue.
-	if !q.mu.TryLock() {
-		return ErrOutboxBusy
-	}
+	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.closed {
 		return ErrOutboxClosed
+	}
+	// Do not turn callers blocked behind a slow socket into a second, unbounded queue.
+	if q.writing {
+		return ErrOutboxBusy
 	}
 	if q.failure != nil {
 		return q.failure
 	}
 	if err := validatePublication(kind, m); err != nil {
 		return err
+	}
+	// 发不出去的发布不能进队列：它会成为一个丢不掉的队头，把后面的发布全部挡住。
+	if q.admissible != nil {
+		if err := q.admissible(kind, m, len(body)); err != nil {
+			return err
+		}
 	}
 	if len(body) > q.opts.MaxBytes {
 		return ErrOutboxFull
@@ -228,20 +240,45 @@ func (q *DeliveryOutbox) SetGroup(group string, slots []uint32) error {
 	return q.push(wire.DeliveryGroup, wire.DeliveryMeta{Group: group, Slots: slots}, nil)
 }
 
-func (q *DeliveryOutbox) flushLocked() error {
+// flush 依次写出队列。clock 非 0 表示由那一次发送时钟触发：时钟已被取消或被别的 Flush 接手时什么都不做。
+// retry 为 true 时先清掉上一次的失败。每一帧都在锁外写，写的期间 writing 挡住入队和别的 Flush；
+// Close 可以在写的中途放弃队列，这次写回来后不再动它。
+func (q *DeliveryOutbox) flush(clock uint64, retry bool) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if clock != 0 && (q.timer == nil || q.armed != clock) {
+		return nil
+	}
 	q.stopLocked()
 	if q.closed {
 		return ErrOutboxClosed
 	}
+	if q.writing {
+		return ErrOutboxBusy
+	}
+	if retry {
+		q.failure = nil
+	}
 	if q.failure != nil {
 		return q.failure
 	}
+	q.writing = true
+	defer func() { q.writing = false }()
 	for len(q.frames) > 0 {
 		m := q.frames[0].m
 		if m.Meta.Request != "" {
 			q.requests[m.Meta.Request] = true
 		}
-		if err := q.write(m.Kind, m.Meta, m.Body); err != nil {
+		q.mu.Unlock()
+		err := q.write(m.Kind, m.Meta, m.Body)
+		q.mu.Lock()
+		if q.closed {
+			if err == nil {
+				err = ErrOutboxClosed
+			}
+			return err
+		}
+		if err != nil {
 			q.failure = err
 			return err
 		}
@@ -252,16 +289,13 @@ func (q *DeliveryOutbox) flushLocked() error {
 
 // Flush writes in surviving sample order. On error the attempted head (possibly delivered) AND
 // untouched suffix stay charged and frozen. Later Flush/timer calls do not retry them.
-func (q *DeliveryOutbox) Flush() error { q.mu.Lock(); defer q.mu.Unlock(); return q.flushLocked() }
+// 另一处 Flush（含发送时钟）正在写 socket 时返回 ErrOutboxBusy，不等它。
+func (q *DeliveryOutbox) Flush() error { return q.flush(0, false) }
 
-// Retry explicitly attempts the identical head and drains its suffix using the original handle.
-// Reconcile unknown IDs first. Never use a fresh request ID or transfer this queue to a new term.
-func (q *DeliveryOutbox) Retry() error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.failure = nil
-	return q.flushLocked()
-}
+// Retry 清掉上一次的失败，在原句柄上重发同一个队头并继续写后缀；先核对结果未知的 ID。它不换请求 ID，
+// 也不会把队列带到新的连接或任期：真实连接上写失败即断开，原句柄此后只会返回过期或写错误，所以断线、
+// 换任期之后不要等 Retry 成功，按类型说明另建 Outbox。
+func (q *DeliveryOutbox) Retry() error { return q.flush(0, true) }
 
 // Failure reports the most recent unresolved write failure, including asynchronous clock failures.
 func (q *DeliveryOutbox) Failure() error { q.mu.Lock(); defer q.mu.Unlock(); return q.failure }
@@ -286,6 +320,7 @@ func (q *DeliveryOutbox) Pending() (frames, bytes, unsettled int) {
 // Settle releases an attempted ID ONLY after gameplay verifies a terminal result for it on the
 // correct seat/room (e.g. committed/rejected, never a local write, timeout or admitted intent).
 // If that result resolves the failed head, its suffix is unblocked without resending the head.
+// 结果可能在写 socket 的调用返回之前就到了：此时只释放 ID，队头仍由那次写收尾。
 func (q *DeliveryOutbox) Settle(id string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -303,6 +338,7 @@ func (q *DeliveryOutbox) Settle(id string) bool {
 
 // Close explicitly abandons local scheduling (not a cancellation of anything already written).
 // The application remains responsible for reconciling its business ledger by the original IDs.
+// 不等正在进行的 socket 写：那一帧可能已经发出，写回来后队列不再被改动。
 func (q *DeliveryOutbox) Close() {
 	q.mu.Lock()
 	defer q.mu.Unlock()

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +69,185 @@ func TestDeliveryOutboxWireAndTerm(t *testing.T) {
 		t.Fatalf("old term: %v", err)
 	}
 	p.barrier()
+}
+
+// Outbox 只为一条连接、一个任期排队。它的句柄在本地必定拒绝的发布——信封超过单帧或基线上限、带上任期后
+// 元数据超长、角色不允许、句柄已过期——在接纳时就要拒绝，并且不占队列和请求 ID。这类队头多数没有请求 ID，
+// Settle 丢不掉，Retry 只会再得到同一个本地错误；放进队列就把后面的发布永久挡住。
+func TestDeliveryOutboxRefusesWhatItsHandleCannotSend(t *testing.T) {
+	const frame = 64 << 10 // Options 的缺省 DL1 帧上限
+	p, d := dlPair(t, Options{}, true, nil)
+	q, err := NewDeliveryOutbox(d, OutboxOptions{})
+	outboxOK(t, err)
+	defer q.Close()
+	delta := ballMeta(2)
+	delta.Base = 1
+	admitted := q.PublishDelta(delta, make([]byte, frame)) // Delta 不能分片
+	behind := q.PublishLatest(ballMeta(3), []byte{3})
+	flushed := q.Flush()
+	if !errors.Is(admitted, wire.ErrPacketTooBig) {
+		n, _, _ := q.Pending()
+		t.Fatalf("an unsendable delta was queued (admission err=%v); then Flush=%v, Retry=%v, FailedRequest=%q, and %d frames are stuck", admitted, flushed, q.Retry(), q.FailedRequest(), n)
+	}
+	outboxOK(t, behind)
+	outboxOK(t, flushed)
+	if m := p.up(wire.DeliveryLatest); m.Meta.Version != 3 {
+		t.Fatal(m)
+	}
+	want := func(what string, err, target error) {
+		t.Helper()
+		if !errors.Is(err, target) {
+			t.Fatalf("%s: admission returned %v, want %v", what, err, target)
+		}
+	}
+	want("oversize event", q.CommitEvent(wire.DeliveryMeta{Request: "big", Msg: 202}, make([]byte, frame)), wire.ErrPacketTooBig)
+	want("baseline above the protocol cap", q.PublishLatest(ballMeta(4), make([]byte, wire.DeliveryMaxAssembly)), wire.ErrPacketTooBig)
+	// 元数据不带任期时恰好放得下，句柄加上 epoch / generation 后超过 4096 字节。
+	long := ballMeta(5)
+	for long.Key = strings.Repeat("k", 4096); ; long.Key = long.Key[1:] {
+		if _, err := wire.EncodeDelivery(wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: long}); err == nil {
+			break
+		}
+	}
+	want("metadata that only overflows with the fence", q.PublishLatest(long, nil), wire.ErrInvalidPacket)
+	want("intent from the host", q.SubmitIntent("i", 101, nil), ErrDeliveryMode)
+	if n, b, ids := q.Pending(); n != 0 || b != 0 || ids != 0 {
+		t.Fatalf("refused publications left a reservation: frames=%d bytes=%d ids=%d", n, b, ids)
+	}
+	// 被拒的请求 ID 没有被占用；单帧放不下但不超过基线上限的 Latest 仍然接纳，分片发出。
+	outboxOK(t, q.CommitEvent(wire.DeliveryMeta{Request: "big", Msg: 202}, []byte("fits")))
+	big := bytes.Repeat([]byte{9}, frame)
+	outboxOK(t, q.PublishLatest(ballMeta(6), big))
+	outboxOK(t, q.Flush())
+	if e := p.up(wire.DeliveryEvent); e.Meta.Request != "big" {
+		t.Fatal(e)
+	}
+	var assembler wire.DeliveryAssembler
+	for {
+		pkt := dlTake(t, p.packets)
+		if pkt.MsgID != wire.RelayOpDeliveryChunkUp {
+			t.Fatalf("expected a chunked baseline: %+v", pkt.MsgID)
+		}
+		full, err := assembler.Push(pkt.Payload, 0, time.Now())
+		outboxOK(t, err)
+		if full != nil {
+			if m, err := wire.DecodeDelivery(full); err != nil || m.Meta.Version != 6 || !bytes.Equal(m.Body, big) {
+				t.Fatal("wrong baseline", err)
+			}
+			break
+		}
+	}
+	// 成员的句柄不能排房主才能发的操作；任期变了之后旧句柄的队列不再接纳。
+	p2, member := dlPair(t, Options{}, false, nil)
+	mq, err := NewDeliveryOutbox(member, OutboxOptions{})
+	outboxOK(t, err)
+	defer mq.Close()
+	want("group change from a member", mq.SetGroup("g", []uint32{2}), ErrNotRoomHost)
+	want("event from a member", mq.CommitEvent(wire.DeliveryMeta{Request: "e", Msg: 202}, nil), ErrNotRoomHost)
+	outboxOK(t, mq.SubmitIntent("i", 101, nil))
+	outboxOK(t, mq.Flush())
+	p2.up(wire.DeliveryIntent)
+	p2.control(wire.RelayOpYouAreMember, 2, wire.EncodeRelayEpoch(p2.epoch)) // 同一 epoch，新的角色序号
+	p2.barrier()
+	want("publication on a superseded handle", mq.SubmitIntent("j", 101, nil), ErrDeliveryStale)
+}
+
+// 写 socket 可能卡到写超时。卡住期间入队明确返回 ErrOutboxBusy；查询、Settle、再次 Flush 和 Close 都不等
+// 这次写：Outbox 自己的锁不跨网络写持有。
+func TestDeliveryOutboxBlockedWriteDoesNotHoldTheQueue(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	ambiguous := errors.New("partial transport write")
+	q, e := newDeliveryOutbox(func(_ uint8, _ wire.DeliveryMeta, _ []byte) error { close(entered); <-release; return ambiguous }, OutboxOptions{})
+	outboxOK(t, e)
+	outboxOK(t, q.SubmitIntent("one", 101, []byte{1}))
+	outboxOK(t, q.SubmitIntent("two", 101, []byte{2}))
+	first := make(chan error, 1)
+	go func() { first <- q.Flush() }()
+	dlTake(t, entered)
+	type view struct {
+		frames, ids      int
+		failure, busy    error
+		failed           string
+		queued, settled  bool
+		admission, again error
+	}
+	seen := make(chan view, 1)
+	go func() {
+		var v view
+		v.frames, _, v.ids = q.Pending()
+		v.failure, v.failed = q.Failure(), q.FailedRequest()
+		v.admission = q.PublishLatest(ballMeta(2), nil)
+		v.busy, v.again = q.Flush(), q.Retry()
+		// 队头已经写过，它的终局结果可以先于写调用返回而到达；还没写到的 ID 不能结算。
+		v.queued, v.settled = q.Settle("two"), q.Settle("one")
+		q.Close()
+		seen <- v
+	}()
+	var v view
+	select {
+	case v = <-seen:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("Pending / Failure / Flush / Close waited behind a blocked socket write")
+	}
+	busy := errors.Is(v.admission, ErrOutboxBusy) && errors.Is(v.busy, ErrOutboxBusy) && errors.Is(v.again, ErrOutboxBusy)
+	if v.frames != 2 || v.ids != 2 || v.failure != nil || v.failed != "" || !busy || v.queued || !v.settled {
+		t.Fatalf("view during the write: %+v", v)
+	}
+	close(release)
+	if err := dlTake(t, first); err != ambiguous {
+		t.Fatalf("the interrupted Flush must still report its own write: %v", err)
+	}
+	if n, b, ids := q.Pending(); n != 0 || b != 0 || ids != 0 {
+		t.Fatal("Close during a write did not abandon the queue", n, b, ids)
+	}
+	if err := q.Flush(); !errors.Is(err, ErrOutboxClosed) {
+		t.Fatal(err)
+	}
+}
+
+// 真实连接上写失败就断开，句柄从此作废：失败后的队列不会自己恢复，Retry 只是再次在原句柄上尝试，
+// 既不会写出后缀，也不会把队列带到新连接上。出口是核对队头的 ID 后 Settle，再 Close，在新句柄上新建队列。
+func TestDeliveryOutboxWriteFailureEndsItsHandle(t *testing.T) {
+	c := NewClient(nil, Options{})
+	a, b := net.Pipe()
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	broken := errors.New("connection reset")
+	var attempts int
+	d := dlResumeWriter(t, c, dlResumeConn{a, func([]byte) (int, error) { attempts++; return 0, broken }})
+	q, err := NewDeliveryOutbox(d, OutboxOptions{})
+	outboxOK(t, err)
+	defer q.Close()
+	outboxOK(t, q.SubmitIntent("shot", 101, []byte{1}))
+	outboxOK(t, q.PublishLatest(ballMeta(1), nil))
+	if err := q.Flush(); !errors.Is(err, broken) || q.FailedRequest() != "shot" || attempts != 1 {
+		t.Fatalf("first failure: %v, head %q, attempts %d", err, q.FailedRequest(), attempts)
+	}
+	if err := q.Retry(); err == nil || q.Failure() == nil || q.FailedRequest() != "shot" {
+		t.Fatalf("Retry on a dead connection: %v", err)
+	}
+	// 重连之后是另一条连接：旧队列不能把队头或后缀写到它上面。
+	x, y := net.Pipe()
+	t.Cleanup(func() { _ = x.Close(); _ = y.Close() })
+	fresh := 0
+	next := dlResumeWriter(t, c, dlResumeConn{x, func(p []byte) (int, error) { fresh++; return len(p), nil }})
+	if err := q.Retry(); !errors.Is(err, ErrDeliveryStale) || fresh != 0 {
+		t.Fatalf("old queue reached the new connection: err=%v writes=%d", err, fresh)
+	}
+	if !q.Settle("shot") {
+		t.Fatal("cannot settle the reconciled head")
+	}
+	if err := q.Flush(); !errors.Is(err, ErrDeliveryStale) || fresh != 0 {
+		t.Fatalf("suffix crossed connections: err=%v writes=%d", err, fresh)
+	}
+	q.Close()
+	nq, err := NewDeliveryOutbox(next, OutboxOptions{})
+	outboxOK(t, err)
+	defer nq.Close()
+	outboxOK(t, nq.PublishLatest(ballMeta(1), nil))
+	if err := nq.Flush(); err != nil || fresh != 1 {
+		t.Fatalf("new queue on the new handle: err=%v writes=%d", err, fresh)
+	}
 }
 
 func TestDeliveryOutboxIntervalsAndClock(t *testing.T) {

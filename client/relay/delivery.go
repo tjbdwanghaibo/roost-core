@@ -233,18 +233,24 @@ func (c *Client) deliveryFrameLimit() int {
 	return min(c.opts.DeliveryFrameBytes, c.opts.MaxPayloadBytes)
 }
 
-func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
-	c := d.c
-	baseline := kind == wire.DeliveryLatest || kind == wire.DeliveryCheckpoint
-	// 单帧装不下的信封只有基线可以分片；其余 kind 的上限就是单帧。
+// envelopeFits 判断 size 字节的 DL1 信封（或它的一部分）能否发出：单帧装不下的只有基线可以分片，
+// 基线另有完整信封上限，分片时每片还得装得下片头之外至少一个字节。
+func (c *Client) envelopeFits(kind uint8, size int) error {
 	frame := c.deliveryFrameLimit()
 	limit := frame
-	if baseline {
+	if kind == wire.DeliveryLatest || kind == wire.DeliveryCheckpoint {
 		limit = c.opts.DeliveryBaselineMaxBytes
 	}
-	if len(body) > limit {
+	if size > limit || size > frame && frame <= wire.DeliveryChunkHeaderSize {
 		return wire.ErrPacketTooBig
 	}
+	return nil
+}
+
+// authorize 核对句柄仍对应当前连接与任期，且此刻的角色可以发这个 kind。句柄有效期间角色不会变：
+// 候选、就任、降级都会换角色序号，使旧句柄过期。
+func (d *Delivery) authorize(kind uint8) error {
+	c := d.c
 	c.mu.Lock()
 	if !d.currentLocked() {
 		c.mu.Unlock()
@@ -266,23 +272,60 @@ func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
 			return ErrDeliveryNotReady
 		}
 	}
+	return nil
+}
+
+// fence 是写 socket 之前不看正文内容的本地判断：大小、句柄与角色、调用方自带的任期、发送方字段。
+// 通过后返回带上本句柄任期的元数据。
+func (d *Delivery) fence(kind uint8, meta wire.DeliveryMeta, body int) (wire.DeliveryMeta, error) {
+	if err := d.c.envelopeFits(kind, body); err != nil {
+		return meta, err
+	}
+	if err := d.authorize(kind); err != nil {
+		return meta, err
+	}
 	if meta.Epoch != 0 && meta.Epoch != d.epoch || meta.Generation != 0 && meta.Generation != d.s.dl.generation {
-		return ErrDeliveryStale
+		return meta, ErrDeliveryStale
 	}
 	if err := validatePublication(kind, meta); err != nil {
-		return err
+		return meta, err
 	}
 	meta.Epoch, meta.Generation = d.epoch, d.s.dl.generation
+	return meta, nil
+}
+
+// admissible 不写 socket、不需要正文字节，给出 send 对同一条发布的本地结论：fence 的各项，加上带任期的
+// 元数据能否编码、编码后的信封大小。这些条件在句柄有效期间都不变，所以这里通过的发布 send 不会再在本地
+// 拒绝，这里拒绝的 send 也一定拒绝；DeliveryOutbox 据此在入队时就挡掉发不出去的发布。
+func (d *Delivery) admissible(kind uint8, meta wire.DeliveryMeta, body int) error {
+	meta, err := d.fence(kind, meta, body)
+	if err != nil {
+		return err
+	}
+	header, err := wire.EncodeDelivery(wire.DeliveryMessage{Kind: kind, Meta: meta})
+	if err != nil {
+		return err
+	}
+	return d.c.envelopeFits(kind, len(header)+body) // 信封就是这段头部后面接正文
+}
+
+func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
+	c := d.c
+	meta, err := d.fence(kind, meta, len(body))
+	if err != nil {
+		return err
+	}
 	payload, err := wire.EncodeDelivery(wire.DeliveryMessage{Kind: kind, Meta: meta, Body: body})
 	if err != nil {
 		return err
 	}
-	if len(payload) > limit {
-		return wire.ErrPacketTooBig
+	if err := c.envelopeFits(kind, len(payload)); err != nil {
+		return err
 	}
+	frame := c.deliveryFrameLimit()
 	var data []byte
 	if len(payload) > frame {
-		parts, splitErr := wire.SplitDelivery(payload, frame, limit)
+		parts, splitErr := wire.SplitDelivery(payload, frame, c.opts.DeliveryBaselineMaxBytes)
 		if splitErr != nil {
 			return splitErr
 		}
