@@ -68,5 +68,14 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
 )
 
+// These test fixtures are copied into the generated WorldTBS consumer's game/handler.
+// Their example.com/worldtbs-owner-check imports are local to that consumer, not root module dependencies.
+ignore (
+	./scripts/perf/worldtbs/owner
+	./scripts/perf/worldtbs/owner_longrun
+	./scripts/perf/worldtbs/owner_open
+	./scripts/perf/worldtbs/owner_recycle
+)
+
 // v1.61.0 误发布了不应公开的文档，改用 v1.61.1。
 retract v1.61.0
