@@ -211,8 +211,11 @@ func (c *Client) deliveryLocked() (*Delivery, error) {
 	}
 	return &Delivery{c, c.current, c.role.Epoch, c.dl.serial}, nil
 }
-func (d *Delivery) currentLocked() bool {
-	return !d.c.closed && d.c.current == d.s && d.c.role.Epoch == d.epoch && d.c.dl.serial == d.serial
+func (d *Delivery) currentLocked() bool { return !d.c.closed && d.boundLocked() }
+
+// boundLocked 只看句柄是否仍对应这条连接和这个任期，不看 Client 是否已 Close。
+func (d *Delivery) boundLocked() bool {
+	return d.c.current == d.s && d.c.role.Epoch == d.epoch && d.c.dl.serial == d.serial
 }
 func (d *Delivery) Epoch() uint64       { return d.epoch }
 func (d *Delivery) Generation() uint64  { return d.s.dl.generation }

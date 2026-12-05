@@ -78,7 +78,9 @@ func (c *Client) receiveDelivery(fn func(*Delivery, wire.DeliveryMessage) bool, 
 			err = d.resume(m.Stream, resumeGap, cursor)
 		case apply():
 			c.mu.Lock()
-			if !d.currentLocked() {
+			// 回调返回 true 就是玩法已经应用，回调期间 Close 也要记下这个游标：DeliveryProgress 要和玩法
+			// 状态一致。连接与任期只在本读协程上变，这里的判断只防句柄已不属于当前连接。
+			if !d.boundLocked() {
 				c.mu.Unlock()
 				break
 			}

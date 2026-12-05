@@ -263,6 +263,30 @@ func TestDL1ApplyGapBaselineAndDiscovery(t *testing.T) {
 	}
 }
 
+// 回调对一条事件返回 true 就是玩法已经应用了它。回调里（或回调返回的同时）调了 Close，这个游标也必须
+// 出现在 DeliveryProgress 里：进度是和玩法状态一起存盘的，少记一条，恢复后 relay 会把同一条事件再发一次，
+// 玩法就应用了两遍。
+func TestDL1ProgressKeepsEventAppliedWhileClosing(t *testing.T) {
+	p, _ := dlPair(t, Options{}, false, nil)
+	p.c.OnDelivery(func(_ *Delivery, m wire.DeliveryMessage) bool {
+		if m.Kind == wire.DeliveryEvent && m.Meta.Cursor == 2 {
+			_ = p.c.Close() // 例如这条事件就是“对局结束”
+		}
+		return m.Kind == wire.DeliveryEvent
+	})
+	e := wire.DeliveryMeta{Stream: "duel", Cursor: 1, Msg: 100}
+	p.down(wire.DeliveryEvent, e, nil)
+	if got := p.up(wire.DeliveryApplied).Meta.Cursor; got != 1 {
+		t.Fatal(got)
+	}
+	e.Cursor = 2
+	p.down(wire.DeliveryEvent, e, nil)
+	dlTake(t, p.c.Done())
+	if got := p.c.DeliveryProgress().Applied["duel"]; got != 2 {
+		t.Fatalf("gameplay applied event 2 before closing, but the saved progress says %d", got)
+	}
+}
+
 func TestDL1CandidateReadyFencedByCheckpointAndTail(t *testing.T) {
 	p, old := dlPair(t, Options{AutoHostReady: true}, false, nil)
 	p.epoch++
