@@ -54,7 +54,7 @@ func (m *deliveryMetrics) receipt(code string) {
 		m.resumeReceipts.Add(1)
 	case "gap":
 		m.gapReceipts.Add(1)
-	case "rejected", "not_ready", "need_checkpoint", "stale", "too_big", "busy", "capacity":
+	case "rejected", "not_ready", "need_checkpoint", "stale", "too_big", "busy", "capacity", "timeout":
 		m.rejectReceipts.Add(1)
 	}
 }

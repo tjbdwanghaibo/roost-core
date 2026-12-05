@@ -443,10 +443,12 @@ const queued = d.submitIntent(stableRequestId, messageId, bytes);
 ```
 
 - `submitIntent`、`commitEvent`（裁决时给 `from` 与 `ref`）、`rejectIntent`、`query`：游戏提供稳定请求 ID。返回 `true` 只表示本地接受发送；结果未知时查原 ID，不换新 ID 重做。`onIntent` 接待裁决意图，`onReceipt` 接 Relay 回执。
-- `publishLatest`、`publishDelta`、`emitTransient`、`setGroup`：受众用 `target` 或 `group`，不能并用。`applyState` 收完整值或基线匹配的增量，缺基线时 SDK 请求 `needFull`，生产者在 `onNeedFull` 中用授权的完整值修复。`onTransient` 只处理可丢的提示。
+- `publishLatest`、`publishDelta`、`emitTransient`、`setGroup`：受众用 `target` 或 `group`，不能并用。状态的 `after` 只能配具名的 `stream` 和单席 `target`，其余组合本地抛错。`applyState` 收完整值或基线匹配的增量，缺基线时 SDK 请求 `needFull`，生产者在 `onNeedFull` 中用授权的完整值修复。`onTransient` 只处理可丢的提示。
 - `applyEvent`、`applyState` 和两个恢复回调都必须**应用完成后**才返回或 resolve；抛错、reject 或返回 `false` 不算应用成功。连接/任期失效时 `signal` 会被中止。要跨进程恢复，存档必须原子地记录玩法状态和已应用游标；SDK 不替业务账本去重。每次连接都会发现离线新增的流，`resume_required` 只触发从本地游标（未知为 `0n`）追赶；收到回执不会抬高本地游标。
 - `d.checkpoint(cursor, bytes)` 提交权威检查点，候选单独执行 `restoreCheckpoint` + `replayHostEvent`。`d.ready(epoch, cursor)` 只允许在对应的 `caught_up` 边界对齐后发送；`HostChanged` 才授写权。DL1 不走原 `HostReady`、`sendGame`、旧快照；`WebHost` 在此模式也不启动旧的 `RulesRunner` 或读取旧存档。
-- `epoch/cursor/version/base/after/generation` 在 TS 中用 `bigint`，在线上用十进制字符串。常规帧按 `maxPayloadBytes` 限额；超单帧的完整 `Latest` / `Checkpoint` 自动用 SHA-256 分片（需要 Web Crypto），整份 DL1 正文至多 384 KiB，可用 `maxBaselineBytes` 再降低；分片检查点也受 `snapshotMaxBytes` 限制。缺片、超时、摘要错误都不会部分应用。严格事件不能分片绕限。
+- `epoch/cursor/version/base/after/generation` 在 TS 中用 `bigint`，在线上用十进制字符串。上行单帧的上限是 `delivery.maxFrameBytes`（缺省 64 KiB，要等于 relay 的 `max_payload_bytes`，且不超过 `maxPayloadBytes`）；编码后超过它的完整 `Latest` / `Checkpoint` 自动用 SHA-256 分片（需要 Web Crypto），其他消息不能分片，本地抛错。整份基线至多 `min(384 KiB, snapshotMaxBytes + 8192)`，这是 relay 组装一份基线的上限，可用 `maxBaselineBytes` 再降低；检查点的玩法字节另外不超过 `snapshotMaxBytes`。缺片、超时、摘要错误都不会部分应用。严格事件不能分片绕限。
+- 玩法处理跟不上、接收队列放不下时（1024 帧或 16 MiB，同键的 `Latest` 先合并），连接按断线结束并走重连，从本地已应用的游标续读；断开的原因是 `DeliveryBacklogError`。断线或换主之前已经收到的帧会先按到达顺序交给回调，再报告断开。重连拿到的票据与原房间身份不符时抛 `DeliveryTicketError`，不再重试。
+- 候选恢复期间 relay 分页下发权威尾部，SDK 自己续读。`caught_up` 可能给出不止一次，每次都按上面的写法调 `ready`；`ready` 得到 `not_ready` 时等下一条 `caught_up`。
 - 二进制入口：`encodeDelivery` / `decodeDelivery` 处理不带 RS 头的正文。可选的 `DeliveryOutbox` 从同一包导出，按发送时钟合并完整值；直接使用 `client.delivery` 无需创建 Outbox。协议和两份跨语言金样见[线路契约](../../docs/networking/relay-delivery-wire.md)。
 
 ## 在页面里当房主（`WebHost`）
