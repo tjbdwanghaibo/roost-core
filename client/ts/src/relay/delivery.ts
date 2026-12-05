@@ -5,7 +5,8 @@ import type { DeliveryIdentity, DeliveryPolicy } from "./lobby.js";
 
 export interface DeliverySeat extends DeliveryIdentity { readonly room: string; readonly slot: number }
 /** Return only after the gameplay change AND its cursor/version are applied. A rejection is not an ACK.
- * Do not emit new requests from an invalidated async callback: check signal.aborted first. */
+ * Do not emit new requests from an invalidated async callback: check signal.aborted first.
+ * 换主之前已经收到、还在排队的帧仍按到达顺序交给回调，这时 signal 一开始就是中止的：照常应用，不要据此发新请求。 */
 export type DeliveryHandler = (message: DeliveryMessage, signal: AbortSignal) => void | boolean | Promise<void | boolean>;
 export interface DeliveryOptions {
   policy: DeliveryPolicy;
@@ -69,6 +70,10 @@ function checkCounter(n: bigint) {
 }
 function limit<K,V>(m: Map<K,V>, k: K) {
   if (m.size >= MAX_KEYS && !m.has(k)) throw new RelayProtocolError("DL1 local state limit reached");
+}
+// 记下一条欠着本席事件的流（游标从 0 起），断线或换任期后的续读才会带上它。
+function know(state: SeatState, stream: string) {
+  limit(state.cursors, stream); if (!state.cursors.has(stream)) state.cursors.set(stream, 0n);
 }
 
 /** A true send result means accepted locally (possibly waiting behind a baseline hash), never a receipt. */
@@ -167,7 +172,7 @@ export class DeliveryConnection implements RelayDelivery {
     const c = this.current; if (!c) return false;
     const cursor = resumeCursor(c.state,stream), last = c.requests.get(stream);
     if (automatic && last?.inFlight && last.cursor === cursor) return true;
-    limit(c.state.cursors, stream); if (!c.state.cursors.has(stream)) c.state.cursors.set(stream,0n);
+    know(c.state, stream);
     return this.sendResume(c,stream,cursor);
   }
   private sendResume(c: Connection, stream: string, cursor: bigint) {
@@ -264,14 +269,15 @@ export class DeliveryConnection implements RelayDelivery {
   beginChunks() { if (this.current) this.current.chunkBarriers++; }
   // Shares exactly the same ordered gameplay queue as subsequent Events, receipts and Ready boundaries.
   receiveChunks(chunks: CompletedChunks, invalid: (e: Error) => void) {
-    const c = this.current, r = this.recovery, term = this.term;
+    const c = this.current, r = this.recovery, term = this.term, epoch = this.role().epoch;
     if (!c) throw new RelayProtocolError("chunk outside DL1");
     if (r && chunks.kind === K.Checkpoint) r.boundary = false;
     this.enqueue(c,chunks.size,async () => {
       try {
         let m: DeliveryMessage;
         try { m = await chunks.verify(); } catch (e) { if (this.current === c) invalid(e as Error); return; }
-        if (this.current !== c || term !== this.term || (m.meta.epoch ?? 0n) !== this.role().epoch || m.meta.generation !== c.seat.generation) return;
+        // 与不分片的帧一样，按收齐那一刻的任期判断是否过期；之后才换的任期不让它作废（见 receive）。
+        if (this.current !== c || (m.meta.epoch ?? 0n) !== epoch || m.meta.generation !== c.seat.generation) return;
         await this.apply(c,r,m,term.signal);
       } finally { c.chunkBarriers--; }
     });
@@ -283,7 +289,10 @@ export class DeliveryConnection implements RelayDelivery {
     }
     if (m.meta.generation !== c.seat.generation || (m.meta.epoch ?? 0n) !== this.role().epoch) return;
     // Remember owed streams even if another application blocks this frame until after disconnect.
-    if (m.kind === K.Event && !r) { const s = m.meta.stream ?? ""; limit(c.state.cursors,s); if (!c.state.cursors.has(s)) c.state.cursors.set(s,0n); }
+    if (m.kind === K.Event && !r) know(c.state, m.meta.stream ?? "");
+    // 帧属于到达时的任期。排队期间角色变了，它仍按到达顺序交给玩法（回执不会重发，丢了应用就永远收不到；
+    // 已提交的事件与任期无关），只是拿到的 signal 已中止：apply 不再替结束的任期上行，进度由排在后面的
+    // 新任期续读（announce）统一报告。属于已结束候选期的检查点和权威尾部在 apply 里按 recovery 身份丢弃。
     const term = this.term;
     const barrier = r && (m.kind === K.Checkpoint || m.kind === K.Event);
     // 同一个状态的新完整值到了，而旧值还排着没开始应用：原位换成新值（允许跳版本，不倒退）。只在队尾没有被
@@ -298,12 +307,7 @@ export class DeliveryConnection implements RelayDelivery {
       return;
     }
     const job = this.enqueue(c, size, async () => {
-      const m = job.m!;
-      if (this.term !== term) {
-        if (m.kind === K.Event && !r) this.resume(m.meta.stream ?? "");
-        return;
-      }
-      try { await this.apply(c,r,m,term.signal); }
+      try { await this.apply(c,r,job.m!,term.signal); }
       finally { if (barrier) r.pending--; }
     }, m, m.kind !== K.Latest && m.kind !== K.Delta && m.kind !== K.Transient);
     if (barrier) r.pending++;
@@ -315,8 +319,11 @@ export class DeliveryConnection implements RelayDelivery {
   }
   private async apply(c: Connection, r: Recovery | undefined, m: DeliveryMessage, signal: AbortSignal) {
     const {stream = "", cursor = 0n, version = 0n, base = 0n} = m.meta;
-    const requested = c.requests.get(stream);
-    const gap = () => { if (requested?.cursor !== resumeCursor(c.state,stream)) this.resume(stream); };
+    // live 为 false：这一帧到达之后角色变过，它的任期已经结束。照常更新本地进度、交给玩法，但不发 Resume /
+    // NeedFull / Applied，也不动新任期的在途请求记录。
+    const live = !signal.aborted;
+    const requested = live ? c.requests.get(stream) : undefined;
+    const gap = () => { if (live && requested?.cursor !== resumeCursor(c.state,stream)) this.resume(stream); };
     switch (m.kind) {
       case K.Checkpoint:
         if (!r || r !== this.recovery) return;
@@ -343,7 +350,7 @@ export class DeliveryConnection implements RelayDelivery {
         if (cursor === 0n) throw new RelayProtocolError("DL1 event without a recipient cursor");
         if (cursor <= (c.state.floors.get(stream) ?? 0n)) return; // ended subscription; not an ACK
         const seen = resumeCursor(c.state,stream);
-        limit(c.state.cursors,stream); if (!c.state.cursors.has(stream)) c.state.cursors.set(stream,0n);
+        know(c.state, stream);
         if (cursor > seen + 1n) { gap(); return; }
         if (cursor > seen) {
           try { await this.call(this.opts.applyEvent,m,signal); }
@@ -360,8 +367,8 @@ export class DeliveryConnection implements RelayDelivery {
         const versions = c.state.versions, seen = versions.get(key)?.version;
         const scope = {version, stream, group:m.meta.group, key:m.meta.key};
         if (seen !== undefined && version <= seen) return;
-        if ((m.meta.after ?? 0n) > this.cursor(stream)) { gap(); this.needFull(m.meta); return; }
-        if (m.kind === K.Delta && seen !== base) { this.needFull(m.meta); return; }
+        if ((m.meta.after ?? 0n) > this.cursor(stream)) { gap(); if (live) this.needFull(m.meta); return; }
+        if (m.kind === K.Delta && seen !== base) { if (live) this.needFull(m.meta); return; }
         limit(versions,key);
         try { await this.call(this.opts.applyState,m,signal); if (!signal.aborted) versions.set(key,scope); }
         catch (e) { if (!signal.aborted) this.needFull(m.meta); throw e; }
@@ -370,9 +377,10 @@ export class DeliveryConnection implements RelayDelivery {
       case K.Receipt: {
         if (m.meta.code === "resume_required") {
           if (!stream) throw new RelayProtocolError("resume_required missing stream");
-          this.resumeLocal(stream, true); // discovery ignores the advertised watermark
+          if (live) this.resumeLocal(stream, true); // discovery ignores the advertised watermark
+          else know(c.state, stream);
         } else if (m.meta.code === "resume_page" && stream && cursor > 0n) {
-          if (resumeCursor(c.state,stream) >= cursor) this.resumeLocal(stream, true);
+          if (resumeCursor(c.state,stream) >= cursor) { if (live) this.resumeLocal(stream, true); }
           else if (requested) requested.inFlight = false; // page ended without reaching its boundary; wait for a new hint
         }
         if (m.meta.code === "reset") {
@@ -386,7 +394,7 @@ export class DeliveryConnection implements RelayDelivery {
           }
         }
         if (m.meta.code === "applied" && (c.unacked.get(stream) ?? cursor + 1n) <= cursor) c.unacked.delete(stream);
-        if (m.meta.code === "gap") { c.requests.delete(stream); if (r?.stream === stream) r.boundary = false; this.error(new Error(`relay: DL1 history gap on ${stream}`),m); }
+        if (m.meta.code === "gap") { if (live) c.requests.delete(stream); if (r?.stream === stream) r.boundary = false; this.error(new Error(`relay: DL1 history gap on ${stream}`),m); }
         if (m.meta.code === "caught_up") {
           // A terminal boundary below a newer request's start cannot settle that request.
           if (requested && requested.cursor <= cursor) requested.inFlight = false;

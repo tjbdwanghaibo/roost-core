@@ -333,3 +333,21 @@ test("a host change during paged catch-up restarts discovery, Resume and the unc
   down(ws,K.Receipt,{code:"applied",stream:"arena",cursor:20n,epoch:1n});await drain();hostChanged(2n);await drain();
   assert.deepEqual(sent(K.Resume,2n),[["",0n],["arena",20n]]);assert.deepEqual(sent(K.Applied,2n),[]);
 });
+
+test("frames received before a host change still reach gameplay in arrival order: receipts are kept and one Resume follows", async t => {
+  const gate=deferred(), started=deferred(), seen:string[]=[];
+  const {ws}=await setup(t,{
+    applyEvent:async m=>{seen.push(`event:${m.meta.cursor}`);if(m.meta.cursor===1n){started.resolve();await gate.promise;}},
+    applyState:m=>void seen.push(`state:${m.meta.version}`),
+    onReceipt:m=>void seen.push(`${m.meta.code}:${m.meta.request??m.meta.stream??""}`)});
+  down(ws,K.Event,{stream:"play",cursor:1n});await started.promise;
+  down(ws,K.Event,{stream:"play",cursor:2n});down(ws,K.Receipt,{code:"committed",request:"intent-7"});
+  down(ws,K.Latest,{key:"ball",msg:3,version:4n});down(ws,K.Event,{stream:"play",cursor:3n});
+  ws.push(control(RelayOp.HostChanged,3,encodeHostChanged(1n,"next-host")));
+  gate.resolve();await drain();
+  assert.deepEqual(seen,["event:1","event:2","committed:intent-7","state:4","event:3"]);
+  const term1=(k:K)=>uplinks(ws,k).filter(m=>m.meta.epoch===1n).map(m=>[m.meta.stream??"",m.meta.cursor??0n]);
+  assert.deepEqual(term1(K.Resume),[["",0n],["play",3n]]);
+  assert.deepEqual(term1(K.Applied),[["play",3n]]);
+  assert.equal(uplinks(ws,K.Applied).length,1); // nothing is acknowledged on behalf of the ended term
+});
