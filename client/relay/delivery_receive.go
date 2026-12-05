@@ -172,9 +172,8 @@ func (c *Client) receiveDelivery(fn func(*Delivery, wire.DeliveryMessage) bool, 
 				retry = req != nil && req.cursor < m.Cursor
 			}
 		case "gap":
-			if c.host.candidate && c.dl.recoveryStream == m.Stream {
-				c.dl.boundary = false
-			}
+			// 恢复流上的 gap 是 relay 对游标越界的 Resume 的回答：它没有重放，此前给出的追平边界照旧有效，
+			// 也不会再发 caught_up，所以这里不动 boundary。
 			delete(c.dl.requests, m.Stream)
 		case "applied":
 			// relay 的账本跨房主任期保留，这条确认换任期后仍然有效；记录不超过玩法自己已应用的游标。
@@ -186,6 +185,11 @@ func (c *Client) receiveDelivery(fn func(*Delivery, wire.DeliveryMessage) bool, 
 		isRecovery := c.host.candidate && c.dl.recoveryStream == m.Stream
 		if isRecovery && m.Code == "caught_up" {
 			c.dl.boundary = ready
+			if ready {
+				// relay 只认最近一次边界上的 Ready：边界重新给出（候选的 Resume 让它重放过）时，此前发的
+				// Ready 可能已被 not_ready 拒绝，在这个边界上要能再发一次。
+				c.dl.readySent = false
+			}
 		}
 		local := max(c.dl.progress.Applied[m.Stream], c.dl.floors[m.Stream])
 		if req != nil {

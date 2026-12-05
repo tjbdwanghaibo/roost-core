@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -395,6 +396,73 @@ func TestDL1CandidateRetriesRecoveryFromItsAuthorityCursor(t *testing.T) {
 	}
 }
 
+// relay 对恢复流上游标落在检查点之前或尾部之后的 Resume 只回答 gap：它不重放，已经给出的追平边界照旧有效，
+// 也不会再发一次 caught_up。候选不能因为这条 gap 丢掉自己已经证实的边界，否则再也等不到可以 Ready 的时刻。
+func TestDL1CandidateKeepsBoundaryWhenRecoveryResumeIsOutOfRange(t *testing.T) {
+	p, _ := dlPair(t, Options{}, false, nil)
+	p.epoch++
+	p.c.OnDelivery(func(d *Delivery, m wire.DeliveryMessage) bool {
+		if m.Kind == wire.DeliveryCheckpoint {
+			_ = d.Resume("authority") // 检查点还没应用：候选在恢复流上没有权威游标，这条 Resume 从 0 起
+		}
+		return m.Kind == wire.DeliveryCheckpoint || m.Kind == wire.DeliveryEvent
+	})
+	p.control(wire.RelayOpYouAreHost, 2, wire.EncodeRelayYouAreHost(wire.RelayYouAreHost{Epoch: p.epoch}))
+	m := wire.DeliveryMeta{Stream: "authority", Cursor: 5}
+	p.down(wire.DeliveryCheckpoint, m, []byte("saved"))
+	if got := p.up(wire.DeliveryResume).Meta; got.Stream != "authority" || got.Cursor != 0 {
+		t.Fatal(got)
+	}
+	m.Cursor = 6
+	p.down(wire.DeliveryEvent, m, nil)
+	m.Code = "caught_up"
+	p.down(wire.DeliveryReceipt, m, nil)
+	p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Stream: "authority", Code: "gap", Cursor: 5}, nil)
+	p.barrier()
+	d, err := p.c.Delivery()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Ready(6); err != nil {
+		t.Fatalf("the relay still holds the boundary at 6 and will not repeat it, but Ready returned: %v", err)
+	}
+	if got := p.up(wire.DeliveryReady).Meta.Cursor; got != 6 {
+		t.Fatal(got)
+	}
+}
+
+// relay 只认“最近一次追平边界”上的 Ready。候选在恢复流上的 Resume 让它重放并重新给边界；在那之前到达的 Ready
+// 得到 not_ready。重新给出的边界到达、候选也确实应用到那里时，必须能再 Ready 一次——上一次已经发过不算数。
+func TestDL1CandidateReadiesAgainOnAReissuedBoundary(t *testing.T) {
+	p, _ := dlPair(t, Options{AutoHostReady: true}, false, nil)
+	p.epoch++
+	p.c.OnDelivery(func(_ *Delivery, m wire.DeliveryMessage) bool {
+		return m.Kind == wire.DeliveryCheckpoint || m.Kind == wire.DeliveryEvent
+	})
+	p.control(wire.RelayOpYouAreHost, 2, wire.EncodeRelayYouAreHost(wire.RelayYouAreHost{Epoch: p.epoch}))
+	m := wire.DeliveryMeta{Stream: "authority", Cursor: 40}
+	p.down(wire.DeliveryCheckpoint, m, []byte("saved"))
+	m.Cursor = 41
+	p.down(wire.DeliveryEvent, m, nil)
+	boundary := m
+	boundary.Code = "caught_up"
+	p.down(wire.DeliveryReceipt, boundary, nil)
+	if got := p.up(wire.DeliveryReady).Meta.Cursor; got != 41 {
+		t.Fatal(got)
+	}
+	// relay 此时正在为一条更早的 Resume 重放：这次 Ready 被拒，重放（对候选全是重复）之后边界重新给出。
+	p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Code: "not_ready"}, nil)
+	p.down(wire.DeliveryEvent, m, nil)
+	p.down(wire.DeliveryReceipt, boundary, nil)
+	p.control(505, 0, nil)
+	if got := p.up(wire.DeliveryReady).Meta.Cursor; got != 41 {
+		t.Fatal(got)
+	}
+	if f := dlTake(t, p.packets); f.MsgID != 506 {
+		t.Fatalf("unexpected frame after the second Ready: %+v", f)
+	}
+}
+
 // 状态的 after 是“这个席位在该流上先应用到第几条”。各席的流序号从自己获得读权时起算，互不相同，
 // 所以它只能配单席 Target：广播或组发布带 after，序号较小的席位永远等不到。relay 对这样的发布答
 // rejected；客户端在本地就拒绝，不写 socket，Outbox 也不接纳。
@@ -446,6 +514,61 @@ func TestDL1StateAfterNeedsSingleSeatTarget(t *testing.T) {
 	}
 	if m := p.up(wire.DeliveryTransient).Meta; m.After != 1 || m.Target != 2 {
 		t.Fatal(m)
+	}
+}
+
+// relay 有几种拒绝不带 request、也不对应某条流：没有检查点时拒绝主动转交（need_checkpoint），分片上传期间
+// 房间变了而作废的基线（stale，或房间还没稳定时的 not_ready）。它们都是给玩法的通知：原样交到回调，
+// 不是协议错误，连接、角色和句柄都不变，玩法照常补做（先存检查点再转交、按当前任期重发基线）。
+func TestDL1RequestlessRefusalsReachTheGame(t *testing.T) {
+	var codes []string
+	record := func(c *Client) {
+		c.OnDelivery(func(_ *Delivery, m wire.DeliveryMessage) bool {
+			if m.Kind == wire.DeliveryReceipt {
+				codes = append(codes, m.Meta.Code)
+			}
+			return false
+		})
+	}
+	transfer := func(p *dlPeer) {
+		t.Helper()
+		if err := p.c.Transfer(2, nil); err != nil {
+			t.Fatal(err)
+		}
+		if f := dlTake(t, p.packets); f.MsgID != wire.RelayOpTransfer || f.Seq != 2 {
+			t.Fatalf("expected the transfer: %+v", f)
+		}
+	}
+	p, d := dlPair(t, Options{}, true, record)
+	transfer(p)
+	p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Code: "need_checkpoint"}, nil)
+	p.barrier()
+	if !slices.Equal(codes, []string{"need_checkpoint"}) || !p.c.IsHost() {
+		t.Fatalf("refused transfer: receipts %v, host=%v", codes, p.c.IsHost())
+	}
+	if err := d.Checkpoint(0, []byte("saved")); err != nil { // 同一条句柄：存检查点，再转交
+		t.Fatal(err)
+	}
+	p.up(wire.DeliveryCheckpoint)
+	transfer(p)
+
+	codes = nil
+	p, d = dlPair(t, Options{}, false, record)
+	state := wire.DeliveryMeta{Msg: 203, Key: "ball", Version: 1}
+	for _, code := range []string{"stale", "not_ready"} {
+		if err := d.PublishLatest(state, []byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		p.up(wire.DeliveryLatest)
+		p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Code: code}, nil)
+		p.barrier()
+		state.Version++
+	}
+	if !slices.Equal(codes, []string{"stale", "not_ready"}) {
+		t.Fatalf("voided baselines: receipts %v", codes)
+	}
+	if _, err := p.c.Delivery(); err != nil {
+		t.Fatal("a requestless refusal ended the session:", err)
 	}
 }
 

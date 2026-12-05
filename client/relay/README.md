@@ -58,7 +58,8 @@ if err != nil { return err }
 
 * 严格事件使用**该席该流**游标，连续且回调返回 `true` 才自动累计 Applied；重复只重发 ACK，缺口只发 `Resume`。`d.Applied(stream)` / `d.Resume(stream)` 只能重发自己的玩法游标，不接受任意数值。`gap` 是超窗/不能补齐，不是追平。阻塞或排队不算已经应用；返回 false 后可显式 `Resume` 再试。`Latest`/`Delta` 只在基线、版本、显式前置游标有效时交付；无基线的 Delta 触发 NeedFull，要求生产者提供当前有权看到的完整值。
 * 入席与重连都先用空 stream、cursor 0 发现遗漏的新流，收到 `resume_required` 再按本地游标续。换主后成员收到 `HostChanged` 时，SDK 在调用 `OnHostChanged` 之前按同样的步骤重新发现、对每条已知流续读，并重发 relay 还没确认的累计 Applied（换主期间按旧任期发出的请求会被 relay 拒收）；应用不用为此自己调 `Resume`。相同房间实例和席位的游标可延续；`DeliveryProgress()` 拷贝它们，`RestoreDeliveryProgress(progress)` 在未连时恢复。跨进程请将玩法状态、房间实例、席位、游标**一起**恢复；SDK 无法替业务补做落盘或跨系统幂等。旧句柄不能跨连接、房间或任期使用。
-* 候选收到 YouAreHost 不会自动发旧 HostReady。业务必须加载 DL1 检查点、应用其权威尾流；`caught_up` 的任期、流和边界与实际恢复一致后才能 `d.Ready(cursor)`，或由 `AutoHostReady` 代发。发出后仍要等 `HostChanged` 才可提交；旧 `Snapshot`/带数据的 `Transfer` 不是 DL1 检查点。恢复流（`stream` 为 `authority`）上序号不连续时 SDK 自己从已连续应用到的权威游标 `Resume`；回调对某条权威事件返回 false 时，SDK 至多因为后面的事件接不上而重取一次，同一处再失败就不再自动重试；玩法能应用了再调 `d.Resume("authority")`，同样从那个权威游标续读，新的 `caught_up` 到达之前不能 `Ready`。游戏通道在扩展房禁用；房间社交通道仍不保证交付。
+* 候选收到 YouAreHost 不会自动发旧 HostReady。业务必须加载 DL1 检查点、应用其权威尾流；`caught_up` 的任期、流和边界与实际恢复一致后才能 `d.Ready(cursor)`，或由 `AutoHostReady` 代发。发出后仍要等 `HostChanged` 才可提交；旧 `Snapshot`/带数据的 `Transfer` 不是 DL1 检查点。恢复流（`stream` 为 `authority`）上序号不连续时 SDK 自己从已连续应用到的权威游标 `Resume`；回调对某条权威事件返回 false 时，SDK 至多因为后面的事件接不上而重取一次，同一处再失败就不再自动重试；玩法能应用了再调 `d.Resume("authority")`，同样从那个权威游标续读，新的 `caught_up` 到达之前不能 `Ready`。Relay 只认最近一次 `caught_up` 上的 `Ready`：边界被重新给出时，此前那次 `Ready` 可能已得到 `not_ready`，`AutoHostReady` 会在新边界上再发一次，自己调 `Ready` 的玩法也要在每次收到恢复流的 `caught_up` 时再调。恢复流上的 `gap` 回执只说明那条 `Resume` 的游标不在检查点和尾部之间，Relay 没有重放，已经给出的边界不变。玩法拒绝检查点（回调返回 false）之后没有重取入口，只能等 Relay 换候选。游戏通道在扩展房禁用；房间社交通道仍不保证交付。
+* 有几种拒绝不带 request，直接作为 `Receipt` 交到 `OnDelivery`，连接、角色和句柄都不变：`need_checkpoint`（扩展房还没有检查点就 `Transfer`，房主仍是房主，先 `d.Checkpoint` 再转；扩展房的 `Transfer` 不带交接数据，这种拒绝不走 `OnRejected`）；`stale` / `not_ready`（分片上传的 Latest/Checkpoint 在传的过程中遇到换主、房主掉线或自己被移出组而作废，按当前任期重新发布；`not_ready` 表示房间还没回到稳定阶段，等 `HostChanged` 之后再发）。换主进行中 Relay 的回执已经带新任期，成员在收到 `HostChanged` 之前不认这个任期，这段时间的回执不会交到回调：成员给房主的上行状态在 `OnHostChanged` 之后按新任期重发一次。
 * 上行按编码后的 DL1 信封是否超过 `Options.DeliveryFrameBytes` 决定怎么发。它缺省 64 KiB，要与 Relay 的 `max_payload_bytes` 一致（Relay 收到超过自己上限的帧会断开连接），且不超过 `MaxPayloadBytes`。超过它的 Latest/Checkpoint 使用受限的分块信封，完整数据校验通过后才有一次回调；`DeliveryBaselineMaxBytes` 为完整基线信封上限，缺省是 Relay 重组基线的预算 `SnapshotMaxBytes + 8192`（不超过 384 KiB 的协议上限，缺省配置下为 264 KiB），超过它的基线本地返回 `wire.ErrPacketTooBig`。其余 kind 超单帧直接返回 `wire.ErrPacketTooBig`，不写 socket。
 
 验收：仓库根目录 `go test -race ./client/relay -run '^TestDL1' -count=5`；不依赖服务端实现的独立 socket 路径可在 `client/relay` 目录执行 `go test -race client.go host.go lobby.go delivery.go delivery_receive.go golden_test.go delivery_test.go delivery_recovery_test.go -count=5`。旧金样仍是原文件；测试用受控帧边界而非 sleep 判断是否 ACK/Ready。
@@ -155,6 +156,7 @@ Welcome 带着房间此刻的 epoch。选人阶段进房的，拿到的是新的
 
 - 压缩期间换了连接或任期，例如转出去又转回来、断线重连，就不发，返回 `ErrTransferStale`。
 - 发出的帧带着这一任期的 epoch。到达 relay 前任期又变了，relay 回 `Rejected{StaleEpoch}`，经 `OnRejected` 交给你，房间不变。
+- 扩展房（DL1）里新房主只能从检查点恢复：还没有检查点时 relay 拒绝转交，经 `OnDelivery` 给房主一条不带 request 的 `Receipt`，`code` 为 `need_checkpoint`；先 `d.Checkpoint(cursor, state)` 再转。
 
 ### 压缩方式
 
