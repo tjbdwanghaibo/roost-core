@@ -103,6 +103,7 @@ type deliveryState struct {
 	progress DeliveryProgress
 	versions map[deliveryKey]uint64
 	floors   map[string]uint64         // server-ended obligations, NOT gameplay progress
+	acked    map[string]uint64         // relay 在本连接上确认过的 Applied 游标；换任期不清
 	requests map[string]*resumeRequest // outstanding named Resumes on this connection/term
 	// The authority recovery stream is separate from the candidate's ordinary seat streams.
 	recoveryStream                  string
@@ -158,7 +159,7 @@ func (c *Client) installDeliveryLocked(s *session) {
 	}
 	// Strict cursors survive same-seat reconnect and takeover. Baselines, pending Resume and
 	// candidate readiness do not: never patch or write using an old connection's authority.
-	c.dl = deliveryState{context: d, progress: p, floors: floors, versions: make(map[deliveryKey]uint64), requests: make(map[string]*resumeRequest)}
+	c.dl = deliveryState{context: d, progress: p, floors: floors, acked: make(map[string]uint64), versions: make(map[deliveryKey]uint64), requests: make(map[string]*resumeRequest)}
 }
 
 func (c *Client) resetTermLocked() {
@@ -441,7 +442,14 @@ func (d *Delivery) Applied(stream string) error {
 	return d.send(wire.DeliveryApplied, wire.DeliveryMeta{Stream: stream, Cursor: cursor}, nil)
 }
 
-func (c *Client) resumeStreams(s *session) {
+// resumeStreams 让本席在连接 s 上重新开始读：先发全局发现，再对每条已知流从本地游标 Resume。
+// 每条新连接跑一次；任期重置清掉在途请求与基线之后、本席仍是读者时再跑一次——旧任期发出的
+// 上行已被 relay 按过期任期拒收，而 relay 分页到一半的回放要等到一条它认可任期的具名 Resume 才继续，
+// 在那之前这条流的实时事件不会下发。
+//
+// reack 为 true 时，对 relay 在本连接上还没确认的累计 Applied 再发一次（换主期间发的那一条已被拒收）。
+// 新连接不重发：离线期间流的授权可能已变，要先从 Resume 的答复里得知。
+func (c *Client) resumeStreams(s *session, reack bool) {
 	c.mu.Lock()
 	if c.current != s {
 		c.mu.Unlock()
@@ -449,16 +457,28 @@ func (c *Client) resumeStreams(s *session) {
 	}
 	d, err := c.deliveryLocked()
 	streams := slices.Sorted(maps.Keys(c.dl.progress.Applied))
+	unconfirmed := make(map[string]bool)
+	if reack {
+		for _, stream := range streams {
+			unconfirmed[stream] = c.dl.progress.Applied[stream] > max(c.dl.floors[stream], c.dl.acked[stream])
+		}
+	}
 	c.mu.Unlock()
 	if err == nil {
 		if err := d.send(wire.DeliveryResume, wire.DeliveryMeta{}, nil); err != nil {
 			return
 		} // discover even streams that appeared entirely while offline
 		for _, stream := range streams {
-			if stream != "" {
-				if err := d.resume(stream, resumeHint, 0); err != nil {
+			if stream == "" {
+				continue
+			}
+			if unconfirmed[stream] {
+				if err := d.Applied(stream); err != nil {
 					return
 				}
+			}
+			if err := d.resume(stream, resumeHint, 0); err != nil {
+				return
 			}
 		}
 	}

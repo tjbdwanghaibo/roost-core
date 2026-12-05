@@ -2,11 +2,14 @@ package relaydeliverytest
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	sdk "github.com/tjbdwanghaibo/roost-core/client/relay"
 	"github.com/tjbdwanghaibo/roost-core/client/wire"
 )
 
@@ -178,6 +181,163 @@ func TestTCPResumeDiscoversUnseenOfflineStream(t *testing.T) {
 			t.Fatalf("incorrect per-stream books: %v", appliedIDs)
 		}
 		t.Logf("idle publisher; discovered and applied: %v", appliedIDs)
+	})
+}
+
+// 检查点与就绪只在换主回归里用到；编号见线协议的 kind 表。
+const (
+	checkpoint = 9
+	ready      = 10
+	authority  = "authority"
+)
+
+// 成员（真实 Go SDK）离线期间积下多于一页的操作，回房后分页追赶；第一页还没处理完，房主把权威转交给另一席。
+// 换主期间成员按旧任期发出的确认和下一页请求都被服务端按过期任期拒收。新任期确认后，成员必须自己重新接上
+// 这条流：补齐剩下的历史，并收到新房主之后提交的实时操作。应用不调 Resume，也不重连。
+func TestGoSDKCatchUpSurvivesHostChange(t *testing.T) {
+	withRoom(t, 3, true, 0, func(f *room) {
+		const backlog, live = 20, 21
+		host, offline, successor := f.seats[0], f.seats[1], f.seats[2]
+		send(t, host, (message{checkpoint, meta{Generation: 1, Epoch: host.welcome.Epoch}, []byte("court-at-zero")}).packet())
+		commitFence(t, host, nil, true) // 检查点没有成功回执；被拒会在 Pong 之前出现
+		if err := offline.Close(); err != nil {
+			t.Fatal(err)
+		}
+		expectMember(t, host, wire.RelayOpMemberLeft, 2, offline.slot)
+		numbers := make([]int, backlog)
+		for i := range numbers {
+			numbers[i] = i + 1
+		}
+		submitEvents(t, host, numbers...)
+		var successorBook appBook
+		for _, n := range numbers {
+			successorBook.apply(t, readMessage(t, successor), n)
+		}
+
+		client := sdk.NewClient(nil, sdk.Options{Game: "court", Delivery: sdk.DeliverySession})
+		defer func() {
+			_ = client.Close()
+			select {
+			case <-client.Done():
+			case <-time.After(ioLimit):
+				t.Error("SDK did not shut down")
+			}
+		}()
+		// 回调串行；账本先更新再返回 true。第一笔操作卡住读协程，直到换主在服务端完成。
+		var mu sync.Mutex
+		var book []string
+		var bad error
+		paged := false
+		entered, release := make(chan struct{}), make(chan struct{})
+		client.OnDelivery(func(_ *sdk.Delivery, m wire.DeliveryMessage) bool {
+			switch m.Kind {
+			case wire.DeliveryEvent:
+				if m.Meta.Cursor == 1 {
+					close(entered)
+					<-release
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				n := len(book) + 1
+				if m.Meta.Stream != stream || m.Meta.Cursor != uint64(n) || m.Meta.Request != request(n) || !bytes.Equal(m.Body, item(event, n).body) {
+					if bad == nil {
+						bad = fmt.Errorf("gap, repeat or foreign event %+v after %d applied", m.Meta, len(book))
+					}
+					return false
+				}
+				book = append(book, m.Meta.Request)
+				return true
+			case wire.DeliveryReceipt:
+				mu.Lock()
+				defer mu.Unlock()
+				if m.Meta.Code == "resume_page" && m.Meta.Stream == stream && len(book) < backlog {
+					paged = true
+				}
+			}
+			return false
+		})
+		changed := make(chan sdk.HostEvent, 1)
+		client.OnHostChanged(func(e sdk.HostEvent) { changed <- e })
+		const fence = "live-fence" // 不是 8 字节：SDK 自己的心跳 Ping 是 8 字节
+		fenced := make(chan struct{})
+		client.OnControl(wire.RelayOpPong, func(p sdk.Frame) {
+			if string(p.Payload) == fence {
+				close(fenced)
+			}
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), ioLimit)
+		defer cancel()
+		r := sdk.Room{ID: "court", Game: "court", Incarnation: "court-instance-1", Generation: "1", Delivery: sdk.DeliverySession}
+		w, err := client.Connect(ctx, sdk.Ticket{Room: r, RelayAddr: f.addr, Token: f.ticket(t, 2, true), Delivery: r.Delivery, Generation: r.Generation, Incarnation: r.Incarnation})
+		if err != nil || w.Slot != offline.slot || w.Epoch != host.welcome.Epoch {
+			t.Fatalf("SDK join %+v: %v", w, err)
+		}
+		expectMember(t, host, wire.RelayOpMemberJoined, 2, w.Slot)
+		wait := func(ch <-chan struct{}, what string) {
+			t.Helper()
+			select {
+			case <-ch:
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+		wait(entered, "the first replayed event")
+
+		// 主动转交：服务端立即进入新任期，候选凭检查点和完整权威尾部就绪后才广播 HostChanged。
+		term := host.welcome.Epoch + 1
+		send(t, host, &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpTransfer, Seq: successor.slot, Payload: wire.EncodeRelayTransfer(wire.RelayTransfer{Epoch: host.welcome.Epoch})})
+		offer := read(t, successor)
+		if y, e := wire.DecodeRelayYouAreHost(offer.Payload); offer.MsgID != wire.RelayOpYouAreHost || e != nil || y.Epoch != term {
+			t.Fatalf("expected the offer for term %d: op=%d %+v %v", term, offer.MsgID, y, e)
+		}
+		if m := readMessage(t, successor); m.kind != checkpoint || m.meta.Stream != authority || m.meta.Cursor != 0 || string(m.body) != "court-at-zero" {
+			t.Fatalf("wrong recovery checkpoint: kind=%d %+v", m.kind, m.meta)
+		}
+		for _, n := range numbers {
+			if m := readMessage(t, successor); m.kind != event || m.meta.Stream != authority || m.meta.Code != stream || m.meta.Cursor != uint64(n) || m.meta.Request != request(n) {
+				t.Fatalf("authority tail %d: kind=%d %+v", n, m.kind, m.meta)
+			}
+		}
+		if m := readMessage(t, successor); m.kind != receipt || m.meta.Code != "caught_up" || m.meta.Stream != authority || m.meta.Cursor != backlog {
+			t.Fatalf("wrong recovery boundary: kind=%d %+v", m.kind, m.meta)
+		}
+		send(t, successor, (message{ready, meta{Generation: 1, Epoch: term, Cursor: backlog}, nil}).packet())
+		if p := read(t, successor); p.MsgID != wire.RelayOpHostChanged || p.Seq != successor.slot {
+			t.Fatalf("successor was not promoted: op=%d slot=%d", p.MsgID, p.Seq)
+		}
+		close(release)
+		select {
+		case e := <-changed:
+			if e.Epoch != term || e.HostSlot != successor.slot {
+				t.Fatalf("SDK saw the wrong host change: %+v", e)
+			}
+		case <-ctx.Done():
+			t.Fatal("SDK never saw HostChanged")
+		}
+
+		// 新房主提交一笔实时操作并拿到 committed。成员此后发的 Ping 排在它为新任期写出的上行之后，
+		// Pong 回来时这些上行引出的下行都已交给回调。
+		next := item(event, live)
+		send(t, successor, (message{event, meta{Stream: stream, Request: request(live), Msg: eventID, Generation: 1, Epoch: term}, next.body}).packet())
+		commitFence(t, successor, []step{next}, true)
+		if err := client.SendControl(wire.RelayOpPing, 0, []byte(fence)); err != nil {
+			t.Fatal(err)
+		}
+		wait(fenced, "the member's fence")
+		mu.Lock()
+		defer mu.Unlock()
+		if bad != nil {
+			t.Fatal(bad)
+		}
+		if !paged {
+			t.Fatal("the backlog fit in one page; the host change did not interrupt a paged catch-up")
+		}
+		if len(book) != live {
+			t.Fatalf("member stopped receiving %q after the host change: applied %d of %d, live event %s missing", stream, len(book), live, request(live))
+		}
+		if got := client.DeliveryProgress().Applied[stream]; got != live {
+			t.Fatalf("SDK progress %d, want %d", got, live)
+		}
 	})
 }
 

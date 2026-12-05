@@ -678,7 +678,7 @@ func (c *Client) run(sess *session, done chan struct{}) {
 func (c *Client) serve(sess *session) (wire.RelayReason, error) {
 	go c.heartbeat(sess)
 	if sess.dl.policy != DeliveryLegacy {
-		go c.resumeStreams(sess)
+		go c.resumeStreams(sess, false)
 	}
 	defer close(sess.stop)
 	defer sess.netConn.Close()

@@ -174,6 +174,11 @@ func (c *Client) receiveDelivery(fn func(*Delivery, wire.DeliveryMessage) bool, 
 				c.dl.boundary = false
 			}
 			delete(c.dl.requests, m.Stream)
+		case "applied":
+			// relay 的账本跨房主任期保留，这条确认换任期后仍然有效；记录不超过玩法自己已应用的游标。
+			if n := min(m.Cursor, c.dl.progress.Applied[m.Stream]); m.Stream != "" && n > c.dl.acked[m.Stream] {
+				c.dl.acked[m.Stream] = n
+			}
 		}
 		ready := m.Code == "caught_up" && c.host.candidate && c.dl.checkpoint && c.dl.recoveryCursor == m.Cursor && c.dl.recoveryStream == m.Stream
 		isRecovery := c.host.candidate && c.dl.recoveryStream == m.Stream

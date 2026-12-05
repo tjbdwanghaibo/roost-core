@@ -170,6 +170,47 @@ func TestDL1WarmResumeHintsAndPages(t *testing.T) {
 	p.barrier()
 }
 
+// 换主会清掉成员按任期保存的在途请求与基线；换主期间成员按旧任期发出的上行，relay 一律按过期任期拒收。
+// HostChanged 确认新任期后，成员要像新连接一样重新开始：发现、每条已知流从自己的已应用游标续读、
+// relay 没确认过的累计 ACK 重发。relay 一侧分页到一半的回放没有别的办法继续。
+func TestDL1MemberRestartsStreamsAfterHostChange(t *testing.T) {
+	p, old := dlPair(t, Options{}, false, func(c *Client) {
+		c.OnDelivery(func(_ *Delivery, m wire.DeliveryMessage) bool { return true })
+	})
+	event := func(stream string, n uint64) {
+		t.Helper()
+		p.down(wire.DeliveryEvent, wire.DeliveryMeta{Stream: stream, Cursor: n}, nil)
+		if got := p.up(wire.DeliveryApplied).Meta; got.Stream != stream || got.Cursor != n {
+			t.Fatalf("got Applied(%q,%d), want Applied(%q,%d)", got.Stream, got.Cursor, stream, n)
+		}
+	}
+	event("arena", 1)
+	event("arena", 2)
+	event("bench", 1)
+	p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Code: "applied", Stream: "bench", Cursor: 1}, nil) // only this ACK was confirmed
+	p.down(wire.DeliveryReceipt, wire.DeliveryMeta{Code: "resume_page", Stream: "arena", Cursor: 2}, nil)
+	p.wantResume("arena", 2) // next page requested under the old term; the relay will refuse it as stale
+	p.epoch++
+	p.control(wire.RelayOpHostChanged, 3, wire.EncodeRelayHostChanged(wire.RelayHostChanged{Epoch: p.epoch, Account: "next"}))
+	p.control(505, 0, nil) // every frame before the marker's echo was caused by HostChanged alone
+	if got := p.up(wire.DeliveryResume).Meta; got.Stream != "" || got.Cursor != 0 {
+		t.Fatalf("new term must start with discovery, got Resume(%q,%d)", got.Stream, got.Cursor)
+	}
+	if got := p.up(wire.DeliveryApplied).Meta; got.Stream != "arena" || got.Cursor != 2 {
+		t.Fatalf("unconfirmed ACK not repeated under the new term: Applied(%q,%d)", got.Stream, got.Cursor)
+	}
+	p.wantResume("arena", 2)
+	p.wantResume("bench", 1) // its ACK was confirmed, so only the cursor is resumed
+	if f := dlTake(t, p.packets); f.MsgID != 506 {
+		t.Fatalf("unexpected extra frame after the restart: %+v", f)
+	}
+	if err := old.Resume("arena"); !errors.Is(err, ErrDeliveryStale) {
+		t.Fatal("old term handle resumed", err)
+	}
+	event("arena", 3) // the stream is live again under the new term
+	p.barrier()
+}
+
 // Drive the framed writer without a reader/heartbeat so encode failures and delayed
 // socket errors can be placed exactly on either side of a connection handoff.
 func dlResumeWriter(t *testing.T, c *Client, conn net.Conn) *Delivery {

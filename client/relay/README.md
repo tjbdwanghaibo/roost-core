@@ -57,7 +57,7 @@ if err != nil { return err }
 `d.SubmitIntent(request, msg, body)`、`d.CommitEvent(meta, body)`、`d.PublishLatest(meta, body)`、`d.PublishDelta(meta, body)`、`d.EmitTransient(meta, body)`；`meta` 为 `wire.DeliveryMeta`，广播不用填 `Target`，单席和 `Group` 二选一。`d.SetGroup(name, slots)`、`d.Checkpoint(authorityCursor, state)`、`d.RejectIntent(from, ref)`、`d.Query(request)`、`d.NeedFull(meta)` 都返回 `error`。直接方法不排队。写成功只说明此次写 socket 成功：意图看 `admitted`，权威操作看 `committed` 或业务拒绝；回包丢失按同一 ID 查询/重试。不要用新 ID 假装旧操作失败。
 
 * 严格事件使用**该席该流**游标，连续且回调返回 `true` 才自动累计 Applied；重复只重发 ACK，缺口只发 `Resume`。`d.Applied(stream)` / `d.Resume(stream)` 只能重发自己的玩法游标，不接受任意数值。`gap` 是超窗/不能补齐，不是追平。阻塞或排队不算已经应用；返回 false 后可显式 `Resume` 再试。`Latest`/`Delta` 只在基线、版本、显式前置游标有效时交付；无基线的 Delta 触发 NeedFull，要求生产者提供当前有权看到的完整值。
-* 入席与重连都先用空 stream、cursor 0 发现遗漏的新流，收到 `resume_required` 再按本地游标续。相同房间实例和席位的游标可延续；`DeliveryProgress()` 拷贝它们，`RestoreDeliveryProgress(progress)` 在未连时恢复。跨进程请将玩法状态、房间实例、席位、游标**一起**恢复；SDK 无法替业务补做落盘或跨系统幂等。旧句柄不能跨连接、房间或任期使用。
+* 入席与重连都先用空 stream、cursor 0 发现遗漏的新流，收到 `resume_required` 再按本地游标续。换主后成员收到 `HostChanged` 时，SDK 在调用 `OnHostChanged` 之前按同样的步骤重新发现、对每条已知流续读，并重发 relay 还没确认的累计 Applied（换主期间按旧任期发出的请求会被 relay 拒收）；应用不用为此自己调 `Resume`。相同房间实例和席位的游标可延续；`DeliveryProgress()` 拷贝它们，`RestoreDeliveryProgress(progress)` 在未连时恢复。跨进程请将玩法状态、房间实例、席位、游标**一起**恢复；SDK 无法替业务补做落盘或跨系统幂等。旧句柄不能跨连接、房间或任期使用。
 * 候选收到 YouAreHost 不会自动发旧 HostReady。业务必须加载 DL1 检查点、应用其权威尾流；`caught_up` 的任期、流和边界与实际恢复一致后才能 `d.Ready(cursor)`，或由 `AutoHostReady` 代发。发出后仍要等 `HostChanged` 才可提交；旧 `Snapshot`/带数据的 `Transfer` 不是 DL1 检查点。游戏通道在扩展房禁用；房间社交通道仍不保证交付。
 * 超过单帧的 Latest/Checkpoint 使用受限的分块信封；完整数据校验通过后才有一次回调。`Options.MaxPayloadBytes` 必须与 Relay 单帧配置相配，`DeliveryBaselineMaxBytes` 为完整基线信封上限（不超过 384 KiB）。其余 kind 超单帧直接返回错误。
 

@@ -675,12 +675,16 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 			return wire.RelayReasonNone, nil
 		}
 		wasHost := c.role.Host
+		var reader *session
 		if c.current != nil && c.current.dl.policy != DeliveryLegacy {
 			if f.Slot == c.role.Slot && !wasHost && (!c.host.candidate || !c.dl.readySent) {
 				c.mu.Unlock()
 				return wire.RelayReasonProtocol, ErrDeliveryNotReady
 			}
 			c.resetTermLocked()
+			if f.Slot != c.role.Slot {
+				reader = c.current
+			}
 		}
 		c.role.HostSlot, c.role.Host, c.role.Epoch = f.Slot, f.Slot == c.role.Slot, changed.Epoch
 		c.host.candidate = false
@@ -690,6 +694,12 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 		c.mu.Unlock()
 		c.roleChanged()
 		c.resendPresence() // 新房主不知道之前的上报：设过状态的人各自再报一次
+		if reader != nil {
+			// 扩展房的成员只从 HostChanged 得知新任期：换主期间按旧任期发的 Resume / Applied 已被 relay 按过期任期
+			// 拒收，上面又清掉了在途请求与基线。这里与新连接一样重新发现并续读，在交给 OnHostChanged 之前写出；
+			// 新房主靠检查点和权威尾部恢复，不走这条路。
+			c.resumeStreams(reader, true)
+		}
 		if h.hostChanged != nil {
 			h.hostChanged(HostEvent{Epoch: changed.Epoch, HostSlot: f.Slot, Account: changed.Account})
 		}

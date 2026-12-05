@@ -57,7 +57,11 @@ func TestDeliveryOutboxWireAndTerm(t *testing.T) {
 		t.Fatal(n, b, ids)
 	}
 	outboxOK(t, q.PublishLatest(ballMeta(13), nil))
-	p.control(wire.RelayOpHostChanged, 2, wire.EncodeRelayHostChanged(wire.RelayHostChanged{Epoch: 8, Account: "next"}))
+	p.epoch = 8
+	p.control(wire.RelayOpHostChanged, 2, wire.EncodeRelayHostChanged(wire.RelayHostChanged{Epoch: p.epoch, Account: "next"}))
+	if m := p.up(wire.DeliveryResume).Meta; m.Stream != "" || m.Cursor != 0 {
+		t.Fatal("demoted host did not rediscover as a reader", m)
+	}
 	p.barrier()
 	if err := q.Flush(); !errors.Is(err, ErrDeliveryStale) {
 		t.Fatalf("old term: %v", err)
