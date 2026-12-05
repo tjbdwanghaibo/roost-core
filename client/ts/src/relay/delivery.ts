@@ -79,6 +79,20 @@ function checkCounter(n: bigint) {
 function limit<K,V>(m: Map<K,V>, k: K) {
   if (m.size >= MAX_KEYS && !m.has(k)) throw new RelayProtocolError("DL1 local state limit reached");
 }
+// 不看本地状态就能判定的协议违例，在帧入队之前同步检查：这里抛出的 RelayProtocolError 由连接层按 Protocol
+// 断开。放进排队的应用里就只会走到 onError，连接还留着，对端的错误被当成了玩法没应用。
+function checkDownlink(m: DeliveryMessage) {
+  switch (m.kind) {
+    case K.Event:
+      if (!m.meta.cursor) throw new RelayProtocolError("DL1 event without a recipient cursor");
+      return;
+    case K.Latest: case K.Delta:
+      if (!m.meta.key || !m.meta.version) throw new RelayProtocolError("DL1 state without key/version");
+      return;
+    case K.Receipt:
+      if (m.meta.code === "resume_required" && !m.meta.stream) throw new RelayProtocolError("resume_required missing stream");
+  }
+}
 // 记下一条欠着本席事件的流（游标从 0 起），断线或换任期后的续读才会带上它。
 function know(state: SeatState, stream: string) {
   limit(state.cursors, stream); if (!state.cursors.has(stream)) state.cursors.set(stream, 0n);
@@ -286,6 +300,7 @@ export class DeliveryConnection implements RelayDelivery {
         try { m = await chunks.verify(); } catch (e) { if (this.current === c) invalid(e as Error); return; }
         // 与不分片的帧一样，按收齐那一刻的任期判断是否过期；之后才换的任期不让它作废（见 receive）。
         if (this.current !== c || (m.meta.epoch ?? 0n) !== epoch || m.meta.generation !== c.seat.generation) return;
+        try { checkDownlink(m); } catch (e) { invalid(e as Error); return; }
         await this.apply(c,r,m,term.signal);
       } finally { c.chunkBarriers--; }
     });
@@ -296,6 +311,7 @@ export class DeliveryConnection implements RelayDelivery {
       throw new RelayProtocolError("unexpected DL1 downlink kind");
     }
     if (m.meta.generation !== c.seat.generation || (m.meta.epoch ?? 0n) !== this.role().epoch) return;
+    checkDownlink(m);
     // Remember owed streams even if another application blocks this frame until after disconnect.
     if (m.kind === K.Event && !r) know(c.state, m.meta.stream ?? "");
     // 帧属于到达时的任期。排队期间角色变了，它仍按到达顺序交给玩法（回执不会重发，丢了应用就永远收不到；
@@ -355,7 +371,6 @@ export class DeliveryConnection implements RelayDelivery {
           return;
         }
         if (r && r !== this.recovery) return;
-        if (cursor === 0n) throw new RelayProtocolError("DL1 event without a recipient cursor");
         if (cursor <= (c.state.floors.get(stream) ?? 0n)) return; // ended subscription; not an ACK
         const seen = resumeCursor(c.state,stream);
         know(c.state, stream);
@@ -370,10 +385,9 @@ export class DeliveryConnection implements RelayDelivery {
         return;
       }
       case K.Latest: case K.Delta: {
-        if (!m.meta.key || !version) throw new RelayProtocolError("DL1 state without key/version");
         const key = stateKey(m.meta);
         const versions = c.state.versions, seen = versions.get(key)?.version;
-        const scope = {version, stream, group:m.meta.group, key:m.meta.key};
+        const scope = {version, stream, group:m.meta.group, key:m.meta.key ?? ""};
         if (seen !== undefined && version <= seen) return;
         if ((m.meta.after ?? 0n) > this.cursor(stream)) { gap(); if (live) this.needFull(m.meta); return; }
         if (m.kind === K.Delta && seen !== base) { if (live) this.needFull(m.meta); return; }
@@ -384,7 +398,6 @@ export class DeliveryConnection implements RelayDelivery {
       }
       case K.Receipt: {
         if (m.meta.code === "resume_required") {
-          if (!stream) throw new RelayProtocolError("resume_required missing stream");
           if (live) this.resumeLocal(stream, true); // discovery ignores the advertised watermark
           else know(c.state, stream);
         } else if (m.meta.code === "resume_page" && stream && cursor > 0n) {

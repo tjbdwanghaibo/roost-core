@@ -413,3 +413,16 @@ test("a candidate follows a paged authority tail from its recovery cursor and is
   ws.push(control(RelayOp.HostChanged,2,encodeHostChanged(1n,"member")));await drain();
   assert.equal(client.isHost,true);assert.equal(uplinks(ws,K.Resume).filter(m=>!m.meta.stream).length,1);
 });
+
+// --- protocol violations and local checks ---
+
+test("an event without a cursor, a state without key or version and an unnamed resume_required end the session as protocol errors", async t => {
+  const cases:[K,DeliveryMeta][]=[[K.Event,{stream:"s"}],[K.Latest,{key:"k",msg:1}],[K.Delta,{msg:1,version:2n,base:1n}],[K.Receipt,{code:"resume_required"}]];
+  for(const [kind,meta] of cases) {
+    const reasons:string[]=[];
+    const {ws,client}=await setup(t,{applyEvent:()=>true,applyState:()=>true,onError:()=>{}});
+    client.onDisconnected(d=>void reasons.push(RelayReason[d.reason]));
+    down(ws,kind,meta);await drain();
+    assert.deepEqual(reasons,["Protocol"],K[kind]);
+  }
+});
