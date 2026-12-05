@@ -182,6 +182,13 @@ func (r *room) resumeRestoreLocked(c *conn, a delivery.Actor, m wire.DeliveryMes
 		r.deliverLocked(out) // 游标不在检查点与尾部之间：照实回答，不打断正在进行的分页
 		return
 	}
+	// Handle 只用来核对请求；重放的第一页和之后各页一样按这条连接的发送队列取，不用账本缺省的页大小，
+	// 否则队列小的连接会被自己的 Resume 撑成慢连接。
+	events, bytes := r.server.config.restorePage()
+	if out, err = d.ledger.RestoreTail(a, m.Meta.Cursor, events, bytes); err != nil {
+		r.rejectLocked(c, "", "rejected")
+		return
+	}
 	c.dropRestoration()
 	d.offered, d.restoring, d.restoreAt = false, true, m.Meta.Cursor
 	r.routeRestoreLocked(c, out)

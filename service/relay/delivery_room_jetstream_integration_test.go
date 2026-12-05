@@ -79,7 +79,7 @@ func TestDeliveryRoomTakeoverOnJetStream(t *testing.T) {
 		host, _ := dlrConnect(old, "js-tail", "host", "recoverable", 1)
 		member, _ := dlrConnect(old, "js-tail", "member", "recoverable", 1)
 		host.expectMember(wire.RelayOpMemberJoined, member.slot, wire.RelayReasonNone, "member")
-		dlrTail(t, host, member, 1, tail)
+		dlrTailBy(t, host, member, 1, tail, queue/8)
 		next := dlrTailHarness(t, store, queue)
 		candidate, w := dlrConnect(next, "js-tail", "member", "recoverable", 2)
 		if w.Host || w.Epoch != 1 || candidate.slot != member.slot {
