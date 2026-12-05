@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
@@ -72,12 +71,13 @@ func (a *ls5Authority) created(cfg lockstep.MatchConfig) {
 	a.GameBroadcastDepth = lockstep.NormalizeRedundancyDepth(cfg.RedundancyDepth)
 }
 
-func (a *ls5Authority) observeTick(ctx context.Context) context.Context {
-	return lockstep.WithLS5CommitObserver(ctx, a.commit)
-}
+// The owner reads the clock immediately before Match.Tick and records the frame
+// Tick returns. Tick cuts and appends the frame before it encodes or sends, so
+// this instant is never later than the commit and never later than any seat's
+// release of that frame; a frame cut despite a send error is still recorded.
+func (a *ls5Authority) beforeTick() int64 { return time.Since(a.start).Nanoseconds() }
 
-func (a *ls5Authority) commit(f lockstep.Frame) {
-	ns := time.Since(a.start).Nanoseconds()
+func (a *ls5Authority) commit(f lockstep.Frame, ns int64) {
 	if a.space(len(a.Committed)) {
 		a.Committed = append(a.Committed, ls5FrameRecord(f, ns))
 	}

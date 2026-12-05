@@ -209,7 +209,7 @@ func TestLS5CapacityNeverSilentlyReplaces(t *testing.T) {
 	assembler := lockstep.NewFrameAssembler(0)
 	for i := 1; i <= ls5RecordLimit+2; i++ {
 		f := lockstep.Frame{ID: lockstep.FrameID(i)}
-		a.commit(f)
+		a.commit(f, int64(i))
 		c.consumed(lockstep.Delivery{Frames: []lockstep.Frame{f}}, assembler)
 	}
 	for _, proof := range []struct {

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/lockstep"
@@ -19,7 +18,8 @@ type ls5ClientReport struct{}
 
 func newLS5Authority(time.Time) *ls5Authority                             { return nil }
 func (*ls5Authority) created(lockstep.MatchConfig)                        {}
-func (*ls5Authority) observeTick(ctx context.Context) context.Context     { return ctx }
+func (*ls5Authority) beforeTick() int64                                   { return 0 }
+func (*ls5Authority) commit(lockstep.Frame, int64)                        {}
 func (*ls5Authority) terminalDetails(m map[string]any) map[string]any     { return m }
 func newLS5Consumer(time.Time) *ls5Consumer                               { return nil }
 func (*ls5Consumer) consumed(lockstep.Delivery, *lockstep.FrameAssembler) {}

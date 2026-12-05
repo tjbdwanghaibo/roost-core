@@ -20,7 +20,7 @@ python3 -B scripts/client/weaknet/inspect_ls5.py --check "$CASE"  # 验收：退
 
 ## 严格帧链与快照后的真实续帧
 
-`verdict.strict_frame_chain` 取原账本 `correctness_pass`。权威侧在 `Match.Tick` 追加历史后、编码广播前观察提交；客户端在 `FrameAssembler` 真正释放帧、安装快照后观察消费。每席的原字段 `status=complete` 要求：对窗内每个权威帧，从第 1 帧开始唯一、按序释放，SHA-256 与操作数均相同。`failed` 有反例，`unknown` 证据不足。快照不会把越过的帧补记为逐条执行。
+`verdict.strict_frame_chain` 取原账本 `correctness_pass`。权威侧由压测程序在调用 `Match.Tick` 之前取时刻，帧取 Tick 的返回值，框架里没有观测钩子。Tick 先切帧并写入历史、再编码广播，所以这个时刻不晚于提交，也不晚于任何席位释放该帧；已切出但广播失败的帧同样记录。客户端在 `FrameAssembler` 真正释放帧、安装快照后观察消费。每席的原字段 `status=complete` 要求：对窗内每个权威帧，从第 1 帧开始唯一、按序释放，SHA-256 与操作数均相同。`failed` 有反例，`unknown` 证据不足。快照不会把越过的帧补记为逐条执行。
 
 每席另列 `snapshot_resume`，只问：**在这次采集内，能否看见安装快照后的真实新增连续释放？**
 
@@ -58,7 +58,7 @@ python3 -B scripts/client/weaknet/inspect_ls5.py --check "$CASE"  # 验收：退
 ```sh
 tags='single_room_study repair_measure rolling_history lockstep_history5'
 CGO_ENABLED=0 go test -count=1 -tags "$tags" -run 'TestLS5|TestRollingFrameClock|TestSingleRoomOrdinaryLimits' \
-  ./framework/sync/lockstep ./scripts/client/weaknet-bench
+  ./scripts/client/weaknet-bench
 ```
 
 普通 CLI 仍限 1–20 席、不注册 `-single-room-study`；历史标签的 benchmark 拒绝启动或写输出。离线通过或标签测试通过都不是新的百人运行证据。

@@ -190,12 +190,16 @@ func (s *lockstepScenario) Tick(ctx context.Context) error {
 	if s.closed {
 		return lockstep.ErrMatchClosed
 	}
+	var cutNS int64
 	if ls5LedgerEnabled && s.cfg.ls5 != nil {
-		ctx = s.cfg.ls5.observeTick(ctx)
+		cutNS = s.cfg.ls5.beforeTick()
 	}
 	frame, err := s.match.Tick(ctx)
 	if frame.ID == 0 {
 		return err
+	}
+	if ls5LedgerEnabled && s.cfg.ls5 != nil {
+		s.cfg.ls5.commit(frame, cutNS)
 	}
 	// Tick 可能已经切帧但广播失败；以真实返回帧记录提交事实，保留发送错误。
 	for _, input := range frame.Inputs {

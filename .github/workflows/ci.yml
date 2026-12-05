@@ -43,7 +43,7 @@ jobs:
         run: >-
           go test -count=1 -tags 'single_room_study repair_measure rolling_history lockstep_history5'
           -run '^(TestLS5|TestRollingFrameClock|TestSingleRoomOrdinaryLimits)'
-          ./framework/sync/lockstep ./scripts/client/weaknet-bench
+          ./scripts/client/weaknet-bench
       - run: go test -run '^$' -bench BenchmarkRemoteSnapshotCacheL1Get4K -benchtime=1s ./framework/entity
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 

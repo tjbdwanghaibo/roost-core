@@ -559,9 +559,6 @@ func (m *Match) Tick(ctx context.Context) (Frame, error) {
 	}
 	frame := m.sequencer.Advance()
 	m.history.Append(frame)
-	if ls5ProbeEnabled {
-		ls5ProbeCommit(ctx, frame)
-	}
 	packet := m.encoder.Push(frame)
 	metrics.IncCounter(MetricFrames, nil, 1)
 
