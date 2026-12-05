@@ -24,7 +24,10 @@ const empty = new Uint8Array(0);
  *
  * 入队时先问句柄：它在本地必定拒绝的发布（超过帧上限又不能分片、超过基线上限、带上任期后元数据超长、角色不允许、
  * 句柄已过期）不进队列，不占字节和请求 ID。所以 flush 的失败只剩连接层的：socket 写不进去、等待哈希的写太多、
- * 连接或任期已经换了。 */
+ * 连接或任期已经换了。
+ *
+ * 写出是同步的。写的过程中再进来的调用（写回调里重入，或写失败当场报告断开、业务在断开回调里调用）结果是确定的：
+ * 入队、flush、retry、settle 返回 false，close 放弃整个队列。 */
 export class DeliveryOutbox {
   private readonly items: Entry[] = [];
   private readonly requests = new Map<string, boolean>(); // false: not attempted (cannot settle yet)
@@ -129,11 +132,13 @@ export class DeliveryOutbox {
       while (this.items.length) {
         const m = this.items[0].message;
         if (m.meta.request) this.requests.set(m.meta.request,true);
-        if (!this.send(m)) throw new Error("DL1 outbox writer refused or handle expired");
+        const sent = this.send(m);
+        if (this.stopped) return false; // close() 在这次写的中途放弃了队列：这一帧可能已经发出，队列不再改动
+        if (!sent) throw new Error("DL1 outbox writer refused or handle expired");
         this.remove(0);
       }
       return true;
-    } catch(e) { this.fault = e instanceof Error ? e : new Error(String(e)); return false; }
+    } catch(e) { if (!this.stopped) this.fault = e instanceof Error ? e : new Error(String(e)); return false; }
     finally { this.writing = false; }
   }
   /** Explicitly retry identical data/ID on this SAME handle. Reconcile an unknown result first.
@@ -148,9 +153,9 @@ export class DeliveryOutbox {
     if (this.fault && this.items[0]?.message.meta.request === request) { this.remove(0); this.fault=undefined; this.arm(); }
     return true;
   }
-  /** Explicitly discard local scheduling, NOT business obligations or a cancellation at Relay. */
+  /** Explicitly discard local scheduling, NOT business obligations or a cancellation at Relay.
+   * 写的中途也可以调用：正在写的那一帧可能已经发出，这次 flush 回来后不再动队列。 */
   close() {
-    if (this.writing) throw new Error("cannot close DL1 outbox during writer callback");
     this.stopTimer(); this.stopped=true; this.items.length=0; this.used=0; this.requests.clear();
   }
 }

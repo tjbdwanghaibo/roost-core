@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DeliveryOutbox, type DeliveryOutboxOptions} from "../src/relay/delivery-outbox.js";
 import {decodeDelivery, encodeDelivery, DeliveryKind as K, type DeliveryMessage, type DeliveryMeta} from "../src/relay/delivery-codec.js";
-import {RelayClient, RelayOp, RelayProtocolError, type RelayConnectTicket} from "../src/relay/index.js";
+import {RelayClient, RelayOp, RelayProtocolError, RelayReason, type RelayConnectTicket} from "../src/relay/index.js";
 import {FakeRelay} from "./fake.js";
 
 const pose = (version: bigint) => ({key:"ball:7:1/pose",stream:"play",msg:203,version});
@@ -110,4 +110,16 @@ test("a publication the handle can never send is refused when queued, with the h
   // An expired handle admits nothing more.
   ws.close();await client.done;
   assert.equal(q.publishLatest(pose(3n),empty),false);assert.equal(q.pendingFrames,0);
+});
+
+test("closing the outbox from the disconnect its own failed write reports abandons the queue",async t=>{
+  const {client,ws}=await hosted(t);
+  const q=new DeliveryOutbox(client.delivery!);
+  const seen:unknown[]=[];
+  client.onDisconnected(d=>{try{q.close();seen.push(RelayReason[d.reason]);}catch(e){seen.push((e as Error).message);}});
+  assert.ok(q.publishLatest(pose(1n),empty));assert.ok(q.commitEvent({request:"e1",msg:202,stream:"play"},empty));
+  ws.send=()=>{throw new Error("socket gone");};
+  assert.equal(q.flush(),false);
+  assert.deepEqual(seen,["Disconnected"]);assert.deepEqual([q.pendingFrames,q.pendingBytes,q.unsettledRequests],[0,0,0]);
+  assert.equal(q.retry(),false);assert.equal(q.publishLatest(pose(2n),empty),false);await client.done;
 });
