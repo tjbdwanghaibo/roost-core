@@ -61,7 +61,12 @@ interface Connection {
 // 接收队列的一项。m 是到达的帧；key 只有还能被同键新值替换的 Latest 才有。
 // recovery：候选恢复用的帧，按 MAX_RECOVERY_FRAMES 计，不占席位实时流的 MAX_QUEUE_FRAMES。
 interface Job { c: Connection; size: number; m?: DeliveryMessage; key?: string; recovery?: boolean; run: () => Promise<void> }
-interface Recovery { epoch: bigint; stream?: string; cursor?: bigint; life: AbortController; broken?: boolean; boundary?: boolean; sent?: boolean; pending: number }
+// boundary：relay 给出了追平边界，而且本地恢复游标正好到那里。answered：这个边界上已经发过 Ready。
+// sent：这次候选期发过 Ready（relay 把房主授给本席时核对用）。
+interface Recovery {
+  epoch: bigint; stream?: string; cursor?: bigint; life: AbortController; broken?: boolean; pending: number;
+  boundary?: boolean; answered?: boolean; sent?: boolean;
+}
 interface Role { epoch: bigint; host: boolean; candidate: boolean; changing: boolean }
 const empty = new Uint8Array(0);
 const MAX_KEYS = 4096;
@@ -286,8 +291,10 @@ export class DeliveryConnection implements RelayDelivery {
   ready(epoch: bigint, cursor: bigint) {
     const r = this.recovery;
     if (!r || r.broken || r.pending || this.current?.chunkBarriers || !r.boundary || !this.role().candidate || r.epoch !== epoch || r.cursor !== cursor) return false;
-    if (!r.sent) r.sent = this.send(K.Ready, {cursor});
-    return r.sent;
+    // relay 只认最近一次追平边界上的 Ready：每个证实的边界上发一次，旧边界上发过的不算数。
+    if (!r.answered) r.answered = this.send(K.Ready, {cursor});
+    if (r.answered) r.sent = true;
+    return r.answered;
   }
   attach(identity: DeliveryIdentity, room: string, welcome: Welcome) {
     const seat = Object.freeze({...identity, room, slot: welcome.slot});
@@ -453,7 +460,7 @@ export class DeliveryConnection implements RelayDelivery {
     switch (m.kind) {
       case K.Checkpoint:
         if (!r || r !== this.recovery) return;
-        r.cursor = undefined; r.stream = stream; r.boundary = r.sent = false;
+        r.cursor = undefined; r.stream = stream; r.boundary = r.answered = r.sent = false;
         try {
           await this.call(this.opts.restoreCheckpoint,m,r.life.signal);
           if (!r.life.signal.aborted) { c.state.versions = new Map(); r.cursor = cursor; r.broken = false; }
@@ -531,6 +538,9 @@ export class DeliveryConnection implements RelayDelivery {
           if (r && r.stream === stream) {
             r.boundary = !r.broken && r.cursor === cursor;
             if (!r.boundary) throw new Error("relay: DL1 recovery boundary not applied");
+            // 边界可能是重新给的（候选的 Resume 让 relay 重放过），此前发的 Ready 这时已被 not_ready 拒绝：
+            // 在这个边界上要能再发一次。
+            r.answered = false;
           } else if (cursor > resumeCursor(c.state,stream)) { gap(); throw new Error("relay: DL1 catch-up boundary not applied"); }
           if (requested && requested.cursor <= cursor) c.requests.delete(stream);
         }

@@ -507,6 +507,33 @@ test("a gap on the recovery stream leaves the proven boundary in place: the rela
   assert.equal(errors.length,1); // the gap itself is still reported
 });
 
+test("a candidate readies again on a boundary the relay gives anew; a tail it has not applied is never a boundary", async t => {
+  const reasons:string[]=[];
+  const start=async()=>{
+    const s=await setup(t,{restoreCheckpoint:()=>true,replayHostEvent:()=>true,onError:()=>{}});
+    s.client.onDisconnected(d=>void reasons.push(RelayReason[d.reason]));
+    candidate(s.ws,1n);down(s.ws,K.Checkpoint,{...a,cursor:40n},Uint8Array.of(1));event(s.ws,41n);boundary(s.ws,41n);await drain();
+    assert.equal(s.client.delivery!.ready(1n,41n),true);assert.equal(uplinks(s.ws,K.Ready).length,1);return s;
+  };
+  const a={epoch:1n,stream:"authority"};
+  const event=(ws:FakeRelay,cursor:bigint)=>down(ws,K.Event,{...a,cursor}), boundary=(ws:FakeRelay,cursor:bigint)=>down(ws,K.Receipt,{...a,code:"caught_up",cursor});
+  const granted=(ws:FakeRelay)=>ws.push(control(RelayOp.HostChanged,2,encodeHostChanged(1n,"member")));
+  // The relay was replaying for an earlier Resume: it refuses that Ready, replays (all duplicates here) and gives
+  // the boundary again. It only accepts a Ready on its latest boundary, so the earlier one does not count.
+  const {client,ws}=await start();
+  down(ws,K.Receipt,{code:"not_ready",epoch:1n});event(ws,41n);boundary(ws,41n);await drain();
+  assert.equal(client.delivery!.ready(1n,41n),true);assert.deepEqual(uplinks(ws,K.Ready).map(m=>m.meta.cursor),[41n,41n]);
+  // A longer tail moves the boundary: not ready until that tail is applied and its own boundary arrives.
+  event(ws,42n);await drain();assert.equal(client.delivery!.ready(1n,42n),false);
+  boundary(ws,43n);await drain();assert.equal(client.delivery!.ready(1n,42n),false);assert.equal(client.delivery!.ready(1n,43n),false);
+  event(ws,43n);boundary(ws,43n);await drain();assert.equal(client.delivery!.ready(1n,43n),true);
+  assert.deepEqual(uplinks(ws,K.Ready).map(m=>m.meta.cursor),[41n,41n,43n]);
+  granted(ws);await drain();assert.equal(client.isHost,true);
+  // The first Ready may be the one the relay accepted: a boundary repeated before the grant does not undo it.
+  const other=await start();
+  boundary(other.ws,41n);granted(other.ws);await drain();assert.equal(other.client.isHost,true);assert.deepEqual(reasons,[]);
+});
+
 // --- protocol violations and local checks ---
 
 test("an event without a cursor, a state without key or version and an unnamed resume_required end the session as protocol errors", async t => {
