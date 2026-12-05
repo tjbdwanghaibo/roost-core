@@ -113,10 +113,9 @@ func TestDeliveryRoomAuthenticatedPolicyAndNoLegacyReadiness(t *testing.T) {
 	if m := dlrDown(guest, wire.DeliveryEvent); m.Meta.Cursor != 1 || string(m.Body) != "one" {
 		t.Fatalf("event %+v", m)
 	}
-	host.send(wire.FlagRelayControl, wire.RelayOpTransfer, guest.slot, wire.EncodeRelayTransfer(wire.RelayTransfer{}))
-	if p := host.read(); p.MsgID != wire.RelayOpYouAreMember {
-		t.Fatal(p)
-	}
+	// 房主不留检查点就离开：候选得到 need_checkpoint；原协议的 HostReady 和没有边界的 Ready 都换不来写权。
+	host.send(wire.FlagRelayControl, wire.RelayOpLeave, 0, nil)
+	host.expectClosed(wire.RelayReasonLeft)
 	if p := guest.read(); p.MsgID != wire.RelayOpYouAreHost {
 		t.Fatal(p)
 	}
@@ -126,6 +125,43 @@ func TestDeliveryRoomAuthenticatedPolicyAndNoLegacyReadiness(t *testing.T) {
 	dlrReceipt(guest, "not_ready")
 	dlrSend(guest, wire.DeliveryEvent, 1, 1, wire.DeliveryMeta{Msg: dlrMsg, Request: "not-yet", Stream: "play"}, "no")
 	dlrReceipt(guest, "rejected")
+}
+
+// 没有检查点的扩展房不能主动转交：目标无从恢复玩法，只会等到超时把房间拖进关闭。Relay 在入口拒绝，
+// 房主收到 need_checkpoint，仍是房主，房间照常；提交检查点之后同一个转交才生效。
+func TestDeliveryRoomTransferNeedsCheckpoint(t *testing.T) {
+	h := dlrHarness(t, nil)
+	host, _ := dlrConnect(h, "handover", "host", "session", 1)
+	guest, _ := dlrConnect(h, "handover", "guest", "session", 1)
+	host.expectMember(wire.RelayOpMemberJoined, guest.slot, wire.RelayReasonNone, "guest")
+	transfer := func() {
+		host.send(wire.FlagRelayControl, wire.RelayOpTransfer, guest.slot, wire.EncodeRelayTransfer(wire.RelayTransfer{}))
+	}
+	transfer()
+	if p := host.read(); p.MsgID != wire.RelayOpDeliveryDown {
+		t.Fatalf("transfer without a checkpoint was not refused at entry: op=%d payload=%x", p.MsgID, p.Payload)
+	} else if m, err := wire.DecodeDelivery(p.Payload); err != nil || m.Kind != wire.DeliveryReceipt || m.Meta.Code != "need_checkpoint" {
+		t.Fatalf("refusal %+v %v", m, err)
+	}
+	dlrSend(host, wire.DeliveryEvent, 1, 0, wire.DeliveryMeta{Msg: dlrMsg, Request: "still-host", Stream: "play"}, "one")
+	if m := dlrReceipt(host, "committed"); m.Meta.Cursor != 1 {
+		t.Fatalf("the refused transfer changed the room: %+v", m.Meta)
+	}
+	if m := dlrDown(guest, wire.DeliveryEvent); m.Meta.Cursor != 1 || m.Meta.Epoch != 0 {
+		t.Fatalf("guest saw %+v", m.Meta)
+	}
+	dlrSend(host, wire.DeliveryCheckpoint, 1, 0, wire.DeliveryMeta{Cursor: 1}, "game-at-one")
+	dlrBarrier(host)
+	transfer()
+	if p := host.read(); p.MsgID != wire.RelayOpYouAreMember {
+		t.Fatalf("transfer with a checkpoint: %+v", p)
+	}
+	if p := guest.read(); p.MsgID != wire.RelayOpYouAreHost {
+		t.Fatalf("expected offer, got %+v", p)
+	}
+	if cp := dlrDown(guest, wire.DeliveryCheckpoint); string(cp.Body) != "game-at-one" {
+		t.Fatalf("checkpoint %+v", cp.Meta)
+	}
 	dlrSend(host, wire.DeliveryEvent, 1, 0, wire.DeliveryMeta{Msg: dlrMsg, Request: "old-host", Stream: "play"}, "no")
 	dlrReceipt(host, "stale")
 }

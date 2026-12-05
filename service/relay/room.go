@@ -456,6 +456,7 @@ func (r *room) hostReadyLocked(c *conn, epoch uint64, eff *effects) {
 
 // transfer 是房主的主动转交（§4.6.1）：不等，旧房主降为成员，交接数据原样交给目标。目标不在线、是自己、
 // 发送者此刻不是房主、转交带的 epoch 不是此刻的房主任期时拒收（RelayOpRejected），房间不变。交接数据的大小在读帧时已检查过。
+// 扩展房还没有检查点时也拒收，房主收到 DL1 回执 need_checkpoint。
 //
 // epoch 核对（v1.55.0 审查 RV-20261118-07）：SDK 准备交接数据（压缩）在发帧之前，期间房主可能转出去又转回来
 // （A→B→A，epoch 0→2）。那份转交仍从房主的连接发来，只看“发送者是不是房主”会让旧任期的交接数据开启新任期；
@@ -476,6 +477,13 @@ func (r *room) transfer(from *conn, target uint32, t wire.RelayTransfer) {
 		}
 		if code != 0 {
 			r.controlLocked(from, wire.RelayOpRejected, 0, wire.EncodeRelayRejected(wire.RelayRejected{Op: wire.RelayOpTransfer, Code: code}))
+			return
+		}
+		if r.delivery != nil && r.delivery.ledger.Checkpoint == nil {
+			// 扩展房的候选只能从检查点恢复。没有检查点就转交，目标只会收到 need_checkpoint、等到超时，
+			// 最后整房关闭；在入口拒绝，房主先提交检查点再转。
+			eff.readFence = true
+			r.rejectLocked(from, "", "need_checkpoint")
 			return
 		}
 		r.startMigrationLocked(from, target, t.Data, true, r.server.now(), eff)

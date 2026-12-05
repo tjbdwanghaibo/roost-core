@@ -12,6 +12,7 @@ import (
 func TestDeliveryQueuedUplinkExpiresWithHostRole(t *testing.T) {
 	r := budgetRoom(t, budgetServer(), "session", "role", 3)
 	old := r.host
+	budgetSend(t, r, old, wire.DeliveryMessage{Kind: wire.DeliveryCheckpoint, Meta: wire.DeliveryMeta{Generation: 1}, Body: []byte("game-at-zero")}) // 没有检查点不能转交
 	budgetSend(t, r, r.members[2], wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: wire.DeliveryMeta{Msg: 17, Key: "private", Version: 1}, Body: []byte("host only")})
 	q := old.deliveryQ
 	if q.pending.Len() != 1 || q.pending.Front().Value.(*deliveryFrame).scope.group != dlRoleQueue {

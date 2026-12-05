@@ -22,7 +22,7 @@ Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`s
 | 6 Applied | 玩法应用后由该席按 stream、cursor 累计确认；不能确认未获投递的未来。 |
 | 7 Resume | 指定非空 stream、本地可信 cursor 接续历史。空 stream 且 cursor=0 是发现：只列该席有权读取的流，每条回 `Receipt(resume_required,stream)`。SDK 在进房/重连时发现，并从本地游标（未知流为 0）续读；无需等待下一条实时事件。发现通知 `resume_required` 只触发从本地续读（生产端发 cursor=0；SDK 不信提示里的更大值）。分页通知另用 `resume_page`，正数 cursor 是本页末序，仅当本地可信水位已到末序才自动取下一页；玩法未应用不能借翻页跳过。超窗明确回答，不伪造追平。 |
 | 8 Group | 房主按 group、slots 提交目标成员集合；撤权优先于新的投递和重放。 |
-| 9 Checkpoint | 房主提交不透明的完整玩法检查点、其关联权威 cursor；接管/换主恢复时下发。 |
+| 9 Checkpoint | 房主提交不透明的完整玩法检查点、其关联权威 cursor；接管/换主恢复时下发。扩展房还没有检查点时，房主的主动转交（原协议 `Transfer`）在入口被拒：房主收到 `Receipt(need_checkpoint)`，仍是房主，房间不变。 |
 | 10 Ready | 候选已恢复到指定权威 cursor、epoch，允许恢复写入。原 HostReady 不对扩展房授予提前写权。先向新房主交付 `HostChanged`，再重送此前已 admitted、待裁决的原 ID 意图。 |
 | 11 Query | 按 request 查询自己先前提交的结果。 |
 | 12 Receipt | 仅下行。code 区分 admitted、committed、applied、rejected、unknown、gap、caught_up、need_full 等；可携 request/cursor/stream。一个发送调用返回不等于玩法已完成。`reset` 可撤销组状态；携非空 `stream,group` 及正 `cursor` 时，它是该席已结束订阅义务的边界，不是玩法 Applied。重获授权后从此边界或更大的本地已应用游标续读；普通 `gap` 绝不能冒充这种授权变更。 |
