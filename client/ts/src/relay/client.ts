@@ -1054,7 +1054,11 @@ export class RelayClient {
         if (!session.delivery || frame.msgId !== RelayOp.DeliveryDown || frame.slot !== 0 || frame.payload.length > this.opts.maxPayloadBytes) {
           throw new RelayProtocolError("unexpected DL1 control frame");
         }
-        this.deliveryState!.receive(decodeDelivery(frame.payload), frame.payload.length);
+        const message = decodeDelivery(frame.payload);
+        if ((message.kind === DeliveryKind.Latest || message.kind === DeliveryKind.Checkpoint) && frame.payload.length > this.baselineLimit) {
+          throw new RelayProtocolError("DL1 baseline exceeds limit"); // 不分片的基线同样受基线上限约束
+        }
+        this.deliveryState!.receive(message, frame.payload.length);
         return;
       }
       if (session.delivery && frame.channel === RelayChannel.Game) throw new RelayProtocolError("legacy game frame in DL1 room");
@@ -1064,6 +1068,7 @@ export class RelayClient {
           if (frame.payload.length < 8) throw new RelayProtocolError("truncated role frame");
           const epoch = decodeEpoch(frame.payload.subarray(0,8));
           if (epoch < this.epochValue) return;
+          if (frame.msgId === RelayOp.YouAreHost && frame.slot !== this.role.slot) throw new RelayProtocolError("DL1 host offer for another seat");
           if (frame.msgId === RelayOp.HostChanged && frame.slot === this.role.slot &&
               !(this.stage === "host" && epoch === this.epochValue) && !this.deliveryState!.readySent(epoch)) {
             throw new RelayProtocolError("DL1 host grant without recovery Ready");
@@ -1190,6 +1195,7 @@ export class RelayClient {
     }
     if (!t.room.id || !/^rt2\.[\x21-\x7e]+$/.test(t.token) || !t.incarnation || typeof t.incarnation !== "string" ||
         typeof t.generation !== "bigint" || t.generation < 1n || t.generation > 0xffffffffffffffffn ||
+        (t.delivery === "session" && t.generation !== 1n) || // 会话房不随 relay 接管，代次只有 1
         (t.room.incarnation !== undefined && t.room.incarnation !== t.incarnation) || (t.room.generation !== undefined && t.room.generation !== t.generation)) {
       throw new DeliveryTicketError("invalid DL1 ticket");
     }
@@ -1198,11 +1204,14 @@ export class RelayClient {
         (t.generation < p.generation || (t.delivery === "session" && t.generation !== p.generation)))) ) {
       throw new DeliveryTicketError("DL1 room identity or takeover generation changed unexpectedly");
     }
-    return this.dial(t.relayAddr, `DL1\n${t.token}`, {delivery:t.delivery, generation:t.generation, incarnation:t.incarnation});
+    // 同一个房间（策略、房间号、incarnation 都没变）重新连上时，Welcome 里的任期不能比上次见到的小。
+    const sameRoom = !!p && p.delivery === t.delivery && p.incarnation === t.incarnation && t.room.id === this.roomId;
+    return this.dial(t.relayAddr, `DL1\n${t.token}`, {delivery:t.delivery, generation:t.generation, incarnation:t.incarnation},
+      sameRoom ? this.epochValue : 0n);
   }
 
   /** 开 WebSocket、首帧发令牌、等第一帧：Welcome 就进房成功，Closed 就是 relay 拒绝。relay 总是先发 Welcome。 */
-  private dial(url: string, token: string, identity?: DeliveryIdentity): Promise<Session> {
+  private dial(url: string, token: string, identity?: DeliveryIdentity, minEpoch = 0n): Promise<Session> {
     if (!/^wss?:\/\//.test(url)) {
       return Promise.reject(new Error(`relay: ${url} is not a ws:// or wss:// URL (ask the lobby for transport ws)`));
     }
@@ -1243,6 +1252,11 @@ export class RelayClient {
           session.welcome = decodeWelcome(frame.slot, frame.payload);
         } catch (error) {
           fail(error as Error);
+          return;
+        }
+        // DL1 的进度按席位记：没有槽位的 Welcome、或任期倒退的同一个房间，都不是票据说的那个房间。
+        if (identity && (session.welcome.slot === 0 || session.welcome.epoch < minEpoch)) {
+          fail(new DeliveryTicketError("invalid DL1 Welcome slot or regressed epoch"));
           return;
         }
         settled = true;

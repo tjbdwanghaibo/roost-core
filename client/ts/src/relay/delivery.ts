@@ -93,6 +93,21 @@ function checkDownlink(m: DeliveryMessage) {
       if (m.meta.code === "resume_required" && !m.meta.stream) throw new RelayProtocolError("resume_required missing stream");
   }
 }
+// 发送方自己负责的字段在写出之前先查（与 Go 客户端相同）：请求 ID、裁决引用成对、状态的键与版本、增量基线、
+// 提示的寿命、组名。这些写法 relay 一律拒收，回执里还可能没有能对上的请求 ID。角色与消息策略仍由 relay 裁定。
+function checkPublication(kind: K, m: DeliveryMeta) {
+  let ok = true;
+  switch (kind) {
+    case K.Intent: case K.Query: ok = !!m.request; break;
+    case K.Event: ok = !!m.request && !m.from === !m.ref; break;
+    case K.Latest: ok = !!m.key && !!m.version; break;
+    case K.Delta: ok = !!m.key && !!m.version && (m.base ?? 0n) < m.version; break;
+    case K.Transient: ok = !!m.ttl; break;
+    case K.Group: ok = !!m.group; break;
+    case K.RejectIntent: ok = !!m.ref && !!m.from; break;
+  }
+  if (!ok) throw new RelayProtocolError(`invalid DL1 ${K[kind]} publication`);
+}
 // 记下一条欠着本席事件的流（游标从 0 起），断线或换任期后的续读才会带上它。
 function know(state: SeatState, stream: string) {
   limit(state.cursors, stream); if (!state.cursors.has(stream)) state.cursors.set(stream, 0n);
@@ -164,6 +179,7 @@ export class DeliveryConnection implements RelayDelivery {
   private send(kind: K, meta: DeliveryMeta, body: Uint8Array = empty): boolean {
     const c = this.current;
     if (!c) return false;
+    checkPublication(kind, meta);
     return this.write({kind, meta: {...meta, epoch: this.role().epoch, generation: c.seat.generation}, body});
   }
   private writer() { const r = this.role(); return !!this.current && r.host && !r.candidate && !r.changing; }

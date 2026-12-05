@@ -21,9 +21,10 @@ function lobbyFake() {
 }
 async function setup(t: TestContext, opts: Partial<DeliveryOptions> = {}, host=false, extra:Partial<RelayClientOptions> = {}) {
   const http = lobbyFake(); const sockets: FakeRelay[]=[];
+  const welcome = {epoch:0n}; // the term the fake relay announces to the next connection; a real room never goes back
   const client = new RelayClient(http.lobby, {game:"party", autoHostReady:true, ...extra,
-    delivery:{policy:"recoverable",...opts},webSocket:()=>{const ws = new FakeRelay({slot:host?1:2,host,hostSlot:1,epoch:0n}); sockets.push(ws); return ws;} });
-  t.after(()=>client.close()); await client.connect(ticket); return {client,ws:sockets[0],sockets,...http};
+    delivery:{policy:"recoverable",...opts},webSocket:()=>{const ws = new FakeRelay({slot:host?1:2,host,hostSlot:1,epoch:welcome.epoch}); sockets.push(ws); return ws;} });
+  t.after(()=>client.close()); await client.connect(ticket); return {client,ws:sockets[0],sockets,welcome,...http};
 }
 const uplinks = (ws:FakeRelay,k:K) => ws.controls(RelayOp.DeliveryUp).map(f=>{assert.equal(f.slot,0);return decodeDelivery(f.payload);}).filter(m=>m.kind===k);
 function down(ws:FakeRelay,k:K,meta:DeliveryMeta,body = empty) {
@@ -80,7 +81,7 @@ test("eager, discovery and reached page hints share one in-flight Resume per str
 });
 
 test("explicit same-point retries bypass coalescing; a new term and a new connection start fresh",async t=>{
-  const {ws,client,sockets}=await setup(t,{loadCursors:()=>[["match",high]]});
+  const {ws,client,sockets,welcome}=await setup(t,{loadCursors:()=>[["match",high]]});
   const hint=(socket:FakeRelay,epoch:bigint)=>down(socket,K.Receipt,{code:"resume_required",stream:"match",epoch});
   const epochs=(socket:FakeRelay)=>uplinks(socket,K.Resume).filter(m=>m.meta.stream==="match").map(m=>[m.meta.epoch??0n,m.meta.cursor]);
   const d=client.delivery!;assert.equal(d.resume("match"),true);assert.equal(d.resume("match"),true);
@@ -88,8 +89,8 @@ test("explicit same-point retries bypass coalescing; a new term and a new connec
   ws.push(control(RelayOp.YouAreMember,0,encodeEpoch(1n)));assert.equal(d.resume("match"),false);
   hint(ws,0n);hint(ws,1n);hint(ws,1n);await drain();
   assert.deepEqual(epochs(ws),[[0n,high],[0n,high],[0n,high],[1n,high]]);
-  ws.close();await client.done;await client.rejoin();hint(sockets[1],0n);await drain();
-  assert.deepEqual(epochs(sockets[1]),[[0n,high]]);
+  welcome.epoch=1n;ws.close();await client.done;await client.rejoin();hint(sockets[1],1n);await drain();
+  assert.deepEqual(epochs(sockets[1]),[[1n,high]]);
 });
 
 test("gameplay failure releases discovery without a gap replay loop; terminal receipts allow a fresh hint",async t=>{
@@ -433,4 +434,49 @@ test("a rejoin ticket for another room identity ends the reconnect at once inste
   json.incarnation="B";ws.close();
   const end=await last;
   assert.equal(requests.length,1);assert.ok(end.error instanceof RelayProtocolError,String(end.error));
+});
+
+test("tickets, Welcome and YouAreHost are checked like the Go client: session generation, seat slot, epoch regression", async t => {
+  let opens=0;
+  const session=new RelayClient(undefined,{game:"g",delivery:{policy:"session"},webSocket:()=>{opens++;throw Error("no socket");}});
+  await assert.rejects(session.connect({...ticket,delivery:"session",room:{id:"dx",delivery:"session"},generation:2n}));
+  assert.equal(opens,0); // a session room never has a takeover generation
+  const welcome={slot:0,host:false,hostSlot:1,epoch:0n};
+  const http=lobbyFake(), sockets:FakeRelay[]=[];
+  const client=new RelayClient(http.lobby,{game:"g",delivery:{policy:"recoverable"},webSocket:()=>{const ws=new FakeRelay({...welcome});sockets.push(ws);return ws;}});
+  t.after(()=>client.close());
+  await assert.rejects(client.connect(ticket),RelayProtocolError); // a DL1 seat always has a slot
+  welcome.slot=2;await client.connect(ticket);
+  sockets[1].push(control(RelayOp.HostChanged,3,encodeHostChanged(5n,"next-host")));assert.equal(client.epoch,5n);
+  sockets[1].close();await client.done;
+  welcome.epoch=3n;await assert.rejects(client.rejoin(),RelayProtocolError); // the same room cannot go back to an older term
+  welcome.epoch=5n;await client.rejoin();
+  const reasons:string[]=[];client.onDisconnected(d=>void reasons.push(RelayReason[d.reason]));
+  sockets[3].push(control(RelayOp.YouAreHost,7,encodeYouAreHost({epoch:6n,source:StateSource.None,snapshotSeq:0n,snapshotAgeMs:0,members:[],state:empty})));
+  assert.deepEqual(reasons,["Protocol"]);assert.equal(client.hostRole,"member"); // an offer addressed to another seat
+});
+
+test("sender-owned fields are checked before anything is written; an oversized unchunked baseline is a protocol error", async t => {
+  const h=await setup(t,{},true), d=h.client.delivery!, before=h.ws.frames.length;
+  const bad:(()=>unknown)[]=[
+    ()=>d.commitEvent({request:"",msg:1,stream:"s"},empty),
+    ()=>d.commitEvent({request:"e",msg:1,stream:"s",from:2},empty), // an intent verdict names both the seat and the intent
+    ()=>d.commitEvent({request:"e",msg:1,stream:"s",ref:"i"},empty),
+    ()=>d.publishLatest({key:"",msg:1,version:1n},empty),
+    ()=>d.publishLatest({key:"k",msg:1,version:0n},empty),
+    ()=>d.publishDelta({key:"k",msg:1,version:2n,base:2n},empty),
+    ()=>d.emitTransient({msg:1,ttl:0},empty),
+    ()=>d.setGroup("",[2]),
+    ()=>d.query(""),
+    ()=>d.rejectIntent(0,"i"),
+    ()=>d.rejectIntent(2,""),
+  ];
+  for(const [i,send] of bad.entries()) assert.throws(send,RelayProtocolError,`case ${i}`);
+  const m=await setup(t);assert.throws(()=>m.client.delivery!.submitIntent("",1,empty),RelayProtocolError);
+  assert.equal(h.ws.frames.length,before);assert.equal(uplinks(m.ws,K.Intent).length,0);
+  const states:number[]=[], reasons:string[]=[];
+  const rx=await setup(t,{maxBaselineBytes:300,applyState:x=>void states.push(x.body.length)});
+  rx.client.onDisconnected(x=>void reasons.push(RelayReason[x.reason]));
+  down(rx.ws,K.Latest,{key:"k",msg:1,version:1n},new Uint8Array(400));await drain();
+  assert.deepEqual(reasons,["Protocol"]);assert.deepEqual(states,[]);
 });
