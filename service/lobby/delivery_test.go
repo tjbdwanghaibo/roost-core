@@ -86,6 +86,38 @@ func TestDeliveryGameModesAndFrozenPolicy(t *testing.T) {
 	})
 }
 
+// 玩法规则表不分大小写：配置文件的键加载后一律是小写，客户端建房传 Football 时必须用 modes.football 的规则，
+// 不能悄悄落回游戏的默认规则。规则表的键和策略名只收小写（Relay 登记的策略名也只有小写），写成别的在装配时就报错，
+// 不留到运行期表现成 no_relay。
+func TestModeRulesIgnoreCaseAndRuleNamesMustBeLowercase(t *testing.T) {
+	backends(t, time.Minute, func(t *testing.T, h *harness) {
+		deliveryHarness(h, time.Hour)
+		if _, err := h.svc.CreateRoom(t.Context(), "gt-host", CreateRequest{Game: "party", Mode: "Football"}); !errors.Is(err, ErrDeliveryMismatch) {
+			t.Errorf("mode Football without a delivery declaration = %v; want %v, not a room under the game default", err, ErrDeliveryMismatch)
+		}
+		x, err := h.svc.CreateRoom(t.Context(), "gt-host", CreateRequest{Game: "party", Mode: "Football", Delivery: DeliverySession})
+		if err != nil {
+			t.Fatalf("mode Football did not use the football rule: %v", err)
+		}
+		if r := h.room(t, x.Room.ID); r.Mode != "Football" || r.Delivery != DeliverySession || r.Policy != "football_v1" {
+			t.Fatalf("room %+v; want the client's mode label with the football rule", r)
+		}
+	})
+	session := ModeRule{Delivery: DeliverySession, Policy: "ball_v1"}
+	for name, rule := range map[string]GameRule{
+		"uppercase mode key":       {MaxMembers: 2, Modes: map[string]ModeRule{"Ball": session}},
+		"uppercase default policy": {MaxMembers: 2, Delivery: DeliverySession, Policy: "Ball_V1"},
+		"uppercase mode policy":    {MaxMembers: 2, Modes: map[string]ModeRule{"ball": {Delivery: DeliverySession, Policy: "Ball_V1"}}},
+	} {
+		if err := rule.ValidateDelivery(); err == nil {
+			t.Errorf("%s accepted: %+v", name, rule)
+		}
+	}
+	if err := (GameRule{MaxMembers: 2, Modes: map[string]ModeRule{"ball": session}}).ValidateDelivery(); err != nil {
+		t.Fatalf("lowercase names refused: %v", err)
+	}
+}
+
 func TestRecoverableTakeoverRequiresFrozenSeatAndFencesOldWriters(t *testing.T) {
 	backends(t, time.Second, func(t *testing.T, h *harness) {
 		deliveryHarness(h, 10*time.Second)

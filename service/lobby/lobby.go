@@ -107,11 +107,11 @@ type GameRule struct {
 	MaxMembers int
 	// Delivery 由服务端固定；客户端声明它能理解的 profile，不选择权限或降低可靠等级。
 	Delivery string
-	// Policy 是 Relay 已注册的玩法消息规则名；旧房为空。
+	// Policy 是 Relay 已注册的玩法消息规则名，只收小写（与 Relay 登记的名字同一写法）；旧房为空。
 	Policy string
 	// RecoveryWindow 是失去心跳后仍可恢复的额外期限。只用于 recoverable，0 取 DefaultRecoveryWindow。
 	RecoveryWindow time.Duration
-	// Modes 按玩法覆盖整款游戏的交付规则，席位上限仍取游戏级别。
+	// Modes 按玩法覆盖整款游戏的交付规则，席位上限仍取游戏级别。键只收小写，按请求里 mode 的小写形式查找。
 	Modes map[string]ModeRule
 }
 

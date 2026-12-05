@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -22,11 +24,15 @@ var (
 	errRouteChanged     = errors.New("lobby: route changed during discovery")
 )
 
+// ruleNamePattern 是玩法规则表的键和策略名的写法，只收小写。配置文件的键加载后一律是小写，Relay 登记的策略名
+// （relay.delivery_policies 的键）也只有小写；这里放过别的写法，装配不报错，运行期才表现成落回默认规则或 no_relay。
+var ruleNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
+
 // ValidateDelivery 也供 wiring 的配置检查使用。旧房不隐式注册规则；新房不得从 mode、attrs 或 HTTP 请求推断权限。
 func (r GameRule) ValidateDelivery() error {
 	for mode, override := range r.Modes {
-		if !labelPattern.MatchString(mode) {
-			return fmt.Errorf("invalid mode name %q", mode)
+		if !ruleNamePattern.MatchString(mode) {
+			return fmt.Errorf("mode name %q must be 1..64 lowercase letters, digits, _ or - (mode rules match the requested mode ignoring case)", mode)
 		}
 		if err := override.validate(); err != nil {
 			return fmt.Errorf("mode %s: %w", mode, err)
@@ -35,8 +41,9 @@ func (r GameRule) ValidateDelivery() error {
 	return (ModeRule{r.Delivery, r.Policy, r.RecoveryWindow}).validate()
 }
 
+// modeRule 按玩法名的小写形式找规则：规则表的键只有小写，房间的 mode 标签仍保留客户端的写法。
 func (r GameRule) modeRule(mode string) ModeRule {
-	if v, ok := r.Modes[mode]; ok {
+	if v, ok := r.Modes[strings.ToLower(mode)]; ok {
 		return v
 	}
 	return ModeRule{r.Delivery, r.Policy, r.RecoveryWindow}
@@ -50,8 +57,8 @@ func (r ModeRule) validate() error {
 		}
 		return nil
 	case DeliverySession, DeliveryRecoverable:
-		if !labelPattern.MatchString(r.Policy) {
-			return fmt.Errorf("delivery requires a policy name matching %s", labelPattern)
+		if !ruleNamePattern.MatchString(r.Policy) {
+			return fmt.Errorf("delivery requires a policy of 1..64 lowercase letters, digits, _ or - (the name registered in relay.delivery_policies), got %q", r.Policy)
 		}
 	default:
 		return fmt.Errorf("unknown delivery profile %q", r.Delivery)

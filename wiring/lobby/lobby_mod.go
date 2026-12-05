@@ -95,13 +95,13 @@ type gameConfig struct {
 	MaxMembers int `config:"max_members" required:"true" min:"1" max:"1024" help:"这个游戏的房间人数上限（含房主）"`
 	// 匿名展开使 games.<game> 与其 modes.<mode> 使用相同字段，但不把 mode 规则暴露给玩家修改。
 	ModeConfig
-	Modes map[string]ModeConfig `config:"modes" help:"按玩法完整覆盖缺省交付规则；未列出的玩法用游戏默认规则，旧房仍按建房时的规则"`
+	Modes map[string]ModeConfig `config:"modes" help:"按玩法完整覆盖缺省交付规则，玩法名不分大小写；未列出的玩法用游戏默认规则，旧房仍按建房时的规则"`
 }
 
 // ModeConfig 是玩法交付规则的配置结构。
 type ModeConfig struct {
 	Delivery       string        `config:"delivery" help:"房间要求的交付能力：legacy（或省略）、session 或 recoverable"`
-	Policy         string        `config:"policy" help:"扩展玩法要求的 Relay 消息规则名；建房时冻结该规则的内容摘要"`
+	Policy         string        `config:"policy" help:"扩展玩法要求的 Relay 消息规则名（relay.delivery_policies 的键），只许小写字母、数字、_、-；建房时冻结该规则的内容摘要"`
 	RecoveryWindow time.Duration `config:"recovery_window" help:"仅 recoverable；最后有效心跳过期后最多保留目录多久，默认 5m，上限 24h"`
 }
 

@@ -197,7 +197,7 @@ lobby 与 relay 短暂不一致时以 relay 为准：房间建好以后，relay 
 | `session` | `session` |
 | `recoverable` | `recoverable` |
 
-不一致就答 `delivery_mismatch`。建房时比的是配置里这个玩法的规则，join 时比的是房间建房时定下的规则。
+不一致就答 `delivery_mismatch`。建房时比的是配置里这个玩法的规则，join 时比的是房间建房时定下的规则。找玩法的规则时不分 `mode` 的大小写，见 §6。
 
 #### 建房
 
@@ -569,7 +569,14 @@ lobby:
 
 - `delivery` 只能是 `legacy`、`session`、`recoverable`；
 - 没有 `delivery`（或 `legacy`）时不能写 `policy` 和 `recovery_window`；
-- `recovery_window` 只能和 `recoverable` 一起写。
+- `recovery_window` 只能和 `recoverable` 一起写；
+- `policy` 只许小写字母、数字、`_`、`-`，1～64 个字符，和 relay 登记策略名的写法相同。
+
+配置文件的键不分大小写，加载后一律是小写，值保持原样：
+
+- 玩法名是键。`modes.Ball` 和 `modes.ball` 是同一条规则。lobby 按请求里 `mode` 的小写形式找规则，客户端传 `Ball` 还是 `ball` 用的都是它。房间列表仍然按 `mode` 的原样分开。
+- 游戏名也是键。`games.Party` 加载后是 `party`，请求里的 `game` 要写 `party`。
+- `policy` 是值。relay 那边策略名是键，只会是小写，所以这里写了大写永远对不上，加载时直接报错。
 
 relay 一侧要在 `relay.delivery_policies` 里登记同名的策略，可接管房还要配 `relay.delivery_bucket`。配置样例见[玩法接入](relay-delivery-examples.md#用什么房间复测)。没有 relay 登记这条策略时，建房答 `no_relay`。
 
