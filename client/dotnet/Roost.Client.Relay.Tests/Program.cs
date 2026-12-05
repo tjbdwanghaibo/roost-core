@@ -41,6 +41,7 @@ internal static partial class Program
             await DeliveryTimeline();
             await ReceivedFramesReachGameplayInArrivalOrder();
             await CandidateRecoveryContinuesFromItsOwnCursor();
+            await RefusalReceiptsOnlyNotifyGameplay();
             await RelayShutdownReconnectsOnlyARecoverableRoom();
             await AutoReconnectStopsWhenTheTicketIsAnotherRoomInstance();
             await DeliveryRefusesMalformedPeerAndCallerInput();

@@ -351,6 +351,38 @@ internal static partial class Program
             rig.Event(10, "authority"); rig.Receipt("caught_up", "authority", 10); rig.Pump();
             Check(Readies(rig, 10) == 1, "Ready follows once gameplay applied the tail");
         }
+        using (var rig = await Candidate())
+        {
+            // relay 把权威尾段连续分页发完（恢复流上没有 resume_page，只在末页给边界）；游戏这期间没 Pump，整条尾段都压在接收队列里。
+            const ulong tail = 8 + 1190;
+            for (ulong n = 9; n <= tail; n++) rig.Event(n, "authority");
+            rig.Receipt("caught_up", "authority", tail); rig.Settle();
+            Check(!rig.Client.Completion.IsCompleted && rig.Seen.Count == 0, "a long authority tail waits for Pump without ending the candidate's connection");
+            rig.PumpUntil(() => Readies(rig, tail) == 1, "Ready after the long tail");
+            Check(Asked(rig).Length == 0 && rig.Seen.Count(m => m.Kind == DeliveryKind.Event) == 1190 && !rig.Client.Completion.IsCompleted && !rig.Order.Any(o => o.StartsWith("disconnected")),
+                "the whole tail is applied in order and proven by its final boundary alone: " + Asked(rig).Length + " resumes");
+        }
+    }
+
+    // relay 的拒绝类回执只是通知：交给回执回调，不结束连接，SDK 不据此自己发任何东西；带流名的 reset 只抬高该流的订阅下限。
+    private static async Task RefusalReceiptsOnlyNotifyGameplay()
+    {
+        using var rig = new DeliveryRig();
+        await rig.Connect(1, true, 1, 4);
+        rig.Settle(); int before = rig.Up().Count;
+        rig.Receipt("stale");                                   // 分片基线被换任期作废，不带 request
+        rig.Receipt("not_ready");                               // 分片基线遇上换主中
+        rig.Receipt("need_checkpoint");                         // 没有检查点就转交
+        rig.Feed(DeliveryKind.Receipt, new DeliveryMeta { Code = "capacity", Request = "e9", Target = 3, Stream = "play" }); // 指明卡住提交的席位和流
+        rig.Receipt("reset", "play", 5);                        // 升为房主后，旧的席位流欠账到此为止
+        rig.Event(5); rig.Event(6);
+        rig.Pump();
+        Check(rig.Order.SequenceEqual(new[] { "receipt:stale", "receipt:not_ready", "receipt:need_checkpoint", "receipt:capacity", "receipt:reset", "event:6" }) &&
+            rig.Seen[3].Meta.Target == 3 && rig.Seen[3].Meta.Stream == "play" && !rig.Client.Completion.IsCompleted,
+            "refusal receipts reach gameplay in order and the connection stays up: " + rig.Log);
+        var up = rig.Up().Skip(before).ToList();
+        Check(up.Count == 1 && up[0].Kind == DeliveryKind.Applied && up[0].Meta.Stream == "play" && up[0].Meta.Cursor == 6,
+            "no receipt makes the SDK write; after the reset boundary the stream continues from the next event: " + string.Join(",", up.Select(m => m.Kind + "@" + m.Meta.Cursor)));
     }
 
     // relay 关停（Closed{Shutdown}）：可接管房换一台 relay 续局，SDK 按重连策略回去；会话房随 relay 结束，不重连。
