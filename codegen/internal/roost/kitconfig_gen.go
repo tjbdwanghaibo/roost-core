@@ -192,7 +192,7 @@ var kitConfigSchemas = map[string]configschema.Schema{
 	"lobby": {Keys: []configschema.Key{
 		{Name: "lobby.listen", Kind: "string", Default: "127.0.0.1:8090", Help: "大厅 HTTP 的监听地址（对客户端开放；接口自带鉴权）", Listen: "always", Starter: true, Example: "0.0.0.0:8090"},
 		{Name: "lobby.key_prefix", Kind: "string", Help: "Redis 键前缀：必填、没有缺省（共用一个 Redis 的两套部署会静默共享房间目录）；Redis Cluster 上要带 hash tag", Starter: true, Example: "roost:{project}:lobby", Required: true},
-		{Name: "lobby.games", Kind: "map", Help: "本大厅服务的游戏：games.<游戏名>.max_members（房间人数上限，含房主）。不在这里的游戏一律拒绝，至少写一个"},
+		{Name: "lobby.games", Kind: "map", Help: "本大厅服务的游戏：games.<游戏名>.max_members（房间人数上限，含房主，必填）；delivery、policy、recovery_window 定这个游戏的房间交付规则，modes.<玩法> 按玩法覆盖，都可以不写。不在这里的游戏一律拒绝，至少写一个"},
 		{Name: "lobby.games.*", Kind: "section", Closed: true},
 		{Name: "lobby.games.*.max_members", Kind: "int", Min: "1", Max: "1024", Help: "这个游戏的房间人数上限（含房主）", Required: true},
 		{Name: "lobby.games.*.delivery", Kind: "string", Help: "房间要求的交付能力：legacy（或省略）、session 或 recoverable"},

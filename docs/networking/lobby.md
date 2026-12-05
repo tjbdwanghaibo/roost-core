@@ -42,7 +42,7 @@ lobby 不做玩法校验，只看人数、密码和房主身份。玩法逻辑�
 
 进程无状态，可以多开。房间目录在 Redis，每条记录带 TTL。房间的寿命只由 relay 的报告续，见 §4 的“过期”。
 
-一个 lobby 服务可以服务多个游戏，在 `lobby.games` 里列出。房间按 `game` 隔开，`mode` 只是标签。
+一个 lobby 服务可以服务多个游戏，在 `lobby.games` 里列出。房间按 `game` 隔开，`mode` 是列表用的标签。给玩法配了交付规则时，`mode` 还决定房间用哪条规则，见 §2.3。
 
 ## 2. HTTP 接口
 
@@ -50,17 +50,19 @@ lobby 不做玩法校验，只看人数、密码和房主身份。玩法逻辑�
 
 | 接口 | 请求 | 答复 |
 |---|---|---|
-| `POST /rooms` | `{game, mode, max_members?, name?, password?, attrs?, transport?}` | `{room, relay_addr, token, expires_at}`，调用者是房主 |
+| `POST /rooms` | `{game, mode, max_members?, name?, password?, attrs?, transport?, delivery?}` | `{room, relay_addr, token, expires_at}`，调用者是房主 |
 | `GET /rooms?game=&mode=&limit=` | `limit` 缺省 50，上限 100 | `{rooms: [room]}` |
-| `POST /rooms/{id}/join` | `{game, password?, transport?}` | `{room, relay_addr, token, expires_at}` |
+| `POST /rooms/{id}/join` | `{game, password?, transport?, delivery?}` | `{room, relay_addr, token, expires_at}` |
 | `POST /rooms/{id}/leave` | `{game}` | `{room}` |
 | `POST /rooms/{id}/state` | `{game, state?, attrs?}`，只有当前房主能调 | `{room}` |
+
+交付策略房间（§2.3）建房和加入的答复还带 `delivery`、`incarnation`、`generation` 三个字段。
 
 字段：
 
 | 字段 | 说明 |
 |---|---|
-| `room` | `{id, game, mode, name, max_members, members, has_password, state, host, host_epoch, attrs, created_at_unix}` |
+| `room` | `{id, game, mode, name, max_members, members, has_password, state, host, host_epoch, attrs, created_at_unix}`；交付策略房间多一个 `delivery` |
 | `state` | `open`（可加入）或 `started`（已开始） |
 | `password` | 至多 64 字节。lobby 只存哈希，不回给客户端 |
 | `max_members` | 含房主。不写时取 `lobby.games.<game>.max_members`，也不能超过它 |
@@ -71,6 +73,9 @@ lobby 不做玩法校验，只看人数、密码和房主身份。玩法逻辑�
 | `relay_addr` | 按 `transport` 返回：tcp 是 `host:port`，ws 是完整的 `ws://` 或 `wss://` URL |
 | `token` | relay 令牌 |
 | `expires_at` | relay 令牌的过期时刻，Unix 秒 |
+| `delivery` | 请求里：客户端声明自己按哪种交付能力连 relay，不写、`session` 或 `recoverable`，必须和服务端给这个玩法定的一致。答复里：房间的交付能力，普通房没有这个字段 |
+| `incarnation` | 房间实例的随机标识，建房时生成，之后不变。只有交付策略房间有 |
+| `generation` | relay 接管代次，十进制字符串。建房时是 `"1"`，房间每换一次 relay 加 1。只有交付策略房间有 |
 
 列表只列同时满足下面几条的房间：
 
@@ -90,6 +95,7 @@ lobby 不做玩法校验，只看人数、密码和房主身份。玩法逻辑�
 | 403 | `game_not_served` / `not_host` / `wrong_password` / `kicked` | 游戏不在 `lobby.games` 里；不是房主；密码不对；被房主踢出过这个房间（`ErrKicked`） |
 | 404 | `room_not_found` | 房间不存在、已过期、已关闭，或属于别的游戏 |
 | 409 | `room_full` / `room_started` / `transport_unavailable` | 满员；已开始；房间所在的 relay 没有这种接入方式 |
+| 409 | `delivery_mismatch` / `leave_pending` / `recovery_only` | 请求里的 `delivery` 和这个玩法或这个房间的不一致；这个账号上一次离开还在等 relay 确认；可接管房正在等原席位恢复，别的人暂时进不来。见 §2.3 |
 | 413 | `too_large` | 请求体超过 16KiB |
 | 503 | `no_relay` / `unavailable` | 没有可用的 relay，或者会话房所在的 relay 这一次没查到（见 §4 的“会话房的 relay 查不到时”）；Redis、account、etcd 不可达，细节只进日志。两种都可以稍后重试 |
 
@@ -179,6 +185,58 @@ lobby 与 relay 短暂不一致时以 relay 为准：房间建好以后，relay 
 | 在列表里 | 带 `Access-Control-Allow-Origin: <Origin>`；预检答 204，允许 `GET, POST`，允许的请求头是 `Authorization, Content-Type` |
 | 不在列表里 | 没有 CORS 头；预检答 403 |
 
+### 2.3 交付策略房间
+
+游戏或其中某个玩法可以要求房间带**交付策略**：relay 按登记的消息规则给每个席位记账和补发，不只是转发。消息语义见 [Relay 消息交付设计](relay-delivery.md)，三端的接法见[玩法接入](relay-delivery-examples.md)。这一节只讲大厅一侧。
+
+要不要策略、用哪一种，由服务端的 `lobby.games` 决定（§6）。客户端不能选，也不能降级，只在建房和 join 时用 `delivery` 声明自己按哪种能力连接：
+
+| 这个玩法的规则 | 请求里的 `delivery` |
+|---|---|
+| 没配，或配成 `legacy` | 不写 |
+| `session` | `session` |
+| `recoverable` | `recoverable` |
+
+不一致就答 `delivery_mismatch`。建房时比的是配置里这个玩法的规则，join 时比的是房间建房时定下的规则。
+
+#### 建房
+
+lobby 只在广播了这种能力和这条策略的 relay 里选（§5.1），并记下这个 relay 广播的策略摘要。之后改 `lobby.games` 只影响新建的房间，已经开的房间继续用建房时的规则。
+
+答复里多出 `delivery`、`incarnation`、`generation`，令牌是 `rt2` 格式（§5.3）。
+
+#### 两种房间
+
+| | 会话房 `session` | 可接管房 `recoverable` |
+|---|---|---|
+| relay 进程退出 | 房间结束 | 原席位再 join 时换到另一个 relay 进程续局 |
+| 目录寿命 | 最后一条被接受的报告之后 `room_ttl`，和普通房一样 | 最后一条被接受的报告之后 `room_ttl` 加 `recovery_window` |
+| relay 需要 | 登记了这条策略 | 登记了这条策略，并配了持久存储 `relay.delivery_bucket` |
+
+会话房找不到 relay 时怎样答复，见 §4 的“会话房的 relay 查不到时”。
+
+#### 可接管房换 relay
+
+原 relay 进程的广播消失、换了 `boot_id`，或者它报告自己失去了这个房间的写权之后，下一次 join 会触发接管：
+
+- 只有原来的席位能触发：房主，或者 relay 报告过连上的成员，而且没有在等离开确认。别的人答 `recovery_only`，拿过令牌但从没连上的人也算别的人。
+- lobby 在别的 relay 进程里选一个广播了同一条策略、摘要也相同的。同名实例重启后的新进程也可以。
+- 选中后 `generation` 加 1，签新令牌。房间号和 `incarnation` 不变。旧进程即使还活着，它的报告和验权也不再被接受。
+- 没有合适的 relay 答 `no_relay`。
+- 接管和反复 join 都不延长目录寿命，过了寿命答 `room_not_found`。
+
+心跳已经过期但还在恢复窗口里的房间，以及接管后新 relay 还没报告过的房间，同样只放原席位进来。
+
+#### 离开
+
+交付策略房间里，经 lobby 离开的人要等 relay 确认已经撤掉他的读取权，席位才算让出。确认之前：
+
+- 他的席位仍然计入人数；
+- 他再 join 答 `leave_pending`；
+- 他是房主的话，改房间状态答 `not_host`。
+
+只要还有没确认的离开，relay 的每条新报告到达时 lobby 都会重发最早的那条 `leave` 命令。客户端重试 leave 也会重发。
+
 ## 3. 鉴权
 
 lobby 不持有 account 的密钥，也不自己验签。流程是：
@@ -241,7 +299,7 @@ gt2 由 account 签发（`IssueGameToken`），寿命是 `account.games.<游戏>
 
 | 键 | 内容 |
 |---|---|
-| `<key_prefix>:room:<id>` | 房间记录（versionstore 信封 + JSON），PX = `lobby.room_ttl`，每次写入重置；房间本身的寿命是记录里的 `alive_until_unix_ms` |
+| `<key_prefix>:room:<id>` | 房间记录（versionstore 信封 + JSON），PX = `lobby.room_ttl`，每次写入重置；房间本身的寿命是记录里的 `alive_until_unix_ms`。可接管房的键保留到记录里的 `recovery_until_unix_ms` |
 | `<key_prefix>:rooms:<game>:<mode>` | 可列出房间的索引（ZSET，分数是负的建房秒），与记录在同一个脚本里增删 |
 
 ### 写入
@@ -261,6 +319,8 @@ relay 不再报告时（崩溃或房间关闭），房间在最后一条报告�
 寿命按处理请求的那个 lobby 的系统时间比较。多个 lobby 实例之间的时钟差会直接算进寿命。
 
 迟到的报告不会让过期的房间复活：Update 遇到不存在的房间直接返回。
+
+可接管房（§2.3）多一段恢复窗口。过了 `room_ttl` 没有报告，房间就不再出现在列表里，但记录还留着，原席位可以 join 触发接管。恢复期限是最后一条被接受的报告之后 `room_ttl` 加 `recovery_window`，过了才答 `room_not_found`。
 
 房间号是 64 位随机数，从不复用。所以列表读到记录已经不在的索引项时，直接删掉它。
 
@@ -299,7 +359,15 @@ relay 写这个键时要遵守：
 - 没开哪种接入，就不写对应的地址字段。
 - `rooms` 是当前房间数，变化时更新。relay 侧合并成每秒最多一次即可。
 
-lobby 每次建房读一次前缀，选有所要接入方式、`rooms` 最少的实例；房间数相同时取实例名最小的。
+登记了交付策略的 relay 还会写三个字段：
+
+| 字段 | 说明 |
+|---|---|
+| `boot_id` | 进程每次启动随机生成，续租时不换。lobby 用它区分“同一个进程”和“同名的新进程” |
+| `delivery_profiles` | 这个实例支持的交付能力：`session`，配了持久存储的还有 `recoverable` |
+| `delivery_policies` | 策略名到规则摘要的表。摘要是这条策略实际生效的消息规则表的 SHA-256，64 个小写十六进制字符 |
+
+lobby 每次建房读一次前缀，选有所要接入方式、`rooms` 最少的实例；房间数相同时取实例名最小的。交付策略房间只在三个字段齐全、支持所要的能力、登记了这条策略的实例里选。
 
 坏条目会被跳过并记日志：解不开的、实例名与键不符的、实例名不合写法的。
 
@@ -369,6 +437,26 @@ lobby 每次建房读一次前缀，选有所要接入方式、`rooms` 最少的
 
 续命与忽略：每一条被接受的报告都写一次记录，并给房间续命（见 §4 的“过期”）。房间已经不在（包括过了寿命）、已关闭，或者报告不是这个 relay 发的，都静默忽略。
 
+#### 交付策略房间的附加字段
+
+交付策略房间的 `RoomEvent`、`RelayCommand` 和验权请求都带上房间实例和写者的身份：
+
+| 字段 | 出现在 | 说明 |
+|---|---|---|
+| `incarnation`、`generation`、`boot_id` | 三种消息 | 必须和房间记录里的实例标识、接管代次、relay 启动身份全部相符，否则报告被忽略、验权答 `wrong_relay`。普通房的消息不带这三个字段，带了也不认 |
+| `delivery`、`policy` | 验权请求 | 必须和房间记录一致，否则答 `wrong_relay` |
+| `leave_seq` | `RelayCommand`、`RoomEvent` | 命令里是这一笔离开的序号，同一房间从 1 递增。报告里是 relay 已经连续确认到第几笔。lobby 按这个水位让出席位。十进制字符串 |
+
+`generation` 也是十进制字符串。
+
+lobby 对这类房间的报告多做几件事：
+
+- 每条报告都重新核对 relay 的广播还在，实例名、`boot_id`、策略摘要都没变。广播不在时报告被忽略，房间不续命。
+- 只有 `seq` 更大的报告续命，`room.closed` 也只认 `seq` 更大的。
+- `room.closed` 的原因是 `shutdown` 或 `route_lost` 时，可接管房不关闭，只记下这个写者已经失效，等原席位 join 触发接管。会话房照常关闭。
+
+验权另有三条：在等离开确认的账号答 `not_member`；接管之后（`generation` 大于 1）`create` 为 true 的请求答 `room_not_found`，新 relay 只能加载已有的房间；relay 的广播不在时答 `wrong_relay`。
+
 #### RelayCommand
 
 ```json
@@ -424,6 +512,14 @@ rt1.<过期秒>.<relay 实例>.<房间号>.<账号>.<host|member>.<最大人数>
 - 寿命是 `lobby.token_ttl`，缺省 30s。
 - 最大人数是 lobby 给的房间人数上限，relay 以它为准。
 
+交付策略房间的令牌是 `rt2`，在最大人数后面多四段，同样参与签名：
+
+```text
+rt2.<过期秒>.<relay 实例>.<房间号>.<账号>.<host|member>.<最大人数>.<session|recoverable>.<generation>.<incarnation>.<策略名>.<签名>
+```
+
+`generation` 是十进制数，`incarnation` 和策略名是 base64url。
+
 `service/relay/token` 的接口：
 
 | 接口 | 说明 |
@@ -431,7 +527,7 @@ rt1.<过期秒>.<relay 实例>.<房间号>.<账号>.<host|member>.<最大人数>
 | `Sign(key, Claims) (string, error)` | 签发 |
 | `Verify(key, token, relay实例, now) (Claims, error)` | 校验。令牌里写的实例不是校验方自己就无效；各种无效一律返回 `ErrInvalid` |
 | `KeyFromEnv(name)` | 从环境变量读密钥，至少 16 字节 |
-| `Claims{Relay, Room, Account, Role, MaxMembers, ExpiresAt}` | 令牌内容 |
+| `Claims{Relay, Room, Account, Role, MaxMembers, ExpiresAt, Delivery, Generation, Incarnation, Policy}` | 令牌内容。后四项要么都有（签 `rt2`），要么都没有（签 `rt1`） |
 
 ## 6. 配置与装配
 
@@ -440,7 +536,11 @@ lobby:
   listen: 0.0.0.0:8090                 # 缺省 127.0.0.1:8090
   key_prefix: roost:{party}:lobby       # 必填
   games:                                # 至少一个
-    party: {max_members: 8}
+    party:
+      max_members: 8
+      modes:                            # 可选：按玩法定交付规则
+        ball: {delivery: session, policy: ball_v1}
+        cards: {delivery: recoverable, policy: cards_v1, recovery_window: 10m}
   room_ttl: 30s                         # 1s..10m
   token_ttl: 30s                        # relay 令牌寿命，1s..10m
   token_key_env: ROOST_RELAY_TOKEN_KEY  # 必填；与 relay.token_key_env 指向同一个变量
@@ -454,12 +554,24 @@ lobby:
 | `lobby.listen` | `127.0.0.1:8090` | HTTP 监听地址，对客户端开放 |
 | `lobby.key_prefix` | 必填 | Redis 键前缀；Redis Cluster 上要带 hash tag |
 | `lobby.games.<游戏>.max_members` | 必填，1..1024 | 这个游戏的房间人数上限，含房主。至少写一个游戏 |
+| `lobby.games.<游戏>.delivery` | 不写 | 这个游戏的房间要求的交付能力：不写或 `legacy` 是普通房，`session` 是会话房，`recoverable` 是可接管房 |
+| `lobby.games.<游戏>.policy` | 写了 `session` 或 `recoverable` 就必填 | relay 上登记的消息规则名，也就是 `relay.delivery_policies` 的键 |
+| `lobby.games.<游戏>.recovery_window` | `5m`，上限 24h | 只用于 `recoverable`：最后一条被接受的报告过了 `room_ttl` 之后，目录再保留多久等原席位回来 |
+| `lobby.games.<游戏>.modes.<玩法>` | 空 | 按玩法覆盖上面三项，写成 `{delivery, policy, recovery_window}`。整条覆盖，不继承游戏级的值；没列出的玩法用游戏级的规则 |
 | `lobby.room_ttl` | `30s`，1s..10m | 房间寿命，relay 的每条报告续一次 |
 | `lobby.token_ttl` | `30s`，1s..10m | relay 令牌寿命 |
 | `lobby.token_key_env` | 必填 | relay 令牌密钥所在的环境变量名，与 `relay.token_key_env` 指向同一个变量；值至少 16 字节 |
 | `lobby.relay_registry_prefix` | 必填 | relay 在 etcd 里的键前缀，与 relay 侧同一个值 |
 | `lobby.subject` | 必填 | 与 relay 之间的 NATS 主题前缀，与 relay 侧同一个值 |
 | `lobby.cors_origins` | 空 | 允许跨域调用的 Origin，见 §2.2 |
+
+交付规则在加载配置时检查，写错了进程起不来，`--check-config` 也查得出：
+
+- `delivery` 只能是 `legacy`、`session`、`recoverable`；
+- 没有 `delivery`（或 `legacy`）时不能写 `policy` 和 `recovery_window`；
+- `recovery_window` 只能和 `recoverable` 一起写。
+
+relay 一侧要在 `relay.delivery_policies` 里登记同名的策略，可接管房还要配 `relay.delivery_bucket`。配置样例见[玩法接入](relay-delivery-examples.md#用什么房间复测)。没有 relay 登记这条策略时，建房答 `no_relay`。
 
 进程装配（`framework: lobby` 托管服务）：
 
