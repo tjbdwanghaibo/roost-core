@@ -34,6 +34,16 @@ jobs:
         # integration-tagged tests (redis toxiproxy suites) are excluded from
         # `go test ./...`; vetting them keeps the build-tagged files compiling.
       - run: go vet -tags integration ./...
+      - name: Check the offline lockstep frame-ledger reader
+        working-directory: scripts/client/weaknet
+        run: python3 -B -m unittest test_lockstep_down_history5_metrics test_inspect_ls5
+      - name: Check Linux lockstep frame accounting without launching the benchmark
+        env:
+          CGO_ENABLED: '0'
+        run: >-
+          go test -count=1 -tags 'single_room_study repair_measure rolling_history lockstep_history5'
+          -run '^(TestLS5|TestRollingFrameClock|TestSingleRoomOrdinaryLimits)'
+          ./framework/sync/lockstep ./scripts/client/weaknet-bench
       - run: go test -run '^$' -bench BenchmarkRemoteSnapshotCacheL1Get4K -benchtime=1s ./framework/entity
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
