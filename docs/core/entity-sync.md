@@ -34,7 +34,7 @@ Entity Sync 的职责分为四层，每层只依赖下一层：
 | `HoldSession(id)` | 暂停正在收帧的会话并准备重启（重连、客户端重置或权限重算） |
 | `CloseSession(id)` | 销毁会话并清除其在所有 subject 上的订阅，不欠任何帧 |
 
-`Hold → Ready` 后，客户端对象表严格等于 Ready 时刻仍存活的订阅集合：
+`ReadySession` 允许服务端恢复发帧，不会直接修改客户端对象表。客户端**应用新 epoch（代次）的第一帧 Full 时**才清除旧对象，再按实际收到的创建记录重建视图。仍有订阅但它指向已卸载、等待重载的实体时，这一帧可以晚于 Ready 后的下一次 Flush；在它到达前，客户端可能仍看到 held 期间已撤订的对象。
 
 - 新 epoch 的全量使上一个 epoch 的全部对象失效，因此 held 期间或新全量发出前撤掉的订阅不欠 remove；
 - 若全部订阅都已撤空且该会话 lifetime 曾交付过帧，Manager 会补发一帧不含对象的空 Full（`session.owesEmptyFull`），确保客户端清空旧对象；
