@@ -27,8 +27,8 @@ await client.Connection.ConnectAsync(ticketProvider);    // 在主线程上
 | | 托管路线（缺省） | 原生路线（可选） |
 |---|---|---|
 | 入口 | `GameClient` + `RoostClientDriver` | `NativeGameClient` + `RoostNativeDriver` |
-| 网络内核 | C#（`Roost.Client`），包括心跳、重连与 EntitySync | `client/cpp`（原 TCP、KCP Dual 与可选 QUIC） |
-| 构建要求 | .NET SDK | CMake、C++17 编译器、.NET SDK、protoc，按平台构建原生插件 |
+| 网络内核 | C#（`Roost.Client`）；TCP/WS 纯托管，Dual 调用原生插件，心跳、重连与 EntitySync 仍由 SDK 管理 | `client/cpp`（原 TCP、KCP Dual 与可选 QUIC） |
+| 构建要求 | TCP/WS 包只需 .NET SDK；选 Dual 另需对应目标的 `roost_client` | CMake、C++17 编译器、.NET SDK、protoc，按平台构建原生插件 |
 | WebSocket / WebGL | 支持 | 不支持 |
 | 适合 | 大多数项目 | 要原生网络内核的项目，例如网络线程与 Unity 主线程隔离、移动端原生 socket 行为，或要与 C++ 客户端行为一致 |
 
@@ -38,7 +38,7 @@ await client.Connection.ConnectAsync(ticketProvider);    // 在主线程上
 
 ## 托管路线接入
 
-托管路线下，网络、心跳、重连与 EntitySync 都在 C# 里。业务工程不需要原生插件，也不需要 C++ 构建环境。
+托管路线缺省用原 TCP；原 TCP 与 WebSocket 不需原生插件或 C++ 构建环境。若同一 `GameClient` 要连玩家 Gate Dual，在非 WebGL 平台按 [.NET 入口选择](../README.md#net-选择玩家-gate-入口)配置 `ConnectionOptions` 并随包交付原生插件（KCP 用默认插件即可，QUIC 必须用 ON 构建）。`--managed-only` 包本身不能连任一种 Dual。
 
 1. 把服务端导出目录的 `csharp/` 用 `roost client sync` 同步进 Unity 工程，直接编译。导出目录由 `roost.yaml` 的 `client_export` 配置，见[客户端手册](../README.md)的“前后端公共协议目录（client_export）”一节。
 2. 引用 `Roost.Client`、`Roost.Client.Codecs` 与 Google.Protobuf 3.31.1。
@@ -132,6 +132,10 @@ python3 scripts/client/build-unity.py --target macos --output /tmp/roost-unity-s
 | `ios` | iOS ARM64，Xcode 静态库，使用 `__Internal` |
 
 移动包可以用 `--merge-plugins-from /path/to/host/com.roost.client` 合入同一份源码构建的 Editor 插件。源码指纹不同时会拒绝合入。
+
+**需要 QUIC 时**，`build-unity.py` 没有启用 QUIC 的命令行选项；上面的标准原生包默认是 `ROOST_WITH_QUIC=OFF`。按[原生构建步骤](../cpp/README.md#构建-quic-插件)为所需 Editor 和 Player 平台分别构建 `ON` 插件并按包的导入规则装配。交叉编译要使用目标 SDK、架构对应的 Go c-archive 与头文件；静态目标还要链接该归档及平台系统库。网络 ABI 2 不区分 ON/OFF，也不保证旧插件有新增符号；先配套更新绑定和库，再在实际目标检查 `NativeClient.SupportsQuic`。
+
+桌面上的 C# 绑定联调不是 Windows、Android/iOS、IL2CPP 或运营商网络的实机验收。交付前在目标设备验证插件加载、系统 CA/域名、前后台生命周期及 Wi-Fi/蜂窝切换；WebGL 不加载原生插件。
 
 ## 原生路线接线
 

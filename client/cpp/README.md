@@ -90,7 +90,15 @@ Unity 的原生与托管 Driver 在 Android/iOS 前台跟踪 Wi-Fi 与蜂窝类�
 
 ### 构建 QUIC 插件
 
-QUIC 是可选的 CMake 特性，默认构建只依赖已有的 C/C++ 工具链。启用后，构建过程将本仓 Go 模块的 QUIC 传输静态链接进插件。宿主使用和 SDK 一起构建的插件，进程期间保持加载。启动时可用 C ABI `roost_has_quic()` 或 Unity `NativeClient.SupportsQuic` 检查构建能力。
+`ROOST_WITH_QUIC` 是插件的 CMake 开关，不是 Gate 运行时配置。两种构建都保留原 TCP、KCP 三种模式及协商后的 KCP Hybrid/RM01。网络 ABI 均为 **2**，`roost_options` / `roost_event` 布局不变；版本号不表示新增函数一定存在，更不能代替能力探测。
+
+| 已加载的 `roost_client` | 能力探测与 QUIC 调用 |
+| --- | --- |
+| 当前源码，`ROOST_WITH_QUIC=OFF`（默认） | 公开 QUIC 符号仍可链接，`roost_has_quic()` 为 0；`roost_connect_quic` 返回 0，低层 `roost_transport_create_quic` 返回空指针。.NET 与 Unity 选择 QUIC 会报 `NotSupportedException`，不会改用 KCP。 |
+| 当前源码，`ROOST_WITH_QUIC=ON` | 将同源 Go QUIC/TLS 传输静态链接到插件；`roost_has_quic()` 为 1（Unity `NativeClient.SupportsQuic` 为 true）。表明可以尝试 QUIC，不能代替证书校验、握手或换路成功。 |
+| 新绑定配旧 ABI 2 插件 | 旧插件可能连探测函数或切网导出都没有。按目标架构同时更换插件与绑定，再探测；不要把缺符号当作正常的 OFF 构建。 |
+
+宿主在进程运行期间保持启用 QUIC 的插件加载。
 
 ```bash
 cmake -S client/cpp -B /tmp/roost-client-quic -DROOST_WITH_QUIC=ON -DBUILD_SHARED_LIBS=ON

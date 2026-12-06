@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **Saga 回执过窗不重做**：若一笔操作可能已生效，但已有记录不能证明它仍在去重保护期内，协调器停在可查询的 `ManualRequired`，不重签、不自动冲正。参与方仍可回放有效旧回执；已签发而没有历史窗口的旧命令无回执时不再执行。先停旧派发、排清在途，统一升级消费者、核对 TTL 索引后再启用新协调器；不能把新旧执行者混跑当作安全迁移。见 [Saga 失败与人工处理](docs/core/saga-reference.md#失败人工处理重开与强杀恢复)。
+
 - **分区场景的连接接替**：玩家有历史准入水位后，无连接 `Enter` / `EnsureEntered` 返回 `cellworld.ErrSessionRequired`；用 `AdmitSession` 带连接重入，查状态用 `BaseStateOf`。新生成的 game-demo 只向当前进场的连接发新场景帧，接替前已入队的帧不能撤回。旧连接可继续其他业务；不改变 Gate 原有的同一登录 SessionID 替换规则。已有工程须同步更新框架与对应场景接线，仅升级依赖不会改写已生成的业务文件。
 
 - **历史锁步账本验收**：`inspect_ls5.py --check` 分开报告玩家实际应用的帧和连接到采集截止的健康状态。已确认失败、证据不足不再能通过自动验收；不带此选项仍是诊断模式。这不是对现行传输的新一轮百人压测。
@@ -23,9 +25,10 @@
   - Lobby：会话房的 relay 一次没在发现里读到时不再关房，这次加入返回 `no_relay`（503，可重试）；验权遇到同样情形回可重试的 `unavailable`。`modes` 的玩法名不分大小写匹配，策略名只接受小写并在加载配置时检查。
   - SDK：Outbox 会提前拒绝部分可在本地判定的无效发布。入队不等于实际写出或服务端接受；C# 的部分角色、失效句柄仍到 Flush 才拒绝。TypeScript 接收队列合并同键的 Latest，放不下时按断线重连。TypeScript 和 C# 在换主、断线前已收到的帧按到达顺序交付完。C# 在可接管房收到 relay 停机后按重连策略回去。重连票据与房间身份不符时不再重试。
   - 账本镜像的格式标记改为 `DLJ2`，旧镜像不再读取：升级前已存在的可接管房不能在新版本上恢复。
-- **DualConn（原生 KCP + RD05）**：
-  - 当前候选的玩家 Gate Dual 经 RH04 协商 RD05 紧凑编码（兼容 RD04），底层采用原生 KCP 确认与重传。RM01 换网恢复和玩家 Gate QUIC 属于另一条产品工作线，不列作本候选已交付功能（详见 [Gate Dual 传输设计与接入](docs/networking/gateway-dual-transport.md)）。
-  - 移除实验性小包冗余、快 ACK 及临时 KCP 调参 Go/C/C++ ABI 与 YAML 配置，不做静默降级；使用过开发版接口的客户端与配置须删除旧调用并重编（详见 [迁移与分玩法验收](docs/networking/kcp-native-room-lockstep.md)）。
+- **DualConn（玩家 Gate 双栈）**：
+  - 独立 Gate 与嵌入接入均可在不同端口同时开启 KCP 和 QUIC。默认 Dual 走 KCP：RH04 协商 RD05（兼容 RD04），双方协商 RM01 的 Hybrid 可换源接回原会话。可选 QUIC 入口用 TLS 1.3 认证 QUIC/UDP 与 TLS/TCP，支持新 UDP 路径验证和 Hybrid 的 TCP 续传；两种入口均复用玩家鉴权及 Binding，不跨 Gate 或进程重启迁移。见 [Gate Dual 接入与部署](docs/networking/gateway-dual-transport.md)。
+  - Go Robot 选 `player-dual` / `player-quic`；C++、.NET 和 Unity 的 Dual 需配套原生插件。默认 `ROOST_WITH_QUIC=OFF` 保留 KCP；`ON` 增加 QUIC。ABI 仍为 2，旧插件可能缺新增符号，绑定与插件须配套更新；WebGL 继续走 WebSocket。见[插件构建](client/cpp/README.md#构建-quic-插件)。
+  - RD05 不发保护副本、不捎带旧 KCP 段、不额外提前刷 ACK；原生 KCP 的 ACK/UNA、快重传与超时重传仍在。删除开发版 KCP 调参调用和 `kcp_tuning` 配置后重新构建。Room 须验双向输入与逐席应用状态，Lockstep 须验逐席连续权威帧、操作内容并单查上行；传输 ACK 不能代替业务交付。见[迁移与分玩法验收](docs/networking/kcp-native-room-lockstep.md)。
 - **WorldTBS（不跨重启续战 + 技能战役 + 可选持久 owner）**：
   - 移除 `FileStore` / `OpenFileStore` / `PendingPlans` 等旧账本与跨重启恢复接口，改由 `worldtbs.FreshBattleUnits` 从实体当前权威状态新建交战。
   - 新增 `SkillCombatV1` / `SkillCombatV2`、`gameplay/worldtbs/skillbattle`、`gameplay/worldtbs/skillcast`、可选持久模块 `worldtbs_owner`（内置业务模块现共 56 个）与显式 C3 内存候选入口（详见 [WorldTBS 手册](docs/gameplay/world-tbs.md)）。

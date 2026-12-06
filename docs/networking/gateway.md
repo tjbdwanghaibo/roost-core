@@ -11,7 +11,7 @@ roost project doctor
 
 本机性能数据见[性能报告](../performance/gate-aoi.md)。
 
-客户端承载可选原 TCP、WebSocket，或 [Dual 监听](gateway-dual-transport.md)。Dual 支持 TCP-only、KCP/UDP-only 与 Hybrid；Hybrid 在同一传输 Session 中让小消息优先 UDP、≥16KiB 的写入优先 TCP，UDP 故障后由既有 TCP 续传全部未确认数据，业务登录与 Binding 不变。生成的独立 Gate 配置段为 `player_access.gate.dual`；地址、公钥由部署配置交给客户端，内部 NATS 不变。
+客户端可选原 TCP、WebSocket，或[玩家 Gate Dual](gateway-dual-transport.md)。独立 Gate 在 `player_access.gate.dual` 配 KCP 地址与 X25519 私钥，在同级 `quic` 配另一端口与 TLS 证书、私钥；嵌入模式用 `player_access.tcp` 下的同名配置。两种 Dual 入口均可选 TCP-only、UDP-only 或 Hybrid，不会互相改拨。Hybrid 在同一 Session 内让小消息优先 UDP，≥16KiB 的写入和恢复 lane 优先 TCP；接管时续传未确认块，保留登录与 Binding。部署配置给客户端对应地址、KCP 公钥或 QUIC 证书信任信息，内部 NATS 不变。
 
 ### 拓扑与传输选型
 
@@ -48,7 +48,7 @@ flowchart LR
 | 位置 | 责任 |
 | --- | --- |
 | `infra/network/gateway` | TCP、鉴权边界、绑定、续期、有界转发/出站、广播、排空；不依赖 Nest/Entity/Service/Wiring |
-| `infra/network/dualconn` | TCP/KCP 共享可靠会话，封装 `net.Listener` / `net.Conn`，负责认证加密、确认和承载接管 |
+| `infra/network/dualconn` | KCP 或 QUIC 各自在 TCP/UDP 间共享可靠会话，封装 `net.Listener` / `net.Conn`，负责认证加密、确认和承载接管 |
 | `infra/network/wsconn` | WebSocket 接入适配器：把升级后的连接包成 `net.Conn` 交给 TCP 会话（见第 6 节），Gate、嵌入 TCP 与 relay 共用 |
 | `wiring/gate` | App singleton、Account、发现、业务 dispatcher、Sync/Lockstep 的便捷接线 |
 | `codegen/internal/roost` | 生成协议和配置、嵌入 TCP Mod、Game `NewIngressMod`；不生成另一份 TCP 运行循环 |

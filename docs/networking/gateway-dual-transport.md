@@ -1,6 +1,6 @@
 # Gate Dual 传输设计与接入
 
-**先确认版本，再照配置接入。** 下文同时描述两条产品工作线。以 `fc009b19` 为起点的已提交逻辑修复候选包含玩家 Gate TCP 与紧凑 KCP（RH04/RD05），不包含 RM01 或 §7.3 的玩家 Gate QUIC。只有同时具备 Gate 的 QUIC 监听配置和客户端 `player-quic` 拨号器的版本才能使用 §7.3；同步模块单独提供的 QUIC 构件不是这个入口。
+**玩家 Gate 双栈已同源交付。** 本文以 `7fea2655` 冻结的 Gate、生成器和客户端为准：KCP 入口支持 RD05/RD04 及可协商的 Hybrid 换网恢复 RM01；同一 Gate 可另开 QUIC/TLS 入口。Go Robot 分别用 `player-dual` 和 `player-quic`，C++、.NET 和 Unity 的插件要求见第 7 节。这里说的是玩家 RS 接入，不是 `framework/sync/nettransport` 的 QUIC 构件；一个 Session 选一种入口，不在 KCP 和 QUIC 之间切换。
 
 Dual 让一条 Client ↔ Gate 传输 Session 同时管理 TCP 和一条可靠 UDP 链路（KCP 或 QUIC）：小消息优先 UDP，大块与恢复数据优先 TCP；UDP 失效时由既有 TCP 续传全部未确认数据，保留原登录、Binding 与 Sync 订阅，不触发业务断线。实时消息与恢复消息各有一条独立有序通道（lane），只在本通道内等待缺块。共用的物理带宽和接管后的 TCP 拥塞仍会影响两者。
 
@@ -18,22 +18,22 @@ flowchart TB
     R --> U["UDP / KCP 或 QUIC：小消息优先"]
     R --> T["TCP：≥16KiB 消息或 UDP 故障接管"]
     Q --> T
-    Q -. "TCP 不可用或 UDP-only" .-> K["UDP / 独立 Bulk KCP"]
+    Q -. "TCP 不可用或 UDP-only" .-> K["独立 Bulk KCP 或 QUIC stream"]
 ```
 
 业务层仍只看到一条连接：换 Link 不触发重连、不重走登录、不重建 Entity 或 Sync 订阅。服务内部继续经 Core NATS 通信；Dual 不提供跨 Gate 的会话迁移。
 
 ## 2. 监听入口与三种模式
 
-原生 TCP、WebSocket 与 Dual 是三个独立的监听入口。Dual 端口支持三种模式，由客户端在握手中显式声明、服务端校验：
+原生 TCP、WebSocket、Dual/KCP 和 Dual/QUIC 分别监听。两种 Dual 入口都支持以下三种模式，由客户端声明、服务端校验：
 
 | Dual 模式 | 建立的 Link | 数据承载 | 链路失效时 |
 | --- | --- | --- | --- |
-| TCP-only（1） | 一条 TCP | 全部经 TCP | 无 UDP 备用链路 |
-| UDP-only（2） | 一条 KCP/UDP | 全部经 KCP | 无 TCP 备用链路 |
-| Hybrid（3） | TCP 与 KCP/UDP 共存 | 小消息默认 UDP，大块与恢复 lane 优先 TCP | UDP 失效由既有 TCP 接管；TCP 失效可退回 KCP |
+| TCP-only（1） | KCP 入口的加密 TCP，或 QUIC 入口的 TLS/TCP | 全部经 TCP | 无 UDP 备用链路 |
+| UDP-only（2） | KCP/UDP 或 QUIC/UDP | 全部经所选 UDP 承载 | 无 TCP 备用链路 |
+| Hybrid（3） | 同一入口的 TCP 与 UDP | 小消息优先 UDP，大块与恢复 lane 优先 TCP | UDP 故障可由既有 TCP 续传；TCP 不可用时可走健康的 UDP |
 
-Hybrid 经 TCP 建立共享会话身份，UDP 复用同一认证上下文；UDP-only 通过无状态 Cookie 往返确认源地址。
+KCP Hybrid 经 TCP 建立共享会话身份，UDP 复用同一认证上下文；KCP UDP-only 通过无状态 Cookie 往返确认源地址。QUIC Hybrid 先认证 TLS/TCP，再绑定 QUIC/UDP；UDP 不通时可以留在已认证的 TCP 上，不会改拨 KCP。
 
 **Dual TCP-only 与原生 TCP 入口不是同一种线协议。** Dual 端口始终包含握手、认证加密和会话封装，原生 TCP 客户端不能直连 Dual 端口。Dual 的 TCP 与 UDP 共用同一端口号，部署路由必须把二者送达同一个 Gate 进程。浏览器客户端无原生 UDP，继续使用 WebSocket。
 
@@ -71,13 +71,13 @@ Hybrid 经 TCP 建立共享会话身份，UDP 复用同一认证上下文；UDP-
 
 | 写入方式 | 所属 lane | Hybrid 初始承载 |
 | --- | --- | --- |
-| `Write` / `WriteMessage`（总长 < 16KiB） | 实时（Realtime） | UDP/KCP |
+| `Write` / `WriteMessage`（总长 < 16KiB） | 实时（Realtime） | KCP/UDP 或 QUIC/UDP |
 | `Write` / `WriteMessage`（总长 ≥ 16KiB） | 实时（Realtime） | TCP |
 | `WriteBulkMessage` | 恢复（Bulk） | TCP（无论消息大小） |
 
 普通大消息不会因体积自动改走恢复 lane，避免同一业务流内消息无意乱序。混用双 lane 时必须通过 `WriteMessage` / `WriteBulkMessage` 整帧写入完整应用消息，不能拆写包头与正文。
 
-TCP-only 或 Hybrid 接管到 TCP 后，两条 lane 共用同一物理 TCP 流，逻辑 lane 无法消除内核 TCP 队头阻塞。UDP-only 或 TCP 不可用时，两条 lane 各自使用独立 KCP 实例（Bulk KCP 按需创建），继续共用同一个 Session 总预算。
+TCP-only 或 Hybrid 接管到 TCP 后，两条 lane 共用同一物理 TCP 流，逻辑 lane 无法消除内核 TCP 队头阻塞。UDP-only 或 TCP 不可用时，KCP 入口的两条 lane 使用独立 KCP 实例（Bulk KCP 按需创建），QUIC 入口使用同一 QUIC 连接的两条双向 stream；两条 lane 继续共用 Session 总预算。
 
 ## 5. 链路切换、关闭与快照恢复
 
@@ -139,15 +139,17 @@ Go 会话由单 run 协程驱动，写入唤醒并按需立即 Flush；native �
 
 ### 6.2 安全与观测
 
-客户端固定信任服务端 X25519 公钥（不接受未认证应答下发的新公钥），服务端私钥由安全配置注入。握手用 BLAKE2b，数据记录用 XChaCha20-Poly1305 AEAD，UDP 经无状态 Cookie 防放大并先验签再入 KCP，1024 宽度的滑动窗口防重放，已绑定会话只接收绑定源地址的 UDP 包。握手限流按入口拆分（TCP 握手、UDP open、UDP confirm 各 1000 次/秒），UDP 垃圾包不会挤占 TCP/Hybrid 握手配额。传输加密不替代 Account 票据与业务 Binding，临时客户端密钥配静态服务端私钥不提供历史前向保密，密钥轮换需重新建连。
+以下密钥和记录规则仅针对 KCP 入口；QUIC 使用第 7.3 节的 TLS 身份验证。KCP 客户端固定信任服务端 X25519 公钥（不接受未认证应答下发的新公钥），服务端私钥由安全配置注入。握手用 BLAKE2b，数据记录用 XChaCha20-Poly1305 AEAD，UDP 经无状态 Cookie 防放大并先验签再入 KCP，1024 宽度的滑动窗口防重放，已绑定会话只接收绑定源地址的 UDP 包。握手限流按入口拆分（TCP 握手、UDP open、UDP confirm 各 1000 次/秒），UDP 垃圾包不会挤占 TCP/Hybrid 握手配额。传输加密不替代 Account 票据与业务 Binding，临时客户端密钥配静态服务端私钥不提供历史前向保密，密钥轮换需重新建连。
 
-Go 的 `dualconn.Conn.Stats()` 与 Robot `DualStats` 暴露主承载、`CompactKCP`、`KCPMigration`、`PathGeneration`、`PeerUnreadBytes`、最老未确认年龄、大块补发前沿，以及原生 KCP ACK / 独立 Dual ACK 计数（`KCPACKSegments`、`KCPACKDatagrams`、`DualACKStandalone`）；开启 `Diagnostics` 后额外统计逐段发送与重传计数（`KCPSentSegments`、`KCPRetransmits`）。客户端的 `Migration` 记录主动通知或自动恢复的次数、失败数、最近一次触发原因、结果与拨号用时（包含首次备用 TCP 尝试）。两端的 `Migration.ReplayedBytes` 分别统计在新一代路径上再次提交的业务字节。真实停帧时间应以玩家最后一帧到下一次可用模拟帧的时间差衡量。
+Go 的 `dualconn.Conn.Stats()` 与 Robot 的 `DualStats()` 可区分**入口**（`QUIC`）、**请求模式**（`Mode`）和**当前主承载**（`Active`）。例如 QUIC Hybrid 接管到 TCP 后，`QUIC` 仍为 true。`UnacknowledgedBytes`、`PeerUnreadBytes` 与 `OldestUnacknowledgedAge` 用来分辨未确认和对端未读积压；它们不是物理链路流量或业务延迟。
+
+KCP 入口另看 `CompactKCP`（是否协商 RD05）、`KCPMigration`（是否协商 RM01）、`PathGeneration`，以及启用 `Diagnostics` 后的 `KCPSentSegments` / `KCPRetransmits`。`Migration` 记录客户端换网尝试、失败、最近触发原因、结果与拨号用时；两端的 `Migration.ReplayedBytes` 分别统计新代 KCP 路径上重新提交的业务字节。真实停帧应按客户端最后一帧到下一次可用模拟帧计时。
 
 ## 7. Gate 配置与客户端接入
 
 ### 7.1 Gate 配置
 
-生成工程先执行 `roost add gate` / `roost project sync`，然后在 Gate 配置文件中添加 `dual` 段（`addr` 为空时不启用，也不要求填写私钥）：
+已有独立 Gate 的工程先用同版本生成器执行 `roost project sync`；从嵌入模式拆出独立 Gate 才需要 `roost add gate`。下面是独立 Gate 同时开放两个端口的配置片段。保留嵌入式接入时，把同样的 `dual` / `quic` 放在已启用的 `player_access.tcp` 下。不需要的入口省略或留空 `addr`，不必提供相应凭据。
 
 ```yaml
 player_access:
@@ -162,17 +164,22 @@ player_access:
       handshake_timeout: 5s
       failover_timeout: 750ms
       session_timeout: 10s
+    quic:
+      addr: "0.0.0.0:7500"
+      tls_cert_file: /run/tls/fullchain.pem
+      tls_key_file: /run/tls/privkey.pem
 ```
 
 - `dualconn.GenerateKey()` 生成配套的私钥与公钥 hex；私钥仅存于 Gate，公钥与 Dual 监听地址通过部署配置分发给客户端（Account 发现不携带 Dual 字段）。
 - `ValidateConfig` 与启动期共用 `gateway.ValidateTCPConfigSection`，校验字段格式、端口不与原生 TCP/WebSocket 冲突，以及 `max_buffered_bytes` 足以容纳最大合法 RS 帧（按 bulk 通道扣除实时预留后计算下限：`最大帧 + 分块头 + 16KiB + 32B`）。
-- 手工装配 Gate 时设置 `options.TCP.Dual`（或 `TCPConfig.Dual`），`GateMod.DualAddr()` 返回实际监听地址。
+- 手工装配用 `TCPConfig.Dual` / `TCPConfig.QUIC`；独立 Gate 可分别读 `GateMod.DualAddr()` / `GateMod.QUICAddr()`。
+- 上线前用生成服务的 `--check-config` 验证配置和 QUIC 证书/私钥可读、匹配。给每个启用的端口同时开放 TCP/UDP；负载均衡须让原链路和换源后的链路都回到持有 Session 的同一 Gate。部署配置分发各入口的地址与信任材料，不能从原 TCP 或 portal 的 WebSocket 地址推算。
 
 ### 7.2 客户端接入
 
 同一个 Dual 端口支持 `TCP=1`、`UDP=2`、`Hybrid=3`；客户端默认仍连原生 TCP，需要弱网无感接管时选用 Hybrid。
 
-- **C#（`Roost.Client`）**：在 `ConnectionOptions` 中配置 `DualMode`、`DualServerPublicKey`、`DualMaxBufferedBytes` 并指向 Dual 端口，底层通过 `DualGateTransport` 调用同版本 `roost_client` 原生插件（纯托管 TCP/WebSocket 及 `--managed-only` Unity 包不依赖/不支持该插件；Unity WebGL 不支持 Dual）。Unity 原生路线可调 `NativeClient.ConnectDual` / `NativeGameClient.ConnectDual`。
+- **.NET / Unity 托管路线**：设 `ConnectionOptions.Host`、`Port` 和 `DualMode`，由 `DualGateTransport` 调用配套的 `roost_client`。KCP 选 `DualProtocol.Kcp`（默认）并给 `DualServerPublicKey`；QUIC 选 `DualProtocol.Quic`，用 `QuicServerName`（默认验证 Host）与可选的 `QuicRootCertificatePem`，不使用 KCP 公钥。Dual 不能与 `WebSocketUrl`、`TransportFactory` 或 `PumpDriven` 并用。Unity 原生路线分别调 `NativeGameClient.ConnectDual` / `ConnectQuic`。
 - **C++ / C ABI**：低层调用 `client.connect(address, port, ticket, ROOST_DUAL_HYBRID, public_key)`（`client.active_link()` 查询主承载）；高层 `game_client` 通过 `connection_ticket.mode` / `server_key` 透传；C ABI 提供 `roost_connect_dual`、`roost_active_link` 与 `roost_transport_*`，须使用支持 Wire v4 的插件。
 - **Go Robot**：配置 `transport.PlayerDualType` 与 `transport.PlayerDualConfig{ServerPublicKey, Mode}`，通过 `transport.DialPlayerDual` 或 `robot.RegisterPlayerDualDialer` 接入。
 
@@ -188,7 +195,9 @@ QUIC 在 UDP 数据报上用 TLS 1.3 建立密钥，备用 TCP 也使用 TLS 1.3
 
 两条双向 QUIC stream 分别承载实时和大块 lane。Hybrid 模式的大块优先备用 TCP。Go Robot 可用通用 `NotifyNetworkChanged` 或 `MigrateQUIC`；原生与 Unity 使用上节接口。新 UDP 路径验证成功便保留 QUIC 连接和 stream。Hybrid 也可凭新 TLS/TCP 的握手证明及递增代际挂回原 Session，续传未确认块。恢复依赖原 Gate 仍持有 Session，主动退出、超时和进程重启会结束该 Session。
 
-Go Robot 选择 `player-quic`，客户端使用系统信任根或显式配置测试 CA。C++、Unity 与 .NET 的原生插件需以 `ROOST_WITH_QUIC=ON` 构建。接入示例与编译目标见[原生客户端手册](../../client/cpp/README.md)。
+Go Robot 选 `transport.PlayerQUICType`（`player-quic`），可通过 `transport.Config.TLSConfig` 指定 `ServerName` 和私有 `RootCAs`，默认使用系统信任根。IP 拨号但证书签给域名时，要验证证书上的域名；不能用跳过校验来解决名称不匹配。
+
+**客户端升级边界：** 默认 `ROOST_WITH_QUIC=OFF` 的同版本插件保留原 TCP、KCP 和已协商的 RM01，不支持连接 QUIC 入口（包括其 TLS/TCP-only）。`ON` 才在同一插件增加 QUIC；`roost_has_quic()` / Unity `NativeClient.SupportsQuic` 检查的是已加载库的功能，不是服务端的配置。网络 ABI 仍为 2，但旧 ABI 2 插件可能没有新增导出，不能只升级 DLL 或 C# 绑定。WebGL 仍走 WebSocket；`--managed-only` 包本身没有 Dual 插件。见[插件构建与交叉编译](../../client/cpp/README.md#构建-quic-插件)及 [Unity 包与平台](../../client/unity/README.md#构建可导入包)。
 
 ### 7.4 两层 ACK 与流量
 
@@ -200,9 +209,9 @@ Go Robot 选择 `player-quic`，客户端使用系统信任根或显式配置测
 
 以实时 lane 为例，最新会话确认是 99，随后 QUIC 已经确认过承载第 100 块的数据包。如果此时切到 TCP，发送端仍会重放第 100 块。接收端若已收过该块会按序号去重，再带回最新确认。QUIC 在同一连接内验证新路径时，由 QUIC 保留流偏移与包恢复状态。
 
-原有 KCP RD04 将 `seq`、`ack` 各编码为 8 字节，位于加密载荷中的 32 字节 Dual 消息头。两端支持 RD05 时，KCP 和 QUIC 使用同一种紧凑消息体。KCP 自带消息边界，省去流帧的 2 字节长度。独立的 Dual ACK 可直接走经过认证的 UDP 控制记录。QUIC 入口由流帧承载同一套会话语义，长度占 2 字节，标志占 1 字节，DATA 的 `seq`、累计 `ack` 和 `held` 使用变长整数。当三个整数都小于 128 时，DATA 的 Dual 头是 6 字节，独立 ACK 是 5 字节。这些数字只含 Dual 编码。QUIC stream、QUIC 包保护、UDP 和 IP 的开销另计。
+原有 KCP RD04 将 `seq`、`ack` 各编码为 8 字节，位于加密载荷中的 32 字节 Dual 消息头。KCP 协商 RD05 后的内层消息体，与 QUIC stream 和备用 TLS/TCP 固定使用的紧凑消息体相同。QUIC 不执行 RH04 协商，也不使用 RD05 外层记录。KCP 自带消息边界，省去流帧的 2 字节长度。独立的 Dual ACK 可直接走经过认证的 UDP 控制记录。QUIC 入口由流帧承载同一套会话语义，长度占 2 字节，标志占 1 字节，DATA 的 `seq`、累计 `ack` 和 `held` 使用变长整数。当三个整数都小于 128 时，DATA 的 Dual 头是 6 字节，独立 ACK 是 5 字节。这些数字只含 Dual 编码。QUIC stream、QUIC 包保护、UDP 和 IP 的开销另计。
 
-紧凑 KCP 与 QUIC 在反向 DATA 上捎带同 lane 的累计确认。累计推进 4 块可立即发独立 ACK，较少的块在 `min(20ms, failover_timeout/8)` 后由调度器发出。KCP 的待发送队列仍有数据时保留独立 ACK，避免拥塞窗口挡住回执。旧 RD04 沿用即时确认。QUIC 的包级确认及密钥协商见 [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000.html#section-13.2) 与 [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001.html)。
+紧凑 KCP 与 QUIC 在反向 DATA 上捎带同 lane 的累计确认。累计推进 4 块可立即发独立 ACK，较少的块在 `min(20ms, failover_timeout/8)` 后由调度器发出。KCP 的待发送队列仍有数据时保留独立 ACK，避免拥塞窗口挡住回执。RD04、TCP-only 及已由 TCP 接管的会话沿用即时的 **Dual 会话确认**，不是额外的 KCP 段 ACK。QUIC 的包级确认及密钥协商见 [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000.html#section-13.2) 与 [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001.html)。
 
 **KCP 段确认完全交由原生实现。** Go 收包使用本地固定版本的 `Input(..., false)`，Native 使用 `ikcp_input`；不再采用每包或每批收包后额外触发 ACK-only 刷新的策略，也不暴露运行时 KCP 调参接口。原生 KCP 自身仍按正常输入、发送与周期更新输出 ACK/UNA，并处理快速重传与超时重传；“无自定义快 ACK”既不表示没有 ACK，也不意味着每个 ACK 都固定等待 10 ms。上面的 Dual 累计确认和业务回执属于另外两层。
 
@@ -244,7 +253,7 @@ RD05 把类型、lane、epoch、分块标志合并为 1 字节。DATA 随后写�
 
 ## 9. 弱网实测摘要与验证入口
 
-Linux arm64 VM（20 玩家 × 20Hz、每方向 20ms±5ms 延迟、20Mbit/s 限速）下的 Wire v4 TCP 与 Dual Hybrid 对照结论如下，完整矩阵、阶段诊断与复跑参数见[Gate TCP 与 Dual 弱网对照](../performance/gate-dual-weaknet.md)：
+以下为历史对照，不是本次双栈冻结版的百席成绩。Wire v4 的 Linux arm64 VM 样本为 20 玩家 × 20Hz，每方向 20ms±5ms 延迟、20Mbit/s 限速；完整矩阵、阶段诊断与复跑参数见[Gate TCP 与 Dual 弱网对照](../performance/gate-dual-weaknet.md)。Room 双向输入/状态、Lockstep 权威帧逐席应用的口径见[分玩法验收](kcp-native-room-lockstep.md#分玩法用带宽判交付)。
 
 | 场景 | 核心表现与取舍 |
 | --- | --- |
@@ -264,7 +273,7 @@ go test ./codegen/internal/roost -run 'Test(PlayerDual|GeneratedPlayerDual)' -co
 
 ### 测量口径
 
-本轮使用 quic-go v0.65.0，在同一个 4 vCPU Linux arm64 VM 中通过独立的 veth 和 network namespace 连接真实 Gate 与 Go Robot。每档 20 人，每人每秒发 20 条输入。强网不注入额外延迟、丢包或限速。弱网在每个方向分别注入 20ms±5ms 延迟、20Mbit/s 限速，以及 1% 或 5% 的随机丢包。每格独立执行一次，预热 2 秒、采集输入 8 秒、收尾 6 秒。
+下面的历史 20 人样本使用 quic-go v0.65.0，在同一个 4 vCPU Linux arm64 VM 中通过独立的 veth 和 network namespace 连接真实 Gate 与 Go Robot。每档 20 人，每人每秒发 20 条输入。强网不注入额外延迟、丢包或限速。弱网在每个方向分别注入 20ms±5ms 延迟、20Mbit/s 限速，以及 1% 或 5% 的随机丢包。每格独立执行一次，预热 2 秒、采集输入 8 秒、收尾 6 秒。
 
 下表的 P99 从客户端实际将输入入队算到收到对应业务回执（原始报告的 `ack_enqueue_ms`）。流量为两个方向的 Linux netem qdisc 字节数之和，用十进制 MB，包含登录握手、预热、计量、收尾、协议头和经过计数点的重传。每个样本含 3,200 条计量期业务回执。Room 运行 PhysX；Lockstep 以 20Hz 发帧。表内是稳态模拟，各档使用独立随机丢包序列。
 

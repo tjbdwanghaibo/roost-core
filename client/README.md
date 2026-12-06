@@ -10,7 +10,7 @@ Roost 客户端和服务端之间用一套自定义协议。协议负责分帧�
 | --- | --- |
 | `client/wire` | 公共 Go wire 编解码（RS v2、Auth 信封、Relay 帧） |
 | `client/spec` | 跨语言金样（`packets.json`、`relay-packets.json`、地形与岸线金样） |
-| `client/dotnet/Roost.Client` | 纯 C# `netstandard2.1` 运行库，含 TCP / WebSocket / 可选 Dual、`GameClient`、`EntityViews`、Lockstep 与 `Terrain/` 可编辑地形客户端 |
+| `client/dotnet/Roost.Client` | `netstandard2.1` 运行库，TCP / WebSocket 为托管实现，可选 Gate Dual 调用原生插件；含 `GameClient`、`EntityViews`、Lockstep 与 `Terrain/` 可编辑地形客户端 |
 | `client/dotnet/Roost.Client.Codecs` | Google.Protobuf 3.31.1 便利重载（与 `Roost.Client` 解耦） |
 | `client/dotnet/Roost.Client.Relay` | C# 开房间 SDK（lobby + relay，见 [Roost.Client.Relay/README](dotnet/Roost.Client.Relay/README.md)） |
 | `client/dotnet/Roost.Client.Demo` | Gate + 生成 game-demo 的端到端联调示例 |
@@ -21,7 +21,7 @@ Roost 客户端和服务端之间用一套自定义协议。协议负责分帧�
 | `client/cpp` | C++17 / C ABI 共享网络核心，支持原 TCP、KCP Dual 与可选 QUIC，含 `unreal/` UE External Module 接线（见 [cpp/README](cpp/README.md)） |
 | `client/physics-viewer` | Unity 6 物理房间观察客户端（见 [physics-viewer/README](physics-viewer/README.md)） |
 
-- 可选 [Gate Dual 传输](../docs/networking/gateway-dual-transport.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。Hybrid 换 Link 不触发断线，也不重置请求和视图。紧凑 KCP 只靠原生 ACK 与重传；旧参数迁移、Room 双向与 Lockstep 下行的验收见[原生 KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
+- 可选[玩家 Gate 双栈](../docs/networking/gateway-dual-transport.md)：KCP 和 QUIC 在不同端口，业务登录和 RS 封包相同。Hybrid 在原 Gate 会话内换路成功时，不重置请求和视图。KCP 不额外复制小包或刷快 ACK；旧参数迁移、Room 双向与 Lockstep 下行的验收见[原生 KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
 - 浏览器网页经 WebSocket 连玩家接入和开房间，见[TS 经 WebSocket 连玩家接入](#ts-经-websocket-连玩家接入网页)。
 
 Lockstep 已经接好：输入、Hash 和 Catchup 命令，C7 v1 广播和 C# 的有序消费，C9 v2 恢复失败通知，CA 01 快照恢复。
@@ -31,6 +31,16 @@ Lockstep 已经接好：输入、Hash 和 Catchup 命令，C7 v1 广播和 C# �
 新业务用 `GameClient`。已有的低层消费者可以继续用 `TcpSession`。`GameClient` 复用同一套 RS 编解码和 TCP 会话，没有另起网络协议。
 
 Unity 缺省也走托管路线：`GameClient` + `RoostClientDriver`，直接编译服务端导出目录里的 `csharp/`（见下文“前后端公共协议目录”），不需要 C++ 构建环境。原生 `RoostNativeDriver` 是可选路线，见 [Unity 手册](unity/README.md)。
+
+### .NET 选择玩家 Gate 入口
+
+| 要连接的监听 | `ConnectionOptions` 的选择 | 随应用交付 |
+| --- | --- | --- |
+| 原 TCP / WebSocket | 保持 `DualMode.Disabled`（默认）；填 `Host` / `Port` 或完整 `WebSocketUrl` | 不需要原生插件；Unity WebGL 用浏览器 WebSocket |
+| Dual/KCP | 指向 KCP 端口，设 `DualMode.Hybrid`、`DualServerPublicKey`（部署时固定的 32 字节公钥，编码为 64 个十六进制字符）；`DualProtocol.Kcp` 为默认 | 同版本 `roost_client`，QUIC 开关 OFF 或 ON 均可 |
+| Dual/QUIC | 指向 QUIC 端口，设 `DualProtocol.Quic` 和 `DualMode.Hybrid`；`QuicServerName` 默认取 `Host`，IP 拨号但证书签给域名时填该域名；私有 CA 用 `QuicRootCertificatePem` 的 PEM 内容 | 同版本 `ROOST_WITH_QUIC=ON` 插件；OFF 插件会报不支持，不会自动改拨 KCP 或原 TCP |
+
+两种 Dual 的 `DualMode.Tcp` / `Udp` 只用所选入口的单条链路，不获得 Hybrid 的另一条备用链路。不要同时设 `WebSocketUrl`、`TransportFactory` 或 `PumpDriven`。网络变化可调用 `game.Connection.NotifyNetworkChanged()`；返回 true 表示通知已受理，不代表已恢复或业务 ACK。ABI 2 没有区分 QUIC 开关，按目标平台一起更新 SDK 与原生插件；[插件构建与能力探测](cpp/README.md#构建-quic-插件)。
 
 ### 连接并注册同步视图
 
