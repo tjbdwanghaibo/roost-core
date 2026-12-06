@@ -55,5 +55,5 @@ func mongoStepCommand(operation string, attempt uint32, deadline time.Time) Comm
 	saga, _, _ := strings.Cut(operation, ":")
 	now := time.Now().UTC()
 	return Command{ID: fmt.Sprintf("%s:%d", operation, attempt), IdempotencyKey: operation, SagaID: saga, SagaType: "bench", DefinitionVersion: 1,
-		BusinessKey: saga, StepName: "step", Phase: PhaseForward, Attempt: attempt, Topic: "bench.step", CreatedAt: now, DeadlineAt: deadline}
+		BusinessKey: saga, StepName: "step", Phase: PhaseForward, Attempt: attempt, Topic: "bench.step", CreatedAt: now, DeadlineAt: deadline, ReceiptWindow: DispatchWindow{First: now, Until: now.Add(time.Hour)}}
 }

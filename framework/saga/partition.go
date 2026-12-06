@@ -369,6 +369,15 @@ func (r *round) result(msg fnats.LogMsg) {
 			return
 		}
 		after := applyCompletion(record, definition, c)
+		if c.Retryable {
+			// 这一次退回/失败不能证明更早的尝试没生效。即便预算已耗尽也不能盲目转补偿。
+			if w, issued := st.priorDispatch(c.IdempotencyKey); issued {
+				w.Until = w.limit(e.opts.ReceiptRetention)
+				if !r.now.Before(w.Until) {
+					after = receiptHold(record, w, r.now)
+				}
+			}
+		}
 		next := r.apply(st, after, transition{cause: causeResult, receipt: &c})
 		r.emit(next, "result", nil)
 		r.counts.addTerminal(next.Record.Status)
@@ -459,7 +468,7 @@ func containsIncarnation(list []uint32, incarnation uint32) bool {
 }
 
 // operation 处理一条运维意图（Resume / Compensate），规则见 planResume / planCompensate，另加回执保留期守卫
-// （选项 RR-A）：Resume 与补偿方向的 Compensate 会重新执行操作，记录上次更新早于“现在 − 回执保留期 + 最长步骤窗口”时拒绝。
+// （RR-A）：按将要重开的操作查不可延长的派发边界；不能靠换方向或换代绕过待对账状态。
 func (r *round) operation(msg fnats.LogMsg) {
 	reply := msg.Headers[replyHeader]
 	in, err := decodeOpInput(msg.Data)
@@ -502,7 +511,7 @@ func (r *round) operation(msg fnats.LogMsg) {
 			refuse(err)
 			return
 		}
-		if e.receiptsExpired(record, definition, r.now) {
+		if st.operatorUnsafe(after, definition, r.now, e.opts.ReceiptRetention) {
 			refuse(ErrReceiptsExpired)
 			return
 		}
@@ -522,7 +531,7 @@ func (r *round) operation(msg fnats.LogMsg) {
 			}
 			return
 		}
-		if record.Phase == PhaseCompensate && e.receiptsExpired(record, definition, r.now) {
+		if st.operatorUnsafe(after, definition, r.now, e.opts.ReceiptRetention) {
 			refuse(ErrReceiptsExpired)
 			return
 		}
@@ -546,10 +555,26 @@ func (r *round) due(st *sagaState) {
 	e := r.p.e
 	definition, defined := e.definition(st.Record.Type, st.Record.DefinitionVersion)
 	plan := planDue(st.Record, definition, defined, r.now)
+	op := currentOperation(st.Record)
+	w, issued := st.priorDispatch(op)
+	if !issued || (!w.First.IsZero() && r.now.Before(w.First)) {
+		w.First = r.now
+	}
+	w.Until = w.limit(e.opts.ReceiptRetention)
+	// Commands admit execution strictly before DeadlineAt. Equality of the
+	// two exclusive deadlines is safe; comparing only dispatch time is not.
+	if (issued && !r.now.Before(w.Until)) || (plan.command != nil && !w.covers(plan.command.DeadlineAt, plan.command.DeadlineAt.Sub(plan.command.CreatedAt), e.opts.ReceiptRetention)) {
+		plan = duePlan{cause: causeReceiptHold, after: receiptHold(st.Record, w, r.now)}
+	}
 	next := r.apply(st, plan.after, transition{cause: plan.cause})
 	var command *Command
 	if plan.command != nil {
+		if next.Dispatches == nil {
+			next.Dispatches = make(map[string]DispatchWindow)
+		}
+		next.Dispatches[op] = w // atomic with this command, never refreshed by a retry
 		c := *plan.command
+		c.ReceiptWindow = w
 		c.Partition = uint16(r.p.k)
 		command = &c
 	}

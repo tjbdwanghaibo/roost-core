@@ -240,6 +240,7 @@ type coldRecordDoc struct {
 	Version           int64     `bson:"version"`
 	Data              []byte    `bson:"data,omitempty"`
 	LastError         string    `bson:"last_error,omitempty"`
+	ReceiptHold       string    `bson:"receipt_hold,omitempty"`
 	OperationKey      string    `bson:"operation_key,omitempty"`
 	CommandID         string    `bson:"command_id,omitempty"`
 	NextRunAt         time.Time `bson:"next_run_at,omitempty"`
@@ -258,7 +259,7 @@ func toColdRecordDoc(r Record) coldRecordDoc {
 	return coldRecordDoc{ID: r.ID, Type: r.Type, DefinitionVersion: r.DefinitionVersion, BusinessKey: r.BusinessKey, StartDigest: r.StartDigest,
 		StartAttempt: r.StartAttempt, Lifecycle: r.Lifecycle, Status: r.Status, Phase: r.Phase, Step: r.Step, CompletedSteps: r.CompletedSteps, Attempt: r.Attempt, Bounces: r.Bounces,
 		Incarnation: r.Incarnation, LateStep: r.LateStep, LateData: append([]byte(nil), r.LateData...), Route: r.Route, Version: int64(r.Version),
-		Data: append([]byte(nil), r.Data...), LastError: r.LastError, OperationKey: r.OperationKey, CommandID: r.CommandID,
+		Data: append([]byte(nil), r.Data...), LastError: r.LastError, ReceiptHold: r.ReceiptHold, OperationKey: r.OperationKey, CommandID: r.CommandID,
 		NextRunAt: ms(r.NextRunAt), DeadlineAt: ms(r.DeadlineAt), CreatedAt: ms(r.CreatedAt), UpdatedAt: ms(r.UpdatedAt)}
 }
 
@@ -270,7 +271,7 @@ func (d coldRecordDoc) validated() (Record, error) {
 	record := Record{ID: d.ID, Type: d.Type, DefinitionVersion: d.DefinitionVersion, BusinessKey: d.BusinessKey, StartDigest: d.StartDigest,
 		StartAttempt: d.StartAttempt, Lifecycle: d.Lifecycle, Status: d.Status, Phase: d.Phase, Step: d.Step, CompletedSteps: d.CompletedSteps, Attempt: d.Attempt, Bounces: d.Bounces,
 		Incarnation: d.Incarnation, LateStep: d.LateStep, LateData: lateData, Route: d.Route, Version: uint64(max(d.Version, 0)),
-		Data: append([]byte(nil), d.Data...), LastError: d.LastError, OperationKey: d.OperationKey, CommandID: d.CommandID,
+		Data: append([]byte(nil), d.Data...), LastError: d.LastError, ReceiptHold: d.ReceiptHold, OperationKey: d.OperationKey, CommandID: d.CommandID,
 		NextRunAt: d.NextRunAt, DeadlineAt: d.DeadlineAt, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}
 	if err := record.Validate(); err != nil {
 		return Record{}, fmt.Errorf("saga: corrupt cold copy record %q: %w", d.ID, err)

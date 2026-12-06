@@ -33,8 +33,7 @@ var (
 	ErrStartIdentityReused = errors.New("saga: start attempt identity already used within the duplicate window")
 	// ErrPartitionUnavailable：查询要的分区所有者在超时内没有回答（List 不返回残缺结果）。错误文本点名分区。
 	ErrPartitionUnavailable = errors.New("saga: partition owner unavailable")
-	// ErrReceiptsExpired：记录最后一次更新早于参与方回执保留期（扣掉最长步骤窗口），Resume / 补偿方向的 Compensate 重新执行的
-	// 操作可能已经没有回执、会再生效一次，所以拒绝（选项 RR-A）。运维先核对业务数据再走业务冲正。
+	// ErrReceiptsExpired：该操作可能已生效、回执无法证明仍在，不能通过人工命令绕开。
 	ErrReceiptsExpired = errors.New("saga: step receipts may have expired; resume refused")
 	// ErrSnapshotIncompatible：分区快照的版本、分区、布局、长度或摘要与本进程不符，分区不启动；不退回从头重放（日志已按快照清理）。
 	ErrSnapshotIncompatible = errors.New("saga: partition snapshot incompatible")

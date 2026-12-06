@@ -30,9 +30,10 @@ const replyHeader = "Roost-Saga-Reply"
 // 不同结论”（身份冲突）的判定（judgeHistory 的 Receipt 位、Apply 的重复检查）；分区要给出同样的结论，就得记同样的东西。
 // 它随 saga 一起在终态保留期后剪掉，单笔条目数 = 这笔 saga 接收过的结果数。
 type sagaState struct {
-	Record   Record                 `json:"record"`
-	Ops      map[string]opTombstone `json:"ops,omitempty"`
-	Receipts map[string]string      `json:"receipts,omitempty"`
+	Record     Record                    `json:"record"`
+	Dispatches map[string]DispatchWindow `json:"dispatches,omitempty"`
+	Ops        map[string]opTombstone    `json:"ops,omitempty"`
+	Receipts   map[string]string         `json:"receipts,omitempty"`
 }
 
 // opTombstone 是一个已关闭操作的记录：关闭方式（带结果 / 放弃，见 OperationClosure）与已告警的代际（放弃后迟到的成功按
@@ -44,7 +45,7 @@ type opTombstone struct {
 
 // clone 复制出可以修改的新值（写时复制：已提交的值不动）。
 func (s *sagaState) clone() *sagaState {
-	c := &sagaState{Record: s.Record.Clone()}
+	c := &sagaState{Record: s.Record.Clone(), Dispatches: maps.Clone(s.Dispatches)}
 	if len(s.Ops) > 0 {
 		c.Ops = make(map[string]opTombstone, len(s.Ops))
 		for op, tomb := range s.Ops {
@@ -66,6 +67,11 @@ func (s *sagaState) validate() error {
 	for op, tomb := range s.Ops {
 		if _, _, ok := parseOperationKey(s.Record, op); !ok || (tomb.Closure != OperationClosedWithResult && tomb.Closure != OperationAbandoned) {
 			return fmt.Errorf("%w: saga %s tombstone %q", ErrInvalidRecord, s.Record.ID, op)
+		}
+	}
+	for op, w := range s.Dispatches {
+		if _, _, ok := parseOperationKey(s.Record, op); !ok || w.First.IsZero() || w.Until.IsZero() || w.Until.Before(w.First) {
+			return fmt.Errorf("%w: saga %s dispatch window %q", ErrInvalidRecord, s.Record.ID, op)
 		}
 	}
 	for command, digest := range s.Receipts {
@@ -98,7 +104,7 @@ func receiptDigest(c Completion) string {
 // 事件的 Kind：这一轮里这笔 saga 最后一次转移的原因（只用于观察与排障，重放不看它）。
 var eventKinds = map[string]bool{
 	"start": true, "dispatch": true, "result": true, "timeout": true, "deadline": true, "late_success": true,
-	"late_alarm": true, "resume": true, "compensate": true, "definition_missing": true, "invalid_step": true,
+	"late_alarm": true, "resume": true, "compensate": true, "definition_missing": true, "invalid_step": true, "receipt_hold": true,
 }
 
 func eventKindOf(cause transitionCause) string {
@@ -115,6 +121,8 @@ func eventKindOf(cause transitionCause) string {
 		return "definition_missing"
 	case causeInvalidStep:
 		return "invalid_step"
+	case causeReceiptHold:
+		return "receipt_hold"
 	case causeManualCompensate:
 		return "compensate"
 	case causeResume:

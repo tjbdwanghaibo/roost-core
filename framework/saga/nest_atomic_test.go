@@ -123,7 +123,7 @@ func TestNativeSagaStepCommitsMutationAndReceiptAtomically(t *testing.T) {
 	committer := &sagaNativeCommitter{}
 	nest.ResetHandlersForTest()
 	now := time.Now().UTC()
-	command := saga.Command{ID: "operation-1:1", IdempotencyKey: "operation-1", SagaID: "saga-1", SagaType: "rally", DefinitionVersion: 1, BusinessKey: "r-1", StepName: "reserve", Phase: saga.PhaseForward, Attempt: 1, Topic: "rally.reserve", Payload: []byte("state"), CreatedAt: now, DeadlineAt: now.Add(time.Minute)}
+	command := saga.Command{ID: "operation-1:1", IdempotencyKey: "operation-1", SagaID: "saga-1", SagaType: "rally", DefinitionVersion: 1, BusinessKey: "r-1", StepName: "reserve", Phase: saga.PhaseForward, Attempt: 1, Topic: "rally.reserve", Payload: []byte("state"), CreatedAt: now, DeadlineAt: now.Add(time.Minute), ReceiptWindow: saga.DispatchWindow{First: now, Until: now.Add(time.Hour)}}
 	var current saga.NativeStep
 	handler := nest.NewHandlerName("test_native_saga_dataengine_atomic")
 	nest.MustRegisterHandlerWithMeta(handler, func([]entity.IThreadSafeEntity, []any, ...nest.HandlerOption) (any, error) {

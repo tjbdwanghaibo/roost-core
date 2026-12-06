@@ -90,7 +90,7 @@
 | `StartSaga(ctx, StartRequest)` | 追加到 `in.start` 并等所有者判定：接受/同意图已存在返回记录；同键不同意图返回 `ErrIdentityConflict`；准入关闭返回 `ErrBackpressure`；缺定义返回 `ErrDefinitionMissing`；超时未决返回 `ErrStartUnconfirmed`（意图已持久，**同请求重试安全**）。 |
 | `Get` / `GetByBusinessKey` | 所有者直接从内存回答；内存无记录时若开启冷副本则回落查冷副本，否则返回 `ErrNotFound`。所有者不可达返回 `ErrPartitionUnavailable`（不拿冷副本顶替以防读旧）。 |
 | `List(Query)` | 向全部分区所有者散播合并（覆盖非终态、保留期内终态与全部 `ManualRequired`），单次上限 1000 条；任一分区无响应返回 `ErrPartitionUnavailable`。开启冷副本时自动去重补齐更早终态（冷副本页被内存 ID 占满时最多再翻 3 页，不足 `Limit` 可用 `UpdatedBefore` 续查）。 |
-| `Resume` / `Compensate` | 追加运维意图到 `in.op` 并等判定；记录最后更新时间早于 `now − receipt_retention + 最长步骤窗口` 时返回 `ErrReceiptsExpired`。 |
+| `Resume` / `Compensate` | 将运维意图写入 `in.op` 并等待裁决。若会重做一笔已无法证明有回执保护的操作，返回 `ErrReceiptsExpired`。换代、推迟整笔截止或切方向不能解除未结的回执对账状态。 |
 | `Complete(ctx, Completion)` | 追加结果到 `in.res`（`MsgID = res.<CommandID>`），供自定义参与方使用。 |
 | `WaitTerminal(ctx, id)` | 等待首次查到的该 `Lifecycle` 到达终态（仅进程内等待；框架无跨进程终态推送默认实现）。 |
 | `AdmissionState()` | 返回本进程观测到的准入状态。 |
@@ -135,7 +135,7 @@ definition := saga.Definition{
 原生步骤体签名为 `func(ctx context.Context, step saga.NativeStep) error`，把 `step` 传入带 `saga.NativeStep` 参数的 Nest handler（严禁将 `ctx` 或 `NativeStep` 交给异步 goroutine）：
 
 1. **至多一次单位为操作实例（`IdempotencyKey`）**：同笔 Saga 内所有重试、重启、`Resume` 与人工 `Compensate` 共享同一操作键；终态清理后重开的新笔属于新操作实例。
-2. **回执存于被改实体（`SagaReceipts`）**：随 Nest 事务原子提交或回滚。`step.Begin(target)` 在实体锁内判定：有成功回执（任意代际）或本代际拒绝回执 → 回放并重写一次回执以确保落盘序；否则若已过截止 → 过期未执行；否则执行业务并由业务调 `step.Complete(success, reason)`。坏回执返回 `ErrInvalidRecord` 并 nak。
+2. **回执存于被改实体（`SagaReceipts`）**：随 Nest 事务原子提交或回滚。`step.Begin(target)` 在实体锁内判定：有成功回执（任意代际）或本代际拒绝回执 → 回放并重写一次回执以确保落盘序；否则若已过命令截止，或不能证明流中这次派发在该操作的回执保护期内 → 不执行业务；只有仍可安全执行时才由业务调 `step.Complete(success, reason)`。坏回执返回 `ErrInvalidRecord` 并 nak。
 3. **生效点为本事务 WAL 落盘**：`durability` 必须为 `pipelined` 或 `strict`（`async` 在生成期与注册期双重拒绝）。落盘后经 `AfterCommit` 发往 `in.res`（`MsgID = res.<CommandID>`），**收到 PubAck 后才 ack 命令**；过期未执行直接 ack 并计 `saga.step.expired_unexecuted_total`。截止检查在事务开始时完成，落盘晚于截止由第 6 条迟到补偿兜底。
 4. **返回 `error` 表示结果未知**：消费者 nak 退避重投并由回执去重；业务明确拒绝走 `Complete(false, reason)`。`Complete` 顺带修剪至多 16 条超出 `saga.receipt_retention` 的过期回执。配置检查强制 `receipt_retention ≥ 2 × (Timeout×MaxAttempts + BackoffMax×(MaxAttempts−1))`（按计划时间计算；若停机或积压超 `receipt_retention − 重试窗口`，过期回执不再提供保护，各参与方须配一致值）。
 5. **协调器统一接收判定（`judgeCompletion`）**：成功只要操作开过且未带结果关闭即接收（含退避中与旧代际成功）；拒绝（本代际）与可重试失败（当前尝试）仅在协调器等待该操作时接收，过期代际/尝试分别计 `stale_incarnation_total` / `stale_attempt_total`。
@@ -159,7 +159,7 @@ definition := saga.Definition{
 
 ### Mongo 步骤收件箱（`MongoStepInbox`）
 
-`MongoStepInbox.Handle` 在单次 MongoDB 事务（`WithTransaction`）内完成：读 `_id = IdempotencyKey` 回执 → 若有成功/本代际拒绝/本次尝试可重试失败则回放 → 核对截止 → 执行 handler（须使用传入事务 `ctx`）→ 二次核对截止并条件 upsert 回执。集合为 `<saga.database>._<group>_step_inbox`，由 TTL 索引按 `saga.receipt_retention` 自动清理。`StepConsumerConfig.MongoWorkers` 默认 `1`，调大时业务 handler 须支持并发安全。
+`MongoStepInbox.Handle` 在单次 MongoDB 事务（`WithTransaction`）内完成：读 `_id = IdempotencyKey` 回执 → 若有成功/本代际拒绝/本次尝试可重试失败则回放 → 核对命令截止与此次执行的回执保护期 → 执行 handler（须使用传入事务 `ctx`）→ 二次核对截止并条件 upsert 回执。集合为 `<saga.database>._<group>_step_inbox`，由 TTL 索引按 `saga.receipt_retention` 自动清理。`StepConsumerConfig.MongoWorkers` 默认 `1`，调大时业务 handler 须支持并发安全。
 
 ## 6. 按 `sid` 路由步骤
 
@@ -184,7 +184,15 @@ definition := saga.Definition{
 
 ### 失败、人工处理、重开与强杀恢复
 
-- **人工处理**：`Resume(ResumeRequest)` 总是开启新代际（`Incarnation+1`），原截止已过时须提供新未来截止或 `ClearDeadline`；`Compensate` 仅在无在途步骤时允许（对 `Completed` 返回 `ErrSagaCompleted`，对 `Compensated` 幂等返回，对补偿停滞的 `ManualRequired` 建议用 `Resume`）。
+**一步可能已经生效，回执又可能已过期：不重做。** 例如服务断开前最后一条命令是“发一件物品”。玩家可能已经拿到物品，只是协调器没收到成功结果。此时查不到回执，不等于没发过。协调器把这一笔置为可查询的 `ManualRequired`，保留步骤、方向、最后一次尝试和原因，不再签发同一步，也不据此自动补偿。可用 `Get` 核对单笔，或用 `List` 查人工态；按操作键核对物品流水、原回执和迟到结果，不要把“未找到回执”登记为业务失败。
+
+- **按操作，不按整笔年龄。** 同一生命周期里的正向步骤与对应补偿是不同的操作。重试沿用原操作的安全期限；不能因超时、重启或恢复而把时钟重新起算。新命令的整个可执行时间都要落在保护期内，不只是发送时还没过期。
+- **收到原结论不是再执行。** 参与方优先回放已有的有效回执；协调器继续接收可以归属到原操作的迟到成功。某步被置为人工后，迟到结论留下核对证据，不会自行发起一次新的业务执行。能证明确实从未派发的下一步仍可首次执行。
+- **升级要覆盖消费者。** 只升级协调器不能撤回流里已签发的命令。先让旧写方停派，等待既有执行结算并核对最早未决命令；升级所有协调器与参与方后再放行。每个参与方都必须遵守相同的回执保留约定；需要缩短保留期或修正大幅时钟偏差时，先暂停、结算在途并对账。调大保留期不会令已被清理的旧回执重新出现。已有业务 handler 无需新增永久去重表；事务外副作用仍由业务负责。
+
+- **怎么判断还来得及。** 最早派发为 `F`，当时承诺的最晚保护时刻为 `U`，当前回执保留期为 `R`。上界取 `min(U, F+R)`；只有新命令的截止 `D` 加上该次尝试的超时 `T` 不晚于这个上界，才允许签发。额外的 `T` 是给执行方与存储剪枝时钟留的余量；部署必须把相对时钟偏差控制在这个余量内，发现越界先停派对账。
+- **升级旧数据不猜。** 旧 v4 操作已发过但没有历史窗口时停派；已有旧命令可凭有效回执回放，缺少回执不执行。直接使用 `RunNativeStep` 或 `MongoStepInbox.Handle` 时传完整的协调器命令，不要自行拼命令或补写一个“今天开始”的期限。原生新回执用绝对到期时间，坏回执不删除。Mongo 旧文档沿用 `ttl_at`，新文档没有 `at`，只用 `expires_at` 上的 `expireAfterSeconds=0`。启动需能建索引；同名索引参数冲突要先人工核对，不会自动删除重建。
+- **人工处理**：获准的 `Resume(ResumeRequest)` 开启新代际（`Incarnation+1`），原截止已过时须提供新未来截止或 `ClearDeadline`；`Compensate` 仅在无在途步骤时允许（对 `Completed` 返回 `ErrSagaCompleted`，对 `Compensated` 幂等返回，对补偿停滞的 `ManualRequired` 建议用 `Resume`）。
 - **时间轮**：每分区独立哈希时间轮（`saga.tick=5ms`，1024 槽），不占 goroutine；每轮先处理输入再处理到期，墙钟回拨扫当前槽。
 - **重开观测**：因迟到正向成功重开时计 `saga.reopened_total{saga_type,from_status,reason}`（`late_success` / `resume` / `compensate`）并递增 `Record.Version`；轮询终态的业务应按 `Record.Version` 感知重开并按 `SagaID` 做幂等处理。
 - **强杀遗留 Mongo 事务**：参与方被 `kill -9` 后，遗留的投影或 Mongo 步骤事务会持锁至 `1.5 × transactionLifetimeLimitSeconds` 才回收。**生产必须将 MongoDB `transactionLifetimeLimitSeconds` 设为 `20`**（最晚 30s 回收，配合 `dataengine.startup_timeout` 默认 60s 留出 30s 排空余量；参与方 `Steps.Start` 只读探测该参数并在超过步骤预算窗口时打 WARN 并计 `saga.step.mongo_txn_lifetime_exceeds_budget`）。

@@ -369,16 +369,6 @@ func (e *Engine) AdmissionState() AdmissionState {
 	return AdmissionState{Open: true, At: e.now()}
 }
 
-// receiptsExpired 是选项 RR-A 的守卫：记录上次更新早于 now − ReceiptRetention + 最长步骤窗口时，重新执行的操作可能已经没有
-// 参与方回执。
-func (e *Engine) receiptsExpired(record Record, definition Definition, now time.Time) bool {
-	var window time.Duration
-	for _, step := range definition.Steps {
-		window = max(window, step.RetryWindow())
-	}
-	return record.UpdatedAt.Before(now.Add(-e.opts.ReceiptRetention + window))
-}
-
 func (e *Engine) reportFailure(err error) {
 	e.failOnce.Do(func() {
 		e.failCause = err

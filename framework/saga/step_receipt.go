@@ -32,12 +32,14 @@ type StepReceipt struct {
 	Incarnation uint32 `json:"incarnation"`
 	Success     bool   `json:"success"`
 	Error       string `json:"error,omitempty"`
-	// At 是写回执的时刻（unix 毫秒），保留期按它剪。
+	// At 是写回执的时刻（unix 毫秒）；v1 的保留期按它剪。
 	At int64 `json:"at"`
+	// ExpiresAt is fixed at commit. A later shorter retention may not prune it early.
+	ExpiresAt int64 `json:"expires_at,omitempty"`
 }
 
 // stepReceiptVersion 是回执编码的版本；不认识的版本按坏回执处理（不当作“没有回执”，那会让操作再执行一次）。
-const stepReceiptVersion uint16 = 1
+const stepReceiptVersion uint16 = 2 // v1 had only a relative retention (At)
 
 type stepReceiptWire struct {
 	V uint16 `json:"v"`
@@ -54,8 +56,12 @@ func decodeStepReceipt(raw []byte) (StepReceipt, error) {
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return StepReceipt{}, fmt.Errorf("%w: step receipt: %v", ErrInvalidRecord, err)
 	}
-	if wire.V != stepReceiptVersion || wire.CommandID == "" || (!wire.Success && wire.Error == "") {
+	badExpiry := wire.V == stepReceiptVersion && (wire.ExpiresAt == 0 || wire.ExpiresAt <= wire.At)
+	if (wire.V != 1 && wire.V != stepReceiptVersion) || badExpiry || wire.CommandID == "" || (!wire.Success && wire.Error == "") {
 		return StepReceipt{}, fmt.Errorf("%w: step receipt version %d command %q", ErrInvalidRecord, wire.V, wire.CommandID)
+	}
+	if wire.V == 1 {
+		wire.ExpiresAt = 0 // v1 receipts use only the relative retention
 	}
 	return wire.StepReceipt, nil
 }
@@ -148,7 +154,7 @@ func (run *nativeRun) begin(tx *nest.RollbackTx, receipts StepReceipts) (bool, e
 		}
 		// 只有旧一生的拒绝：补偿方向重开后的新一生要重新执行，回执由本次覆盖。
 	}
-	if !run.now().Before(command.DeadlineAt) {
+	if command.receiptUnsafe(run.retention) || !run.now().Before(command.DeadlineAt) {
 		// 截止判定在事务开始时（与协调器同一口径：系统时钟，截止由协调器按它写）。之后才落盘的执行只能由迟到成功补偿处理。
 		tx.AfterCommit(func() { run.settle(StepOutcome{Kind: StepExpired}) })
 		return true, nil
@@ -177,7 +183,7 @@ func (run *nativeRun) complete(success bool, reason string) error {
 	}
 	command := run.command
 	now := run.now()
-	receipt := StepReceipt{CommandID: command.ID, Incarnation: run.incarnation, Success: success, At: now.UnixMilli()}
+	receipt := StepReceipt{CommandID: command.ID, Incarnation: run.incarnation, Success: success, At: now.UnixMilli(), ExpiresAt: command.receiptExpiry(now, run.retention).UnixMilli()}
 	if !success {
 		receipt.Error = reason
 		if receipt.Error == "" {
@@ -185,7 +191,7 @@ func (run *nativeRun) complete(success bool, reason string) error {
 		}
 	}
 	receipts.PutStepReceipt(command.IdempotencyKey, encodeStepReceipt(receipt))
-	pruneStepReceipts(receipts, command.IdempotencyKey, now.Add(-run.retention).UnixMilli())
+	pruneStepReceipts(receipts, command.IdempotencyKey, now, run.retention)
 	completion := Completion{CommandID: command.ID, IdempotencyKey: command.IdempotencyKey, SagaID: command.SagaID, Success: success, Error: receipt.Error,
 		Data: successData(command, success)}
 	tx.AfterCommit(func() { run.settle(StepOutcome{Kind: StepExecuted, Completion: completion}) })
@@ -209,16 +215,19 @@ func successData(command Command, success bool) []byte {
 	return append([]byte(nil), command.Payload...)
 }
 
-// pruneStepReceipts 在同一事务里删掉至多 maxReceiptPrunePerCommit 条 At 早于 cutoff 的回执（不删刚写的那条）。解不开的旧回执
+// pruneStepReceipts 在同一事务里删掉至多 maxReceiptPrunePerCommit 条到期回执（v1 用相对保留期，v2 用绝对截止，不删刚写的那条）。解不开的回执
 // 留着不删：它可能是更新格式写的，删掉会让那个操作再执行一次；坏回执在被读到时报错。
-func pruneStepReceipts(receipts StepReceipts, keep string, cutoff int64) {
+func pruneStepReceipts(receipts StepReceipts, keep string, now time.Time, retention time.Duration) {
+	cutoff := now.Add(-retention).UnixMilli()
 	var expired []string
 	receipts.RangeStepReceipts(func(operation string, encoded []byte) bool {
 		if operation == keep {
 			return true
 		}
-		if receipt, err := decodeStepReceipt(encoded); err == nil && receipt.At < cutoff {
-			expired = append(expired, operation)
+		if receipt, err := decodeStepReceipt(encoded); err == nil {
+			if (receipt.ExpiresAt != 0 && receipt.ExpiresAt <= now.UnixMilli()) || (receipt.ExpiresAt == 0 && receipt.At < cutoff) {
+				expired = append(expired, operation)
+			}
 		}
 		return len(expired) < maxReceiptPrunePerCommit
 	})

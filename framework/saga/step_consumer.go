@@ -325,7 +325,7 @@ func publishCompletion(ctx context.Context, js fnats.IJetStream, layout Layout, 
 }
 
 // decodeCommandEvent 从分区命令事件里取出命令：事件版本、命令合法、命令属于事件里的 saga 与分区。错误都是坏信封（Term）。
-// 消费者不需要事件里的 saga 状态，只校验它与命令一致。
+// 同一事件里的派发证据随命令进入收件箱，先查回执，缺回执才判是否还可执行。
 func decodeCommandEvent(message *fnats.JetStreamMsg) (Command, error) {
 	if message == nil || len(message.Data) > maxWireEnvelopeBytes {
 		return Command{}, ErrInvalidRecord
@@ -341,6 +341,11 @@ func decodeCommandEvent(message *fnats.JetStreamMsg) (Command, error) {
 		return Command{}, errors.Join(ErrInvalidRecord, errors.New("saga: event carries no command"))
 	case ev.Command.Validate() != nil, ev.Command.SagaID != ev.Saga.Record.ID, ev.Part < 0, int(ev.Command.Partition) != ev.Part:
 		return Command{}, fmt.Errorf("%w: command event for saga %s on partition %d", ErrInvalidRecord, ev.Saga.Record.ID, ev.Part)
+	}
+	c := ev.Command
+	w := ev.Saga.Dispatches[c.IdempotencyKey]
+	if !w.First.Equal(c.ReceiptWindow.First) || !w.Until.Equal(c.ReceiptWindow.Until) {
+		c.ReceiptWindow = DispatchWindow{} // inconsistent evidence: receipt replay only
 	}
 	return *ev.Command, nil
 }

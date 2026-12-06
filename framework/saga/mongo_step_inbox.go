@@ -41,11 +41,12 @@ type mongoStepReceiptDoc struct {
 	Retryable   bool      `bson:"retryable,omitempty"`
 	Error       string    `bson:"error,omitempty"`
 	Data        []byte    `bson:"data,omitempty"`
-	At          time.Time `bson:"at"`
+	At          time.Time `bson:"at,omitempty"`         // v4 legacy relative TTL only
+	ExpiresAt   time.Time `bson:"expires_at,omitempty"` // new receipts use only this absolute TTL
 }
 
 // NewMongoStepInbox 构造收件箱。collection 必填（wiring/saga 的 Steps 用 `_<group>_step_inbox`）；
-// retention ≤ 0 取 DefaultStepReceiptRetention，回执文档按 at + retention 由 TTL 索引删除。
+// retention ≤ 0 取 DefaultStepReceiptRetention；旧回执按 at 的相对 TTL，新回执按 expires_at 的绝对 TTL。
 func NewMongoStepInbox(client fmongo.IMongo, database, collection string, retention time.Duration) (*MongoStepInbox, error) {
 	database, collection = strings.TrimSpace(database), strings.TrimSpace(collection)
 	if client == nil || database == "" || collection == "" {
@@ -60,9 +61,13 @@ func NewMongoStepInbox(client fmongo.IMongo, database, collection string, retent
 	return &MongoStepInbox{client: client, database: database, collection: collection, retention: retention, now: time.Now}, nil
 }
 
-// EnsureInfrastructure 建回执集合的 TTL 索引（at + retention）。
+// Keep the old index for old rows. New rows omit at: changing the relative
+// TTL must not shorten their fixed expiry. No rebuild/drop of an index here.
 func (i *MongoStepInbox) EnsureInfrastructure(ctx context.Context) error {
-	return i.receipts().EnsureIndexes(ctx, []fmongo.IndexModel{{Keys: bson.D{{Key: "at", Value: 1}}, Name: "ttl_at", TTL: int32(i.retention / time.Second)}})
+	return i.receipts().EnsureIndexes(ctx, []fmongo.IndexModel{
+		{Keys: bson.D{{Key: "at", Value: 1}}, Name: "ttl_at", TTL: int32(i.retention / time.Second)},
+		{Keys: bson.D{{Key: "expires_at", Value: 1}}, Name: "ttl_expires_at", ExpireAt: true},
+	})
 }
 
 // Handle 执行一次 Mongo 步骤尝试，一个 Mongo 事务里：
@@ -116,7 +121,7 @@ func (i *MongoStepInbox) handleOnce(ctx context.Context, command Command, handle
 			outcome = StepOutcome{Kind: StepReplayed, Completion: previous.completion(command)}
 			return nil
 		}
-		if !i.now().Before(command.DeadlineAt) {
+		if command.receiptUnsafe(i.retention) || !i.now().Before(command.DeadlineAt) {
 			outcome = StepOutcome{Kind: StepExpired}
 			return nil
 		}
@@ -136,7 +141,7 @@ func (i *MongoStepInbox) handleOnce(ctx context.Context, command Command, handle
 		}
 		doc := mongoStepReceiptDoc{
 			ID: command.IdempotencyKey, CommandID: command.ID, Incarnation: incarnation,
-			Success: completion.Success, Retryable: completion.Retryable, Error: completion.Error, Data: completion.Data, At: i.now().UTC(),
+			Success: completion.Success, Retryable: completion.Retryable, Error: completion.Error, Data: completion.Data, ExpiresAt: command.receiptExpiry(i.now(), i.retention),
 		}
 		if !found {
 			if _, err := i.receipts().InsertOne(txCtx, doc); err != nil {
@@ -144,7 +149,13 @@ func (i *MongoStepInbox) handleOnce(ctx context.Context, command Command, handle
 			}
 		} else {
 			// 按读到的旧值条件替换：快照之后有别的事务改了它，Mongo 报写冲突让整个回调重跑；没匹配上同样重跑。
-			result, err := i.receipts().ReplaceOne(txCtx, bson.M{"_id": command.IdempotencyKey, "command_id": previous.CommandID, "at": previous.At}, doc)
+			filter := bson.M{"_id": command.IdempotencyKey, "command_id": previous.CommandID}
+			if previous.ExpiresAt.IsZero() {
+				filter["at"] = previous.At
+			} else {
+				filter["expires_at"] = previous.ExpiresAt
+			}
+			result, err := i.receipts().ReplaceOne(txCtx, filter, doc)
 			if err != nil {
 				return err
 			}

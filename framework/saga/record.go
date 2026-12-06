@@ -301,6 +301,8 @@ type Record struct {
 	// 可以再开一笔；没有它，新一笔的操作键与 CommandID 与上一笔相同，参与方会按上一笔的成功回执回放、不执行业务，
 	// 迟到的上一笔结果也会被当成新一笔的结论（RV-20261030-01）。同一笔之内它不变，所以 Resume 之后的去重语义不受影响。
 	Lifecycle string
+	// ReceiptHold 标识等待人工对账的操作。保留原方向、步骤与尝试数；迟到成功只记账，不自动恢复。
+	ReceiptHold string `json:",omitempty"`
 }
 
 func (r Record) Clone() Record {
@@ -312,6 +314,9 @@ func (r Record) Clone() Record {
 }
 
 func (r Record) Validate() error {
+	if r.ReceiptHold != "" && (r.Status != StatusManualRequired || r.ReceiptHold != currentOperation(r)) {
+		return ErrInvalidRecord
+	}
 	waitingFields := r.OperationKey != "" && len(r.OperationKey) <= 192 && r.CommandID != "" && len(r.CommandID) <= 192 && r.Attempt > 0
 	if !validSubjectToken(r.ID, 128) || !validLifecycle(r.Lifecycle) || strings.TrimSpace(r.Type) != r.Type || r.Type == "" || len(r.Type) > 128 || r.DefinitionVersion == 0 || strings.TrimSpace(r.BusinessKey) != r.BusinessKey || r.BusinessKey == "" || len(r.BusinessKey) > 512 || len(r.Data) > 4<<20 || len(r.LastError) > 4096 || r.Status < StatusPending || r.Status > StatusManualRequired || r.Phase < PhaseForward || r.Phase > PhaseCompensate || r.Version == 0 || r.Step < 0 || r.CompletedSteps < 0 || r.CreatedAt.IsZero() || r.UpdatedAt.IsZero() || (!r.Status.Terminal() && r.NextRunAt.IsZero()) || (r.Status == StatusWaiting) != waitingFields || (r.Status != StatusWaiting && (r.OperationKey != "" || r.CommandID != "")) || (r.Status == StatusCompensating && (r.Phase != PhaseCompensate || (r.CompletedSteps == 0 && r.LateStep == 0))) || (r.Status == StatusCompensated && r.CompletedSteps != 0) || !r.lateStepValid() || (r.Route != "" && !validRoute(r.Route)) || r.Bounces > r.Attempt || (r.Status == StatusWaiting && r.Bounces >= r.Attempt) {
 		return ErrInvalidRecord
@@ -346,6 +351,9 @@ type Command struct {
 	Payload           []byte    `json:"payload,omitempty"`
 	DeadlineAt        time.Time `json:"deadline_at"`
 	CreatedAt         time.Time `json:"created_at"`
+	// ReceiptWindow is issued atomically with the command, unchanged on redelivery.
+	// A legacy command with no evidence may replay a receipt but must not execute.
+	ReceiptWindow DispatchWindow `json:"receipt_window,omitzero"`
 	// Partition 是派发它的协调器分区：参与方把结果发回 <prefix>.<Partition>.in.res。
 	Partition uint16 `json:"partition,omitempty"`
 	// Route 是路由步骤这次尝试投递的地址（派发时的 Record.Route）；不路由的步骤为空。

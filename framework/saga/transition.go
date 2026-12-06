@@ -43,6 +43,7 @@ const (
 	causeResume
 	// causeLateSuccess：放弃之后才到的正向成功，记下回执并补偿那一步（saga 方向 ④）。
 	causeLateSuccess
+	causeReceiptHold
 )
 
 // transition 是一次写记录除目标状态以外的输入。
@@ -437,6 +438,10 @@ func lateStepState(record Record, completion Completion, step int) Record {
 	after := record.Clone()
 	after.Version++
 	after.UpdatedAt = now
+	if after.ReceiptHold == completion.IdempotencyKey {
+		// A known success settles the uncertainty, not the manual stop.
+		after.ReceiptHold = ""
+	}
 	after.LateStep = step + 1
 	after.LateData = append([]byte(nil), completion.Data...)
 	if openOperation(record) == "" && record.Status != StatusManualRequired {

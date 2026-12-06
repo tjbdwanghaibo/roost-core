@@ -72,8 +72,10 @@ func (j *stepsJetStream) Subscribe(_ context.Context, cfg fnats.JetStreamConsume
 // deliver 把一条分区命令事件（协调器派发的形状：事件带 saga 的记录与这次尝试的命令）交给 durable。
 func (j *stepsJetStream) deliver(t *testing.T, durable string, command coresaga.Command) error {
 	t.Helper()
+	record := map[string]any{"ID": command.SagaID}
+	windows := map[string]coresaga.DispatchWindow{command.IdempotencyKey: command.ReceiptWindow}
 	raw, err := json.Marshal(map[string]any{"v": coresaga.WireVersion, "part": int(command.Partition), "writer": "w", "kind": "dispatch",
-		"saga": map[string]any{"record": map[string]any{"ID": command.SagaID}}, "command": command})
+		"saga": map[string]any{"record": record, "dispatches": windows}, "command": command})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func stepCommand(id, topic string) coresaga.Command {
 	return coresaga.Command{
 		ID: id, IdempotencyKey: "op-" + id, SagaID: "saga-1", SagaType: "gift", DefinitionVersion: 1,
 		BusinessKey: "gift-1", StepName: "deliver", Phase: coresaga.PhaseForward, Attempt: 1,
-		Topic: topic, Payload: []byte(`{}`), CreatedAt: now, DeadlineAt: now.Add(time.Minute),
+		Topic: topic, Payload: []byte(`{}`), CreatedAt: now, DeadlineAt: now.Add(time.Minute), ReceiptWindow: coresaga.DispatchWindow{First: now, Until: now.Add(time.Hour)},
 	}
 }
 

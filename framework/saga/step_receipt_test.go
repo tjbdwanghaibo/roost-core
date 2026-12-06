@@ -3,6 +3,7 @@ package saga
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -96,7 +97,7 @@ func stepCommand(incarnation, attempt uint32, deadline time.Duration) Command {
 	return Command{
 		ID: commandID(op, incarnation, attempt), IdempotencyKey: op, SagaID: "saga-1", SagaType: "rally", DefinitionVersion: 1,
 		BusinessKey: "r-1", StepName: "reserve", Phase: PhaseForward, Attempt: attempt, Topic: "rally.reserve", Partition: 3,
-		CreatedAt: now, DeadlineAt: now.Add(deadline),
+		CreatedAt: now, DeadlineAt: now.Add(deadline), ReceiptWindow: DispatchWindow{First: now, Until: now.Add(time.Hour)},
 	}
 }
 
@@ -317,9 +318,9 @@ func TestNativeStepReceiptPrunesExpiredReceiptsBoundedly(t *testing.T) {
 	old := time.Now().Add(-2 * time.Hour).UnixMilli()
 	for i := range 20 {
 		op := "other:" + strconv.Itoa(i)
-		h.entity.receipts[op] = encodeStepReceipt(StepReceipt{CommandID: op + ":1", Success: true, At: old})
+		h.entity.receipts[op] = legacyStepReceipt(StepReceipt{CommandID: op + ":1", Success: true, At: old})
 	}
-	h.entity.receipts["fresh"] = encodeStepReceipt(StepReceipt{CommandID: "fresh:1", Success: true, At: time.Now().UnixMilli()})
+	h.entity.receipts["fresh"] = legacyStepReceipt(StepReceipt{CommandID: "fresh:1", Success: true, At: time.Now().UnixMilli()})
 	command := stepCommand(0, 1, time.Minute)
 	h.run(t, command)
 	if got := len(h.entity.receipts); got != 22-16 {
@@ -369,10 +370,13 @@ func TestNativeStepReceiptOutlivesEveryAttemptOfTheRetryWindow(t *testing.T) {
 		command := stepCommand(0, n, step.Timeout)
 		command.CreatedAt = t0.Add(time.Duration(n-1) * (step.Timeout + step.BackoffMax)) // 计划的派发时刻
 		command.DeadlineAt = command.CreatedAt.Add(step.Timeout)
+		command.ReceiptWindow = DispatchWindow{First: t0, Until: t0.Add(retention)}
 		return command
 	}
-	other := func(n int) Command {
-		command := stepCommand(0, 1, time.Hour)
+	other := func(n int, at time.Time) Command {
+		command := stepCommand(0, 1, step.Timeout)
+		command.CreatedAt, command.DeadlineAt = at, at.Add(step.Timeout)
+		command.ReceiptWindow = DispatchWindow{First: at, Until: at.Add(retention)}
 		command.SagaID = "other-" + strconv.Itoa(n)
 		command.IdempotencyKey = operationKey(command.SagaID, testLifecycle, PhaseForward, 0)
 		command.ID = commandID(command.IdempotencyKey, 0, 1)
@@ -383,7 +387,7 @@ func TestNativeStepReceiptOutlivesEveryAttemptOfTheRetryWindow(t *testing.T) {
 	for n := uint32(2); n <= step.MaxAttempts; n++ {
 		retry := attempt(n)
 		last := retry.DeadlineAt.Add(-time.Millisecond) // 这次尝试最晚还能执行的时刻
-		run(other(int(n)), last)                        // 同一实体上别的操作在此刻 Complete，顺手剪过期回执
+		run(other(int(n), last), last)                  // 同一实体上别的操作在此刻 Complete，顺手剪过期回执
 		if outcome := run(retry, last); outcome.Kind != StepReplayed || outcome.Completion.CommandID != first.ID {
 			t.Fatalf("attempt %d at +%v = %+v, want a replay of %s", n, last.Sub(t0), outcome, first.ID)
 		}
@@ -391,16 +395,22 @@ func TestNativeStepReceiptOutlivesEveryAttemptOfTheRetryWindow(t *testing.T) {
 	if effects != 1 {
 		t.Fatalf("one operation took effect %d times inside its retry window, want 1", effects)
 	}
-	run(other(0), t0.Add(retention+time.Second))
+	afterExpiry := t0.Add(retention + time.Second)
+	run(other(0, afterExpiry), afterExpiry)
 	if _, kept := entity.receipts[first.IdempotencyKey]; kept {
 		t.Fatal("a receipt past the retention was not pruned: the test would not notice an early prune")
 	}
 }
 
+func legacyStepReceipt(receipt StepReceipt) []byte {
+	raw, _ := json.Marshal(stepReceiptWire{V: 1, StepReceipt: receipt})
+	return raw
+}
+
 func TestStepReceiptEncodingRoundTrips(t *testing.T) {
 	for _, receipt := range []StepReceipt{
-		{CommandID: "a:1:0:1", Success: true, At: 7},
-		{CommandID: "a:1:0:r2:1", Incarnation: 2, Error: "no", At: 8},
+		{CommandID: "a:1:0:1", Success: true, At: 7, ExpiresAt: 9},
+		{CommandID: "a:1:0:r2:1", Incarnation: 2, Error: "no", At: 8, ExpiresAt: 10},
 	} {
 		got, err := decodeStepReceipt(encodeStepReceipt(receipt))
 		if err != nil || fmt.Sprint(got) != fmt.Sprint(receipt) {

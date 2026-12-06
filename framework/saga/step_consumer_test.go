@@ -67,6 +67,7 @@ func (j *stepJetStream) deliver(t *testing.T, layout Layout, command Command, ra
 	if raw == nil {
 		ev := logEvent{V: WireVersion, Part: int(command.Partition), Writer: "w", Kind: "dispatch", Command: &command}
 		ev.Saga.Record.ID = command.SagaID
+		ev.Saga.Dispatches = map[string]DispatchWindow{command.IdempotencyKey: command.ReceiptWindow}
 		var err error
 		if raw, err = json.Marshal(ev); err != nil {
 			t.Fatal(err)
