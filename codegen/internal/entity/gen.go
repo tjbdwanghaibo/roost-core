@@ -527,6 +527,9 @@ func New{{.Entity.Name}}(param *entity.EntityCreateParam) (*{{.Entity.Name}}, er
 
 	// Initialize all components in dependency order
 	if err := e.ComponentManager.InitAll(param, param.IsCreate); err != nil {
+		// Earlier components may have reported a deadline. This instance will never be published;
+		// let the driver discard it at its next due check without destroying partially initialized components.
+		e.EntityBase.SetRemoved()
 		return nil, err
 	}
 {{- end}}
