@@ -423,7 +423,7 @@ ROOST_TCP_BUDGET_DRILL=1 go test -run TestOutboundBudgetDrill -v ./infra/network
 
 浏览器可以经 WebSocket 连玩家接入，嵌入 TCP 和独立 Gate 都能开。WebSocket 只是一层接入：握手、票据与连接代号、路由、出站预算、空闲与写超时都沿用 TCP 那一套，没有另做。
 
-本节讲服务端。客户端一侧，C# `Roost.Client`（含 Unity WebGL）和 TS `@roost/client/gate`（浏览器）能经 WebSocket 连玩家接入，用法见[客户端手册](../../client/README.md)的“C# 经 WebSocket 连玩家接入（含 Unity WebGL）”和“TS 经 WebSocket 连玩家接入（网页）”两节。C++ `client/cpp` 只连 TCP。
+本节讲服务端。客户端一侧，C# `Roost.Client`（含 Unity WebGL）和 TS `@roost/client/gate`（浏览器）能经 WebSocket 连玩家接入，用法见[客户端手册](../../client/README.md)的“C# 经 WebSocket 连玩家接入（含 Unity WebGL）”和“TS 经 WebSocket 连玩家接入（网页）”两节。C++ `client/cpp` 可使用玩家 TCP 或显式配置的 Gate Dual，不提供玩家 WebSocket。
 
 ### 打开 WebSocket 监听
 
@@ -631,15 +631,15 @@ WebSocket 地址和 TCP 地址走同一条登记路径：
 
 ### 客户端 SDK
 
-各客户端都按本节的契约收发：每帧一条二进制消息，收的一侧按字节流拼帧。
+支持玩家 WebSocket 的客户端需满足两层契约：按 WebSocket 的二进制消息收发，还要遵守玩家协议的握手和包序号规则。能连上一个 WebSocket 回显服务，并不代表能作为玩家客户端接入。
 
 | 客户端 | WebSocket 支持 |
 | --- | --- |
-| Go `client` 包 | 不连 WebSocket。robot 有自己的 WebSocket 传输（`robot/transport` 的 `ws` 拨号器） |
+| Go `client` / Robot | 没有玩家 WebSocket 适配。Robot 的通用 `ws` 拨号器原样编码传入的包，不像 `player-tcp` 那样为玩家认证、通知和请求分配线序号；不能仅把传输类型改成 `ws` 来跑玩家场景。 |
 | C# `Roost.Client` | `ConnectionOptions.WebSocketUrl`（`ws://` / `wss://`）走 WebSocket。连接是可替换的 `IGateTransport`，自带 `TcpGateTransport` 和 `WebSocketGateTransport`（`ClientWebSocket`） |
 | Unity WebGL | 用浏览器 WebSocket：Unity 包（`client/unity`）的 `BrowserWebSocket` 加 `RoostWebSocket.jslib`，由 `RoostPlatform.Configure` 在 WebGL 播放器里选上。纯 .NET 的 `Roost.Client.dll` 不带这部分 |
 | TS `@roost/client/gate` | 浏览器 `WebSocket`，见 [client/ts](../../client/ts/README.md)。地址只认调用方给的完整 `ws://` / `wss://` URL。传输是可替换的 `GateTransport` 接口，缺省 `BrowserWebSocketTransport` |
-| C++ `client/cpp` | 只连 TCP |
+| C++ `client/cpp` | 没有玩家 WebSocket 适配；玩家 TCP 和 Gate Dual 是另外的入口。 |
 
 C# 客户端不发 `Origin` 头。握手首包（连接代号信封）和心跳（MsgID=0）与 TCP 走同一套代码。
 
