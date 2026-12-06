@@ -31,6 +31,10 @@
 #endif
 
 namespace roost::detail {
+#ifdef ROOST_TEST_KCP_CLOCK
+// Only the loopback test executable can step the KCP protocol clock.
+extern thread_local const uint32_t *test_kcp_ms;
+#endif
 namespace {
 using bytes = std::vector<uint8_t>;
 using clock = std::chrono::steady_clock;
@@ -90,6 +94,9 @@ bytes parse_key(const std::string &text) {
   return out;
 }
 uint32_t milliseconds() {
+#ifdef ROOST_TEST_KCP_CLOCK
+  if (test_kcp_ms) return *test_kcp_ms;
+#endif
   return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                       clock::now().time_since_epoch())
                       .count());
@@ -1040,7 +1047,9 @@ struct stream_transport::state : ordered_lane, stream_backend {
       if (ikcp_input(channel, reinterpret_cast<const char *>(plain.data()),
                      long(plain.size())) < 0)
         continue;
-      stream.kcp_pending_flush = true;
+      // RD05 receive-only turns use ikcp_update's native ACK clock. Fresh local
+      // DATA can still request a flush in send_message; preserve RD04 behavior.
+      if (!compact) stream.kcp_pending_flush = true;
       last_udp = clock::now();
       while (epoch == 1) {
         int size = ikcp_peeksize(channel);
