@@ -260,7 +260,8 @@ func TestColdCopyProjectorTermsUndecodableEventsAndDefersTheRest(t *testing.T) {
 // queryLog 让单元分区回答散播查询（Engine.askAll 走 JetStreamLog.RequestMany）。
 type queryLog struct {
 	stubLog
-	u *unitPartition
+	u          *unitPartition
+	afterReply func() // 回答本页之后、下一页查询之前，可推进分区时间。
 }
 
 func (l queryLog) RequestMany(_ context.Context, _ string, data []byte, more func([]byte) bool) error {
@@ -269,6 +270,9 @@ func (l queryLog) RequestMany(_ context.Context, _ string, data []byte, more fun
 		return err
 	}
 	more(reply)
+	if l.afterReply != nil {
+		l.afterReply()
+	}
 	return nil
 }
 
@@ -428,6 +432,105 @@ func TestListPagesThroughColdRecordsHeldInMemory(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].ID != IDOf("rally", "old0") || got[1].ID != IDOf("rally", "old1") {
 		t.Fatalf("List(limit 2) = %+v, want old0, old1 (the first cold page is all held in memory)", got)
+	}
+}
+
+// 第 1 页的内存答复含 just-done；到第 2 页它已正常剪掉，不再出现在 Held 中。
+// 冷副本里的旧一生不能与已选中的内存终态占两个位置，把真正的下一条挤出 Limit。
+func TestListKeepsMemoryRecordOnceWhenPrunedBetweenColdPages(t *testing.T) {
+	u, _, coll := coldUnit(t)
+	at := u.clock.Now()
+	u.round(at, u.startInput("held0", nil, "a0", ""), u.startInput("held1", nil, "a1", ""), u.startInput("just-done", nil, "a2", ""))
+	id := IDOf("rally", "just-done")
+	at = u.completeAll(at, id)
+	memory := u.record(id)
+	next := coldRecord("next", 3, at, StatusCompleted)
+	seedCold(t, coll,
+		coldRecord("held0", 7, at.Add(-5*time.Hour), StatusCompleted),
+		coldRecord("held1", 7, at.Add(-4*time.Hour), StatusCompleted),
+		coldRecord("just-done", 7, at.Add(-3*time.Hour), StatusCompleted), next)
+	u.clock.Set(at.Add(u.e.opts.TerminalRetention))
+	pages := 0
+	u.e.log = queryLog{u: u, afterReply: func() {
+		pages++
+		if pages == 1 {
+			u.p.prune(u.clock.Advance(time.Millisecond))
+			if u.p.sagas[id] != nil {
+				t.Fatal("terminal record still held after the first page and retention expiry")
+			}
+		}
+	}}
+	got, err := u.e.List(context.Background(), Query{Statuses: []Status{StatusCompleted}, Limit: 2})
+	if err != nil || pages != 2 || len(got) != 2 {
+		t.Fatalf("List: err=%v pages=%d len=%d, want two pages and two records", err, pages, len(got))
+	}
+	if got[0].ID != id || !got[0].CreatedAt.Equal(memory.CreatedAt) || got[0].Version != memory.Version || got[1].ID != next.ID {
+		t.Fatalf("List = [%s v%d, %s v%d], want [just-done v%d (from memory), next v%d]", got[0].BusinessKey, got[0].Version, got[1].BusinessKey, got[1].Version, memory.Version, next.Version)
+	}
+}
+
+// 翻页时投影补上 moved 的下一生，updated_at 增大，使同一冷 ID 从第 1 页移到第 2 页。
+// 两生的终态都已从分区剪掉：moved 只来自冷副本，不能占两个名额。
+func TestListKeepsColdIDOnceWhenUpdateMovesItAcrossPages(t *testing.T) {
+	u, _, coll := coldUnit(t)
+	ctx := context.Background()
+	id := IDOf("rally", "moved")
+	finishLife := func(attempt string) Record {
+		at := u.clock.Now()
+		u.round(at, u.startInput("moved", nil, attempt, ""))
+		u.completeAll(at, id)
+		record := u.record(id)
+		u.p.prune(u.clock.Advance(2 * time.Hour))
+		if u.p.sagas[id] != nil {
+			t.Fatal("expected a cold-only terminal")
+		}
+		return record
+	}
+	first, later := finishLife("a1"), finishLife("a2")
+	if first.Lifecycle == later.Lifecycle || !coldNewer(later, first) {
+		t.Fatal("expected a new life accepted by the cold copy version gate")
+	}
+	u.round(u.clock.Now(), u.startInput("held0", nil, "b0", ""), u.startInput("held1", nil, "b1", ""))
+	next := coldRecord("next", 5, later.UpdatedAt.Add(time.Hour), StatusCompleted)
+	seedCold(t, coll, coldRecord("held0", 5, first.CreatedAt.Add(-time.Hour), StatusCompleted), first,
+		coldRecord("held1", 5, first.UpdatedAt.Add(time.Hour), StatusCompleted), next)
+	pages := 0
+	u.e.log = queryLog{u: u, afterReply: func() {
+		pages++
+		if pages == 1 {
+			// mongotest 不执行投影器的 $cond 管道；按已核实的版本门结果原位替换同一文档。
+			result, err := coll.ReplaceOne(ctx, map[string]any{"_id": id}, toColdRecordDoc(later))
+			if err != nil || result.MatchedCount != 1 {
+				t.Fatalf("replace first life: result=%+v err=%v", result, err)
+			}
+		}
+	}}
+	got, err := u.e.List(ctx, Query{Statuses: []Status{StatusCompleted}, Limit: 2})
+	if err != nil || pages != 2 || len(got) != 2 {
+		t.Fatalf("List: err=%v pages=%d len=%d, want two pages and two records", err, pages, len(got))
+	}
+	if got[0].ID != id || got[0].Lifecycle != first.Lifecycle || got[1].ID != next.ID {
+		t.Fatalf("List = [%s, %s], want the first observed life of moved, then next", got[0].BusinessKey, got[1].BusinessKey)
+	}
+}
+
+// 前四页冷记录都是内存中已重开的业务键；第 5 页虽有匹配的历史记录，也不能为了填满 Limit 而继续扫。
+func TestListStopsAtFourColdPagesOfHeldRecords(t *testing.T) {
+	u, _, coll := coldUnit(t)
+	at := u.clock.Now()
+	var inputs []fnats.LogMsg
+	for i := range 4 {
+		key := fmt.Sprintf("held%d", i)
+		inputs = append(inputs, u.startInput(key, nil, fmt.Sprintf("a%d", i), ""))
+		seedCold(t, coll, coldRecord(key, 7, at.Add(-5*time.Hour+time.Duration(i)*time.Minute), StatusCompleted))
+	}
+	u.round(at, inputs...)
+	seedCold(t, coll, coldRecord("later", 3, at.Add(-4*time.Hour), StatusCompleted))
+	pages := 0
+	u.e.log = queryLog{u: u, afterReply: func() { pages++ }}
+	got, err := u.e.List(context.Background(), Query{Statuses: []Status{StatusCompleted}, Limit: 1})
+	if err != nil || pages != 4 || len(got) != 0 {
+		t.Fatalf("List: err=%v pages=%d got=%v, want four pages and no records", err, pages, got)
 	}
 }
 

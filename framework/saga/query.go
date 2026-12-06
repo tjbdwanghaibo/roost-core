@@ -240,14 +240,14 @@ const coldListPages = 4
 // listWithColdCopy 是冷副本开启时的 List：内存里的记录（全部分区，与不开冷副本时相同）加上冷副本里内存没有的记录。
 //
 // “内存没有”按 ID 判定：冷副本的一页 ID 随列表查询发给全部所有者（Known），所有者回答其中哪些在自己内存里（Held，不论是否
-// 匹配查询条件）；这些 ID 以内存为准，冷副本那条（落后的版本，或已被剪掉、同业务键又开了一笔的旧一生）不用。
+// 匹配查询条件）。第 1 页答复中选入的内存记录也按 ID 排除冷副本：即使该终态在翻页期间被剪掉，仍保留已经选入的那一条。
 //
-// 结果是全部记录按（更新时间，ID）排序后的前缀：冷副本按同一顺序分页读，没读到的冷副本记录都排在已读的最后一条之后，所以
-// 结果截到不超过它；不够 Limit 条时再翻一页，最多 coldListPages 页，之后可能少于 Limit 条（仍是精确前缀，按 UpdatedBefore
-// 缩小范围再查）。冷副本读失败时返回错误，不返回只有内存的结果。
+// 各页不是同一时刻的快照：冷记录更新可能使按偏移翻页漏项，或再读到已经选入的 ID；后者保留首次选入的记录。
+// 数据不变时，结果是按（更新时间，ID）排序的前缀：没读到的冷副本记录都排在已读的最后一条之后，
+// 所以结果截到不超过它；不够 Limit 条时再翻一页，最多 coldListPages 页，之后可能少于 Limit 条。冷副本读失败时返回错误。
 func (e *Engine) listWithColdCopy(ctx context.Context, query Query) ([]Record, error) {
 	var memory, cold []Record
-	held := map[string]bool{}
+	excludeCold := map[string]bool{}
 	for page := range coldListPages {
 		batch, err := e.opts.ColdCopy.List(ctx, query, page*query.Limit)
 		if err != nil {
@@ -265,14 +265,18 @@ func (e *Engine) listWithColdCopy(ctx context.Context, query Query) ([]Record, e
 		for _, reply := range replies {
 			if page == 0 {
 				memory = append(memory, reply.Records...)
+				for _, record := range reply.Records {
+					excludeCold[record.ID] = true
+				}
 			}
 			for _, id := range reply.Held {
-				held[id] = true
+				excludeCold[id] = true
 			}
 		}
 		for _, record := range batch {
-			if !held[record.ID] {
+			if !excludeCold[record.ID] {
 				cold = append(cold, record)
+				excludeCold[record.ID] = true
 			}
 		}
 		merged := append(slices.Clone(memory), cold...)
