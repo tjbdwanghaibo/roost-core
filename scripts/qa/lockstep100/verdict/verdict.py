@@ -120,8 +120,9 @@ class Run(Notes):
         srv,cli = (obj(roles.get(k)) for k in ('server','client'))
         same_origin = not roles or (string(srv.get('time_namespace')) and srv['time_namespace'] == cli.get('time_namespace')
                                     and srv.get('boot_id') == cli.get('boot_id') == c.get('boot_id'))
-        self.time_ok = bool(same_origin and c.get('id') == 'CLOCK_MONOTONIC' and c.get('os') == 'linux' and string(c.get('boot_id'))
-                            and None not in (self.start, self.cut, self.end) and self.start <= self.end and self.start <= self.cut)
+        self.capture_clock_ok = bool(same_origin and c.get('id') == 'CLOCK_MONOTONIC' and c.get('os') == 'linux' and string(c.get('boot_id'))
+                                     and None not in (self.start, self.end) and self.start <= self.end)
+        self.time_ok = self.capture_clock_ok and self.cut is not None and self.start <= self.cut
         if not self.time_ok:
             self.unknown('no_common_linux_monotonic_capture', c)
         self.full_window = self.time_ok and self.end >= self.cut
@@ -152,6 +153,7 @@ class Run(Notes):
         self.complete_seats = set()
         self.seat_stats = {}
         self.identified, self.fallback_at_cut = {}, {}
+        self.admission = defaultdict(list)
         self.raw_totals = Counter()
         self.app = {}
         self.seats()
@@ -286,6 +288,77 @@ class Run(Notes):
                     self.fail('material_'+key, [p, t, reason])
         return len(rows) if rows is not None else None
 
+    def admission_stage(self, s, n, client, server):
+        # Positive runtime witnesses, not a reconstruction from the roster or
+        # requested target. Older envelopes need not contain these fields.
+        def read(source, key):
+            x = source.get(key)
+            return None if not integer(x) else x > 0
+        dial, auth = read(client,'dial_ns'), read(client,'auth_ack_ns')
+        returned = read(obj(client.get('after_dial')), 'ns')
+        admission, join = read(server,'admission'), read(server,'join_ns')
+        cg, sg = client.get('generation'), server.get('generation')
+        bound = None
+        if 'seat' in client and any(k in server for k in ('input_received','input_accepted','generation','join_ns','admission')):
+            bound = bool(client.get('seat') == n and auth and join and admission and self.mid and s.get('match_id') == self.mid
+                         and integer(cg) and cg > 0 and integer(sg) and cg == sg)
+        for key, value in [('client_dial_started',dial), ('client_dial_returned_with_path',returned),
+                           ('client_auth_ack',auth), ('server_admission_id',admission), ('server_match_join',join),
+                           ('both_ends_bound_same_generation',bound)]:
+            self.admission[key].append(value)
+        return bound
+
+    def fallback_witness(self, s, n, client, server, bound):
+        whole = self.field(s, 'fallback', lambda x: type(x) is bool, f'seat:{n}.')
+        has_cut = self.deadline_ok and self.ready > 0 and self.full_window
+        cut = s.get('fallback_by_deadline') if has_cut and type(s.get('fallback_by_deadline')) is bool else None
+        if bound is False:
+            return None, None
+        if bound is True and self.capture_clock_ok:
+            clock = self.data['clock']
+            stops = [clock.get('client_teardown_start_ns'),clock.get('server_stop_start_ns'),client.get('intentional_close_ns')]
+            closes = s.get('closes') if isinstance(s.get('closes'),list) else []
+            stops.extend(obj(e).get('ns') for e in closes if obj(e).get('expected') is True)
+            stops = [t for t in stops if integer(t) and t > 0]
+            teardown = min(stops) if stops else None
+            points = [(side,key,obj(side.get(key))) for side,initial in ((client,'after_dial'),(server,'before_ack'))
+                      for key in (initial,'pre_deadline_path','deadline_path','tail_path')]
+            closed = server.get('closed_ns')
+            if integer(closed) and any(obj(e).get('side') == 'server' and obj(e).get('expected') is False
+                                       and obj(e).get('ns') == closed for e in closes):
+                p = obj(server.get('closed_path'))
+                if integer(p.get('before_ns')) and closed <= p['before_ns']:
+                    points.append((server,'unexpected_close',p))
+            clean_cut_sides = set()
+            for side,key,p in points:
+                lo, hi = p.get('before_ns'), p.get('ns')
+                if not (integer(lo) and integer(hi) and self.start <= lo <= hi <= self.end):
+                    continue
+                if teardown is not None and hi >= teardown:
+                    continue  # deliberate shutdown (or overlap) is not business-path evidence
+                if teardown is None:
+                    limit = (client.get('auth_ack_ns') if key == 'after_dial' else server.get('join_ns') if key == 'before_ack'
+                             else self.cut if has_cut and key in ('pre_deadline_path','deadline_path') else None)
+                    if not integer(limit) or hi > limit:
+                        continue
+                if p.get('active') == 1 or (integer(p.get('switches')) and p['switches'] > 0):
+                    if whole is False:
+                        self.unknown('conflicting_live_and_whole_run_fallback', n)
+                    whole = True
+                    if has_cut and hi <= self.cut:
+                        if cut is False:
+                            self.unknown('conflicting_live_and_cutoff_fallback', n)
+                        cut = True
+                elif has_cut and key == 'deadline_path' and lo >= self.cut and p.get('active') == 2 and type(p.get('switches')) is int and p['switches'] == 0:
+                    clean_cut_sides.add('client' if side is client else 'server')
+            if cut is None and len(clean_cut_sides) == 2:
+                cut = False
+        if cut is True:
+            if whole is False:
+                self.unknown('conflicting_cutoff_and_whole_run_fallback', n)
+            whole = True
+        return whole, cut
+
     def seats(self):
         groups = defaultdict(list)
         for i, s in enumerate(self.rows(self.data, 'seats') or []):
@@ -302,6 +375,7 @@ class Run(Notes):
                 self.fail('seat_not_in_single_match', [n, member, self.mid])
             tr = self.field(s, 'transport', lambda x: x in ('kcp', 'quic', 'tcp'), loc+'.')
             client,server = obj(s.get('client')),obj(s.get('server'))
+            bound = self.admission_stage(s, n, client, server)
             handshake = [obj(client.get('after_dial')),obj(server.get('before_ack'))]
             witnessed = None
             if all(p.get('mode') == 3 and p.get('quic') is True for p in handshake):
@@ -313,18 +387,7 @@ class Run(Notes):
             if not protocol_value and witnessed:
                 protocol_value = 'QUIC-Hybrid' if witnessed == 'quic' else 'RD05'
             protocol = self.field({'negotiated':protocol_value}, 'negotiated', lambda x: string(x) and x.strip().lower() not in ('unknown','none','unset','n/a','requested'), loc+'.')
-            fallback = self.field(s, 'fallback', lambda x: type(x) is bool, loc+'.')
-            observed_paths = handshake+[obj(client.get('before_close')), obj(server.get('closed_path'))]
-            if any(p.get('active') == 1 or (integer(p.get('switches')) and p['switches'] > 0) for p in observed_paths):
-                fallback = True
-            if tr == 'tcp' and witnessed:
-                fallback = True
-            cut_fallback = s.get('fallback_by_deadline')
-            if cut_fallback is True:
-                if fallback is False:
-                    self.unknown('conflicting_cutoff_and_whole_run_fallback', n)
-                fallback = True
-            self.fallback_at_cut[n] = cut_fallback if type(cut_fallback) is bool else (False if fallback is False else None)
+            fallback, self.fallback_at_cut[n] = self.fallback_witness(s, n, client, server, bound)
             self.identified[n] = [tr, protocol, fallback]
             negotiated = bool(protocol)
             if witnessed and tr in ('kcp','quic') and witnessed != tr:
@@ -341,8 +404,11 @@ class Run(Notes):
                 self.unknown('no_quic_negotiation_identity', [n, protocol])
                 negotiated = False
             if self.mid and member == self.mid and self.target and initial == self.target and negotiated:
-                self.established.add(n)
-                if fallback is False:
+                if bound is False:
+                    self.unknown('claimed_initial_target_without_matching_binding', n)
+                else:
+                    self.established.add(n)
+                if n in self.established and fallback is False:
                     self.native.add(n)
             extra = {key: self.event_list(s, key, loc) for key in ('snapshots', 'closes', 'errors')}
             counts, key_prefix = (obj(s['app']), '') if 'app' in s else (client, 'app_')
@@ -540,6 +606,10 @@ class Run(Notes):
                 'all_seats_exact_f200_at_tail_caught_up_ns': max(caught.values()) if len(caught) == 100 else None,
                 'build': self.build, 'scenario': self.scenario, 'match': self.data.get('match'), 'clock': self.data.get('clock'),
                 'authority_unique_frames': len(self.auth), 'complete_authority_sha256': td.hexdigest() if self.full_trace else None,
+                'admission_stages':{k:{'witnessed':sum(v is True for v in rows) if any(v is not None for v in rows) else None,
+                                       'rows_with_stage_evidence':sum(v is not None for v in rows)}
+                                    for k in ('client_dial_started','client_dial_returned_with_path','client_auth_ack','server_admission_id',
+                                              'server_match_join','both_ends_bound_same_generation') for rows in [self.admission[k]]},
                 'target_negotiation_established_seats':len(self.established), 'confirmed_no_fallback_seats':len(self.native),
                 'confirmed_fallback_after_target_seats':sum(p == 'fallback' for p in paths.values()), 'transport_observations': self.identified,
                 'complete_seat_streams': len(self.complete_seats), 'events_observed': dict(self.events),

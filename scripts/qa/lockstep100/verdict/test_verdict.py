@@ -32,9 +32,23 @@ def fixture(arm='kcp'):
                        'app_bytes':100_000,'app_messages':300} for d in ('up','down')}},
             'authority_complete':True, 'authority':auth, 'errors':[],
             'seats':[{'seat':n,'match_id':'one','complete':True,'transport':arm,
-                      'negotiated':'RD05' if arm=='kcp' else 'QUIC-Hybrid','fallback':False,
+                      'negotiated':'RD05' if arm=='kcp' else 'QUIC-Hybrid','fallback':False,'fallback_by_deadline':False,
                       'applied':list(app),'snapshots':[],'closes':[],'errors':[],
                       'app':{d:{'bytes':1000,'messages':3} for d in ('up','down')}} for n in v.SEATS]}
+
+
+def bound_lifecycle(d, n=1):
+    s=d['seats'][n-1]; quic=d['target']=='quic'; stop=CUT+1_000_000_000
+    def point(t, switched=False):
+        return {'before_ns':t-1,'ns':t,'mode':3,'active':1 if switched else 2,
+                'switches':int(switched),'compact_kcp':not quic,'quic':quic}
+    s['client']={'seat':n,'dial_ns':READY-60,'generation':n+1000,'auth_ack_ns':READY-30,
+                 'after_dial':point(READY-55),'tail_path':point(stop-10),'intentional_close_ns':stop}
+    s['server']={'generation':n+1000,'admission':n,'join_ns':READY-10,'before_ack':point(READY-40),
+                 'tail_path':point(stop-11),'closed_ns':stop+20,'closed_path':point(stop+25,True)}
+    s['closes']=[{'ns':stop+20,'reason':'orderly cleanup','expected':True,'side':'server'}]
+    d['clock']['client_teardown_start_ns']=stop; d['clock']['server_stop_start_ns']=stop+30
+    return s,point
 
 
 class VerdictTests(unittest.TestCase):
@@ -163,6 +177,51 @@ class VerdictTests(unittest.TestCase):
             s['server']={'before_ack':p}
         r=v.Run(q); self.assertEqual(r.status(),v.PASS); self.assertEqual(len(r.established),100); self.assertEqual(r.start,READY-10**9)
         q['roles']['client']['time_namespace']='different'; self.assertEqual(v.Run(q).status(),v.UNKNOWN)
+
+    def test_quic_shutdown_tcp_is_not_gameplay_fallback(self):
+        d=fixture('quic'); s,point=bound_lifecycle(d)
+        # A sample labeled tail can still be too late; use its actual bounds.
+        s['client']['tail_path']=point(d['clock']['client_teardown_start_ns'],True)
+        r=v.Run(d).report(); self.assertEqual(r['status'],v.PASS)
+        self.assertEqual(r['confirmed_no_fallback_seats'],100)
+        self.assertEqual(r['score_window']['distinct_correct_by_deadline'],16000)
+        # A verified unexpected server close before teardown may carry positive evidence.
+        s['server'].update(closed_ns=CUT+7,closed_path=point(CUT+10,True)); s['closes'][0].update(ns=CUT+7,expected=False)
+        s['fallback']=None; r=v.Run(d); self.assertIs(r.identified[1][2],True); self.assertIs(r.fallback_at_cut[1],False)
+
+    def test_quic_no_barrier_all_cutoff_paths_unknown_even_with_boolean_fields(self):
+        d=fixture('quic'); s,_=bound_lifecycle(d); c=d['clock']; del c['ready_ns'],c['deadline_ns']
+        # A spurious per-seat cut flag cannot create the missing run boundary.
+        s['fallback_by_deadline']=True; d['authority']=[]; d['authority_complete']=False
+        for row in d['seats']: row.update(applied=[],complete=False)
+        r=v.Run(d).report(); self.assertEqual(r['status'],v.UNKNOWN)
+        self.assertEqual(r['score_by_observed_path']['no_fallback']['roster_size'],100)
+        self.assertEqual(r['score_by_observed_path_at_deadline']['unverified_or_other']['roster_size'],100)
+        self.assertEqual(r['score_window']['distinct_correct_by_deadline'],0)
+
+    def test_kcp_first_positive_after_cutoff_does_not_backdate(self):
+        d=fixture(); s,point=bound_lifecycle(d); s.update(fallback=True,fallback_by_deadline=None)
+        for side in ('server','client'):
+            s[side].update(pre_deadline_path=point(CUT-50_000_000),deadline_path=point(CUT+1,True),tail_path=point(CUT+600,True))
+        r=v.Run(d); self.assertEqual(r.status(),v.PASS)
+        self.assertTrue(r.identified[1][2]); self.assertIsNone(r.fallback_at_cut[1])
+        s['client']['pre_deadline_path']=point(CUT,True)
+        self.assertIs(v.Run(d).fallback_at_cut[1],True)
+        # A bare whole-run False is not an observed cutoff reading, either.
+        s=d['seats'][1]; del s['fallback_by_deadline']; self.assertIsNone(v.Run(d).fallback_at_cut[2])
+
+    def test_admission_stage_witnesses_not_all_named_join(self):
+        d=fixture('quic')
+        for n in (1,2,3): bound_lifecycle(d,n)
+        del d['seats'][1]['server']['join_ns']
+        c=d['seats'][2]['client']; del c['after_dial'],c['auth_ack_ns']; d['seats'][2]['server']={'input_received':[]}
+        a=v.Run(d).report()['admission_stages']; counts={k:v['witnessed'] for k,v in a.items()}
+        self.assertEqual(counts,{'client_dial_started':3,'client_dial_returned_with_path':2,'client_auth_ack':2,
+                                 'server_admission_id':2,'server_match_join':1,'both_ends_bound_same_generation':1})
+        self.assertEqual(a['both_ends_bound_same_generation']['rows_with_stage_evidence'],3)
+        d['seats'][0]['client']['generation']+=1
+        self.assertEqual(v.Run(d).report()['admission_stages']['both_ends_bound_same_generation']['witnessed'],0)
+        old=v.Run(fixture()).report()['admission_stages']; self.assertTrue(all(x['witnessed'] is None for x in old.values()))
 
     def test_one_arm_failure_other_pass_retains_samples(self):
         k,q = fixture(),fixture('quic'); q['seats'][0]['applied'].pop()
