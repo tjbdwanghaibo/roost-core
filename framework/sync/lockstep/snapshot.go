@@ -565,6 +565,10 @@ func (m *Match) applyFetch(request SnapshotRequest, result snapshotFetchResult) 
 			state.snapshot.image, state.snapshot.transfer, state.snapshot.offset = result.image, m.lastTransfer, 0
 			state.failures = 0
 		}
+		if len(errs) != 0 {
+			// 裁剪只使恢复失效；下载不需要续帧。按共享的取回计一次，不按会话数计。
+			metrics.IncCounter(MetricSnapshotFailed, metrics.Labels{"reason": "invalid", "transfer": "recovery"}, 1)
+		}
 		return errors.Join(errs...)
 	}
 	label := "unavailable"

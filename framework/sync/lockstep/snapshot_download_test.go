@@ -213,6 +213,77 @@ func snapshotCounter(name string, labels map[string]string) int64 {
 	return total
 }
 
+// 同一取回供两个恢复会话和一个后台下载共用。宿主在结果被 Tick 取走前裁历史：
+// 下载仍可交付原样的检查点，两个恢复都要重试，但这次取回只应计一次 invalid/recovery。
+func TestTrimmedSnapshotCountsOneInvalidRecoveryPerFetch(t *testing.T) {
+	previous := metrics.DefaultRegistry()
+	metrics.SetDefaultRegistry(metrics.NewRegistry())
+	t.Cleanup(func() { metrics.SetDefaultRegistry(previous) })
+	live, downloads := newLaneLog(), newLaneLog()
+	provider := &referenceProvider{fn: func(_ context.Context, req SnapshotRequest) (Snapshot, error) {
+		frame := req.MinFrame + 1
+		return Snapshot{Frame: frame, Data: referenceData(frame, 16)}, nil
+	}}
+	m := newSnapshotMatch(t, live, provider, func(c *MatchConfig) {
+		c.Snapshots.DownloadSender = pacedLog{downloads}
+		c.CatchupMaxFailures = 2
+	})
+	for range 2 {
+		if err := tickInputs(t, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for player, session := range map[PlayerID]nettransport.SessionID{1: 101, 2: 102} {
+		if err := m.Attach(player, session); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.StartSnapshot(player); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.AttachSpectator(103); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SpectatorSnapshotDownload(103); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := int64(1); attempt <= 2; attempt++ {
+		if err := tickInputs(t, m); err != nil {
+			t.Fatal(err)
+		}
+		awaitFetch(t, m)
+		m.TrimHistory(m.History().Latest())
+		err := tickInputs(t, m)
+		if !errors.Is(err, ErrSnapshotInvalid) || errors.Is(err, ErrCatchupUnservable) != (attempt == 2) {
+			t.Fatalf("fetch %d: unexpected recovery result: %v", attempt, err)
+		}
+		if got := provider.calls.Load(); got != attempt {
+			t.Fatalf("provider calls = %d, want %d", got, attempt)
+		}
+		if got := snapshotCounter(MetricSnapshotFailed, map[string]string{"reason": "invalid", "transfer": "recovery"}); got != attempt {
+			t.Errorf("invalid/recovery = %d after %d shared fetch(es), want %d", got, attempt, attempt)
+		}
+		if got := snapshotCounter(MetricSnapshotFailed, map[string]string{"transfer": "download"}); got != 0 {
+			t.Errorf("download failures = %d, want 0", got)
+		}
+	}
+	download := newRecoveringClient(1)
+	download.feed(t, downloads.take(103))
+	if len(download.snapshots) != 1 || download.snapshots[0].Frame != 1 || !bytes.Equal(download.snapshots[0].Data, referenceData(1, 16)) || download.notice != nil {
+		t.Fatal("background download did not deliver the original checkpoint")
+	}
+	for _, session := range []nettransport.SessionID{101, 102} {
+		client := newRecoveringClient(1)
+		client.feed(t, live.take(session))
+		if client.notice == nil || client.notice.Reason != RecoverySnapshotUnavailable || len(client.snapshots) != 0 {
+			t.Fatalf("session %d: expected the recovery failure notice, got %v", session, client.notice)
+		}
+	}
+	if got := snapshotCounter(MetricSnapshotFailed, nil); got != 2 {
+		t.Errorf("total snapshot failures = %d, want 2 (one per fetch, not per waiter or notice)", got)
+	}
+}
+
 // 后台下载不替换正在运行的模拟，失败时玩家照常在玩；强制恢复失败时玩家卡住。两者的字节与失败按
 // transfer 标签分开计，失败告警只看 transfer="recovery" 就不会被下载噪声淹没。
 func TestSnapshotDownloadMetricsAreLabelledApartFromRecovery(t *testing.T) {
