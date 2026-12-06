@@ -187,6 +187,7 @@ func TestProductionRefusesDevSecrets(t *testing.T) {
 	}
 	// 非生产环境 dev- 密钥照常可用。
 	dev := serviceConfig(t, "account", "account:\n  key_prefix: p\n  session_secret: dev-session-secret\n")
+	dev.Set("account.games.main.token_ttl", "2h") // the hosted service needs its directory even in development
 	if err := app.CheckConfig(dev, new(accountMod)); err != nil {
 		t.Fatalf("dev account: CheckConfig = %v", err)
 	}

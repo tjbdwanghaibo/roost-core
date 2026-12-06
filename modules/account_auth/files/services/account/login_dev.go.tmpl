@@ -66,6 +66,10 @@ type identityVerifier struct {
 	devToken atomic.Pointer[string]
 }
 
+// ConfigSchema exposes the same declaration BindRegistry loads, without binding
+// the verifier, reading a configured value, or enabling development login.
+func (*identityVerifier) ConfigSchema() app.ConfigSchema { return app.SchemaOf(devLoginConfig{}) }
+
 func (verifier *identityVerifier) BindRegistry(registry *app.Registry) error {
 	var settings devLoginConfig
 	if err := app.LoadConfig(registry.Config(), &settings); err != nil {

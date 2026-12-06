@@ -237,6 +237,32 @@ func TestLoginDevTokenIsRefusedWhenWrongOrOff(t *testing.T) {
 // 生产配置下没有开发登录：写了开发令牌的生产配置读不过去（进程不启动），三种标明生产环境的写法都算；
 // 不带 dev- 前缀的令牌在任何环境都读不过去（生产检查认不出它）。没写令牌的生产配置正常启动，开发登录是关的。
 func TestLoginDevTokenIsRefusedByAProductionConfig(t *testing.T) {
+	t.Run("host-preflight", func(t *testing.T) {
+		// Actual installed constructors; no registry binding, login or stores.
+		mod := wiringaccount.NewMod(Verifier(), Allocator(), NameRules(), nil)
+		host := app.New("fixture", "").RegisterServer("account", wiringaccount.NewServer(), mod)
+		schema, err := host.ServiceConfigSchema("account")
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, ok := schema.Lookup("login.dev_token")
+		if !ok || key.Required || key.Default != "" || key.Example != "" {
+			t.Fatal("the installed verifier should declare its optional key without a value")
+		}
+		testConfig := viper.New()
+		testConfig.Set("server_type", "account")
+		testConfig.Set("sid", 1000)
+		testConfig.Set("account.key_prefix", "fixture")
+		testConfig.Set("account.session_secret", "test-only-value")
+		testConfig.Set("account.games.main.token_ttl", "2h")
+		if err := host.CheckServiceConfig("account", testConfig); err != nil {
+			t.Fatal("host preflight should accept the optional login configuration being absent")
+		}
+	})
+	t.Run("runtime", testLoginDevTokenProductionConfig)
+}
+
+func testLoginDevTokenProductionConfig(t *testing.T) {
 	ctx := context.Background()
 	for _, environment := range []string{"env", "app.env", "environment"} {
 		for _, value := range []string{"prod", "production", "Production"} {
