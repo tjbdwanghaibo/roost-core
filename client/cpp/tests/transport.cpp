@@ -67,10 +67,40 @@ void test_delivery_ack() {
   require(!ack.ready(4, start, 750, true) && ack.ready(5, start, 750, true),
           "four newly received chunks must acknowledge immediately");
   require(ack.ready(2, start, 750, false), "legacy and primary TCP ACKs must be immediate");
+  ack.path_ready(1, start);
+  require(ack.ready(1, start, 750, true), "a new UDP path needs an immediate authenticated ACK");
+  ack.sent(1);
+  require(!ack.ready(2, start, 750, true), "only the first ACK after migration is immediate");
   roost::detail::dual_wire::delivery_ack bulk;
   require(!bulk.ready(1, start, 100, true) && !bulk.ready(1, start+11ms, 100, true) &&
           bulk.ready(1, start+12ms, 100, true), "a lane's fixed delay is capped by failover/8");
   require(!ack.ready(2, start+12ms, 750, true), "lanes shared their deadlines");
+}
+void test_standby_health() {
+  using namespace std::chrono_literals;
+  namespace wire = roost::detail::dual_wire;
+  require(wire::kcp_quiet_guard(0, 0, 750) == 250 &&
+          wire::kcp_quiet_guard(10, 2, 750) == 200 &&
+          wire::kcp_quiet_guard(80, 20, 750) == 340 &&
+          wire::kcp_quiet_guard(500, 300, 750) == 750 &&
+          wire::kcp_quiet_guard(100, 50, 100) == 100, "adaptive silence guard bounds");
+  constexpr clock_type::time_point stalled{};
+  static_assert(!wire::standby_progress_since(stalled, stalled, 750));
+  static_assert(!wire::standby_progress_since(stalled + 375ms, stalled, 751));
+  static_assert(wire::standby_progress_since(stalled + 375500us, stalled, 751));
+  static_assert(wire::standby_progress_since(stalled + 400ms, stalled, 750));
+  wire::standby_witness probe;
+  const auto start = clock_type::now();
+  probe.pong();
+  require(!probe.confirmed(start) && probe.may_probe(start), "unsolicited standby pong");
+  probe.sent = start + 90ms;
+  require(!probe.may_probe(start), "duplicate standby probe");
+  const auto resumed = start + 100ms;
+  probe.pong();
+  require(!probe.confirmed(resumed) && probe.may_probe(resumed), "late pong reused after live UDP");
+  probe.sent = resumed + 100ms;
+  probe.pong();
+  require(probe.confirmed(resumed) && !probe.may_probe(resumed), "fresh standby proof lost");
 }
 void test_compact_wire() {
   namespace codec = roost::detail::dual_wire;
@@ -407,8 +437,6 @@ private:
     require(crypto_verify32(expected.data(), hello.data() + 96) == 0,
             "peer hello MAC");
     require(std::memcmp(hello.data() + 92, "RC01", 4) == 0, "compact capability not signed");
-    require(std::all_of(hello.begin() + 56, hello.begin() + 88, [](uint8_t b) { return b == 0; }),
-            "Open must not offer an independent path-migration capability");
     // This peer deliberately negotiates the fixed RD04 format.
     hello[4] = 4;
     hello[6] = uint8_t(timeout_units >> 8);
@@ -1317,6 +1345,7 @@ int main(int argc, char **argv) {
     try {
       test_compact_wire();
       test_delivery_ack();
+      test_standby_health();
       test_stock_kcp();
       std::cout << "native in-memory KCP baseline passed\n";
       return 0;
@@ -1335,6 +1364,7 @@ int main(int argc, char **argv) {
   try {
     test_compact_wire();
     test_delivery_ack();
+    test_standby_health();
     test_stock_kcp();
     test_wakeup_coalescing_and_handoff();
     test_transport_consumes_wakeup();

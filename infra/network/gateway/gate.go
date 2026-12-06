@@ -243,7 +243,7 @@ func (gate *Gate) AfterACK(ctx context.Context, session ConnectionSession) error
 		gate.mu.Unlock()
 		return ErrBindingStale
 	}
-	// AuthACK 已物理写出；先准备接收出站，随后 Activate 才允许 Game 主动发送。
+	// 握手已保证 AuthACK 先于后续出站帧交付。先准备接收出站，再允许 Game 主动发送。
 	connection.active = true
 	binding := connection.binding
 	gate.forwards.Add(1)

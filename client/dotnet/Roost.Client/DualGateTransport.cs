@@ -10,10 +10,11 @@ using System.Threading.Tasks;
 
 namespace Roost.Client
 {
+    public enum DualProtocol { Kcp, Quic }
     public enum DualMode : uint { Disabled = 0, Tcp = 1, Udp = 2, Hybrid = 3 }
 
     /// <summary>
-    /// 共享 native 传输会话；Hybrid 默认 KCP，UDP 故障后原 TCP 续传。
+    /// 共享 native 传输会话；Hybrid 默认使用选定的 UDP 承载，故障后由同一会话的 TCP 续传。
     /// 上层 TcpSession 始终持有同一实例，切换不会结束 ReceiveAsync 或触发业务断线。
     /// 依赖 roost_client 原生插件；浏览器 WebGL 使用现有 WebSocket。
     /// </summary>
@@ -26,6 +27,12 @@ namespace Roost.Client
 #endif
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         private static extern IntPtr roost_transport_create(string address, ushort port, uint mode, string key, uint capacity, uint timeout);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        private static extern IntPtr roost_transport_create_quic(string address, ushort port, uint mode, string serverName, string? caPem, uint capacity, uint timeout);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int roost_has_quic();
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int roost_transport_network_changed(IntPtr handle);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         private static extern int roost_transport_poll(IntPtr handle, uint wait);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -44,6 +51,7 @@ namespace Roost.Client
         private readonly object gate = new object();
         private readonly DualMode mode;
         private readonly string publicKey;
+        private readonly string? tlsName, caPem;
         private readonly uint capacity, timeout;
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private IntPtr handle;
@@ -59,9 +67,23 @@ namespace Roost.Client
 
         public DualGateTransport(DualMode mode, string serverPublicKey,
                                  int maxBufferedBytes = 4 * 1024 * 1024, int connectTimeoutMilliseconds = 5000)
+            : this(mode, serverPublicKey, null, null, maxBufferedBytes, connectTimeoutMilliseconds) { }
+
+        public static DualGateTransport Quic(DualMode mode, string serverName, string? caPem = null,
+                                              int maxBufferedBytes = 4 * 1024 * 1024, int connectTimeoutMilliseconds = 5000)
         {
             if (mode < DualMode.Tcp || mode > DualMode.Hybrid) throw new ArgumentOutOfRangeException(nameof(mode));
-            ValidatePublicKey(serverPublicKey);
+            if (string.IsNullOrWhiteSpace(serverName)) throw new ArgumentException("QUIC TLS server name is required.", nameof(serverName));
+            if (roost_has_quic() == 0) throw new NotSupportedException("Build the native roost_client plugin with ROOST_WITH_QUIC=ON.");
+            return new DualGateTransport(mode, "", serverName, caPem, maxBufferedBytes, connectTimeoutMilliseconds);
+        }
+
+        private DualGateTransport(DualMode mode, string serverPublicKey, string? serverName, string? caPem,
+                                  int maxBufferedBytes, int connectTimeoutMilliseconds)
+        {
+            if (mode < DualMode.Tcp || mode > DualMode.Hybrid) throw new ArgumentOutOfRangeException(nameof(mode));
+            if (serverName == null) ValidatePublicKey(serverPublicKey);
+            tlsName = serverName; this.caPem = caPem;
             if (maxBufferedBytes < 16416 || maxBufferedBytes > 64 * 1024 * 1024) throw new ArgumentOutOfRangeException(nameof(maxBufferedBytes));
             if (connectTimeoutMilliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(connectTimeoutMilliseconds));
             this.mode = mode; publicKey = serverPublicKey;
@@ -72,6 +94,17 @@ namespace Roost.Client
         public DualMode ActiveLink
         {
             get { lock (gate) { Check(); return (DualMode)roost_transport_active_link(handle); } }
+        }
+
+        /// <summary>切网后认证 KCP Hybrid 或 QUIC 的新路径，返回是否已受理。</summary>
+        public bool NotifyNetworkChanged()
+        {
+            lock (gate)
+            {
+                if (handle == IntPtr.Zero || disposed || failure != null) return false;
+                roost_transport_wake(handle);
+                return roost_transport_network_changed(handle) == 1;
+            }
         }
 
         internal static void ValidatePublicKey(string key)
@@ -137,7 +170,9 @@ namespace Roost.Client
             lock (gate)
             {
                 if (disposed) throw new ObjectDisposedException(nameof(DualGateTransport));
-                handle = roost_transport_create(address.ToString(), port, (uint)mode, publicKey, capacity, attemptTimeout);
+                handle = tlsName == null
+                    ? roost_transport_create(address.ToString(), port, (uint)mode, publicKey, capacity, attemptTimeout)
+                    : roost_transport_create_quic(address.ToString(), port, (uint)mode, tlsName, caPem, capacity, attemptTimeout);
                 if (handle == IntPtr.Zero) throw new IOException("Native dual transport creation failed.");
             }
             while (true)

@@ -70,7 +70,7 @@ type playerTCPDeclaration struct {
 	} `config:"nest"`
 }
 
-var playerTCPSchemaOnce = sync.OnceValue(func() configschema.Schema { return configschema.MustOf(playerTCPDeclaration{}) })
+var playerTCPSchemaOnce = sync.OnceValue(func() configschema.Schema { return playerTCPSchemaFor(Manifest{}) })
 
 // playerTCPSchema is the declaration of everything the generated Mod reads
 // when the player access has no websocket transport.
@@ -79,7 +79,7 @@ func playerTCPSchema() configschema.Schema { return playerTCPSchemaOnce() }
 // playerWebSocketDeclaration 是 access.player.transports 含 websocket 时玩家接入另外读的键（GATEWAY.md
 // “WebSocket 接入”）：嵌入 TCP 在 player_access.tcp.websocket 下，独立 Gate 在 player_access.gate.websocket 下。
 // 生成器只把它们透传进 gateway.TCPConfig.WebSocket，规则（地址、路径、来源写法）由 gateway.ValidateTCPConfig 检查。
-// 没有 websocket 传输时声明、生成代码与配置都与之前逐字节相同。addr 的 listen 标签按所在的段加（withWebSocketSection）：
+// 只有声明 websocket 传输时才生成 WebSocket 配置。addr 的 listen 标签按所在的段加（withPlayerTransportSection）：
 // 嵌入 TCP 跟着 player_access.tcp.enabled，Gate 总是；空串表示不开，端口冲突检查不比较没写的地址（listenAddrProblems）。
 type playerWebSocketDeclaration struct {
 	Addr           string `config:"addr" help:"WebSocket 监听地址 host:port；空串不开。浏览器经它连接，每条二进制消息装一个 RS v2 帧，握手、票据、限额与 TCP 相同；TLS 由前置负载均衡终结（wss）"`
@@ -103,28 +103,37 @@ type playerDualDeclaration = struct {
 	SessionTimeout   time.Duration `config:"session_timeout" help:"会话交付/存活期限，0 使用 10s；必须大于 failover_timeout"`
 }
 
+// playerQUICDeclaration is an optional second endpoint sharing the Gate's player sessions.
+// Both QUIC and the TLS/TCP standby authenticate using the same certificate.
+type playerQUICDeclaration = struct {
+	Addr             string        `config:"addr" help:"QUIC/UDP 与 TLS/TCP 使用同一端口，空串关闭"`
+	TLSCertFile      string        `config:"tls_cert_file" help:"服务器 PEM 证书链文件，addr 非空时必填"`
+	TLSKeyFile       string        `config:"tls_key_file" help:"服务器 PEM 私钥文件路径，addr 非空时必填"`
+	MaxSessions      int           `config:"max_sessions" help:"0 使用 4096；传输会话总上限"`
+	MaxSessionsPerIP int           `config:"max_sessions_per_ip" help:"0 使用 128；单 IP 传输会话上限"`
+	MaxBufferedBytes int           `config:"max_buffered_bytes" help:"每方向未确认/接收缓冲字节上限，0 使用 4 MiB"`
+	ResidentBytes    int64         `config:"resident_bytes" help:"所有传输会话缓冲总上限，0 使用 256 MiB"`
+	HandshakeTimeout time.Duration `config:"handshake_timeout" help:"0 使用 5s"`
+	FailoverTimeout  time.Duration `config:"failover_timeout" help:"UDP 无进展后切 TCP，0 使用 750ms"`
+	SessionTimeout   time.Duration `config:"session_timeout" help:"会话交付/存活期限，0 使用 10s；必须大于 failover_timeout"`
+}
+
+func renderPlayerSessionFields(selector string) string {
+	return fmt.Sprintf("Addr: %[1]s.Addr, MaxSessions: %[1]s.MaxSessions, MaxSessionsPerIP: %[1]s.MaxSessionsPerIP, MaxBufferedBytes: %[1]s.MaxBufferedBytes, ResidentBytes: %[1]s.ResidentBytes, HandshakeTimeout: %[1]s.HandshakeTimeout, FailoverTimeout: %[1]s.FailoverTimeout, SessionTimeout: %[1]s.SessionTimeout", selector)
+}
+
 func renderPlayerDualConfig(selector string) string {
-	return fmt.Sprintf("gateway.DualConfig{Addr: %[1]s.Addr, PrivateKey: %[1]s.PrivateKey, MaxSessions: %[1]s.MaxSessions, MaxSessionsPerIP: %[1]s.MaxSessionsPerIP, MaxBufferedBytes: %[1]s.MaxBufferedBytes, ResidentBytes: %[1]s.ResidentBytes, HandshakeTimeout: %[1]s.HandshakeTimeout, FailoverTimeout: %[1]s.FailoverTimeout, SessionTimeout: %[1]s.SessionTimeout}", selector)
+	return "gateway.DualConfig{" + renderPlayerSessionFields(selector) + ", PrivateKey: " + selector + ".PrivateKey}"
+}
+
+func renderPlayerQUICConfig(selector string) string {
+	return "gateway.QUICConfig{DualConfig: gateway.DualConfig{" + renderPlayerSessionFields(selector) + "}, TLSCertFile: " + selector + ".TLSCertFile, TLSKeyFile: " + selector + ".TLSKeyFile}"
 }
 
 // renderPlayerWebSocketConfig 是把生成的配置声明里 websocket 段（selector，如 tcp.WebSocket）透传成
 // gateway.WebSocketConfig 的表达式：Mod 读配置与 ValidateConfig 用同一份。
 func renderPlayerWebSocketConfig(selector string) string {
 	return fmt.Sprintf("gateway.WebSocketConfig{Addr: %[1]s.Addr, Path: %[1]s.Path, AllowedOrigins: %[1]s.AllowedOrigins, TrustedProxies: %[1]s.TrustedProxies}", selector)
-}
-
-// renderPlayerWebSocketValidate 是声明了 websocket 时生成的配置类型（typeName）的 ValidateConfig：按启动时的同一条规则
-// （gateway.WebSocketConfig.Validate，规则本身在 wsconn）检查 websocket 段。App 在任何 Mod Init 之前、进程的
-// --check-config、roost config check 与 doctor 的 config-check 都经声明的 Decode 调它，所以 trusted_proxies 写成
-// 0.0.0.0/0 这类值在启动前就被拒，并点名本段的键。生成器自己不 import 运行时（dependency_boundary_test），只能这样把规则交给进程。
-func renderPlayerWebSocketValidate(typeName, selector, section string) string {
-	return fmt.Sprintf(`
-// ValidateConfig 按启动时的同一条规则检查 websocket 段（gateway.WebSocketConfig.Validate）：App 启动前、--check-config、
-// roost config check 与 doctor 的 config-check 都经它拒绝写错的值（例如 trusted_proxies 写成 0.0.0.0/0）。
-func (c *%s) ValidateConfig(bool) error {
-	return %s.Validate(%q)
-}
-`, typeName, renderPlayerWebSocketConfig("c."+selector), section)
 }
 
 // renderPlayerWebSocketGuide 是声明了 websocket 传输时接在 docs/PLAYER_ACCESS_TCP.zh-CN.md 后面的一节。
@@ -134,7 +143,7 @@ func renderPlayerWebSocketGuide(m Manifest) string {
 	return fmt.Sprintf(`
 ## WebSocket 接入
 
-本工程声明了 websocket 传输（roost.yaml 的 access.player.transports）：浏览器经 WebSocket 连同一套玩家会话，每条二进制消息装一个 RS v2 帧，握手、票据、连接代号、路由、出站预算与 TCP 完全相同（roost-core 的 docs/framework/GATEWAY.md §6）。
+本工程声明了 websocket 传输（roost.yaml 的 access.player.transports）：浏览器经 WebSocket 连同一套玩家会话，每条二进制消息装一个 RS v2 帧，握手、票据、连接代号、路由、出站预算与 TCP 完全相同（roost-core 的 docs/networking/gateway.md §6）。
 
 - 配置在 %[1]s.{addr,path,allowed_origins,trusted_proxies}。生成器不写这些键：%[2]s 写上地址才开，path 不写取 /ws；allowed_origins 是逗号分隔的允许来源，为空时拒绝所有带 Origin 头的浏览器请求（含同源），不带 Origin 的原生客户端总是放行。
 - 部署模板按约定的 %[3]d 发布这个端口（k8s 的 player-ws 容器与 Service 端口、生产 compose 的 ports、docker 示例的 -p）：开 WebSocket 时写 %[2]s: 0.0.0.0:%[3]d，换端口时同步改部署模板、负载均衡与防火墙。
@@ -150,11 +159,9 @@ func playerWebSocketEnabled(m Manifest) bool {
 	return ok && contains(access.Transports, "websocket")
 }
 
-// withWebSocketSection 返回 declaration 的一个无名副本：名为 section 的嵌套结构末尾多一个
-// `WebSocket ... config:"websocket"` 字段。无名类型渲染进生成代码时是内联的结构体字面量，与原声明的写法一致。
-// listen 是 websocket.addr 的 listen 标签（与同一段 TCP 地址的相同：嵌入 TCP 是 player_access.tcp.enabled，Gate 是 always），
-// 让 WebSocket 地址参与同一台机器上的端口冲突检查。
-func withWebSocketSection(declaration reflect.Type, section, listen string) reflect.Type {
+// withPlayerTransportSection appends a declared optional listener. Its address participates
+// in the same doctor collision checks as its parent Gate or embedded TCP listener.
+func withPlayerTransportSection(declaration reflect.Type, section, listen, name, configTag string, transport reflect.Type) reflect.Type {
 	fields := make([]reflect.StructField, declaration.NumField())
 	for i := range fields {
 		fields[i] = declaration.Field(i)
@@ -165,16 +172,15 @@ func withWebSocketSection(declaration reflect.Type, section, listen string) refl
 		for j := range inner {
 			inner[j] = fields[i].Type.Field(j)
 		}
-		webSocket := reflect.TypeOf(playerWebSocketDeclaration{})
-		flat := make([]reflect.StructField, webSocket.NumField())
+		flat := make([]reflect.StructField, transport.NumField())
 		for j := range flat {
-			flat[j] = webSocket.Field(j)
+			flat[j] = transport.Field(j)
 			if flat[j].Name == "Addr" {
 				flat[j].Tag = reflect.StructTag(strings.Replace(string(flat[j].Tag), `config:"addr"`, `config:"addr" listen:"`+listen+`"`, 1))
 			}
 		}
 		fields[i].Type = reflect.StructOf(append(inner, reflect.StructField{
-			Name: "WebSocket", Type: reflect.StructOf(flat), Tag: `config:"websocket"`,
+			Name: name, Type: reflect.StructOf(flat), Tag: reflect.StructTag(fmt.Sprintf("config:%q", configTag)),
 		}))
 	}
 	return reflect.StructOf(fields)
@@ -182,10 +188,15 @@ func withWebSocketSection(declaration reflect.Type, section, listen string) refl
 
 // playerTCPDeclarationType 是生成的嵌入 TCP Mod 读的声明：有 websocket 传输时 TCP 段多一个 websocket 子段。
 func playerTCPDeclarationType(m Manifest) reflect.Type {
-	if !playerWebSocketEnabled(m) {
-		return reflect.TypeOf(playerTCPDeclaration{})
+	return playerTransportDeclarationType(m, reflect.TypeOf(playerTCPDeclaration{}), "TCP", "player_access.tcp.enabled")
+}
+
+func playerTransportDeclarationType(m Manifest, declaration reflect.Type, section, listen string) reflect.Type {
+	declaration = withPlayerTransportSection(declaration, section, listen, "QUIC", "quic,closed", reflect.TypeOf(playerQUICDeclaration{}))
+	if playerWebSocketEnabled(m) {
+		declaration = withPlayerTransportSection(declaration, section, listen, "WebSocket", "websocket", reflect.TypeOf(playerWebSocketDeclaration{}))
 	}
-	return withWebSocketSection(reflect.TypeOf(playerTCPDeclaration{}), "TCP", "player_access.tcp.enabled")
+	return declaration
 }
 
 // playerTCPSchemaFor 是 m 生成的嵌入 TCP Mod 读的全部键（doctor 的 config-schema 按它检查）。

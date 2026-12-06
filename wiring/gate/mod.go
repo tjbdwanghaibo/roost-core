@@ -368,3 +368,13 @@ func (mod *GateMod) DualAddr() string {
 	}
 	return mod.server.DualAddr().String()
 }
+
+// QUICAddr 返回 QUIC 主链路及其备用 TCP 共用的监听地址。
+func (mod *GateMod) QUICAddr() string {
+	if mod.server != nil {
+		if addr := mod.server.QUICAddr(); addr != nil {
+			return addr.String()
+		}
+	}
+	return ""
+}

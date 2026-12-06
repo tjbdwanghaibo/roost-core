@@ -13,3 +13,6 @@ func (kcp *KCP) Flush() { kcp.flush(IKCP_FLUSH_FULL) }
 
 // HasUnsent 表示仍有数据等待进入发送窗口，用于决定捎带 ACK 是否需要独立补发。
 func (kcp *KCP) HasUnsent() bool { return kcp.snd_queue.Len() != 0 }
+
+// PathRTT 返回当前 KCP 实例观测到的平滑 RTT 和偏差（毫秒）。首个 RTT 样本前两者为零。
+func (kcp *KCP) PathRTT() (srtt, variation int32) { return kcp.rx_srtt, kcp.rx_rttvar }

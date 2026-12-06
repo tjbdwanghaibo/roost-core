@@ -69,6 +69,8 @@ namespace Roost.Client
         /// </summary>
         public void Pump() => scheduler.Pump();
 
+        public bool NotifyNetworkChanged() { lock (gate) return session?.NotifyNetworkChanged() ?? false; }
+
         public ConnectionState State { get { lock (gate) return state; } }
         public Exception? LastError { get { lock (gate) return lastError; } }
 

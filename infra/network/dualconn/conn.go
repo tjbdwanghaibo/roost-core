@@ -79,6 +79,8 @@ type orderedLane struct {
 	assembling                    []readyChunk
 	bulkTCPRescueThrough          uint64
 	recvSeq, sentSeq, highestSent uint64
+	udpSubmittedThrough           uint64 // 当前 UDP 承载已接管的发送前沿；更换密钥/实例时归零。
+	replayAfter, replayThrough    uint64 // 新路径统计区间 (replayAfter, replayThrough] 内的首次补发。
 	ackPending                    bool
 	ackDue                        time.Time // 短暂合并累计确认；同 lane 的 DATA 可捎带。
 	ackSent                       uint64
@@ -134,10 +136,13 @@ func (t *trackedTCP) writeRecord(size, payload []byte) error {
 }
 
 type incoming struct {
-	link   byte
-	packet []byte
-	peer   net.Addr
-	err    error
+	udpSource net.PacketConn // 客户端读失败只影响产生该错误的 socket。
+	source    net.Conn       // 标记物理连接，接管后忽略旧 reader/writer 的迟到结果。
+	msg       message        // 已经由 QUIC/TLS 流完成校验与解帧。
+	link      byte
+	packet    []byte
+	peer      net.Addr
+	err       error
 }
 
 // Conn 是 Gate 看见的唯一连接。Link 故障只能进入切换状态机，不能直接调用 Gate 的 Closed。
@@ -155,6 +160,16 @@ type Conn struct {
 	udpPeer           net.Addr
 	local, remote     net.Addr
 	protect           *protector
+	secureStreams     bool // 此 Session 使用 QUIC/TLS wire，包括接管后的 TLS/TCP。
+	quicLink          *quicLink
+	recovery          linkRecovery
+	roam              *kcpRoam
+	pathGeneration    uint64 // mu 保护当前已验证的 KCP 路径代次。
+	migrationStats    KCPMigrationStats
+	standbyAttached   bool // run 独占，同一代次至多接入一个新 TCP。
+	resumeTCP         func(context.Context) error
+	tcpRetired        chan struct{}
+	tcpGeneration     uint64 // mu 保护，用于网络变化通知。
 	budget            *budget
 	transportBytes    int
 	startOnce         sync.Once
@@ -191,6 +206,7 @@ type Conn struct {
 	lastUDP, lastTCP    time.Time
 	standbyProbePending bool
 	udpFailed           bool
+	waitForRoamPeer     bool // Gate 收到新代首个认证 UDP 记录后，客户端才具备接收 KCP 数据的能力。
 }
 
 func (c *Conn) lane(id byte) *orderedLane {
@@ -204,7 +220,11 @@ func (c *Conn) lane(id byte) *orderedLane {
 // 单独统计。KCPPendingSegments 是 WaitSnd（排队加在途），不是拥塞窗口 cwnd。
 // KCPSentSegments 包含重传，只有 Diagnostics=true 时启用逐 segment 计数。
 type Stats struct {
-	CompactKCP                            bool // 已在握手协商紧凑编码（含 TCP-only）。
+	KCPMigration                          bool   // 本次握手已协商 KCP Hybrid 换网。
+	PathGeneration                        uint64 // 初始路径为 0。
+	Migration                             KCPMigrationStats
+	CompactKCP                            bool // 经典 Dual 端点已在握手协商紧凑编码（含 TCP-only）。
+	QUIC                                  bool // 使用 QUIC/TLS 版 Dual；当前承载另见 Active。
 	Mode                                  Mode
 	Active                                Mode
 	Switches                              uint64
@@ -228,8 +248,15 @@ type Stats struct {
 func (c *Conn) Stats() Stats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := Stats{CompactKCP: c.protect != nil && c.protect.compact, Mode: c.mode, Active: c.active, Switches: c.switches, BulkTCPDisabled: c.bulkTCPDisabled, BulkTCPRescueThrough: max(c.bulkTCPRescueThrough, c.bulk.bulkTCPRescueThrough), UnacknowledgedBytes: c.txBytes, PeerUnreadBytes: c.peerHeldBytes, BufferedReceiveBytes: c.rxBytes,
-		KCPPendingSegments: c.kcpPending, KCPPeakPendingSegments: c.kcpPeakPending, KCPSentSegments: c.kcpSent.Load(), KCPRetransmits: c.kcpRetransmits.Load(), Diagnostics: c.config.Diagnostics}
+	s := Stats{
+		CompactKCP: c.protect != nil && c.protect.compact, QUIC: c.secureStreams,
+		Mode: c.mode, Active: c.active, Switches: c.switches,
+		KCPMigration: c.roam != nil, PathGeneration: c.pathGeneration, Migration: c.migrationStats,
+		BulkTCPDisabled: c.bulkTCPDisabled, BulkTCPRescueThrough: max(c.bulkTCPRescueThrough, c.bulk.bulkTCPRescueThrough),
+		UnacknowledgedBytes: c.txBytes, PeerUnreadBytes: c.peerHeldBytes, BufferedReceiveBytes: c.rxBytes,
+		KCPPendingSegments: c.kcpPending, KCPPeakPendingSegments: c.kcpPeakPending,
+		KCPSentSegments: c.kcpSent.Load(), KCPRetransmits: c.kcpRetransmits.Load(), Diagnostics: c.config.Diagnostics,
+	}
 	if len(c.tx) != 0 {
 		s.OldestUnacknowledgedAge = time.Since(c.tx[0].queued)
 	}
@@ -255,26 +282,36 @@ func (c *Conn) Stats() Stats {
 }
 
 func newConn(config Config, mode Mode, master []byte, server bool, tcp net.Conn, udp net.PacketConn, peer net.Addr, b *budget) (*Conn, error) {
-	reserve := 0
+	c, err := makeSession(config, mode, tcp, b, 0)
+	if err != nil {
+		return nil, err
+	}
+	c.protect = newProtector(master, server)
+	c.udp, c.udpPeer = udp, peer
+	if tcp == nil {
+		c.local, c.remote = udp.LocalAddr(), peer
+	}
+	if mode != TCP {
+		c.ensureKCP(laneRealtime)
+	}
+	return c, nil
+}
+
+func makeSession(config Config, mode Mode, tcp net.Conn, b *budget, reserve int) (*Conn, error) {
 	if tcp != nil {
-		reserve = tcpRecordReserve
+		reserve += tcpRecordReserve
 		tcp = &trackedTCP{Conn: tcp}
 	}
 	if !b.take(reserve) {
 		return nil, ErrCapacity
 	}
 	now := time.Now()
-	c := &Conn{config: config, mode: mode, active: mode, tcp: tcp, udp: udp, udpPeer: peer, protect: newProtector(master, server), budget: b, transportBytes: reserve, changed: make(chan struct{}), wake: make(chan struct{}, 1), input: make(chan incoming, 64), tcpInput: make(chan incoming), tcpOutput: make(chan []byte, tcpOutputCapacity), done: make(chan struct{}), stopped: make(chan struct{}), epoch: 1, tcpAlive: tcp != nil, lastUDP: now, lastTCP: now, orderedLane: orderedLane{lastAck: now}, bulk: orderedLane{lastAck: now}}
+	c := &Conn{config: config, mode: mode, active: mode, tcp: tcp, budget: b, transportBytes: reserve, changed: make(chan struct{}), wake: make(chan struct{}, 1), input: make(chan incoming, 64), tcpInput: make(chan incoming), tcpOutput: make(chan []byte, tcpOutputCapacity), done: make(chan struct{}), stopped: make(chan struct{}), epoch: 1, tcpAlive: tcp != nil, lastUDP: now, lastTCP: now, orderedLane: orderedLane{lastAck: now}, bulk: orderedLane{lastAck: now}}
 	if mode == Hybrid {
 		c.active = UDP
 	}
 	if tcp != nil {
 		c.local, c.remote = tcp.LocalAddr(), tcp.RemoteAddr()
-	} else {
-		c.local, c.remote = udp.LocalAddr(), peer
-	}
-	if mode != TCP {
-		c.ensureKCP(laneRealtime)
 	}
 	return c, nil
 }
@@ -285,6 +322,8 @@ func (c *Conn) ensureKCP(id byte) *kcp.KCP {
 	if state.kcp != nil {
 		return state.kcp
 	}
+	// The first SN belongs to this KCP instance, not the lifetime of its lane.
+	state.kcpNextSegment = 0
 	conv := binary.LittleEndian.Uint32(c.protect.id[:4]) ^ (uint32(id) << 31)
 	state.kcp = kcp.NewKCP(conv, func(packet []byte, size int) {
 		if c.udpPeer == nil || c.udpFailed {
@@ -351,13 +390,13 @@ func (c *Conn) start() {
 			c.listenerWait.Add(1)
 		}
 		if c.tcp != nil {
-			c.workers.Add(2)
-			go func() { defer c.workers.Done(); c.readTCP() }()
-			go func() { defer c.workers.Done(); c.writeTCP() }()
+			c.startTCPWorkers()
+		}
+		if c.quicLink != nil {
+			c.quicLink.start(c)
 		}
 		if c.ownUDP {
-			c.workers.Add(1)
-			go func() { defer c.workers.Done(); c.readOwnUDP() }()
+			c.startUDPReader()
 		}
 		go c.run()
 	})
@@ -372,7 +411,7 @@ func (c *Conn) signalLocked() {
 }
 func (c *Conn) feed(in incoming) {
 	input := c.input
-	if in.link == linkTCP {
+	if in.link == linkTCP || c.secureStreams {
 		input = c.tcpInput
 	}
 	select {
@@ -392,32 +431,60 @@ func (c *Conn) feedUDP(packet []byte, peer net.Addr) {
 	default:
 	}
 }
-func (c *Conn) readTCP() {
-	for {
-		b, err := c.protect.readRecord(c.tcp)
-		if err != nil {
-			c.feed(incoming{link: linkTCP, err: err})
-			return
-		}
-		c.feed(incoming{link: linkTCP, packet: b})
-	}
-}
-func (c *Conn) writeTCP() {
-	for {
+
+// 每组协程固定持有自己的物理连接和队列，切换后旧 writer 不能消费新帧。
+func (c *Conn) startTCPWorkers() {
+	tcp, out, protect := c.tcp, c.tcpOutput, c.protect
+	retired := make(chan struct{})
+	c.tcpRetired = retired
+	report := func(in incoming) {
+		in.source, in.link = tcp, linkTCP
 		select {
+		case c.tcpInput <- in:
+		case <-retired:
 		case <-c.done:
-			return
-		case b := <-c.tcpOutput:
-			c.tcpWrite.Lock()
-			_ = c.tcp.SetWriteDeadline(time.Now().Add(c.config.SessionTimeout))
-			err := writeRecord(c.tcp, b)
-			c.tcpWrite.Unlock()
-			if err != nil {
-				c.feed(incoming{link: linkTCP, err: err})
+		}
+	}
+	c.workers.Go(func() {
+		for {
+			var in incoming
+			if c.secureStreams {
+				in.msg, in.err = readQUICFrame(tcp)
+			} else {
+				in.packet, in.err = protect.readRecord(tcp)
+			}
+			report(in)
+			if in.err != nil {
 				return
 			}
 		}
+	})
+	c.workers.Go(func() {
+		for {
+			select {
+			case <-c.done:
+				return
+			case <-retired:
+				return
+			case frame := <-out:
+				c.tcpWrite.Lock()
+				_ = tcp.SetWriteDeadline(time.Now().Add(c.config.SessionTimeout))
+				err := c.writeTCPFrame(tcp, frame)
+				c.tcpWrite.Unlock()
+				if err != nil {
+					report(incoming{err: err})
+					return
+				}
+			}
+		}
+	})
+}
+
+func (c *Conn) writeTCPFrame(tcp net.Conn, b []byte) error {
+	if c.secureStreams {
+		return writeAll(tcp, b)
 	}
+	return writeRecord(tcp, b)
 }
 
 // Close 与 TCP 的关闭语义一致：本地的 Read/Write 立即返回 net.ErrClosed，已经写入的数据
@@ -483,14 +550,21 @@ func (c *Conn) closeWith(err error) {
 	c.peerHeld, c.bulk.peerHeld, c.peerHeldBytes = nil, nil, 0
 	c.rxChunks = len(c.rx)
 	c.txBytes, c.rxBytes, c.transportBytes = 0, readable, 0
+	tcp, udp := c.tcp, c.udp
 	close(c.done)
 	c.signalLocked()
 	c.mu.Unlock()
-	if c.tcp != nil {
-		_ = c.tcp.Close()
+	if c.recovery.cancel != nil {
+		c.recovery.cancel()
 	}
-	if c.ownUDP {
-		_ = c.udp.Close()
+	if tcp != nil {
+		_ = tcp.Close()
+	}
+	if c.quicLink != nil {
+		c.quicLink.close()
+	}
+	if c.ownUDP && udp != nil {
+		_ = udp.Close()
 	}
 	if c.onClose != nil {
 		c.onClose()
@@ -723,6 +797,12 @@ func (c *Conn) PaceBulkWrites(ctx context.Context) error {
 	return c.paceLane(ctx, &c.bulk, 4*(chunkSize+messageHeader))
 }
 
+// FlushRealtimeWrites 等调用时实时通道的全部消息进入对端的接收队列。
+// 随后才启动的 bulk 写可以依赖这一交付顺序，无需等待客户端业务消费。
+func (c *Conn) FlushRealtimeWrites(ctx context.Context) error {
+	return c.paceLane(ctx, &c.orderedLane, 0)
+}
+
 // FlushBulkWrites 等恢复通道在调用时已写入的数据全部被对端传输层确认收到（不表示应用已读）。
 // 确认意味着这些消息已排进对端的 Read 队列，之后写入实时通道的消息只能排在它们后面；
 // 调用方用它在“恢复数据之后才能交付的实时消息”之前建立跨通道屏障。
@@ -780,6 +860,9 @@ func (c *Conn) switchTCP(now time.Time) error {
 	c.sentSeq, c.bulk.sentSeq = 0, 0
 	c.udpFailed = true
 	c.kcp, c.bulk.kcp = nil, nil
+	if c.quicLink != nil {
+		c.quicLink.close()
+	}
 	c.ackPending, c.bulk.ackPending = true, true
 	c.lastTCP = now
 	c.mu.Lock()
@@ -801,7 +884,7 @@ func (c *Conn) sendTCP(m message) bool {
 	if len(c.tcpOutput) == cap(c.tcpOutput) {
 		return false
 	}
-	b := c.protect.seal(linkTCP, c.protect.encodeMessage(c.withWindow(m)))
+	b := c.tcpFrame(c.withWindow(m))
 	if b == nil {
 		c.closeWith(ErrProtocol)
 		return false
@@ -813,9 +896,19 @@ func (c *Conn) sendTCP(m message) bool {
 		return false
 	}
 }
+func (c *Conn) tcpFrame(m message) []byte {
+	if c.secureStreams {
+		return appendQUICFrame(m)
+	}
+	return c.protect.seal(linkTCP, c.protect.encodeMessage(m))
+}
+
 func (c *Conn) send(m message) bool {
 	if c.mode == TCP || c.epoch == 2 {
 		return c.sendTCP(m)
+	}
+	if c.secureStreams {
+		return !c.udpFailed && c.quicLink != nil && c.quicLink.send(c.withWindow(m))
 	}
 	// 服务端 Hybrid 先完成 TCP 握手，直到首个认证 UDP 包才知道 UDP 地址。
 	// 提前 Send 会消耗 KCP 序号但 output 无处发送，后续消息被丢失首包阻塞到 RTO。
@@ -832,6 +925,9 @@ func (c *Conn) send(m message) bool {
 		}
 		n, err := c.udp.WriteTo(b, c.udpPeer)
 		return c.udpWritten(err) && n == len(b)
+	}
+	if c.waitForRoamPeer {
+		return false
 	}
 	stream := c.ensureKCP(m.lane)
 	if stream.WaitSnd() >= 128 {
@@ -1001,6 +1097,9 @@ func (c *Conn) receive(m message, link byte, now time.Time) error {
 		if link == linkTCP && m.lane == laneRealtime {
 			c.standbyProbePending = false
 		}
+		if link == linkTCP && m.lane == laneBulk {
+			c.recovery.standby.onPong()
+		}
 	case msgClose:
 		return io.EOF
 	}
@@ -1018,6 +1117,15 @@ func (c *Conn) appendReceived(id byte, state *orderedLane, part receivedChunk) {
 }
 
 func (c *Conn) handle(in incoming, now time.Time) error {
+	if in.udpSource != nil && in.udpSource != c.udp {
+		return nil
+	}
+	if in.source != nil && (in.source != c.tcp || !c.tcpAlive) {
+		return nil
+	}
+	if c.secureStreams {
+		return c.handleSecure(in, now)
+	}
 	if in.err != nil {
 		if in.link == linkTCP {
 			return c.loseTCP(in.err)
@@ -1064,6 +1172,7 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 			return ErrProtocol
 		}
 		c.lastUDP = now
+		c.waitForRoamPeer = false
 		return c.receive(m, linkUDP, now)
 	}
 	id := byte(laneRealtime)
@@ -1076,6 +1185,7 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 		return nil
 	}
 	c.lastUDP = now
+	c.waitForRoamPeer = false
 	for c.epoch == 1 {
 		size := stream.PeekSize()
 		if size < 0 {
@@ -1102,9 +1212,16 @@ func (c *Conn) handle(in incoming, now time.Time) error {
 	return nil
 }
 
-// loseTCP 处理 TCP 断开或认证失败。TCP-only 与接管后的 Session 随之结束；Hybrid 初始阶段
-// 关闭这条 TCP、归还它的记录预留，改由 UDP 继续，原交付期限仍有效。
+// loseTCP 退出故障的物理连接。支持恢复的 Hybrid 保留 Session 和预留预算，
+// 供新连接接管。普通 Hybrid 在 UDP 仍可用时将未确认数据交回 UDP。
 func (c *Conn) loseTCP(err error) error {
+	if c.recovery.install != nil {
+		if c.tcpAlive {
+			c.retireTCP()
+			c.disableBulkTCP()
+		}
+		return nil
+	}
 	if c.mode == TCP || c.epoch == 2 {
 		c.tcpAlive = false
 		return err
@@ -1112,8 +1229,7 @@ func (c *Conn) loseTCP(err error) error {
 	if !c.tcpAlive {
 		return nil
 	}
-	c.tcpAlive = false
-	_ = c.tcp.Close()
+	c.retireTCP()
 	// 旧 writer 可能同时取走最后一帧。读取空队列时立刻退出。
 	for {
 		select {
@@ -1124,8 +1240,10 @@ func (c *Conn) loseTCP(err error) error {
 		break
 	}
 	c.mu.Lock()
-	c.budget.release(c.transportBytes)
-	c.transportBytes = 0
+	if c.closeErr == nil {
+		c.budget.release(tcpRecordReserve)
+		c.transportBytes -= tcpRecordReserve
+	}
 	c.mu.Unlock()
 	c.disableBulkTCP()
 	return nil
@@ -1160,6 +1278,14 @@ func (c *Conn) rescueLaneTCP(state *orderedLane, through uint64) {
 }
 
 func (c *Conn) pump(now time.Time) error {
+	if c.roam != nil && !c.roam.server {
+		c.repairRoamStandby(now)
+	}
+	if c.recovery.install != nil {
+		if waiting, err := c.pumpRecovery(now); waiting || err != nil {
+			return err
+		}
+	}
 	if c.mode != TCP && c.epoch == 1 && (c.udpFailed || now.Sub(c.lastUDP) >= c.config.FailoverTimeout) {
 		if c.mode == Hybrid {
 			if err := c.switchTCP(now); err != nil {
@@ -1183,7 +1309,7 @@ func (c *Conn) pump(now time.Time) error {
 			if fresh {
 				state.kcp.Flush()
 				// DATA 真正进入发送窗口后才抵扣独立 ACK，拥塞队列里的 DATA 不能挡住回执。
-				if c.protect.compact && !state.kcp.HasUnsent() {
+				if c.compactControls() && !state.kcp.HasUnsent() {
 					state.ackSent, state.ackDue, state.ackPending = state.recvSeq, time.Time{}, false
 				}
 			} else {
@@ -1227,10 +1353,14 @@ func (c *Conn) probeInterval() time.Duration {
 	return min(100*time.Millisecond, c.config.FailoverTimeout/4)
 }
 
-// 紧凑 KCP 允许反向 DATA 捎带会话确认。单向流量、拥塞和慢读仍需
+// 紧凑 KCP 和 QUIC 允许反向 DATA 捎带会话确认。单向流量、拥塞和慢读仍需
 // 在有界时间内反馈，切换到 TCP 后立即通告前沿。
+func (c *Conn) compactControls() bool {
+	return c.secureStreams || (c.protect != nil && c.protect.compact)
+}
+
 func (c *Conn) ackReady(state *orderedLane, now time.Time) bool {
-	if !c.protect.compact || c.epoch == 2 || c.mode == TCP {
+	if !c.compactControls() || c.epoch == 2 || c.mode == TCP {
 		return true
 	}
 	if state.recvSeq-state.ackSent >= 4 {
@@ -1267,7 +1397,7 @@ func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error
 			if !c.bulkTCPDisabled && head.seq > state.bulkTCPRescueThrough {
 				if headTCP {
 					c.rescueLaneTCP(state, pending[len(pending)-1].seq)
-				} else if c.tcpAlive {
+				} else if c.tcpAlive && (c.roam == nil || c.standbyProgressSince(lastAck)) {
 					if err := c.switchTCP(now); err != nil {
 						return false, err
 					}
@@ -1285,7 +1415,7 @@ func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error
 		if item.seq <= state.sentSeq {
 			continue
 		}
-		if c.epoch == 1 && item.seq <= state.highestSent && !item.sentTCP {
+		if c.epoch == 1 && item.seq <= state.udpSubmittedThrough && !item.sentTCP {
 			// 补发或 TCP 失效重放时，已交给本 lane KCP 的块由 KCP 自己重传，不再重复排进 KCP。
 			state.sentSeq = item.seq
 			continue
@@ -1301,13 +1431,23 @@ func (c *Conn) pumpLane(state *orderedLane, id byte, now time.Time) (bool, error
 		if !sent {
 			break // 不越过尚未提交的序号，最高已发序号仍是合法累计 ACK 上界。
 		}
-		newKCPData = newKCPData || !viaTCP
+		if c.secureStreams && !viaTCP {
+			state.ackSent, state.ackDue, state.ackPending = state.recvSeq, time.Time{}, false
+		}
+		if !viaTCP {
+			state.udpSubmittedThrough = max(state.udpSubmittedThrough, item.seq)
+			newKCPData = true
+		}
 		state.sentSeq = item.seq
 		state.highestSent = max(state.highestSent, item.seq)
 		c.mu.Lock()
 		// run 独占 ACK 删除；此处并发 Write 只追加，Close 则清空整个队列。
 		if c.closeErr == nil {
 			state.tx[index].sentTCP = viaTCP
+			if item.seq <= state.replayThrough && item.seq > state.replayAfter {
+				c.migrationStats.ReplayedBytes += uint64(len(item.data))
+				state.replayAfter = item.seq
+			}
 		}
 		c.mu.Unlock()
 	}
@@ -1326,12 +1466,15 @@ func (c *Conn) lingerDone(now time.Time) bool {
 func (c *Conn) sendClose(now time.Time) {
 	m := message{kind: msgClose, epoch: c.epoch}
 	if c.tcpAlive {
-		if b := c.protect.seal(linkTCP, c.protect.encodeMessage(m)); b != nil {
+		if b := c.tcpFrame(m); b != nil {
 			c.tcpWrite.Lock()
 			_ = c.tcp.SetWriteDeadline(now.Add(c.probeInterval()))
-			_ = writeRecord(c.tcp, b)
+			_ = c.writeTCPFrame(c.tcp, b)
 			c.tcpWrite.Unlock()
 		}
+	}
+	if c.quicLink != nil && c.epoch == 1 {
+		c.quicLink.shutdown(sessionFinished)
 	}
 	if c.mode != TCP && c.epoch == 1 && c.udpPeer != nil && !c.udpFailed {
 		for range 2 {
@@ -1358,11 +1501,23 @@ func (c *Conn) run() {
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	nextProbe := time.Now()
+	var nextStandbyProbe time.Time
 	probeInterval := c.probeInterval()
 	for {
 		select {
 		case <-c.done:
 			return
+		case move := <-c.recovery.roamInstall:
+			move.result <- c.activateRoam(move, time.Now())
+		case replacement := <-c.recovery.install:
+			replacement.result <- c.installTCP(replacement, time.Now())
+		case gen := <-c.recovery.request:
+			if gen == c.tcpGeneration {
+				c.recovery.requested = true
+			}
+		case <-c.recovery.finished:
+			c.recovery.dialing = false
+			c.recovery.nextTry = time.Now().Add(min(200*time.Millisecond, c.config.FailoverTimeout/2))
 		case in := <-c.tcpInput:
 			if err := c.handle(in, time.Now()); err != nil {
 				c.closeWith(err)
@@ -1388,13 +1543,16 @@ func (c *Conn) run() {
 		}
 		if !now.Before(nextProbe) {
 			ping := message{kind: msgPing, epoch: c.epoch, ack: c.recvSeq}
-			if c.mode == TCP || c.epoch == 2 || now.Sub(c.lastUDP) >= probeInterval || c.udpPeer == nil {
+			if c.mode == TCP || c.epoch == 2 || now.Sub(c.lastUDP) >= probeInterval || (!c.secureStreams && c.udpPeer == nil) {
 				c.send(ping)
 			}
 			// 备用 TCP 只保留一条未应答探活。TCP 自己负责可靠重传，
 			// 再追加探活只会让接管数据排在更多失效的旧控制记录后面。
-			if c.mode == Hybrid && c.epoch == 1 && c.tcpAlive && !c.standbyProbePending {
+			if c.mode == Hybrid && c.epoch == 1 && c.tcpAlive && !c.standbyProbePending && !now.Before(nextStandbyProbe) {
 				c.standbyProbePending = c.sendTCP(ping)
+				if c.compactControls() {
+					nextStandbyProbe = now.Add(c.config.FailoverTimeout)
+				}
 			}
 			nextProbe = now.Add(probeInterval)
 		}

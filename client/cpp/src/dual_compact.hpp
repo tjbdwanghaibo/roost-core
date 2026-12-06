@@ -10,12 +10,47 @@
 namespace roost::detail::dual_wire {
 using bytes = std::vector<uint8_t>;
 
+inline unsigned kcp_quiet_guard(int srtt, int variation, unsigned failover_ms) {
+  if (srtt <= 0) return std::min(250u, failover_ms);
+  const int64_t estimate = 3LL * srtt + 4LL * variation + 20;
+  return unsigned(std::min<int64_t>(failover_ms, std::max<int64_t>(200, estimate)));
+}
+
+// 与 Go standbyProgressSince 一致：停滞后半段内收到过有效 TCP 记录才可接管。
+// UDP 静默和业务 ACK 停滞分别传入自己的起点，不能混用两个计时器。
+inline constexpr bool standby_progress_since(std::chrono::steady_clock::time_point last_tcp,
+                                             std::chrono::steady_clock::time_point stalled_at,
+                                             unsigned failover_ms) {
+  using duration = std::chrono::steady_clock::duration;
+  return last_tcp >= stalled_at + duration(std::chrono::milliseconds(failover_ms)) / 2;
+}
+
+// 单独用 lane 1 的 TCP Pong 验证本次静默。旧探测的迟到回包不能为下一次静默作证。
+struct standby_witness {
+  using time_point = std::chrono::steady_clock::time_point;
+  time_point sent{}, proven{};
+  bool confirmed(time_point last_udp) const { return proven != time_point{} && proven >= last_udp; }
+  bool may_probe(time_point last_udp) const { return sent == time_point{} && !confirmed(last_udp); }
+  void pong() {
+    if (sent != time_point{}) {
+      proven = sent;
+      sent = {};
+    }
+  }
+};
+
 // 每个 lane 单独确认。KCP 只接收了 DATA 但拥塞窗口还未允许发送时，独立 ACK 仍按期发送。
 struct delivery_ack {
   using clock = std::chrono::steady_clock;
   uint64_t frontier = 0;
   clock::time_point due{};
   bool on_queued_data = false;
+
+  void path_ready(uint64_t received, clock::time_point now) {
+    frontier = received;
+    due = now;
+    on_queued_data = false;
+  }
 
   bool ready(uint64_t received, clock::time_point now, unsigned failover_ms, bool delay) {
     if (!delay || received - frontier >= 4)

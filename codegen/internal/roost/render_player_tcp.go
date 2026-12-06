@@ -127,7 +127,7 @@ func fail(format string, args ...any) {
 }
 
 func renderPlayerTCPServer(manifest Manifest) string {
-	source := strings.Replace(renderPlayerTCPServerSource(manifest), "@@TCP_CONFIG_DECLARATION@@", renderPlayerTCPDeclaration(manifest), 1)
+	source := strings.NewReplacer("@@TCP_CONFIG_DECLARATION@@", renderPlayerTCPDeclaration(manifest), "@@QUIC_CONFIG@@", renderPlayerQUICConfig("tcp.QUIC")).Replace(renderPlayerTCPServerSource(manifest))
 	if playerWebSocketEnabled(manifest) {
 		source = applyAnchoredEdits(source, playerTCPWebSocketEdits)
 	}
@@ -142,7 +142,7 @@ func renderPlayerTCPServer(manifest Manifest) string {
 
 // playerTCPWebSocketEdits 是 access.player.transports 含 websocket 时对 server_gen.go 的增量：configFromViper 把
 // player_access.tcp.websocket 透传进 gateway.TCPConfig.WebSocket（嵌入 TCP 与 Game Ingress 共用 configFromViper），
-// tcpConfig 多一个 ValidateConfig，启动前与 --check-config 按运行时同一条规则检查这一段（renderPlayerWebSocketValidate）。
+// 配置预检与启动通过同一份 runtimeConfig 校验。
 var playerTCPWebSocketEdits = []struct{ anchor, replace string }{
 	{
 		anchor: "\t\tOutboundResidentBytes: tcp.OutboundResidentBytes,\n\t}\n",
@@ -150,10 +150,6 @@ var playerTCPWebSocketEdits = []struct{ anchor, replace string }{
 			"\t\t// access.player.transports 含 websocket：同一套会话另开 WebSocket 监听（addr 为空不开）。\n" +
 			"\t\tWebSocket: " + renderPlayerWebSocketConfig("tcp.WebSocket") + ",\n" +
 			"\t}\n",
-	},
-	{
-		anchor:  "func defaultConfig() gateway.TCPConfig { return gateway.DefaultTCPConfig() }\n",
-		replace: renderPlayerWebSocketValidate("tcpConfig", "TCP.WebSocket", "player_access.tcp.websocket.") + "\nfunc defaultConfig() gateway.TCPConfig { return gateway.DefaultTCPConfig() }\n",
 	},
 }
 
@@ -281,6 +277,15 @@ func configFromViper(cfg *viper.Viper) (gateway.TCPConfig, error) {
 	if cfg == nil { return defaultConfig(), errors.New("player tcp: config is nil") }
 	var settings tcpConfig
 	if err := app.LoadConfig(cfg, &settings); err != nil { return gateway.TCPConfig{}, fmt.Errorf("player tcp: %%w", err) }
+ return settings.runtimeConfig(), nil
+}
+
+// ValidateConfig uses the same resolved budgets and transport settings as the listener.
+func (settings *tcpConfig) ValidateConfig(bool) error {
+ return validateConfig(settings.runtimeConfig())
+}
+
+func (settings *tcpConfig) runtimeConfig() gateway.TCPConfig {
 	tcp := settings.TCP
 	result := gateway.TCPConfig{
 		Enabled: tcp.Enabled, Addr: tcp.Addr, MaxConnections: tcp.MaxConnections,
@@ -289,6 +294,7 @@ func configFromViper(cfg *viper.Viper) (gateway.TCPConfig, error) {
 		MaxHandshakeBytes: tcp.MaxHandshakeBytes, MaxPayloadBytes: tcp.MaxPayloadBytes,
 		HandshakeTimeout: tcp.HandshakeTimeout, IdleTimeout: tcp.IdleTimeout, WriteTimeout: tcp.WriteTimeout,
 		ShutdownTimeout: tcp.ShutdownTimeout, DispatchTimeout: tcp.DispatchTimeout, LoginTimeout: tcp.LoginTimeout,
+		QUIC: @@QUIC_CONFIG@@,
 		OutboundResidentBytes: tcp.OutboundResidentBytes,
 	}
 	// The dispatch budget follows the Nest request budget unless it is set on
@@ -297,8 +303,7 @@ func configFromViper(cfg *viper.Viper) (gateway.TCPConfig, error) {
 	if result.DispatchTimeout == 0 { result.DispatchTimeout = settings.Nest.RequestTimeout }
 	if result.DispatchTimeout == 0 { result.DispatchTimeout = defaultDispatchTimeout }
 	if result.LoginTimeout == 0 { result.LoginTimeout = min(defaultLoginTimeout, result.DispatchTimeout) }
-	if err := validateConfig(result); err != nil { return gateway.TCPConfig{}, err }
-	return result, nil
+	return result
 }
 
 // ConfigSchema implements app.ModConfigSchema: the App checks these keys

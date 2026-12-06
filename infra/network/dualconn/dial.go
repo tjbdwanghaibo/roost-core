@@ -62,6 +62,9 @@ func Dial(ctx context.Context, options DialOptions) (*Conn, error) {
 		return nil, err
 	}
 	h.offerCompact()
+	if options.Mode == Hybrid {
+		copy(h[56:60], roamMagic)
+	}
 	h.sign(key)
 	handshakeCtx, cancel := context.WithTimeout(ctx, options.HandshakeTimeout)
 	defer cancel()
@@ -163,7 +166,11 @@ func Dial(ctx context.Context, options DialOptions) (*Conn, error) {
 	capacity := int(binary.BigEndian.Uint32(reply[88:92]))
 	failoverWord := binary.BigEndian.Uint32(reply[92:96])
 	compact := failoverWord&compactReadyBit != 0
-	failover := time.Duration(failoverWord&^compactReadyBit) * time.Millisecond
+	roam := failoverWord&roamReadyBit != 0
+	if roam && (!compact || options.Mode != Hybrid) {
+		return nil, ErrProtocol
+	}
+	failover := time.Duration(failoverWord&^(compactReadyBit|roamReadyBit)) * time.Millisecond
 	serverTimeout := time.Duration(binary.BigEndian.Uint16(reply[6:8])) * 100 * time.Millisecond
 	if options.SessionTimeout == 0 {
 		options.SessionTimeout = serverTimeout
@@ -183,6 +190,11 @@ func Dial(ctx context.Context, options DialOptions) (*Conn, error) {
 		return nil, err
 	}
 	c.protect.compact = compact
+	if roam {
+		c.roam = newKCPRoam(sessionKey, false)
+		c.recovery = newLinkRecovery()
+		c.roam.dial = c.makeRoamDial(tcp.RemoteAddr().String(), udpPeer.(*net.UDPAddr), options.HandshakeTimeout)
+	}
 	c.ownUDP = udp != nil
 	c.start()
 	success = true
@@ -197,10 +209,18 @@ func minTime(a, b time.Time) time.Time {
 	}
 	return b
 }
-func (c *Conn) readOwnUDP() {
+
+// reader 固定持有启动时的 socket 和对端。换网关闭旧 socket 时，即使其错误迟到，
+// 也不会把新路径置为失效。
+func (c *Conn) startUDPReader() {
+	udp, peer, id, compact := c.udp, c.udpPeer, c.protect.id, c.protect.compact
+	c.workers.Go(func() { c.readOwnUDP(udp, peer, id, compact) })
+}
+
+func (c *Conn) readOwnUDP(udp net.PacketConn, expected net.Addr, session sessionID, compactMode bool) {
 	buf := make([]byte, 2048)
 	for {
-		n, peer, err := c.udp.ReadFrom(buf)
+		n, peer, err := udp.ReadFrom(buf)
 		if err != nil {
 			select {
 			case <-c.done:
@@ -208,18 +228,19 @@ func (c *Conn) readOwnUDP() {
 			default:
 			}
 			if errors.Is(err, net.ErrClosed) {
-				c.feed(incoming{link: linkUDP, err: err})
+				c.feed(incoming{link: linkUDP, udpSource: udp, err: err})
 				return
 			}
 			// 瞬时错误（ICMP 不可达、缓冲不足）等同丢包，链路是否失效由期限判断。
 			time.Sleep(time.Millisecond)
 			continue
 		}
-		if peer.String() != c.udpPeer.String() {
+		// 只让已协商的记录进入本 Session；完整认证仍由 run 串行执行。
+		if peer.String() != expected.String() {
 			continue
 		}
 		id, compact, ok := udpRecordSession(buf[:n])
-		if ok && id == c.protect.id && c.protect.compact == compact {
+		if ok && id == session && compactMode == compact {
 			c.feedUDP(append([]byte(nil), buf[:n]...), peer)
 		}
 	}

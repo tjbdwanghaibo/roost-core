@@ -47,6 +47,14 @@ public sealed class NativeGameClient : IDisposable
         ConnectCore(() => connection.ConnectDual(address, port, ticket, serverPublicKey, mode));
     }
 
+    public void ConnectQuic(string address, ushort port, string ticket, string serverName,
+                            string caPem = null, NativeClient.LinkMode mode = NativeClient.LinkMode.Hybrid)
+    {
+        ConnectCore(() => connection.ConnectQuic(address, port, ticket, serverName, caPem, mode));
+    }
+
+    public bool NotifyNetworkChanged() { Check(); return connection.NotifyNetworkChanged(); }
+
     private void ConnectCore(Action connect)
     {
         Check();

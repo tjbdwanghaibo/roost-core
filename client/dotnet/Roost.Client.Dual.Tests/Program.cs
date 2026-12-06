@@ -7,14 +7,18 @@ using System.Threading;
 using System.Threading.Tasks;
 using Roost.Client;
 
-if (args.Length != 3) throw new ArgumentException("port public-key mode");
+bool kcpMove = args.Length == 4 && args[3] == "--kcp-move", kcpAuto = args.Length == 4 && args[3] == "--kcp-auto";
+bool quic = args.Length == 4 && !kcpMove && !kcpAuto;
+if (args.Length != 3 && args.Length != 4) throw new ArgumentException("port public-key-or-ca-file mode [tls-name]");
 var mode = (DualMode)uint.Parse(args[2]);
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-if (mode == DualMode.Tcp) await CheckTransportCancellation(args[1]);
+if (!quic && mode == DualMode.Tcp) await CheckTransportCancellation(args[1]);
 using var connection = new Connection(new ConnectionOptions
 {
     // localhost 会返回 IPv6/IPv4；Go fixture 只监听 IPv4，不能假设 DNS 第一项可连。
     Host = "localhost", Port = int.Parse(args[0]), DualMode = mode, DualServerPublicKey = args[1],
+    DualProtocol = quic ? DualProtocol.Quic : DualProtocol.Kcp,
+    QuicServerName = quic ? args[3] : null, QuicRootCertificatePem = quic ? File.ReadAllText(args[1]) : null,
     ConnectTimeout = TimeSpan.FromSeconds(5), RequestTimeout = TimeSpan.FromSeconds(5),
     HeartbeatInterval = TimeSpan.Zero
 });
@@ -22,6 +26,7 @@ await connection.ConnectAsync("dual-test", deadline.Token);
 int responses = 0, pushes = 0;
 for (int i = 0; i < 32; ++i)
 {
+    if ((quic || kcpMove) && (i == 4 || i == 14) && connection.NotifyNetworkChanged() != (mode != DualMode.Tcp)) throw new Exception("Migration request rejected");
     byte[] body = Enumerable.Repeat((byte)i, i % 2 == 0 ? 20 * 1024 : 128).ToArray();
     Packet response = await connection.RequestAsync(100, 101, body, deadline.Token);
     if (!response.Payload.Span.SequenceEqual(body)) throw new Exception("Incorrect response");

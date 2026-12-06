@@ -12,6 +12,8 @@ namespace Roost.Unity
     public sealed class RoostClientDriver : MonoBehaviour
     {
         [SerializeField] private int callbackBudget = 64;
+        [SerializeField] private bool watchNetworkChanges = true;
+        private ReachabilityMonitor network;
         public GameClient Client { get; private set; }
         public void Attach(GameClient client)
         {
@@ -19,13 +21,18 @@ namespace Roost.Unity
             if (ReferenceEquals(Client, client)) return;
             Detach(); Client = client;
         }
-        public void Detach() { Client?.Dispose(); Client = null; }
+        public void Detach() { Client?.Dispose(); Client = null; network = default; }
         private void Update()
         {
             if (Client == null) return;
             try { BrowserWebSocket.PollAll(); }
             catch (Exception error) { Debug.LogException(error); }
-            try { Client?.Pump(Math.Max(1, callbackBudget)); }
+            try
+            {
+                if (watchNetworkChanges && network.Poll())
+                    Client.Connection.NotifyNetworkChanged();
+                Client?.Pump(Math.Max(1, callbackBudget));
+            }
             catch (Exception error) { Debug.LogException(error); }
         }
         private void OnDestroy() { Detach(); }

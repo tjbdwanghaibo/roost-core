@@ -13,7 +13,7 @@
     "LICENSE": "68eb46479424095361384cbb6b056dd10c0f9bb708796a68bdd830fa7baa6ebb"
   },
   "local_extensions": {
-    "flush.go": "Exposes full flush and a read-only observation of the send queue. Provides upstream sess.go's mtuLimit=1500."
+    "flush.go": "Exposes full flush and read-only observations of the send queue and path RTT. Provides upstream sess.go's mtuLimit=1500."
   },
   "excluded_components": [
     "UDPSession/socket reader",

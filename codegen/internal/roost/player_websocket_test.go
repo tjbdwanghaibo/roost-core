@@ -31,7 +31,7 @@ func TestPlayerWebSocketTransportPassesItsKeysThrough(t *testing.T) {
 		" options.TCP.WebSocket=gateway.WebSocketConfig{Addr: settings.Gate.WebSocket.Addr, Path: settings.Gate.WebSocket.Path, AllowedOrigins: settings.Gate.WebSocket.AllowedOrigins, TrustedProxies: settings.Gate.WebSocket.TrustedProxies}\n",
 		"`config:\"websocket\"`",
 		// 启动前与 --check-config 按运行时同一条规则检查 websocket 段（trusted_proxies 的全零前缀等）。
-		"func (c *tcpConfig) ValidateConfig(bool) error {\n\treturn gateway.WebSocketConfig{Addr: c.TCP.WebSocket.Addr, Path: c.TCP.WebSocket.Path, AllowedOrigins: c.TCP.WebSocket.AllowedOrigins, TrustedProxies: c.TCP.WebSocket.TrustedProxies}.Validate(\"player_access.tcp.websocket.\")\n}\n",
+		"return validateConfig(settings.runtimeConfig())",
 		// 独立 Gate 对 Init 的同一份 TCPConfig（含上面透传的 websocket 段）跑完整规则。
 		"return gateway.ValidateTCPConfigSection(gateOptionsFromConfig(*c).TCP, \"player_access.gate.\")",
 	} {

@@ -640,6 +640,8 @@ func TestLinkLossEndsSessionWithinDeadline(t *testing.T) {
 			client, server, proxy := faultPair(t, mode)
 			proxy.drop.Store(true)
 			if mode == Hybrid {
+				// 模拟整条网络不可达。只关闭旧 TCP 时，启用迁移的 Hybrid 可拨新 TCP 续传。
+				_ = proxy.tcp.Close()
 				_ = client.tcp.Close()
 			}
 			for _, c := range []*Conn{client, server} {

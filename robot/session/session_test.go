@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -74,6 +75,36 @@ func (c *scriptedConn) lastWritten(t *testing.T) *transport.Packet {
 		t.Fatal("nothing was written")
 	}
 	return c.written[len(c.written)-1]
+}
+
+type pathChangingConn struct {
+	*scriptedConn
+	newPath *net.UDPAddr
+}
+
+func (c *pathChangingConn) NotifyNetworkChanged(_ context.Context, local *net.UDPAddr) error {
+	c.newPath = local
+	return nil
+}
+
+func TestSessionForwardsNetworkChangeToCurrentTransport(t *testing.T) {
+	raw := &pathChangingConn{scriptedConn: newScriptedConn()}
+	s := New(raw, protocol.NewRegistry(protocol.JSONCodec{}))
+	t.Cleanup(func() { _ = s.Close() })
+	local := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 12345}
+	if err := s.NotifyNetworkChanged(t.Context(), local); err != nil || raw.newPath != local {
+		t.Fatalf("new path=%v error=%v", raw.newPath, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NotifyNetworkChanged(t.Context(), nil); !errors.Is(err, ErrClosed) {
+		t.Fatalf("closed network change: %v", err)
+	}
+	unsupported, _ := newScriptedSession(t)
+	if err := unsupported.NotifyNetworkChanged(t.Context(), nil); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("unsupported network change: %v", err)
+	}
 }
 
 type echoMsg struct {

@@ -13,6 +13,7 @@ public sealed class NativeReconnect : IDisposable
         // null 沿用原 TCP；指定模式则连接 Dual 监听，必须提供固定服务端公钥。
         public NativeClient.LinkMode? Mode;
         public string ServerPublicKey;
+        public string QuicServerName, QuicCaPem;
     }
     private readonly NativeGameClient game;
     private readonly int thread = Environment.CurrentManagedThreadId;
@@ -103,7 +104,10 @@ public sealed class NativeReconnect : IDisposable
             Attempting?.Invoke(attempts);
             if (!disposed && recovering)
             {
-                if (ticket.Mode.HasValue)
+                if (ticket.QuicServerName != null)
+                    game.ConnectQuic(ticket.Address, ticket.Port, ticket.Value, ticket.QuicServerName, ticket.QuicCaPem,
+                                     ticket.Mode ?? NativeClient.LinkMode.Hybrid);
+                else if (ticket.Mode.HasValue)
                     game.ConnectDual(ticket.Address, ticket.Port, ticket.Value, ticket.ServerPublicKey, ticket.Mode.Value);
                 else
                     game.Connect(ticket.Address, ticket.Port, ticket.Value);

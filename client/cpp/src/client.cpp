@@ -59,6 +59,7 @@ struct roost_client {
   std::thread worker;
   std::atomic<bool> stop{false}, ready{false};
   std::atomic<uint32_t> sequence{1};
+  std::atomic<bool> quic_session{false}, migrate_requested{false}, migration_available{false};
   std::atomic<unsigned> active_link{1};
   std::set<uint32_t> active, canceled;
   uint64_t generation = 0;
@@ -91,12 +92,12 @@ struct roost_client {
     return canceled.erase(seq) != 0;
   }
   void run(std::string address, uint16_t port, Bytes ticket, unsigned mode,
-           const std::string &server_key) {
+           const std::string &server_key, const roost::detail::quic_tls &tls) {
     try {
       roost::detail::stream_transport transport(
           address, port, mode, server_key,
           std::max<size_t>(4u << 20, size_t(options.max_payload) + 65536),
-          options.connect_timeout_ms, &wakeup);
+          options.connect_timeout_ms, &wakeup, tls.server_name.empty() ? nullptr : &tls);
       const auto connect_deadline =
           Clock::now() + std::chrono::milliseconds(options.connect_timeout_ms);
       Bytes incoming, outgoing = packet(0, 1, ticket);
@@ -109,6 +110,7 @@ struct roost_client {
       uint32_t heartbeat_seq = 0;
       Clock::time_point heartbeat_deadline;
       while (!stop) {
+        if (migrate_requested.exchange(false)) transport.migrate();
         auto now = Clock::now();
         if (!ready && now >= connect_deadline)
           throw std::runtime_error("connect/authentication timeout");
@@ -195,6 +197,7 @@ struct roost_client {
         if (stop)
           break;
         active_link = transport.active_link();
+        migration_available = transport.can_migrate();
         if (!transport.connected())
           continue;
         if (!outgoing.empty()) {
@@ -325,10 +328,12 @@ static uint64_t next_auth_generation() {
 }
 static int connect_transport(roost_client *c, const char *address,
                              uint16_t port, const uint8_t *ticket, size_t size,
-                             unsigned mode, const char *server_key) {
+                             unsigned mode, const char *server_key,
+                             const char *tls_name = nullptr, const char *ca_pem = nullptr) {
   if (!c || !address || !port || (!ticket && size) ||
       size > c->options.max_payload || mode > 3 ||
-      (mode && (!server_key || std::strlen(server_key) != 64)))
+      (tls_name ? (!*tls_name || (mode < 1 || mode > 3) || !roost::detail::stream_transport::supports_quic())
+                : mode && (!server_key || std::strlen(server_key) != 64)))
     return 0;
   try {
     // 鉴权首包带本次连接的新代号（越晚发起的连接越大，每次 connect
@@ -352,12 +357,16 @@ static int connect_transport(roost_client *c, const char *address,
       c->wakeup.consume();
     }
     c->stop = false;
+    c->quic_session = tls_name != nullptr;
+    c->migrate_requested = false;
+    c->migration_available = false;
     c->sequence = 1;
     ++c->generation;
     c->worker = std::thread(
         [c, address = std::string(address), port, bytes = std::move(bytes),
-         mode, key = std::string(server_key ? server_key : "")]() mutable {
-          c->run(address, port, std::move(bytes), mode, key);
+         mode, key = std::string(server_key ? server_key : ""),
+         tls = roost::detail::quic_tls{tls_name ? tls_name : "", ca_pem ? ca_pem : ""}]() mutable {
+          c->run(address, port, std::move(bytes), mode, key, tls);
         });
     return 1;
   } catch (...) {
@@ -374,6 +383,22 @@ int roost_connect_dual(roost_client *c, const char *address, uint16_t port,
   if (!mode)
     return 0;
   return connect_transport(c, address, port, ticket, size, mode, server_key);
+}
+int roost_has_quic(void) { return roost::detail::stream_transport::supports_quic(); }
+int roost_connect_quic(roost_client *c, const char *address, uint16_t port,
+                       const uint8_t *ticket, size_t size, uint32_t mode,
+                       const char *tls_name, const char *ca_pem) {
+  if (!tls_name) return 0;
+  return connect_transport(c, address, port, ticket, size, mode, nullptr, tls_name, ca_pem);
+}
+int roost_network_changed(roost_client *c) {
+  if (!c || !c->ready || c->stop || !c->migration_available) return 0;
+  c->migrate_requested = true;
+  c->wakeup.notify();
+  return 1;
+}
+int roost_migrate_quic(roost_client *c) {
+  return c && c->quic_session ? roost_network_changed(c) : 0;
 }
 uint32_t roost_active_link(roost_client *c) {
   return c ? c->active_link.load() : 0;

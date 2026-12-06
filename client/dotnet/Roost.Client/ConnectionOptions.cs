@@ -11,6 +11,11 @@ namespace Roost.Client
         public DualMode DualMode { get; set; }
         /// <summary>部署时固定的服务端 X25519 公钥，64 位 hex；不是账号票据。</summary>
         public string DualServerPublicKey { get; set; } = "";
+        public DualProtocol DualProtocol { get; set; } = DualProtocol.Kcp;
+        /// <summary>默认验证 Host。使用 IP 拨号而证书签给域名时，显式填域名。</summary>
+        public string? QuicServerName { get; set; }
+        /// <summary>私有 CA 的 PEM 内容，留空使用系统信任根。</summary>
+        public string? QuicRootCertificatePem { get; set; }
         public int DualMaxBufferedBytes { get; set; } = 4 * 1024 * 1024;
 
         // ---------- 传输（维护者 2026-11-18：C# 经 WebSocket 连玩家接入，照开房间 SDK 的形状） ----------
@@ -64,11 +69,16 @@ namespace Roost.Client
                 if (string.IsNullOrWhiteSpace(Host)) throw new ArgumentException("Host is required.");
                 if (Port < 1 || Port > 65535) throw new ArgumentOutOfRangeException(nameof(Port));
             }
+            if (DualProtocol != DualProtocol.Kcp && DualProtocol != DualProtocol.Quic)
+                throw new ArgumentOutOfRangeException(nameof(DualProtocol));
+            if (DualProtocol == DualProtocol.Quic && DualMode == DualMode.Disabled)
+                throw new ArgumentException("The QUIC listener requires Tcp, Udp or Hybrid mode.");
             if (DualMode != DualMode.Disabled)
             {
                 if (DualMode < DualMode.Tcp || DualMode > DualMode.Hybrid || WebSocketUrl != null || TransportFactory != null || PumpDriven)
                     throw new ArgumentException("Dual transport needs native sockets and its own host/port; it cannot be combined with WebSocket, PumpDriven or TransportFactory.");
-                DualGateTransport.ValidatePublicKey(DualServerPublicKey);
+                if (DualProtocol == DualProtocol.Kcp) DualGateTransport.ValidatePublicKey(DualServerPublicKey);
+                else if (string.IsNullOrWhiteSpace(QuicServerName ?? Host)) throw new ArgumentException("QUIC TLS server name is required.");
                 if (DualMaxBufferedBytes < 16416 || DualMaxBufferedBytes > 64 * 1024 * 1024)
                     throw new ArgumentOutOfRangeException(nameof(DualMaxBufferedBytes));
             }
@@ -90,7 +100,12 @@ namespace Roost.Client
         internal IGateTransport NewTransport()
         {
             if (DualMode != DualMode.Disabled)
-                return new DualGateTransport(DualMode, DualServerPublicKey, DualMaxBufferedBytes, checked((int)Math.Ceiling(ConnectTimeout.TotalMilliseconds)));
+            {
+                int timeout = checked((int)Math.Ceiling(ConnectTimeout.TotalMilliseconds));
+                return DualProtocol == DualProtocol.Quic
+                    ? DualGateTransport.Quic(DualMode, QuicServerName ?? Host.Trim('[', ']'), QuicRootCertificatePem, DualMaxBufferedBytes, timeout)
+                    : new DualGateTransport(DualMode, DualServerPublicKey, DualMaxBufferedBytes, timeout);
+            }
             if (TransportFactory != null)
                 return TransportFactory() ?? throw new InvalidOperationException("ConnectionOptions.TransportFactory returned null.");
             return WebSocketUrl != null ? (IGateTransport)new WebSocketGateTransport() : new TcpGateTransport();

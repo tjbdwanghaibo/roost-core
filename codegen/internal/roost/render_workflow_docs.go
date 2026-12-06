@@ -655,7 +655,7 @@ addr 为空时关闭，不需要私钥；不修改 access.player.transports，�
 
 这个新端口同时监听 TCP 与 UDP，客户端可选择 TCP、UDP 或 Hybrid。Hybrid 同时保持两条链路，小消息优先 UDP、≥16KiB 的写入优先 TCP；
 UDP 失效后沿原 TCP 续传，复用玩家鉴权、请求关联和订阅。业务帧仍为 RS v2，Game 与内部 NATS 不变。
-只在同一 Gate 进程存活的会话内续传，不跨进程重启，不自动恢复到 UDP。
+续传范围是同一 Gate 进程内存活的会话。KCP Hybrid 双方协商支持迁移后，客户端在操作系统通知换网时调用当前 PlayerConn.NotifyNetworkChanged(ctx, nil)。传输层从新路径验证 UDP，即使之前已由 TCP 接管也可迁移，业务继续使用原连接。Robot 场景可直接调用 rb.Session().NotifyNetworkChanged(ctx, nil)。TCP-only 和 UDP-only 各自保持单链路。
 
 账号发现和 advertise_addr 继续公布原 TCP 地址；Dual 地址与服务端公钥由客户端部署配置显式提供。
 新端口的 TCP、UDP 必须转发到同一个 Gate 进程。部署模板不会自动开放 7400，需同时配置 Service、LB、
@@ -663,8 +663,18 @@ NetworkPolicy、防火墙或容器的 7400/tcp 与 7400/udp；不能与原 TCP�
 
 Robot 使用 transport.Config{Type: transport.PlayerDualType, Endpoint: "127.0.0.1:7400",
 Dual: transport.PlayerDualConfig{ServerPublicKey: publicHex, Mode: dualconn.Hybrid}}。
-Mode 省略也选 Hybrid，显式 dualconn.TCP / dualconn.UDP 选择单链路；鉴权首包继续用 transport.AuthPacket(token)。
-具体协议、资源预算与客户端边界见 roost-core/docs/framework/GATE-DUAL-TRANSPORT.md。
+PlayerDualType 默认选 KCP，无需 TLS 证书。Mode 省略时选 Hybrid，显式 dualconn.TCP / dualconn.UDP 选择单链路；鉴权首包继续用 transport.AuthPacket(token)。
+如需 QUIC，在独立 Gate 的 player_access.gate.quic（或嵌入式 Gate 的 player_access.tcp.quic）添加：
+
+    quic:
+      addr: 0.0.0.0:7500
+      tls_cert_file: /run/tls/fullchain.pem
+      tls_key_file: /run/tls/privkey.pem
+
+将 7500/udp 与 7500/tcp 转发到同一 Gate。客户端使用证书覆盖的域名连接，QUIC 与备用 TCP 均经 TLS 1.3 认证。
+Robot 可用 transport.Config{Type: transport.PlayerQUICType, Endpoint: "gate.example.com:7500"}；
+自签 CA 通过 TLSConfig.RootCAs 配置。此端口与上面的 KCP 端口可以同时启用。
+具体协议、资源预算与客户端边界见 roost-core/docs/networking/gateway-dual-transport.md。
 `
 }
 

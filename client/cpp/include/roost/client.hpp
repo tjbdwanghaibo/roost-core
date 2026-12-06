@@ -63,6 +63,22 @@ class client {
     }
   }
 
+  template <class F> void connect_impl(F admit) {
+    check();
+    if (pumping_ || connecting_)
+      throw std::logic_error(
+          "defer reconnect until the current operation returns");
+    connecting_ = true;
+    struct Finish {
+      bool &value;
+      ~Finish() { value = false; }
+    } finish{connecting_};
+    roost_disconnect(native_);
+    cancel_pending({ROOST_CLOSED, 0, 0, 0, 0, {}});
+    if (!admit())
+      throw std::runtime_error("connect admission failed");
+  }
+
 public:
   std::function<void(const client_event &)> on_event;
   std::function<void()> on_callback_error;
@@ -77,25 +93,27 @@ public:
   void connect(const std::string &address, uint16_t port,
                const std::string &ticket, uint32_t mode = 0,
                const std::string &server_key = "") {
+    connect_impl([&] {
+      const auto *bytes = reinterpret_cast<const uint8_t *>(ticket.data());
+      if (mode)
+        return roost_connect_dual(native_, address.c_str(), port, bytes,
+                                  ticket.size(), mode, server_key.c_str());
+      return roost_connect(native_, address.c_str(), port, bytes, ticket.size());
+    });
+  }
+  void connect_quic(const std::string &address, uint16_t port, const std::string &ticket,
+                    const std::string &server_name, const std::string &ca_pem = "",
+                    uint32_t mode = ROOST_DUAL_HYBRID) {
+    if (!roost_has_quic()) throw std::runtime_error("native plugin built without QUIC");
+    connect_impl([&] {
+      return roost_connect_quic(native_, address.c_str(), port,
+                               reinterpret_cast<const uint8_t *>(ticket.data()),
+                               ticket.size(), mode, server_name.c_str(), ca_pem.c_str());
+    });
+  }
+  bool notify_network_changed() {
     check();
-    if (pumping_ || connecting_)
-      throw std::logic_error(
-          "defer reconnect until the current operation returns");
-    connecting_ = true;
-    struct Finish {
-      bool &value;
-      ~Finish() { value = false; }
-    } finish{connecting_};
-    roost_disconnect(native_);
-    cancel_pending({ROOST_CLOSED, 0, 0, 0, 0, {}});
-    auto bytes = reinterpret_cast<const uint8_t *>(ticket.data());
-    int accepted =
-        mode ? roost_connect_dual(native_, address.c_str(), port, bytes,
-                                  ticket.size(), mode, server_key.c_str())
-             : roost_connect(native_, address.c_str(), port, bytes,
-                             ticket.size());
-    if (!accepted)
-      throw std::runtime_error("connect admission failed");
+    return roost_network_changed(native_) == 1;
   }
   uint32_t active_link() const {
     check();

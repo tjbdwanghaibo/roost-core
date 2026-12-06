@@ -35,6 +35,10 @@ type Listener struct {
 	openings      map[sessionID]opening
 	ips           map[string]int
 	pending       map[net.Conn]struct{}
+	pendingHosts  map[string]int
+	initialTCP    int
+	roamWorkers   chan struct{}
+	roamRate      *rate.Limiter
 	accepts       chan net.Conn
 	done          chan struct{}
 	once          sync.Once
@@ -68,7 +72,15 @@ func Listen(config Config) (*Listener, error) {
 		_ = tcp.Close()
 		return nil, err
 	}
-	l := &Listener{config: config, tcp: tcp, udp: udp, private: key, sessions: make(map[sessionID]*Conn), openings: make(map[sessionID]opening), ips: make(map[string]int), pending: make(map[net.Conn]struct{}), accepts: make(chan net.Conn, min(128, config.MaxSessions)), done: make(chan struct{}), budget: budget{limit: config.ResidentBytes}, tcpHandshakes: rate.NewLimiter(1000, 1000), udpOpens: rate.NewLimiter(1000, 1000), udpConfirms: rate.NewLimiter(1000, 1000)}
+	l := &Listener{
+		config: config, tcp: tcp, udp: udp, private: key,
+		sessions: make(map[sessionID]*Conn), openings: make(map[sessionID]opening),
+		ips: make(map[string]int), pending: make(map[net.Conn]struct{}), pendingHosts: make(map[string]int),
+		accepts: make(chan net.Conn, min(128, config.MaxSessions)), done: make(chan struct{}),
+		budget: budget{limit: config.ResidentBytes}, roamWorkers: make(chan struct{}, min(128, config.MaxSessions)),
+		tcpHandshakes: rate.NewLimiter(1000, 1000), udpOpens: rate.NewLimiter(1000, 1000),
+		udpConfirms: rate.NewLimiter(1000, 1000), roamRate: rate.NewLimiter(1000, 1000),
+	}
 	if _, err = rand.Read(l.cookieKey[:]); err != nil {
 		_ = udp.Close()
 		_ = tcp.Close()
@@ -160,13 +172,13 @@ func (l *Listener) acceptTCP() {
 			return
 		default:
 		}
-		if len(l.sessions)+len(l.pending) >= l.config.MaxSessions || len(l.pending) >= 1024 || l.ips[host] >= l.config.MaxSessionsPerIP {
+		if len(l.pending) >= min(1024, l.config.MaxSessions) || l.pendingHosts[host] >= l.config.MaxSessionsPerIP {
 			l.mu.Unlock()
 			_ = conn.Close()
 			continue
 		}
 		l.pending[conn] = struct{}{}
-		l.ips[host]++
+		l.pendingHosts[host]++
 		l.wait.Add(1)
 		l.mu.Unlock()
 		go l.handshakeTCP(conn, host)
@@ -174,17 +186,18 @@ func (l *Listener) acceptTCP() {
 }
 func (l *Listener) handshakeTCP(tcp net.Conn, host string) {
 	defer l.wait.Done()
-	installed := false
+	installed, reserved := false, false
 	defer func() {
+		l.mu.Lock()
+		delete(l.pending, tcp)
+		releaseIP(l.pendingHosts, host)
+		if reserved {
+			l.initialTCP--
+			releaseIP(l.ips, host)
+		}
+		l.mu.Unlock()
 		if !installed {
 			_ = tcp.Close()
-			l.mu.Lock()
-			delete(l.pending, tcp)
-			l.ips[host]--
-			if l.ips[host] == 0 {
-				delete(l.ips, host)
-			}
-			l.mu.Unlock()
 		}
 	}()
 	_ = tcp.SetDeadline(time.Now().Add(l.config.HandshakeTimeout))
@@ -192,6 +205,19 @@ func (l *Listener) handshakeTCP(tcp net.Conn, host string) {
 	if _, err := io.ReadFull(tcp, h[:]); err != nil {
 		return
 	}
+	if string(h[:4]) == roamMagic {
+		installed = l.handshakeRoamTCP(tcp, roamPacket(h))
+		return
+	}
+	l.mu.Lock()
+	if len(l.sessions)+l.initialTCP >= l.config.MaxSessions || l.ips[host] >= l.config.MaxSessionsPerIP {
+		l.mu.Unlock()
+		return
+	}
+	l.initialTCP++
+	l.ips[host]++
+	reserved = true
+	l.mu.Unlock()
 	key, err := l.derive(&h)
 	if err != nil || h[4] != helloOpen || h.mode() == UDP {
 		return
@@ -209,9 +235,14 @@ func (l *Listener) handshakeTCP(tcp net.Conn, host string) {
 		return
 	default:
 	}
-	delete(l.pending, tcp)
-	l.sessions[conn.protect.id] = conn
-	conn.onClose = func() { l.remove(conn, host, sessionID{}) }
+	l.initialTCP--
+	reserved = false
+	id := conn.protect.id
+	if conn.roam != nil {
+		conn.roam.host = host
+	}
+	l.sessions[id] = conn
+	conn.onClose = func() { l.remove(conn, host, id, sessionID{}) }
 	installed = true
 	l.mu.Unlock()
 	if err = writeAll(tcp, reply[:]); err != nil {
@@ -232,6 +263,7 @@ func (l *Listener) makeConn(h hello, key []byte, tcp net.Conn, peer net.Addr) (*
 		return nil, hello{}, ErrCapacity
 	}
 	compact := h.offersCompact()
+	roam := compact && h.mode() == Hybrid && string(h[56:60]) == roamMagic
 	h[4] = helloReady
 	binary.BigEndian.PutUint16(h[6:8], uint16((l.config.SessionTimeout+100*time.Millisecond-1)/(100*time.Millisecond)))
 	if _, err := rand.Read(h[56:88]); err != nil {
@@ -244,6 +276,9 @@ func (l *Listener) makeConn(h hello, key []byte, tcp net.Conn, peer net.Addr) (*
 	if compact {
 		failover |= compactReadyBit
 	}
+	if roam {
+		failover |= roamReadyBit
+	}
 	binary.BigEndian.PutUint32(h[92:96], failover)
 	h.sign(key)
 	sessionKey := digest(32, nil, key, h[56:88], []byte("session"))
@@ -252,23 +287,27 @@ func (l *Listener) makeConn(h hello, key []byte, tcp net.Conn, peer net.Addr) (*
 		return nil, hello{}, err
 	}
 	conn.protect.compact = compact
+	if roam {
+		conn.roam = newKCPRoam(sessionKey, true)
+		conn.recovery = newLinkRecovery()
+	}
 	conn.listenerWait = &l.wait
 	return conn, h, nil
 }
-func (l *Listener) remove(c *Conn, host string, openingID sessionID) {
+func (l *Listener) remove(c *Conn, host string, id, openingID sessionID) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.sessions[c.protect.id] != c {
+	if l.sessions[id] != c {
 		return
 	}
-	delete(l.sessions, c.protect.id)
+	delete(l.sessions, id)
+	if c.roam != nil {
+		host = c.roam.host
+	}
 	if l.openings[openingID].conn == c {
 		delete(l.openings, openingID)
 	}
-	l.ips[host]--
-	if l.ips[host] == 0 {
-		delete(l.ips, host)
-	}
+	releaseIP(l.ips, host)
 }
 func (l *Listener) cookie(h *hello, peer net.Addr) []byte {
 	mac := hmac.New(sha256.New, l.cookieKey[:])
@@ -288,7 +327,7 @@ func (l *Listener) readUDP() {
 			l.mu.Lock()
 			conn := l.sessions[id]
 			l.mu.Unlock()
-			if conn != nil && conn.mode != TCP && conn.protect.compact == compact {
+			if conn != nil && conn.mode != TCP && (conn.roam != nil || conn.protect.compact) == compact {
 				conn.feedUDP(append([]byte(nil), buf[:n]...), peer)
 			}
 			continue
@@ -298,6 +337,10 @@ func (l *Listener) readUDP() {
 		}
 		var h hello
 		copy(h[:], buf[:n])
+		if string(h[:4]) == roamMagic {
+			l.handshakeRoamUDP(roamPacket(h), peer)
+			continue
+		}
 		if !h.valid() || h.mode() != UDP {
 			continue
 		}
@@ -346,7 +389,7 @@ func (l *Listener) handshakeUDP(h hello, peer net.Addr) {
 			return
 		default:
 		}
-		if len(l.sessions)+len(l.pending) >= l.config.MaxSessions || l.ips[host] >= l.config.MaxSessionsPerIP || len(l.accepts) == cap(l.accepts) {
+		if len(l.sessions)+l.initialTCP >= l.config.MaxSessions || l.ips[host] >= l.config.MaxSessionsPerIP || len(l.accepts) == cap(l.accepts) {
 			l.mu.Unlock()
 			return
 		}
@@ -358,7 +401,8 @@ func (l *Listener) handshakeUDP(h hello, peer net.Addr) {
 		l.sessions[conn.protect.id] = conn
 		l.openings[openingID] = opening{conn, reply}
 		l.ips[host]++
-		conn.onClose = func() { l.remove(conn, host, openingID) }
+		id := conn.protect.id
+		conn.onClose = func() { l.remove(conn, host, id, openingID) }
 		beforeHandOff := l.testBeforeHandOff
 		l.mu.Unlock()
 		_, _ = l.udp.WriteTo(reply[:], peer)

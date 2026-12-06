@@ -46,6 +46,13 @@ ORDINARY_EXPORTS = {
     "roost_transport_read",
     "roost_transport_wake",
     "roost_transport_write",
+    "roost_connect_quic",
+    "roost_has_quic",
+    "roost_migrate_quic",
+    "roost_network_changed",
+    "roost_transport_create_quic",
+    "roost_transport_migrate_quic",
+    "roost_transport_network_changed",
 }
 
 def check_headers(root):

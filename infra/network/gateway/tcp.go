@@ -131,6 +131,7 @@ type TCPServer struct {
 
 	mu              sync.RWMutex
 	listener        net.Listener
+	quic            net.Listener
 	dual            net.Listener
 	webSocket       net.Listener // TCPConfig.WebSocket 开着时的 WebSocket 监听（wsconn.Listener）
 	ctx             context.Context
@@ -193,27 +194,39 @@ func (server *TCPServer) Start() error {
 	if err != nil {
 		return fmt.Errorf("player tcp: listen %s: %w", server.config.Addr, err)
 	}
-	// WebSocket 监听只是第二个连接来源：升级好的连接进同一个 acceptLoop，之后与 TCP 连接没有区别。
-	var webSocket net.Listener
-	if server.config.WebSocket.Addr != "" {
-		webSocket, err = wsconn.Listen(server.config.WebSocket.Addr, server.webSocketConfig())
-		if err != nil {
-			_ = listener.Close()
-			return fmt.Errorf("player tcp: websocket listen %s: %w", server.config.WebSocket.Addr, err)
+	// 任一可选监听开启失败时，一起回收已经打开的端口，调用方可以修正配置后重试。
+	var webSocket, dual, quic net.Listener
+	defer func() {
+		if !server.started {
+			closeListeners(listener, webSocket, dual, quic)
 		}
-	}
-	var dual net.Listener
-	if server.config.Dual.Addr != "" {
-		dual, err = dualconn.Listen(server.config.Dual)
+	}()
+	if server.config.WebSocket.Addr != "" {
+		opened, err := wsconn.Listen(server.config.WebSocket.Addr, server.webSocketConfig())
 		if err != nil {
-			_ = listener.Close()
-			if webSocket != nil {
-				_ = webSocket.Close()
-			}
+			return fmt.Errorf("player websocket: listen: %w", err)
+		}
+		webSocket = opened
+	}
+	if server.config.Dual.Addr != "" {
+		opened, err := dualconn.Listen(server.config.Dual)
+		if err != nil {
 			return fmt.Errorf("player dual: listen: %w", err)
 		}
+		dual = opened
 	}
-	server.dual = dual
+	if cfg := server.config.QUIC; cfg.Addr != "" {
+		tlsConfig, err := cfg.tlsConfig()
+		if err != nil {
+			return fmt.Errorf("player QUIC: TLS: %w", err)
+		}
+		opened, err := dualconn.ListenQUIC(cfg.DualConfig, tlsConfig)
+		if err != nil {
+			return fmt.Errorf("player QUIC: listen: %w", err)
+		}
+		quic = opened
+	}
+	server.dual, server.quic = dual, quic
 	server.ctx, server.cancel = context.WithCancel(context.Background())
 	server.listener = listener
 	server.webSocket = webSocket
@@ -226,6 +239,11 @@ func (server *TCPServer) Start() error {
 	metrics.SetGauge("player_tcp_connections", nil, 0)
 	server.wait.Add(1)
 	go server.acceptLoop(listener)
+	if quic != nil {
+		server.wait.Add(1)
+		go server.acceptLoop(quic)
+		slog.Info("player QUIC listener started", "addr", quic.Addr().String())
+	}
 	if dual != nil {
 		server.wait.Add(1)
 		go server.acceptLoop(dual)
@@ -284,8 +302,9 @@ func (server *TCPServer) Stop(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	server.mu.Lock()
-	listener, webSocket, dual, cancel := server.listener, server.webSocket, server.dual, server.cancel
-	server.listener, server.webSocket, server.dual, server.cancel = nil, nil, nil, nil
+	listeners := []net.Listener{server.listener, server.webSocket, server.dual, server.quic}
+	cancel := server.cancel
+	server.listener, server.webSocket, server.dual, server.quic, server.cancel = nil, nil, nil, nil, nil
 	server.stopping = true
 	if server.transport != nil {
 		server.transport.server.CompareAndSwap(server, nil)
@@ -302,15 +321,7 @@ func (server *TCPServer) Stop(ctx context.Context) error {
 	if !started {
 		return nil
 	}
-	if listener != nil {
-		_ = listener.Close()
-	}
-	if webSocket != nil {
-		_ = webSocket.Close()
-	}
-	if dual != nil {
-		_ = dual.Close()
-	}
+	closeListeners(listeners...)
 	for _, connection := range connections {
 		_ = connection.Close()
 	}
@@ -554,7 +565,15 @@ func (server *TCPServer) acknowledgeHandshake(handshakeCtx context.Context, sess
 	if err != nil || handshakeCtx.Err() != nil {
 		return false
 	}
-	return session.writeFrame(handshakeCtx, 0, 0, authFrame.sequence, nil) == nil
+	if err := session.writeFrame(handshakeCtx, 0, 0, authFrame.sequence, nil); err != nil {
+		return false
+	}
+	// Dual 的实时 AUTH 与恢复数据在独立通道排队。先确认 AUTH 已到对端，
+	// 再向并发推送方注册 Session、开放 AfterACK 追帧。TCP/WebSocket 写入已保证顺序。
+	if transport, ok := session.connection.(interface{ FlushRealtimeWrites(context.Context) error }); ok {
+		return transport.FlushRealtimeWrites(handshakeCtx) == nil
+	}
+	return true
 }
 
 // readRequests 是握手完成后的读循环：同一连接上的请求按到达顺序同步处理（不为每个请求开 goroutine）。
@@ -929,4 +948,22 @@ func (server *TCPServer) DualAddr() net.Addr {
 		return nil
 	}
 	return server.dual.Addr()
+}
+
+func closeListeners(listeners ...net.Listener) {
+	for _, l := range listeners {
+		if l != nil {
+			_ = l.Close()
+		}
+	}
+}
+
+// QUICAddr 返回可选的 QUIC/TCP 双链路端点；未启动时返回 nil。
+func (server *TCPServer) QUICAddr() net.Addr {
+	server.mu.RLock()
+	defer server.mu.RUnlock()
+	if server.quic == nil {
+		return nil
+	}
+	return server.quic.Addr()
 }
