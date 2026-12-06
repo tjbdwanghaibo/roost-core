@@ -292,6 +292,15 @@ r.applied[msg.Key] = msg.Version
 
 Lockstep 客户端上行命令为 `Input`、`Hash`、`Catchup`。`Match` 按当前会话映射席位（不信任客户端自报 seat），按帧汇集输入并广播 C7 帧，同时提供历史追帧与快照恢复。两人局 hash 不一致时判定为 `NoMajority`，框架不裁决谁作弊，由业务处置。
 
+**单帧广播在建房时选，不在 Gate 或 KCP 上选。** 对需要单帧的玩法，在已有的建房配置上设置：
+
+```go
+cfg.RedundancyDepth = 1 // cfg 是该房间已有的 lockstep.MatchConfig
+room, err := lockstep.NewMatch(cfg)
+```
+
+`1` 表示每次实时广播只带刚切出的帧；生成的 battle 示例仍用 `3`，即当前帧加最多两个前帧。不设置该字段时，框架也按 `3` 处理。这个参数不会按监听器自动切换，不改变其他房间，也不会把服务端的历史窗口缩成一帧。缺帧仍走原有追帧流程。使用嵌入式 Gate 的 `TCPSender` 时，`SendDatagram` 成功只表示实时帧已入队，不表示玩家已经应用，也不表示底层是不可靠 UDP。
+
 ### 历史保留窗口（`HistoryRetainFrames`）
 
 `MatchConfig.HistoryRetainFrames` 控制内存保留的最近帧数（含最新帧），每次 `Tick` 末尾先发送本轮追帧页再滚动裁剪窗口外帧与 hash 报告（hash 报告按 64 帧步长裁剪）：

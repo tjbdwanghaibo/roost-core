@@ -42,12 +42,10 @@ const (
 	// cap is what the room multiplies by seats and redundancy depth when it
 	// checks that a broadcast packet fits one datagram.
 	MaxInputBytes = 8
-	// RedundancyDepth is how many recent frames each broadcast packet
-	// carries,
-	// so a lost packet is healed by its successors instead of a
-	// retransmission. The demo pushes frames over TCP, where nothing is
-	// lost — depth 3 is what a UDP deployment would use, kept here so the
-	// packet on the wire is the real one.
+	// RedundancyDepth keeps this demo's live broadcasts at the current frame
+	// plus up to two predecessors. A game that only wants the current frame
+	// sets MatchConfig.RedundancyDepth to 1 when creating that match; this
+	// does not discard the history used for catch-up.
 	RedundancyDepth = 3
 	// CatchupBatchFrames is how many history frames a reconnecting session
 	// receives per tick. Must be > 1: every tick also cuts a new frame, so
