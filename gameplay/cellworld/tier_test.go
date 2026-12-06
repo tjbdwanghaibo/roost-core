@@ -243,49 +243,78 @@ func TestIdleTierFastCrossingHandsOffInsideBand(t *testing.T) {
 	w.assertSingleReal(npc, b)
 }
 
-// 慢档 NPC 被跨界攻击（邻格发给本格的 Ghost 扣住 600ms，NPC 在头几次伤害到达时仍在慢档），同时它慢档走过边界、
-// 消息 20% 丢失 / 10% 重复 / 乱序：每次伤害只结算一次，最终 HP 与结算次数一致。
+// A 的玩家跨界命中 B 的慢档 NPC；B 暂未收到玩家 Ghost，NPC 带着慢档交给 A 后才被玩家唤醒。
+// 消息仍有丢失、重复、乱序：同一 NPC 的每个 HitID 至多结算一次，最终 HP 与结算次数一致。
 func TestIdleTierDamageAcrossBoundaryAppliedOnce(t *testing.T) {
 	spec, lb := idleSpec(t, 2, 1)
-	var firstHit atomic.Int64
+	a, b := CellID{0, 0}, CellID{1, 0}
+	target := npcID(25)
+	const hp = 100
+	type observation struct {
+		Cell CellID
+		Ver  Version
+		HP   int32
+		Idle bool
+	}
+	var firstHit, promotion atomic.Pointer[observation]
+	var arrivedInA atomic.Bool
 	idleMod := spec.cellMod
 	spec.cellMod = func(cfg *NodeConfig) {
 		idleMod(cfg)
-		applied := cfg.Hooks.DamageApplied
-		cfg.Hooks.DamageApplied = func(cell CellID, id int64, hit HitID, hp int32) {
-			firstHit.CompareAndSwap(0, time.Now().UnixNano())
-			applied(cell, id, hit, hp)
+		realChanged := cfg.Hooks.RealChanged
+		cfg.Hooks.RealChanged = func(cell CellID, id int64, epoch uint64, acquired bool) {
+			realChanged(cell, id, epoch, acquired)
+			if id == target && cell == a && acquired {
+				arrivedInA.Store(true)
+			}
+		}
+		cell, create := *cfg.Cell, cfg.CreateActor
+		cfg.CreateActor = func(id int64, kind EntityKind) (Actor, error) {
+			actor, err := create(id, kind)
+			if err == nil && id == target {
+				// 在每个 owner 的实体注册时安装。只记 Real → Real 的已提交变化，
+				// 拷贝标量，不把 DAO 带出事务，也不把装入/冻结时的快心跳当成升档。
+				actor.(*testActor).observeState = func(before, after ActorState) {
+					if before.Role != RoleReal || after.Role != RoleReal {
+						return
+					}
+					var event *atomic.Pointer[observation]
+					switch {
+					case before.HP == hp && after.HP < hp:
+						event = &firstHit
+					case before.Idle && !after.Idle:
+						event = &promotion
+					default:
+						return
+					}
+					sample := observation{cell, after.Ver, after.HP, after.Idle}
+					commit(func() { event.CompareAndSwap(nil, &sample) })
+				}
+			}
+			return actor, err
 		}
 	}
 	w := startWorld(t, spec)
-	a, b := CellID{0, 0}, CellID{1, 0}
-	target := npcID(25)
-	w.spawn(b, EntityState{ID: target, X: 10300, Y: 5000, VX: -400, HP: 100})
-	w.waitIdle(b, target, true, settleWithin)
+	w.spawn(b, EntityState{ID: target, X: 10500, Y: 5000, VX: -400, HP: hp})
+	eventually(t, settleWithin, "undamaged slow Real in B and its Ghost in A before the player enters", func() (bool, string) {
+		real, ok := w.roleOf(b, target)
+		ghost, known := w.roleOf(a, target)
+		return ok && real.Role == "real" && real.State.Idle && real.State.HP == hp && known && ghost.Role == "ghost" && ghost.Owner == b,
+			fmt.Sprintf("target %d: B role=%s idle=%t hp=%d; A role=%s owner=%v", target, real.Role, real.State.Idle, real.State.HP, ghost.Role, ghost.Owner)
+	})
 
 	lossy := lossyFault(5)
-	var hold atomic.Int64
 	toB := w.grid.SID(b)
 	lb.setFault(func(subject string, m *wireMsg) (bool, bool, time.Duration) {
 		drop, dup, d := lossy(subject, m)
-		if subjectTo(subject) == toB && m.Kind == kindGhost && time.Now().UnixNano() < hold.Load() {
-			d += 600 * time.Millisecond
+		// 夹具中只把 A→B 的 Ghost 缺口延续到目标已在 A 取得写权：这样一定检验新 owner 的升档，
+		// 不必赌 600ms 的延迟恰好落在哪个区域心跳上。伤害、交接及 B→A 的目标 Ghost 照常走。
+		if subjectTo(subject) == toB && m.Kind == kindGhost && !arrivedInA.Load() {
+			return true, false, 0
 		}
 		return drop, dup, d
 	})
-	// 记下 B 第一次升档的时间，与第一次结算比较。
-	promoted := make(chan time.Time, 1)
-	go func() {
-		base := w.cells[b].node.Stats().TierFast
-		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			if w.cells[b] != nil && w.cells[b].node.Stats().TierFast > base {
-				promoted <- time.Now()
-				return
-			}
-		}
-	}()
-	hold.Store(time.Now().Add(600 * time.Millisecond).UnixNano())
-	w.enter(1, spatial.Point{X: 9600, Y: 5000})
+	w.enter(1, spatial.Point{X: 9900, Y: 5000})
 	var hits []HitID
 	for range 25 {
 		hits = append(hits, w.attack(1, target, 2))
@@ -310,29 +339,29 @@ func TestIdleTierDamageAcrossBoundaryAppliedOnce(t *testing.T) {
 			t.Errorf("hit %v reported applied but applied %d times", hit, applications[hit])
 		}
 	}
-	select {
-	case at := <-promoted:
-		if first := firstHit.Load(); first == 0 || first > at.UnixNano() {
-			t.Fatalf("first damage applied at %v, npc promoted at %v: no damage reached the idle npc", time.Unix(0, first), at)
+	for _, hit := range hits {
+		if _, ok := byHit[hit]; !ok {
+			t.Errorf("no result for %v", hit)
 		}
-	case <-time.After(settleWithin):
-		t.Fatal("npc never promoted while the player stood next to it")
 	}
-	// 等目标的 Real（可能刚交接）HP 与结算次数一致；每次重算结算次数（“未知”的那刀可能稍后才结算）。
-	eventually(t, settleWithin, "target hp matching the applications", func() (bool, string) {
+	first := firstHit.Load()
+	if first == nil || first.Cell != b || !first.Idle || first.HP != hp-2 {
+		t.Fatalf("target %d: first committed damage = %+v, want a slow Real in B at %d HP", target, first, hp-2)
+	}
+	// 同一目标已在新 owner 真正升过档，且 Real 的 HP 与结算次数一致（“未知”的那刀可能稍后才结算）。
+	eventually(t, settleWithin, "target promoted and settled in A", func() (bool, string) {
 		apps := w.applications()
-		hp := int32(-1)
-		for _, cell := range []CellID{a, b} {
-			for _, s := range w.inspect(cell) {
-				if s.State.ID == target && s.Role == "real" {
-					hp = s.State.HP
-				}
-			}
-		}
-		want := int32(100 - 2*len(apps))
-		return hp == want, fmt.Sprintf("target hp = %d, want %d (applications %d)", hp, want, len(apps))
+		s, ok := w.roleOf(a, target)
+		want := int32(hp - 2*len(apps))
+		fast := promotion.Load()
+		return fast != nil && ok && s.Role == "real" && s.State.HP == want,
+			fmt.Sprintf("target %d: first hit %+v, promotion %+v; A role=%s hp=%d, want %d (%d applications)", target, first, fast, s.Role, s.State.HP, want, len(apps))
 	})
-	t.Logf("results %d, applications %d", len(byHit), len(applications))
+	fast := promotion.Load()
+	if fast.Cell != a || fast.Ver.Epoch <= first.Ver.Epoch || fast.HP > first.HP {
+		t.Fatalf("target %d: first damage %+v, promotion %+v; want damage in B before promotion in A", target, first, fast)
+	}
+	t.Logf("target %d: first hit %+v, promotion %+v, results %d, applications %d", target, first, fast, len(byHit), len(applications))
 }
 
 // advance 单元：慢档一拍按 Period 分步走满整个慢档周期；中途越界就停在那一步冻结。

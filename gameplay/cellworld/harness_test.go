@@ -123,11 +123,18 @@ type testActor struct {
 	dao  *undoCell[ActorState]
 	host *heartbeat.Host
 	reg  *heartbeat.Reg
+	// 可选的测试观察点；只在角色的写事务内调用。需观察提交结果时，读取标量并登记提交后回调。
+	observeState func(before, after ActorState)
 }
 
-func (a *testActor) Base() *fentity.EntityBase             { return a.EntityBase }
-func (a *testActor) CellState() ActorState                 { return a.dao.v }
-func (a *testActor) SetCellState(st ActorState)            { a.dao.set(st) }
+func (a *testActor) Base() *fentity.EntityBase { return a.EntityBase }
+func (a *testActor) CellState() ActorState     { return a.dao.v }
+func (a *testActor) SetCellState(st ActorState) {
+	if a.observeState != nil {
+		a.observeState(a.dao.v, st)
+	}
+	a.dao.set(st)
+}
 func (a *testActor) StartCell() error                      { return a.reg.Start() }
 func (a *testActor) SetCellPeriod(d time.Duration) error   { return a.reg.SetPeriod(d) }
 func (a *testActor) OnDestroy(fentity.EntityDestroyReason) { a.host.OnDestroy() }
