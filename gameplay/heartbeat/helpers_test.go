@@ -14,9 +14,10 @@ import (
 
 // 测试用实体种类（本测试二进制内唯一）。
 const (
-	kindShort  entity.EntityKind = 231
-	kindLong   entity.EntityKind = 232
-	kindRemote entity.EntityKind = 233
+	kindShort        entity.EntityKind = 231
+	kindLong         entity.EntityKind = 232
+	kindRemote       entity.EntityKind = 233
+	kindRemoteShared entity.EntityKind = 234
 )
 
 func init() {
@@ -24,14 +25,17 @@ func init() {
 		entity.EntityKindDef{Kind: kindShort, Category: entity.EntityCategoryOther, BusinessPool: entity.BusinessPoolShort},
 		entity.EntityKindDef{Kind: kindLong, Category: entity.EntityCategoryOther, BusinessPool: entity.BusinessPoolLong},
 	)
-	entity.RegisterEntityBuilder(&entity.EntityBuilderParam{
-		Category:     entity.EntityCategoryRemote,
-		Kind:         kindRemote,
-		RemotePolicy: entity.RemotePolicyManaged,
-		NoPersist:    true,
-		Builder:      func(*entity.EntityCreateParam) (entity.IThreadSafeEntity, error) { return nil, nil },
-		Lifetime:     entity.EntityLifetimeRemoteManaged,
-	})
+	for _, kind := range []entity.EntityKind{kindRemote, kindRemoteShared} {
+		entity.RegisterEntityBuilder(&entity.EntityBuilderParam{
+			Category:     entity.EntityCategoryRemote,
+			Kind:         kind,
+			RemotePolicy: entity.RemotePolicyManaged,
+			NoPersist:    true,
+			Builder:      func(*entity.EntityCreateParam) (entity.IThreadSafeEntity, error) { return nil, nil },
+			Lifetime:     entity.EntityLifetimeRemoteManaged,
+		})
+	}
+	entity.DeclareRemoteSharedKind(kindRemoteShared) // 与 ownership=shared 的生成登记相同；普通 kindRemote 仍可独占。
 }
 
 func mustID(t testing.TB, unique int64, kind entity.EntityKind) int64 {
@@ -76,7 +80,7 @@ type remoteHBEntity struct {
 
 func newRemoteHBEntity(id int64) *remoteHBEntity {
 	mu := lock.NewReentrantMutex(id)
-	return &remoteHBEntity{RemoteEntityBase: entity.NewRemoteEntityBaseWithMutex(id, entity.EntityCategoryRemote, true, mu, kindRemote), fixtureMu: mu}
+	return &remoteHBEntity{RemoteEntityBase: entity.NewRemoteEntityBaseWithMutex(id, entity.EntityCategoryRemote, true, mu, entity.GetEntityKindFromID(id)), fixtureMu: mu}
 }
 
 func (e *remoteHBEntity) Base() *entity.EntityBase { return &e.RemoteEntityBase.EntityBase }

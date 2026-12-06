@@ -131,8 +131,8 @@ func remoteShared(state entity.RemoteOwnershipState) bool {
 
 // Register 登记一个心跳，返回停止状态的 Reg；之后 Start 才开始跳。同一实例上的多个登记各自投递、互不合并。
 // name 在实例内唯一（用于日志与诊断），Reg.Close 之后可以再用；period 必须是 Periods 之一。Remote 托管实体处于共享模式时返回
-// ErrHeartbeatRemoteShared（不允许挂载）。共享与否是运行期所有权状态、不是实体种类的声明：刚加载的实例是 Unknown，
-// 第二个写者首次接触共享实体时这里看不出来，由第一拍停掉（见 runBeat）。
+// ErrHeartbeatRemoteShared（不允许挂载）。Register 和 Start 检查实例当前的所有权状态，不按 kind 提前拒绝。
+// 即使 kind 声明了 ownership=shared，实例仍是 Unknown 时也可登记和启动；首拍经写准入转到 Shared 时停拍，不执行回调。
 func (h *Host) Register(name string, period time.Duration, fn Func, opts ...RegOption) (*Reg, error) {
 	if h.closed.Load() {
 		return nil, ErrHostClosed
@@ -239,8 +239,9 @@ func (r *Reg) Active() bool { return r.active }
 // Period 返回业务视角的档位。
 func (r *Reg) Period() time.Duration { return r.tier.period() }
 
-// Start 开始跳；已在跑时无操作。在事务里调用时提交后生效、回滚作废（nest.AfterCommit）；不在事务里立即生效。
-// Remote 托管实体处于共享模式时不启动，返回 ErrHeartbeatRemoteShared；回到独占（LeaveRemoteSharedMode）后可以再 Start。
+// Start 开始跳；通过下述检查且已在跑时无操作。在事务里调用时提交后生效、回滚作废（nest.AfterCommit）；不在事务里立即生效。
+// Remote 托管实例处于 Sharing / Shared 时返回 ErrHeartbeatRemoteShared。普通 kind 从临时共享回到独占后可以再 Start；
+// 声明 ownership=shared 的 kind 不能退出共享。
 // 登记已 Close 时返回 ErrRegClosed。
 func (r *Reg) Start() error {
 	if r.closed.Load() {

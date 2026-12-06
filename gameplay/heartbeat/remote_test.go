@@ -220,36 +220,49 @@ func stepIdle(f *nestFixture, frames int) {
 	}
 }
 
-// newSharedTestProc 是一个进程（真实 Nest + 模拟 Remote 写准入）上的一个 Remote 托管实体，实例已发布、还没登记心跳。
-func newSharedTestProc(t *testing.T, unique int64) (*nestFixture, *fakeRemoteManager, *remoteHBEntity) {
+// newRemoteTestProc 是一个进程（真实 Nest + 模拟 Remote 写准入）上的一个 Remote 托管实体，实例已发布、还没登记心跳。
+func newRemoteTestProc(t *testing.T, unique int64, kind entity.EntityKind) (*nestFixture, *fakeRemoteManager, *remoteHBEntity) {
 	t.Helper()
 	remote := &fakeRemoteManager{sid: 1, auth: &remoteAuthority{owner: 1}}
 	f := newNestFixture(t, nil, nest.NestOptionWithRemoteEntityManager(remote))
 	remote.manager = f.manager
-	e := newRemoteHBEntity(mustID(t, unique, kindRemote))
+	e := newRemoteHBEntity(mustID(t, unique, kind))
 	e.host = f.driver.NewHost(e)
 	f.manager.Add(e)
 	return f, remote, e
 }
 
 // Remote 共享模式（Sharing / Shared）下不允许挂载心跳：各写者实例都是 Shared，分不出谁该跳。
-// 实例已在共享模式时登记直接拒绝。
+// 实例已在共享模式时，新登记和停止中的登记再启动都直接拒绝，不投递、不计自动停拍。
 func TestRegisterOnASharedRemoteEntityIsRejected(t *testing.T) {
 	forEachDelivery(t, func(t *testing.T) {
 		for _, states := range [][]entity.RemoteOwnershipState{
 			{entity.RemoteOwnershipShared},
 			{entity.RemoteOwnershipLocalOwned, entity.RemoteOwnershipSharing},
 		} {
-			_, _, e := newSharedTestProc(t, 50+int64(len(states)))
+			f, remote, e := newRemoteTestProc(t, 50+int64(len(states)), kindRemote)
+			beat := func(Beat) error { return nil }
+			e.fixtureMu.Lock()
+			stopped, err := e.host.Register("before", 100*time.Millisecond, beat)
+			e.fixtureMu.Unlock()
+			if err != nil || stopped == nil {
+				t.Fatalf("Register before shared mode: reg=%v, err=%v; want stopped reg, nil", stopped, err)
+			}
 			lockedTransition(t, e, states...)
 			e.fixtureMu.Lock()
-			r, err := e.host.Register("x", 100*time.Millisecond, func(Beat) error { return nil })
+			r, regErr := e.host.Register("after", 100*time.Millisecond, beat)
+			startErr := stopped.Start()
+			active := stopped.Active()
 			e.fixtureMu.Unlock()
-			if err == nil {
-				t.Fatalf("Register on a Remote entity in %s succeeded (registration %v), want a refusal", e.RemoteOwnershipState(), r != nil)
+			if !errors.Is(regErr, ErrHeartbeatRemoteShared) || r != nil {
+				t.Fatalf("Register in %s: reg=%v, err=%v; want nil, ErrHeartbeatRemoteShared", e.RemoteOwnershipState(), r, regErr)
 			}
-			if !errors.Is(err, ErrHeartbeatRemoteShared) || r != nil {
-				t.Fatalf("Register on a Remote entity in %s: %v (registration %v), want ErrHeartbeatRemoteShared", e.RemoteOwnershipState(), err, r != nil)
+			if !errors.Is(startErr, ErrHeartbeatRemoteShared) || active {
+				t.Fatalf("Start in %s: active=%v, err=%v; want false, ErrHeartbeatRemoteShared", e.RemoteOwnershipState(), active, startErr)
+			}
+			stepIdle(f, 10) // 一个到期周期
+			if st := f.driver.Stats(); st != (Stats{}) || remote.admitted.Load() != 0 {
+				t.Fatalf("synchronous refusals: stats=%+v, admissions=%d; want zero", st, remote.admitted.Load())
 			}
 		}
 	})
@@ -259,7 +272,7 @@ func TestRegisterOnASharedRemoteEntityIsRejected(t *testing.T) {
 // 停掉（计数、Warn），不静默停跳；共享期间 Start 返回错误；回到独占（LeaveRemoteSharedMode）后业务可以重新 Start。
 func TestEnteringRemoteSharedModeStopsTheHeartbeat(t *testing.T) {
 	forEachDelivery(t, func(t *testing.T) {
-		f, _, e := newSharedTestProc(t, 61)
+		f, _, e := newRemoteTestProc(t, 61, kindRemote)
 		logs := &countingHandler{}
 		f.driver.config.Logger = slog.New(logs)
 		lockedTransition(t, e, entity.RemoteOwnershipLocalOwned)
@@ -279,10 +292,17 @@ func TestEnteringRemoteSharedModeStopsTheHeartbeat(t *testing.T) {
 		}
 
 		lockedTransition(t, e, entity.RemoteOwnershipSharing, entity.RemoteOwnershipShared)
+		e.fixtureMu.Lock()
+		err = r.Start()
+		active := r.Active()
+		e.fixtureMu.Unlock()
+		if st := f.driver.Stats(); !errors.Is(err, ErrHeartbeatRemoteShared) || !active || st.StoppedShared != 0 || st.Registered != 1 {
+			t.Fatalf("Start before next beat: err=%v active=%v stats=%+v; want shared refusal without stopping the existing beat", err, active, st)
+		}
 		before := runs.Load()
 		stepIdle(f, 100)
 		e.fixtureMu.Lock()
-		active := r.Active()
+		active = r.Active()
 		e.fixtureMu.Unlock()
 		if active || runs.Load() != before {
 			t.Fatalf("after entering shared mode: registration active=%v, callbacks run %d (want stopped, 0); stats %+v",
@@ -321,35 +341,62 @@ func TestEnteringRemoteSharedModeStopsTheHeartbeat(t *testing.T) {
 	})
 }
 
-// 第二个写者首次接触共享实体：加载时实例是 Unknown（登记合法），第一拍的 Remote 写准入把它转到 Shared；这一拍在实体锁内
-// 停掉心跳，回调不执行。
-func TestFirstAdmissionIntoSharedModeStopsTheHeartbeat(t *testing.T) {
+// 心跳只按实例状态裁决。两类共享的准入结果都是 Shared；同样的新实例获本地独占许可则正常执行首拍。
+func TestRemoteHeartbeatFirstAdmission(t *testing.T) {
 	forEachDelivery(t, func(t *testing.T) {
-		f, remote, e := newSharedTestProc(t, 71)
-		remote.shared.Store(true)
-		var runs atomic.Int32
-		e.fixtureMu.Lock()
-		r, err := e.host.Register("x", 50*time.Millisecond, func(Beat) error { runs.Add(1); return nil })
-		if err == nil {
-			err = r.Start()
-		}
-		e.fixtureMu.Unlock()
-		if err != nil {
-			t.Fatalf("Register on an Unknown Remote entity: %v", err)
-		}
-		stepIdle(f, 100)
-		e.fixtureMu.Lock()
-		active := r.Active()
-		e.fixtureMu.Unlock()
-		if e.RemoteOwnershipState() != entity.RemoteOwnershipShared {
-			t.Fatalf("admission left the instance in %s, want shared", e.RemoteOwnershipState())
-		}
-		if active || runs.Load() != 0 {
-			t.Fatalf("after the first admission into shared mode: registration active=%v, callbacks run %d (want stopped, 0); stats %+v",
-				active, runs.Load(), f.driver.Stats())
-		}
-		if st := f.driver.Stats(); st.StoppedShared != 1 || st.Delivered != 1 || st.Registered != 0 {
-			t.Fatalf("stats: %+v, want one delivered beat that stopped the registration", st)
+		for _, tc := range []struct {
+			name         string
+			kind         entity.EntityKind
+			sharedRecord bool // 普通 kind 的权威记录已在运行时切到共享
+			wantState    entity.RemoteOwnershipState
+			wantStats    Stats
+		}{
+			{"declared_shared_kind", kindRemoteShared, false, entity.RemoteOwnershipShared, Stats{Delivered: 1, StoppedShared: 1}},
+			{"runtime_shared", kindRemote, true, entity.RemoteOwnershipShared, Stats{Delivered: 1, StoppedShared: 1}},
+			{"exclusive_owner", kindRemote, false, entity.RemoteOwnershipLocalOwned, Stats{Delivered: 1, Executed: 1, Registered: 1}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f, remote, e := newRemoteTestProc(t, 71, tc.kind)
+				// 这里只提供权威准入的结果；生成登记及首认领分别由 entity 生成器和 remoteentity 的契约测试覆盖。
+				remote.shared.Store(entity.RemoteKindShared(e.GetEntityKind()) || tc.sharedRecord)
+				if state := e.RemoteOwnershipState(); state != entity.RemoteOwnershipUnknown {
+					t.Fatalf("new instance: %s, want Unknown", state)
+				}
+				var runs atomic.Int64
+				var r *Reg
+				func() {
+					e.fixtureMu.Lock()
+					defer e.fixtureMu.Unlock()
+					var err error
+					r, err = e.host.Register("x", 50*time.Millisecond, func(Beat) error { runs.Add(1); return nil })
+					if err != nil || r == nil || r.Active() || f.driver.Stats() != (Stats{}) {
+						t.Fatalf("Register in Unknown: reg=%v, err=%v, stats=%+v; want stopped reg, nil, zero", r, err, f.driver.Stats())
+					}
+					if err := r.Start(); err != nil || !r.Active() {
+						t.Fatalf("Start in Unknown: active=%v, err=%v; want true, nil", r.Active(), err)
+					}
+				}()
+				if st := f.driver.Stats(); st != (Stats{Registered: 1}) || remote.admitted.Load() != 0 {
+					t.Fatalf("before first beat: stats=%+v, admissions=%d; want one scheduled, no admissions", st, remote.admitted.Load())
+				}
+				f.stepUntilDelivered(1)
+				f.idle()
+				e.fixtureMu.Lock()
+				active := r.Active()
+				e.fixtureMu.Unlock()
+				if state := e.RemoteOwnershipState(); state != tc.wantState || remote.admitted.Load() != 1 {
+					t.Fatalf("first admission: state=%s, admissions=%d; want %s, 1", state, remote.admitted.Load(), tc.wantState)
+				}
+				if st := f.driver.Stats(); st != tc.wantStats || runs.Load() != tc.wantStats.Executed || active != (tc.wantStats.Registered == 1) {
+					t.Fatalf("first beat: active=%v, callbacks=%d, stats=%+v; want %+v", active, runs.Load(), st, tc.wantStats)
+				}
+				if !active {
+					stepIdle(f, 10) // 再过两个 50ms 周期，不重复投递或计停拍。
+					if st := f.driver.Stats(); st != tc.wantStats {
+						t.Fatalf("after shared stop: stats=%+v; want unchanged %+v", st, tc.wantStats)
+					}
+				}
+			})
 		}
 	})
 }
@@ -357,7 +404,7 @@ func TestFirstAdmissionIntoSharedModeStopsTheHeartbeat(t *testing.T) {
 // 进入共享模式时停掉实体上全部已挂的心跳（多个登记、不同档位），每个计一次；Warn 按 WarnInterval 限频，间隔内只累计。
 func TestSharedModeStopsEveryRegistrationAndWarnsAtALimitedRate(t *testing.T) {
 	forEachDelivery(t, func(t *testing.T) {
-		f, _, e1 := newSharedTestProc(t, 81)
+		f, _, e1 := newRemoteTestProc(t, 81, kindRemote)
 		logs := &countingHandler{}
 		f.driver.config.Logger = slog.New(logs)
 		e2 := newRemoteHBEntity(mustID(t, 82, kindRemote))
@@ -423,7 +470,7 @@ func TestSharedModeStopsEveryRegistrationAndWarnsAtALimitedRate(t *testing.T) {
 // 心跳；业务调用 Start 之前保持停止、不跳，Start 之后照常跳。
 func TestLeavingSharedModeDoesNotResumeTheHeartbeat(t *testing.T) {
 	forEachDelivery(t, func(t *testing.T) {
-		f, _, e := newSharedTestProc(t, 91)
+		f, _, e := newRemoteTestProc(t, 91, kindRemote)
 		lockedTransition(t, e, entity.RemoteOwnershipLocalOwned)
 		var runs atomic.Int32
 		e.fixtureMu.Lock()

@@ -175,11 +175,20 @@ func (c *RegenComponent) onBeat(b heartbeat.Beat) error {
 
 ### 4.3 Remote 托管实体与共享模式
 
-- **独占所有权**：仅 `LocalOwned` 时正常投递，`Unknown` 交由 Remote 写准入判定，转移中或已隔离不投，确保迁移时新旧拥有方绝不同时跳。因每拍需过一次 Remote 写准入（I/O 阶段），成本高于本地实体，应选较低档位。
-- **共享模式禁止心跳**：进入 `Sharing` / `Shared` 模式后，各写者无唯一主节点：
-  - 处于共享态时调用 `Register` / `Start` 直接返回 `ErrHeartbeatRemoteShared`。
-  - 原本运行中的登记在进入共享后的下一拍，由框架在实体锁内自动停掉（`Active()` 变为 `false`，不执行回调，计 `heartbeat.stopped_total{reason="remote_shared"}` 并限频 Warn）。
-  - 切回独占（`LeaveRemoteSharedMode`）后**不会自动恢复**，由业务按最新状态重新启动（`Reg.Start`、`Behavior.Beat().Sync()`、`controller.SetStrategy(controller.Strategy())`、`SyncBuffDriver()` / `Stepper.Sync()`；带 `SaveEvery` 的场景落库需 `Leave` 后再 `Enter`）。共享期间的周期逻辑应改由归属服务定时发 Nest 消息驱动。
+**kind 声明决定如何认领所有权，不决定心跳何时返回错误。** 普通 Remote 托管 kind 缺省独占，实例可临时进出共享模式。声明 [`ownership=shared`](remote-entity.md#声明天生共享的-kind) 的 kind 首次认领就写共享记录，不经过独占，也不能 `LeaveRemoteSharedMode`。生成的 `entity.DeclareRemoteSharedKind` 登记只在本进程生效，各认领方应使用一致的声明。没有权威记录但已有本地实例时，即使普通 Nest 请求只读，也可能触发首次认领；缺省 kind 认领为本进程独占，声明共享的 kind 则认领为共享。
+
+`Register` / `Start` 只检查**实例当前状态**，不主动认领。驱动对 `Draining` / `Fenced` / `Quarantined` 不投递；每个投出的 Remote 心跳仍须过写准入，成本高于本地实体，宜选较低频率。下表以一个登记为例，首拍计数取成功准入、处理完毕后的值。`Stats.Registered` 只数在调度中的登记，`Delivered` 是投递数，不是回调数。
+
+| 调用或准入时点 | 结果 | 计数 |
+| --- | --- | --- |
+| 实例已经是 `Sharing` / `Shared` | `Register` 返回 `nil` 和可用 `errors.Is` 匹配的 `ErrHeartbeatRemoteShared`；对已有登记 `Start` 也返回该错误 | 拒绝本身不投递、不计自动停拍；不会把已在跑的登记立即停掉 |
+| 新实例仍为 `Unknown`（包括 `ownership=shared`） | `Register` 返回停止的登记和 `nil`；若 `Start` 时仍为 `Unknown`，也返回 `nil` | `Registered` 从 0 到 1（启动生效时）；此时尚无投递或回调 |
+| 首拍的写准入确认 `Shared` | 实体锁内停掉登记；该拍不调用业务，提交后不再调度 | `Delivered=1`、`Executed=0`、`StoppedShared=1`、`Registered=0` |
+| 首拍确认本进程 `LocalOwned` | 有效独占者正常执行一次回调并继续调度；不一律禁挂 Remote | `Delivered=1`、`Executed=1`、`StoppedShared=0`、`Registered=1` |
+
+**运行中切入共享**：下一个到期拍通过准入、在实体锁内看到 `Sharing` / `Shared` 时才停掉该登记，计 `heartbeat.stopped_total{reason="remote_shared"}` 并限频 Warn；共享窗口内没有到期拍，就不会因切换本身而停。此时不通知业务回调。与此不同，AI 若在已知共享态请求挂拍，错误经 `OnError` 报告，而不作为 `SetStrategy` 的返回错误；两者都不改变动作与任务结束通知的送达路径。
+
+**普通实例回到独占后不自动恢复**：直接登记用 `Reg.Start`，动作组与任务用 `Behavior.Beat().Sync()`，AI 用 `controller.SetStrategy(controller.Strategy())`（需解除冻结时 `Recover()` 也会对齐），Buff / 技能用 `SyncBuffDriver()` / `Stepper.Sync()`，带 `SaveEvery` 的场景落库需 `Leave` 后再 `Enter`。永久共享 kind 没有这条恢复路径；需要周期逻辑时，由负责该实体的服务定时发 Nest 消息。
 
 心跳相关指标见[指标清单](../operations/observability.md#实体心跳gameplayheartbeat)。
 
@@ -207,7 +216,7 @@ return err
 
 **关键事务边界**：`ActionRunner` 与 `MissionRunner` 属于纯内存状态，**不随 Nest 事务回滚**。因此业务必须把 `Start` / `Enqueue` / `End` 放在 handler 最后一步。若之后仍发生回滚，`Move` 和心跳登记会随事务撤销，残留动作不会被 tick；业务可调 `BeatRunner.Sync()` 重新对齐心跳（下一拍 `Advance` 返回 `Replaced` 并取消残留动作）。
 
-`BeatRunner` 按动作组挂心跳（`"actionflow/<组号>"`），周期取动作实现的 `actionflow.TickIntervaler` 返回值向下取档（不实现取 `BeatConfig.Period` 缺省 `100ms`；返回 `0` 不挂心跳）。组空闲时停跳，多组各自投递不合并。Remote 共享模式下需要周期 tick 的动作会因挂不上心跳以 `ErrHeartbeatRemoteShared` 失败结束。
+`BeatRunner` 按动作组挂心跳（`"actionflow/<组号>"`），周期取动作实现的 `actionflow.TickIntervaler` 返回值向下取档（不实现取 `BeatConfig.Period` 缺省 `100ms`；返回 `0` 不挂心跳）。组空闲时停跳，多组各自投递不合并。若启动动作时实例已是 `Sharing` / `Shared`，需要周期 tick 的动作会因挂不上心跳以 `ErrHeartbeatRemoteShared` 失败结束；已挂的心跳后来在共享态停拍则只是停止推进，不会因此结束动作。
 
 ### 5.2 `MapBasic` 与 `Move` 运行规则
 
