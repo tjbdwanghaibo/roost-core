@@ -123,12 +123,16 @@ genre_scripts=(
   scripts/test-gate-generated.sh
   scripts/test-worldtbs-owner-generated.sh
 )
-prev_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)"
-if [[ -z "$prev_tag" ]]; then
-  echo "pretag: no previous release tag found; full run"
+# release.sh 在发版提交中更新清单；父提交保存用户上一个正式版本。
+# 整理历史后旧 tag 可能不再是 HEAD 祖先，仍应比较不可变的发行树，而非最近的可达 tag。
+prev_tag="$(git show "HEAD^:$manifest" 2>/dev/null | awk '/^release:/{print $2}' || true)"
+if [[ ! "$prev_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$prev_tag" == "$version" ]] ||
+   ! git rev-parse --verify --quiet "refs/tags/$prev_tag^{commit}" >/dev/null; then
+  echo "pretag: previous release tag not established from the parent manifest; full run"
+  prev_tag=""
   scope=full; go_packages=(./...); run_dotnet=1; run_ts=1
 else
-  scope_out="$(python3 scripts/pretag-scope.py "$prev_tag" "${genre_scripts[@]}")" || fail "scripts/pretag-scope.py failed"
+  scope_out="$(python3 scripts/pretag-scope.py "refs/tags/$prev_tag" "${genre_scripts[@]}")" || fail "scripts/pretag-scope.py failed"
   eval "$scope_out"
 fi
 echo "pretag: test scope = $scope (since ${prev_tag:-<none>}): ${#go_packages[@]} package pattern(s), ${#genre_scripts[@]} generated-project script(s), C# $run_dotnet, TS $run_ts"
