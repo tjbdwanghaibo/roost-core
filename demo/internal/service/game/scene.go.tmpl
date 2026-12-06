@@ -245,6 +245,7 @@ type sceneMember struct {
 	// one): a session opened after a retry binds its own state then.
 	own *player.Player
 	connection cellworld.BaseSession // zero for legacy (ordinary map, internal) lifecycles
+	epoch uint32                     // manager reset installed with this partition connection; zero while opening
 	gateBinding gateway.Binding      // exact close identity installed with connection; zero on embedded TCP
 	socket gateway.Session           // close only this physical connection if its manager session is lost
 }
@@ -510,10 +511,8 @@ func newSceneForMode(lane entitysync.Transport, transport scenePusher, watermark
 		schedules = sceneTypeSchedules()
 	}
 	if partitioned {
-		if pl, ok := lane.(sceneLane); ok && partitionPhysicalTransport(transport) {
-			// A player-wide failed push has no authority to close a newer physical connection.
-			pl.transport = partitionFrameSender{pl.transport}
-			lane = pl
+		if _, ok := lane.(sceneLane); ok {
+			lane = partitionFrameSender{scene}
 		}
 	}
 	manager, err := entitysync.NewManager(entitysync.ManagerConfig{
@@ -1345,8 +1344,7 @@ func (bridge *Scene) sweepLocked() {
 func (bridge *Scene) sessionLost(session entitysync.SessionID, cause error) {
 	slog.Info("scene: replication session was closed by the manager", "player_id", int64(session), "reason", string(entitysync.LossReason(cause)), "err", cause)
 	if bridge.physicalPartition() {
-		bridge.runLater(func() { bridge.lostPartitionSession(int64(session), cause) })
-		return
+		return // the physical lane handles this exact reset in SessionLostEpoch
 	}
 	selfsync.DisconnectLostPlayer(bridge.sessions, int64(session), cause)
 	bridge.settleLater(int64(session))
@@ -1442,6 +1440,13 @@ func (bridge *Scene) openLocked(subjectID int64, member sceneMember, attempt int
 		slog.Warn("scene: replication session not opened", "subject_id", subjectID, "attempts", attempt, "reason", reason, "err", err)
 		if member.connection.Admission != 0 { bridge.failedPartitionWireLocked(subjectID, member, err) }
 		return
+	}
+	if member.own != nil {
+		member.epoch = bridge.manager.SessionEpoch(session)
+		member.opening = false
+		bridge.mu.Lock()
+		bridge.members[subjectID] = member
+		bridge.mu.Unlock()
 	}
 	bridge.interest.Resubscribe(playerOf(subjectID))
 	if member.own != nil {

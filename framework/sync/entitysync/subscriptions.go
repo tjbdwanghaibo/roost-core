@@ -90,6 +90,19 @@ func (m *Manager) nextEpochLocked() uint32 {
 	return m.lastEpoch
 }
 
+// SessionEpoch identifies the current receiver reset. Zero means not open. A
+// caller that serializes Hold/Open with installation can pin an external target
+// to this epoch without decoding frames or disturbing the held/ready state.
+func (m *Manager) SessionEpoch(id SessionID) uint32 {
+	if m == nil {
+		return 0
+	}
+	if s := m.session(id); s != nil {
+		return s.epoch
+	}
+	return 0
+}
+
 // OpenHeldSession admits a receiver that is not ready to receive yet: it can
 // be subscribed, but no frame is encoded for it until ReadySession. A client
 // that installs its decoder only after the login answer wants this — the
@@ -257,6 +270,9 @@ func (m *Manager) dropSession(id SessionID, expected *session, cause error, lost
 	if lost {
 		m.sessionsLost.Add(1)
 		metrics.IncCounter("entitysync_sessions_lost_total", nil, 1)
+		if target, ok := m.config.Transport.(EpochTransport); ok {
+			target.SessionLostEpoch(id, removed.epoch, cause)
+		}
 		if m.config.SessionLost != nil {
 			m.config.SessionLost(id, cause)
 		}

@@ -3,6 +3,8 @@
 #
 # 这些用例只在新生成的 game-demo 里存在（模板在 demo/ 下），或由 codegen/internal/roost 写进新生成的 game-demo
 # 再运行；门变量没人设置时它们到处跳过，go test ./... 与 framework-compat / demo-publish 的生成工程测试都看不到：
+#   - internal/service/game 的 TestPartitionDeliveryGateTakeover（ROOST_DATAENGINE_IT_NATS_URL：独立 Gate 转发到 Game，
+#     同一玩家接替后，新连接收到新一代场景帧，旧连接仍能完成其他业务）；
 #   - internal/service/alliance 的 TestAllianceStopFoundingSendsNewAlliancesToTheOtherInstances（ROOST_DATAENGINE_IT_NATS_URL：
 #     两个真实 Bus 上的 alliance 实例，运维命令 alliance.stop_founding 让一个退出 Found 队列组后，新建联盟全部落到另一个，
 #     路由到它的已有联盟照常服务）；
@@ -46,6 +48,7 @@ go run ./codegen/cmd/roost project new planet -module example.com/planet -out "$
 printf '\nreplace github.com/tjbdwanghaibo/roost-core => %s\n' "$repo_dir" >> "$work_dir/planet/go.mod"
 (
 	cd "$work_dir/planet"
+	go test -mod=mod -race -count=1 -timeout 5m -v -run '^TestPartitionDeliveryGateTakeover$' ./internal/service/game
 	go test -mod=mod -race -count=1 -timeout 5m -v -run '^TestAllianceStopFoundingSendsNewAlliancesToTheOtherInstances$' ./internal/service/alliance
 	ROOST_PURCHASE_REDIS_ADDR="$ROOST_DATAENGINE_IT_REDIS_ADDR" go test -tags=integration -mod=mod -race -count=1 -timeout 5m -v -run '^TestPurchaseRedis' ./game/modules/purchase
 	ROOST_MAILBOX_IT_NATS_URL="$ROOST_DATAENGINE_IT_NATS_URL" ROOST_MAILBOX_IT_REDIS_ADDR="$ROOST_DATAENGINE_IT_REDIS_ADDR" go test -tags=integration -mod=mod -race -count=1 -timeout 5m -v -run '^TestMailboxRealDependencies' ./game/controllers

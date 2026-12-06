@@ -564,7 +564,11 @@ func (m *Manager) pushSessionFrames(ctx context.Context, sid SessionID, batch *f
 			// 按实际尝试的完整帧计费；未尝试、编码失败、旧连接不预扣。
 			sess.lifetime.sendBytes += len(encoded.payload)
 		}
-		pushErr = m.config.Transport.Push(ctx, sid, encoded.payload)
+		if target, ok := m.config.Transport.(EpochTransport); ok {
+			pushErr = target.PushEpoch(ctx, sid, encoded.next.epoch, encoded.payload)
+		} else {
+			pushErr = m.config.Transport.Push(ctx, sid, encoded.payload)
+		}
 		if m.config.Trace != nil {
 			stage := "admitted"
 			if pushErr != nil {

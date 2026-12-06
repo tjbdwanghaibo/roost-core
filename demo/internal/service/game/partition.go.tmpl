@@ -24,6 +24,7 @@ import (
 	"{{MODULE}}/protocol/msgid"
 	pb "{{MODULE}}/protocol/pb"
 
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
 	"github.com/tjbdwanghaibo/roost-core/framework/dataengine"
 	coreentity "github.com/tjbdwanghaibo/roost-core/framework/entity"
@@ -512,6 +513,7 @@ func partitionPlayer(playerID int64) (int64, error) { return partitionIDs.Base(p
 
 // partitionGate is the part of the Game ingress the partition uses on a dedicated Gate.
 type partitionGate interface {
+	PushBound(context.Context, gateway.Binding, uint32, wire.PayloadKind, []byte) error
 	SessionAdmission(sessionID string) (gateway.Binding, uint64, bool)
 	ConnectionActive(playerID int64, connectionID string) bool
 }

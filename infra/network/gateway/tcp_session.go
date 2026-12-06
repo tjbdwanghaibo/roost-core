@@ -230,6 +230,15 @@ func tcpResponse(value any) (*TCPResponse, error) {
 	return response, nil
 }
 
+// PushSync queues a sync frame on this physical connection, without resolving
+// a reusable account SessionID or waiting for a socket write.
+func (session *tcpSession) PushSync(ctx context.Context, messageID uint32, payload []byte) error {
+	if messageID == 0 {
+		return ErrInvalidRequest
+	}
+	return session.pushKind(ctx, messageID, payload, flagSync)
+}
+
 // pushKind 把一帧服务推送放进出站队列，不等待写出：返回 nil 只表示本连接已准入。
 // 调用方 ctx 只在入队前检查；入队后由 writeLoop 按 write_timeout 写出。
 func (session *tcpSession) pushKind(ctx context.Context, messageID uint32, payload []byte, kind byte) error {

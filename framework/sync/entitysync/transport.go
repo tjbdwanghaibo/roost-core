@@ -28,6 +28,18 @@ type Transport interface {
 	Push(ctx context.Context, session SessionID, frame []byte) error
 }
 
+// EpochTransport can fence admission against the specific reset that produced a
+// frame, even if the session key is reused between encoding and Push. The epoch
+// is the wire epoch, not a lookup of the currently open session. Lost reports
+// the same reset even for a failure before its first push, outside manager and
+// subject locks. It is additive: ManagerConfig.SessionLost still receives the
+// original *SessionLoss, unwrapped and independent of this optional transport.
+type EpochTransport interface {
+	Transport
+	PushEpoch(ctx context.Context, session SessionID, epoch uint32, frame []byte) error
+	SessionLostEpoch(session SessionID, epoch uint32, cause error)
+}
+
 // TransportFunc adapts a function to Transport.
 type TransportFunc func(ctx context.Context, session SessionID, frame []byte) error
 

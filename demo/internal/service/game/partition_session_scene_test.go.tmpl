@@ -4,29 +4,51 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"os"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
 	coreentity "github.com/tjbdwanghaibo/roost-core/framework/entity"
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync"
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync/policy"
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/frame"
+	"github.com/tjbdwanghaibo/roost-core/framework/sync/nettransport"
 	"github.com/tjbdwanghaibo/roost-core/gameplay/cellworld"
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
+	gatewiring "github.com/tjbdwanghaibo/roost-core/wiring/gate"
 	"{{MODULE}}/game/entities/cell_player"
 	"{{MODULE}}/game/entities/player"
+	syncsender "{{MODULE}}/game/handler/syncsender"
 	"{{MODULE}}/game/modules/cellworldhost"
 	gamescene "{{MODULE}}/game/scene"
+	accessplayertcp "{{MODULE}}/internal/access/player/tcp"
+	"{{MODULE}}/protocol/msgid"
 )
 
 type partitionViewSocket struct {
 	gateway.Session
-	unique int64
-	key    cellworld.BaseSession
-	closed atomic.Bool
+	unique   int64
+	key      cellworld.BaseSession
+	closed   atomic.Bool
+	peers    *partitionViewPeers
+	pushes   int
+	refuse   error
+	closeErr error
+}
+
+func (s *partitionViewSocket) PushSync(ctx context.Context, messageID uint32, payload []byte) error {
+	s.pushes++
+	if s.refuse != nil {
+		return s.refuse
+	}
+	return s.peers.sceneRecorder.PushSyncPlayer(ctx, s.unique, messageID, payload)
 }
 
 func (s *partitionViewSocket) Principal() gateway.Principal {
@@ -34,7 +56,11 @@ func (s *partitionViewSocket) Principal() gateway.Principal {
 }
 func (s *partitionViewSocket) Admission() uint64    { return s.key.Admission }
 func (s *partitionViewSocket) ConnectionID() string { return s.key.ConnectionID }
-func (s *partitionViewSocket) Close(error) error    { s.closed.Store(true); return nil }
+func (s *partitionViewSocket) Close(reason error) error {
+	s.closeErr = reason
+	s.closed.Store(true)
+	return nil
+}
 
 type partitionViewPeers struct {
 	*sceneRecorder
@@ -50,7 +76,7 @@ func (peers *partitionViewPeers) ConnectionActive(unique int64, conn string) boo
 	return false
 }
 func (p *partitionViewPeers) socket(unique int64, admission uint64) *partitionViewSocket {
-	s := &partitionViewSocket{unique: unique, key: cellworld.BaseSession{SessionID: fmt.Sprintf("account-%d", unique), ConnectionID: fmt.Sprintf("nonce-%d", admission), Admission: admission}}
+	s := &partitionViewSocket{peers: p, unique: unique, key: cellworld.BaseSession{SessionID: fmt.Sprintf("account-%d", unique), ConnectionID: fmt.Sprintf("nonce-%d", admission), Admission: admission}}
 	p.sockets = append(p.sockets, s)
 	return s
 }
@@ -236,9 +262,9 @@ func TestPartitionViewReconnectFullWithLiveOldSocketAndAfterClose(t *testing.T) 
 		t.Fatal("held takeover emitted a frame")
 	}
 	// A previous manager loss arriving before OR after the new Ready never closes it.
-	b.lostPartitionSession(721, errors.New("delayed encode failure"))
+	b.lostPartitionSession(721, epoch, &entitysync.SessionLoss{Reason: entitysync.SessionLossEncodeFailed})
 	ready(next)
-	b.lostPartitionSession(721, errors.New("old loss"))
+	b.lostPartitionSession(721, epoch, &entitysync.SessionLoss{Reason: entitysync.SessionLossPushRefused})
 	flush()
 	epoch = full(epoch)
 	if next.closed.Load() || peers.closuresOf(721) != 0 {
@@ -427,11 +453,23 @@ type partitionGateStub map[string]partitionGateRecord
 type partitionGateRecord struct {
 	binding gateway.Binding
 	order   uint64
+	socket  *partitionViewSocket
+}
+
+func (g partitionGateStub) PushBound(ctx context.Context, binding gateway.Binding, msg uint32, kind wire.PayloadKind, data []byte) error {
+	r, ok := g[binding.SessionID]
+	if !ok || r.binding != binding {
+		return gateway.ErrBindingStale
+	}
+	if kind != wire.PayloadSync {
+		return errors.New("not a Sync push")
+	}
+	return r.socket.PushSync(ctx, msg, data)
 }
 
 func (g partitionGateStub) bind(s *partitionViewSocket, order uint64) gateway.Binding {
 	binding := gateway.Binding{PlayerID: s.unique, SessionID: s.key.SessionID, ConnectionNonce: s.ConnectionID(), BindID: fmt.Sprintf("%032x", order)}
-	g[binding.SessionID] = partitionGateRecord{binding, order}
+	g[binding.SessionID] = partitionGateRecord{binding, order, s}
 	return binding
 }
 
@@ -452,7 +490,7 @@ func partitionCommandFixture(t *testing.T, unique int64) (*attackFixture, *parti
 	t.Helper()
 	f := newAttackFixture(t, sceneCommitter{})
 	peers := &partitionViewPeers{sceneRecorder: newSceneRecorder()}
-	b := partitionViewBridge(t, peers, newClosingLane(peers))
+	b := partitionViewBridge(t, peers, nil)
 	f.rt.grid, f.rt.access, f.rt.bridge = partitionTerrainGrid(t), coreentity.NewManagerAccess(f.entities), b
 	b.partition.Store(f.rt)
 	cell_player.RegisterEntity()
@@ -468,6 +506,465 @@ func partitionCommandFixture(t *testing.T, unique int64) (*attackFixture, *parti
 	b.after = func(time.Duration, func()) {}
 	b.async = func(fn func()) { fn() }
 	return f, peers, b, p
+}
+
+// A trusted internal host has no physical runtime, binding or admission. Its
+// sceneLane is its receiver, just as on an ordinary scene (not a fallback for
+// a failed physical push).
+func TestPartitionDeliveryInternalHost(t *testing.T) {
+	ctx := context.Background()
+	r := newSceneRecorder()
+	cfg := gamescene.DefaultConfig().Normalize()
+	b, err := newSceneForMode(sceneLane{r}, r, nil, cfg, cfg.View.MaxVisible, nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newAttackFixture(t, sceneCommitter{})
+	f.rt.grid, f.rt.access, f.rt.bridge = partitionTerrainGrid(t), coreentity.NewManagerAccess(f.entities), b
+	b.partition.Store(f.rt)
+	t.Cleanup(func() { _ = b.Close(ctx) })
+	cell_player.RegisterEntity()
+	p := newScenePlayer(t, 883)
+	actor, err := partitionIDs.Actor(p.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Dao().SetCellActor(actor)
+	p.Dao().SetCellOwner(partitionSidA)
+	p.Dao().SetCellInWorld(true)
+	f.entities.Add(p)
+	if err := b.Join(ctx, p, spatial.Point{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Ready(883); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !heldSubjects(t, r.take(883))[p.ID()] {
+		t.Fatal("internal partition lost its original scene lane")
+	}
+}
+
+// Block after the manager has selected and encoded the old epoch, before the
+// real scene lane takes its admission lock. A map lookup by player here would
+// hand the old Full to an already-ready replacement (same account SessionID).
+type pausedPartitionLane struct {
+	partitionFrameSender
+	selected chan struct{}
+	resume   chan struct{}
+}
+
+func (lane *pausedPartitionLane) PushEpoch(ctx context.Context, id entitysync.SessionID, epoch uint32, data []byte) error {
+	if lane.selected != nil {
+		close(lane.selected)
+		<-lane.resume
+		lane.selected = nil
+	}
+	return lane.partitionFrameSender.PushEpoch(ctx, id, epoch, data)
+}
+
+func TestPartitionDeliveryEncodedBeforeReplacement(t *testing.T) {
+	ctx := context.Background()
+	peers := &partitionViewPeers{sceneRecorder: newSceneRecorder()}
+	old, next := peers.socket(881, 1), peers.socket(881, 2)
+	p := newScenePlayer(t, 881)
+	pause := &pausedPartitionLane{selected: make(chan struct{}), resume: make(chan struct{})}
+	b := partitionViewBridge(t, peers, pause)
+	pause.scene = b
+	defer func() {
+		select {
+		case <-pause.resume:
+		default:
+			close(pause.resume)
+		}
+	}()
+	join := func(s *partitionViewSocket) {
+		t.Helper()
+		if err := b.admitPartitionView(ctx, p, s, s.key, committedView); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.ReadyConnection(881, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	join(old)
+	done := make(chan error, 1)
+	selected := pause.selected
+	go func() { done <- b.Flush(ctx) }()
+	select {
+	case <-selected:
+	case <-time.After(3 * time.Second):
+		t.Fatal("flush did not reach admission")
+	}
+	join(next)
+	close(pause.resume)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if old.pushes != 0 || next.pushes != 0 || b.Members() != 1 {
+		t.Fatal("old in-flight frame reached a receiver or lost new view")
+	}
+	if err := b.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if old.pushes != 0 || next.pushes != 1 || !heldSubjects(t, peers.take(881))[p.ID()] {
+		t.Fatal("new epoch did not start from its own snapshot")
+	}
+}
+
+// Two terminal errors are settled out of order. A probe for the presence of the
+// player-keyed manager session is insufficient: by then both sessions are gone.
+func TestPartitionDeliveryRefusalBelongsToItsEpoch(t *testing.T) {
+	for _, dedicated := range []bool{false, true} {
+		t.Run(fmt.Sprintf("gate_%v", dedicated), func(t *testing.T) {
+			ctx := context.Background()
+			const id = 882
+			f, peers, b, p := partitionCommandFixture(t, id)
+			old, next := peers.socket(id, 1), peers.socket(id, 2)
+			gate := partitionGateStub{}
+			if dedicated {
+				f.rt.gateIngress = gate
+			}
+			var pending []func()
+			b.async = func(fn func()) { pending = append(pending, fn) }
+			join := func(s *partitionViewSocket) {
+				t.Helper()
+				if dedicated {
+					gate.bind(s, s.key.Admission)
+				}
+				if err := b.JoinConnection(ctx, p, spatial.Point{}, s); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.ReadyConnection(id, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			join(old)
+			old.refuse = errors.New("old destination refused")
+			if err := b.Flush(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(pending) != 1 || old.pushes != 1 || next.pushes != 0 {
+				t.Fatal("missing old loss or wrong target")
+			}
+			oldLoss := pending[0]
+			pending = nil
+			join(next)
+			next.refuse = gateway.ErrResidentBudgetExhausted
+			if dedicated {
+				next.refuse = nettransport.ErrResidentBudgetExhausted
+			}
+			if err := b.Flush(ctx); !errors.Is(err, entitysync.ErrRetryLater) || !errors.Is(err, next.refuse) {
+				t.Fatalf("shared budget: %v", err)
+			}
+			if len(pending) != 0 || old.pushes != 1 || next.closed.Load() {
+				t.Fatal("retry consulted old receiver or lost current view")
+			}
+			next.refuse = nil
+			if err := b.Flush(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if !heldSubjects(t, peers.take(id))[p.ID()] {
+				t.Fatal("snapshot not retried")
+			}
+			join(next)
+			next.refuse = errors.New("current destination refused")
+			if err := b.Flush(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(pending) != 1 {
+				t.Fatalf("pending losses=%d", len(pending))
+			}
+			oldLoss()
+			if old.closed.Load() || next.closed.Load() || b.Members() != 1 || peers.closuresOf(id) != 0 {
+				t.Fatal("old loss acted on a replacement")
+			}
+			pending[0]()
+			if old.closed.Load() || !next.closed.Load() || !errors.Is(next.closeErr, next.refuse) || b.Members() != 0 || peers.closuresOf(id) != 0 {
+				t.Fatalf("current loss not confined to its owner: %v", next.closeErr)
+			}
+		})
+	}
+}
+
+// Two authorized logins of one player. The business reply goes through the same
+// ordered TCP queue: it is a positive barrier for every previously queued push.
+func TestPartitionDeliveryEmbeddedTakeover(t *testing.T) { testPartitionDelivery(t, "") }
+func TestPartitionDeliveryGateTakeover(t *testing.T) {
+	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")
+	if url == "" {
+		t.Skip("private test NATS not configured")
+	}
+	testPartitionDelivery(t, url)
+}
+
+func testPartitionDelivery(t *testing.T, url string) {
+	ctx := context.Background()
+	const id = 871
+	const business = 60606
+	sockets := make(chan gateway.Session, 2)
+	dispatch := func(_ context.Context, s gateway.Session, msg, seq uint32, _ wire.PayloadKind, body []byte) (any, error) {
+		if msg != business {
+			return nil, errors.New("unknown test business")
+		}
+		if string(body) == "register" {
+			sockets <- s
+		}
+		return &gateway.TCPResponse{MessageID: msg, Sequence: seq, Payload: body}, nil
+	}
+	auth := gateway.AuthenticatorFunc(func(_ context.Context, ticket string, _ net.Addr) (gateway.Principal, error) {
+		switch ticket {
+		case "old-login", "new-login":
+			return gateway.Principal{PlayerID: id, ServerID: 22, SessionID: ticket}, nil
+		}
+		return gateway.Principal{}, gateway.ErrUnauthenticated
+	})
+	tcp := gateway.DefaultTCPConfig()
+	tcp.Addr = "127.0.0.1:0"
+	var runtime gateway.PlayerRuntime
+	var srv *gateway.TCPServer
+	var ingress *gateway.GameIngress
+	var err error
+	if url == "" {
+		r := gateway.NewTCPRuntime(nil, 0)
+		runtime = r
+		srv, err = gateway.NewTCPServer(tcp, dispatch, auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.ConnectRuntime(r); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.StopNotifications(ctx) })
+	} else {
+		cfg := gateway.DefaultConfig()
+		cfg.Namespace = fmt.Sprintf("roost.partition.delivery.n%d", time.Now().UnixNano())
+		gameID := gateway.ProcessIdentity{ServerID: 22, Incarnation: "game000000000001"}
+		gateID := gateway.ProcessIdentity{ServerID: 11, Incarnation: "gate000000000001"}
+		client := func(role string, pid gateway.ProcessIdentity) *driver.Client {
+			t.Helper()
+			prefix, err := gateway.InboxPrefix(cfg.Namespace, role, pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := driver.NewClient(fnats.DefaultConfig(url), driver.ClientOptions{InboxPrefix: prefix, ReconnectBufferBytes: -1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(c.Close)
+			return c
+		}
+		matches := func(_ context.Context, role string, p gateway.ProcessIdentity) (bool, error) {
+			return role == "gate" && p == gateID || role == "game" && p == gameID, nil
+		}
+		ingress, err = gateway.NewGameIngress(cfg, gameID, gateway.GameDependencies{Client: client("game", gameID), Authenticator: auth, Dispatch: dispatch, QueueFactory: gatewiring.AsyncQueueFactory, Ready: func() bool { return true }, Matches: matches})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = ingress.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ingress.Stop(ctx) })
+		runtime = ingress
+		gate, err := gateway.NewGate(cfg, gateID, gateway.GateDependencies{Client: client("gate", gateID), QueueFactory: gatewiring.AsyncQueueFactory, Ready: func() bool { return true }, Matches: matches, ResolveGame: func(context.Context, int32) (gateway.ProcessIdentity, error) { return gameID, nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = gate.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = gate.Stop(ctx) })
+		tcp.MaxPayloadBytes = uint32(cfg.MaxPayloadBytes)
+		srv, err = gateway.NewTCPServer(tcp, gate.Forward, auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = srv.ConnectHandshake(gate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Stop(ctx) })
+	cfg := gamescene.DefaultConfig().Normalize()
+	access := &accessplayertcp.Runtime{PlayerRuntime: runtime}
+	access.TCPRuntime, _ = runtime.(*gateway.TCPRuntime)
+	b, err := newSceneForMode(sceneLane{access}, access, nil, cfg, cfg.View.MaxVisible, nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newAttackFixture(t, sceneCommitter{})
+	f.rt.grid, f.rt.access, f.rt.bridge = partitionTerrainGrid(t), coreentity.NewManagerAccess(f.entities), b
+	if ingress != nil {
+		f.rt.gateIngress = ingress
+	}
+	b.partition.Store(f.rt)
+	b.watchSessions(access)
+	t.Cleanup(func() { _ = b.Close(ctx) })
+	cell_player.RegisterEntity()
+	p := newScenePlayer(t, id)
+	actor, err := partitionIDs.Actor(p.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Dao().SetCellActor(actor)
+	p.Dao().SetCellOwner(partitionSidA)
+	p.Dao().SetCellInWorld(true)
+	f.entities.Add(p)
+	write := func(c net.Conn, msg, seq uint32, body string) {
+		t.Helper()
+		if err := wire.Write(c, []*wire.Packet{{MsgID: msg, Seq: seq, Payload: []byte(body)}}, wire.DefaultMaxPayload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(c net.Conn) *wire.Packet {
+		t.Helper()
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		pkt, err := wire.Read(c, wire.DefaultMaxPayload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkt
+	}
+	login := func(ticket string) (net.Conn, gateway.Session) {
+		t.Helper()
+		c, err := net.DialTimeout("tcp", srv.Addr().String(), 3*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		write(c, 0, 1, ticket)
+		if pkt := read(c); pkt.MsgID != 0 || pkt.Seq != 1 {
+			t.Fatal("login ACK", pkt)
+		}
+		write(c, business, 2, "register")
+		if pkt := read(c); pkt.MsgID != business || pkt.Seq != 2 {
+			t.Fatal("business ACK", pkt)
+		}
+		return c, <-sockets
+	}
+	join := func(s gateway.Session) {
+		t.Helper()
+		if err := b.JoinConnection(ctx, p, spatial.Point{}, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	flush := func() {
+		t.Helper()
+		if err := b.Flush(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready := func(s gateway.Session) {
+		t.Helper()
+		if err := b.ReadyConnection(id, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	businessReply := func(c net.Conn, seq uint32) {
+		t.Helper()
+		write(c, business, seq, "online")
+		pkt := read(c)
+		if pkt.MsgID != business || pkt.Seq != seq || pkt.Flags != 0 || string(pkt.Payload) != "online" {
+			t.Fatalf("non-scene business expected; received msg=%d flags=%d seq=%d", pkt.MsgID, pkt.Flags, pkt.Seq)
+		}
+	}
+	readScene := func(c net.Conn, decoder *entitysync.Decoder) entitysync.ReceivedFrame {
+		t.Helper()
+		pkt := read(c)
+		if pkt.MsgID != msgid.MsgEntitySync || pkt.Flags != wire.FlagPush|wire.FlagSync {
+			t.Fatal("not a scene frame", pkt.MsgID, pkt.Flags)
+		}
+		fr, err := decoder.Decode(pkt.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fr
+	}
+	full := func(c net.Conn, after uint32) (*entitysync.Decoder, uint32) {
+		t.Helper()
+		decoder := entitysync.NewDecoder(frame.DefaultLimits())
+		fr := readScene(c, decoder)
+		if fr.Kind != frame.Full || fr.Tick != 1 || fr.Epoch <= after {
+			t.Fatalf("first snapshot: %+v", fr)
+		}
+		for _, o := range fr.Objects {
+			if o.SubjectID == p.ID() && o.Operation == frame.ObjectCreate {
+				return decoder, fr.Epoch
+			}
+		}
+		t.Fatal("full omitted self")
+		return nil, 0
+	}
+	delta := func(c net.Conn, decoder *entitysync.Decoder, epoch uint32) {
+		t.Helper()
+		fr := readScene(c, decoder)
+		if fr.Kind != frame.Delta || fr.Epoch != epoch || fr.Tick != 2 || fr.BaseTick != 1 || len(fr.Objects) != 1 || fr.Objects[0].SubjectID != p.ID() || fr.Objects[0].Operation != frame.ObjectUpdate {
+			t.Fatalf("delta lost its baseline: %+v", fr)
+		}
+	}
+	counters := newSceneWorld(t)
+	client := newSceneNest(t, map[int64]coreentity.IThreadSafeEntity{p.ID(): p, counters.ID(): counters})
+	change := func() {
+		t.Helper()
+		if _, err := syncsender.NewAddExpSender(client).MultiSync_AddExp(ctx, p.ID(), counters.ID(), 250); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, a := login("old-login")
+	join(a)
+	ready(a)
+	flush()
+	oldDecoder, oldEpoch := full(old, 0)
+	change()
+	flush() // admitted to old, but read only after the takeover
+	next, n := login("new-login")
+	join(n)
+	flush()
+	businessReply(next, 3)
+	ready(n)
+	flush()
+	decoder, epoch := full(next, oldEpoch)
+	delta(old, oldDecoder, oldEpoch)
+	change()
+	flush()
+	delta(next, decoder, epoch)
+	businessReply(old, 3)
+	if runtime.ActiveSessions(id) != 2 {
+		t.Fatal("scene takeover disconnected a healthy login")
+	}
+	// Runtime replaces a login when the *same* account SessionID is reused. The
+	// new socket is not the owner until Join; a delayed close for its predecessor
+	// cannot remove it after Join. The unrelated login still carries business.
+	closed := make(chan gateway.TCPSessionClosed, 1)
+	unsub := runtime.OnSessionClosed(func(ev gateway.TCPSessionClosed) {
+		if ev.SessionID == "new-login" {
+			select {
+			case closed <- ev:
+			default:
+			}
+		}
+	})
+	defer unsub()
+	reused, replacement := login("new-login")
+	change()
+	flush()
+	businessReply(reused, 3)
+	var event gateway.TCPSessionClosed
+	select {
+	case event = <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing close on SessionID reuse")
+	}
+	join(replacement)
+	b.disconnectPartitionEvent(event)
+	ready(replacement)
+	flush()
+	full(reused, epoch)
+	businessReply(old, 4)
 }
 
 // A confirmed replacement login and a replacement Join are distinct lifecycle

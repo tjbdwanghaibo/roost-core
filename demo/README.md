@@ -336,6 +336,8 @@ Redis Cluster 用 `-redis-cluster <种子,…>`。`make dev-run` 已经代为执
 - sid 列在 `owners` 里的进程托管对应的格，这个格叫 **Cell**。
 - 每个进程都是自己玩家的 **Base**。Player 不迁移。玩家站在哪个格，那个格的进程上就有他的 CellPlayer。
 
+嵌入 TCP 和独立 Gate 都把场景帧投给**当前已进场的那条连接**。同一玩家另一条健康连接进场后，旧连接仍可办其他业务，不再获得新准入的场景帧；切换前已入队的帧可能稍后从旧连接读到。新连接 `scene_ready` 后从新 epoch 的首个全量帧开始。重用账号 `SessionID` 不继承场景视图，也不改变接入层本身的登录替换规则。普通场景、无物理连接的内部宿主和账号级自身同步保持原策略。
+
 分工如下：
 
 - 通用装配、CellPlayer 实体、分区状态的映射，以及 Player 上的恢复快照和死亡回执，来自 [cellworld 模块](../modules/cellworld/README.md)。demo 先单独装这个模块，装法见模块 README。

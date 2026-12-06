@@ -9,14 +9,17 @@ import (
 
 	"golang.org/x/sync/semaphore"
 
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
 	coreentity "github.com/tjbdwanghaibo/roost-core/framework/entity"
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync"
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync/policy"
+	"github.com/tjbdwanghaibo/roost-core/framework/sync/nettransport"
 	"github.com/tjbdwanghaibo/roost-core/gameplay/cellworld"
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
 	"{{MODULE}}/game/entities/player"
 	apperrors "{{MODULE}}/internal/errors"
+	"{{MODULE}}/protocol/msgid"
 )
 
 type sceneConnectionTable interface{ ConnectionActive(int64, string) bool }
@@ -32,12 +35,62 @@ func (b *Scene) physicalPartition() bool {
 	return rt != nil && (rt.gateIngress != nil || partitionPhysicalTransport(b.sessions))
 }
 
-// Keep the manager's player-keyed broadcast and slow-consumer classifications. A failed
-// old broadcast cannot close the player's replacement sockets. If the manager actually
-// loses this epoch, lostPartitionSession closes its specific owner's socket instead.
-type partitionFrameSender struct{ scenePusher }
+// The manager's key is still the player, but a frame belongs to one reset of
+// one physical view. Do not resolve a reusable SessionID or broadcast on error.
+type partitionFrameSender struct{ scene *Scene }
 
-func (partitionFrameSender) CloseSessions(int64, error) int { return 0 }
+func (partitionFrameSender) Push(context.Context, entitysync.SessionID, []byte) error {
+	return cellworld.ErrStaleSession // no epoch: cannot prove ownership
+}
+
+func (lane partitionFrameSender) PushEpoch(ctx context.Context, sid entitysync.SessionID, epoch uint32, payload []byte) error {
+	b := lane.scene
+	id, err := partitionIDs.Base(int64(sid))
+	if err != nil {
+		return err
+	}
+	// Serialize only the bounded queue admission with local Join/Leave. A frame
+	// already admitted before Join may drain on the old socket, never the new one.
+	b.transitions.Lock()
+	b.mu.Lock()
+	m, present := b.members[id]
+	closed := b.closed
+	b.mu.Unlock()
+	rt := b.partition.Load()
+	if rt == nil || !present || closed || b.partitionStopping || !m.ready || m.opening || epoch == 0 || epoch != m.epoch {
+		b.transitions.Unlock()
+		return cellworld.ErrStaleSession
+	}
+	if m.connection.Admission == 0 {
+		// Only joinInternalPartition on a connection-less host has this shape.
+		// In that deployment the original lane needs no physical admission lock.
+		b.transitions.Unlock()
+		if m.socket == nil && m.connection == (cellworld.BaseSession{}) && rt.gateIngress == nil && !partitionPhysicalTransport(b.sessions) {
+			return (sceneLane{b.sessions}).Push(ctx, sid, payload)
+		}
+		return cellworld.ErrStaleSession
+	}
+	defer b.transitions.Unlock()
+	binding, online := b.liveViewOwner(id, m.connection)
+	if !online || binding != m.gateBinding {
+		return cellworld.ErrStaleSession
+	}
+	if gate := rt.gateIngress; gate != nil {
+		err = gate.PushBound(ctx, binding, msgid.MsgEntitySync, wire.PayloadSync, payload)
+	} else if socket, ok := m.socket.(interface {
+		PushSync(context.Context, uint32, []byte) error
+	}); ok {
+		err = socket.PushSync(ctx, msgid.MsgEntitySync, payload)
+	} else {
+		return errors.New("scene: admitted connection has no sync queue")
+	}
+	// Shared-capacity failures leave this receiver dirty for the next tick. A
+	// terminal refusal belongs solely to this epoch; cleanup uses SessionLoss.
+	if errors.Is(err, gateway.ErrResidentBudgetExhausted) || errors.Is(err, nettransport.ErrResidentBudgetExhausted) || errors.Is(err, gateway.ErrTransportUnavailable) || errors.Is(err, nettransport.ErrTransportClosed) {
+		return fmt.Errorf("%w: %w", entitysync.ErrRetryLater, err)
+	}
+	return err
+}
 
 // One short-lived slot per player WITH an operation in flight. Joins may return from
 // Nest in either order; high survives even removal of the newer local member until all
@@ -182,6 +235,9 @@ func (b *Scene) admitPartitionView(ctx context.Context, p *player.Player, socket
 		return fmt.Errorf("scene: open held session for %d: %w", id, err)
 	}
 	member.opening = err != nil
+	if !member.opening {
+		member.epoch = b.manager.SessionEpoch(sid)
+	}
 	b.mu.Lock()
 	b.members[id] = member
 	b.mu.Unlock()
@@ -369,10 +425,15 @@ func (b *Scene) disconnectPartitionEvent(ev gateway.TCPSessionClosed) {
 	}
 }
 
-// Notification may run long after this player key was reopened. The manager only
-// loses a session that could send. A held/opening Join cannot be its victim; for a
-// ready Join, ReadySession is an idempotent presence probe (never releases a hold).
-func (b *Scene) lostPartitionSession(unique int64, cause error) {
+// Notification may arrive after another Join has even lost its own session.
+// Absence of the player key is not proof of identity: match the failed epoch.
+func (lane partitionFrameSender) SessionLostEpoch(sid entitysync.SessionID, epoch uint32, cause error) {
+	if b := lane.scene; b.physicalPartition() {
+		b.runLater(func() { b.lostPartitionSession(int64(sid), epoch, cause) })
+	}
+}
+
+func (b *Scene) lostPartitionSession(unique int64, epoch uint32, cause error) {
 	id, err := partitionIDs.Base(unique)
 	if err != nil {
 		return
@@ -381,11 +442,9 @@ func (b *Scene) lostPartitionSession(unique int64, cause error) {
 	defer b.transitions.Unlock()
 	b.mu.Lock()
 	m, present := b.members[id]
+	closed := b.closed
 	b.mu.Unlock()
-	if !present || !m.ready || m.opening || m.socket == nil {
-		return
-	}
-	if !errors.Is(b.manager.ReadySession(entitysync.SessionID(unique)), entitysync.ErrSessionUnknown) {
+	if !present || closed || b.partitionStopping || !m.ready || m.opening || m.socket == nil || epoch == 0 || epoch != m.epoch {
 		return
 	}
 	b.detachPartitionLocked(id)
@@ -476,7 +535,9 @@ func (b *Scene) leavePartition(ctx context.Context, id int64, rt *partitionRunti
 }
 
 func (b *Scene) formalPartitionExit(ctx context.Context, id int64, generation uint64, leave func() error) error {
-	if ctx == nil { ctx = context.Background() }
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	op, turn, done := b.partitionOp(id)
 	defer done()
 	if err := op.formal.Acquire(ctx, partitionAllJoins); err != nil {

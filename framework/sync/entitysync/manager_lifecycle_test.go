@@ -21,6 +21,47 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
+// An encoding failure can lose the installed reset before PushEpoch ever runs.
+// The optional listener and the original callback must get the same *SessionLoss.
+type epochLossObserver struct {
+	Transport
+	lostEpoch uint32
+	cause     error
+	pushes    int
+}
+
+func (r *epochLossObserver) PushEpoch(ctx context.Context, id SessionID, _ uint32, frame []byte) error {
+	r.pushes++
+	return r.Push(ctx, id, frame)
+}
+
+func (r *epochLossObserver) SessionLostEpoch(_ SessionID, epoch uint32, cause error) {
+	r.lostEpoch, r.cause = epoch, cause
+}
+
+func TestEpochLossBeforeFirstFramePreservesLegacyCallback(t *testing.T) {
+	r := &epochLossObserver{Transport: newRecordingTransport()}
+	var legacy error
+	m := newTestManager(t, r, ManagerConfig{Limits: frame.Limits{MaxComponentBytes: 1}, SessionLost: func(_ SessionID, cause error) { legacy = cause }})
+	packs := 0
+	mustRegister(t, m, testSubject(t, 4101, &packs))
+	open(t, m, 1)
+	initial := m.SessionEpoch(1)
+	if err := m.HoldSession(1); err != nil {
+		t.Fatal(err)
+	}
+	expected := m.SessionEpoch(1)
+	mustSubscribe(t, m, 1, 4101, entity.SyncProfile{})
+	if err := m.ReadySession(1); err != nil {
+		t.Fatal(err)
+	}
+	mustFlush(t, m)
+	loss, ok := legacy.(*SessionLoss)
+	if !ok || r.cause != legacy || r.pushes != 0 || expected == 0 || expected == initial || r.lostEpoch != expected || m.SessionEpoch(1) != 0 || loss.Reason != SessionLossTooLarge || !errors.Is(legacy, frame.ErrComponentTooLarge) {
+		t.Fatalf("loss=%v, epochs=%d/%d/%d, pushes=%d", legacy, initial, expected, r.lostEpoch, r.pushes)
+	}
+}
+
 // Push 中同步改变控制面，固定“已捕获、尚未采纳”的交错，无需靠 sleep 碰运气。
 func TestInFlightDeliveryCannotOverwriteNewIntent(t *testing.T) {
 	for _, change := range []string{"hold", "reopen", "reopen_failure", "profile", "unsubscribe", "unregister"} {
