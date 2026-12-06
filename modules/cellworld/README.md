@@ -327,7 +327,7 @@ Player 和怪物的 DAO 映射在生成的 game-demo 工程里测：`./game/enti
 - 回写周期不是数据丢失上限，位置、HP、Buff 和冷却按最近一次被接受的回写恢复；资产发奖依赖 `strict` 级别的死亡回执单独保障。
 - Node 进入停机后，会刷新战斗面板的业务事务（如升级、穿装）将返回 `cellworld.ErrNodeStopping` 并回滚，停机前应先关闭业务准入；启动前必须先调用 `Install`，否则创建 `CellPlayer` 时会报错。
 - 出生目录已占用的槽位不可改名、删除或修改规则（需离线处理旧槽），单个 `home` 最多支持 50000 个出生序号。
-- 会话绑定与在场状态不落库，Base 重启后宽限计时丢失，按冷恢复重新进场；新连接接替后旧连接仍可能收到同步帧，但其 `Node.MoveSession` / `Node.AttackSession` 会返回 `cellworld.ErrStaleSession`；同一进程不要混用 `Node.AdmitSession` 与不带会话的 `Node.Enter` / `Node.EnsureEntered`。
+- 会话绑定与在场状态不落库，Base 重启后宽限计时丢失，按冷恢复重新进场；新连接接替后旧连接仍可能收到同步帧，但其 `Node.MoveSession` / `Node.AttackSession` 会返回 `cellworld.ErrStaleSession`。只要 Player 仍保留会话准入水位，包括已在场且化身相同的情况，`Node.Enter` / `Node.EnsureEntered` 都返回 `cellworld.ErrSessionRequired`。进场或重试用 `Node.AdmitSession` 携带连接身份；只读状态用 `Node.BaseStateOf`。从未绑定会话的玩家仍可无连接进场和重入，同一化身已在场时 `EnsureEntered` 仍幂等成功。
 - 展示序号 `CellAttackSeq` 不落库，Base 重启后新攻击的 `Seq` 可能与已恢复回执重叠，客户端关联攻击结果必须以 `AttackID` 为准。
 - 旧版 `SceneActor` 不会自动迁移为 `CellPlayer`，需按[从旧名 SceneActor 升级](#从旧名-sceneactor-升级)手工处理。
 - 自带和框架测试未覆盖 Linux、跨机部署与生产 Redis HA，上线前需在目标环境自行验证。更多协议级上限（视野截断、伤害去重表、死亡索引容量）见 [CellWorld README](../../gameplay/cellworld/README.md)。

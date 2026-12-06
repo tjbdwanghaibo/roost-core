@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,13 +19,15 @@ func TestBaseSessionAdmissionStopReconnectAndGrace(t *testing.T) {
 	spec, _ := loopbackSpec(t, 1, 1)
 	var live sync.Map
 	const grace = 500 * time.Millisecond
+	spec.cellMod = func(cfg *NodeConfig) { cfg.WritebackEvery = 100 * time.Millisecond }
 	spec.baseMod = func(cfg *NodeConfig) {
 		cfg.ReconnectGrace = grace
 		cfg.SessionActive = func(_ int64, c string) bool { _, ok := live.Load(c); return ok }
 	}
 	w := startWorld(t, spec)
 	const u = 41
-	base, actor := w.base.player(u).ID(), actorID(u)
+	player := w.base.player(u)
+	base, actor := player.ID(), actorID(u)
 	n, ctx := w.base.node, context.Background()
 	spawn := spatial.Point{X: 500, Y: 500}
 	admit := func(s BaseSession) (BaseState, error) { return n.AdmitSession(ctx, base, actor, spawn, 100, s) }
@@ -45,7 +48,7 @@ func TestBaseSessionAdmissionStopReconnectAndGrace(t *testing.T) {
 		go func() {
 			<-start
 			st, err := admit(old)
-			if err == nil && (st.Entry != 1 || st.Actor != actor) {
+			if err == nil && (!st.InWorld || st.Entry != 1 || st.Actor != actor || st.Session != (SessionState{BaseSession: old})) {
 				err = fmt.Errorf("wrong state %+v", st)
 			}
 			results <- err
@@ -57,11 +60,22 @@ func TestBaseSessionAdmissionStopReconnectAndGrace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := n.EnsureEntered(ctx, base, actor+1, spawn, 100); err == nil {
-		t.Fatal("different actor admitted")
+	starts := player.baseStarts.Load()
+	if starts != 1 {
+		t.Fatalf("repeated AdmitSession started the Base %d times, want once", starts)
 	}
-	if err := n.Enter(ctx, base, actor, spawn, 100); err == nil {
-		t.Fatal("legacy Enter accepted duplicate")
+	// EnsureEntered 的成功会被宿主当作进场成功，不能拿现有绑定为无身份调用背书。
+	for _, requestedActor := range []int64{actor, actor + 1} {
+		st, err := n.EnsureEntered(ctx, base, requestedActor, spawn, 1)
+		if !errors.Is(err, ErrSessionRequired) || !reflect.DeepEqual(st, BaseState{}) {
+			t.Fatalf("sessionless EnsureEntered on a bound player (actor=%d): state %+v, err %v; want no admission", requestedActor, st, err)
+		}
+	}
+	if err := n.Enter(ctx, base, actor, spawn, 100); !errors.Is(err, ErrSessionRequired) {
+		t.Fatalf("sessionless Enter on a bound player: %v, want ErrSessionRequired", err)
+	}
+	if st := state(); !st.InWorld || st.Actor != actor || st.Entry != 1 || st.HP != 100 || st.Session != (SessionState{BaseSession: old}) || player.baseStarts.Load() != starts {
+		t.Fatalf("BaseStateOf after refused admission: %+v, starts %d", st, player.baseStarts.Load())
 	}
 	w.waitView(u, settleWithin, "first owner", func(v View) bool { return v.Cell == 101 })
 	move := func(s BaseSession, v int64) {
@@ -71,6 +85,9 @@ func TestBaseSessionAdmissionStopReconnectAndGrace(t *testing.T) {
 		}
 	}
 	move(old, 100)
+	if st, err := admit(old); err != nil || st.Entry != 1 || st.Session != (SessionState{BaseSession: old}) || st.VX != 100 || player.baseStarts.Load() != starts {
+		t.Fatalf("same live connection retry changed its admission or movement: %+v, %v", st, err)
+	}
 	w.waitView(u, settleWithin, "moving owner", func(v View) bool { return v.Self.VX == 100 })
 	// 当前关闭必须转发零速度，不依赖 Cell 租约到期。
 	disconnect := func(s BaseSession) {
@@ -124,6 +141,10 @@ func TestBaseSessionAdmissionStopReconnectAndGrace(t *testing.T) {
 	if st := state(); st.VX != 79 || st.Session.OfflineAt != 0 {
 		t.Fatalf("late B close: %+v", st)
 	}
+	eventually(t, settleWithin, "a committed snapshot before expiry", func() (bool, string) {
+		st := state()
+		return st.SnapVer != (Version{}), fmt.Sprint(st.SnapVer)
+	})
 	// 故意丢失第三条连接的关闭事件：心跳补偿并经正常 Leave 移除 Real。
 	live.Delete(third.ConnectionID)
 	eventually(t, settleWithin, "offline stop after missed event", func() (bool, string) {
@@ -135,10 +156,54 @@ func TestBaseSessionAdmissionStopReconnectAndGrace(t *testing.T) {
 	if _, err := admit(next); !errors.Is(err, ErrStaleSession) {
 		t.Fatalf("old overlapping connection came back after leave: %v", err)
 	}
-	fourth := BaseSession{"session-4", "nonce-D", 4}
+	before := state()
+	if before.InWorld || before.Entry != 1 || before.Session.BaseSession != third || before.Session.OfflineAt == 0 {
+		t.Fatalf("expired entry: %+v", before)
+	}
+	otherSpawn := spatial.Point{X: 2000, Y: 2000}
+	for _, ensure := range []bool{false, true} {
+		var err error
+		if ensure {
+			_, err = n.EnsureEntered(ctx, base, actor, otherSpawn, 1)
+		} else {
+			err = n.Enter(ctx, base, actor, otherSpawn, 1)
+		}
+		if !errors.Is(err, ErrSessionRequired) {
+			t.Fatalf("sessionless re-entry (ensure=%t): %v, want ErrSessionRequired", ensure, err)
+		}
+		if after := state(); !reflect.DeepEqual(after, before) || player.baseStarts.Load() != starts {
+			t.Fatalf("refused re-entry (ensure=%t): state %+v -> %+v, starts %d -> %d", ensure, before, after, starts, player.baseStarts.Load())
+		}
+	}
+	fourth := BaseSession{third.SessionID, "nonce-D", 4} // 同一账号会话重连，带上新连接的身份。
 	live.Store(fourth.ConnectionID, true)
-	if st, err := admit(fourth); err != nil || st.Entry != 2 || st.Actor != actor {
-		t.Fatalf("readmission after expiry: %+v %v", st, err)
+	st, err := n.AdmitSession(ctx, base, actor, otherSpawn, 1, fourth)
+	if err != nil || st.Entry != before.Entry+1 || !st.InWorld || st.Actor != actor || st.Session != (SessionState{BaseSession: fourth}) ||
+		st.Pos() != before.Pos() || st.HP != before.HP || st.SnapVer != before.SnapVer || player.baseStarts.Load() != starts+1 {
+		t.Fatalf("readmission after expiry: %+v, %v; prior state %+v", st, err, before)
+	}
+}
+
+func TestNeverBoundPlayerCanReenterWithoutSession(t *testing.T) {
+	spec, _ := loopbackSpec(t, 1, 1)
+	// 同一个支持带连接入场的 Node；判定依据是玩家有没有绑定水位，而非 Node 的部署模式。
+	spec.baseMod = func(cfg *NodeConfig) { cfg.SessionActive = func(int64, string) bool { return true } }
+	w := startWorld(t, spec)
+	p := w.base.player(42)
+	n, ctx, actor, spawn := w.base.node, context.Background(), actorID(42), spatial.Point{X: 500, Y: 500}
+	if err := n.Enter(ctx, p.ID(), actor, spawn, 100); err != nil {
+		t.Fatal(err)
+	}
+	st, err := n.EnsureEntered(ctx, p.ID(), actor, spatial.Point{X: 2000, Y: 2000}, 1)
+	if err != nil || !st.InWorld || st.Actor != actor || st.Entry != 1 || st.Pos() != spawn || st.HP != 100 || st.Session != (SessionState{}) || p.baseStarts.Load() != 1 {
+		t.Fatalf("same legacy actor repeated EnsureEntered: %+v, %v", st, err)
+	}
+	if err := n.Leave(ctx, p.ID()); err != nil {
+		t.Fatal(err)
+	}
+	st, err = n.EnsureEntered(ctx, p.ID(), actor, spawn, 100)
+	if err != nil || !st.InWorld || st.Entry != 2 || st.Session != (SessionState{}) || p.baseStarts.Load() != 2 {
+		t.Fatalf("legacy re-entry: %+v, %v", st, err)
 	}
 }
 

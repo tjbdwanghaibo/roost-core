@@ -168,6 +168,7 @@ func (s *testScene) CellRegion() *Region                   { return s.region }
 func (s *testScene) OnDestroy(fentity.EntityDestroyReason) { s.host.OnDestroy() }
 
 type testPlayer struct {
+	baseStarts    atomic.Int32 // StartBase 调用次数（即使底层登记已在运行）；不靠等墙钟判断入场副作用。
 	deathReceipts undoCell[map[int64]uint64]
 	*fentity.EntityBase
 	dao   *undoCell[BaseState]
@@ -195,7 +196,7 @@ func (p *testPlayer) CellPanel() Panel {
 func (p *testPlayer) Base() *fentity.EntityBase             { return p.EntityBase }
 func (p *testPlayer) BaseState() BaseState                  { return p.dao.v }
 func (p *testPlayer) SetBaseState(st BaseState)             { p.dao.set(st) }
-func (p *testPlayer) StartBase() error                      { return p.reg.Start() }
+func (p *testPlayer) StartBase() error                      { p.baseStarts.Add(1); return p.reg.Start() }
 func (p *testPlayer) CellGroup() Group                      { return p.group.v }
 func (p *testPlayer) SetCellGroup(g Group)                  { p.group.set(g) }
 func (p *testPlayer) OnDestroy(fentity.EntityDestroyReason) { p.host.OnDestroy() }

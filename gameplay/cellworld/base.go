@@ -161,6 +161,7 @@ type baseCmd struct {
 }
 
 // Enter 让 Player（playerEntity）以 CellPlayer actor 在 pos 进入分区 Scene。Player 已有快照（之前回写过）时 hp 被快照覆盖。
+// 只要 Player 保留会话准入水位，就返回 ErrSessionRequired。此类玩家用 AdmitSession 进场或重入。
 func (n *Node) Enter(ctx context.Context, playerEntity, actor int64, pos spatial.Point, hp int32) error {
 	_, err := n.cfg.Nest.Request(ctx, hBaseEnter, playerEntity, nest.Params{baseCmd{kind: cmdEnter, actor: actor, pos: pos, hp: hp}})
 	return err
@@ -263,6 +264,10 @@ func (n *Node) handleBaseCmd(es []fentity.IThreadSafeEntity, params []any, _ ...
 	case cmdState:
 		return st, nil
 	case cmdEnter, cmdEnsureEnter, cmdAdmit:
+		// EnsureEntered 成功也是宿主安装视图的准入凭据；已绑定时不能用无身份的幂等成功代替 AdmitSession。
+		if cmd.kind != cmdAdmit && st.Session.Admission != 0 {
+			return nil, ErrSessionRequired
+		}
 		if cmd.kind == cmdAdmit {
 			if err := n.admitSession(p, &st, cmd, fx, now); err != nil {
 				return nil, err
@@ -295,7 +300,7 @@ func (n *Node) handleBaseCmd(es []fentity.IThreadSafeEntity, params []any, _ ...
 		if prev.Entry == ^uint64(0) {
 			return nil, errors.New("cellworld: entry sequence exhausted")
 		}
-		// 无会话进场也不能清除已有的连接接替记录；从未绑定的旧调用方仍是零值。
+		// 带上本事务刚确认的会话；无连接玩家的 Session 保持零值。
 		st = BaseState{Session: prev.Session, Actor: cmd.actor, InWorld: true, X: cmd.pos.X, Y: cmd.pos.Y, HP: cmd.hp,
 			SnapVer: prev.SnapVer, IntentSeq: prev.IntentSeq, AttackSeq: prev.AttackSeq, LostEpoch: prev.LostEpoch, Panel: prev.Panel, PanelAcked: prev.PanelAcked,
 			Entry: prev.Entry + 1, Recovery: prev.Recovery.At(now)}

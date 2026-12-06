@@ -106,11 +106,11 @@ func TestAttackSessionTakeoverRollbackAndNextEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	attack(old, collide, ErrStaleSession) // 已离场但仍有 Admission，绝非冷恢复。
-	// 旧服务端入口重建下一次 Entry，也不能丢掉已经提交的 Admission 高水位。
-	st, err := n.EnsureEntered(ctx, p.ID(), actorID(u), spatial.Point{X: 500, Y: 500}, 100)
-	if err != nil || st.Entry != 2 || st.Session.BaseSession != next {
-		t.Fatalf("next entry lost the binding: entry=%d session=%+v err=%v", st.Entry, st.Session, err)
+	// 主动离场也保留水位：不能无身份重入；原连接仍在线时可带身份重入并取回同一回执。
+	if _, err := n.EnsureEntered(ctx, p.ID(), actorID(u), spatial.Point{X: 500, Y: 500}, 100); !errors.Is(err, ErrSessionRequired) {
+		t.Fatalf("sessionless re-entry after a formal leave: %v, want ErrSessionRequired", err)
 	}
+	admit(next, 2)
 	if got := attack(next, collide, nil); got != second {
 		t.Fatalf("next entry returned %+v, want %+v", got, second)
 	}

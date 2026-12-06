@@ -216,6 +216,6 @@ python3 scripts/test-cellspace.py --out <一个还不存在的目录>
 - 连接绑定与在场状态不落库，Base 重启后宽限计时丢失，玩家重新进场会拿到新 Entry，位置按最近一次回写恢复。
 - 被接替的旧连接若未断开仍可能收到自身同步帧，但它发出的 `CellMove` 会答 `cellspace_stale_session`，客户端收到该错误码时应主动关闭旧连接，不要以“能否收到帧”判断连接是否有效。
 - 连接接替依赖嵌入式 TCP 的进程内接入序号，不适用于独立 Gate 的会话迁移。
-- 同一玩家只能通过 `Runtime.Enter` 进场，不要混用 `cellworld` 中不带连接身份的 `Node.Enter` / `Node.EnsureEntered`，否则宽限到期离场后再进场的玩家会在下次 Base 心跳被再次离场；同一角色也只能挂一套移动调度。
+- 通过 `Runtime.Enter` 携带连接身份进场、重试和重入。只要 Base 仍保留会话准入水位，不带身份的 `Node.Enter` / `Node.EnsureEntered` 都返回 `cellworld.ErrSessionRequired`，即使同一化身已在场也不例外。只读状态用 `Node.BaseStateOf`。同一角色也只能挂一套移动调度。
 - Redis 授权键按世界名隔离，多套环境共用同一个 Redis 时 `cellspace.world` 不能重名。
 - 授权、交接与故障恢复等底层限制见 [cellworld 模块说明](../cellworld/README.md) 和 [CellWorld 包说明](../../gameplay/cellworld/README.md)。

@@ -24,8 +24,11 @@ type SessionState struct {
 
 var ErrStaleSession = errors.New("cellworld: this connection does not own the player session")
 
-// EnsureEntered 在一笔 strict 事务里复用同化身的 Entry，已离场时优先用有效快照位置。
-// 无会话的旧调用方仍可用 Enter（重复进场仍报错）。
+// ErrSessionRequired 表示玩家保留会话准入水位，所有进场请求（包括重复请求）都必须携带连接身份。
+var ErrSessionRequired = errors.New("cellworld: player has a session admission; use AdmitSession with the connection identity")
+
+// EnsureEntered 是无连接宿主的准入接口：未绑定的同一化身已在场时幂等复用 Entry，新进场时优先用有效快照位置。
+// 只要 Player 保留会话准入水位就返回 ErrSessionRequired。只需读取状态时应使用 BaseStateOf。
 func (n *Node) EnsureEntered(ctx context.Context, base, actor int64, spawn spatial.Point, hp int32) (BaseState, error) {
 	return n.enterState(ctx, base, baseCmd{kind: cmdEnsureEnter, actor: actor, pos: spawn, hp: hp})
 }
