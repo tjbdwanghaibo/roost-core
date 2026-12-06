@@ -25,6 +25,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -75,8 +76,8 @@ func main() {
 		database := fs.String("db", "", "physical database of the Player collection; empty resolves it from -config")
 		collection := fs.String("coll", db.PlayerDaoCollection, "the Player collection")
 		ids := fs.String("ids", "", "comma-separated player ids (the unique id the client sees, or the document _id)")
-		out := fs.String("out", "", "write the snapshot to this file")
-		compare := fs.String("compare", "", "compare with a snapshot written earlier by -out")
+		out := fs.String("out", "", "write the snapshot to this file (must differ from -compare)")
+		compare := fs.String("compare", "", "compare the same set of player ids with an earlier snapshot")
 		_ = fs.Parse(os.Args[2:])
 		if *database == "" {
 			*database, err = playerDatabase(*config, int32(*sid))
@@ -188,24 +189,67 @@ func players(ctx context.Context, uri, database, collection, rawIDs, out, compar
 	if err != nil {
 		return states, err
 	}
+	return states, processSnapshotFiles(states, out, compare)
+}
+
+func processSnapshotFiles(states []PlayerState, out, compare string) error {
+	var before []PlayerState
+	var baseline os.FileInfo
+	if compare != "" {
+		file, err := os.Open(compare)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		baseline, err = file.Stat()
+		if err != nil {
+			return err
+		}
+		raw, err := io.ReadAll(file)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &before); err != nil {
+			return err
+		}
+	}
 	if out != "" {
-		encoded, _ := json.MarshalIndent(states, "", "  ")
-		if err := os.WriteFile(out, encoded, 0o644); err != nil {
-			return states, err
+		encoded, err := json.MarshalIndent(states, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := writeSnapshotFile(out, encoded, baseline); err != nil {
+			return err
 		}
 	}
 	if compare != "" {
-		raw, err := os.ReadFile(compare)
-		if err != nil {
-			return states, err
-		}
-		var before []PlayerState
-		if err := json.Unmarshal(raw, &before); err != nil {
-			return states, err
-		}
-		return states, compareSnapshots(before, states)
+		return compareSnapshots(before, states)
 	}
-	return states, nil
+	return nil
+}
+
+// 先打开但不截断，再比较两个已打开文件的身份。同路径、符号链接、硬链接都不能覆盖基线；
+// 检查和实际写入用同一个句柄，不在检查后重新按路径打开。
+func writeSnapshotFile(path string, data []byte, baseline os.FileInfo) (err error) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if baseline != nil {
+		target, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		if os.SameFile(baseline, target) {
+			return errors.New("-out and -compare refer to the same file")
+		}
+	}
+	if err := file.Truncate(0); err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	return err
 }
 
 // playerDocumentIDs 接受客户端看到的唯一 id 或文档 _id，统一成文档 _id（与 GM 命令的规则相同）。
@@ -291,19 +335,43 @@ func canonical(value any) any {
 	return value
 }
 
-func compareSnapshots(before, after []PlayerState) error {
-	var changed []string
-	for _, now := range after {
-		index := slices.IndexFunc(before, func(state PlayerState) bool { return state.ID == now.ID })
-		if index < 0 {
-			changed = append(changed, fmt.Sprintf("_id=%d is not in the earlier snapshot", now.ID))
-			continue
+// 按已归一化的文档 _id 比较抽样集合，不比较行顺序或重复次数。旧快照允许同一玩家的两种 ID 写法
+// 生成重复行；完全相同的重复行只算一个样本，同一侧的重复行自相矛盾则不能宣称快照一致。
+func snapshotByID(states []PlayerState, which string) (map[int64]PlayerState, error) {
+	byID := make(map[int64]PlayerState, len(states))
+	for _, state := range states {
+		if other, ok := byID[state.ID]; ok && other != state {
+			return nil, fmt.Errorf("%w: conflicting rows for _id=%d in the %s snapshot", ErrChanged, state.ID, which)
 		}
-		if before[index] != now {
-			changed = append(changed, fmt.Sprintf("_id=%d: _version %d -> %d, _last_tx %q -> %q", now.ID, before[index].Version, now.Version, before[index].LastTx, now.LastTx))
+		byID[state.ID] = state
+	}
+	return byID, nil
+}
+
+func compareSnapshots(before, after []PlayerState) error {
+	earlier, err := snapshotByID(before, "earlier")
+	if err != nil {
+		return err
+	}
+	current, err := snapshotByID(after, "current")
+	if err != nil {
+		return err
+	}
+	var changed []string
+	for id, old := range earlier {
+		if now, ok := current[id]; !ok {
+			changed = append(changed, fmt.Sprintf("_id=%d is not in the current snapshot", id))
+		} else if old != now {
+			changed = append(changed, fmt.Sprintf("_id=%d differs: _version %d -> %d, _last_tx %q -> %q", id, old.Version, now.Version, old.LastTx, now.LastTx))
+		}
+	}
+	for id := range current {
+		if _, ok := earlier[id]; !ok {
+			changed = append(changed, fmt.Sprintf("_id=%d is not in the earlier snapshot", id))
 		}
 	}
 	if len(changed) != 0 {
+		slices.Sort(changed)
 		return fmt.Errorf("%w: %s", ErrChanged, strings.Join(changed, "; "))
 	}
 	return nil

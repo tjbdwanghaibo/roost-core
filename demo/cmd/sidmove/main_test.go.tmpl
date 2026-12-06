@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -125,5 +129,92 @@ func TestPlayerSnapshotsDetectAWriteInBetween(t *testing.T) {
 	after, _ := snapshotPlayers(ctx, players, []int64{1, 2, 3})
 	if err := compareSnapshots(before, after); !errors.Is(err, ErrChanged) {
 		t.Fatalf("a write between the snapshots was not reported: %v", err)
+	}
+}
+
+func TestComparePlayerSnapshotSets(t *testing.T) {
+	a := PlayerState{ID: 1, Found: true, Digest: "abc"}
+	b := PlayerState{ID: 2} // A sampled ID with Found=false is not an omitted ID.
+	changed := a
+	changed.Digest = "def"
+	for _, tc := range []struct {
+		name          string
+		before, after []PlayerState
+		equal         bool
+	}{
+		{"order_and_identical_duplicates", []PlayerState{a, a, b}, []PlayerState{b, b, a}, true},
+		{"missing_sample", []PlayerState{a, b}, []PlayerState{a}, false},
+		{"extra_sample", []PlayerState{a}, []PlayerState{a, b}, false},
+		{"duplicate_masks_missing_sample", []PlayerState{a, b}, []PlayerState{a, a}, false},
+		{"conflicting_earlier_duplicates", []PlayerState{a, changed}, []PlayerState{a}, false},
+		{"conflicting_current_duplicates", []PlayerState{a}, []PlayerState{a, changed}, false},
+		{"found_value_changed", []PlayerState{a}, []PlayerState{{ID: a.ID}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := compareSnapshots(tc.before, tc.after)
+			if tc.equal && err != nil || !tc.equal && !errors.Is(err, ErrChanged) {
+				t.Fatalf("equal=%v, got %v", tc.equal, err)
+			}
+		})
+	}
+}
+
+func TestPlayerSnapshotFilesPreserveBaseline(t *testing.T) {
+	states := []PlayerState{{ID: 1, Found: true, Version: 2}}
+	const original = `[{"_id":1,"found":true,"_version":1}]`
+	for _, kind := range []string{"same_path", "symlink", "hardlink", "distinct_changed", "distinct_equal"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			baseline, out := filepath.Join(dir, "before.json"), filepath.Join(dir, "after.json")
+			if err := os.WriteFile(baseline, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			current := slices.Clone(states)
+			switch kind {
+			case "same_path":
+				out = baseline
+			case "symlink":
+				if err := os.Symlink(baseline, out); err != nil {
+					t.Fatal(err)
+				}
+			case "hardlink":
+				if err := os.Link(baseline, out); err != nil {
+					t.Fatal(err)
+				}
+			case "distinct_equal":
+				current[0].Version = 1
+				// A distinct existing output must still be overwritten, with no old suffix.
+				if err := os.WriteFile(out, make([]byte, 512), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := processSnapshotFiles(current, out, baseline)
+			if raw, readErr := os.ReadFile(baseline); readErr != nil || string(raw) != original {
+				t.Errorf("baseline changed: %q, %v", raw, readErr)
+			}
+			switch kind {
+			case "distinct_equal":
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "distinct_changed":
+				if !errors.Is(err, ErrChanged) {
+					t.Fatalf("expected a changed snapshot, got %v", err)
+				}
+			default:
+				if err == nil || errors.Is(err, ErrChanged) {
+					t.Fatalf("expected output/baseline conflict, got %v", err)
+				}
+				return
+			}
+			raw, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []PlayerState
+			if err := json.Unmarshal(raw, &got); err != nil || !slices.Equal(got, current) {
+				t.Fatalf("separate output = %q, want %+v: %v", raw, current, err)
+			}
+		})
 	}
 }
