@@ -3,6 +3,7 @@ package movement
 import (
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -144,6 +145,210 @@ func TestMoveToStopsWhereTheTerrainBlocks(t *testing.T) {
 	token, _ := e.move.MoveTo([]spatial.Point{{X: 6, Y: 0}}, 10)
 	if r := e.move.Advance(token, time.Second); resultText(r) != "blocked 2,0" || e.move.Moving() {
 		t.Fatalf("blocked move: %s moving %v", resultText(r), e.move.Moving())
+	}
+}
+
+// gridTrace 按顺序记录新格；越界的格不能再问 Blocked。
+type gridTrace struct {
+	checked, inside []spatial.Point
+	wall, outside   *spatial.Point
+}
+
+func (g *gridTrace) InBounds(p spatial.Point) bool {
+	g.checked = append(g.checked, p)
+	return g.outside == nil || p != *g.outside
+}
+
+func (g *gridTrace) Blocked(p spatial.Point) bool {
+	g.inside = append(g.inside, p)
+	return g.wall != nil && p == *g.wall
+}
+
+func traceGridMove(t *testing.T, g *gridTrace, surface bool, from spatial.Point, path []spatial.Point, speed float64, beats ...time.Duration) (*mover, Result) {
+	t.Helper()
+	o := moverOptions{terrain: g}
+	if surface {
+		o.surface = func() Surface { return &stripSurface{} }
+	}
+	e := newMover(t, newUnitDriver(), 5, nil, o)
+	if err := e.mb.Enter(7, nopSpace{}, from); err != nil {
+		t.Fatal(err)
+	}
+	token, err := e.move.MoveTo(path, speed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Result
+	for _, dt := range beats {
+		r = e.move.Advance(token, dt)
+	}
+	return e, r
+}
+
+func TestTerrainCrossedCells(t *testing.T) {
+	p := func(x, y int64) spatial.Point { return spatial.Point{X: x, Y: y} }
+	start, end := p(0, 0), p(3, 2)
+	fwd := []spatial.Point{p(1, 0), p(1, 1), p(2, 1), p(2, 2), end}
+	rev := []spatial.Point{p(2, 2), p(2, 1), p(1, 1), p(1, 0), start}
+	for _, tc := range []struct {
+		name      string
+		from, to  spatial.Point
+		want      []spatial.Point
+		wall, out *spatial.Point
+		stop      spatial.Point
+	}{
+		{"forward", start, end, fwd, nil, nil, end},
+		{"reverse", end, start, rev, nil, nil, start},
+		{"crossed wall", start, end, fwd[:1], &fwd[0], nil, start},
+		{"crossed wall reverse", end, start, rev[:4], &rev[3], nil, p(1, 1)},
+		{"crossed out of bounds", start, end, fwd[:1], nil, &fwd[0], start},
+		// 3:2 路线的某些采样点恰在格线上；另取 4:3，两种采样都从 (.4,.3) 跨到 (.8,.6)。
+		{"crossed wall both samplers", start, p(4, 3), fwd[:1], &fwd[0], nil, start},
+		// (1,0) 可走、(1,1) 被挡：仍停在原采样点，而不是把补查的 (1,0) 当成一个新的停点。
+		{"sampled wall", start, p(4, 3), fwd[:2], &fwd[1], nil, start},
+		{"axis", p(-1, 1), p(-1, -2), []spatial.Point{p(-1, 0), p(-1, -1), p(-1, -2)}, nil, nil, p(-1, -2)},
+		{"diagonal through corners", p(-1, -1), p(2, 2), []spatial.Point{start, p(1, 1), p(2, 2)}, nil, nil, p(2, 2)},
+	} {
+		for _, surface := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/surface=%t", tc.name, surface), func(t *testing.T) {
+				g := &gridTrace{wall: tc.wall, outside: tc.out}
+				e, r := traceGridMove(t, g, surface, tc.from, []spatial.Point{tc.to}, 10, time.Second)
+				reason := Arrived
+				if tc.wall != nil || tc.out != nil {
+					reason = Blocked
+				}
+				if r.Reason != reason || r.At != tc.stop || e.mb.Pos() != tc.stop || e.move.Moving() || r.Err != nil {
+					t.Errorf("result %+v pos %v moving %v; want %s at %v", r, e.mb.Pos(), e.move.Moving(), reason, tc.stop)
+				}
+				wantInside := tc.want
+				if tc.out != nil {
+					wantInside = wantInside[:len(wantInside)-1]
+				}
+				if !slices.Equal(g.checked, tc.want) || !slices.Equal(g.inside, wantInside) {
+					t.Errorf("InBounds %v, Blocked %v; want %v, %v", g.checked, g.inside, tc.want, wantInside)
+				}
+			})
+		}
+	}
+}
+
+// 同一直线拆成数拍、途经共线的整格途经点，进格顺序不变。斜率 3:1 的精确角不应补查仅碰一点的旁格。
+func TestTerrainCrossedCellsCompose(t *testing.T) {
+	p := func(x, y int64) spatial.Point { return spatial.Point{X: x, Y: y} }
+	for _, tc := range []struct {
+		name     string
+		mid, end spatial.Point
+		want     []spatial.Point
+	}{
+		{"ordinary", p(3, 2), p(6, 4), []spatial.Point{p(1, 0), p(1, 1), p(2, 1), p(2, 2), p(3, 2), p(4, 2), p(4, 3), p(5, 3), p(5, 4), p(6, 4)}},
+		{"corners", p(3, -1), p(9, -3), []spatial.Point{p(1, 0), p(2, -1), p(3, -1), p(4, -1), p(5, -2), p(6, -2), p(7, -2), p(8, -3), p(9, -3)}},
+	} {
+		for _, part := range []struct{ waypoint, beats bool }{{}, {waypoint: true}, {beats: true}, {waypoint: true, beats: true}} {
+			for _, surface := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/waypoint=%t/beats=%t/surface=%t", tc.name, part.waypoint, part.beats, surface), func(t *testing.T) {
+					g := &gridTrace{}
+					path, beats := []spatial.Point{tc.end}, []time.Duration{5 * time.Second}
+					if part.waypoint {
+						path = []spatial.Point{tc.mid, tc.end}
+					}
+					if part.beats {
+						beats = []time.Duration{23 * time.Millisecond, 1300 * time.Millisecond, 513 * time.Millisecond, 5 * time.Second}
+					}
+					_, r := traceGridMove(t, g, surface, spatial.Point{}, path, 2, beats...)
+					if r.Reason != Arrived || r.At != tc.end || !slices.Equal(g.checked, tc.want) {
+						t.Fatalf("%+v, InBounds %v; want arrived at %v via %v", r, g.checked, tc.end, tc.want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// 原先恰落格角的采样点仍按 roundPoint 归属：从 (0,1) 向 (1,0) 走一半，(.5,.5) 归 (1,1)，不是忽略这个点。
+func TestTerrainKeepsSampledCornerOwner(t *testing.T) {
+	start, goal, wall := spatial.Point{Y: 1}, spatial.Point{X: 1}, spatial.Point{X: 1, Y: 1}
+	for _, surface := range []bool{false, true} {
+		g := &gridTrace{wall: &wall}
+		_, r := traceGridMove(t, g, surface, start, []spatial.Point{goal}, math.Hypot(1, 1)/2, time.Second)
+		if r.Reason != Blocked || r.At != start || !slices.Equal(g.checked, []spatial.Point{wall}) {
+			t.Fatalf("surface=%t: %+v, checked %v", surface, r, g.checked)
+		}
+	}
+}
+
+// 换跟随目标与瞬移（目标没换）都要从实际位置重新判穿线方向，而不是沿用前一条水平线。
+func TestTerrainRayRestarts(t *testing.T) {
+	for _, teleport := range []bool{false, true} {
+		t.Run(fmt.Sprintf("teleport=%t", teleport), func(t *testing.T) {
+			wall, end := spatial.Point{X: 1}, spatial.Point{X: 4, Y: 3}
+			from, goal := spatial.Point{}, spatial.Point{X: 5}
+			if teleport {
+				from, goal = spatial.Point{Y: 3}, end
+			}
+			e := newMover(t, newUnitDriver(), 5, nil, moverOptions{terrain: &gridTrace{wall: &wall}, locate: func(int64) (Snapshot, bool) {
+				return Snapshot{Present: true, SceneID: 7, Pos: goal}, true
+			}})
+			if err := e.mb.Enter(7, nopSpace{}, from); err != nil {
+				t.Fatal(err)
+			}
+			token, err := e.move.Follow(10, 2, 0, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := e.move.Advance(token, 50*time.Millisecond); r.Done() {
+				t.Fatal(r)
+			}
+			goal = end
+			if teleport {
+				if err := e.mb.SetPos(spatial.Point{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r := e.move.Advance(token, 3*time.Second); r.Reason != Blocked || r.At != (spatial.Point{}) {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
+// 单位地面格：Surface 在 (1,0) 有坎、从 x=2 起减速；额外的 Terrain 检查不能引入新的地面采样或花费路程预算。
+type sampleSurface struct{ steps []spatial.Point }
+
+func (*sampleSurface) Cell(p spatial.Point) spatial.Point { return p }
+func (s *sampleSurface) Step(_, to spatial.Point) (int32, bool) {
+	s.steps = append(s.steps, to)
+	if to.X >= 2 {
+		return 500, true
+	}
+	return 1000, to != (spatial.Point{X: 1})
+}
+
+func TestOpenTerrainPreservesSurfaceSamplesAndBudget(t *testing.T) {
+	type beat struct {
+		r    Result
+		x, y float64
+	}
+	walk := func(grid spatial.Terrain) ([]beat, []spatial.Point) {
+		ground := &sampleSurface{}
+		e := newMover(t, newUnitDriver(), 5, nil, moverOptions{terrain: grid, surface: func() Surface { return ground }})
+		if err := e.mb.Enter(7, nopSpace{}, spatial.Point{}); err != nil {
+			t.Fatal(err)
+		}
+		token, err := e.move.MoveTo([]spatial.Point{{X: 4, Y: 3}}, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var beats []beat
+		for _, dt := range []time.Duration{time.Second, 200 * time.Millisecond, 4 * time.Second} {
+			r := e.move.Advance(token, dt)
+			beats = append(beats, beat{r, e.move.st.x, e.move.st.y})
+		}
+		return beats, ground.steps
+	}
+	baseline, samples := walk(nil)
+	got, steps := walk(&gridTrace{})
+	if baseline[0].r.Done() || baseline[len(baseline)-1].r.Reason != Arrived || !slices.Equal(got, baseline) || !slices.Equal(steps, samples) {
+		t.Fatalf("with Terrain %v, steps %v; without Terrain %v, steps %v", got, steps, baseline, samples)
 	}
 }
 

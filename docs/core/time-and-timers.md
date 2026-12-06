@@ -214,7 +214,7 @@ return err
 - **`MapBasic`（场景、坐标与落库）**：坐标与朝向权威保存在业务 DAO 的 `nopersist,sync` 字段中（`movement.MemFields` 仅适用于测试或不持久 NPC，不支持 `rollback=state` 与同步脏标）。落库只在 `SaveOnLeave` 或周期心跳 `"map.save"`（`SaveEvery`）触发且数据有变更（含仅 `SetFacing`）时回调 `Save`。
   - `SetPos` 先调 `Space.QueueMove`（走提交门）再写字段，失败则全不改；`Enter` / `Leave` 在事务提交并释放实体锁后才通知 `Space`（同事务先进后出互相抵消；注意 `pipelined` handler 下极短窗口内后续消息可能早于登记导致 `QueueMove` 报 `ErrInterestUnknown`，登记异常经 `MapConfig.OnSpaceError` 报告）。
   - `Published()` 提供无锁的最近已提交快照供跟随者读取（在提交且释放锁后更新，同拍回调内读到的仍是上一拍值）。“在场景内”与“移动中”不持久化，重载实体后由业务重新 `Enter`；卸载不等于离开场景，`OnDestroy` 不调 `Leave`。
-- **`Move`（路径与跟随）**：`MoveTo` / `Follow` 返回令牌，新调用取代旧令牌。`Advance(token, elapsed)` 按 `速度 × elapsed` 推进，亚格位移自动累积，不追帧；遇 `Terrain` 按 `0.5` 格步长每进新格校验一次（斜穿两阻挡格夹缝可能漏判），遇 `policy.ErrInterestQueueFull` 背压则本拍作废下拍续走。移动进度与亚格位置随事务回滚恢复。跟随目标查找（`LocateIn`）仅限本进程内存。
+- **`Move`（路径与跟随）**：`MoveTo` / `Follow` 返回令牌，新调用取代旧令牌。`Advance(token, elapsed)` 按 `速度 × elapsed` 推进，亚格位移自动累积，不追帧；遇 `Terrain` 检查相邻采样点之间真正进入的格，斜线在中间格只走很短一段也不能跳过阻挡；仅碰到格角不额外检查旁格，阻挡仍停在上一个采样点，遇 `policy.ErrInterestQueueFull` 背压则本拍作废下拍续走。移动进度与亚格位置随事务回滚恢复。跟随目标查找（`LocateIn`）仅限本进程内存。
 
 | `StopReason` | 触发条件 | 对应动作结论 |
 | --- | --- | --- |

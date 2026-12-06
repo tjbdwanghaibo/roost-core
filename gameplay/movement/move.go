@@ -122,6 +122,8 @@ type moveState struct {
 	cell spatial.Point
 	path []spatial.Point
 	next int
+	// 同一直线跨拍沿用起始方向判格线先后；从逐拍舍入的亚格位置重算会把精确格角误当作两次穿线。
+	ray terrainRay
 	// Follow
 	target          int64
 	keep            int64
@@ -254,6 +256,7 @@ func (m *Move) Advance(token uint64, elapsed time.Duration) Result {
 	if at := m.mb.Pos(); at != m.st.cell {
 		// 位置被别处改了（瞬移、拉回）：从新位置接着走。
 		m.st.x, m.st.y, m.st.cell = float64(at.X), float64(at.Y), at
+		m.st.ray = terrainRay{}
 	}
 	m.beatStart = m.st
 	budget := m.st.speed * max(elapsed, 0).Seconds()
@@ -275,7 +278,7 @@ func (m *Move) walkPath(budget float64) {
 	// 与当前位置重合的途经点不耗距离，0 时长（动作 Start 时的核对）也照样越过，已经在终点即到达。
 	for m.st.next < len(m.st.path) {
 		goal := m.st.path[m.st.next]
-		used, reached, blocked := m.advance(float64(goal.X), float64(goal.Y), budget, 0)
+		used, reached, blocked := m.advance(goal, budget, 0)
 		budget -= used
 		if blocked {
 			m.commitStep(from, Result{Reason: Blocked})
@@ -314,7 +317,7 @@ func (m *Move) follow(budget float64) {
 		}
 		return
 	}
-	_, reached, blocked := m.advance(gx, gy, budget, keep)
+	_, reached, blocked := m.advance(snap.Pos, budget, keep)
 	switch {
 	case blocked:
 		m.commitStep(from, Result{Reason: Blocked})
@@ -325,9 +328,13 @@ func (m *Move) follow(budget float64) {
 	}
 }
 
-// advance 从 (x, y) 朝 (gx, gy) 走至多 budget 格，停在距目标 stopShort 处；返回用掉的距离、是否到了（停止点）、是否
-// 被挡。Terrain 按 0.5 格的步长采样：每进入一个新格问一次，被挡就停在上一个采样点。
-func (m *Move) advance(gx, gy, budget, stopShort float64) (used float64, reached, blocked bool) {
+// advance 朝 goal 走至多 budget 格，停在距目标 stopShort 处；返回用掉的距离、是否到了（停止点）、是否
+// 被挡。Terrain 检查相邻采样点之间进入的每个普通格；被挡仍停在上一个采样点。
+func (m *Move) advance(goal spatial.Point, budget, stopShort float64) (used float64, reached, blocked bool) {
+	gx, gy := float64(goal.X), float64(goal.Y)
+	if r := &m.st.ray; m.terrain != nil && (r.goal != goal || (r.dx == 0 && r.dy == 0)) {
+		*r = terrainRay{goal: goal, dx: math.Abs(gx - m.st.x), dy: math.Abs(gy - m.st.y)}
+	}
 	if m.ground != nil {
 		return m.advanceOn(m.ground, gx, gy, budget, stopShort)
 	}
@@ -352,7 +359,7 @@ func (m *Move) advance(gx, gy, budget, stopShort float64) (used float64, reached
 		px, py := sx+ux*d, sy+uy*d
 		cell := roundPoint(px, py)
 		if cell != last {
-			if !m.terrain.InBounds(cell) || m.terrain.Blocked(cell) {
+			if !m.st.ray.canEnter(m.terrain, last, cell) {
 				return d, false, true
 			}
 			last = cell
@@ -391,7 +398,7 @@ func (m *Move) advanceOn(ground Surface, gx, gy, budget, stopShort float64) (use
 		d := walked + seg
 		px, py := sx+ux*d, sy+uy*d
 		if at := roundPoint(px, py); at != last {
-			if m.terrain != nil && (!m.terrain.InBounds(at) || m.terrain.Blocked(at)) {
+			if m.terrain != nil && !m.st.ray.canEnter(m.terrain, last, at) {
 				return budget - left, false, true
 			}
 			if next := ground.Cell(at); next != cell {
@@ -407,6 +414,38 @@ func (m *Move) advanceOn(ground Surface, gx, gy, budget, stopShort float64) (use
 		walked, left = d, left-cost
 	}
 	return budget - left, dist-walked <= 1e-9, false
+}
+
+// terrainRay 只为 Terrain 判格，不参与采样、Surface 计费或位置写入。dx、dy 为这条直线两个方向的位移绝对值。
+type terrainRay struct {
+	goal   spatial.Point
+	dx, dy float64
+}
+
+// canEnter 检查两个不同采样格之间的进格顺序。每段 ≤ 0.5，所以每轴最多穿一条格线；两轴都变才可能漏一个旁格。
+func (r *terrainRay) canEnter(t spatial.Terrain, from, to spatial.Point) bool {
+	if from.X != to.X && from.Y != to.Y {
+		// 各轴格线在两格中心正中。比较从格线到目标的剩余行程（交叉相乘，不除以斜率）；剩余较长的先穿。
+		cx, cy := (float64(from.X)+float64(to.X))*0.5, (float64(from.Y)+float64(to.Y))*0.5
+		x, y := math.Abs(float64(r.goal.X)-cx), math.Abs(float64(r.goal.Y)-cy)
+		rx, ry := x*r.dy, y*r.dx
+		if rx == ry {
+			// 不用距离容差把很短的一段误判成角点；高位乘积相同，再比较舍去的尾数。
+			rx, ry = math.FMA(x, r.dy, -rx), math.FMA(y, r.dx, -ry)
+		}
+		mid := from
+		switch {
+		case rx > ry:
+			mid.X = to.X
+		case rx < ry:
+			mid.Y = to.Y
+		}
+		// 同时穿线不额外检查仅碰一点的旁格；原先 roundPoint 归属的采样格仍照查。
+		if mid != from && (!t.InBounds(mid) || t.Blocked(mid)) {
+			return false
+		}
+	}
+	return t.InBounds(to) && !t.Blocked(to)
 }
 
 // commitStep 把这一拍走到的格写进 MapBasic（朝向取本拍的位移方向）；result 有结论时随后结束。写被拒时：AOI 排队满
@@ -447,11 +486,18 @@ func (m *Move) guard() {
 		return
 	}
 	m.rbTx = tx.ID()
-	prev := m.st
-	tx.DeferRollback(func() error {
-		m.st = prev
-		return nil
-	})
+	tx.DeferRollback(moveRollback{m, m.st}.restore)
+}
+
+// 值接收者把完整快照保存在已需登记的回调内，不因 moveState 增大而另在堆上分配一次快照。
+type moveRollback struct {
+	m    *Move
+	prev moveState
+}
+
+func (r moveRollback) restore() error {
+	r.m.st = r.prev
+	return nil
 }
 
 func roundPoint(x, y float64) spatial.Point {
