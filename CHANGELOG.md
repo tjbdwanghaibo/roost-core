@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **分区场景的连接接替**：玩家有历史准入水位后，无连接 `Enter` / `EnsureEntered` 返回 `cellworld.ErrSessionRequired`；用 `AdmitSession` 带连接重入，查状态用 `BaseStateOf`。新生成的 game-demo 只向当前进场的连接发新场景帧，接替前已入队的帧不能撤回。旧连接可继续其他业务；不改变 Gate 原有的同一登录 SessionID 替换规则。已有工程须同步更新框架与对应场景接线，仅升级依赖不会改写已生成的业务文件。
+
 - **历史锁步账本验收**：`inspect_ls5.py --check` 分开报告玩家实际应用的帧和连接到采集截止的健康状态。已确认失败、证据不足不再能通过自动验收；不带此选项仍是诊断模式。这不是对现行传输的新一轮百人压测。
 - **查询与运维工具**：Saga 列表在翻页间清理或更新记录时，同一 ID 不会重复占位；不是跨页快照。生成的 `sidmove players` 核对前后完整玩家集合，并拒绝用输出覆盖待比较的基线。
 - **配置与生成实体**：托管 account 的预检会检查启动同样要求的游戏目录，以及实际选择声明配置的协作者；不改变登录政策和 `--keys-only` 的范围。新生成的实体在组件初始化失败时标记该未发布实例，让定时器在到期检查时将它淘汰，避免反复投递。旧工程需要重新生成对应构造代码才能取得该修复。
@@ -22,7 +24,7 @@
   - SDK：Outbox 会提前拒绝部分可在本地判定的无效发布。入队不等于实际写出或服务端接受；C# 的部分角色、失效句柄仍到 Flush 才拒绝。TypeScript 接收队列合并同键的 Latest，放不下时按断线重连。TypeScript 和 C# 在换主、断线前已收到的帧按到达顺序交付完。C# 在可接管房收到 relay 停机后按重连策略回去。重连票据与房间身份不符时不再重试。
   - 账本镜像的格式标记改为 `DLJ2`，旧镜像不再读取：升级前已存在的可接管房不能在新版本上恢复。
 - **DualConn（原生 KCP + RD05）**：
-  - Gate Dual 经 RH04 协商 RD05 紧凑编码（兼容 RD04）并保留 RM01 换网恢复与可选 QUIC 入口，底层采用原生 KCP 确认与重传（详见 [Gate Dual 传输设计与接入](docs/networking/gateway-dual-transport.md)）。
+  - 当前候选的玩家 Gate Dual 经 RH04 协商 RD05 紧凑编码（兼容 RD04），底层采用原生 KCP 确认与重传。RM01 换网恢复和玩家 Gate QUIC 属于另一条产品工作线，不列作本候选已交付功能（详见 [Gate Dual 传输设计与接入](docs/networking/gateway-dual-transport.md)）。
   - 移除实验性小包冗余、快 ACK 及临时 KCP 调参 Go/C/C++ ABI 与 YAML 配置，不做静默降级；使用过开发版接口的客户端与配置须删除旧调用并重编（详见 [迁移与分玩法验收](docs/networking/kcp-native-room-lockstep.md)）。
 - **WorldTBS（不跨重启续战 + 技能战役 + 可选持久 owner）**：
   - 移除 `FileStore` / `OpenFileStore` / `PendingPlans` 等旧账本与跨重启恢复接口，改由 `worldtbs.FreshBattleUnits` 从实体当前权威状态新建交战。
