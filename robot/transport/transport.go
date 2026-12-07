@@ -7,7 +7,6 @@ package transport
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -54,10 +53,8 @@ type Config struct {
 	Endpoint       string
 	MaxPayloadSize int
 	DialTimeout    time.Duration
-	// Dual 由两种玩家双链路共用。ServerPublicKey 只用于 KCP。
+	// Dual 只由 player-dual 读取；Endpoint 必须是 Gate 的 dual 监听地址。
 	Dual PlayerDualConfig
-	// TLSConfig 用于 player-quic；nil 使用系统信任根和端点主机名。
-	TLSConfig *tls.Config
 	// Origin and Headers apply to the websocket dialer.
 	Origin  string
 	Headers map[string]string
@@ -86,7 +83,6 @@ var (
 		"tcp":          dialTCP,
 		PlayerTCPType:  DialPlayerTCP,
 		PlayerDualType: DialPlayerDual,
-		PlayerQUICType: DialPlayerQUIC,
 		"ws":           dialWebSocket,
 		"websocket":    dialWebSocket,
 	}

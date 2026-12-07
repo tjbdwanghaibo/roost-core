@@ -67,10 +67,6 @@ public sealed class NativeClient : IDisposable
     private static extern int roost_connect(IntPtr client, string endpoint, ushort port, byte[] ticket, UIntPtr size);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     private static extern int roost_connect_dual(IntPtr client, string endpoint, ushort port, byte[] ticket, UIntPtr size, uint mode, string publicKey);
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-    private static extern int roost_connect_quic(IntPtr client, string address, ushort port, byte[] ticket, UIntPtr size, uint mode, string serverName, string caPem);
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int roost_has_quic();
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int roost_network_changed(IntPtr client);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -126,16 +122,6 @@ public sealed class NativeClient : IDisposable
         var bytes = System.Text.Encoding.UTF8.GetBytes(ticket);
         if (roost_connect_dual(handle, numericAddress, port, bytes, (UIntPtr)bytes.Length, (uint)mode, serverPublicKey) == 0)
             throw new InvalidOperationException("Dual connection rejected");
-    }
-    public static bool SupportsQuic => roost_has_quic() == 1;
-    public void ConnectQuic(string numericAddress, ushort port, string ticket, string serverName,
-                            string caPem = null, LinkMode mode = LinkMode.Hybrid)
-    {
-        Check();
-        if (!SupportsQuic) throw new NotSupportedException("Build the native roost_client plugin with ROOST_WITH_QUIC=ON.");
-        var bytes = System.Text.Encoding.UTF8.GetBytes(ticket);
-        if (roost_connect_quic(handle, numericAddress, port, bytes, (UIntPtr)bytes.Length, (uint)mode, serverName, caPem) == 0)
-            throw new InvalidOperationException("QUIC connection rejected");
     }
     public bool NotifyNetworkChanged() { Check(); return roost_network_changed(handle) == 1; }
     /// <summary>主承载；Hybrid 返回 Udp 时，大块仍可同时经 TCP 发送。</summary>

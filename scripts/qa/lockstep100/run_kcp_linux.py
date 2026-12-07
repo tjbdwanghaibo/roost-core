@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the two bounded, self-hosted release fixtures on the project's dedicated guest.
+"""Run one fixed KCP Hybrid fixture on the project's dedicated guest.
 
 No remote endpoint, seat-count, traffic-shape or command options. Supply a single
 Linux test executable and build.json in a fresh private staging directory. Only
@@ -136,8 +136,8 @@ def isolated_pair():
         check(not problems, 'namespace identity changed or still in use; left in place: ' + ', '.join(problems))
 
 
-def assemble(raw, mode, build, before, after, config):
-    check(raw.get('schema') == 'lockstep100/v1' and raw.get('target') == mode, 'unexpected raw fixture identity')
+def assemble(raw, build, before, after, config):
+    check(raw.get('schema') == 'lockstep100/v1' and raw.get('target') == 'kcp', 'unexpected raw fixture identity')
     # Never fill gaps in the client/authority ledger with expected test data.
     observed_build = raw.get('build', {})
     for k, expected in [('source_sha256', build['source_sha256']), ('server_sha256', build['binary_sha256']),
@@ -164,14 +164,14 @@ def assemble(raw, mode, build, before, after, config):
     return raw
 
 
-def exercise(mode, folder, build):
+def exercise(folder, build):
     exe = Path('release100.test').resolve(strict=True)
     raw_path = (folder/'raw.json').resolve()
     with isolated_pair() as config:
         before = sample()
         save(folder/'network-start.json', dict(config=config, counters=before))
         env = {k:v for k,v in os.environ.items() if not k.startswith('ROOST_')}
-        env.update(ROOST_LOCKSTEP100_MODE=mode, ROOST_LOCKSTEP100_OUT=str(raw_path),
+        env.update(ROOST_LOCKSTEP100_MODE='kcp', ROOST_LOCKSTEP100_OUT=str(raw_path),
                    ROOST_LOCKSTEP100_SOURCE_SHA256=build['source_sha256'], GOMAXPROCS='4')
         args = ['ip','netns','exec',SERVER,str(exe),'-test.run=^TestLockstep100Fixture$',
                 '-test.v','-test.count=1','-test.timeout=180s']
@@ -188,10 +188,10 @@ def exercise(mode, folder, build):
                         proc.wait()
         after = sample()
         save(folder/'network-end.json', after)
-        save(folder/'execution.json', {'go_test_exit':rc, 'mode':mode, 'captured':raw_path.is_file()})
+        save(folder/'execution.json', {'go_test_exit':rc, 'mode':'kcp', 'captured':raw_path.is_file()})
         if not raw_path.is_file():
             return False
-        derived = assemble(json.loads(raw_path.read_text()), mode, build, before, after, config)
+        derived = assemble(json.loads(raw_path.read_text()), build, before, after, config)
         save(folder/'measured.json', derived)
         return rc == 0
 
@@ -208,13 +208,11 @@ def main():
     check(hashlib.sha256(Path('release100.test').read_bytes()).hexdigest() == build['binary_sha256'], 'test executable mismatch')
     root = Path('results')
     root.mkdir(mode=0o700, exist_ok=False)
-    success = []
-    for mode in ('kcp','quic'):
-        dest = root/mode
-        dest.mkdir(mode=0o700)
-        success.append(exercise(mode, dest, build))
-    print('Two bounded fixture invocations finished. Check each raw ledger and run the independent verdict before claiming PASS.')
-    return int(not all(success))
+    dest = root/'kcp'
+    dest.mkdir(mode=0o700)
+    ok = exercise(dest, build)
+    print('Fixture finished. Check the raw ledger and run the independent --single verdict before claiming PASS.')
+    return int(not ok)
 
 
 if __name__ == '__main__':

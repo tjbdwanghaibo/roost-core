@@ -990,7 +990,7 @@ doctor 的相关检查项：
 - ops admin 默认关闭。开启时使用外部密钥管理。
 - etcd advertise address 能被其他节点访问。
 - NATS reliable 模式同时启用 Redis。
-- QUIC 使用受信任的 TLS 证书和固定 ALPN。
+- 自行装配底层 `nettransport-quic` 时，使用受信任的 TLS 证书和固定 ALPN。这是房间或自定义链路，不是玩家 Gate 监听。
 - UDP/KCP 接入层配置鉴权、密钥轮换、Cookie、限速和 DDoS 防护。
 - 提交前执行 make ci。
 - 部署前执行 race 测试和优雅停服演练。

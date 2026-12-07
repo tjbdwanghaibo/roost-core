@@ -106,16 +106,6 @@ public:
                                 ticket.size(), mode, server_key.c_str());
     });
   }
-  void connect_quic(const std::string &address, uint16_t port, const std::string &ticket,
-                    const std::string &server_name, const std::string &ca_pem = "",
-                    uint32_t mode = ROOST_DUAL_HYBRID) {
-    if (!roost_has_quic()) throw std::runtime_error("native plugin built without QUIC");
-    connect_impl([&] {
-      return roost_connect_quic(native_, address.c_str(), port,
-                               reinterpret_cast<const uint8_t *>(ticket.data()),
-                               ticket.size(), mode, server_name.c_str(), ca_pem.c_str());
-    });
-  }
   bool notify_network_changed() {
     check();
     return roost_network_changed(native_) == 1;

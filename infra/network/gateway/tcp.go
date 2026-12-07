@@ -131,7 +131,6 @@ type TCPServer struct {
 
 	mu              sync.RWMutex
 	listener        net.Listener
-	quic            net.Listener
 	dual            net.Listener
 	webSocket       net.Listener // TCPConfig.WebSocket 开着时的 WebSocket 监听（wsconn.Listener）
 	ctx             context.Context
@@ -195,10 +194,10 @@ func (server *TCPServer) Start() error {
 		return fmt.Errorf("player tcp: listen %s: %w", server.config.Addr, err)
 	}
 	// 任一可选监听开启失败时，一起回收已经打开的端口，调用方可以修正配置后重试。
-	var webSocket, dual, quic net.Listener
+	var webSocket, dual net.Listener
 	defer func() {
 		if !server.started {
-			closeListeners(listener, webSocket, dual, quic)
+			closeListeners(listener, webSocket, dual)
 		}
 	}()
 	if server.config.WebSocket.Addr != "" {
@@ -215,18 +214,7 @@ func (server *TCPServer) Start() error {
 		}
 		dual = opened
 	}
-	if cfg := server.config.QUIC; cfg.Addr != "" {
-		tlsConfig, err := cfg.tlsConfig()
-		if err != nil {
-			return fmt.Errorf("player QUIC: TLS: %w", err)
-		}
-		opened, err := dualconn.ListenQUIC(cfg.DualConfig, tlsConfig)
-		if err != nil {
-			return fmt.Errorf("player QUIC: listen: %w", err)
-		}
-		quic = opened
-	}
-	server.dual, server.quic = dual, quic
+	server.dual = dual
 	server.ctx, server.cancel = context.WithCancel(context.Background())
 	server.listener = listener
 	server.webSocket = webSocket
@@ -239,11 +227,6 @@ func (server *TCPServer) Start() error {
 	metrics.SetGauge("player_tcp_connections", nil, 0)
 	server.wait.Add(1)
 	go server.acceptLoop(listener)
-	if quic != nil {
-		server.wait.Add(1)
-		go server.acceptLoop(quic)
-		slog.Info("player QUIC listener started", "addr", quic.Addr().String())
-	}
 	if dual != nil {
 		server.wait.Add(1)
 		go server.acceptLoop(dual)
@@ -302,9 +285,9 @@ func (server *TCPServer) Stop(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	server.mu.Lock()
-	listeners := []net.Listener{server.listener, server.webSocket, server.dual, server.quic}
+	listeners := []net.Listener{server.listener, server.webSocket, server.dual}
 	cancel := server.cancel
-	server.listener, server.webSocket, server.dual, server.quic, server.cancel = nil, nil, nil, nil, nil
+	server.listener, server.webSocket, server.dual, server.cancel = nil, nil, nil, nil
 	server.stopping = true
 	if server.transport != nil {
 		server.transport.server.CompareAndSwap(server, nil)
@@ -956,14 +939,4 @@ func closeListeners(listeners ...net.Listener) {
 			_ = l.Close()
 		}
 	}
-}
-
-// QUICAddr 返回可选的 QUIC/TCP 双链路端点；未启动时返回 nil。
-func (server *TCPServer) QUICAddr() net.Addr {
-	server.mu.RLock()
-	defer server.mu.RUnlock()
-	if server.quic == nil {
-		return nil
-	}
-	return server.quic.Addr()
 }

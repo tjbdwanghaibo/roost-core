@@ -30,14 +30,6 @@ func RegisterPlayerDualDialer(transportType string, cfg transport.PlayerDualConf
 	})
 }
 
-// RegisterPlayerQUICDialer 给场景文件里的 Robot 指定 Gate 的 QUIC 模式和受信证书。
-func RegisterPlayerQUICDialer(transportType string, cfg transport.PlayerDualConfig, tlsConfig *tls.Config) error {
-	return transport.RegisterDialer(transportType, func(ctx context.Context, tc transport.Config) (transport.Conn, error) {
-		tc.Dual, tc.TLSConfig = cfg, tlsConfig
-		return transport.DialPlayerQUIC(ctx, tc)
-	})
-}
-
 // KCPDialerConfig shapes the KCP client dialer. Encryption and FEC are
 // mandatory, mirroring nettransport.DialKCP: the kit refuses plaintext KCP.
 type KCPDialerConfig struct {

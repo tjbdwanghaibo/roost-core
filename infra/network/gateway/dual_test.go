@@ -3,16 +3,12 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"crypto/x509"
 	"encoding/binary"
-	"encoding/pem"
 	"errors"
 	"io"
 	"net"
-	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +33,7 @@ type dualProxy struct {
 	sameSmallRecord   atomic.Bool
 	delayKCPPackets   atomic.Bool
 	ackStall          atomic.Pointer[kcpACKStall]
+	ackStallHit       atomic.Bool
 	migrations        atomic.Int32
 	allowedMigrations atomic.Int32
 	mu                sync.Mutex
@@ -52,18 +49,52 @@ type kcpACKStall struct {
 }
 
 func (s *kcpACKStall) drop(p *dualProxy, record []byte) bool {
-	if len(record) < 6 || string(record[:4]) != "RD05" || record[5] != 0 {
+	if len(record) < 6 || string(record[:6]) != "RD05\x02\x00" {
 		return false
 	}
 	if s.started.IsZero() {
-		// Ordinal 3 is a small request. Skip transport-only KCP ACKs.
-		if len(record) < 120 || len(record) > 256 {
+		// Ordinal 3: one compact DATA (flags + one-byte seq/ack/held),
+		// possibly coalesced with any number of 24-byte KCP ACK headers.
+		const prefix, tag, kcpHeader = 6 + 16, 16, 24
+		if len(record) < prefix+1+tag {
+			return false
+		}
+		_, count := binary.Uvarint(record[prefix : len(record)-tag])
+		dataBytes := 4 + headerSize + dualPayloadSize(3)
+		headers := len(record) - prefix - count - tag - dataBytes
+		if count <= 0 || headers < kcpHeader || headers%kcpHeader != 0 {
 			return false
 		}
 		s.started = time.Now()
 		p.dropOriginalTCP.Store(s.silentStandby)
+		p.ackStallHit.Store(true)
 	}
 	return time.Since(s.started) < time.Second
+}
+
+func TestKCPACKStallTrigger(t *testing.T) {
+	// With a one-byte RD05 counter these records are 211, 259 and 255 bytes.
+	for _, tc := range []struct {
+		name     string
+		kcpBytes int
+		want     bool
+	}{
+		{"small request", 24 + 148, true},
+		{"small request plus two ACKs", 3*24 + 148, true},
+		{"nine ACKs without a request", 9 * 24, false},
+	} {
+		for _, counter := range []uint64{5, 170} {
+			record := make([]byte, 6+16)
+			copy(record, "RD05\x02\x00")
+			record = binary.AppendUvarint(record, counter)
+			record = append(record, make([]byte, tc.kcpBytes+16)...)
+			var stall kcpACKStall
+			var p dualProxy
+			if got := stall.drop(&p, record); got != tc.want || p.ackStallHit.Load() != tc.want {
+				t.Errorf("%s (counter=%d): dropped=%t hit=%t want %t", tc.name, counter, got, p.ackStallHit.Load(), tc.want)
+			}
+		}
+	}
 }
 
 // Preserve both original TCP sockets and discard their bytes, as a route blackhole would.
@@ -213,7 +244,7 @@ func TestSingleLossCandidate(t *testing.T) {
 }
 
 // 每个客户端路径有独立的服务端源端口。出现第二条路径后丢弃原路径的双向流量，
-// 这样 QUIC 的挑战和业务恢复经过真正的新地址，而不是由代理替它转回原路径。
+// 这样 KCP 的路径验证和业务恢复经过真正的新地址，而不是由代理替它转回原路径。
 func (p *dualProxy) routeUDP(dest *net.UDPAddr) {
 	var active, original string
 	var withheld []byte
@@ -316,19 +347,14 @@ func dualPayloadSize(ordinal int) int {
 
 func newDualFixture(t *testing.T) *dualFixture {
 	t.Helper()
-	return newDualFixtureFor(t, false, wire.PayloadSync)
-}
-
-func newDualFixtureFor(t *testing.T, quic bool, pushKind wire.PayloadKind) *dualFixture {
-	t.Helper()
-	return newPathFixture(t, quic, pushKind, "")
+	return newPathFixture(t, wire.PayloadSync, "")
 }
 
 func testsStandbyACKStall(scenario string) bool {
 	return scenario == "--kcp-stale-standby" || scenario == "--kcp-live-standby"
 }
 
-func newPathFixture(t *testing.T, quic bool, pushKind wire.PayloadKind, scenario string) *dualFixture {
+func newPathFixture(t *testing.T, pushKind wire.PayloadKind, scenario string) *dualFixture {
 	t.Helper()
 	f := &dualFixture{}
 	config := DefaultTCPConfig()
@@ -338,20 +364,13 @@ func newPathFixture(t *testing.T, quic bool, pushKind wire.PayloadKind, scenario
 	if scenario != "" {
 		transport.FailoverTimeout = 0
 	}
-	if quic {
-		transport.FailoverTimeout = 0 // Exercise the deployed QUIC failover deadline.
-		cert, key := gateQUICCertificate(t)
-		f.key = cert
-		config.QUIC = QUICConfig{DualConfig: transport, TLSCertFile: cert, TLSKeyFile: key}
-	} else {
-		private, public, err := dualconn.GenerateKey()
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.key = public
-		config.Dual = transport
-		config.Dual.PrivateKey = private
+	private, public, err := dualconn.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
 	}
+	f.key = public
+	config.Dual = transport
+	config.Dual.PrivateKey = private
 	server, err := NewTCPServer(config, func(ctx context.Context, s Session, id, seq uint32, kind wire.PayloadKind, payload []byte) (any, error) {
 		ordinal := f.calls.Add(1) - 1
 		if id != 100 || kind != wire.PayloadProtobuf || len(payload) != dualPayloadSize(int(ordinal)) || int32(payload[0]) != ordinal || f.closed.Load() != 0 {
@@ -359,7 +378,7 @@ func newPathFixture(t *testing.T, quic bool, pushKind wire.PayloadKind, scenario
 			return nil, errors.New("unexpected or repeated business request")
 		}
 		dropAt := int32(10)
-		if quic || scenario == "--kcp-move" {
+		if scenario == "--kcp-move" {
 			dropAt = 20
 			// 在下一次显式切网前开放新的 NAT 映射。其余时间旧源端口的迟到包继续被丢弃。
 			if ordinal == 3 || ordinal == 13 {
@@ -462,13 +481,16 @@ func newPathFixture(t *testing.T, quic bool, pushKind wire.PayloadKind, scenario
 				p.ackStall.Store(&kcpACKStall{silentStandby: scenario == "--kcp-stale-standby"})
 			}
 			if ordinal == 3 {
+				if !p.ackStallHit.Load() {
+					t.Error("ordinal 3 reached Gate before the ACK-stall fixture withheld its request")
+				}
 				p.ackStall.Store(nil)
 				p.dropOriginalTCP.Store(false)
 			}
 		}
 		// ACK 停滞单项必须一直验证原代次；不要再叠加第 10 笔的独立 UDP 全断。
 		if !testsStandbyACKStall(scenario) && ordinal == dropAt && f.connection.Load().Stats().Mode == dualconn.Hybrid {
-			if (quic || scenario == "--kcp-move") && f.connection.Load().Stats().Active != dualconn.UDP {
+			if scenario == "--kcp-move" && f.connection.Load().Stats().Active != dualconn.UDP {
 				f.failure.Store(true)
 			}
 			f.proxy.Load().drop.Store(true)
@@ -503,12 +525,8 @@ func newPathFixture(t *testing.T, quic bool, pushKind wire.PayloadKind, scenario
 			t.Error(err)
 		}
 	})
-	if quic {
-		f.proxy.Store(gateTransportProxy(t, server.QUICAddr().String(), true))
-	} else {
-		f.proxy.Store(gateTransportProxy(t, server.DualAddr().String(), scenario != ""))
-		f.proxy.Load().delayKCPPackets.Store(scenario == "--kcp-single-loss")
-	}
+	f.proxy.Store(gateTransportProxy(t, server.DualAddr().String(), scenario != ""))
+	f.proxy.Load().delayKCPPackets.Store(scenario == "--kcp-single-loss")
 	return f
 }
 func (f *dualFixture) verify(t *testing.T) {
@@ -695,80 +713,6 @@ func TestDualGateCapacityFloorFitsLargestBulkFrame(t *testing.T) {
 	}
 }
 
-// Export the standard library's loopback test identity to the Gate TLS loader.
-func gateQUICCertificate(t *testing.T) (string, string) {
-	t.Helper()
-	fixture := httptest.NewTLSServer(nil)
-	fixture.Close()
-	cert := fixture.TLS.Certificates[0]
-	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	write := func(name, typ string, der []byte) string {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der}), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	return write("cert.pem", "CERTIFICATE", cert.Certificate[0]), write("key.pem", "PRIVATE KEY", key)
-}
-
-func TestQUICGateNativeAndDotnet(t *testing.T) {
-	for _, sdk := range []string{"NATIVE", "DOTNET", "UNITY"} {
-		path := os.Getenv("ROOST_QUIC_" + sdk)
-		if path == "" {
-			t.Run(sdk, func(t *testing.T) { t.Skip("SDK not built; use scripts/test-gate-quic.sh") })
-			continue
-		}
-		for _, mode := range []string{"1", "2", "3"} {
-			t.Run(sdk+"/"+mode, func(t *testing.T) {
-				kind := wire.PayloadSync
-				if sdk == "UNITY" {
-					kind = wire.PayloadProtobuf
-				} // NativeGameClient automatically decodes Sync payloads.
-				f := newDualFixtureFor(t, true, kind)
-				_, port, _ := net.SplitHostPort(f.proxy.Load().tcp.Addr().String())
-				args := []string{port, f.key, mode, "127.0.0.1"}
-				program := path
-				if sdk != "NATIVE" {
-					program = "dotnet"
-					args = append([]string{path}, args...)
-				}
-				ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
-				defer cancel()
-				out, err := exec.CommandContext(ctx, program, args...).CombinedOutput()
-				if err != nil {
-					t.Fatalf("%v: %s", err, out)
-				}
-				t.Log(string(out))
-				f.verify(t)
-				wantPaths := int32(2)
-				if mode == "1" {
-					wantPaths = 0
-				}
-				if got := f.proxy.Load().migrations.Load(); got != wantPaths {
-					t.Fatalf("UDP source port migrations = %d, want %d", got, wantPaths)
-				}
-			})
-		}
-		if sdk == "NATIVE" {
-			t.Run("wrong TLS identity/Hybrid", func(t *testing.T) {
-				f := newDualFixtureFor(t, true, wire.PayloadSync)
-				_, port, _ := net.SplitHostPort(f.proxy.Load().tcp.Addr().String())
-				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-				defer cancel()
-				out, err := exec.CommandContext(ctx, path, port, f.key, "3", "invalid.test", "reject").CombinedOutput()
-				if err != nil || f.auth.Load() != 0 {
-					t.Fatalf("auth=%d %v: %s", f.auth.Load(), err, out)
-				}
-			})
-		}
-	}
-}
-
 func TestDualGateSDKRoaming(t *testing.T) {
 	for _, sdk := range []string{"NATIVE", "DOTNET", "UNITY_GAME"} {
 		path := os.Getenv("ROOST_DUAL_" + sdk)
@@ -786,7 +730,7 @@ func TestDualGateSDKRoaming(t *testing.T) {
 				if sdk == "UNITY_GAME" {
 					kind = wire.PayloadProtobuf
 				}
-				f := newPathFixture(t, false, kind, scenario)
+				f := newPathFixture(t, kind, scenario)
 				_, port, _ := net.SplitHostPort(f.proxy.Load().tcp.Addr().String())
 				program := path
 				args := []string{port, f.key, "3", scenario}

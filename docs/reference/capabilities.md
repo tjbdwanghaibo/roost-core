@@ -1,6 +1,6 @@
 # Roost 能力清单
 
-本文汇总 `roost-core` 当前 `main` 分支（含 [CHANGELOG](../../CHANGELOG.md) 中 `[Unreleased]` 项）提供的全部服务端、客户端与工具链能力，方便业务工程师和 Agent 快速查型与接入。性能基准见[性能报告](../performance/README.md)，入门引导见[快速上手](../getting-started/quickstart.md)与[文档索引](../README.md)。
+本文汇总本版 `roost-core` 源码提供的服务端、客户端与工具链能力，方便业务工程师和 Agent 快速查型与接入。发行状态及升级边界见 [CHANGELOG](../../CHANGELOG.md)。性能基准见[性能报告](../performance/README.md)，入门引导见[快速上手](../getting-started/quickstart.md)与[文档索引](../README.md)。
 
 ## 阅读说明
 
@@ -89,14 +89,14 @@
 
 ## 7. 接入层、传输与客户端 SDK
 
-> 玩家可通过原生 TCP、WebSocket、Dual/KCP 或 Dual/QUIC 独立入口接入 Gate。Dual 的两个入口均支持 TCP-only、UDP-only 和 Hybrid。浏览器与 Unity WebGL 使用 WebSocket。C++ 原生插件可选编译 QUIC/TLS。
+> 玩家可通过原生 TCP、WebSocket 或独立 Gate 的可选 Dual 入口接入；Dual 客户端可选 TCP-only、KCP/UDP-only 或 Hybrid。浏览器与 Unity WebGL 使用 WebSocket。MOBA 原房间直连 KCP 属于底层 Lockstep 传输，不需要启用玩家 Gate。
 
 | 能力 | 作用 | 接入方式 | 关键边界 | 文档 |
 | --- | --- | --- | --- | --- |
 | 玩家协议与端点映射 | 与传输无关的协议注册表、Proto/PB 生成，以及协议到 Nest Sender 映射 | `roost add access player`、`add protocol`、`add endpoint` | 玩家身份仅取自已认证连接，业务时间不采信客户端入参 | [玩家接入](../networking/player-access.md)、[命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) |
 | 嵌入 TCP 与独立 Gate | Game 进程内嵌有界 TCP，或独立 Gate 经 NATS 转发 PB/Sync/Lockstep/广播 | `roost add transport tcp`、`roost add gate`；包 `wiring/gate` | 默认鉴权桩全拒绝；独立 Gate 信任边界为内网 + Gate 客户端鉴权 | [player TCP](../../codegen/docs/PLAYER_ACCESS_TCP.zh-CN.md)、[Gate 接入](../networking/gateway.md) |
 | WebSocket 接入 | 在嵌入 TCP 或独立 Gate 上增开 WebSocket 监听，复用 RS v2 帧协议 | `roost add transport websocket`（需配置 `websocket.addr`）；支持 C#、Unity WebGL 与 TS `@roost/client/gate` | Origin 白名单为空时全拒；TLS 由前置 LB 终结；经代理透传源 IP 需配 `websocket.trusted_proxies`；C++ 客户端不支持 WebSocket | [Gate 接入](../networking/gateway.md)、[客户端手册](../../client/README.md) |
-| Gate Dual（双链路传输） | 原生 KCP 确认 + RD05 紧凑编码（兼容 RD04），可选 QUIC，无临时 KCP 调参接口。默认 KCP 使用固定公钥免证书；Hybrid 支持累计确认、TCP 接管与 RM01 换网保留原 Session；QUIC 使用 TLS 1.3 | 独立 Gate 配置 `player_access.gate.dual` 或 `player_access.gate.quic`。Go Robot、C++/C ABI 和原生插件模式的 .NET、Unity 均可接入 | 恢复流量需路由回原 Gate；已移除开发版 KCP 调参 ABI/YAML 配置，不做静默降级。已验证本机套接字和 Linux VM 模拟网络，移动设备网络切换待实测 | [设计、接入与实测](../networking/gateway-dual-transport.md)、[原生 KCP 与验收](../networking/kcp-native-room-lockstep.md) |
+| Gate Dual（双链路传输） | 客户端固定 Gate 公钥；原生 KCP 确认与 RD05 紧凑编码（兼容 RD04）。Hybrid 可由可用的 TCP 接管；协商 RM01 后可换源续传，保留玩家登录与 Binding | 独立 Gate 配置 `player_access.gate.dual`。Go Robot、C++/C ABI 及使用同版本原生插件的 .NET、Unity 均可接入 | 新路径须在恢复期限内回到仍持有 Session 的原 Gate 进程；不跨 Gate、重启或会话过期。无运行时 KCP 调参接口；真机切网需单独验证 | [设计、接入与实测](../networking/gateway-dual-transport.md)、[原生 KCP 与验收](../networking/kcp-native-room-lockstep.md) |
 | 底层 KCP / UDP / QUIC 装配 | 生成 `framework/sync/nettransport` 低层传输装配函数 | `roost.yaml` 的 `features` 添加 `nettransport-kcp`/`udp`/`quic` 后 `project sync` | 仅提供低层通道装配，监听、握手鉴权与 Session 绑定需自写；需要现成玩家弱网通道请用 Gate Dual | [项目生成器](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md)、[MOBA 手册](../genres/moba.md) |
 | 开房间 SDK（Lobby + Relay） | 大厅建房/列房/入房、Relay 转发、心跳重连与换房主快照转交 | Go `client/relay`（TCP）；C# `Roost.Client.Relay`（TCP/WS）；TS `@roost/client/relay` 与 `@roost/client/web`（WS） | Relay 进程崩溃时房间丢失，不解析业务载荷 | [客户端手册](../../client/README.md)、[Lobby](../networking/lobby.md)、[Relay](../networking/relay.md) |
 | C# SDK 与 Unity 适配 | 请求关联、EntitySync、Lockstep、地形 SDK 与 Unity 主线程适配 | `client/dotnet/Roost.Client`、`client/unity` | 默认托管路线（TCP/WS，支持 WebGL `PumpDriven`）；开启 Dual 须搭配同版本原生插件 | [客户端手册](../../client/README.md)、[网络体验](../networking/network-experience.md) |

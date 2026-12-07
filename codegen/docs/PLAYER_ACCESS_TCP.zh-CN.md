@@ -29,7 +29,7 @@ roost config enable player-tcp
 
 刚生成的工程有两道独立的关闭防线：`auth.go` 默认返回 `gateway.ErrUnauthenticated`，listener 默认不开。这样脚手架不会一生成就暴露一个相信客户端自报 PlayerID 的公网端口。
 
-**给已有工程加玩家 Gate 双栈**：升级生成器与运行库后执行 `roost project sync`；生成的嵌入接入可配 `player_access.tcp.quic`（TLS 证书与私钥）；`player_access.tcp.dual` 是空的保留段，不接受 KCP 配置。要通过生成配置启用 KCP，使用独立 Gate 的 `player_access.gate.dual`（X25519 私钥）；独立 Gate 还可同时启用 `player_access.gate.quic`。它们不是新的 `access.player.transports` 条目；每个启用的入口须有独立端口，且该端口的 TCP/UDP 都要通往同一进程。保留原鉴权与 RS 帧，上线前跑生成服务的 `--check-config`。配置片段、部署信任材料与客户端选择见[玩家 Gate 双栈手册](../../docs/networking/gateway-dual-transport.md#71-gate-配置)。
+**需要玩家换网续传时**：普通 TCP / WebSocket 不需要 Dual。生成的嵌入式 `player_access.tcp.dual` 是空保留段，不能通过它监听 KCP。要用 KCP Hybrid，请在独立 Gate 的 `player_access.gate.dual` 配置监听与 X25519 私钥；这不是新的 `access.player.transports` 条目。让 Dual 端口的 TCP/UDP 及换网后的流量到达持有会话的同一进程，上线前运行生成服务的 `--check-config`。双方协商 RM01 后可在恢复期内接回原会话；没有玩家 Gate QUIC 监听。见[Gate 配置与客户端接入](../../docs/networking/gateway-dual-transport.md#71-gate-配置)。
 
 ## 2. 帧协议
 
@@ -351,6 +351,8 @@ core obs 自动记录以下指标：
 Docker 和 Kubernetes 模板会为 player TCP 所属的 Service 声明 7000 端口。Kubernetes 只允许带 `roost.tjbdwanghaibo.io/player-access=true` 标签的调用方命名空间访问它。
 
 改监听端口时，要同步更新 Service、LB、NetworkPolicy 和防火墙。
+
+**独立 Gate 的可选玩家 KCP**：`roost add gate` 后，如需在玩家换网时保留原会话，可在 `player_access.gate.dual` 设置独立的 `addr` 与 `private_key`（`addr` 为空则关闭）。客户端显式配置该地址并固定对应公钥；同一端口的 TCP、UDP 及换网恢复流量必须到达原 Gate 进程。Hybrid 双方协商 RM01 后可在原 Session 仍有效时换源续传；不跨进程重启。这不改变嵌入 TCP，也不替换 MOBA 的原房间 KCP。见 [Gate Dual 部署与接入](../../docs/networking/gateway-dual-transport.md)。
 
 Linux 上还要配置 `nofile`、listen backlog、conntrack 和 LB idle timeout。LB idle timeout 应略大于应用的 `idle_timeout`。
 

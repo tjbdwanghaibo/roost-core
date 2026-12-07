@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"sync"
 	"time"
 )
 
@@ -48,6 +49,18 @@ func (l *Listener) handshakeRoamUDP(p roamPacket, peer net.Addr) {
 	default:
 	}
 }
+
+// 在 Ready 写完前阻止 Session 的读写协程碰新 TCP；关闭时也要解除等待。
+type handshakeBarrier struct {
+	net.Conn
+	ready chan struct{}
+	once  sync.Once
+}
+
+func (c *handshakeBarrier) release()                    { c.once.Do(func() { close(c.ready) }) }
+func (c *handshakeBarrier) Read(p []byte) (int, error)  { <-c.ready; return c.Conn.Read(p) }
+func (c *handshakeBarrier) Write(p []byte) (int, error) { <-c.ready; return c.Conn.Write(p) }
+func (c *handshakeBarrier) Close() error                { err := c.Conn.Close(); c.release(); return err }
 
 func (l *Listener) handshakeRoamTCP(tcp net.Conn, open roamPacket) bool {
 	if open[4] != roamOpen {

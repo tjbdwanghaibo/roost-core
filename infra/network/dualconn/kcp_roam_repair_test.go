@@ -8,6 +8,19 @@ import (
 	"time"
 )
 
+func sendPayload(t *testing.T, from, to *Conn, msg string) {
+	t.Helper()
+	_ = from.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	_ = to.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := from.Write([]byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(msg))
+	if _, err := io.ReadFull(to, got); err != nil || string(got) != msg {
+		t.Fatalf("read %q, want %q: %v", got, msg, err)
+	}
+}
+
 func TestKCPRoamLostUDPReadyUsesHigherTCPGeneration(t *testing.T) {
 	c, s, proxy := faultPair(t, Hybrid)
 	proxy.dropRoamReady.Store(true)
@@ -24,8 +37,8 @@ func TestKCPRoamLostUDPReadyUsesHigherTCPGeneration(t *testing.T) {
 			t.Fatalf("uncertain UDP commit did not converge: %+v", st)
 		}
 	}
-	sendQUICPayload(t, c, s, "after-uncertain-ready")
-	sendQUICPayload(t, s, c, "same-session")
+	sendPayload(t, c, s, "after-uncertain-ready")
+	sendPayload(t, s, c, "same-session")
 }
 
 func TestKCPAutomaticRoamHonorsChallengeFromSlowerNewPath(t *testing.T) {
@@ -37,7 +50,7 @@ func TestKCPAutomaticRoamHonorsChallengeFromSlowerNewPath(t *testing.T) {
 	if st := c.Stats(); st.Active != UDP || st.PathGeneration != 1 || proxy.delayRoamReady.Load() != 0 {
 		t.Fatalf("new route answered the first probe but TCP took over: %+v", st)
 	}
-	sendQUICPayload(t, c, s, "new-route")
+	sendPayload(t, c, s, "new-route")
 }
 
 func TestKCPRoamRepairsInitiallyRefusedStandby(t *testing.T) {
@@ -54,7 +67,7 @@ func TestKCPRoamRepairsInitiallyRefusedStandby(t *testing.T) {
 	if st := c.Stats(); st.PathGeneration != 1 || st.Active != UDP || !st.BulkTCPDisabled {
 		t.Fatalf("expected UDP-only primary: %+v", st)
 	}
-	sendQUICPayload(t, c, s, "udp-while-tcp-unavailable")
+	sendPayload(t, c, s, "udp-while-tcp-unavailable")
 
 	// 同一地址稍后才恢复监听。客户端应主动补回这个代次的备用 TCP。
 	available, err := net.Listen("tcp", address)
@@ -91,7 +104,7 @@ func TestKCPRoamRepairsInitiallyRefusedStandby(t *testing.T) {
 	if st := c.Stats(); st.PathGeneration != 1 || st.Active != UDP || st.BulkTCPDisabled {
 		t.Fatalf("standby repair changed primary: %+v", st)
 	}
-	sendQUICPayload(t, s, c, "udp-after-repair")
+	sendPayload(t, s, c, "udp-after-repair")
 }
 
 func TestKCPRoamConcurrentNotificationsShareGeneration(t *testing.T) {

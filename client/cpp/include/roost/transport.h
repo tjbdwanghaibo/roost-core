@@ -19,14 +19,8 @@ ROOST_API roost_transport *roost_transport_create(const char *numeric_address,
                                                   const char *public_key,
                                                   uint32_t max_buffered_bytes,
                                                   uint32_t connect_timeout_ms);
-/* Optional QUIC backend. Mode TLS/TCP, UDP or Hybrid. server_name is the certificate
- * DNS name/IP, ca_pem NULL uses system trust (otherwise explicit PEM roots). */
-ROOST_API roost_transport *roost_transport_create_quic(const char *numeric_address,
-    uint16_t port, uint32_t mode, const char *server_name, const char *ca_pem,
-    uint32_t max_buffered_bytes, uint32_t connect_timeout_ms);
 /* Schedule a path probe on the current default route; 1=accepted. */
 ROOST_API int roost_transport_network_changed(roost_transport *);
-ROOST_API int roost_transport_migrate_quic(roost_transport *);
 /* 0=connecting, 1=ready, -1=terminal. wait_ms is capped at 10.
  * Waits for network I/O, wake or the timeout; previously buffered unread bytes
  * alone do not interrupt it. Drain read separately whenever the consumer has

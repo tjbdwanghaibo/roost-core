@@ -110,10 +110,6 @@ if(ROOST_DEMO_ROOT)
 endif()
 
 include(GNUInstallDirs)
-option(ROOST_WITH_QUIC "Include the Go QUIC/TLS transport alongside native TCP and KCP" OFF)
-if(ROOST_WITH_QUIC)
- include(cmake/Quic.cmake)
-endif()
 include(CMakePackageConfigHelpers)
 configure_package_config_file(cmake/roost_clientConfig.cmake.in
  "${CMAKE_CURRENT_BINARY_DIR}/roost_clientConfig.cmake"

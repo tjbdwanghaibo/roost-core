@@ -3,28 +3,18 @@ package dualconn
 import (
 	"context"
 	"errors"
-	"net"
 	"time"
 )
 
-// TLS 接管保留两个 lane 的收发前沿；重连协程只负责握手，由 Session.run 唯一更换 socket。
-type tcpReplacement struct {
-	ctx    context.Context
-	tcp    net.Conn
-	result chan error
-}
-
 // linkRecovery 归属于 Session。拨号协程只交付认证后的候选链路，实际切换由 run 完成。
 type linkRecovery struct {
-	lifetime           context.Context
-	cancel             context.CancelFunc
-	install            chan tcpReplacement
-	roamInstall        chan roamRequest
-	request            chan uint64
-	finished           chan struct{}
-	dialing, requested bool
-	deadline, nextTry  time.Time
-	standby            standbyCheck
+	lifetime          context.Context
+	cancel            context.CancelFunc
+	roamInstall       chan roamRequest
+	finished          chan struct{}
+	dialing           bool
+	deadline, nextTry time.Time
+	standby           standbyCheck
 }
 
 // 快速探测独占备用 TCP 上的 bulk Ping/Pong。最多一个在途，上一轮迟到的 Pong
@@ -84,23 +74,8 @@ func newLinkRecovery() linkRecovery {
 	return linkRecovery{
 		lifetime:    ctx,
 		cancel:      cancel,
-		install:     make(chan tcpReplacement),
 		roamInstall: make(chan roamRequest),
-		request:     make(chan uint64),
 		finished:    make(chan struct{}, 1),
-	}
-}
-
-func (c *Conn) reattachTCP(ctx context.Context, tcp net.Conn) error {
-	request := tcpReplacement{ctx: ctx, tcp: tcp, result: make(chan error, 1)}
-	select {
-	case c.recovery.install <- request:
-		// run 接收后一定返回处理结果；避免超时与 socket 所有权转移竞态。
-		return <-request.result
-	case <-c.done:
-		return net.ErrClosed
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 }
 
@@ -114,38 +89,6 @@ func (c *Conn) retireTCP() {
 		_ = c.tcp.SetDeadline(time.Now())
 		_ = c.tcp.Close()
 	}
-}
-
-func (c *Conn) installTCP(r tcpReplacement, now time.Time) error {
-	if err := r.ctx.Err(); err != nil {
-		return err
-	}
-	c.retireTCP()
-	c.mu.Lock()
-	if c.closing || c.closeErr != nil {
-		c.mu.Unlock()
-		return net.ErrClosed
-	}
-	c.tcp = &trackedTCP{Conn: r.tcp}
-	c.tcpOutput = make(chan []byte, tcpOutputCapacity)
-	c.tcpGeneration++
-	if c.active != TCP {
-		c.switches++
-	}
-	c.active, c.epoch, c.tcpAlive = TCP, 2, true
-	c.bulkTCPDisabled, c.standbyProbePending, c.udpFailed = false, false, true
-	c.sentSeq, c.bulk.sentSeq = 0, 0
-	c.lastAck, c.bulk.lastAck, c.lastTCP = now, now, now
-	c.ackPending, c.bulk.ackPending = true, true
-	c.recovery.requested = false
-	c.recovery.deadline = time.Time{}
-	c.startTCPWorkers()
-	c.signalLocked()
-	c.mu.Unlock()
-	if c.quicLink != nil {
-		c.quicLink.close()
-	}
-	return nil
 }
 
 // TCP 在本轮静默的后半程仍收到有效记录，才有证据表明它能承接重放。
@@ -169,70 +112,33 @@ func (c *Conn) pumpRecovery(now time.Time) (bool, error) {
 		// 备用 TCP 在 UDP 停滞期间有新进展才直接接管，否则先保留原 Session 等待新路径。
 		stranded = tcpStalled || (!c.udpFailed && !c.standbyProgressSince(c.lastUDP))
 	}
-	if !stranded && !r.requested {
+	if !stranded {
 		r.deadline = time.Time{}
 		return false, nil
 	}
 	if r.deadline.IsZero() {
 		r.deadline = now.Add(c.config.SessionTimeout)
 		// 对端可能正在完成本次换路的最终确认，避免同时再拨一次。
-		if !r.requested && !lostStandby {
+		if !lostStandby {
 			r.nextTry = now.Add(min(100*time.Millisecond, c.config.FailoverTimeout/4))
 		}
 	}
 	if !now.Before(r.deadline) {
-		if stranded {
-			return true, errors.New("dualconn: authenticated link recovery timed out")
-		}
-		r.requested = false
-		r.deadline = time.Time{}
-		return false, nil
+		return true, errors.New("dualconn: authenticated link recovery timed out")
 	}
-	canDial := c.resumeTCP != nil || (c.roam != nil && c.roam.dial != nil)
+	canDial := c.roam != nil && c.roam.dial != nil
 	if canDial && !r.dialing && !now.Before(r.nextTry) {
 		r.dialing = true
 		ctx, cancel := context.WithDeadline(r.lifetime, r.deadline)
 		udpBudget := c.kcpRecoveryDelay()
 		c.workers.Go(func() {
 			defer cancel()
-			if c.roam != nil {
-				_ = c.attemptKCPMove(ctx, nil, "link_loss", udpBudget)
-			} else {
-				_ = c.resumeTCP(ctx)
-			}
+			_ = c.attemptKCPMove(ctx, nil, "link_loss", udpBudget)
 			select {
 			case r.finished <- struct{}{}:
 			case <-c.done:
 			}
 		})
 	}
-	return stranded, nil
-}
-
-func (c *Conn) waitForNewTCP(ctx context.Context, generation uint64) error {
-	select {
-	case c.recovery.request <- generation:
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-c.done:
-		return net.ErrClosed
-	}
-	for {
-		c.mu.Lock()
-		advanced, closed, changed := c.tcpGeneration != generation, c.closing || c.closeErr != nil, c.changed
-		c.mu.Unlock()
-		if closed {
-			return net.ErrClosed
-		}
-		if advanced {
-			return nil
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-c.done:
-			return net.ErrClosed
-		}
-	}
+	return true, nil
 }

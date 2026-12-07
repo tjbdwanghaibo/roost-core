@@ -11,9 +11,6 @@ struct connection_ticket {
   // 0 为原 TCP；1/2/3 为 Dual TCP/UDP/Hybrid，server_key 为固定服务端公钥。
   uint32_t mode = 0;
   std::string server_key;
-  // 设置 TLS 证书名称时选择 QUIC。空的 CA PEM 使用系统信任根。
-  std::optional<std::string> quic_server_name;
-  std::string quic_ca_pem;
 };
 struct reconnect_options {
   bool enabled = false;
@@ -28,10 +25,7 @@ class game_client {
   const std::thread::id thread_ = std::this_thread::get_id();
   bool connecting_ = false;
   void open(const connection_ticket &t) {
-    if (t.quic_server_name)
-      connection_.connect_quic(t.address, t.port, t.ticket, *t.quic_server_name,
-                               t.quic_ca_pem, t.mode ? t.mode : uint32_t(ROOST_DUAL_HYBRID));
-    else if (t.mode)
+    if (t.mode)
       connection_.connect_dual(t.address, t.port, t.ticket, t.mode, t.server_key);
     else
       connection_.connect(t.address, t.port, t.ticket);

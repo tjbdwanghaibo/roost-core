@@ -31,7 +31,7 @@ import (
 //   - 部署模板：客户端端口 7000 跟到 Gate 服务上（k8s 的 player-tcp 端口、docker 示例）。
 //
 // Gate 的 TCP 资源上限与内部接入限额取 gatewiring.DefaultOptions()（与 scripts/testdata/demo-drill 的演练接法相同），
-// 配置开放地址、命名空间、可选 dual（TCP/KCP）与 quic（TLS/TCP 与 QUIC）；含 websocket 时另有
+// 配置开放地址、命名空间与可选 player_access.gate.dual（KCP Hybrid 与备用 TCP 同会话续传）；含 websocket 时另有
 // player_access.gate.websocket 段（GATEWAY.md §6）。原 TCP 上限需要手工接线（docs/networking/gateway.md §2）。
 
 // playerGateDeclaration 是生成的 Gate Mod（accessplayertcp.NewGateMod）读的键。
@@ -274,7 +274,7 @@ func renderPlayerTCPGateMod(m Manifest) string {
 // NewGateMod 是 roost.yaml 的 access.player.gate 声明的独立 Gate 进程（roost add gate）的玩家接入：在
 // player_access.gate.addr 上接玩家 TCP，握手票据交给 account 校验（wiring/gate 缺省的 AccountAuthenticator：
 // enter:<进服票据> 与 session:<id>:<token>），按 etcd 里 Game Ingress 登记的候选把连接转给角色的承载服。
-// 原 TCP、KCP Dual 与 QUIC Dual 监听共享鉴权、绑定与业务收发，分别从 player_access.gate 的 addr、dual 与 quic 取配置。
+// Gate 不处理业务、不持有实体。原 TCP 与可选 Dual 监听共享鉴权、绑定与业务收发；Dual 参数来自 player_access.gate.dual。
 func NewGateMod() *GateMod { return &GateMod{inner: gatewiring.NewGateMod(gateOptions())} }
 
 // GateMod 把配置读进 gatewiring.Options 后交给 wiring/gate 的 GateMod；生命周期全部委托给它。
@@ -314,8 +314,6 @@ func (mod *GateMod) StopWithContext(ctx context.Context) error { return mod.inne
 func (mod *GateMod) Addr() string { return mod.inner.Addr() }
 // DualAddr 是可选双链路监听的实际地址；空串表示未开启或尚未启动。
 func (mod *GateMod) DualAddr() string { return mod.inner.DualAddr() }
-// QUICAddr returns the optional QUIC and TLS/TCP endpoint.
-func (mod *GateMod) QUICAddr() string { return mod.inner.QUICAddr() }
 func (*GateMod) ConfigSchema() app.ConfigSchema { return app.SchemaOf(gateConfig{}) }
 var _ app.Mod = (*GateMod)(nil)
 var _ app.ModStopperWithContext = (*GateMod)(nil)
@@ -327,7 +325,7 @@ var _ app.ModStopBudgetProvider = (*GateMod)(nil)
 			" options.TCP.WebSocket=" + renderPlayerWebSocketConfig("settings.Gate.WebSocket") + "\n"
 	}
 	result := strings.Replace(b.String(), "@@GATE_WEBSOCKET@@", webSocket, 1)
-	return strings.Replace(result, "@@GATE_DUAL@@", " options.TCP.Dual="+renderPlayerDualConfig("settings.Gate.Dual")+"\n options.TCP.QUIC="+renderPlayerQUICConfig("settings.Gate.QUIC")+"\n", 1)
+	return strings.Replace(result, "@@GATE_DUAL@@", " options.TCP.Dual="+renderPlayerDualConfig("settings.Gate.Dual")+"\n", 1)
 }
 
 func withPlayerTCPGate(source string, m Manifest) string {

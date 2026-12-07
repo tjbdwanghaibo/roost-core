@@ -52,7 +52,7 @@ ABI 2 和旧二进制不兼容。库、头文件和托管绑定要一起更新�
 
 当前客户端在已签名的 Open 与 UDP Confirm 中声明 `RC01`；Gate 确认后，该 Session 的 TCP 与 UDP 承载都使用 `RD05`。旧端应答时双方继续使用 `RD04`。接收端在握手时固定线格式，切换 Link 时保持该选择。新格式在 TCP 上省去 Session ID，UDP 仍携带完整的 16 字节 ID 供 Gate 路由。AEAD 计数器以及会话的块序号、累计确认和未消费块数都采用最短无符号变长整数，控制包省去数据序号。每个包继续使用完整的 16 字节认证标签。以计数器、确认值均小于 128的独立 ACK 为例，编码为 3 字节会话消息、23 字节 UDP 认证头及 16 字节标签，UDP 载荷由 80 字节降至 42 字节。缓存准入仍为每块预留 32 字节元数据，传输压缩不会扩大每个连接能持有的块数。
 
-Native 不另存或补发实时小包密文。实时、恢复两条 lane 继续使用上游 KCP 的 ACK、正常 update/flush、拥塞控制及快重传。收包循环不单独冲刷 ACK。Dual 会话层按 lane 累计确认；已进入发送窗口的同 lane DATA 可捎带确认，否则累计四个新块或达到 `min(20ms, failover/8)` 的调度期限时独立确认。换代 Ready 后立即确认两条 lane。应用必须继续驱动 poll；传输确认不等于业务已处理。
+Native 不另存或补发实时小包密文。实时、恢复两条 lane 继续使用上游 KCP 的 ACK、正常 update/flush、拥塞控制及快重传。RD05 的纯收包循环不单独冲刷 ACK；RD04 保留旧版收包后的刷新行为。Dual 会话层按 lane 累计确认；已进入发送窗口的同 lane DATA 可捎带确认，否则累计四个新块或达到 `min(20ms, failover/8)` 的调度期限时独立确认。换代 Ready 后立即确认两条 lane。应用必须继续驱动 poll；传输确认不等于业务已处理。
 
 #### SDK 与 ABI 2
 
@@ -76,37 +76,10 @@ CMake 和手写清单都应直接编译固定的 `third_party/kcp/ikcp.c` 一次
 
 Unity 的原生与托管 Driver 在 Android/iOS 前台跟踪 Wi-Fi 与蜂窝类别，观察到切换时通知已连接的 Session。同类网络间无离线间隔的切换需接入系统路由事件，例如 Android 的默认网络回调。游戏接入此类事件后在 Driver Inspector 中关闭 `Watch Network Changes`，将系统事件投回 Unity 主线程再调用 `NotifyNetworkChanged()`。详细生命周期见 [Unity 接入手册](../unity/README.md)。
 
-## QUIC 与移动网络切换
+<a id="quic-与移动网络切换"></a>
+<a id="构建-quic-插件"></a>
 
-同一客户端可以同时提供两种 Dual 接入。调用 `ConnectDual` 选择 KCP 端口和部署时固定的 X25519 公钥。调用 `ConnectQuic` 选择 Gate 的 QUIC 端口，提供证书名称和可选的私有 CA PEM。QUIC/UDP 和备用 TLS/TCP 均使用 TLS 1.3 校验服务端身份，公有证书默认使用系统信任根。拨号目标是 IP、证书签给域名时，仍传证书上的域名。两种接入共用现有的业务票据、PB、Sync、Lockstep 和引擎线程回调。
-
-| 客户端 | 建立 Hybrid 连接 | 收到平台网络变更通知后 |
-| --- | --- | --- |
-| C++ | `client.connect_quic(ip, port, ticket, "gate.example.com")` | `client.notify_network_changed()` |
-| Unity Native | `game.ConnectQuic(ip, port, ticket, "gate.example.com")` | 在引擎线程调用 `game.NotifyNetworkChanged()` |
-| 托管 .NET | `new ConnectionOptions { Host = host, Port = port, DualMode = DualMode.Hybrid, DualProtocol = DualProtocol.Quic, QuicServerName = "gate.example.com" }` | `game.Connection.NotifyNetworkChanged()` |
-
-仅需加密 TCP 时向该端口传 `ROOST_DUAL_TCP` / `LinkMode.Tcp` / `DualMode.Tcp`，使用 TLS 1.3 over TCP。UDP 单承载用 `ROOST_DUAL_UDP` / `LinkMode.Udp` / `DualMode.Udp`。Hybrid 使用同一业务 Session，默认走 QUIC，必要时经已验证的 TCP 续传。切网通知会异步探测新的本地 UDP 路径。返回 true 表示请求已受理；路径挑战成功后才切换。引擎继续按原频率 Pump。账号重连只在业务 Session 关闭后处理。使用 C++ 的自动重连时在票据上填 `quic_server_name`，Unity 的重连票据对应 `QuicServerName`。
-
-### 构建 QUIC 插件
-
-`ROOST_WITH_QUIC` 是插件的 CMake 开关，不是 Gate 运行时配置。两种构建都保留原 TCP、KCP 三种模式及协商后的 KCP Hybrid/RM01。网络 ABI 均为 **2**，`roost_options` / `roost_event` 布局不变；版本号不表示新增函数一定存在，更不能代替能力探测。
-
-| 已加载的 `roost_client` | 能力探测与 QUIC 调用 |
-| --- | --- |
-| 当前源码，`ROOST_WITH_QUIC=OFF`（默认） | 公开 QUIC 符号仍可链接，`roost_has_quic()` 为 0；`roost_connect_quic` 返回 0，低层 `roost_transport_create_quic` 返回空指针。.NET 与 Unity 选择 QUIC 会报 `NotSupportedException`，不会改用 KCP。 |
-| 当前源码，`ROOST_WITH_QUIC=ON` | 将同源 Go QUIC/TLS 传输静态链接到插件；`roost_has_quic()` 为 1（Unity `NativeClient.SupportsQuic` 为 true）。表明可以尝试 QUIC，不能代替证书校验、握手或换路成功。 |
-| 新绑定配旧 ABI 2 插件 | 旧插件可能连探测函数或切网导出都没有。按目标架构同时更换插件与绑定，再探测；不要把缺符号当作正常的 OFF 构建。 |
-
-宿主在进程运行期间保持启用 QUIC 的插件加载。
-
-```bash
-cmake -S client/cpp -B /tmp/roost-client-quic -DROOST_WITH_QUIC=ON -DBUILD_SHARED_LIBS=ON
-cmake --build /tmp/roost-client-quic --parallel 4
-scripts/test-gate-quic.sh
-```
-
-本机构建使用仓库要求的 Go 工具链和 cgo。交叉编译按每个 SDK、架构分别构建 `roost_quic.a` 与同目录的 `roost_quic.h`。从仓库根目录执行 `CGO_ENABLED=1 GOOS=<target> GOARCH=<arch> CC=<target-compiler> go build -buildmode=c-archive -o /path/to/roost_quic.a ./client/cpp/quicbridge`，然后向对应架构的插件 CMake 传入 `-DROOST_WITH_QUIC=ON -DROOST_QUIC_ARCHIVE=/path/to/roost_quic.a`。Android 使用 NDK 提供的目标编译器，Apple 真机与模拟器分别使用相应 SDK 和部署目标。UE 使用安装的静态 SDK 时，把 `roost_quic.a` 放在平台目录的客户端静态库旁，随附的 `RoostClient.Build.cs` 会链接两者。Windows 编译 c-archive 需要支持 cgo 的目标 C 编译器。交付前在目标设备验证系统信任根、网络变更通知和切换。浏览器客户端沿用 WebSocket。
+**旧版 QUIC 手册链接：** 当前 SDK 不提供玩家 QUIC 拨号或插件构建目标。玩家到 Gate 的换网使用上节的 KCP Hybrid / RM01；浏览器使用托管 WebSocket。房间 `nettransport.QUICTransport` 是独立的房间传输，不是本 SDK 的 Gate 传输。
 
 ## 线程规则
 
@@ -119,9 +92,14 @@ scripts/test-gate-quic.sh
 
 ## 连接
 
-原有 `connect(address, port, ticket)` 继续直连旧 TCP 端口。Dual 使用新的监听和固定公钥：`connect_dual(address, port, ticket, ROOST_DUAL_HYBRID, public_key)`，mode 1 / 2 / 3 分别为 TCP / UDP / Hybrid。C API 为 `roost_connect_dual`，Unity `NativeClient.ConnectDual` 默认 Hybrid。详细配置、预算与验收入口见 [Gate 双链路](../../docs/networking/gateway-dual-transport.md)。
+| 玩家到 Gate | C++ `roost::client` | C ABI | Unity 原生绑定 |
+| --- | --- | --- | --- |
+| 原 TCP 监听 | `client.connect(address, port, ticket)` | `roost_connect` | `game.Connect(address, port, ticket)` |
+| 可选 KCP Dual 监听 | `client.connect_dual(address, port, ticket, ROOST_DUAL_HYBRID, public_key)` | `roost_connect_dual` | `game.ConnectDual(address, port, ticket, publicKey)`（默认 Hybrid） |
 
-Hybrid 接管不产生 Closed/Ready，也不重置 pending request 或 Sync 基线。请求 SENT / transport write 完成在原 TCP 表示实际 socket 写出，在 Dual 表示可靠会话缓存准入；数据仍保存到对端传输 ACK，不代表业务已经执行。新增导出没有改变 ABI 2 的既有结构布局，但旧插件没有这些函数。请配套升级头文件和插件：新版 `game_client` 根据票据在运行时选择 TCP、Dual 或 QUIC，即使只传普通 TCP 票据，链接时也需要相应导出。
+Dual 的 `mode` 1 / 2 / 3 分别为 TCP-only / KCP UDP-only / Hybrid，三者都连 Dual 端口并固定部署提供的 X25519 公钥。C++ 高层在 `connection_ticket` 填 `mode` 和 `server_key`。只有 Hybrid 协商 RM01 后才支持换网保留原 Session。不能用上述 Gate API 拨 5v5 房间的 KCP 端口。详细配置见 [Gate 双链路](../../docs/networking/gateway-dual-transport.md)。
+
+Hybrid 接管不产生 Closed/Ready，也不重置 pending request 或 Sync 基线。请求 SENT / transport write 完成在原 TCP 表示实际 socket 写出，在 Dual 表示可靠会话缓存准入；数据仍保存到对端传输 ACK，不代表业务已经执行。新增导出没有改变 ABI 2 的既有结构布局，但旧插件没有这些函数。请配套升级头文件和插件：新版 `game_client` 根据票据在运行时选择原 TCP 或 KCP Dual，即使只传普通 TCP 票据，链接时也需要相应导出。
 
 
 `roost_connect` 返回成功只表示开始尝试连接。收到 READY 才说明握手成功。连接失败时会收到 CLOSED，里面带着原因。
@@ -177,7 +155,7 @@ C ABI 的请求返回 sequence=0 表示没有准入。C++ 和 C# 便利层准入
 | `ROOST_PUSH` | 服务端推送 |
 | `ROOST_REQUEST_FAILED` | 请求失败，原因看 `status` |
 | `ROOST_CLOSED` | 连接关闭，带失败原因 |
-| `ROOST_SENT` | `roost_notify` 已完整写入 socket |
+| `ROOST_SENT` | `roost_notify` 在原 TCP 上已写入 socket，在 Dual 上已进入本地可靠会话缓存 |
 
 REQUEST_FAILED 的 `status`：
 
@@ -195,7 +173,7 @@ REQUEST_FAILED 的 `status`：
 
 ### 通知
 
-`roost_notify` 支持 PB（kind=0）和 Lockstep（kind=2）。`SENT` 只表示已完整写入 socket，不是业务确认。
+`roost_notify` 支持 PB（kind=0）和 Lockstep（kind=2）。`SENT` 是本地传输完成事件，不是业务确认。
 
 ### 期限
 
@@ -351,7 +329,7 @@ protoc --include_imports --descriptor_set_out=dao.desc db/dao_sync.proto
 
 ### 链接依赖
 
-`unreal/RoostClient.Build.cs` 是外部模块的接线参考：Windows 自动链接 `ws2_32.lib` 与 `bcrypt.lib`，若平台库目录下同时放有 `roost_quic.a`，也会自动链接该静态库及对应平台的系统库/框架。PB 视图库依赖的 Protobuf、Abseil 等库需要按目标平台的 runtime 和编译器版本一起链接或打包。
+`unreal/RoostClient.Build.cs` 是外部模块的接线参考：Windows 自动链接 `ws2_32.lib` 与 `bcrypt.lib`。PB 视图库依赖的 Protobuf、Abseil 等库需要按目标平台的 runtime 和编译器版本一起链接或打包。
 
 ## 构建
 
@@ -373,7 +351,6 @@ CMake 选项：
 | --- | --- | --- |
 | `BUILD_SHARED_LIBS` | `OFF` | 编成共享库（引擎动态插件） |
 | `ROOST_WITH_PROTOBUF` | `OFF` | 编入需要完整 Protobuf runtime 的 C ABI DAO 视图 |
-| `ROOST_WITH_QUIC` | `OFF` | 静态链接 Go QUIC/TLS 传输（配合 `ROOST_QUIC_ARCHIVE` 支持交叉编译） |
 | `ROOST_BUILD_TESTS` | `OFF` | 编译回环和 Sync 测试 |
 | `ROOST_PROTOBUF_TESTS` | `OFF` | 编译生成 DAO 的 Protobuf 测试 |
 | `ROOST_DEMO_ROOT` | 空 | 生成的 game-demo 目录，设置后编译 Gate 联调客户端 |
@@ -458,9 +435,9 @@ macOS 上 Unity Editor、Mono/IL2CPP Player、可见集容量和 TCP 故障的�
 
 ## 限制
 
-- 原 TCP 与 KCP Dual 包含在默认构建中；启用 `ROOST_WITH_QUIC` 后，同一个原生库还可连接 Gate QUIC 端口的 TLS/TCP、QUIC/UDP 与 Hybrid。WebSocket 由托管 SDK 提供。
+- 默认原生库提供原 TCP 与 KCP Dual；WebSocket 由托管 SDK 提供。
 - 端点只接受数值 IP。域名要先由平台异步解析。
-- Windows、移动端（Unity/IL2CPP）和 UE 工程的原生与 QUIC 集成未在真机实跑，交付前需在目标设备上验证系统 CA、前后台切换以及 Wi-Fi 与蜂窝网络切换。
+- Windows、移动端（Unity/IL2CPP）和 UE 的目标设备表现需另行验证，特别是前后台生命周期与 Wi-Fi / 蜂窝切换。
 - 跨 Gate 迟到握手测试为单机多进程场景，未做跨机器验证。
 - 客户端测试不提供网络吞吐或低端设备容量数据，大可见集的客户端容量需在目标设备上实测。
 - 没有后台保活。移动端进入后台后要断开，回到前台重新取票连接。

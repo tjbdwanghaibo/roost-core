@@ -31,14 +31,15 @@ func TestPlayerDialNativeOptions(t *testing.T) {
 			t.Fatalf("mode %d: lost native dial settings: %+v", mode, opts)
 		}
 	}
-	// QUIC 用 TLS 验证服务端；先清掉 KCP 专用公钥，让每个负例只含一种错误。
-	cfg.Dual.ServerPublicKey = ""
+	_, public, err := dualconn.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Dual.ServerPublicKey = public
 	cfg.Dual.Mode = 255
-	for _, kind := range []string{PlayerDualType, PlayerQUICType} {
-		cfg.Type = kind
-		if _, err := Dial(t.Context(), cfg); !errors.Is(err, dualconn.ErrProtocol) {
-			t.Errorf("%s accepted or masked invalid mode: %v", kind, err)
-		}
+	cfg.Type = PlayerDualType
+	if _, err := Dial(t.Context(), cfg); !errors.Is(err, dualconn.ErrProtocol) {
+		t.Errorf("%s accepted or masked invalid mode: %v", cfg.Type, err)
 	}
 }
 
@@ -205,7 +206,7 @@ func TestPlayerDualGateAuthRequestPush(t *testing.T) {
 func checkPlayerKCPNetworkChange(t *testing.T, player *PlayerConn) {
 	t.Helper()
 	before, dual := player.DualStats()
-	if !dual || !before.KCPMigration || before.QUIC || before.Mode != dualconn.Hybrid || before.Active != dualconn.UDP {
+	if !dual || !before.KCPMigration || before.Mode != dualconn.Hybrid || before.Active != dualconn.UDP {
 		t.Fatalf("expected migration-capable KCP Hybrid before changing network: %+v", before)
 	}
 	reserve, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2)})

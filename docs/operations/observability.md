@@ -241,7 +241,7 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 这个计数不分会话。如果恢复原因的计数和 `failed{reason="detached"}` 在同一时段一起增长，可能有会话在“快照、断开、重连”里循环；需结合断线日志确认；后台下载中断计在 `failed{reason="detached",transfer="download"}`，不混进恢复。独立 Gate 下的情况见 [同步指南](../core/sync.md)的“经嵌入 TCP 追帧：随链路放慢”一节。
 
-`lockstep.snapshot.bytes.total` 里“确认写出”的含义随可靠通道而定：嵌入 TCP 是写进本机 socket 发送缓冲，客户端不一定已收到；KCP / QUIC 是进入可靠流；独立 Gate 只是 Game 本地准入。超时但其实已写出的块重发时会再计一次，每次重连从头重传也会重新计入。所以它衡量的是服务端用于恢复（`transfer="recovery"`）与后台下载（`transfer="download"`）的字节，不是客户端成功收到的快照大小之和。
+`lockstep.snapshot.bytes.total` 里“确认写出”的含义随可靠通道而定：嵌入 TCP 是写进本机 socket 发送缓冲，客户端不一定已收到；底层 `nettransport` 的 KCP / QUIC 是进入可靠流；经独立 Gate 则只是 Game 本地准入。超时但其实已写出的块重发时会再计一次，每次重连从头重传也会重新计入。所以它衡量的是服务端用于恢复（`transfer="recovery"`）与后台下载（`transfer="download"`）的字节，不是客户端成功收到的快照大小之和。
 
 `lockstep.snapshot.failed.total` 的 reason 分两类。取快照类按每次 Provider 调用的结果计一次，不按等待的会话数；一次调用同时服务恢复与下载时，两个 transfer 各计一次：
 

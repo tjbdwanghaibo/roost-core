@@ -8,7 +8,7 @@
 | --- | --- |
 | 原生 KCP 参数 | Go 与 Native 均为 `NoDelay(1,10,2,0)`：快速模式、协议更新间隔 10 ms、原生快速重传阈值 2、**保留拥塞控制**；收发窗口各 128 段；KCP MTU 1152 B，算上 Dual 认证封装后 UDP 载荷不超过 1200 B。固定的 Go 与 C 核心都会把 1–9 ms 钳位到 10 ms；10 ms 也并非线程调度或单包送达承诺。 |
 | 收包确认 | Go 使用本地固定版本的 `Input(..., false)`，Native 使用原生 `ikcp_input`；正常发送刷新、原生确认与定时更新照常推进，无“每包/每批立即刷 ACK”的自定义策略。`NoDelay` 与 `ACKNoDelay` 不是同一个概念。 |
-| 会话与线协议 | 经 RH04 握手签名协商 `RC01` 启用 RD05 紧凑消息与记录格式，向后兼容 RD04。实时与大块两条 lane 各自按序去重、累计确认并受对端未读窗口流控；累计前沿优先捎带在反向数据中，稀疏流量按阈值或超时独立反馈。仅双方协商 RM01 的 KCP Hybrid 可从新源恢复同一 Gate Session；TCP 接管与这种换源不是一回事。独立的 QUIC 入口在 TLS 认证后验证新路径，不使用 RH04、RD05 或 RM01 来协商。 |
+| 会话与线协议 | 经 RH04 握手签名协商 `RC01` 启用 RD05 紧凑消息与记录格式，向后兼容 RD04。实时与大块两条 lane 各自按序去重、累计确认并受对端未读窗口流控；累计前沿优先捎带在反向数据中，稀疏流量按阈值或超时独立反馈。已协商 RM01 的 Gate KCP Hybrid 支持换源接回同一存活会话，这与使用已有备用 TCP 接管不同；不提供玩家 Gate QUIC 入口。MOBA 房间层的传输不经这个入口。 |
 | 应用层 | Lockstep 的三帧回带、顺序释放与历史追帧保留；Room 的输入序号及每成员基线/增量协议不变，不为 Room 全部消息附加盲目重发。 |
 
 **旧开发版调参接口已彻底移除，不保留兼容壳。**
@@ -66,9 +66,10 @@ go test -race -count=1 ./infra/network/dualconn ./infra/network/gateway
 # 2. 代码生成与配置校验（含拒绝已移除的 kcp_tuning 等未知传输键）
 go test -count=1 ./codegen/internal/roost -run 'Test(PlayerDual|GeneratedPlayerDual|GeneratedPlayerRejectsUnknownTransportKeys|RejectUnknownTransportKeys)'
 
-# 3. 真实 Gate 与 C++、.NET、Unity 原生绑定（桌面宿主脚本，不是手机真机测试）
-scripts/test-gate-dual.sh  # 原生插件 QUIC=OFF，验证 KCP 互通与 Hybrid 换网
-scripts/test-gate-quic.sh  # 原生插件 QUIC=ON，验证 QUIC 接入、换网和错误证书名拒绝
+# 3. 真实 Gate 与 C++、.NET、Unity 原生绑定：构建插件，联调 KCP 与已协商会话换网（桌面宿主，不是真机测试）
+scripts/test-gate-dual.sh
+# 5v5 的房间 KCP 单独验收，不由上述 Gate 联调代替。
+scripts/test-moba-generated.sh
 
 # 4. C/C++ 公共头文件与动态库符号检查（确保旧 KCP 调参/统计符号不再暴露）
 python3 client/cpp/tests/public_api.py headers client/cpp/include
@@ -76,7 +77,7 @@ python3 client/cpp/tests/public_api.py headers client/cpp/include
 
 ### 已知边界
 
-- **固定百席 Lockstep 复核入口**：[专用 Linux 测试夹具](../../scripts/qa/lockstep100/README.md)用同一测试二进制、同一权威输入轨迹分别运行 KCP 和 QUIC；[离线逐席复核](../../scripts/qa/lockstep100/verdict/README.md)读取两场各自的原始记录。入口或单元测试存在不等于正式场已通过，更不能当作 Room 成绩。
+- **固定百席 Lockstep 复核**：[专用 Linux 夹具](../../scripts/qa/lockstep100/README.md)检验玩家 Gate KCP Hybrid（含备用 TCP），[离线逐席复核](../../scripts/qa/lockstep100/verdict/README.md)区分权威帧和各席实际应用。历史对照中的 QUIC 不是本版玩家 Gate 的可选项；复核工具或单元测试存在不等于百席实测通过，也不能当作 Room 成绩。
 - **功能回归不等于弱网容量结论**：上述单测与本机互通仅验证收发、协商、换网、背压与接口边界，不代表公网 WAN、百人同房或整形弱网下的最新延迟与吞吐排名。如需复测整形弱网，请按[弱网压测手册](../../scripts/client/weaknet/README.md)在隔离 Linux VM 上执行。
 - **慢速嵌入式 TCP 追帧窗口边界**：Lockstep 的慢速嵌入式 TCP 追帧路径（`TestACatchUpOverEmbeddedTCPFollowsTheLinkInsteadOfOverflowingIt`）在链路带宽/吞吐持续远低于产帧速率时，尽管连接仍存活，所需追帧页可能早于当前已被裁剪的历史窗口起点而无法仅靠历史追齐。该路径不经过 Gate KCP，不能拿它归因 KCP 行为，也说明实时三帧广播或正常换网通过并不等价于慢速 TCP 必然追齐，必须配合足够的历史保留窗口与快照恢复策略兜底。
 

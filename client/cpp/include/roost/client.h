@@ -78,17 +78,9 @@ ROOST_API int roost_connect_dual(roost_client *, const char *address,
                                  uint16_t port, const uint8_t *ticket,
                                  size_t size, uint32_t mode,
                                  const char *server_key);
-/* QUIC support is an additive build feature. TCP/UDP/Hybrid accept a TLS server
- * name and optional trusted root PEM; NULL CA selects system certificate roots. */
-ROOST_API int roost_has_quic(void);
-ROOST_API int roost_connect_quic(roost_client *, const char *address, uint16_t port,
-                                 const uint8_t *ticket, size_t size, uint32_t mode,
-                                 const char *server_name, const char *ca_pem);
 /* Notify the client after an OS network change; a nonzero return schedules a
  * probe. Completion depends on the new path and does not emit a new READY. */
 ROOST_API int roost_network_changed(roost_client *);
-/* QUIC-only compatibility entry point. */
-ROOST_API int roost_migrate_quic(roost_client *);
 /* Primary link: Hybrid may carry bulk on TCP while this reports UDP. */
 ROOST_API uint32_t roost_active_link(roost_client *);
 ROOST_API uint32_t roost_request(roost_client *, uint32_t message_id,

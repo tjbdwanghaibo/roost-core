@@ -1,8 +1,6 @@
 #include "roost/client.hpp"
 #include <chrono>
 #include <iostream>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -13,8 +11,8 @@ static size_t payload_size(unsigned ordinal) {
 
 int main(int argc, char **argv) {
   try {
-    if (argc < 4 || argc > 6)
-      throw std::runtime_error("usage: dual_gate port public_key_or_ca_file mode [tls_name [reject]]");
+    if (argc < 4 || argc > 5)
+      throw std::runtime_error("usage: dual_gate port public_key mode [--kcp-scenario]");
     const auto mode = uint32_t(std::stoul(argv[3]));
     auto options = roost_default_options();
     options.heartbeat_ms = 0;
@@ -54,28 +52,18 @@ int main(int argc, char **argv) {
     const bool kcp_standby = scenario == "--kcp-standby";
     const bool kcp_brief = scenario == "--kcp-brief";
     const bool kcp_slow_udp = scenario == "--kcp-slow-udp";
-    const bool quic = argc >= 5 && scenario.rfind("--kcp-", 0) != 0;
-    const bool reject = argc == 6;
-    if (quic) {
-      std::ifstream file(argv[2]);
-      if (!file) throw std::runtime_error("cannot read CA PEM");
-      std::string pem{std::istreambuf_iterator<char>(file), {}};
-      client.connect_quic("127.0.0.1", uint16_t(std::stoi(argv[1])), "dual-test", argv[4], pem, mode);
-    } else {
-      client.connect_dual("127.0.0.1", uint16_t(std::stoi(argv[1])), "dual-test", mode, argv[2]);
-    }
+    if (argc == 5 && scenario.rfind("--kcp-", 0) != 0)
+      throw std::runtime_error("expected a KCP test scenario");
+    client.connect_dual("127.0.0.1", uint16_t(std::stoi(argv[1])), "dual-test", mode, argv[2]);
     auto until = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (!ready) {
       client.pump();
-      if (closed) {
-        if (reject && failure.find("certificate") != std::string::npos) return 0;
+      if (closed)
         throw std::runtime_error("connect failed: " + failure);
-      }
       if (std::chrono::steady_clock::now() > until)
         throw std::runtime_error("ready timeout");
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    if (reject) throw std::runtime_error("untrusted Gate accepted");
     for (unsigned i = 0; i < 32; ++i) {
       if (i == 4 && (scenario == "--kcp-stale-standby" || scenario == "--kcp-live-standby")) {
         const auto expected_link = scenario == "--kcp-live-standby" ? ROOST_DUAL_TCP : ROOST_DUAL_UDP;
@@ -84,7 +72,7 @@ int main(int argc, char **argv) {
       }
       if ((kcp_brief || kcp_slow_udp) && i == 8 && client.active_link() != ROOST_DUAL_UDP)
         throw std::runtime_error("failed to keep a responsive UDP path");
-      const bool move = ((quic || kcp_move) && (i == 4 || i == 14)) ||
+      const bool move = (kcp_move && (i == 4 || i == 14)) ||
                         (kcp_standby && i == 4);
       if (move && client.notify_network_changed() != (mode != ROOST_DUAL_TCP))
         throw std::runtime_error("migration request rejected");

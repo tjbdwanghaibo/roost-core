@@ -1,4 +1,4 @@
-"""Reject experimental KCP APIs in public headers and in host shared-library exports."""
+"""Check the native ABI and reject retired KCP and QUIC APIs in headers and exports."""
 import ctypes
 from pathlib import Path
 import re
@@ -7,10 +7,13 @@ import sys
 RETIRED_EXPORTS = {
     "roost_set_kcp_tuning", "roost_get_kcp_stats",
     "roost_transport_create_with_kcp_tuning", "roost_transport_get_kcp_stats",
+    "roost_has_quic", "roost_connect_quic", "roost_migrate_quic",
+    "roost_transport_create_quic", "roost_transport_migrate_quic",
 }
 RETIRED_NAMES = RETIRED_EXPORTS | {
     "roost_kcp_tuning", "roost_kcp_stats", "set_kcp_tuning", "kcp_stats",
     "disable_repair", "max_repair_copies", "kcp_ack_batch", "dual_ack_every", "dual_ack_max_delay_ms",
+    "connect_quic", "quic_server_name", "quic_ca_pem",
 }
 # Main ABI 2 built by default: client.h, lockstep.h and transport.h.
 # views.h requires the optional ROOST_WITH_PROTOBUF build.
@@ -46,12 +49,7 @@ ORDINARY_EXPORTS = {
     "roost_transport_read",
     "roost_transport_wake",
     "roost_transport_write",
-    "roost_connect_quic",
-    "roost_has_quic",
-    "roost_migrate_quic",
     "roost_network_changed",
-    "roost_transport_create_quic",
-    "roost_transport_migrate_quic",
     "roost_transport_network_changed",
 }
 

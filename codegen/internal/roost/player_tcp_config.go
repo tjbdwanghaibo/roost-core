@@ -103,31 +103,8 @@ type playerDualDeclaration = struct {
 	SessionTimeout   time.Duration `config:"session_timeout" help:"会话交付/存活期限，0 使用 10s；必须大于 failover_timeout"`
 }
 
-// playerQUICDeclaration is an optional second endpoint sharing the Gate's player sessions.
-// Both QUIC and the TLS/TCP standby authenticate using the same certificate.
-type playerQUICDeclaration = struct {
-	Addr             string        `config:"addr" help:"QUIC/UDP 与 TLS/TCP 使用同一端口，空串关闭"`
-	TLSCertFile      string        `config:"tls_cert_file" help:"服务器 PEM 证书链文件，addr 非空时必填"`
-	TLSKeyFile       string        `config:"tls_key_file" help:"服务器 PEM 私钥文件路径，addr 非空时必填"`
-	MaxSessions      int           `config:"max_sessions" help:"0 使用 4096；传输会话总上限"`
-	MaxSessionsPerIP int           `config:"max_sessions_per_ip" help:"0 使用 128；单 IP 传输会话上限"`
-	MaxBufferedBytes int           `config:"max_buffered_bytes" help:"每方向未确认/接收缓冲字节上限，0 使用 4 MiB"`
-	ResidentBytes    int64         `config:"resident_bytes" help:"所有传输会话缓冲总上限，0 使用 256 MiB"`
-	HandshakeTimeout time.Duration `config:"handshake_timeout" help:"0 使用 5s"`
-	FailoverTimeout  time.Duration `config:"failover_timeout" help:"UDP 无进展后切 TCP，0 使用 750ms"`
-	SessionTimeout   time.Duration `config:"session_timeout" help:"会话交付/存活期限，0 使用 10s；必须大于 failover_timeout"`
-}
-
-func renderPlayerSessionFields(selector string) string {
-	return fmt.Sprintf("Addr: %[1]s.Addr, MaxSessions: %[1]s.MaxSessions, MaxSessionsPerIP: %[1]s.MaxSessionsPerIP, MaxBufferedBytes: %[1]s.MaxBufferedBytes, ResidentBytes: %[1]s.ResidentBytes, HandshakeTimeout: %[1]s.HandshakeTimeout, FailoverTimeout: %[1]s.FailoverTimeout, SessionTimeout: %[1]s.SessionTimeout", selector)
-}
-
 func renderPlayerDualConfig(selector string) string {
-	return "gateway.DualConfig{" + renderPlayerSessionFields(selector) + ", PrivateKey: " + selector + ".PrivateKey}"
-}
-
-func renderPlayerQUICConfig(selector string) string {
-	return "gateway.QUICConfig{DualConfig: gateway.DualConfig{" + renderPlayerSessionFields(selector) + "}, TLSCertFile: " + selector + ".TLSCertFile, TLSKeyFile: " + selector + ".TLSKeyFile}"
+	return fmt.Sprintf("gateway.DualConfig{Addr: %[1]s.Addr, PrivateKey: %[1]s.PrivateKey, MaxSessions: %[1]s.MaxSessions, MaxSessionsPerIP: %[1]s.MaxSessionsPerIP, MaxBufferedBytes: %[1]s.MaxBufferedBytes, ResidentBytes: %[1]s.ResidentBytes, HandshakeTimeout: %[1]s.HandshakeTimeout, FailoverTimeout: %[1]s.FailoverTimeout, SessionTimeout: %[1]s.SessionTimeout}", selector)
 }
 
 // renderPlayerWebSocketConfig 是把生成的配置声明里 websocket 段（selector，如 tcp.WebSocket）透传成
@@ -192,7 +169,6 @@ func playerTCPDeclarationType(m Manifest) reflect.Type {
 }
 
 func playerTransportDeclarationType(m Manifest, declaration reflect.Type, section, listen string) reflect.Type {
-	declaration = withPlayerTransportSection(declaration, section, listen, "QUIC", "quic,closed", reflect.TypeOf(playerQUICDeclaration{}))
 	if playerWebSocketEnabled(m) {
 		declaration = withPlayerTransportSection(declaration, section, listen, "WebSocket", "websocket", reflect.TypeOf(playerWebSocketDeclaration{}))
 	}

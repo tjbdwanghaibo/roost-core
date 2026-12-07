@@ -26,7 +26,7 @@ var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 var releaseVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
 
 // minimumVersions 是当前生成物要求的最低框架版本；latest 仍是默认策略。
-// v1.63.0：玩家接入生成物使用 gateway.TCPConfig.QUIC 和独立 Gate 的 Dual/QUIC 入口；WorldTBS 模块验证使用 FreshBattleUnits。v1.62.0 项目留版时继续使用同版 CLI。
+// v1.63.0：独立 Gate 可选 player_access.gate.dual；锁步双通道使用显式 WithFlush 接线；WorldTBS 模块验证使用 FreshBattleUnits。v1.62.0 项目留版时继续使用同版 CLI。
 // v1.62.0：DAO 声明的伴生（entity:"companion"）生成的注册代码调用 entity.RegisterDeclaredCompanion，v1.61.1 没有这个接口。
 // v1.51.0：roost add gate 生成的独立 Gate（access.player.gate、accessplayertcp.NewGateMod、Game Ingress 接线）；随发版后提高。
 // v1.53.0：生成的 Gate 装配传 wiring/gate.Options 的 GateService / GameService（RV-20261116-02）；随发版后提高。

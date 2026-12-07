@@ -2,7 +2,6 @@
 package gateway
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"math"
@@ -53,30 +52,10 @@ type TCPConfig struct {
 	WebSocket WebSocketConfig
 	// Dual 是新传输监听；其逻辑连接沿用同一个鉴权、Binding 与业务生命周期。
 	Dual DualConfig
-	// QUIC 以独立端口提供 QUIC/UDP 和 TCP 接管，允许与 KCP Dual 同时开放。
-	QUIC QUICConfig
 }
 
 // DualConfig 供 Gate 接线使用，协议实现位于网络基础层。
 type DualConfig = dualconn.Config
-
-// QUICConfig 用同一张证书认证 QUIC 主链路与备用 TLS/TCP 链路。
-type QUICConfig struct {
-	DualConfig
-	TLSCertFile string
-	TLSKeyFile  string
-}
-
-func (c QUICConfig) tlsConfig() (*tls.Config, error) {
-	if c.TLSCertFile == "" || c.TLSKeyFile == "" {
-		return nil, errors.New("tls_cert_file and tls_key_file are required")
-	}
-	cert, err := tls.LoadX509KeyPair(c.TLSCertFile, c.TLSKeyFile)
-	if err != nil {
-		return nil, err
-	}
-	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}, nil
-}
 
 // WebSocketConfig 是玩家接入的 WebSocket 监听。单条消息上限取一个最大帧（MaxPayloadBytes + 帧头），升级请求的
 // 期限取 HandshakeTimeout；TLS 交给前置负载均衡，这里只监听明文 ws。
@@ -245,30 +224,15 @@ func ValidateTCPConfigSection(result TCPConfig, key string) error {
 	if err := result.WebSocket.Validate(key + "websocket."); err != nil {
 		problems = append(problems, err)
 	}
-	for _, transport := range []struct {
-		name   string
-		config DualConfig
-	}{
-		{"dual", result.Dual}, {"quic", result.QUIC.DualConfig},
-	} {
-		c := transport.config
-		if c.Addr == "" {
-			continue
+	if result.Dual.Addr != "" {
+		if err := result.Dual.Validate(); err != nil {
+			problems = append(problems, fmt.Errorf("player tcp: %sdual: %w", key, err))
 		}
-		section := key + transport.name
-
-		validate := c.Validate
-		if transport.name == "quic" {
-			validate = c.ValidateQUIC
+		if _, port, err := net.SplitHostPort(result.Dual.Addr); err == nil && port != "0" &&
+			(result.Dual.Addr == result.Addr || result.Dual.Addr == result.WebSocket.Addr) {
+			refuse("%sdual.addr must use its own TCP port", key)
 		}
-		if err := validate(); err != nil {
-			problems = append(problems, fmt.Errorf("player tcp: %s: %w", section, err))
-		}
-		if _, port, err := net.SplitHostPort(c.Addr); err == nil && port != "0" &&
-			(c.Addr == result.Addr || c.Addr == result.WebSocket.Addr) {
-			refuse("%s.addr must use its own TCP port", section)
-		}
-		capacity := c.MaxBufferedBytes
+		capacity := result.Dual.MaxBufferedBytes
 		if capacity == 0 {
 			capacity = 4 << 20
 		}
@@ -277,15 +241,7 @@ func ValidateTCPConfigSection(result TCPConfig, key string) error {
 		const chunk = (16 << 10) + 32
 		cost := frameBytes + ((frameBytes+(16<<10)-1)/(16<<10))*32
 		if bulk := int64(capacity) - min(chunk, int64(capacity)/4); bulk < cost {
-			refuse("%s.max_buffered_bytes must fit the largest frame and transport headers on the bulk lane (%d bytes)", section, cost+chunk)
-		}
-	}
-	if result.QUIC.Addr != "" {
-		if _, port, err := net.SplitHostPort(result.QUIC.Addr); err == nil && port != "0" && result.QUIC.Addr == result.Dual.Addr {
-			refuse("%squic.addr must use a different port from %sdual.addr", key, key)
-		}
-		if _, err := result.QUIC.tlsConfig(); err != nil {
-			problems = append(problems, fmt.Errorf("player tcp: %squic: %w", key, err))
+			refuse("%sdual.max_buffered_bytes must fit the largest frame and transport headers on the bulk lane (%d bytes)", key, cost+chunk)
 		}
 	}
 	return errors.Join(problems...)

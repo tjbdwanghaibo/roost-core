@@ -1351,16 +1351,7 @@ struct stream_transport::state : ordered_lane, stream_backend {
 };
 stream_transport::stream_transport(const std::string &address, uint16_t port, unsigned mode,
                                    const std::string &key, size_t limit, uint32_t timeout,
-                                   transport_wakeup *wakeup, const quic_tls *tls) {
-  if (tls) {
-#ifdef ROOST_WITH_QUIC
-    if (!wakeup) fail("QUIC requires a network wakeup");
-    impl = open_quic(address, port, mode, limit, timeout, *tls, *wakeup);
-    return;
-#else
-    fail("QUIC support is disabled in this plugin");
-#endif
-  }
+                                   transport_wakeup *wakeup) {
   auto connection = std::make_unique<state>(mode, limit, timeout);
   connection->wakeup = wakeup;
   connection->open(address, port, key);
@@ -1375,11 +1366,4 @@ size_t stream_transport::read(uint8_t *p, size_t n) { return impl->read(p, n); }
 unsigned stream_transport::active_link() const { return impl->active_link(); }
 bool stream_transport::migrate() { return impl->migrate(); }
 bool stream_transport::can_migrate() const { return impl->can_migrate(); }
-bool stream_transport::supports_quic() noexcept {
-#ifdef ROOST_WITH_QUIC
-  return true;
-#else
-  return false;
-#endif
-}
 } // namespace roost::detail

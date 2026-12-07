@@ -72,14 +72,6 @@ func (c Config) Validate() error {
 	return c.validateLimits()
 }
 
-// ValidateQUIC 校验独立 QUIC 入口的地址和预算；身份由 TLS 证书验证。
-func (c Config) ValidateQUIC() error {
-	if c.PrivateKey != "" {
-		return errors.New("dualconn: QUIC uses a TLS certificate instead of an X25519 private key")
-	}
-	return c.validateLimits()
-}
-
 func (c Config) validateLimits() error {
 	c = c.normalized()
 	if c.Addr != "" {

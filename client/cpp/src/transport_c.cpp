@@ -12,7 +12,6 @@ struct roost_transport {
   roost::detail::transport_wakeup wakeup;
   std::unique_ptr<roost::detail::stream_transport> stream;
   std::string error;
-  bool quic = false;
   template <class F> int call(F action) {
     std::lock_guard<std::mutex> lock(mutex);
     if (!stream)
@@ -43,28 +42,8 @@ roost_transport *roost_transport_create(const char *address, uint16_t port,
     return nullptr;
   }
 }
-roost_transport *roost_transport_create_quic(const char *address, uint16_t port,
-    uint32_t mode, const char *server_name, const char *ca_pem,
-    uint32_t limit, uint32_t timeout) {
-  if (!address || !port || (mode < 1 || mode > 3) || !server_name ||
-      !*server_name || !timeout || !roost::detail::stream_transport::supports_quic())
-    return nullptr;
-  try {
-    auto handle = std::make_unique<roost_transport>();
-    handle->quic = true;
-    roost::detail::quic_tls tls{server_name, ca_pem ? ca_pem : ""};
-    handle->stream = std::make_unique<roost::detail::stream_transport>(
-        address, port, mode, "", limit, timeout, &handle->wakeup, &tls);
-    return handle.release();
-  } catch (...) {
-    return nullptr;
-  }
-}
 int roost_transport_network_changed(roost_transport *p) {
   return p && p->call([](auto &s) { return int(s.migrate()); }) == 1;
-}
-int roost_transport_migrate_quic(roost_transport *p) {
-  return p && p->quic ? roost_transport_network_changed(p) : 0;
 }
 int roost_transport_poll(roost_transport *p, uint32_t wait) {
   return p ? p->call([wait](auto &s) {

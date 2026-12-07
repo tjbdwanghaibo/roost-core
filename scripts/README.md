@@ -104,7 +104,7 @@ scripts/release.sh v1.2.3
 | `test-slg-generated.sh` | 建造与行军、重放与取消退款、失败回滚、离线收益、地块竞争、研究与建造并行、联盟活动 | `ROOST_SLG_REAL=1` | [SLG](../docs/genres/slg.md) |
 | `test-mmorpg-generated.sh` | 组队与解散、并发转账、托管交易、战斗冷却与掉落任务、副本、Buff、死亡与复活、带版本的切图 | `ROOST_MMORPG_REAL=1` | [MMORPG](../docs/genres/mmorpg.md) |
 | `test-mmorpg-scenes.sh` | 生成 game-demo 后放入多地图接法：一个 Manager，每张地图一个 Interest。在 demo 玩家 TCP 和 `frame.Receiver` 上检查切图删除与全量、准入失败后 held 重试、旧 epoch、重连、字段隐私 | 无 | [MMORPG](../docs/genres/mmorpg.md) |
-| `test-moba-generated.sh` | 匹配排队、会话输入、断线追帧与观战、真实 loopback KCP 丢包、5v5 ban/pick、检查点快照恢复、结算重放 | `ROOST_MOBA_REAL=1` | [MOBA](../docs/genres/moba.md) |
+| `test-moba-generated.sh` | 匹配排队、会话输入、断线追帧与观战、原房间直连的 loopback KCP 丢包（不经过玩家 Gate）、5v5 ban/pick、检查点快照恢复、结算重放 | `ROOST_MOBA_REAL=1` | [MOBA](../docs/genres/moba.md) |
 | `test-card-rpg-generated.sh` | 配置热更、属性生成、抽卡并发重放与保底、养成与编队、回合、领奖与扫荡 | `ROOST_CARD_RPG_REAL=1` | [卡牌 RPG](../docs/genres/card-rpg.md) |
 | `test-tower-defense-generated.sh` | BFS 绕路与封堵、同格并发建造、出售退款、准备与掉线、四人胜利与并发领奖 | `ROOST_TOWER_DEFENSE_REAL=1` | [塔防](../docs/genres/tower-defense.md) |
 | `test-survival-extraction-generated.sh` | 物资守恒、共享资源点采集、制作、死亡掉落与拾取、撤离与兑付、重连 | `ROOST_SURVIVAL_EXTRACTION_REAL=1` | [生存撤离](../docs/genres/survival-extraction.md) |
@@ -265,8 +265,7 @@ scripts/test-alliance-e2e.sh
 | `test-activity-real.sh` | 活动模块组合的真实进程验收 |
 | `test-social-real.sh` | 复用联盟端到端的真实进程，跑社交用例 |
 | `test-seamless-demo.sh`、`test-seamless-reconnect.py`、`test-cellspace.py` | 分区大世界（CellWorld）的多进程验收和 TCP 重连 |
-| `test-gate-dual.sh` | 真实 Gate 对接 C++、托管 .NET 和 Unity 原生绑定，验证 Dual TCP / KCP / Hybrid 登录、切路与重连 |
-| `test-gate-quic.sh` | 真实 Gate 对接 C++、托管 .NET 和 Unity 原生绑定，验证 QUIC 登录、换路、Hybrid 接管及证书拒绝 |
+| [`test-gate-dual.sh`](test-gate-dual.sh) | 玩家 Gate 对接 Go、C++、使用原生插件的 .NET 与 Unity 绑定；覆盖 Dual TCP / KCP / Hybrid 登录、TCP 接管与 Hybrid RM01 换网续传。此脚本不运行 Unity 移动真机 |
 | `test-gate-real.sh` | 真实 account、Gate、生成的业务和 WAL / Mongo，用 C# 客户端连 |
 | `test-gate-client.sh` | 用隔离 NATS 跑生成的 game-demo，接选定的 C# 或 C++ 客户端 |
 | `test-client-dotnet.sh`、`test-client-ts.sh`、`test-client-cpp.sh` | C#、TS、C++ 客户端 SDK 的测试。前两个 `pretag.sh` 也会按改动范围跑 |

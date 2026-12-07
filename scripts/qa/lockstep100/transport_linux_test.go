@@ -4,23 +4,14 @@ package lockstep100
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"math/big"
 	"net"
-	"os"
-	"path/filepath"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/client/wire"
@@ -36,7 +27,7 @@ const (
 	fixtureN              = 100
 	clientIP              = "10.237.83.2"
 	serverIP              = "10.237.83.1"
-	fixtureDNS            = "gate.lockstep100.test"
+	fixtureTarget         = "kcp"
 	inputID        uint32 = 100
 	ackID          uint32 = 101
 	catchID        uint32 = 301
@@ -48,10 +39,8 @@ const (
 // This private message exists only on the AF_UNIX control socket. It must never
 // be added to the output schema, command line, child environment or logs.
 type bootMessage struct {
-	Mode      string
 	Port      int
 	PublicKey string
-	CA        []byte
 	Tickets   [fixtureN]string
 }
 type timedSeq struct {
@@ -69,40 +58,33 @@ type closeEvent struct {
 	Side     string `json:"side"`
 }
 type pathStats struct {
-	Begin             int64         `json:"before_ns"`
-	NS                int64         `json:"ns"`
-	Mode              dualconn.Mode `json:"mode"`
-	Active            dualconn.Mode `json:"active"`
-	Switches          uint64        `json:"switches"`
-	Compact           bool          `json:"compact_kcp"`
-	QUIC              bool          `json:"quic"`
-	TCPRead           *uint64       `json:"current_tcp_read_bytes,omitempty"`
-	TCPWritten        *uint64       `json:"current_tcp_written_bytes,omitempty"`
-	BulkRescueThrough uint64        `json:"bulk_rescue_through"`
+	Begin    int64         `json:"before_ns"`
+	NS       int64         `json:"ns"`
+	Mode     dualconn.Mode `json:"mode"`
+	Active   dualconn.Mode `json:"active"`
+	Switches uint64        `json:"switches"`
+	Compact  bool          `json:"compact_kcp"`
+	// v1 path readers expect this discriminator. These observations can now
+	// come only from the player Dual listener/dialer, so it is always false.
+	LegacyQUIC        bool    `json:"quic"`
+	TCPRead           *uint64 `json:"current_tcp_read_bytes,omitempty"`
+	TCPWritten        *uint64 `json:"current_tcp_written_bytes,omitempty"`
+	BulkRescueThrough uint64  `json:"bulk_rescue_through"`
 }
 
 func observePath(begin int64, s *dualconn.Stats) *pathStats {
 	if s == nil {
 		return nil
 	}
-	p := &pathStats{Begin: begin, NS: fns(), Mode: s.Mode, Active: s.Active, Switches: s.Switches, Compact: s.CompactKCP, QUIC: s.QUIC, BulkRescueThrough: s.BulkTCPRescueThrough}
+	p := &pathStats{Begin: begin, NS: fns(), Mode: s.Mode, Active: s.Active, Switches: s.Switches, Compact: s.CompactKCP, BulkRescueThrough: s.BulkTCPRescueThrough}
 	if s.Diagnostics && s.TCPLocalAddr != "" {
 		p.TCPRead = &s.TCPBytesRead
 		p.TCPWritten = &s.TCPBytesWritten
 	}
 	return p
 }
-func (s *pathStats) protocol() string {
-	if s == nil || s.Mode != dualconn.Hybrid {
-		return ""
-	}
-	if s.QUIC {
-		return "quic"
-	}
-	if s.Compact {
-		return "kcp"
-	}
-	return ""
+func (s *pathStats) compactHybrid() bool {
+	return s != nil && s.Mode == dualconn.Hybrid && s.Compact && !s.LegacyQUIC
 }
 func tookTCP(p ...*pathStats) bool {
 	for _, s := range p {
@@ -191,7 +173,6 @@ type fixtureGate struct {
 	rt      *gateway.TCPRuntime
 	room    *gameRoom
 	server  *gateway.TCPServer
-	mode    string
 	refs    [fixtureN]gateway.ConnectionSession // retained only for this admission's bounded endpoint samples
 	bound   int
 	all     chan struct{}
@@ -259,7 +240,7 @@ func (g *fixtureGate) BeforeACK(_ context.Context, s gateway.ConnectionSession, 
 	r.Admission = s.Admission()
 	r.Generation = s.Generation()
 	r.Initial = p
-	if p.protocol() != g.mode {
+	if !p.compactHybrid() {
 		return errors.New("negotiated mode mismatch")
 	}
 	return nil
@@ -344,8 +325,7 @@ func (g *fixtureGate) dispatch(_ context.Context, s gateway.Session, id, seq uin
 	r.Accepted = append(r.Accepted, timedSeq{n, fns()})
 	return &gateway.TCPResponse{MessageID: ackID, Sequence: seq, Payload: payload}, nil
 }
-func (g *fixtureGate) start(mode, privateDir string, b *bootMessage) error {
-	g.mode = mode
+func (g *fixtureGate) start(b *bootMessage) error {
 	g.tickets = map[string]int{}
 	g.all = make(chan struct{})
 	for i := range b.Tickets {
@@ -356,9 +336,8 @@ func (g *fixtureGate) start(mode, privateDir string, b *bootMessage) error {
 		b.Tickets[i] = ticket
 		g.tickets[ticket] = i + 1
 	}
-	b.Mode = mode
 	cfg := gateway.DefaultTCPConfig()
-	// Enable per-session logical WrittenBytes on both arms. The rolling trace
+	// Enable per-session logical WrittenBytes. The rolling trace
 	// itself is not a lossless event stream and is deliberately not exported.
 	trace, e := gateway.NewTCPWriteTrace(64)
 	if e != nil {
@@ -370,30 +349,12 @@ func (g *fixtureGate) start(mode, privateDir string, b *bootMessage) error {
 	cfg.MaxConnections = fixtureN
 	cfg.MaxConnectionsPerIP = fixtureN
 	cfg.MaxHandshakes = fixtureN
-	dc := gateway.DualConfig{Addr: cfg.Addr, Diagnostics: true, MaxSessions: fixtureN, MaxSessionsPerIP: fixtureN}
-	switch mode {
-	case "kcp":
-		private, public, err := dualconn.GenerateKey()
-		if err != nil {
-			return err
-		}
-		dc.PrivateKey = private
-		b.PublicKey = public
-		cfg.Dual = dc
-	case "quic":
-		ca, cert, key, err := runCertificate(privateDir)
-		if err != nil {
-			return err
-		}
-		// Start loads the TLS key pair synchronously. Do not leave server key
-		// material on disk during capture, nor on a failed start.
-		defer os.Remove(key)
-		defer os.Remove(cert)
-		b.CA = ca
-		cfg.QUIC = gateway.QUICConfig{DualConfig: dc, TLSCertFile: cert, TLSKeyFile: key}
-	default:
-		return errors.New("unknown fixture transport")
+	private, public, err := dualconn.GenerateKey()
+	if err != nil {
+		return err
 	}
+	cfg.Dual = gateway.DualConfig{Addr: cfg.Addr, PrivateKey: private, Diagnostics: true, MaxSessions: fixtureN, MaxSessionsPerIP: fixtureN}
+	b.PublicKey = public
 	g.rt = gateway.NewTCPRuntime(func(_ uint32, v any) ([]byte, error) {
 		b, ok := v.([]byte)
 		if !ok {
@@ -435,11 +396,7 @@ func (g *fixtureGate) start(mode, privateDir string, b *bootMessage) error {
 	if err = g.server.Start(); err != nil {
 		return err
 	}
-	endpoint := g.server.DualAddr()
-	if mode == "quic" {
-		endpoint = g.server.QUICAddr()
-	}
-	p, err := boundPort(endpoint)
+	p, err := boundPort(g.server.DualAddr())
 	if err != nil {
 		return err
 	}
@@ -463,43 +420,6 @@ func boundPort(a net.Addr) (int, error) {
 	}
 	return n, nil
 }
-func runCertificate(dir string) (ca []byte, certPath, keyPath string, err error) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return
-	}
-	now := time.Now()
-	root := &x509.Certificate{Subject: pkix.Name{CommonName: "one-run lockstep100 root"}, SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageCertSign}
-	der, err := x509.CreateCertificate(rand.Reader, root, root, pub, priv)
-	if err != nil {
-		return
-	}
-	root, err = x509.ParseCertificate(der)
-	if err != nil {
-		return
-	}
-	ca = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	leafPub, leafKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return
-	}
-	leaf := &x509.Certificate{Subject: pkix.Name{CommonName: fixtureDNS}, SerialNumber: big.NewInt(2), DNSNames: []string{fixtureDNS}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err = x509.CreateCertificate(rand.Reader, leaf, root, leafPub, priv)
-	if err != nil {
-		return
-	}
-	certPath = filepath.Join(dir, "public.pem")
-	keyPath = filepath.Join(dir, "gate-key.pem")
-	if err = os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
-		return
-	}
-	der, err = x509.MarshalPKCS8PrivateKey(leafKey)
-	if err != nil {
-		return
-	}
-	err = os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600)
-	return
-}
 
 type appCount struct {
 	Bytes    int64 `json:"app_bytes"`
@@ -515,7 +435,6 @@ type cliSeat struct {
 	Armed      int64                   `json:"armed_ns,omitempty"`
 	Stop       int64                   `json:"intentional_close_ns,omitempty"`
 	ReaderEnd  int64                   `json:"reader_end_ns,omitempty"`
-	ALPN       string                  `json:"tls_alpn,omitempty"`
 	Initial    *pathStats              `json:"after_dial,omitempty"`
 	Final      *pathStats              `json:"before_close,omitempty"`
 	Up         *appCount               `json:"up,omitempty"`
@@ -536,7 +455,6 @@ type playerRun struct {
 	game  *gameSeat
 	wg    sync.WaitGroup
 	armed chan struct{}
-	alpn  atomic.Pointer[string]
 }
 
 func (c *playerRun) fail(s string) {
@@ -574,39 +492,15 @@ func (c *playerRun) open(ctx context.Context, b *bootMessage, seat int) error {
 	c.r.Seat = seat
 	c.r.Dial = fns()
 	c.armed = make(chan struct{})
-	cfg := transport.Config{Endpoint: net.JoinHostPort(serverIP, strconv.Itoa(b.Port)), DialTimeout: 5 * time.Second, MaxPayloadSize: wire.DefaultMaxPayload, Dual: transport.PlayerDualConfig{Mode: dualconn.Hybrid, Diagnostics: true}}
-	switch b.Mode {
-	case "kcp":
-		cfg.Type = transport.PlayerDualType
-		cfg.Dual.ServerPublicKey = b.PublicKey
-	case "quic":
-		cfg.Type = transport.PlayerQUICType
-		roots := x509.NewCertPool()
-		if !roots.AppendCertsFromPEM(b.CA) {
-			return errors.New("invalid fixture CA")
-		}
-		cfg.TLSConfig = &tls.Config{RootCAs: roots, ServerName: fixtureDNS, MinVersion: tls.VersionTLS13, VerifyConnection: func(s tls.ConnectionState) error {
-			if len(s.VerifiedChains) == 0 || s.Version != tls.VersionTLS13 || s.NegotiatedProtocol != dualconn.QUICALPN {
-				return errors.New("runtime TLS identity/ALPN mismatch")
-			}
-			p := s.NegotiatedProtocol
-			c.alpn.Store(&p)
-			return nil
-		}}
-	default:
-		return errors.New("unexpected fixture mode")
-	}
+	cfg := transport.Config{Type: transport.PlayerDualType, Endpoint: net.JoinHostPort(serverIP, strconv.Itoa(b.Port)), DialTimeout: 5 * time.Second, MaxPayloadSize: wire.DefaultMaxPayload, Dual: transport.PlayerDualConfig{Mode: dualconn.Hybrid, Diagnostics: true, ServerPublicKey: b.PublicKey}}
 	conn, err := transport.Dial(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("transport dial: %w", err)
 	}
 	c.conn = conn
 	c.r.Initial = clientPath(conn)
-	if c.r.Initial.protocol() != b.Mode {
+	if !c.r.Initial.compactHybrid() {
 		return errors.New("runtime transport handshake mismatch")
-	}
-	if p := c.alpn.Load(); p != nil {
-		c.r.ALPN = *p
 	}
 	ackTimeout := time.AfterFunc(5*time.Second, func() { _ = conn.Close() })
 	defer ackTimeout.Stop()

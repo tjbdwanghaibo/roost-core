@@ -376,7 +376,7 @@ func TestLockstep100FixtureChild(t *testing.T) {
 	if err = p.dec.Decode(&boot); err != nil {
 		t.Fatal("private bootstrap unavailable")
 	}
-	if (boot.Mode != "kcp" && boot.Mode != "quic") || boot.Port < 1 || boot.Port > 65535 {
+	if !validHex32(boot.PublicKey) || boot.Port < 1 || boot.Port > 65535 {
 		t.Fatal("invalid bounded fixture bootstrap")
 	}
 	seen := map[string]bool{}
@@ -475,7 +475,7 @@ func childRun(ctx context.Context, p *pipe, b *bootMessage, pre netSample) error
 	return p.enc.Encode(res)
 }
 
-// External raw file has no bootstrap, ticket, key, TLS session state or wire payload.
+// External raw file has no bootstrap, ticket, key or wire payload.
 type seatMeter struct {
 	Bytes    int64 `json:"bytes"`
 	Messages int64 `json:"messages"`
@@ -526,18 +526,18 @@ type runReport struct {
 	SetupErrors       []issue                   `json:"setup_errors"`
 }
 
-func freshReport(mode string) (*runReport, error) {
+func freshReport() (*runReport, error) {
 	id, err := freshHex(12)
 	if err != nil {
 		return nil, err
 	}
-	r := &runReport{Schema: fixtureSchema, RunID: id, Target: mode, Build: map[string]string{}, Scenario: map[string]any{"fixture": traceSHA, "frames": 320, "tick_ns": 50000000, "first_tick_offset_ns": 25000000, "score_first": 41, "score_last": 200, "deadline_rule": "ready+16s inclusive; tail target ready+18s, teardown reported separately", "input_hz": 20, "inputs_per_seat": 200, "input_phase": "seat offset (seat-1)*500000 ns; first 40 warmup, last 160 scored", "login_loss_policy": "loss5 from before admission; no fixture retries", "max_parallel_joins": 8}, Match: map[string]any{}, Clock: runClock{ID: "CLOCK_MONOTONIC", OS: "linux"}, Roles: map[string]proof{}, Network: map[string]samplesByPhase{"down": {}, "up": {}}, Traffic: map[string]any{"app_boundary": "client successful writes and received game packets, payload bytes only, first application data through reader stop; no auth/control/headers; no IP estimates"}, Errors: []issue{}, SetupErrors: []issue{}}
+	r := &runReport{Schema: fixtureSchema, RunID: id, Target: fixtureTarget, Build: map[string]string{}, Scenario: map[string]any{"fixture": traceSHA, "frames": 320, "tick_ns": 50000000, "first_tick_offset_ns": 25000000, "score_first": 41, "score_last": 200, "deadline_rule": "ready+16s inclusive; tail target ready+18s, teardown reported separately", "input_hz": 20, "inputs_per_seat": 200, "input_phase": "seat offset (seat-1)*500000 ns; first 40 warmup, last 160 scored", "login_loss_policy": "loss5 from before admission; no fixture retries", "max_parallel_joins": 8}, Match: map[string]any{}, Clock: runClock{ID: "CLOCK_MONOTONIC", OS: "linux"}, Roles: map[string]proof{}, Network: map[string]samplesByPhase{"down": {}, "up": {}}, Traffic: map[string]any{"app_boundary": "client successful writes and received game packets, payload bytes only, first application data through reader stop; no auth/control/headers; no IP estimates"}, Errors: []issue{}, SetupErrors: []issue{}}
 	for i := range r.Seats {
 		r.Seats[i].Seat = i + 1
 	}
 	return r, nil
 }
-func validSource(s string) bool {
+func validHex32(s string) bool {
 	b, e := hex.DecodeString(s)
 	return e == nil && len(b) == 32 && hex.EncodeToString(b) == s
 }
@@ -546,19 +546,19 @@ func TestLockstep100Fixture(t *testing.T) {
 	if mode == "" {
 		t.Skip("requires dedicated fixed network fixture")
 	}
-	if mode != "kcp" && mode != "quic" {
-		t.Fatal("mode must be kcp or quic")
+	if mode != fixtureTarget {
+		t.Fatal("ROOST_LOCKSTEP100_MODE must be kcp")
 	}
 	out := os.Getenv("ROOST_LOCKSTEP100_OUT")
 	if !filepath.IsAbs(out) {
 		t.Fatal("raw output must be a fresh absolute path")
 	}
-	r, err := freshReport(mode)
+	r, err := freshReport()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s := os.Getenv("ROOST_LOCKSTEP100_SOURCE_SHA256"); s != "" {
-		if !validSource(s) {
+		if !validHex32(s) {
 			t.Fatal("invalid runner source digest")
 		}
 		r.Build["source_sha256"] = s
@@ -570,7 +570,7 @@ func TestLockstep100Fixture(t *testing.T) {
 	defer f.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 170*time.Second)
 	defer cancel()
-	err = parentRun(ctx, r, t.TempDir())
+	err = parentRun(ctx, r)
 	if err != nil {
 		if r.Clock.Ready == 0 {
 			r.SetupErrors = append(r.SetupErrors, issue{fns(), err.Error()})
@@ -590,9 +590,9 @@ func TestLockstep100Fixture(t *testing.T) {
 	}
 }
 func verifyProof(s, c proof) bool {
-	return s.Boot != "" && s.Boot == c.Boot && s.TimeNS != "" && s.TimeNS == c.TimeNS && s.NetNS != "" && c.NetNS != "" && s.NetNS != c.NetNS && s.Peer == c.Index && c.Peer == s.Index && s.SHA == c.SHA && validSource(s.SHA)
+	return s.Boot != "" && s.Boot == c.Boot && s.TimeNS != "" && s.TimeNS == c.TimeNS && s.NetNS != "" && c.NetNS != "" && s.NetNS != c.NetNS && s.Peer == c.Index && c.Peer == s.Index && s.SHA == c.SHA && validHex32(s.SHA)
 }
-func parentRun(ctx context.Context, r *runReport, privateDir string) (ret error) {
+func parentRun(ctx context.Context, r *runReport) (ret error) {
 	pr, err := inspectRole(ctx, false)
 	if err != nil {
 		return err
@@ -677,7 +677,7 @@ func parentRun(ctx context.Context, r *runReport, privateDir string) (ret error)
 		}
 		mergeEvidence(r, &g, child)
 	}()
-	if err = g.start(r.Target, privateDir, &b); err != nil {
+	if err = g.start(&b); err != nil {
 		return err
 	}
 	r.Match = map[string]any{"id": fixtureMatchID, "count": 1, "implementation": "framework/sync/lockstep.Match", "seat_count": fixtureN}
@@ -814,14 +814,9 @@ func mergeEvidence(r *runReport, g *fixtureGate, c *childResult) {
 				out.Errors = append(out.Errors, x.Errors...)
 			}
 			identity := x.Generation != 0 && x.Generation == h.Generation && h.Join != 0 && x.Auth != 0
-			proto := x.Initial.protocol()
-			if identity && proto != "" && proto == h.Initial.protocol() {
-				out.Transport = proto
-				if proto == "kcp" {
-					out.Negotiated = "RD05"
-				} else if x.ALPN != "" {
-					out.Negotiated = x.ALPN
-				}
+			if identity && x.Initial.compactHybrid() && h.Initial.compactHybrid() {
+				out.Transport = fixtureTarget
+				out.Negotiated = "RD05"
 				out.FallbackAtDeadline = deadlineFallback(r.Clock.Deadline, h.pathCuts, x.pathCuts, h.Initial, x.Initial)
 				// Full-observation stratum through the last live tail snapshots, before
 				// intentional teardown. Never infer fallback from standby socket bytes.

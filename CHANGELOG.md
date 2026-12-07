@@ -1,10 +1,12 @@
 # Changelog
 
-本文件仅保留当前上线版本基线及后续发版记录，完整提交历史请查阅 Git。
+本文件记录已发行版本基线和待发布版本的变更；完整提交历史请查阅 Git。
 
 ## [Unreleased]
 
 ## [v1.63.0] - 2026-12-07
+
+**状态：发版准备。** 本节记录候选源码的变更，不代表已创建公开标签、发布 SDK 工件或同步到 Go 代理。
 
 **本版生成器的最低 core 为 `v1.63.0`。** 新工具不支持继续钉旧 core 生成玩家接入和 WorldTBS 等新模板；保留旧工程请同时固定 `v1.62.0` CLI、core 和配套 SDK。主动升级时先复制工程、备份数据，确认目标正式版本可从使用的代理取得后再执行。
 
@@ -34,6 +36,7 @@
 - **新生成工程的 `roost doctor` 不再误报 Dual 保留段**：嵌入 TCP 用一个空的 `closed` 段封住 `player_access.tcp.dual`，`config-reads` 检查把它当成“声明了没人读”，新工程一生成就 FAIL。保留段没有值、段下的键一律被拒绝，现在不要求被读；不带 `closed` 的空段和有字段的段照旧检查。见[工程生成器](codegen/docs/PROJECT_GENERATOR.zh-CN.md)的 doctor 检查表。
 - **实体 Kind 重复在编译期报出**：生成的 `internal/registry/generated.go` 把每个实体的 Kind 常量列进一个 `switch`，两个实体取值相同时工程编译失败（`duplicate case …`），不再等到启动注册 panic `duplicate entity builder`。取值由编译器按构建目标计算，覆盖 ID 扫描求不出值的写法（前向引用、按平台声明的常量）。不改标记写法，也不新增必填项；DAO 声明的伴生撞了主实体时，给主实体标记写 `id=` 后重新生成即改号。见 [DAO 声明的伴生](docs/core/dao-entity-relations.md)。
 - **开房间（Lobby / Relay）**：新建大厅工程独立部署 Rank，只有大厅业务通过内部 RPC 使用，不新增玩家榜单接口。另补[游戏层发送规则](docs/networking/relay.md#4b-游戏层发送准则)，区分可覆盖状态和不能跳过的事件，不改 Relay 协议或 SDK。
+- **普通房主制 Relay：成员重连与换主尽力恢复**。成员重入，由房主单发该席可见的当前玩法快照；房主断线后，候选加载 Relay 实际留存的最近快照，最多补上自己收到的、同一玩法历史与来源任期内的连续关键结果，遇缺号即停。Go 提供可选的 `besteffort.Tail`；快照生成、校验、应用及是否继续由游戏决定。不改普通房线协议，不保证零丢失，也不替代 DL1 或跨 Relay 进程持久接管。见[普通房主恢复接法与示例](docs/networking/relay-hosted-recovery.md)。
 - **开房间的可靠交付（DL1）修复**：Relay、Lobby 和 Go / TypeScript / C# 三个 SDK 一起改，升级时服务端和客户端一起换。线上格式没有新字段；说明见 [线上格式](docs/networking/relay-delivery-wire.md) 和 [大厅](docs/networking/lobby.md)。
   - 换主后成员不再停在追赶状态：SDK 确认新任期后重新发现各条流，从本地游标续读，并补发 relay 还没确认的 Applied。重复的 Applied 按累计确认回答；被移出组的流回 `reset` 边界。
   - 候选恢复的权威尾部按连接的发送进度分页下发，上次检查点之后提交得再多也不会把候选当慢连接断开。候选可以在 `authority` 流上 Resume；恢复流上的 `gap` 不作废已经给出的追平边界。
@@ -44,9 +47,10 @@
   - Lobby：会话房的 relay 一次没在发现里读到时不再关房，这次加入返回 `no_relay`（503，可重试）；验权遇到同样情形回可重试的 `unavailable`。`modes` 的玩法名不分大小写匹配，策略名只接受小写并在加载配置时检查。
   - SDK：Outbox 会提前拒绝部分可在本地判定的无效发布。入队不等于实际写出或服务端接受；C# 的部分角色、失效句柄仍到 Flush 才拒绝。TypeScript 接收队列合并同键的 Latest，放不下时按断线重连。TypeScript 和 C# 在换主、断线前已收到的帧按到达顺序交付完。C# 在可接管房收到 relay 停机后按重连策略回去。重连票据与房间身份不符时不再重试。
   - 账本镜像的格式标记改为 `DLJ2`，旧镜像不再读取：升级前已存在的可接管房不能在新版本上恢复。
-- **DualConn（玩家 Gate 双栈）**：
-  - 生成的独立 Gate 可在不同端口同时开启 KCP 和 QUIC；生成的嵌入式玩家接入支持 `player_access.tcp.quic`，其 `player_access.tcp.dual` 是空的保留段，不接受 KCP 监听配置。底层自行装配的 `gateway.TCPConfig` 不等于生成模板的配置项。独立 Gate 的 Dual 走 KCP：RH04 协商 RD05（兼容 RD04），双方协商 RM01 的 Hybrid 可换源接回原会话。可选 QUIC 入口用 TLS 1.3 认证 QUIC/UDP 与 TLS/TCP，支持新 UDP 路径验证和 Hybrid 的 TCP 续传；两种入口均复用玩家鉴权及 Binding，不跨 Gate 或进程重启迁移。见 [Gate Dual 接入与部署](docs/networking/gateway-dual-transport.md)。
-  - Go Robot 选 `player-dual` / `player-quic`；C++、.NET 和 Unity 的 Dual 需配套原生插件。默认 `ROOST_WITH_QUIC=OFF` 保留 KCP；`ON` 增加 QUIC。ABI 仍为 2，旧插件可能缺新增符号，绑定与插件须配套更新；WebGL 继续走 WebSocket。见[插件构建](client/cpp/README.md#构建-quic-插件)。
+- **玩家 Gate：保留普通 TCP / WebSocket，可选 KCP Hybrid**：
+  - 新生成的独立 Gate 可用 `player_access.gate.dual` 开独立端口；嵌入式模板的 `player_access.tcp.dual` 是空保留段，不能照抄监听配置。Hybrid 的实时数据优先走 KCP/UDP，UDP 失效可由备用 TCP 接管。RH04 协商 RD05（兼容 RD04）；双方协商 RM01 后，换网可在期限内接回同一 Gate 上仍存活的会话，保留鉴权与 Binding，不支持跨 Gate 或进程重启迁移。本版没有玩家 Gate QUIC；底层和房间的 `nettransport.QUICTransport` 保留，与玩家 Gate 不能互拨。见 [Gate 接入与部署](docs/networking/gateway-dual-transport.md)。
+  - Go Robot 的 KCP 接入选 `player-dual`。C++、.NET 和 Unity 的 Dual 均使用配套原生库；ABI 仍为 2，旧插件可能缺新增符号，绑定与插件须一起更新。普通托管 TCP/WebSocket 不依赖此插件，WebGL 继续走浏览器 WebSocket。见[原生客户端](client/cpp/README.md#连接)。
+  - **备用 TCP 接管测试夹具**修正了故障触发条件：能识别与多个 KCP ACK 合并的小请求，不会把纯 ACK 记录当作该请求；若目标请求未被拦截即到达 Gate，测试会报错。此项只修测试，不改变生产接管阈值或协议，也不构成新的弱网性能成绩。
   - RD05 不发保护副本、不捎带旧 KCP 段、不额外提前刷 ACK；原生 KCP 的 ACK/UNA、快重传与超时重传仍在。删除开发版 KCP 调参调用和 `kcp_tuning` 配置后重新构建。Room 须验双向输入与逐席应用状态，Lockstep 须验逐席连续权威帧、操作内容并单查上行；传输 ACK 不能代替业务交付。见[迁移与分玩法验收](docs/networking/kcp-native-room-lockstep.md)。
 - **WorldTBS（不跨重启续战 + 技能战役 + 可选持久 owner）**：
   - 新版不提供 `FileStore` / `OpenFileStore` / `PendingPlans` 和旧文件账本续战，`SnapshotStore` 的新版契约还要求 `Finish`。依赖这些接口或仍有旧战局的项目，不要只升级 `go.mod` 或把旧账本目录交给新服；保留整套旧实现、原数据与备份，由项目方维护。不提供自动迁移器。`worldtbs.FreshBattleUnits` 只从已确认的实体状态**开一场新战斗**，不重放旧战局。
@@ -58,7 +62,7 @@
 
 此节以已发行的 `v1.62.0` 标签为准。该版使用 Go `1.27.0`；标签中生成器声明的最低 core 为 `v1.61.1`，个别功能要求更高版本。`v1.61.0` 已在 `go.mod` 中 `retract`。
 
-- **核心与能力**：App 生命周期、Nest 三池调度与 Await、DataEngine 递归增量持久化与分级 WAL、EntitySync / Lockstep / 原生物理房（RP4 / Level schema 3 / ABI 4）、Remote Entity / Mirror、JetStream Saga、玩家 Gate（TCP / WebSocket；Dual 属于后续开发）、13 个领域服务、55 个业务模块（`[Unreleased]` 新增 `worldtbs_owner` 后共 56 个）与 3 套配方、Go / C# / Unity / TS / C++ 客户端 SDK 及 `roost` 代码生成器。详情见 [README](README.md) 与 [全量能力清单](docs/reference/capabilities.md)。
+- **核心与能力**：App 生命周期、Nest 三池调度与 Await、DataEngine 递归增量持久化与分级 WAL、EntitySync / Lockstep / 原生物理房（RP4 / Level schema 3 / ABI 4）、Remote Entity / Mirror、JetStream Saga、玩家 Gate（TCP / WebSocket；Dual 属于后续开发）、13 个领域服务、55 个业务模块（v1.63.0 候选版本新增 `worldtbs_owner` 后共 56 个）与 3 套配方、Go / C# / Unity / TS / C++ 客户端 SDK 及 `roost` 代码生成器。详情见 [README](README.md) 与 [全量能力清单](docs/reference/capabilities.md)。
 - **升级注意**：
   - 当前生成器产出的 DAO 声明伴生代码依赖 `roost-core >= v1.62.0`。
   - 物理房间升级至 RP4 / ABI 4 时须同步重建原生 PhysX 库、关卡文件与客户端。

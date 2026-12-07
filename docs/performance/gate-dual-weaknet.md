@@ -1,6 +1,6 @@
 # Gate 接入层弱网实测
 
-本报告记录真实 Gate、Lockstep 和 PhysX Room 在 Linux 内核 `netem` 下的业务表现。12 月 3 日的对照覆盖默认 KCP Hybrid 和可选 QUIC Hybrid。后面的 Wire v4 数据用于比较原生 TCP、快照传输和强制恢复。[Dual 传输设计](../networking/gateway-dual-transport.md) · [弱网压测手册](../../scripts/client/weaknet/README.md)
+本报告记录真实 Gate、Lockstep 和 PhysX Room 在 Linux 内核 `netem` 下的业务表现。12 月 3 日的历史对照覆盖当时的 KCP Hybrid 和 QUIC Hybrid。下文的“当前”均指当时被测版本；本版不提供玩家 Gate QUIC，这些数字不是当前能力矩阵或发版验收。后面的 Wire v4 数据用于比较原生 TCP、快照传输和强制恢复。[Dual 传输设计](../networking/gateway-dual-transport.md) · [弱网压测手册](../../scripts/client/weaknet/README.md)
 
 <a id="kcp-quic-20261203"></a>
 

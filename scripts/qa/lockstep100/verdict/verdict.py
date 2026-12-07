@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline comparator for lockstep100/v1; Python standard library only."""
+"""Offline lockstep100/v1 verdict: one release KCP run or an archived transport pair."""
 import argparse
 import hashlib
 import json
@@ -699,8 +699,8 @@ def load(path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--single', action='store_true')
-    ap.add_argument('run', nargs='+', help='one run with --single, otherwise KCP JSON then QUIC JSON')
+    ap.add_argument('--single', action='store_true', help='judge one measured run (release or archived)')
+    ap.add_argument('run', nargs='+', help='one JSON with --single; for archived pairs only: KCP JSON then QUIC JSON')
     args = ap.parse_args()
     if len(args.run) != (1 if args.single else 2):
         ap.error('use --single RUN.json or KCP.json QUIC.json')

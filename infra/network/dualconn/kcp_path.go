@@ -11,9 +11,6 @@ import (
 // NotifyNetworkChanged 由客户端在操作系统路由变化后调用。local=nil 使用新默认路由。
 // 成功表示仍在原 Gate Session 内；业务鉴权、Binding 和 lane 的确认前沿继续有效。
 func (c *Conn) NotifyNetworkChanged(ctx context.Context, local *net.UDPAddr) error {
-	if c.secureStreams {
-		return c.MigrateQUIC(ctx, local)
-	}
 	if c.roam == nil || c.roam.dial == nil {
 		return errors.New("dualconn: KCP Hybrid migration was not negotiated on this client")
 	}
@@ -145,7 +142,6 @@ func (c *Conn) activateRoam(move roamRequest, now time.Time) error {
 	c.lastUDP, c.lastTCP = now, now
 	c.standbyProbePending = false
 	c.recovery.deadline = time.Time{}
-	c.recovery.requested = false
 	c.kcpPending = 0
 	for _, lane := range []*orderedLane{&c.orderedLane, &c.bulk} {
 		lane.kcp = nil

@@ -18,10 +18,11 @@ Roost 客户端和服务端之间用一套自定义协议。协议负责分帧�
 | `client/unity` | Unity UPM 包源码、主线程 Driver 与 WebGL 桥接（见 [unity/README](unity/README.md)） |
 | `client/ts` | 浏览器 TS SDK `@roost/client`（gate / protobuf / relay / web，见 [ts/README](ts/README.md)） |
 | `client/relay` | Go 开房间 SDK（见 [relay/README](relay/README.md)） |
-| `client/cpp` | C++17 / C ABI 共享网络核心，支持原 TCP、KCP Dual 与可选 QUIC，含 `unreal/` UE External Module 接线（见 [cpp/README](cpp/README.md)） |
+| `client/cpp` | C++17 / C ABI 共享网络核心，支持原 TCP 和 Gate Dual（TCP / KCP / Hybrid），含 `unreal/` UE External Module 接线（见 [cpp/README](cpp/README.md)） |
 | `client/physics-viewer` | Unity 6 物理房间观察客户端（见 [physics-viewer/README](physics-viewer/README.md)） |
 
-- 可选[玩家 Gate 双栈](../docs/networking/gateway-dual-transport.md)：KCP 和 QUIC 在不同端口，业务登录和 RS 封包相同。Hybrid 在原 Gate 会话内换路成功时，不重置请求和视图。KCP 不额外复制小包或刷快 ACK；旧参数迁移、Room 双向与 Lockstep 下行的验收见[原生 KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
+- 可选 [Gate Dual 传输](../docs/networking/gateway-dual-transport.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。这个入口不拨 [MOBA 的原房间 KCP](../docs/genres/moba.md) 端口。原生 KCP 的确认、重传与分玩法验收见 [KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
+- **玩家换网**：Hybrid 可在 UDP 失效时沿仍可用的 TCP 续传；协商了 RM01 时，换网后也可通过新路径接回原 Gate。恢复成功沿用原请求与视图；原 Gate 重启或会话过期则须重连。C# 宿主可用 `Connection.NotifyNetworkChanged()` 通知路由变化；返回 `true` 表示已受理，不是恢复成功。
 - 浏览器网页经 WebSocket 连玩家接入和开房间，见[TS 经 WebSocket 连玩家接入](#ts-经-websocket-连玩家接入网页)。
 
 Lockstep 已经接好：输入、Hash 和 Catchup 命令，C7 v1 广播和 C# 的有序消费，C9 v2 恢复失败通知，CA 01 快照恢复。
@@ -37,10 +38,9 @@ Unity 缺省也走托管路线：`GameClient` + `RoostClientDriver`，直接编�
 | 要连接的监听 | `ConnectionOptions` 的选择 | 随应用交付 |
 | --- | --- | --- |
 | 原 TCP / WebSocket | 保持 `DualMode.Disabled`（默认）；填 `Host` / `Port` 或完整 `WebSocketUrl` | 不需要原生插件；Unity WebGL 用浏览器 WebSocket |
-| Dual/KCP | 指向 KCP 端口，设 `DualMode.Hybrid`、`DualServerPublicKey`（部署时固定的 32 字节公钥，编码为 64 个十六进制字符）；`DualProtocol.Kcp` 为默认 | 同版本 `roost_client`，QUIC 开关 OFF 或 ON 均可 |
-| Dual/QUIC | 指向 QUIC 端口，设 `DualProtocol.Quic` 和 `DualMode.Hybrid`；`QuicServerName` 默认取 `Host`，IP 拨号但证书签给域名时填该域名；私有 CA 用 `QuicRootCertificatePem` 的 PEM 内容 | 同版本 `ROOST_WITH_QUIC=ON` 插件；OFF 插件会报不支持，不会自动改拨 KCP 或原 TCP |
+| 可选 KCP Hybrid | `Host` / `Port` 指向独立 Gate 的 Dual 监听，设 `DualMode.Hybrid`、`DualServerPublicKey`（部署时固定的 32 字节 X25519 公钥，编码为 64 个十六进制字符） | 同版本 `roost_client` 原生插件；WebGL 不支持 Dual |
 
-两种 Dual 的 `DualMode.Tcp` / `Udp` 只用所选入口的单条链路，不获得 Hybrid 的另一条备用链路。不要同时设 `WebSocketUrl`、`TransportFactory` 或 `PumpDriven`。网络变化可调用 `game.Connection.NotifyNetworkChanged()`；返回 true 表示通知已受理，不代表已恢复或业务 ACK。ABI 2 没有区分 QUIC 开关，按目标平台一起更新 SDK 与原生插件；[插件构建与能力探测](cpp/README.md#构建-quic-插件)。
+Hybrid 平常用 KCP/UDP 收发小消息，UDP 失效时可由备用 TCP 接管；双方协商 RM01 后，还能在换网时接回同一存活会话。`DualMode.Tcp` / `Udp` 只用 Dual 端口的一条链路，没有备用链路。Dual 不能与 `WebSocketUrl`、`TransportFactory` 或 `PumpDriven` 并用。网络变化可调用 `game.Connection.NotifyNetworkChanged()`；返回 true 只表示通知已受理。当前不提供玩家 Gate QUIC。旧 ABI 2 插件可能缺少新增导出，须按目标平台一起更新 SDK 与[原生插件](cpp/README.md#最短用法)。
 
 ### 连接并注册同步视图
 
@@ -244,15 +244,15 @@ C# 运行库的细节：
 C++ 运行库的细节：
 
 - 进程里所有 `roost_client` 共用一个递增序列。
-- C++ `roost::client::connect`、`game_client` 重连、Unity 的 `NativeClient` / `NativeGameClient` / `NativeReconnect`，以及经 C ABI 接入的 Unreal 模块，都经过 `roost_connect`。
-- C ABI 的 `roost_abi_version()` 是 2。信封在 native 库里写，托管绑定不用改，换上新的 native 库就行。
+- 原 TCP 的 `roost_connect` 和 KCP Dual 的 `roost_connect_dual` 使用同一套 native 认证信封逻辑。C++、Unity 原生路线与 C ABI 宿主重新拨号时都取新代号；Hybrid 会话内的接管并不是重新登录。
+- C ABI 的 `roost_abi_version()` 是 2。信封由原生库写入，宿主不需要重复包裹票据；使用新增的 Dual/换网入口时须配套更新原生库和绑定。
 - 票据为空或以 `0x00` 开头时原样发出，由服务端拒绝，返回 `CLOSED`。
 - 这里的连接代号和事件里按 `roost_client` 计数的连接 `generation` 是两回事。
 
 Unity 有两条路线，都已经带上代号：
 
-- 缺省的托管路线：`GameClient` + `RoostClientDriver`，经 C# `TcpSession`，走 TCP 或 WebSocket。
-- 可选的原生路线：`RoostNativeDriver` + `NativeGameClient`，用 C++ 核心，只支持 TCP。
+- 缺省的托管路线：`GameClient` + `RoostClientDriver`，普通 TCP 或 WebSocket 不用插件；非 WebGL 也可使用配套原生插件连可选的 KCP Dual 端口。
+- 可选的原生路线：`RoostNativeDriver` + `NativeGameClient`，用 C++ 核心连原 TCP 或 KCP Dual，不支持 WebSocket。
 
 改了运行库要重新执行 `scripts/client/build-unity.py` 打包，新的 `Roost.Client.dll` 才会生效，原生路线还要带上新的 native 插件。Unreal 用同一个 C++ 库。
 
@@ -510,7 +510,7 @@ SDK 自测命令见下文“本地验证与金样”。
 
 ## C# 经 WebSocket 连玩家接入（含 Unity WebGL）
 
-C# `Roost.Client` 可以经 WebSocket 连玩家接入，Unity WebGL 游戏靠它联机。浏览器网页用 TS 的 `@roost/client/gate`，见[下一节](#ts-经-websocket-连玩家接入网页)。C++ 客户端不支持 WebSocket（支持原 TCP、KCP Dual 与可选 QUIC）。
+C# `Roost.Client` 可以经 WebSocket 连玩家接入，Unity WebGL 游戏靠它联机。浏览器网页用 TS 的 `@roost/client/gate`，见[下一节](#ts-经-websocket-连玩家接入网页)。C++ 客户端支持原 TCP 和 Gate Dual，不支持 WebSocket。
 
 WebSocket 只是接入层。握手首包、连接代号、路由、请求关联、推送和心跳都和 TCP 共用同一套代码。心跳仍是 MsgID=0 的帧，不用 WebSocket ping。
 
@@ -1362,7 +1362,7 @@ bash scripts/test-gate-client.sh
 
 ### 平台与引擎
 
-- C++ 客户端不支持 WebSocket（支持原 TCP、KCP Dual 与可选 QUIC）。
+- C++ 客户端不支持 WebSocket；连接玩家 Gate 可用原 TCP 或 Dual（TCP / KCP / Hybrid）。
 - C++ 客户端没有地形实现，Unreal 和 GDExtension 接可编辑地形要自己写。
 - `RoostSceneTime`、`RoostConnection` 的缺口关闭和 `GameClient` 的销毁边界只在 .NET 测试里跑过，没在 Unity Editor 或 Player（含 IL2CPP）里实跑。上线前在目标平台上自己验一遍。
 - `RoostClientDriver` 只在 Unity WebGL 构建里经 WebSocket 跑过。经 TCP 连服、桌面和移动 Player 没有跑过，用这些路线时要自己验证。

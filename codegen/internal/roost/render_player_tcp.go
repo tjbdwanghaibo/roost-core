@@ -127,7 +127,7 @@ func fail(format string, args ...any) {
 }
 
 func renderPlayerTCPServer(manifest Manifest) string {
-	source := strings.NewReplacer("@@TCP_CONFIG_DECLARATION@@", renderPlayerTCPDeclaration(manifest), "@@QUIC_CONFIG@@", renderPlayerQUICConfig("tcp.QUIC")).Replace(renderPlayerTCPServerSource(manifest))
+	source := strings.Replace(renderPlayerTCPServerSource(manifest), "@@TCP_CONFIG_DECLARATION@@", renderPlayerTCPDeclaration(manifest), 1)
 	if playerWebSocketEnabled(manifest) {
 		source = applyAnchoredEdits(source, playerTCPWebSocketEdits)
 	}
@@ -294,7 +294,6 @@ func (settings *tcpConfig) runtimeConfig() gateway.TCPConfig {
 		MaxHandshakeBytes: tcp.MaxHandshakeBytes, MaxPayloadBytes: tcp.MaxPayloadBytes,
 		HandshakeTimeout: tcp.HandshakeTimeout, IdleTimeout: tcp.IdleTimeout, WriteTimeout: tcp.WriteTimeout,
 		ShutdownTimeout: tcp.ShutdownTimeout, DispatchTimeout: tcp.DispatchTimeout, LoginTimeout: tcp.LoginTimeout,
-		QUIC: @@QUIC_CONFIG@@,
 		OutboundResidentBytes: tcp.OutboundResidentBytes,
 	}
 	// The dispatch budget follows the Nest request budget unless it is set on
