@@ -328,7 +328,7 @@ func TestPreloadLocalEntitiesFailsWhenEnumerationFails(t *testing.T) {
 	}
 }
 
-// 预算（KNOWN-LIMITS“预加载没有数量上限与时间预算”）：Mongo 卡住时列 ID 的查询不返回，修前起服一直等到进程被停
+// 预加载时间预算：Mongo 卡住时列 ID 的查询不返回，修前起服一直等到进程被停
 // （进程的基础 context 没有期限）；现在整次预加载按 Timeout 取消在途的查询与加载、返回 ErrLocalPreloadBudget。
 func TestPreloadLocalEntitiesGivesUpOnAStuckStoreAtItsTimeout(t *testing.T) {
 	ensurePreloadKinds()

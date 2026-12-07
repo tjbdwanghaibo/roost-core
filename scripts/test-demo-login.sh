@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# game-demo 登录链路的真实进程演练（可重复；KNOWN-LIMITS“game-demo 接入登录链路的边界”的验证范围）。
+# game-demo 登录链路的真实进程演练（可重复；覆盖门户登录、总线登录、独立 Gate 与模块接入边界）。
 #
 # 生成当前检出的 game-demo，开发配置改指向私有依赖、端口整体平移（scripts/testdata/demo-drill/lib.sh），然后：
 #   1. `make dev-run`：deploy/dev/run.sh 起全部 11 个服务（九个托管服务、alliance、game 1000），并用 cmd/accountctl 自动

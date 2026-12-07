@@ -15,9 +15,9 @@
 // on that ctx get a review hint (-stophints, on by default), and business
 // packages (a directory named game under the module root, -businessdirs) that
 // read time.Now / Since / Until directly get a business-clock hint
-// (-clockhints, D-L3), and component methods that register their own undo or
+// (-clockhints), and component methods that register their own undo or
 // write a component field that is not a DAO handle, a func-typed field or
-// marked //roost:cache get an A1 hint (componentfields.go); hints are printed
+// marked //roost:cache get a component-state hint (componentfields.go); hints are printed
 // but never counted as findings. Exit status is 1
 // when any finding is reported and 2 when an argument could not be vetted (a
 // missing directory or a file that does not parse).
@@ -36,7 +36,7 @@ import (
 
 var includeTests = flag.Bool("tests", false, "also vet _test.go files")
 
-// stopHints 控制停止入口的复审提示（stophints.go，维护者决定 A3）。提示只打印、不计入违例、
+// stopHints 控制停止入口的复审提示（stophints.go）。提示只打印、不计入违例、
 // 不改变退出码；默认打开，-stophints=false 关闭。
 var stopHints = flag.Bool("stophints", true, "print review hints for stop/close functions that receive from a channel without their ctx (hints never fail the run)")
 
@@ -73,9 +73,8 @@ func main() {
 	}
 	fileSet := token.NewFileSet()
 	findings := 0
-	// RR-20261005-NC-204：没能检查的输入（目录不存在、`<dir>/...` 的根不存在、文件解析失败）
-	// 单独计数并以 2 退出。之前它们被当成“不是 Go 目录”按 0 个违例放行，CI 里路径拼错或
-	// 包改名后门禁永远是绿的。
+	// 没能检查的输入（目录不存在、`<dir>/...` 的根不存在、文件解析失败）单独计数并以 2 退出，
+	// 避免路径拼错或包改名时按 0 个违例放行。
 	failures := 0
 	for _, argument := range flag.Args() {
 		directories, err := expandArgument(argument)
@@ -153,8 +152,7 @@ func expandArgument(argument string) ([]string, error) {
 // could not be read or a file did not parse, and the caller must not count
 // that as clean. Packages that did parse are still vetted.
 func vetDirectory(fileSet *token.FileSet, directory string) (int, error) {
-	// 带注释解析：A1 字段写提示要读字段上的 //roost:cache，isNestHandler 要读函数文档里的 roost:nest
-	// （之前按 0 解析，文档注释为 nil，只认 handler 前缀；2026-10-06 改为带注释后全仓结果不变）。
+	// 带注释解析：组件字段写提示要读字段上的 //roost:cache，isNestHandler 要读函数文档里的 roost:nest。
 	packages, parseErr := parser.ParseDir(fileSet, directory, func(info os.FileInfo) bool {
 		return *includeTests || !strings.HasSuffix(info.Name(), "_test.go")
 	}, parser.ParseComments)
@@ -162,12 +160,12 @@ func vetDirectory(fileSet *token.FileSet, directory string) (int, error) {
 	checkClock := *clockHints && isBusinessDirectory(directory, businessDirNames())
 	for _, pkg := range packages {
 		// Hints are advice, not findings: they are printed and do not change
-		// the exit status (A1, like the A3 review prompts).
+		// the exit status (like the stop-entry review prompts).
 		for _, hint := range componentUndoHints(fileSet, pkg) {
 			fmt.Println(hint)
 			hintCount++
 		}
-		for _, hint := range componentFieldHints(fileSet, pkg) { // A1 盲区：组件字段写（componentfields.go）
+		for _, hint := range componentFieldHints(fileSet, pkg) { // 组件字段写提示（componentfields.go）
 			fmt.Println(hint)
 			hintCount++
 		}
@@ -695,18 +693,17 @@ var componentUndoCalls = map[string]bool{
 }
 
 // componentUndoHints reports a component method that registers its own undo.
-// The rule (A1, maintainer 2026-10-05,
-// docs/feature/REFACTOR-2026-10-05-dao-unified-rollback.md): state a
-// transaction changes lives in a DAO — a `nopersist` field when it must not be
-// stored — so the DAO's rollback is the only rollback, and a component keeps
-// no state of its own that needs one. A component is a type in this package
-// that embeds ComponentBase or whose name ends in "Component". A DAO's own
-// methods may record undo; that is how a generated setter works.
+// Rule (see docs/core/nest-transaction-wal.md): state a transaction changes
+// lives in a DAO — a `nopersist` field when it must not be stored — so the
+// DAO's rollback is the only rollback, and a component keeps no state of its
+// own that needs one. A component is a type in this package that embeds
+// ComponentBase or whose name ends in "Component". A DAO's own methods may
+// record undo; that is how a generated setter works.
 //
-// 组件方法调用同包里直接登记 undo 的包级 helper 函数也提示，跟进一层（RR-20261006-13，与停止类函数的
+// 组件方法调用同包里直接登记 undo 的包级 helper 函数也提示，跟进一层（与停止类函数的
 // 提示同样做法，见 packageUndoHelpers）。
 //
-// skill.Runtime 是 A1 的明确例外（维护者决定 B4，2026-10-06）：它的冷却、ammo、cast、proc
+// skill.Runtime 是明确例外：它的冷却、ammo、cast、proc
 // 账本与 revision 不进事务，handler 回滚后不回退，业务按此设计（docs/skill/
 // skill-casting-and-combat.md）。Runtime 不是组件、也不登记 undo，这条提示本来就不会命中它，
 // 所以不需要豁免；TestSkillPackagesGetNoComponentUndoHint 钉住 skill 各包零提示。
@@ -759,10 +756,10 @@ func undoCallName(call *ast.CallExpr) string {
 	return ""
 }
 
-// packageUndoHelpers 返回同包里直接登记 undo 的包级函数：函数名 → 它调用的第一个 undo 入口（RR-20261006-13）。
-// 组件方法调用这样的 helper 与直接登记是同一个违例；之前只看组件方法体里的直接调用，把 RecordUndo 挪进 helper 就看不见。
+// packageUndoHelpers 返回同包里直接登记 undo 的包级函数：函数名 → 它调用的第一个 undo 入口。
+// 组件方法调用这样的 helper 与直接登记是同一个违例；若只看组件方法体里的直接调用，把 RecordUndo 挪进 helper 就看不见。
 // 与停止类函数的提示一样只跟一层。只看包级函数、不看方法：没有类型信息时 x.f() 按名字匹配会把组件调 DAO setter
-// （DAO 方法自己登记 undo，A1 要求的正确写法）误报成违例；组件自己的方法已经各自被直接检查。
+// （DAO 方法自己登记 undo 是正确写法）误报成违例；组件自己的方法已经各自被直接检查。
 func packageUndoHelpers(pkg *ast.Package) map[string]string {
 	helpers := make(map[string]string)
 	for _, file := range pkg.Files {

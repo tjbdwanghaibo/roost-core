@@ -67,7 +67,7 @@ func WriteRelay(writer io.Writer, packets []*Packet, maxPayload int) error {
 }
 
 // 控制帧操作码（控制帧的 message_id）。1～15 由 relay 发出，16～31 由房主发出，32～ 任何一端都可以发；
-// 64～127 是换 host（FEATURE-2026-11-16-lobby-relay §4.6，见本文件末尾）。不认识的操作码 relay 丢弃，不断开。
+// 64～127 是换 host（见本文件末尾）。不认识的操作码 relay 丢弃，不断开。
 const (
 	// RelayOpWelcome：relay → 刚接入的连接。Seq=自己的槽位；载荷见 RelayWelcome。
 	RelayOpWelcome uint32 = 1
@@ -182,7 +182,7 @@ func DecodeRelayMember(payload []byte) (RelayMember, error) {
 	return RelayMember{Reason: RelayReason(payload[0]), Account: string(payload[1:])}, nil
 }
 
-// 换 host 的控制帧（FEATURE-2026-11-16-lobby-relay §4.6；docs/networking/relay.md §2.3）。64～79 由 relay 发出，
+// 换 host 的控制帧（契约见 docs/networking/relay.md §2.3）。64～79 由 relay 发出，
 // 80～95 由客户端发出。epoch 都是 8 字节大端的 host_epoch：建房时为 0，每次换 host 加 1。
 const (
 	// RelayOpYouAreMember：relay → 不再是（或没能成为）房主的连接。Seq=自己的槽位；载荷 [epoch 8B]。

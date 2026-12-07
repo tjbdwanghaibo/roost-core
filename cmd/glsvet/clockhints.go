@@ -11,14 +11,14 @@ import (
 	"strings"
 )
 
-// 业务时钟提示（维护者决定 D-L3，docs/feature/D-L3-BUSINESS-SYSTEM-CLOCK-2026-10-06.md）。
+// 业务时钟提示（详见 docs/core/time-and-timers.md）。
 //
 // 时间分两个钟：业务时钟 = 真实时间 + time.logic_offset（活动窗口、World 定时器、日 / 周重置、冷却、
 // 业务过期、赛季、排行周期、游戏时间），从 app.BusinessClock(registry) 拿；系统时钟 = 真实时间
 // （帧率、租约与锁、超时、重试、存储 TTL、Ack、日志与 WAL 时间戳），直接用 time 包。业务包里直接读
 // time.Now / time.Since / time.Until 多半是该用业务时钟的地方，这里打印 hint:；确实是系统时间的，
 // 在同一行或上一行写 `//glsvet:system-clock <理由>`，或写在函数的文档注释里豁免整个函数。
-// 读机器时区（time.Local、time.LoadLocation）同样提示：业务日按部署配置的 time.business_timezone 算（D18）。
+// 读机器时区（time.Local、time.LoadLocation）同样提示：业务日按部署配置的 time.business_timezone 算。
 // 提示只打印、不计入违例、不改退出码；-clockhints=false 关闭。
 //
 // 哪些包算业务包：相对模块根（向上找 go.mod）的路径里有一段目录名在 -businessdirs 里（缺省 game，
@@ -34,7 +34,7 @@ const systemClockDirective = "glsvet:system-clock"
 // systemClockReads 是会被提示的 time 包函数：读当前时刻，或拿当前时刻做差。
 var systemClockReads = map[string]bool{"Now": true, "Since": true, "Until": true}
 
-// machineZoneReads 是会被提示的机器时区读取（DESIGN-TODO D18）：time.Local 取决于 TZ 与 /etc/localtime，
+// machineZoneReads 是会被提示的机器时区读取：time.Local 取决于 TZ 与 /etc/localtime，
 // 开发机是本地时区、容器是 UTC；业务包自己 LoadLocation 会绕开部署配置的业务时区。业务日与每日重置按
 // time.business_timezone 算（app.BusinessCalendar(registry)、clock.BusinessDay）。同一个豁免指令。
 var machineZoneReads = map[string]bool{"Local": true, "LoadLocation": true}
@@ -164,7 +164,7 @@ func timeImportName(file *ast.File) string {
 	return ""
 }
 
-// Nest handler 里的业务时钟读取（DESIGN-TODO D22-1，维护者 2026-10-21 决定 1A）：业务时间唯一入口是 fctx.Now()，
+// Nest handler 里的业务时钟读取：业务时间唯一入口是 fctx.Now()，
 // 每条消息开始时冻结一次，同一条消息里读到同一个值；handler 参数 nowUnix / nowUnixMilli 由生成的分发包装从它填。
 // handler 里再读 app.BusinessClock(r).Now() 或进程业务时钟 clock.Now() / clock.UnixMilli() 是第二次读取，与心跳的
 // Beat.Now、entitytimer 的 Fire.Now、同一事务里别处读的时间不是同一时刻。这里只看 Nest handler 本身（函数文档有

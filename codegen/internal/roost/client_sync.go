@@ -56,7 +56,7 @@ func runClient(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("--lang %q is not a client language; use one of %s", *lang, strings.Join(clientExportLanguages, ", "))
 	}
 	if *lang == "ts" && codeTo != "" {
-		// 配置表的 TS 读取是 TS 客户端方案的第 3 轮（FEATURE-2026-11-18-ts-gate-client §9），导出里还没有 ts/。
+		// 配置表的 TS 读取留待后续轮次实现，导出里还没有 ts/。
 		return errors.New("--lang ts does not sync the config export yet: client_export.config exports C# only (TS config tables are planned for a later round); drop --config-code-to / --config-data-to")
 	}
 	var plans []*syncPlan

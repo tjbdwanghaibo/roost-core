@@ -1,4 +1,4 @@
-// relay 的 WebSocket 连接（方案 FEATURE-2026-11-16-lobby-relay §4.7.5；契约 docs/networking/relay.md）。
+// relay 的 WebSocket 连接（契约见 docs/networking/relay.md）。
 // 每条 WebSocket 二进制消息发一帧 client/wire 帧；收的时候按字节流解（FrameReader），不依赖消息边界。
 
 import {
@@ -558,7 +558,7 @@ export class RelayClient {
   onReconnected(fn: Handler<Welcome>): void {
     this.handlers.reconnected = fn;
   }
-  // 换 host（方案 §4.6、§4.7.5；docs/networking/relay.md §2.3、§4A）。
+  // 换 host（契约见 docs/networking/relay.md）。
   /**
    * 自己被选为新房主候选（YouAreHost）。fn 用 takeover.state 恢复玩法状态，准备好后调 hostReady()；开了 autoHostReady
    * 时 fn 返回（返回 Promise 的等它完成）后 SDK 自动回 HostReady，fn 抛错或 Promise 失败则不回。之后收到

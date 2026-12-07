@@ -61,7 +61,7 @@ namespace Roost.Client.Relay
         /// </summary>
         public Func<IRelayTransport>? TransportFactory { get; set; }
 
-        // ---------- 换 host（方案 §4.6） ----------
+        // ---------- 换 host ----------
 
         /// <summary>当房主（含候选）时的心跳间隔：要短于 relay.host_idle_timeout（缺省 2s）的三分之一，否则房主没有别的帧要发时会被当成断线。</summary>
         public TimeSpan HostPingInterval { get; set; } = TimeSpan.FromMilliseconds(600);
@@ -69,7 +69,7 @@ namespace Roost.Client.Relay
         public bool AutoHostReady { get; set; }
         /// <summary>当房主时定时推送的状态字节（压缩前，返回 null 时这一轮不推）；null 时不定时推，游戏可以随时调 Snapshot。在 Pump 里调用。</summary>
         public Func<byte[]?>? SnapshotState { get; set; }
-        /// <summary>定时推送的间隔（方案 §4.6.3）。</summary>
+        /// <summary>定时推送的间隔。</summary>
         public TimeSpan SnapshotInterval { get; set; } = TimeSpan.FromSeconds(3);
         /// <summary>两份快照之间的最小间隔（relay.snapshot_min_interval 的缺省）；更密的 Snapshot 不发，返回 TooSoon。</summary>
         public TimeSpan SnapshotMinInterval { get; set; } = TimeSpan.FromSeconds(1);
@@ -258,7 +258,7 @@ namespace Roost.Client.Relay
     }
 
     /// <summary>
-    /// 一个玩家在一个房间里的 relay 连接（TCP 或 WebSocket，见 Transport / TransportFactory；含断线重连），方案 FEATURE-2026-11-16-lobby-relay §4.5，
+    /// 一个玩家在一个房间里的 relay 连接（TCP 或 WebSocket，见 Transport / TransportFactory；含断线重连），
     /// 契约见 docs/networking/relay.md。
     ///
     /// 线程：网络在后台线程收发；业务通知（帧、成员上下线、禁言、断线、重连）只由 <see cref="Pump"/> 在调用它的线程派发
@@ -341,7 +341,7 @@ namespace Roost.Client.Relay
                         client.deliveryHandle = null;
                         client.role = new RelayWelcome(frame.Slot, false, 0, offer.Epoch);
                         client.candidate = true;
-                        // 新房主的快照 seq 从 relay 存着的那份往上接（§4.6.3），也不低于这一轮 epoch 的下限（见 SeqFloor）。
+                        // 新房主的快照 seq 从 relay 存着的那份往上接，也不低于这一轮 epoch 的下限（见 SeqFloor）。
                         client.snapshotSeq = Math.Max(client.snapshotSeq, Math.Max(offer.SnapshotSeq, SeqFloor(offer.Epoch)));
                     }
                     client.RoleChanged();
@@ -515,7 +515,7 @@ namespace Roost.Client.Relay
         /// <summary>当前这一轮连接（含自动重连）在网络侧彻底结束时完成；之后的通知仍在队列里等 Pump。</summary>
         public Task Completion { get { lock (gate) return completion; } }
 
-        // 换 host 的回调（方案 §4.6），都经 Pump 调用；handler 为 null 时撤销。
+        // 换 host 的回调，都经 Pump 调用；handler 为 null 时撤销。
 
         /// <summary>relay 选自己当新房主（you_are_host）。游戏准备好后调 HostReady(e.Epoch)（或打开 AutoHostReady）。</summary>
         public void OnYouAreHost(Action<RelayYouAreHost>? handler) { lock (gate) youAreHost = handler; }

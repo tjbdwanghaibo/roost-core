@@ -32,7 +32,7 @@ import (
 //
 // 出站指标：player_tcp_outbound_budget_exhausted_total（全进程驻留预算拒绝，正常负载期望 0）、
 // player.sync.push_refused.total{outcome}、overflow / push_closed / write_error 与写协程数。每连接出站队列的
-// 峰值与全进程驻留字节框架不导出（tcpSession 未导出、也没有驻留 Gauge，见 KNOWN-LIMITS“嵌入 TCP 出站”），夹具取不到。
+// 峰值与全进程驻留字节框架不导出（tcpSession 未导出、也没有驻留字节 Gauge），夹具取不到。
 type embeddedFrontend struct {
 	loadClients
 	runtime *gateway.TCPRuntime

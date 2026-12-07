@@ -148,8 +148,8 @@ func (ingress *fakeIngress) PushLockstepSession(context.Context, string, uint32,
 }
 
 // Under a standalone Gate the Game cannot see when the Gate wrote a packet,
-// so both lanes stay admission only (KNOWN-LIMITS); under embedded TCP the
-// catch-up lane is the write-waiting push, exercised end to end below.
+// so both lanes stay admission only (no Gate write receipt); under embedded TCP
+// the catch-up lane is the write-waiting push, exercised end to end below.
 func TestBattleLinksUnderAStandaloneGateOnlyAdmit(t *testing.T) {
 	ingress := &fakeIngress{}
 	push, pushWritten, flush, err := battleLinks(&accessplayertcp.Runtime{PlayerRuntime: ingress})

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Mirror 第 5 步（roost-core docs/feature/MIRROR-STEP-5-2026-10-06.md）：旧的 remote=mirror 实体形式报迁移
+// Remote Mirror 代码生成约束（详见 docs/core/remote-mirror.md）：旧的 remote=mirror 实体形式报迁移
 // 诊断；//roost:mirror 的 DTO 生成只读视图（spec、解码、reader），不生成任何写 / 提交 / 注册能力。
 
 // 旧形式：remote=mirror（以及它带来的 mirror_cache 生命周期）从生成一个可写 Entity 改为报错，错误指向新标记。

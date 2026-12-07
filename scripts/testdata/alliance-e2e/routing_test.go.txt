@@ -117,7 +117,7 @@ func preloadWindow(t *testing.T, path string) (start, done, owner time.Time, rep
 // TestAllianceE2EPreloadOrder：生成工程的 alliance 进程（真实 bootstrap、owner Mod、预加载 Mod）在起服预加载完成之前
 // 不在总线上接路由 RPC。状态经 Found 造：单实例建 ALLIANCE_E2E_PRELOAD（缺省 500）个联盟，正常停机，再同 sid 拉起；
 // 客户端从进程启动起每 5ms 发一次 Result（route），记下每次是 no responders 还是答复。同时记下预加载时间与常驻内存
-// （方案 §2.7 / KNOWN-LIMITS ⑥ 要的随实体数增长）。
+// （用于观察预加载耗时与常驻内存随持有实体数的增长）。
 func TestAllianceE2EPreloadOrder(t *testing.T) {
 	s := newSuite(t, 15*time.Minute)
 	count := 500

@@ -1,6 +1,6 @@
 package nestwal_test
 
-// 热点单例实体的同步请求吞吐（KNOWN-LIMITS“热点单例实体的写吞吐”）：真实 Nest（8 个 short worker）+ 正式 engine.Projector
+// 热点单例实体的同步请求吞吐基准：真实 Nest（8 个 short worker）+ 正式 engine.Projector
 // + 真实 WAL（默认组提交参数、真实 fsync），32 个闭环客户端同时 Request 同一个实体。
 //
 //   - strict / pipelined：每条请求都在同 ID 准入链上等前一条持久并回复，预期约“每次 fsync 一条”；

@@ -116,7 +116,7 @@ func TestClusterRequiresNonEmptyLockHashTag(t *testing.T) {
 	}
 }
 
-// A4 ①：0 本身有含义的键（写许可 0 = 不限、墓碑副本 0 = 关闭、每节点配额 0 = 按 subs 推出）不能用“0 取缺省”，
+// 配置声明默认值一致性（详见 docs/core/config.md）：0 本身有含义的键（写许可 0 = 不限、墓碑副本 0 = 关闭、每节点配额 0 = 按 subs 推出）不能用“0 取缺省”，
 // 它们的声明写出 default；这个 default 必须与 core 的 DefaultConfig、Mirror 的停机预算常量相同，否则生成器写出、
 // doctor 认可的缺省值与运行时实际用的分叉。
 
@@ -155,7 +155,7 @@ func TestRemoteEntityDeclaredDefaultsMatchCoreDefaults(t *testing.T) {
 	}
 }
 
-// O4（docs/feature/MIRROR-STEP-4-AND-O4-2026-10-06.md）：remote_entity.snapshot_interest_per_consumer 严格读取。
+// remote_entity.snapshot_interest_per_consumer 严格读取（详见 docs/core/remote-mirror.md）。
 // 不配置时为 0（core 取 snapshot_interest_subs / 16）；超过 snapshot_interest_subs、负数与写错类型的值在
 // Init 拒绝，错误点名配置项。
 func TestInterestPerConsumerConfiguration(t *testing.T) {
@@ -224,7 +224,7 @@ func TestSnapshotL2KeyPrefixConfiguration(t *testing.T) {
 	}
 }
 
-// O-M6-3（docs/feature/MIRROR-M6-OBSERVATIONS-2026-10-06.md §3）：墓碑 WAIT 的两项配置严格读取，两个 Mod
+// 墓碑 WAIT 的两项配置严格读取（详见 docs/core/remote-mirror.md），两个 Mod
 // （RemoteEntityMod 与只读的 RemoteMirrorMod）共用同一读取函数。不配置时取 core 缺省（1 个副本、50ms）；
 // 0 个副本关闭；负数、写错类型、非正超时在 Init 拒绝，错误点名配置项。
 func TestTombstoneWaitConfiguration(t *testing.T) {

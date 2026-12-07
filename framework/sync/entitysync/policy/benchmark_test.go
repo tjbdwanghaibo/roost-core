@@ -539,7 +539,7 @@ func (s *byteSink) Push(_ context.Context, _ entitysync.SessionID, raw []byte) e
 	return nil
 }
 
-// 大联盟互见（KNOWN-LIMITS“AOI 视野的大联盟”）：players 个玩家同在一个共享关系视野里、互相可见（players² 对订阅），
+// 大联盟互见（共享关系视野下的 O(players²) 订阅开销基准）：players 个玩家同在一个共享关系视野里、互相可见（players² 对订阅），
 // 经真实 Manager 的 Flush（ApplySync，政策阶段在 Flush 里）。进场全量先收敛（不计入）；之后每轮 1% 成员变化一次、
 // Flush 一次。报告每轮耗时与字节、收敛后的堆（heap-MB，订阅表与视野登记的常驻内存）与订阅对数。
 // 每 subject 订阅者上限随人数提高到 players+16：量的是联盟成本本身，超上限的路径见 BenchmarkRelationViewAllianceOverCap。

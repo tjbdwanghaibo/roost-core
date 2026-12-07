@@ -243,7 +243,7 @@ func TestAMissionStepTimesOutRetriesAndFailsOnTheMissionHeartbeat(t *testing.T) 
 	}
 	beat(600 * time.Millisecond) // 第二次超时：没有重试了，OnFail（缺省结束，任务状态随结果为过期）
 	// 超时的结束发生在任务自己的 Tick 回调里，任务要等回调返回才收到，所以观察者先看到两次动作结束（任务仍在第 0 步），
-	// 再看到任务结束（KNOWN-LIMITS“行为控制”记的例外）。
+	// 再看到任务结束（与一般由任务先通知结束的顺序不同）。
 	want := []string{"action 1 5 step 0", "action 2 5 step 0", "mission 1 5"}
 	if fmt.Sprint(observer.log) != fmt.Sprint(want) {
 		t.Fatalf("observer saw %v, want %v", observer.log, want)

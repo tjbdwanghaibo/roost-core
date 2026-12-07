@@ -1,4 +1,4 @@
-// 快照与交接数据的压缩（方案 FEATURE-2026-11-16-lobby-relay §4.6.3）：压缩在房主客户端做，relay 不压缩、不解压、
+// 快照与交接数据的压缩：压缩在房主客户端做，relay 不压缩、不解压、
 // 不解析。缺省用浏览器自带的 CompressionStream('deflate-raw')，不加依赖；node 里没有它时退到 node:zlib 的 raw deflate，
 // 两边字节互通。压缩方式可以换：实现 Compressor（LZ4、zstd 由游戏自带库实现，接法见 client/ts/README.md）。
 //

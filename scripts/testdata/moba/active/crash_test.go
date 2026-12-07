@@ -168,7 +168,7 @@ func TestMOBARealActiveRoundCrashRecovery(t *testing.T) {
 	}
 	packets := 0
 	wire := nettransport.TransportFunc{Datagram: func(context.Context, nettransport.SessionID, []byte) error { packets++; return nil }}
-	// 真实依赖下的宿主按快照恢复的接法重建（设计 FEATURE-2026-10-20 §15.3）：可靠通道、已提交门、提交后才发布的检查点。
+	// 真实依赖下的宿主按快照恢复的接法重建：可靠通道、已提交门、提交后才发布的检查点。
 	// 本用例没有客户端请求追帧，可靠通道上不应出现任何包；窗口外经快照恢复的演练见 TestMOBARealActiveRoundSnapshotRecoveryAfterSIGKILL。
 	var reliablePackets atomic.Int64
 	reliable := nettransport.TransportFunc{Reliable: func(context.Context, nettransport.SessionID, []byte) error { reliablePackets.Add(1); return nil }}

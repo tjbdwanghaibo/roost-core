@@ -1,4 +1,4 @@
-// @roost/client/gate：连玩家接入（嵌入 TCP 或独立 Gate 的 WebSocket 监听）。方案 FEATURE-2026-11-18-ts-gate-client；
+// @roost/client/gate：连玩家接入（嵌入 TCP 或独立 Gate 的 WebSocket 监听）。
 // 能力与 C# 托管客户端 Roost.Client 对齐（第 1 轮：连上、握手含连接代号、心跳、超时、重连、请求应答、推送、校时）。
 export * from "./packet.js";
 export * from "./auth.js";

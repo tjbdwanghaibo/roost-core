@@ -1,4 +1,4 @@
-// Package token 是 relay 令牌：lobby 签发、relay 校验的短期房间凭证（方案 FEATURE-2026-11-16-lobby-relay §4.3）。
+// Package token 是 relay 令牌：lobby 签发、relay 校验的短期房间凭证（契约见 docs/networking/relay.md、docs/networking/lobby.md）。
 //
 // 格式（点号分隔，八段）：
 //
@@ -7,13 +7,12 @@
 // 各段的写法：
 //   - relay 实例、房间号、账号三段是 base64url（无填充），原文里可以有点号；
 //   - 过期秒是 Unix 秒（系统时间），到点即失效（now >= 过期秒）；
-//   - 最大人数是 lobby 建房时定的上限（含房主），relay 在房主连接建房时用它（§4.4“房间最大人数，以 lobby 给的为准，
-//     放在令牌里”）；方案 §4.3 的格式没有列这一段，这里补上；
+//   - 最大人数是 lobby 建房时定的上限（含房主），relay 在房主连接建房时以令牌里的上限为准；
 //   - 签名是 HMAC-SHA256(key, "roost.relay.token\n" + 前面七段原文)，base64url。
 //
 // 只有签名：令牌在有效期内可以重复使用，不能单张吊销。重放的影响由 relay 收住：同一账号在同一房间里只保留最新的
-// 一条连接（§4.3“一次性”）。令牌里的角色只在建房时用一次，房间建好以后 relay 按“账号是不是当前房主”定角色
-// （§4.6.5），所以旧房主手里没过期的 host 令牌在换 host 之后只能当成员。
+// 一条连接。令牌里的角色只在建房时用一次，房间建好以后 relay 按“账号是不是当前房主”定角色，
+// 所以旧房主手里没过期的 host 令牌在换 host 之后只能当成员。
 //
 // 密钥由 lobby 和 relay 共同配置（relay.token_key_env 指向的环境变量），两边用 KeyFromEnv 读，规则只在这里一处。
 package token
@@ -37,7 +36,7 @@ const (
 	DeliveryVersion = "rt2"
 	// MaxBytes 是一张令牌的长度上限；更长的不做任何计算，直接无效。
 	MaxBytes = 1024
-	// DefaultTTL 是缺省有效期：令牌只用于建立连接，连上以后与它无关（§4.3）。
+	// DefaultTTL 是缺省有效期：令牌只用于建立连接，连上以后与它无关。
 	DefaultTTL = 30 * time.Second
 	// MinKeyBytes 是密钥的最短字节数。
 	MinKeyBytes = 16
@@ -64,7 +63,7 @@ type Claims struct {
 	Room string
 	// Account 是持有者的账号（来自 account 的游戏账号 token，不是客户端自报）。
 	Account string
-	// Role 是签发时 lobby 认定的角色。只有建房时的第一条 host 连接用它（§4.6.5）。
+	// Role 是签发时 lobby 认定的角色。只有建房时的第一条 host 连接用它。
 	Role Role
 	// MaxMembers 是房间人数上限（含房主），1..MaxMembersLimit。
 	MaxMembers int

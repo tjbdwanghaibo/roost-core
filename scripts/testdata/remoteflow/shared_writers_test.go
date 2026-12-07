@@ -29,8 +29,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// KNOWN-LIMITS“多写者本地副本”：两个真实进程（sid 1000 / 1001，各自一套正式装配：Remote Manager、DataEngine Runtime、
-// 文件 WAL、Nest）交替写同一个共享模式的 Remote 托管实体。契约（REMOTE_ENTITY“多写者：本地副本与权威”）：每个写者进程
+// 多写者本地副本验收：两个真实进程（sid 1000 / 1001，各自一套正式装配：Remote Manager、DataEngine Runtime、
+// 文件 WAL、Nest）交替写同一个共享模式的 Remote 托管实体。多写者本地副本与权威契约要求：每个写者进程
 // 内存里各有一份实例，别的进程的提交不会改它；写准入取得分布式锁与写许可后，本地实例落后于权威就仅内存卸载、从权威
 // 重载，再执行 handler。所以每一笔写看到的都是前面全部写的结果，没有丢失更新，权威版本逐笔加一。
 //
@@ -257,7 +257,7 @@ type sharedWriter struct {
 	scheduler *nest.NestMgr
 }
 
-// write 经 Nest 写一笔；只重试重载窗口的可重试哨兵（写准入换实例时撞上卸载收尾，REMOTE_ENTITY“多写者”）。
+// write 经 Nest 写一笔；只重试重载窗口的可重试哨兵（多写者下写准入换实例时撞上卸载收尾）。
 func (w *sharedWriter) write(ctx context.Context, id, n int64) (string, error) {
 	for attempt := 0; ; attempt++ {
 		result, err := w.scheduler.Request(ctx, sharedWriterAdd, id, nest.Params{n})

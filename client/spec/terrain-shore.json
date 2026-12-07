@@ -1,5 +1,5 @@
 {
-  "description": "Client shoreline golden (FEATURE-2026-11-08-editable-terrain.md §31). World units are centimetres. Each window lists the authoritative water flag (gameplay/terrain View.IsWater: height \u003c water level of the point's chunk) on a regular grid crossing a shoreline: a pond centred near a four-chunk corner, a pond across a two-chunk edge, pools across a regional water-level boundary and across a no-water region, a field of saddle cells and a plateau exactly at the water level. A client shoreline must classify every point the same way except within its stated deviation of the shoreline.",
+  "description": "Client shoreline golden. World units are centimetres. Each window lists the authoritative water flag (gameplay/terrain View.IsWater: height \u003c water level of the point's chunk) on a regular grid crossing a shoreline: a pond centred near a four-chunk corner, a pond across a two-chunk edge, pools across a regional water-level boundary and across a no-water region, a field of saddle cells and a plateau exactly at the water level. A client shoreline must classify every point the same way except within its stated deviation of the shoreline.",
   "pack": "terrain-shore.pack",
   "pack_sha256": "5f552a400d9f1cfa367926456225a2310ebe6ff5b3576bf7ed0240ce6da5eea0",
   "meta": {

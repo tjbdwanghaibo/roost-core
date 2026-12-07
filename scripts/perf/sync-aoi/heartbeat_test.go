@@ -305,7 +305,7 @@ func heartbeatAccountingHolds(l *heartbeatLoad) error {
 	return nil
 }
 
-// -heartbeat-delivery 透传到驱动（KNOWN-LIMITS“心跳模式的投递方式没有开关”）：空串是驱动缺省（批量作业），dispatch / batch
+// -heartbeat-delivery 开关透传到驱动，用来切换心跳模式的投递方式：空串是驱动缺省（批量作业），dispatch / batch
 // 按值设定，记进 server.json 的 heartbeat.delivery；未知值与全局循环模式下给值都在校验时拒绝。
 func TestHeartbeatDeliveryFlagReachesTheDriver(t *testing.T) {
 	base := config{Nest: true, Mode: "periodic", ApplyMode: "sync", Players: 2, Entities: 16, Ticks: 10, Hz: 20, Dirty: 50, Padding: 8, Batches: 1,

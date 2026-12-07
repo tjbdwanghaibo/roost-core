@@ -37,7 +37,7 @@ import (
 	mongodriver "github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/driver"
 )
 
-// outbox 发布归属的真实进程演练（REMOTE_ENTITY“outbox 发布归属”、KNOWN-LIMITS ②③）。
+// outbox 发布归属的真实进程演练：覆盖写者存活但发布卡住的宽限期代发，以及写者崩溃后在时钟偏差下的接管。
 //
 // 两个子进程（本测试二进制重入）各自是一个完整的 Remote 写者：正式 Assembly（真实 Mongo 提交存储、真实 Redis L2、
 // 真实 JetStream 总线）、真实 WAL + DataEngine 投影器、延迟收尾 finalizer。写者 W（sid 1000）连 NATS 经私有
@@ -648,7 +648,7 @@ func outboxDrillEvidence(t *testing.T, name string, value any) {
 
 func ms(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) + "ms" }
 
-// 写者活着但发布卡住、超过宽限期仍未发布，被另一个进程代发（KNOWN-LIMITS ③）。
+// 写者活着但发布卡住、超过宽限期仍未发布，被另一个进程代发（本机 strict 写按结果未知进入延迟收尾并回源确认）。
 //
 // W 先写 E2（x0），它的发布卡在被延迟的 NATS 确认上（W 的协调者是唯一的，一页没发完不读下一页）；随后写 E1（x1），
 // x1 持久为 Applied 后 W 的协调者在宽限期内一直没读到它。T 过了宽限期代发两笔；W 的协调者回来时 x1 已不在 outbox
@@ -777,7 +777,7 @@ func mustCreated(t *testing.T, env *outboxDrillEnv, tx string) time.Time {
 	return created
 }
 
-// 写者崩溃后的接管时延随接管方时钟偏差变化（KNOWN-LIMITS ①②）：W 的 strict 写持久为 Applied、发布卡在被延迟的 NATS
+// 写者崩溃后的接管时延随接管方时钟偏差变化：W 的 strict 写持久为 Applied、发布卡在被延迟的 NATS
 // 确认上时 SIGKILL W；T 的时钟（发布归属判定用）偏移 offset。预期 T 在写入后 max(grace − offset, 0)（加一次扫描）代发，
 // 恰好一次。
 func TestRealOutboxTakeoverAfterWriterCrashUnderClockSkew(t *testing.T) {

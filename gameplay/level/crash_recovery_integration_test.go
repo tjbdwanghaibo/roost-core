@@ -28,7 +28,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// KNOWN-LIMITS“LevelComponent”：持久模式的关卡状态在真实 Mongo 副本集 + 文件 WAL 上经进程崩溃恢复。
+// 持久模式的关卡状态（LevelComponent）在真实 Mongo 副本集 + 文件 WAL 上经进程崩溃恢复。
 //
 // 写进程（子进程）：正式 DataEngine Runtime（Mongo 投影、文件 WAL、新建准入门）+ Nest，实体挂 LevelDAO 与 LevelComponent，
 // 用 waves 定义 Initialize / Start（第一波：spawn_wave 待办 + 超时计时器）、击杀、回执，推进到第二波；然后把投影拦住，

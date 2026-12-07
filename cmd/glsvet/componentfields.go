@@ -1,13 +1,12 @@
 package main
 
-// 组件字段写提示（维护者决定 A1 盲区，2026-10-06 第十三轮，docs/feature/A1-COMPONENT-FIELD-WRITE-HINT-2026-10-06.md）。
+// 组件字段写提示（详见 docs/core/nest-transaction-wal.md）。
 //
-// A1 要求事务里会改的状态放在 DAO，由 DAO 的回滚统一兜住（docs/feature/REFACTOR-2026-10-05-dao-unified-rollback.md）。
+// 事务里会改的状态应放在 DAO 中，由 DAO 的回滚统一兜住。
 // componentUndoHints 只抓“组件自己登记 undo”；组件把可变状态放在普通字段里、也不登记 undo 时，事务失败
-// 这些字段不回滚，之前没有任何提示。这里补上：组件方法（初始化 / 装配钩子除外）给组件自身字段赋值，
+// 这些字段不回滚，这里补上对应提示：组件方法（初始化 / 装配钩子除外）给组件自身字段赋值，
 // 或改字段里的 map / slice 元素，而该字段既不是 DAO 句柄、也没有 //roost:cache 标注、也不是函数类型，
-// 就打印 hint:。与 componentUndoHints 一样只提示、不计入违例、不改退出码；同样跟进一层同包包级 helper
-// （口径与 RR-20261006-13 一致）。
+// 就打印 hint:。与 componentUndoHints 一样只提示、不计入违例、不改退出码；同样跟进一层同包包级 helper。
 //
 // 只按语法判断，没有类型信息，所以：
 //   - “写”指以 recv.field 为根的赋值左值（=、op=、++/--，含 recv.field[k]、recv.field.x、*recv.field），
@@ -42,7 +41,7 @@ type componentField struct {
 	exempt bool
 }
 
-// componentTypes 返回本包的组件类型：名字以 Component 结尾，或嵌入了 ComponentBase（与 A1 undo 提示同一口径）。
+// componentTypes 返回本包的组件类型：名字以 Component 结尾，或嵌入了 ComponentBase（与组件 undo 提示同一口径）。
 // 值是该类型的结构体定义；不是结构体的组件类型值为 nil。
 func componentTypes(pkg *ast.Package) map[string]*ast.StructType {
 	components := make(map[string]*ast.StructType)

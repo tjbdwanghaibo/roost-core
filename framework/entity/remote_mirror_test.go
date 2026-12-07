@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Mirror 方案第 1、2 步（docs/feature/MIRROR-STEPS-1-3-2026-10-06.md）：只读契约与统一读出口。
+// Remote Mirror 只读契约与统一读出口测试（详见 docs/core/remote-mirror.md）。
 //
 // kind 243：同包已用 kind 见各 *_test.go（241/242 在 snapshot_delete_l2_promises_test.go），243 未被占用。
 // 注册为 managed（owner 身份），用来证明同进程的只读方不需要再注册任何东西。
@@ -69,7 +69,7 @@ func TestRemoteObservationCoversFollowsAdmissionOrder(t *testing.T) {
 	}
 }
 
-// 第 1 步验收“DTO 修改不污染缓存”：解码器拿到的是独立副本。这里的解码器故意直接保留传入的切片（最容易
+// 验收“DTO 修改不污染缓存”：解码器拿到的是独立副本。这里的解码器故意直接保留传入的切片（最容易
 // 出错的写法），业务改写 DTO 之后再读，缓存里的值不变。
 func TestRemoteMirrorReaderDTOMutationDoesNotPolluteCache(t *testing.T) {
 	ctx := context.Background()
@@ -103,7 +103,7 @@ func TestRemoteMirrorReaderDTOMutationDoesNotPolluteCache(t *testing.T) {
 	}
 }
 
-// 第 1 步验收“owner / consumer 同身份、同进程无冲突注册”：owner（生成代码）为这个 kind 注册了 managed
+// 验收“owner / consumer 同身份、同进程无冲突注册”：owner（生成代码）为这个 kind 注册了 managed
 // 身份与全局解码器；旧的消费方式只能再注册一次解码器，必然撞上 ErrRemoteSnapshotDecoderDuplicate。
 // RemoteMirrorReader 不注册任何进程级表，同进程可以照常构造并读取，owner 的身份不变。
 func TestRemoteMirrorReaderNeedsNoRegistrationBesideTheOwner(t *testing.T) {
@@ -174,7 +174,7 @@ func (s fixedReadOnly) ReadSnapshot(context.Context, RemoteSnapshotRead) (Remote
 	return s.answer, true, nil
 }
 
-// 第 2 步：所有读出口共用同一组后置条件。每个出口（Read 的三种一致性、旧 Get、直接 LoadAuthoritative）
+// 所有读出口共用同一组后置条件。每个出口（Read 的三种一致性、旧 Get、直接 LoadAuthoritative）
 // 对同一种情形给出同样的结论：
 //
 //   - 过期（ExpiresAt）的 L1 条目不交出；权威给出同版本、更晚有效期时刷新有效期（同版本刷新），各出口

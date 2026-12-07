@@ -23,7 +23,7 @@ import (
 	natsdriver "github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
 )
 
-// Mirror 第 4 步在真实 JetStream（+ 真实 Redis）上的验收（docs/feature/MIRROR-STEP-4-AND-O4-2026-10-06.md）。
+// Remote Mirror 在真实 JetStream（+ 真实 Redis）上的可确认订阅与兴趣路由验收（详见 docs/core/remote-mirror.md）。
 //
 // 隔离：流名 / 前缀与 L2 部署前缀都带 m4.<pid>.<ns>，内存存储，用例结束删流（durable 随流删除）并删 L2 键。
 // 以 ROOST_DATAENGINE_IT=1 与 ROOST_DATAENGINE_IT_NATS_URL / _REDIS_ADDR 准入。单独运行：
@@ -91,10 +91,9 @@ func (e *step4JetStream) bus(sid int32) fsyncbus.ISyncBus {
 	return bus
 }
 
-// durable 名在服务端的实际形状（发版文档 REM-4 疑点闭环，2026-10-06）：durableSyncName 经 sanitizeSyncName
+// durable 名在服务端的实际形状：durableSyncName 经 sanitizeSyncName
 // 把主题里的 "." 换成 "_"，所以快照主题的 DeliverNew durable 是 sync_remote_entity_snapshot_live_<sid>_<16 位
-// 十六进制>，旧的 DeliverAll durable 是 sync_remote_entity_snapshot_<sid>_<16 位十六进制>（MIRROR-STEP-4 与
-// 旧文档曾写成 sync_remote_entity_snapshot.live_<sid>_…）。这里从服务端列出消费者名核对。
+// 十六进制>，旧的 DeliverAll durable 是 sync_remote_entity_snapshot_<sid>_<16 位十六进制>。这里从服务端列出消费者名核对。
 func TestRealJetStreamLiveDurableNameShape(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -637,7 +637,7 @@ func (p *outboxProcess) writeStrictOn(t *testing.T, ctx context.Context, tx enti
 // 两个进程的 outbox 协调者共享 outbox。写者的投影器刚把 strict 写持久为 Applied、自己的协调者还没读页时，别的进程的协调者
 // 先扫描：它不能代发（还在宽限期内），写者自己发布，strict 写在请求期限内得到确认、tracker 结束。
 // 修复前别的进程代发并标记已发布，写者的协调者读不到这笔提交，tracker 停在 Applied，strict 写等到期限超时、转延迟收尾，
-// 收尾持写门到 FinalizeProjectionTimeout（KNOWN-LIMITS 原“跨实例写偶发 3 s 超时”）。
+// 收尾持写门到 FinalizeProjectionTimeout，导致跨实例 strict 写偶发请求超时。
 func TestOutboxWriterPublishesItsOwnCommitBeforeOtherCoordinators(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -1025,7 +1025,7 @@ func (p *outboxProcess) addEntity(id int64) *testRemoteEntity {
 
 // 同一进程两笔无关实体上的 strict 写：第一笔发布时 Mongo 标记卡住（模拟一次几秒的慢写），第二笔必须在自己的请求期限内
 // 得到确认。修复前唯一发布协调者一次发一页、等整页结束才读下一页，慢的那一笔挡住之后全部提交的发布：单实例 128 并发时
-// 全部写额度（max_concurrent_writes 128）都停在“等确认”，到 Nest 请求期限（3 s）同时超时（KNOWN-LIMITS“单实例全体同时 3 s 超时”）。
+// 全部写额度（max_concurrent_writes 128）都停在“等确认”，到 Nest 请求期限（3 s）会集体同时超时。
 func TestOutboxSlowPublicationDoesNotHoldUpLaterCommits(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

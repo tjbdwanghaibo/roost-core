@@ -37,7 +37,7 @@ func interestMetrics() map[string]any {
 const logBacklogMetric = "entitysync.interest.log_backlog"
 
 // logBacklogGauge 读此刻的日志积压。测量循环在每个 tick 的 Flush 之后读一次，写进 server.json 的 log_backlog_per_tick，
-// 看运行中的积压而不只是运行末的值（KNOWN-LIMITS“Interest 单写者 ⑧”：运行末为 0 不说明运行中没有积压）。
+// 看运行中的积压而不只是运行末的值（运行末为 0 不说明运行中没有积压）。
 // 读在 tick 的计时之外。指标从未设置过（on_change 之外的模式还没跑过政策阶段、或没有 Interest）时 found 为 false。
 func logBacklogGauge() (value int64, found bool) {
 	for _, m := range metrics.Snapshot() {

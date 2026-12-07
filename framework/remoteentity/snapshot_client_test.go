@@ -23,7 +23,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/stopcontract"
 )
 
-// Mirror 方案第 1、3 步（docs/feature/MIRROR-STEPS-1-3-2026-10-06.md）：共享 SnapshotClient。
+// Remote Mirror 共享 SnapshotClient 测试（详见 docs/core/remote-mirror.md）。
 //
 // 承诺：
 //   - 客户端只要权威 loader（可选）、共享 L2（可选）和总线，不要求写 backend；它不实现任何写 / 提交 /
@@ -31,7 +31,7 @@ import (
 //   - owner（Manager）与只读客户端同身份、同进程、同一条总线时互不冲突：只读方经兴趣让 owner 发布，经复制
 //     消息收到快照，不注册 kind 或解码器；
 //   - Linearizable 只在 loader 声明线性化能力时开放；
-//   - 启动失败逐步回收、重试不重复订阅；停止套用 A3 三步停机骨架（internal/stopcontract）。
+//   - 启动失败逐步回收、重试不重复订阅；停止遵循三步停机契约（internal/stopcontract）。
 //
 // kind 253 与 B2 用例共用（同一注册定义），EntityID 用 97xx 段。
 
@@ -200,7 +200,7 @@ func TestSnapshotClientReadsWhatTheOwnerPublishesInTheSameProcess(t *testing.T) 
 	}
 }
 
-// 第 2 步：Linearizable 只在 loader 声明线性化能力时开放，不静默退化。Manager 的 backend 是写 owner 的
+// Linearizable 只在 loader 声明线性化能力时开放，不静默退化。Manager 的 backend 是写 owner 的
 // 权威存储，沿用它一直提供的 Linearizable 读。
 func TestSnapshotClientLinearizableNeedsADeclaredLoader(t *testing.T) {
 	ctx := context.Background()
@@ -233,7 +233,7 @@ func TestSnapshotClientLinearizableNeedsADeclaredLoader(t *testing.T) {
 	}
 }
 
-// 第 3 步：启动失败逐步回收，重试不重复订阅。第二个订阅失败时第一个已退掉；重试后每个主题恰好一个订阅；
+// 启动失败逐步回收，重试不重复订阅。第二个订阅失败时第一个已退掉；重试后每个主题恰好一个订阅；
 // 重复 Start 幂等。负对照：去掉 Start 里失败分支的 snapshotRep.Stop()，快照主题留下 1 个订阅、重试后 2 个。
 func TestSnapshotClientStartFailureLeavesNoSubscription(t *testing.T) {
 	bus := newLoopbackBus()
@@ -271,7 +271,7 @@ func TestSnapshotClientStartFailureLeavesNoSubscription(t *testing.T) {
 	}
 }
 
-// 第 3 步：停止套用 A3 三步停机骨架。卡住的工作是一次不响应取消的权威加载（Monotonic 未命中回源）；
+// 停止遵循三步停机契约。卡住的工作是一次不响应取消的权威加载（Monotonic 未命中回源）；
 // 客户端不持有 Redis / 权威 / 总线，它们由调用方在 Stop 返回 nil 之后释放（CallerReleases）。
 // 负对照：去掉 Stop 末尾的 c.work.Wait(ctx)（只等复制 handler），第 1、2 步变红。
 func TestSnapshotClientStopContract(t *testing.T) {
@@ -321,7 +321,7 @@ func TestSnapshotClientStopContract(t *testing.T) {
 	}
 }
 
-// 第 3 步：Stop 取消在途的权威加载。响应取消的 loader 在 Stop 发起后立刻返回，Stop 在预算内返回 nil。
+// Stop 取消在途的权威加载。响应取消的 loader 在 Stop 发起后立刻返回，Stop 在预算内返回 nil。
 func TestSnapshotClientStopCancelsLoads(t *testing.T) {
 	key := staleBackfillKey(t, b2WatermarkKind, 9705)
 	entered := make(chan struct{}, 1)
@@ -350,13 +350,13 @@ func TestSnapshotClientStopCancelsLoads(t *testing.T) {
 	}
 }
 
-// Mirror 第 4 步与 O4（docs/feature/MIRROR-STEP-4-AND-O4-2026-10-06.md）。
+// 首载缓冲、兴趣代际与单 consumer 兴趣配额（详见 docs/core/remote-mirror.md）。
 //
 // 承诺：
 //   - 首载缓冲：一个 key 的权威加载在途时，它的复制消息先缓冲，加载结果装入后再按到达顺序经同一准入重放；
 //     增量消息不因“缺基”再触发一次权威加载，也不被丢掉。
 //   - 兴趣代际：owner 的兴趣表里，release 之后迟到的更旧 renew 不能把租约复活（renew / release 全交错）。
-//   - O4：兴趣容量按 consumer 计：一个 consumer 占满不会让别的 consumer 的兴趣被拒。
+//   - 单 consumer 配额：兴趣容量按 consumer 计，一个 consumer 占满不会让别的 consumer 的兴趣被拒。
 //
 // kind 253 与 B2 用例共用（同一注册定义），EntityID 用 98xx 段。
 
@@ -660,7 +660,7 @@ func TestSnapshotBootstrapOverflowDropsTheBufferAndReloads(t *testing.T) {
 	}
 }
 
-// O4 修后：超出配额是可识别的错误，consumer 在本地就拿到（本机兴趣表按同一配额判定），计入 Stats；
+// 超出配额是可识别的错误，consumer 在本地就拿到（本机兴趣表按同一配额判定），计入 Stats；
 // 读取照常经权威回源（按需读取）；owner 不为超出配额的 key 登记兴趣，配额内的照旧。
 func TestInterestQuotaRefusalIsVisibleAndReadsGoOnDemand(t *testing.T) {
 	ctx := context.Background()
@@ -728,7 +728,7 @@ func TestSnapshotClientWithoutConfirmedSubscriptionsReadsOnDemand(t *testing.T) 
 
 		redis := newSnapshotRedisFake()
 		cfg := DefaultConfig()
-		cfg.CachedMaxStaleness = 10 * time.Millisecond // RR-20261008-41：用虚拟时间跨过陈旧上限，不猜测真实时钟的分辨率。
+		cfg.CachedMaxStaleness = 10 * time.Millisecond // 用虚拟时间跨过陈旧上限，不猜测真实时钟的分辨率。
 		owner := NewManager(newMockVersionedLockFactory(), cfg, 2415, NewSnapshotL2Store(redis, cfg.SnapshotL2TTL))
 		loop := newLoopbackBus()
 		consumer, err := NewSnapshotClient(cfg, SnapshotClientDeps{ConsumerSID: 2416, L2: NewSnapshotL2Store(redis, cfg.SnapshotL2TTL)})

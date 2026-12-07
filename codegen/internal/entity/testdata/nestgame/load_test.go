@@ -690,7 +690,7 @@ func TestNestGameLoad(t *testing.T) {
 		embedded = &embeddedReport{SceneSync: c.SceneSync, SelfSync: c.SelfSync, MaxPayloadBytes: embeddedNetwork.tcp.MaxPayloadBytes,
 			OutboundResidentBytes: embeddedNetwork.tcp.OutboundResidentBytes, WriteTimeoutMS: float64(embeddedNetwork.tcp.WriteTimeout) / float64(time.Millisecond),
 			GoroutinesAtStart: countTCPGoroutines(t), CountersAtStart: readOutboundCounters(),
-			QueuePeak: "not exported: per-connection queue depth lives in unexported gateway.tcpSession and there is no resident-bytes gauge (KNOWN-LIMITS embedded TCP outbound)"}
+			QueuePeak: "not exported: per-connection queue depth lives in unexported gateway.tcpSession and there is no resident-bytes gauge"}
 	}
 	start = time.Now().Add(100 * time.Millisecond)
 	measureFrom = start.Add(c.Warmup)

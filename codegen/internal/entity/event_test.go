@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 实体事件登记（FEATURE-2026-11-16-tx-event §4）：夹具 testdata/viewevent 的 Player 挂了实体包里的 quest 组件（类型号 2000）
+// 实体事件登记：夹具 testdata/viewevent 的 Player 挂了实体包里的 quest 组件（类型号 2000）
 // 与组件包里的 bag / profile / attribute / task / activity / wallet（2001～2006），Guild 也挂 activity。
 
 var registeredListener = regexp.MustCompile(`entity\.RegisterEventListener\(EntityKind\w+, "(\w+)", "([\w.]+)",`)
@@ -105,7 +105,7 @@ func TestElementaryCycles(t *testing.T) {
 	}
 }
 
-// §4.3 的每种报错各一例，加上冷组件上的监听、标记不在方法的文档注释里、priority 的取值与未知选项。
+// 覆盖 //roost:listen 的每种校验报错各一例，加上冷组件上的监听、标记不在方法的文档注释里、priority 的取值与未知选项。
 func TestListenMarkerErrors(t *testing.T) {
 	const header = "package bag\n\nimport \"example.com/g/game/event\"\n\nvar _ = event.ProfileLevelUp{}\n\n"
 	for _, tc := range []struct {

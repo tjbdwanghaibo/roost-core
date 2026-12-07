@@ -70,8 +70,8 @@ func (f *snapshotRedisFake) Eval(_ context.Context, script string, keys []string
 			tomb = string(existing["deleted_version"])
 		}
 		delete(f.values, keys[0])
-		// The tombstone (RR-20260913-01 复核): only deleted_version, never
-		// lowered, kept while a TTL is configured. The fake does not expire keys.
+		// Tombstone invariant: only deleted_version, never lowered, kept while
+		// a TTL is configured. The fake does not expire keys.
 		if ttl, _ := args[1].(int64); ttl > 0 {
 			f.values[keys[0]] = map[string][]byte{"deleted_version": []byte(tomb)}
 		}
@@ -138,7 +138,7 @@ func TestRemoteSnapshotL2RejectsDelayedPublisher(t *testing.T) {
 	stale := newer
 	stale.StateVersion = 7
 	stale.Payload = entity.CopyFrozenRemoteSnapshotPayload([]byte("stale"))
-	// RR-20261005-NC-130：被拒的旧写报 ErrStaleWrite，L2 仍是较新的那份。
+	// 被拒的旧写报 ErrStaleWrite，L2 仍是较新的那份。
 	if err := store.Set(context.Background(), stale); !errors.Is(err, cache.ErrStaleWrite) {
 		t.Fatalf("delayed publisher = %v, want cache.ErrStaleWrite", err)
 	}
@@ -178,7 +178,6 @@ func l2CASKey(t *testing.T, kind entity.EntityKind, unique int64) entity.RemoteS
 }
 
 // L2 的同版本冲突比较包含 schema 与 codec（checksum 只覆盖 payload 字节），与本地 RemoteSnapshotCache.Publish 同一规则。
-// 历史：RR-20260913-07。
 func TestL2RejectsSameVersionWithADifferentSchemaOrCodec(t *testing.T) {
 	key := l2CASKey(t, 241, 9321)
 	base := entity.RemoteSnapshotEnvelope{
@@ -229,7 +228,6 @@ func TestL2RejectsSameVersionWithADifferentSchemaOrCodec(t *testing.T) {
 }
 
 // L2 版本比较在 uint64 全域精确，不能过浮点（Lua 数值是 float64，2^53 之后相邻 uint64 会塌到同一个值）。
-// 历史：RR-20260913-10。
 func TestL2ComparesVersionsExactlyBeyondFloatPrecision(t *testing.T) {
 	key := l2CASKey(t, 242, 9322)
 	const (
@@ -249,8 +247,7 @@ func TestL2ComparesVersionsExactlyBeyondFloatPrecision(t *testing.T) {
 		}
 		older := newer
 		older.StateVersion = lower
-		// RR-20261005-NC-130：被拒的旧写按 cache.Store 约定报 ErrStaleWrite（之前是 nil）；
-		// 这里要证明的仍是比较在 2^53 之上精确、存下的版本不倒退。
+		// 被拒的旧写按 cache.Store 约定报 ErrStaleWrite；这里验证比较在 2^53 之上精确、存下的版本不倒退。
 		if err := store.Set(context.Background(), older); !errors.Is(err, cache.ErrStaleWrite) {
 			t.Fatalf("writing the older version = %v, want cache.ErrStaleWrite", err)
 		}
@@ -292,7 +289,6 @@ func TestL2ComparesVersionsExactlyBeyondFloatPrecision(t *testing.T) {
 
 // L2 的删除带版本，比较与 DEL 在一个脚本里：更旧的删除报 cache.ErrStaleWrite、不清掉更新的快照；版本按精确十进制字符串比较，
 // 2^53 以上的相邻版本不能塌成同一个值；不存在的键删除是空操作。
-// 历史：RR-20260913-01。
 func TestRemoteSnapshotL2DeleteAtVersionKeepsNewerSnapshot(t *testing.T) {
 	const kind entity.EntityKind = 249
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: kind, Category: 1, RemotePolicy: entity.RemotePolicyManaged})
@@ -339,7 +335,6 @@ func TestRemoteSnapshotL2DeleteAtVersionKeepsNewerSnapshot(t *testing.T) {
 
 // 共享 L2 快照键带部署前缀：Config.SnapshotL2KeyPrefix（kit：remote_entity.snapshot_l2_key_prefix）非空时全部 L2 读写删都落在
 // "<prefix>:remote_entity:snapshot:…"，两个前缀不同的部署互不可见；为空（默认）时键形状不变。
-// 历史：RR-20260927-17。
 
 func l2TestKey(t *testing.T, rawID int64) entity.RemoteSnapshotKey {
 	t.Helper()
@@ -498,7 +493,7 @@ func (r *l2OnlyRedis) Del(ctx context.Context, keys ...string) (int64, error) {
 	return r.fake.Del(ctx, keys...)
 }
 
-// O-M6-3（docs/feature/MIRROR-M6-OBSERVATIONS-2026-10-06.md §3）：L2 写墓碑之后在同一连接上 WAIT 副本确认。
+// L2 墓碑副本确认（详见 docs/core/remote-mirror.md）：L2 写墓碑之后在同一连接上 WAIT 副本确认。
 //
 // 承诺：只有带版本删除（墓碑脚本）走 WAIT，普通快照写入不变；WAIT 的结果（确认、不足、没有副本、出错、
 // 不支持）只计数与记日志，DeleteAtVersion 的返回值仍只由脚本决定——墓碑已写在主节点上，不回滚、不把删除

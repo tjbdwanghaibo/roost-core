@@ -1,4 +1,4 @@
-// Package configschema 是服务配置的声明（维护者决定 A4 ①，docs/feature/A4-1-MOD-CONFIG-SCHEMA-2026-10-07.md）。
+// Package configschema 是服务配置的声明（详见 docs/core/config.md）。
 //
 // 每个 Mod 把自己读的配置键写成一个带 tag 的结构体：字段类型就是键的类型，tag 写键名、缺省值、范围 / 枚举、
 // 是否必填、说明。同一份声明有三个用途：

@@ -527,7 +527,7 @@ func newPlayingRound(t *testing.T) Round {
 	return r
 }
 
-// 持久对局的 Room 接快照恢复（设计 FEATURE-2026-10-20 §15）：十个真实 loopback KCP 客户端经 HostEndpoint 接 Room，
+// 持久对局的 Room 接快照恢复：十个真实 loopback KCP 客户端经 HostEndpoint 接 Room，
 // 广播在权威提交后才发；两人（各属一队）在第 40 帧后断线、超过 4 个窗口后换新会话重连，照常从缺的第一帧请求追帧。
 // Room 的 Match 配已提交门，快照来源是提交后才发布的 Arena 检查点。验收：两人各恢复一次、快照帧是检查点帧、
 // 两个等快照的会话共用一次取快照，客户端收到的每一帧都不超过当时已提交的帧，局末十人与权威记录同摘要。

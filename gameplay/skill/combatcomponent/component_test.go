@@ -112,8 +112,8 @@ func TestNestUndoRollbackRestoresCombatStateExactly(t *testing.T) {
 	getter.Add(defender)
 
 	// The combat DAO's fields are persistent, so the handlers below declare
-	// a durable policy: since RR-20261006-41 a durability=memory transaction
-	// that changes persistent fields is rejected and rolled back.
+	// a durable policy: a durability=memory transaction that changes
+	// persistent fields is rejected and rolled back.
 	engine := nest.NewEngine(
 		nest.NestOptionWithGetter(getter),
 		nest.NestOptionWithTransactionCommitter(acceptingCombatCommitter{}),
@@ -222,8 +222,8 @@ func TestNestUndoWorksThroughRealHandlers(t *testing.T) {
 	target, targetID := newCombatTestEntity(t, 9003)
 	getter.Add(target)
 	// The combat DAO's fields are persistent, so the handlers below declare
-	// a durable policy: since RR-20261006-41 a durability=memory transaction
-	// that changes persistent fields is rejected and rolled back.
+	// a durable policy: a durability=memory transaction that changes
+	// persistent fields is rejected and rolled back.
 	engine := nest.NewEngine(
 		nest.NestOptionWithGetter(getter),
 		nest.NestOptionWithTransactionCommitter(acceptingCombatCommitter{}),
@@ -320,7 +320,7 @@ func TestCombatMutationOutsideTransactionPanicsBeforeStateChange(t *testing.T) {
 	component.InitCombatant(combat.Combatant{Alive: true, Health: 10, MaxHealth: 10})
 }
 
-// A1（维护者 2026-10-05：回滚统一走 DAO，docs/feature/REFACTOR-2026-10-05-dao-unified-rollback.md）：战斗状态的回滚
+// 回滚统一走 DAO（详见 docs/core/nest-transaction-wal.md）：战斗状态的回滚
 // 由 CombatDao 自己负责——undo 策略下 DAO 的改动方法登记逆操作，state 策略下 DAO 快照恢复——组件只调 DAO，不登记 undo。
 // 承诺：经真实 Nest 派发，两种策略 × handler 失败 / 提交被拒，伤害（双方 vitals）、属性、驱散与加 buff 全部回到事务开始时
 // 的字节，buff 的属性加成随之恢复，同步脏位不残留。
@@ -430,13 +430,11 @@ func runCombatHandler(t *testing.T, getter *testGetter, meta nest.HandlerMeta, c
 	return engine.RequestMulti(context.Background(), handlerName, ids, nil)
 }
 
-// skill O2（维护者第十二轮决定，2026-10-06：组件给投影入口，投影交业务）：伤害管线读 Combatant
-// 的平铺字段，buff 与属性修饰只改 AttributeSet，以前组件没有把属性写到 Combatant 的入口
-// （CombatDao.attributes 不导出，applyState 还会换掉 AttributeSet 实例），经 buff 加的护甲
-// 对伤害没有任何影响。
+// 属性投影入口（组件提供投影钩子，投影逻辑交由业务）：伤害管线读 Combatant
+// 的平铺字段，buff 与属性修饰只改 AttributeSet，因此组件提供 ProjectAttributes 入口将属性同步到 Combatant。
 //
 // 承诺：业务用 ProjectAttributes 装上投影后，buff 改属性 → 同一事务里投影写进 vitals →
-// 伤害随之改变；投影写的字段走 DAO 的回滚（A1），两种回滚策略 × handler 失败 / 提交被拒
+// 伤害随之改变；投影写的字段统一走 DAO 的回滚，两种回滚策略 × handler 失败 / 提交被拒
 // 都回到事务开始时的字节；实体从存储加载后（OnInitFinish）按当前属性重新投影，不产生持久写。
 
 const projectionArmor combat.AttributeID = 5

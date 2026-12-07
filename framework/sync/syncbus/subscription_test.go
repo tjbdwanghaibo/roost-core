@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/stopcontract"
 )
 
-// A3 ②（docs/feature/A3-2-SYNCBUS-DRAINING-UNSUBSCRIBE-2026-10-07.md）：排空在传输层的 Subscription 里实现一次。
+// 传输层 Subscription 的排空退订契约：排空在 Subscription 里统一实现一次。
 //
 // 承诺：Unsubscribe(ctx) 返回 nil 之后没有在途回调、也不会再有新回调；ctx 先结束返回 ctx 错误，放行后重试
 // 返回 nil；重复退订返回 nil；回调里用投递 ctx 退订自己不死锁，且仍等其他在途回调。各驱动的同一组承诺

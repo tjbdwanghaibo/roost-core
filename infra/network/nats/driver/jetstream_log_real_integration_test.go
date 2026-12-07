@@ -586,7 +586,7 @@ func TestRealLogReadFollowPurgeAndAckFloors(t *testing.T) {
 	}
 }
 
-// 空闲的过滤 durable 不挡清理（设计 §16 第 1 条，2026-10-28 实测）：服务端的 AckFloor 只随匹配过滤的消息前进，一个只过滤
+// 空闲的过滤 durable 不挡清理：服务端的 AckFloor 只随匹配过滤的消息前进，一个只过滤
 // 自己主题、流上没有它的消息的 durable 停在 0，saga 分区按 floor 清理时会永远清不掉。DurableAckFloors 对“没有待投递、
 // 没有待确认”的 durable 报流末序号；还有没确认的消息的 durable 仍报服务端的 floor（不越过它没取的消息）。
 func TestRealLogAckFloorsOfIdleAndLaggingFilteredDurables(t *testing.T) {
@@ -640,7 +640,7 @@ func TestRealLogAckFloorsOfIdleAndLaggingFilteredDurables(t *testing.T) {
 	}
 }
 
-// 消费者 leader 在落后的流副本上（KNOWN-LIMITS“清理守卫的 floor”，设计 §16）：ConsumerInfo 由消费者 leader 回答，它的
+// 消费者 leader 在落后的流副本上时清理守卫的 floor 计算：ConsumerInfo 由消费者 leader 回答，它的
 // NumPending 按那台服务端本机的流副本算（nats-server consumer.go checkNumPending / processStreamSignal）。R1 durable 放在流的
 // follower 上，SIGSTOP 这个节点，经另外两个节点写一段积压和一条匹配它过滤的命令 S，再写几条让 S 不是流末：暂停时它不回答
 // （服务端把它放进列表的 missing），恢复后它的流副本追赶期间可能报“没有待投递”。两段的 floor 都不能越过 S（durable 没有取过

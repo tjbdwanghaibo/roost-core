@@ -288,7 +288,7 @@ func removed(frames []selfFrame) bool {
 	return false
 }
 
-// 组同步的容量（KNOWN-LIMITS“组同步的容量与独立 Gate 用例”）：rooms 个组、每组 members 个在线成员，每轮每个组实体
+// 组同步的容量基准：rooms 个组、每组 members 个在线成员，每轮每个组实体
 // 变化一次，一次 Flush 把增量推给全部成员（传输层丢弃字节，只量政策 + 打包 + 编码）。报告每轮耗时、每轮字节与每个
 // 成员每轮的字节；房间数 / 成员数各取几档，看成本随哪一个增长。测量待机器空闲时跑（-bench GroupView -benchtime 200x）。
 func BenchmarkGroupViewFlush(b *testing.B) {

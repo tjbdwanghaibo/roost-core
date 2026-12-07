@@ -308,7 +308,7 @@ func newRoomID(t testing.TB, unique int64) int64 {
 	return id
 }
 
-// 组同步自己的慢消费者用例（KNOWN-LIMITS“组同步的容量与独立 Gate 用例”）：组视图与自身视图共用连接与出站规则，停读的
+// 组同步慢消费者用例：组视图与自身视图共用连接与出站规则，停读的
 // 成员只断开它自己——同组在读的成员照常收到每一次记分板变化、连接不受影响；停读成员的成员关系保留（业务没有 Leave），
 // 重连后组视图随新 epoch 的全量回来，是断开之后的最新值。
 func TestGroupsOverTCPCloseAStalledMemberOnlyAndTheReconnectGetsTheGroupFull(t *testing.T) {

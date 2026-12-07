@@ -708,7 +708,7 @@ combatcomponent.NewRuntimeBeat（技能心跳，有在途施法时跳、空闲�
 Runtime），buff 到期用 CombatComponent.AttachBeat（Buff 心跳，有限时 buff 时跳、清空后停）；房间自己的
 定步长循环（Lockstep）直接用 skill.NewStepper / DriveBuffs，按帧调 StepToTick / StepBuffsToTick。两者共用
 一把 skill.TickClock。心跳宿主取 roost add heartbeat 生成的 HeartbeatComponent.Host()（服务自动装上
-heartbeat Mod）。细则见 roost-core 的 docs/framework/guide/10-time.md §4E。
+heartbeat Mod）。细则见 roost-core 的 docs/core/time-and-timers.md。
 
 ## 4. 发布检查
 

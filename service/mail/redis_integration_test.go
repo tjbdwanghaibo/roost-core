@@ -399,7 +399,7 @@ func TestIntegrationLazyBroadcastOverRedis(t *testing.T) {
 	}
 }
 
-// 全服邮件账本在上界附近的成本（KNOWN-LIMITS“全服邮件账本规模没有压测”）：账本是一个 Redis 键里的整份 JSON，
+// 全服邮件账本在上界附近的读写成本压测：账本是一个 Redis 键里的整份 JSON，
 // 每次发布 / 撤回整体读写。基准把账本维持在上界 DefaultMaxActiveBroadcasts 条附近：
 //
 //   - publish：每次发布一封、同时让最早的一封按业务时间过期被回收（Publish 的 nowUnix 逐次前进一秒），账本条数不变；

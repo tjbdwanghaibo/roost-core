@@ -153,7 +153,7 @@ type MatchConfig struct {
 	// Match bounds every page send with CatchupSendTimeout and never blocks
 	// Tick on it, so the caller's context needs no deadline.
 	// 页面在 Match 自己起的 goroutine 上发送，可以阻塞到链路收下为止，追帧的限速正靠这一点；
-	// 嵌入 TCP 用 TCPSender（可靠通道等写出），见 docs/framework/guide/04-sync.md §6。
+	// 嵌入 TCP 用 TCPSender（可靠通道等写出），见 docs/core/sync.md §6。
 	Reliable nettransport.ReliableSender
 	// OnDesync is invoked whenever a keyframe ruling gains outliers that
 	// were not surfaced before (set difference, not cardinality — an

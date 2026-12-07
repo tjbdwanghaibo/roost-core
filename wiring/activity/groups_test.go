@@ -16,8 +16,7 @@ import (
 	domain "github.com/tjbdwanghaibo/roost-core/service/activity"
 )
 
-// C4（维护者决定，docs/feature/C4-ACTIVITY-GROUPS-FILE-2026-10-06.md）：活动组由一个文件定义，game 与
-// 协调器经同一个 ParseGroups 读它。承诺：
+// 活动组配置约束：活动组由单个文件定义，game 与协调器经同一个 ParseGroups 读取。承诺：
 //   - 一组最多 MaxExpectedGames（协调器单个窗口 expected 集合的上限，同一个常量）个 game，65 个在加载时
 //     拒绝并点名文件、组和上限；64 个接受，且 64 个全活时协调器能用它开窗；
 //   - 非正数 / 超出 int32 的 sid、组内重复、一个 sid 属于两个组、组 id 为空 / 重复 / 含 '/'、没有组、
@@ -269,7 +268,7 @@ func TestTheCoordinatorOpensAnyLiveSubsetOfTheGroup(t *testing.T) {
 	}
 }
 
-// groups_file 必填（维护者 2026-10-06）：协调器没有组文件就无从核对 expected，Init 拒绝启动，错误点名键名和生成器写的默认路径，
+// groups_file 必填：协调器没有组文件就无从核对 expected，Init 拒绝启动，错误点名键名和生成器写的默认路径，
 // 空白值等同缺失。
 func TestTheCoordinatorRefusesToStartWithoutAGroupsFile(t *testing.T) {
 	for name, value := range map[string]any{"unset": nil, "blank": "  "} {
@@ -293,7 +292,7 @@ func TestTheCoordinatorRefusesToStartWithoutAGroupsFile(t *testing.T) {
 	}
 }
 
-// 不留能绕过核对的分支（维护者 2026-10-06）：Config.Groups 为 nil 时 New 拒绝构造，错误点名 Groups 与它对应的配置键。
+// 不留能绕过核对的分支：Config.Groups 为 nil 时 New 拒绝构造，错误点名 Groups 与它对应的配置键。
 func TestNewRefusesACoordinatorWithoutGroups(t *testing.T) {
 	stores := memoryStores()
 	service, err := domain.New(domain.Config{

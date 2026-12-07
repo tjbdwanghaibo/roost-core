@@ -621,7 +621,7 @@ func (c *JetStreamLogClient) Purge(ctx context.Context, stream, filter string, b
 	return nil
 }
 
-// DurableAckFloors 的依据（nats-server v2.12.1 / v2.14.5 源码，KNOWN-LIMITS“清理守卫的 floor”，设计 §16）：
+// DurableAckFloors 清理守卫 floor 计算的依据（nats-server v2.12.1 / v2.14.5 源码）：
 //   - ConsumerInfo 由消费者 leader 回答（consumer.go setLeader 只在 leader 上订阅 $JSC.CI），消费者 leader 由消费者自己的
 //     Raft 组选出，与流 leader 无关（jetstream_cluster.go setPreferred 在流的副本里随机挑），R1 durable 只在一个随机副本上；
 //   - NumPending 是消费者 leader 按本机流副本维护的计数（consumer.go streamNumPending / processStreamSignal：本机副本存下

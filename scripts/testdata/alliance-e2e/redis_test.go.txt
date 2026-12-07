@@ -1,6 +1,6 @@
 package e2e
 
-// Redis 不可用（方案 §5“Redis 不可用时的退化”、KNOWN-LIMITS 路由边界 ②）：两个 alliance 实例与调用方都经 toxiproxy 的
+// Redis 不可用时的退化演练：两个 alliance 实例与调用方都经 toxiproxy 的
 // redis 代理连 Redis，断开代理（Redis 本身不动）期间路由 RPC 回退读所有权记录，量一次 Mongo 点读放大；断开期间入会 /
 // 退会与跨实例入会照常完成；断开期间把路由登记删掉（模拟 Redis 丢键），恢复后续期答“不存在”触发重新登记。
 //
@@ -38,7 +38,7 @@ func (s *suite) infoRound(lookup lookupResolver, owners *countingOwners, allianc
 }
 
 // outageCall 是断开期间一次入会 / 退会的确定结果期限（definite 在期限内重试“可重试”的错误）。断开开头各进程的 go-redis
-// 连接池每个请求先拨号重试，调用方 p50 约 125ms（KNOWN-LIMITS 路由边界 ②），20s 足够。
+// 连接池每个请求先拨号重试，调用方 p50 约 125ms，20s 足够。
 const outageCall = 20 * time.Second
 
 // redisDown 断开 redis 代理执行 steps，返回后立即恢复代理，并断言 procs 在断开期间一直活着（Redis 不可用只影响路由

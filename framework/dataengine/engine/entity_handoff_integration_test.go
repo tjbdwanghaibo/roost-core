@@ -245,8 +245,8 @@ func TestRealMongoEntityHandOffThenAnotherWriterThenRelease(t *testing.T) {
 	}
 }
 
-// 常驻实体（lifetime=resident）的强制刷新与换服中止后的载回，在真实副本集上走一遍（KNOWN-LIMITS“常驻的刷新与载回只有
-// 替身存储的用例”；替身版是 TestResidentEntityUnloadIsRefusedAndForceRefreshesIt、TestResidentEntityIsHandedOffAndReloadedOnRelease）：
+// 常驻实体（lifetime=resident）的强制刷新与换服中止后的载回，在真实副本集上走一遍
+// （对应的替身存储用例是 TestResidentEntityUnloadIsRefusedAndForceRefreshesIt、TestResidentEntityIsHandedOffAndReloadedOnRelease）：
 //   - 运维卸载被拒（entity.ErrEntityResident），实例不动；
 //   - 库里的文档被人工修过之后 RefreshEntity：新实例就是库里的状态，之后的写从那个版本接着写；
 //   - HandOffEntity 交出后实体不在内存、写被拒；交出期间另一个写者推进了文档；Release（换服中止）立刻把它载回内存

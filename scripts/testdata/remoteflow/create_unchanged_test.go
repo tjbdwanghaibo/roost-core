@@ -10,11 +10,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// KNOWN-LIMITS“Remote 托管 kind 的‘新建不改字段’”：新建的 Remote 托管实体由 Remote 批次写齐每个 DAO（Remote 信封：
+// Remote 托管 kind 的“新建不改字段”验收：新建的 Remote 托管实体由 Remote 批次写齐每个 DAO（Remote 信封：
 // `_ver` / `data` / 所有权代际），真实 Mongo / Redis / NATS 上验收两种新建位置：
 //   - outside_nest：Nest 之外新建（生成 lifecycle 的 GetOrCreate；game-demo 联盟 EnsureAlliance 同此），随后第一条声明它的
 //     消息只改一个 DAO 的字段——另一个 DAO 没改，也要随这笔 Remote 批次以整文档写出。第一条声明它的消息一个字段都不改时
-//     没有提交、只留所有权认领（REMOTE_ENTITY“空认领”：本实例拥有、业务上还不存在），这里记录为观察，不作断言；
+//     没有提交、只留所有权认领（即空认领：本实例拥有、业务上还不存在），这里记录为观察，不作断言；
 //   - in_handler：handler 里新建一个没有声明进本消息的 Remote 托管实体（本消息声明的是另一个 Remote 实体，所以带
 //     Remote 批次）。新实体不在批次里，没有它的所有权保护；Cast 对未声明的 Remote 目标拒绝（cast.go
 //     refuseUndeclaredRemoteTargets），新建应同样拒绝，或者经 Remote 批次写信封——不能由本地投影以普通 DAO 文档写进

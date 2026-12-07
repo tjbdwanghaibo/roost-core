@@ -99,7 +99,7 @@ func TestRealMessagePackCoreRPCErrorAndAsyncBus(t *testing.T) {
 	}
 }
 
-// 缩容第一步在真实 NATS 上（联盟服务方案 §2.7）：实例 A 退出 Found 的队列组后，不指定 sid 的 Call 全部落到实例 B；
+// 缩容第一步在真实 NATS 上：实例 A 退出 Found 的队列组后，不指定 sid 的 Call 全部落到实例 B；
 // CallTo A 的实例主题照常由 A 处理。
 func TestRealLeaveRPCQueueStopsNewQueueRequestsReachingTheInstance(t *testing.T) {
 	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")
@@ -172,7 +172,7 @@ func TestRealLeaveRPCQueueStopsNewQueueRequestsReachingTheInstance(t *testing.T)
 //
 // ROOST_WITHDRAW_SPLIT_NODES=1 时两边连集群的不同节点，只记录结局、不断言：退订在集群里传播完之前，别的节点转来的
 // 请求到达时本地订阅已经没了、被服务端丢掉，调用方等到超时（2026-11-04 私有 3 节点 10 次里 3 次、每次 3～4 个请求）。
-// 这个窗口任何订阅退掉时都有（进程退出、Bus 停止同样），WithdrawRpc 没有新增它，见 KNOWN-LIMITS。
+// 这个窗口任何订阅退掉时都有（进程退出、Bus 停止同样），WithdrawRpc 没有新增它。
 func TestRealWithdrawRpcAnswersEveryRequestDefinitely(t *testing.T) {
 	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")
 	if url == "" {

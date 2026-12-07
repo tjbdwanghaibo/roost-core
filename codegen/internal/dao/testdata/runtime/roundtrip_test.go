@@ -559,7 +559,7 @@ func TestAMapOfByteSlicesNeverSharesItsBytesWithTheCaller(t *testing.T) {
 	})
 }
 
-// 嵌套类型里的 nil map 往返（KNOWN-LIMITS“嵌套类型里的 nil map 往返后文档形状变化”）：嵌套 struct 的零值 map 字段是 nil，
+// 嵌套类型里的 nil map 往返文档形状保持一致：嵌套 struct 的零值 map 字段是 nil，
 // 持久化写成 null；RestorePersisted 读回后 set<Field>RawMap(nil) 新建空 map，再写一次就成了 {}——同一个值一次往返文档形状变化，
 // 多一次无实际变化的写，按 null 查的外部脚本查不到。顶层 map 由构造函数建空 map，从一开始就是 {}，没有这个问题。
 // 期望：一次往返后文档与原文档逐字相同（无论统一成 null 还是 {}）。

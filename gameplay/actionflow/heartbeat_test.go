@@ -185,8 +185,8 @@ func TestAFrozenGroupStopsBeatingAndResumesOnRecover(t *testing.T) {
 	}
 }
 
-// 换场景（换时间域）：同一实体、同一心跳宿主上撤掉旧的 BeatRunner、按新的域重建一个（KNOWN-LIMITS“域要在构造时
-// 给”的做法）。新 runner 的组心跳用同样的登记名，必须挂得上、跟着动作跳；旧 runner 的登记离开驱动。
+// 换场景（换时间域）：因时间域在构造时绑定，换场景时需在同一实体、同一心跳宿主上撤掉旧的 BeatRunner、
+// 按新的域重建一个。新 runner 的组心跳用同样的登记名，必须挂得上、跟着动作跳；旧 runner 的登记离开驱动。
 func TestABeatRunnerCanBeRebuiltOnTheSameHost(t *testing.T) {
 	d := heartbeat.NewDriver(heartbeat.Config{Name: "rebuild-test", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	host := d.NewHost(&beatEntity{entity.NewEntityBase(1<<20, entity.EntityCategoryOther, true)})

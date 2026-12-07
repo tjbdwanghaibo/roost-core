@@ -196,8 +196,7 @@ func TestAnEmptyRecorderRendersReadably(t *testing.T) {
 	}
 }
 
-// C6（维护者决定，docs/feature/C6-DEFAULT-SERVICE-METRICS-2026-10-06.md）：默认的生产 Reporter 把服务事件
-// 写进进程的 metrics 注册表，Prometheus 导出上能看到；承诺：
+// 默认生产 Reporter：将服务事件写进进程的 metrics 注册表，Prometheus 导出上能看到；承诺：
 //   - 六类事件各落到一个固定的指标名，服务 / 操作 / 原因 / 对象都在标签里，对象 key 不进指标名；
 //   - 计数累加（Dropped 按条数），Depth / DepthOf 是 gauge（替换）；Dropped(0) 不建序列；
 //   - 每次上报解析“当时”的默认注册表：先建 Reporter、后由 App 换上自己的注册表，事件仍落到 App 的那个；

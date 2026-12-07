@@ -140,8 +140,7 @@ func TestRealGateLockstepInputFramesCatchupAndOldDisconnect(t *testing.T) {
 	}
 }
 
-// TestRealGateLockstepCatchupOverASlowLinkDrill 是独立 Gate 慢链路上的纯追帧页演练（KNOWN-LIMITS 能力表 Lockstep 一行
-// “独立 Gate 慢链路上的纯追帧页”；嵌入 TCP 的同一演练见 2026-10-20 夜间补测第 10 项）。真实 Gate + Game Ingress（私有 NATS）：
+// TestRealGateLockstepCatchupOverASlowLinkDrill 是独立 Gate 慢链路上的纯追帧页演练。真实 Gate + Game Ingress（私有 NATS）：
 // 8 席、每席每帧 50 B 输入、RedundancyDepth 1，先无连接地切 LS_DRILL_FRAMES 帧（缺省 3000，< 历史窗口），客户端经 toxiproxy
 // （下行 bandwidth toxic，LS_DRILL_RATES 逗号分隔的 KB/s，0 = 不限速）连上 Gate，从第 1 帧追帧，之后 30Hz Tick。
 // 报服务端追帧结束时间、客户端回到头部时间、与“积压 /（链路 − 每秒新帧）”之比、Tick 错误、连接是否被关、追帧计数。

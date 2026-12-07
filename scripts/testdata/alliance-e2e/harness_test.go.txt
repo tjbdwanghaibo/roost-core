@@ -1,6 +1,6 @@
 package e2e
 
-// 联盟服务阶段 5 的真实依赖端到端（FEATURE-2026-11-04-alliance-service §7 阶段 5）。由 scripts/test-alliance-e2e.sh
+// 联盟服务的真实依赖端到端测试。由 scripts/test-alliance-e2e.sh
 // 复制进新生成的 game-demo 的 e2e/ 目录后运行：生成工程的二进制起真实进程（alliance 两个实例、game 两个进程以及
 // game 依赖的九个托管服务），测试进程只做调用方与观察者——经生成的路由 BusClient、玩家 TCP、运维 /admin 命令驱动，
 // 不直接写任何内部格式（_remote_entity_meta、Redis 路由登记、WAL）。状态一律经正式入口造：建盟 / 入会走 RPC，
@@ -140,7 +140,7 @@ func newSuite(t *testing.T, timeout time.Duration) *suite {
 	return s
 }
 
-// countingOwners 数路由查找回退到 Mongo 所有权记录的次数（方案 §5“Redis 不可用时的退化”要量的点读放大）。
+// countingOwners 数路由查找回退到 Mongo 所有权记录的次数（用于度量 Redis 不可用时退化路径的点读放大）。
 type countingOwners struct {
 	reader coreremote.OwnershipReader
 	reads  atomic.Int64

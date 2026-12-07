@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/health"
 )
 
-// 单实例锁回归（docs/feature/APP-SINGLETON-LOCK-2026-10-05.md §8.1）。
+// 单实例锁回归测试（详见 docs/core/app-lifecycle.md）。
 //
 // 同一进程里不能并发跑两个 App.run（flog / metrics / fctx / clock 都是进程级全局量），所以
 // “另一个实例”一律用预置了别人值的假 store 模拟，每个用例只跑一个 App.run。时间全部走可控的
@@ -690,7 +690,7 @@ func TestSingletonTakesOverAfterTheHolderExpires(t *testing.T) {
 	}
 }
 
-// #3（第 4 步）：Acquire 一直报错到上限：错误是 store unavailable，不是“被持有”。
+// Acquire 一直报错到上限：错误是 store unavailable，不是“被持有”。
 func TestSingletonReportsAnUnavailableStoreAtStartupWait(t *testing.T) {
 	shared := &singletonProbeMod{name: "probe_shared"}
 	h := newSingletonHarness(t, []Mod{shared}, nil)
@@ -1142,7 +1142,7 @@ func TestSingletonReleasesOnlyAfterEveryModStopped(t *testing.T) {
 	}
 }
 
-// C5（维护者决定 2026-10-06）：停机中的进程仍算活。Service.Shutdown 与各 Mod Stop 期间查 Live 都得到
+// 停机中的进程仍算活：Service.Shutdown 与各 Mod Stop 期间查 Live 都得到
 // 本 sid（键在、值是自己的），直到全部 Mod 停完、Release 之后键才不在。没有“停机中”的中间值。
 func TestSingletonLiveCountsAStoppingProcessUntilRelease(t *testing.T) {
 	shared := &singletonProbeMod{name: "probe_shared"}

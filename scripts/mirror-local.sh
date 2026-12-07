@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Mirror 第 6 步的本机替代（docs/feature/MIRROR-STEP-6-LOCAL-2026-10-06.md）：在本机私有依赖进程上做
-# 只读方（RemoteMirrorMod）的故障与性能验证。默认不在 CI 跑；`test` / `bench` 才会起进程。
+# Remote Mirror 本机私有依赖集成与性能验证脚本（详见 docs/core/remote-mirror.md）：
+# 在本机私有依赖进程上做只读方（RemoteMirrorMod）的故障与性能验证。默认不在 CI 跑；`test` / `bench` 才会起进程。
 #
 # 依赖全部由本脚本自起，复用 wiring/scripts/integration/lib（根目录、端口平移、按命令行认领 pid）：
 #   - NATS JetStream 3 节点、Mongo 3 节点副本集、Redis 单机、toxiproxy（与隔离环境脚本同一套 lib 函数，但根目录是私有的）；
@@ -8,20 +8,20 @@
 #   - Redis 3 主 3 从 Cluster（node-timeout 1s）；
 # 不碰共享隔离环境：根目录是 $ROOST_MIRROR_LOCAL_HOME/roost-dataengine-it（缺省在 $TMPDIR 下），端口偏移
 # 缺省 20000；拒绝 ~/.roost-it 与偏移 0 / 1000（共享环境与历史默认环境）。不读共享环境的 env.sh。
-# 私有根目录只有本脚本与它调起的用例在用，不取 A5 的 remote-acceptance.lock（那把锁保护的是共享隔离环境）。
+# 私有根目录只有本脚本与它调起的用例在用，不取共享隔离环境的 remote-acceptance.lock。
 #
 # 用法：
 #   scripts/mirror-local.sh up | status | down | clean
 #   scripts/mirror-local.sh fault <动作> [参数]   用例经 ROOST_MIRROR_LOCAL_SCRIPT 调用，动作见 fault_action
 #   scripts/mirror-local.sh test                  up → 生成工程里的 TestGeneratedRemoteMirrorLocal（两进程故障场景）→ clean
 #   scripts/mirror-local.sh test-core             up → remoteentity 的私有环境集成用例（缺省 ^TestMirrorLocal，
-#                                                 ROOST_MIRROR_LOCAL_CORE_RUN 覆盖；O-M6-3 墓碑 WAIT 的切主红绿、
-#                                                 O-M6-6 同 sid 重启接管旧代锁）、versionstore 的 Cluster 写入令牌、game-demo 真实依赖用例
+#                                                 ROOST_MIRROR_LOCAL_CORE_RUN 覆盖；含墓碑 WAIT 切主验证、
+#                                                 同 sid 重启接管旧代锁）、versionstore 的 Cluster 写入令牌、game-demo 真实依赖用例
 #                                                 （scripts/test-demo-generated.sh，带私有集群），以及 DataEngine 10 万记录大积压恢复
 #                                                 （ROOST_DATAENGINE_IT_BACKLOG，单集合与 _MULTI 各一次）→ clean
 #   scripts/mirror-local.sh bench <输出目录>       up → remoteentity 的 BenchmarkMirrorLocal*（当前源码）→ clean
 #     基线对照：ROOST_MIRROR_LOCAL_BASELINE=<基线源码目录>（例如 v1.20.2 的 detached worktree）时同一份基准文件
-#     复制到基线上，与当前源码交替各跑 ROOST_MIRROR_LOCAL_COUNT（缺省 6）次，benchstat 出对照（见文档 §4）。
+#     复制到基线上，与当前源码交替各跑 ROOST_MIRROR_LOCAL_COUNT（缺省 6）次，benchstat 出对照。
 #   ROOST_MIRROR_LOCAL_KEEP=1 时 test / test-core / bench 结束不清理（调试用，之后手工 clean）。
 set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -100,8 +100,8 @@ cluster_ok() {
 	done
 }
 # cluster_replicas_online：每个主节点都至少有一个 state=online 的副本。只看 cluster_state:ok 不够——刚建好的集群
-# 副本还在全量同步，ROLE 不列出它们，墓碑 WAIT 按 no_replicas 跳过（2026-10-06 发版前验证：
-# TestMirrorLocalTombstoneWaitOnClusterGoesToTheKeysPrimary 单独或第一个跑时因此失败）。
+# 副本还在全量同步，ROLE 不会列出它们，墓碑 WAIT 会按 no_replicas 跳过，导致
+# TestMirrorLocalTombstoneWaitOnClusterGoesToTheKeysPrimary 单独或首个运行时失败。
 cluster_replicas_online() {
 	local i info
 	for i in 1 2 3 4 5 6; do
@@ -346,7 +346,7 @@ fault_action() {
 			printf 'killed cluster master %d (port %d); new master %s\n' "$master" "$(cluster_port "$master")" "$(cluster_master_of "$1")"
 			;;
 		redis-cluster-stop-replica)
-			# 只 SIGSTOP 该键主节点的副本、不断开复制连接：主节点仍认为副本在线，WAIT 等到超时（O-M6-3 的 short）。
+			# 只 SIGSTOP 该键主节点的副本、不断开复制连接：主节点仍认为副本在线，WAIT 等到超时（计为 short）。
 			# 之后用 redis-cluster-cont 恢复；暂停超过 node-timeout（1s）集群会把它标为失败，恢复后自动回来。
 			local master replica
 			master="$(cluster_master_of "$1")"

@@ -1,4 +1,4 @@
-// Package relay 是 relay 转发服（docs/networking/relay.md；方案 FEATURE-2026-11-16-lobby-relay §4.4）。
+// Package relay 是 relay 转发服（契约见 docs/networking/relay.md）。
 //
 // relay 只转发、不做逻辑：玩法跑在房主的客户端上，relay 只读 client/wire 的帧头（通道、槽位），不解析载荷。
 //
@@ -8,8 +8,8 @@
 //   - 房间通道：聊天、表情、语音，按目标直达（全体或某个槽位），房主也是收件人；另有单独限额，可被房主禁言。
 //   - 控制帧：relay 告诉房主成员上下线；房主让 relay 踢人、禁言。lobby 的 leave 命令经 Server.Leave 移出账号。
 //   - 报告：房间建成、成员进出、关闭时立即一条，另外每个房间定时一条心跳（Reporter，契约同 service/lobby.RoomEvent）。
-//   - 验权：令牌本地验签通过后，每条连接都经 Admission 问 lobby 能不能进房（§4.3）；拒绝、出错、超时都拒绝连接。
-//   - 换 host（§4.6，room.go）：主动转交、房主离开立即换；房主断线等宽限期，期满按候选顺序选新房主，新房主回
+//   - 验权：令牌本地验签通过后，每条连接都经 Admission 问 lobby 能不能进房；拒绝、出错、超时都拒绝连接。
+//   - 换 host（见 room.go）：主动转交、房主离开立即换；房主断线等宽限期，期满按候选顺序选新房主，新房主回
 //     host_ready 才生效；房主推来的最新快照只存不解，换 host 时交给新房主。选不出人才关房。
 //
 // 并发：每条连接一个读 goroutine（验权、限额、按通道分发）和一个写 goroutine（有界发送队列，满了断开这一条，不阻塞别人）；
@@ -49,14 +49,14 @@ const (
 	DefaultClosedRoomRetention = 2 * time.Minute
 	DefaultHeartbeatInterval   = 5 * time.Second
 
-	// 换 host（§4.6，§7 A、F）。
+	// 换 host。
 	DefaultHostIdleTimeout     = 2 * time.Second
 	DefaultHostGrace           = 5 * time.Second
 	DefaultHostReadyTimeout    = 10 * time.Second
 	DefaultSnapshotMinInterval = time.Second
 	DefaultSnapshotMaxBytes    = 256 << 10
 
-	// 向 lobby 验权（§4.3）。
+	// 向 lobby 验权。
 	DefaultAdmitTimeout = 2 * time.Second
 )
 
@@ -98,14 +98,14 @@ type Config struct {
 	// HeartbeatInterval：每个房间经 Reporter 发心跳的间隔，也是检查空房超时的间隔。
 	HeartbeatInterval time.Duration
 
-	// HostIdleTimeout：房主连接上这么久没收到任何帧就当房主断线（§4.6.3“relay 心跳超时”），进入宽限期。
+	// HostIdleTimeout：房主连接上这么久没收到任何帧就当房主断线（relay 心跳超时），进入宽限期。
 	// 房主的 SDK 要按它的三分之一左右发 Ping（房主一直在广播时不用另发）。成员仍按 IdleTimeout。
 	HostIdleTimeout time.Duration
-	// HostGrace：房主断线后等它用同一账号重连回来的时间；期满按候选顺序换 host（§4.6.1，§7 A）。
+	// HostGrace：房主断线后等它用同一账号重连回来的时间；期满按候选顺序换 host。
 	HostGrace time.Duration
-	// HostReadyTimeout：新房主候选收到 you_are_host 后回 host_ready 的期限；超时或断开换下一个人（§4.6.4 第 5 步）。
+	// HostReadyTimeout：新房主候选收到 you_are_host 后回 host_ready 的期限；超时或断开换下一个人。
 	HostReadyTimeout time.Duration
-	// SnapshotMinInterval：同一个房主两份快照之间的最小间隔，太密的拒收并告诉房主（§4.6.3，§7 F）。
+	// SnapshotMinInterval：同一个房主两份快照之间的最小间隔，太密的拒收并告诉房主。
 	SnapshotMinInterval time.Duration
 	// SnapshotMaxBytes：单份快照（压缩后的字节）与主动转交的交接数据的上限，超限拒收并告诉房主。
 	// relay 每个房间只存最新一份，快照内存上限约为“房间数 × SnapshotMaxBytes”。
@@ -239,9 +239,9 @@ func (c Config) MaxFrameBytes() int {
 // instancePattern 是实例名的写法（与 lobby 的 relay 广播约定相同）。
 var instancePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// Admission 是 relay 每条连接进房前向 lobby 的验权（方案 §4.3；契约同 service/lobby 的 RelayVerifyRequest）：
+// Admission 是 relay 每条连接进房前向 lobby 的验权（契约同 service/lobby 的 RelayVerifyRequest）：
 // 令牌本地验签通过后，问 lobby“这个账号此刻能不能进这个房间”。lobby 只核对能不能进房（房间还在、分在本实例、
-// 是成员、没被踢；建房时是房间记录里的房主），不核对角色——角色以 relay 的房间状态为准（§4.6.5）。
+// 是成员、没被踢；建房时是房间记录里的房主），不核对角色——角色以 relay 的房间状态为准。
 //
 // 返回包着 ErrAdmissionDenied 的错误表示 lobby 拒绝（RelayReasonLobbyRejected）；其他错误、ctx 到期都按
 // lobby 不可用处理（RelayReasonLobbyUnavailable）。两种都拒绝这条连接：失败即关闭。
@@ -514,7 +514,7 @@ type admissionFence struct {
 }
 
 // checkWithLobby 先按本地状态挡掉显然进不来的连接（房间不在而令牌不是 host、关过的房间号、本地记着被踢），
-// 再向 lobby 验权（§4.3）。lobby 拒绝、出错、超时都拒绝这条连接。本地的被踢记录只挡“踢出”报到 lobby 之前的
+// 再向 lobby 验权。lobby 拒绝、出错、超时都拒绝这条连接。本地的被踢记录只挡“踢出”报到 lobby 之前的
 // 那一小段时间；lobby 的被踢名单才是权威。
 func (s *Server) checkWithLobby(claims token.Claims, fence *admissionFence) wire.RelayReason {
 	now := s.now()
@@ -560,7 +560,7 @@ func (s *Server) checkWithLobby(claims token.Claims, fence *admissionFence) wire
 }
 
 // admit 把通过验签的连接放进房间：房间不存在时，只有 host 令牌能建房（关过的房间号在 ClosedRoomRetention 内不能重建）；
-// 房间已存在时由 room.join 按房间状态定角色（§4.6.5），不看令牌里的角色。
+// 房间已存在时由 room.join 按房间状态定角色，不看令牌里的角色。
 func (s *Server) admit(claims token.Claims, c *conn, fence admissionFence) (*room, wire.RelayReason) {
 	if claims.Delivery != "" {
 		return s.admitDelivery(claims, c, fence)

@@ -2,12 +2,12 @@
 
 package saga
 
-// Mongo 步骤延迟分析（docs/feature/SAGA-MONGO-STEP-LATENCY-2026-10-06.md）。三组基准，都只在设置了
+// Mongo 步骤延迟分析基准（详见 docs/core/saga.md）。三组基准，都只在设置了
 // ROOST_DATAENGINE_IT_MONGO_URI 的真实副本集上运行，库名 roost_mongolat_<pid>_<ns>，用后删除：
 //
 //   - BenchmarkRealMongoStepLatencyBreakdown：顺序单协程，经计时装饰器统计每次 Handle 的事务数、回调重跑数、
-//     每类命令（按集合区分）的次数与客户端耗时；提交耗时 = 事务总耗时 − 回调耗时。服务端耗时另用 slowms=0 的
-//     诊断日志看（见文档“测量方法”）。
+//     每类命令（按集合区分）的次数与客户端耗时；提交耗时 = 事务总耗时 − 回调耗时。服务端耗时另可用 slowms=0 的
+//     诊断日志观察。
 //   - BenchmarkRealMongoStepThroughput/g=N：N 个协程并发处理新命令，报告 ops/s 与单次 Handle 的 p50 / p99。
 //   - BenchmarkRealMongoCommitWriteConcern：裸驱动的单文档事务，按写关注区分提交耗时（评估“Reserve 降写关注”用）。
 //

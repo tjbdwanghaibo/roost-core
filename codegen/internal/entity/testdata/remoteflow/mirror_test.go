@@ -1,6 +1,6 @@
 package remoteflow
 
-// Mirror 第 5 步：公会摘要样例（roost-core docs/feature/MIRROR-STEP-5-2026-10-06.md）。
+// Remote Mirror 公会摘要样例（详见 docs/core/remote-mirror.md）。
 //
 // 两个进程：
 //   - owner = 本测试进程：Managed Guild 经正式链路（Nest → WAL → Remote 提交 → 投影）提交，提交后发布快照；

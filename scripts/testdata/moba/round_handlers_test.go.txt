@@ -757,7 +757,7 @@ func (l *committedLog) check(t *testing.T) {
 	}
 }
 
-// Room 接快照恢复后的已提交门（设计 FEATURE-2026-10-20 §15）：追帧页与快照分块由 Match 的后台 goroutine 经可靠通道发出、
+// Room 接快照恢复后的已提交门：追帧页与快照分块由 Match 的后台 goroutine 经可靠通道发出、
 // 不经暂存区，Room 用 MatchConfig.CommittedFrame 把它们挡在已提交帧之内。
 // 一、窗口内追帧请求之后，下一帧的权威提交卡住：卡住期间可靠通道发出的帧最大号就是已提交帧；提交以结果未知结束、房间停止后，
 // 任何通道上都没有出现这一帧。二、按已提交记录 resume 重建的房间里，丢了本地状态的客户端从第 1 帧请求：越过窗口，

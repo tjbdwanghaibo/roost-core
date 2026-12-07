@@ -1946,8 +1946,8 @@ func TestAWriteCutOffByTheCallerDeadlineBeforeAnyByteIsARefusal(t *testing.T) {
 	callerDeadline := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.Background(), 10*time.Millisecond)
 	}
-	// deadline 是关闭连接时记下的期限（player_tcp_write_deadline_total 的标签与错误文本，KNOWN-LIMITS“独立 Gate 慢链路：
-	// 先到期的是 write_timeout 还是单帧预算”）：不是期限到期的失败不记。
+	// deadline 是关闭连接时记下的期限（player_tcp_write_deadline_total 的标签与错误文本，区分慢链路上先到期的是
+	// write_timeout 还是单帧 send_budget）：不是期限到期的失败不记。
 	for _, tc := range []struct {
 		name     string
 		written  int
@@ -2342,7 +2342,7 @@ func TestOutboundBudgetHealthyClientHeartbeat(t *testing.T) {
 }
 
 // TestOutboundBudgetDrill 是全进程出站驻留预算（player_access.tcp.outbound.resident_bytes，缺省 256 MiB）在停读客户端与
-// 更高推送量下的演练（KNOWN-LIMITS“嵌入 TCP 出站”：缺省预算在停读客户端 / 更高推送量下是否够用）。真实回环 TCP：
+// 更高推送量下的演练，用来测量缺省预算在嵌入 TCP 出站场景下是否够用。真实回环 TCP：
 // 健康客户端持续读推送并发心跳，停读客户端握手后不再读（读缓冲调小，内核替它缓存的字节少）；推送端每秒 DRILL_RATE 轮、每轮给
 // 每个玩家推一帧 DRILL_FRAME_BYTES 字节，持续 DRILL_SECONDS 秒。逐毫秒采样预算的驻留字节取峰值（生产没有驻留 Gauge，
 // 这里在包内直接读），统计因预算被拒的推送、每连接上限溢出关闭、写期限到期关闭与发压截止时健康端已读的业务帧。

@@ -356,7 +356,7 @@ func newFakeFloorReader(subjects ...string) *fakeFloorReader {
 	return f
 }
 
-// 消费者 leader 在落后的流副本上（KNOWN-LIMITS“清理守卫的 floor”，2026-10-29 私有三节点 SIGSTOP 实测复现）：它报
+// 消费者 leader 在落后的流副本上时清理守卫的 floor 计算（对应私有三节点 SIGSTOP 实测复现的场景）：它报
 // NumPending = 0、NumAckPending = 0，但流 leader 已有一条匹配它过滤、它还没取的命令 4。floor 不能越过 4，否则按 floor 清理会
 // 删掉它。空闲的过滤 durable（第 3 批的修复）、确认到最后一条的 durable 仍到流末。
 func TestDurableAckFloorsDoNotTrustTheConsumerReplicaView(t *testing.T) {

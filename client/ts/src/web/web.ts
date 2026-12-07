@@ -1,4 +1,4 @@
-// Web 端房主辅助（方案 FEATURE-2026-11-16-lobby-relay §4.7.2～§4.7.4）：玩法规则是一个纯 TS 模块（HostRules），
+// Web 端房主辅助：玩法规则是一个纯 TS 模块（HostRules），
 // 与房间框架解耦；这里把它接到 RelayClient 上，并处理浏览器特有的三件事：
 //
 //   - 后台标签页的计时器限流：规则循环可以放进 Web Worker（WorkerRunner + serveRules），并且按实际经过的时间补帧
@@ -7,7 +7,7 @@
 //     连同交接数据让给候选里第一个在线的成员；回到前台不自动抢回。每个页面（成员也一样）在 visibilitychange 上
 //     setForeground 上报自己在不在前台，房主据此把前台成员排在候选顺序前面（游戏显式 setSuccessors 过的以游戏为准）。
 //   - 刷新页面：sessionStorage 存最近一份快照与身份（HostSessionStore）；刷新后在 relay 的 host_grace 内重连，
-//     relay 认出同一账号仍是房主，WebHost 从存档恢复规则状态（方案 §4.7.4 的普通换 host 流程，relay 不回传快照）。
+//     relay 认出同一账号仍是房主，WebHost 从存档恢复规则状态（普通换 host 流程，relay 不回传快照）。
 //
 // 浏览器 API（document、sessionStorage、Worker、计时器、时钟）都可以注入，node 下测试用假的。
 

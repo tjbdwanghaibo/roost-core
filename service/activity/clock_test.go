@@ -21,13 +21,12 @@ func TestMissingBusinessClockUsesProcessOffset(t *testing.T) {
 	}
 }
 
-// 业务时间只许前进（docs/feature/BUSINESS-TIME-MONOTONIC-2026-10-06.md）：App 拒绝启动让业务时间回退的
-// 部署，所以协调器的派发退避（NextAttemptAtUnix、到期判断、owed 索引）与进度凭证 ExpiresAtUnix 都回到
-// 业务时钟（Config.Now），删掉了 v1.21.0 为“偏移往回调”拆出来的 Config.SystemNow。
+// 业务时间单调前进约束（详见 docs/core/time-and-timers.md）：App 拒绝启动让业务时间回退的
+// 部署，因此协调器的派发退避（NextAttemptAtUnix、到期判断、owed 索引）与进度凭证 ExpiresAtUnix 均使用
+// 业务时钟（Config.Now）。
 //
-// 原来的回调用例（偏移从 +24h 拨回 0 后派发多挂 24h）随之删除：那个场景现在在 App 启动时就被拒绝
-// （app.TestBusinessTimeMovingBackRefusesToStart），组件不再承诺它。这里证明单调业务时间下的行为与
-// 拆分时相同：同一偏移跨重启、偏移前拨，退避都恰好持续 DispatchBackoff，立即可取的照样立即可取。
+// 业务时间回退场景在 App 启动时即被拒绝（app.TestBusinessTimeMovingBackRefusesToStart）。这里验证单调业务时间下：
+// 同一偏移跨重启、偏移前拨，退避都恰好持续 DispatchBackoff，立即可取的照样立即可取。
 
 func TestDispatchBackoffAndProofExpiryRunOnTheMonotonicBusinessClock(t *testing.T) {
 	const gameSID = int32(1000)

@@ -152,10 +152,9 @@ func TestTheDaoDocumentCarriesNestedWireFormsNotMarshalers(t *testing.T) {
 	}
 }
 
-// A1（维护者 2026-10-05：回滚统一走 DAO，docs/feature/REFACTOR-2026-10-05-dao-unified-rollback.md）：事务内会改、回滚时要恢复、
+// 回滚统一走 DAO（详见 docs/core/nest-transaction-wal.md）：事务内会改、回滚时要恢复、
 // 却不该落库也不该同步的状态放进 `dao:"nopersist,nosync"` 字段。承诺：这种字段和其他字段一样生成 mutator（undo 策略下登记逆操作），
-// map 字段同样有 Get / Range / Len；它出现在回滚快照里，不出现在提交记录、存储读写与同步里。旧生成器只给 persist 或 sync 的字段
-// 生成 mutator，nopersist,nosync 的标量只有 getter、map 连 getter 都没有，业务无从改它。
+// map 字段同样有 Get / Range / Len；它出现在回滚快照里，不出现在提交记录、存储读写与同步里。
 func TestTransientFieldsHaveMutatorsAndStayOutOfStorageAndSync(t *testing.T) {
 	defs, err := parseDefDir(mustAbs(t, "./testdata/def"))
 	if err != nil {
@@ -245,10 +244,9 @@ func generatedFunctions(source string) map[string]string {
 	return out
 }
 
-// 持久键规则（DESIGN-TODO D13，维护者 2026-10-19 决定）：DAO 定义里字段写了 bson:"x" 时 x 就是持久键，没写时是
+// 持久键规则：DAO 定义里字段写了 store:"x"（或 bson:"x"）时 x 就是持久键，没写时是
 // Go 字段名的 snake_case；生成的持久文档结构体（<dao>PersistDoc / 嵌套类型的 <type>BSONDoc）把每个字段存成的键写成
-// 显式 bson 标签，读写、回滚、补丁都用它。新用户第七轮：把 Gold 改名 Coins、保留 bson:"gold" 想保住库里的键，修前
-// 生成物仍按 coins 存取，金币读成 0。
+// 显式 bson 标签，读写、回滚、补丁都用它，保证字段改名但保留存储键时仍能正确存取。
 func TestTheDeclaredStoreTagIsTheStoredKey(t *testing.T) {
 	out := generateDefs(t, t.TempDir(), `package def
 

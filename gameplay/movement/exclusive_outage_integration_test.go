@@ -25,7 +25,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// KNOWN-LIMITS“独占模式 Remote 心跳的真实依赖故障注入”：独占模式（不经共享）直接转移所有权时，旧 owner 与权威之间的
+// 独占模式 Remote 心跳的真实依赖故障注入：独占模式（不经共享）直接转移所有权时，旧 owner 与权威之间的
 // Mongo 出故障。正式装配（Mongo 所有权权威、Redis、NATS），旧 owner A 的 Mongo 连接经本用例自建的 toxiproxy 代理（直连
 // 副本集主节点），新 owner B 直连。独占稳定持有时写准入不碰 Mongo，所以连接断开本身不影响 A 的心跳；故障落在转移上，
 // 三种时刻：

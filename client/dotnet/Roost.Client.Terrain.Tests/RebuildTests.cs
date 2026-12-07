@@ -476,7 +476,7 @@ internal static partial class Program
         }
     }
 
-    // 确认来源的真实帧（KNOWN-LIMITS“地形确认来源”④）：Go 正式 entitysync Manager 下发的帧（Fixtures/terrain-confirm-frames.json，
+    // 确认来源的真实帧：Go 正式 entitysync Manager 下发的帧（Fixtures/terrain-confirm-frames.json，
     // regen.sh 生成）经 EntityViews 解码、生成 Apply 合并，再按上面的接线交给 TerrainChunkSync；逐帧核对哪些块已确认、
     // 什么时候可以显示。与 TestChunkSyncConfirm 的区别是说法来自真实帧（对象的 create / update / remove、Full 帧替换、
     // rebind 的全量、按下标的增量），不是直接构造的 Apply 参数。

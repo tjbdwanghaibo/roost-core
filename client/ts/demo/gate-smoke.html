@@ -20,7 +20,7 @@
 <p>连接 → 握手 → 心跳保持超过玩家接入的 idle_timeout。结果：<span id="result">运行中…</span></p>
 <div id="log"></div>
 <script type="module">
-// 浏览器冒烟（FEATURE-2026-11-18-ts-gate-client §8.4）：页面由 demo/serve-gate-smoke.mjs 发出，对端是
+// 浏览器冒烟：页面由 demo/serve-gate-smoke.mjs 发出，对端是
 // infra/network/gateway 的 TestServeAWebSocketPlayerAccessForTheBrowserSmoke（缺省配置 + WebSocket）。
 // 参数：?ws=<玩家接入的 WebSocket 地址>&hold=<秒，idle_timeout + 10>。日志以 SMOKE 开头，最后一行 SMOKE PASS / SMOKE FAIL。
 import { Connection, ConnectionState } from "../dist/gate/index.js";

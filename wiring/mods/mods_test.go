@@ -47,9 +47,9 @@ func TestRegisterAllAndLookupsRefuseMissingInputs(t *testing.T) {
 	}
 }
 
-// C6（docs/feature/C6-DEFAULT-SERVICE-METRICS-2026-10-06.md）：生成工程默认给每个服务装上
+// 默认服务指标开关（详见 docs/core/config.md）：生成工程默认给每个服务装上
 // servicemetrics.NewMetricsReporter，service_metrics.enabled: false 在配置里把它关掉；未设置或 true 保持
-// collaborator 给的 Reporter；写成 off 这类非布尔值启动报错并点名键（与其他框架开关一样严格，A4 ① 起由声明检查）。
+// collaborator 给的 Reporter；写成 off 这类非布尔值启动报错并点名键（由配置声明严格校验）。
 
 func TestServiceMetricsSwitch(t *testing.T) {
 	supplied := servicemetrics.NewRecorder()

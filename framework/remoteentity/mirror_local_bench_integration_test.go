@@ -28,7 +28,7 @@ import (
 	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 )
 
-// Mirror 第 6 步本机替代的性能对照（docs/feature/MIRROR-STEP-6-LOCAL-2026-10-06.md §4）：只读方的读延迟
+// Remote Mirror 本机性能基准（详见 docs/core/remote-mirror.md）：只读方的读延迟
 // （L1 命中 / L2 回源 / 权威回源）与推送端到端延迟、订阅扇出。由 scripts/mirror-local.sh bench 在私有依赖进程上
 // 运行（ROOST_DATAENGINE_IT=1 与 _MONGO_URI / _NATS_URL / _REDIS_ADDR），同一份文件在基线（v1.20.2）上原样再跑
 // 一次，benchstat 对比——所以只用两个版本都有的入口：Assemble / Assembly.Start / Manager.ReadRemoteSnapshot /

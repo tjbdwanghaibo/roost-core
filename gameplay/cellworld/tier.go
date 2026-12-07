@@ -8,9 +8,8 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// NPC 心跳分档（维护者 2026-11-03 决定 D1 = B）：附近没有玩家的 NPC 心跳降到 NodeConfig.IdlePeriod，有玩家靠近时回到
-// Period。只降格内移动心跳（cell.actor）的档位，不暂停 AI、不停移动；与“无观察者暂停 AI”设计稿
-// （FEATURE-2026-10-22-ai-idle-without-observers）是两件事，那份设计稿本轮不实施。
+// NPC 心跳分档：附近没有玩家的 NPC 心跳降到 NodeConfig.IdlePeriod，有玩家靠近时回到
+// Period。只降格内移动心跳（cell.actor）的档位，不暂停 AI、不停移动，与“无观察者暂停 AI”是两件事。
 //
 // 判据（区域心跳 retier，Scene 锁内，每个 Period 一次）：
 //

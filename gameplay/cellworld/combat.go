@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 跨格交互（v1 起只有伤害），见 FEATURE-2026-11-03-seamless-world §5.4 / §7.8 (c)：不加跨进程锁，统一“转发给目标
+// 跨格交互（v1 起只有伤害）：不加跨进程锁，统一“转发给目标
 // Real 结算”。结算方是目标的 Real：HP 与去重表在目标 CellPlayer / Monster 的 DAO 上，随交接带走，所以重复、迟到、
 // 改投新 owner 的请求都只结算一次。攻击者所在格只做前置检查（攻击者是本格 Real、目标在本格视野里且在距离内）；
 // 目标不在本格是 Real 时把请求转发给它所知的 owner，待决请求记在攻击者所在格的区域表里，到期报“结果未知”。

@@ -966,7 +966,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	if scenario := read("loadtest/scenarios/demo.yaml"); !strings.Contains(scenario, "send_gift_self") || !strings.Contains(scenario, "status: compensated") || !strings.Contains(scenario, "to_player_id: 1") {
 		t.Errorf("the robot scenario does not exercise both gift saga paths")
 	}
-	// 离线入会再登录（联盟方案 §2.5B 决定 D）：机器人场景、它用的运维命令与 dev-smoke 的第二轮都在。
+	// 离线入会再登录：机器人场景、它用的运维命令与 dev-smoke 的第二轮都在。
 	if scenario := read("loadtest/scenarios/demo.yaml"); !strings.Contains(scenario, "name: alliance_offline_join") || !strings.Contains(scenario, "action: join_alliance_offline") || !strings.Contains(scenario, "action: my_alliance") {
 		t.Errorf("the robot scenarios lack alliance_offline_join (a alliance joined while offline, seen at the next login)")
 	}
@@ -1084,11 +1084,10 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	if controller := read("game/controllers/player.go"); !strings.Contains(controller, "player.LifecycleFromRegistry(") {
 		t.Errorf("controller does not hold the Player lifecycle:\n%s", controller)
 	}
-	// Alliances live in the alliance service (FEATURE-2026-11-04-alliance-service
-	// §2.6): the game reads alliances through the mirrors and changes them only
-	// through the alliance RPC. It keeps remote_entity for the partitioned
-	// scene's Team, the one Remote kind it owns (FEATURE-2026-11-03-seamless-world
-	// §14); the alliance kinds are foreign to its Remote runtime.
+	// Alliances live in the alliance service: the game reads alliances through
+	// the mirrors and changes them only through the alliance RPC. It keeps
+	// remote_entity for the partitioned scene's Team, the one Remote kind it
+	// owns; the alliance kinds are foreign to its Remote runtime.
 	demoManifest, err := LoadManifest(target)
 	if err != nil {
 		t.Fatal(err)
@@ -1432,7 +1431,7 @@ func TestGeneratedMakefileHasLoadtestTarget(t *testing.T) {
 	}
 }
 
-// C4（维护者决定，docs/feature/C4-ACTIVITY-GROUPS-FILE-2026-10-06.md）：托管 activity 协调器的工程生成
+// 活动组清单唯一来源约束：托管 activity 协调器的工程生成
 // 一份活动组文件 configs/activity_groups.yaml，协调器与 game-demo 的 game 都经 activity.groups_file 读它。
 // 承诺：
 //   - 文件存在，一个以工程名为 id 的组，成员覆盖生成的各部署方式给第一个业务服务的 sid（本机 / k8s /

@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// 衍生物分区存放（维护者第十三轮“skill 衍生物两张表”，docs/feature/REFACTOR-2026-10-07-skill-spawn-partition.md）。
+// 衍生物分区存放约束：
 //
 // 承诺：每条衍生物记录恰好在一个分区里，分区由记录字段（Status、handedOff）决定——施放中 / 已移交 / 待停止 /
 // 已停止 / 已放弃；不再有指向同一批记录的第二张表。施放、移交、停止、待停止、重试、到上限、到待停止上限挪进已放弃、
@@ -25,7 +25,7 @@ import (
 //     写 map[SpawnID]*SpawnInstance（下标赋值、delete）只能在 spawnTable 的 setState / add / drop 与
 //     newSpawnTable 里，给 SpawnInstance 的 Status、handedOff 赋值只能在 setState 里，Runtime.spawns 整体不能
 //     被重新赋值。另起一张衍生物索引表、绕过 setState 改字段都会红；
-//   - 同一守卫核对删记录的调用点（维护者第十三轮“待停止上限”选 B）：spawnTable.drop 只能在登记表 spawnDropSites 里的
+//   - 同一守卫核对删记录的调用点：spawnTable.drop 只能在登记表 spawnDropSites 里的
 //     函数调用，已放弃分区的清理 pruneAbandonedSpawnsLocked 只能由 Advance 调用。在 Shutdown 等循环里直接 drop 会红。
 
 // fileSpawnForTest 把测试直接构造的记录放进分区（按记录字段）。
@@ -194,8 +194,7 @@ func TestSpawnPartitionsFollowRecordFields(t *testing.T) {
 		}
 	})
 
-	// 一直拒绝停止：Shutdown → 待停止 → 重试到上限（exhausted）→ 新的待停止条目超过 MaxStopPendingSpawns，最早的挪进已放弃。
-	// 2026-10-07（待停止上限选 B）：之前断言最早的那条被删掉，现在断言它在已放弃分区里。
+	// 一直拒绝停止：Shutdown → 待停止 → 重试到上限（exhausted）→ 新的待停止条目超过 MaxStopPendingSpawns，最早的挪进已放弃分区。
 	t.Run("retry exhaustion and the stop-pending limit", func(t *testing.T) {
 		program, environment := compileRuntimeJSON(t, asyncSkillJSON("partition.limits", `{"type":"entity"}`, `{"flow":"sequence","steps":[`+longSummonWithCountingCancel+`,{"flow":"finish"}]}`))
 		host := newStopEntryHost(environment)
@@ -322,7 +321,7 @@ func TestSpawnPartitionsFollowRecordFields(t *testing.T) {
 	})
 }
 
-// spawnDropSites 是允许调用 spawnTable.drop 的函数登记表（维护者第十三轮“待停止上限”选 B）。删记录只发生在这三个安全点，
+// spawnDropSites 是允许调用 spawnTable.drop 的函数登记表。删记录只发生在这三个安全点，
 // 不在任何“取 ID 列表 → 逐个处理”的循环中途；新增调用点必须在这里登记并说明为什么不会让别的循环取回 nil。
 var spawnDropSites = map[string]string{
 	"Runtime.pruneAbandonedSpawnsLocked": "Advance 末尾清理超出 MaxAbandonedSpawns 的已放弃记录（只由 Advance 调用）",

@@ -17,9 +17,8 @@ import (
 	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 )
 
-// v1.23.0 发版前验证（2026-10-06，记录 docs/bugfix/PRERELEASE-VERIFICATION-2026-10-06.md 第 4 项）：
 // Redis Cluster 槽位迁移中（ASK）与迁移后客户端槽位表过期（MOVED）时，Remote 快照 L2 的读、写与带版本删除
-// （墓碑 + WAIT）。只在 scripts/mirror-local.sh test-core 起的私有 3 主 3 从 Cluster 上运行，不碰共享隔离环境。
+// （墓碑 + WAIT）验证。只在 scripts/mirror-local.sh test-core 起的私有 3 主 3 从 Cluster 上运行，不碰共享隔离环境。
 //
 // 承诺（redis/driver/replicated.go EvalReplicated 的设计）：
 //   - ASK 窗口（源 MIGRATING、目标 IMPORTING，键已搬到目标）：HGET / 写脚本跟随 ASK 落到目标，值正确；

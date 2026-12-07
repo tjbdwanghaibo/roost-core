@@ -1,6 +1,6 @@
 package e2e
 
-// 短测（ALLIANCE_E2E_PERF=1，单轮 ≤ 30 分钟；方案 §2.7 续期量估算、KNOWN-LIMITS 路由边界 ①⑥）：
+// 短测（ALLIANCE_E2E_PERF=1，单轮 ≤ 30 分钟；测量路由 RPC 延迟、预加载开销与续期量）：
 //   - 路由 RPC 延迟：带路由缓存的客户端顺序 / 16 并发调 Info、Join；
 //   - 预加载起服时间与常驻内存随“owner 是本 sid 的联盟数”（ALLIANCE_E2E_PERF_COUNTS，缺省 1000,10000）：四个实例并发建盟，
 //     再用 alliance.transfer 全部转给 3000，3000 正常停机后同 sid 拉起；
@@ -376,7 +376,7 @@ func TestAllianceE2ERPCConcurrency(t *testing.T) {
 	})
 }
 
-// TestAllianceE2EJoinRetryableSources（KNOWN-LIMITS“写额度改 512 后 256 并发仍有大量‘可重试’，来源尚未确认”）：写额度
+// TestAllianceE2EJoinRetryableSources 定位高并发入会时“可重试”答复的来源（即使把写额度提高到 512、256 并发下仍可能出现可重试）：写额度
 // remote_entity.max_concurrent_writes 放到 512，一个实例、256 个联盟，256 个 worker 各往自己的联盟里不停加新玩家
 // （ALLIANCE_E2E_RETRY=1 时同一请求有界退避重试），每轮 ALLIANCE_E2E_RETRY_SECONDS（缺省 15）秒、共 3 轮；“可重试”答复按错误文本归到产生它的答复点
 // （wiring/remoteentity RPCWriteAnswer 的六类、路由层、alliance 模块的守卫 / 所有权读取、no responders），逐轮打 PERF 行。

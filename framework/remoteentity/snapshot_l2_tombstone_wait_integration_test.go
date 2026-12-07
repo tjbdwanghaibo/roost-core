@@ -21,7 +21,7 @@ import (
 	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 )
 
-// O-M6-3 的真实 Redis 红绿（docs/feature/MIRROR-M6-OBSERVATIONS-2026-10-06.md §3、§6）。只在
+// L2 墓碑 WAIT 的真实 Redis 切主验证（详见 docs/core/remote-mirror.md）。只在
 // scripts/mirror-local.sh test-core 起的私有进程上运行（ROOST_MIRROR_LOCAL=1），不碰共享隔离环境。
 //
 // 确定性手段：单机副本改经私有 toxiproxy 的一个临时代理复制，代理在“主 → 副本”方向加延迟（复制滞后
@@ -226,7 +226,7 @@ func TestMirrorLocalTombstoneSurvivesAFailoverOnlyWithWait(t *testing.T) {
 			t.Logf("MIRROR O-M6-3 %s: delete took %v; after promoting the replica tombstone=%q fresh reader found=%v version=%d; wait stats %+v",
 				tc.name, elapsed.Round(time.Millisecond), tomb, found, version, store.TombstoneWaitStats())
 			if !tc.wait {
-				// 修前：墓碑没复制到副本就切主，新只读方把已删除的实体读成存在（O-M6-3 的现象，确定性复现）。
+				// 不等待副本时：墓碑没复制到副本就切主，新只读方把已删除的实体读成存在（确定性复现）。
 				if !found || tomb != "" {
 					t.Fatalf("without WAIT the deleted snapshot should come back after the failover (found=%v tombstone=%q); the lag injection did not work", found, tomb)
 				}

@@ -1,5 +1,5 @@
 // Package relay 是开房间场景（房主的客户端就是 host）的 Go 客户端 SDK：lobby 的 HTTP 调用（Lobby）与 relay 的 TCP 连接
-// （Client）。方案 FEATURE-2026-11-16-lobby-relay §4.5；契约见 docs/networking/lobby.md、docs/networking/relay.md。
+// （Client）；契约见 docs/networking/lobby.md、docs/networking/relay.md。
 //
 // 帧格式不另起一套：relay 帧就是 client/wire 的 RS v2 帧，通道（游戏 / 房间 / 控制）在 flags 的 bits3..4，seq 是槽位，
 // 编解码直接用 wire.EncodeRelay / ReadRelay。C# 与 TS 两份 SDK 用 client/spec/relay-packets.json 对齐同一组字节。
@@ -149,7 +149,7 @@ type Options struct {
 	// Reconnect 是自动重连，缺省关闭。
 	Reconnect ReconnectPolicy
 
-	// 换 host（方案 §4.6，见 host.go）。
+	// 换 host（见 host.go）。
 
 	// HostPingInterval 是当房主（含候选）时的心跳间隔，缺省 600ms：要短于 relay.host_idle_timeout（缺省 2s）的三分之一，
 	// 否则房主没有别的帧要发时会被 relay 当成断线。
@@ -159,7 +159,7 @@ type Options struct {
 	// SnapshotState 返回当房主时定时推送的状态字节（压缩前，返回 nil 时这一轮不推）；nil 时不定时推，游戏可以随时调 Snapshot。
 	// 在心跳 goroutine 上调用，与其他回调并发：游戏自己保证读状态的并发安全。
 	SnapshotState func() []byte
-	// SnapshotInterval 是定时推送的间隔，缺省 3s（方案 §4.6.3）。
+	// SnapshotInterval 是定时推送的间隔，缺省 3s。
 	SnapshotInterval time.Duration
 	// SnapshotMinInterval 是两份快照之间的最小间隔，缺省 1s（relay.snapshot_min_interval 的缺省）；更密的 Snapshot 不发。
 	SnapshotMinInterval time.Duration

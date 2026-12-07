@@ -1,4 +1,4 @@
-// Package lobby 是开房间场景的大厅服（方案 FEATURE-2026-11-16-lobby-relay §4.2、§4.6.4 第 7 步、§4.6.5、§4.7.1）。
+// Package lobby 是开房间场景的大厅服（契约见 docs/networking/lobby.md）。
 //
 // 职责只有三件：让玩家找到房间（建房、列房）、把玩家连到同一个 relay 实例（签 relay 令牌、给地址）、跟着 relay 的
 // 报告维护房间目录（人数、房主、关房）。不做玩法校验：只看人数、密码和房主身份。
@@ -13,7 +13,7 @@
 //   - relay 实例从 etcd 发现（RelayDirectory），兼容的候选中选房间数最少者。普通房与 session 固定路由；
 //     recoverable 仅在原进程消失、换 boot 或明确报告失去写权时 CAS 到同策略摘要的 Relay。
 //   - relay 经 NATS 报告房间事件（RoomEvent，HandleRelayEvent 处理）；lobby 经 NATS 让 relay 执行 leave（RelayCommand）。
-//   - relay 令牌由 service/relay/token 签发：角色按 Redis 里的当前房主填（§4.6.5），lobby 与 relay 短暂不一致时以 relay 为准。
+//   - relay 令牌由 service/relay/token 签发：角色按 Redis 里的当前房主填，lobby 与 relay 短暂不一致时以 relay 为准。
 package lobby
 
 import (
@@ -38,11 +38,11 @@ const (
 	// StateOpen：可加入，出现在列表里（还要未满、relay 已报告房主连上）。
 	StateOpen RoomState = "open"
 	// StateStarted：已开始，不出现在列表里，新人不能加入；已在房间里的人照常可以重连（join 幂等）。
-	// 已开始的房间里，连上过 relay 的成员掉线后席位一直留着，直到离开、被踢或关房（Room.holdsSeat，方案 §6 第 12 条）。
+	// 已开始的房间里，连上过 relay 的成员掉线后席位一直留着，直到离开、被踢或关房（见 Room.holdsSeat）。
 	StateStarted RoomState = "started"
 )
 
-// Transport 是客户端连 relay 的方式（§4.7.1）。
+// Transport 是客户端连 relay 的方式。
 type Transport string
 
 const (
@@ -213,7 +213,7 @@ type Room struct {
 	// PasswordHash 是 sha256(房间号 + "\n" + 密码) 的十六进制；空表示没有密码。
 	PasswordHash string          `json:"password_hash,omitempty"`
 	Attrs        json.RawMessage `json:"attrs,omitempty"`
-	// Host 是当前房主账号，HostEpoch 是 relay 的 host_epoch：只接受更大的 epoch 改写（§4.6.4 第 7 步）。
+	// Host 是当前房主账号，HostEpoch 是 relay 的 host_epoch：只接受更大的 epoch 改写。
 	Host      string `json:"host"`
 	HostEpoch uint64 `json:"host_epoch"`
 	// Relay 是当前代次的 relay 实例、boot 与对外地址。
@@ -231,7 +231,7 @@ type Room struct {
 	// Members 是占着席位的人（含房主），规则见 holdsSeat。
 	Members []Member `json:"members"`
 	// Kicked 是被房主踢出过的账号（relay 报告 member_left、原因 kicked 时记下）：之后 join 与 relay 的验权都拒绝它，
-	// 名单随房间记录一起过期（方案 §4.4）。
+	// 名单随房间记录一起过期。
 	Kicked []string `json:"kicked,omitempty"`
 	// Leaving 是经 lobby 离开、relay 还没确认的账号（2026-11-17，交接 A1）。relay 的在线名单是带延迟的快照：
 	// 离开之前发出、离开之后才处理到的报告里还有他。名单里的人不会被这种报告补回席位，也不会被重新记成 Connected；
@@ -392,9 +392,9 @@ func (r Room) memberIndex(account string) int {
 }
 
 // holdsSeat 是席位规则，加入、relay 报告、验权都按它算（被踢、离开、关房另有入口直接移除）：
-//   - 在线的、房主（房主断线等 relay 换 host，§4.6.1）、预留期内的（拿了令牌还没连上）占着席位；
+//   - 在线的、房主（房主断线等 relay 换 host）、预留期内的（拿了令牌还没连上）占着席位；
 //   - 房间已开始时，relay 报告过连上的人（Connected）掉线后也一直占着，直到主动离开、被踢或关房；他再 join 就回到
-//     原座（方案 §6 第 12 条）。拿了令牌却从没连上的人不算：预留过期照样让出，因为 relay 上没有他的座位，房主也踢不到他。
+//     原座。拿了令牌却从没连上的人不算：预留过期照样让出，因为 relay 上没有他的座位，房主也踢不到他。
 //
 // 普通房没开局（以及改回 open）时，不在线、过了预留期就让出。扩展房已连过的席位即便在 open 也保留，不能因 socket 断开丢失重放义务。
 func (r *Room) holdsSeat(member Member, now time.Time) bool {

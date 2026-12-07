@@ -47,7 +47,7 @@ import (
 // 追帧页在嵌入 TCP 下经 TCPRuntime.PushLockstepSessionWritten 入队并等写出，追帧随链路放慢，
 // 慢连接不会因追帧积压超过出站上限被关闭。等写出只发生在 Match 为追帧页起的 goroutine（launchSend）上，
 // 不在房间的 Tick 协程，也不在业务 worker（端点只把命令投进 channel）。独立 Gate 部署拿不到 TCPRuntime，
-// 追帧页仍只准入（Gate 写出 socket 后没有回执给 Game），见 battleLinks 与 KNOWN-LIMITS。
+// 追帧页仍只准入（Gate 写出 socket 后没有回执给 Game），详见 battleLinks。
 // BattleCapability is the name the battle manager is published under, so the
 // player endpoints can reach it without importing this package (they are
 // imported BY it, through the protocol binding — the same cycle the push
@@ -243,9 +243,9 @@ func (manager *battleManager) battleLanes(battleID string, connections *battleCo
 // A standalone Gate deployment (accessplayertcp.IngressMod) has no
 // TCPRuntime: the Game only knows its own queue took the packet, and the Gate
 // does not report back when it wrote one to the socket. Both lanes then only
-// admit, and a catch-up page is not slowed by the link — that needs a Gate
-// receipt, a protocol change the maintainer deferred (KNOWN-LIMITS “Lockstep
-// 追帧链路背压（独立 Gate）”).
+// admit, and a catch-up page is not slowed by the link — pacing catch-up
+// across a standalone Gate requires a write receipt in the Gate-Game protocol,
+// which is currently not implemented.
 //
 // flush is the barrier between a finished snapshot and the live frames after
 // it. Embedded TCP waits for the Dual recovery lane to be acknowledged (plain

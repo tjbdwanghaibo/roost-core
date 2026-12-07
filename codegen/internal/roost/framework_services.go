@@ -242,7 +242,7 @@ func Release() session.Releaser {
 }
 `,
 	},
-	// lobby、relay（方案 FEATURE-2026-11-16-lobby-relay §4.2、§4.4）：开房间场景的大厅与转发，直接面向客户端。
+	// lobby、relay（契约见 docs/networking/lobby.md、docs/networking/relay.md）：开房间场景的大厅与转发，直接面向客户端。
 	"lobby": {
 		Package: "lobby", Direct: true, Depends: []string{"redis", "nats", "etcd"}, Clients: []string{"account"},
 		ModArgs: []string{"Tokens()"},

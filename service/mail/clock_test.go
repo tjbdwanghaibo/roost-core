@@ -11,10 +11,9 @@ import (
 	businessclock "github.com/tjbdwanghaibo/roost-core/infra/base/clock"
 )
 
-// D-L3（维护者第六轮决定）：邮件的创建、过期是业务时间（Config.Now，部署时是带 time.logic_offset 的
-// 业务时钟）。业务时间只许前进（docs/feature/BUSINESS-TIME-MONOTONIC-2026-10-06.md）之后，领取租约
-// ClaimDeadlineUnix 也回到业务时钟，删掉了 v1.21.0 为“偏移往回调”拆出来的 Config.SystemNow：租约只在
-// mail 服务内部比较，所有实例同一个偏移。这里证明单调业务时间下的行为与拆分时相同：偏移 +24h 恒定时
+// 业务时钟约束（详见 docs/core/time-and-timers.md）：邮件的创建、过期使用业务时间（Config.Now，部署时带
+// time.logic_offset）。由于业务时间只许前进，领取租约 ClaimDeadlineUnix 也使用业务时钟（租约只在
+// mail 服务内部比较，所有实例使用同一个偏移）。这里验证单调业务时间下的行为：偏移 +24h 恒定时
 // 租约恰好持续 ClaimLease，偏移前拨只让租约提前结束，重试拿到同一个 token；过期仍按业务时间。
 func TestMailExpiryAndTheClaimLeaseRunOnTheMonotonicBusinessClock(t *testing.T) {
 	ctx := context.Background()

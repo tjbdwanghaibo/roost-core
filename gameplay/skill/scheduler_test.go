@@ -184,7 +184,7 @@ func TestRuntimePendingFollowsCastsAndTasks(t *testing.T) {
 	}
 }
 
-// Pending 里“活动中的施法”一项是保守保留的守卫（KNOWN-LIMITS“Pending 的活动施法一项没有强制点证据”）：按构造，未结束的
+// Pending 里“活动中的施法”一项是保守保留的守卫（目前没有强制依赖该项才能继续推进的构造证据）：按构造，未结束的
 // 施法要么在排程器里有任务（resolveControl 的 flowContinue 在 pendingTasks 为 0 又没结束时报 ErrProgramInvariant；
 // 策略等待、前摇、后摇都排了任务），要么拥有逐 tick 推进的衍生物，所以单靠“活动施法”判定为有工作的状态在合法程序里不出现。
 // 这里把全部验收夹具逐 tick 推进（含需要松开的），每一步核对这一点：一旦出现“只有活动施法、没有任务也没有推进中的衍生物”，

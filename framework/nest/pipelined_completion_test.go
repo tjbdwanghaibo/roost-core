@@ -1522,7 +1522,7 @@ func newDeclaredAsyncEngine(t *testing.T, workers int, packageLevel bool, e *rol
 // 热点单例：handler 在 HandlerMeta 里声明 AsyncCompletion（//roost:nest completion=async）就走异步完成，不需要引擎的名单。
 // 同一实体上的第二条请求在第一条的票据未持久时就已经执行并 Enqueue（准入链在 Enqueue 之后放开），两条回复都在各自
 // 持久之后、按提交序发出，AfterCommit 在完成池上。没有这条声明时（第一阶段），第二条要等第一条持久并回复才开始，
-// 热点实体每次 fsync 只能处理一条（KNOWN-LIMITS“热点单例实体的写吞吐”）。
+// 热点实体受同 ID 准入链串行化限制，每次 fsync 只能处理一条写请求。
 func TestDeclaredAsyncCompletionLetsTheNextRequestOnTheEntityStart(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

@@ -11,13 +11,13 @@ import (
 	"time"
 )
 
-// App 单实例锁的生成承诺（docs/feature/APP-SINGLETON-LOCK-2026-10-05.md §6.3，第 2 笔）。
+// App 单实例锁的代码生成与配置承诺（详见 docs/core/app-lifecycle.md）。
 //
 //  1. bootstrap：项目里有 etcd Mod，或有带 dataengine 的服务（其配置默认打开 singleton），就生成
-//     a.Singleton(kitetcd.SingletonStore)（2026-11-16 起锁存 etcd，与服务发现共用一个集群）。按“项目里有 etcd”
+//     a.Singleton(kitetcd.SingletonStore)（锁存 etcd，与服务发现共用一个集群）。按“项目里有 etcd”
 //     而不是按“有服务启用”生成，是因为是否启用写在归应用所有的配置里，bootstrap 是生成文件、用户改不了；
 //     dataengine 服务没有 etcd Mod 时也要装，否则它默认打开的 singleton 在启动时 fail-closed（ErrSingletonOpenerMissing）。
-//  2. 服务配置：resolved mods 含 dataengine 的服务写 singleton.enabled: true（D-B），并保证同一文件有
+//  2. 服务配置：resolved mods 含 dataengine 的服务写 singleton.enabled: true，并保证同一文件有
 //     etcd: 段（kitetcd.SingletonStore 从它建连接）；其他服务写 enabled: false 的同一段。后来 add 进
 //     dataengine 的服务把生成时的 enabled: false 段翻成 true，不留一个静默不启用的服务。
 //  3. 停机预算：启用的服务 total_timeout 计入 Release 的 3s（App 在 Mod 停机截止时间上预留它）；

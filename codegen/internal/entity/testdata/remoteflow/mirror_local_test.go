@@ -1,7 +1,7 @@
 package remoteflow
 
-// Mirror 第 6 步的本机替代（roost-core docs/feature/MIRROR-STEP-6-LOCAL-2026-10-06.md）：私有依赖进程上的
-// 两进程故障场景。只由 scripts/mirror-local.sh test 驱动（ROOST_MIRROR_LOCAL=1，依赖地址来自它自起的私有环境），
+// Remote Mirror 本机私有依赖进程上的两进程故障场景（详见 docs/core/remote-mirror.md）。
+// 只由 scripts/mirror-local.sh test 驱动（ROOST_MIRROR_LOCAL=1，依赖地址来自它自起的私有环境），
 // 默认不运行。
 //
 // 进程：
@@ -149,7 +149,7 @@ func TestGeneratedRemoteMirrorLocal(t *testing.T) {
 }
 
 // localOwnerLockTTL 是 owner 子进程的共享锁 TTL：被强杀的 owner 持有的锁要这么久才过期；同 sid 重启的 owner
-// 带进程代际，第一次取锁就接管，不等它（S1，O-M6-6）。
+// 带进程代际，第一次取锁就接管，不等旧锁过期（S1）。
 const localOwnerLockTTL = 3 * time.Second
 
 // localScenarioSelected：ROOST_MIRROR_LOCAL_ONLY 为空时全跑；否则是逗号分隔的子串列表（例如 S1,S7），场景名含其一即跑。
@@ -406,15 +406,14 @@ func localOwnerKillRestart(t *testing.T, env *localEnv) {
 	// 重放补发的那笔不经 Request 返回，没有确认时刻；从重启就绪起计时。
 	replayed := s.waitVersion(reader, v1+1, readyAt.UnixNano(), 60*time.Second)
 	env.results.add(t, "owner_restart_ready_ms=%d replayed_v%d_converge_ms=%d", readyAt.Sub(killedAt).Milliseconds(), v1+1, replayed)
-	// 被强杀的旧进程还持有共享锁。O-M6-6 之前重启后的第一笔写要等它过期（锁的重试预算用完报 versioned lock not
-	// acquired，Request 截止则是结果未知，朴素重试会多写一笔 v4），上一轮这里先等旧锁过期再写；现在同 sid 的新进程
-	// （owner 子进程带进程代际，代替 App 单实例锁）第一次取锁就接管上一代的锁，立即写。
+	// 被强杀的旧进程仍可能持有共享锁；同 sid 的新进程（owner 子进程带进程代际，代替 App 单实例锁）
+	// 第一次取锁即接管上一代的锁并立即写入，无需等待旧租约过期。
 	v3, at3 := s.commit(restarted, "c")
 	if v3 != v1+2 {
 		t.Fatalf("commit after the restart got version %d, want %d (the replayed write is v%d)", v3, v1+2, v1+1)
 	}
 	// commit_ms 是这笔写本身的耗时；converge_ms 从开始写计时、含它在内；visible_after_confirm_ms 是确认之后只读方
-	// 还要等多久（负数：推送先于回复到达）——O-M6-1 前后对照看它。
+	// 还要等多久（负数表示推送先于回复到达）。
 	commitMs := (at3 - s.started[v3]) / int64(time.Millisecond)
 	if commitMs >= localOwnerLockTTL.Milliseconds()/2 {
 		t.Fatalf("the first write after the restart took %dms (lock_ttl %v): it waited for the killed owner's lease instead of taking it over (O-M6-6)", commitMs, localOwnerLockTTL)
@@ -985,7 +984,7 @@ func runLocalOwner(t *testing.T) {
 	rcfg := remoteentity.DefaultConfig()
 	rcfg.LockTTL = localOwnerLockTTL
 	rcfg.LockKey = "{m6}"
-	// 进程代际代替 App 单实例锁（O-M6-6）：编排只在 SIGKILL 之后用同一 sid 重启 owner，旧进程一定已死——正是单实例锁
+	// 进程代际代替 App 单实例锁：编排只在 SIGKILL 之后用同一 sid 重启 owner，旧进程一定已死——正是单实例锁
 	// 给出的保证——每次启动一个新 token，重启后的第一次取锁接管上一代留下的共享锁。
 	incarnation := &remoteentity.ProcessIncarnation{Holder: fmt.Sprintf("mirror-local:%s:owner:%d", cfg.prefix, cfg.sid), Token: fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())}
 	assembly, err := remoteentity.Assemble(remoteentity.AssemblyDeps{Redis: scoped, Backend: backend, Incarnation: incarnation}, rcfg, cfg.sid, remoteentity.MongoBackendConfig{})

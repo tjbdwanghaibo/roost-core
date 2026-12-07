@@ -1084,7 +1084,7 @@ func awaitSignal(t *testing.T, ch <-chan struct{}, what string) {
 
 // 同一 kind 的实体 ID 低 10 位（kind + category）都相同，publish 分片必须看唯一号部分：连续创建的 64 个实体要散到多数分片上。
 // 修复前分片只取 ID 的低 6 位，同一 kind 的全部快照发布落在同一把锁上、按 L2 往返逐个串行——单实例 outbox 的 32 个发布
-// 并发因此退化成 1，L2 稍慢时全部 strict 写一起等到超时（KNOWN-LIMITS“单实例全体同时 3 s 超时”）。
+// 并发因此退化成 1，L2 稍慢时同实例的全部 strict 写会一起排队等到请求超时。
 func TestRemoteSnapshotPublishShardSpreadsOneKind(t *testing.T) {
 	const kind EntityKind = 6
 	shards := make(map[uint64]int)

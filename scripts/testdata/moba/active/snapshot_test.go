@@ -64,7 +64,7 @@ func (l *splitLanes) SendReliable(ctx context.Context, s nettransport.SessionID,
 	return l.committedLog.SendReliable(ctx, s, raw)
 }
 
-// SIGKILL 后经快照恢复（设计 FEATURE-2026-10-20 §15.6 维护者决定②）：子进程用真实文件 WAL 提交 100 帧、关掉后台投影，
+// SIGKILL 后经快照恢复：子进程用真实文件 WAL 提交 100 帧、关掉后台投影，
 // 断言每帧恰好留下一条未投影记录后被父进程 SIGKILL。父进程用同一个 WAL 与本次唯一的 Mongo 库冷加载，resume 换代，
 // 用 RecoverRoomWithSnapshots 重建 Room：重建后发布的检查点就是冷加载出的已提交头部。两个客户端请求的起点都早于 64 帧窗口：
 // 一个随宿主一起丢了本地状态、从第 1 帧请求，一个停在第 20 帧、从第 21 帧请求。验收：两人都经同一份第 100 帧检查点恢复

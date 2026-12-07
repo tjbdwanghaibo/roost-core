@@ -482,7 +482,7 @@ func (c *gateClientConn) nextViews(t *testing.T, wait time.Duration) (kind frame
 	}
 }
 
-// 独立 Gate 下的组同步（KNOWN-LIMITS“组同步的容量与独立 Gate 用例”）：组视图与自身视图经同一条 Gate 连接、同一个
+// 独立 Gate 下的组同步用例：组视图与自身视图经同一条 Gate 连接、同一个
 // 可靠队列。这条连接的队列满了、组视图的增量被拒收时，规则与自身视图相同——连接被关闭，成员关系保留，客户端重连后
 // 两路都随新 epoch 的全量回来，组视图是拒收之后的最新值；连着发生多次也一样。
 func TestGroupsOverGateRecoverAfterEveryRefusedPush(t *testing.T) {

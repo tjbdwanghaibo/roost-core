@@ -92,8 +92,8 @@ func (s Step) RetryWindow() time.Duration {
 }
 
 // ReceiptRetentionFactor 是回执保留期相对步骤重试窗口的最小倍数：保留期至少是最长窗口的这么多倍。多出的那一份窗口是余量，
-// 吸收协调器调度滞后、短暂停机或换主、参与方积压与时钟偏差；更长的停顿超出 saga.receipt_retention − 窗口时，至多一次不再
-// 由回执保证（KNOWN-LIMITS“Saga”）。
+// 吸收协调器调度滞后、短暂停机或换主、参与方积压与时钟偏差；更长的停顿超出 saga.receipt_retention − 窗口时，回执可能已
+// 过期清理，至多一次语义不再由回执保证（见 docs/reference/known-limits.md）。
 const ReceiptRetentionFactor = 2
 
 // CheckReceiptRetention 检查一个已补齐预算的定义（Engine.Register 之前 StepBudgets.Resolve 过）的每一步：参与方回执保留期

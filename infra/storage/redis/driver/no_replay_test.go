@@ -436,7 +436,6 @@ func TestIsDefinitelyNotExecuted(t *testing.T) {
 
 // 一次 Eval 至多让服务端执行一次脚本：回复丢失时脚本可能已经执行，驱动不自动重放，把错误原样交回调用方按自己的语义裁决。
 // 用只会说 RESP 的本地替身服务端：第一次收到 EVAL 时“执行”（计数）后直接断开连接、不回复，之后的 EVAL 正常回复；驱动按生产构造。
-// 历史：RR-20261005-NC-100。
 
 // dropFirstScriptReply 是最小 RESP2 服务端：脚本命令计数，第一次执行后断开不回复。
 type dropFirstScriptReply struct {
@@ -590,7 +589,7 @@ func TestNoReplayMarkSurvivesCloneAndUnmarkedCommandsKeepTheDriverRetry(t *testi
 	}
 }
 
-// O-M6-3（docs/feature/MIRROR-M6-OBSERVATIONS-2026-10-06.md）：EvalReplicated 的契约。
+// EvalReplicated 的契约（同连接脚本 + WAIT 副本确认）：
 //
 //   - WAIT 与脚本在同一条连接上（WAIT 只统计本连接之前的写）；
 //   - 主节点没有连着的副本时不发 WAIT（单机开发环境不被卡到超时）；

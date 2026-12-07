@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// W-2026-09-18-09（维护者 2026-10-04 选 A）：一个全 `nopersist,sync` 的 DAO 是无持久化
-// 实体（刷出来的怪）的位置权威，但它不该为了能生成而编造一个 Mongo 集合名，生成物也不该
-// 带着一条永远不会写任何东西的持久化路径。`//roost:dao nocoll` 声明“没有集合”。
-// 方案：docs/feature/DAO-NO-COLLECTION-2026-10-04.md。
+// `//roost:dao nocoll`：一个全 `nopersist,sync` 的 DAO 是无持久化
+// 实体（如刷出来的怪）的位置权威，不应为了能生成而编造 Mongo 集合名，生成物也不应
+// 带着永远不会写入的持久化路径；`//roost:dao nocoll` 显式声明“没有集合”。
 
 const ghostDaoSource = `package def
 

@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// W-2026-09-18-09（选 A）· `//roost:dao nocoll`：无集合 DAO 没有 `<Dao>Collection` 常量，
+// `//roost:dao nocoll`：无集合 DAO 没有 `<Dao>Collection` 常量，
 // 只有 DaoManager 登记键 `<Dao>RegistryKey`。Entity 生成器读 DAO 包的生成源码认出它：
 // noPersist 实体的接线改用登记键；持久实体或 remote=managed 实体使用它是配置错误，生成期
-// 拒绝并点名，不落 wire 文件（docs/feature/DAO-NO-COLLECTION-2026-10-04.md R4）。
+// 拒绝并点名，不落 wire 文件。
 
 const noCollectionDaoSource = "package db\n\ntype GhostDao struct{}\n\nconst GhostDaoRegistryKey = \"GhostDao\"\n"
 const collectionDaoSource = "package db\n\ntype GhostDao struct{}\n\nconst (\n\tGhostDaoDBName     = \"game\"\n\tGhostDaoCollection = \"ghosts\"\n)\n"

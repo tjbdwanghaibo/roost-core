@@ -159,8 +159,8 @@ func applyDemoTemplate(m *Manifest, gameService string) error {
 	// remote_entity Mod also serves. The game has remote_entity for the one
 	// Remote kind it owns itself: a
 	// partitioned scene's Team (service=<game>, shared between the game
-	// processes that are its members' Bases; FEATURE-2026-11-03-seamless-world
-	// §14). The alliance kinds are foreign to it (service=alliance), so its
+	// processes that are its members' Bases). The alliance kinds are foreign
+	// to it (service=alliance), so its
 	// Remote runtime refuses to claim or write them
 	// (entity.ErrRemoteKindNotOwned): the alliance RPC stays the only path to
 	// a alliance write (decision S of the alliance plan), held by the framework's

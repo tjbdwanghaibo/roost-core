@@ -87,7 +87,7 @@ func anotherWriterAdvances(t *testing.T, heroes *mongotest.Collection) {
 	}
 }
 
-// 刻画现状（FEATURE-2026-11-11-player-rehome §3.2“为什么要等 checkpoint”的依据）：WaitEntityProjection 放行不等于
+// 刻画现状（交接前为什么要等 checkpoint 的依据）：WaitEntityProjection 放行不等于
 // checkpoint 已盖过这条记录。单 mutation 快路记录不写事务标记，重放时只靠文档上的 _version 与 _last_tx 认出“已应用”；
 // 另一个写者推进文档之后两者都对不上，重放得到 fatal 的 ErrProjectionConflict——同一进程的下一轮回放会 fail-stop，
 // 重启后的启动恢复（Runtime.Start 的排空）同样失败、进程起不来。没有别的写者时重放是幂等的；写事务标记的记录

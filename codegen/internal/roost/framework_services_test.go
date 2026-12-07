@@ -48,7 +48,7 @@ func TestGameTemplateWithAllFrameworksHostsEveryServiceAndWiresTheGame(t *testin
 	}
 }
 
-// -template game 缺省只有业务服务（维护者 2026-11-13：只生成用到的服务）：不托管任何框架服务、uses 为空，
+// -template game 缺省只生成业务服务：不托管任何框架服务、uses 为空，
 // 仍带 nest；-framework 列出的才托管。名字被业务服务占着时报错。
 func TestGameTemplateHostsNoFrameworkServiceByDefault(t *testing.T) {
 	m := DefaultManifest("planet", "example.com/planet", []string{"game"}, []string{"configdata"}, nil)
@@ -144,7 +144,7 @@ func TestProjectNewGameTemplateHostsOnlyTheFrameworksAskedFor(t *testing.T) {
 	}
 }
 
-// 一套 account 服务多个游戏、登录必须落到一个游戏（维护者 2026-11-18）：传统区服工程就是 account.games 里的一个游戏。
+// 一套 account 服务多个游戏、登录必须落到一个游戏：传统区服工程就是 account.games 里的一个游戏。
 // 新工程托管 account 时，开发配置与生产示例都写好一个以工程名命名的游戏（token_ttl 2h），只有一个游戏就是缺省游戏，
 // 客户端登录不用带 game；配置按 account Mod 的声明检查通过（Mod 的 Init 要求至少一个游戏）。
 func TestNewProjectAccountConfigListsTheProjectGame(t *testing.T) {
@@ -532,10 +532,9 @@ func TestAServiceNestedUnderAnotherIsHostable(t *testing.T) {
 }
 
 // The activity Mod refuses an unset reservation_ttl at Init (it must exceed
-// the caller's retry horizon, which the service cannot pick), and since
-// 2026-10-06 an unset groups_file (nothing to check a window's expected set
-// against), so a starter config that omits either is a process that cannot
-// start.
+// the caller's retry horizon, which the service cannot pick), as well as an
+// unset groups_file (nothing to check a window's expected set against), so a
+// starter config that omits either is a process that cannot start.
 func TestActivityConfigCarriesTheTTLItsModRequires(t *testing.T) {
 	block := frameworkConfigSection("activity", "demo")
 	for _, want := range []string{"reservation_ttl:", "groups_file: " + activityGroupsFile + "\n"} {
@@ -582,9 +581,8 @@ func TestFrameworkCollaboratorsImportOnlyWhatTheyUse(t *testing.T) {
 	}
 }
 
-// C6（维护者决定，docs/feature/C6-DEFAULT-SERVICE-METRICS-2026-10-06.md）：生成工程的每个托管服务默认把
-// servicemetrics 事件写进进程的 metrics 注册表（ops /metrics 导出），而不是 Metrics() 返回 nil、
-// 事件无处落地（N06 观察 1、N12 O1）。承诺：
+// 默认服务指标上报：生成工程的每个托管服务默认把 servicemetrics 事件写进进程的
+// metrics 注册表（ops /metrics 导出），而不是 Metrics() 返回 nil 导致事件无处落地。承诺：
 //   - 生成器写的 collaborators.go 与 game-demo 自带的 collaborators.go，Metrics() 都返回
 //     servicemetrics.NewMetricsReporter("<服务名>")；
 //   - 注释说明怎么关：返回 nil，或配置 service_metrics.enabled: false。
@@ -666,7 +664,7 @@ func servicePackages(t *testing.T, root, service string) map[string]string {
 	return out
 }
 
-// D8（维护者 2026-10-16 决定 C）：新工程的服务包名按 Go 惯例小写；已有工程按目录里现有的包名生成，
+// 服务包名约定：新工程的服务包名按 Go 惯例小写；已有工程按目录里现有的包名生成，
 // 不改写业务文件（service.go、managers.go、collaborators.go 归业务），也不能让生成器持有的文件
 // （framework_clients_gen.go）换成另一个包名——同一目录两个包名，project sync 之后编译失败。
 func TestServicePackageNamesAreLowercaseAndFollowAnExistingProject(t *testing.T) {
@@ -757,7 +755,7 @@ func TestMailBroadcastSkeletonDescribesTheWholeAudience(t *testing.T) {
 
 // 独立 Gate：Game Ingress 自己登记发现候选时（GameIngress.RegisterDiscovery），承载玩家 TCP 的服务的 etcd Mod
 // 不能再自动登记——一个 Discovery 只有一个登记拥有者，两者都登记的进程在启动时以
-// "etcd Discovery: service is already registered" 退出（2026-11-12 真实进程演练）。生成的 bootstrap 经
+// "etcd Discovery: service is already registered" 退出。生成的 bootstrap 经
 // playerDiscovery 选 etcd Mod；只包住承载玩家 TCP 的那个服务，没有玩家 TCP 的工程不生成这个函数。
 func TestBootstrapLetsGameIngressOwnTheDiscoveryRegistration(t *testing.T) {
 	m := gameTemplateManifest(t)

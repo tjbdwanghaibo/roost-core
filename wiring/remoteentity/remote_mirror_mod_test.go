@@ -19,7 +19,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// Mirror 第 5 步：kit 只读装配 RemoteMirrorMod（docs/feature/MIRROR-STEP-5-2026-10-06.md）。
+// RemoteMirrorMod 只读装配测试（详见 docs/core/remote-mirror.md）。
 //
 // kind 252：本包已用 253（remoteentity_mod_test.go），两者不能撞号。
 const mirrorModKind entity.EntityKind = 252
@@ -143,7 +143,7 @@ func TestRemoteMirrorModRefusesASecondClientBesideTheOwner(t *testing.T) {
 	}
 }
 
-// 严格读取（A4）：快照段与 RemoteEntityMod 同一套规则；新键 remote_entity.mirror.shutdown_timeout 是停机预算，
+// 严格配置读取（详见 docs/core/config.md）：快照段与 RemoteEntityMod 同一套规则；新键 remote_entity.mirror.shutdown_timeout 是停机预算，
 // 不带单位或非正值拒绝；sid 必须非零。锁 / 提交的键不读（Cluster 下没有 hash tag 的 lock_key 不影响只读装配）。
 func TestRemoteMirrorModConfiguration(t *testing.T) {
 	cfg := viper.New()
@@ -192,7 +192,7 @@ func TestRemoteMirrorModConfiguration(t *testing.T) {
 	if err := NewRemoteMirrorMod(0).Init(viper.New()); err == nil {
 		t.Error("Init without a sid succeeded; the consumer identity must be non-zero")
 	}
-	// A4 ①：Mirror 的声明进 App 启动检查，类型错误在任何 Mod Init 之前报出。
+	// Mirror 的配置声明进 App 启动检查，类型错误在任何 Mod Init 之前报出。
 	bad := viper.New()
 	bad.Set("server_type", "reader")
 	bad.Set("sid", 4105)
@@ -202,7 +202,7 @@ func TestRemoteMirrorModConfiguration(t *testing.T) {
 	}
 }
 
-// 停机契约（A3 骨架）：卡在不响应取消的权威加载上时，停止如实超时、重试再等；放行后返回 nil，App 才释放
+// 停机契约（internal/stopcontract）：卡在不响应取消的权威加载上时，停止如实超时、重试再等；放行后返回 nil，App 才释放
 // redis / mongo / syncbus；之后再调用返回 nil。
 func TestRemoteMirrorModStopContract(t *testing.T) {
 	key := mirrorModKey(t, 9101)

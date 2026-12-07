@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 
-# 测试根目录与端口（2026-09-29 起可配置，默认值与之前完全相同）。
+# 测试根目录与端口（可配置，保持原有默认值）。
 #
 # 根目录固定为 "$ROOST_IT_HOME/roost-dataengine-it"，ROOST_IT_HOME 缺省是 /tmp；
-# 所有端口统一加 ROOST_IT_PORT_OFFSET（缺省 0）。之前根目录写死在 /tmp，而 macOS
-# 会清理 /tmp 下长期没被访问的文件：旧环境的 mongo-3 在 2026-09-27 丢了一个
-# WiredTiger 数据文件、pid 文件被删（docs/review/REVIEW-2026-09-29-b30.md「环境
-# 异常」）。长期使用的环境应放到 /tmp 之外，并用偏移与仍在跑的旧环境错开端口。
+# 所有端口统一加 ROOST_IT_PORT_OFFSET（缺省 0）。macOS 会清理 /tmp 下长期未被访问的
+# 文件，可能导致旧环境的数据文件或 pid 文件丢失；长期使用的环境应放到 /tmp 之外，
+# 并用端口偏移与仍在跑的旧环境错开端口。
 #
 # 只开放“父目录”而不开放任意根目录，是因为 fault / down / reset 会按根目录下的
 # pid 文件杀进程、reset 会 rm -rf 根目录：根目录必须是绝对路径、basename 必须是
@@ -63,15 +62,13 @@ readonly ROOST_IT_ROOT="${ROOST_DATAENGINE_IT_ROOT:-$ROOST_IT_CANONICAL_ROOT}"
 # 已存在但没有记录的旧根按偏移 0 处理（之前唯一的取值）。
 readonly ROOST_IT_PORT_OFFSET_FILE="$ROOST_IT_ROOT/port-offset"
 
-# Remote 验收锁（REMOTE-ACCEPTANCE §共用集群串行）。隔离环境是共享的（维护者决定 A5 ②）：多个会话
+# Remote 验收锁（共用集群串行保护）。隔离环境是共享的：多个会话
 # 可以同时跑各自 `-run` 选定、自建代理 / 进程注入故障的用例；会改动整套环境的全局入口——本脚本的
 # up / down / heal / reset / fault / test、scripts/remote-fault.sh、故障矩阵 scripts/test-remote-matrix.sh、
 # 长稳 scripts/perf/remote.sh、带 ROOST_REMOTE_FAULT 的 scripts/test-remote-generated.sh、调用这些命令的
-# Go 故障用例（kit/dataengine 的 failover 用例）——在运行期间持有这把锁，彼此串行。
+# Go 故障用例（kit/dataengine 的 failover 用例）——在运行期间一律持有这把锁，彼此串行，避免
+# 不同会话的 fault / heal / reset 交错。
 # 取得后导出 ROOST_REMOTE_ACCEPTANCE_LOCK_HELD=<锁路径>，持锁者自己调起的命令据此沿用，不重复取锁。
-# RR-20261005-NC-203：之前只有持锁者自己看这把锁，别的会话在矩阵 / 长稳运行期间照常 fault / down / up /
-# heal / reset。A5 核对（2026-10-05）：NC-203 之后这些命令只“检查”锁空闲、自己并不持有，两个会话的
-# fault 与 heal 仍可交错，Go 故障用例在 fault 与 heal 之间也不受保护；现在一律持有。
 readonly ROOST_IT_ACCEPTANCE_LOCK="$ROOST_IT_ROOT/remote-acceptance.lock"
 
 # acquire_acceptance_lock 让当前进程在退出前持有验收锁：上层已持有时直接沿用；锁被别人持有时以 2 拒绝。

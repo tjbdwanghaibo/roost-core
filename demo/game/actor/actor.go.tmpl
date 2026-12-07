@@ -155,7 +155,7 @@ var worldTime atomic.Pointer[timedomain.Domain]
 // One map, one domain: the demo runs a single scene per process. A game with
 // many scenes builds a member's Behavior when it enters a scene (or rebuilds
 // it on a scene change), because a Behavior's beats are bound to one domain
-// for its lifetime — see KNOWN-LIMITS.
+// for its lifetime.
 func SetWorldTime(domain *timedomain.Domain) { worldTime.Store(domain) }
 
 // ReleaseWorldTime takes the domain down when the scene that published it is

@@ -111,7 +111,7 @@ def collect(args):
 
 
 def tracked_markdown():
-    # 缺省查全仓：只查 docs/framework 时，CHANGELOG、KNOWN-LIMITS、performance 等处的断链长期没人发现（2026-11-03）。
+    # 缺省查全仓：只查单个子目录时，CHANGELOG、docs/reference/known-limits.md、performance 等处的断链容易漏查。
     try:
         out = subprocess.run(['git', '-C', ROOT, 'ls-files', '*.md'], capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):

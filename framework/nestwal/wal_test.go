@@ -100,7 +100,7 @@ func TestSegmentSyncMetricsIncludeAsyncFlushAndAck(t *testing.T) {
 
 // async 只等写入：段 fsync（组提交 ticker、strict 批、Ack、Sync 发起的都一样）在进行时，async 追加照常写入并返回，
 // 不排在这次 fsync 后面（fsync 由独立的刷盘 goroutine 做，不持 stateMu）。修复前 writer 在 stateMu 内 fsync，async 记录
-// 要等正在进行的 fsync 结束，有 strict 负载时 async 的提交耗时约等于一次 fsync（KNOWN-LIMITS“热点单例实体的写吞吐”）。
+// 要等正在进行的 fsync 结束，有 strict 负载时 async 的提交耗时会被拖慢到约等于一次 fsync。
 func TestAsyncAppendDoesNotWaitForAnOngoingSegmentSync(t *testing.T) {
 	opts := testOptions(t.TempDir())
 	opts.GroupCommitInterval = time.Hour

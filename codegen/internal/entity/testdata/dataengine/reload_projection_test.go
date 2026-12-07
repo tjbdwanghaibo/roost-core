@@ -266,11 +266,11 @@ func TestGeneratedDataEngineReloadDoesNotResurrectPendingTombstone(t *testing.T)
 // 不再去创建，发往这个 ID 的 Nest 请求回复 entity_deleted（码 3）；什么也不进 WAL，墓碑不变，投影器不 fence，
 // 进程继续服务其他实体；冷重启照常起来，删过档的 ID 仍然不可用。
 // 直接 Create（handler 内或 lifecycle Create）不读存储，不在本用例的保护范围内：它必须用 id-gen 发的新 ID，
-// 复用删过档的 ID 仍会在投影时版本冲突、fence（KNOWN-LIMITS“删档后同 ID 重建”的约束与人工处置）。
+// 复用删过档的 ID 仍会在投影时版本冲突并触发投影器 fence（需人工处置，见 docs/reference/known-limits.md）。
 // 走正式生成 Entity、Runtime 删档准入、文件 WAL 与真实 Mongo；strict / async / pipelined 各跑一次。
 //
 // 修前（bdc9003a）同一流程：重建后的首个 Put expected=0 next=1 撞上墓碑，ErrProjectionConflict、投影器 fence，
-// 冷重启的启动投影恢复再次失败（KNOWN-LIMITS 原登记、DESIGN-TODO D10）。
+// 冷重启的启动投影恢复再次失败。
 func TestGeneratedDataEngineRecreateAfterDeleteSameID(t *testing.T) {
 	ctx, client := reloadTestClient(t)
 	for _, policy := range []nest.DurabilityPolicy{nest.DurabilityStrict, nest.DurabilityAsync, nest.DurabilityPipelined} {

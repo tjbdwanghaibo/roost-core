@@ -1,9 +1,9 @@
 package relay
 
-// 换 host（方案 FEATURE-2026-11-16-lobby-relay §4.6；契约 docs/networking/relay.md §2.3、§4A）：解 relay 发来的
+// 换 host（契约见 docs/networking/relay.md）：解 relay 发来的
 // 64～69 控制帧、记当前角色，发 80～84 控制帧，当房主时定时推快照、压缩快照与交接数据。
 //
-// 角色的变化只按 relay 的控制帧走（relay 是角色的权威，§4.6.5）：
+// 角色的变化只按 relay 的控制帧走（relay 是角色的权威）：
 //
 //	Welcome            → 照 Welcome 的角色、房主槽位与 epoch（选人阶段房主槽位为 0、epoch 是新的一轮）
 //	YouAreHost{epoch}  → 候选（Candidate）：先交给 OnYouAreHost，游戏准备好后调 HostReady(epoch)；
@@ -603,7 +603,7 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 		}
 		c.role.Slot, c.role.Host, c.role.HostSlot, c.role.Epoch = f.Slot, false, 0, offer.Epoch
 		c.host.candidate = true
-		// 新房主的快照 seq 从 relay 存着的那份往上接（§4.6.3），也不低于这一轮 epoch 的下限（见 seqFloor）。
+		// 新房主的快照 seq 从 relay 存着的那份往上接，也不低于这一轮 epoch 的下限（见 seqFloor）。
 		c.host.snapSeq = max(c.host.snapSeq, offer.SnapshotSeq, seqFloor(offer.Epoch))
 		c.mu.Unlock()
 		c.roleChanged()

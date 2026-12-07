@@ -14,7 +14,7 @@ const (
 	shoreQueriesPath = "../../client/spec/terrain-shore.json"
 )
 
-// shoreSource 是客户端岸线（T03，方案 §31）一致性金样的地图：3 × 3 块，平地高出水位 1m，上面挖出几处只用整数算出的水坑，
+// shoreSource 是客户端岸线一致性金样的地图：3 × 3 块，平地高出水位 1m，上面挖出几处只用整数算出的水坑，
 // 让岸线经过 Marching Squares 的各种情形，并跨过块边、块的交点与区域水位边界：
 //   - 圆形池塘，圆心在四块交点 (64m, 64m) 附近（偏 37cm / −23cm，不对称）；
 //   - 椭圆池塘横跨两块的公共边 x = 128m；
@@ -125,7 +125,7 @@ func buildShoreGolden(t *testing.T, meta Meta, src ChunkSource) []byte {
 		}
 	}
 	out := shoreGoldenFile{
-		Description: "Client shoreline golden (FEATURE-2026-11-08-editable-terrain.md §31). World units are centimetres. " +
+		Description: "Client shoreline golden. World units are centimetres. " +
 			"Each window lists the authoritative water flag (gameplay/terrain View.IsWater: height < water level of the point's chunk) " +
 			"on a regular grid crossing a shoreline: a pond centred near a four-chunk corner, a pond across a two-chunk edge, " +
 			"pools across a regional water-level boundary and across a no-water region, a field of saddle cells and a plateau exactly at the water level. " +
