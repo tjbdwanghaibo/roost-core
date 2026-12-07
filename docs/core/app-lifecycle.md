@@ -104,7 +104,9 @@ lease, ok := app.Lookup[app.SingletonLease](registry, app.ModSingletonLease)
 | 立即失败（如连接被拒） | $T + \lceil (\text{ttl} - \text{guard}) / \text{renew\_interval} \rceil \times \text{renew\_interval}$ | $T + 12\text{s}$ | 9～12s |
 | 挂起至超时失败（如网络丢包） | 比上行提前一拍 | $T + 9\text{s}$（超时结论落于 $T+12\text{s}$） | 6～9s |
 
-可见实际容忍时长严格短于 `ttl - guard`。此外，后端恢复后客户端重连（如 gRPC 退避）还会消耗额外时间，期间续期仍会失败。重连延迟只会让失锁提前发生，不会破坏互斥性，但制定运维预案时必须为此预留余量。
+可见实际容忍时长严格短于 `ttl - guard`。此外，后端恢复后客户端还要重新连上才能续期，这段时间续期仍会失败。重连延迟只会让失锁提前发生，不会破坏互斥性，但制定运维预案时必须为此预留余量。
+
+etcd 后端按第二行估算：它的续期调用会等连接恢复，etcd 进程退出、连接被拒时也是挂到单次超时才失败，不是立即失败。锁客户端断线后约每秒重拨一次（0.25s 起，1s 封顶），etcd 恢复后最多约 1.2s 连上，等在途中的那次续期随即完成。
 
 ### etcd 后端实现与集群一致性
 

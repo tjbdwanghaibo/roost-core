@@ -15,6 +15,8 @@ import (
 	"go.etcd.io/etcd/api/v3/mvccpb"
 	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
 	clientv3 "go.etcd.io/etcd/client/v3"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 )
 
 // singletonOpenTimeout 是打开 SingletonStore 时首次读的超时。
@@ -109,10 +111,29 @@ func checkLeaseTTL(ttl time.Duration) error {
 	return nil
 }
 
+// singletonConnectParams 是两个客户端断线后重拨的节奏：0.25s 起、每次乘 1.6、1s 封顶、抖动两成。
+//
+// 续期调用会一直等连接恢复，但连接只在退避到点时重拨一次。gRPC 缺省的退避是 1s 起、乘 1.6、上限 120s：
+// 后端断开 6s 再回来时，下一次重拨可能排在断开后 8～11s，续期在这之前一直失败，中断本身不长也会拖到
+// 有效期用完而丢锁。封顶 1s 之后，后端一恢复最多约 1.2s 就连上，能扛多久只取决于续期节拍和有效期。
+// 每个进程只有这两条连接，后端不可用期间每秒各拨一次，不构成负担。
+//
+// MinConnectTimeout 是单次拨号最多等多久，沿用 gRPC 的缺省值 20s。
+var singletonConnectParams = grpc.ConnectParams{
+	Backoff:           backoff.Config{BaseDelay: 250 * time.Millisecond, Multiplier: 1.6, Jitter: 0.2, MaxDelay: time.Second},
+	MinConnectTimeout: 20 * time.Second,
+}
+
 // newSingletonStore 建锁操作与 Live 两个客户端（clientv3.New 不阻塞拨号）。
 func newSingletonStore(endpoints []string, username, password string) (*singletonStore, error) {
 	client := func() (*clientv3.Client, error) {
-		return clientv3.New(clientv3.Config{Endpoints: endpoints, DialTimeout: 5 * time.Second, Username: username, Password: password})
+		return clientv3.New(clientv3.Config{
+			Endpoints:   endpoints,
+			DialTimeout: 5 * time.Second,
+			Username:    username,
+			Password:    password,
+			DialOptions: []grpc.DialOption{grpc.WithConnectParams(singletonConnectParams)},
+		})
 	}
 	lock, err := client()
 	if err != nil {
