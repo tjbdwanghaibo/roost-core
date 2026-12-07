@@ -33,6 +33,7 @@ type dualProxy struct {
 	sameSmallRecord   atomic.Bool
 	delayKCPPackets   atomic.Bool
 	ackStall          atomic.Pointer[kcpACKStall]
+	ackStallHit       atomic.Bool
 	migrations        atomic.Int32
 	allowedMigrations atomic.Int32
 	mu                sync.Mutex
@@ -48,18 +49,52 @@ type kcpACKStall struct {
 }
 
 func (s *kcpACKStall) drop(p *dualProxy, record []byte) bool {
-	if len(record) < 6 || string(record[:4]) != "RD05" || record[5] != 0 {
+	if len(record) < 6 || string(record[:6]) != "RD05\x02\x00" {
 		return false
 	}
 	if s.started.IsZero() {
-		// Ordinal 3 is a small request. Skip transport-only KCP ACKs.
-		if len(record) < 120 || len(record) > 256 {
+		// Ordinal 3: one compact DATA (flags + one-byte seq/ack/held),
+		// possibly coalesced with any number of 24-byte KCP ACK headers.
+		const prefix, tag, kcpHeader = 6 + 16, 16, 24
+		if len(record) < prefix+1+tag {
+			return false
+		}
+		_, count := binary.Uvarint(record[prefix : len(record)-tag])
+		dataBytes := 4 + headerSize + dualPayloadSize(3)
+		headers := len(record) - prefix - count - tag - dataBytes
+		if count <= 0 || headers < kcpHeader || headers%kcpHeader != 0 {
 			return false
 		}
 		s.started = time.Now()
 		p.dropOriginalTCP.Store(s.silentStandby)
+		p.ackStallHit.Store(true)
 	}
 	return time.Since(s.started) < time.Second
+}
+
+func TestKCPACKStallTrigger(t *testing.T) {
+	// With a one-byte RD05 counter these records are 211, 259 and 255 bytes.
+	for _, tc := range []struct {
+		name     string
+		kcpBytes int
+		want     bool
+	}{
+		{"small request", 24 + 148, true},
+		{"small request plus two ACKs", 3*24 + 148, true},
+		{"nine ACKs without a request", 9 * 24, false},
+	} {
+		for _, counter := range []uint64{5, 170} {
+			record := make([]byte, 6+16)
+			copy(record, "RD05\x02\x00")
+			record = binary.AppendUvarint(record, counter)
+			record = append(record, make([]byte, tc.kcpBytes+16)...)
+			var stall kcpACKStall
+			var p dualProxy
+			if got := stall.drop(&p, record); got != tc.want || p.ackStallHit.Load() != tc.want {
+				t.Errorf("%s (counter=%d): dropped=%t hit=%t want %t", tc.name, counter, got, p.ackStallHit.Load(), tc.want)
+			}
+		}
+	}
 }
 
 // Preserve both original TCP sockets and discard their bytes, as a route blackhole would.
@@ -446,6 +481,9 @@ func newPathFixture(t *testing.T, pushKind wire.PayloadKind, scenario string) *d
 				p.ackStall.Store(&kcpACKStall{silentStandby: scenario == "--kcp-stale-standby"})
 			}
 			if ordinal == 3 {
+				if !p.ackStallHit.Load() {
+					t.Error("ordinal 3 reached Gate before the ACK-stall fixture withheld its request")
+				}
 				p.ackStall.Store(nil)
 				p.dropOriginalTCP.Store(false)
 			}
