@@ -46,6 +46,7 @@ internal static partial class Program
             await RelayShutdownReconnectsOnlyARecoverableRoom();
             await AutoReconnectStopsWhenTheTicketIsAnotherRoomInstance();
             await DeliveryRefusesMalformedPeerAndCallerInput();
+            await LocalValidationFollowsRelayAdmission(Path.Combine(root, "client", "spec", "relay-delivery-admission.json"));
             await DeliverySubscriptionFloors();
             await NewTermRediscoversStreamsAndRepeatsTheApplied();
             await ResumeHintsCoalesceAndBoundariesKeepNewerRequests();

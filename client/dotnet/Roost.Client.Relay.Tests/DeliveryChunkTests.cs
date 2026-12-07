@@ -69,7 +69,7 @@ internal static partial class Program
             batch.Clear();
         }
         Check(kinds.OrderBy(k => k).SequenceEqual(new[] { DeliveryKind.Latest, DeliveryKind.Checkpoint }) && latest != null, "both full-baseline kinds fragmented");
-        Refuses(() => h.CommitEvent("large", 202, bytes), "fragmenting a strict event");
+        Refuses(() => h.CommitEvent("large", 202, bytes, "play"), "fragmenting a strict event");
         void Feed(byte[] b) => io.Feed(RelayCodec.Encode(new RelayFrame(RelayChannel.Control, 0, 72, b)));
         var down = latest ?? throw new InvalidDataException("No emitted Latest chunks.");
         foreach (var b in down.Take(down.Length - 1)) Feed(b);

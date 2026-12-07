@@ -75,7 +75,7 @@ internal static partial class Program
         await c.ConnectAsync(ticket);
         var h = c.GetDelivery();
         Check(Encoding.ASCII.GetString(RelayCodec.Decode(one.Sent[0]).Payload.Span) == "DL1\nrt2.fake" && Writes(one).Single().Kind == DeliveryKind.Resume && Writes(one)[0].Meta.Stream == "" && Writes(one)[0].Meta.Cursor == 0, "DL1 handshake and stream discovery");
-        Check(!c.SendGame(0, 2, new byte[0]) && !c.HostReady(5) && !c.SendControl(86, 0, Array.Empty<byte>()) && !h.CommitEvent("e", 1, default) && h.SubmitIntent("i", 101, new byte[] {0xff}) && h.Query("i"), "real send API separates roles and legacy paths");
+        Check(!c.SendGame(0, 2, new byte[0]) && !c.HostReady(5) && !c.SendControl(86, 0, Array.Empty<byte>()) && !h.CommitEvent("e", 1, default, "play") && h.SubmitIntent("i", 101, new byte[] {0xff}) && h.Query("i"), "real send API separates roles and legacy paths");
         var received = new List<(DeliveryKind kind, ulong n)>(); int marker = 0, pumpTid = 0; bool accept = false, rightThread = true;
         c.OnDelivery((handle, m) =>
         {
@@ -121,7 +121,7 @@ internal static partial class Program
         var prev = c.GetDelivery(); epoch = 7;
         live.Feed(RelayCodec.Encode(Control(RelayOps.YouAreHost, 2, RelayCodec.EncodeYouAreHost(new RelayYouAreHost(epoch, RelayStateSource.None, 0, TimeSpan.Zero, Array.Empty<RelaySeat>(), null)))));
         Drain(); var cand = c.GetDelivery();
-        Check(!prev.Query("i") && !cand.Ready(8) && !cand.CommitEvent("too-soon", 202, default) && !two.Sent.Any(b => RelayCodec.Decode(b).MessageId == RelayOps.HostReady), "candidate and AutoHostReady cannot bypass recovery");
+        Check(!prev.Query("i") && !cand.Ready(8) && !cand.CommitEvent("too-soon", 202, default, "play") && !two.Sent.Any(b => RelayCodec.Decode(b).MessageId == RelayOps.HostReady), "candidate and AutoHostReady cannot bypass recovery");
         accept = false; Feed(DeliveryKind.Checkpoint, new DeliveryMeta { Stream = "authority", Cursor = 8 }, 1); Event(9, "authority"); Feed(DeliveryKind.Receipt, new DeliveryMeta { Code = "caught_up", Stream = "authority", Cursor = 9 }); Drain();
         Check(!Writes(two).Any(m => m.Kind == DeliveryKind.Ready || (m.Kind == DeliveryKind.Applied && m.Meta.Stream == "authority")), "unapplied checkpoint cannot enable authority or seat ACK");
         accept = true; Feed(DeliveryKind.Checkpoint, new DeliveryMeta { Stream = "authority", Cursor = 8 }, 1); Event(9, "authority");
@@ -481,6 +481,124 @@ internal static partial class Program
         rig.Client.Pump();
         Check(rig.Http.Calls == joins + 1 && rig.Order.SequenceEqual(new[] { "disconnected:Disconnected+", "disconnected:Disconnected" }),
             "a ticket for another room instance ends the reconnect at once: " + (rig.Http.Calls - joins) + " joins, " + rig.Log);
+    }
+
+    // DL1 上行的本地校验与 relay 的准入逐条一致。样例文件每一行是一条上行消息和 relay 的结论（relay 侧有对照测试），
+    // 本地规则对每一行给出同样的结论；relay 必拒的发布走公开接口时当场失败，不写出任何上行帧，Outbox 也不接纳。
+    private static async Task LocalValidationFollowsRelayAdmission(string path)
+    {
+        var failed = new List<string>();
+        void Expect(bool ok, string what) { if (ok) checks++; else failed.Add(what); }
+        // 字段不合规则是调用方的错误，一律抛 ArgumentException；写出去了、或者抛了别的异常都不算。
+        string Outcome(Func<bool> call)
+        {
+            try { return call() ? "accepted" : "returned false"; }
+            catch (ArgumentException) { return "refused"; }
+            catch (Exception error) { return "threw " + error.GetType().Name; }
+        }
+
+        int rows = 0;
+        using (var document = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            foreach (var row in document.RootElement.EnumerateArray())
+            {
+                rows++;
+                var meta = new DeliveryMeta();
+                foreach (var f in row.GetProperty("meta").EnumerateObject())
+                {
+                    switch (f.Name)
+                    {
+                        case "request": meta.Request = f.Value.GetString()!; break;
+                        case "stream": meta.Stream = f.Value.GetString()!; break;
+                        case "key": meta.Key = f.Value.GetString()!; break;
+                        case "group": meta.Group = f.Value.GetString()!; break;
+                        case "code": meta.Code = f.Value.GetString()!; break;
+                        case "ref": meta.Ref = f.Value.GetString()!; break;
+                        case "msg": meta.Msg = f.Value.GetUInt32(); break;
+                        case "target": meta.Target = f.Value.GetUInt32(); break;
+                        case "from": meta.From = f.Value.GetUInt32(); break;
+                        case "ttl": meta.TTL = f.Value.GetUInt32(); break;
+                        case "slots": meta.Slots = f.Value.EnumerateArray().Select(n => n.GetUInt32()).ToArray(); break;
+                        case "epoch": meta.Epoch = ulong.Parse(f.Value.GetString()!); break;
+                        case "cursor": meta.Cursor = ulong.Parse(f.Value.GetString()!); break;
+                        case "version": meta.Version = ulong.Parse(f.Value.GetString()!); break;
+                        case "base": meta.Base = ulong.Parse(f.Value.GetString()!); break;
+                        case "after": meta.After = ulong.Parse(f.Value.GetString()!); break;
+                        case "generation": meta.Generation = ulong.Parse(f.Value.GetString()!); break;
+                        default: throw new InvalidDataException("Unknown admission vector field: " + f.Name);
+                    }
+                }
+                bool admits = row.GetProperty("ok").GetBoolean();
+                bool local = DeliveryAdmission.Admissible((DeliveryKind)row.GetProperty("kind").GetByte(), meta, row.GetProperty("body").GetInt32());
+                Expect(local == admits, $"{row.GetProperty("name").GetString()}: local={local}, relay admits={admits}");
+            }
+        }
+        Expect(rows != 0, "shared admission vectors are present");
+
+        // 孤立代理项不是合法文本，编不成 UTF-8；JSON 样例写不出这样的字符串，在这里单独确认。成对的代理项照常按 4 字节计。
+        bool Named(string key) => DeliveryAdmission.Admissible(DeliveryKind.Latest, new DeliveryMeta { Msg = 203, Key = key, Version = 2 }, 0);
+        foreach (var (what, key) in new[] { ("a lone high surrogate", "a\ud83d"), ("a lone low surrogate", "\ude00a"), ("a reversed surrogate pair", "\ude00\ud83d") })
+            Expect(!Named(key), "text with " + what + " is not admissible");
+        Expect(Named("\ud83d\ude00") && Named(string.Concat(Enumerable.Repeat("\ud83d\ude00", 32))) && !Named(string.Concat(Enumerable.Repeat("\ud83d\ude00", 32)) + "a"),
+            "a surrogate pair is one 4-byte character of the 128-byte limit");
+        // 没给的字段按零值算：null、空串、0、空数组是同一回事。
+        Expect(DeliveryAdmission.Admissible(DeliveryKind.Intent, new DeliveryMeta { Request = "i-1", Msg = 101, Stream = null!, Key = null!, Group = null!, Code = null!, Ref = null!, Slots = null! }, 0),
+            "null strings and a null slot list count as absent");
+
+        using (var rig = new DeliveryRig())
+        {
+            await rig.Connect(1, true, 1, 4);
+            var host = rig.Client.GetDelivery();
+            using var q = new DeliveryOutbox(host);
+            rig.Settle(); int before = rig.Up().Count;
+            string longKey = new string('球', 43); // 129 字节
+            foreach (var (what, call) in new (string, Func<bool>)[]
+            {
+                ("a delta without a base", () => host.PublishDelta(203, "ball", 2, 0, default, stream: "play")),
+                ("a latest without a message type", () => host.PublishLatest(0, "ball", 2, default, stream: "play")),
+                ("a latest for a seat and a group", () => host.PublishLatest(203, "ball", 2, default, target: 2, group: "g", stream: "play")),
+                ("a latest with a 129-byte key", () => host.PublishLatest(203, longKey, 2, default, stream: "play")),
+                ("an event without a stream", () => host.CommitEvent("e-1", 201, default)),
+                ("an event on the reserved stream", () => host.CommitEvent("e-1", 201, default, "authority")),
+                ("an event with a control character in its request", () => host.CommitEvent("e\n1", 201, default, "play")),
+                ("an event with a lone surrogate in its request", () => host.CommitEvent("e\ud83d", 201, default, "play")),
+                ("a transient above the TTL cap", () => host.EmitTransient(204, 60001, default)),
+                ("a checkpoint without a body", () => host.Checkpoint(8, default)),
+                ("a request for a full value without its key", () => host.NeedFull(203, "")),
+                ("a resume of an over-long stream name", () => host.Resume(new string('s', 129))),
+                ("a queued delta without a base", () => q.PublishDelta(203, "ball", 2, 0, default, stream: "play")),
+                ("a queued latest without a message type", () => q.PublishLatest(0, "ball", 2, default, stream: "play")),
+                ("a queued latest for a seat and a group", () => q.PublishLatest(203, "ball", 2, default, target: 2, group: "g", stream: "play")),
+                ("a queued latest with a 129-byte key", () => q.PublishLatest(203, longKey, 2, default, stream: "play")),
+                ("a queued event without a stream", () => q.CommitEvent("e-1", 201, default)),
+                ("a queued event on the reserved stream", () => q.CommitEvent("e-1", 201, default, "authority")),
+                ("a queued intent without a message type", () => q.SubmitIntent("i-1", 0, default)),
+            })
+            {
+                string outcome = Outcome(call);
+                Expect(outcome == "refused", what + " is refused locally with ArgumentException: " + outcome);
+            }
+            Expect(q.PendingFrames == 0 && q.PendingBytes == 0 && q.UnsettledRequests == 0 && q.Flush() && q.Failure == null, "no refused publication was queued: " + q.PendingFrames + " pending");
+            rig.Settle();
+            Expect(rig.Up().Count == before, "no refused publication was written: " + string.Join(",", rig.Up().Skip(before).Select(m => m.Kind + "/" + m.Meta.Key + m.Meta.Request)));
+            // 边界上的合规发布照常写出：128 字节的 key、TTL 上限、Base 比 Version 小 1。
+            Expect(host.PublishLatest(203, new string('球', 42) + "ab", 2, default, stream: "play") && host.EmitTransient(204, 60000, default) && host.PublishDelta(203, "ball", 2, 1, default) &&
+                q.CommitEvent("e-1", 201, default, "play") && q.Flush() && rig.Up().Count == before + 4, "publications at the limits still go out");
+        }
+        using (var rig = new DeliveryRig(o => { o.DeliveryFrameBytes = 1 << 20; o.MaxPayloadBytes = 1 << 20; }))
+        {
+            // relay 受理的正文上限与单帧上限无关：单帧配得再大，超过它的正文也发不出去。大小类失败仍是 InvalidDataException。
+            await rig.Connect(1, true, 1, 4);
+            var host = rig.Client.GetDelivery();
+            using var raw = new DeliveryOutbox(m => true);
+            rig.Settle(); int before = rig.Up().Count;
+            var over = new byte[(384 << 10) + 1];
+            bool TooLarge(Func<bool> call) { try { call(); return false; } catch (InvalidDataException) { return true; } }
+            bool direct = TooLarge(() => host.CommitEvent("big", 201, over, "play")), queued = TooLarge(() => raw.CommitEvent("big", 201, over, "play"));
+            Expect(direct && queued && raw.PendingFrames == 0 && rig.Up().Count == before,
+                $"a body above what the relay admits is a size failure whatever the frame limit: direct refused={direct}, queued refused={queued}");
+        }
+        if (failed.Count != 0) throw new Exception("Check failed (" + failed.Count + "): " + string.Join("\n  ", failed));
     }
 
     // 对端违反协议时结束连接，调用方填错发送字段时本地拒绝；两者都不该变成一帧发出去再等对端回执。

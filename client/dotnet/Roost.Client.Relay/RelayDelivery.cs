@@ -126,11 +126,15 @@ namespace Roost.Client.Relay
             internal bool SeatLocked() => !c.disposed && ReferenceEquals(c.applied, session.Progress);
             internal bool ReadySentLocked => readySent;
 
-            /// <summary>本地一定发不出去的正文大小：超过单帧，且不是可分片的 Latest / Checkpoint 或超过组装上限。</summary>
+            /// <summary>
+            /// 本地一定发不出去的正文大小：超过单帧，且不是可分片的 Latest / Checkpoint 或超过组装上限；
+            /// 单帧上限配得再大，正文也不能超过 relay 受理的上限（DeliveryChunks.MaxAssembly）。
+            /// </summary>
             private void CheckBody(DeliveryKind kind, int body)
             {
                 int frameLimit = c.DeliveryFrameLimit;
-                if (frameLimit <= 0 || body > Math.Max(frameLimit, DeliveryChunks.Allowed(kind) ? c.DeliveryAssemblyLimit : 0)) throw new InvalidDataException("DL1 payload exceeds the limit.");
+                if (frameLimit <= 0 || body > Math.Min(DeliveryChunks.MaxAssembly, Math.Max(frameLimit, DeliveryChunks.Allowed(kind) ? c.DeliveryAssemblyLimit : 0)))
+                    throw new InvalidDataException("DL1 payload exceeds the limit.");
             }
 
             /// <summary>编码后的整条消息（元数据 + 正文）超过单帧时，只有 Latest / Checkpoint 能在组装上限内分片。</summary>
@@ -153,8 +157,12 @@ namespace Roost.Client.Relay
             }
 
             // All metadata used for an outbound command is created here; no public path accepts forged cursors/from or a raw Applied/Ready.
+            // 所有上行都从这里写出，业务发布和句柄自己发的 Applied / Resume / Ready / NeedFull 一样：先按 relay 的准入规则
+            // （DeliveryAdmission，与 Go SDK 的 validatePublication 相同）判一遍发送方字段。填错是调用方的错误，不论句柄是否
+            // 仍然有效都抛 ArgumentException：发出去只会换来一条 rejected 回执。角色、任期和房间状态仍由 relay 裁定。
             private bool Send(DeliveryKind kind, DeliveryMeta meta, ReadOnlyMemory<byte> body = default)
             {
+                DeliveryAdmission.Require(kind, meta, body.Length);
                 lock (c.gate) if (!LiveLocked()) return false;
                 CheckBody(kind, body.Length);
                 int frameLimit = c.DeliveryFrameLimit;
@@ -172,48 +180,22 @@ namespace Roost.Client.Relay
                 return session.Write(data);
             }
 
-            /// <summary>
-            /// 发送方自己负责的字段（与 Go SDK 的 validatePublication 相同）。填错是调用方的错误，抛 ArgumentException：
-            /// 发出去只会换来一条对不上请求的 rejected 回执。角色、消息号是否登记仍由 relay 裁定。
-            /// </summary>
-            private static DeliveryMeta Valid(DeliveryKind kind, DeliveryMeta m)
-            {
-                bool ok;
-                switch (kind)
-                {
-                    case DeliveryKind.Intent: case DeliveryKind.Query: ok = m.Request.Length != 0; break;
-                    case DeliveryKind.Event: ok = m.Request.Length != 0 && (m.From == 0) == (m.Ref.Length == 0); break;
-                    case DeliveryKind.Latest: ok = m.Key.Length != 0 && m.Version != 0 && AfterAllowed(m); break;
-                    case DeliveryKind.Delta: ok = m.Key.Length != 0 && m.Version != 0 && m.Base < m.Version && AfterAllowed(m); break;
-                    case DeliveryKind.Transient: ok = m.TTL != 0; break;
-                    case DeliveryKind.Group: ok = m.Group.Length != 0; break;
-                    case DeliveryKind.RejectIntent: ok = m.From != 0 && m.Ref.Length != 0; break;
-                    default: ok = true; break;
-                }
-                if (!ok) throw new ArgumentException("Invalid DL1 " + kind + " fields.");
-                return m;
-            }
-            /// <summary>
-            /// 状态的 after 是“这个席位先在该流上应用到第几条”。各席的流序号从自己获得读权时起算、互不相同，所以它只能配
-            /// 单席 target 和具名流；广播或组带 after 会让序号较小的席位永远等不到，relay 准入时拒绝，这里（和发件箱入队）先拒绝。
-            /// </summary>
-            internal static bool AfterAllowed(DeliveryMeta m) => m.After == 0 || (m.Stream.Length != 0 && m.Target != 0);
             private static string Text(string? value) => value ?? "";
 
             public bool SubmitIntent(string request, uint msg, ReadOnlyMemory<byte> body) => !host && !candidate &&
-                Send(DeliveryKind.Intent, Valid(DeliveryKind.Intent, new DeliveryMeta { Request = Text(request), Msg = msg }), body);
+                Send(DeliveryKind.Intent, new DeliveryMeta { Request = Text(request), Msg = msg }, body);
             public bool CommitEvent(string request, uint msg, ReadOnlyMemory<byte> body, string stream = "", uint target = 0, string group = "", uint from = 0, string intentRef = "") =>
-                host && Send(DeliveryKind.Event, Valid(DeliveryKind.Event, new DeliveryMeta { Request = Text(request), Msg = msg, Stream = Text(stream), Target = target, Group = Text(group), From = from, Ref = Text(intentRef) }), body);
+                host && Send(DeliveryKind.Event, new DeliveryMeta { Request = Text(request), Msg = msg, Stream = Text(stream), Target = target, Group = Text(group), From = from, Ref = Text(intentRef) }, body);
             public bool PublishLatest(uint msg, string key, ulong version, ReadOnlyMemory<byte> body, uint target = 0, string group = "", string stream = "", ulong after = 0) =>
-                !candidate && Send(DeliveryKind.Latest, Valid(DeliveryKind.Latest, new DeliveryMeta { Msg = msg, Key = Text(key), Version = version, Target = target, Group = Text(group), Stream = Text(stream), After = after }), body);
+                !candidate && Send(DeliveryKind.Latest, new DeliveryMeta { Msg = msg, Key = Text(key), Version = version, Target = target, Group = Text(group), Stream = Text(stream), After = after }, body);
             public bool PublishDelta(uint msg, string key, ulong version, ulong baseline, ReadOnlyMemory<byte> body, uint target = 0, string group = "", string stream = "", ulong after = 0) =>
-                !candidate && Send(DeliveryKind.Delta, Valid(DeliveryKind.Delta, new DeliveryMeta { Msg = msg, Key = Text(key), Version = version, Base = baseline, Target = target, Group = Text(group), Stream = Text(stream), After = after }), body);
+                !candidate && Send(DeliveryKind.Delta, new DeliveryMeta { Msg = msg, Key = Text(key), Version = version, Base = baseline, Target = target, Group = Text(group), Stream = Text(stream), After = after }, body);
             public bool EmitTransient(uint msg, uint ttl, ReadOnlyMemory<byte> body, uint target = 0, string group = "") =>
-                !candidate && Send(DeliveryKind.Transient, Valid(DeliveryKind.Transient, new DeliveryMeta { Msg = msg, TTL = ttl, Target = target, Group = Text(group) }), body);
-            public bool SetGroup(string group, uint[] slots) => host && Send(DeliveryKind.Group, Valid(DeliveryKind.Group, new DeliveryMeta { Group = Text(group), Slots = slots }));
+                !candidate && Send(DeliveryKind.Transient, new DeliveryMeta { Msg = msg, TTL = ttl, Target = target, Group = Text(group) }, body);
+            public bool SetGroup(string group, uint[] slots) => host && Send(DeliveryKind.Group, new DeliveryMeta { Group = Text(group), Slots = slots });
             public bool Checkpoint(ulong cursor, ReadOnlyMemory<byte> state) => host && Send(DeliveryKind.Checkpoint, new DeliveryMeta { Cursor = cursor }, state);
-            public bool RejectIntent(uint from, string intentRef) => host && Send(DeliveryKind.RejectIntent, Valid(DeliveryKind.RejectIntent, new DeliveryMeta { From = from, Ref = Text(intentRef) }));
-            public bool Query(string request) => Send(DeliveryKind.Query, Valid(DeliveryKind.Query, new DeliveryMeta { Request = Text(request) }));
+            public bool RejectIntent(uint from, string intentRef) => host && Send(DeliveryKind.RejectIntent, new DeliveryMeta { From = from, Ref = Text(intentRef) });
+            public bool Query(string request) => Send(DeliveryKind.Query, new DeliveryMeta { Request = Text(request) });
             /// <summary>
             /// 请求某个状态的完整值。target / group 填收到的那份状态的受众：同一个 msg、key 同时发给一个组和一个单席时，relay 靠它
             /// 分清要补哪一份（都不填时只在唯一匹配时受理）。

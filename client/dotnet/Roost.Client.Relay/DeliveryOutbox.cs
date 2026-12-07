@@ -85,6 +85,8 @@ namespace Roost.Client.Relay
         private void RemoveLocked(LinkedListNode<Entry> node) { used -= node.Value.Size; items.Remove(node); }
         private bool Push(DeliveryKind kind, DeliveryMeta meta, ReadOnlyMemory<byte> body)
         {
+            // 与句柄写出时同一份准入规则：relay 必拒的发布不进队列（进了只会卡在队头），不论队列此刻什么状态都抛 ArgumentException。
+            DeliveryAdmission.Require(kind, meta, body.Length);
             // Do not create an unbounded second queue of producer threads behind a blocked write.
             if (!Monitor.TryEnter(gate)) return false;
             try
@@ -92,6 +94,7 @@ namespace Roost.Client.Relay
                 if (closed || writing || failure != null || body.Length > maxBytes) return false;
                 var header = DeliveryCodec.Encode(new DeliveryMessage(kind,meta)); // validate/count before copying body
                 if (header.Length > maxBytes - body.Length) return false;
+                if (body.Length > DeliveryChunks.MaxAssembly) throw new InvalidDataException("DL1 payload exceeds the limit."); // relay 受理的正文上限
                 admit?.Invoke(kind, meta, body.Length); // 句柄永远发不出的大小：抛异常，不入队
                 int size = header.Length + body.Length;
                 LinkedListNode<Entry>? replace = null;
@@ -115,35 +118,20 @@ namespace Roost.Client.Relay
             }
             finally { Monitor.Exit(gate); }
         }
-        /// <summary>after 只配单席 target 和具名流（规则见 DeliveryHandle.AfterAllowed）；否则 relay 必拒，入队时就抛 ArgumentException。</summary>
-        private static DeliveryMeta After(DeliveryMeta meta) =>
-            RelayClient.DeliveryHandle.AfterAllowed(meta) ? meta : throw new ArgumentException("DL1 state may wait on an event only for one target seat and a named stream.");
-        /// <summary>false 表示未接受（包括 writer 忙）；元数据格式错误抛 ArgumentException，句柄发不出的大小抛 InvalidDataException。Key 应包括对象代次和属性组。</summary>
-        public bool PublishLatest(uint msg, string key, ulong version, ReadOnlyMemory<byte> body, uint target=0, string group="", string stream="", ulong after=0)
-        {
-            if (string.IsNullOrEmpty(key) || version==0) throw new ArgumentException("DL1 latest requires key/version.");
-            return Push(DeliveryKind.Latest,After(new DeliveryMeta { Msg=msg, Key=key, Version=version, Target=target, Group=group, Stream=stream, After=after }),body);
-        }
-        public bool PublishDelta(uint msg, string key, ulong version, ulong baseline, ReadOnlyMemory<byte> body, uint target=0, string group="", string stream="", ulong after=0)
-        {
-            if (string.IsNullOrEmpty(key) || version==0 || baseline>=version) throw new ArgumentException("Invalid DL1 delta key/version/base.");
-            return Push(DeliveryKind.Delta,After(new DeliveryMeta { Msg=msg, Key=key, Version=version, Base=baseline, Target=target, Group=group, Stream=stream, After=after }),body);
-        }
-        public bool CommitEvent(string request, uint msg, ReadOnlyMemory<byte> body, string stream="", uint target=0, string group="", uint from=0, string intentRef="")
-        {
-            if (string.IsNullOrEmpty(request) || (from==0)!=string.IsNullOrEmpty(intentRef)) throw new ArgumentException("Invalid DL1 event identity.");
-            return Push(DeliveryKind.Event,new DeliveryMeta { Request=request,Msg=msg,Stream=stream,Target=target,Group=group,From=from,Ref=intentRef },body);
-        }
-        public bool SubmitIntent(string request, uint msg, ReadOnlyMemory<byte> body)
-        {
-            if (string.IsNullOrEmpty(request)) throw new ArgumentException("DL1 intent requires request ID.");
-            return Push(DeliveryKind.Intent,new DeliveryMeta { Request=request,Msg=msg },body);
-        }
-        public bool SetGroup(string group, uint[] slots)
-        {
-            if (string.IsNullOrEmpty(group)) throw new ArgumentException("DL1 group requires name.");
-            return Push(DeliveryKind.Group,new DeliveryMeta { Group=group, Slots=slots },default);
-        }
+        /// <summary>
+        /// false 表示未接受（包括 writer 忙）；字段不合 relay 的准入规则（必填项、取值关系、名字的长度与字符、保留流等，
+        /// 见 DeliveryAdmission）抛 ArgumentException，句柄发不出的大小抛 InvalidDataException。Key 应包括对象代次和属性组。
+        /// </summary>
+        public bool PublishLatest(uint msg, string key, ulong version, ReadOnlyMemory<byte> body, uint target=0, string group="", string stream="", ulong after=0) =>
+            Push(DeliveryKind.Latest,new DeliveryMeta { Msg=msg, Key=key, Version=version, Target=target, Group=group, Stream=stream, After=after },body);
+        public bool PublishDelta(uint msg, string key, ulong version, ulong baseline, ReadOnlyMemory<byte> body, uint target=0, string group="", string stream="", ulong after=0) =>
+            Push(DeliveryKind.Delta,new DeliveryMeta { Msg=msg, Key=key, Version=version, Base=baseline, Target=target, Group=group, Stream=stream, After=after },body);
+        public bool CommitEvent(string request, uint msg, ReadOnlyMemory<byte> body, string stream="", uint target=0, string group="", uint from=0, string intentRef="") =>
+            Push(DeliveryKind.Event,new DeliveryMeta { Request=request,Msg=msg,Stream=stream,Target=target,Group=group,From=from,Ref=intentRef },body);
+        public bool SubmitIntent(string request, uint msg, ReadOnlyMemory<byte> body) =>
+            Push(DeliveryKind.Intent,new DeliveryMeta { Request=request,Msg=msg },body);
+        public bool SetGroup(string group, uint[] slots) =>
+            Push(DeliveryKind.Group,new DeliveryMeta { Group=group, Slots=slots },default);
 
         private bool FlushLocked()
         {
