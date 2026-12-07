@@ -144,6 +144,7 @@
 | `directory` | 全局两阶段唯一名字占名目录（预留 → 提交 → 释放） | 嵌入能力 `wiring/directory.NewMod` | 同 owner 重入幂等，不可当作互斥锁 | [领域服务](../services/domain-services.md) |
 | `lobby` | 开房间大厅服：HTTP 建房/列房/入房、交付策略房（`session` / `recoverable`）配置与调度、选 Relay、签房间令牌 | `roost add lobby` 或 `project new -template lobby` | 玩家 HTTP 只管房间；大厅业务通过内部 RPC 调独立 Rank，无玩家榜单接口，无需 `game` 服务；选 Relay 依赖 etcd 秒级上报 | [Lobby 手册](../networking/lobby.md) |
 | `relay` | 房主作 Host 的透明帧转发服：普通房主制尽力恢复（`client/relay/besteffort`）与可选 DL1 可靠交付扩展房（`service/relay/delivery`、JetStream `DLJ2` 账本镜像跨 Relay 接管） | `roost add relay` 或 `project new -template lobby` | 不解析业务载荷；普通房进程崩溃即丢失；DL1 扩展房须服务端与三端 SDK 同版升级；无按 IP 限流 | [Relay 手册](../networking/relay.md)、[尽力恢复](../networking/relay-hosted-recovery.md)、[DL1 交付](../networking/relay-delivery.md) |
+| `service/dungeon` | 进程内、固定步长的 Jolt 权威战斗实例；可用骨骼动作离线驱动部位并据实测轨迹判定 | `service/dungeon.New`、`CreateDungeon`；原生启用 `-tags jolt` | 独立于 PhysX 和 `modules/dungeon`；不含生产房间发现、迁移与整场回滚 | [Jolt 接入与 Unity 验证](../services/jolt-dungeon.md) · [建场契约](../../service/dungeon/README.md) |
 | `physicsroom` | 固定 owner 瞬态物理房间，支持多刚体角色关节增量同步 | `wiring/physicsroom.NewMod`/`NewClientMod`（`-tags physx`） | 非托管列表服务；不支持跨机接管 | [物理房间手册](../services/physics-room.md) |
 
 ## 10. 生成器与 CLI 命令（`codegen/cmd/roost`）

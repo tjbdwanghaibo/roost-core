@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **可选 Jolt 战斗实例**：`service/dungeon` 创建独立的固定步长 Jolt 世界（`-tags jolt` + CGO）；`tools/battleasset` 可离线读取现有 FBX/GLB 的骨架与动作，生成服务端部位轨迹包。附四足双翼龙原装扫尾的挡柱验证及本地 Unity 权威服示例。无需迁移原有 PhysX 房间或修改美术源文件；不改变默认原生依赖。见 [Jolt Dungeon 接入与复跑](docs/services/jolt-dungeon.md)。
+
 ## [v1.63.0] - 2026-12-07
 
 **本版生成器的最低 core 为 `v1.63.0`。** 新工具不支持继续钉旧 core 生成玩家接入和 WorldTBS 等新模板；保留旧工程请同时固定 `v1.62.0` CLI、core 和配套 SDK。主动升级时先复制工程、备份数据，确认目标正式版本可从使用的代理取得后再执行。
