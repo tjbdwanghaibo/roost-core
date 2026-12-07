@@ -53,7 +53,7 @@ bool wrote = delivery.SubmitIntent(requestId, 101, bytes);
 
 `true` 的发送结果只表示本地写出；按稳定 ID 调 `Query` 查询权威结果。业务回调返回 `false`、抛错或缺席都不会推进游标；尚未应用的事件准备好后用 `handle.Resume(stream)` 从本地前缀重投。重复事件只重发已有 ACK；缺口只发 Resume，不应用后续游标。适配器若异步执行玩法，不能把“异步任务已启动”当成功，须在返回 true 前保证效果已完成且可幂等重查。
 
-发送方自己负责的字段填错时抛 `ArgumentException`，不发出：Intent、Event、Query 没有 request，Event 的 `from` 与 `intentRef` 只填了一个，Latest、Delta 没有 key 或 version，Delta 的 base 不小于 version，Latest、Delta 的 `after` 没有同时配单席 `target` 和具名流（广播或组的状态不能带 `after`，各席的流序号互不相同），Transient 没有 ttl，组没有名字，`RejectIntent` 缺席位或意图 ID。
+发送方自己负责的字段按 Relay 的[上行准入](../../../docs/networking/relay-delivery-wire.md#上行准入)在本地先判，规则与 Go、TypeScript 两端相同；填错时抛 `ArgumentException`，不发出，`DeliveryOutbox` 也不接纳。例如：Intent、Event、Query 没有 request，发布没有 msg，Event 没有 stream 或 `from` 与 `intentRef` 只填了一个，Latest、Delta 没有 key 或 version，Delta 的 base 为 0 或不小于 version，`after` 没有同时配单席 `target` 和具名流（广播或组的状态不能带 `after`，各席的流序号互不相同），Transient 的 ttl 为 0 或超过 60000 毫秒，组没有名字，`RejectIntent` 缺席位或意图 ID，名字超过 128 字节或带控制字符，同时给 `target` 和组，用保留流 `authority` 发布，检查点没有正文。正文超过 384 KiB 属于大小类失败，抛 `InvalidDataException`。
 
 已经收到、还没 `Pump` 到的帧不会因为后面跟着换主或断线而丢：它们仍按到达顺序交给回调，排在 `HostChanged`、`Disconnected` 通知之前，`committed` 这类回执照常送达，事件应用后照常记进度。这时回调拿到的 handle 已经失效，写不出去；应用后的确认由 SDK 经当前连接发出，没有连接时留到重连后补。只有 `Dispose`、换了席位或恢复了另一份存档之后，旧连接上剩下的帧才丢弃。过期候选的检查点与权威尾段不再交付。
 

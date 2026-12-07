@@ -29,6 +29,39 @@ Lobby 对具备能力的游戏开放 `delivery` 策略：空值为原协议，`s
 | 13 RejectIntent | 房主明确拒绝某成员的待裁决意图（from、ref 绑定原意图），返回稳定的终态。 |
 | 14 NeedFull | 客户端缺少基线，请求该对象的授权完整状态；有权负责该状态的生产者处理，不发给无关席位。 |
 
+### 上行准入
+
+Relay 收到上行消息先按下面的规则判一遍元数据，不通过的不进账本。Go、TypeScript、C# 三个 SDK 在写出或入队之前按同一份规则先判：不通过的发布当场报错（Go 返回 `wire.ErrInvalidPacket`，TypeScript 抛 `RelayProtocolError`，C# 抛 `ArgumentException`），一个字节也不发。角色、任期、房间状态和业务登记的消息语义仍只由 Relay 判断，本地通过不等于 Relay 接受。
+
+所有类型共用：
+
+- `request`、`stream`、`key`、`group`、`ref` 各不超过 128 字节（按 UTF-8 字节数，不是字符数），不含控制字符（码点小于 0x20，或等于 0x7f）。
+- `target` 和 `group` 不能同时给；`slots` 不超过 1024 个；`code` 只出现在下行，上行必须为空。
+- `after` 只能和具名的 `stream`、单席 `target` 一起给。
+- 流名 `authority` 是保留的，只能出现在 Checkpoint、Ready 和候选的 Resume 里。
+- 正文不超过 384 KiB（完整信封含元数据也受同一上限约束）。只有 Intent、Event、Latest、Delta、Transient 和 Checkpoint 可以带正文，Checkpoint 必须带。
+- `epoch`、`generation` 由 SDK 按当前句柄填写，不在下表里。
+
+| kind | 必须满足 | 还可以带 |
+|---|---|---|
+| Intent | `request`、`msg` 非零 | — |
+| Event | `request`、`stream`、`msg` 非零；`ref` 和 `from` 要么都给要么都不给 | `target` 或 `group` |
+| Latest | `key`、`version`、`msg` 非零 | `stream`、`target` 或 `group`、`after` |
+| Delta | 同 Latest，另加 `base` 非零且小于 `version` | 同 Latest |
+| Transient | `msg` 非零；`ttl` 在 1～60000 毫秒之间 | `stream`、`target` 或 `group`、`after` |
+| Applied | `stream` 非空 | `cursor` |
+| Resume | `stream` 非空；或 `stream` 为空且 `cursor` 为 0（发现） | `cursor` |
+| Group | `group` 非空 | `slots` |
+| Checkpoint | 正文非空；`stream` 为空或 `authority` | `cursor` |
+| Ready | `stream` 为空或 `authority` | `cursor` |
+| Query | `request` 非空 | — |
+| RejectIntent | `from`、`ref` 非零 | — |
+| NeedFull | `key`、`msg` 非零 | `stream`、`group`、`target`、`from`、`version` |
+
+表里没列的字段必须为零（空串、0、空数组）。例如 Latest 带 `request`、Event 带 `version` 都不受理。Receipt 只有下行。
+
+跨语言样例是 `client/spec/relay-delivery-admission.json`：每行一条上行消息和 Relay 是否受理，由 `client/wire` 的 `TestDeliveryAdmissionGolden` 锁住；Relay 的测试逐行核对它与服务端结论一致，三份 SDK 的测试都读这一份。
+
 ### 普通席位的离席、重连与积压
 
 普通事件游标属于 `(room, incarnation, slot, stream)`。主动 `Leave` 已在 Relay 生效后，同账号再获准进入仍存续的房间，`Welcome` 给出**新 slot**。新席不继承旧席的未确认事件或组成员资格；每条普通流从游标 0 起，首条应收事件的 `cursor` 为 1，其他在席成员的流不重置。相反，临时断线但席位仍保留时，重连回原 slot，从该席的本地已应用游标续读。这与候选的 `authority` 恢复流无关。
