@@ -62,7 +62,7 @@ int main(int argc, char **argv) {
       std::string pem{std::istreambuf_iterator<char>(file), {}};
       client.connect_quic("127.0.0.1", uint16_t(std::stoi(argv[1])), "dual-test", argv[4], pem, mode);
     } else {
-      client.connect("127.0.0.1", uint16_t(std::stoi(argv[1])), "dual-test", mode, argv[2]);
+      client.connect_dual("127.0.0.1", uint16_t(std::stoi(argv[1])), "dual-test", mode, argv[2]);
     }
     auto until = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (!ready) {

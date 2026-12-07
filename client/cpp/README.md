@@ -119,9 +119,9 @@ scripts/test-gate-quic.sh
 
 ## 连接
 
-原有 `connect(address, port, ticket)` 继续直连旧 TCP 端口。Dual 使用新的监听和固定公钥：`connect(address, port, ticket, ROOST_DUAL_HYBRID, public_key)`，mode 1 / 2 / 3 分别为 TCP / UDP / Hybrid。C API 为 `roost_connect_dual`，Unity `NativeClient.ConnectDual` 默认 Hybrid。详细配置、预算与验收入口见 [Gate 双链路](../../docs/networking/gateway-dual-transport.md)。
+原有 `connect(address, port, ticket)` 继续直连旧 TCP 端口。Dual 使用新的监听和固定公钥：`connect_dual(address, port, ticket, ROOST_DUAL_HYBRID, public_key)`，mode 1 / 2 / 3 分别为 TCP / UDP / Hybrid。C API 为 `roost_connect_dual`，Unity `NativeClient.ConnectDual` 默认 Hybrid。详细配置、预算与验收入口见 [Gate 双链路](../../docs/networking/gateway-dual-transport.md)。
 
-Hybrid 接管不产生 Closed/Ready，也不重置 pending request 或 Sync 基线。请求 SENT / transport write 完成在原 TCP 表示实际 socket 写出，在 Dual 表示可靠会话缓存准入；数据仍保存到对端传输 ACK，不代表业务已经执行。新增导出没有改变 ABI 2 的既有结构布局，但旧插件没有这些函数，调用新入口必须重建并一起更新插件。
+Hybrid 接管不产生 Closed/Ready，也不重置 pending request 或 Sync 基线。请求 SENT / transport write 完成在原 TCP 表示实际 socket 写出，在 Dual 表示可靠会话缓存准入；数据仍保存到对端传输 ACK，不代表业务已经执行。新增导出没有改变 ABI 2 的既有结构布局，但旧插件没有这些函数。请配套升级头文件和插件：新版 `game_client` 根据票据在运行时选择 TCP、Dual 或 QUIC，即使只传普通 TCP 票据，链接时也需要相应导出。
 
 
 `roost_connect` 返回成功只表示开始尝试连接。收到 READY 才说明握手成功。连接失败时会收到 CLOSED，里面带着原因。

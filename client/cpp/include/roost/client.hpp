@@ -91,14 +91,19 @@ public:
   client(const client &) = delete;
   client &operator=(const client &) = delete;
   void connect(const std::string &address, uint16_t port,
-               const std::string &ticket, uint32_t mode = 0,
-               const std::string &server_key = "") {
+               const std::string &ticket) {
     connect_impl([&] {
-      const auto *bytes = reinterpret_cast<const uint8_t *>(ticket.data());
-      if (mode)
-        return roost_connect_dual(native_, address.c_str(), port, bytes,
-                                  ticket.size(), mode, server_key.c_str());
-      return roost_connect(native_, address.c_str(), port, bytes, ticket.size());
+      return roost_connect(native_, address.c_str(), port,
+                           reinterpret_cast<const uint8_t *>(ticket.data()), ticket.size());
+    });
+  }
+  void connect_dual(const std::string &address, uint16_t port,
+                    const std::string &ticket, uint32_t mode,
+                    const std::string &server_key) {
+    connect_impl([&] {
+      return roost_connect_dual(native_, address.c_str(), port,
+                                reinterpret_cast<const uint8_t *>(ticket.data()),
+                                ticket.size(), mode, server_key.c_str());
     });
   }
   void connect_quic(const std::string &address, uint16_t port, const std::string &ticket,

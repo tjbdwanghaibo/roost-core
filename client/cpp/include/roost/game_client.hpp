@@ -31,8 +31,10 @@ class game_client {
     if (t.quic_server_name)
       connection_.connect_quic(t.address, t.port, t.ticket, *t.quic_server_name,
                                t.quic_ca_pem, t.mode ? t.mode : uint32_t(ROOST_DUAL_HYBRID));
+    else if (t.mode)
+      connection_.connect_dual(t.address, t.port, t.ticket, t.mode, t.server_key);
     else
-      connection_.connect(t.address, t.port, t.ticket, t.mode, t.server_key);
+      connection_.connect(t.address, t.port, t.ticket);
   }
   void check() const {
     if (std::this_thread::get_id() != thread_)

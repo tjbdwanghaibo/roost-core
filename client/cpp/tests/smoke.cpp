@@ -6,6 +6,14 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <type_traits>
+
+// Published TCP entry: bindings use both the exact member pointer type and auto.
+using tcp_connect = void (roost::client::*)(const std::string &, uint16_t,
+                                           const std::string &);
+static_assert(std::is_same<decltype(&roost::client::connect), tcp_connect>::value,
+              "keep the original, unambiguous TCP member function");
+
 int main(int argc, char **argv) {
   try {
     if (argc < 2)
@@ -154,7 +162,8 @@ int main(int argc, char **argv) {
     };
     bool failed = false;
     client.on_callback_error = [&] { failed = true; };
-    client.connect("127.0.0.1", uint16_t(std::stoi(argv[1])), "ticket");
+    auto connect_tcp = &roost::client::connect;
+    (client.*connect_tcp)("127.0.0.1", uint16_t(std::stoi(argv[1])), "ticket");
     auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < until) {
       client.pump();
