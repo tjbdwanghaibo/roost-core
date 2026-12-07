@@ -1,4 +1,4 @@
-// 路由 RPC 的 wiring 一侧（联盟服务方案 §2.3、§2.7）：服务端前置检查的答复、路由查找能力的登记、登记 / 预加载 kind 的
+// 路由 RPC 的 wiring 一侧：服务端前置检查的答复、路由查找能力的登记、登记 / 预加载 kind 的
 // ModOption 校验与预加载 Mod 的启动顺序。
 
 package remoteentity

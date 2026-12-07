@@ -573,7 +573,6 @@ func TestUpdateCountsEveryCompareAndSetAndTheExhaustedConflict(t *testing.T) {
 
 // RedisStore.Update 输掉 compare-and-set 后先退避，重试基于退避之后的存储状态（不是输掉那一刻带回的旧值）：竞争者只在退避窗口里写时，
 // 第二次尝试就成功，竞争写一个不丢。
-// 历史：RR-20261005-NC-52。
 
 func TestARetryAfterBackoffSeesWritesThatLandedDuringTheBackoff(t *testing.T) {
 	ctx := context.Background()

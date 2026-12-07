@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/stopcontract"
 )
 
-// Bus.StopWithContext 的 JetStream RPC 部分套共用停机契约骨架（维护者决定 A3）。卡住的工作是 consume 回调里运行的请求
+// Bus.StopWithContext 的 JetStream RPC 部分套共用停机契约骨架。卡住的工作是 consume 回调里运行的请求
 // handler；“资源”是响应消费者——在途 handler 可能还在等嵌套可靠调用的回包，排空之后才停（stopJetStreamRPCResponses），
 // 随后调用方才交还连接。
 

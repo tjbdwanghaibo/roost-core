@@ -71,7 +71,7 @@ func TestPartitionConfigIsCheckedAtLoad(t *testing.T) {
 	}
 }
 
-// spawn_spread 把没有快照的玩家分散在出生点周围（维护者 2026-11-15）：0 时人人从出生点进入；配了之后每名玩家一个
+// spawn_spread 把没有快照的玩家分散在出生点周围：0 时人人从出生点进入；配了之后每名玩家一个
 // 固定的点（同一名玩家每次一样），落在出生点周围半边长 spawn_spread 的正方形与世界的交集里，千人不会挤在一点。
 func TestPlayersWithoutASnapshotEnterSpreadAroundTheSpawn(t *testing.T) {
 	p := validPartition()

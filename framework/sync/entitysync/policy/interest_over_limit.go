@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// ---- 超额降级的 Interest 一侧（维护者 2026-11-08，可编辑地形方案 D17） ----
+// ---- 超额降级的 Interest 一侧 ----
 //
 // 会话里某一类对象已满时，Manager 不关会话，暂缓多出来的新对象并通知订阅来源（entitysync.SubscriptionSourceHooks.Deferred，
 // 见 entitysync/over_limit.go）。Interest 是唯一知道距离的政策，所以由它把“谁留下”收敛到最近的 N 个：

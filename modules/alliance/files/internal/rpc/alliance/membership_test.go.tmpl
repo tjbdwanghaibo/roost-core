@@ -838,7 +838,7 @@ func TestAllianceStartupWarScanReadsAlliancesConcurrently(t *testing.T) {
 	}
 }
 
-// RV-20261107-03: what the war scan picked up belongs to one tenure of the
+// What the war scan picks up is scoped to one ownership tenure of the
 // alliance. A scan that runs while the alliance is on its way out (after the
 // transfer's own check, before the move) reads it as still owned; it must not
 // keep the alliance picked up for when it comes back. Back on this instance

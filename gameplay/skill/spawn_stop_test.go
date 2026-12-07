@@ -17,7 +17,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 停止入口统一（维护者 2026-10-07）。
+// 衍生物停止入口统一语义。
 //
 // 衍生物的停止入口：施法失败（failCastLocked）与施法里的 goto / Cancel / Interrupt / 收尾、衍生物启动失败的清理、
 // 移交时 lifecycle 实体已失效、tick 驱动的到期 / 失效回收、RemoveProgram、Shutdown。
@@ -225,7 +225,7 @@ var spawnStopEntries = []spawnStopEntry{
 		},
 	},
 	{
-		// 移交后的 minion 衍生物到期：tick 驱动的回收（terminateOwnedSpawn，跑 end 回调；RR-20261006-31）。
+		// 移交后的 minion 衍生物到期：tick 驱动的回收（terminateOwnedSpawn，跑 end 回调）。
 		name:    "handed-off spawn expiry",
 		callers: []string{"terminateOwnedSpawn"},
 		wantErr: []error{errHostStopUnavailable}, callback: "owned_spawn_callback_end", wantCallbacks: 1,

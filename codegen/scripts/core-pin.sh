@@ -12,7 +12,7 @@
 # it name the version being released BEFORE that tag exists, so on every
 # release commit the guards would fail to download their own pin.
 #
-# RR-20260921-05: the guards used to sed core_pin="${ROOST_CORE_PIN:-vX}" out
+# Previously, the guards used to sed core_pin="${ROOST_CORE_PIN:-vX}" out
 # of scripts/source-head-check.sh; 6d04aea4 removed that line when the release
 # chain became one module, and all four exited 2 ("cannot determine the
 # roost-core pin") without anybody noticing — no workflow ran them.

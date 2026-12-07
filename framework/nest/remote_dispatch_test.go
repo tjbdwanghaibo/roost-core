@@ -450,7 +450,6 @@ func TestRemoteCloseFailureStillConfirmsEntitySync(t *testing.T) {
 
 // 本地 + Remote 混合事务：本地部分已持久提交、Remote 确认无结论，之后权威持久拒绝 Remote 部分。提交后工作只丢弃批次内
 // Remote 实体的 Sync 事实与内容；本地实体的提交事实与冻结内容照常生效；AfterCommit 不执行（结论为拒绝）。
-// 历史：RR-20260926-58。
 func TestRemoteRejectKeepsCommittedLocalEntitySync(t *testing.T) {
 	for _, mode := range []entitysync.SyncMode{entitysync.ModePeriodic, entitysync.ModeOnChange} {
 		t.Run(mode.String(), func(t *testing.T) {

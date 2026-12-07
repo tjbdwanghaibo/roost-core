@@ -11,7 +11,7 @@ import (
 	kitredis "github.com/tjbdwanghaibo/roost-core/wiring/redis"
 )
 
-// remote_entity.* 的声明（维护者决定）。数字与时长写 0 取 coreremote.DefaultConfig 的值（声明里 min:"0"），
+// remote_entity.* 的声明。数字与时长写 0 取 coreremote.DefaultConfig 的值（声明里 min:"0"），
 // 负数拒绝；0 本身有含义的键（写许可、墓碑副本数、每节点配额）声明的 default 与 DefaultConfig 相同
 // （TestRemoteEntityDeclaredDefaultsMatchCoreDefaults）。
 

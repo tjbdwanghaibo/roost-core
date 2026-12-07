@@ -96,7 +96,7 @@ func TestApplierValidatesChainObserverAndManifestDependency(t *testing.T) {
 	if _, err := applier.Apply(missing); !errors.Is(err, ErrManifestMissing) {
 		t.Fatalf("missing manifest error = %v", err)
 	}
-	// One past the applied packet, expressed relative to it: since U-0215 a
+	// One past the applied packet, expressed relative to it: a
 	// stream's first sequence is above the epoch's floor, so "skips one"
 	// cannot be written as a literal.
 	gap := presentation.Clone()

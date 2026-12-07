@@ -19,7 +19,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// 本地实体起服预加载（实体类型的显式策略 //roost:entity preload=startup [preload_order=<N>]，维护者 2026-11-13）。
+// 本地实体起服预加载（实体类型的显式策略 //roost:entity preload=startup [preload_order=<N>]）。
 //
 // 哪些属于本进程：本地 Nest 实体的 DAO 是 dbscope=sid，物理库 <库>_<sid> 本身就按服区分，所以“本进程的实体”就是
 // 本服库里这个 kind 主 DAO（builder 的第一个 DAO）集合中未删除的文档，不另加字段与索引。按 ID 冷加载同样只在本服库
@@ -220,7 +220,7 @@ func (store *MongoStore) ListEntityIDs(ctx context.Context, key coredata.Documen
 // 就不加载，进程管理拉起重试）。它在预加载的 goroutine 上调用，可以等待（问别的服务），不能在 Nest 业务 worker 上做。
 //
 // 用途：本服库里的档不一定还归本服——换服（rehome 模块）在 account 改绑之后、删掉源库那份之前崩溃，源库留着旧档；
-// 不检查就把它载进内存，它的定时逻辑会写这份过期的档（D7，维护者 2026-11-14）。检查交给知道“归谁”的一方（模块按
+// 不检查就把它载进内存，它的定时逻辑会写这份过期的档。检查交给知道“归谁”的一方（模块按
 // account 的绑定回答），框架只负责在加载之前问、按回答跳过。
 type LocalPreloadAdmit func(ctx context.Context, kind entity.EntityKind, ids []int64) (admitted []int64, err error)
 

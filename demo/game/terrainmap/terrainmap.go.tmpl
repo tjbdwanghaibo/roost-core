@@ -7,7 +7,7 @@
 // 装入（Load，启动阶段，做 I/O）：本进程负责的区域（Region.Load：分区场景里是本格外扩 Ghost 带，不分区是整张图）
 // 里的每一块，有持久记录（Version ≥ 1）的用记录 SetOverlay，其余从包里 LoadBase。哪些块有记录：用 DataEngine 的
 // Store 按 `_id ∈ 本区域候选块的实体 ID` 分批查（ID 由块坐标确定，候选集有界），不全表扫描。记录基于另一版原始
-// 地形的块（原始地形换了版本）：本进程写的块丢弃改动（维护者 2026-11-08，见 Map.Load），邻格的块不装入。
+// 地形的块（原始地形换了版本）：本进程写的块丢弃改动（见 Map.Load），邻格的块不装入。
 //
 // 玩家编辑（Brush，P2）：校验（笔刷参数、半径 / 块数 / 增量上限、频率、领地 / 权限钩子）→ 玩家的编辑账本与覆盖到的块
 // （至多 4 块）第一次用的先 GetOrCreate → 一笔多实体 Nest 事务（handler TerrainBrush，目标 = 这些块 + 账本）：按
@@ -102,7 +102,7 @@ const recordBatch = 256
 // Ghost 带），不必对齐，与它相交的块都装。两者都会被裁到地图范围内。
 //
 // Shared 表示这张图跨多个 game 服（分区场景：格分给不同的服，邻格的 Ghost 带按库里的记录装入）。它决定本进程地形文档
-// （块、建筑、玩家编辑账本）的库范围（维护者 2026-11-14 D11 Q17 A，按地图归属，见 DatabaseScope）。
+// （块、建筑、玩家编辑账本）的库范围（按地图归属，见 DatabaseScope）。
 type Region struct {
 	Own    spatial.Rect
 	Load   spatial.Rect
@@ -110,9 +110,9 @@ type Region struct {
 }
 
 // DatabaseScope 是一张图的地形文档（TerrainChunkDao、BuildingDao、TerrainEditorDao，都是 dbscope=boot）的库范围，按地图
-// 归属（维护者 2026-11-14 D11 Q17 A）：不分区的普通场景是本服自己的图，按服分库（sid，物理库 <库>_<sid>，与 terrain
+// 归属：不分区的普通场景是本服自己的图，按服分库（sid，物理库 <库>_<sid>，与 terrain
 // 模块的 terrain_chunk / terrain_building 相同）——几个服各开一张同样坐标的图，块与建筑的实体 ID 相同，按服分库才互不
-// 相干，玩家换服时建筑与账本也就留在原服（N3 A）；跨服共享的分区图各服共用（global）：邻格的块要从库里读，格到服的映射
+// 相干，玩家换服时建筑与账本也就留在原服；跨服共享的分区图各服共用（global）：邻格的块要从库里读，格到服的映射
 // 可以改，块不能只在某一个服的库里。分区场景里玩家的格账本（TerrainCellEditorDao）另按服分库，不在这里选。
 func DatabaseScope(shared bool) coredata.DatabaseScope {
 	if shared {
@@ -165,7 +165,7 @@ type seqLedger interface {
 	AddBuildings(delta int64)
 }
 
-// Policy 是玩家编辑的上限（方案 §4 / §8.1 初值）。不做成配置：它们与客户端的笔刷 UI 一起定，改了要让客户端知道；
+// Policy 是玩家编辑的上限默认值。有意不做成配置：它们与客户端的笔刷 UI 一起定，改了要让客户端知道；
 // 测试与运维入口可以用 SetPolicy 换一份。
 type Policy struct {
 	// MaxRadius 是玩家笔刷的最大半径（世界单位）：1600（16m）。此时一次最多覆盖 4 块、单块最多约 800 点：改高度低于
@@ -176,12 +176,12 @@ type Policy struct {
 	// MaxStrength 是抬高 / 降低在中心处的最大增量（高度原始值，1 = 10cm）：50（5m）。
 	MaxStrength uint16
 	// Limits 是编辑后的高度范围：基岩 0（地图基准高度）、上限 16383（基准之上 1638.3m：低于 16384 时同步全量每点
-	// 2 字节，方案 §2）。
+	// 2 字节）。
 	Limits terrain.Limits
 	// EditPointsPerSecond 是每个玩家每秒的改动点数配额（令牌桶：每秒补这么多、最多攒这么多）：270。
-	// 维护者 2026-11-08 选定，2026-11-09 落地。按事务前 View.BrushChanges 估算，高度、材质分别计点，
-	// 至少 MinEditPoints；满桶允许一次透支。此前 300 点档的小笔刷热点超出 50KB/s 目标，270 的历史临时测量
-	// 见方案 §17；不是任意人数/分布下的硬带宽上限。0 表示不限（测试与运维入口）。规则见 Brush 的“配额”。
+	// 按事务前 View.BrushChanges 估算，高度、材质分别计点，
+	// 至少 MinEditPoints；满桶允许一次透支。此前 300 点档的小笔刷热点超出 50KB/s 下行目标，故下调至 270
+	// （作为常规热点的带宽控制基准，不是任意人数/分布下的硬带宽上限）。0 表示不限（测试与运维入口）。规则见 Brush 的“配额”。
 	EditPointsPerSecond int
 	// MinEditPoints 是每次编辑至少计的点数：20。没改到值的编辑（已到上限再抬高、刷成同一种材质）与重复请求也要开一笔
 	// 事务、记序号；不设下限时它们不占配额，一个玩家每秒可以发任意多次。20 约等于一次块更新在线上的固定开销
@@ -192,13 +192,13 @@ type Policy struct {
 	MaxBuildings int
 }
 
-// DefaultPolicy 是方案 §8.1 的初值（MaxStrength 与 Limits 方案没给数，见各字段说明）。
+// DefaultPolicy 是玩家编辑上限的默认值（各项依据见各字段说明）。
 var DefaultPolicy = Policy{
 	MaxRadius: 1600, MaxChunks: 4, MaxStrength: 50, Limits: terrain.Limits{Bedrock: 0, Ceiling: 16383},
 	EditPointsPerSecond: 270, MinEditPoints: 20, MaxBuildings: 16,
 }
 
-// Rules 是业务给编辑的钩子（方案 §4“领地 / 权限规则由业务提供钩子”、“不能改有建筑占位的点”）。nil 表示都放行。
+// Rules 是业务给编辑提供的钩子（领地 / 权限检查，以及禁止修改有建筑占位的点）。nil 表示都放行。
 type Rules interface {
 	// AllowEdit 是领地 / 权限：玩家能不能在这些块上用这个笔刷。在 Nest 之外、事务之前调用（可以读别的服务），返回
 	// 非 nil 即拒绝，Brush 把它包成 ErrDenied。
@@ -223,7 +223,7 @@ type LoadStats struct {
 	Chunks int
 	// Overlays 是用持久记录装入的块，Base 是从包装入的块。
 	Overlays, Base int
-	// Discarded 是持久记录基于另一版原始地形、本进程写这块、已丢弃改动并按原始块装入的块（维护者 2026-11-08）。
+	// Discarded 是持久记录基于另一版原始地形、本进程写这块、已丢弃改动并按原始块装入的块。
 	Discarded int
 	// StaleBase 是持久记录基于另一版原始地形、没有装入的块：邻格的块（不归本进程写，不越权丢弃），或丢弃失败的块。
 	StaleBase int
@@ -477,7 +477,7 @@ func (m *Map) CommitFailures() int64 { return m.commitFailures.Load() }
 // Nest 业务 worker 上调用。
 //
 // 记录基于另一版原始地形（BaseRevision 与包不同，原始地形换了版本）：
-//   - 本进程写的块：丢弃改动（维护者 2026-11-08）——经正式写路径（GetOrCreate 冷加载 + handler TerrainDiscard 的
+//   - 本进程写的块：丢弃改动——经正式写路径（GetOrCreate 冷加载 + handler TerrainDiscard 的
 //     strict 事务）把记录重置为 Version 0 的空记录，然后按原始块装入、计入 Discarded、记 Warn。为什么是重置而不是
 //     删档见 terrainsurface.Component.Discard。丢弃失败时不装入、计入 StaleBase、记 Error：不用原始块盖住还在
 //     库里的旧记录（否则查询与库不一致，下一次改动还会被 BaseRevision 校验拒绝）。
@@ -517,7 +517,7 @@ func (m *Map) Load(ctx context.Context, store coredata.Store) (LoadStats, error)
 			case err == nil:
 				stats.Overlays++
 			case errors.Is(err, terrain.ErrBaseRevision) && m.Owns(key):
-				// 原始地形换了版本：丢弃这块的改动（维护者 2026-11-08），成功后按原始块装入。
+				// 原始地形换了版本：丢弃这块的改动，成功后按原始块装入。
 				if derr := m.discard(ctx, key, record.overlay.BaseRevision); derr != nil {
 					m.markUnloadable(key, errors.Join(err, derr))
 					stats.StaleBase++
@@ -897,7 +897,7 @@ func (m *Map) discard(ctx context.Context, key terrain.ChunkKey, staleRevision i
 //   - ErrOccupied：改到建筑占位（事务里判断，整笔回滚）；
 //   - ErrStale / ErrSeqAhead：序号在账本窗口之外（事务里判断，整笔回滚）。
 //
-// 配额（Policy.EditPointsPerSecond，维护者 2026-11-08 取代“每秒 2 次”；0 表示不限）：
+// 配额（Policy.EditPointsPerSecond，按改动点数而非固定次数限流；0 表示不限）：
 //   - 点数：参数校验通过后，在视图当前数据上算这次会改变的高度点数 + 材质点数（View.BrushChanges：共享边上的点只算
 //     一次，一个点两者都改算 2），至少 MinEditPoints。是锁外的估算：别人的编辑在估算与上锁之间提交了，实际改变的
 //     点数可能不同，按估算计、不事后对账。
@@ -1264,7 +1264,7 @@ func (q *pointQuota) refund(playerID int64, points, rate int) {
 // SetClock 换配额用的时钟（测试用）。Install 之前调用。
 func (m *Map) SetClock(now func() time.Time) { m.quota.now = now }
 
-// Walker 是本进程地形上的行走规则（可编辑地形方案 §22，P3 移动与寻路）：视图、首版规则 terrain.DefaultWalkRules，
+// Walker 是本进程地形上的行走规则（移动与寻路）：视图、首版规则 terrain.DefaultWalkRules，
 // 占位钩子 = 建筑占位表（P4，提交后发布，见 building.go）或 Rules.Occupied（业务另外的占位）。Bounds 留空，由场景按
 // 自己的世界范围填。查询只读视图与占位表、不取锁，可以在 Nest short 池里调用；SetRules 之后再取。
 //

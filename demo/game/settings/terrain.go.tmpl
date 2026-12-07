@@ -33,7 +33,7 @@ func (t SceneTerrain) ValidateConfig(bool) error {
 }
 
 // ValidateConfig 检查分区场景与地形之间的规则：开了地形的分区场景里，一块地形必须整块落在一个格里（块只归包含它的
-// 格的进程写，方案 §4），即 cell_size 是地形块边长（terrain.ChunkSize = 6400，64m）的整数倍（网格原点是 (0, 0)，
+// 格的进程写），即 cell_size 是地形块边长（terrain.ChunkSize = 6400，64m）的整数倍（网格原点是 (0, 0)，
 // 也是块的边界）。demo 缺省的 cell_size 3000 不满足：开地形时要把格改成 6400 的倍数（README 有示例）；不开地形的
 // 分区场景不受影响。
 //

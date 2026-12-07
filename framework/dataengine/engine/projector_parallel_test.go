@@ -242,7 +242,7 @@ func TestEntityParallelEffectRecordsKeepWALOrderAcrossEntities(t *testing.T) {
 	assertWALReplayCount(t, w, 0)
 }
 
-// 缺省 effect_order=entity（维护者 2026-11-05）：带 effect、写不相干实体的两条记录分进不同通道，第一条的 Mongo 调用卡住时
+// 缺省 effect_order=entity：带 effect、写不相干实体的两条记录分进不同通道，第一条的 Mongo 调用卡住时
 // 第二条照样完成并唤醒它的等待方。全局 effect 顺序下两条共享 effect 顺序类、排在同一通道里，第二条等第一条，这里超时变红。
 func TestEntityParallelEntityEffectOrderProjectsUnrelatedEffectRecordsConcurrently(t *testing.T) {
 	records := []coredata.CommitRecord{entityRecord(1, 801), entityRecord(2, 802)}

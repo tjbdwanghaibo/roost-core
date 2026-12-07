@@ -259,7 +259,7 @@ func TestMailboxFirstClaimPaysTheCoins(t *testing.T) {
 	if !f.recorded(t, "mail-1") {
 		t.Fatal("the mail id is not in the ledger: a replay would be paid again")
 	}
-	// 发放用 durability=pipelined（维护者 2026-11-18）：回复在这笔记录 fsync 之后，端点随后才让 mail 服务把邮件
+	// 发放用 durability=pipelined：回复在这笔记录 fsync 之后，端点随后才让 mail 服务把邮件
 	// 标成已领。改回 async 的话回复只说明写进了 WAL 文件，整机掉电会丢掉已回复的发放，那时就是“邮件已领、钱没到”
 	// （见模块 README“一致性”）。
 	if got := dataengine.Durability(f.committer.durability.Load()); got != dataengine.DurabilityPipelined {

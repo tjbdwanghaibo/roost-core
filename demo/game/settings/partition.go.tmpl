@@ -34,7 +34,7 @@ type ScenePartition struct {
 	// ViewRadius R 是 witness（Cell 发给 Base 的视野）的半径；WakeRadius W 是 NPC 降档 / 升档的判断半径（0 = R）。
 	ViewRadius int64 `config:"view_radius" default:"400" min:"1" help:"radius of a player's witness, the view its cell sends its Base (R); R + H <= G, and R must cover the Base's largest leave radius"`
 	WakeRadius int64 `config:"wake_radius" default:"0" min:"0" help:"a monster with no player within this radius drops to idle_period (W, 0 = view_radius); view_radius <= W and W + H <= G"`
-	// IdlePeriod 是附近没有玩家的 NPC 的心跳档位（D1；维护者 2026-11-03：demo 缺省 1s）。0 = 不降档。
+	// IdlePeriod 是附近没有玩家的 NPC 的心跳档位（demo 缺省 1s）。0 = 不降档。
 	IdlePeriod time.Duration `config:"idle_period" default:"1s" min:"0" help:"beat period of a monster no player is near (a heartbeat tier, a multiple of 50ms); 0 keeps every monster at 50ms"`
 	// WritebackEvery：CellPlayer 把 HP 与位置写回 Player 的间隔（另在离场、交接放弃时写）。LeaseTimeout：Base 多久没续租
 	// CellPlayer 就离场。
@@ -47,14 +47,14 @@ type ScenePartition struct {
 	// 玩家进入时的位置与 HP（没有快照时）。
 	SpawnX   int64 `config:"spawn_x" default:"2900" help:"where a player with no snapshot in the partitioned scene enters, X"`
 	SpawnY   int64 `config:"spawn_y" default:"1500" help:"where a player with no snapshot in the partitioned scene enters, Y"`
-	// SpawnSpread 把没有快照的玩家分散在出生点周围（维护者 2026-11-15）：每名玩家落在以 (spawn_x, spawn_y) 为中心、
+	// SpawnSpread 把没有快照的玩家分散在出生点周围：每名玩家落在以 (spawn_x, spawn_y) 为中心、
 	// 半边长 spawn_spread 的正方形里的一个固定点（按玩家号算，同一名玩家每次都一样），超出世界的部分截到世界内。
 	// 0 = 都从出生点进入。千人同时从一个点进入时人人互相可见，Base 的兴趣（AOI）处理与同步开局就要处理约百万对关系。
 	SpawnSpread int64 `config:"spawn_spread" default:"0" min:"0" help:"half-width of the square around (spawn_x, spawn_y) a player with no snapshot enters at, at a point fixed by the player id; 0 = everyone enters at the spawn"`
 	PlayerHP int32 `config:"player_hp" default:"100" min:"1" help:"a player's HP the first time it enters the partitioned scene"`
 	// MonsterTemplate 是分区场景里刷出的 Monster 的模板（客户端按它画）。
 	MonsterTemplate int32 `config:"monster_template" default:"9001" help:"template id the partitioned scene's monsters are drawn with"`
-	// Team 是分区场景的组队与队伍面板（维护者 2026-11-04 第 4 项 = A）。
+	// Team 是分区场景的组队与队伍面板配置。
 	Team PartitionTeam `config:"team"`
 	// Spawns 是按格的刷怪表：每一项一个刷怪点，Cell 进程对账本格的持久出生槽，跨格不补刷，死亡确认后按 respawn_delay 重生。
 	Spawns map[string]PartitionSpawn `config:"spawns" help:"spawn points of the partitioned scene, by name; each Cell spawns the points inside its own cell when it starts"`
@@ -74,7 +74,7 @@ type PartitionSpawn struct {
 
 // PartitionTeam 仅控制分区场景队伍面板的节奏（组队规则归 team 模块）（示例缺省值，产品可改）。成员表在 Remote 托管的
 // Team 实体上；每名队员的 Base 每 snapshot_every 把他的位置 / HP 发给其他队员的 Base，3 个周期没更新的队友从面板移除
-// （维护者定的规则，不另设键）；Base 每 resync_every 从 Team 重读一次成员表，兜住丢失的变化通知。
+// （固定规则，有意不另设配置键）；Base 每 resync_every 从 Team 重读一次成员表，兜住丢失的变化通知。
 type PartitionTeam struct {
 	SnapshotEvery time.Duration `config:"snapshot_every" default:"1s" min:"100ms" help:"how often each member's Base sends the member's position and HP to the other members' Bases; a teammate with no snapshot for 3 of these leaves the team panel"`
 	ResyncEvery   time.Duration `config:"resync_every" default:"10s" min:"1s" help:"how often a Base rereads a member's roster from the team, so a lost change notice is caught; longer than snapshot_every"`
@@ -86,8 +86,8 @@ const PartitionBaseWatchPeriod = 100 * time.Millisecond
 
 // PartitionMaxBaseLeaveRadius 是 Base 进程 Interest 能有的最大离开半径（Base 的主视野是 demo 原尺度 game/scene 的
 // DefaultView，它的离开上限 DefaultMaxLeaveRadius；internal/service/game/partition.go 有编译期断言二者一致。开地形的
-// 普通场景放大了主视野；开地形的分区场景也放大了（P5），它的下限是 PartitionTerrainMaxBaseLeaveRadius，见 terrain.go 的 Scene.ValidateConfig、可编辑地形方案 §30.5）。客户端视野由 Base 的 Interest 按 mirror 位置决定，mirror 的位置
-// 只来自 witness：离开半径超过 witness 半径时，视野边上的对象会停在最后位置直到过期（FEATURE §8.4 v2-4）。
+// 普通场景放大了主视野；开地形的分区场景也放大了，它的下限是 PartitionTerrainMaxBaseLeaveRadius，见 terrain.go 的 Scene.ValidateConfig）。客户端视野由 Base 的 Interest 按 mirror 位置决定，mirror 的位置
+// 只来自 witness：离开半径超过 witness 半径时，视野边上的对象会停在最后位置直到过期。
 const PartitionMaxBaseLeaveRadius = 300
 
 // ValidateConfig 在加载时检查 tag 管不到的规则；enabled 为 false 时什么都不查。

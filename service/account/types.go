@@ -95,7 +95,7 @@ const (
 	CodeTransferStale      int32 = 560118
 	CodeTransferInProgress int32 = 560119
 	// CodeGameInvalid 说游戏不对：要登录、签发或校验的游戏不在 account.games 里；登录没写游戏而 account 没有缺省游戏；
-	// 拿一个游戏的账号票据要另一个游戏的 token（维护者 2026-11-18）。token 本身无效仍是 CodeSessionInvalid。
+	// 拿一个游戏的账号票据要另一个游戏的 token。token 本身无效仍是 CodeSessionInvalid。
 	CodeGameInvalid int32 = 560120
 )
 
@@ -213,7 +213,7 @@ type Identity struct {
 	// a signature. This service never interprets it; it hands it to the
 	// IdentityVerifier. It is never logged and never stored.
 	Credential string `json:"credential"`
-	// Game 是这次登录要落到的游戏（account.games 里的，维护者 2026-11-18）：同一个人在每个游戏里是不同的账号号。
+	// Game 是这次登录要落到的游戏（account.games 中的一项）：同一个人在每个游戏里是不同的账号号。
 	// 空表示缺省游戏（Config.DefaultGame；account.games 只有一个游戏时就是它），没有缺省游戏时登录答 ErrGameInvalid。
 	// Login 交给验证器的 Identity 上它已经补成实际的游戏：同一渠道在不同游戏用不同应用号时验证器按它分支。
 	Game string `json:"game,omitempty"`
@@ -237,7 +237,7 @@ func identityKey(channel Channel, openID string) string {
 	return strings.NewReplacer("%", "%25", ":", "%3A").Replace(normalized) + ":" + strings.TrimSpace(openID)
 }
 
-// Account 是一个人在一个游戏里的账号（维护者 2026-11-18：一套 account 服务多个游戏，同一个人在每个游戏里是
+// Account 是一个人在一个游戏里的账号（一套 account 服务多个游戏，同一个人在每个游戏里是
 // 不同的账号号）。lobby、relay、game 与客户端看到的账号号就是它的 ID；角色、slot、进服票据都挂在它上面。
 // 封号、凭证版本、gt2 代数不在这里，在这个人的身份记录上（IdentityRecord），各游戏共用。
 type Account struct {
@@ -264,7 +264,7 @@ func (a Account) public() Account {
 	return a
 }
 
-// IdentityRecord 是一个人（渠道确认的 渠道 + open id）在 account 里的身份级记录（维护者 2026-11-18）：他在各个游戏里的
+// IdentityRecord 是一个人（渠道确认的 渠道 + open id）在 account 里的身份级记录：他在各个游戏里的
 // 账号号，以及各游戏共用的封号、凭证版本与 gt2 代数。只在 account 内部与运维面（Admin.SetIdentityBanned）：没有任何
 // 总线接口返回它，客户端与游戏代码拿不到别的游戏的账号号，也看不出两个账号号是同一个人。
 type IdentityRecord struct {
@@ -278,7 +278,7 @@ type IdentityRecord struct {
 	// GameTokenGeneration 是这个人的游戏账号 token 代数（game_token.go）：签发时写进 token，校验时与这里比较，不相等的拒绝。
 	// RevokeGameTokens 与凭证版本变化把它加一，这个人所有游戏在此之前签发的 token 随之全部失效。只增不减；零是从未吊销过。
 	GameTokenGeneration uint64 `json:"game_token_generation,omitempty"`
-	// CredentialVersion 是上一次经渠道确认身份时渠道给的凭证版本（Verified.CredentialVersion，维护者 2026-11-18 选 B）。
+	// CredentialVersion 是上一次经渠道确认身份时渠道给的凭证版本（Verified.CredentialVersion）。
 	// 空表示渠道从没给过。任何一个游戏的 Login 发现渠道这次给的与它不同（且它不空）时把 GameTokenGeneration 加一，再换成新值；
 	// 渠道这次没给时不动它。
 	CredentialVersion string `json:"credential_version,omitempty"`

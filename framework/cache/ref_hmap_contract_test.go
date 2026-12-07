@@ -646,7 +646,7 @@ func TestRefHMapSchemaRegistryPromises(t *testing.T) {
 	}
 }
 
-// 支持的类型往返，Patch 成功可见；坏布局在写前拒绝。历史：RR-20261004-NC-16～19。
+// 支持的类型往返，Patch 成功可见；坏布局在写前拒绝。
 
 type refContractPointerText int
 

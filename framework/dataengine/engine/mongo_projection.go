@@ -136,7 +136,7 @@ func (store *MongoStore) Project(ctx context.Context, record coredata.CommitReco
 			if errors.Is(err, entity.ErrRemotePublicationPending) {
 				// Remote 提交已随上面的 Mongo 事务持久（Applied），失败的只是发布：这条记为已投影，发布交给
 				// Remote 的补发循环与 finalizer 按 outbox 补上。若按普通错误退避重试，总线不可用期间其后
-				// 所有记录（含普通 DAO）都会排队，strict 写超时成结果未知。历史：RR-20261006-69。
+				// 所有记录（含普通 DAO）都会排队，strict 写超时成结果未知。
 				metrics.IncCounter("dataengine.projector.remote_publication_deferred.total", nil, 1)
 				slog.Warn("dataengine mongo: remote commit persisted but publication failed; projection continues and the commit outbox republishes it",
 					"transaction", record.ID.String(), "err", err)

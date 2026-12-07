@@ -70,8 +70,8 @@ func (*Service) Name() app.ServiceName { return app.ServiceName("{{GAME_SERVICE}
 // ConfigSchema declares the keys this service's own code reads (game/settings):
 // the App checks them before any Mod starts, together with every Mod's, and
 // `--print-config` / `roost project doctor` know about them. Without it the
-// activity.* and platform.* sections in this service's config are keys no
-// declaration owns (maintainer decision).
+// activity.* and platform.* sections in this service's config would have no
+// owning declaration.
 func (*Service) ConfigSchema() app.ConfigSchema { return settings.Schema() }
 
 // Init runs after every Mod has started, so the Entity runtime, JetStream,

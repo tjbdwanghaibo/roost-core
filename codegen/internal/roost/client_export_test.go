@@ -706,7 +706,7 @@ func TestClientExportProtocGenEsVersion(t *testing.T) {
 	}
 }
 
-// D4（维护者 2026-11-18）：roost.yaml 里还写着 csharp.protoc 的工程加载时报错，写明挪到 client_export.protoc。
+// roost.yaml 里还写着 csharp.protoc 的工程加载时报错，写明挪到 client_export.protoc。
 func TestClientExportRetiredCSharpProtoc(t *testing.T) {
 	t.Parallel()
 	root := newClientExportProject(t, "client_export:\n  languages: [csharp]\n  csharp:\n    protoc: tools/protoc\n")

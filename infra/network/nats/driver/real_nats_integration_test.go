@@ -330,7 +330,7 @@ func TestRealNatsEveryExportedMethodAnswersFromTheDriverStateAfterAnUndrainedClo
 	if err := a.Close(budget); !errors.Is(err, ErrClosedUndrained) {
 		t.Fatalf("budgeted Assembly.Close = %v, want ErrClosedUndrained", err)
 	}
-	// 等 nats.go 的排空协程把状态翻回 DRAINING_PUBS（RR-20261006-26 实测在硬关后约 10ms 内）。没等到就不是
+	// 等 nats.go 的排空协程把状态翻回 DRAINING_PUBS（硬关后通常约 10ms 内）。没等到就不是
 	// 这条用例要的场景，按失败处理，不在别的状态上“通过”。
 	flipped := false
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
@@ -359,7 +359,7 @@ func TestRealNatsEveryExportedMethodAnswersFromTheDriverStateAfterAnUndrainedClo
 
 // 轻量传输的 RPC 按调用方期限计时，超时 / 取消带 ctx 语义：调用方带期限时就按它计时（没有期限才用 5s 的单次上限）；超时同时
 // errors.Is 到 fnats.ErrTimeout 与 context.DeadlineExceeded，取消同时 errors.Is 到 fnats.ErrCancelled 与 context.Canceled。
-// 需要 ROOST_DATAENGINE_IT_NATS_URL（scripts/mirror-local.sh 的私有环境）。历史：RR-20261006-73。
+// 需要 ROOST_DATAENGINE_IT_NATS_URL（scripts/mirror-local.sh 的私有环境）。
 func TestRealNatsRPCHonoursTheCallerDeadlineBeyondFiveSeconds(t *testing.T) {
 	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")
 	if url == "" {

@@ -8,7 +8,6 @@ import (
 
 // CompletedCastLimit 有界保留终态 cast：提交前失败（施法窗口 commit 付费不足、Cancel / Release 回调失败）的 cast
 // 同样进完成队列、按上限回收；checkpoint 恢复按“所有 finished / failed”重建完成队列，与运行中的保留集合一致。
-// 历史：RR-20261005-NC-117。
 
 func failBeforeCommit(t *testing.T, runtime *Runtime, program *Program, tick *Tick) CastID {
 	t.Helper()
@@ -67,7 +66,6 @@ func TestUncommittedFailedCastsStayWithinTheCompletedCastLimit(t *testing.T) {
 
 // 快照保存完成的先后顺序，恢复不按 ID 重排：completedCastOrder 按完成顺序排队，pruneCompletedCastsLocked 从队头淘汰；
 // Checkpoint 按 ID 序列化 casts，所以完成顺序要单独带上，否则恢复前后同一批后续输入淘汰掉的是不同的 cast。
-// 历史：U-0169。
 
 // 序列化侧:payload 必须把运行时的完成顺序单独带上,因为 Casts 是按 ID 序列化的。
 func TestCheckpointCarriesTheCompletionOrderSeparately(t *testing.T) {

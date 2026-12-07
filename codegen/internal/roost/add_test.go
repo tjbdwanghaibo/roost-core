@@ -447,7 +447,7 @@ func TestStagedCommitCarriesControllerStubAppendsOnly(t *testing.T) {
 	}
 }
 
-// add rpc -entity-service（联盟服务方案 §2.3 / §2.10 第 4 项）：写方法带 RequestID，Result 按 RequestID 查回执，
+// add rpc -entity-service：写方法带 RequestID，Result 按 RequestID 查回执，
 // 接收端有自己的处理预算，答复分成成功 / 业务拒绝 / 未执行可重试 / 结果未知；owner Mod 依赖 nest，
 // Nest（与它之前的 DataEngine 恢复）启动之后才在总线上接请求。拥有者没有 Nest 时拒绝。生成工程能编译。
 func TestAddRPCEntityServiceScaffoldsTheWriteContract(t *testing.T) {
@@ -589,7 +589,7 @@ func TestARouteRPCNeedsAnOwnerThatOwnsARemoteKind(t *testing.T) {
 	}
 }
 
-// 路由 rpc 的工程接线（联盟服务方案 §2.7、§2.10 第 2 项）：拥有者的 remote_entity 带 WithRouteKinds / WithPreloadKinds、
+// 路由 rpc 的工程接线：拥有者的 remote_entity 带 WithRouteKinds / WithPreloadKinds、
 // 有预加载 kind 时装 RemotePreloadMod，owner Mod 排在预加载之后；调用方要有发布路由查找的 Mod（remote_mirror）；
 // generate 前核对 bootstrap 与这些规则。生成工程能编译、vet。
 func TestRouteRPCWiringInTheGeneratedProject(t *testing.T) {
@@ -1050,7 +1050,7 @@ func TestOwnerModStopWithdrawsTheHandlers(t *testing.T) {
 //     直接挂 `<字段> *<包>.Component` 与 comp:"<包>.CompType<X>"；
 //   - 实体包里的手写文件不声明组件结构体、组件方法与 I<X>Entity，也没有 <x>_component.go；
 //   - handler 收 game/view 的接口（组件窄接口 view.I<X>Entity；生成的定时器组件收 view.<实体>Entity），不引用实体包里的接口；
-//   - 生成器写出的文件都不写 durability=strict（缺省 async，维护者 2026-11-18）；
+//   - 生成器写出的文件都不写 durability=strict（缺省为 async）；
 //   - 工程 go build / go vet 通过。
 func TestGeneratedComponentFollowsTheComponentPackageRule(t *testing.T) {
 	t.Parallel()

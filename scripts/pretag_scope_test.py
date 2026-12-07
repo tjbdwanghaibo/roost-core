@@ -2,7 +2,7 @@
 """scripts/pretag-scope.py 的自检（根包 TestPretagScopeSelfTest 运行它）。
 
 不碰 git 与 go：把脚本里的 run 换成按参数作答的假函数，在空的临时目录里跑 main()，只看它给 pretag 的变量。
-用例是“只改了某一类文件时选中了什么”：SDK 验收脚本自身（RV-20261118-12）、SDK 源码与文档对照、整跑触发。
+用例是“只改了某一类文件时选中了什么”：SDK 验收脚本自身、SDK 源码与文档对照、整跑触发。
 """
 import contextlib
 import importlib.util
@@ -76,7 +76,7 @@ def main():
     os.environ.pop("ROOST_PRETAG_FULL", None)
     with tempfile.TemporaryDirectory() as workdir:
         os.chdir(workdir)  # 空目录：生成工程 import 的扫描什么也找不到，结果只取决于 changed
-        # RV-20261118-12：只改 SDK 的验收脚本自身时，对应的 SDK 门要跑（另一边不跑）。
+        # 只改 SDK 的验收脚本自身时，对应的 SDK 门要跑（另一边不跑）。
         expect(["scripts/test-client-ts.sh"], scope="affected", run_ts="1", run_dotnet="0")
         expect(["scripts/test-client-dotnet.sh"], scope="affected", run_ts="0", run_dotnet="1")
         # 对照：SDK 源码照旧触发；只改文档两边都不跑；共同对端两边都跑；整跑触发项照旧整跑。

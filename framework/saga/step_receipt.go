@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
 )
 
-// step_receipt.go 是原生步骤的回执（设计 §5.1，决定 2A）：一个操作实例
+// step_receipt.go 是原生步骤的回执：一个操作实例
 // （Command.IdempotencyKey）的结论作为回执放在被改的实体里，读写都在实体的 Nest 锁内、随业务修改同一笔事务提交 / 回滚。
 //
 // 一次运行的顺序（RunNativeStep → 步骤体 → 生成的 Nest 包装 → 业务 handler）：
@@ -198,7 +198,7 @@ func (run *nativeRun) complete(success bool, reason string) error {
 	return nil
 }
 
-// successData 是原生步骤成功结果的 Data：这一步自己的命令载荷（维护者 2026-10-29 选 A）。
+// successData 是原生步骤成功结果的 Data：这一步自己的命令载荷。
 //
 // 原生步骤的业务在 Nest 事务里，没有要交给协调器的新数据；成功带回命令载荷，协调器的 Data 链不变（正向那一步的载荷就是
 // record.Data，补偿成功也不改它），而放弃后迟到的成功记下的 LateData 就是那一步自己的载荷——补偿迟到那一步的命令因此带着

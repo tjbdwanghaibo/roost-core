@@ -15,7 +15,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// 全服邮件“存一份 + 拉取合并”（DESIGN-TODO D17，维护者 2026-10-20 决定 A）。
+// 全服邮件“存一份 + 拉取合并”。
 //
 // 一封广播（AudienceBroadcast）发出时只存一份信封，并在广播账本里登记一条 GlobalMail，拿到一个
 // 单调递增的全局邮件 ID。每个玩家的邮箱记一个水位（BroadcastWatermark：已合并到的最大全局邮件

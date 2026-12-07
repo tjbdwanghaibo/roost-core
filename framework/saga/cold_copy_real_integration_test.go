@@ -2,11 +2,11 @@
 
 package saga
 
-// 冷副本（设计 §8，第 6 批）在真实依赖上的用例：
+// 冷副本在真实依赖上的用例：
 //
 //   - TestRealMongoColdCopyVersionGate：真实 Mongo 上的管道 upsert 版本门（同一生版本只升；剪掉之后同业务键重开的一生盖住旧一生；
 //     重投、乱序、旧一生迟到都不回退），以及记录的全部字段往返、List 的过滤 / 顺序 / 分页。只要 Mongo。
-//   - TestRealJetStreamColdCopyKill9Converges：协调器（带冷副本投影，选项 C-A）在子进程里，发起方与参与方在本进程；跑一批
+//   - TestRealJetStreamColdCopyKill9Converges：协调器（带冷副本投影）在子进程里，发起方与参与方在本进程；跑一批
 //     saga 时 kill -9 协调器、同布局重启，全部到终态后冷副本逐笔与权威终态（分区内存里的记录）一致：被杀进程取走没确认的终态事件
 //     在 AckWait 后重投给重启的进程。
 //   - TestRealJetStreamColdCopyKeepsUpWithoutBlockingThePurge：正式装配（Assemble + 冷副本）下快照频繁、冷副本跟得上时分区照常

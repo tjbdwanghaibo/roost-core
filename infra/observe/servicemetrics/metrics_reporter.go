@@ -2,7 +2,7 @@ package servicemetrics
 
 import "github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 
-// 默认的生产 Reporter（维护者决定）。
+// 默认的生产 Reporter。
 //
 // 服务事件写进进程的 metrics 注册表，由 ops 的 /metrics 以 Prometheus 文本导出。指标名只有下面
 // 六个，服务、操作、原因与对象都放在标签里——若把队列 key、看板 ID 拼进名字，每个对象就是一个新

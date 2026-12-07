@@ -69,7 +69,7 @@ type portalStores struct {
 }
 
 // id 是 identity（“渠道:open_id”，account 的身份记录键）这个人在场景缺省游戏里的账号号：账号号由 account 发、
-// 按游戏分开（维护者 2026-11-18），场景里要从 account 的身份记录查。没登录过答空串。
+// 按游戏分开，场景里要从 account 的身份记录查。没登录过答空串。
 func (w *portalWorld) id(identity string) string {
 	w.t.Helper()
 	return w.idIn(identity, w.game)
@@ -316,7 +316,7 @@ func newPortalWorldWith(t *testing.T, account func(*svcaccount.Config), mutate .
 		Accounts:   w.stores.accounts,
 		Identities: w.stores.identities,
 		AccountIDs: svcaccount.NewMemoryAccountIDs(),
-		// 传统区服工程：一个游戏，它就是缺省游戏（维护者 2026-11-18），客户端登录不写 game。
+		// 传统区服工程：只有一个游戏时，它就是缺省游戏，客户端登录不写 game。
 		Games:         []svcaccount.GameSpec{{Name: "main"}},
 		Roles:         w.stores.roles,
 		Servers:       versionstore.NewMemoryStore[int32, svcaccount.GameServer](),
@@ -516,7 +516,7 @@ func (w *portalWorld) serverEntry(handshake string) (svcaccount.ServerEntry, err
 	return w.service.EnterServer(context.Background(), ticket)
 }
 
-// ban 封 identity（“渠道:open_id”）这个人：封号在身份级（维护者 2026-11-18），经 account 的运维入口。
+// ban 封 identity（“渠道:open_id”）这个人：封号在身份级，经 account 的运维入口。
 func (w *portalWorld) ban(identity string) {
 	w.t.Helper()
 	if _, err := w.service.SetIdentityBanned(context.Background(), w.id(identity), true, "portal scenario"); err != nil {
@@ -1734,7 +1734,7 @@ func portalGames(c *svcaccount.Config) {
 
 // 游戏账号 token 的两条拿法：已登录的客户端凭账号票据调 /portal/game-token（只给票据自己的游戏刷新）；登录时带上 game，
 // 登录的答复里多一张。两张都是 account 签的、account 认的，绑定的是票据（登录时是渠道确认）的账号，不是请求里写的；
-// 不带 game 的登录落到缺省游戏、没有 token。同一个人在 party 与 brawl 是两个账号号（维护者 2026-11-18），party 的票据
+// 不带 game 的登录落到缺省游戏、没有 token。同一个人在 party 与 brawl 是两个账号号，party 的票据
 // 换不到 brawl 的 token。时钟在 Unix 1800000000。
 func TestPortalHandsOutGameTokensByEndpointAndAtLogin(t *testing.T) {
 	w := newPortalWorldWith(t, portalGames)
@@ -2032,7 +2032,7 @@ func portalTransports(server map[string]any) string {
 	return strings.Join(names, ",")
 }
 
-// 玩家接入同时有 TCP 与 WebSocket（维护者 2026-11-18）：客户端在请求里说要哪种连接方式（transport：tcp 缺省、ws），
+// 玩家接入同时有 TCP 与 WebSocket：客户端在请求里说要哪种连接方式（transport：tcp 缺省、ws），
 // 入口只给那种方式的地址，响应里回显 transport；清单的每个服带上它支持的方式（transports）。不写 transport 的老客户端
 // 拿到的地址与以前相同。地址来自配置：portal.servers 是 TCP 的 host:port，portal.websocket_servers 是 WebSocket 的完整
 // URL（wss 由前置负载均衡终结，所以是 URL 而不是 host:port）。要 ws 而那个服只有 TCP 地址时答 portal_transport_unavailable，

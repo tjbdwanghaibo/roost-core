@@ -90,7 +90,7 @@ cp "$repo_root/scripts/testdata/slg/timer_handlers.go.txt" game/entities/player/
 cp "$repo_root/scripts/testdata/slg/tasks.go.txt" game/handler/slg_tasks.go
 cp "$repo_root/scripts/testdata/slg/tasks_test.go.txt" game/handler/slg_tasks_test.go
 cp "$repo_root/scripts/testdata/slg/alliance_rewards.go.txt" game/handler/alliance_rewards.go
-# 原服奖励越过 wallet 回执窗口仍只发一次（维护者 2026-11-17）与到账回复在记录持久之后（2026-11-18，pipelined）：
+# 原服奖励越过 wallet 回执窗口仍只发一次与到账回复在记录持久之后（pipelined）：
 # 与建造场景同包、共用 newSLGFixture / newSLGFixtureWith，算进 9 条 TestSLG。
 cp "$repo_root/scripts/testdata/slg/alliance_rewards_test.go.txt" game/handler/alliance_rewards_test.go
 cp "$repo_root/scripts/testdata/slg/alliance_authority.go.txt" game/handler/alliance_authority.go

@@ -142,7 +142,7 @@ func (component *Component) OnInitFinish(param *entity.EntityCreateParam, isCrea
 	}); err != nil {
 		return fmt.Errorf("actor component: %w", err)
 	}
-	// A walker of a partitioned scene (maintainer decision D5 = A): the
+	// A walker of a partitioned scene: the
 	// parts above are built but never started — Spawn is not called, so the
 	// AI has no strategy, no walk begins and no buff is applied — and the one
 	// beat that moves it is the cell's (cell.go).

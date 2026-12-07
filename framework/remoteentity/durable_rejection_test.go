@@ -116,7 +116,6 @@ func (f memoryUnresolvedFixture) commitMemoryWrite(t *testing.T, tx entity.Remot
 
 // Durability 0 的事务从未到达 Mongo：finalizer 以同一事务 _id 写入持久拒绝挡住迟到提交，然后回滚、保持隔离（直到重新加载）
 // 并释放 gate / 锁 / 写额度。
-// 历史：RR-20260926-28。
 func TestMemoryNeverCommittedTransientErrorGetsDurableRejection(t *testing.T) {
 	f := newMemoryUnresolvedFixture(t, 1777, func(store *MongoCommitter) StorageBackend { return neverReachedStorage{store} })
 	tx := remoteTestTxID(91)
@@ -250,7 +249,7 @@ func TestWALDurabilityUnknownIsNotRejectedByFinalizer(t *testing.T) {
 	if err = batch.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// RR-20260926-38 起，投影期间 finalizer 不回源；投影器报告结果未知（发布失败把 tracker 置为
+	// 投影期间 finalizer 不回源；投影器报告结果未知（发布失败把 tracker 置为
 	// Indeterminate，与 ApplyRemoteCommits 的瞬时失败相同）后才回源。
 	f.mgr.completeRemoteTransaction(tx, entity.RemoteCommitStatus{TransactionID: tx, State: entity.RemoteCommitIndeterminate, Cause: "projector publication failed"})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -346,7 +345,6 @@ func TestMongoRejectUnresolvedDefersToExistingTransaction(t *testing.T) {
 // （进程级 fail-stop），不写 Remote 事务记录；tracker 不变成 Rejected；strict / pipelined 的 Commit 只得到结果未知；
 // finalizer 投影期限到后回源读到 Unknown，只隔离重试，不为 WAL 事务写持久拒绝。
 // 保证范围：正式 MongoStore / MongoCommitter 投影链路上的写权威冲突；自定义投影存储不在此列。
-// 历史：维护者 2026-10-14 精简 WAL 级 Rejected 处理（删除 RejectRemoteTransaction / RejectRemoteCommitsInTransaction 注入点）。
 func TestWALRemoteAuthorityConflictNeverProducesRejected(t *testing.T) {
 	for i, policy := range []nest.DurabilityPolicy{nest.DurabilityAsync, nest.DurabilityStrict, nest.DurabilityPipelined} {
 		t.Run(policy.String(), func(t *testing.T) {

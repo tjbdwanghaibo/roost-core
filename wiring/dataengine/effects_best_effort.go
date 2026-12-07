@@ -17,7 +17,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// best_effort effect（nest.EffectBestEffort，维护者 2026-11-05 “方案一”）的发送端与接收端。
+// best_effort effect（nest.EffectBestEffort）的发送端与接收端。
 //
 // 发送：Nest 在一次写到达持久点之后（与 AfterCommit 同一时刻，规则见 nest.RollbackTx.Emit）调用 Mod.PublishBestEffort；
 // 它只把 effect 放进容量 dataengine.effects.best_effort_queue 的队列（可能在快池上调用，不等待），一个后台 goroutine
@@ -193,7 +193,7 @@ type bestEffortSubscription struct {
 	running  chan struct{} // 在跑的 handler，容量 Workers
 	keyed    *worker.KeyedDispatcher
 
-	// acceptMu 保证“先关接纳、再等在途”（RV-20261107-02）：每个回调在 acceptMu 下检查 stopped 并 tasks.Add，
+	// acceptMu 保证“先关接纳、再等在途”：每个回调在 acceptMu 下检查 stopped 并 tasks.Add，
 	// Stop / Drain 在 acceptMu 下置 stopped 之后才 tasks.Wait，所以 Wait 之后不会再有 Add，Closed 之前全部已接纳的
 	// 回调（含 Workers ≤ 1 时在投递 goroutine 上就地执行的）都已返回。原先就地执行的回调不记入 tasks，Closed 在
 	// handler 还在跑时就关闭；Stop 之后到达的消息也仍会调 handler。

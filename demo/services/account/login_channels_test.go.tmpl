@@ -23,7 +23,7 @@ func TestDemoChannelLogsInWithTheOpenIDAsCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("demo login: %v", err)
 	}
-	// 账号号由 account 发、按游戏分开（维护者 2026-11-18），看不出渠道与 open id。
+	// 账号号由 account 发、按游戏分开，看不出渠道与 open id。
 	if account.ID == "" || account.Game != "party" || account.Identity != "" {
 		t.Fatalf("account = %+v, want an account in the configured game without its identity key", account)
 	}

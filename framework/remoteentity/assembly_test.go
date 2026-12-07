@@ -250,7 +250,7 @@ func TestValidateRemoteManagedDaoScopes(t *testing.T) {
 		{"local/sid", &entity.EntityBuilderParam{Kind: 93, RemotePolicy: entity.RemotePolicyNone, DaoBuilders: []entity.DaoBuilderFunc{sidDao}}, false},
 		{"mirror/sid", &entity.EntityBuilderParam{Kind: 94, RemotePolicy: entity.RemotePolicyMirror, DaoBuilders: []entity.DaoBuilderFunc{sidDao}}, false},
 		{"managed/nil-dao", &entity.EntityBuilderParam{Kind: 95, RemotePolicy: entity.RemotePolicyManaged, DaoBuilders: []entity.DaoBuilderFunc{nil, func() entity.DaoInterface { return nil }}}, false},
-		// RR-20260926-60：kind 定义声明 managed、手写 builder 省略 RemotePolicy（注册表按“部分重复声明”接受）；
+		// kind 定义声明 managed、手写 builder 省略 RemotePolicy（注册表按“部分重复声明”接受）；
 		// 校验按 kind 的实际策略判断。
 		{"kind-def-managed/builder-omits-policy/sid", &entity.EntityBuilderParam{Kind: 96, DaoBuilders: []entity.DaoBuilderFunc{sidDao}}, true},
 	}
@@ -300,7 +300,7 @@ func TestAssembleRejectsRemoteManagedServerScopedDAO(t *testing.T) {
 		}
 		return
 	case "kind_def":
-		// RR-20260926-60（REPRO-2026-09-26-05 §9）：kind 经 MustRegisterEntityKindDefs 声明 managed，手写 builder 省略
+		// kind 经 MustRegisterEntityKindDefs 声明 managed，手写 builder 省略
 		// RemotePolicy——注册表接受“部分重复声明”，所有 Remote 路径都按 managed 处理，装配校验也必须拦下 sid DAO。
 		const kind entity.EntityKind = 217
 		entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: kind, Category: 1, RemotePolicy: entity.RemotePolicyManaged})
@@ -640,7 +640,6 @@ func TestRemoteAssemblyStopTimeoutKeepsReplicationUntilDrained(t *testing.T) {
 
 // Assembly.Stop 停复制的部分套共用停机契约骨架。卡住的工作是已进入 ApplyReplica 的兴趣续期（测试持有兴趣表的锁）；
 // Assembly 不持有 Redis / SyncBus，“资源”是 kit Mod / App 在 Stop 返回 nil 之后才停的这些依赖（stopcontract.CallerReleases）。
-// 历史：RR-20261005-NC-174。
 func TestRemoteAssemblyStopContract(t *testing.T) {
 	var a *Assembly
 	bus := &handlerBus{}

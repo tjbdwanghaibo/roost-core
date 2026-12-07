@@ -205,7 +205,7 @@ func TestDecodeCommandEventRefusesOversizedForeignAndInvalidEnvelopes(t *testing
 
 // 三个 saga 消费者（原生步骤、Mongo 步骤、启动中继）对坏信封同一口径：空消息、超长帧、损坏 JSON、未知 WireVersion、内容校验不过
 // 都是确定性错误，返回 Permanent（驱动 Term，不 nak 到 MaxDeliver 占着共享 durable 的 MaxAckPending），并计
-// saga.consumer.rejected_total{consumer}；handler 不执行。历史：RR-20261006-44（当时五个消费者）。
+// saga.consumer.rejected_total{consumer}；handler 不执行。
 func TestSagaConsumersTermEveryBadEnvelopeAndAlarm(t *testing.T) {
 	ctx := context.Background()
 	layout := stepLayout()
@@ -328,8 +328,8 @@ func TestStepConsumersAdmitBeforeExecuting(t *testing.T) {
 }
 
 // 已过截止、又没有回执的步骤命令被终结（ack），不无限 nak：截止后协调器自己按超时推进，不再等这条旧消息。无回执时返回 nil、
-// 不执行 handler、不发布，计 saga.step.expired_unexecuted_total；有成功回执时照样把它发回协调器（过期投递重发成功）。
-// 历史：U-0281（演练中共享 durable 被过期旧尝试占满 MaxAckPending）。
+// 不执行 handler、不发布，计 saga.step.expired_unexecuted_total；有成功回执时照样把它发回协调器（过期投递重发成功），
+// 避免共享 durable 的 MaxAckPending 被过期旧尝试占满。
 func TestExpiredStepCommandWithoutReceiptIsAcknowledgedNotRedelivered(t *testing.T) {
 	ctx := context.Background()
 	layout := stepLayout()

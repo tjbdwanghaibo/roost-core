@@ -9,7 +9,6 @@ import (
 
 // 同一份原始输入 (player, frame) 只入帧一次：重传幂等（返回当初折入的帧号、不再入帧），同时保留“首次迟到折入下一帧”的策略；
 // 身份按每玩家有界窗口保留，乱序到达的低帧号不被误丢。
-// 历史：RR-20260914-04、RR-20260914-08。
 
 func TestSubmitInputPromiseReplayAfterCutIsIdempotent(t *testing.T) {
 	for _, lateFirst := range []bool{false, true} {

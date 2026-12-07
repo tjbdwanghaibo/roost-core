@@ -1,6 +1,6 @@
 //go:build daoruntime
 
-// U-0236 · C4 · RR-20260918-03：嵌套 child 的"谁通知谁"在替换与撤销之后必须与
+// 嵌套 child 的"谁通知谁"在替换与撤销之后必须与
 // "当前可达的 child 集合"一致。
 //
 // 承诺：一次替换之后，只有留在字段里的 child 会把变更传播到这个父对象；一次
@@ -157,10 +157,10 @@ func TestReplacedNestedValueStillNotifies(t *testing.T) {
 	}
 }
 
-// U-0238 · C4 · RR-20260918-10：顶层 DAO 的 map 值和 slice 元素，其"谁通知谁"
+// 顶层 DAO 的 map 值和 slice 元素，其"谁通知谁"
 // 必须跟着容器里的内容走。
 //
-// 这是 U-0236 的同胞：那次修的是嵌套结构内部的字段，这次是顶层 DAO 的容器。
+// 与嵌套结构内部字段的归属规则同源，这里是顶层 DAO 的容器场景。
 // 症状更重一档——顶层 map 值的回调里捕获了 **key**，所以一个被换掉的旧值后续
 // 的修改不只是多打一次脏标记，它会以当前 key 的名义进入持久化补丁，把游离对象
 // 的内容写到那个 key 上。
@@ -261,10 +261,9 @@ func TestTopLevelMapValueOwnership(t *testing.T) {
 
 // The third top-level shape: ONE nested pointer in a field of its own.
 //
-// U-0238 fixed the map and the slice and left this branch of the template
-// untouched, and it has the same defect (RR-20260919-01): the setter binds the
-// new value but never releases the old one, and the undo restores the old one
-// without releasing the new. A detached object that still reports its changes
+// Like the map and slice containers, the single-pointer setter must bind the
+// new value and release the old one, and undo must restore the old one
+// while releasing the new. A detached object that still reports its changes
 // writes content into a field it no longer occupies.
 func TestTopLevelPointerFieldOwnership(t *testing.T) {
 	for _, test := range []struct {
@@ -404,7 +403,7 @@ func TestTopLevelSliceItemOwnership(t *testing.T) {
 	}
 }
 
-// U-0245：一个刚构造出来的 DAO，它的嵌套回调也必须是接好的。
+// 一个刚构造出来的 DAO，它的嵌套回调也必须是接好的。
 //
 // `Init()` 此前只在装载路径上被调用（UnmarshalBSON / RestorePersisted /
 // ApplySync）。于是一个**新建**的实体——第一次登录的玩家、刚刷出来的怪——
@@ -435,7 +434,7 @@ func TestAFreshlyConstructedDaoPropagatesNestedChanges(t *testing.T) {
 //
 // The notification is a single slot, so a value bound twice reports to
 // whichever parent bound it last — and the first parent's key stops being
-// persisted (RR-20260919-02). Neither "last binding wins" nor "first binding
+// persisted. Neither "last binding wins" nor "first binding
 // wins" is a correct answer: both leave one of the two places silently stale
 // on disk while memory shows them equal. So the contract is unique parent
 // ownership, and putting a value somewhere it cannot go is refused loudly, at

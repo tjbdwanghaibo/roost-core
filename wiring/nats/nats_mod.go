@@ -40,7 +40,7 @@ type NatsMod struct {
 	settings   config
 }
 
-// config 是 nats.* 的声明（维护者决定）。nats.rpc.* 只在 transport 为 jetstream / js 时生效，写了就检查。
+// config 是 nats.* 的声明。nats.rpc.* 只在 transport 为 jetstream / js 时生效，写了就检查。
 //
 // 地址与账号可以从环境变量读（R11）：nats.url / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
 // （docs/services/wiring.md §2.1）。账号也可以写在 nats.url 的 userinfo 里，二选一，见 connection。

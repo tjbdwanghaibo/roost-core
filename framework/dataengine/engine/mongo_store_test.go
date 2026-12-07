@@ -403,8 +403,8 @@ func TestMongoStoreHandlerCannotSuppressProjectionConflict(t *testing.T) {
 }
 
 func TestMongoStoreProjectsRemoteAndOrdinaryMutationInOneSession(t *testing.T) {
-	// 托管、无 builder 的 kind。原用 241，与 entity_repository_promises_test.go 的本地 builder dataEngineDuplicateDAOKind 撞号，
-	// RR-20260926-71 起注册表拒绝把已有本地 builder 的 kind 升级为 managed。
+	// 托管、无 builder 的 kind；避开 entity_repository_promises_test.go 的本地 builder dataEngineDuplicateDAOKind，
+	// 注册表拒绝把已有本地 builder 的 kind 升级为 managed。
 	const kind entity.EntityKind = 235
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: kind, Category: 1, RemotePolicy: entity.RemotePolicyManaged})
 	entityID, err := entity.BuildEntityID(77, kind)
@@ -685,7 +685,6 @@ func TestMongoStoreStageEffectRejectsIdentityDrift(t *testing.T) {
 
 // 跨事务复用 receipt / effect 身份时，Project 在第一次尝试内裁决：相同 receipt 成功并落库，receipt 漂移与 effect ID 复用是 fatal 身份冲突
 // 且整笔回滚。saga start 的 effect ID 是命令内容哈希，同一 start 在两个事务各发一次即第三种形状，保持 fatal。
-// 历史：RR-20260926-34。
 func TestMongoStoreProjectIdentityVerdictsAcrossTransactions(t *testing.T) {
 	store, client, _ := newMongoStoreTest(t)
 	record := func(idByte byte, docID int64) coredata.CommitRecord {
@@ -952,7 +951,7 @@ func TestStageEffectDuplicateAfterSnapshotMissIsRetryable(t *testing.T) {
 				t.Fatal("transaction marker of the aborted projection transaction is visible")
 			}
 
-			// RR-20261004-NC-29：abort 不得抹掉并发已提交文档，不再用 Seed 重建它。
+			// abort 不得抹掉并发已提交文档，不再用 Seed 重建它。
 			if doc, ok := client.Collection(testDatabase, OutboxCollection).Lookup(record.Effects[0].ID); !ok || doc["transaction_id"] != owner {
 				t.Fatalf("concurrent commit erased by abort: %v", doc)
 			}

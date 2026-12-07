@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/mongotest"
 )
 
-// 冷副本（设计 §8，第 6 批）的单元：投影器的攒批 / 版本只升 / 逐条结算 / 重投幂等，Engine 的回落读只在所有者内存里没有这条
+// 冷副本的单元：投影器的攒批 / 版本只升 / 逐条结算 / 重投幂等，Engine 的回落读只在所有者内存里没有这条
 // 记录时发生、不参与任何判定，以及冷副本 durable 是分区清理的守卫。Mongo 上的版本门（管道 upsert）与 kill -9 后的最终一致
 // 在 cold_copy_real_integration_test.go。
 

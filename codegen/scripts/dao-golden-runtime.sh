@@ -3,7 +3,7 @@
 # and push them through the real codec.
 #
 # roost-codegen deliberately has no runtime dependency, so its own test suite
-# can only compare generated text. That is how U-0224 stayed invisible: the
+# can only compare generated text. That blind spot previously let a defect stay invisible: the
 # nested structs it generated were byte-for-byte what the goldens said, and
 # what they persisted was {"dirtyhook": {}}. This script is the missing half:
 # a throwaway module with the goldens as a package, roost-core (the
@@ -14,7 +14,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 # The generator's minimum roost-core unless ROOST_CORE_PIN says otherwise;
-# core-pin.sh says why that is the pin (RR-20260921-05). ROOST_CORE_REPLACE=<checkout>
+# core-pin.sh says why that is the pin. ROOST_CORE_REPLACE=<checkout>
 # compiles against a local roost-core instead (a replace): the way to run the
 # goldens before the release that raises the minimum, when the generated code
 # uses a framework API that is not published yet. (Not ROOST_CORE_DIR like the

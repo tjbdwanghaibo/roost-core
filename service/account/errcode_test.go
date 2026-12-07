@@ -44,7 +44,7 @@ var codedSentinels = map[int32]error{
 	CodeRangeInvalid:    ErrRangeInvalid,
 	CodeConflict:        ErrConflict,
 	CodeRequestInvalid:  ErrRequestInvalid,
-	// The operator surface (RR-20261001-06).
+	// The operator surface.
 	CodeNotResolvable:     ErrNotResolvable,
 	CodeAdminNoteRequired: ErrAdminNoteRequired,
 	// Server merge (merge.go).

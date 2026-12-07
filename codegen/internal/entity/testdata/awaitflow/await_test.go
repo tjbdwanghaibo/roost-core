@@ -92,7 +92,7 @@ func TestGeneratedDispatchFillsTheBusinessTimeAtExecution(t *testing.T) {
 	}
 }
 
-// 生成的分发包装拿到 nil 目标（Getter 答“不存在”：不持久的种类不在内存时就是这样，维护者 2026-11-03 决定 E1 = B）时回复
+// 生成的分发包装拿到 nil 目标（Getter 答“不存在”：不持久的种类不在内存时就是这样）时回复
 // nest.ErrEntityNotFound 并带客户端码 entity_not_found，不把 nil 当成类型不符（ErrEntityTypeMismatch 会被客户端看成内部错误）。
 func TestGeneratedDispatchAnswersANilTargetAsNotFound(t *testing.T) {
 	flow.RegisterPlayerNestHandlers()

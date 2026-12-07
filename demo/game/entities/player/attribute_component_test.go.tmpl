@@ -639,8 +639,8 @@ func sameAttrs(left, right map[int32]int64) bool {
 	return true
 }
 
-// The partitioned scene's battle panel (maintainer decision 2026-11-04, item
-// 3 = A) is what the growth gives: the Final layer's hp, attack and power,
+// The partitioned scene's battle panel is what the growth gives: the Final
+// attribute layer's hp, attack and power,
 // before and after a level-up. The Base sends it to the cell's Real, whose
 // copy is the authority; the Player only derives it.
 func TestCellPanelIsTheFinalLayer(t *testing.T) {

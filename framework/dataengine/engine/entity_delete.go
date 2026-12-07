@@ -134,7 +134,7 @@ func (runtime *Runtime) admitRemoteEntityDelete(ctx context.Context, value entit
 	// 在任何远端/WAL 副作用之前明确拒绝：实体保留在内存、不 fence，调用方可按
 	// fctx.ErrBlockingInBusinessWorker 判别并改为声明目标后走正式事务。不能等到
 	// PrepareRemoteWriteBatch 的入口断言 panic：那会被 admitEntityDelete 的 recover
-	// 当成不确定结果，一次误用就 fence 全进程。历史：RR-20260926-27。
+	// 当成不确定结果，一次误用就 fence 全进程。
 	if err := fctx.BlockingError("dataengine.admitRemoteEntityDelete"); err != nil {
 		return entity.DeleteAdmissionImmediate, fmt.Errorf("dataengine delete: remote entity %d: %w", value.ID(), err)
 	}

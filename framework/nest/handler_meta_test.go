@@ -16,7 +16,6 @@ import (
 
 // 手写 HandlerMeta 时，Rollback 不为 none 就必须显式写 Durability：注册时报 ErrDurabilityUnset，错误点出 handler 名
 // 并列出可选值；显式写 DurabilityMemory 的照常可用，HandlerMeta{}（rollback=none）仍是 memory 快路径。
-// 历史：RR-20261006-60。
 func TestHandlerMetaRollbackRequiresExplicitDurability(t *testing.T) {
 	t.Cleanup(ResetHandlersForTest)
 	noop := func([]entity.IThreadSafeEntity, []any, ...HandlerOption) (any, error) { return nil, nil }

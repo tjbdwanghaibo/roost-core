@@ -335,7 +335,7 @@ func TestNativeStepReceiptPrunesExpiredReceiptsBoundedly(t *testing.T) {
 }
 
 // 回执保留期满足 Register 的要求（≥ ReceiptRetentionFactor × 步骤重试窗口，CheckReceiptRetention）时，同一操作在窗口内的
-// 每一次尝试都读得到第一次生效留下的回执、只回放（RV-20261030-02 的契约面）：同一实体上别的操作 Complete 时会剪掉过了保留期
+// 每一次尝试都读得到第一次生效留下的回执、只回放：同一实体上别的操作 Complete 时会剪掉过了保留期
 // 的回执，窗口之内剪不到它；过了保留期才剪（剪枝本身照常工作）。保留期不够的配置由 Register 与配置检查拒绝
 // （TestRegisterRefusesStepsWhoseRetryWindowOutlivesTheReceipts）。评审的复现：保留期 60s、窗口 190s，第 61s 别的操作剪掉
 // 回执，第 62s 的第四次尝试再执行一次业务。
@@ -424,7 +424,7 @@ func TestStepReceiptEncodingRoundTrips(t *testing.T) {
 	}
 }
 
-// 原生步骤成功的结果带这一步的命令载荷（维护者 2026-10-29 选 A）：执行与回放交出逐字节相同的结果（协调器按 CommandID 的回执摘要
+// 原生步骤成功的结果带这一步的命令载荷：执行与回放交出逐字节相同的结果（协调器按 CommandID 的回执摘要
 // 去重，不同就是身份冲突）；拒绝不带 Data。补偿迟到那一步的命令载荷因此是参与方解得开的那份（late_success_test.go 的 ④ 用例）。
 func TestNativeStepSuccessCarriesItsCommandPayload(t *testing.T) {
 	h := newNativeHarness()
@@ -447,7 +447,7 @@ func TestNativeStepSuccessCarriesItsCommandPayload(t *testing.T) {
 	}
 }
 
-// 原生步骤 handler 的登记（维护者 2026-10-29）：durability 只能 strict / pipelined（运行期与生成器同一条规则），登记同时进
+// 原生步骤 handler 的登记：durability 只能 strict / pipelined（运行期与生成器同一条规则），登记同时进
 // Nest 的包级注册表；PipelinedNativeStepHandlers 只列 pipelined 的（装配层据此补白名单、开异步完成），Nest 拒绝注册时不登记。
 func TestNativeStepHandlerRegistration(t *testing.T) {
 	t.Cleanup(func() {

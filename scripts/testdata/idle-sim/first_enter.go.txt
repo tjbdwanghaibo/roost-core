@@ -10,7 +10,7 @@ import (
 // 回执的 Add；返回错误时整笔建档回滚，下次进入再做。
 //
 // 宝石放入要工程的道具表：正式进程启动时装载 configs/data，模块场景的测试也先按同样的方式装载（安装器写的
-// roost_config_data_test.go，维护者 2026-11-17），所以 enter 自带的场景照样建档成功。放置存档（冻结的规则、原料、
+// roost_config_data_test.go），所以 enter 自带的场景照样建档成功。放置存档（冻结的规则、原料、
 // 工坊）不在这里建：EnterFirst 只带时间，建不进服务端捕获的配置快照，由 handlerIdleInit 在建档之后建。
 //
 //roost:listen

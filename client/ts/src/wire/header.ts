@@ -84,7 +84,7 @@ export class RawFrameReader {
 }
 
 /**
- * UTF-8 编码，不依赖 TextEncoder（以后的小游戏环境不一定有，方案 §10“不需要决定、但要知道的风险”）。孤立的代理项按
+ * UTF-8 编码，有意不依赖 TextEncoder（小游戏环境不一定提供全局 TextEncoder）。孤立的代理项按
  * U+FFFD 编码，与 TextEncoder 相同。
  */
 export function utf8Encode(text: string): Uint8Array {

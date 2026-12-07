@@ -27,7 +27,7 @@ func (controller *Controller) HandleMoveTarget(context *playeraccess.Context, re
 	}
 	// A partitioned scene has no "stand here" and no server walk: the Cell
 	// process owns the player's position, and a player moves by intent
-	// (HandleMoveIntent; maintainer decision D6 = A).
+	// (HandleMoveIntent).
 	if controller.Partition() != nil {
 		code, reason := errcode.ClientError(apperrors.ErrScenePartitioned)
 		return &pb.MoveTargetResponse{Code: code, Reason: reason}, nil

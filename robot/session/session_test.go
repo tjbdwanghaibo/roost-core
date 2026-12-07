@@ -127,7 +127,6 @@ func newScriptedSession(t *testing.T) (*Session, *scriptedConn) {
 
 // Call 受调用方 ctx 约束，包括发送阶段：写被卡住（服务端不读、发送缓冲满）时 Call 在自己的超时
 // 返回，不等到会话关闭。
-// 历史：RR-20261005-NC-261
 func TestCallReturnsWhenTheWriteBlocksPastItsContext(t *testing.T) {
 	s, conn := newScriptedSession(t)
 	release := make(chan struct{})
@@ -218,7 +217,6 @@ func TestCallPastItsDeadlineBeforeWritingLeavesTheTransportOpen(t *testing.T) {
 
 // 超时之后才到的应答（seq 非 0、已无等待者）丢弃，不当成推送：传输层约定只有 seq 0 是推送，
 // 同 msg id 的 WaitPush / 推送 handler 收不到旧应答。
-// 历史：RR-20261005-NC-262
 func TestALateResponseIsNotDeliveredAsAPush(t *testing.T) {
 	s, conn := newScriptedSession(t)
 

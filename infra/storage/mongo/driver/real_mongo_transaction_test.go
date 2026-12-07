@@ -15,7 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-// RR-20260926-34：记录 mongotest 伪 Mongo 必须对齐的真实服务端行为，并证明错误转换
+// 记录 mongotest 伪 Mongo 必须对齐的真实服务端行为，并证明错误转换
 // 保留原错误链。事务内撞唯一键会中止事务；之后同一事务里的读返回 NoSuchTransaction，
 // 带 TransientTransactionError 标签（驱动据此重跑整个回调）。撞键本身不带该标签。
 func TestRealMongoWriteErrorAbortsTransactionAndKeepsDriverChain(t *testing.T) {

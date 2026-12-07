@@ -8,7 +8,7 @@ using Roost.Client;
 
 internal static partial class Program
 {
-    // RV-20261101-06：消费线程中回调销毁客户端后，当前多播和后续事件必须停止。
+    // 消费线程中回调销毁客户端后，当前多播和后续事件必须停止。
     private static void TestGameClientDisposal()
     {
         foreach (int disposeAt in new[] { -1, 0, 1 })
@@ -61,7 +61,7 @@ internal static partial class Program
             PumpUntil(client, () => client.Connection.State == ConnectionState.Disposed);
             Check(failures == 1, "request failure callbacks after disposal");
         }
-        // RV-20261118-11（与 TS SDK 对齐）：连接已被取消（调用方的取消，或别的线程先 Disconnect）时不再取票，
+        // 连接已被取消（调用方的取消，或别的线程先 Disconnect）时不再取票（与 TS SDK 对齐），
         // ConnectAsync 当场以取消结束、回到 Disconnected，不等连接超时。C# 的状态回调在 Pump 里派发，没有 TS 那种
         // “Connecting 监听器里同步断开”的入口；这里用进来前已取消的令牌固定“取消在取票之前”这一刻。
         using (var client = new GameClient(new ConnectionOptions()))

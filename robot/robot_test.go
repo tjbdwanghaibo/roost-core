@@ -307,7 +307,6 @@ func awaitChan[T any](t *testing.T, ch <-chan T, what string) T {
 // 重连（剧本里再跑一次 connect，SetSession 换上新会话并关闭旧会话、清空旧会话的 handler 表）之后
 // 再次 EnsurePushCapture 在新会话上装上 push handler：重连后服务端重发的推送（例如整份 EntitySync）
 // 照常被捕获，不因黑板上残留的 "capture:<key>" 标记被当成已装过。
-// 历史：RR-20261005-NC-162
 
 // chanConn 是只读的内存连接：测试往 packets 里塞服务端推送。
 type chanConn struct {
@@ -386,7 +385,6 @@ func TestPushCaptureIsReinstalledOnTheSessionAfterReconnect(t *testing.T) {
 
 // Coalescer.Close 返回时最后一批已经交给 flush 并处理完：调用方随后关闭会话，最后一批确认不会
 // 发在已关闭的会话上或丢失。
-// 历史：RR-20261005-NC-265
 func TestCoalescerCloseReturnsAfterTheFinalFlush(t *testing.T) {
 	release := make(chan struct{})
 	entered := make(chan struct{})

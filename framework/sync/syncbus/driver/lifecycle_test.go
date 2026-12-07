@@ -19,7 +19,6 @@ import (
 
 // JetStream 同步总线的 StopWithContext 套共用停机契约骨架：卡住的工作是 consume 回调里的本地 handler；“资源”是调用方
 // （SyncBusMod → NatsMod）在停止返回 nil 之后才交还的总线与连接（stopcontract.CallerReleases）。
-// 历史：RR-20261005-NC-172。
 func TestJetStreamSyncBusStopContract(t *testing.T) {
 	js := &countingJetStream{fakeJetStream: newFakeJetStream()}
 	var bus *jetStreamSyncBus

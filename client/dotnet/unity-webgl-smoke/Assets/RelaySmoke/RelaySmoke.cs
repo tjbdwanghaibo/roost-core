@@ -21,14 +21,14 @@ namespace Roost.RelaySmoke
         /// <summary>账号名前缀（测试对端的 /harness/game-token 按它签 gt2）。</summary>
         public string Account = "unity-smoke";
         /// <summary>
-        /// RelayClientOptions.PumpDriven 与 LobbyClient 的 pumpDriven（WebGL A1，维护者 2026-11-18）：WebGL 上由 RoostPlatform 打开；
+        /// RelayClientOptions.PumpDriven 与 LobbyClient 的 pumpDriven：WebGL 上由 RoostPlatform 打开；
         /// 编辑器 / 桌面播放器缺省关（线程池调度），ROOST_SMOKE_PUMP_DRIVEN=1 / -roostPumpDriven 打开。
         /// </summary>
         public bool PumpDriven;
     }
 
     /// <summary>
-    /// Unity 上的最小冒烟（交接 C1，维护者 2026-11-17“做一个最小的测试”）：验证 Roost.Client.Relay 在 Unity 的调度下能不能跑，
+    /// Unity 上的最小冒烟测试：验证 Roost.Client.Relay 在 Unity 的调度下能不能跑，
     /// 重点是 WebGL 单线程下 SDK 用到的 Task.Run、Task.Delay、SemaphoreSlim.WaitAsync(超时)、CancelAfter、ConfigureAwait(false)
     /// 与后台读循环。
     ///
@@ -260,7 +260,7 @@ namespace Roost.RelaySmoke
             return json.Substring(at, json.IndexOf('"', at) - at);
         }
 
-        // ---------- 2b. 取消：连接任务一定结束（RV-20261119-01） ----------
+        // ---------- 2b. 取消：连接任务一定结束 ----------
 
         /// <summary>
         /// 只在浏览器 WebSocket 下跑。SDK 用 token.Register(transport.Dispose) 做超时 / 取消，令牌在调用前就已取消时 Dispose 先于

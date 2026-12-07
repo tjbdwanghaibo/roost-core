@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// admission.go 是 JetStream 协调器按参与方投影积压做的准入（设计 §6，原型稿 §12a 迁移）：
+// admission.go 是 JetStream 协调器按参与方投影积压做的准入：
 //
 //   - 信号：装了原生步骤的进程定期把 DataEngine 投影器的 WALUnacked（记录数）写进 LoadBucket 的 part.<service>.<sid>
 //     （发布者 LoadPublisher，wiring/saga 的 Steps 在有原生步骤时启动）。桶有 MaxAge，并开 LimitMarkerTTL：崩溃进程的键过期时服务端写删除标记，Watch 看得到，
@@ -22,7 +22,7 @@ import (
 //     关闭后 ≤ LowRecords 才重开（滞回）。
 //   - 过期：按本机单调时钟记“最后一次收到该键更新”的时刻，超过 StaleAfter → 关闭（backpressure_stale_signal）。不读参与方
 //     写入的时刻（跨机依赖时钟，原型的做法）。
-//   - 初始化 fail-closed（RV-20261028-03）：Watch 的初始快照读完之前关闭（backpressure_not_ready）；读完且没有任何信号 → 打开。
+//   - 初始化 fail-closed：Watch 的初始快照读完之前关闭（backpressure_not_ready），避免尚未获知参与方积压时误放行；读完且没有任何信号 → 打开。
 //   - 只作用于新启动：分区处理 in.start 时判一次（权威），关闭 → 判定 rejected，不写事件。在途推进、重试、补偿、Resume 不受影响。
 //   - 提示：协调器把状态写进同桶 admit 键（变化即写，否则每 HintEvery），StartSaga 据它快速失败，不写意图。
 
@@ -300,7 +300,7 @@ func errAdmissionClosed(reason string) error {
 	return fmt.Errorf("%w (%s)", ErrBackpressure, reason)
 }
 
-// LoadPublisher 是参与方一侧的准入信号（设计 §6）：装了原生步骤的进程每 interval 把本进程 DataEngine 投影器的积压
+// LoadPublisher 是参与方一侧的准入信号：装了原生步骤的进程每 interval 把本进程 DataEngine 投影器的积压
 // （ProjectorStats.WALUnacked，记录数）写进 LoadBucket 的 part.<name>。协调器按“最后一次收到更新”的本机时刻判过期，
 // 所以发布要比 AdmissionOptions.StaleAfter 勤（缺省 200ms 对 2s）；写失败只计数，下一拍重写。
 //

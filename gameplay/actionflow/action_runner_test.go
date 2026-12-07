@@ -265,7 +265,6 @@ func TestActionReasonPreservesStructuredResult(t *testing.T) {
 
 // Update 不在回调里时把 fn 的运行期间也算作回调（fn 里的变更延后到 fn 返回后执行）。
 // fn panic 被恢复成错误返回，执行状态复位：之后的 Start 照常立即启动，不会全部变成永不执行的延后命令。
-// 历史：RR-20261005-NC-242
 func TestUpdateWhoseFnPanicsLeavesTheRunnerUsable(t *testing.T) {
 	runner := newReentrancyRunner(t)
 	first := &runnerTestAction{label: "first"}
@@ -294,7 +293,6 @@ func TestUpdateWhoseFnPanicsLeavesTheRunnerUsable(t *testing.T) {
 
 // Start 替换当前动作时，旧动作的 Cancel panic 只经 OnError 报告：旧动作照样被替换、结束一次，
 // 新动作照常启动——回调里发起的 Start 已把 ID 交给调用方，拿到 ID 的动作必须有结论。
-// 历史：RR-20261005-NC-243
 type cancelPanicAction struct{ runnerTestAction }
 
 func (a *cancelPanicAction) Cancel(*ActionContext, string) { panic("cancel exploded") }
@@ -374,7 +372,6 @@ func reportedContains(errs []error, text string) bool {
 
 // 已发过 OnQueued、ID 已交给调用方的排队动作，被 ClearQueue / EndAll / ClearMission 丢弃时
 // 发一次 OnEnded（取消状态），与“排队动作启动失败也发 OnEnded”一致。
-// 历史：RR-20261005-NC-121
 func TestDiscardedQueuedActionsAreReportedAsEnded(t *testing.T) {
 	for _, op := range []string{"ClearQueue", "EndAll", "ClearMission"} {
 		t.Run(op, func(t *testing.T) {

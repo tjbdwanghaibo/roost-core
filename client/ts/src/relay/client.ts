@@ -726,7 +726,7 @@ export class RelayClient {
     this.requireHost("transfer");
     if (this.deliveryState && handoff.length) throw new Error("relay: use a DL1 checkpoint, not legacy handoff state");
     // 这次转交属于发起时的连接与房主任期（同 pushSnapshot）：压缩是异步的，期间房主可能转出去又转回来（A→B→A，epoch 0→2）
-    // 或断线重连，旧任期的交接数据不能开启新任期（v1.55.0 审查 RV-20261118-07，与 Go / C# SDK 相同）。帧里带上这一任期的
+    // 或断线重连，旧任期的交接数据不能开启新任期（与 Go / C# SDK 相同）。帧里带上这一任期的
     // epoch：发出之后、到达 relay 之前任期又变了的，relay 回 Rejected{StaleEpoch}（经 onRejected 通知）。
     const session = this.current;
     const epoch = this.epochValue;
@@ -779,7 +779,7 @@ export class RelayClient {
     // 所以异步结束、分配 seq 之前核对两者，变了就丢弃：不发、不占 seq（与 Go / C# SDK 相同）。
     // 同一任期里几次推送也会重叠（游戏连着调，或 take 慢于 intervalMs 时定时推送叠上来）：先发起的一份若取状态更慢，
     // 会拿到更大的 seq，盖掉 relay 已存的、后发起的较新状态。所以每次推送在发起时取一个递增的号，比它晚发起的一份已经
-    // 发出就同样丢弃：并发推送以发起顺序为准、后发起的胜出（维护者 2026-11-18 定，与 Go / C# SDK 相同）。
+    // 发出就同样丢弃：并发推送以发起顺序为准、后发起的胜出（与 Go / C# SDK 相同）。
     const session = this.current;
     const epoch = this.epochValue;
     if (!session) return undefined;
@@ -841,7 +841,7 @@ export class RelayClient {
   /**
    * 经 lobby 离开房间（让出席位；房主离开由 relay 走换 host），然后 close。
    * lobby 答 room_not_found 算离开成功，结果的 roomGone 为 true：房间已关或过了寿命（例如先用 sendLeave 在 relay 上离开、
-   * 自己又是最后一个人，relay 随即关房），人已经不在里面（维护者 2026-11-18 定：让调用方分得出“房间早就不在”与“正常离开”）。
+   * 自己又是最后一个人，relay 随即关房），人已经不在里面（让调用方分得出“房间早就不在”与“正常离开”）。
    * 其余 lobby 错误照常抛出。
    */
   async leave(): Promise<LeaveResult> {

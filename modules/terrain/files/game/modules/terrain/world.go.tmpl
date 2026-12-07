@@ -132,7 +132,7 @@ func (w *World) Blocked(at spatial.Point) bool {
 }
 
 // Failures 返回尚未恢复的故障序号，0 表示没有待恢复故障。
-// 故障序号永不归零；恢复另记水位，避免两个恢复完成之间发生新故障时复用旧代际（RV-20261112-BM-01）。
+// 故障序号永不归零；恢复另记水位，避免两个恢复完成之间发生新故障时复用旧代际导致新故障被误清。
 func (w *World) Failures() uint64 {
 	generation := w.failures.Load()
 	if generation <= w.recovered.Load() {

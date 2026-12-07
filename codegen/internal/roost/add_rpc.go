@@ -59,7 +59,7 @@ func addRPC(root string, m Manifest, options AddOptions) ([]string, error) {
 			return nil, fmt.Errorf("rpc %q is already owned by service %q", snake, name)
 		}
 	}
-	// -entity-service：拥有者是带 Nest 的实体服务（联盟服务方案 §2.3）。写经 Nest 落到实体，owner Mod 要排在
+	// -entity-service：拥有者是带 Nest 的实体服务。写经 Nest 落到实体，owner Mod 要排在
 	// Nest 之后才在总线上接请求，所以拥有者必须有 Nest。
 	if options.EntityService {
 		if resolved, err := resolveMods(effectiveServiceMods(m, service)); err != nil {

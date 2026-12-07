@@ -1,6 +1,6 @@
 package relay
 
-// 向 lobby 的报告（方案 §4.4“向 lobby 报告”；契约与 service/lobby 的 RoomEvent 一致）：每个房间每 HeartbeatInterval
+// 向 lobby 的报告（契约与 service/lobby 的 RoomEvent 一致）：每个房间每 HeartbeatInterval
 // 一条心跳，房间建成（房主连上）时立即一条心跳，成员进出、房间关闭时立即一条。relay 只管发，经 NATS 送到哪个主题由
 // 接线决定（wiring/relay：JSON，主题 <relay.subject>.events）。
 //

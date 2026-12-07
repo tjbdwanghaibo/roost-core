@@ -301,7 +301,6 @@ func awaitChan[T any](t *testing.T, ch <-chan T, what string) T {
 
 // Stage 先缩后扩时，新机器人的序号（以及由序号算出的 PlayerID）只增不回收：扩回来的机器人不复用
 // 刚被停掉、可能还在收尾的机器人的序号，不会有两个机器人同时用一个 PlayerID。
-// 历史：RR-20261006-09
 func TestStageRegrowDoesNotReuseOrdinals(t *testing.T) {
 	var mu sync.Mutex
 	var ordinals []int

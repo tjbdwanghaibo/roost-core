@@ -166,7 +166,7 @@ type Shop interface {
 `
 
 // 亲和标记必须改变生成的客户端把调用发往何处：只比生成文本不够（曾经文本里装了 picker，调用仍走不经 picker 的
-// queue-group CallChecked），所以这里编译生成的包并对着记录型总线运行。历史：RR-20261006-59。
+// queue-group CallChecked），所以这里编译生成的包并对着记录型总线运行。
 func TestAnAffinityMarkerReachesTheGeneratedClient(t *testing.T) {
 	services, err := ParseDir(writeDir(t, goldenService))
 	if err != nil {
@@ -501,7 +501,7 @@ func TestTheGeneratedClientDependsOnTheModThatPublishesTheBus(t *testing.T) {
 	}
 	content := generateJoined(t, services[0])
 	// goldenService has an affinity method, so its client also needs the
-	// etcd Mod's discovery (RR-20261006-59).
+	// etcd Mod's discovery.
 	if !strings.Contains(string(content), "func (m *ClientMod) DependsOn() []app.ModName { return []app.ModName{mods.ModNats, mods.ModEtcd} }") {
 		t.Fatalf("ClientMod.DependsOn does not name the NATS mod:\n%s", content)
 	}

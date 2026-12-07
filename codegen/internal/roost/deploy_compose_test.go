@@ -126,7 +126,7 @@ func TestFrameworkCompatMinimumSetMatchesTheGeneratorFloor(t *testing.T) {
 		t.Fatalf("workflow minimum set %+v != generator floor %+v", got, minimumVersions)
 	}
 	// The minimum lane also runs a make target through the pinned generator
-	// and checks every invocation names it (RR-20261006-57).
+	// and checks every invocation names it.
 	if want := "grep -v 'cmd/roost@" + minimumVersions.Core + " '"; !strings.Contains(string(raw), want) {
 		t.Fatalf("framework-compat.yml minimum lane does not check the Makefile generator against %s (want %q)", minimumVersions.Core, want)
 	}
@@ -380,7 +380,7 @@ func TestGeneratedComposeShapeCheckCatchesTheTmpfsShapeComposeUpRefuses(t *testi
 		pass    bool
 	}{
 		{"generated compose passes", good, true},
-		{"RR-20260927-33 tmpfs fails", broken, false},
+		{"unquoted tmpfs fails", broken, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -506,7 +506,7 @@ func TestProductionComposePublishesPlayerTCPOnTheListener(t *testing.T) {
 	}
 }
 
-// 维护者 2026-11-17：生产 compose 发布 ops。每个服务的容器里 ops 都是 9100，宿主机端口用端口块的 ops 端口（9100+块号，
+// 生产 compose 发布 ops。每个服务的容器里 ops 都是 9100，宿主机端口用端口块的 ops 端口（9100+块号，
 // 与开发环境同一个号，各服务不撞），只绑 127.0.0.1：管理端口不对公网开放，宿主机上的采集器能抓 /metrics、/readyz
 // （与 k8s 只放行监控命名空间同一口径）。
 func TestProductionComposePublishesOpsOnLoopback(t *testing.T) {

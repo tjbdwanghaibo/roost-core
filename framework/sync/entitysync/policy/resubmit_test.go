@@ -18,7 +18,6 @@ import (
 
 // 卸载后重载不了时框架 RetractUnloadedSubject 退回 remove 并忘掉 subject；被框架撤销的订阅在同 ID 重新登记时交还给订阅它的政策，
 // 由政策按自己的判定重新提交；观察者已离开、政策已释放的 pair 不恢复；多个来源各自重新提交、各自撤销。
-// 历史：RR-20260926-70。
 
 // opLog decodes every frame and records, per session, the object operations in delivery order.
 type opLog struct {
@@ -315,7 +314,6 @@ func TestGroupAndDirectResubmitAfterRetraction(t *testing.T) {
 
 // 重新提交在实体重新登记后、下一次 Flush 的政策阶段交付。两者之间新 subject 又被卸载并撤销时，尚未交付的重新提交回到撤销表，
 // 第三次登记后照常交还政策，政策仍持有的 pair 恢复可见（Group / Direct 不会因 Subscribe 被拒而永久丢失这对订阅）。
-// 历史：RR-20260926-78。
 
 // secondRetractionBeforeDelivery：实体已重新登记（重新提交排队、政策阶段尚未运行），这个新 subject 又被卸载、重载不了、
 // 被撤销，remove 交付完、subject 被忘掉之后第三次登记，再给政策阶段机会运行。

@@ -32,7 +32,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 建筑实体化与同步（可编辑地形方案 §27、§27.10）端到端：建筑是普通的同步实体，走与 Player / Monster 相同的 entitysync
+// 建筑实体化与同步端到端测试：建筑是普通的同步实体，走与 Player / Monster 相同的 entitysync
 // 链路，订阅跟随玩家与怪（场景的 Manager、提交观察者 on_change、场景主视野、与怪相同的 ShowSubject / HideSubject）。客户端是 terrain_sync_test.go 的 Go 接收端
 // （entitysync.Decoder + 生成的 ApplySyncBuildingDao，与 C# / C++ 同一协议），从回环 socket 读帧。存储是 terrain_test.go 的
 // 离线替身；放置规则与参数槽来自工程的配置数据（configs/data，建筑配置表 building / building_param）。
@@ -276,9 +276,9 @@ const (
 	buildingBuilder   = buildingOwner // 放置 / 改参数的玩家（不连接）
 )
 
-// 建筑与玩家、怪走同一条同步链路、同一个场景主视野（方案 §27、§27.10）：另一个玩家的 TCP 客户端站在 hall 上，看到它出现
+// 建筑与玩家、怪走同一条同步链路、同一个场景主视野：另一个玩家的 TCP 客户端站在 hall 上，看到它出现
 // （全量：配置 ID、补齐的参数、锚点、朝向、地基、属主）、参数修改（on_change 增量，只有 Params）；走出主视野（40m 外，开地形
-// 场景的主视野离开半径 35.2m，方案 §29）hall 从客户端消失，走到远处的 tower 上看到 tower，走回来 hall 再以全量出现（带此刻的参数）；拆除收到
+// 场景的主视野离开半径为 35.2m）hall 从客户端消失，走到远处的 tower 上看到 tower，走回来 hall 再以全量出现（带此刻的参数）；拆除收到
 // remove；同一锚点再放一座（同一个实体）照样出现——包括拆除的 remove 还没发出去就再放（退役之后再登记，先 remove 后 create）。
 func TestBuildingsReachAnotherClientOverRealTCP(t *testing.T) {
 	h := startBuildingSyncHarness(t, buildingSyncPack(t, t.TempDir()), &memoryChunkStore{})
@@ -394,7 +394,7 @@ func TestBuildingsReachAnotherClientOverRealTCP(t *testing.T) {
 	if lost := h.scene.manager.Stats().SessionsLost; lost != 0 {
 		t.Fatalf("%d replication sessions were lost", lost)
 	}
-	// 预算（方案 §27）：一座建筑的全量与改参数的增量都只有几十字节。
+	// 预算检查：一座建筑的全量与改参数的增量都只有几十字节。
 	t.Logf("building full: component %d bytes (payload %d); parameter delta: component %d bytes (payload %d)",
 		full.componentBytes, full.payloadBytes, delta.componentBytes, delta.payloadBytes)
 	if full.componentBytes > 160 || delta.componentBytes > 112 {
@@ -438,8 +438,8 @@ func TestABuildingPlacedAgainBeforeItsRemoveWentOut(t *testing.T) {
 	}
 }
 
-// 建筑没有自己的订阅来源与同步配置（方案 §27.10）：Manager 的按命名空间配置里只有地形块，会话引用表上限是场景的上限
-// （开地形的普通场景 164，方案 §29；分区场景仍是 100）加地形的 64；按类型的调度里只有地形块（1 秒一批），建筑与玩家、怪
+// 建筑没有自己的订阅来源与同步配置：Manager 的按命名空间配置里只有地形块，会话引用表上限是场景的上限
+// （开地形的普通场景 164；分区场景仍是 100）加地形的 64；按类型的调度里只有地形块（1 秒一批），建筑与玩家、怪
 // 一样没有条目、按 Manager 的模式（on_change）发。
 func TestBuildingsHaveNoReplicationOfTheirOwn(t *testing.T) {
 	limits := terrainNamespaceLimits()
@@ -471,11 +471,11 @@ func TestBuildingsHaveNoReplicationOfTheirOwn(t *testing.T) {
 	}
 }
 
-// 四座 tower 围着看的人（占地中心都在 12.0m，开地形场景的缺省视野 32m 以内，方案 §29）：主视野的“最近 128 个”里建筑与
+// 四座 tower 围着看的人（占地中心都在 12.0m，开地形场景的缺省视野 32m 以内）：主视野的“最近 128 个”里建筑与
 // 玩家、怪一起按距离排，4 座 tower + 124 只更远一点的怪（12.5～13.3m）正好 128 个，站在 14m 的另一个玩家被挤出主视野。
 // 拆掉一座 tower 空出一个位置：AOI 的 MaxVisible 是近似的（policy.AOIConfig：被忽略的目标在它下一次移动时重新参选，不在空出位置的那一刻），所以另一个玩家
-// 动一下才进来。反过来，先被怪占满、后放的 tower 被忽略：建筑从不移动，怪走掉之后看的人自己动一下才看见它们（方案 §27.10
-// 记录的 B、D，维护者按推荐不改 AOI；“站着不动看不见”这一半只记日志，不作断言）。
+// 动一下才进来。反过来，先被怪占满、后放的 tower 被忽略：建筑从不移动，怪走掉之后看的人自己动一下才看见它们（有意不为此改写
+// AOI 的近似语义；“站着不动看不见”这一半只记日志，不作断言）。
 func TestBuildingsTakeMainViewPlacesLikeAnyoneElse(t *testing.T) {
 	h := startBuildingSyncHarness(t, buildingSyncPack(t, t.TempDir()), &memoryChunkStore{})
 	m := h.process.m
@@ -570,7 +570,7 @@ func TestBuildingsTakeMainViewPlacesLikeAnyoneElse(t *testing.T) {
 }
 
 // 会话超额（D17）时建筑与玩家、怪一起降级：主视野不设上限，161 只怪（3～10m）加 4 座 tower（12.0m，开地形场景的缺省视野
-// 32m 以内）加自身是 166 个对象，超过开地形的普通场景的会话上限 164（方案 §29：名额 128 + 自身 / 场景 / 队友 3 + 33）。
+// 32m 以内）加自身是 166 个对象，超过开地形的普通场景的会话上限 164（名额 128 + 自身 / 场景 / 队友 3 + 33）。
 // 会话不断开，收敛到 164 个：自身、161 只怪与 2 座 tower（建筑与怪同在缺省一类，按距离丢最远的，4 座等距）。拆掉留着的
 // 两座，暂缓的两座随即进来。
 func TestManyBuildingsDegradeWithTheCrowd(t *testing.T) {
@@ -624,7 +624,7 @@ func TestManyBuildingsDegradeWithTheCrowd(t *testing.T) {
 	}
 }
 
-// 开地形场景的主视野尺度（维护者 2026-11-10 口径：方案 §29，取代 §28 的 30m）：进入 32m、离开 35.2m、客户端最大 64m
+// 开地形场景的主视野尺度（游戏尺度，取代早期的 30m）：进入 32m、离开 35.2m、客户端最大 64m
 // （世界单位厘米），玩家、怪、建筑同一个主视野，建筑按占地中心进出。这里钉住的是承诺本身（数字写成字面量，不引用实现的常量）：
 //   - 站在每座建筑旁边紧挨着的空节点上，缺省视野看得见四种建筑——包括 keep 12 × 12 从外面看（中心 6.5m）；
 //   - 31m 上的另一个玩家、怪、建筑（约 31.4m）都在视野里，33.4m 上的怪不进来（进入半径 32m）；看的人退开 2m（33～33.4m）
@@ -729,7 +729,7 @@ func TestBuildingSyncAfterARestart(t *testing.T) {
 	h := startBuildingSyncHarness(t, pack, store)
 	m := h.process.m
 	for i, p := range []buildingsite.Placement{
-		// 三座彼此相距 70m 以上（开地形场景的主视野离开半径 35.2m，方案 §29）：站在一座上只看得见这一座。
+		// 三座彼此相距 70m 以上（开地形场景的主视野离开半径 35.2m）：站在一座上只看得见这一座。
 		{ConfigID: 2, GX: 110, GY: 100, Facing: 1, Params: []int32{3, 4}},
 		{ConfigID: 4, GX: 200, GY: 90, Level: true},
 		{ConfigID: 1, GX: 100, GY: 200},
@@ -819,7 +819,7 @@ func TestBuildingSyncTakesTheLatestRevision(t *testing.T) {
 	h.flushUntil(t, "the removal on the client", func() bool { return len(client.heldBuildings()) == 0 })
 }
 
-// 改参数（方案 §27）：只有属主能改；同一（玩家, 序号）只生效一次，与笔刷、放置共用账本（用过的序号答 Duplicate）；个数多于槽、
+// 改参数：只有属主能改；同一（玩家, 序号）只生效一次，与笔刷、放置共用账本（用过的序号答 Duplicate）；个数多于槽、
 // 值越界、锚点上没有建筑都在写任何东西之前拒绝；没给的槽取缺省值；参数不改变占地（块的记录、占位、地形都不动）。
 func TestBuildingParamsChangeOncePerSeqByTheOwner(t *testing.T) {
 	p := buildingProcess(t, buildingPack(t, t.TempDir(), 1), &memoryChunkStore{}, nil)
@@ -891,7 +891,7 @@ func TestBuildingParamsChangeOncePerSeqByTheOwner(t *testing.T) {
 	}
 }
 
-// 配置检查（方案 §27）：跨行规则在启动（guardBuildingConfig 对当前快照）与每次热更新（Validate）执行；热更新不许删已有
+// 配置检查：跨行规则在启动（guardBuildingConfig 对当前快照）与每次热更新（Validate）执行；热更新不许删已有
 // 配置 ID、不许改已有配置的宽高，可以加配置、加参数槽、改范围。被拒的热更新留着旧快照。
 func TestBuildingConfigRulesAndReloads(t *testing.T) {
 	source := filepath.Join("..", "..", "..", "configs", "data")

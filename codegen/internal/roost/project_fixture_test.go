@@ -1,6 +1,6 @@
 package roost
 
-// RR-20260928-14：生成工程夹具缓存。
+// 生成工程夹具缓存。
 //
 // 本包的回归大多先 NewProject 一个完整工程再断言。game-demo 有 470 个文件，NewProject 经 writeAtomic
 // 逐个 fsync，本机约 6.5s、Windows CI 更慢；二十多个用例各生成一次，再加几十个用例各生成一个小工程，
@@ -21,10 +21,10 @@ package roost
 // 同一编号还给本包耗时 0.5s 以上、且满足下列条件的用例加了 t.Parallel：只读写自己 t.TempDir 里的工程，
 // 路径全是绝对路径，不用 t.Setenv / chdir / 包级钩子（syncProjectBeforeCommit、buildVersion），
 // 不改 os.Stdout / os.Stderr。生成器执行由 generatorRuns 串行化；生成器拿 root 下的绝对路径，
-// 不再 os.Chdir 整个进程（RR-20261004-12：旧做法让并行用例不设 Dir 启动的子进程继承别的用例的
+// 不再 os.Chdir 整个进程（旧做法会让并行用例不设 Dir 启动的子进程继承别的用例的
 // .roost-sync-* 暂存树为工作目录，Windows 上暂存目录因此删不掉）。顶层并行用例只会在全部串行用例结束后一起跑，
 // 所以留在串行的用例（用钩子的 TestSyncRefusesAConfigEditedWhileItRuns、读相对路径的
-// literal_coupling_test.go、RR-20260927-01 在 Windows 上靠持有句柄注入写失败的两条）不受影响。
+// literal_coupling_test.go、在 Windows 上靠持有句柄注入写失败的两条）不受影响。
 //
 // 2026-11-04 测试耗时一轮（整包 377～784s，全量 go test ./... 在负载高时撞上缺省 10 分钟超时）：
 //   - 串行阶段占 45%～65%（170～516s）：顶层串行用例跑完之前并行用例一个都不开始，而第一个取 game-demo 夹具的

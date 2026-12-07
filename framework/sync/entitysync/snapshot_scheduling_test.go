@@ -207,7 +207,6 @@ func (s *mutableSnapshot) subject(id int64) *entity.SubjectSyncState {
 // 大对象 X 排在 backlog 个小对象之后、每窗口另来 1 个新小对象：被字节预算挡住的窗口不重新捕获 / 编码 X，也不把积压小对象反复
 // 捕获后再延后；超出实际交付的捕获数有常数上界，积压翻倍时上界不变。多捕获只来自两处，各不超过一个窗口的容量：
 // 第一个窗口没有见过任何大小、按信封最小长度预估；X 第一次被计划时按见过的小对象预估，实际放不下，它之后同一计划里的小对象延后。
-// 历史：RR-20260926-04。
 func TestByteBlockedSnapshotsAreNotRecapturedEveryWindow(t *testing.T) {
 	for _, backlog := range []int{30, 60} {
 		for _, mode := range []SyncMode{ModePeriodic, ModeOnChange} {

@@ -891,7 +891,7 @@ const (
 	generatedSingletonTTL           = 15 * time.Second
 	generatedSingletonRenewInterval = 3 * time.Second
 	generatedSingletonGuard         = 5 * time.Second
-	// generatedSingletonStartupWait 是 singleton.startup_wait 的生成值：35s（维护者 2026-11-16）。锁存 etcd 后，
+	// generatedSingletonStartupWait 是 singleton.startup_wait 的生成值：35s。锁存 etcd 后，
 	// etcd 换 leader 会把全部租约续满一次，旧持有者真死时新进程最坏要等 2×ttl 再多约 1s，2×ttl（30s）没有余量。
 	// 部署侧的启动等待（k8s startupProbe、shell HEALTH_ATTEMPTS、compose start_period）按它覆盖。
 	generatedSingletonStartupWait = 35 * time.Second

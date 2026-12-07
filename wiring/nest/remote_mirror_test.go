@@ -86,7 +86,7 @@ func (g oneEntityGetter) GetMany(ctx context.Context, ids []int64, categories []
 	return out, nil
 }
 
-// 联盟服务方案 §2.4 / §2.10 第 3 项：只读进程只装 Mirror（mods.ModRemoteMirror），没有 remote_entity 写能力。
+// 只读进程只装 Mirror（mods.ModRemoteMirror），没有 remote_entity 写能力。
 // 玩家 handler 的 RemoteViewRef 预取经 Nest Mod 接到 MirrorSource：Cached 读到 Mirror 快照；权威前进后 Cached 仍可以
 // 是缓存里的旧版本，Monotonic 带 after（写 RPC 返回的版本）读到不低于它的新版本。
 func TestReadOnlyProcessPrefetchesRemoteViewThroughMirror(t *testing.T) {

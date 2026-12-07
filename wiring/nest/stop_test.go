@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// Nest Mod 的停止套共用停机契约骨架（维护者决定 A3）。卡住的工作是卸载后重载的 worker（gatedResyncAccess 的停止句柄等 drained），
+// Nest Mod 的停止套共用停机契约骨架。卡住的工作是卸载后重载的 worker（gatedResyncAccess 的停止句柄等 drained），
 // “资源”是它写入的 entitysync——只能在 worker 退出后关闭。只覆盖停机路径：业务池 handler 不参与。
 func TestNestModStopContract(t *testing.T) {
 	access := &gatedResyncAccess{ManagerAccess: entity.NewManagerAccess(entity.NewEntityManager()), entered: make(chan struct{}, 16), drained: make(chan struct{})}

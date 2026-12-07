@@ -798,7 +798,7 @@ func TestEnterGameDoesNotWaitForTheWorldsLoginCount(t *testing.T) {
 	}
 }
 
-// 分发期限在进场景之前已经用完的登录答 login_timeout（维护者 2026-11-15），不答成功：否则客户端以为进来了，玩家
+// 分发期限在进场景之前已经用完的登录答 login_timeout，不答成功：否则客户端以为进来了，玩家
 // 却不在复制场景里。这里让期限恰好在进场景之前过去（HoldBeforePlacementForTest 等到请求的 ctx 结束）；客户端照
 // login_timeout 重试，下一次正常的 EnterGame 答成功：玩家是上一次建的（Created=false），首次初始化已经做过
 // （First=false）。

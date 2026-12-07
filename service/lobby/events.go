@@ -324,7 +324,7 @@ func (r *Room) applyOnline(online []string, seq uint64, now time.Time) {
 	}
 }
 
-// relay 每条连接进房前的验权（方案 §4.3）：relay 本地验签通过后经 NATS request 发到 VerifySubject，lobby 按房间
+// relay 每条连接进房前的验权：relay 本地验签通过后经 NATS request 发到 VerifySubject，lobby 按房间
 // 目录答复能不能进。只核对能不能进房，不核对角色——换 host 之后目录里的房主可能比 relay 晚一步，角色以 relay 为准。
 
 // VerifySubject 是验权请求的主题（lobby 用队列组 VerifyQueue 订阅）。
@@ -395,8 +395,8 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 	case req.Create && req.Account != room.Host:
 		return RelayVerifyReply{Reason: VerifyNotHost}
 	case req.Create && room.RelaySeq > 0:
-		// relay 已经报告过这个房间，却又要建房：relay 在 room_ttl 内重启过，房间随旧进程丢了。不许在新进程上重建
-		// 同一个房间号（维护者 2026-11-17 选 A），房间按“relay 崩溃时房间丢失”处理，目录在 room_ttl 内消失。
+		// relay 已经报告过这个房间，却又要建房：relay 在 room_ttl 内重启过，房间随旧进程丢了。有意不许在新进程上重建
+		// 同一个房间号，房间按“relay 崩溃时房间丢失”处理，目录在 room_ttl 内消失。
 		return RelayVerifyReply{Reason: VerifyRoomNotFound}
 	}
 	room.pruneReservations(now)

@@ -9,14 +9,13 @@ import (
 	"strings"
 )
 
-// log_layout.go 是 JetStream 协调器的分区布局：saga ID 怎么来、落在哪个分区、分区在哪条流、各类消息的 subject 与 KV / 对象桶名
-// （设计 §4.1）。布局只由 Layout 的四个字段决定，全部进程必须一致：第一个启动的所有者把它登记进快照桶的 layout 键，
+// log_layout.go 是 JetStream 协调器的分区布局：saga ID 怎么来、落在哪个分区、分区在哪条流、各类消息的 subject 与 KV / 对象桶名。
+// 布局只由 Layout 的四个字段决定，全部进程必须一致：第一个启动的所有者把它登记进快照桶的 layout 键，
 // 之后的进程比对，不一致拒绝启动（ErrLayoutMismatch）。改分区数 / 流数只能停全部协调器、删流与桶后重建，不支持在线改。
 
 // maxPartitionsPerStream 是一条流上的分区数上限：每个分区同时最多一次原子批量在途，服务端缺省一条流同时打开的原子批
 // 不超过 50（jetstream.limits.max_batch_inflight_per_stream，超出的批被丢弃、返回 10176）。所以
-// ceil(Partitions / Groups) ≤ 50，否则高负载下同流的批会互相挤掉（确定没写入、重发可恢复，但会空转）。第 1 批核实，
-// 见设计 §16。
+// ceil(Partitions / Groups) ≤ 50，否则高负载下同流的批会互相挤掉（确定没写入、重发可恢复，但会空转）。
 const maxPartitionsPerStream = 50
 
 // Layout 是 JetStream 协调器的分区布局。

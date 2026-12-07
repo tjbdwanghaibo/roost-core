@@ -18,7 +18,7 @@ type modSpec struct {
 
 // modConfigSection is the configuration section a catalog Mod writes into a
 // service config: the keys its declaration marks with an example (the starter
-// keys), with the declaration's help as comments (maintainer decision).
+// keys), with the declaration's help as comments.
 // The declarations are the wiring Mods' own, snapshotted into kitconfig_gen.go;
 // a Mod with no declared starter keys writes nothing. Examples that name a
 // shared resource carry the project's name placeholders (projectNameVars).
@@ -39,7 +39,7 @@ func frameworkConfigSection(name, project string) string {
 //   - {PROJECT}：工程名大写，用于 JetStream 流名（沿用 ROOST_EFFECTS 一类的大写写法）；
 //   - {project_db}：Mongo 库名前缀 mongo.database_prefix（daoDatabaseName：系统库名加 -data、超长名保留首段并附完整名称的摘要）。各处的库名
 //     （dataengine.database、dataengine.databases、saga / Remote 的库）写不带前缀的名字，Mongo 使用层统一加
-//     <前缀>_（维护者 2026-11-19），所以它们不再各自派生工程名。
+//     <前缀>_，所以它们不再各自派生工程名。
 //
 // 只影响生成器写出的配置；Mod 的运行期缺省值（default）不变。已有工程的配置归业务，生成器不改写已有的值。
 func projectNameVars(project string) map[string]string {

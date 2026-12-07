@@ -182,7 +182,7 @@ func runLostReplyScenarios(t *testing.T, client fredis.IRedis, prefix string, in
 	})
 }
 
-// RR-20261006-35（真实 Redis）：索引分数是 NaN 的带索引写不能“值写进去、索引没动、调用方拿到错误”。
+// 真实 Redis 验证：索引分数是 NaN 的带索引写不能“值写进去、索引没动、调用方拿到错误”。
 func TestRealRedisAnIndexedWriteWithANaNScoreChangesNothing(t *testing.T) {
 	if os.Getenv("ROOST_DATAENGINE_IT") != "1" || os.Getenv("ROOST_DATAENGINE_IT_REDIS_ADDR") == "" {
 		t.Skip("set ROOST_DATAENGINE_IT=1 and ROOST_DATAENGINE_IT_REDIS_ADDR")

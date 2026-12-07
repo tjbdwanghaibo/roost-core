@@ -107,7 +107,7 @@ func busChecklist(from side) []BusItem {
 	return items
 }
 
-// BusinessItem 是需要业务语义的合并（设计 §6.2）：框架只列出，不实现。
+// BusinessItem 是需要业务语义的合并：框架只列出，不实现。
 type BusinessItem struct {
 	Name     string `json:"name"`
 	Today    string `json:"today"`

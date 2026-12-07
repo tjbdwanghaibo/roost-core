@@ -1025,7 +1025,7 @@ func TestACrowdedSpawnPointKeepsEveryReplicationSessionOpen(t *testing.T) {
 // The other side of the main view's cap: a crowd that overflows a session
 // (here by taking the cap off: each player would hold itself and the 100
 // others, 101 > 100) no longer closes sessions or disconnects anyone
-// (maintainer decision D17, over-limit degradation). The manager defers the
+// (over-limit degradation). The manager defers the
 // objects that do not fit and tells the scene's Interest, which tightens the
 // player's main view from the farthest end; the next flushes swap the nearest
 // in. Every player ends up holding exactly what a session may hold — itself
@@ -1483,7 +1483,7 @@ func TestSceneViewRequestWidensClampsAndIsRateLimited(t *testing.T) {
 	}
 	view, err := scene.SetView(viewerID, policy.ObserverView{Radius: 10_000})
 	// 不开地形的场景是 demo 原尺度（gamescene.DefaultView）：最大视野 2.7m（离开上限 3m 减滞回 0.3m），写成字面量，
-	// 开地形场景放大主视野（方案 §28）不能改到这里。
+	// 开地形场景放大主视野不能影响不开地形的场景。
 	if err != nil || view != (policy.ObserverView{Radius: 270}) {
 		t.Fatalf("SetView = %+v, %v; want the radius clamped to the scene's maximum 270", view, err)
 	}

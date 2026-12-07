@@ -6,7 +6,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/rangecontract"
 )
 
-// C7（维护者 2026-10-05）：遍历回调契约——回调里可以读写同一个容器，返回 false 立即停止。
+// 遍历回调契约：回调里可以读写同一个容器，返回 false 立即停止。
 // 共用辅助 internal/rangecontract 对每个遍历入口跑同一组用例（读 / 写 / 删 / 清空 / 停止）。
 // BucketHolder、KeyMap 是快照遍历：回调期间删掉的未到达条目仍可能交出（Live=false）。
 

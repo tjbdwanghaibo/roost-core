@@ -184,7 +184,7 @@ func hostCapabilityCases() []hostCapabilityCase {
 			},
 		},
 		{
-			// RR-20261006-37：定义没写 steering，修前在关掉 steering 槽位的环境里照样编译。
+			// 定义未写 steering 时，在关掉 steering 槽位的环境里也必须被拒绝编译。
 			name: "moving spawn without steering on a host without steering steps", missing: HostCapability{HostCapabilityMotionStep, "steering"}, path: "$.phases[0].on.enter.steps[0].spawn.motion.steering",
 			costs: `[{"resource":"mana","amount":10}]`,
 			flow:  summonSpawnFlow(`{"kind":"projectile","duration_ticks":10,"motion":{"frame":{"type":"world"},"trajectory":{"type":"linear","speed":10},"completion":{"type":"end"}}}`),

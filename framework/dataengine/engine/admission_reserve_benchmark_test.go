@@ -10,8 +10,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// BenchmarkProjectorReserveDiscard 只测 WAL 准入的锁内簿记（reserve + discard），不含 WAL 写入：
-// RR-20260926-30 在这里加了原生步骤的实体屏障检查，用它做同机前后对照。
+// BenchmarkProjectorReserveDiscard 只测 WAL 准入的锁内簿记（reserve + discard），不含 WAL 写入，
+// 用于衡量准入路径锁内簿记与屏障检查的开销。
 func BenchmarkProjectorReserveDiscard(b *testing.B) {
 	options := nestwal.DefaultOptions(b.TempDir())
 	wal, err := nestwal.Open(options)

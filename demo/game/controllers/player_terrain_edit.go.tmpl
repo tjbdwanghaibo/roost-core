@@ -39,7 +39,7 @@ func (controller *Controller) HandleTerrainEdit(context *playeraccess.Context, r
 		code, reason := errcode.ClientError(apperrors.ErrTerrainBrush)
 		return &pb.TerrainEditResponse{Code: code, Reason: reason}, nil
 	}
-	// 分区场景（P5）：玩家的 Base 整份转发给写这些块的格（覆盖两个格答 terrain_cross_cell，维护者 2026-11-10），那个格一笔
+	// 分区场景：玩家的 Base 整份转发给写这些块的格（覆盖两个格有意直接拒绝，答 terrain_cross_cell），那个格一笔
 	// 事务；答复逐块带结论（Outcome）。
 	if fw := controller.terrainForwarder(); fw != nil {
 		result, err := m.RelayBrush(context.Context(), context.PlayerID, request.Seq, brush, fw)

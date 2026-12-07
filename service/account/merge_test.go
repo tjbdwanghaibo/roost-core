@@ -487,7 +487,7 @@ func (r *rolesAfterIndexRead) TransfersDue(ctx context.Context, deadlineUnix int
 }
 
 // 合服预检读在途索引时，别的换服在读的过程中了结（条目从索引里消失、后面的前移），不能让一笔从头到尾都在途、
-// 以被并走的服为目标的换服漏检（RV-20261118-05）。按偏移分页时，第一页之后了结一笔，下一页从原偏移读起就跳过一条；
+// 以被并走的服为目标的换服漏检。按偏移分页时，第一页之后了结一笔，下一页从原偏移读起就跳过一条；
 // 预检必须读索引的同一时刻的全集。按期限排序，被漏检的那笔排在一整页（修复前的页长 200 笔无关换服）之后。
 // 存储缺省是 Memory；ROOST_REVIEW3_BACKEND=redis 时走隔离的真实 Redis（redisRoles，索引是有序集合）。
 func TestAMergeCheckSeesEveryTransferWhileOthersSettle(t *testing.T) {

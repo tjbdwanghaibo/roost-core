@@ -582,7 +582,7 @@ func TestRealProjectionIdentityVerdictsAcrossTransactions(t *testing.T) {
 	fx := newRealFixture(t)
 	defer fx.close()
 	// 让 outbox worker 不领取这些 effect：投递后 outbox 文档会被删除，effect ID 复用的
-	// 身份裁决只在文档仍在时成立（见 RR-20260926-34 修复记录）。
+	// 身份裁决只在 outbox 文档尚未被投递删除时成立。
 	later := time.Now().Add(time.Hour).UnixNano()
 	receipt := coredata.Receipt{Namespace: "saga-step", ID: "rr34-cmd-1", Digest: []byte("d1"), Payload: []byte("p1")}
 	put := func(seed byte, id int64) coredata.CommitRecord {

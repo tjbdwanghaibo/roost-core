@@ -38,8 +38,8 @@ func handlerTerrainBrush(targets []view.ITerrainSurfaceEntity, editor view.ITerr
 	return m.ApplyBrush(targets, editor, seq, brush)
 }
 
-// handlerTerrainBrushPart 是分区场景里格执行 Base 转发来的一次笔刷（P5，Map.Exec 发起：经 cellworld 扩展消息转发来的
-// 请求，或 Base 就是本进程时直接调用；名字沿用拆分设计，维护者 2026-11-10 撤回跨格笔刷后格执行整笔）：targets 是笔刷覆盖
+// handlerTerrainBrushPart 是分区场景里格执行 Base 转发来的一次笔刷（Map.Exec 发起：经 cellworld 扩展消息转发来的
+// 请求，或 Base 就是本进程时直接调用；命名沿用早期分段思路，跨格笔刷有意直接拒绝，格始终执行整笔）：targets 是笔刷覆盖
 // 到的全部块（都归本进程写），editor 是玩家在本格的账本
 // （TerrainCellEditor）；判重、算笔刷、写块、记序号同 TerrainBrush（terrainmap.Map.ApplyBrushPart）。
 //
@@ -69,7 +69,7 @@ func handlerTerrainEditSeq(editor view.ITerrainLedgerEntity) (int64, error) {
 	return editor.TerrainLedger().LastSeq(), nil
 }
 
-// handlerTerrainDiscard 丢弃一块基于旧原始地形的改动（维护者 2026-11-08：原始地形换版后改过的块丢弃改动；Map.Load
+// handlerTerrainDiscard 丢弃一块基于旧原始地形的改动（原始地形换版后，改过的块统一丢弃旧改动；Map.Load
 // 在启动时、发布 Map 之前发起，所以不经 terrainmap.Active()）：记录仍基于 staleRevision、且它不是当前包的
 // currentRevision 时重置为 Version 0 的空记录，返回是否重置（TerrainSurface 组件的 Discard）。
 //

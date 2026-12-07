@@ -1,6 +1,6 @@
 //go:build daoruntime
 
-// dbscope=boot（R3，维护者 2026-11-14 D11 Q17 A：地形按地图归属选库范围）：同一个 DAO 的库范围由进程起服时选，
+// dbscope=boot（例如地形按地图归属选库范围）：同一个 DAO 的库范围由进程起服时选，
 // 缺省按服分库；SetRealmDaoDbScope(global) 之后 DbScope 与提交记录里的文档键都换成共用库，换回 sid 也跟着换回。
 // 提交记录的 Key.Scope 就是 DataEngine 投影、WAL 记下的范围，所以这里核对的是“写到哪个库”。
 package testdata

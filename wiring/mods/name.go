@@ -50,7 +50,7 @@ const (
 	ModRemoteMirror app.ModName = "remote_entity.mirror"
 	// ModLocalViewPublisher 是普通 DAO 视图的持久发布能力，仅由 DataEngine 消费。
 	ModLocalViewPublisher app.ModName = "remote_entity.local_view_publisher"
-	// ModRemoteRoute 是路由 RPC 的查找能力（servicerpc.RouteResolver，联盟服务方案 §2.7）：Redis 路由登记 → 持久
+	// ModRemoteRoute 是路由 RPC 的查找能力（servicerpc.RouteResolver）：Redis 路由登记 → 持久
 	// 所有权记录。owner 进程由 RemoteEntityMod 提供，只读进程由 RemoteMirrorMod 提供；业务经
 	// wiring/remoteentity.RouteSource 取用。
 	ModRemoteRoute app.ModName = "remote_entity.route"

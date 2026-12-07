@@ -16,8 +16,6 @@ import (
 //   - E2：放弃后迟到的成功按（操作，代际）只告警一次，不随每次重投重复计数；
 //   - E3：Resume 之后、新一生派发之前到达的上一生成功，直接接收为这个操作的结果，不告警、不再派发这一步；
 //   - E4：补偿方向 ManualRequired 上的人工 Compensate 进入新一生，补偿真正重新执行，而不是复用上一轮的 CommandID。
-//
-// 历史：维护者决定 B1（2026-10-05）。
 func TestCoordinatorChecksTheIncarnationOfACompletion(t *testing.T) {
 
 	t.Run("E1: a refusal from the previous life is not accepted by the resumed life", func(t *testing.T) {
@@ -290,7 +288,7 @@ func TestCommandIDIncarnationInvertsCommandID(t *testing.T) {
 	}
 }
 
-// 生命周期标识（RV-20261030-01）：saga ID 由类型与业务键派生，终态过了保留期被剪掉后同一业务键可以再开一笔。新的一笔是新的
+// 生命周期标识：saga ID 由类型与业务键派生，终态过了保留期被剪掉后同一业务键可以再开一笔。新的一笔是新的
 // 操作身份——操作键带这一笔的生命周期，参与方实体里还留着的上一笔的成功回执对不上它，上一笔迟到的结果也不是它的结论；
 // 同一笔之内（重启重放、Resume 开新代际）生命周期不变，成功回执照样让之后的尝试只回放。跑在 nativeWorld 上（simEngine +
 // 回执在实体里的参与方，真实 Nest 事务），两笔共用同一个参与方实体：

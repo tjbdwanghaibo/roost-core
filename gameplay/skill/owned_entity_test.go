@@ -516,8 +516,8 @@ func TestOwnedEntityRuntimeFailsClosedWithoutOwnedHostContract(t *testing.T) {
 	}
 }
 
-// RemoveProgram 停不下移交后的衍生物：记录留成 stop_pending（停止入口统一，维护者 2026-10-07；之前留成 running、
-// 列在 OwnedSpawns 里等调用方重试），不再被推进；调用方再请求一次（同一个 RemoveProgram）会立即停掉它，
+// RemoveProgram 停不下移交后的衍生物：记录留成 stop_pending（与各停止入口统一，不再留成 running 挂在 OwnedSpawns 里等调用方重试），
+// 不再被推进；调用方再请求一次（同一个 RemoveProgram）会立即停掉它，
 // 不请求则由 Runtime 在 tick 上重试（TestEveryStopEntryDefersARefusedStopTheSameWay）。
 func TestOwnedSpawnStopFailureRemainsTrackedForRetry(t *testing.T) {
 	callback := `{"flow":"effect","effect":{"type":"issue_entity_command","target":"$lifecycle_entity","command":"hold_position"}}`

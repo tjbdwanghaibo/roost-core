@@ -20,7 +20,6 @@ import (
 
 // 驱动 Close 的统一口径：重复 Close 幂等返回 nil，第一次的错误只报一次；并发 Close 的后到者等第一个做完再返回；Close 之后的其他调用返回
 // mongo.ErrClientDisconnected。用 disconnect 替身把第一次断开卡住，观察后到者是否在它完成之前返回。
-// 历史：RR-20261006-10。
 func TestClientConcurrentCloseWaitsForTheFirstDisconnect(t *testing.T) {
 	cfg := fmongo.DefaultConfig("mongodb://127.0.0.1:1")
 	cfg.ConnectTimeout = 100 * time.Millisecond
@@ -181,7 +180,6 @@ func TestIndexCreationRetriesThroughAnElectionWithinBounds(t *testing.T) {
 // 回调一直返回 TransientTransactionError、窗口在两次重跑之间的退避里关闭时，WithTransaction 返回的错误保留最后一次回调错误的链与标签
 // （与驱动便捷 API 的 timeoutError{Wrapped: err} 相同），调用方据此分流撞键与版本冲突。不需要服务端：StartTransaction 不发命令，
 // 回调不做 I/O。
-// 历史：RR-20261005-NC-101。
 func TestWithTransactionKeepsTheLastCallbackErrorWhenTheWindowClosesInBackoff(t *testing.T) {
 	cli, err := drivermongo.Connect(options.Client().ApplyURI("mongodb://127.0.0.1:1/?directConnection=true").SetServerSelectionTimeout(time.Second))
 	if err != nil {

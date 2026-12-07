@@ -404,7 +404,6 @@ func TestNestedSameGroupStepsCountOnce(t *testing.T) {
 }
 
 // nil 注册表不能注册；声明式树里的空节点报 "node is required"。
-// 历史：U-0149
 func TestRegistryAndSpecRefuseNilNodes(t *testing.T) {
 	var none *scenario.Registry
 	if err := none.Register(nil); err == nil || !strings.Contains(err.Error(), "registry is nil") {

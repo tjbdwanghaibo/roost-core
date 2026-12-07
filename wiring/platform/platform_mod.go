@@ -92,7 +92,7 @@ func KeyPrefix(cfg *viper.Viper) (string, error) {
 	return settings.Platform.KeyPrefix, nil
 }
 
-// config 是 platform.* 的声明（维护者决定）。
+// config 是 platform.* 的声明。
 type config struct {
 	mods.ServiceMetricsConfig
 	kitredis.ClusterConfig

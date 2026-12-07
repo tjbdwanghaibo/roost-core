@@ -90,7 +90,7 @@ type scopedRedis struct {
 	fredis.IRedis
 	prefix string
 	keys   sync.Map
-	// evalFault 非空时 Eval 不发往 Redis、直接返回该错误（B27 第 2 批 RR-20260926-46：提交后释放锁失败）。
+	// evalFault 非空时 Eval 不发往 Redis、直接返回该错误（用于注入提交后释放锁失败）。
 	evalFault atomic.Pointer[error]
 }
 

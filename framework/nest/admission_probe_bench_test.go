@@ -7,7 +7,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-// 准入冷目标判定的热路径（RR-20260926-25 / 47）：真实 ManagerAccess + loader，与基线同一调用入口对照。
+// 准入冷目标判定的热路径：真实 ManagerAccess + loader，与基线同一调用入口对照。
 func BenchmarkAdmissionColdProbe(b *testing.B) {
 	manager := entity.NewEntityManager()
 	access := entity.NewManagerAccess(manager)

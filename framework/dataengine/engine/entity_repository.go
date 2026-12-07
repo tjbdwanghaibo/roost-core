@@ -19,7 +19,7 @@ var (
 	// 立即向订阅者退回 remove，而不是当作可重试的读取失败。
 	ErrEntityAggregateNotFound error = aggregateNotFoundError{}
 	// ErrEntityAggregateDeleted：聚合的全部 DAO 都只剩墓碑（删过档）。满足 errors.Is(err, entity.ErrAuthorityEntityDeleted)，
-	// 不满足 ErrEntityAggregateNotFound / entity.ErrAuthorityEntityNotFound：维护者 2026-10-17 决定 D10 方案 B，
+	// 不满足 ErrEntityAggregateNotFound / entity.ErrAuthorityEntityNotFound：
 	// 删档后该 ID 不可再用，“不存在就创建”的代码遇到它不会去创建（理由见 entity.ErrAuthorityEntityDeleted）。
 	ErrEntityAggregateDeleted error = aggregateDeletedError{}
 	ErrEntityAggregateCorrupt       = errors.New("dataengine repository: entity aggregate is incomplete or corrupt")
@@ -249,7 +249,6 @@ func (repository *EntityRepository) loadAggregate(ctx context.Context, fullID in
 	}
 	// 是否托管看 kind 在注册表里的实际策略，不看 builder 自带的 RemotePolicy：kind 定义声明 managed、手写 builder 省略
 	// 策略时注册表按“部分重复声明”接受，全部 Remote 路径都按托管处理，这里也必须恢复版本信封。
-	// 历史：RR-20260926-60、RR-20260926-71。
 	if entity.GetEntityKindRemotePolicy(kind).RemoteManaged() {
 		if remoteVector.StateVersion == 0 {
 			return nil, fmt.Errorf("%w: remote entity %d has no version envelope", ErrEntityAggregateCorrupt, fullID)
@@ -319,7 +318,7 @@ func hydrateAggregate(loaded []loadedDAO, fullID int64) (map[string]entity.DaoIn
 	return daos, nil
 }
 
-// readAggregate 在一次一致性读里读取聚合的全部 DAO 文档并分类（D10 与维护者 2026-10-30 的补空决定）：
+// readAggregate 在一次一致性读里读取聚合的全部 DAO 文档并分类：
 //   - 全部缺失：从未创建，ErrEntityAggregateNotFound（Remote 托管实体先查 Remote 元数据墓碑，删过档为 Deleted）；
 //   - 没有活文档、有墓碑（其余缺失）：删过档，ErrEntityAggregateDeleted——删档之后给 kind 新增的 DAO 本来就没有墓碑，
 //     不能因此把它当成部分存在、补空复活；

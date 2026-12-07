@@ -14,7 +14,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
-// Discovery.Deregister 套共用停机契约骨架（维护者决定 A3）：卡住的工作是 lease 丢失后不响应取消的重注册；“资源”是当前租约——
+// Discovery.Deregister 套共用停机契约骨架：卡住的工作是 lease 丢失后不响应取消的重注册；“资源”是当前租约——
 // 注册循环退出之后才撤销，撤销后登记清空。
 func TestDiscoveryDeregisterStopContract(t *testing.T) {
 	d := NewDiscovery(nil, "/roost/", 5)

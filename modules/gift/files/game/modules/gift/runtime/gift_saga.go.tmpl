@@ -179,7 +179,7 @@ func StartSteps(ctx context.Context, registry *app.Registry, owners Ownership) (
 // (saga/gift_item/definition.go, Routed: true — roost add saga -routed debit),
 // so the coordinator delivers each command straight to the durable of the sid
 // StartGift named (saga.StartRequest.Route = saga.SidRoute(FromSID)) and no
-// other process ever sees it (maintainer decision 2026-11-11, plan ③). The
+// other process ever sees it. The
 // admission on them is the last guard against a second writer, not the
 // router: see admitBound.
 //
@@ -223,7 +223,7 @@ type giftSteps struct {
 //     Such a payload cannot be routed at all — StartGift refuses to start it
 //     (gift.Encode) and the coordinator refuses a routed saga without a route
 //     — so this only meets a payload from before from_sid existed, which is
-//     not migrated (maintainer decisions 2026-10-05 / 2026-11-11). The
+//     intentionally not migrated. The
 //     coordinator gets a non-retryable failure: a debit fails the gift, a
 //     refund goes to manual_required.
 //   - the sender is bound to another sid now (he changed servers after the

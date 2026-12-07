@@ -94,7 +94,7 @@ func TestMissionRunnerStartFailureCleansState(t *testing.T) {
 	}
 }
 
-// MissionRunner 延后队列（维护者 2026-10-06 第五轮决定，与 ActionRunner / B7 一致）：回调——
+// MissionRunner 延后队列（与 ActionRunner 一致）：回调——
 // 任务的 Start / Tick / OnActionEnd / End，以及 OnState / OnChanged / OnEnded / ClearActions
 // 钩子——里对 MissionRunner 的变更（StartMission、CancelMission、EndCurMission、Tick、
 // OnActionEnd）不立即执行，进延后命令队列，最外层调用做完自己那一步后按发起顺序执行。判定
@@ -576,7 +576,6 @@ func TestMissionRunnerRefusesUnknownKindAndUnreplaceableMission(t *testing.T) {
 // 任务计划在归一化时拒绝所有空 / 越界的形状（无步骤、起点越界、动作为 none、后继步骤越界、
 // nil 指针），之后按步索引执行时再守一次越界；任务运行器的钩子若在启动途中结束了任务，结束
 // 延后到启动之后执行，不把已结束的任务留作当前任务；动作构建器交出 nil 动作被 ErrBuilderNil 拒绝。
-// 历史：U-0125
 
 func TestNormalizePlanRefusesEveryInvalidShape(t *testing.T) {
 	valid := MissionPlan{Steps: []MissionStep{{Action: 1}, {Action: 2}}}

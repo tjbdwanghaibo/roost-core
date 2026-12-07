@@ -20,8 +20,8 @@ import (
 // 厘米级取整的高差会把缓坡算成 100% 的坡），按节点则与心跳、速度无关，移动与寻路天然一致。代价：一面采样间距内的
 // 陡崖与 1m 宽的坡在判定上没有区别（客户端按同一份高度场生成的 mesh 也是 1m 宽的坡），见 WalkRules。
 
-// WalkRules 是地面行走规则，全部是整数（厘米 / 千分比），服务端与客户端可逐位复现。DefaultWalkRules 是首版初值
-// （方案 §8.1）。零值不是可用的规则，用 Validate 检查。
+// WalkRules 是地面行走规则，全部是整数（厘米 / 千分比），服务端与客户端可逐位复现。DefaultWalkRules 是首版初值。
+// 零值不是可用的规则，用 Validate 检查。
 //
 // 相邻两个节点 a → b 的判定（run 是水平距离：正交 100、对角 141 厘米；dh = 站立高度(b) − 站立高度(a)）：
 //
@@ -56,11 +56,11 @@ type WalkRules struct {
 	// SearchWeight 是寻路估价的放大倍数（千分比，加权 A*）：0 或 1000 是最优路线；大于 1000 时找到的路线代价不超过
 	// 最优的 SearchWeight / 1000 倍，换来展开的节点少得多。原因：估价只算水平距离（爬升多少事先不知道），坡度代价
 	// 越大、地面越起伏，最优 A* 要证明“没有更省的路”展开的节点越多——起伏地面上 200m 的路线，上坡代价 2 时最优搜索
-	// 展开约 1.4 万个节点，远超 4096 的上限；放大 1.5 倍时约 700 个（方案 §22 的实测）。
+	// 展开约 1.4 万个节点，远超 4096 的上限；放大 1.5 倍时实测约 700 个。
 	SearchWeight int32
 }
 
-// DefaultWalkRules 是首版初值（方案 §8.1，按常见 MMO / 开放世界取值）：坡度 45°（Unreal 缺省 44.8°、Unity 45°）、
+// DefaultWalkRules 是首版初值（按常见 MMO / 开放世界取值）：坡度 45°（Unreal 缺省 44.8°、Unity 45°）、
 // 台阶 50 厘米（Unreal 45、Unity 30）、陡降 3 米、涉水 50 厘米、游泳速度 60%（常见 50%～70%）、上坡代价 2（爬 1 米
 // 折合 2 米平路），下坡不加代价。
 //
@@ -113,7 +113,7 @@ type Walker struct {
 	Rules WalkRules
 	// Bounds 非空时只在其中走：节点的世界位置（采样点）在 Bounds 外的不可进入（场景的世界边界）。空表示整张地图。
 	Bounds spatial.Rect
-	// Occupied 是建筑占位钩子（方案 §6，P4 才有建筑）：返回 true 的采样点不可进入。签名与 terrainmap.Rules.Occupied
+	// Occupied 是建筑占位钩子：返回 true 的采样点不可进入。签名与 terrainmap.Rules.Occupied
 	// 相同（块 + 块内下标），只能读内存、不能阻塞；nil 表示没有占位。
 	Occupied func(key ChunkKey, index int32) bool
 }

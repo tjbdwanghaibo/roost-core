@@ -152,7 +152,7 @@ func TestAccountTokensMapsAccountAnswers(t *testing.T) {
 	}
 }
 
-// 一套 account 服务多个游戏（维护者 2026-11-18）：同一个人登录 party 与 brawl，大厅经真实的 account 认到的是两个不同的
+// 一套 account 服务多个游戏：同一个人登录 party 与 brawl，大厅经真实的 account 认到的是两个不同的
 // 账号号——房间记录、relay 令牌、relay 交给房主的都是它，别的游戏的账号号与“是同一个人”不出 account；party 的 token
 // 进不了 brawl 的大厅。account 用内存存储。
 func TestAccountTokensSeeOnlyTheGameAccount(t *testing.T) {

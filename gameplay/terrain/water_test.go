@@ -109,7 +109,7 @@ func rehash(b []byte, chunks, regions int) {
 	copy(b[packMetaHashOff:], sum.Sum(nil))
 }
 
-// 挖坑成湖、填平成陆（方案 §9 P4 验收）：同一高度在不同水位的块里结论不同；把一个点挖到水位线以下就是水、水深按
+// 挖坑成湖、填平成陆：同一高度在不同水位的块里结论不同；把一个点挖到水位线以下就是水、水深按
 // 水位线算，填回水位线及以上就是陆地。规则只看当前高度与块的水位，重放同一串编辑得到同一串结论。
 func TestDigALakeFillItBackByTheChunksWaterLevel(t *testing.T) {
 	v := newWalkView(t, waterMeta, 4200) // 地面 420m：高于全局 400m，低于湖区 450m
@@ -246,7 +246,7 @@ func TestWalkerSwimsByTheSameWaterLevelAsTheQueries(t *testing.T) {
 	}
 }
 
-// 取出的地图参数是副本（RV-20261110-03）：区域水位只随原始地形包换版，调用方改 Pack.Meta() / View.Meta() 返回值里的区域
+// 取出的地图参数是副本：区域水位只随原始地形包换版，调用方改 Pack.Meta() / View.Meta() 返回值里的区域
 // 不改到包与视图里。改过之后包头、视图的参数、视图按块算好的水位表与查询答的仍是同一条水位线。
 func TestMetaIsACopyAtEveryPublicBoundary(t *testing.T) {
 	p, _ := writeTestPack(t, waterMeta, flatSource(4200))
@@ -273,7 +273,7 @@ func TestMetaIsACopyAtEveryPublicBoundary(t *testing.T) {
 	}
 }
 
-// 水深是水位线与地面高度两个 int32 之差，按 int64 给出（RV-20261110-04）：高度基准可以为负、水位线是独立配置的 int32，
+// 水深是水位线与地面高度两个 int32 之差，按 int64 给出：高度基准可以为负、水位线是独立配置的 int32，
 // 合法的地图参数下差值可以超出 int32（最大 2³² − 1）。全局水位与区域水位同一规则；“无水”（math.MinInt32）的块永远
 // 不是水、水深 0。客户端 TerrainGround.Depth 用同一组数（client/dotnet/Roost.Client.Terrain.Tests/ViewTests.cs 的
 // TestWaterDepthRange）。

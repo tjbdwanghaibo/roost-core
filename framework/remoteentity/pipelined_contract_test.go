@@ -234,7 +234,7 @@ func TestPipelinedRemoteOutcomeMatchesStrict(t *testing.T) {
 					commitsMu.Lock()
 					commits := waited
 					commitsMu.Unlock()
-					// WAL 投影器随后把 Remote 写交给权威：finalizer 在等投影器结论（RR-20260926-38），拿到后收尾并交付 true。
+					// WAL 投影器随后把 Remote 写交给权威：finalizer 在等投影器结论，拿到后收尾并交付 true。
 					if _, err := f.mgr.ApplyRemoteCommits(context.Background(), commits[0].TransactionID, commits); err != nil {
 						t.Fatalf("projector apply: %v", err)
 					}

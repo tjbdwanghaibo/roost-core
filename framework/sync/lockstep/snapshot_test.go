@@ -303,7 +303,7 @@ func TestMatchAutoRecoveryServesOutOfWindowRequestWithSnapshot(t *testing.T) {
 	client.checkFrames(t, snapshot.Frame+1, head)
 }
 
-// 判定表（设计 §3.2）：三种模式 × 窗口内 / 超阈值 / 越界；catchup 模式逐字节同现状。
+// 判定表：三种模式 × 窗口内 / 超阈值 / 越界；catchup 模式逐字节同现状。
 func TestMatchRecoveryRouting(t *testing.T) {
 	type outcome string
 	const (
@@ -549,7 +549,7 @@ func TestMatchSnapshotProviderRunsOffTheTick(t *testing.T) {
 	}
 }
 
-// 错误语义（设计 §4.3）：auto 超阈值取不到快照回退追帧；连续不可用达到上限发 snapshot_unavailable；
+// 错误语义：auto 超阈值取不到快照回退追帧；连续不可用达到上限发 snapshot_unavailable；
 // 超大立即发 snapshot_too_large 且不重试；帧号越界计一次失败并重取。
 func TestMatchSnapshotFailureSemantics(t *testing.T) {
 	setup := func(t *testing.T, fn func(context.Context, SnapshotRequest) (Snapshot, error), configure func(*MatchConfig)) (*Match, *laneLog, *referenceProvider) {
@@ -755,7 +755,7 @@ func TestMatchSnapshotChunkPacingAndResend(t *testing.T) {
 	}
 }
 
-// 历史钉住（设计 §6.4）：传输慢于窗口推进时快照帧之后的帧不被裁掉；超过 PinFrames 发 recovery_expired 并释放。
+// 历史钉住：传输慢于窗口推进时快照帧之后的帧不被裁掉；超过 PinFrames 发 recovery_expired 并释放。
 func TestMatchSnapshotPinsHistoryWithinBound(t *testing.T) {
 	lanes := newLaneLog()
 	// 检查点取请求下界（发起时窗口起点之前一帧）：快照帧之后的帧马上就会被正常窗口越过，必须靠钉住保留。
@@ -1217,7 +1217,7 @@ func detachedFailures() int64 {
 	return snapshotCounter(MetricSnapshotFailed, map[string]string{"reason": "detached", "transfer": "recovery"})
 }
 
-// 快照恢复进行中的会话被 Detach（断线、换连接、旁观者离开）计一次 failed{reason="detached"}（维护者 2026-10-20 决定 A）：
+// 快照恢复进行中的会话被 Detach（断线、换连接、旁观者离开）计一次 failed{reason="detached"}：
 // 否则独立 Gate 下“快照传到一半被断开、重连从头再传”的循环在失败指标上完全看不见。
 // 等快照、传快照、快照之后续帧三个阶段都算；普通追帧、已在发失败通知的恢复、Match.Close 不算。
 func TestMatchSnapshotRecoveryDetachIsCounted(t *testing.T) {
@@ -1450,9 +1450,9 @@ func reliableFrames(t testing.TB, packets []lanePacket) []FrameID {
 	return ids
 }
 
-// 已提交门（设计 §15）：宿主“先切帧、后提交、提交后才广播”时，追帧页与取快照的上界都停在已提交帧，
+// 已提交门：宿主“先切帧、后提交、提交后才广播”时，追帧页与取快照的上界都停在已提交帧，
 // 游标越过已提交帧的会话不发页也不结束恢复，提交跟上后续帧无洞、回到实时。
-// 红证据：没有这道门时第一步的页带上了刚切出、未提交的帧（见设计 §15.6）。
+// 若缺少这道门，第一步的页会带上刚切出、尚未提交的帧。
 func TestMatchCommittedFrameGatesCatchupAndSnapshots(t *testing.T) {
 	t.Run("catchup pages stop at the committed frame", func(t *testing.T) {
 		lanes := newLaneLog()
@@ -1577,7 +1577,7 @@ func TestMatchCommittedFrameGatesCatchupAndSnapshots(t *testing.T) {
 	})
 }
 
-// ---- 客户端 FrameAssembler：收快照、恢复、续帧（设计 §7.1 / §7.3） ----
+// ---- 客户端 FrameAssembler：收快照、恢复、续帧 ----
 
 // receiveAll 依次投包，返回释放的帧号、交出的快照与第一个错误（出错即停）。
 func receiveAll(assembler *FrameAssembler, packets ...[]byte) ([]FrameID, []*ReceivedSnapshot, error) {

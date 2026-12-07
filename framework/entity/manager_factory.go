@@ -12,7 +12,7 @@ import (
 // Create 构建并发布实体，在短作用域 Guard 释放之前持有它的锁。之后的修改必须经 Nest 进入。
 //
 // 新建（param.IsCreate）的去向按“谁来提交”决定，新建的持久实体总由一笔持久事务捕获、在它提交时写齐每个 DAO
-// （维护者 2026-10-30：新建实体本身就要落库，与有没有改持久字段无关）：
+// （新建实体本身就要落库，与有没有改持久字段无关）：
 //   - 当前 Guard 作用域绑定了 CreatedEntityCapturer（Nest handler 内，含 handler 里的 RunDetachedTransaction /
 //     RunIsolatedTransaction）：就是 handler 内创建，沿用当前作用域走 CreateInScope，锁随 handler 的 Guard 释放。
 //     事务 handler 与 Cast 一样进入同一提交边界，回滚 / 拒绝时撤销发布（生成 Lifecycle 的 Create / GetOrCreate

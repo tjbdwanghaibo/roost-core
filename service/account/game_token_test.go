@@ -11,11 +11,11 @@ import (
 	"time"
 )
 
-// 游戏账号 token（game_token.go，方案 2026-11-16 §4.1.1 与 §5）：凭账号票据换、按游戏签、account 自己验。
+// 游戏账号 token（game_token.go）：凭账号票据换、按游戏签、account 自己验。
 // 需求里的数（2h、90 分钟、24h）写死；时钟在 Unix 1700000000。
 
 // gameTokenGames 是场景里的 account.games：party 缺省寿命（2h），brawl 90 分钟；不写游戏的登录落到 party。
-// 同一个人在两个游戏里是两个账号号（维护者 2026-11-18），brawl 的 token 要用他在 brawl 的账号换（loginGame）。
+// 同一个人在两个游戏里是两个账号号，brawl 的 token 要用他在 brawl 的账号换（loginGame）。
 func gameTokenGames(c *Config) {
 	c.Games = []GameSpec{{Name: "party"}, {Name: "brawl", TokenTTL: 90 * time.Minute}}
 	c.DefaultGame = "party"
@@ -285,7 +285,7 @@ func TestABanRefusesGameTokensAtOnce(t *testing.T) {
 	}
 }
 
-// 按账号吊销（交接 C6，维护者 2026-11-17 选“代数”）：RevokeGameTokens 之后，在此之前签发的 token 一律
+// 按账号吊销（基于代数）：RevokeGameTokens 之后，在此之前签发的 token 一律
 // ErrSessionInvalid，之后签发的带新代数、照常可用；别的账号不受影响。本地与经总线相同。代数落在账号记录上：
 // 同一套存储上另起的 account（重启、别的实例）也拒绝旧 token。再吊销一次，上一代也失效。
 func TestRevokingGameTokensRefusesTheOnesIssuedBefore(t *testing.T) {
@@ -385,7 +385,7 @@ func TestRevokingGameTokensLeavesBansAndTicketsAlone(t *testing.T) {
 	}
 }
 
-// 登录时按凭证版本自动吊销（交接 C6 第 1 点，维护者 2026-11-18 选 B）的场景用的渠道：凭据 "good" 不带版本
+// 登录时按凭证版本自动吊销的场景用的渠道：凭据 "good" 不带版本
 // （渠道不提供，CredentialVersion 为空），"good#<版本>" 带版本。别的凭据拒绝。
 func credentialVersionVerifier(c *Config) {
 	c.Verifier = VerifierFunc(func(_ context.Context, identity Identity) (Verified, error) {
@@ -415,7 +415,7 @@ func storedAccount(t *testing.T, cfg Config, accountID string) Account {
 	return record.Value
 }
 
-// storedIdentity 是账号所属的身份记录：凭证版本与 token 代数在身份级（维护者 2026-11-18）。
+// storedIdentity 是账号所属的身份记录：凭证版本与 token 代数在身份级。
 func storedIdentity(t *testing.T, cfg Config, accountID string) IdentityRecord {
 	t.Helper()
 	record, found, err := cfg.Identities.Get(context.Background(), storedAccount(t, cfg, accountID).Identity)

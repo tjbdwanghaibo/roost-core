@@ -7,7 +7,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
 )
 
-// 组件 DAO 跟随宿主实体的 dbscope（维护者 2026-11-13）：战斗状态挂在 dbscope=sid 的 Player 上时，它的文档也要在
+// 组件 DAO 跟随宿主实体的 dbscope：战斗状态挂在 dbscope=sid 的 Player 上时，它的文档也要在
 // 本服库里——声明的范围（加载、预加载、搬档按它选库）与提交的写入键（投影按它选库）必须是同一个。
 func TestCombatDaoFollowsItsHostsDatabaseScope(t *testing.T) {
 	for _, scope := range []dataengine.DatabaseScope{dataengine.DatabaseServer, dataengine.DatabaseGlobal} {

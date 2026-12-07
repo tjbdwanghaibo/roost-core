@@ -1,6 +1,6 @@
 package dbdef
 
-// BuildingDao 是一座建筑（可编辑地形 P4，方案 §27）：放在一块地形上的持久实体，数据是“哪一种预制建筑（ConfigID，配置表
+// BuildingDao 是一座建筑：放在一块地形上的持久实体，数据是“哪一种预制建筑（ConfigID，配置表
 // building 的 ID）+ 玩家给的修改参数值（Params）+ 放在哪、朝哪”。实体 ID 由占地的锚点节点（占地矩形左下角的 1m 采样点）
 // 确定（game/entities/building 的 UniqueID），占地互不重叠，所以一个锚点至多一座站着的建筑。
 //
@@ -13,12 +13,12 @@ package dbdef
 // 能放新建筑。建筑占着哪些节点的权威记录在它占地覆盖的每一块地形上（TerrainChunkDao.Lots，服务端内部的串行化索引，
 // 不同步），放置 / 拆除与这里在同一笔 Nest 事务里写。
 //
-// store 键按仓库规则写数字短键，改动须按 codegen/docs/TAGS.zh-CN.md 处理。schema 2（方案 §27）：类型（键 3 的 Kind）
+// store 键按仓库规则写数字短键，改动须按 codegen/docs/TAGS.zh-CN.md 处理。schema 2：类型（键 3 的 Kind）
 // 改为配置 ID（键 9 的 ConfigID），加 Params（键 10）与锚点 GX / GY（键 11、12），同步字段打开；键 3 弃用，不得复用。
 // 项目未上线，不迁移旧文档，旧 schema 的记录按 ErrSchemaMismatch 拒绝（升级须清空 buildings 与 terrain_chunks）。
 //
 // 库范围与它所在的地形块相同（dbscope=boot，按地图归属，见 TerrainChunkDao）：普通场景按服分库，分区场景各服共用。建筑归
-// 地图所在的服：属主换服（rehome）时建筑留在原地图、原服的库里，不随玩家搬（维护者 2026-11-14 D11 N3 A）。
+// 地图所在的服：属主换服（rehome）时建筑留在原地图、原服的库里，有意不随玩家迁移。
 //
 //roost:dao coll=buildings db=main dbscope=boot schema=2
 type BuildingDao struct {

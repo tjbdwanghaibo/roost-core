@@ -36,7 +36,7 @@ func TestFrameworkReleaseManifestStrictValidation(t *testing.T) {
 		// Schema 2 named three versions (codegen + framework.core/kit). One
 		// module has one version, and the old shape is refused outright rather
 		// than half-read — the codegen field drifting from the tag is what took
-		// ten releases' worth of this gate down (U-0270).
+		// ten releases' worth of this gate down.
 		"schema-2":       bytes.Replace(valid, []byte("schema: 3"), []byte("schema: 2"), 1),
 		"legacy-modules": bytes.Replace(valid, []byte("release: v1.16.0"), []byte("release: v1.16.0\nframework: {core: v1.15.18}"), 1),
 	} {

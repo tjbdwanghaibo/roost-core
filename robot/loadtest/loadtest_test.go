@@ -150,7 +150,6 @@ func TestAdminStartGate(t *testing.T) {
 // 管理命令注册缺注册表 / 管理器时拒绝；nil 管理器的 Start / StartAdmin / Report 报错；无已完成运行时
 // Report 拒绝、未知 RunID 拒绝；无 profile 名（且无 ActiveProfile）报 ErrProfileRequired，未知 profile
 // 报 ErrProfileNotFound。
-// 历史：U-0148
 func TestManagerEntryPointsRefuseMissingPartsAndUnknownRuns(t *testing.T) {
 	ctx := context.Background()
 	fake := &fakeRunner{stats: runner.Stats{Started: 1, Success: 1}}
@@ -194,7 +193,6 @@ func TestManagerEntryPointsRefuseMissingPartsAndUnknownRuns(t *testing.T) {
 
 // 运行因 profile 的 Duration 到期而结束时停止原因记 duration（Duration 在 runner 内部生效，manager
 // 必须识别这次到期，不能记成 completed）；在 Duration 之内自然跑完的运行仍记 completed。
-// 历史：RR-20261005-NC-266
 
 func TestARunCutByItsDurationStopsWithReasonDuration(t *testing.T) {
 	scenarios := scenario.NewRegistry()

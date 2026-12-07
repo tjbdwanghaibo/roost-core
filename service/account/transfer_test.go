@@ -758,7 +758,7 @@ func (names *countingNames) Reserve(ctx context.Context, raw string, owner direc
 	return names.Directory.Reserve(ctx, raw, owner, ttl)
 }
 
-// 换服不改名，名字目录不分服（方案 §8 第一条）。换过服的角色，名字在目录里的 owner 仍是建角时的
+// 换服不改名，名字目录不分服。换过服的角色，名字在目录里的 owner 仍是建角时的
 // “旧 slot 键/计划 ID”，新服的 slot 键算出来的 owner 与它对不上——这不影响任何路径：建角判定表对已发布的
 // slot 不读名字（同名返回角色、别的名字 role_limit、运维 unresolvable），名字仍然全局唯一。account 没有
 // 改名接口（UpdateProfile 不改名），所以不存在“换服后改名时按新 owner 释放旧名字”的路径。
@@ -1676,7 +1676,7 @@ func TestAHoldOfAnotherBindGenerationIsReplaced(t *testing.T) {
 	mustBeBoundTo(t, s, cfg, role, session.Token, awaySID, 1)
 }
 
-// --- 期限（D8 A，维护者 2026-11-14）：过期的换服不能停在在途，迟到的提交按期限拒绝 ---
+// --- 期限：过期的换服不能停在在途，迟到的提交按期限拒绝 ---
 
 // transferDeadlineFixture 是 transferFixture 加上可拨的时钟（业务时钟与系统时钟是同一个）。
 func transferDeadlineFixture(t *testing.T, mutate ...func(*Config)) (*Service, Config, Role, *clock) {

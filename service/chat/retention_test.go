@@ -112,7 +112,6 @@ func TestGapOnlyReportsTheRangeActuallyPaged(t *testing.T) {
 
 // Page.Gap 只报告真正的洞：无游标取最新页、或 BeforeSeq 落在保留窗口内向前翻到保留边缘，只是正常容量淘汰时 Gap=false、不计
 // history.gap.<kind>；游标落在已淘汰区间或页内序号不连续（页内 / 尾部洞）时才 Gap=true 并计一次。
-// 历史：RR-20261001-08。
 
 // rr08Chat builds a world channel retaining four messages, on Memory by default and on the isolated Redis under
 // ROOST_BUGFIX5_BACKEND=redis + ROOST_REVIEW_REDIS, so one Redis run covers both retention-gap promises.

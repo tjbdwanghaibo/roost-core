@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
 )
 
-// 换 host（方案 §4.6）的用例。
+// 换 host 的用例。
 
 // expectControl 读一帧控制帧，核对操作码与槽位，返回载荷。
 func (c *client) expectControl(op, slot uint32) []byte {
@@ -175,7 +175,7 @@ func TestTransferCarriesTheStoredSnapshotSeq(t *testing.T) {
 	b.expectRejected(wire.RelayRejected{Op: wire.RelayOpSnapshot, Code: wire.RelayRejectStaleSeq, Seq: 7})
 }
 
-// 旧任期发起的转交不在新任期生效（v1.55.0 审查 RV-20261118-07）：房主在 epoch 0 准备转交给 b，没发出时房间转给 a、
+// 旧任期发起的转交不在新任期生效：房主在 epoch 0 准备转交给 b，没发出时房间转给 a、
 // a 又转回房主（epoch 2）。那份转交带着 epoch 0 到达：relay 回 Rejected{stale_epoch}，房间不变，b 收不到旧交接数据；
 // 带当前 epoch 的转交照常执行。
 func TestTransferFromAnEarlierHostTermIsRejected(t *testing.T) {
@@ -318,7 +318,7 @@ func TestCandidateFallsBackToTheSmallestOnlineSlot(t *testing.T) {
 	c.expectSilence(quiet)
 }
 
-// 踢离线座位（方案 §6 第 12 条）：有座位但不在线的账号也能踢——记下账号、删座位、报 member_left{kicked}，房主收到
+// 踢离线座位：有座位但不在线的账号也能踢——记下账号、删座位、报 member_left{kicked}，房主收到
 // MemberLeft{kicked} 确认；它再来被拒。换 host 时候选顺序里的这个槽位选不到它，you_are_host 的成员名单里也没有它。
 func TestKickingAnOfflineSeat(t *testing.T) {
 	h := newHarness(t, false, nil)

@@ -210,7 +210,7 @@ func ValidateEntityRegistry() error {
 }
 
 // ErrMixedDaoScope 表示本地实体的某个 DAO 与主 DAO（DaoBuilders[0]）不在同一个库范围（dbscope）。组件 DAO 跟随宿主
-// 实体的范围（维护者 2026-11-13）：一个实体的文档要么全在本服库（sid），要么全在共用库（global）；混用时起服预加载
+// 实体的范围：一个实体的文档要么全在本服库（sid），要么全在共用库（global）；混用时起服预加载
 // （要求全部 sid）拒绝这个 kind，换服搬档只搬 sid 的那一部分，留在共用库的部分到了新服读不到对的那份。
 var ErrMixedDaoScope = errors.New("entity: every DAO of a local entity must use its primary DAO's dbscope")
 

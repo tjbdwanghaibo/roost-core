@@ -46,7 +46,7 @@ const (
 	tPlayerY  = 3000            // 玩家走的线（进场点的 y）
 	tMonsterY = 9000            // 怪走的线
 	tStepRaw  = 50              // 高坎：原始值 + 50 = 5 米（DefaultWalkRules：1 米内超过 1 米、台阶超过 0.5 米都走不上去）
-	// 业务码（internal/errors/terrain.go）：terrain_rate；terrain_cross_cell（笔刷覆盖两个格的块，维护者 2026-11-10 直接拒绝）。
+	// 业务码（internal/errors/terrain.go）：terrain_rate；terrain_cross_cell（笔刷覆盖两个格的块，有意直接拒绝）。
 	codeTerrainRate      = 100056
 	codeTerrainCrossCell = 100070
 	// 转发编辑（P5）每块的结论（TerrainChunkVersion.Outcome）：1 = 这次执行了。
@@ -503,7 +503,7 @@ func runTerrain(ctx context.Context) error {
 
 	// (a) 格 A 在边界块 (1,0)（B 的 Ghost 带里）编辑：B 的视图（Ghost 带）与 B 上、只做 Base 的 1004 上的客户端都看到；A 的
 	//     块 (0,0) 同样在 B 的 Ghost 带里（70m 的带盖住了 A 的两列块），B 的视图与客户端都跟上。B 上的玩家在分界线上的一笔
-	//     跨格笔刷（覆盖块 (1,0) 与 (2,0)）：直接拒绝（terrain_cross_cell，维护者 2026-11-10），两块都不变、LastSeq 不前进；
+	//     跨格笔刷（覆盖块 (1,0) 与 (2,0)）：有意直接拒绝（terrain_cross_cell），两块都不变、LastSeq 不前进；
 	//     再在 A 的块 (1,0)（B 的 Ghost 带里）上一笔整份落在 A 格的笔刷：B 转发给 A、执行，再用反向的笔刷改回（P5）。
 	boundaryKey, farKey := terrain.ChunkKey{X: 1}, terrain.ChunkKey{}
 	sent := time.Now()
@@ -982,11 +982,11 @@ func runTerrain(ctx context.Context) error {
 	step("terrain_consistent", map[string]any{"chunks": table, "replicas_a": replicaStats(ctx, 1001), "replicas_b": replicaStats(ctx, 1002),
 		"replicas_1004": replicaStats(ctx, 1004)})
 
-	// (d) 分区场景的建筑进主视野（P5，方案 §30）：pW 的连接在只做 Base 的 1004 上，在格 A 的块 (1,0) 里、pA 附近放一座
+	// (d) 分区场景的建筑进主视野（P5）：pW 的连接在只做 Base 的 1004 上，在格 A 的块 (1,0) 里、pA 附近放一座
 	//     小屋——1004 转发给写这块地的 A（RelayPlace → Exec → BuildingPlacePart），A 提交后经 announceBuilding 把建筑
 	//     放进 A 进程的场景主视野（attachBuildings，与怪同一个 ShowSubject）。断言：连在 A 上的 pA（与放置者不在同一个
 	//     Base 上）收到这座建筑的 create，位置是占地中心；再由 pW 拆除，pA 收到 remove。连在 1004（pW）与 1002（pB）上的
-	//     玩家看不见别的格写的建筑（需要建筑副本，§27.6）：只记下他们此刻是否持有，不作断言。
+	//     玩家看不见别的格写的建筑（跨格可见需要建筑副本）：只记下他们此刻是否持有，不作断言。
 	if err := runTerrainBuilding(ctx, pA, pW, pBagain); err != nil {
 		return fmt.Errorf("(d) %w", err)
 	}

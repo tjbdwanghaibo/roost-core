@@ -20,14 +20,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 维护者决定：doctor 按 Mod 的配置声明检查工程里的服务配置（开发配置、生产示例、k8s Secret 示例里的
+// doctor 按 Mod 的配置声明检查工程里的服务配置（开发配置、生产示例、k8s Secret 示例里的
 // config.yaml）。声明有两个来源：
 //
 //   - 框架的：wiring Mod 自己的（kitconfig_gen.go 快照）与生成进工程的 player TCP 接入层的（playerTCPDeclaration）；
 //     每个服务按生成 bootstrap 给它注册的 Mod 合并（serviceConfigSchema）。不用编译工程。
 //   - 业务的：业务服务（app.Service 实现 ConfigSchema）与业务 Mod 的声明只有编译后的进程知道。doctor 在工程里编译
 //     一次进程、对每个服务运行 `<bin> <service> --print-config-schema` 读回它的全部声明（processConfigSchemas），
-//     其中框架快照没有的键就是业务声明（维护者决定，2026-10-07）。工程编译不过时（compile:go-list 已 FAIL）只做
+//     其中框架快照没有的键就是业务声明。工程编译不过时（compile:go-list 已 FAIL）只做
 //     框架那一半。
 //
 //   - 失败：值的类型 / 范围 / 枚举不对、必填的键没写、生产示例里的密钥为空或 dev- 开头（框架与业务声明都查）；
@@ -306,7 +306,7 @@ func checkConfigDeclarations(root string, m Manifest, process serviceSchemaSourc
 	return items
 }
 
-// checkConfigSections 是 doctor 的 config-sections:<service> 检查（维护者 2026-10-17 决定 B）：只读，按服务当前
+// checkConfigSections 是 doctor 的 config-sections:<service> 检查：只读，按服务当前
 // 实际注册的 Mod（serviceConfigMods，与生成器同一份计算）找三份配置（开发配置、生产示例、k8s Secret 示例的
 // config.yaml，缺的文件跳过）里缺的配置段，给出可直接追加的文本。
 //

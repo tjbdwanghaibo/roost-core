@@ -1415,9 +1415,8 @@ func TestEveryClientMistakeHasItsOwnCode(t *testing.T) {
 		{"conflict", ErrConflict, CodeConflict},
 		{"not resolvable", ErrNotResolvable, CodeNotResolvable},
 		{"admin note", ErrAdminNoteRequired, CodeAdminNoteRequired},
-		// CodeUnsupported (620118) was declared without a row here, which the
-		// contiguity check could not see while it was the segment's last code;
-		// RR-20261001-05 added 620119 behind it and exposed the gap.
+		// CodeUnsupported (620118) must be listed here so the contiguity check
+		// covers every error code in the segment without gaps.
 		{"unsupported", ErrUnsupported, CodeUnsupported},
 		{"progress backlog", ErrProgressBacklog, CodeProgressBacklog},
 	} {

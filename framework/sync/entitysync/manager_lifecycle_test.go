@@ -747,7 +747,6 @@ func (g *gatedLifecycle) Push(_ context.Context, id SessionID, _ []byte) error {
 }
 
 // 第一次 OpenSession 的传输注册尚未返回时，同 ID 的并发 OpenSession 不能先得到 nil；每个调用方的结果都与注册结束后的实际会话状态一致。
-// 历史：RR-20260926-15。
 func TestConcurrentOpenResultMatchesSessionState(t *testing.T) {
 	for name, openErr := range map[string]error{"transport_accepts": nil, "transport_refuses": errors.New("transport refused")} {
 		t.Run(name, func(t *testing.T) {

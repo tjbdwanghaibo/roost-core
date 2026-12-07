@@ -82,7 +82,7 @@ func KeyPrefix(cfg *viper.Viper) (string, error) {
 	return settings.Account.KeyPrefix, nil
 }
 
-// config 是 account.* 的声明（维护者决定）。
+// config 是 account.* 的声明。
 type config struct {
 	mods.ServiceMetricsConfig
 	// redis.cluster_addrs：角色记录与在途换服的索引同一个脚本写（D8），Redis Cluster 上 key_prefix 要带 hash tag。
@@ -95,7 +95,7 @@ type config struct {
 		TicketTTL time.Duration `config:"ticket_ttl" default:"10m" min:"10s" max:"24h" help:"账号票据的有效期（登录之后多久之内可以拿区服清单、要进服票据）；进服票据与角色会话令牌用 session_ttl"`
 		ClaimTTL  time.Duration `config:"claim_ttl" default:"30s" min:"1ns" example:"5m"`
 		// games 是 map，声明里写不出 example：生成器另写一个以工程名命名的游戏（codegen 的 accountServiceConfigSection）。
-		// 至少一个：登录必须落到一个游戏（维护者 2026-11-18），宿主的 ValidateConfig 检查。
+		// 至少一个：登录必须落到一个游戏，宿主的 ValidateConfig 检查。
 		Games       map[string]gameConfig `config:"games" help:"这套 account 服务的游戏：games.<游戏名>.token_ttl（必填，至多 24h）。至少一个；登录要落到其中一个，同一个人在每个游戏里是不同的账号号"`
 		DefaultGame string                `config:"default_game" help:"登录没写游戏时落到的游戏（必须在 account.games 里）；只有一个游戏时不用写，就是它"`
 		// services 不带 example：没有它的工程（只有 game 区服）行为不变，生成的配置文件里也不写。

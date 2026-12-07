@@ -908,7 +908,7 @@ func TestRehomeCopyFailureAbortsTheMove(t *testing.T) {
 	}
 }
 
-// 复制的提交应答丢了（RV-20261114-01）：Copy 报错，目标库里却已经有了副本。复制可以原样重做——重做得到确定的结果
+// 复制的提交应答丢了时：Copy 报错，目标库里却已经有了副本。复制可以原样重做——重做得到确定的结果
 // （已写进去的答 already_present），换服照常完成，本服库里的那份按这次的清单删掉。
 func TestRehomeCopyWithALostCommitReplyIsRedoneAndTheMoveCompletes(t *testing.T) {
 	f := newRehomeFixture(t)

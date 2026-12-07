@@ -21,7 +21,6 @@ import (
 
 // payload 里的身份（wire.Key、wire.Update.Key、Update.StateVersion）必须与外层信封交叉校验后才准写入，否则路由 / 顺序用的身份和
 // 实际被改的视图不是同一个。这是协议完整性，不是授权：授权仍由传输与服务身份边界负责。
-// 历史：RR-20260913-03。
 func TestApplyReplicaRefusesPayloadIdentityThatContradictsTheEnvelope(t *testing.T) {
 	const kind entity.EntityKind = 243
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: kind, Category: 1, RemotePolicy: entity.RemotePolicyManaged})
@@ -164,7 +163,6 @@ func TestReadRemoteSnapshotMonotonicBelowMinimumLoadsAuthorityOnce(t *testing.T)
 
 // 经 BindSync 和正式 Replicator 收到 delta 后，gap / epoch / schema 回填使用权威全量；加载失败或最终版本不够，不向发布调用方
 // 报告成功。此夹具证明同步传输中的错误传播与缓存状态，不代表真实 broker 的 ACK / retry。
-// 历史：RR-20261005-NC-35、RR-20261005-NC-36。
 func TestSnapshotReplicaAuthoritativeRepairAdmission(t *testing.T) {
 	key := interestKeyFor(t, 244, 9539)
 	for _, scenario := range []string{"gap", "epoch", "schema", "loader-error", "foreign-key", "retained-epoch"} {
@@ -256,7 +254,6 @@ func TestSnapshotReplicaAuthoritativeRepairAdmission(t *testing.T) {
 
 // Remote 复制侧的删除按信封版本应用并留水位：同一 key 的 delete 与 upsert 乱序投递时，迟到的 delete v2 不清掉已到的 full v3，
 // 先到的 delete v2 之后迟到的 full v1 也不复活已删键。用真实 remoteSyncer 生成 delete 信封、真实 SnapshotReplicaStore 应用，只重排投递顺序。
-// 历史：RR-20260913-01。
 
 func deleteOrderSetup(t *testing.T, kind entity.EntityKind, seq int64) (*Manager, SnapshotReplicaStore, entity.RemoteSnapshotKey) {
 	t.Helper()
@@ -373,7 +370,6 @@ func payloadsByChecksumSign(t *testing.T) (low, high []byte) {
 
 // snapshot 的 checksum 是完整 64 位 CRC，高位为 1 是正常值（约一半载荷）：BSON 没有无符号 64 位整数，checksum 按 8 字节写入，
 // 否则这些载荷在投影阶段写不进去、WAL 每次启动恢复都会再失败。用例走真正的提交路径（fake mongo 用真实 bson 编解码每个文档）。
-// 历史：RR-20260920-01。
 func TestASnapshotCommitsWhicheverHalfOfTheHashSpaceItLandsIn(t *testing.T) {
 	low, high := payloadsByChecksumSign(t)
 	for name, data := range map[string][]byte{
@@ -477,7 +473,7 @@ func TestACommitWhoseCountersCannotBeEncodedIsRefusedUpFront(t *testing.T) {
 
 // checksum 只有 8 字节一种存储形态（所有写入都经 MarshalBSONValue）。旧版本写下的 BSON 数字形态以及
 // null / undefined 都不读取：明确报“unexpected BSON type”，不静默读成某个值。
-// 历史：RR-20260920-01 之前 checksum 存为数字；未上线，不兼容旧数据（维护者 2026-10-13）。
+// 有意不兼容数字形态的旧 checksum 数据。
 func TestAChecksumNotStoredAsEightBytesIsRefused(t *testing.T) {
 	for name, stored := range map[string]any{
 		"int64":     int64(1234567890123),

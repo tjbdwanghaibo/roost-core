@@ -363,7 +363,7 @@ test("a snapshot taken on one connection is not sent on the next one", async (t)
   await client.done;
 });
 
-// 旧任期的转交不开启新任期（v1.55.0 审查 RV-20261118-07，三份 SDK 一致）：A 在 epoch 0 发起转交，卡在压缩交接数据里；期间
+// 旧任期的转交不开启新任期（三份 SDK 一致）：A 在 epoch 0 发起转交，卡在压缩交接数据里；期间
 // 转给 B、B 又转回 A（epoch 2）。旧的那次这时才压缩完：返回 false、不发出；A 在 epoch 2 的转交照常发出并带 epoch 2。
 // 修前它在 epoch 2 照样发出，relay 开启 epoch 3，目标收到旧的交接数据。
 const slowHandoffCompressor = (gate: Promise<void>, slow: string): Compressor => ({
@@ -429,7 +429,7 @@ test("a transfer prepared on one connection is not sent on the next one", async 
   await client.done;
 });
 
-// 同一任期内并发推送以发起顺序为准（维护者 2026-11-18 定 A，三份 SDK 一致）：先发起的一份卡在取状态或压缩里，后发起的
+// 同一任期内并发推送以发起顺序为准（三份 SDK 一致）：先发起的一份卡在取状态或压缩里，后发起的
 // newer-state 先发出（seq 1）。先发起的那份这时才准备好：它比已发出的一份旧，返回 undefined，不发、不占 seq、不触发
 // onSnapshotSent。修前它拿到 seq 2 发出，relay 按 seq 递增存下，盖掉较新的 newer-state。
 const stateOf = (payload: Uint8Array) => new TextDecoder().decode(decodeSnapshot(payload).data.subarray(1));

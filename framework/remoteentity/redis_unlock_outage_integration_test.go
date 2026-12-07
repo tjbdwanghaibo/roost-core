@@ -2,7 +2,7 @@
 
 package remoteentity
 
-// RR-20260930-21 真实 Redis：释放锁时 Redis 出错用尽重试（注入点只在客户端包装的 unlock 脚本上，Lua 全部由真实 Redis 执行），
+// 真实 Redis 验证：释放锁时 Redis 出错用尽重试（注入点只在客户端包装的 unlock 脚本上，Lua 全部由真实 Redis 执行），
 // 之后 Redis 恢复：租约仍是上一代 token 时下一次 TryLock 在同一条脚本里换成新 token、新 fence（真实计数器递增）；
 // 租约已被另一个持有者取得时走 NotAcquired 且不挤掉对方，对方释放后再取得。键前缀 roost-remote-it:<用例>:<随机>，用例结束逐键删除。
 

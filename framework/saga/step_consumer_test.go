@@ -735,7 +735,7 @@ func TestAStepBouncedDuringAMoveRunsOnceOnTheNewSid(t *testing.T) {
 	}
 }
 
-// 换服一直不完成：每次派发都被退回。退回不算重试（维护者 2026-11-11）——退回次数远超 MaxAttempts，saga 仍在正向等着，
+// 换服一直不完成：每次派发都被退回。退回不算重试——退回次数远超 MaxAttempts，saga 仍在正向等着，
 // 尝试一次也没耗；时间上受 saga 截止约束，截止一到走补偿（第 0 步没有可补偿的，saga failed）。业务一次也没执行。
 func TestABouncedStepKeepsItsAttemptsAndCompensatesAtTheDeadline(t *testing.T) {
 	u := routedPartition(t)
@@ -869,7 +869,7 @@ func TestARoutedSagaWithoutARouteIsRefused(t *testing.T) {
 	}
 }
 
-// 维护者 2026-11-11（方案 A）：退回不消耗尝试次数，路由步骤的正向唯一的时间上限就是 saga 截止，所以有路由步骤的
+// 退回不消耗尝试次数，路由步骤正向唯一的时间上限就是 saga 截止，所以有路由步骤的
 // saga 启动必须带截止，Resume 也不许把它清掉；没有截止的路由 saga 会按 BackoffMax 一直退回重派。不路由的定义不受影响。
 func TestARoutedSagaMustCarryADeadline(t *testing.T) {
 	u := routedPartition(t)

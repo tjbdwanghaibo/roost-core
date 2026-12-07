@@ -19,7 +19,7 @@ namespace Roost.GateSmoke
     }
 
     /// <summary>
-    /// 连玩家接入的最小冒烟（维护者 2026-11-18：Unity / WebGL 只验“经 WebSocket 连进玩家接入、握手成功”，再只靠 Pump 驱动的心跳
+    /// 连玩家接入的最小冒烟（Unity / WebGL 有意只验“经 WebSocket 连进玩家接入、握手成功”，再只靠 Pump 驱动的心跳
     /// 保持连接超过服务端 idle_timeout）。不做请求、推送、重连：WebSocket 之上的逻辑与 TCP 共用，由 .NET 用例覆盖。
     /// 日志行以 SMOKE 开头，最后一行 SMOKE PASS / SMOKE FAIL …；PASS 行带握手耗时、保持秒数与心跳往返次数。
     /// 选项经 Unity 包的 RoostPlatform.Configure（游戏同样的写法）：WebGL 上换成包里的浏览器 WebSocket 桥接并打开 PumpDriven，

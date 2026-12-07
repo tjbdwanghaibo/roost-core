@@ -623,7 +623,7 @@ type uniformGround struct{ speed int32 }
 func (g uniformGround) Cell(p spatial.Point) spatial.Point    { return p }
 func (g uniformGround) Step(_, _ spatial.Point) (int32, bool) { return g.speed, true }
 
-// 积分不丢不足 1 单位的零头（维护者 2026-11-10：位移按千分位整数计，零头留在角色状态里、下一子步接着累加）：速度固定、
+// 积分不丢不足 1 单位的零头（位移按千分位整数计，零头留在角色状态里、下一子步接着累加）：速度固定、
 // 拍长不是 Period 的整数倍时，总位移与 速度 × 总时间（减速的地面再乘速度千分比）相差不到 1 单位；每拍不足 1 单位的
 // 低速同样走；负速度、对角，没有地面、平地与游泳都一样。拍长取整毫秒，千分位的位移没有截断，误差只剩零头本身（< 1）。
 func TestIntegrationKeepsTheSubUnitRemainder(t *testing.T) {

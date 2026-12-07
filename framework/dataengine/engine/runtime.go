@@ -121,8 +121,8 @@ func (runtime *Runtime) Start(ctx context.Context) error {
 	return nil
 }
 
-// startupDrainLimit 是调用方没给期限时启动排空重试的上限（设计 T-A 第 3 条：120s）。装配经 wiring 启动时期限是
-// dataengine.startup_timeout（缺省 60s，saga 设计第 5 批维护者决定），不用这个上限。
+// startupDrainLimit 是调用方没给期限时启动排空重试的上限（120s）。装配经 wiring 启动时期限是
+// dataengine.startup_timeout（缺省 60s），不用这个上限。
 const startupDrainLimit = 2 * time.Minute
 
 // startupDrainContext 决定启动排空能重试多久：调用方给了期限（wiring 的 dataengine.startup_timeout）就只用它，

@@ -18,7 +18,7 @@ import (
 // Presence 记着本进程里“哪名玩家的哪条连接坐在哪间房、代际是多少”。它订阅玩家接入层的连接关闭事件：登记过的连接
 // 关了，就在自己的后台协程里对每间房调一次 Disconnect（带登记时的代际，迟到的旧事件伤不到新连接——同一个 CAS）。
 //
-// 登记由“提交成功”驱动（RV-20261116-01）：Join / Reconnect / Leave / Close 的 Nest handler 在组件成功之后调
+// 登记由“提交成功”驱动：Join / Reconnect / Leave / Close 的 Nest handler 在组件成功之后调
 // TrackCommitted / ForgetCommitted / ForgetRoomCommitted，它们经 nest.AfterCommit 在事务提交之后更新本进程正在运行
 // 的 Presence；事务回滚就什么都不改。不由控制器收没收到成功回包驱动：控制器的回包可以迟到（协程被调度走），同步
 // 等待可以被取消（ErrNestCanceled，事务照样提交），这两种情况下登记都不能丢、也不能被旧结果改写。

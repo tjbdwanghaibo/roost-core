@@ -103,7 +103,6 @@ func TestEachCollectionPublishesRuntimeAndEntityGauges(t *testing.T) {
 }
 
 // 某个 kind / category 的实体全部卸载后对应 gauge 回到 0：JSONL、/metrics 与面板说的是同一件事，不能把上一次的非零值留在 gauge 上。
-// 历史：RR-20261005-NC-164。
 
 // mutableRuntime 让用例在两次采集之间换掉实体集合。
 type mutableRuntime struct {

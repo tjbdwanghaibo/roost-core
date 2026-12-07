@@ -135,7 +135,7 @@ func TestMethodsCoverTheAccountsInterfaceExactly(t *testing.T) {
 			t.Fatalf("Accounts declares %s but Methods does not list it; regenerate the transport (go generate ./service/account)", method)
 		}
 	}
-	// 换服的四个接口在总线上（方案 §6 第 1 项）；人工提交带备注的那个只在运维面（Admin），不上总线。
+	// 换服的四个接口在总线上；人工提交带备注的那个只在运维面（Admin），不上总线。
 	for _, method := range []string{MethodRoleBinding, MethodBeginRoleTransfer, MethodCommitRoleTransfer, MethodAbortRoleTransfer} {
 		if !listed[method] {
 			t.Fatalf("%s is not on the bus", method)

@@ -191,7 +191,6 @@ func TestTaskflowActionLaunchedInsideARunnerCallbackStillCompletes(t *testing.T)
 
 // Freeze 只暂停决策（Tick），不吞掉冻结期间到达的动作 / 任务结束通知：TaskflowAction 叶子
 // 等的那条 ActionEnd 在 Recover 之后照常送达，树能继续决策。
-// 历史：RR-20261005-NC-120
 
 // endCountingStrategy 记录送达的结束通知，用来确认任务结束也照常送达。
 type endCountingStrategy struct {
@@ -267,7 +266,6 @@ func TestAFrozenControllerStillDeliversMissionEndsButNotTicks(t *testing.T) {
 
 // Parallel 的结果一旦确定（RequireAll 有一个子节点失败、RequireOne 有一个成功），同一次 Tick
 // 里排在后面的子节点不再被 Tick，不会发起没人要的动作；仍在运行的子节点照常被打断。
-// 历史：RR-20261005-NC-240
 
 // countingLeaf 是一个发起动作的叶子，记录发起与打断次数。
 func countingLeaf(launched, interrupted *int) Node[treeCtx] {
@@ -334,7 +332,6 @@ func TestParallelStillInterruptsRunningChildrenWhenItCompletes(t *testing.T) {
 
 // 策略回调（Tick / OnActionEnd / OnMissionEnd）里调用 SetStrategy 或 Shutdown 时，切换延后到
 // 最外层回调返回后执行：旧策略这一轮发起的动作都在 EndActions 之前，不会成为切换后无人等待的孤儿。
-// 历史：RR-20261005-NC-241
 
 // launchLog 记录事件顺序：发起动作、EndActions、Stop。
 type launchLog struct{ events []string }

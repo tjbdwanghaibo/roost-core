@@ -24,7 +24,7 @@ import (
 //
 // 自己改写进入端点、不经 Enter 的工程，在加载 Player 之前调 Admit，或者调 RunEntering。
 //
-// 这个文件还把登录的握手方式接到进入游戏的两条路上（维护者定的分工：account 只管“账号 ↔ 玩家号”，
+// 这个文件还把登录的握手方式接到进入游戏的两条路上（分工边界：account 只管“账号 ↔ 玩家号”，
 // 角色名与玩家数据由游戏服建）：
 //
 //   - 用进服票据握手的会话（EnterTicketClaim）是“先新建”的会话（RequireCreateFirst）：

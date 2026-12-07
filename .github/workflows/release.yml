@@ -1,7 +1,6 @@
 # 发布闸。三仓合一仓之后这是 roost-core 唯一的发布链：一个模块、一个 tag、
 # 一个版本号。清单 codegen/ci/framework-release.yaml 只剩一行 release，
-# scripts/pretag.sh 在打 tag 之前比对它，这里在 tag 之后再比对一次——它曾经
-# 漂了十个版本而没人发现（U-0270）。
+# scripts/pretag.sh 在打 tag 之前比对它，这里在 tag 之后再比对一次，防止版本号漂移。
 name: framework-release
 
 on:

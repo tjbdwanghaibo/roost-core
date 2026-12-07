@@ -190,7 +190,7 @@ namespace Roost.Client.Terrain
         }
     }
 
-    // 岸线生成（可编辑地形 T03，方案 §31）。纯函数：输入一块的 65 × 65 顶点世界高度（TerrainMesh.TryBuildHeightGrid 的输出，
+    // 岸线生成。纯函数：输入一块的 65 × 65 顶点世界高度（TerrainMesh.TryBuildHeightGrid 的输出，
     // 右 / 上一列 / 行来自邻块，地图边复制）、本块水位与四个邻块水位，输出 TerrainShore。
     //
     // 与权威水域规则的关系（服务端 gameplay/terrain View.probe 与 TerrainView.TryProbe 相同）：
@@ -214,8 +214,8 @@ namespace Roost.Client.Terrain
     // u* = us ± √((u0 − us)(u1 − us))（两端 u 的几何平均），所以每段的误差是精确算出来的，不是估计。误差超过 Tolerance
     // 就在 u* 处二分，至多 MaxDepth 层。细分点都在格内部，不落在格边 / 块边上，所以不会在公共边上制造 T 接缝。
     //
-    // 不做的：不用样条平滑轮廓代替这条等高线；不恢复 1m 采样以下的细节；渲染网格（每格两个平面三角形）与水面的交线和这条
-    // 等高线不同，误差见方案 §31。
+    // 不做的：有意不用样条平滑轮廓代替这条等高线；不恢复 1m 采样以下的细节；渲染网格（每格两个平面三角形）与水面的交线和这条
+    // 双线性等高线存在几何偏差，岸线以这里的双线性等高线为准。
     public static class TerrainShoreBuilder
     {
         private const int N = TerrainGeometry.ChunkSamples;

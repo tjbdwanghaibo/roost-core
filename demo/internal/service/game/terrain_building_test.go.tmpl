@@ -265,7 +265,7 @@ func (s buildingSnapshot) equal(o buildingSnapshot) bool {
 	return sameBuildings(standing(s.buildings), standing(o.buildings))
 }
 
-// 进程的地图参数向外都是副本（core RV-20261110-03）：区域水位只随原始地形包换版。改 Map.Meta() 返回值里的区域，或者在
+// 进程的地图参数向外返回副本，防止调用方修改内部状态：区域水位只随原始地形包换版。改 Map.Meta() 返回值里的区域，或者在
 // Open 的 regionOf 回调里改它拿到的那份，都改不到 Map 与视图里：参数、视图按块算好的水位表仍是同一条水位线，水下的块
 // 照旧不能放建筑。
 func TestTerrainMapMetaIsACopy(t *testing.T) {
@@ -616,7 +616,7 @@ func TestBuildingsSurviveARestart(t *testing.T) {
 	checkBuildingRecords(t, q)
 }
 
-// 原始地形换版（D13，方案 §25 待确认的推荐做法）：块的地形改动丢弃，建筑与占地保留；整平过地基的在新地形上重新整平到
+// 原始地形换版时的对账处理：块的地形改动丢弃，建筑与占地保留；整平过地基的在新地形上重新整平到
 // 原来的地基世界高度，不合规的（新版本里在水下）保留并计 Unfit；建筑记下新版本，再重启不再处置。对账前后建筑集合、
 // 块的记录、占位表、账本一致。
 func TestBuildingsAcrossABaseRevision(t *testing.T) {

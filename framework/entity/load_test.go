@@ -167,7 +167,6 @@ func TestNonNestLeaderHoldingAnotherLockColdLoadsWithoutDeadlock(t *testing.T) {
 
 // loader 的发布还要锁领头方正持有的 X：Nest 之外、没有指定执行器且持有实体锁的领头方仍在等待时，发布交回领头方自己的 goroutine
 // 执行（可重入锁不阻塞）；领头方先按自己的 ctx 离开时，发布改在加载 goroutine 上执行，等领头方放锁后完成。不死锁。
-// 历史：RR-20260927-27。
 type publishLocksLeaderHeldLoader struct {
 	manager *EntityManager
 	x       IThreadSafeEntity
@@ -431,7 +430,6 @@ func (f loaderFunc) LoadEntity(ctx context.Context, fullID int64, kind EntityKin
 
 // 共享加载运行在与调用方解耦的 ctx 上（WithoutCancel 派生，只受框架加载超时与停机取消约束）：每个等待方按自己的 ctx 离开；领头方
 // 截止不连带预算更长的等待方；最后一个等待方离开也不取消在途加载，结果照常进入 EntityManager。
-// 历史：RR-20260926-54。
 
 // gatedLoader 在 release 关闭前阻塞，期间尊重自己拿到的 ctx；放行后经 RunLocal 发布实体，
 // 与 DataEngine 仓库的冷加载顺序一致。

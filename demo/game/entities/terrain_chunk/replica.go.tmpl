@@ -220,7 +220,7 @@ var terrainChunkSyncFormat = func() uint32 {
 	return patch.SyncFormat
 }()
 
-// Base 是一块没改过的块的就绪标记（可编辑地形方案 §31.9，§31.7 ③ A）：客户端只有收到服务端对一块的说法才能确认它，
+// Base 是一块没改过的块的就绪标记：客户端只有收到服务端对一块的说法才能确认它，
 // 而从没改过的块没有实体、没有同步对象，客户端分不清“这块没改过”与“全量还没到”。所以地形 Interest 里每一块都有一个
 // subject：改过的块是实体（或别的格写的块的副本 Replica），没改过的块是这个标记——同一个 ID、命名空间、kind 与同步编码
 // （TerrainChunkDao 的同步 PB），全量只有 BaseRevision 与 Version 0，没有高度与材质。客户端收到 Version 0 的

@@ -19,7 +19,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/configschema"
 )
 
-// 模块的配置（维护者 2026-11-14 决定 D19 B，R5）：清单的 config: 指出模块包里一个带 config tag 的结构体，
+// 模块的配置：清单的 config: 指出模块包里一个带 config tag 的结构体，
 // 写法与 Mod 的配置声明相同（framework/app 的 SchemaOf / LoadConfig）。规则只在那个结构体里声明一次：
 //
 //   - 安装器从模板读出它声明的键（moduleConfigKeys，只读 tag，不编译），把标了 example 的键写进模块所在进程的

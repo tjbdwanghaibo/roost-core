@@ -54,7 +54,7 @@ type ServerPresence struct {
 	Addr string `json:"addr"`
 	// WSAddr 是客户端经 WebSocket 该连的完整 URL（ws:// 或 wss://，见 CheckWebSocketAddr），浏览器（Unity WebGL）用它；
 	// 空表示这个服不给 WebSocket 地址。它是 URL 而不是 host:port：前面常有终结 TLS 的负载均衡（wss），路径也由部署决定。
-	// 不带这个字段的旧条目（Redis 里的、旧进程报的）等同只有 TCP（维护者 2026-11-18）。
+	// 不带这个字段的旧条目（Redis 里的、旧进程报的）等同只有 TCP。
 	WSAddr string `json:"ws_addr,omitempty"`
 	// Load 是这个服现在多忙（缺省上报在线连接数），不小于 0。account 与入口都不解释它。
 	Load int `json:"load"`
@@ -111,8 +111,8 @@ func (presence ServerPresence) validate() (ServerPresence, error) {
 //   - 完整的 URL，scheme 是小写的 ws 或 wss（TLS 由前置负载均衡终结时是 wss）；
 //   - 有主机（不能是 "ws://:7080/ws" 或 "ws:///ws"）；写了端口时在 1～65535，不写取 scheme 的缺省端口；
 //   - 主机是浏览器能用的（httpserver.BrowserHost）：末段是数字的主机必须是点分十进制 IPv4（192.0.2.300、game.1 浏览器
-//     解析不了，127.1、010.0.0.1 浏览器会改写），IPv6 必须写在方括号里（ws://2001:db8::1:7080/ws 浏览器解析不了，
-//     RV-20261119-02）且不带 %区域号；DNS 名不限；
+//     解析不了，127.1、010.0.0.1 浏览器会改写），IPv6 必须写在方括号里（ws://2001:db8::1:7080/ws 浏览器解析不了）
+//     且不带 %区域号；DNS 名不限；
 //   - 不带用户名密码、不带片段（#…），不含空白；路径与查询串原样保留（路径由部署决定，缺省的玩家接入是 /ws）；
 //   - 至多 MaxPresenceAddrBytes（255）字节。
 func CheckWebSocketAddr(raw string) (string, error) {
@@ -131,7 +131,7 @@ func CheckWebSocketAddr(raw string) (string, error) {
 		return "", errors.New("the websocket address must name the host clients connect to")
 	}
 	// 浏览器（Unity WebGL、TS SDK 的缺省传输）按 WHATWG URL 解析：它解析不了的数字主机在这里拒绝，不让连不上的地址
-	// 进区服目录（RV-20261118-13）；它会改写的 IPv4 写法（127.1、010.0.0.1）也拒绝并给出该写的值，别的客户端未必同样读。
+	// 进区服目录；它会改写的 IPv4 写法（127.1、010.0.0.1）也拒绝并给出该写的值，别的客户端未必同样读。
 	browserHost, err := httpserver.BrowserHost(parsed)
 	if err != nil {
 		return "", fmt.Errorf("the websocket address: %w", err)

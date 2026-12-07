@@ -1,11 +1,11 @@
 // Package timer 是实体自己的定时器调度：一个不加锁的最小堆，由宿主在自己的锁 / 事务里调用 Tick 驱动。
 //
-// 触发顺序（维护者决定，2026-10-06）：先比期限 End，期限相同再比 Node.Priority（数值小的先触发，缺省 0），
+// 触发顺序：先比期限 End，期限相同再比 Node.Priority（数值小的先触发，缺省 0），
 // priority 也相同时按登记顺序，也就是节点 ID（同一个 Scheduler 的 ID 单调递增；ChangeTimer 改期、handler
 // 按返回值重排都保留原 ID，所以“登记顺序”指最初登记的顺序）。宿主从存储重建时同样按这三个键排序，与存储
 // 的遍历顺序无关。需要在同一时刻先于 / 后于别的定时器触发的类型用 NewTimerWithPriority 指定；不指定的保持 0。
 //
-// 没有 handler 的类型（维护者决定）：到期节点的类型没有注册 handler 时，节点照旧删除（并发持久化删除），
+// 没有 handler 的类型：到期节点的类型没有注册 handler 时，节点照旧删除（并发持久化删除），
 // 同时打一条 Warn 并计 timer.unhandled_dropped_total{kind=<类型号>}——下线一种定时器类型时运维能看见丢了什么。
 // 宿主在加载后、注册完 handler 时调用 ReportUnhandledTypes，对没有 handler 的存量类型每种告警一次。类型号是
 // 代码里的常量，标签基数等于定义过的类型数。

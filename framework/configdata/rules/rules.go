@@ -1,6 +1,6 @@
 // Package rules 是配置数据的列规则：声明（Rule）与检查（Check）只有这一份，
 // 运行时加载层（configdata，每次 Load / Reload）和生成器（tablegen 的 CSV 转换与
-// -check）共用（维护者决定 B10，2026-10-06）。生成期检查只是提前反馈，真正把关的
+// -check）共用。生成期检查只是提前反馈，真正把关的
 // 是加载层；两处跑的是同一段代码、同一组规则，改一处规则两处一起变。
 //
 // 键的拼写也是这里的一条规则（MisspelledKey）：数据文件里的键与声明的字段名逐字
@@ -161,7 +161,7 @@ func Rows(payload []byte, object bool) ([]map[string]json.RawMessage, error) {
 //
 // encoding/json 匹配键时大小写不敏感，"Level" 会静默填进 json 名为 level 的字段；
 // 加载层（configdata）在解码后、生成器（tablegen 的 -check 与 CSV 表头）在转换时都用
-// 这一条规则核对（维护者 2026-10-06：“configdata 需要大小写敏感”）。
+// 这一条规则核对（configdata 要求大小写敏感）。
 func MisspelledKey(keys, declared []string) (key, want string, found bool) {
 	for _, key := range keys {
 		if slices.Contains(declared, key) {
@@ -282,7 +282,7 @@ func Lookup(row map[string]json.RawMessage, field string) (json.RawMessage, bool
 // Canonical 是一个 JSON 值用于比较与报错的规范形式：字符串取原文，bool 取 true / false，
 // 数字取规范十进制（1、1.0、1e0 相同），其余取紧凑 JSON。unique 与 enum 都按它比较。
 //
-// 数字的规范写法（交接 C5 (b)，维护者 2026-11-17 定为明确规则；导出给客户端的 C# 运行时
+// 数字的规范写法（导出给客户端的 C# 运行时
 // ConfigJson.Canonical 与这里逐条一致，两端共用样例表 testdata/canonical_numbers.json）：
 //
 //  1. 原文是 int64 范围内的十进制整数：写成十进制整数（-0 写成 0）；否则是 uint64 范围内的

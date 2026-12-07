@@ -9,7 +9,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync/policy"
 )
 
-// 队伍面板（维护者 2026-11-04 第 4 项 = A）：分区 Scene 里不同 Base 进程上、彼此不在视野里的队友互相看见位置与 HP。
+// 队伍面板：分区 Scene 里不同 Base 进程上、彼此不在视野里的队友互相看见位置与 HP。
 //
 //	成员表   权威在 game（demo 是 Remote 托管的 Team 实体）；每个 Base 在 Player 上缓存一份（GroupPlayer，带版本 Ver）。
 //	         game 改了成员表就在那笔事务里 SetGroup 自己、NotifyGroup 别人；缓存版本为 0（Base 重启、Player 重新加载）

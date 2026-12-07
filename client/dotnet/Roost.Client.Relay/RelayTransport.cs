@@ -10,9 +10,9 @@ using System.Threading.Tasks;
 namespace Roost.Client.Relay
 {
     /// <summary>
-    /// RelayClient 与 relay 之间的一条连接（交接 C1，维护者 2026-11-17 定的选项 A）。SDK 自带 TCP（<see cref="TcpRelayTransport"/>）
+    /// RelayClient 与 relay 之间的一条连接。SDK 自带 TCP（<see cref="TcpRelayTransport"/>）
     /// 与 WebSocket（<see cref="WebSocketRelayTransport"/>，用 ClientWebSocket，给编辑器与非 WebGL 平台）；Unity WebGL 上没有套接字，
-    /// 浏览器 WebSocket（.jslib）的实现在 Unity 包里（client/unity/Runtime 的 BrowserWebSocket，维护者 2026-11-18 定方案 B），
+    /// 浏览器 WebSocket（.jslib）的实现在 Unity 包里（client/unity/Runtime 的 BrowserWebSocket），
     /// 由 RoostPlatform.Configure 填进 <see cref="RelayClientOptions.TransportFactory"/>；本程序集不依赖 Unity，不带它。
     ///
     /// 约定（SDK 按这些调用，实现要做到）：

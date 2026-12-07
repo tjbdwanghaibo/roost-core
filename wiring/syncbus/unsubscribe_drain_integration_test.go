@@ -1,6 +1,6 @@
 //go:build integration
 
-// 退订本身排空（维护者决定 A3 ②）：真实 nats-server（私有进程）上，经正式 NatsMod + SyncBusMod 装配的两种传输（JetStream / 普通 NATS）：
+// 退订本身排空：真实 nats-server（私有进程）上，经正式 NatsMod + SyncBusMod 装配的两种传输（JetStream / 普通 NATS）：
 //   - handler 卡住时 Unsubscribe(短预算) 返回 DeadlineExceeded，handler 放行后重试返回 nil，之后发布的消息不再调 handler；
 //   - handler 里用投递 ctx 退订自己不死锁（JetStream 上它是最后一个本地订阅，退订会在 consume 回调里停消费者）。
 package syncbus

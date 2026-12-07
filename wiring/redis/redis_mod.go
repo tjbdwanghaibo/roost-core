@@ -47,7 +47,7 @@ type ClusterConfig struct {
 	ClusterAddrs []string `config:"redis.cluster_addrs" help:"Redis Cluster 种子地址（逗号分隔或 YAML 列表）；写了就按 Cluster 连接，redis.addr 不再使用"`
 }
 
-// Config 是 redis.* 的声明（维护者决定）。redis.addr 缺省时 Redis Mod 兜底 localhost:6379。
+// Config 是 redis.* 的声明。redis.addr 缺省时 Redis Mod 兜底 localhost:6379。
 // 单实例锁不用 Redis（2026-11-16 起改存 etcd，见 wiring/etcd 的 SingletonStore）。
 //
 // 地址与凭据可以从环境变量读（R11）：redis.addr / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues

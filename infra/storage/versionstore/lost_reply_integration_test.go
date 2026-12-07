@@ -2,7 +2,7 @@
 
 package versionstore_test
 
-// RR-20261005-NC-100：真实 Redis + toxiproxy 上，一次 Update 的 compare-and-set 回复丢失时，
+// 真实 Redis + toxiproxy 上，一次 Update 的 compare-and-set 回复丢失时，
 // Update 不能把同一个 mutate 写两次。
 //
 // 修复前：go-redis 的 MaxRetries（缺省 3）把回复丢失的 EVAL 换连接重发；脚本第二次执行看到的

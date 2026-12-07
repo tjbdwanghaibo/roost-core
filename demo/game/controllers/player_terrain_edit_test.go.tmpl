@@ -117,7 +117,7 @@ func TestTerrainSeqRefusalCarriesTheLastSeq(t *testing.T) {
 	}
 }
 
-// 分区场景的转发编辑（P5）：一次编辑只交给一个格（维护者 2026-11-10：跨格的笔刷在转发之前拒绝，答 terrain_cross_cell），
+// 分区场景的转发编辑：一次编辑只交给一个格（跨格的笔刷有意在转发之前直接拒绝，答 terrain_cross_cell），
 // 答复逐块带那个格的结论——执行了 / 以前执行过时列出它答回的块与版本，拒绝 / 结果未知时列出编辑覆盖的块（版本 0）；
 // 业务码：结果未知答 terrain_pending，拒绝答格给的原因，格答回的没有归类的失败答 internal。
 func TestTerrainRelayAnswerCarriesTheCellsOutcome(t *testing.T) {

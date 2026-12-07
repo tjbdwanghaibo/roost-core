@@ -115,7 +115,7 @@ func (provider dataEngineReloadProvider) OnEntityLoaded(hook func(entity.IThread
 	return func() { *provider.unhooked = true }, nil
 }
 
-// reloadedEntity 是指针实体（RR-20260930-15 契约：实体实现必须是指针，值类型在 EntityManager.Add / BuildEntity 处被拒绝）。
+// reloadedEntity 是指针实体（契约：实体实现必须是指针，值类型在 EntityManager.Add / BuildEntity 处被拒绝）。
 type reloadedEntity struct{ *entity.EntityBase }
 
 func (value *reloadedEntity) Base() *entity.EntityBase { return value.EntityBase }

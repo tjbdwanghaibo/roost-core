@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 同一工程各服务之间的配置一致性（维护者 2026-10-19 批准）。单个进程的 --check-config 只看得到自己的配置，
+// 同一工程各服务之间的配置一致性。单个进程的 --check-config 只看得到自己的配置，
 // “各服务取同一个值”“同一台机器上端口不冲突”只能在这里查。规则不在这里列举，而是从配置声明的 tag 读出
 // （configschema.Key.Shared / Follows / Listen）：新增共享资源名或监听地址时在 Mod 的声明上加 tag，
 // config check --all 与 doctor 的 config-across-services 自动带上。

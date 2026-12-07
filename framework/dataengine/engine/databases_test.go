@@ -88,7 +88,7 @@ func TestMongoStoreResolvesLogicalDatabasesOnEveryDocumentPath(t *testing.T) {
 
 // 没有映射表（MongoStoreConfig.Databases 为 nil）时，带逻辑库名的 DAO 文档在投影（单条快路与批量）、删档墓碑、
 // 冷加载与墓碑读取上一律拒绝（ErrDatabaseMapNotBound），不按逻辑名落进名为 main 的库；与 Remote 存储没绑定表
-// 时同一条规则、同一个哨兵（维护者 2026-10-21）。只碰默认库（控制库）的操作不需要表。
+// 时同一条规则、同一个哨兵。只碰默认库（控制库）的操作不需要表。
 func TestMongoStoreWithoutDatabaseMapRefusesLogicalDatabases(t *testing.T) {
 	if declared := coredata.DeclaredDatabases(); len(declared) != 0 {
 		t.Fatalf("this test binary declares logical databases %v; the store below must be constructible without a map", declared)

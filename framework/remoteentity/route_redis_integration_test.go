@@ -1,6 +1,6 @@
 //go:build integration
 
-// 路由登记的三个 Lua 脚本在真实 Redis（单机与 3 主 3 从 Cluster）上的按值比较（联盟服务方案 §2.7）：迟到的旧 owner
+// 路由登记的三个 Lua 脚本在真实 Redis（单机与 3 主 3 从 Cluster）上的按值比较：迟到的旧 owner
 // 登记 / 续期 / 删除不影响新 owner 的登记；续期不重建已删除的键；kill -9 后（没人续期）登记按 TTL 过期。
 // 按 owner 枚举所有权记录（预加载）在真实 Mongo 上验。
 

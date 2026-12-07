@@ -75,7 +75,7 @@ func newService(t *testing.T, mutate ...func(*Config)) (*Service, *clock, Config
 		Accounts:   versionstore.NewMemoryStore[string, Account](),
 		Identities: versionstore.NewMemoryStore[string, IdentityRecord](),
 		AccountIDs: NewMemoryAccountIDs(),
-		// 传统区服工程：account.games 里一个游戏，它就是缺省游戏，登录不用写游戏（维护者 2026-11-18）。
+		// 传统区服工程：account.games 里只有一个游戏时，它就是缺省游戏，登录不用写游戏。
 		Games: []GameSpec{{Name: "main"}},
 		// 与生产的 Redis 角色存储一样带在途换服的索引（合服、列举、清扫都要它）；要“没有索引”的用例自己换成普通存储。
 		Roles:         NewMemoryRoles(),

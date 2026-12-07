@@ -815,7 +815,6 @@ func (s *sink) count(session entitysync.SessionID) int {
 
 // 一笔事务同时修改本地实体与 Remote 实体，本地部分已持久提交、Remote 部分被权威持久拒绝：finalizer 按 Remote 批次的实体 ID 调用
 // RejectEntities，本地实体排队的移动事实照常应用到 AOI；只有被拒绝的 Remote 实体的事实被丢弃。
-// 历史：RR-20260926-58。
 func TestRemoteRejectKeepsCommittedLocalInterestFact(t *testing.T) {
 	forEachApplyMode(t, func(t *testing.T, mode ApplyMode) {
 		m := newManager(t)

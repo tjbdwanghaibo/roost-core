@@ -353,7 +353,7 @@ func TestGenerateNested(t *testing.T) {
 		t.Fatal(err)
 	}
 	// gofmt aligns struct fields into columns (the hook's struct tag widens
-	// them, U-0224), so compare with runs of blanks collapsed.
+	// them), so compare with runs of blanks collapsed.
 	s := regexp.MustCompile(`[ \t]+`).ReplaceAllString(string(content), " ")
 
 	checks := []string{

@@ -33,7 +33,7 @@ import (
 // errMisreported marks a SETNX that answered "someone else holds it" for its own write.
 var errMisreported = errors.New("reported as taken by someone else")
 
-// toxiproxyClient 驱动本用例在环境 toxiproxy 上自建的代理。RR-20261005-NC-208：不用环境共享的
+// toxiproxyClient 驱动本用例在环境 toxiproxy 上自建的代理：有意不用环境共享的
 // "redis" 代理、不 POST /reset（它会摘掉同一 toxiproxy 上所有代理的毒，别的会话的故障也在内）；
 // 每个用例建一个唯一命名、端口随机的代理，只给它加毒，结束时删掉它。
 type toxiproxyClient struct{ base, name string }

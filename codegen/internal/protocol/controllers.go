@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// game/controllers 是一个包（维护者 2026-11-16）：生成的 controller.go 放 Controller、FromRegistry 与公共辅助，
+// game/controllers 统一作为一个包：生成的 controller.go 放 Controller、FromRegistry 与公共辅助，
 // 业务（模块、协议存根、endpoint）都是 Controller 上的方法，按 <分组>.go / <模块>.go 分文件，不再按分组建子目录。
 const (
 	// ControllersPackage 是 game/controllers 的包名。

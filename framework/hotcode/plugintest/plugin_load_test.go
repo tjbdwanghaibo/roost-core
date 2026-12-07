@@ -104,10 +104,9 @@ func pointInfo(t *testing.T, name string) hotcode.PointInfo {
 	return hotcode.PointInfo{}
 }
 
-// RR-20261005-NC-244：插件按包注释把 PatchBundle 导出成 hotcode.Bundle 接口变量时，Lookup
-// 得到的是 *hotcode.Bundle。LoadPlugin 为此专门有一个指针分支，但分支里 `ptr, ok := ...`
-// 新声明了 ok，`ok = bundle != nil` 写的是内层变量，外层 ok 仍为 false，于是这种导出方式
-// 一律报“does not implement hotcode.Bundle”。之前本仓不构建 .so，这个分支从没被执行过。
+// 插件按包注释把 PatchBundle 导出成 hotcode.Bundle 接口变量时，Lookup
+// 得到的是 *hotcode.Bundle；LoadPlugin 的指针分支必须正确解引用并返回有效 Bundle，
+// 避免因内层变量遮蔽导致一律报“does not implement hotcode.Bundle”。
 // 同一用例也是真实 .so 的控制：加载、Apply 生效、Bundle.Revert 回到原函数。
 func TestLoadPluginAcceptsABundleExportedAsAnInterfaceVariable(t *testing.T) {
 	path := pluginPath(t)
@@ -134,10 +133,9 @@ func TestLoadPluginAcceptsABundleExportedAsAnInterfaceVariable(t *testing.T) {
 	}
 }
 
-// RR-20261005-NC-245（N10 观察 O-H1）：插件 Apply 中途失败时，已经替换的补丁点必须回到加载
-// 前的状态（上一代函数与 Meta，不是原函数）。之前 LoadPlugin 只返回错误、丢掉 Bundle：运维
-// 看到“加载失败”，first 却已经是插件里的函数，也拿不到 Bundle 去调它的 Revert；
-// hotcode.revert 只能回到原函数，会把加载前已生效的那一代补丁一起撤掉。
+// 插件 Apply 中途失败时，已经替换的补丁点必须回到加载
+// 前的状态（上一代函数与 Meta，不是原函数），避免出现“加载失败”但部分补丁点
+// 仍留在插件版本、调用方又拿不到 Bundle 去 Revert，且 hotcode.revert 会把加载前已生效的那一代补丁一起撤掉。
 func TestLoadPluginRollsBackAPartiallyAppliedBundle(t *testing.T) {
 	path := pluginPath(t)
 	hotcode.ResetForTest()

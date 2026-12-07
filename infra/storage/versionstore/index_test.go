@@ -18,7 +18,6 @@ import (
 )
 
 // 一条记录和“它在不在待办集合里”是同一次写：索引是存储自己的一部分，值怎么写索引就怎么动，值没写成功索引就不动。
-// 历史：RR-20260919-04。
 
 type indexedRecord struct {
 	Name    string `json:"name"`
@@ -136,7 +135,6 @@ func TestAStoreWithoutAnIndexSaysSo(t *testing.T) {
 }
 
 // 一个存储可以每个所有者一份待办清单：索引键由值算出，且只能取值里不会变的部分（一次写只会碰它当时算出来的那个键，键变了旧条目就成孤儿）。
-// 历史：RR-20260919-10。
 
 type ownedRecord struct {
 	Owner   string `json:"owner"`
@@ -220,7 +218,6 @@ func TestAnIndexNeedsExactlyOneKeyForm(t *testing.T) {
 
 // 带索引的写，索引分数在发出前校验：NaN 的写不发出、什么都不改，返回 ErrCASInvalidCommand（Redis 的 ZADD 拒绝 NaN 时同一脚本里的
 // SET 已经执行，值与索引就不再同进退）。替身忠实模拟“ZADD 拒绝时 SET 已生效”；真实 Redis 见 write_token_integration_test.go。
-// 历史：RR-20261006-35。
 
 func TestAnIndexedWriteWithANaNScoreChangesNothing(t *testing.T) {
 	fake := newFakeRedis()

@@ -11,7 +11,6 @@ import "testing"
 //
 // 只在测试里用，不是导出 API；只能用于非并行用例（包内没有 t.Parallel），恢复期间持有与注册相同的锁，
 // 顺序同 RegisterEntityCategories：categoryMu → registryMu。
-// 历史：RR-20260926-83。
 func isolateEntityRegistry(t *testing.T) {
 	t.Helper()
 	type saved struct {

@@ -27,9 +27,9 @@ func TestCIWorkflowRunsTheRedisSuitesAndRefusesTheirSkip(t *testing.T) {
 			t.Errorf("workflow lost %q", want)
 		}
 	}
-	// The skip guard's jq filter must still match REDIS_ADDR. RR-20261001-01
-	// widened it to an alternation of every Redis gate variable, so match the
-	// filter's shape rather than its old literal text.
+	// The skip guard's jq filter must still match REDIS_ADDR; it alternates
+	// across every Redis gate variable, so match the filter's shape rather
+	// than its old literal text.
 	if !regexp.MustCompile(`\.Output\|test\("[^"]*\bREDIS_ADDR\b[^"]*"\)`).MatchString(workflow) {
 		t.Errorf("workflow lost the skip guard's REDIS_ADDR filter (.Output|test(\"…REDIS_ADDR…\"))")
 	}

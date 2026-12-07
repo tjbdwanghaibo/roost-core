@@ -1,6 +1,6 @@
 package dbdef
 
-// TerrainChunkDao 是一块被玩家改过的地形（64m × 64m，4096 个采样点；可编辑地形方案 §3）。从没改过的块不建实体、
+// TerrainChunkDao 是一块被玩家改过的地形（64m × 64m，4096 个采样点）。从没改过的块不建实体、
 // 不读数据库，数据只在原始地形包里（gameplay/terrain 的 Pack）；改过的块以本 DAO 覆盖原始块（terrain.Overlay）。
 //
 // 字段与 gameplay/terrain 的 Chunk / Overlay 一一对应：Heights、Materials 各 4096 个，行优先（下标 = j·64 + i）。
@@ -17,7 +17,7 @@ package dbdef
 // ErrSchemaMismatch 拒绝（升级须清空 terrain_chunks）。schema 4（可编辑地形 P4）：加 Lots / LotRevision（store 键 6、7），
 // 本块上站着的建筑的占地；同样不迁移，旧 schema 的记录拒绝（升级须清空 terrain_chunks 与新集合 buildings）。
 //
-// 库范围按地图归属（dbscope=boot，维护者 2026-11-14 D11 Q17 A）：不分区的普通场景是本服自己的图，按服分库（缺省，物理库
+// 库范围按地图归属（dbscope=boot）：不分区的普通场景是本服自己的图，按服分库（缺省，物理库
 // <库>_<sid>，与 terrain 模块的 terrain_chunk 相同），几个服各开一张同样坐标的图互不相干；分区场景的图跨多个 game 服共享
 // （邻格的 Ghost 带按库里的记录装入，格到服的映射可以改），各服共用（global）。由 game/terrainmap.Open 按 Region.Shared
 // 在本进程第一次读写之前选定（与 BuildingDao、TerrainEditorDao 一起）。
@@ -32,7 +32,7 @@ type TerrainChunkDao struct {
 	// 都按下标增量；P2 的整字段守卫在单块改动超过 1000 点时用 SetHeightsAll。
 	Heights []uint16 `dao:"persist,sync" store:"3"`
 	// Materials 是 4096 个材质编号（0～255）。与 Heights 相同，小改动按下标写，同步与持久化都按下标增量；单块改动
-	// 超过 1000 点时用 SetMaterialsAll（D11，维护者 2026-11-08：客户端下行预算低于 50KB/s，整字段每次约 4.1KB 超预算）。
+	// 超过 1000 点时用 SetMaterialsAll（客户端下行预算低于 50KB/s，整字段每次约 4.1KB 会超出预算）。
 	Materials []uint16 `dao:"persist,sync" store:"4"`
 	// Lots 是站在本块上的建筑的占地（可编辑地形 P4）：每项是一座建筑的整个占地矩形（terrainsurface.Lot 的打包值：锚点
 	// 节点与宽高），占地跨几块就在每一块上各记一份。建筑实体（BuildingDao）是建筑本身，这里是“这块地上哪些节点被占着”的

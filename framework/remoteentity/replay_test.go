@@ -301,7 +301,6 @@ func awaitSignal(t *testing.T, ctx context.Context, ch <-chan struct{}, what str
 // 端到端：真实 nestwal WAL + engine.Projector/MongoStore + mongotest，Remote 走正式 Backend + MongoCommitter 权威。已提交事务
 // 首次发布失败 → finalizer 抢先发布并释放 gate → 同实体下一写者准入（版本 1）→ 投影器重放旧回执（再失败一次）后 ack；
 // 新写者随后正常提交，没有无限重试。
-// 历史：RR-20260926-11。
 func TestCommittedReplayAfterFinalizerAndNewerFenceAcksWAL(t *testing.T) {
 	const kind entity.EntityKind = 122
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: kind, Category: 1, RemotePolicy: entity.RemotePolicyManaged})
@@ -430,8 +429,8 @@ func TestCommittedReplayAfterFinalizerAndNewerFenceAcksWAL(t *testing.T) {
 		t.Fatalf("projector flush: %v", err)
 	}
 	// 投影后再转交 finalizer：让 tx2 按“投影器先确认、finalizer 再收尾”的固定先后走完。
-	// 早先这样排是因为测试实体的 dirty 标记不是并发安全的；RR-20260926-63 已给 testDirty 加锁
-	// （manager_test.go，按 IRemoteCommitParticipant 契约并发安全），这里的先后不再是为了规避数据竞争（OPEN-ITEMS A12）。
+	// testDirty 已按 IRemoteCommitParticipant 契约加锁保证并发安全（manager_test.go），
+	// 这里保持该顺序仅为固定测试时序，而非规避数据竞争。
 	if err = batch2.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -751,7 +750,6 @@ func (s *suffixReplayStorage) allowPrefixFailure() {
 // 同一 fence 下 StateVersion 不能回退：非 authority 装配（ownership store 不实现 WriteAuthority）里每一笔写都沿用实体当前的
 // LockFence。已提交事务的迟到重放与同实体下一笔提交交错时，SetRemoteVersionVector 拒绝同 fence 下更小的 StateVersion，
 // acknowledgeRemoteCommit 再次核对后把迟到重放判为过期（成功返回、不改向量）。
-// 历史：RR-20260927-15。
 func TestSameFenceReplayCannotRewindStateVersion(t *testing.T) {
 	const kind entity.EntityKind = 119
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: kind, Category: 1, RemotePolicy: entity.RemotePolicyManaged})
@@ -846,7 +844,6 @@ func (e *vectorPausingEntity) SetRemoteVersionVector(version entity.RemoteVersio
 // Remote 实体的删除提交到权威后确认照常成功：删除随事务走 deferEntityDelete，准入之后实例就被清空（ID 归零），投影器稍后确认
 // 时不能把被清空的实例当成这个实体去确认（生成代码按身份核对会失败），否则发布（L2 墓碑 + 推送删除）被跳过，只读方读回删除前的快照。
 // generatedAckEntity 用生成代码同一条确认规则（codegen/internal/entity/gen.go 的 AcknowledgeRemoteCommit 模板）。
-// 历史：RR-20261006-01。
 type generatedAckEntity struct{ *testRemoteEntity }
 
 func (e generatedAckEntity) AcknowledgeRemoteCommit(commit entity.RemoteCommit) error {

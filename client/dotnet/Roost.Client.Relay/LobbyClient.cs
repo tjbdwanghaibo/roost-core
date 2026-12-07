@@ -177,7 +177,7 @@ namespace Roost.Client.Relay
     }
 
     /// <summary>
-    /// LobbyClient 发 HTTP 请求的方式（WebGL A1，维护者 2026-11-18）。缺省 <see cref="HttpClientLobbyHttp"/>（HttpClient）；
+    /// LobbyClient 发 HTTP 请求的方式。缺省 <see cref="HttpClientLobbyHttp"/>（HttpClient）；
     /// Unity WebGL 上 HttpClient 自带的网络用不了，用 UnityWebRequest 实现它、返回的任务在主线程上完成（Unity 包的
     /// UnityWebRequestLobbyHttp；RoostPlatform.CreateLobby 在 WebGL 上用它）。
     ///

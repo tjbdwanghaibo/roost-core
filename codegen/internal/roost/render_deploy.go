@@ -465,7 +465,7 @@ exit 1
 // 回退的 release 在别的 unit 下起不来，所以两者必须一起切。
 //
 // 没有记录 unit 的 release 只可能是逐 release 记录 unit 之前的 install.sh 装的。不再为它
-// 补记录或沿用已安装的 unit（项目未上线，不兼容旧部署，维护者 2026-10-13）：require_unit
+// 补记录或沿用已安装的 unit（有意不兼容旧部署）：require_unit
 // 在动任何东西之前拒绝，并给出唯一的处理办法——停服务、删掉旧的 current 与 releases 后全新安装。
 //
 // 两个脚本都按 stop（当前装载的 unit）→ 切 current → use_unit → start 的顺序切换。

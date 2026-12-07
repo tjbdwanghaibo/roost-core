@@ -8,7 +8,7 @@ import (
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 )
 
-// 协调器侧准入（设计 §6）：初始化 fail-closed、滞回、过期按本机单调时钟（不读参与方写入的时刻）、删除 / 过期清除即下线。
+// 协调器侧准入：初始化 fail-closed、滞回、过期按本机单调时钟（不读参与方写入的时刻）、删除 / 过期清除即下线。
 
 func loadEntry(key string, records uint64) fnats.LogKVEntry {
 	raw, _ := json.Marshal(participantLoad{V: WireVersion, Records: records})

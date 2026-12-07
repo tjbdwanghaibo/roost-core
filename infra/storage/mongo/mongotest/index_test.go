@@ -12,7 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// BSON 路径、索引发布、bulk 预检与事务自身回滚。历史：RR-20261004-NC-26～29。
+// BSON 路径、索引发布、bulk 预检与事务自身回滚。
 func TestMongoBoundaryPromises(t *testing.T) {
 	ctx := context.Background()
 	for _, op := range []string{"read", "set", "unset"} {
@@ -200,7 +200,7 @@ func boundaryStoredNumber(t *testing.T, c *Collection) int64 {
 	return doc.N
 }
 
-// 多层 D 同级字段、逐个索引发布、非法模型预检与合法 ordered 部分成功。历史：RR-20261004-NC-26～28。
+// 多层 D 同级字段、逐个索引发布、非法模型预检与合法 ordered 部分成功。
 func TestIndexAndBulkBoundaryPromises(t *testing.T) {
 	ctx := context.Background()
 	t.Run("deep_D_siblings_and_unvisited_array", func(t *testing.T) {

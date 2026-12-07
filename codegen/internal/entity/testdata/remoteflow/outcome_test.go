@@ -1,8 +1,8 @@
 package remoteflow
 
-// REMAINING-2026-09-28 B27 第 1 批：reject_test.go 的正式装配（ManagerAccess 作 Remote loader、entitysync、真实 Mongo / Redis / NATS）
-// 上补的另外几条端到端：strict 确认截止后的延迟回调（RR-37 / RR-20260927-24）、结果未知后停机 / fence（RR-63 / 61）、
-// 带 Remote 批次的消息里的嵌套 / 收尾阶段独立事务（RR-75 / 84）、业务 worker 上删除 Remote 实体（RR-27）。
+// 在 reject_test.go 的正式装配（ManagerAccess 作 Remote loader、entitysync、真实 Mongo / Redis / NATS）
+// 上补充的端到端测试：strict 确认截止后的延迟回调、结果未知后停机 / fence、
+// 带 Remote 批次的消息里的嵌套 / 收尾阶段独立事务、业务 worker 上删除 Remote 实体。
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// RR-20260926-37 / RR-20260927-24：strict 等 Remote 确认到截止（投影器被拖住）后，提交后工作交给 finalizer；投影器随后照常
+// strict 等 Remote 确认到截止（投影器被拖住）后，提交后工作交给 finalizer；投影器随后照常
 // 提交，AfterCommit 在业务池恰好执行一次、Sync 门放行。截止到结论之间 AfterCommit 不执行、订阅者什么都没收到。
 func TestGeneratedRemoteStrictConfirmDeadlineDefersPostCommit(t *testing.T) {
 	ctx, mongo, redis, database := rejectTestEnv(t)
@@ -43,7 +43,7 @@ func TestGeneratedRemoteStrictConfirmDeadlineDefersPostCommit(t *testing.T) {
 		t.Fatalf("strict write whose Remote confirmation hit the deadline replied %v, want a deadline without the committed sentinel", err)
 	}
 	if errors.Is(err, entity.ErrRemoteCommitTimeout) && !errors.Is(err, entity.ErrRemotePersistenceIndeterminate) {
-		t.Fatalf("RR-20260927-24: strict confirmation deadline replied %v without ErrRemotePersistenceIndeterminate", err)
+		t.Fatalf("strict confirmation deadline replied %v without ErrRemotePersistenceIndeterminate", err)
 	}
 	select {
 	case <-gate.held:
@@ -88,7 +88,7 @@ func deferredOutcomeNotRun(outcome string) int64 {
 	return total
 }
 
-// RR-20260926-63 / 61：Durability 0 写已落 Mongo、回复丢失（结果未知），持久结论到达时 Nest 已停机或已 fence：提交后工作不离开
+// Durability 0 写已落 Mongo、回复丢失（结果未知），持久结论到达时 Nest 已停机或已 fence：提交后工作不离开
 // 业务池执行——AfterCommit 不执行、Sync 门保持冻结，计数 remote_entity.deferred_outcome_not_run_total{outcome=committed} +1；
 // 持久结果本身不受影响（Mongo 已是这一笔）。
 func TestGeneratedRemoteUnknownOutcomeAfterNestStopIsNotRunOffThePool(t *testing.T) {
@@ -147,7 +147,7 @@ func TestGeneratedRemoteUnknownOutcomeAfterNestStopIsNotRunOffThePool(t *testing
 	}
 }
 
-// RR-20260926-75 / 84：带 Remote 批次的消息里，handler 内与收尾阶段（实体 release hook，Remote 批次收尾之前）调用
+// 带 Remote 批次的消息里，handler 内与收尾阶段（实体 release hook，Remote 批次收尾之前）调用
 // RunIsolatedTransaction 都返回 ErrNestedTransactionInRemoteMessage、函数体不执行、不进 WAL；外层照常按自己的结果提交或回滚，
 // 回复不带 ErrAfterCommitFailed / ErrNestedTransactionCommitted。
 func TestGeneratedRemoteNestedIsolatedTransactionIsRefused(t *testing.T) {
@@ -240,10 +240,10 @@ func TestGeneratedRemoteNestedIsolatedTransactionIsRefused(t *testing.T) {
 	}
 }
 
-// RR-20260926-27：业务 worker 上直接删除一个没有声明进消息的 Remote 托管实体，删除准入在任何副作用之前确定拒绝：Runtime 不 fatal、
+// 业务 worker 上直接删除一个没有声明进消息的 Remote 托管实体，删除准入在任何副作用之前确定拒绝：Runtime 不 fatal、
 // Nest 不 fence，实体留在内存、Mongo 不变，之后照常可写。两种调用位置：
 //   - local_memory_message：目标是本地 Clerk 的 memory handler（没有 RollbackTx），走 admitRemoteEntityDelete 的业务池检查，
-//     错误可 errors.Is(fctx.ErrBlockingInBusinessWorker)（RR-27 修复的那条路径）；
+//     错误可 errors.Is(fctx.ErrBlockingInBusinessWorker)；
 //   - remote_message：目标是另一个 Remote 实体的消息（Remote 消息总有 RollbackTx），删除随事务走 deferEntityDelete，
 //     未声明的 Remote 删除目标以 nest.ErrDurableRemoteWriteUnsupported 拒绝。
 func TestGeneratedRemoteShortWorkerDeleteIsDefiniteRejection(t *testing.T) {
@@ -325,7 +325,7 @@ func TestGeneratedRemoteShortWorkerDeleteIsDefiniteRejection(t *testing.T) {
 	}
 }
 
-// D10（维护者 2026-10-17 决定方案 B，范围只守 GetOrCreate）：Remote 托管实体删档后该 ID 同样不能经 GetOrCreate 重建。
+// Remote 托管实体删档后该 ID 同样禁止经 GetOrCreate 重建（约束范围有意只守 GetOrCreate）。
 // Remote 删档物理删除数据文档，墓碑只在 Remote 元数据里；修前冷加载把它读作“从未创建”（state=absent），GetOrCreate
 // 于是在内存里重建，之后每次写都以 state version conflict（loaded 0, authority 2）失败——实体看似建成却永远写不进去。
 // 现在冷加载查 Remote 元数据墓碑，得到删过档（不满足 not found），GetOrCreate 不重建，引擎不 fatal，其他 Remote 实体照常写。

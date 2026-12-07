@@ -229,9 +229,8 @@ func (s *countingActivityReads) Get(ctx context.Context, key Key) (versionstore.
 	return s.Store.Get(ctx, key)
 }
 
-// 准入从不让窗口超过 MaxPendingActivities；超限的窗口（旧版本没有这个上限时写下的形态）在任何读之前被
+// 准入从不让窗口超过 MaxPendingActivities；超限的窗口（旧版本没有这个上限时写下的形态）有意不兼容旧数据，在任何读之前被
 // 拒绝（ErrConflict），不轮转扫描、不改窗口，交线下修复。
-// 历史：此前按 ScanAfter 游标轮转扫描旧的超限窗口；维护者 2026-10-13 决定不兼容旧数据。
 func TestAWindowAboveTheLimitIsRefusedBeforeAnyRead(t *testing.T) {
 	var store *countingActivityReads
 	s, _ := openingService(t, func(c *Config) { store = &countingActivityReads{Store: c.Activities}; c.Activities = store })
@@ -256,10 +255,9 @@ func TestAWindowAboveTheLimitIsRefusedBeforeAnyRead(t *testing.T) {
 	}
 }
 
-// 没有 Intent 的 Opening 条目（本包从不写出；旧版本在计划出现之前的准入形态）是畸形条目：过 grace 也不回收、
+// 没有 Intent 的 Opening 条目（本包从不写出；旧版本在计划出现之前的准入形态）有意不兼容旧数据，视为畸形条目：过 grace 也不回收、
 // 名额保留；运维列表列出它（"intent is missing"），同 key Open 以 ErrConflict 拒绝、不补计划；运维移除之后
 // 同 key Open 走正常准入。
-// 历史：RR-20261001-09 曾在 grace 后回收它、同 key Open 为它补计划；维护者 2026-10-13 决定不兼容旧数据。
 func TestAnOpeningWithoutAPlanIsMalformedAndKeptForAnOperator(t *testing.T) {
 	s, clock := openingService(t, nil)
 	ctx := context.Background()
@@ -295,7 +293,6 @@ func TestAnOpeningWithoutAPlanIsMalformedAndKeptForAnOperator(t *testing.T) {
 // 一条坏 Intent 不能让该 group 的 AdvanceExpired 每 tick 整体失败：坏 Intent → 跳过、每 tick 计
 // sweep.opening_intent_malformed、日志只在状态变化时打一次，名额保留；同组其他条目照常推进。
 // 后端由 ROOST_REVIEW4_BACKEND 选：默认 Memory；"redis" 时用 ROOST_REVIEW_REDIS 指向的隔离 Redis（前缀 rr09:activity:<nanos>，不 FLUSH）。
-// 历史：RR-20261001-09。
 
 func newRR09Service(t *testing.T, mutate ...func(*Config)) (*Service, *activityClock) {
 	t.Helper()
@@ -535,7 +532,6 @@ func TestOneFailingOpeningCreateDoesNotStallTheRestOfTheGroup(t *testing.T) {
 
 // OpenActivity 与 sweep 交错不能让一个成功打开的活动失去窗口索引：窗口条目有 opening / 确认两段生命周期，清理只能删它观察到的恢复责任；
 // OpeningGrace 后帮助持久计划创建，确认只消费原来的名额。
-// 历史：RR-20260914-02。
 
 type openingStoreHook struct {
 	versionstore.Store[Key, Activity]
@@ -644,7 +640,6 @@ func TestSweepRetainsAndRecoversAnUnknownOpeningAfterGrace(t *testing.T) {
 
 // 持久 opening 是恢复意图，重投先校验它，不把坏计划写到 Activities；sweep 不执行非法键或跨组计划。坏记录只拒绝 / 跳过并保留，
 // 操作员修正后走正式入口恢复，不自动删生产记录。
-// 历史：RR-20261005-NC-42。
 func TestOpenActivityRejectsMalformedPersistedIntentBeforeCreate(t *testing.T) {
 	for _, shape := range []string{"foreign_key", "collecting", "empty_expected"} {
 		t.Run(shape, func(t *testing.T) {

@@ -291,7 +291,7 @@ func (v *View) Material(x, y int64) (byte, error) {
 
 // IsWater 报告世界坐标 (x, y) 的地面是否低于水位线（Height(x, y) < 所在块的水位线，等于不算水），错误同 Height。
 // 水位线取 (x, y) 所在 1m 格左下角采样点所属的块（即包含 (x, y) 的块）：区域水位或全局水位（Meta.WaterLevelOf）。
-// 挖到水位线以下自动是水、填到水位线以上自动是陆地，不存“是不是水”，客户端按同一规则算（方案 §5、D3）。
+// 挖到水位线以下自动是水、填到水位线以上自动是陆地，不存“是不是水”，客户端按同一规则算。
 func (v *View) IsWater(x, y int64) (bool, error) {
 	g, err := v.probe(x, y)
 	return g.Water, err

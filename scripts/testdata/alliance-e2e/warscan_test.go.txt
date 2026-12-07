@@ -1,6 +1,6 @@
 package e2e
 
-// 短测（ALLIANCE_E2E_PERF=1）：起服时的宣战补发扫描（ScanWars，方案 §2.5B“宣战”）随联盟数的代价。
+// 短测（ALLIANCE_E2E_PERF=1）：起服时的宣战补发扫描（ScanWars）随联盟数的代价。
 //
 // 3001 先起、建敌方联盟（此时只有它在 Found 队列组里；每个敌方至多 8 场战争，按总标记数备足），再起 3000 并让 3001 退出建盟（alliance.stop_founding），
 // 之后建的联盟都在 3000 上。每一档 N（ALLIANCE_E2E_WARSCAN_COUNTS，缺省 1000,10000）：

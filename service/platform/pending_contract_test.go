@@ -156,7 +156,6 @@ func TestBackoffMovesAnOrderInTheIndexIntegration(t *testing.T) {
 }
 
 // 一个没有订单记录的索引成员（删除的两步之间崩过一次）不能永久占住页里的一个槽：循环遇到“这个 id 根本没有订单”时把它退休。
-// 历史：RR-20260919-07。
 func TestAnIndexEntryWithNoOrderIsRetiredIntegration(t *testing.T) {
 	orders, client, prefix := redisOrdersForTest(t)
 	ctx := context.Background()

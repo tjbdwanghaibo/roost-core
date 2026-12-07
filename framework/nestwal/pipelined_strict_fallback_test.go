@@ -29,7 +29,6 @@ import (
 //   - broadcast pipelined（真实 Nest + 正式 Projector + 真实 WAL）：fsync 完成之前实体锁不释放、Sync 门不放行、AfterCommit 不执行，与 strict 相同。
 //   - 快路径（单目标 Request，Enqueue 两阶段）不变：fsync 还没完成时实体锁已经释放，回复、AfterCommit、Sync 门仍等到持久之后。
 // 放在外部测试包里：要用段文件 fsync 测试缝（SetSyncFileForTest）把 fsync 停住，同时装配 Nest 与 engine.Projector。
-// 历史：RR-20260928-11。
 
 // fallbackKind 是本测试二进制里唯一的本地 kind：nestwal 目录下 remote_codec_test.go 已占用 125、197（Remote managed），不能撞号。
 const fallbackKind entity.EntityKind = 198
@@ -500,7 +499,6 @@ func TestPipelinedFastPathStillReleasesLockBeforeFsync(t *testing.T) {
 
 // 真实 WAL 进入 terminal（段文件 fsync 返回 EIO）后本进程不会再确认任何记录：已在 Projector.WaitEntityProjection 里等待的冷加载
 // 立即拿到可判别的 WAL 错误，而不是等到自己的截止时间或 Projector 关闭。放在外部测试包里，用 fsync 测试缝在上层组件上制造真实 terminal。
-// 历史：RR-20260926-50。
 
 type acceptingStore struct{}
 

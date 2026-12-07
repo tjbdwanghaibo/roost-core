@@ -67,7 +67,7 @@ func mutationSeeds(t *testing.T) []mutationSeed {
 		mutationSeed{name: "seed.memory", data: withEnter("none", `{"count":{"type":"int","default":0},"flag":{"type":"bool","default":false}}`, effects(`{"type":"add_memory","name":"count","value":1}`, `{"type":"set_memory","name":"flag","value":true}`, `{"type":"clear_memory","name":"count"}`)), fixture: none},
 		mutationSeed{name: "seed.movement", data: withEnter("entity", "{}", effects(`{"type":"knockback","target":"$input.target","from":"$caster.position","distance":2}`, `{"type":"pull","target":"$input.target","toward":"$caster.position","distance":1}`, `{"type":"stop_movement","target":"$input.target"}`)), fixture: entity},
 		mutationSeed{name: "seed.modify_spawn", data: []byte(numericSpawnSkillJSON(numericLinearSpawn(), `{"type":"modify_spawn","spawn":"$spawn","property":"speed","operation":"mul_bp","value":8500,"over_ticks":6}`)), fixture: none},
-		// RR-20261005-NC-211 的原触发：施法先结束，area 停止时 leave 回调 finish。
+		// 覆盖施法先结束、area 停止时 leave 回调执行 finish 的场景。
 		mutationSeed{name: "seed.area_handoff", data: withEnter("none", "{}", `{"flow":"sequence","steps":[`+area+`,{"flow":"finish"}]}`), fixture: none},
 		// N09 第五批：快照点的采样上下文（NC-220 / NC-223）与被动的事件输入（NC-221）。
 		// 变异会把 current 换成 cast_start / spawn_start、把 `$owner` 换成 `$input.target` 等，

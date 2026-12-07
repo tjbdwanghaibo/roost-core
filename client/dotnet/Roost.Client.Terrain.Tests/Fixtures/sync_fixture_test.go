@@ -246,7 +246,7 @@ func TestWriteTerrainChunkSyncFixture(t *testing.T) {
 
 // buildingStep 是建筑同步夹具的一步：payload 是 entitysync 会下发的载荷（与 demo 建筑 packer 相同：全量 MarshalSync 带实体 ID，
 // 增量 MarshalSyncDelta 按字段、不带实体 ID，客户端沿用基线的），
-// want 是 Go 生成 DAO 此刻的全量；其余是客户端摆放建筑要读的字段（方案 §27：配置 ID + 参数 + 锚点 / 朝向 / 地基）。
+// want 是 Go 生成 DAO 此刻的全量；其余是客户端摆放建筑要读的字段（配置 ID + 参数 + 锚点 / 朝向 / 地基）。
 type buildingStep struct {
 	Name       string  `json:"name"`
 	Payload    string  `json:"payload"`
@@ -268,7 +268,7 @@ type buildingFixture struct {
 	Steps       []buildingStep `json:"steps"`
 }
 
-// TestWriteBuildingSyncFixture 写出 Building 同步夹具（方案 §27）：放置（全量）、改参数（只有 Params 的增量）、再放一种
+// TestWriteBuildingSyncFixture 写出 Building 同步夹具：放置（全量）、改参数（只有 Params 的增量）、再放一种
 // 没有参数的建筑（Params 清空）、拆除（State 0 与清空的字段）。C# 测试用生成的 Apply 合并，逐步与 Go 的全量相等。
 func TestWriteBuildingSyncFixture(t *testing.T) {
 	out := os.Getenv("BUILDING_FIXTURE_OUT")
@@ -413,7 +413,7 @@ func (c confirmChunk) AcknowledgeSubjectSyncChanges(v uint64) {
 	c.dao.DirtyTracker().AcknowledgeSyncChanges(v)
 }
 
-// TestWriteTerrainConfirmFramesFixture 写出确认来源夹具（可编辑地形方案 §31.9）：正式 entitysync Manager 给一个会话下发
+// TestWriteTerrainConfirmFramesFixture 写出确认来源夹具：正式 entitysync Manager 给一个会话下发
 // 地形块对象的真实帧——没改过的块是就绪标记（与 game-demo terrain_chunk.Base 相同：只有 BaseRevision 与 Version 0），改过的
 // 块是生成 DAO 的全量 / 增量。依次：进场缺一块、最后一块到达、第一次改一块（标记换成实体，Manager rebind，无 remove）、
 // 改过的块收到按下标的增量、一块离开视野（remove）、再进入、重连（新会话的 Full 帧）。C# 测试（RebuildTests 的

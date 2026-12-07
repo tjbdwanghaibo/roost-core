@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/cellworld"
 )
 
-// 队伍面板（第 4 项 = A）：Base 缓存的成员表在 PlayerDao 上——队伍 ID 持久（重启后知道去重读哪支队伍），版本与成员
+// 队伍面板：Base 缓存的成员表在 PlayerDao 上——队伍 ID 持久（重启后知道去重读哪支队伍），版本与成员
 // 不持久；读出来的是一份副本；写在事务里，事务失败时整份还原（组队 handler 的 [Team, Player] 事务失败不留半份）。
 func TestCellGroupIsThePlayersCopyAndRollsBack(t *testing.T) {
 	subject := newAttributePlayer(t, 7101)

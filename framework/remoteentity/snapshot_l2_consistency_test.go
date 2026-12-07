@@ -19,7 +19,6 @@ import (
 
 // 删除水位对共享 L2 的所有写者生效，不只对本机：版本化删除在 L2 留下与 L2 快照同 TTL 的墓碑，任何节点写入不新于它的快照都被
 // L2 判为 stale（包括删除前读到 v1 的权威加载与迟到的 v1 复制消息）；更新的快照（重建）照常写入并清掉墓碑；L1 冷的节点读到 miss。
-// 历史：RR-20260913-01。
 
 // node B 的权威加载在删除之前读到了 v1，返回时 owner 已经在 v2 删除了这个快照。
 func TestDeleteWatermarkHoldsInL2AgainstAnInflightLoadOnAnotherNode(t *testing.T) {
@@ -140,7 +139,6 @@ func assertDeletedEverywhere(t *testing.T, ctx context.Context, redis *snapshotR
 // 共享 L2 以版本 CAS 拒绝一份更旧的快照时，本机 L1 不装下这份更旧的快照：被判 stale 的 Set 返回 ErrStaleWrite（cache.Store
 // 约定），存下的值至少和这一份一样新——迟到的复制消息或输掉竞争的权威加载不会把 L1 钉在比 L2 旧的版本上。
 // kind 251 / 252：本包测试已用的 kind 见同目录各 *_test.go，不能撞号（注册表是进程级的）。
-// 历史：RR-20261005-NC-130。
 
 const (
 	staleBackfillReplicaKind entity.EntityKind = 251
@@ -658,7 +656,7 @@ func TestB2ConcurrentWritersAndReconfirmingReadersConvergeOnL2(t *testing.T) {
 	if err != nil || !held || stored.StateVersion != top {
 		t.Fatalf("L2 after the race: version=%d held=%v err=%v, want v%d", stored.StateVersion, held, err, top)
 	}
-	// RR-20261008-41：等待写者/读者结束后再推进，最终读取确定超过最近确认时间。
+	// 等待写者/读者结束后再推进，最终读取确定超过最近确认时间。
 	clock.Advance(2 * time.Nanosecond)
 	for i, node := range nodes {
 		got, found, err := node.Get(ctx, key, entity.RemoteReadCached, 0)

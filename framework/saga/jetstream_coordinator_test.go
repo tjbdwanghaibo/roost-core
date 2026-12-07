@@ -449,7 +449,7 @@ func TestPartitionResumeIsRefusedWhenReceiptsMayHaveExpired(t *testing.T) {
 	}
 }
 
-// 回执保留期必须盖住每一步的重试窗口（RV-20261030-02）：参与方 Complete 时剪掉早于 now − 保留期的回执，回执被剪之后同一操作
+// 回执保留期必须盖住每一步的重试窗口：参与方 Complete 时剪掉早于 now − 保留期的回执，回执被剪之后同一操作
 // 的下一次尝试会再执行一次业务。Register 按补齐后的预算（定义里写的、Options.StepBudgets 的缺省与覆盖）检查，保留期至少是
 // 窗口（超时 × 次数 + 退避上限 × (次数 − 1)）的 ReceiptRetentionFactor 倍，不够就拒绝登记。
 func TestRegisterRefusesStepsWhoseRetryWindowOutlivesTheReceipts(t *testing.T) {
@@ -649,8 +649,7 @@ func TestPurgeBoundKeepsTheLastEventTheReplayStartAndUnackedCommands(t *testing.
 	}
 }
 
-// ---- simEngine：把单元分区包成原协调器的同步 API（StartSaga / Complete / Resume / Compensate / Get / 到期），让原来驱动
-// Redis 引擎（内存 Store + 后台循环）的状态机用例原样保留断言、换驱动（设计 §11.1：“保留断言，改写驱动”）。
+// ---- simEngine：把单元分区包成原协调器的同步 API（StartSaga / Complete / Resume / Compensate / Get / 到期），供状态机用例复用断言。
 
 // simEngine 每个操作就是一轮判定 + 提交（事件当作已持久）；派发的命令进 commands。时间由 clock 决定，不跑后台循环：
 // 到期由用例显式 due / advance 触发（原用例等后台循环领取的地方）。

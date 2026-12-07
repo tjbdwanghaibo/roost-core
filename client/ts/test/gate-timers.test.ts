@@ -102,7 +102,7 @@ test("the connect timeout covers the ticket and the handshake", async () => {
   }
 });
 
-// RV-20261118-11：disconnect 无论在 connect 返回 Promise 之后，还是在同步派发的 Connecting 监听器里，都立刻结束这次连接：
+// disconnect 无论在 connect 返回 Promise 之后，还是在同步派发的 Connecting 监听器里，都立刻结束这次连接：
 // connect 以 GateClosedError 结束（不等连接超时、不报 GateTimeoutError），不留计时器；监听器里断开时取票函数不再被调用，
 // 已经在取票时它收到的信号被中止。
 test("disconnect while connecting ends connect at once with GateClosedError, even from the Connecting listener", async () => {

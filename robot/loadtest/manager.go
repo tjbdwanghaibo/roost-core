@@ -481,7 +481,7 @@ func (m *Manager) start(ctx context.Context, req StartRequest) (RunSnapshot, err
 	}
 	// profile 的 Duration 也加在 manager 的 run ctx 上：Runner 自己的 WithTimeout 只在它内部可见，
 	// 旧实现到期后 stopReasonFromContext 读不到 DeadlineExceeded，把被 Duration 截断的运行记成
-	// completed（RR-20261005-NC-266）。Runner 在这个 ctx 上再套同一 Duration，截止时间以先到的这里为准。
+	// completed。Runner 在这个 ctx 上再套同一 Duration，截止时间以先到的这里为准。
 	var runCtx context.Context
 	var cancel context.CancelFunc
 	if profile.Run.Duration > 0 {
@@ -590,7 +590,7 @@ func (m *Manager) evaluate(rec *runRecord) (map[string]float64, []ThresholdResul
 		quantiles[q.name] = m.quantile(rec.RunID, rec.Profile, scenarioName, q.v).Seconds() * 1000
 	}
 	stats := statsSnapshot(rec.runner.Stats())
-	// 没有样本就没有可判定的值，阈值判违反而不是按 0 通过（RR-20261005-NC-161）：
+	// 没有样本就没有可判定的值，阈值判违反而不是按 0 通过：
 	// error_rate 的分母是完成的场景数（取消不计）；分位数来自成功场景的耗时直方图，
 	// 序列不存在（从未观测或被每指标序列上限丢弃）时 HistogramQuantile 返回 0，同样不可判。
 	completed := stats.Success + stats.Failure
@@ -674,7 +674,7 @@ func runnerGroups(r Runner, thresholds []Threshold) map[string]session.GroupRepo
 
 // describeViolations names every violated threshold with its actual value,
 // bound and sample count — the line an operator reads first when a run ends
-// failed/threshold (RR-20261006-27: the generated loadtest used to exit 1 with
+// failed/threshold (previously the generated loadtest exited 1 with
 // only "ended failed (threshold)").
 func describeViolations(results []ThresholdResult) string {
 	parts := make([]string, 0, len(results))

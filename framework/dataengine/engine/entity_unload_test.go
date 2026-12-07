@@ -506,11 +506,10 @@ func TestEntityUnloadRemoteManagedEntity(t *testing.T) {
 
 // 运维卸载（entity.unload）后仍有订阅者：框架在业务池之外经正式 EntityRepository（等待该实体投影、发布回到业务池、
 // OnEntityLoaded）从 Mongo 重载并 Rebind，订阅者收到权威全量；Mongo 里没有该实体时退回 remove。
-// 原用例由“原生步骤被 lease fence 跳过后驱逐”触发卸载（RR-20260926-59 / RR-30）；lease fence 删除后（saga 设计第 5 批）
-// 由运维卸载触发同一条 ManagerAccess.Unload → unload_resync 链路。订阅者先拿到一个与库不同的值（库在卸载前被另一写者改过），
+// 这里由运维卸载触发 ManagerAccess.Unload → unload_resync 链路。订阅者先拿到一个与库不同的值（库在卸载前被另一写者改过），
 // 卸载后必须收到库里的值，而不是停在旧内容上。
 
-// unloadResyncKind 与同包其他用例的 kind 互不相同（RR-20260926-82）：kind 注册表是进程级的。
+// unloadResyncKind 与同包其他用例的 kind 互不相同：kind 注册表是进程级的。
 const unloadResyncKind entity.EntityKind = 248
 const unloadResyncCollection = "resync_heroes"
 

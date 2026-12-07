@@ -250,7 +250,7 @@ func checkEntityOwnersBeforeGenerate(root string, m Manifest) error {
 	return nil
 }
 
-// checkRouteRPCOwners 是路由 rpc（//roost:rpc route，联盟服务方案 §2.10 第 2 项）在工程层的三条规则。路由是方法级策略，
+// checkRouteRPCOwners 是路由 rpc（//roost:rpc route）在工程层的三条规则。路由是方法级策略，
 // 只查标了 route 的方法，不标 route 的 rpc（例如 mail）不受影响：
 //
 //   - 拥有者必须托管 Remote 实体 kind（//roost:entity remote=managed service=<owner>）：路由客户端按实体的 Redis 路由

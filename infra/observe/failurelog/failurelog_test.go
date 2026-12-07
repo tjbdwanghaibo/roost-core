@@ -418,7 +418,6 @@ func TestLuaAppendCountsTrimmedRecords(t *testing.T) {
 
 // 脚本结果未知时不走非原子降级：AppendRaw / DeleteRaw / Purge 的 Lua 脚本回复丢失时脚本可能已经执行，再降级到 RPUSH / LREM / LLEN+DEL
 // 就是第二次执行；结果未知原样交给调用方。降级只给“适配器没有 Lua”用。
-// 历史：RR-20261005-NC-160。
 
 var errReplyLost = errors.New("read tcp: i/o timeout (reply lost)")
 

@@ -1,4 +1,4 @@
-// Package wsconn 是共用的 WebSocket 接入层（维护者 2026-11-17，lobby-relay 方案 §4.7.1、§6 第 9 条）：
+// Package wsconn 是共用的 WebSocket 接入层：
 // 用 coder/websocket 接受升级，把升级好的连接经 websocket.NetConn 包成 net.Conn，交给已有的流式会话处理。
 // 玩家 TCP 接入（infra/network/gateway 的 TCPServer，嵌入 TCP 与独立 Gate 都是它）与 relay 共用这一个适配器：
 // 它只做接入，握手、票据、路由、限额都是调用方那条 TCP 会话路径原样处理。
@@ -54,7 +54,7 @@ type Config struct {
 	// nil 时不通知。回调在请求的处理协程里执行，要快、不能阻塞（计数、记日志）。
 	Rejected func(request *http.Request, err error)
 	// TrustedProxies 是可信的前置代理（七层负载均衡）的地址，每项是 CIDR（10.0.0.0/8）或单个地址（10.0.0.5）。
-	// 维护者 2026-11-17 定（交接 C3 选项 A）：
+	// 规则：
 	//   - 为空（缺省）：完全不看请求头，Conn.RemoteAddr 是 TCP 对端。否则任何客户端都能自己带一个头冒充别的地址；
 	//   - 直连对端不在列表里：不看请求头，用对端地址；
 	//   - 直连对端在列表里：X-Forwarded-For 的各项从右往左看，跳过在列表里的，第一个不在列表里的就是客户端地址

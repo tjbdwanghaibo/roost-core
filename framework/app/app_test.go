@@ -496,7 +496,6 @@ func newTestApp(t *testing.T, svc Service, mods ...Mod) *App {
 }
 
 // app.run 的最终错误进文件日志：run 在关闭文件日志之前写一行 Error，带上最终错误（含停机期间并入的 RuntimeFailure）。
-// 历史：RR-20261006-07。
 
 // Serve / Shutdown 的错误 run 自己已经记过日志；启动阶段（Mod Init / Provide / Start、单实例锁、业务时间检查）
 // 失败时直接返回，之前文件里一行都没有。这里用 Mod Init 失败。
@@ -626,7 +625,6 @@ func TestValidateServiceConfigAndRegisterBatchRefuseMissingInputs(t *testing.T) 
 
 // 停机开始之后才发生的 RuntimeFailure（DataEngine / Remote fatal、续期判定失锁）也出现在 run 的返回值里：返回值是进程退出码与部署
 // 脚本能看到的唯一信号。安全动作（OnFail 围栏 Nest、失锁不 Release）照旧由 RuntimeFailure 自己做。
-// 历史：RR-20261005-NC-232。
 func TestRuntimeFailureDuringShutdownIsReturned(t *testing.T) {
 	shared := &singletonProbeMod{name: "probe_shared"}
 	h := newSingletonHarness(t, []Mod{shared}, nil)
@@ -685,7 +683,6 @@ func countJoined(err, target error) int {
 
 // 停机阶段的生命周期 hook（service.stopping / service.stopped）也受 shutdown.total_timeout 约束：hook 不配合 ctx 时 run 仍在预算内
 // 如实返回“不完整”；service.stopping 的 hook 还没返回时它可能仍在用 Service 与 Mod，所以不停 Service、不停 Mod、不释放单实例锁。
-// 历史：RR-20261005-NC-231。
 
 const shutdownHookBudget = 300 * time.Millisecond
 
@@ -752,7 +749,7 @@ func TestShutdownLifecycleHooksStayWithinTheShutdownBudget(t *testing.T) {
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("run error = %v, want the shutdown budget's DeadlineExceeded", err)
 			}
-			// RR-20261006-25：错误（“app run failed” 那一行）要点出卡住的是哪个 hook，同一阶段常有多个 hook
+			// 错误（“app run failed” 那一行）要点出卡住的是哪个 hook，同一阶段常有多个 hook
 			// （Ops 的就绪位、configdata、业务登记的），只报阶段运维无从下手。
 			if stuck := "blocking-" + string(tc.phase); !strings.Contains(err.Error(), strconv.Quote(stuck)) {
 				t.Fatalf("run error = %v, want it to name the hook that did not return (%q)", err, stuck)
@@ -773,7 +770,7 @@ func TestStartupHookCancellationPreservesDependencies(t *testing.T) {
 			shared := &singletonProbeMod{name: "probe_shared"}
 			h := newSingletonHarness(t, []Mod{shared}, nil)
 			h.app.cfg.Set("startup.timeout", "200ms")
-			// 收到信号时 App 在停机预算内等这一步返回（App 生命周期方案 §3.5）；hook 不返回，预算到期后保留依赖返回。
+			// 收到信号时 App 在停机预算内等这一步返回；hook 不返回，预算到期后保留依赖返回。
 			h.app.cfg.Set("shutdown.total_timeout", "200ms")
 			entered, release := make(chan struct{}), make(chan struct{})
 			h.svc.onInit = func(r *Registry) error {
@@ -811,7 +808,7 @@ func TestSignalDuringModStartNeverReachesServiceInit(t *testing.T) {
 		close(exited)
 	}}
 	h := newSingletonHarness(t, []Mod{shared}, nil)
-	// 收到信号时 App 在停机预算内等正在跑的 Start 返回（App 生命周期方案 §3.5）；它一直不返回，预算到期后保留依赖返回。
+	// 收到信号时 App 在停机预算内等正在跑的 Start 返回；它一直不返回，预算到期后保留依赖返回。
 	h.app.cfg.Set("shutdown.total_timeout", "200ms")
 	result := h.start()
 	t.Cleanup(func() { close(release); <-exited })
@@ -831,7 +828,7 @@ func TestSignalDuringModStartNeverReachesServiceInit(t *testing.T) {
 }
 
 // 收到信号时正在跑的 Mod Start 在停机预算内返回了：它算已启动，与先启动的 Mod 一起逆序停止，全部停完才释放单实例锁；
-// Service.Init 不会被调用（App 生命周期方案 §3.5）。修前 App 直接返回，Mod 与锁留给进程退出。
+// Service.Init 不会被调用，避免直接返回而把已启动的 Mod 与锁留给进程退出。
 func TestSignalDuringModStartStopsWhatStartedOnceTheStartReturns(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	first := &singletonProbeMod{name: "probe_first"}

@@ -151,7 +151,7 @@ func TestRefDeclarationsAreResolvedAtGeneration(t *testing.T) {
 	}
 }
 
-// configdata 大小写敏感（维护者 2026-10-06）：生成期检查与加载层用同一条拼写规则（configdata/rules.MisspelledKey）。
+// configdata 大小写敏感：生成期检查与加载层用同一条拼写规则（configdata/rules.MisspelledKey）。
 // `-check` 拒绝只差大小写的 JSON 键；CSV 转换拒绝只差大小写的表头，不能把这一列当未知列跳过、值静默丢成零值。
 
 func TestCheckJSONRejectsMisspelledKeys(t *testing.T) {
@@ -183,7 +183,7 @@ func TestCSVHeaderIsCaseSensitive(t *testing.T) {
 	}
 }
 
-// 规则统一由运行时加载层强制，生成期检查只作提前反馈，两处用同一份规则声明（维护者决定 B10）：一个 schema 标签同时驱动
+// 规则统一由运行时加载层强制，生成期检查只作提前反馈，两处用同一份规则声明：一个 schema 标签同时驱动
 // 生成期检查与生成的 loader——改一处标签，两处一起变。
 
 func TestOneTagDrivesTheGenerationCheckAndTheGeneratedLoader(t *testing.T) {

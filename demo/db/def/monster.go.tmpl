@@ -48,7 +48,7 @@ type MonsterDao struct {
 	Rooted bool `dao:"nopersist,sync" store:"rooted"`
 
 	// The Cell* fields are the monster's state as a walker of a partitioned
-	// scene (scene.partition, gameplay/cellworld; maintainer decision D5 = A):
+	// scene (scene.partition, gameplay/cellworld):
 	// velocity, version, role, handoff and the damage dedup list. Position and
 	// HP are PosX / PosY / HP above. They carry the same names and keys as the
 	// cellworld module's CellPlayerDao, so game/modules/cellworldhost maps both

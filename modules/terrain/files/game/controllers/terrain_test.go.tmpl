@@ -1101,7 +1101,7 @@ func TestTerrainStopDrainsOnlyTerrainMaps(t *testing.T) {
 	}
 }
 
-// RV-20261112-BM-01：两个恢复读到同一代，先完成的清掉旧故障后又发生新故障。
+// 并发恢复的故障水位保护：两个恢复读到同一代，先完成的清掉旧故障后又发生新故障，不能被旧恢复清掉。
 // 直接调用 Recovered 模拟第二个恢复最后一步，提交、投影失败与第一个 Refresh 均走正式模块。
 func TestTerrainRecoveryOldCompletionKeepsNewFailure(t *testing.T) {
 	f := newTerrainFixture(t)

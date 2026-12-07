@@ -74,16 +74,14 @@ jobs:
 
           A generated project ships its own CI under \`.github/workflows/\`. It is published here as
           \`generated-github/workflows/\` because a GitHub Actions token is not allowed to push workflow
-          files into a branch — the refusal that kept this pipeline from ever publishing (RR-20260921-02).
+          files into a branch.
           Rename the directory back after cloning; the templates behind it are in roost-core/demo.
           M
           # The generated tree carries its own .github/workflows/, and a
-          # GITHUB_TOKEN may not create or update workflow files — that single
-          # refusal is why this pipeline had never published anything
-          # (RR-20260921-02). The workflows are moved aside rather than
-          # deleted: they are part of what a reader wants to see, they are
-          # generated from templates that live in this repository, and
-          # GENERATED.md says where.
+          # GITHUB_TOKEN may not create or update workflow files. The workflows
+          # are moved aside rather than deleted: they are part of what a reader
+          # wants to see, they are generated from templates that live in this
+          # repository, and GENERATED.md says where.
           if [ -d .github/workflows ]; then
             mkdir -p generated-github
             mv .github/workflows generated-github/workflows

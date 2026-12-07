@@ -182,7 +182,6 @@ func TestParamsChain(t *testing.T) {
 // RegisterCall 缺协议注册表、请求类型不是结构体时注册即拒绝；未连接时调用在发包前以
 // "session not connected" 拒绝；参数无法转换成目标标量、响应解码成别的类型各自报错——不 panic，
 // 也不带着零值发包。
-// 历史：U-0111
 
 type convReq struct {
 	I int32   `json:"i"`

@@ -500,7 +500,6 @@ func TestClosedMatchRefusesSpectatorsAndHashReports(t *testing.T) {
 }
 
 // 座位号与旁观者标记不能共用一个值域（Match 用 PlayerID(-1) 当旁观者哨兵）：座位号必须非负，负值在创建时拒绝。
-// 历史：RR-20260914-06。
 func TestMatchPromiseNegativeSeatIsRefused(t *testing.T) {
 	tr := newRecordingTransport()
 	r, err := NewMatch(MatchConfig{Sequencer: SequencerConfig{Players: []PlayerID{-1}, MaxInputBytes: 8}, Datagrams: tr, Reliable: tr})
@@ -520,7 +519,6 @@ func TestMatchPromiseNegativeSeatIsRefused(t *testing.T) {
 }
 
 // 被接受的对局不能生成自己的解码器拒绝的帧：座位数在创建时对齐协议上限 MaxFrameInputs。
-// 历史：RR-20260914-07。
 func TestMatchPromiseSeatCountIsBoundByTheWireDecoder(t *testing.T) {
 	tr := newRecordingTransport()
 	players := make([]PlayerID, MaxFrameInputs+1)

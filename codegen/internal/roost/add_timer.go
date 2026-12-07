@@ -16,8 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/entity"
 )
 
-// roost add timer --entity <Entity> [--component Timer] [--service <service>]（DESIGN-TODO D11，维护者 2026-10-17
-// 决定方案 B）：按实体的持久定时器。
+// roost add timer --entity <Entity> [--component Timer] [--service <service>]：按实体的持久定时器。
 //
 // 归属：
 //
@@ -575,7 +574,7 @@ var %[7]sDriver = entitytimer.NewDriver(entitytimer.Config{Name: %[11]q, Handler
 //   - 期限只在 DAO 里（%[12]s.%[13]s / %[14]s）：外层调用从 DAO 现建调度器，Tick 回调中的组件操作共享当前视图；增删改经钩子写回，随调用所在的
 //     Nest 事务提交或回滚。组件自己不存任何事务会改的状态。
 //   - 到期动作在实体的 Nest 锁内执行（Tick handler），回调只改 DAO、记 effect，不做 I/O。
-//   - 离线语义（维护者 2026-10-17 决定）：框架不追帧。实体不在内存期间到期的节点，加载后只触发一次，不论错过
+//   - 离线语义：框架有意不追帧。实体不在内存期间到期的节点，加载后只触发一次，不论错过
 //     多少个周期；回调参数 entitytimer.Fire 带原定期限 Deadline、触发时刻 Now、加载时刻 LoadedAt、补触发标志
 //     Overdue 与间隔 Interval，补算由业务自己做。回调返回正值是下次间隔（从 Now 起算），0 结束。
 //   - 驱动不唤醒不在内存的实体：离线实体到期只在下次加载时补触发。

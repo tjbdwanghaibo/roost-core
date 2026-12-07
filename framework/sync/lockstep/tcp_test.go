@@ -1042,7 +1042,7 @@ func waitWhileClientProgresses(t *testing.T, what string, reader *snapshotReader
 	}
 }
 
-// ---- 真实回环 TCP：robot.LockstepBot 断线超过窗口后经快照恢复（设计 §9“客户端 Go”与“连续性”） ----
+// ---- 真实回环 TCP：robot.LockstepBot 断线超过窗口后经快照恢复 ----
 
 const tcpLockstepCommandID = 50001
 

@@ -333,7 +333,7 @@ func TestRoomLifecycleAgainstRealRelayAndLobby(t *testing.T) {
 }
 
 // 房间里最后一个人 Leave：relay 收到 Leave 帧随即关房并报 room.closed，lobby 的 leave 可能答 room_not_found。
-// 房间已经不在，“我要离开”的目的已达到，Leave 不报错，结果的 RoomGone 告诉调用方“房间早就不在”（维护者 2026-11-18）；
+// 房间已经不在，“我要离开”的目的已达到，Leave 不报错，结果的 RoomGone 告诉调用方“房间早就不在”；
 // 房间还在时的正常离开 RoomGone 为 false。第二个房间把这个先后定下来：最后一人先只在 relay 上发 Leave 帧，等 lobby
 // 确认房间已关，再调 Leave，RoomGone 必须为 true。自然先后下两种答复都可能（看 relay 的报告与 lobby 的 leave 谁先到），
 // 只要求不报错。

@@ -125,9 +125,8 @@ func TestEngineCompensateRefusesInFlightAndNothingToUndo(t *testing.T) {
 	}
 }
 
-// Completed 是业务结论（全部步骤已生效，按终态行动的一方已据此行动）：人工 Compensate 返回 ErrSagaCompleted，
+// Completed 是业务结论（全部步骤已生效，按终态行动的一方已据此行动）：人工 Compensate 有意直接拒绝并返回 ErrSagaCompleted，
 // 记录原样不动、不计 saga.reopened_total。撤销已完成的业务走业务自己的冲正流程。
-// 历史：RR-20261006-47（维护者 2026-10-07 选择拒绝）。
 func TestManualCompensateRefusesACompletedSaga(t *testing.T) {
 	ctx := context.Background()
 	engine, store := idleEngine(t)
@@ -157,7 +156,7 @@ func TestManualCompensateRefusesACompletedSaga(t *testing.T) {
 }
 
 // 一次状态迁移只把记录版本推进 1（事件里的版本就是记录的版本，冷副本与等待者按它判新旧）。不可重试的步骤失败进入补偿、
-// 超时用尽进入补偿、各类 completion 都必须满足。历史：U-0225（版本加两次，拒绝卡在 waiting）。
+// 超时用尽进入补偿、各类 completion 都必须满足，避免版本被加两次导致拒绝分支卡在 waiting。
 func TestStepRefusalMovesSagaIntoCompensation(t *testing.T) {
 	engine := newSimEngine(t, nil)
 	now := engine.clock.Now()

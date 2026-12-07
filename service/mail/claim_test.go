@@ -174,8 +174,8 @@ func TestCommitClaimReplaysAfterTheEntryWasEvicted(t *testing.T) {
 }
 
 // Retention drops a settled claim when the envelope it protects can no longer be claimed, and never by count: a record
-// without a window is kept and makes delivery refuse rather than being guessed away.
-// 历史：此前按条数淘汰无窗口的旧记录；维护者 2026-10-13 决定不兼容旧数据。
+// without a window is kept and makes delivery refuse rather than being guessed away (intentionally incompatible with
+// legacy windowless records that used to be evicted by count).
 func TestSettledClaimsAgeOutWithTheirEnvelope(t *testing.T) {
 	var box Mailbox
 	box.init(1)
@@ -463,7 +463,6 @@ func TestDeletedTombstonesAreBoundedWithoutForgettingUnknownExpiry(t *testing.T)
 }
 
 // Mailbox 的读取副本是真副本：clone 同时复制 SettledClaims，读出来的快照删掉一个墓碑不影响存储里的领取记录。
-// 历史：RR-20260911-02。
 func TestMailboxSnapshotDoesNotShareTheSettledClaims(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -496,7 +495,6 @@ func TestMailboxSnapshotDoesNotShareTheSettledClaims(t *testing.T) {
 
 // 结算身份的保留期限盖住信封还能被领取的那段时间：条数上限保证不了时间期限，墓碑按信封的可领取窗口过期，而不是按条数；窗口内挤不下时
 // 明确拒绝投递，而不是悄悄忘掉一条领取身份（与 full() 对“腾不出位置”的处理同一个态度）。
-// 历史：RR-20260911-01。
 func TestSettledClaimsOutliveTheEnvelopeTheyProtect(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

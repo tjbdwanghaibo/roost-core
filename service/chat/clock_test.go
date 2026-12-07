@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// D-L3 第八轮（维护者决定）：展示给玩家的消息时间（SentAtUnix）读业务时钟（Config.Now）；
+// 业务时间与系统时间的边界：展示给玩家的消息时间（SentAtUnix）读业务时钟（Config.Now）；
 // 保留期清理（StoredAtUnix 与 Prune 的截止线）读系统时钟（Config.SystemNow）。
 // 业务时钟比系统时钟快一天时，展示时间前移一天，保留期仍按真实年龄算。
 func TestDisplayTimeIsBusinessTimeAndRetentionIsSystemTime(t *testing.T) {

@@ -1,4 +1,4 @@
-// @roost/client（维护者 2026-11-18 D1：合成一个包，原 @roost/relay-client 改名并入，不做兼容）。子路径：
+// @roost/client（合为单包，原 @roost/relay-client 已改名并入，有意不做旧包名兼容）。子路径：
 //   - @roost/client/gate：连玩家接入（嵌入 TCP 或独立 Gate 的 WebSocket 监听）的 GameClient / Connection；
 //   - @roost/client/relay：开房间的 LobbyClient / RelayClient；
 //   - @roost/client/web：Web 端房主辅助 WebHost；

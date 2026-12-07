@@ -4,7 +4,7 @@ package protocoldef
 
 // 可编辑地形的玩家编辑（可编辑地形方案 P2）：一次笔刷。普通场景里玩家所在进程写整张图；分区场景（P5）里玩家所在的
 // Base 把笔刷整份转发给写这些块的格进程，那个格一笔事务，答复逐块带结论（TerrainChunkVersion.Outcome）。覆盖的块归两个
-// 格（地图进程）的笔刷直接拒绝（terrain_cross_cell，维护者 2026-11-10），不拆分。
+// 格（地图进程）的笔刷有意直接拒绝（terrain_cross_cell），不拆分。
 // 改动不从答复里来，而是从同一条同步流：改过的块是 terrain 命名空间的同步对象（TerrainChunkDao 的 BaseRevision /
 // Version / Heights / Materials），客户端用生成的 ApplySyncTerrainChunkDao 应用、按 Version 重建 mesh。客户端可以用
 // 同一笔刷算法（gameplay/terrain 的 Brush，金样 client/spec/terrain-brush.json）先在本地预测。

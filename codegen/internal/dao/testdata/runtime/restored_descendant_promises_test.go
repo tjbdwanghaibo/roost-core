@@ -10,7 +10,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// RR-20261005-NC-32：正式 DAO 恢复后，深层子对象更新必须进入 Nest 提交记录。
+// 正式 DAO 恢复后，深层子对象更新必须进入 Nest 提交记录。
 // 旧 wire 转换在临时父对象上绑定子对象，再按值返回父对象；值相同但通知仍指向副本。
 // 独立 nested.UnmarshalBSON 的原址恢复不会经过此复制，因此不能作为 DAO 加载的对照替代。
 func TestRestoredDescendantReachesCommit(t *testing.T) {

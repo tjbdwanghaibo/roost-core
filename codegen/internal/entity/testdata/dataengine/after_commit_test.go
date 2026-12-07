@@ -1,6 +1,6 @@
 package persistflow
 
-// B27 第 2 批：RR-20260926-53 的未验证项“真实生成工程里没有构造‘提交后 release hook 失败’”。这里走正式生成 Entity / DAO、
+// 提交后 release hook 失败的端到端回归：这里走正式生成 Entity / DAO、
 // Nest、文件 WAL 与真实 Mongo：业务经公开 API RegisterOnEntityRelease 登记的 hook 在本地事务持久提交之后 panic。
 // 承诺：回复带 ErrAfterCommitFailed（保留 hook 原因），已提交的修改留在内存并投影进 Mongo；
 // 未提交路径（handler 报错）上同样的 hook panic 不带哨兵，内存与 Mongo 都回到修改前。

@@ -248,7 +248,7 @@ func TestParseKeepsNameKeyedMapsAndCanonicalKeys(t *testing.T) {
 
 // 源文档里任何一处变化——效果 / 策略 / 输入 / 形状 / 过滤器的类型、消耗数量、cast window 表达式——都改变
 // 源文档 digest（ProgramIdentityView.SourceDocumentDigest）；同一份文档摘要稳定。摘要不能取 json.Marshal(Definition)：
-// 接口字段不带类型、`json:"-"` 字段被跳过。历史：RR-20261006-33。
+// 接口字段不带类型、`json:"-"` 字段被跳过。
 
 func digestIntValue(value int64) Value { return Value{Node: IntValueDefinition{Value: value}} }
 

@@ -182,7 +182,7 @@ func (f *fakeRedis) evalLocked(_ context.Context, script string, keys []string, 
 		} else {
 			// Like Redis: the SET above has already happened when ZADD rejects
 			// the score, and a script is not rolled back on error. Redis's ZADD
-			// refuses NaN even though strtod parses it (RR-20261006-35).
+			// refuses NaN even though strtod parses it.
 			score, err := strconv.ParseFloat(scoreText, 64)
 			if err != nil || math.IsNaN(score) {
 				return nil, fakeRedisReplyError("ERR value is not a valid float script: on @user_script")

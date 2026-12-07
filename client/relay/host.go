@@ -343,7 +343,7 @@ func (c *Client) HostReady(epoch uint64) error {
 // 不超过 SnapshotMaxBytes），relay 原样放进新房主的 YouAreHost。目标不在线或是自己时 relay 回 Rejected{bad_target}。
 //
 // 这次转交属于调用时的连接与房主任期（同 Snapshot，见 hostTerm）：压缩在锁外，期间房主转出去又转回来（A→B→A）或断线重连的，
-// 返回 ErrTransferStale，不发出——旧任期的交接数据不能开启新任期（v1.55.0 审查 RV-20261118-07）。核对通过后帧带着这一任期的
+// 返回 ErrTransferStale，不发出——旧任期的交接数据不能开启新任期。核对通过后帧带着这一任期的
 // epoch 发出，到达 relay 之前任期又变了的，relay 回 Rejected{stale_epoch}（经 OnRejected 通知），房间不变。
 func (c *Client) Transfer(slot uint32, handoff []byte) error {
 	c.mu.Lock()
@@ -403,14 +403,14 @@ func (c *Client) Snapshot(state []byte) error {
 
 // hostTerm 是一份快照所属的连接与房主任期（epoch）。取状态、压缩都在锁外，可能很慢；期间房主可能换了一圈
 // （A→B→A，epoch 0→2）或断线重连。旧任期的状态拿新任期的 seq 发出去，relay 会把它当成新任期最新的一份存下，下一任
-// 房主恢复的就是旧状态（v1.54.0 审查 RV-20261118-02）。所以准备之前记下任期，分配 seq 之前在同一把锁里核对：
+// 房主恢复的就是旧状态。所以准备之前记下任期，分配 seq 之前在同一把锁里核对：
 // 变了就丢弃，不发、不占 seq（与 TS / C# SDK 相同）。核对通过后 seq 已按这一任期分配，之后再换任期的话，relay
 // 按 seq 递增（新任期的 seq 不低于 epoch<<32，见 seqFloor）拒收它。
 //
 // 同一任期里也可以并发推（游戏从几个 goroutine 调 Snapshot，或定时快照与手动的重叠）：先发起的一份若取状态、压缩更慢，
 // 会拿到更大的 seq，盖掉 relay 已存的、后发起的较新状态。所以每份在发起时取一个递增的号（ticket），分配 seq 时同样在锁里
 // 核对：比它晚发起的一份已经分配过 seq，就丢弃这一份（ErrSnapshotStale），并发推送以发起顺序为准、后发起的胜出
-// （维护者 2026-11-18 定，与 TS / C# SDK 相同）。
+// （与 TS / C# SDK 相同）。
 type hostTerm struct {
 	sess   *session
 	epoch  uint64

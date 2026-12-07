@@ -40,7 +40,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// 地形同步（terrain_sync.go，可编辑地形方案 §7 / §9 P2）在生成的真实玩家 TCP 接入上：客户端是一个 Go 实现的接收端
+// 地形同步（terrain_sync.go）在生成的真实玩家 TCP 接入上：客户端是一个 Go 实现的接收端
 // （entitysync.Decoder + 生成的 ApplySyncTerrainChunkDao，与 C# / C++ 客户端同一协议），从回环 socket 读帧、应用改过的块，
 // 断言它与服务端的实体 / 视图逐点相同。存储是 terrain_test.go 的离线替身（提交器只收下记录），同步、编码、传输、
 // 解码都是正式代码。
@@ -110,7 +110,7 @@ func startTerrainSyncHarnessOn(t *testing.T, chunksX, chunksY int32, radius int6
 }
 
 // startSubjects 是服务启动时地形同步的那一步（startTerrainSync，service.go 在场景启动之后、玩家能进来之前调用）：
-// 本进程写的改过的块装成实体登记，其余块登记就绪标记（方案 §31.9）。不调它的用例只有提交后登记的改过的块。
+// 本进程写的改过的块装成实体登记，其余块登记就绪标记。不调它的用例只有提交后登记的改过的块。
 func (h *terrainSyncHarness) startSubjects(t *testing.T) {
 	t.Helper()
 	startTerrainSubjects(t, h.scene, h.process)
@@ -255,7 +255,7 @@ func sameMaterials(got []uint16, want []byte) bool {
 }
 
 // terrainUpdate 是一帧里的一个地形块更新：componentBytes 是 EntitySync 组件（subject 头 + 载荷），payloadBytes 是
-// DAO 同步 PB（方案 §7.1 的“DAO 组件 payload”口径）。
+// DAO 同步 PB（对应 DAO 组件 payload 口径）。
 type terrainUpdate struct {
 	subject                      int64
 	full                         bool
@@ -418,7 +418,7 @@ func (client *terrainClient) apply(f entitysync.ReceivedFrame, received *receive
 }
 
 // snapshot 是客户端当前持有的改过的地形块（Version ≥ 1；Apply 返回的视图只读，这里只给引用）。没改过的块的就绪标记
-// （Version 0，方案 §31.9）不在其中，见 terrainObjects。
+// （Version 0）不在其中，见 terrainObjects。
 func (client *terrainClient) snapshot() map[int64]*db.SyncTerrainChunkDao {
 	client.mu.Lock()
 	defer client.mu.Unlock()
@@ -505,9 +505,9 @@ func centreOf(key terrain.ChunkKey) spatial.Point {
 
 const terrainBuilder = int64(31000) // 改地形的另一个玩家（不连接）
 
-// 方案 §9 P2：客户端收到改过的块的全量（进入视野）与增量（之后的编辑），断线重连后与服务端块版本、数据逐点一致。
+// 客户端收到改过的块的全量（进入视野）与增量（之后的编辑），断线重连后与服务端块版本、数据逐点一致。
 // 顺带核对增量的形状：r=5m 的高度编辑与 r=3m 的改材质都是按下标的增量，守卫（>1000 点）的整平是整字段高度、
-// 大面积改材质是整字段材质（D11：材质也按下标增量，维护者 2026-11-08）。
+// 大面积改材质是整字段材质（材质与高度一样按下标增量，超过守卫阈值再走整字段）。
 func TestTerrainChunksReachAClientOverRealTCPAndMatchAfterAReconnect(t *testing.T) {
 	h := startTerrainSyncHarness(t, 8, 8, terrainViewRadius, terrainMaxVisible, true)
 	at := centreOf(terrain.ChunkKey{X: 4, Y: 4})
@@ -559,7 +559,7 @@ func TestTerrainChunksReachAClientOverRealTCPAndMatchAfterAReconnect(t *testing.
 			t.Fatalf("an r=3m paint went out as %+v, want per-index materials only", u)
 		}
 	})
-	// 材质守卫 500 点（维护者 2026-11-08）：r=12m 改材质（约 450 点）仍按下标；玩家上限 r=16m（约 800 点，在一块内）
+	// 材质守卫 500 点：r=12m 改材质（约 450 点）仍按下标；玩家上限 r=16m（约 800 点，在一块内）
 	// 走整字段，约 4.1KB（按下标时约 5.3～6.4KB）。
 	step(12, terrain.Brush{Op: terrain.BrushPaint, X: at.X, Y: at.Y, Radius: 1200, Material: 34}, func(u terrainUpdate) {
 		if !u.materials || !u.materialsDelta || u.materialUpdates < 400 || u.materialUpdates > terrainsurface.MaterialsGuard || u.heightUpdates != 0 {
@@ -609,7 +609,7 @@ func TestTerrainChunksReachAClientOverRealTCPAndMatchAfterAReconnect(t *testing.
 	}
 }
 
-// chunksWithin 是中心离 at 不超过 radius 的块（地形 Interest 按块中心进视野，方案 §7；与 AOI 的实现无关地独立算出）。
+// chunksWithin 是中心离 at 不超过 radius 的块（地形 Interest 按块中心进视野；与 AOI 的实现无关地独立算出）。
 func chunksWithin(meta terrain.Meta, at spatial.Point, radius int64) map[int64]terrain.ChunkKey {
 	out := map[int64]terrain.ChunkKey{}
 	for y := int32(0); y < meta.ChunksY; y++ {
@@ -657,7 +657,7 @@ func (h *terrainSyncHarness) assertTerrainObjects(t *testing.T, client *terrainC
 	h.assertClientMatches(t, client, edited)
 }
 
-// 方案 §31.9（§31.7 ③ A，维护者 2026-11-10）：客户端的重建调度缺省要求依赖块“已确认”，确认要有服务端的说法。地形视野里
+// 没改过的块的就绪标记：客户端的重建调度缺省要求依赖块“已确认”，确认要有服务端的说法。地形视野里
 // 的每一块都下发一个 TerrainChunk 对象——改过的块是实体，没改过的块是就绪标记（Version 0）——所以客户端能把“这块没改过”
 // 与“全量还没到”分开。核对：进场时视野里每一块都到；第一次改一块时同一个对象从标记换成实体的全量（没有 remove，确认
 // 不中断）；移动中新进入视野的块同样到、离开的被 remove；断线重连后重新得到视野里的每一块。真实 TCP 与生产的启动步骤
@@ -784,7 +784,7 @@ func corruptPackChunk(t *testing.T, pack string, meta terrain.Meta, key terrain.
 	}
 }
 
-// N4（D12 A，维护者 2026-11-14）：原始地形包里坏了、服务端装不进视图的块，也要给客户端一个可据以确认的说法——
+// 坏块确认：原始地形包里坏了、服务端装不进视图的块，也要给客户端一个可据以确认的说法——
 // 就绪标记（Version 0、本包的 BaseRevision），客户端按本地原始地形包显示并确认（坏块本来也只能按基础包显示）。
 // 修前 showBases 跳过装不进视图的块，客户端视野里永远缺这一块、永远不确认。真实 TCP 与生产的启动步骤。
 func TestTerrainABadBaseChunkIsConfirmedAsTheBasePack(t *testing.T) {
@@ -824,7 +824,7 @@ func TestTerrainABadBaseChunkIsConfirmedAsTheBasePack(t *testing.T) {
 	h.assertTerrainObjects(t, client, want, nil)
 }
 
-// 方案 §9 P2：视野里改过的块多于 MaxVisible（64）时，会话持有恰好 64 块、没有对象被暂缓（OverLimitWaiting 0）——即使主视野里
+// 视野上限与快照预算：视野里改过的块多于 MaxVisible（64）时，会话持有恰好 64 块、没有对象被暂缓（OverLimitWaiting 0）——即使主视野里
 // 还有 40 个怪（40 + 自己 + 64 = 105，超过缺省上限 100；地形的 64 单独计，玩家 / 怪仍是 100）。地形的全量受地形自己的
 // 快照预算（每会话每 Flush 4 个）分摊；玩家与怪不占它，第一次 Flush 就全部到达（决策 D15）。不起复制循环，Flush 只由
 // 测试跑，次数可数。
@@ -1147,7 +1147,7 @@ func TestTerrainChunksOverTheirLimitShrinkTheView(t *testing.T) {
 	t.Logf("settled at %d chunks after %d flushes; %d chunks ever deferred", terrainMaxVisible, flushes, stats.OverLimitDeferred)
 }
 
-// ---- 测量（方案 §7.1 / §9 P2，材质改列表、编辑配额后重测）：ROOST_TERRAIN_MEASURE=1 时运行，数字写进证据目录 ----
+// ---- 带宽测量（材质改列表、编辑配额后重测）：ROOST_TERRAIN_MEASURE=1 时运行，数字写进证据目录 ----
 
 func measuring(t *testing.T) {
 	t.Helper()
@@ -1216,7 +1216,7 @@ func TestTerrainMeasureUpdateBytes(t *testing.T) {
 	}
 }
 
-// 下行字节 / 秒的模拟（方案 §7.1 两档）。单进程、离线存储，复制循环不起：模拟时间按“拍”走，一拍 = 50ms = 一次
+// 下行字节 / 秒的模拟（两档典型场景）。单进程、离线存储，复制循环不起：模拟时间按“拍”走，一拍 = 50ms = 一次
 // Flush，每拍之前做这一拍的编辑 / 移动；客户端是同一进程里的真实 TCP 接收端。测的是一个观察者收到的下行字节，
 // 不是时延；同一块在同一拍里的多次编辑合成一个增量（与真实的 50ms 合批相同）。
 func TestTerrainMeasureDownlinkScenarios(t *testing.T) {
@@ -1275,7 +1275,7 @@ func TestTerrainMeasureDownlinkScenarios(t *testing.T) {
 		runWarm(t, name, 0, seconds, setup, tick)
 	}
 	// 建造热点：观察者站在块 (8,8) 中心，附近 20 人每人每秒一次编辑（落在观察者 ±40m 内，轮流：每拍一人），材质比例
-	// 0 / 50% / 100%（带材质的编辑 = 一次抬高 + 同一处一次改材质）。笔刷 r=5m（方案 §7.1 的假设）；另测玩家半径上限
+	// 0 / 50% / 100%（带材质的编辑 = 一次抬高 + 同一处一次改材质）。默认笔刷 r=5m；另测玩家半径上限
 	// r=16m 两档，看笔刷大小对下行的影响。
 	for _, c := range []struct{ radius, share int }{{500, 0}, {500, 50}, {500, 100}, {1600, 0}, {1600, 100}} {
 		name := fmt.Sprintf("hotspot_material_%d", c.share)
@@ -1302,7 +1302,7 @@ func TestTerrainMeasureDownlinkScenarios(t *testing.T) {
 			})
 		})
 	}
-	// 配额满速的建造热点（维护者 2026-11-08：每人每秒 270 个改动点，令牌桶容量 270、满桶可透支一次、每次至少 20 点）：
+	// 配额满速的建造热点（每人每秒 270 个改动点，令牌桶容量 270、满桶可透支一次、每次至少 20 点）：
 	// 附近 20 人每拍（50ms）都尝试自己的下一笔，配额允许就做、同一拍里接着做下一笔，被拒（ErrRateLimited）就等下一拍。
 	// 一轮是在 ±40m 内随机一处的几笔（抬高，或抬高 + 同处改材质），做完换一处。热点里的 9 块先改过一次、全量在预热
 	// 里发完；每人在头 3 秒内的随机一拍开始编辑（真实玩家不会同一拍开工、步调一致），再预热 2 秒，跳过开头每人一满桶

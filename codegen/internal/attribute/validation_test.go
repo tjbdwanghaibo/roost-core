@@ -19,7 +19,7 @@ func TestParseDirRejectsEachProfileViolation(t *testing.T) {
 		{"unknown input field", head + "//roost:attribute index=1 max=4\ntype P struct {\n\tHP int64\n\tTotal int64\n\tdirtyMask uint64\n}\n\nfunc (p P) _Total(Nope int64) int64 { return Nope }\n", "references unknown field Nope"},
 		{"input type mismatch", head + "//roost:attribute index=1 max=4\ntype P struct {\n\tHP int64\n\tTotal int64\n\tdirtyMask uint64\n}\n\nfunc (p P) _Total(HP int32) int64 { return int64(HP) }\n", "param HP has type int32, want int64"},
 		{"no inputs", head + "//roost:attribute index=1 max=4\ntype P struct {\n\tHP int64\n\tTotal int64\n\tdirtyMask uint64\n}\n\nfunc (p P) _Total() int64 { return 1 }\n", "must reference at least one attribute field"},
-		// The one field a declaration must carry itself (RR-20260917-06).
+		// The one field a declaration must carry itself.
 		{"no dirty mask", head + "//roost:attribute index=1 max=4\ntype P struct {\n\tHP int64\n}\n", "must declare an unexported `dirtyMask uint64` field"},
 		{"formula cycle", head + "//roost:attribute index=1 max=4\ntype P struct {\n\tA int64\n\tB int64\n\tdirtyMask uint64\n}\n\nfunc (p P) _A(B int64) int64 { return B }\nfunc (p P) _B(A int64) int64 { return A }\n", "formula cycle"},
 	}
@@ -53,7 +53,7 @@ func TestParseDirRejectsEachProfileViolation(t *testing.T) {
 
 // 每个属性都以 AttrValue（int64）进出框架，脏位是 uint64 里的一位，AttrID 是 uint16：float 字段（会被截断进稀疏表）、
 // 超过 64 个字段（生成 `1 << 64` 常量、编译失败）等无法这样表示的声明在生成期拒绝并说明原因；合法的整数字段（含窄类型）
-// 照常生成。历史：RR-20261005-NC-62。
+// 照常生成。
 func TestParseDirRejectsAttributesTheWireCannotCarry(t *testing.T) {
 	const head = "package attribute\n\n"
 	cases := []struct{ label, source, want string }{

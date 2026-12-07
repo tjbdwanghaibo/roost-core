@@ -605,7 +605,7 @@ func demoScaffoldSteps(gameService string) []demoScaffoldStep {
 		{write: "db/def/scene.go", why: "the time domain's three numbers, nopersist,sync: a dungeon's 2x dies with the process and the client extrapolates from them"},
 		{write: "game/entities/scene/sync_packer.go", why: "the scene's own subject, seen by every member through the scene view"},
 		{write: "game/entities/scene/singleton.go", why: "the one map this process runs, built from configuration before anyone can stand on it"},
-		{write: "game/settings/settings.go", why: "the config keys the game service's own code reads (activity.*, platform.*, sid), declared like a Mod's and read with app.LoadConfig: the App checks them at start and doctor knows them (maintainer decision)"},
+		{write: "game/settings/settings.go", why: "the config keys the game service's own code reads (activity.*, platform.*, sid), declared like a Mod's and read with app.LoadConfig: the App checks them at start and doctor knows them"},
 		{write: "game/dungeon/dungeon.go", why: "what a clear is worth and why paying for one exactly once needs a claim ledger, not the request's own flag"},
 		{write: "game/dungeon/dungeon_test.go", why: "the claim window as a table test, shipped with the project"},
 		{write: "game/battle/battle.go", why: "the lockstep contract: tick rate, frame budget, input encoding, seats and the deterministic simulation both clients run"},

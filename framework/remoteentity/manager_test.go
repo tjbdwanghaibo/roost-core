@@ -319,7 +319,7 @@ func (unfencedLockFactory) NewVersionedLock(int64, redis.VersionedLockOptions) r
 // fence a lock allocates on acquisition; with a plain versioned lock every
 // shared operation is refused at run time with ErrRemoteFenced — which is
 // fail-closed, but late, noisy, and indistinguishable from a real fence
-// conflict in the metrics. FEATURE_LOGIC §4.2 item 7.
+// conflict in the metrics.
 func TestManagerRefusesALockFactoryWithoutFences(t *testing.T) {
 	mgr := NewManager(unfencedLockFactory{}, DefaultConfig(), 1000)
 	if err := mgr.LockFactoryError(); err == nil {

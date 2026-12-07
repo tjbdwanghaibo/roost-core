@@ -15,8 +15,7 @@ import (
 	"testing"
 )
 
-// 衍生物“施放 → 移交 → 停止”端到端用例（维护者 2026-10-07：衍生物生命周期按这套用例收敛，不再逐条打补丁；
-// docs/internals/08-skill.md §11）。
+// 衍生物“施放 → 移交 → 停止”端到端用例（覆盖 docs/internals/08-skill.md §11 的完整生命周期）。
 //
 // 在 MemoryHost 上跑真实的 Activate / Advance / Cancel / Interrupt / Shutdown，覆盖 area、projectile、beam、
 // orbit 四种衍生物，每种走一遍：召唤后立即 finish、召唤后 wait 再 finish（移交前后都在推进）、同上但施放中
@@ -30,7 +29,6 @@ import (
 //   - Host 侧状态：MemoryHost 里仍 active 的衍生物，恰好是 Runtime 仍负责的衍生物（running / stop_pending），没有残留。
 //
 // 另有：施放中 area 回调在之后的 tick finish 时结束施法；推进入口的源码守卫（只有 advanceOwnedSpawns 与启动步）。
-// 历史：RR-20261006-51～54。
 
 // spawnLifecycleHost 记录每一次伤害命令（tick、目标、事件上下文），可让某一类运动步骤被拒一次。
 type spawnLifecycleHost struct {
@@ -161,7 +159,7 @@ func spawnLifecycleScenarios() []spawnLifecycleScenario {
 		{name: "interrupt while casting", tail: wait(10), actionTick: 2, action: interrupt, stopTick: 2, wantCancel: 1},
 		{name: "shutdown while casting", tail: wait(10), actionTick: 2, action: shutdown, stopTick: 2, wantCancel: 1},
 		{name: "shutdown after handoff", tail: `{"flow":"finish"}`, actionTick: 2, action: shutdown, stopTick: 2, wantCancel: 1},
-		// RemoveProgram 停施放中的 entity 衍生物也跑一次 cancel，和 Shutdown / Cancel / Interrupt 一致（RR-20261006-55 后续二）。
+		// RemoveProgram 停施放中的 entity 衍生物也跑一次 cancel，和 Shutdown / Cancel / Interrupt 一致。
 		{name: "remove program while casting", tail: wait(10), actionTick: 2, action: removeProgram, stopTick: 2, wantCancel: 1},
 		{name: "remove program after handoff", tail: `{"flow":"finish"}`, actionTick: 2, action: removeProgram, stopTick: 2, wantCancel: 1},
 	}

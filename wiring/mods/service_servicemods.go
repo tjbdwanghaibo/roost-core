@@ -55,7 +55,7 @@ func ValidateClusterKeyPrefix(clusterAddrs []string, service, prefix string) err
 	return fmt.Errorf("servicemods: %s.key_prefix (%q) requires a non-empty closed first hash tag for Redis Cluster; use e.g. {roost:%s} so atomic keys share a slot", service, prefix, service)
 }
 
-// ServiceMetricsConfig is service_metrics.enabled (maintainer decision), embedded by
+// ServiceMetricsConfig declares service_metrics.enabled, embedded by
 // every wiring service Mod's config so they share one declaration: false
 // replaces the reporter with nil, so the service reports nothing; unset or
 // true leaves it as the collaborator supplied it.

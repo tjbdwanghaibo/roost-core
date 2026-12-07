@@ -96,7 +96,7 @@ func (tx *RollbackTx) registerParticipant(participant MutationParticipant) *Pers
 //
 // 冷加载要求聚合的每个 DAO 都能还原，事务却只登记改过的 DAO。所以本事务第一次登记某个 DAO 时，把同一实体里版本 0
 // （还没有持久文档）、尚未登记的 DAO 以全部字段登记进来，版本 0 的 DAO 准备时生成整文档 Put（Remote 托管实体经同一份
-// 登记由 RemotePersistChangeFor 认领，整份 payload）。版本 0 的 DAO 有两种来源（维护者 2026-10-30）：
+// 登记由 RemotePersistChangeFor 认领，整份 payload）。版本 0 的 DAO 有两种来源：
 //   - 新建实体的每个 DAO：CaptureCreatedEntity 捕获新实体时调用本函数，创建它的事务没改任何字段也写齐全部 DAO；
 //   - 冷加载时补空的 DAO（EntityRepository 对上线后新增、库里没有文档的 DAO 按初值补上）：这个实体的下一笔持久提交
 //     顺带写出，读路径本身不产生写。

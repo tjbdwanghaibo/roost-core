@@ -84,7 +84,7 @@ func TestBaseStateWritesTheSnapshotPositionOnlyOnAWriteBack(t *testing.T) {
 }
 
 // Base 重启后 Player 从库里重新装载：实时位置（PosX / PosY，不持久）是零、不在世界里。进场位置取持久的快照位置
-// （SavedPosX / SavedPosY，只有记在这个分区场景之下才算），不是 spawn（维护者 2026-11-03 追加第 1 项）。
+// （SavedPosX / SavedPosY，只有记在这个分区场景之下才算），而不是回退到出生点。
 func TestReloadedPlayerEntersAtItsSavedPosition(t *testing.T) {
 	const sceneID = 12345
 	reloaded := func(savedScene int64) *db.PlayerDao {
@@ -115,7 +115,7 @@ func TestReloadedPlayerEntersAtItsSavedPosition(t *testing.T) {
 	}
 }
 
-// 第 3 项 = A：升级 / 换装的那笔 Player 事务把新面板与序号写进路由状态（持久字段，序号跨 Base 重启单调）；事务失败时
+// 战斗面板同步：升级 / 换装的那笔 Player 事务把新面板与序号写进路由状态（持久字段，序号跨 Base 重启单调）；事务失败时
 // 面板随等级一起回滚，Node 在提交后才发它，所以回滚的面板从没发出去过。
 func TestPendingPanelRollsBackWithTheTransaction(t *testing.T) {
 	dao := db.NewPlayerDao()

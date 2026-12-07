@@ -119,7 +119,7 @@ type clientConfigManifest struct {
 	Core      string `json:"core"`
 	Generator string `json:"generator"`
 	// DataVersion 是导出表的数据版本（tablegen.DataVersion，完整的 sha256 十六进制）；DataVersionShort 是显示用的前 12 位。
-	// 只记录、可查看，登录时不核对（维护者 2026-11-17 决定 4）。
+	// 有意只记录、供查看，登录时不核对。
 	DataVersion      string `json:"data_version"`
 	DataVersionShort string `json:"data_version_short"`
 	Namespace        string `json:"csharp_namespace"`

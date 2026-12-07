@@ -7,7 +7,6 @@ import (
 
 // 施法的每条终止路径（启动失败、Cancel / Interrupt / Release 中途出错、排程任务失败）都把 cast 收敛到同一个终态：
 // 本 cast 的排程任务与帧全部撤掉、衍生物停止、policy 槽位释放、不再占施法者窗口。
-// 历史：RR-20261005-NC-110～112。
 
 const terminalChargeEnter = `{"flow":"parallel","branches":[{"flow":"wait","ticks":3,"then":{"flow":"effect","effect":{"type":"damage","target":"$input.target","amount":40,"damage_type":"true"}}},{"flow":"effect","effect":{"type":"resource","target":"$caster","resource":"mana","operation":"spend","amount":50}}]}`
 
@@ -180,8 +179,6 @@ func TestFailedToggleReleasesItsPolicySlot(t *testing.T) {
 //     下一次激活开始新 cast；
 //   - charge 的 enter 在提交前起了 owned 衍生物后失败：Start 返回 (0, 原错误)，宿主侧衍生物停止，Runtime 不在被复用的
 //     cast ID 名下留下衍生物记录，失败启动之后的 checkpoint 能恢复；宿主停不下衍生物时 cast 保留（见 spawn_stop_test.go）。
-//
-// 历史：RR-20261006-21。
 
 // summonWithFailingCancel 召出一个带 minion 衍生物的陷阱：取消时回调先给拥有者回 1 点血（用来数回调跑了几次），再向拥有者
 // 扣 500 mana，测试宿主上必然余额不足。
@@ -342,7 +339,7 @@ func TestToggleReleaseCallbackFailureStillEndsTheCast(t *testing.T) {
 // 宿主侧衍生物已停（cancel 回调跑一次），Runtime 不在被复用的 cast ID 名下留下衍生物记录，失败启动之后
 // checkpoint 能恢复，下一个拿到同一 ID 的 cast 只看到自己的衍生物。
 //
-// owned 实体本身不随失败启动删除：Runtime 不在事务里（维护者决定 B4），与 Cancel 停掉未移交的 entity 衍生物
+// owned 实体本身有意不随失败启动删除：Runtime 不在事务里，与 Cancel 停掉未移交的 entity 衍生物
 // 一样，实体按召唤效果的寿命由宿主回收。
 func TestFailedChargeStartWithOwnedSpawnLeavesNoResidue(t *testing.T) {
 	enter := `{"flow":"sequence","steps":[` + summonWithCountingCancel + `,{"flow":"effect","effect":{"type":"resource","target":"$caster","resource":"mana","operation":"spend","amount":50}}]}`

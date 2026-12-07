@@ -9,10 +9,10 @@ using System.Threading.Tasks;
 namespace Roost.Client
 {
     /// <summary>
-    /// TcpSession 与玩家接入（嵌入 TCP 或独立 Gate）之间的一条连接（维护者 2026-11-18：C# 客户端经 WebSocket 连玩家接入，
-    /// 形状照开房间 SDK 的 IRelayTransport）。SDK 自带 TCP（<see cref="TcpGateTransport"/>，缺省）与 WebSocket
+    /// TcpSession 与玩家接入（嵌入 TCP 或独立 Gate）之间的一条连接（形状与开房间 SDK 的 IRelayTransport 一致）。
+    /// SDK 自带 TCP（<see cref="TcpGateTransport"/>，缺省）与 WebSocket
     /// （<see cref="WebSocketGateTransport"/>，用 ClientWebSocket，给编辑器、桌面与纯 C#）；Unity WebGL 上没有套接字，浏览器 WebSocket
-    /// （.jslib）的实现在 Unity 包里（client/unity/Runtime 的 BrowserWebSocket，维护者 2026-11-18 定方案 B），由
+    /// （.jslib）的实现在 Unity 包里（client/unity/Runtime 的 BrowserWebSocket），由
     /// RoostPlatform.Configure 填进 <see cref="ConnectionOptions.TransportFactory"/>；本程序集不依赖 Unity，不带它。
     ///
     /// 可选 DualGateTransport 复用 native 的 TCP/KCP/Hybrid 会话；换 Link 不结束此连接。

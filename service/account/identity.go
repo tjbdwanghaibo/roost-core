@@ -33,7 +33,7 @@ type Verified struct {
 	// OpenID is the identifier the channel confirms, which may differ from
 	// the one submitted. The confirmed one wins.
 	OpenID string `json:"open_id"`
-	// CredentialVersion 是渠道给的“凭证版本”（交接 C6 第 1 点，维护者 2026-11-18 选 B）：玩家的登录凭证
+	// CredentialVersion 是渠道给的“凭证版本”：玩家的登录凭证
 	// （密码、绑定的平台身份）每变一次，它就变一个值——密码版本号、最后改密时刻、凭证指纹都行，account
 	// 只比较是否相等，不解释、不排序。空表示渠道不提供，登录的行为与没有这一项时相同。
 	//

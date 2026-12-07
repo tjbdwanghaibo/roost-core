@@ -31,7 +31,7 @@ func NewLevelDAO(id int64, db string) *LevelDAO {
 	return NewLevelDAOIn(id, db, dataengine.DatabaseGlobal)
 }
 
-// NewLevelDAOIn 构造范围为 scope 的持久关卡 DAO。组件 DAO 跟随宿主实体的 dbscope（维护者 2026-11-13）：传宿主主 DAO
+// NewLevelDAOIn 构造范围为 scope 的持久关卡 DAO。组件 DAO 跟随宿主实体的 dbscope：传宿主主 DAO
 // 的 DbScope()；实体注册校验（entity.ValidateEntityRegistry）拒绝与主 DAO 范围不同的组件 DAO。
 func NewLevelDAOIn(id int64, db string, scope dataengine.DatabaseScope) *LevelDAO {
 	return &LevelDAO{id: id, db: db, scope: scope, persistent: true}

@@ -12,14 +12,14 @@
 # SubscribeNativeStep / SubscribeMongoStep），协调器是正式 Engine（P=16、G=4、R3）；冷副本关。每档前等 loadavg < 8（最多 60s）。
 # 正确性是硬门槛：一档的非期望终态、余额不符、发布结果未知、积压 30s 内不归零任何一项不为 0，这一档的测试失败（结果仍写盘）。
 #
-# 原生参与方的提交方式（维护者 2026-10-29 决定，SAGA.md「原生步骤的提交方式」）：
+# 原生参与方的提交方式（见 SAGA.md「原生步骤的提交方式」）：
 #   - 不带后缀的原生档（native-forward、native-compensate、admission、snapshot）按生产推荐跑：步骤 handler durability=pipelined
 #     + Nest pipelined 异步完成（测试参与方的缺省，脚本显式清掉 ROOST_SAGA_PT_STRICT），Nest short 池 worker 数 = 生产缺省
 #     GOMAXPROCS = 4，不放大。native-pipelined 是 pipelined 不开异步完成的诊断档，不在缺省计划里。
 #   - 后缀 @strict<N> 是对照档：步骤 handler durability=strict（ROOST_SAGA_PT_STRICT=1）、short 池 N 个 worker（缺省计划带
 #     @strict4 与 @strict64：strict 在生产缺省 short 池上等 fsync 会占满 worker，64 是原型压测放大池的口径）。
 #   - mongo-forward / replay 没有 Nest 参与方，后缀不适用。
-# 准入（维护者 2026-11-14 D16，SAGA.md「准入」）：原生参与方的档（native-forward、native-compensate、snapshot，含 @strict<N>）
+# 准入（见 SAGA.md「准入」）：原生参与方的档（native-forward、native-compensate、snapshot，含 @strict<N>）
 #   按推荐配置开准入（saga.admission 缺省：高 5000 / 低 2500，参与方每 200ms 发投影积压），持续负载压在投影速率以内，停止加压后
 #   30s 内追平是硬门槛。后缀 @noadmission 关准入（pipelined + 异步完成、short 池生产缺省），只测原始接纳能力，是诊断档：
 #   接纳高于投影速率时积压一直涨，追平可能超过 30s 而失败（2026-10-29 云 Mongo c128 45.9s）。
@@ -33,7 +33,7 @@
 #   ROOST_SCAN_SECONDS         每档秒数（缺省 30；smoke 为 3）
 #   ROOST_SCAN_NATS_PORT_BASE  私有 NATS 第一个客户端端口（缺省 29622；路由 +1000、监控 +3000，各连续三个）
 #   ROOST_SCAN_MONGO_PORT      私有 mongod 端口（缺省 29817）
-#   ROOST_SCAN_MONGO_URI       给了就不起私有 mongod，用它（例如云 Mongo 一轮，设计 §12 不计入 30 分钟）；不打印、不写盘
+#   ROOST_SCAN_MONGO_URI       给了就不起私有 mongod，用它（例如云 Mongo 一轮，不计入 30 分钟本地档预算）；不打印、不写盘
 #   ROOST_SCAN_LOAD_MAX / ROOST_SCAN_LOAD_WAIT   负载门（缺省 8 / 60 秒）
 #   ROOST_SCAN_DATA            私有 NATS / mongod 数据目录（缺省 ${TMPDIR:-/tmp}/roost-saga-js-scan-<label>，结束删除）
 #   ROOST_SAGA_SCAN_PARTITIONS / ROOST_SAGA_SCAN_PROJECT_DELAY_US / ROOST_SAGA_SCAN_DRAIN_SECONDS
@@ -59,7 +59,7 @@ elif [ "$MODE" != full ]; then
   echo "usage: $0 [full|smoke]" >&2
   exit 2
 fi
-# 设计 §12 的档位：原生正向主档、全补偿（都按生产推荐 pipelined + 异步完成、short 池生产缺省）、strict 对照（short 4 / 64）、
+# 扫描档位：原生正向主档、全补偿（都按生产推荐 pipelined + 异步完成、short 池生产缺省）、strict 对照（short 4 / 64）、
 # Mongo 步骤、准入、快照、重放、原生正向第二样本、不开准入的原生正向诊断档。
 PLAN="${PLAN:-native-forward:1 native-forward:16 native-forward:64 native-forward:128 native-compensate:16 native-compensate:128 native-forward:128@strict4 native-forward:128@strict64 mongo-forward:16 mongo-forward:128 admission:128 snapshot:64 replay:10000 replay:50000 native-forward:128 native-forward:128@noadmission}"
 NATS_BASE="${ROOST_SCAN_NATS_PORT_BASE:-29622}"

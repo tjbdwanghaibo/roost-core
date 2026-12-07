@@ -192,7 +192,7 @@ func (s *Session) call(ctx context.Context, reqID uint32, respID uint32, req any
 	s.pending[seq] = ch
 	s.mu.Unlock()
 
-	// 发送也受 ctx 约束（RR-20261005-NC-261）：服务端不读、TCP 发送缓冲满时写会一直阻塞，旧实现同步写，
+	// 发送也受 ctx 约束：服务端不读、TCP 发送缓冲满时写会一直阻塞，若同步写会使
 	// Call 越过自己的超时直到会话关闭。与 Notify 同用 sendWithContext；发送阶段取消会关闭连接，
 	// 避免半帧继续复用及后台阻塞写累积。完整写出后的应答超时只清理本次关联，晚到应答丢弃。
 	if err := s.sendWithContext(ctx, &transport.Packet{MsgID: reqID, Seq: seq, Payload: payload}); err != nil {
@@ -335,7 +335,7 @@ func (s *Session) dispatch(packet *transport.Packet) {
 			return
 		}
 		// seq 非 0 而没有等待者：是 Call 已经超时 / 放弃之后才到的应答。传输层约定 seq 0 才是推送，
-		// 旧实现落到下面的推送分发，同 msg id 的 WaitPush / handler 会把旧应答当成推送（RR-20261005-NC-262）。
+		// 如果落到下面的推送分发，同 msg id 的 WaitPush / handler 会把旧应答当成推送。
 		metrics.IncCounter("robot.session.late_response", metrics.Labels{
 			"msg": strconv.FormatUint(uint64(packet.MsgID), 10),
 		}, 1)

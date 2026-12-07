@@ -75,7 +75,7 @@ type ActorState struct {
 	// WritebackAt：下一次定时回写 Player 的时间；玩家才有。
 	WritebackAt int64 `msgpack:"wb,omitempty"`
 	// Entry 是玩家这次入场的序号（Base 编号，见 BaseState.Entry），Enter 时写入、交接时整份带走；Leave 只删 Entry 相同的
-	// Real（RV-20261106-03）。NPC 为 0。
+	// Real，防止上一次入场的迟到 Leave 误删重新入场的角色。NPC 为 0。
 	Entry uint64 `msgpack:"en,omitempty"`
 	// FracX / FracY 是位置不足 1 单位的零头，千分位整数，范围 (-1000, 1000)：真实位置 = X + FracX / 1000。积分（integrate）
 	// 每子步把零头与新位移相加，整数部分加到位置、余数留在这里，所以拍长不是 Period 的整数倍、每拍不足 1 单位的低速都不丢
@@ -264,8 +264,8 @@ type Surface interface {
 	Step(from, to spatial.Point) (speed int32, ok bool)
 }
 
-// milli 是积分的计算单位：1 单位 = 1000 千分位。位移全程按千分位整数算（维护者 2026-11-10：“截断按照现在的浮点数*1000
-// 作为整型数处理”）；位置字段与线上的位置仍是整数单位，不足 1 单位的零头存在 ActorState.FracX / FracY。
+// milli 是积分的计算单位：1 单位 = 1000 千分位。位移全程按千分位整数算（等价于浮点数乘 1000 后按整数截断处理）；
+// 位置字段与线上的位置仍是整数单位，不足 1 单位的零头存在 ActorState.FracX / FracY。
 const milli = 1000
 
 // integrate 把位置积分 dt（advance 保证 dt 不超过 Period），夹在世界内；NPC 碰到世界边缘反弹，玩家停在边缘。

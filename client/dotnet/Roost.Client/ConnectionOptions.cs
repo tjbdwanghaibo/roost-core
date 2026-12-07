@@ -13,7 +13,7 @@ namespace Roost.Client
         public string DualServerPublicKey { get; set; } = "";
         public int DualMaxBufferedBytes { get; set; } = 4 * 1024 * 1024;
 
-        // ---------- 传输（维护者 2026-11-18：C# 经 WebSocket 连玩家接入，照开房间 SDK 的形状） ----------
+        // ---------- 传输（经 WebSocket 连玩家接入，形状与开房间 SDK 一致） ----------
 
         /// <summary>
         /// ws:// 或 wss:// 地址（例如 ws://game.example.com:7080/ws，路径与服务端 player_access.{tcp,gate}.websocket.path 一致，缺省 /ws）。

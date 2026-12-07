@@ -98,7 +98,7 @@ const ReceiptRetentionFactor = 2
 
 // CheckReceiptRetention 检查一个已补齐预算的定义（Engine.Register 之前 StepBudgets.Resolve 过）的每一步：参与方回执保留期
 // retention 不短于 ReceiptRetentionFactor × 这一步的 RetryWindow。参与方 Complete 时会剪掉早于 now − retention 的回执
-// （Mongo 步骤由 TTL 删除），回执被剪之后同一操作的下一次尝试会再执行一次业务（RV-20261030-02）；配置在 Register 与
+// （Mongo 步骤由 TTL 删除），回执被剪之后同一操作的下一次尝试会再执行一次业务；因此配置在 Register 与
 // 配置检查时就拒绝，不在运行期间才暴露。
 func CheckReceiptRetention(definition Definition, retention time.Duration) error {
 	for _, step := range definition.Steps {
@@ -294,12 +294,12 @@ type Record struct {
 	DeadlineAt   time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
-	// StartAttempt 是开启这一轮的启动尝试标识（设计 §7.3）：之后的版本原样带着。
+	// StartAttempt 是开启这一轮的启动尝试标识：之后的版本原样带着。
 	StartAttempt string
 	// Lifecycle 是这一笔 saga 的生命周期标识：协调器新建记录时随机生成（newLifecycle），之后的版本、Resume、人工补偿、
 	// 重启重放都原样带着，并编进每个操作键（operationKey）。saga ID 由类型与业务键派生，终态过了保留期被剪掉后同一业务键
 	// 可以再开一笔；没有它，新一笔的操作键与 CommandID 与上一笔相同，参与方会按上一笔的成功回执回放、不执行业务，
-	// 迟到的上一笔结果也会被当成新一笔的结论（RV-20261030-01）。同一笔之内它不变，所以 Resume 之后的去重语义不受影响。
+	// 迟到的上一笔结果也会被当成新一笔的结论。同一笔之内它不变，所以 Resume 之后的去重语义不受影响。
 	Lifecycle string
 	// ReceiptHold 标识等待人工对账的操作。保留原方向、步骤与尝试数；迟到成功只记账，不自动恢复。
 	ReceiptHold string `json:",omitempty"`
@@ -382,7 +382,7 @@ type Completion struct {
 	Data           []byte `json:"data,omitempty"`
 	Error          string `json:"error,omitempty"`
 	// Bounced 标记参与方退回的结果（StepBounce，只与可重试失败同时出现）：这次没有执行，命令回到发送端。协调器按它
-	// 重派，但不消耗尝试次数（维护者 2026-11-11：退回不算重试），时间上仍受 saga 截止约束。
+	// 重派，但不消耗尝试次数（退回不算重试），时间上仍受 saga 截止约束。
 	Bounced bool `json:"bounced,omitempty"`
 	// Route 只出现在退回的结果上（Bounced）：这笔 saga 下一次尝试改投的地址；空表示照原地址重派。
 	Route       string    `json:"route,omitempty"`

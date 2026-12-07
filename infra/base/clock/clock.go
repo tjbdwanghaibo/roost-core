@@ -1,4 +1,4 @@
-// Package clock 是业务时钟（维护者决定，现行说明见 docs/core/time-and-timers.md）。
+// Package clock 是业务时钟（现行说明见 docs/core/time-and-timers.md）。
 //
 // 时间分两个钟，边界写死：
 //

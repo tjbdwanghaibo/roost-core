@@ -193,7 +193,6 @@ func TestTheSweepHealsACompletedActivityWhoseDispatchesWereNeverCreated(t *testi
 
 // 后台 sweep 能跨轮重新发现待派发的活动：完成的活动进入窗口里独立于聚合的 Delivering 索引，保留到全部 dispatch 终态（acked / exhausted），
 // 每轮 sweep 都能重新找到它且仍然可取；它不占 MaxPendingActivities 的开活动名额。sweep 不调 AttemptDispatch。
-// 历史：RR-20260914-03。
 
 func TestSweepRetriesDispatchesAcrossRounds(t *testing.T) {
 	for _, mode := range []string{"grace", "notify", "heal"} {
@@ -308,7 +307,6 @@ func TestDeliveringIndexRetiresAtTerminalStates(t *testing.T) {
 
 // dispatch 要真的被交付，“欠我什么”要能问出来：尝试次数只在游戏真的拿到 payload 时消耗（sweep 不消耗），游戏能按 gameSID 问出欠它的
 // 清单，不必知道 activity id。
-// 历史：RR-20260919-10。
 
 // memoryOwedDispatches is the memory store plus the per-game index, so the
 // service's own tests exercise the same path the Redis store implements.
@@ -462,7 +460,6 @@ func TestTheSweepDoesNotConsumeDeliveryAttempts(t *testing.T) {
 
 // AdvanceExpired 只处理键合法且属于本组的确认条目：坏条目（别组的键、不合法的键）跳过、保留给运维（不自动删）、每 tick 计
 // dropped:sweep.window_key_malformed；它不挡住本组其他活动的结算，也不写别的组的活动或窗口。
-// 历史：RR-20261005-NC-51。
 
 // plantConfirmedKeys appends keys to group's confirmed Keys the way a stored
 // record written by something other than this package would hold them.

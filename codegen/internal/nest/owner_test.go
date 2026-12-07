@@ -141,7 +141,7 @@ func TestHandlerAcrossTwoOwningServicesIsRejected(t *testing.T) {
 	}
 }
 
-// 本服务登记路由的 kind 与起服预加载的 kind（联盟服务方案 §2.7、§2.10 第 2 项）来自同一次归属扫描：RouteKinds 是
+// 本服务登记路由的 kind 与起服预加载的 kind 来自同一次归属扫描：RouteKinds 是
 // 本服务拥有的 Remote 托管 kind，PreloadKinds 是其中声明了 preload=startup 的。没写 preload= 的 kind 不预加载。
 func TestRouteAndPreloadKindsComeFromTheOwnershipScan(t *testing.T) {
 	root := ownedProject(t, "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance preload=startup")
@@ -173,7 +173,7 @@ func TestRouteAndPreloadKindsComeFromTheOwnershipScan(t *testing.T) {
 	}
 }
 
-// preload= / preload_order= 的写法（维护者 2026-11-13 放开到本地实体）：Remote 托管实体的预加载要有 service=（范围是
+// preload= / preload_order= 的写法（同时支持 Remote 托管实体与本地实体）：Remote 托管实体的预加载要有 service=（范围是
 // “持久所有权记录的 owner 是本 sid 的实体”）、不分批；本地实体可以写，preload_order= 只跟 preload=startup 一起、
 // 取 0～1000 的整数；不落库的实体没有可预加载的东西。取值只有 startup。
 func TestPreloadMarkerRules(t *testing.T) {
@@ -215,7 +215,7 @@ func TestPreloadMarkerRules(t *testing.T) {
 			guild: owned, player: "category=entity.EntityCategoryPlayer lifetime=ephemeral preload=startup",
 			want: "on an entity that is not stored",
 		},
-		// lifetime=resident（维护者 2026-11-13）：常驻实体起服时由本服的预加载载入，只用于本地持久实体。
+		// lifetime=resident：常驻实体起服时由本服的预加载载入，只用于本地持久实体。
 		"resident remote entity": {
 			guild: owned + " lifetime=resident",
 			want:  "lifetime=resident applies to a local stored entity",
@@ -242,7 +242,7 @@ func TestPreloadMarkerRules(t *testing.T) {
 	}
 }
 
-// 本地实体的 preload=startup（维护者 2026-11-13）：internal/registry/preload_gen.go 列出 kind 与归属服务（没写 service=
+// 本地实体的 preload=startup：internal/registry/preload_gen.go 列出 kind 与归属服务（没写 service=
 // 为 ""），LocalPreloadKinds(service) 给归属 service 的加上没有归属的；去掉标记后文件删除。preload_order 不在这里
 // （实体生成器写进 LoadPriority）。
 func TestLocalPreloadKindsAreGenerated(t *testing.T) {

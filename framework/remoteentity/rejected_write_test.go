@@ -27,7 +27,7 @@ type fullDocRemoteEntity struct {
 	*testRemoteEntity
 	mu   sync.Mutex
 	a, b string
-	// scope 是提交里 mutation 的 DatabaseScope（缺省 0 = global）；RR-20260927-32 的回归设成 sid，让 FinalizeLocked 按 RR-09 拒绝。
+	// scope 是提交里 mutation 的 DatabaseScope（缺省 0 = global）；测试中可设成 sid 以触发 FinalizeLocked 对按服分库 DAO 的拒绝。
 	scope uint8
 	// readOnly 由只读 handler 置位：本次事务没有持久修改，HasRemoteCommitLocked 答 false（与生成代码按 PersistChange
 	// 判定一致）并清除标记。
@@ -251,7 +251,6 @@ func (f rejectedMemoryFixture) prepareRejectedWrite(t *testing.T, live *fullDocR
 }
 
 // Durability 0 从未到达 → finalizer 持久拒绝后，旧实例保持隔离，不能解冻。
-// 历史：RR-20260926-28。
 func TestRejectedMemoryWriteIsNotCarriedByNextWrite(t *testing.T) {
 	f, live := newRejectedMemoryFixture(t, 1901)
 	f.storage.unreachable.Store(true)
@@ -318,7 +317,6 @@ func TestDefinitelyRejectedMemoryWriteIsNotCarriedByNextWrite(t *testing.T) {
 
 // Remote 事务被持久拒绝、实例隔离后，框架在释放 gate 之后对旧实例做“仅内存卸载”（EntityManager.Destroy(deleteFromDB=false)），
 // 下一次访问经正式 ManagerAccess 从权威重新加载；实例换代走生产路径，不由测试替换实例。
-// 历史：RR-20260926-39。
 
 // reloadableFullDocEntity 在 fullDoc 替身上记录 OnDestroy（EntityManager.Destroy 的正式生命周期回调）。
 type reloadableFullDocEntity struct {
@@ -350,7 +348,7 @@ type authorityLoader struct {
 	kind    entity.EntityKind
 	rawID   int64
 	loads   atomic.Int32
-	// prepare 在实例登记进 EntityManager 之前调用（生成工厂在发布前启用同步，RR-20260926-59 回归用它）。
+	// prepare 在实例登记进 EntityManager 之前调用（用于模拟生成工厂在发布前启用同步）。
 	prepare func(*reloadableFullDocEntity)
 	// absentIsNotFound 为 true 时像 DataEngine 聚合仓库那样答“权威里没有”：没有 DAO 文档、权威也没有提交（没有记录或
 	// _ver 为 0）时返回满足 entity.ErrAuthorityEntityNotFound 的错误，而不是构造一个空实例。
@@ -502,9 +500,9 @@ func (f reloadFixture) assertReloadedFromAuthority(t *testing.T, stale *reloadab
 	}
 	f.storage.unreachable.Store(false)
 	f.storage.reject.Store(false)
-	// 销毁回调（stale.destroyed）先于 EntityManager 清除 removing 标记执行（见 RR-20260926-81 的撤销 / 销毁收尾窗口），
-	// 这个窗口内的写得到文档承诺的可重试哨兵 ErrRemoteEntityReloading（RR-20260926-62）。CI 高负载下会落进窗口，
-	// 所以按契约有界重试该哨兵；其他任何错误、或窗口在期限内不结束，仍判失败（OPEN-ITEMS B46）。
+	// 销毁回调（stale.destroyed）先于 EntityManager 清除 removing 标记执行，该收尾窗口内的写
+	// 返回可重试哨兵 ErrRemoteEntityReloading。CI 高负载下可能落进该窗口，所以按契约有界重试该哨兵；
+	// 其他任何错误、或窗口在期限内不结束，仍判失败。
 	next, err := f.mgr.PrepareRemoteWriteBatch(ctx, []int64{f.id})
 	for err != nil && errors.Is(err, entity.ErrRemoteEntityReloading) && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
@@ -669,7 +667,6 @@ func TestRejectedWriteUnloadsOnNestShortPoolAndRebindsSync(t *testing.T) {
 
 // 持久拒绝收尾（回滚 + 隔离）释放 gate 之后、仅内存卸载完成之前，下一写者碰到的是“正在重载”的可重试窗口：得到可 errors.Is 的
 // entity.ErrRemoteEntityReloading，同时仍满足 errors.Is(err, ErrRemoteFenced)；窗口结束后重试得到从权威重载的新实例。
-// 历史：RR-20260926-62。
 
 func assertReloadingSentinel(t *testing.T, err error, where string) {
 	t.Helper()
@@ -790,8 +787,7 @@ func TestReloadDuringUnloadReturnsReloadingSentinel(t *testing.T) {
 
 // 持久拒绝后仅内存卸载时 subject 仍有订阅者：框架在业务池之外从权威重载实例并 Rebind，订阅者下一帧收到同一对象的
 // 权威全量（ObjectUpdate + Full）；无订阅者时不主动重载。
-// 历史：RR-20260926-59（原以 Durability 1 推测性确认后被投影器拒绝为场景；WAL 级拒绝已移除（2026-10-14），
-// 改由 Durability 0 的 finalizer 持久拒绝驱动同一卸载 / 重载路径）。
+// 这里由 Durability 0 的 finalizer 持久拒绝驱动同一卸载 / 重载路径。
 
 type resyncSubscriber struct {
 	sync    *entitysync.Manager

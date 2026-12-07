@@ -15,7 +15,7 @@ import (
 // HandleRoomClose 只把认证会话的玩家号交给 Nest；PB 没有可伪造的操作者字段。
 //
 // 连接登记（断线订阅，game/modules/room/room_presence.go）不在控制器里做：Join / Reconnect / Leave / Close 的 Nest
-// handler 在提交之后更新，控制器的回包迟到或同步等待被取消都不影响登记（RV-20261116-01）。
+// handler 在提交之后更新，避免控制器的回包迟到或同步等待被取消导致登记丢失或被旧结果覆盖。
 func (controller *Controller) HandleRoomClose(ctx *playeraccess.Context, req *pb.RoomCloseRequest) (*pb.RoomCloseResponse, error) {
 	if ctx == nil || ctx.PlayerID <= 0 || req == nil {
 		return nil, fmt.Errorf("room: authenticated context and request are required")

@@ -87,8 +87,8 @@ const (
 	// the same spawn point — puts everyone nearby into every view, and a
 	// player's replication session would hold more objects than the
 	// manager's Limits.MaxObjects (how many objects one session may hold).
-	// The manager no longer closes such a session (over-limit degradation,
-	// maintainer decision D17): it defers the objects that do not fit and
+	// The manager no longer closes such a session (over-limit degradation):
+	// it defers the objects that do not fit and
 	// the Interest tightens the view from the farthest end, so the player
 	// keeps receiving frames. The cap still matters: inside the session
 	// limit nothing is ever deferred, and the crowd does not keep the view
@@ -148,7 +148,7 @@ type Scene struct {
 	// 开地形时地形另计 terrainMaxVisible（D15）。
 	sessionObjects int
 	// self binds, in a partitioned scene only, each member's own session to
-	// its Player subject with the "self" view (maintainer decision E4 = A):
+	// its Player subject with the "self" view:
 	// what the cell player's mirror does not carry — name, level, exp, the bag,
 	// equipment, alliance — reaches the client over the same connection. In an
 	// ordinary scene the Player is the member's subject and the interest
@@ -358,7 +358,7 @@ func (s *Service) newScene(registry *app.Registry) (*Scene, error) {
 	}
 	scene.terrain.attach(terrainMap)
 	// 接建筑的普通场景（terrainmap.Map.BuildingsEnabled）：建筑是普通的同步实体，与怪一样经 ShowSubject / HideSubject
-	// 进出这个场景的主视野（building_sync.go，方案 §27.10）。
+	// 进出这个场景的主视野（building_sync.go）。
 	scene.attachBuildings(terrainMap)
 	scene.unloads, scene.loads = access, loads
 	// The connection telling us it is gone beats waiting to fail a push to
@@ -463,14 +463,14 @@ func newSceneWithMainView(lane entitysync.Transport, transport scenePusher, wate
 // players, monsters and buildings, whose limit stays the scene's
 // (sceneSessionObjects of View.MaxVisible) with no snapshot budget, so they
 // replicate exactly as without terrain (terrain_sync.go,
-// terrainNamespaceLimits; maintainer decision D15).
+// terrainNamespaceLimits).
 func newSceneWith(lane entitysync.Transport, transport scenePusher, watermark func() uint64, config gamescene.Config, maxVisible int, terrainConfig *terrainSyncConfig) (*Scene, error) {
 	// 原周期构造器保留给历史功能/测量夹具；生产 NewScene 必须通过有提交观察者的构造路径。
 	return newSceneWithObserver(lane, transport, watermark, config, maxVisible, terrainConfig, nil)
 }
 
-// sceneTypeSchedules 是生产场景 Manager（on_change）里按实体类型的例外：只有地形块 1 秒一批（方案 §22.5）。玩家、怪、
-// 场景与建筑都没有条目，按 Manager 的模式发（on_change）——可编辑地形里只有地形块是特殊实体（方案 §27.10）。
+// sceneTypeSchedules 是生产场景 Manager（on_change）里按实体类型的例外：只有地形块 1 秒一批。玩家、怪、
+// 场景与建筑都没有条目，按 Manager 的模式发（on_change）——可编辑地形里只有地形块是特殊实体。
 func sceneTypeSchedules() map[uint32]entitysync.TypeSchedule {
 	return map[uint32]entitysync.TypeSchedule{
 		uint32(terrain_chunk.EntityKindTerrainChunk): {Mode: entitysync.ModePeriodic, Interval: time.Second},
@@ -484,7 +484,7 @@ func newSceneWithObserver(lane entitysync.Transport, transport scenePusher, wate
 func newSceneForMode(lane entitysync.Transport, transport scenePusher, watermark func() uint64, config gamescene.Config, maxVisible int, terrainConfig *terrainSyncConfig, observer *sceneSyncObserver, partitioned bool) (*Scene, error) {
 	config = config.Normalize()
 	// 会话上限随主视野名额定（sceneSessionObjects）：demo 原尺度 64 → 100，即 frame.DefaultLimits，Limits 保持零值、与以前逐字节
-	// 相同；游戏尺度 128 → 164（方案 §29）。它也是每帧的对象数上限：客户端解码按自己的 maxObjects × 2 拒绝（Go frame.Decode、
+	// 相同；游戏尺度 128 → 164。它也是每帧的对象数上限：客户端解码按自己的 maxObjects × 2 拒绝（Go frame.Decode、
 	// C# SyncFrame.Decode），缺省 100 即至多 200 个，收得下 164 个对象的帧。
 	var limits frame.Limits
 	sessionObjects := sceneSessionObjects(config.View.MaxVisible)

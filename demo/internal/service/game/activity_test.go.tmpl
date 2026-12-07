@@ -313,7 +313,7 @@ func sidsFrom(first int64, n int) []int64 {
 	return out
 }
 
-// 维护者决定：活动组由 configs/activity_groups.yaml 定义，game 按自己的 sid 找组，组成员就是
+// 活动组由 configs/activity_groups.yaml 定义，game 按自己的 sid 找组，组成员就是
 // Live 查询的候选。组文件注定让窗口开不出来、或本服不在任何组里，都在启动时、任何远端调用之前，
 // 按 activity.groups_file 点名拒绝，而不是每 5 秒记一条 Warn、活动永远不开：
 //   - 一组超过 svcactivity.MaxExpectedGames（协调器单个窗口的上限）：同时活着超过上限时每个窗口都被拒；

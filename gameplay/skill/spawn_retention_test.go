@@ -255,7 +255,7 @@ func TestAbandonedSpawnIsVisibleToSyncConsistently(t *testing.T) {
 }
 
 // CompletedCastLimit 有界保留终态 cast，“仍被引用”的 cast 例外：只有运行中的衍生物（包括移交后仍在运行的）钉住 cast，
-// 已停的衍生物记录随 cast 一起回收；起过 entity 衍生物的 cast 不能因停掉的记录永不回收。历史：RR-20261006-23。
+// 已停的衍生物记录随 cast 一起回收；起过 entity 衍生物的 cast 不能因停掉的记录永不回收。
 
 func summonSkill(t *testing.T, id string, duration string) (*Program, CompileEnvironment) {
 	t.Helper()

@@ -1,4 +1,4 @@
-// Package rangecontract 是遍历回调契约的共用测试辅助（维护者决定 C7，2026-10-05）。
+// Package rangecontract 是遍历回调契约的共用测试辅助。
 //
 // 仓库级契约：凡框架交给业务的 Range（容器、map、实体管理器、生成 DAO 的 RangeX），回调里可以
 // 读写同一个容器，返回 false 立即停止。展开为可检查的几条：

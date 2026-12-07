@@ -31,7 +31,7 @@ func renderPlayerAccessDeclaration() string {
 }
 
 // playerTCPDeclaration is the declaration of what the generated player TCP
-// access Mod reads (maintainer decision). It is real Go here so the tags
+// access Mod reads. It is real Go here so the tags
 // are checked when the generator starts (configschema.MustOf), and it is
 // rendered into the generated server_gen.go as tcpConfig — so the generated
 // Mod, the block `add transport tcp` writes, the reference copy and doctor all
@@ -208,7 +208,7 @@ func playerTCPConfigDefaults() []struct{ key, value string } {
 // tcpConfig type.
 func renderPlayerTCPDeclaration(m Manifest) string {
 	var b strings.Builder
-	b.WriteString("// tcpConfig is what this Mod reads (maintainer decision). Generated from the\n")
+	b.WriteString("// tcpConfig is what this Mod reads. Generated from the\n")
 	b.WriteString("// generator's declaration; the App checks it before any Mod Init.\n")
 	b.WriteString("type tcpConfig ")
 	writeGoStructType(&b, playerTCPDeclarationType(m), "")

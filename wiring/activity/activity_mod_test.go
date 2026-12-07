@@ -128,7 +128,7 @@ func TestModReadsSweepGroups(t *testing.T) {
 	}
 }
 
-// 活动窗口与协调器读业务时钟（维护者决定 D-L3，time.logic_offset）：Mod 给协调器注入业务时钟，game 一端与协调器一端用同一个钟
+// 活动窗口与协调器读业务时钟（time.logic_offset）：Mod 给协调器注入业务时钟，game 一端与协调器一端用同一个钟
 // 判断截止、宽限与过期，偏移非 0 时两端不错开。
 func TestTheModWiresTheCoordinatorToTheBusinessClock(t *testing.T) {
 	cfg := modConfig(t)

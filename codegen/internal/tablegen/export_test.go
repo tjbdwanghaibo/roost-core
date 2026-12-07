@@ -340,7 +340,7 @@ func TestClientExportRejectsBadSchema(t *testing.T) {
 	}
 }
 
-// 具名类型（交接 C5 (a)，维护者 2026-11-17 选项 1）：schema 包里底层是内建标量的具名类型按底层类型处理——
+// 具名类型：schema 包里底层是内建标量的具名类型按底层类型处理——
 // CSV 转 JSON（Element 底层是 string，"42" 写成字符串而不是数字）、index 键、导出模型的类型都看底层类型；
 // 生成的服务端 Go 照常使用具名类型本身（写成 <别名>.Rank），编译运行后主键、index、ref、横排转换都成立。
 // 类型声明可以在同包的另一个文件里，也可以是别名（Power）或具名类型的具名类型（Tier）。

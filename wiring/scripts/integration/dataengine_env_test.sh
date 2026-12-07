@@ -131,7 +131,7 @@ require_safe_root && printf "%s %s\n" "$ROOST_IT_ROOT" "$(roost_it_port 27117)"
 ' _ "$scratch" "$lib")"
 [[ "$sourced_output" == "$scratch/roost-dataengine-it 28117" ]] || fail "sourced env.sh does not select its own root: $sourced_output"
 
-# 验收锁（维护者决定 A5，接 RR-20261005-NC-203）：会改动整套环境的全局入口在运行期间持有
+# 验收锁：会改动整套环境的全局入口在运行期间持有
 # <根>/remote-acceptance.lock，别人持有时以 2 拒绝，持锁者的子进程沿用。用临时根（偏移 31000，没有任何进程）
 # 加 PATH 垫片观察：垫片命令被调用时记下锁目录在不在，然后失败退出，所以不会碰到任何真实服务。
 # 修前：fault / heal / remote-fault 只检查锁空闲、自己不持有，垫片记下的是 free。

@@ -8,7 +8,7 @@ import (
 )
 
 // BenchmarkHandlerCreateEntity 测量 handler 内经 ManagerAccess.Create（生成 Lifecycle 的入口）新建实体的
-// 整条请求：真实 EntityManager / ManagerAccess，单业务 worker，每次新建一个新 ID（RR-20260926-48 取锁路径）。
+// 整条请求：真实 EntityManager / ManagerAccess，单业务 worker，每次新建一个新 ID（覆盖新建取锁路径）。
 func BenchmarkHandlerCreateEntity(b *testing.B) {
 	for _, tc := range []struct {
 		name string

@@ -18,7 +18,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// 路由 RPC 的 wiring 一侧（联盟服务方案 §2.3、§2.7）。infra/network/servicerpc 定义查找接口与 CallRoutedChecked，
+// 路由 RPC 的 wiring 一侧。infra/network/servicerpc 定义查找接口与 CallRoutedChecked，
 // 不能依赖 framework（根包边界测试），所以“Redis 登记 → 持久所有权记录”的查找实现与服务端前置检查放在这里，
 // 与 RPCWriteAnswer 同处。
 
@@ -69,7 +69,7 @@ type RoutedEntityServer interface {
 
 var _ RoutedEntityServer = (*coreremote.Manager)(nil)
 
-// RPCRouteCheck 是路由 RPC 的服务端前置检查（联盟服务方案 §2.3），生成的 handler 在进 Nest 之前调用，签名与
+// RPCRouteCheck 是路由 RPC 的服务端前置检查，生成的 handler 在进 Nest 之前调用，签名与
 // RPCWriteAnswer 同一风格（owners 是注册表里的 Remote Manager）。返回 nil 表示由本实例处理；否则把返回值作为答复
 // 写进响应：code, reason := servicerpc.Error(answer)，响应的 RedirectSID 取 servicerpc.RedirectSID(answer)。
 //
@@ -123,7 +123,7 @@ func RPCRouteCheck(ctx context.Context, owners entity.RemoteOwnershipManager, lo
 	}
 }
 
-// RemotePreloadMod 是起服预加载（实体类型的显式策略 preload=startup，联盟服务方案 §2.7）：Start 时对
+// RemotePreloadMod 是起服预加载（实体类型的显式策略 preload=startup）：Start 时对
 // WithPreloadKinds 声明的 kind 调 Manager.PreloadOwnedEntities——按 owner 枚举持久所有权记录，只加载 owner 是本 sid 的
 // 独占实体并登记路由。
 //

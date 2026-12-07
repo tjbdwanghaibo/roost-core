@@ -2,7 +2,7 @@
 
 package driver
 
-// RR-20261005-NC-101：mongo.transaction_timeout 是“每个事务的驱动重试窗口”（mongo/config.go），
+// mongo.transaction_timeout 是“每个事务的驱动重试窗口”（mongo/config.go），
 // 它必须也限住提交。修复前 session.WithTransaction 把带截止的 ctx 交给驱动的便捷 API
 // mongo.Session.WithTransaction，而驱动用 newBackgroundContext 调 CommitTransaction、提交重试只看
 // 自己的 120s 计时器：网络在回调之后黑洞时，transaction_timeout=3s 的事务阻塞到网络恢复为止

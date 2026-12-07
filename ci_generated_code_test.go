@@ -136,7 +136,7 @@ func TestCIRegeneratesTheCommittedGeneratedCode(t *testing.T) {
 		}
 	}
 	if len(found) == 0 {
-		t.Error("no ci.yml step runs `go generate ./...` and then fails on a dirty tree: a hand-edited or stale *_gen.go (service/session/session_rpc_gen.go was the probe) builds, vets and tests green, and nothing in CI regenerates it (RR-20260921-05)")
+		t.Error("no ci.yml step runs `go generate ./...` and then fails on a dirty tree: a hand-edited or stale *_gen.go (service/session/session_rpc_gen.go was the probe) builds, vets and tests green, and nothing in CI regenerates it")
 	}
 }
 
@@ -167,12 +167,12 @@ func TestEveryCodegenRuntimeGuardRunsInSomeWorkflow(t *testing.T) {
 			}
 		}
 		if !ran {
-			t.Errorf("no workflow step runs %s unconditionally; it is the only runtime proof of what the generator emits, and codegen's own tests only compare text (RR-20260921-05)", want)
+			t.Errorf("no workflow step runs %s unconditionally; it is the only runtime proof of what the generator emits, and codegen's own tests only compare text", want)
 		}
 	}
 }
 
-// 维护者决定 C9：codegen 里要从模块代理解析已发布框架的用例由 ROOST_NETWORK_TESTS=1 打开，
+// codegen 里要从模块代理解析已发布框架的用例由 ROOST_NETWORK_TESTS=1 打开，
 // 默认 go test 不联网。它们之前被一个早已过时的常量永久关掉，没有人发现；门开在 workflow 里，
 // 这条测试把“某个 workflow 步骤设了变量并点名跑这些用例”钉住，删掉那一步或改了用例名会在
 // 普通 go test 里红。

@@ -879,7 +879,7 @@ func TestCloseInsideATransactionIsImmediateAndIgnoresEarlierStarts(t *testing.T)
 	})
 }
 
-// 维护者 2026-10-29 决定：只有 saga 原生步骤需要 pipelined，心跳不注册 pipelined handler。WithDurability(pipelined) 与不认识的
+// 只有 saga 原生步骤需要 pipelined，心跳有意不注册 pipelined handler。WithDurability(pipelined) 与不认识的
 // 持久级别在 Register 就被拒绝（ErrUnsupportedDurability），不留下登记，也不会在投递时才发现 handler 不存在；支持的三档照常登记。
 func TestRegisterRejectsUnsupportedDurability(t *testing.T) {
 	f := newNestFixture(t, nil)

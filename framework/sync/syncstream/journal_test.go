@@ -136,7 +136,6 @@ func TestFileHistoryJournalRefusesRecordsAfterCloseAndFromOtherVersions(t *testi
 // 写入 / 发布结果不确定之后 journal 不再用落后的内存状态写：Write / Sync / 发布这三步出错即进入 fail-stop（ErrHistoryJournalFailed），
 // 拒绝后续 Record / Checkpoint，由重开 journal 从真正落盘的内容恢复；副作用之前的错误（临时文件、下一代 WAL 创建）仍可重试。
 // 注入方式：让 syncFile / publish 先真做、再报错——“副作用已完成但调用方收到错误”唯一能稳定构造的形态。
-// 历史：RR-20260916-01。
 
 func failStopHistory(t *testing.T, dir string) (*FileHistoryJournal, *History) {
 	t.Helper()

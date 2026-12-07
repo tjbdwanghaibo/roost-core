@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// 建筑配置的检查（方案 §27）：配置表 building / building_param 的行内规则（必填、唯一、最小值、引用）写在 schema 的 tag 上，
+// 建筑配置的检查：配置表 building / building_param 的行内规则（必填、唯一、最小值、引用）写在 schema 的 tag 上，
 // configdata 在每次加载 / 热更新时检查；这里是 tag 表达不了的跨行规则，在同一份声明（buildingsite.CatalogOf）上执行两处：
 //   - 启动时对当前快照：不合规的配置让进程启动失败（在地形服务对账、玩家能放置之前）；
 //   - 每次热更新的 Validate 阶段对新快照：不合规、或删了已有配置 ID、改了已有配置的宽高（buildingsite.CheckReload）的热更新

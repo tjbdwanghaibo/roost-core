@@ -348,7 +348,6 @@ func newScriptCmd(ctx context.Context, name, payload string, keys []string, args
 
 // runScript 发一次脚本：驱动不重放（回复丢失时脚本可能已执行，第二次执行会把自己的写当成别人的写）；
 // 错误证明脚本没执行（LOADING、拨号失败等）时在这里重发，补回关掉驱动重试后损失的那部分可用性。
-// 历史：RR-20261005-NC-100、RR-20261005-NC-101。
 func runScript(ctx context.Context, rdb goredis.UniversalClient, resends int, name, payload string, keys []string, args ...any) *goredis.Cmd {
 	cmd := newScriptCmd(ctx, name, payload, keys, args...)
 	_ = sendOnce(ctx, rdb, resends, cmd)

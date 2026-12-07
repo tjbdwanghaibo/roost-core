@@ -112,7 +112,7 @@ func planModuleServices(root string, manifest Manifest, target string, specs []M
 	return manifest.withPortBlocks(), nil
 }
 
-// planModuleFrameworkServices 补上模块用到、工程还没有的托管框架服务（维护者 2026-11-13：生成工程只带用到的服务）：
+// planModuleFrameworkServices 补上模块用到、工程还没有的托管框架服务（生成工程只带用到的服务）：
 //
 //   - needs.uses 的每一项：没有这个服务就声明 services.<name>.framework: <name>；并加进业务服务 target 的 uses；
 //   - runtime.framework：工程里没有任何服务托管这个种类时同样声明并加进 uses；已有托管它的服务（名字可以不同）就用它；

@@ -222,7 +222,7 @@ func (e *Engine) Stop(ctx context.Context) error {
 //     停依赖；用新 ctx 重试从它继续。
 //
 // 不能先把 started 换成空切片再逐个停：第一次超时后，第二次 Stop 会看到空列表返回 nil，manager
-// 实际仍在运行；同一次调用还会继续停它的依赖。历史：RR-20261005-NC-170。
+// 实际仍在运行；同一次调用还会继续停它的依赖。
 func (e *Engine) stopStarted(ctx context.Context) error {
 	e.mu.Lock()
 	e.stopping = true

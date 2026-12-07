@@ -27,7 +27,6 @@ import (
 // 派发器的 nest.dispatch.*{dispatcher} 序列随派发器排空停止（OnDestroyWithContext 返回 nil）一起删除：创建再销毁 N 次
 // 序列数不增长；同名派发器还有活着的时不删，留给最后一个；停机超时时不删，重试排空后再删。
 // nest.dispatch.io_reroute.total 只在冷目标改道时产生，不经 observeStats，单独用一次真实改道验证。
-// 历史：RR-20261006-18。
 
 const seriesLifecycleDispatcherPrefix = "rr18-series-"
 

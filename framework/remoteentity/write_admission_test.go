@@ -319,7 +319,6 @@ func TestRemoteWriteBudgetConfigCompatibility(t *testing.T) {
 
 // OpTimeout 是一次远端写的总预算，在每实体写闸上排队也算在里面（与 ownership.go 的加锁路径同一判据：先设 deadline 再排队）；
 // 同一实体上排队的 N 个写者各自在预算内返回。
-// 历史：RR-20260920-08。
 func TestAQueuedWriterIsBoundedByTheOperationBudget(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.OpTimeout = 150 * time.Millisecond
@@ -844,7 +843,7 @@ func TestSharedModeWritersAlternateThroughNest(t *testing.T) {
 	}
 }
 
-// ---- 独占写准入：稳定持有期间不取写许可、只读请求不碰 Mongo（维护者 2026-11-06） ----
+// ---- 独占写准入：稳定持有期间不取写许可、只读请求不碰 Mongo ----
 //
 // 前提：一个实体同一时刻只有一个 owner（App 单实例与 fail-stop 保证）。独占实体只在加载、取得归属、退出共享这三个时刻
 // 向权威对齐一次；稳定持有期间本进程是唯一写者，内存就是最新，读写都不再向 Mongo 取写许可。前提被打破时由投影的
@@ -1611,7 +1610,7 @@ func TestReadsBeforeWritesOnSharedAndExclusiveEntities(t *testing.T) {
 	})
 }
 
-// ---- 共享 kind（//roost:entity … ownership=shared，维护者 2026-11-18 定 A）----
+// ---- 共享 kind（//roost:entity … ownership=shared）----
 //
 // 声明共享的 kind，第一次认领一条插入就写成共享的所有权记录：没有“先独占认领、再切共享”的中间态。修前伴生实体（facebook）
 // 要在业务里“认领 → 切共享”两步：两个进程并发首写时输的一方被 fence（facebook 报 ErrOpening），赢的一方在两步之间崩溃时

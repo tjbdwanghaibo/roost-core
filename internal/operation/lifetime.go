@@ -1,6 +1,6 @@
 // Package operation 管理可取消关闭等待的在途调用所有权。
 //
-// Lifetime 是仓内停机对象共用的“准入 + 在途计数 + idle 通道”（维护者决定 A3，2026-10-05）。
+// Lifetime 是仓内停机对象共用的“准入 + 在途计数 + idle 通道”。
 // 它只实现 roost-coding “三步停机”里的前两步：
 //
 //  1. 发起关闭：Stop 关闭准入（幂等），之后 Begin 返回 false；

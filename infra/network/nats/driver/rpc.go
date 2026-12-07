@@ -287,7 +287,7 @@ func (r *RPCClient) Reply(replySubject string, resp []byte) error {
 // deadline for the drain. Once a stop has been requested it returns
 // immediately: a Stop() inside a callback that waited for the single stop
 // task, while that task waits for the callback to return, would deadlock.
-// 需要继续等待同一次排空的调用方用 StopWithContext。历史：RR-20261004-07。
+// 需要继续等待同一次排空的调用方用 StopWithContext。
 func (r *RPCClient) Stop() {
 	if r == nil || r.stopped.Load() {
 		return

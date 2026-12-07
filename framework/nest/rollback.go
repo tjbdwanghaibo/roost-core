@@ -63,7 +63,7 @@ type HandlerMeta struct {
 	// 派发 worker 不在票据上等，作业立即结束，同一实体的下一条消息随即开始；记录持久后 AfterCommit 与回复在完成池上按
 	// 同实体 LSN 序执行。回复仍在持久之后，持久性不变；变的是 AfterCommit 的执行环境——不带请求上下文、不持实体锁，
 	// 也不能同步等待同一实体上的 Nest 请求。只能和 DurabilityPipelined 一起声明（注册时校验，//roost:nest 写
-	// completion=async）。热点单例上的同步请求靠它摆脱“每次 fsync 一条”（维护者 2026-11-15 批次）。
+	// completion=async）。热点单例上的同步请求靠它摆脱“每次 fsync 一条”。
 	AsyncCompletion bool
 }
 
@@ -764,7 +764,7 @@ type PersistFieldNamer interface {
 	PersistFieldNames(mask uint64) []string
 }
 
-// refuseMemoryPersistentWrite 是 memory 事务（没有 effect）的提交点检查（维护者 2026-10-07 选 A）：handler 留下了
+// refuseMemoryPersistentWrite 是 memory 事务（没有 effect）的提交点检查：handler 留下了
 // 本该写进提交记录的本地持久内容——DAO 持久字段的改动（MarkPersist* 登记的参与方，Remote 批次认领的除外）、AddMutation 加的
 // 本地 mutation（Remote 批次 finalize 加的 Remote mutation 除外，它们随批次提交）、AddReceipt 绑定的 receipt——就整笔拒绝，
 // 错误点名实体与字段。调用方 commitDurable 按明确拒绝处理：加 ErrCommitRejected、按回滚策略撤销内存修改，带 Remote 批次的
@@ -836,7 +836,7 @@ func describePersistChange(participant MutationParticipant, change *PersistChang
 
 // refuseWriteUnderEnclosingRollback 在嵌套事务写任何持久记录之前检查：本事务要持久写的 DAO 若已被外层
 // 可回滚事务登记回滚快照，外层随后失败回滚会把快照恢复到内存（RollbackState 值与 tracker 版本、RollbackUndo 的 tracker 版本），
-// 覆盖本事务已持久的结果，内存与持久分叉、下一次写以旧 ExpectedVersion 撞冲突。维护者决定拒绝而不是改外层
+// 覆盖本事务已持久的结果，内存与持久分叉、下一次写以旧 ExpectedVersion 撞冲突。因此有意拒绝而不是改外层
 // 快照的基准：返回 ErrNestedTransactionRollbackConflict，由 commitDurable 按明确拒绝回滚本事务，外层快照不动。
 // 外层是 RollbackNone（memory 快路径没有 RollbackTx，带 Remote 批次的 memory handler 不登记快照）时不受影响。
 func (tx *RollbackTx) refuseWriteUnderEnclosingRollback() error {
@@ -901,7 +901,7 @@ func (tx *RollbackTx) preparedMutationKey(key mutationKey) bool {
 // 带 Remote 批次、没有 effect 的 memory handler 没有记录交给 committer，但它的 Durability 0 Remote 直写同样经这里拒绝
 // （durableCommit 的 memory 分支）。
 //
-// 契约（维护者 2026-09-30 接受）：这是交给 committer 之前的一次性检查，不是临界区。别的 goroutine 在检查之后、
+// 契约：这是交给 committer 之前的一次性检查，不是临界区。别的 goroutine 在检查之后、
 // committer 接受之前 fence 引擎的窗口不在这里拦：那种 fence 来自另一笔事务的结果未知，本笔记录进入 WAL 后由 WAL terminal
 // （引擎 fence 后 WAL 拒绝 / 停止推进）兜底；嵌套场景（同一 goroutine 先 fence 再提交外层）时序确定，本检查必然命中。
 // 不把检查放进 committer 的临界区：那会让 WAL 准入依赖 Nest 的生命周期锁，且对已越过提交点的记录无法撤销。
@@ -1047,7 +1047,7 @@ func withRollbackTx(tx *RollbackTx, fn func() (any, error)) (any, error) {
 // Cast 一样由本事务捕获回滚与持久化参与者。revoke 先于捕获登记，回滚时最后执行
 // （回滚函数逆序），所以即使后续捕获部分失败，回滚 / 拒绝也会撤销这次发布。
 //
-// 新建的持久实体本身就要落库（维护者 2026-10-30）：捕获时把它的每个 DAO 以整文档登记进本事务（includeCreatedEntity），
+// 新建的持久实体本身就要落库：捕获时把它的每个 DAO 以整文档登记进本事务（includeCreatedEntity），
 // 本事务没改任何持久字段也写齐。durability=memory 的事务照现有规则在提交点拒绝（refuseMemoryPersistentWrite），
 // 整条回滚并撤销这次新建；带 Remote 批次的消息里 Remote 托管实体的 DAO 由批次认领。
 func (tx *RollbackTx) CaptureCreatedEntity(created entity.IThreadSafeEntity, revoke func()) error {
@@ -1092,7 +1092,7 @@ type createdBuildMark struct {
 	commitParticipants  int
 	mutations           int
 	effects             int
-	bestEffort          int // RV-20261106-01：best_effort 不进提交记录，但同为外部效果，见 abandonCreatedEntityBuild。
+	bestEffort          int // best_effort 不进提交记录，但同为外部效果，需纳入失败新建检查（见 abandonCreatedEntityBuild）。
 	receipts            int
 	deleteIntents       int
 	created             int
@@ -1131,8 +1131,8 @@ func (tx *RollbackTx) createdBuildMark() createdBuildMark {
 //   - 构建期间还留下了这些 DAO 以外的持久登记（别的实体的修改、AddMutation、Emit（reliable 与 best_effort）、AddReceipt、删除意图、提交参与者、
 //     构建中新建并已捕获的其他实体）时不能逐项撤销——它们可能与构建之外的状态交织。这时记下
 //     ErrFailedCreateLeftEffects 并返回，事务结束时整条回滚，业务吞掉错误也一样。best_effort effect 不进提交记录，
-//     但提交后会经 publisher 发出，同样算外部效果（RV-20261106-01：原先只比 reliable 的 effects，失败新建吞错后
-//     仍会发布一个不存在实体的 best_effort 事件）。
+//     但提交后会经 publisher 发出，同样算外部效果；必须同时检查 reliable 与 best_effort，避免失败新建吞错后
+//     仍发布不存在实体的 best_effort 事件。
 //
 // 不选“构建失败一律令事务失败”：只做校验、什么都没登记，或只写了自己 DAO 的构建失败，是业务可以处理的普通错误
 // （例如 GetOrCreate 撞上已有实例后改为读取）。
@@ -1221,7 +1221,7 @@ func createdEntityLockBusy(id int64, rollbackable bool) error {
 // 绑定到 Guard：handler 内新建的实体沿用本 Guard 持锁到 handler 结束，并进入本次
 // SyncMutation。memory 快路径没有回滚，所以不捕获、不撤销；锁冲突给不能重排的冲突错误。
 //
-// memory 快路径没有提交点，新建的持久实体无处落库（新建实体本身就要落库，维护者 2026-10-30），所以拒绝：
+// memory 快路径没有提交点，新建的持久实体无处落库，所以拒绝：
 // CreateInScope 撤销这次发布并把 ErrMemoryTransactionPersistentWrite 交给业务。与这条路径上持久 setter 的处理同一
 // 结论（那里 MarkPersist 以 ErrTransactionClosed panic）；有 RollbackTx 的 memory 事务则在提交点整条拒绝。
 type memoryHandlerCreates struct{}

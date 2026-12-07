@@ -49,7 +49,7 @@ func (mode RecoveryMode) String() string {
 	}
 }
 
-// 快照配置的缺省与上限（维护者 2026-10-20 按设计 §12 推荐定下）。
+// 快照配置的缺省与上限。
 const (
 	// DefaultMaxSnapshotBytes 是 SnapshotConfig.MaxBytes 的缺省值，也是客户端缺省接受的上限。
 	DefaultMaxSnapshotBytes = 4 << 20
@@ -414,7 +414,7 @@ func (m *Match) startSnapshot(session nettransport.SessionID) error {
 	return nil
 }
 
-// routeRecovery 是 auto / snapshot 模式下的请求时判定（设计 §3.2）：
+// routeRecovery 是 auto / snapshot 模式下的请求时判定：
 //
 //	模式      窗口内且未超阈值   窗口内但超阈值   起点已被裁掉
 //	snapshot  快照               快照             快照
@@ -548,7 +548,7 @@ func (m *Match) collectFetch(now time.Time) (bool, error) {
 	return true, m.applyFetch(fetch.request, result)
 }
 
-// applyFetch 把一次取快照的结果分给所有等快照的会话（设计 §4.3）。
+// applyFetch 把一次取快照的结果分给所有等快照的会话。
 func (m *Match) applyFetch(request SnapshotRequest, result snapshotFetchResult) error {
 	waiters := m.snapshotWaiters()
 	start := m.history.start()

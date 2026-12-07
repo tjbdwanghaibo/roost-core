@@ -6,7 +6,7 @@ package combat
 // framework contract — AttrID, AttrValue, AttributeMeta, AttributeProfile,
 // Selector, Snapshot, Container — that nothing shipped: the scaffold produced
 // an empty package, so `roost add attribute` + a profile generated code that
-// could not compile (RR-20260917-06). This file is compiled by
+// could not compile. This file is compiled by
 // scripts/attribute-runtime.sh in a throwaway module with the pinned
 // roost-core and the scaffold's runtime file, so both halves are checked
 // together.

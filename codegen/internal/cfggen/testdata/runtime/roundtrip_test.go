@@ -4,7 +4,7 @@ package cfg
 
 // The cfggen runtime gate. roost-codegen has no runtime dependency, so its
 // own tests can only compare the generated text — the same blind spot that
-// let U-0224 (dao nested structs with no BSON representation) stay invisible
+// let dao nested structs with no BSON representation stay invisible
 // for months: the text was exactly what the goldens said, and what it
 // persisted was an empty document.
 //

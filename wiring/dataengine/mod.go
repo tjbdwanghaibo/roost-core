@@ -123,7 +123,7 @@ type EffectsConfig struct {
 	BestEffortQueue int `config:"best_effort_queue" default:"8192" min:"1" example:"8192" help:"best_effort effect 的进程内发送队列容量：事务持久之后入队、经 NATS（不经 JetStream / outbox）发出一次，\n队列满时丢弃并计 dataengine.effects.best_effort_total{result=\"dropped\"}（至多一次，见 docs/internals/03-dataengine.md“effect 持久性与顺序”）"`
 }
 
-// config 是 wiring/dataengine 读的键（维护者决定）。数字与时长写 0 的取 core 缺省（声明里 min:"0" 的键）；
+// config 是 wiring/dataengine 读的键。数字与时长写 0 的取 core 缺省（声明里 min:"0" 的键）；
 // 其余键的缺省值就是声明的 default，写 0 或负数拒绝。
 type config struct {
 	app.ServiceIdentity
@@ -153,7 +153,7 @@ type config struct {
 		RetryMax             time.Duration `config:"retry_max" min:"0" example:"5s"`
 		CheckpointRecords    int           `config:"checkpoint_records" min:"0"`
 		CheckpointInterval   time.Duration `config:"checkpoint_interval" min:"0"`
-		BackgroundCheckpoint bool          `config:"background_checkpoint" default:"true" help:"一轮回放内由单个后台写者确认已投影的可重放前缀（WAL.Ack 同步契约不变，未确认额度在 checkpoint 持久成功后才释放，\n快路记录、含快路的并行窗口与每轮退出仍等确认，回放返回前写者已排空）。缺省 true（维护者 2026-11-14 决定；M-19 开 / 关对照无退步也未见收益）；false 回到逐单元同步确认"`
+		BackgroundCheckpoint bool          `config:"background_checkpoint" default:"true" help:"一轮回放内由单个后台写者确认已投影的可重放前缀（WAL.Ack 同步契约不变，未确认额度在 checkpoint 持久成功后才释放，\n快路记录、含快路的并行窗口与每轮退出仍等确认，回放返回前写者已排空）。缺省 true（开 / 关对照无退步）；false 回到逐单元同步确认"`
 		MaxUnackedRecords    int64         `config:"max_unacked_records" min:"0" example:"20000" help:"未投影 WAL 记录数的硬上限（0 不限）：到上限时新的 Nest 提交在 WAL 准入前被拒。同进程有 saga Mod 且准入开启时必须 > 0 且 ≥ 4 × saga.admission.high_records"`
 		WarnUnackedRecords   int64         `config:"warn_unacked_records" min:"0"`
 	} `config:"dataengine.projection"`
@@ -315,9 +315,9 @@ func (mod *Mod) Init(cfg *viper.Viper) error {
 }
 
 // pipelinedSettings 由 nest.pipelined.* 与本进程登记的 pipelined 原生步骤 handler（saga.PipelinedNativeStepHandlers）
-// 得出 Nest 的 pipelined 设置（维护者 2026-10-29 决定：Nest 异步完成按 handler 生效；saga 原生步骤由这里放进名单，其他
+// 得出 Nest 的 pipelined 设置（Nest 异步完成按 handler 生效；saga 原生步骤由这里放进名单，其他
 // handler 照旧，包括自己声明 pipelined 的——它们仍在派发 worker 上等票据，不会悄悄得到异步完成。业务 handler 要异步完成
-// 得在自己的 HandlerMeta 显式声明 AsyncCompletion（//roost:nest completion=async，2026-11-15 批次），不经这里）。
+// 得在自己的 HandlerMeta 显式声明 AsyncCompletion（//roost:nest completion=async），不经这里）。
 //
 //   - 白名单：配置写了名单时把这些原生步骤补进去；没写（空 = 全部允许）时不动——补名字会把“全部允许”收窄成只剩原生步骤，
 //     改变别的 handler 的行为。
@@ -729,7 +729,7 @@ var _ corenest.LocalExecutorBinder = (*Mod)(nil)
 var _ corenest.BestEffortEffectPublisher = (*Mod)(nil)
 
 // 效果流（ROOST_EFFECTS）的缺省名字与保留期，与 EffectsConfig 的声明相同（TestEffectStreamDefaultsMatchTheDeclaration）。
-// saga Mod 的配置检查用 LoadEffectsConfig 读同一份，校验完成回执比流里的结果活得久（维护者决定）。
+// saga Mod 的配置检查用 LoadEffectsConfig 读同一份，校验完成回执比流里的结果活得久。
 const (
 	DefaultEffectStream = "ROOST_EFFECTS"
 	DefaultEffectMaxAge = 7 * 24 * time.Hour

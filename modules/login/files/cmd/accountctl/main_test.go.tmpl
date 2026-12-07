@@ -433,7 +433,7 @@ func TestLoginAccountctlRevokesAnAccountsGameTokens(t *testing.T) {
 	}
 }
 
-// ban / unban（维护者 2026-11-18）：封号在身份级。用这个人在 party 的账号号封，他在 brawl 的账号也登录不了；打印的身份
+// ban / unban：封号在身份级。用这个人在 party 的账号号封，他在 brawl 的账号也登录不了；打印的身份
 // 记录列出他在两个游戏的账号号（运维面）。解封之后两个游戏都能登录。
 func TestLoginAccountctlBansThePersonInEveryGame(t *testing.T) {
 	service := loginCtlAccountOn(t, versionstore.NewMemoryStore[int32, svcaccount.GameServer](), nil, func(c *svcaccount.Config) {

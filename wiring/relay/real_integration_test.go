@@ -378,7 +378,7 @@ func TestRealRelayHostChangeKickAndVerification(t *testing.T) {
 	alice.expectControl(t, wire.RelayOpPong, []byte("ok"))
 }
 
-// 开局后掉线的席位（方案 §6 第 12 条）在真实 NATS（+ 私有 etcd，有 ROOST_DATAENGINE_IT_REDIS_ADDR 时目录放真实 Redis）上：
+// 开局后掉线的席位在真实 NATS（+ 私有 etcd，有 ROOST_DATAENGINE_IT_REDIS_ADDR 时目录放真实 Redis）上：
 // 房间已开始，alice 断开连接，relay 报 member_left；lobby 的时钟拨过预留期后她仍占着席位——新人 join 被拒（room_started），
 // 她再 join 回到原座、拿新令牌，relay 向 lobby 验权通过，她重新连上，房主收到 member_joined。之后她又掉线不回来，
 // 房主踢她的离线座位：lobby 收到 kicked，join 答 kicked，席位空出来。

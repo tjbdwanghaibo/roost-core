@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/entityowner"
 )
 
-// 本地实体起服预加载（//roost:entity preload=startup [preload_order=<N>]，维护者 2026-11-13）在 Nest 生成里只有一件事：
+// 本地实体起服预加载（//roost:entity preload=startup [preload_order=<N>]）在 Nest 生成里只有一件事：
 // internal/registry/preload_gen.go 列出这些 kind 与它们的归属服务（service=，没写为 ""），给出
 // LocalPreloadKinds(service)。bootstrap 把它交给预加载服务的 kitdataengine.NewLocalPreloadMod；哪个服务预加载
 // 没写 service= 的 kind 由 roost project sync 按 roost.yaml 决定（只能有一个候选服务）。批次（preload_order）

@@ -413,7 +413,7 @@ func TestDungeonClearSubmitsTheSeasonCountAsASnapshot(t *testing.T) {
 //
 // 协调器按（窗口, 玩家, clear:<runID>）去重，而窗口由贡献那一刻的业务时钟选（每 gameactivity.WindowSeconds
 // 一个）。领奖窗口有 4 小时，同一局跨过窗口边界后重放会落进新窗口、键不同，若重放也贡献就再记一分（一局最多
-// 可进 48 个窗口，影响按名次发的活动邮件）。维护者 2026-10-18 决定只在 ClaimResult.Claimed（权威事务里真正
+// 可进 48 个窗口，影响按名次发的活动邮件）。因此有意只在 ClaimResult.Claimed（权威事务里真正
 // 付款）时贡献；代价是“奖励已付款、贡献没写进去”时这一分不再补，下面最后一段把这个代价钉住。
 //
 // clockedActivities 与正式 ActivityRunner.Contribute 走同一条协调器路径：用可拨的业务时钟选窗口

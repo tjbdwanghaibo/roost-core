@@ -273,7 +273,6 @@ func TestStatsEndpointDoesNotConsumeFileWindow(t *testing.T) {
 
 // stats_log 写不进去时运维看得见：WARN 日志加一个无标签计数器 stats_log.write_failures，启动时就发现，不等第一个 interval。同一个
 // 错误反复出现只告警一次（计数器每次都加），恢复写入时打一条 INFO。
-// 历史：RR-20260928-04。
 
 // lockedBuffer is a slog sink the flush goroutine and the test read and write
 // concurrently.

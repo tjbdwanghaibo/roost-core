@@ -52,7 +52,7 @@ namespace Roost.Client.Terrain
         { Wanted = wanted; Pending = pending; InFlight = inFlight; Held = held; Dispatched = dispatched; Published = published; Discarded = discarded; }
     }
 
-    // 客户端地形重建调度（可编辑地形 T04，方案 §31）。把“数据变了”变成“哪几块要在后台重建”，并且只发布与当前数据一致、
+    // 客户端地形重建调度。把“数据变了”变成“哪几块要在后台重建”，并且只发布与当前数据一致、
     // 彼此接缝一致的结果。
     //
     // 输入（都会让相关块变脏、需要重建）：
@@ -61,7 +61,7 @@ namespace Roost.Client.Terrain
     //   - Want / Drop：显示集合与每块的 LOD；LOD 变化让四个共边邻块的接缝也变脏。
     //   - Confirm / Unconfirm：依赖块在本会话里的覆盖块状态已确认（已收到它的全量、或服务端已表明它没改过）/ 不再确认。基础包
     //     可读不等于覆盖块已确认，所以缺省要求确认后才算就绪（TerrainRebuildOptions.RequireConfirmation）。确认来源是服务端
-    //     地形视野里每一块的 TerrainChunk 对象（没改过的块是 Version 0 的就绪标记，方案 §31.9），由 TerrainChunkSync 接到这里。
+    //     地形视野里每一块的 TerrainChunk 对象（没改过的块是 Version 0 的就绪标记），由 TerrainChunkSync 接到这里。
     //   - BeginSession（断线重连 / 重新登录）：会话代际加一，全部确认作废，全部块变脏，在途结果作废。
     //   - SwitchTerrain（基础包换版、水位随包换）：地形代际加一，同上，并改用新视图。
     //

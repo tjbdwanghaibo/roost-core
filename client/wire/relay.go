@@ -354,8 +354,8 @@ func DecodeRelayYouAreHost(payload []byte) (RelayYouAreHost, error) {
 }
 
 // RelayTransfer 是 RelayOpTransfer 的载荷：[epoch 8B][交接数据]。epoch 把这次转交绑定到发起时的房主任期：交接数据
-// 由房主准备（SDK 还要压缩），期间房主可能转出去又转回来（A→B→A，epoch 0→2），旧任期的交接数据不能在新任期生效
-// （v1.55.0 审查 RV-20261118-07）。relay 在应用时核对 epoch，与 SDK 发出前的核对互为补充：SDK 核对之后、帧到达 relay
+// 由房主准备（SDK 还要压缩），期间房主可能转出去又转回来（A→B→A，epoch 0→2），旧任期的交接数据不能在新任期生效。
+// relay 在应用时核对 epoch，与 SDK 发出前的核对互为补充：SDK 核对之后、帧到达 relay
 // 之前任期仍可能变化。交接数据的格式同 RelaySnapshot.Data（压缩方式标识开头，relay 不看）。
 type RelayTransfer struct {
 	Epoch uint64

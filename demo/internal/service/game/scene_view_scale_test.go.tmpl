@@ -31,7 +31,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 开地形场景的主视野尺度（可编辑地形方案 §28、§29）：游戏尺度的视野（§29：进入 32m / 离开 35.2m、客户端最大 64m、最近 128 个、
+// 开地形场景的主视野尺度：游戏尺度的视野（进入 32m / 离开 35.2m、客户端最大 64m、最近 128 个、
 // 会话 164）下 AOI 的块边长与预算怎样定，2048m 地图（普通场景的上限）在玩家 / 怪 / 建筑混合的密度下每批移动、内存、订阅块数、
 // 下行与名额的挤占各是多少，以及 128 个对象同时移动时一个观察者的下行字节。场景是生产的构造（newSceneWith：场景的 Manager、
 // 主视野 Interest、会话），只有推送换成计数的替身。
@@ -71,7 +71,7 @@ func TestTerrainMainViewFitsTheBlockBudget(t *testing.T) {
 	}
 }
 
-// 游戏尺度的名额与会话上限（维护者 2026-11-10：“同步的 entity 数量一般是 128 左右”，方案 §29）：开地形的普通场景里，
+// 游戏尺度的名额与会话上限（同步实体名额 128）：开地形的普通场景里，
 // 32m 以内站着 139 个别的玩家，每个玩家的主视野恰好持有最近的 128 个（不被截到 demo 的 64），会话不关；把名额拿掉（超额
 // 降级 D17 的前提），170 个人挤在一起时每个会话收敛到恰好 164 个（128 + 自身 / 场景 / 队友 3 + 33）、没有人断开，丢掉的
 // 都不比留着的近。数字写成字面量，不引用实现的常量。
@@ -153,7 +153,7 @@ func TestTheGameScaleMainViewHoldsTheNearest128(t *testing.T) {
 	})
 }
 
-// 玩家与怪的同步字节（下行估算用，方案 §28）：一个看的人，另一个玩家走一步（移动心跳 200ms 一步）、一只怪巡逻一步，
+// 玩家与怪的同步字节（用于下行估算）：一个看的人，另一个玩家走一步（移动心跳 200ms 一步）、一只怪巡逻一步，
 // 各自一帧只带它一个对象的增量；进入视野的全量看登录与刷怪的那一帧。数字是帧的 payload（含帧头），线上再加消息头。
 func TestMainViewMeasureSyncBytes(t *testing.T) {
 	loadSpawnData(t)
@@ -248,9 +248,9 @@ func TestMainViewMeasureSyncBytes(t *testing.T) {
 	}
 }
 
-// 一群人同时走时一个观察者的下行（方案 §29 的带宽估算）：开地形的普通场景（游戏尺度的主视野），看的人站着，周围 32m 以内
-// N 个玩家同时走（MoveTarget，移动心跳 200ms 一步、0.6m/s），每一拍之后复制一次；记看的人收到的帧字节。N = 64 是 §28 的
-// 名额，N = 128 是 §29 的名额。这是测量：只断言每一拍 N 个人的增量都到了（名额没有把人截掉），字节与 KB/s 写日志。
+// 一群人同时走时一个观察者的下行（带宽估算）：开地形的普通场景（游戏尺度的主视野），看的人站着，周围 32m 以内
+// N 个玩家同时走（MoveTarget，移动心跳 200ms 一步、0.6m/s），每一拍之后复制一次；记看的人收到的帧字节。N = 64 是早期
+// 名额，N = 128 是当前游戏尺度名额。这是测量：只断言每一拍 N 个人的增量都到了（名额没有把人截掉），字节与 KB/s 写日志。
 func TestMainViewMeasureMovingCrowdBytes(t *testing.T) {
 	loadSpawnData(t)
 	meta := terrain.Meta{BaseRevision: 1, ChunksX: 2, ChunksY: 2}
@@ -370,9 +370,9 @@ func (p *countingPusher) take() (bytes, frames int64) {
 	return bytes, frames
 }
 
-// scaleCrowd 是基准的人群，按方案 §28 的密度：每 1024m 见方一个 320m 见方的镇子（每 10m 一座建筑，1024 座，即 §27.3 的
+// scaleCrowd 是基准的人群密度：每 1024m 见方一个 320m 见方的镇子（每 10m 一座建筑，1024 座，即
 // “每 100m² 一座”，加 500 个玩家），另 500 个玩家与 2000 只怪散在这 1024m 见方里。2048m 的地图面积是 4 倍：4 个镇子
-// （各在一个象限的中央）、4096 座建筑、4000 个玩家、8000 只怪（方案 §29）。一半玩家、四分之一的怪在走：玩家 6m/s、
+// （各在一个象限的中央）、4096 座建筑、4000 个玩家、8000 只怪。一半玩家、四分之一的怪在走：玩家 6m/s、
 // 怪 3m/s，移动心跳 200ms 一步，所以每次复制（50ms）走四分之一的人。建筑不动。
 type scaleCrowd struct {
 	mapSide int64 // 世界单位
@@ -483,7 +483,7 @@ func newScaleWorld(tb testing.TB, config gamescene.Config, crowd scaleCrowd, vie
 		townMin := spatial.Point{X: origin.X + (scaleQuadrant-scaleTownSide)/2, Y: origin.Y + (scaleQuadrant-scaleTownSide)/2}
 		townMax := spatial.Point{X: townMin.X + scaleTownSide - 1, Y: townMin.Y + scaleTownSide - 1}
 		quadMin, quadMax := origin, spatial.Point{X: origin.X + scaleQuadrant - 1, Y: origin.Y + scaleQuadrant - 1}
-		// 建筑：静止的目标（AOI 不分类型；字节按方案 §27 实测的建筑全量 / 增量另算）。
+		// 建筑：静止的目标（AOI 不分类型；字节按实测的建筑全量 / 增量另算）。
 		for i := range scaleBuildings * scaleBuildings {
 			show(spatial.Point{X: townMin.X + 500 + int64(i%scaleBuildings)*1000, Y: townMin.Y + 500 + int64(i/scaleBuildings)*1000}, "building")
 			w.building++
@@ -587,7 +587,7 @@ func (w *scaleWorld) observe(enter, leave, block int64) (visible, buildings, mis
 	return visible / n, buildings / n, missedInTown / float64(townObservers), blocks / n
 }
 
-// 主视野尺度的成本（方案 §28、§29）：每次复制（50ms，1024m 地图约 250 个移动、2048m 约 1000 个）的耗时与分配；之后报告
+// 主视野尺度的成本：每次复制（50ms，1024m 地图约 250 个移动、2048m 约 1000 个）的耗时与分配；之后报告
 // 每个玩家的可见数、可见的建筑数、镇子里漏掉的进入半径以内的对象数、订阅块数，进出视野的下行（全量 / remove，不含位置
 // 增量），以及整个场景（块表、会话、可见集）的常驻内存。
 //
@@ -650,7 +650,7 @@ func BenchmarkSceneMainViewScale(b *testing.B) {
 	}
 }
 
-// 普通场景装得下 2048m × 2048m 的地形图（维护者 2026-11-10：“大地图一般一个进程至少能撑住 2048*2048 的级别”，方案 §29）：
+// 普通场景单进程须装得下 2048m × 2048m 的地形图：
 // 32 × 32 块的平地包按启动的顺序（terrainRegion 定范围 → 打开 → 接建筑 → 装入 → 建筑对账）整张装进一个进程，1024 块都装上；
 // 场景实体与场景同步的世界就是这张图（游戏尺度的主视野、32m 块），场景与地形同步构造得出来。面积再大一点（33 × 32 块）
 // 在 terrainRegion 里、装入任何块之前拒绝，错误指向分区场景。数字写成字面量。
@@ -696,7 +696,7 @@ func TestAnOrdinarySceneTakesA2048mMap(t *testing.T) {
 	t.Logf("2048m flat map: %d chunks loaded in %v (open, load, reconcile)", p.stats.Base, took)
 }
 
-// 2048m 地图整张装入的测量（方案 §29）：平地与 -shape generated 各一张 32 × 32 块的包（另有 16 × 16 块的 1024m 与超过上限的
+// 2048m 地图整张装入的测量：平地与 -shape generated 各一张 32 × 32 块的包（另有 16 × 16 块的 1024m 与超过上限的
 // 64 × 64 块 4096m 平地作对照，以及“每块都改过”的 2048m 平地：块记录全部读出、每块一个 TerrainChunk 实体——离线替身在
 // 打开之前把记录建成实体，代替生产的冷加载，所以这一项“打开”的增量是 1024 个实体），按 startTerrain 的顺序装入，记每一段的耗时
 // 与常驻堆（GC 之后的 HeapAlloc 增量）：打开（terrainRegion + 读包头 + 空视图 + 占位表）、装入（读记录 + 装视图）、

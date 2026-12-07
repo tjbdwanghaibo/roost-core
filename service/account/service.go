@@ -24,7 +24,7 @@ type Config struct {
 	Accounts versionstore.Store[string, Account]
 	Roles    versionstore.Store[int64, Role]
 	Servers  versionstore.Store[int32, GameServer]
-	// Identities 按身份键（渠道 + open id）存身份级记录（IdentityRecord，维护者 2026-11-18）：他在各游戏的账号号、
+	// Identities 按身份键（渠道 + open id）存身份级记录（IdentityRecord）：他在各游戏的账号号、
 	// 封号、凭证版本与 gt2 代数。必填。
 	Identities versionstore.Store[string, IdentityRecord]
 	// AccountIDs 发账号号（identity_accounts.go）：必填、没有缺省，与玩家号分配器同一个理由——号必须跨进程、跨重启

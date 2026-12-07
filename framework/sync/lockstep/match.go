@@ -28,7 +28,7 @@ var (
 )
 
 // 指标名属于包契约：OBSERVABILITY.md 的告警规则以它们为键，守卫测试固定这组名字，
-// 改名或丢前缀会让 desync 告警静默失效。历史：RR-20261006-61。
+// 改名或丢前缀会让 desync 告警静默失效。
 const (
 	MetricFrames        = "lockstep.frame.total"
 	MetricInputLate     = "lockstep.input.late.total"
@@ -491,7 +491,7 @@ func (m *Match) DetachSpectator(session nettransport.SessionID) {
 
 // dropCatchup ends a session's catch-up and cancels its in-flight page.
 // 快照恢复进行中（等快照、传快照、快照之后续帧）的会话被拆掉（Detach / DetachSession / DetachSpectator，
-// 或同一席位 Attach 到新会话）计一次 failed{reason="detached"}（维护者 2026-10-20 决定 A）：独立 Gate 断开后
+// 或同一席位 Attach 到新会话）计一次 failed{reason="detached"}：独立 Gate 断开后
 // Game 经 DetachSession 走到这里，不计数时“传到一半被断开、重连从头再传”的循环在失败指标上看不见。
 // 已在发失败通知的恢复已按原因计过，不重复计；普通追帧不计；Match.Close 不经这里（对局结束不是恢复失败）。
 func (m *Match) dropCatchup(session nettransport.SessionID) {

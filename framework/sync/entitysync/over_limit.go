@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// ---- 超额降级（维护者 2026-11-08，可编辑地形方案 D17：“超额降级：减少同步对象，不断开”） ----
+// ---- 超额降级（超额时减少同步对象，有意不断开会话） ----
 //
 // 一个会话持有的对象按类别计上限：Limits.MaxObjects，配置了 Namespaces 时每个列出的命名空间各自一类
 // （namespaces.go）。以前超出时关闭整个会话（object_limit）；现在会话不关，减少同步给它的对象：

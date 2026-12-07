@@ -146,7 +146,7 @@ func TestServerPresenceRefusesBadReports(t *testing.T) {
 	}
 }
 
-// RV-20261118-13：WebSocket 地址交给浏览器（Unity WebGL、TS SDK 缺省传输）按 WHATWG URL 解析。数字主机（末段是数字的
+// WebSocket 地址交给浏览器（Unity WebGL、TS SDK 缺省传输）按 WHATWG URL 解析。数字主机（末段是数字的
 // 主机名、方括号 IPv6）浏览器解析不了时，CheckWebSocketAddr 在配置 / 上报阶段就拒绝（portal.websocket_servers、
 // login.presence.ws_addr 与 account 收上报都经它），不让连不上的地址进区服目录；浏览器能解析但会改写成另一种样子的
 // IPv4 写法（127.1、010.0.0.1、0x7f.0.0.1、末尾带点）同样拒绝并给出该写的值——别的客户端（C#、原生）未必按同样的

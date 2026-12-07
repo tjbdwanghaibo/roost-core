@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 笔刷（可编辑地形方案 §4 的编辑操作）：抬高 / 降低 / 整平 / 改材质。全部是整数运算、结果只取决于入参，
+// 笔刷（可编辑地形的编辑操作）：抬高 / 降低 / 整平 / 改材质。全部是整数运算、结果只取决于入参，
 // 客户端按同一算法可逐位复现，用作本地预测（金样 client/spec/terrain-brush.json）。
 //
 // 本节只有纯函数：给出“哪些块被覆盖”（Brush.Chunks）与“每块哪些采样点改成什么”（Brush.Apply），不碰
@@ -73,7 +73,7 @@ func (f Falloff) String() string {
 const WeightScale = 1 << 16
 
 // MaxBrushRadius 是本包接受的最大半径（世界单位，约 164m），保证中间值不溢出 int64、覆盖的块数有界。
-// 玩家能用的半径由上层另行限制（方案 §4：16m），远小于它。
+// 玩家能用的半径由上层另行限制（通常 16m），远小于它。
 const MaxBrushRadius = 1 << 14
 
 var (
@@ -98,7 +98,7 @@ type Brush struct {
 	Material byte
 }
 
-// Limits 是编辑后的高度原始值范围（方案 §4“不能低于基岩、不能高于上限”）。
+// Limits 是编辑后的高度原始值范围（不能低于基岩、不能高于上限）。
 //
 // 钳制规则：抬高不会超过 Ceiling、降低不会低于 Bedrock；但编辑从不把一个点往范围外推，也不把原本就在范围外的点
 // 拉回来（抬高只升不降、降低只降不升、整平只朝 Target 走）：原始地形里高于上限 / 低于基岩的点保持原样，直到有编辑
@@ -125,7 +125,7 @@ type ChunkChange struct {
 	Points []PointChange
 }
 
-// HeightChanges 返回本块里高度变了的点数（整字段守卫按它判断，方案 §4）。
+// HeightChanges 返回本块里高度变了的点数（整字段守卫按它判断）。
 func (c ChunkChange) HeightChanges(before Chunk) int {
 	n := 0
 	for _, p := range c.Points {

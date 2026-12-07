@@ -14,7 +14,6 @@ import (
 )
 
 // Mod 通过 StopBudget 声明所需停机预算，App 在 shutdown.total_timeout 内优先分配给它，其余 Mod 均分剩余。
-// 历史：RR-20260926-42。
 
 // budgetRecorder 记录每个 Mod 在 StopWithContext 入口看到的剩余截止时长。
 type budgetRecorder struct {
@@ -169,7 +168,6 @@ func TestAppShutdownGrantsDeclaredStopBudgetAcrossModGroups(t *testing.T) {
 // 停机预算规则：先按声明值分配，上限为“剩余总时长 − 每个未声明 Mod 的固定保底”；只有声明值之和超过上限才按比例缩放声明值；
 // 保底是固定下限、不参与缩放；总时长连所有 Mod 的保底都给不起时均分并告警。保底为 3s（与生成配置 nest.request_timeout 同值：
 // Nest 排空已准入请求的上限）。
-// 历史：RR-20260926-51。
 
 // captureWarnings 把 slog 默认 logger 换成只收 Warn 及以上的文本 logger，测试结束恢复。
 func captureWarnings(t *testing.T) *bytes.Buffer {
@@ -275,7 +273,6 @@ func TestUndeclaredStopBudgetsKeepTheEvenSplit(t *testing.T) {
 // 下面的清单与 117s 抄自 codegen/internal/roost/shutdown_test.go 的 TestGeneratedShutdownTimeoutFollowsEachServicesMods
 // （它从生成工程的 bootstrap 数出 Mod 并钉住 117s）；codegen 改了 game 服务的 Mod 时两边一起改。框架包不导入 codegen，
 // 所以这里不能直接读那份清单。
-// 历史：RR-20260926-66、RR-20260927-05。
 const (
 	generatedGameShutdownTotal  = 117 * time.Second
 	generatedShutdownMargin     = 5 * time.Second

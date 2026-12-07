@@ -10,7 +10,7 @@ import (
 )
 
 // 求值上下文表（eval_contexts.go）上“编译器认可、Runtime 在另一个上下文里求不出”的四类位置：memory 默认值、
-// 状态默认值、采样点、投射引用。编译期按各自的求值上下文检查，而不是统一按施法作用域。历史：RR-20261005-NC-280～283。
+// 状态默认值、采样点、投射引用。编译期按各自的求值上下文检查，而不是统一按施法作用域。
 
 func evalContextStateJSON(t *testing.T, input, stateType, stateDefault, steps string) string {
 	t.Helper()
@@ -237,7 +237,7 @@ func requireDiagnosticMentions(t *testing.T, diagnostics []Diagnostic, path, tex
 //     写明理由，守卫照样要求这一格有记录。
 // 给表加一行或一个上下文而不补这里，TestEvalContextTableEveryCellHasACase 失败。快照点表
 // （evalSnapshotTable）由 TestEvalSnapshotTableCellsAgreeWithCompilerAndRuntime 逐格守。
-// 值随衍生物移交或求值位置漂移的格子（O33，维护者决定编译期拒绝）由
+// 值随衍生物移交或求值位置漂移的格子（有意在编译期拒绝）由
 // TestEvalContextTableRejectsTheO33DriftCellsWithAnAlternative 钉住，诊断里的替代写法由
 // TestO33AlternativesCompileAndRun 证明确实可用。
 
@@ -600,7 +600,7 @@ func TestSpawnStepPrimaryTargetIsRejectedAtCompileTime(t *testing.T) {
 }
 
 // evalO33ReferenceCells / evalO33SnapshotCells 是全部“漂移”格子（Runtime 不失败，但值随衍生物移交或求值位置变化），
-// 按维护者决定全部在编译期拒绝；memory 默认值里的 phase_start 一并拒绝（它只是 Activate 时的值、与 cast_start 相同）。
+// 有意全部在编译期拒绝；memory 默认值里的 phase_start 一并拒绝（它只是 Activate 时的值、与 cast_start 相同）。
 var evalO33ReferenceCells = func() map[evalReferenceRowIndex][]evalContext {
 	cells := map[evalReferenceRowIndex][]evalContext{}
 	for _, row := range []evalReferenceRowIndex{evalRowPrimaryTarget, evalRowAbilitySelf, evalRowCastElapsedTicks, evalRowCastChargeBP, evalRowCastReleaseReason, evalRowCastPulseIndex, evalRowCastStock, evalRowCastMaxStock} {

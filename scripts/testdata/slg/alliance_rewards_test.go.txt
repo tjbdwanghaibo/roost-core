@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/service/activity"
 )
 
-// 原服奖励到账只发一次，不依赖 wallet 的回执窗口（维护者 2026-11-17）：同一次活动奖励已到账、原服还没记 Delivered
+// 原服奖励到账只发一次，不依赖 wallet 的回执窗口：同一次活动奖励已到账、原服还没记 Delivered
 // 时重投；而重投之前这名玩家又有超过 128 笔带业务键的入账（这里用 wallet 自带的 WalletGrant 发 129 笔），
 // wallet 窗口里早已没有这次活动的回执。判重靠 Player 上的永久到账回执，重投不再加钱，换金额仍被拒。
 func TestSLGAllianceRewardOnceBeyondWalletWindow(t *testing.T) {
@@ -145,7 +145,7 @@ func (w *slgFsyncWAL) lastDurable(name string) (durable bool, durability dataeng
 }
 
 // deliverPending 在到账（AllianceCredit）回复之后就在原服义务账本标完成，标完成之后不再重投；整机掉电丢掉已回复的
-// 到账时奖励就丢了。所以到账必须在它的 WAL 记录持久之后才回复（维护者 2026-11-18 定 B：durability=pipelined）。
+// 到账时奖励就丢了。所以到账必须在它的 WAL 记录持久之后才回复（durability=pipelined）。
 // 替身只在用例 fsync 时持久；用例在“标完成”那一刻核对到账记录已持久，并核对持久之前没有回复。退回 async 时变红。
 func TestSLGAllianceCreditRepliesOnlyAfterItsRecordIsDurable(t *testing.T) {
 	wal := newSLGFsyncWAL()

@@ -46,7 +46,7 @@ type Store interface {
 	// 不创建第二局；与已匹配票只部分重叠，或含已取消 / 过期 / 不存在的票时拒绝（ErrConflict /
 	// ErrTicketMissing）。并发调用可以都成功回复，但只指向同一场比赛，不能按成功回复次数计开局数。
 	//
-	// 重放只在保留期内返回原结果（Config.Retention，缺省 DefaultRetention，维护者 2026-10-19 方案 A）：
+	// 重放只在保留期内返回原结果（Config.Retention，缺省 DefaultRetention）：
 	// 比赛与它的票从成局起至少保留 Retention，之后在下一次写入或 Sweep 时一起移除；超期后同一票集合的
 	// Commit 报 ErrTicketMissing——仍不会成第二局（被移除的票 ID 不会回到等待状态），只是拿不回原 Match。
 	// 匹配器要在保留期内完成自己的重试。见 TestCommitReplayReturnsOriginalMatchForSameTicketSet、

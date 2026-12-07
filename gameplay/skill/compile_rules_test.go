@@ -9,7 +9,7 @@ import (
 
 func TestBudgetRejectsRepeatAboveLimit(t *testing.T) {
 	input := strings.Replace(minimalSkillJSON, `{"flow":"finish","reason":"done"}`, `{"flow":"sequence","steps":[{"flow":"repeat","times":3,"index_as":"i","do":{"flow":"effect","effect":{"type":"clear_memory","name":"x"}}},{"flow":"finish"}]}`, 1)
-	// clear_memory 的名字必须声明（RR-20261005-NC-210），否则类型检查先于预算 pass 拒绝。
+	// clear_memory 的名字必须声明，否则类型检查先于预算 pass 拒绝。
 	input = strings.Replace(input, `"memory":{}`, `"memory":{"x":{"type":"int","default":0}}`, 1)
 	environment := DefaultCompileEnvironment()
 	environment.Limits.MaxRepeat = 2
@@ -63,7 +63,7 @@ func TestCompileRejectsFallthroughEnterWithoutTimeout(t *testing.T) {
 
 func TestCompileRejectsParallelFinish(t *testing.T) {
 	input := strings.Replace(minimalSkillJSON, `{"flow":"finish","reason":"done"}`, `{"flow":"parallel","branches":[{"flow":"finish"},{"flow":"effect","effect":{"type":"clear_memory","name":"x"}}]}`, 1)
-	// clear_memory 的名字必须声明（RR-20261005-NC-210），否则类型检查先于生命期 pass 拒绝。
+	// clear_memory 的名字必须声明，否则类型检查先于生命期 pass 拒绝。
 	input = strings.Replace(input, `"memory":{}`, `"memory":{"x":{"type":"int","default":0}}`, 1)
 	artifacts, diagnostics := compileToArtifacts(mustParseJSON(t, input), DefaultCompileEnvironment())
 	if artifacts != nil {

@@ -280,7 +280,7 @@ func TestRealNatsModUndrainedCloseIsReportedOnce(t *testing.T) {
 	var enterOnce, releaseOnce sync.Once
 	releaseHandler := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(releaseHandler)
-	// 不经过 Bus 的直连订阅：handler 卡住时连接排空只能等它或被预算截断（同 RR-20261004-08 用例）。
+	// 不经过 Bus 的直连订阅：handler 卡住时连接排空只能等它或被预算截断。
 	subject := fmt.Sprintf("rr1006_10.undrained.%d", time.Now().UnixNano())
 	if _, err := client.Subscribe(subject, func(*fnats.Msg) {
 		enterOnce.Do(func() { close(entered) })
@@ -306,7 +306,7 @@ func TestRealNatsModUndrainedCloseIsReportedOnce(t *testing.T) {
 	if !errors.Is(first, natsdriver.ErrClosedUndrained) || !errors.Is(first, context.DeadlineExceeded) {
 		t.Fatalf("first Stop = %v, want ErrClosedUndrained wrapping context.DeadlineExceeded", first)
 	}
-	// RR-20261006-26：硬关之后连接一直是关的。nats.go 的排空协程在硬关后还会把状态翻回 DRAINING_PUBS、
+	// 硬关之后连接必须一直保持关闭。nats.go 的排空协程在硬关后还会把状态翻回 DRAINING_PUBS、
 	// 再空等一次 Flush（最长 5s）才再关一次；这段时间里 IsConnected 为 true。看 300ms，覆盖它约 10ms 的轮询。
 	for deadline := time.Now().Add(300 * time.Millisecond); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		if asm.Connected() {

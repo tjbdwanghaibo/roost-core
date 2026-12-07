@@ -1,6 +1,6 @@
 //go:build daoruntime
 
-// 旧持久键不再读取（DESIGN-TODO D13，维护者 2026-10-19 调整：撤销方案 A），在真实 Mongo 副本集上走正式 MongoStore
+// 旧持久键有意不再读取，在真实 Mongo 副本集上走正式 MongoStore
 // 投影：ROOST_DATAENGINE_IT_MONGO_URI 没设置时跳过（scripts 里 source 隔离环境 env.sh 后运行）。每个用例用一次性库名，
 // 结束时删库，绝不写共享 game 库。
 package testdata

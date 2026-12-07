@@ -20,7 +20,6 @@ import (
 )
 
 // 两个都通过 Validate 的 Queue 不映射到同一个存储键：Mode / Partition 里的保留字符转义，键是单射；不含保留字符的键形状不变。
-// 历史：RR-20260917-01。
 func TestDistinctQueuesNeverShareAKey(t *testing.T) {
 	a := Queue{Mode: "a:2", GroupSize: 3, Partition: "x"}
 	b := Queue{Mode: "a", GroupSize: 2, Partition: "3:x"}
@@ -32,7 +31,7 @@ func TestDistinctQueuesNeverShareAKey(t *testing.T) {
 	if a.Key() == b.Key() {
 		t.Fatalf("two valid queues share key %q", a.Key())
 	}
-	// 键形状：花括号里是逻辑队列（hash tag），其后是分区（维护者 2026-10-19，旧键不迁移）。
+	// 键形状：花括号里是逻辑队列（hash tag），其后是分区（旧键有意不迁移）。
 	if got := (Queue{Mode: "duel", GroupSize: 2, Partition: "eu"}).Key(); got != "{duel:2}:eu" {
 		t.Fatalf("plain key is %q, want {duel:2}:eu", got)
 	}
@@ -141,7 +140,6 @@ func TestACommitCannotTakeTicketsFromAnotherQueue(t *testing.T) {
 
 // ScoreWindowGrouping 的距离与窗口算术不溢出（饱和算术）：有符号减法回绕不能把远端分数判进窗口，Initial + Widen*waited 不先溢出为负绕过
 // MaxWindow；Score 的语义归调用方，API 没限制区间。
-// 历史：RR-20260917-02。
 func TestScoreWindowArithmeticDoesNotOverflow(t *testing.T) {
 	queue := Queue{Mode: "ranked", GroupSize: 2}
 	ticket := func(id string, score int64) Ticket {

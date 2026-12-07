@@ -63,7 +63,7 @@ func TestIDToolsSeeErrcodeDefinitionsTheWayTheGeneratorDoes(t *testing.T) {
 	}
 }
 
-// D9（维护者 2026-10-16 决定 B）：DAO 文档的 _id 是编码后的 EntityID，运维按玩家 ID 查不到。
+// DAO 文档的 _id 是编码后的 EntityID，运维按玩家 ID 查不到。
 // `roost id entity` 双向换算：完整 EntityID → unique / kind / category 低两位 / remote，以及反过来。
 // 示例来自登记：Player（kind 1，category Other=5，低两位存 5&3=1）的 9001 存成 9217029。
 func TestRoostIDEntityConvertsBothWays(t *testing.T) {

@@ -282,7 +282,6 @@ func TestANilReporterChangesNothing(t *testing.T) {
 
 // Bind 结果未知（写已落库、回复丢了）后用同样的参数重试，得到同一个绑定而不是 ErrConflict；只有已存的 group / globalSID 与请求
 // 不一致才是真正的冲突。
-// 历史：RR-20261006-05。
 
 // lostReplyStore 让下一次 Create 照常落库、但把回复换成传输错误，模拟结果未知。
 type lostReplyStore struct {

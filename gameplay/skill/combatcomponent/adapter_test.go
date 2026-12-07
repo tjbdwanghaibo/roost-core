@@ -245,7 +245,7 @@ func TestPayCostsRefusesNegativeOverflowingAndComponentlessPayments(t *testing.T
 
 // HostAdapter 声明它负责的那部分能力表（Catalog 里可读的属性、有映射的资源、资源 operation，接了 StatusBridge 时
 // 加属性修正），业务 Host 把它与自己负责的部分（运动、衍生物、召唤物）用 skill.MergeHostCapabilities 合起来声明；
-// Catalog 外的属性 handle 被拒绝，不读出 0（维护者决定 B3 ③）。
+// Catalog 外的属性 handle 被拒绝，不读出 0。
 
 // businessHost 是最小的业务 Host：战斗取值交给 HostAdapter，其余交给 MemoryHost。
 type businessHost struct {

@@ -1,5 +1,5 @@
 // Package schema is the tablegen runtime gate's meta: a scene table and a
-// monster table whose scene_id refers to it (RR-20261005-NC-75).
+// monster table whose scene_id refers to it.
 package schema
 
 //roost:table name=scene key=ID

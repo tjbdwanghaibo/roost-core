@@ -36,7 +36,7 @@ type ServerChoice struct {
 	// MergedInto 非 0 表示这个服已经并入那个服（不能在这里建新角色）。
 	MergedInto int32
 	// Addr 是客户端所请求连接方式（tcp 或 ws）下这个服的地址；为空表示目录里没有：客户端现在用这种方式连不上它。
-	// 请求 ws 时入口只把有 WebSocket 地址的服交给 recommend（维护者 2026-11-18），所以那时 Addr 总是非空。
+	// 请求 ws 时入口只把有 WebSocket 地址的服交给 recommend，所以那时 Addr 总是非空。
 	Addr string
 	// Transports 是这个服在目录里有地址的连接方式（"tcp"、"ws"），给想按方式导量的规则看。
 	Transports []string

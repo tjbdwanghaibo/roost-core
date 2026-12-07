@@ -37,7 +37,7 @@ func TestOpsStartServesOnTheBoundAddress(t *testing.T) {
 
 }
 
-// 停机契约骨架套 OpsMod（维护者决定 A3）：卡住的工作是一个不配合 ctx 的 admin 命令。Ops 不持有 health / admin / metrics 这些依赖，
+// 停机契约骨架套 OpsMod：卡住的工作是一个不配合 ctx 的 admin 命令。Ops 不持有 health / admin / metrics 这些依赖，
 // App 在 StopWithContext 返回 nil 之后才停它们（stopcontract.CallerReleases）。
 func TestOpsStopContract(t *testing.T) {
 	var m *OpsMod

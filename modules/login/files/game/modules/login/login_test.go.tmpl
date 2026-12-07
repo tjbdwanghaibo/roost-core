@@ -31,7 +31,7 @@ type loginWorld struct {
 	now      atomic.Int64 // Unix 毫秒；业务时钟与系统时钟共用
 	nextID   atomic.Int64
 	accounts versionstore.Store[string, svcaccount.Account]
-	// identities 是 account 的身份记录：账号号由 account 发、按游戏分开（维护者 2026-11-18），场景用 id 查。
+	// identities 是 account 的身份记录：账号号由 account 发、按游戏分开，场景用 id 查。
 	identities versionstore.Store[string, svcaccount.IdentityRecord]
 	accountIDs *svcaccount.MemoryAccountIDs
 	roles      versionstore.Store[int64, svcaccount.Role]
@@ -69,7 +69,7 @@ func (w *loginWorld) serviceWith(secret string) *svcaccount.Service {
 		Accounts:   w.accounts,
 		Identities: w.identities,
 		AccountIDs: w.accountIDs,
-		// 传统区服工程：一个游戏，它就是缺省游戏，登录不写 game（维护者 2026-11-18）。
+		// 传统区服工程：只有一个游戏时，它就是缺省游戏，登录不写 game。
 		Games:    []svcaccount.GameSpec{{Name: "main"}},
 		Roles:    w.roles,
 		Servers:  w.servers,

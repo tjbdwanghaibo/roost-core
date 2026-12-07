@@ -9,7 +9,7 @@
 # 一个都不剩时照常写出一份 0 / 0 的报告，不退回“全部包”。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# RR-20261005-NC-200：收尾会用 `git checkout -- .` 恢复取样器留下的跟踪文件修改，它分不清
+# 收尾会用 `git checkout -- .` 恢复取样器留下的跟踪文件修改，它分不清
 # “取样留下的”和“运行前就有的”。之前没有这道检查，本地带着未提交的修改运行会把它们一起丢掉
 # （checkout 不进 stash / reflog，无法找回）。所以要求跟踪文件干净再开始；未跟踪文件不受影响。
 if [[ -n "$(git status --short --untracked-files=no)" ]]; then

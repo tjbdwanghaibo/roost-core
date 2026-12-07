@@ -19,7 +19,7 @@ func stopHintsIn(t *testing.T, source string) int {
 }
 
 func TestStopHintsFlagABareReceiveInAStopWithContext(t *testing.T) {
-	// RR-20261005-NC-173 修前 Deregister 的形状：裸 <-done。
+	// 停止入口中不受 ctx 约束的裸 <-done 接收形状。
 	if hints := stopHintsIn(t, `package p
 import "context"
 type d struct{ done chan struct{} }

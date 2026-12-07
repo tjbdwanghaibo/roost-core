@@ -16,7 +16,7 @@ func modConfig() *viper.Viper {
 	cfg := viper.New()
 	cfg.Set("account.key_prefix", "roost:account")
 	cfg.Set("account.session_secret", "s3cret")
-	// 登录必须落到一个游戏（维护者 2026-11-18）：account.games 至少一个，生成器给新工程写一个以工程名命名的。
+	// 登录必须落到一个游戏：account.games 至少一个，生成器给新工程写一个以工程名命名的。
 	cfg.Set("account.games", map[string]any{"main": map[string]any{"token_ttl": "2h"}})
 	return cfg
 }

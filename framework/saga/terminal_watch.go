@@ -11,14 +11,14 @@ import (
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 )
 
-// terminal_watch.go 是 WaitTerminal 的终态观察者（设计 §2.1、§7.3；RV-20261028-02 与原型稿 §12b 的约束）：
+// terminal_watch.go 是 WaitTerminal 的终态观察者：
 //
 //   - 每条流一个只要新消息（from = 0）的有序消费者，读本流各分区的 ev.done 事件；只读已落库的事件（被期望序号拒掉的发布
 //     不会出现在流里），不从流头回放历史，所以没有原型 Client 的 latest 表无界增长问题。本进程自己提交的终态事件另由分区
 //     在提交后直接交给观察者（更快；与消费者送来的同一条按版本去重）。
 //   - 先查询当前 Lifecycle，再登记该轮的等待者，并补查一次覆盖登记间隙。
 //     只在同一 Lifecycle 内比较版本；不跨轮合并终态，也不缓存未绑定身份的历史结果。
-//   - 拒绝（选项 R-A）不是终态、不进日志，只经判定回复给触发它的那次尝试，所以拒绝不会唤醒同 ID 的别的调用。
+//   - 拒绝不是终态、不进日志，只经判定回复给触发它的那次尝试，所以拒绝不会唤醒同 ID 的别的调用。
 
 // terminalWatch 管理等待者；observe 由消费者 goroutine 与分区循环调用，register / 等待由调用方 goroutine 调用。
 type terminalWatch struct {

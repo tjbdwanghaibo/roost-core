@@ -227,7 +227,6 @@ func TestVersionedLockNewGenerationRenewsWhileOldTouchGoroutineExits(t *testing.
 // 高迭代压测：真实 goroutine、无状态注入。上一代际由续期 goroutine 自己观察到失效，持有方见 !IsAcquired 跳过 Unlock，下一写者
 // 立即 TryLock；新代际必须登记自己的续期 goroutine 并真的续期。判定按事件：TryLock 返回时同步检查登记的代际，再等到新代际的
 // 第一次续期，不用固定时间窗口。
-// 历史：RR-20260926-43。
 func TestVersionedLockTouchRestartStressNoLostRenewal(t *testing.T) {
 	const iterations = 20000
 	workers := runtime.GOMAXPROCS(0) / 2

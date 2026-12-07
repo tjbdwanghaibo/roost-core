@@ -1,11 +1,11 @@
 package persistflow
 
-// B27 第 2 批：handler 内新建实体在真实 WAL group-commit + Mongo 链路上的端到端。
-//   - RR-20260926-35 的未验证项“真实 WAL group-commit + 真实 Mongo 下的端到端（pipelined 新建实体、断电恢复）未跑”：
+// handler 内新建实体在真实 WAL group-commit + Mongo 链路上的端到端测试：
+//   - pipelined 新建实体与断电恢复等价场景：
 //     handler 内经 ManagerAccess.Create（生成 Lifecycle 的 Create / GetOrCreate 走同一入口）新建 Trader 并写生成 DAO，
 //     提交后新实体常驻并投影进 Mongo；handler 失败时撤销发布、WAL 没有记录、Mongo 没有文档。断电做不了，用“ack 丢失、
 //     进程重启”代替：新建实体的记录留在 WAL，重启时启动恢复投影，之后从 Mongo 重载得到新建时的值。
-//   - RR-20260926-48 的未验证项“未在真实 WAL + Mongo 的端到端环境里构造交叉创建”：两条消息各自先建 X 再建 Y / 先建 Y 再建 X，
+//   - 真实 WAL + Mongo 下的交叉创建冲突：两条消息各自先建 X 再建 Y / 先建 Y 再建 X，
 //     两侧都持有第一个新实体后才建第二个（首轮必然对称冲突）；一方成功、一方 ErrEntityExists，没有请求以锁超时耗尽，
 //     胜者建的两份文档各投影一次。
 
@@ -285,7 +285,7 @@ func TestGeneratedDataEngineCrossCreateResolvesOnRealWAL(t *testing.T) {
 	}
 }
 
-// 新建实体本身就落库并写齐聚合的每个 DAO（维护者 2026-10-30）：
+// 新建实体本身就落库并写齐聚合的每个 DAO：
 //   - handler 内新建 Trader 只改 wallet，inventory 一个字段也没动；
 //   - handler 内新建、一个字段都不改；
 //   - Nest 之外直接经 ManagerAccess.Create 新建（生成 Lifecycle 的 Create / GetOrCreate 在登录、服务 Init 里走这条），
@@ -357,7 +357,7 @@ func TestGeneratedDataEngineCreatedEntityWritesEveryDAOAndReloads(t *testing.T) 
 	}
 }
 
-// 上线后给已有 kind 新增 DAO（维护者 2026-10-30）：存量 Trader 只有 wallet 文档（删掉 inventory 文档模拟“写入时 kind
+// 上线后给已有 kind 新增 DAO：存量 Trader 只有 wallet 文档（删掉 inventory 文档模拟“写入时 kind
 // 还没有 inventory”）。重启后冷加载按初值补上 inventory，第一笔只改 wallet 的提交把 inventory 以整文档写出（版本 1），
 // 之后冷加载两个 DAO 都从库里还原。本次修复前冷加载报 entity aggregate is incomplete or corrupt（live=1 missing=1）。
 func TestGeneratedDataEngineColdLoadFillsADAOAddedLater(t *testing.T) {

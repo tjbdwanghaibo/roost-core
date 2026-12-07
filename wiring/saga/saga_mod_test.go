@@ -56,7 +56,7 @@ func TestConfigCheckRefusesSagaEffectKeysThatDisagreeWithDataEngine(t *testing.T
 }
 
 // 准入只拦新启动，在途推进照常产生投影积压，硬上限 dataengine.projection.max_unacked_records 是最后一道闸：同进程有 DataEngine
-// 且准入开启时，它必须 > 0 且 ≥ 4 × saga.admission.high_records（设计 §6）。准入关闭或没有 DataEngine 时不比较。
+// 且准入开启时，它必须 > 0 且 ≥ 4 × saga.admission.high_records。准入关闭或没有 DataEngine 时不比较。
 func TestConfigCheckRequiresAProjectionCapAboveTheAdmissionWatermark(t *testing.T) {
 	const identity = "sid: 1\nserver_type: game\n"
 	for name, tc := range map[string]struct {
@@ -81,7 +81,7 @@ func TestConfigCheckRequiresAProjectionCapAboveTheAdmissionWatermark(t *testing.
 	}
 }
 
-// saga.* 的跨键规则（设计 §9.2 与第 1、2 批留给第 4 批的生产规则）：每条点名键。
+// saga.* 的跨键与生产配置规则：每条点名键。
 func TestSagaConfigRulesNameTheirKeys(t *testing.T) {
 	for _, tc := range []struct{ yaml, want string }{
 		{"saga:\n  partitions: 400\n  stream_groups: 4\n", "partitions on one stream"},                // ceil(400/4) = 100 > 50
@@ -188,7 +188,7 @@ func TestSagaModHealthBeforeStart(t *testing.T) {
 	}
 }
 
-// 冷副本（saga.cold_copy.*，设计 §8）：缺省关闭；开启时 Init 交出的参数就是声明的缺省值（与 coresaga 的缺省相同），本进程必须有
+// 冷副本（saga.cold_copy.*）：缺省关闭；开启时 Init 交出的参数就是声明的缺省值（与 coresaga 的缺省相同），本进程必须有
 // Mongo Mod（配置检查拒绝，点名键与库），越界值在声明处拒绝。
 func TestColdCopyConfigNeedsMongoAndUsesTheDeclaredDefaults(t *testing.T) {
 	const identity = "sid: 1\nserver_type: game\nsaga:\n  coordinators: [\"1\"]\n"

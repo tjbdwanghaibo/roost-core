@@ -62,7 +62,7 @@ type SingletonOpener func(cfg *viper.Viper) (SingletonStore, error)
 // 持有锁。“活”是指进程持有锁：从拿锁（任何 Mod Init 之前）到全部 Mod 停完、Release 为止；
 // 崩溃的进程最多再算 ttl，卡住的进程键过期后不算。
 //
-// 契约：停机中的进程仍算活（维护者决定 C5，2026-10-06）。从收到停机信号、Service.Shutdown、各 Mod
+// 契约：停机中的进程仍算活。从收到停机信号、Service.Shutdown、各 Mod
 // Stop，一直到 Release 删掉键为止，键都在、值不变，Live 照常把它算进去；停机不完整（不 Release）时
 // 一直算到键在 ttl 后过期。没有“停机中”这种中间值——活性只有一个事实来源，就是锁本身。代价落在
 // 用 Live 决定“该等谁”的调用方：activity 开窗时的 expected 集合会包含恰在停机的服，它不会再
@@ -272,7 +272,7 @@ func (l *singletonLock) snapshot() singletonStatus {
 
 // casReply 是一次 CAS 调用的结果与时间点。asked 在发出请求之前读取：后端的过期从它处理请求
 // 的时刻起算（etcd 租约从 leader 收到 Grant / KeepAlive 时计时；驱动内部重试时是最后落地那次），
-// 不早于 asked，所以以 asked 起算的本地窗口不会晚于键过期。历史：RR-20261004-14。
+// 不早于 asked，所以以 asked 起算的本地窗口不会晚于键过期。
 type casReply struct {
 	applied bool
 	current []byte
@@ -546,7 +546,7 @@ func (l *singletonLock) release(deadline time.Time) {
 }
 
 // checkHealth 是 singleton 健康检查（只进 /readyz）：Held 为 OK，窗口内的 Unknown 为 Degraded，
-// Lost 与尚未持有为 Fail。Degraded 算就绪（维护者决定 D1）：续期结果未知的窗口里 /readyz 仍返回
+// Lost 与尚未持有为 Fail。Degraded 算就绪：续期结果未知的窗口里 /readyz 仍返回
 // 200，响应体 degraded_dependencies 列出本项与剩余窗口；失锁 / 未持有的 Fail 才让它 503。
 func (l *singletonLock) checkHealth(context.Context) health.Result {
 	status := l.snapshot()

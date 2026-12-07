@@ -10,7 +10,7 @@ import (
 
 // BuildingSyncCodec 是建筑同步载荷的编码号：载荷是 BuildingDao 的同步 PB（MarshalSync），客户端交给生成的
 // ApplySyncBuildingDao（C# / C++ 用同一份 dao_sync.proto 的生成 Apply）。与 Player / Monster 的 packer 同一个形状：
-// 同步链路对“不是玩家的东西”没有特例（方案 §27）。
+// 同步链路对“不是玩家的东西”没有特例。
 const BuildingSyncCodec uint16 = 2
 
 // buildingViews：建筑的同步字段——State、Owner、ConfigID、Params、Facing、GX、GY、Foundation（DAO 上全部标了 sync 的字段；

@@ -82,8 +82,8 @@ func (d *processDiscovery) Deregister(context.Context) error {
 	return nil
 }
 
-// RV-20261116-02：自定义 Gate 服务名（roost add gate edge）或自定义玩家服务名时，Gate 握手按协议角色 gate / game
-// 查单实例锁，查不到实际持锁实例（ErrBindingStale），客户端 EOF。这里用正式的 GateMod + GameIngressMod（真实
+// 自定义 Gate 服务名（roost add gate edge）或自定义玩家服务名时，Gate 握手必须按实际服务名而非协议角色 gate / game
+// 查单实例锁，否则查不到实际持锁实例（ErrBindingStale）导致客户端 EOF。这里用正式的 GateMod + GameIngressMod（真实
 // NATS、真实 TCP 握手与一次转发），身份替身按实际服务名持锁，三组名字（加上两端都自定义）都要完整握手。
 func TestRealGateHandshakeUsesActualServiceNames(t *testing.T) {
 	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")

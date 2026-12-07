@@ -64,7 +64,7 @@ func TestNativeStepReplayedRefusalOfAnEarlierAttemptIsAccepted(t *testing.T) {
 }
 
 // ④：第 0 步最后一次尝试在截止前生效，completion 在 saga Failed 之后才到 → 重开，只补偿第 0 步，载荷是那次成功的 Data——
-// 原生步骤成功的 Data 就是这一步自己的命令载荷（维护者 2026-10-29 选 A），参与方的补偿 handler 解得开它。
+// 原生步骤成功的 Data 就是这一步自己的命令载荷，参与方的补偿 handler 解得开它。
 func TestNativeStepLateSuccessReopensAFailedSagaToCompensateTheStep(t *testing.T) {
 	w := newNativeWorld(t, 1, time.Now().UTC())
 	w.tick(0)

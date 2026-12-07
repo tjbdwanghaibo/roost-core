@@ -15,7 +15,6 @@ import (
 
 // 事务越过提交点后，回复错误链里即使带锁超时类错误也不重新准入（否则已提交的业务会再执行一次）；
 // 提交回调的 panic 以 %w 保留原因链。
-// 历史：RR-20260926-49。
 
 type lockTimeoutCloseBatch struct{ stagedRemoteBatch }
 
@@ -152,7 +151,6 @@ func (c *countingCommitter) Commit(context.Context, CommitRecord) error {
 }
 
 // 纯本地事务提交成功后发生的释放 / 回调错误带 ErrAfterCommitFailed（保留原因链）；未提交路径不带。
-// 历史：RR-20260926-53。
 
 type localHookFixture struct {
 	id      int64
@@ -240,7 +238,6 @@ func TestUncommittedLocalReleaseHookPanicHasNoSentinel(t *testing.T) {
 
 // handler 返回业务错误（事务回滚）后释放实体时 OnEntityRelease 钩子 panic：回复仍以业务错误为主，hook 的 panic 以
 // errors.Join 附加在错误链上，且不带 ErrAfterCommitFailed——什么都没提交。已提交路径的哨兵见本文件前面的用例。
-// 历史：RR-20260930-20。
 
 var errRolledBackBusiness = errors.New("business rejected")
 

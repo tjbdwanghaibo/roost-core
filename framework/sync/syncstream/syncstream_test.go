@@ -96,8 +96,8 @@ func TestFullPacketRepairsTruncatedHistory(t *testing.T) {
 
 func TestObserverStreamsAreIsolated(t *testing.T) {
 	// Each observer's stream is its own contiguous chain that advances only
-	// with its own appends. Since U-0215 a stream's FIRST sequence is above
-	// every sequence the epoch has handed out (so a cleaned-up identity can
+	// with its own appends. A stream's FIRST sequence starts above every
+	// sequence the epoch has handed out (so a cleaned-up identity can
 	// never reuse one), so b starts above a — but a's later appends do not
 	// move b, and b's own chain stays contiguous.
 	history := NewHistory(HistoryOptions{})

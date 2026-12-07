@@ -69,7 +69,6 @@ func (s *claimsWithDeleteHook) Delete(ctx context.Context, key int64, expect ver
 
 // 同一 RequestID 的落败者撤回自己的 run 与 claim，撤回中途同一 owner 的另一次 Enter 合法地拿到新 claim：落败者剩下的撤回不碰它。
 // 先释放 claim 再删 run——claim 指向的 run 还 open 时没有人能合法替换它，版本比较才成立。
-// 历史：RR-20260909-02。
 func TestEnterCollisionCleanupNeverRemovesAReacquiredClaim(t *testing.T) {
 	ctx := context.Background()
 	ledger := &barrierLedger{Store: versionstore.NewMemoryStore[string, LedgerEntry](), ready: make(chan struct{})}
@@ -165,7 +164,6 @@ func (s *barrierLedger) Get(ctx context.Context, key string) (versionstore.Versi
 
 // 两个 owner 并发用同一个 RequestID 进入：账本写入是这条请求唯一的仲裁点，落败者以 ErrRequestInvalid 拒绝，并撤回自己刚建的 run 与
 // claim——它们从未交给调用方。
-// 历史：RR-20260908-01。
 func TestEnterRefusesTheLoserOfARequestIDRaceAndUndoesItsRun(t *testing.T) {
 	ctx := context.Background()
 	ledger := &barrierLedger{Store: versionstore.NewMemoryStore[string, LedgerEntry](), ready: make(chan struct{})}

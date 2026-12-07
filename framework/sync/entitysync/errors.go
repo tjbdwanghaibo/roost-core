@@ -86,9 +86,9 @@ func SessionOpenRetryable(err error) bool {
 //     连接仍然活着，同步会话已经没了，所以接入层断开该玩家（wiring/selfsync.DisconnectLostPlayer），
 //     客户端重连、重开会话、从新 epoch 的全量开始。
 //
-// 会话持有的对象超过上限（Limits.MaxObjects、NamespaceLimits.MaxObjects）不是丢会话的原因：2026-11-08 起
-// （维护者决定，可编辑地形方案 D17“超额降级：减少同步对象，不断开”）多出来的新对象暂缓创建、通知政策收紧视野，
-// 会话照常收帧（见 over_limit.go）。原先的 object_limit 分类随之删除。
+// 会话持有的对象超过上限（Limits.MaxObjects、NamespaceLimits.MaxObjects）不是丢会话的原因：
+// 超额时有意采取降级（减少同步对象、不断开会话），多出来的新对象暂缓创建、通知政策收紧视野，
+// 会话照常收帧（见 over_limit.go）。
 type SessionLossReason string
 
 const (

@@ -468,7 +468,6 @@ func TestSettledOrderSurvivesLateDelivery(t *testing.T) {
 }
 
 // 一条读不回来的订单不能永久占住重试页：坏记录被推后（不是退休——它是一条需要人看的真记录），页面往前走，健康订单照常进入 AttemptDelivery。
-// 历史：RR-20260920-05。
 
 // scoredPending is an index with real scores, so "oldest first" and "deferred
 // entries move" both mean something here.

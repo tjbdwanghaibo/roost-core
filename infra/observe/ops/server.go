@@ -220,7 +220,7 @@ func (m *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 // handleReady 是 readiness：就绪位为真且没有 checker 为 Fail 时 200，否则 503。
 //
-// Degraded 算就绪（维护者决定 D1，2026-10-06）：有降级项时仍返回 200、`ok` 为 true，
+// Degraded 算就绪：有降级项时仍返回 200、`ok` 为 true，
 // 用 `degraded: true` 与 `degraded_dependencies`（每项的 name / status / message / error）标出，
 // `dependencies` 照样列出全部 checker。若 Degraded 也回 503，k8s 会把单副本服务唯一的
 // endpoint 摘掉，entitysync 在 80% 容量边界上还会来回翻转。/healthz 不受影响。
@@ -397,7 +397,7 @@ func (m *Server) authorized(r *http.Request) bool {
 // is case-insensitive per RFC 7235, so `bearer x` must work as well as
 // `Bearer x`.
 //
-// 没有 `Bearer ` 前缀的 Authorization 不交出任何凭据（维护者决定）：不能原样返回整个头让
+// 没有 `Bearer ` 前缀的 Authorization 有意不交出任何凭据：不能原样返回整个头让
 // `Authorization: <token>` 也通过。这不构成绕过（仍要知道 token），但
 // Authorization 头按 RFC 7235 必须带 scheme，别的 scheme（Basic 等）更不能被当成 admin token。
 // 不带 scheme 的客户端改用 `Authorization: Bearer <token>` 或 `X-Admin-Token: <token>`。

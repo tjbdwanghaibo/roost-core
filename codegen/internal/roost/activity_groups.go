@@ -7,7 +7,7 @@ import (
 )
 
 // activityGroupsFile is the activity groups file of a project that hosts the
-// activity coordinator (maintainer decision):
+// activity coordinator:
 // which game servers take part in the same server-wide activity. The
 // coordinator reads it through activity.groups_file (its sweep groups, and
 // the check that every window's expected set is drawn from its group) and so

@@ -68,7 +68,7 @@ func TestDemoEmbedCoversEveryFile(t *testing.T) {
 // name a shipped template: a template nothing writes is dead weight, and a
 // step naming a missing file fails only at generation time.
 // demo 的机器人场景把 saga 状态轮询（gift_status / alliance_op_status）标为 saga 组，loadtest 的 p95 门槛
-// 判除去这个组的场景时间（维护者 2026-11-18：saga 只看成败、不卡延迟）。每个 saga 轮询都在组里、组里只有它们，
+// 判除去这个组的场景时间（saga 只看成败、有意不卡延迟）。每个 saga 轮询都在组里、组里只有它们，
 // demo 场景里恰好 5 个（两个礼物、三个联盟操作）。生成器不依赖运行时，这里只按 YAML 结构查；用 robot/scenario
 // 真正加载场景的检查在生成工程的 cmd/loadtest/scenarios_test.go。
 func TestDemoScenarioGroupsEverySagaPollAndNothingElse(t *testing.T) {
@@ -557,7 +557,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 		t.Fatalf("demo scene lifecycle differs from canonical module source: %v", err)
 	}
 
-	// 模块与生成器的功能包在 game/modules/<包>/（维护者 2026-11-15）；game/modules/ 只是目录，本身不放文件。
+	// 模块与生成器的功能包在 game/modules/<包>/；game/modules/ 只是目录，本身不放文件。
 	// demo 自己手写的包（scene、actor、dungeon……）暂留在 game/ 下，等 demo 在新框架上重建。
 	entries, err := os.ReadDir(filepath.Join(target, "game", "modules"))
 	if err != nil {
@@ -790,7 +790,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	// retry after a lost CommitClaim cannot grant a second stack. The
 	// ledger's memory is bounded by the MAIL's own expiry, which the mail
 	// service hands over with the reservation — not by a retention this game
-	// invented against another service's configuration (RR-20260918-05).
+	// invented against another service's configuration.
 	// All three are the module's files, as the module ships them. The grant
 	// keeps rollback=undo; modules never declare durability=strict (2026-11-18).
 	if claim := read("game/controllers/mailbox.go"); !strings.Contains(claim, ".ReserveClaim(") || !strings.Contains(claim, ".Sync_MailboxClaimReward(") || !strings.Contains(claim, ".CommitClaim(") || !strings.Contains(claim, "claim.ExpiresAtUnix") {
@@ -848,12 +848,12 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 		t.Errorf("the demo scenario does not walk level-up → reward mail → list → claim through the mailbox module:\n%s", spec)
 	}
 	// Runtime entity ids carry the process's sid, so two game processes
-	// cannot mint the same one (RR-20260918-09).
+	// cannot mint the same one.
 	if spawn := read("internal/service/game/spawner.go"); !strings.Contains(spawn, "runtimeid.New(") {
 		t.Errorf("the spawner mints monster ids without the process's sid; two instances would collide")
 	}
 	// A connection that closes says so, instead of being noticed by a push
-	// that fails (RR-20260918-06).
+	// that fails.
 	if scene := read("internal/service/game/scene.go"); !strings.Contains(scene, "OnSessionClosed(") {
 		t.Errorf("the scene does not subscribe to session closes, so an idle world keeps offline members")
 	}
@@ -877,17 +877,17 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	}
 	// The dungeon clear is paid on the authoritative run state, once per run:
 	// judging on the request's own Success flag paid for failed runs, expired
-	// runs and every replay (RR-20260917-08).
+	// runs and every replay.
 	if endpoint := read("game/controllers/player_finish_dungeon.go"); !strings.Contains(endpoint, "run.State != svcsession.StateSucceeded") || !strings.Contains(endpoint, "MultiSync_ClaimDungeon(") || strings.Contains(endpoint, "if !request.Success {") {
 		t.Errorf("finish_dungeon still decides the reward from the request instead of the run the service returned")
 	}
 	if claim := read("game/handler/claim_dungeon.go"); !strings.Contains(claim, "ClaimDungeonRun(runID, resolvedAtUnix, nowUnix)") || !strings.Contains(claim, "rollback=undo durability=pipelined completion=async") {
-		// World 是热点单例：领奖写 World 声明 pipelined completion=async（维护者 2026-11-18 定 A），回复仍在持久之后。
+		// World 是热点单例：领奖写 World 声明 pipelined completion=async，回复仍在持久之后。
 		t.Errorf("the claim handler does not record the run id in the rewarding transaction (pipelined completion=async on the World)")
 	}
 	// The ledger is bounded, so forgetting a record and refusing a claim have
 	// to be the same condition — otherwise a pruned run is still payable and
-	// is paid twice (RR-20260918-04). The check is in the transaction that
+	// is paid twice. The check is in the transaction that
 	// pays, against a time the session service minted, not time.Now().
 	if claim := read("game/handler/claim_dungeon.go"); !strings.Contains(claim, "dungeon.ClaimWindowClosed(resolvedAtUnix, nowUnix)") {
 		t.Errorf("the claim handler pays a run without checking whether its reward window is still open")
@@ -904,7 +904,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	// The one nested DAO field: a struct inside the DAO holding a map of
 	// pointers to another struct. Two P1 defects lived in exactly that path
 	// and no generated project could see them, because nothing in the demo
-	// had one (U-0236, U-0238, U-0245).
+	// had one.
 	if def := read("db/def/player.go"); !strings.Contains(def, "Equipment EquipmentState") || !strings.Contains(read("db/def/equipment.go"), "Slots map[int32]*GearPiece") {
 		t.Errorf("the Player DAO has no nested struct field, so the demo never exercises two-level dirty propagation")
 	}
@@ -916,7 +916,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	// that schedules and fans out its deltas, and the client half decodes
 	// them. A demo without this never exercises server-authoritative
 	// replication at all — which is how a generated sync=true entity could
-	// stop compiling against Core without anything noticing (RR-20260918-01).
+	// stop compiling against Core without anything noticing.
 	if marker := read("game/entities/player/entity.go"); !strings.Contains(marker, "sync=true") || !strings.Contains(marker, "subjectPacker=NewPlayerSyncPacker") {
 		t.Errorf("the demo Player is not a replicated subject, so sync=true has no consumer in the template")
 	}
@@ -939,7 +939,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 		t.Errorf("battle.go does not open a lockstep room, drive it or keep a drain window for the last keyframe's hash reports")
 	}
 	// The start grace is its own timer: waiting for a first command instead
-	// meant a room nobody typed in never cut a frame (RR-20260917-09).
+	// meant a room nobody typed in never cut a frame.
 	if manager := read("internal/service/game/battle.go"); !strings.Contains(manager, "grace := time.NewTimer(battleStartGrace)") || !strings.Contains(manager, "case <-grace.C:") {
 		t.Errorf("the battle room has no independent start-grace timer, so its declared start-anyway semantics do not hold")
 	}
@@ -1315,8 +1315,8 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	if dashboard.UID != "roost-demo" || queries < 20 {
 		t.Errorf("dashboard uid=%q queries=%d", dashboard.UID, queries)
 	}
-	// A17: the scene's session-open-failure counter (历史：RR-20260927-19 的重开失败计数，
-	// 0a5c9f53 起只计 Join 打开会话的失败) is listed in the observability README
+	// The scene's session-open-failure counter (counts Join session-open failures)
+	// is listed in the observability README
 	// and must have a panel; the name must be the one scene.go counts on, which
 	// /metrics exports as is (already _total).
 	openPanel := false

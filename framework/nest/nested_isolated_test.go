@@ -20,7 +20,6 @@ import (
 // handler 内嵌套的独立事务（RunIsolatedTransaction）一旦持久提交，这条消息就按“已越过提交点”处理：外层随后以锁超时等
 // 可重排错误失败时不再自动重排（重排会让已提交的独立事务再提交一次），回复带 ErrNestedTransactionCommitted。
 // 独立事务写的是在自己事务里 Cast 取得的实体（外层可回滚事务已快照的实体不允许嵌套写，见本文件后面的用例）。
-// 历史：RR-20260926-65。
 
 type isolatedCountingCommitter struct {
 	calls   atomic.Int64
@@ -185,7 +184,6 @@ func TestIsolatedRejectedThenOuterLockTimeoutStillRequeues(t *testing.T) {
 
 // 嵌套独立事务提交结果未知（ErrCommitIndeterminate）时，框架在 RunIsolatedTransaction 返回业务之前 fence 引擎，入口与错误
 // 都和消息自己的事务相同，不依赖业务是否把错误传回。
-// 历史：RR-20260926-76。
 
 type indeterminateCommitter struct{ calls atomic.Int64 }
 
@@ -294,7 +292,6 @@ func TestNestedIsolatedIndeterminatePropagatedKeepsSentinels(t *testing.T) {
 // 外层可回滚事务（RollbackState / RollbackUndo）已为某实体登记回滚快照时，嵌套独立事务要持久写这个实体，会在写任何
 // 持久记录之前被拒绝（ErrNestedTransactionRollbackConflict），嵌套事务自身回滚，外层快照不改——否则外层回滚会让内存
 // 与已持久的结果分叉。memory 外层没有回滚快照，行为不变。
-// 历史：RR-20260926-74。
 
 type recordsCommitter struct {
 	mu      sync.Mutex
@@ -438,7 +435,6 @@ func TestNestedIsolatedWriteToUncapturedEntityCommits(t *testing.T) {
 
 // 嵌套独立事务用导出的 AddMutation 直写原始 mutation、不经 DAO 时，按 EntityID 命中外层已快照的实体同样返回
 // ErrNestedTransactionRollbackConflict，拒绝发生在写任何持久记录之前；memory 外层不变。
-// 历史：RR-20260927-07。
 
 type rawMutationForm uint8
 
@@ -566,7 +562,6 @@ func TestNestedIsolatedRawMutationToUncapturedEntityCommits(t *testing.T) {
 
 // 带 Remote 批次的消息里，handler 内嵌套的独立事务直接返回 ErrNestedTransactionInRemoteMessage：不执行、不 finalize、
 // 不改 remoteFinalized / remoteCommitted，Remote 批次只随消息自己的事务 Commit 或 Abort。
-// 历史：RR-20260926-75。
 func TestNestedIsolatedInRemoteMessageIsRefused(t *testing.T) {
 	for i, tc := range []struct {
 		name       string

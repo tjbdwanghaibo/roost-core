@@ -888,7 +888,7 @@ func TestBestEffortPublisherSendsAfterEnqueueAndDropsWhenFull(t *testing.T) {
 	}
 }
 
-// RV-20261107-02：Stop / Drain 关闭 Closed 之前要等全部已接纳的回调返回，Workers 为 1（回调在 nats.go 的投递 goroutine
+// Stop / Drain 关闭 Closed 之前要等全部已接纳的回调返回，Workers 为 1（回调在 nats.go 的投递 goroutine
 // 上就地处理）时也一样；Stop 之后再到的消息不再交给 handler。原先 Workers ≤ 1 的回调不记入在途，Closed 在 handler
 // 还在跑时就关闭，Stop 之后到达的消息仍以已取消的 ctx 调 handler。
 func TestBestEffortSubscriptionClosesAfterAcceptedHandlers(t *testing.T) {

@@ -10,7 +10,7 @@ namespace Roost.Unity
 {
     /// <summary>
     /// LobbyClient 的 HTTP 经 UnityWebRequest 发（ILobbyHttp，WebGL A1）：WebGL 上 HttpClient 自带的网络不可用（浏览器沙箱里没有套接字，
-    /// 只能经 fetch / XHR，Unity 里就是 UnityWebRequest）。随 Unity 包提供（维护者 2026-11-18 定方案 B），编辑器与其他平台上也能用。
+    /// 只能经 fetch / XHR，Unity 里就是 UnityWebRequest）。随 Unity 包提供，编辑器与其他平台上也能用。
     /// WebGL 上一般经 RoostPlatform.CreateLobby 拿到 LobbyClient；直接用时 new LobbyClient(url, gt2, new UnityWebRequestLobbyHttp(), pumpDriven: true)
     /// （与 RelayClientOptions.PumpDriven 一起开）。
     ///

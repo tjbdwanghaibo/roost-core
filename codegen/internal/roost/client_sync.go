@@ -15,9 +15,9 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/protocol"
 )
 
-// roost client sync：把服务端工程的导出目录同步进客户端工程（维护者 2026-11-17：简单版，不生成 Unity 的 .meta）。
+// roost client sync：把服务端工程的导出目录同步进客户端工程（有意保持轻量，不生成 Unity 的 .meta）。
 //
-//   - 协议（client_export，--to）：--lang 那种语言的目录（csharp/ 或 ts/，维护者 2026-11-18 D9）下的文件平铺拷入 --to，另存
+//   - 协议（client_export，--to）：--lang 那种语言的目录（csharp/ 或 ts/）下的文件平铺拷入 --to，另存
 //     一份服务端的 manifest.json，对比报告消息号与错误码。一个客户端仓库只用一种语言：服务端只声明一种时 --lang 可以省略，
 //     两种都声明时必须写；
 //   - 配置（client_export.config，--config-code-to / --config-data-to）：csharp/ 拷入代码目录，data/ 拷入数据目录，

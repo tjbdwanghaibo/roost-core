@@ -164,7 +164,7 @@ func TestRPCBudgetDiscoveryPickerTransportShareDeadline(t *testing.T) {
 
 func TestRPCBudgetLateDiscoveryDoesNotStartTransport(t *testing.T) {
 	b := &recordingBus{}
-	// RR-20261004-07（复审 S4）：discovery 若拿不到带期限的 ctx 会一直等；testDone 让它
+	// discovery 若拿不到带期限的 ctx 会一直等；testDone 让它
 	// 在测试结束时退出，有界等待让这种回退变成断言失败而不是挂到 -timeout。
 	testDone := make(chan struct{})
 	t.Cleanup(func() { close(testDone) })

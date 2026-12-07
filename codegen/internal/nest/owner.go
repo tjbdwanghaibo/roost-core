@@ -19,7 +19,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/entityowner"
 )
 
-// 实体归属服务（//roost:entity service=<name>，维护者 2026-11-04 决定）在 Nest 生成里的两件事：
+// 实体归属服务（//roost:entity service=<name>）在 Nest 生成里的两件事：
 //
 //  1. 锁住归属 kind 的 handler 只在归属服务注册。生成的 handler 文件给出 Register<File>NestHandlersOn(mgr)，
 //     internal/registry/ownership_gen.go 按服务列出它们，并给出一个 Mod：归属服务的 bootstrap 装它，Provide 时
@@ -27,9 +27,9 @@ import (
 //     消息得到“handler 未注册”。未声明归属的 handler 照旧进包级 RegisterNestHandlers，所有进程都有。
 //  2. ForeignKinds(service)：别的服务拥有的 kind，供 Remote Manager 在认领与写许可前拒绝（运行期守卫在框架里）。
 //  3. RouteKinds(service) / PreloadKinds(service)：本服务拥有的 Remote 托管 kind（实体加载后在 Redis 登记路由）与
-//     其中声明了 preload=startup 的 kind（起服预加载），同一次扫描交给本服务的 Remote Mod（方案 §2.7、§2.10 第 2 项）。
+//     其中声明了 preload=startup 的 kind（起服预加载），同一次扫描交给本服务的 Remote Mod。
 //
-// handler 的归属按锁目标解析（维护者 2026-11-16 决定，整理轮 §3.1）：
+// handler 的归属按锁目标解析：
 //   - 写了 target=<实体名> 且能对上一个实体：按这个实体所在包的归属；
 //   - view.<E>Entity（entity 生成器写在 game/view/entity_<实体>.go 的实体总接口）：实体 E 所在包的归属；
 //   - view 里的组件窄接口（例如 view.IProfileEntity，嵌入 ProfileHolder）：找出嵌入了这些 Holder 的全部 <E>Entity，
@@ -444,7 +444,7 @@ func ForeignKinds(service string) []entity.EntityKind {
 }
 
 // RouteKinds 返回 service 拥有的 Remote 托管 kind（排序）：这些实体在 service 的实例上加载后，在 Redis 登记
-// “实体 ID → sid + 所有权代际”的路由提示，//roost:rpc route 的调用方据此找到 owner（联盟服务方案 §2.7）。
+// “实体 ID → sid + 所有权代际”的路由提示，//roost:rpc route 的调用方据此找到 owner。
 func RouteKinds(service string) []entity.EntityKind {
 	var out []entity.EntityKind
 	for kind, owner := range remoteKindOwners {

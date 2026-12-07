@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// RR-20260930-19：真 Redis 上验证 NewRedisMarkerWithKeyPrefix 的键布局——两个前缀各自一把 hash，
+// 真 Redis 上验证 NewRedisMarkerWithKeyPrefix 的键布局——两个前缀各自一把 hash，
 // 缺省前缀的 hash 键逐字是 remote_entity:marks。键前缀 b19:<pid>:<token>，结束时删除自己的键，不清库。
 func TestRealRedisMarkerKeyPrefixIsolatesDeployments(t *testing.T) {
 	r := realRemoteRedis(t)

@@ -49,7 +49,7 @@ func TestCombatAndSkillDependencyBoundary(t *testing.T) {
 	}
 }
 
-// skillDriverImport 报告 name 是否是某种驱动方式的实现依赖（维护者 2026-10-21：心跳只是技能 / Buff 的驱动方式之一，
+// skillDriverImport 报告 name 是否是某种驱动方式的实现依赖（心跳只是技能 / Buff 的驱动方式之一，
 // skill 只用 Driver 接口）。skill 包不能 import 它们；心跳适配在 combatcomponent。
 func skillDriverImport(name string) string {
 	for _, prefix := range []string{"/framework/nest", "/gameplay/heartbeat", "/gameplay/timedomain", "/infra/base/fctx"} {

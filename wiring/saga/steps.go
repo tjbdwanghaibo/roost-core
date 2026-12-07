@@ -37,7 +37,7 @@ import (
 // 而 Mod 在服务 Init 之前启动；服务在 Init 里 Start、在 Shutdown 里 Drain。
 //
 // 投递地址：只能在某个 sid 上执行的步骤（改的是绑定在那个 sid 上的实体）用 WithSidRoute，发起方在启动时把属主 sid 写进
-// StartRequest.Route（coresaga.SidRoute），协调器把命令直接投给那个 sid 的 durable，别的进程收不到（维护者 2026-11-11 方案 ③）。
+// StartRequest.Route（coresaga.SidRoute），协调器把命令直接投给那个 sid 的 durable，别的进程收不到。
 // “这个实体此刻是不是本进程的”仍由业务回答：WithAdmit 在执行之前问，属主核对失败时退回发送端（coresaga.BounceStep）或拒收
 // （coresaga.RejectStep），见 coresaga.StepConsumerConfig.Admit。
 type Steps struct {

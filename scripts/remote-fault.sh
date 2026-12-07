@@ -7,7 +7,7 @@ source "$repo_dir/wiring/scripts/integration/lib/mongo.sh"
 source "$repo_dir/wiring/scripts/integration/lib/nats.sh"
 require_safe_root
 [[ "${ROOST_DATAENGINE_IT:-}" == 1 ]] || { echo 'isolated test environment required' >&2; exit 2; }
-# RR-20261005-NC-203 / A5：注入故障是全局操作，运行期间持锁；矩阵 / 验收调起时沿用它们的锁，
+# 注入故障是全局操作，运行期间持锁；矩阵 / 验收调起时沿用它们的锁，
 # 别人持锁时以 2 拒绝。
 acquire_acceptance_lock
 case "${1:-}" in

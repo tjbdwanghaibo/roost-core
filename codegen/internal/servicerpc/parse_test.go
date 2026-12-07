@@ -947,7 +947,7 @@ func TestAssemblyCollisionIsCheckedWhereCodeWillBeWritten(t *testing.T) {
 	}
 }
 
-// route（联盟服务方案 §2.3、§2.10 第 2 项，维护者 2026-11-04“按推荐”）：对已有实体的方法按实体的 owner 选实例。
+// route：对已有实体的方法按实体的 owner 选实例。
 // 路由键是方法的 int64 参数，取完整 Entity ID；只写 route 时键是名为 target 的参数，route=<param> 指定别的参数。
 // 不能与 affinity= 同一方法，一个服务也不混用两种。创建类方法不标 route，照旧走队列组随机路由。
 const routedService = `package alliance
@@ -1031,7 +1031,7 @@ func TestAFieldNameThatCollidesOnTheWireIsRefused(t *testing.T) {
 	}
 }
 
-// 路由是方法级策略（维护者 2026-11-04）：一个服务可以同时有 route、affinity= 与不标的方法，每个方法按自己的标记
+// 路由是方法级策略：一个服务可以同时有 route、affinity= 与不标的方法，每个方法按自己的标记
 // 选路径；只有同一个方法不能同时标 route 与 affinity=。
 func TestRouteAndAffinityMethodsCoexistInOneService(t *testing.T) {
 	mixed := strings.Replace(routedService, "\t// Found creates", "\t//roost:rpc affinity=name\n\t// Found creates", 1)
@@ -1048,7 +1048,7 @@ func TestRouteAndAffinityMethodsCoexistInOneService(t *testing.T) {
 	}
 }
 
-// 路由是方法级策略（维护者 2026-11-04）：编译生成的包，对着记录型总线跑——同一个服务里不标的方法走队列组、affinity=
+// 路由是方法级策略：编译生成的包，对着记录型总线跑——同一个服务里不标的方法走队列组、affinity=
 // 方法按 key 发往发现到的实例、route 方法经路由查找发往实体的 owner（改投一次、查不到不发）；构造参数按服务实际用到
 // 的策略要求；route handler 先做服务端前置检查，没实现 RouteChecker 的服务注册被拒；ClientMod 从注册表取路由查找。
 func TestRouteAffinityAndUnmarkedMethodsEachTakeTheirOwnPath(t *testing.T) {

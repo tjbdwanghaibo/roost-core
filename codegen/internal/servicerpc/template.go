@@ -127,7 +127,7 @@ func redirectSID(err error) int32 {
 const RouteMethods = "{{.RouteMethods}}"
 
 // RouteChecker is the server-side check every route method runs before the
-// implementation (联盟服务方案 §2.3): nil means this instance serves the
+// implementation: nil means this instance serves the
 // entity; otherwise the error is the answer — servicerpc.EntityNotFound (a
 // non-create request must not claim an entity that does not exist), a
 // servicerpc.Redirect to the owner, or servicerpc.Retryable. The owning
@@ -648,7 +648,7 @@ func (m *ClientMod) OptionalDependsOn() []app.ModName {
 }
 {{end}}
 
-// clientModConfig is what the client Mod reads (maintainer decision):
+// clientModConfig is what the client Mod reads:
 // the declaration the App checks before any Mod Init, and Init reads it with
 // app.LoadConfig. A bare number for call_timeout is refused rather than read
 // as nanoseconds (5 → 5ns, every call times out), a negative one rather than

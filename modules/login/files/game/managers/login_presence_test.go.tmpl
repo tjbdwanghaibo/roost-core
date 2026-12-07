@@ -200,7 +200,7 @@ func TestLoginPresenceReportsThisServerAndExpiresWhenItStops(t *testing.T) {
 	}
 }
 
-// WebSocket 地址（维护者 2026-11-18）：写了 login.presence.ws_addr 就连同 TCP 地址一起报；没写而本进程开着嵌入的
+// WebSocket 地址：写了 login.presence.ws_addr 就连同 TCP 地址一起报；没写而本进程开着嵌入的
 // WebSocket 监听时，由 addr 的主机（给客户端的地址，不是监听的 0.0.0.0）加监听端口与路径得出 ws:// 的地址；嵌入的 TCP
 // 关着（独立 Gate 部署，WebSocket 在 Gate 上）或没开 WebSocket 时不报 WebSocket 地址。写了的 ws_addr 优先于得出的。
 func TestLoginPresenceReportsTheWebSocketAddress(t *testing.T) {

@@ -477,7 +477,6 @@ func (h *hookManager) Start(*app.Registry) error {
 func (h *hookManager) Stop() { h.onStop() }
 
 // Engine.Stop 套共用停机契约骨架：卡住的工作是一个还没排空的 manager，“资源”是它依赖的 manager——只能在它停完之后被停。
-// 历史：RR-20261005-NC-170。
 func TestEngineStopContract(t *testing.T) {
 	dependent := &drainingManager{name: "dependent", dependsOn: []string{"dependency"}, initiated: make(chan struct{}), drained: make(chan struct{})}
 	dependency := &dependencyManager{name: "dependency", dependent: dependent}
@@ -496,7 +495,6 @@ func TestEngineStopContract(t *testing.T) {
 }
 
 // Start 一旦取走待启动列表，Register 就按 ErrRegisterAfterStart 拒绝——即使第一个管理器还在慢 Start；被拒的管理器不出现在 Manager(name)。
-// 历史：RR-20260916-07。
 func TestRegisterDuringTheFirstStartIsRefused(t *testing.T) {
 	slow := &gatedManager{name: "slow", entered: make(chan struct{}), release: make(chan struct{})}
 	e := NewEngine(slow)

@@ -117,7 +117,7 @@ func TestNestedCommitInRemotePrepareAlongsideCommittedLocalPartKeepsReplyText(t 
 			var commits atomic.Int32
 			batch.commit = func() { commits.Add(1) }
 			remote := stagedRemoteManager{prepare: func(context.Context) (entity.RemoteWriteBatch, error) {
-				// 批次还没挂上：独立事务照常执行并提交，不认领消息（RR-20260926-84 复核残留，B19）。
+				// 批次还没挂上：独立事务照常执行并提交，不认领消息。
 				_, isoErr = RunIsolatedTransaction(context.Background(), iso, "rr08_iso_in_prepare", func() (any, error) {
 					return nil, CurrentRollbackTx().AddMutation(EntityMutation{Key: dataengine.DocumentKey{ID: localID, Database: "test", Resource: "rr08_prepare"}, Kind: dataengine.MutationPut, ExpectedVersion: 0, NextVersion: 1, Data: []byte(`{}`)})
 				})
@@ -485,7 +485,6 @@ func (b *outcomeDeferringBatch) takeOutcome() func(bool) {
 // 本地已持久提交、strict 远端确认超时时，Sync Confirm 与 AfterCommit 不能丢，也不能在没有持久结论时执行：它们随批次交给
 // finalizer，Committed 时经 Nest 本地执行入口在业务池执行一次；Rejected 时丢弃 Sync 门（不阻塞后续提交、不执行 AfterCommit）；
 // 停机排空拿不到结论时门保持冻结。
-// 历史：RR-20260926-37。
 func TestStrictRemoteConfirmTimeoutDefersPostCommitToDurableOutcome(t *testing.T) {
 	for _, mode := range []entitysync.SyncMode{entitysync.ModePeriodic, entitysync.ModeOnChange} {
 		for _, conclusion := range []string{"committed", "rejected", "none"} {
@@ -681,7 +680,6 @@ func (b *strictConfirmTimeoutBatch) Commit(context.Context) ([]entity.RemoteComm
 }
 
 // 提交之后发生的释放 / 回调错误必须带 ErrAfterCommitFailed（保留原因的 errors.Is 链），未提交（Abort）或结果未知的回复不得带该哨兵。
-// 历史：RR-20260926-46。
 func TestRemoteReplyDistinguishesCommittedFromUncommitted(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -795,7 +793,6 @@ func TestPostRemoteCommitRunsAllCallbacksAfterPanic(t *testing.T) {
 
 // 引擎 fence 之后，带 Remote 批次、没有 effect 的 memory handler 的 Remote 直写同样被拒绝：回复满足 errors.Is ErrNestFenced
 // 与 ErrCommitRejected，Remote 批次没有 Commit、至少一次 Abort，committer 不被调用；RollbackNone 的内存修改不撤销。
-// 历史：RR-20260930-12。
 func TestFencedMemoryRemoteWithoutEffectIsRefused(t *testing.T) {
 	localID, e := newAsyncPilotEntity(t, 49700, 10)
 	getter := newMockGetter()

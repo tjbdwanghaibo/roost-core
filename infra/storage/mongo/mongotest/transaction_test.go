@@ -142,7 +142,7 @@ func TestTransactionNotFoundDoesNotAbortAndPlainErrorsAreNotRetried(t *testing.T
 	}
 }
 
-// 私有写、快照读、冲突重试与跨集合发布；abort 不撤回其他写者。历史：RR-20261004-NC-29。
+// 私有写、快照读、冲突重试与跨集合发布；abort 不撤回其他写者。
 func TestTransactionSnapshotPromises(t *testing.T) {
 	ctx := context.Background()
 	t.Run("private_reads_outside_write_survives_abort", func(t *testing.T) {

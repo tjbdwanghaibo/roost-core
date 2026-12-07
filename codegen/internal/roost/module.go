@@ -305,7 +305,7 @@ func countModuleScenarios(output []byte) (passed, skipped int) {
 // 再跑工程级检查。通过数与跳过数都核对：-run 写错或用例被跳过时 go test 照样报 ok。
 // 有任何一项不通过时返回错误，报告里逐项写明。
 //
-// 只运行、只统计模块装进工程的那些测试文件里的用例（维护者 2026-11-17）：用例名从 roost.yaml 记下的
+// 只运行、只统计模块装进工程的那些测试文件里的用例：用例名从 roost.yaml 记下的
 // 模块文件（联动是 with.<另一个模块> 记下的文件）里读出，再与清单的 run 取交集，拼成精确的 -run '^(A|B|…)$'。
 // 工程自己的测试即使与模块场景同前缀（回合 PvP 的 TestTurnPVPRealTimerRecovery 之于 ^TestTurn）也不会被运行或计数。
 func VerifyModules(ctx context.Context, root string, names []string, stderr io.Writer) (ModuleVerifyReport, error) {

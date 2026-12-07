@@ -167,7 +167,7 @@ func TestRoomPresenceRetriesAFailedDisconnectAndGivesUp(t *testing.T) {
 	}
 
 	// 三次失败要在 Track 之前入队：Track 发现连接不在就立即唤醒后台断线，它可能在下一行之前就调用完。错误后放时，
-	// 第一次调用看到空队列、答成功并撤掉登记，后面就测不到重试与放弃（RV-20261118-01）。
+	// 第一次调用看到空队列、答成功并撤掉登记，后面就测不到重试与放弃（先入队以消除竞态）。
 	for range 3 {
 		w.fail <- errors.New("room store unavailable")
 	}
@@ -220,7 +220,7 @@ func TestRoomPresenceStopsWithClose(t *testing.T) {
 	}
 }
 
-// RV-20261116-01：提交后回调不保证按提交顺序执行，登记按席位代际单调——旧代际迟到的登记不覆盖、不删新代际；旧代际
+// 提交后回调不保证按提交顺序执行，登记按席位代际单调——旧代际迟到的登记不覆盖、不删新代际；旧代际
 // 迟到的离开不撤新代际；离开（或关房）先于同一代入房的回调到时，迟到的登记被墓碑（关房标记）挡住；墓碑过期后清掉。
 func TestRoomPresenceKeepsTheNewestEpochWhateverOrderCommitsArrive(t *testing.T) {
 	w := newPresenceWorld(t)

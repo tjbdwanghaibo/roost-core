@@ -214,7 +214,7 @@ func TestADefinitionThatNeverArrivesEndsInTheCoordinatorFence(t *testing.T) {
 
 // 协调器因定义缺失把记录 fence 到 ManualRequired 时，若当前步骤正在重试退避（已派发过、还没有结果，Attempt > 0、
 // OperationKey 已清空），这个操作同样被放弃：tombstone 记“放弃关闭”，之后到达的成功告警。否则较早尝试晚到的成功被以
-// ErrNotWaiting 静默丢弃，修好定义后 Resume 补偿时这一步不在 CompletedSteps 里。历史：RR-20261005-NC-250。
+// ErrNotWaiting 静默丢弃，修好定义后 Resume 补偿时这一步不在 CompletedSteps 里。
 func TestDefinitionFenceDuringBackoffAbandonsTheOperation(t *testing.T) {
 	for _, phase := range []Phase{PhaseForward, PhaseCompensate} {
 		t.Run(phase.String(), func(t *testing.T) {
@@ -270,7 +270,7 @@ func TestDefinitionFenceDuringBackoffAbandonsTheOperation(t *testing.T) {
 
 // 重试退避期间送达的成功不能丢：同一生里一次尝试已经生效，它的成功不论何时送达，这一步要么计入 CompletedSteps
 // （之后放弃 saga 时随前缀补偿），要么作为“放弃后迟到的成功”被补偿 / 告警。退避中（Pending 且 Attempt≥1）送达的成功
-// 被接收；之后截止、人工 Compensate 或定义缺失关闭这个操作时，这一步仍被计入。历史：RR-20261006-42。
+// 被接收；之后截止、人工 Compensate 或定义缺失关闭这个操作时，这一步仍被计入。
 func TestNativeStepSuccessDeliveredDuringBackoffIsNotLostWhenTheOperationIsClosed(t *testing.T) {
 	notify := Step{Name: "notify", ForwardTopic: "gift.notify", Timeout: 5 * time.Second, MaxAttempts: 5, BackoffMin: 100 * time.Millisecond, BackoffMax: time.Second}
 	const afterNextStepTimeout = 11*time.Second + 100*time.Millisecond // 第 2 步在 6s 派发，5s 超时

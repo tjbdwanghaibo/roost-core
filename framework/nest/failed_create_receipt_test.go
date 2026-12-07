@@ -9,7 +9,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-// RV-20261101-05：失败创建原位写回执也是外部持久副作用；吞错不能使其提交。
+// 失败创建原位写回执也是外部持久副作用；业务吞错不能使其提交。
 func TestFailedBuildReceiptPayload(t *testing.T) {
 	for _, tc := range []struct {
 		name                                        string

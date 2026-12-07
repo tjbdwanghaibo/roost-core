@@ -381,7 +381,7 @@ for name in enter own_state straight jitter diagonal attack_across_0 attack_lost
 done
 # 普通场景不回归：demo 自己的机器人（cmd/loadtest，完整链路）在没有分区配置的 sid 1003 上跑一轮。
 # 阈值用 loadtest 缺省的 16s（按一两个游戏进程定：最慢的机器人 7～10s 的两倍）。本演练起 5 个游戏进程；
-# saga 中写 Player 的步骤按发起方的 sid 确切路由（维护者 2026-11-11 方案 ③），只投给属主进程的 durable，
+# saga 中写 Player 的步骤按发起方的 sid 确切路由，只投给属主进程的 durable，
 # 不再在另外 4 个进程上各拒一次、按 nak 退避重投（11-10 时每步约 +3.75s、合计约 22s，p95 27.9～30.4s，
 # 当时临时放宽到 40s）。路由后实测 p95 5.0s。
 if ! go run -mod=mod ./cmd/loadtest -endpoint "127.0.0.1:$(p 7003)" -game-ops "127.0.0.1:$(p 9100)" -server-id 1003 -count 2 -account-nats "$nats_url" -nats-prefix cwdemo \

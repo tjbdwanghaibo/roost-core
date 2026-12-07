@@ -217,7 +217,6 @@ func (c *selectEntryBarrier) Done() <-chan struct{} {
 
 // 等待者拿到这笔事务的终态，即使记录已被容量淘汰：等待者从进入 select 之前就持有 tracker 指针，淘汰只把它移出索引；
 // 唤醒后不能重新查 map（条目可能已不在，且在 txMu 临界区里 panic 会锁死后续所有事务跟踪）。
-// 历史：RR-20260910-03。
 func TestTransactionWaitReturnsTheTerminalStatusAfterEviction(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.TransactionTrackLimit = 1

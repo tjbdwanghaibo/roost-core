@@ -8,14 +8,14 @@
 # and typed accessors). Nothing checked that the two fit: codegen's tests
 # compare text, and the scaffold produced an empty package, so `roost add
 # attribute` plus a profile generated code that referenced types nobody
-# defined (RR-20260917-06). This script puts the scaffold's runtime file, a
+# defined. This script puts the scaffold's runtime file, a
 # real profile and the generated output in a throwaway module with the pinned
 # roost-core and runs the roundtrip test.
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 # The generator's minimum roost-core unless ROOST_CORE_PIN says otherwise;
-# core-pin.sh says why that is the pin (RR-20260921-05).
+# core-pin.sh says why that is the pin.
 core_pin=$(sh "$here/scripts/core-pin.sh")
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/attribute-runtime.XXXXXX")
@@ -47,7 +47,7 @@ cd "$work"
 # Since the consolidation the checkout IS roost-core: the module root, one
 # level above codegen/. The old default, a sibling roost-core directory from
 # the three-repository layout, no longer exists, so the replace silently never
-# applied (RR-20260921-05). With it, the attribute half comes from this working
+# applied. With it, the attribute half comes from this working
 # tree — the same commit, and so the same tag, the generator ships in.
 core_dir="${ROOST_CORE_DIR:-$(cd "$here/.." && pwd)}"
 if [ -d "$core_dir/attribute" ]; then

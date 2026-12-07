@@ -209,7 +209,7 @@ func TestOwnedRemoteKindIsForeignToEveryOtherRemoteEntityService(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	// 登记路由与预加载的 kind（联盟服务方案 §2.7）：alliance 拥有 Guild（Remote、preload=startup），game 什么都不拥有；
+	// 登记路由与预加载的 kind：alliance 拥有 Guild（Remote、preload=startup），game 什么都不拥有；
 	// 本地 kind Shard 不登记路由。
 	kinds := `package registry
 
@@ -261,7 +261,7 @@ func regexpLocalKindInRemoteOwners(source string) bool {
 	return strings.Contains(table, "EntityKindShard")
 }
 
-// 本地实体的 preload=startup（维护者 2026-11-13）：工程里唯一带 nest 与 dataengine 的业务服务装本地预加载 Mod，
+// 本地实体的 preload=startup：工程里唯一带 nest 与 dataengine 的业务服务装本地预加载 Mod，
 // bootstrap 与实体标记不一致时 generate 要求 project sync；有两个候选服务而实体没写 service= 时生成前拒绝
 // （不同服务类型的进程可以共用一个 sid、读同一个 <库>_<sid>）。add dao --entity 的骨架是 dbscope=sid。
 func TestLocalPreloadAssemblesThePreloadModInTheHostingService(t *testing.T) {

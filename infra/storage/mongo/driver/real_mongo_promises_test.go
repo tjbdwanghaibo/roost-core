@@ -39,7 +39,7 @@ func connect(t *testing.T, uri string, requireReplicaSet bool, policy IndexMigra
 	return client
 }
 
-// U-0153 · C2 · client.go:90（U-0148 留真机）：production 模式要求副本集或分片；对一个真实的单机
+// 真机验证（client.go:90）：production 模式要求副本集或分片；对一个真实的单机
 // mongod 必须拒绝，对副本集放行。client.go:93（逻辑会话）在此顺带探测：mongod 3.6+ 的单机也报告
 // logicalSessionTimeoutMinutes，所以那条对受支持的服务端不可达，测试只记录探测结果。
 func TestRealMongoValidateDeploymentRefusesAStandalone(t *testing.T) {
@@ -92,7 +92,7 @@ func TestRealMongoValidateDeploymentRefusesAStandalone(t *testing.T) {
 	}
 }
 
-// U-0153 · C2 · collection.go:262（U-0148 留真机）：同名索引定义不同时，没有迁移策略要把冲突原样上抛，
+// 真机验证（collection.go:262）：同名索引定义不同时，没有迁移策略要把冲突原样上抛，
 // 有策略（客户端允许 + 模型允许）才丢弃重建。
 func TestRealMongoIndexConflictIsSurfacedUnlessRecreationIsAllowed(t *testing.T) {
 	uri := replicaSetURI(t)

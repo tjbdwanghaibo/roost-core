@@ -1,6 +1,6 @@
 // Package configfile 读服务进程的配置文件：入口文件与它在 config.includes 里列出的叠加层。
 //
-// 叠加规则只在这里实现一次（维护者 2026-10-30 决定 R5 方案 A，规则与 cube 的 app.LoadConfigFile 对齐），
+// 叠加规则只在这里实现一次（规则与 cube 的 app.LoadConfigFile 对齐），
 // App 启动与 --check-config（framework/app）、读服务配置的工具（app.LoadConfigFile、wiring/dataengine 的
 // LoadDatabaseMapFile）、roost config check 与 doctor（codegen，经 ReadYAML）都经它：
 //

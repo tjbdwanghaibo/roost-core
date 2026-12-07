@@ -318,13 +318,13 @@ feed:
 // wait declared since arms its own ask (DeclareWar). In memory only: a new
 // process starts with none, so its first scan reads every alliance it owns.
 //
-// The tenure is the ownership record's epochs, which every transfer moves on
-// (RV-20261107-03): an alliance that leaves and comes back is in a new tenure
+// The tenure is the ownership record's epochs, which every transfer advances:
+// an alliance that leaves and comes back is in a new tenure
 // and read again, whatever this process remembered about the old one and
-// whenever a scan of the old one finished. Until 2026-11-07 the entry was
-// dropped once, before the move; a scan between the drop and the move put it
-// back, and the alliance, back here with a war declared on the way, was
-// skipped for good. Nothing else invalidates an entry: a complete scan only
+// whenever a scan of the old one finished. Dropping the entry only once before
+// the move would allow a scan running between the drop and the move to put it
+// back, causing the alliance—if it returns here with a war declared while away—to
+// be skipped permanently. Nothing else invalidates an entry: a complete scan only
 // lets go of the alliances it did not list, to keep the map to what is owned.
 type pickedUp struct {
 	mu  sync.Mutex

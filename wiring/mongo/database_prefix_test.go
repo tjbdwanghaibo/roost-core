@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// 库名前缀（维护者 2026-11-19：同一台机器共用一个 Mongo 的不同工程不撞库）：mongo.database_prefix 非空时，Mongo Mod
+// 库名前缀（使同一台机器共用一个 Mongo 的不同工程不撞库）：mongo.database_prefix 非空时，Mongo Mod
 // 交给其他 Mod 的客户端打开的每个业务库都是 <前缀>_<库名>（按 sid 分库时 <前缀>_<库名>_<sid>），系统库 admin / local /
 // config 原样；为空时库名就是业务自己写的名字。前缀是上层封装（WithDatabasePrefix），Mongo 驱动不知道它。
 func TestMongoModHandsOutAClientThatPrefixesEveryBusinessDatabase(t *testing.T) {

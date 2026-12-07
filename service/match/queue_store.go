@@ -108,7 +108,7 @@ type Config struct {
 	// 零取 DefaultRetention，不得小于 1s（时间按 Unix 秒记）。
 	//
 	// 为什么必须有：整个队列状态是一个版本化的值，Redis 存储每次 Enqueue / Commit / Sweep 都整体读写它，
-	// 只增不删时状态随历史无界增长，每次操作越来越慢（维护者 2026-10-19 选方案 A：固定时长保留）。
+	// 只增不删时状态随历史无界增长，每次操作越来越慢，因此采用固定时长保留策略。
 	// 保留期内的读者照旧：读票、读比赛、同一 requestID 的 Enqueue 重放、同一票集合的 Commit 重放都返回原结果；
 	// 超期后它们看到的是“不存在”，见 Store.Commit 与 pruneResolvedLocked。
 	Retention time.Duration
@@ -285,7 +285,7 @@ func (s *queueStore) Enqueue(ctx context.Context, queue Queue, subject Subject, 
 	// emit: its tickets lived in per-subject records with no aggregate, so
 	// "how many players are waiting" had no answer.
 	if length, err := s.QueueLength(ctx, queue); err == nil {
-		// The queue is a label, not part of the name (maintainer decision): one gauge, one
+		// The queue is a label, not part of the metric name: one gauge, one
 		// series per configured queue.
 		s.report.DepthOf("queue", queue.Key(), int64(length))
 	}

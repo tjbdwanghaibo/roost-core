@@ -129,7 +129,7 @@ type Meta struct {
 	ChunksX, ChunksY int32
 	// HeightBase 是高度原始值 0 对应的世界高度（厘米）。
 	HeightBase int32
-	// WaterLevel 是全局水位线（世界高度，厘米）：不在任何 WaterRegions 里的块，地面高度低于它的位置是水（方案 §5）。
+	// WaterLevel 是全局水位线（世界高度，厘米）：不在任何 WaterRegions 里的块，地面高度低于它的位置是水。
 	// 不要水时设 math.MinInt32。
 	WaterLevel int32
 	// WaterRegions 是按区域配置的水位线（方案 D3“全局 / 区域水位线”，P4）：区域里的块用区域的 Level 代替 WaterLevel。

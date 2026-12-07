@@ -43,7 +43,7 @@ import (
 //     只进不退（ApplyLots 对旧的答 ErrStaleOverlay），与块数据同一个代际（BaseRevision）。
 //
 // 装不进的块：拥有者自己的视图装不进的块（原始地形包里这块坏了、持久记录装不进来）按“原始块”（Version 0）答复与推送，
-// 计 Unloaded——这块对谁都只能按原始地形包显示（可编辑地形方案 §31.9 N4，维护者 2026-11-14）。副本因此总能拿到
+// 计 Unloaded——这块对谁都只能按原始地形包显示。副本因此总能拿到
 // 一个说法、不会每次续期都再要；它自己的视图装得下原始块就照常装入，装不下（同一个坏包）由存放处决定怎么记
 // （game-demo 不把它装进视图，只给客户端一个就绪标记）。拥有者在这块上没有覆盖块可推，也不会有（装不进的块改不了）。
 //
@@ -563,7 +563,7 @@ func (r *Replicator) answer(from int32, m subscribeMsg) {
 		version, loaded := r.cfg.Source.Version(key)
 		if !loaded {
 			// 拥有者自己装不进的块（原始块坏了、记录装不进来）按原始块答：这块对谁都只能按原始地形包显示，答复给副本
-			// 一个说法（客户端据此确认），副本有了说法续期就不再要（可编辑地形方案 §31.9 N4）。仍计 Unloaded。
+			// 一个说法（客户端据此确认），副本有了说法续期就不再要。仍计 Unloaded。
 			r.stats.unloaded.Add(1)
 		}
 		var lotsDiffer bool

@@ -28,7 +28,7 @@ func TestRemoteSnapshotCacheAppliesDeltaAndRejectsGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	// delta 注册表同样是进程级的，重复注册返回 ErrRemoteSnapshotDecoderDuplicate；撤销本用例的登记，
-	// 重复运行时每轮都从未注册开始（RR-20260926-83）。
+	// 重复运行时每轮都从未注册开始。
 	forgetRemoteSnapshotDeltaOnCleanup(t, schema)
 	cache := NewRemoteSnapshotCache(RemoteSnapshotCacheConfig{Shards: 4, MaxEntries: 32, MaxBytes: 1 << 20, TTL: time.Minute, MaxWaiters: 4}, nil, nil)
 	key := RemoteSnapshotKey{EntityID: id, Kind: kind, Scope: 1}
@@ -886,7 +886,6 @@ func snapshotAt(key RemoteSnapshotKey, version uint64, body string) RemoteSnapsh
 
 // L2 的版本冲突是一致性错误，不能被当成可降级的可用性故障吞掉：同版本异值的 Publish 返回 ErrRemoteVersionConflict，不写 L1；
 // 网络故障下仍降级写 L1。
-// 历史：RR-20260913-05。
 func TestPublishSurfacesAnL2VersionConflictAndKeepsItOutOfL1(t *testing.T) {
 	key := l2ConflictKey(t, 234, 9314)
 	l2 := newL2Fake()
@@ -921,7 +920,6 @@ func TestPublishSurfacesAnL2VersionConflictAndKeepsItOutOfL1(t *testing.T) {
 
 // 从 L2 回填 L1 走和 Publish 一样的同版本内容规则：读在 L2 取到 A 后暂停、另一路 Publish 同版本的 B 已写进 L1 时，回填不能把 L1
 // 改回 A。所有写入 L1 的入口共用一次原子的版本 / 内容校验。
-// 历史：RR-20260913-06。
 func TestL2BackfillCannotOverwriteAPublishedSameVersionValue(t *testing.T) {
 	key := l2ConflictKey(t, 235, 9315)
 	l2 := newL2Fake()

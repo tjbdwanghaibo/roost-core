@@ -39,7 +39,7 @@ func validateRemoteDaoScopes(ent EntityDef, dir string) error {
 }
 
 // validateLocalPreloadDaoScopes 拒绝本地实体（不是 remote=managed）写了 preload=startup 却有 dbscope=global 的 DAO
-// （维护者 2026-11-13：“local 就是 dbscope=sid”）。本地预加载加载的是“本服库里这个 kind 的文档”：物理库 <库>_<sid>
+// （本地实体按服分库 dbscope=sid）。本地预加载加载的是“本服库里这个 kind 的文档”：物理库 <库>_<sid>
 // 本身就按服区分，所以每个 DAO 都必须按服选库；global 的库是各服共用的，按它枚举会把别的服的实体加载进来。
 // 与 validateRemoteDaoScopes 一样读 DAO 包的源码判定；读不到（模块外、DbScope 不是直接返回常量）时不在这里判，
 // 由运行期 wiring/dataengine.LocalPreloadMod 的 Init（engine.ValidateLocalPreloadKinds）兜底。

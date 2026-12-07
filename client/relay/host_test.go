@@ -15,7 +15,7 @@ import (
 	relaysvc "github.com/tjbdwanghaibo/roost-core/service/relay"
 )
 
-// 换 host 的用例（方案 §4.6；RELAY.md §4A），连真实的 relay 与 lobby（peer_test.go）。
+// 换 host 的用例（见 RELAY.md §4A），连真实的 relay 与 lobby（peer_test.go）。
 
 // room 建一个房间：房主 + 若干成员（槽位依次 2、3…），等房主收到每个成员上线。
 func openRoom(t *testing.T, peer *testPeer, prefix string, hostOpts relay.Options, memberOpts []relay.Options) (*player, []*player, string) {
@@ -260,7 +260,7 @@ func TestSnapshotPacingAndRejections(t *testing.T) {
 //
 // 同步点是“第三份快照已写到连接上”（数房主连接上写出的 Snapshot 帧），之后的 Ping/Pong 才能确认 relay 已收下它。
 // 只等 SnapshotState 被调了三次不够：计数在回调里加，压缩、分配 seq、写帧都在它之后，另一 goroutine 发的 Ping 可能排在
-// 第三份前面，离开后候选拿到 seq 2（v1.55.0 审查 RV-20261118-09 的偶发 offer seq 2 state "auto-2" (pushed 3)）。
+// 第三份前面，导致离开后候选偶发拿到 seq 2（offer seq 2 state "auto-2"）而不是第三份。
 // 第三次取状态故意慢一点，把这个窗口固定下来：等错了同步点就必红。
 func TestAutoSnapshotIsPushedWhileHost(t *testing.T) {
 	peer := startPeer(t, relaysvc.Config{SnapshotMinInterval: 50 * time.Millisecond})
@@ -299,7 +299,7 @@ func TestAutoSnapshotIsPushedWhileHost(t *testing.T) {
 	waitFor(t, "the new host pushes snapshots", func() bool { return candidatePushed.Load() >= 1 })
 }
 
-// 旧任期的快照不覆盖新任期（v1.54.0 审查 RV-20261118-02，三份 SDK 一致）：A 在 epoch 0 开始准备一份快照（Snapshot 的
+// 旧任期的快照不覆盖新任期（三份 SDK 一致）：A 在 epoch 0 开始准备一份快照（Snapshot 的
 // 压缩，或定时快照的 SnapshotState），没准备完时房间转给 B、B 又转回 A（epoch 2），A 推出 epoch-two-state。旧的那份
 // 这时才准备好：它属于 epoch 0，返回 ErrSnapshotStale，不发、不占 seq；A 离开后 B 恢复的是 epoch-two-state。
 func TestASnapshotPreparedInAnEarlierHostTermIsDropped(t *testing.T) {
@@ -420,7 +420,7 @@ func TestASnapshotPreparedOnAnEarlierConnectionIsDropped(t *testing.T) {
 	}
 }
 
-// 旧任期的转交不开启新任期（v1.55.0 审查 RV-20261118-07，三份 SDK 一致）：A 在 epoch 0 发起转交给 C，卡在压缩交接数据里；
+// 旧任期的转交不开启新任期（三份 SDK 一致）：A 在 epoch 0 发起转交给 C，卡在压缩交接数据里；
 // 期间 A 正常转给 B、B 带新状态转回 A（epoch 2）。旧的那次这时才压缩完：它属于 epoch 0，返回 ErrTransferStale、不发出，
 // A 仍是房主。之后 A 在 epoch 2 转给 C，C 收到的第一份 YouAreHost 是 epoch 3 的 current（旧的若被发出，C 先收到的是 old，
 // 这次转交也会因 A 已不是房主被拒）。修前旧的那次返回 nil，relay 开启 epoch 3，C 收到 old。relay 一侧的核对见
@@ -499,7 +499,7 @@ func TestATransferPreparedOnAnEarlierConnectionIsDropped(t *testing.T) {
 	none(t, members[0].youAreHost, "an offer from the dropped transfer")
 }
 
-// 同一任期内并发推快照，以发起顺序为准（维护者 2026-11-18 定 A，三份 SDK 一致）：A 先发起一份 older-state（Snapshot
+// 同一任期内并发推快照，以发起顺序为准（三份 SDK 一致）：A 先发起一份 older-state（Snapshot
 // 卡在压缩里，或定时快照卡在 SnapshotState 里），没准备完时后发起的 newer-state 已经发出（seq 1）。较早发起的那份这时才
 // 准备好：它落后于已发出的一份，返回 ErrSnapshotStale，不发、不占 seq；A 离开后 B 恢复的是 seq 1 的 newer-state。
 // 修前它拿到 seq 2 发出，relay 按 seq 递增存下，B 恢复成较旧的 older-state。

@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// 排队任务上限（维护者 2026-10-07 F08-H+2 ①）：未执行的被动激活与 QueueExternalEvent 排的外部事件占住根，
+// 排队任务上限：未执行的被动激活与 QueueExternalEvent 排的外部事件占住根，
 // 合法配置下根事件表不会被占满——不论从哪个入口排任务，dispatchEvent 的兜底分支都不触发：
 //   - QueueExternalEvent 满了返回 ErrQueuedTasksFull；
 //   - 被动候选满了按“被拒”处理（passive_suppressed，Result = queue_full），事件照常前进；

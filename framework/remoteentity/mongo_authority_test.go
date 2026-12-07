@@ -499,7 +499,7 @@ func TestMongoCommitterWritesDAODocumentsIntoTheMappedDatabase(t *testing.T) {
 	}
 
 	// 任何构造方式（这里是直接 NewMongoCommitter，不经 wiring）未绑定映射都拒绝写 DAO 文档，
-	// 不按逻辑名写进名为 main 的库（维护者 2026-10-21）。
+	// 不按逻辑名写进名为 main 的库。
 	unboundMongo := newRemoteMongoFake()
 	unbound := NewMongoCommitter(unboundMongo, "control", 7, 0)
 	if _, err := unbound.CommitRemote(context.Background(), commit(unbound, 1)); !errors.Is(err, coredata.ErrDatabaseMapNotBound) {

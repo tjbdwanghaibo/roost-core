@@ -74,7 +74,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("lobby server: subscribe %s: %w", domain.EventSubject(s.lobby.Subject), err)
 	}
-	// relay 每条连接进房前的验权（方案 §4.3）：队列组里一个实例答复。答复发不出去只记日志，relay 等到期限按 lobby
+	// relay 每条连接进房前的验权：队列组里一个实例答复。答复发不出去只记日志，relay 等到期限按 lobby
 	// 不可用拒绝那条连接。
 	verify, err := s.nats.QueueSubscribe(domain.VerifySubject(s.lobby.Subject), domain.VerifyQueue, func(msg *fnats.Msg) {
 		if msg.Reply == "" {

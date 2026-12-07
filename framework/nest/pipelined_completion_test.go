@@ -825,12 +825,12 @@ func TestAsyncCompletionWaitsForEntityRelease(t *testing.T) {
 	}
 }
 
-// 异步完成按 handler 生效（维护者 2026-10-29 决定）：引擎的异步完成名单只点名别的 handler 时，strict、async 与没被点名的
+// 异步完成按 handler 生效：引擎的异步完成名单只点名别的 handler 时，strict、async 与没被点名的
 // pipelined handler 在“有完成泵 / 没有完成泵”两种引擎上的观察完全一致——strict / async 走 Commit（不 Enqueue），pipelined
 // 走 Enqueue 后在派发 worker 上等票据；AfterCommit 都在派发 goroutine 上、回复之前执行，执行时实体锁的状态也相同。
 //
 // 第三种引擎（pending）：有完成泵，而且同一实体上先有一笔异步完成事务 T1（名单里的 handler，票据未持久）。被测事务在锁内
-// 提交之后不能先于 T1 完成而回复（维护者 2026-10-29 决定 A：同实体对外可见效果按提交序）；除此之外观察与前两种相同。
+// 提交之后不能先于 T1 完成而回复（同实体对外可见效果按提交序）；除此之外观察与前两种相同。
 func TestAsyncCompletionLeavesNonPipelinedHandlersUnchanged(t *testing.T) {
 	type observation struct {
 		commits, enqueued         int
@@ -1295,7 +1295,7 @@ func waitCommits(t *testing.T, c *pipelinedTestCommitter, n int) {
 	}
 }
 
-// 维护者 2026-10-29 决定（选 A）：同一实体上每笔事务对外可见的效果按提交序。T1 是异步完成的 pipelined 事务（saga 原生步骤
+// 同一实体上每笔事务对外可见的效果按提交序：T1 是异步完成的 pipelined 事务（saga 原生步骤
 // 的形态，LSN 1），Enqueue 后即放锁、作业结束；T2 是同实体上的普通 async / strict / memory 事务，接着在锁内提交。T1 的票据
 // 未持久、或 AfterCommit 卡住时，T2 已提交也不能先回复、先执行 AfterCommit；最终顺序是 [T1, T2]。之后计数回到 0，同实体的
 // 下一笔普通事务走快路径（不上完成链）。

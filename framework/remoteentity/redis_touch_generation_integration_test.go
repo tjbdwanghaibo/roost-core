@@ -15,8 +15,8 @@ import (
 	fredis "github.com/tjbdwanghaibo/roost-core/infra/storage/redis"
 )
 
-// RR-20260926-43 后续验证（B27 第 4 批）：在真实 Redis 上构造"续期 goroutine 观察到锁失效 → 下一写者立即加锁"的时序。
-// 修复记录里的回归只用 Eval stub 控制回复；这里 Lua 全部由真实 Redis 执行，失效点用注入的方式确定：
+// 真实 Redis 验证：在真实 Redis 上构造"续期 goroutine 观察到锁失效 → 下一写者立即加锁"的时序。
+// 这里 Lua 全部由真实 Redis 执行，失效点用注入的方式确定：
 // 在旧代际的某一次 touch 到达 Redis 之前，对锁键执行 PEXPIRE 0（租约到期的确定性替身），这一次 touch 必然回 -1，
 // 旧代际的续期 goroutine 由此观察到失效。之后按持有方 releaseRemoteEntries 的行为——见 !IsAcquired 跳过 Unlock——
 // 立即在同一锁对象上 TryLock，断言新代际登记了自己的续期并在真实 Redis 上续到了期，旧代际的迟到 -1 不影响它。

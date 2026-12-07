@@ -250,7 +250,6 @@ func (r *Registry) List() []PointInfo {
 //
 // LoadPlugin 经它应用补丁包：若直接调 Bundle.Apply，中途失败只返回错误、丢掉 Bundle，已替换的点
 // 留在插件版本，运维看到“加载失败”，hotcode.list 里却有点被替换了，也拿不到 Bundle 去调它的 Revert。
-// 历史：RR-20261005-NC-245。
 //
 // 同一 Registry 上的 ApplyBundle 互相串行。恢复按“应用前快照”判断改动，Apply 期间别处
 // 对同一 Registry 的 Replace / Revert（例如直接调用的业务代码）也会被一起恢复；admin 的

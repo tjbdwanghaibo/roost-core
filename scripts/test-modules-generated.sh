@@ -242,7 +242,7 @@ verify_full_project() {
     grep -q "glue ${pair%:*} with ${pair#*:}: written" "$review_root/$name-add.log" || { cat "$review_root/$name-add.log"; echo "missing glue $pair" >&2; exit 1; }
   done
   if grep -rnE '\{\{(ID:[a-z]+:[A-Za-z0-9_]+|MODULE|PROJECT|GAME_SERVICE|GAME_SERVICE_PKG|TIMER_COMPONENT)\}\}' cmd db/def game internal/errors protocol/def; then echo "an installed file still carries a placeholder" >&2; exit 1; fi
-  # 工程目录（维护者 2026-11-15）：game/ 只有框架层与 game/modules/；game/modules/ 只放功能包，本身没有文件。
+  # 工程目录约定：game/ 只有框架层与 game/modules/；game/modules/ 只放功能包，本身没有文件。
   layout="$(find game -mindepth 1 -maxdepth 1 \( -type f -o -type d ! -name components ! -name controllers ! -name entities ! -name handler ! -name managers ! -name view ! -name event ! -name modules \) -print; find game/modules -mindepth 1 -maxdepth 1 -type f -print)"
   [[ -z "$layout" ]] || { echo "$layout"; echo "game/ holds something other than the framework layers and game/modules/<package>/" >&2; exit 1; }
   # 模块的后台 manager（D22）各登记一次，不论安装顺序。

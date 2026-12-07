@@ -59,7 +59,7 @@ func mustCompileProgram(t *testing.T, definition *Definition) *Program {
 }
 
 // lower 里每一次“名字 → 槽位 / handle”的查找，失败时一律 fail-fast 返回编译错误（LOWER_UNRESOLVED），
-// 不用 map 零值兜底，也不 panic（维护者决定 B3 ①）。这是类型检查之外的第二道防线：前面的 pass 漏查一种名字时，
+// 不用 map 零值兜底，也不 panic。这是类型检查之外的第二道防线：前面的 pass 漏查一种名字时，
 // lower 不能静默产出指向别的槽位的 Program。这里模拟前面漏查：对每个种子，从刚编译好的产物里删掉某张查找表的
 // 一个条目，再 lower。承诺：要么报 LOWER_UNRESOLVED，要么产出与原来逐字段相同的 Program（这个名字本来就没被
 // lower 用到）；静默产出不同的 Program 或 panic 都算违反。

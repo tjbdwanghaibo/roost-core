@@ -14,7 +14,6 @@ import (
 
 // Replicator.StopWithContext 套共用停机契约骨架：卡住的工作是已进入 ApplyReplica 的 handler；Replicator 自己不持有 Store 的依赖，
 // “资源”是调用方在停止返回 nil 之后才释放的依赖（stopcontract.CallerReleases）。
-// 历史：RR-20261005-NC-174。
 func TestReplicatorStopContract(t *testing.T) {
 	bus := &lingeringBus{}
 	store := &blockingStore{entered: make(chan struct{}), release: make(chan struct{})}

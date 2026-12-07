@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// saga.* 的声明（维护者决定）。缺省值与 coresaga.DefaultOptions 相同（TestSagaDeclaredDefaultsMatchCoreDefaults），
+// saga.* 的声明。缺省值与 coresaga.DefaultOptions 相同（TestSagaDeclaredDefaultsMatchCoreDefaults），
 // 写 0 或负数拒绝；要缺省就不写这个键。协调器的权威是 JetStream 分区事件日志。
 
 // stepBudgetConfig 是一个步骤的超时与重试预算：saga.step_defaults 与 saga.steps.<type>.<step> 共用。
@@ -78,7 +78,7 @@ type config struct {
 			SignalInterval time.Duration `config:"signal_interval" default:"200ms" min:"1ms" example:"200ms" help:"参与方发布积压信号的间隔"`
 			StaleAfter     time.Duration `config:"stale_after" default:"2s" min:"1ms" example:"2s" help:"一个参与方的信号多久没更新算停更（关闭准入）；≥ 5 × signal_interval"`
 		} `config:"admission"`
-		// 冷副本（设计 §8，缺省关闭）：协调器进程把分区事件里的 saga 记录投影进 <saga.database>.<collection>，供
+		// 冷副本（缺省关闭）：协调器进程把分区事件里的 saga 记录投影进 <saga.database>.<collection>，供
 		// Get / GetByBusinessKey / List 在所有者内存里没有这条记录时回落读取；不参与唯一性与任何判定。
 		ColdCopy struct {
 			Enabled      bool          `config:"enabled" default:"false" example:"false" help:"开启 Mongo 冷副本：终态过了 terminal_retention 之后 Get / Lookup / List 仍能从 <saga.database>.<collection> 读到（只读、最终一致，不参与唯一性）。\n需要本进程有 Mongo；关闭后要由运维删掉各流上的 <stream>_G<g>-cold-copy durable，否则它们挡住分区清理"`
@@ -143,7 +143,7 @@ func (c *config) isCoordinator() bool {
 	return err == nil && slices.Contains(sids, c.Sid)
 }
 
-// ValidateConfig 是 saga.* 的跨键规则（设计 §9.2）：
+// ValidateConfig 是 saga.* 的跨键规则：
 //
 //   - 布局：Layout.Validate（前缀、流名、P / G 范围、每条流 ≤ 50 个分区）；saga.coordinators 是不重复的正整数 sid；
 //   - 发布：publish_timeout < publish_unknown_budget（声明已要求预算 ≥ 3 × 7s、超时 < 10s），duplicate_window ≥ 2 × 预算；

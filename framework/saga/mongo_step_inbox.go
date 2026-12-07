@@ -11,7 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// mongo_step_inbox.go 是 Mongo 步骤收件箱（设计 §5.2，选项 M-A）：按操作实例
+// mongo_step_inbox.go 是 Mongo 步骤收件箱：按操作实例
 // （Command.IdempotencyKey）一份回执文档，查回执、执行 handler、写回执在同一个 Mongo 事务里。
 //
 // 同一操作的两次尝试并发时，两笔事务写同一个回执文档：Mongo 的写冲突让后者整体重跑（驱动按 TransientTransactionError 重试

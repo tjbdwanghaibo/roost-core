@@ -8,7 +8,7 @@ using Roost.Client.Relay;
 namespace Roost.Unity
 {
     /// <summary>
-    /// 按平台选传输（维护者 2026-11-18 定方案 B）：游戏在所有平台上写同一份代码，WebGL 播放器里由这里换成浏览器 WebSocket
+    /// 按平台选传输：游戏在所有平台上写同一份代码，WebGL 播放器里由这里换成浏览器 WebSocket
     /// 并打开 PumpDriven；编辑器与其他平台原样返回，行为不变。
     ///
     /// 连玩家接入：

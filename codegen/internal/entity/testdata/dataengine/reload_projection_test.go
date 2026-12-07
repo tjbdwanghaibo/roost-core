@@ -60,7 +60,7 @@ func clearTraderDocuments(t *testing.T, ctx context.Context, client fmongo.IMong
 	}
 }
 
-// RR-20260926-10：保留存档的卸载后，在 A 投影前重新加载必须等待 A 的投影，不能读 Mongo 旧版本。
+// 保留存档的卸载后，在 A 投影前重新加载必须等待 A 的投影，不能读 Mongo 旧版本。
 // 断言用有截止时间的活 ctx：修前加载立刻成功（读到旧版本），修后在截止时间内等待而返回截止错误。
 func TestGeneratedDataEngineReloadWaitsForProjection(t *testing.T) {
 	ctx, client := reloadTestClient(t)
@@ -219,8 +219,8 @@ func TestGeneratedDataEngineAdminUnload(t *testing.T) {
 	}
 }
 
-// RR-20260926-10：本地删档（deletePersisted=true）只把 tombstone 写进 WAL。它投影之前重新加载
-// 不能从旧库“复活”实体；投影之后加载得到“删过档”（ErrEntityAggregateDeleted，D10）。走正式生成 Entity、Runtime 删档准入与真实 Mongo。
+// 本地删档（deletePersisted=true）只把 tombstone 写进 WAL。它投影之前重新加载
+// 不能从旧库“复活”实体；投影之后加载得到“删过档”（ErrEntityAggregateDeleted）。走正式生成 Entity、Runtime 删档准入与真实 Mongo。
 func TestGeneratedDataEngineReloadDoesNotResurrectPendingTombstone(t *testing.T) {
 	ctx, client := reloadTestClient(t)
 	const base = 32000
@@ -261,7 +261,7 @@ func TestGeneratedDataEngineReloadDoesNotResurrectPendingTombstone(t *testing.T)
 	h.close(t, nil)
 }
 
-// 删档后同 ID 重建（D10，维护者 2026-10-17 决定方案 B，范围只守 GetOrCreate）。
+// 删档后同 ID 禁止经 GetOrCreate 重建（约束范围有意只守 GetOrCreate）。
 // Destroy(deletePersisted=true) 留下墓碑后，冷加载得到“删过档”（不是 not found）：生成 lifecycle 的 GetOrCreate
 // 不再去创建，发往这个 ID 的 Nest 请求回复 entity_deleted（码 3）；什么也不进 WAL，墓碑不变，投影器不 fence，
 // 进程继续服务其他实体；冷重启照常起来，删过档的 ID 仍然不可用。

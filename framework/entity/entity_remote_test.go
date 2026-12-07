@@ -156,7 +156,6 @@ func TestRemoteSnapshotAllowStaleDoesNotBypassExpiry(t *testing.T) {
 
 // SetRemoteVersionVector 在同一 fence 下拒绝 StateVersion 回退（ErrRemoteVersionConflict），更小的 fence 仍是 ErrRemoteFenced；
 // 同 fence 的相等 / 更大版本、更大 fence 的任意版本照常写入。
-// 历史：RR-20260927-15。
 func TestSetRemoteVersionVectorRejectsSameFenceRegression(t *testing.T) {
 	current := RemoteVersionVector{StateVersion: 5, MarkerEpoch: 1, LockFence: 7, RouteEpoch: 1}
 	for _, tc := range []struct {
@@ -193,7 +192,6 @@ func TestSetRemoteVersionVectorRejectsSameFenceRegression(t *testing.T) {
 
 // SetEntityVersion 与 SetRemoteVersionVector 同一规则：它只改 StateVersion、沿用当前 fence，所以更小的版本被拒绝
 // （ErrRemoteVersionConflict）、向量不变；相等 / 更大照常写入，其余维度不动。
-// 历史：RR-20260930-13。
 func TestSetEntityVersionRejectsRewindUnderSameFence(t *testing.T) {
 	current := RemoteVersionVector{StateVersion: 5, MarkerEpoch: 1, LockFence: 7, RouteEpoch: 1}
 	for _, tc := range []struct {
@@ -321,7 +319,6 @@ func TestRemoteCommitValidateRefusesEachBrokenField(t *testing.T) {
 
 // ValidateEntityRegistry 与 Remote 装配期同一规则、同一哨兵拒绝“remote=managed + dbscope=sid”（可 errors.Is
 // ErrRemoteManagedServerScopedDAO），不装 Remote 的进程也拦得住；每个违规 DAO 只报一次，合法组合不受影响。
-// 历史：RR-20260927-09。
 
 type scopedRegistryDao struct {
 	factoryTestDao
@@ -367,7 +364,7 @@ func registerScopedRegistryKindWith(kind EntityKind, policy RemotePolicy, primar
 	})
 }
 
-// 组件 DAO 跟随宿主实体的 dbscope（维护者 2026-11-13）：本地实体的每个 DAO 必须与主 DAO 同一个范围，否则一个实体
+// 组件 DAO 跟随宿主实体的 dbscope：本地实体的每个 DAO 必须与主 DAO 同一个范围，否则一个实体
 // 一半在本服库、一半在共用库——不能起服预加载（预加载要求全部 sid），换服搬档也只搬 sid 的那一半。
 // 托管实体不在这条规则里（它们全部 global，由上面的规则管）。
 func TestValidateEntityRegistryRejectsALocalKindWhoseDaosMixScopes(t *testing.T) {

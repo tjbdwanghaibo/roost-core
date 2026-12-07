@@ -13,7 +13,6 @@ import (
 
 // 只有经政策来源（NewSubscriptionSourceWithResubmit）订阅的 pair 会在重新登记时交还政策；直接 Manager.Subscribe 与普通
 // SubscriptionSource 的订阅没有政策可问，重新登记后不自动恢复。
-// 历史：RR-20260926-70。
 func TestRetractedSubscriptionsWithoutAPolicyAreNotRestored(t *testing.T) {
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{})
@@ -209,7 +208,6 @@ func TestReleasedOrUnregisteredRetractionsAreNotHandedBack(t *testing.T) {
 
 // 交还政策的重新提交还没交付（或正在交付、政策的 Subscribe 还没落下），同 ID 的新 subject 又被 RetractUnloadedSubject 撤销：
 // 这些记录回到撤销表，下一次登记后再交还一次；同一来源、同一会话只留一条，条数不超过政策持有的 pair；政策在缺席期间释放的照常不交还。
-// 历史：RR-20260926-78。
 
 // 政策的回调里、Subscribe 落下之前 subject 被再次撤销（交付中）：取出的项复制回撤销表，第三次登记后再交还。
 func TestResubmitInterruptedByASecondRetractionIsHandedBackAgain(t *testing.T) {
@@ -400,7 +398,6 @@ func TestRetractedBetweenRegisterAndHandBackIsHandedBackAfterTheNextRegistration
 // 带 Released 回调的来源（NewSubscriptionSourceWithHooks）在框架替它丢掉订阅时得到通知：CloseSession、传输拒绝帧后 Manager
 // 关闭会话、业务 Unregister；撤销后尚待重新提交的记录同样通知，RetractUnloadedSubject 本身不算释放。通知在下一次 Flush 的
 // 政策阶段、重新提交之前交付，不在调用方路径上回调。Holds 只对当前这一次打开的会话、未退役的 subject、来源仍在的订阅为真。
-// 历史：RR-20260926-79。
 
 type releaseRecorder struct {
 	source   *SubscriptionSource
@@ -553,7 +550,6 @@ func TestReleasesAreDeliveredBeforeResubmits(t *testing.T) {
 
 // 释放通知带戳（ReleasedSubscription.Stamp），与 SubscribeStamped 同一时钟：这一次会话打开 / 这一次登记里做的订阅，戳都小于它的
 // 释放通知；通知送达之前在重开的会话 / 重新登记的 subject 上重新做的订阅，戳都大于它——政策据此只删除通知所指那一次生命期里的簿记。
-// 历史：RR-20260926-85。
 func TestReleaseStampsSeparateTheReleasedLifetimeFromTheNextOne(t *testing.T) {
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{})

@@ -11,7 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Roost.Client;
 
-// C# 经 WebSocket 连玩家接入（维护者 2026-11-18；ConnectionOptions.WebSocketUrl / TransportFactory / PumpDriven）：
+// C# 经 WebSocket 连玩家接入（ConnectionOptions.WebSocketUrl / TransportFactory / PumpDriven）：
 //   - TestWebSocketMessageBoundaries（本地，随金样自测跑）：假的 WebSocket 玩家接入逐条核对“客户端每条二进制消息恰好一帧”，
 //     并把自己的帧拆成两条消息、几帧合成一条消息发回，核对 SDK 按字节流拼帧；鉴权首包带连接代号信封；文本消息断开连接；
 //   - WebSocketAgainstPlayerAccess（Go 驱动：infra/network/gateway 的 TestTheCSharpClientWorksOverWebSocket）：连真实 TCPServer 的

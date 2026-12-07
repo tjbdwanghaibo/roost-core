@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/configdata/rules"
 )
 
-// 竖排键值表（维护者 2026-11-17，配置表导出给客户端 决定 2）：//roost:object layout=kv。
+// 竖排键值表：//roost:object layout=kv。
 //
 // 字段与类型仍由 Go 结构体定义；CSV 竖排三列 key,value,note，一行对应一个字段。key 是字段的
 // csv 名，value 按字段类型解析，note 写进生成代码的注释。生成的 JSON 与普通 object 相同（单个

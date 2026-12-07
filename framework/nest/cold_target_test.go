@@ -20,7 +20,6 @@ import (
 // 声明目标里有未加载、可由 loader 加载的实体时，Nest 在统一准入处自动走 I/O 阶段预加载：业务代码与生成 sender
 // 不需要 SendOptionIO，同 ID 顺序仍在统一准入处建立，loader 只在 I/O worker 上执行。准入之后、handler 取得
 // Guard 之前目标被驱逐时，同一条已准入请求原位转到 I/O 准备阶段，不重新排队，也不在业务 worker 上冷加载。
-// 历史：RR-20260926-25。
 
 func newColdTargetEngine(t *testing.T, fast, slow WorkerPoolConfig) (*NestMgr, *entity.EntityManager, *stageLoader) {
 	t.Helper()
@@ -203,7 +202,6 @@ func TestDeclaredTargetEvictedAfterAdmissionMovesToIOKeepingOrder(t *testing.T) 
 
 // 准入判定只用不做加载的查询接口（entity.LoadedChecker）：自定义 Getter.Get 只在 worker 上被调用，
 // 不在发送方或延迟派发 goroutine 上同步 I/O；未实现 LoadedChecker 时准入不判冷、不自动转慢。
-// 历史：RR-20260926-47。
 
 // probeIOGetter 模拟不遵守 LoadedEntitiesOnly 的自定义 Getter：在任何 worker 之外被调用时同步“加载”200ms。
 type probeIOGetter struct {
@@ -368,7 +366,6 @@ func TestAdmissionColdProbeRequiresLoadedChecker(t *testing.T) {
 }
 
 // handler 在业务阶段用动态 Cast 访问未加载目标：业务拿到可 errors.Is 的 ErrColdLoadInLogic 并可降级，不做 I/O。
-// 历史：RR-20260926-26。
 func TestShortCastColdTargetLetsBusinessFallBack(t *testing.T) {
 	manager := entity.NewEntityManager()
 	access := entity.NewManagerAccess(manager)
@@ -415,7 +412,6 @@ func TestShortCastColdTargetLetsBusinessFallBack(t *testing.T) {
 
 // I/O 阶段冷加载由先到的请求领头：领头请求截止后结束、Msg 回收，同一 flight 里预算更长的等待方仍拿到结果；
 // 加载不随领头方的 ctx 取消，发布走 Nest 绑定给 ManagerAccess 的 RunLocal，仍在业务 worker 上执行。
-// 历史：RR-20260926-54。
 
 type gatedStageLoader struct {
 	manager      *entity.EntityManager
@@ -653,7 +649,7 @@ func init() {
 	})
 }
 
-// 不持久的种类没有权威，不在内存就是不存在（维护者 2026-11-03 决定 E1 = B）。装了加载器的 ManagerAccess 不为它问加载器：
+// 不持久的种类没有权威，不在内存就是不存在。装了加载器的 ManagerAccess 不为它问加载器：
 // 准入不转 I/O 阶段，单目标（及多目标的首个目标）回复 ErrEntityNotFound 并带客户端码 entity_not_found（与加载器报告
 // “不存在”时的码相同），多目标的其余位置把 nil 交给 handler，由 handler 决定（例如在事务里新建）。原先加载器（DataEngine
 // Repository）对它答“聚合不存在”，整个请求失败、handler 不运行。

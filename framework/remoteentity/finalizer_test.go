@@ -317,7 +317,6 @@ func deadline(t *testing.T) context.Context {
 
 // Durability 1/2 的 Remote 事务由 WAL 投影器负责完成（Mongo 原子提交 + 发布 + ack）。finalizer 只在投影器报告未知（tracker
 // Indeterminate）或超过较长期限后回源；两个发布者碰到同一事务时，acknowledgeRemoteCommit 必须幂等。所有交错都由通道控制，不依赖 sleep。
-// 历史：RR-20260926-38。
 
 // pausingRemoteEntity 在 armed 之后的第一次 RemoteOwnershipState 读取处停住，
 // 让两个发布者按测试指定的顺序交错。
@@ -630,7 +629,6 @@ func (f projectionOwnershipFixture) projectorReportsUnknown(t *testing.T, tx ent
 // 提交路径在 WAL 准入之前（FinalizeLocked）拒绝带 dbscope=sid 的 mutation / delete：装配期按注册的 DaoBuilders 校验看不到
 // 手写实体实际持有的 sid DAO。错误可 errors.Is ErrRemoteManagedServerScopedDAO，已定稿的条目回滚、批次不产生任何提交；
 // 投影 / 重放路径不拒绝。
-// 历史：RR-20260927-09。
 
 // serverScopedCommitEntity 的注册 DAO 工厂不声明 DbScope（装配校验放行），实际提交却带 dbscope=sid。
 type serverScopedCommitEntity struct {

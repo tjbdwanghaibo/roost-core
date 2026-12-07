@@ -1,13 +1,13 @@
 package main
 
-// 停止入口复审提示（维护者决定 A3 ③，2026-10-05）：只提示、不计入违例、不影响退出码。
+// 停止入口复审提示：只提示、不计入违例、不影响退出码。
 //
 // “三步停机”第②步要求在调用方 ctx 内等待排空。带 ctx 参数的停止类函数里，不受 ctx 约束的等待会让
-// 停机越过预算（RR-20261005-NC-173 的裸 <-done、NC-83 的会话关闭派发器）。这里按语法找一类形状：
+// 停机越过预算（例如裸 <-done 或无 ctx 约束的会话关闭派发器等待）。这里按语法找一类形状：
 // 不在 select 里的通道接收 `<-ch`，或所在 select 既没有 `<-ctx.Done()` 分支也没有 default。
 //
 // 另外跟进一层同包调用：停止函数调用 f() / receiver.f() 而没有把 ctx 传下去，f 不带 ctx 参数且 f 里有
-// 这样的接收时，在调用处提示（NC-173 修前 Deregister(ctx) → waitLoopDone() → 裸 <-done 的形状）。
+// 这样的接收时，在调用处提示（如 Deregister(ctx) → waitLoopDone() → 裸 <-done 的形状）。
 // release* 视为归还信号量令牌（<-sem），不跟进。跳过函数字面量（`go func(){ wg.Wait(); close(done) }()` 是
 // 把无界等待转成可 select 的通道的标准写法）和 `if ctx == nil { ... }` 分支（nil ctx 显式表示不限时）。
 // 请确认这个通道一定会在预算内关闭，或改用 select ctx.Done() / internal/operation.Lifetime.Wait(ctx)。

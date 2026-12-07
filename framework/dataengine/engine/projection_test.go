@@ -229,7 +229,6 @@ func (c *selectEntryContext) Done() <-chan struct{} {
 
 // 冷加载前等待该实体全部 DAO 的在途投影：运行中的 projector 上，截止时间内投影未完成就返回截止错误；投影成功后释放；Close 唤醒仍在
 // 等待的调用方。
-// 历史：RR-20260926-10。
 func TestEntityProjectionBarrierTracksAllDAOsAndReleasesOnFailure(t *testing.T) {
 	p, _ := manualProjector(t, &recordingSegmentStore{})
 	record := localMultiRecord(1)
@@ -428,7 +427,7 @@ func TestEntityProjectionWaiterSeesFailedPipelinedDurability(t *testing.T) {
 // checkpoint 报告 WAL terminal（nestwal.Ack 只在 WAL 已 terminal 或本次 fsync 失败时返回 ErrCommitIndeterminate）之后，
 // 本进程不会再确认任何记录：已在 WaitEntityProjection 里等待、还没投影到的其他记录的等待方立即拿到可判别的 WAL 错误
 // （errors.Is ErrCommitIndeterminate），不等到自己的截止时间或关闭；之后的等待与准入同样如此。
-// 原用例在被跳过的原生步骤上测（RR-20260926-50）；lease fence 删除后（saga 设计第 5 批）改在普通在途记录上测同一承诺。
+// 这里在普通在途记录上验证该承诺。
 func TestCheckpointTerminalWakesWaitersOfOtherPendingRecords(t *testing.T) {
 	p, _ := manualProjector(t, &recordingSegmentStore{})
 	a, b := projectorRecord(1, false), projectorRecord(2, false)

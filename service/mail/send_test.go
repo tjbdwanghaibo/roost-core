@@ -80,7 +80,6 @@ func TestSendReportsEachLedgerRaceAsConflict(t *testing.T) {
 
 // 同 RequestID 的恢复回读信封后确认“内容相同”：nil 切片与空切片一视同仁（逐字段比较，切片用 slices.Equal / bytes.Equal），
 // ID、期限、正文、受众等真的不同时仍然拒绝。
-// 历史：RR-20261001-02。
 
 // nilToEmptyEnvelopes 模拟把缺失的切片字段解码成空切片的存储。
 type nilToEmptyEnvelopes struct{ EnvelopeStore }
@@ -258,7 +257,6 @@ func TestTransientEnvelopeFailureCanRetrySameRequest(t *testing.T) {
 }
 
 // 被拒绝的投递不留下任何痕迹：Update 回调先 clone 再修改，容量拒绝时条目、墓碑、未读数与版本都保持原样。
-// 历史：RR-20260911-05。
 func TestRefusedDeliveryLeavesTheMailboxUntouched(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

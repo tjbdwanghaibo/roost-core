@@ -27,7 +27,7 @@ toxiproxy_required() {
 # （文件缺失或进程已退出），2 表示 pid 已被别的进程占用（拒绝）。toxiproxy-server 的命令行里
 # 没有根目录，不能走 read_owned_pid；但 API 端口按 ROOST_IT_PORT_OFFSET 平移、每套环境唯一，
 # 命令名加 "-port <API 端口>" 就足以认领。
-# RR-20261005-NC-202：之前只看 pid 是否存活，toxiproxy 退出后 pid 被复用时，down / reset 会
+# 必须校验命令行归属而不能只看 pid 是否存活：若 toxiproxy 退出后 pid 被复用，down / reset 会
 # kill 掉无关进程，running 为真还会让 up 跳过启动、env.sh 导出不存在的代理地址。
 toxiproxy_owned_pid() {
 	local pid_file pid command_line

@@ -47,12 +47,12 @@ type LockstepBotConfig struct {
 	// MaxPendingApply bounds the frames the bot keeps waiting for a sink
 	// that is failing (<= 0 selects 256). Past it the bot turns terminal
 	// rather than growing: a sink that has refused output for hundreds of
-	// frames is not a transient failure (U-0198, RR-20260914-09).
+	// frames is not a transient failure.
 	MaxPendingApply int
 	// CatchupRetryPackets re-sends a catch-up request when the gap it asked
 	// to fill is still open after this many more broadcasts (<= 0 selects
 	// 64). The server abandons a catch-up whose sends keep failing; without
-	// a retry the bot would wait on it forever (RR-20261006-65).
+	// a retry the bot would wait on it forever.
 	CatchupRetryPackets int
 
 	// Restore 用服务端下发的快照替换 bot 的模拟状态，返回恢复后的状态 hash（与 Hash 同一算法；
@@ -70,7 +70,7 @@ type LockstepBotConfig struct {
 	MaxSnapshotBytes int
 	// ReportSnapshotMismatch 为 true 时，恢复后状态 hash 不符的 bot 在终止前发一次 ReportHash(快照帧, 算出的 hash)，
 	// 让服务端日志 / DesyncDetector 留下不一致的证据。缺省 false：不自动上报，避免把一次本地错误变成服务端的
-	// desync 告警噪声（设计 §12 第 12 条）。上报失败不改变终止结论。
+	// desync 告警噪声。上报失败不改变终止结论。
 	ReportSnapshotMismatch bool
 }
 
@@ -142,7 +142,7 @@ type LockstepBot struct {
 	// finished with, and cursor is where the first of them stopped. The
 	// assembler's cursor says "delivered to the consumer"; it is not the
 	// same as "applied to the simulation", and treating it as such dropped
-	// the tail of a batch whose apply failed part way (RR-20260914-09).
+	// the tail of a batch whose apply failed part way.
 	pending []lockstep.Frame
 	cursor  applyCursor
 	// owned counts the leading pending frames whose payloads are the bot's
@@ -185,8 +185,8 @@ func NewLockstepBot(cfg LockstepBotConfig) (*LockstepBot, error) {
 // open after the packet — frames buffered ahead of a missing one, which
 // redundancy did not heal — triggers a catch-up request from the missing
 // frame, once per gap (repeated if the gap outlives CatchupRetryPackets more
-// packets), instead of waiting for the out-of-order buffer to overflow
-// (RR-20261006-65). A completed snapshot replaces the simulation through
+// packets), instead of waiting for the out-of-order buffer to overflow.
+// A completed snapshot replaces the simulation through
 // Restore and the bot continues from the snapshot frame + 1.
 func (b *LockstepBot) HandleBroadcast(packet []byte) error {
 	if b.terminal != nil {
@@ -206,7 +206,7 @@ func (b *LockstepBot) HandleBroadcast(packet []byte) error {
 }
 
 // snapshotChunk 处理一个快照分块的结果。分块坏包、摘要不符都终止：可靠通道上出现即是实现或版本问题，
-// 再要一份结果相同（设计 §7.3）。传输在推进时不把分块计入追帧重试，快照到齐后恢复。
+// 再要一份结果相同。传输在推进时不把分块计入追帧重试，快照到齐后恢复。
 func (b *LockstepBot) snapshotChunk(snapshot *lockstep.ReceivedSnapshot, err error) error {
 	if err != nil {
 		return b.fail(fmt.Errorf("%w: snapshot chunk: %w", ErrLockstepBotTerminal, err))

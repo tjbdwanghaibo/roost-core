@@ -89,7 +89,7 @@ type ClientExportSpec struct {
 	Dir string `yaml:"dir,omitempty"`
 	// Languages 是 csharp、ts 的任意组合；为空时只导出 proto 副本与 manifest.json。
 	Languages []string `yaml:"languages,omitempty"`
-	// Protoc 是 protoc 的路径（相对路径按工程根解析），csharp 与 ts 共用（维护者 2026-11-18 D4：从 csharp.protoc 挪到这里，
+	// Protoc 是 protoc 的路径（相对路径按工程根解析），csharp 与 ts 共用（原 csharp.protoc 已迁移到此处，
 	// 旧写法报错）；不写时依次找环境变量 ROOST_PROTOC 与 PATH。
 	Protoc string              `yaml:"protoc,omitempty"`
 	CSharp *ClientExportCSharp `yaml:"csharp,omitempty"`
@@ -140,7 +140,7 @@ func (spec *ClientExportSpec) needsProtoc() bool {
 	return spec.csharp() || spec.ts()
 }
 
-// protocol 判断是否导出协议：只看显式开关 client_export.protocol，写 false 才不导出（维护者 2026-11-17：不从别的键推断，
+// protocol 判断是否导出协议：只看显式开关 client_export.protocol，写 false 才不导出（有意不从别的键推断，
 // 已有的 client_export 加上 config 后协议照常导出）。
 func (spec *ClientExportSpec) protocol() bool {
 	return spec != nil && (spec.Protocol == nil || *spec.Protocol)

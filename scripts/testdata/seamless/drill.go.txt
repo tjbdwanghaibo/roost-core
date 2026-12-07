@@ -976,7 +976,7 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("attack %d: no monster across the border in p1's view", i)
 		}
 		startHP := p1.snapshot()[target].hp()
-		// 第 3 项 = A：伤害是 p1 的 Real 上面板的攻击（客户端从自己 CellPlayer 的 mirror 看到 cell_attack）。
+		// 伤害是 p1 的 Real 上面板的攻击（客户端从自己 CellPlayer 的 mirror 看到 cell_attack）。
 		atk := attackOf(p1)
 		statsBefore, _ := gm(ctx, 1000, "gm.scene.partition", nil)
 		forwardedBefore := cellsStat(ctx, "DamageForwarded")
@@ -1093,7 +1093,7 @@ func run(ctx context.Context) error {
 		}
 	}
 
-	// 第 3 项 = A：战斗面板的权威在 Cell 的 Real。p1 升一级（AddExp 一级的经验）：Base 在同一笔事务里推出新面板、提交后发给
+	// 战斗面板的权威在 Cell 的 Real。p1 升一级（AddExp 一级的经验）：Base 在同一笔事务里推出新面板、提交后发给
 	// 当前 owner；客户端从自己 CellPlayer 的 mirror 看到 cell_max_hp / cell_attack 变大、当前 HP 不回血；自己 Player 的
 	// self 视图里没有另一份 HP / 面板；之后打怪一次，伤害是新的攻击值。
 	soft("panel_level_up", func() error {
@@ -1402,7 +1402,7 @@ func run(ctx context.Context) error {
 		}())
 	}
 
-	// 7b. 跨 Base 的队伍面板（第 4 项 = A）：p1（Base sid 1000）邀请 p6（Base sid 1004），两人彼此不在视野里（相距超过
+	// 7b. 跨 Base 的队伍面板：p1（Base sid 1000）邀请 p6（Base sid 1004），两人彼此不在视野里（相距超过
 	//     witness 半径）；入队后在各自的客户端里看见对方的 CellPlayer（位置、HP），不论距离。p6 的 Base 被 kill -9 后
 	//     3 个快照周期（1s × 3）没更新，p1 的面板移除 p6；重启、重新登录后队伍还在（成员表在 Team 实体上），面板恢复；
 	//     p6 离队后两边的面板都移除对方；最后 p1 解散。
@@ -1732,7 +1732,7 @@ func (c *client) createCount(id int64) int {
 	return c.creates[id]
 }
 
-// attackOf 是客户端从自己 CellPlayer 的 mirror 看到的面板攻击（第 3 项 = A：伤害按它结算）。mirror 里没有这个字段时
+// attackOf 是客户端从自己 CellPlayer 的 mirror 看到的面板攻击（伤害按它结算）。mirror 里没有这个字段时
 // （没有面板）伤害是配置的 attack_damage；面板本身由 panel_level_up 一步严格核对（那里先要求 cell_max_hp 存在）。
 func attackOf(c *client) int64 {
 	s, _ := c.self()

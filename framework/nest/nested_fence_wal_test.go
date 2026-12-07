@@ -3,7 +3,6 @@ package nest_test
 // handler 内嵌套独立事务的 committer 已成功（真实 nestwal 追加并落盘），但 DAO 的 AcceptMutation 返回错误：嵌套事务报
 // ErrCommitIndeterminate 并 fence 引擎，外层 handler 继续执行；外层自己的事务不能再交给 committer。
 // 放在 nest 目录的外部测试包里：nestwal 依赖 nest，包内测试不能 import 它。
-// 历史：RR-20260927-06。
 
 import (
 	"context"
@@ -191,7 +190,7 @@ func TestOuterCommitAfterNestedAcceptFailureIsRefusedBeforeWAL(t *testing.T) {
 			if admitted := wal.Stats().Admitted; admitted != 1 {
 				t.Fatalf("after the engine was fenced the outer transaction was still handed to the WAL: admitted=%d (want 1, the nested record only) reply=%v/%v", admitted, ret, err)
 			}
-			// RR-20260927-32：交给 committer 之前的拒绝同时带 ErrCommitRejected（判别表仍先命中 ErrNestedTransactionCommitted 那一行，RR-20260928-03 起为第 5 行）。
+			// 交给 committer 之前的拒绝同时带 ErrCommitRejected（判别表仍先命中 ErrNestedTransactionCommitted 那一行）。
 			if !errors.Is(err, nest.ErrNestFenced) || !errors.Is(err, nest.ErrNestedTransactionCommitted) || !errors.Is(err, nest.ErrCommitRejected) || errors.Is(err, nest.ErrCommitIndeterminate) {
 				t.Fatalf("reply=%v/%v: want ErrNestFenced + ErrCommitRejected (refused before the committer, so not indeterminate) + ErrNestedTransactionCommitted", ret, err)
 			}

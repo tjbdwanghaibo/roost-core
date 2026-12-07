@@ -164,7 +164,7 @@ func identityStoredNumber(t *testing.T, coll *Collection, nested bool) int64 {
 	return got.N
 }
 
-// 通过公开集合 API 验证数据隔离、唯一候选、精确数值和返回身份边界。历史：RR-20261004-NC-22～25。
+// 通过公开集合 API 验证数据隔离、唯一候选、精确数值和返回身份边界。
 func TestMongoIdentityBoundaries(t *testing.T) {
 	ctx := context.Background()
 	t.Run("duplicate_members_count_and_update", func(t *testing.T) {

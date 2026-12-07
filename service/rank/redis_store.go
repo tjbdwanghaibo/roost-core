@@ -294,7 +294,7 @@ func (s *RedisStore) Page(ctx context.Context, board Board, offset, limit int) (
 	if err != nil {
 		return Page{}, err
 	}
-	// The board is a label, not part of the name (maintainer decision). Board.ID is the kind
+	// The board is a label, not part of the metric name. Board.ID is the kind
 	// of board ("arena"); scope and season are not in it, so the series stay
 	// one per board kind.
 	s.report.DepthOf("board", board.ID, total)

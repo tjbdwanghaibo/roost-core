@@ -118,7 +118,7 @@ type RemoteSnapshotCacheConfig struct {
 	ReplicaBuffer int
 }
 
-// RemoteSnapshotCache 是 Remote 快照的进程内缓存。它的契约（维护者决定 2026-10-05）是：
+// RemoteSnapshotCache 是 Remote 快照的进程内缓存。它的契约是：
 //
 //   - 共享 L2 是快照水位（已知最新版本 / 是否已删除）的唯一权威，L1 只是它的有界副本。
 //   - 一个 key 的全部 L1 写入都在该 key 的 publish 分片锁下。新值——owner 发布、复制消息、权威加载结果、

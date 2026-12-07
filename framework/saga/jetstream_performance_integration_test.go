@@ -372,11 +372,11 @@ func realRevn06s5Mongo(t *testing.T) (*driver.Client, string) {
 	return client, database
 }
 
-// ---- 正式实现的 saga 压测一档（scripts/perf/saga-js-scan.sh，设计 §12）----
+// ---- 正式实现的 saga 压测一档（scripts/perf/saga-js-scan.sh）----
 
 // TestRealSagaJSScanLevel 跑压测的一档，结果写进 ROOST_SAGA_SCAN_OUTPUT（JSON）。直接运行（没有这个变量）时跳过。
 //
-// 口径（设计 §12）：私有三节点 R3（ROOST_NATS_CLUSTER_URL）、本机隔离 Mongo（ROOST_DATAENGINE_IT_MONGO_URI，唯一库、用后删）、
+// 口径：私有三节点 R3（ROOST_NATS_CLUSTER_URL）、本机隔离 Mongo（ROOST_DATAENGINE_IT_MONGO_URI，唯一库、用后删）、
 // 闭环并发（每个 worker：StartSaga → WaitTerminal → 下一笔）、稳态窗口 [warmup, seconds)。协调器是正式 Engine（P=16、G=4、
 // R3）；原生参与方是正式路径：真实 Nest + nestwal WAL + DataEngine 投影进 Mongo（8 通道）+ 实体内回执（DAO 形状同生成 DAO）+
 // SubscribeNativeStep；Mongo 步骤是 SubscribeMongoStep + MongoStepInbox；准入档用 LoadPublisher 发投影积压。
@@ -389,8 +389,8 @@ func realRevn06s5Mongo(t *testing.T) (*driver.Client, string) {
 // 其他旋钮：ROOST_SAGA_SCAN_NEST_WORKERS（参与方 Nest short 池，缺省 64 同原型；strict 提交锁内等 fsync，group commit 一批至多
 // 这么多条，见 ptParticipantOptions）、ROOST_SAGA_SCAN_PARTITIONS（P，缺省 16，G 固定 4）。结果另记定位计数：WAL 记录 / fsync、
 // 分区事件 / 发布次数、参与方 Nest short 通道的忙 / 等待统计（见 scanResult）；准入档另记关闭 / 重开次数、关闭占比、关闭期间的有效吞吐，并加判据：关过又重开过、积压峰值 ≤ 1.3 × 高水位、
-// 关闭期间有效吞吐不为 0（设计 §12）。原生参与方的场景（native-forward、native-compensate、admission、snapshot）缺省按生产方式
-// 跑：步骤 handler 用 DurabilityPipelined 并开 Nest pipelined 异步完成（ptCommitPipelinedAsync，维护者 2026-10-29），派发 worker
+// 关闭期间有效吞吐不为 0。原生参与方的场景（native-forward、native-compensate、admission、snapshot）缺省按生产方式
+// 跑：步骤 handler 用 DurabilityPipelined 并开 Nest pipelined 异步完成（ptCommitPipelinedAsync），派发 worker
 // 不再等票据；ROOST_SAGA_PT_STRICT=1 改为 strict 对照（scripts/perf/saga-js-scan.sh 的 @strict<N> 档）。native-pipelined 自带
 // 提交方式、mongo-forward / replay 没有 Nest 参与方，设了 ROOST_SAGA_PT_STRICT 都拒绝。
 //
@@ -461,8 +461,8 @@ func TestRealSagaJSScanLevel(t *testing.T) {
 	result := scanResult{Partitions: partitions, Scenario: scenario, Concurrency: concurrency, Seconds: seconds, Warmup: warmup, GOMAXPROCS: runtime.GOMAXPROCS(0)}
 	options := realEngineOptions(layout, allPartitions(layout.Partitions))
 	options.PublishUnknownBudget, options.DuplicateWindow = 30*time.Second, 2*time.Minute
-	// 准入（维护者 2026-11-14 D16）：原生参与方的档按推荐配置开准入（saga.admission 的缺省：高 5000 / 低 2500 / 停更 2s，
-	// 参与方 LoadPublisher 每 200ms 发投影积压），持续负载被压在投影速率以内，停止加压后的追平才落在设计 §12 的 30s 内；
+	// 准入：原生参与方的档按推荐配置开准入（saga.admission 的缺省：高 5000 / 低 2500 / 停更 2s，
+	// 参与方 LoadPublisher 每 200ms 发投影积压），持续负载被压在投影速率以内，停止加压后的追平才落在 30s 门槛内；
 	// ROOST_SAGA_SCAN_ADMISSION=off（脚本的 @noadmission 档）关掉准入，只作测原始接纳能力的诊断档（c128 云 Mongo 追平 45.9s，
 	// SAGA-CLOUD-C128-REPRO-20261029.md）。mongo-forward 没有投影积压，不开。
 	options.Admission.Enabled = false
@@ -885,7 +885,7 @@ func TestRealSagaJSScanLevel(t *testing.T) {
 		result.Series = nil // 序列在结果文件里，失败信息里不重复
 		t.Fatalf("correctness gate failed: %+v", result)
 	}
-	// 准入档的判据（设计 §12）：准入真的关过又重开过、积压峰值 ≤ 1.3 × 高水位、关闭期间有效吞吐不为 0。按推荐配置开准入的
+	// 准入档的判据：准入真的关过又重开过、积压峰值 ≤ 1.3 × 高水位、关闭期间有效吞吐不为 0。按推荐配置开准入的
 	// 其他原生档不一定碰到高水位（低并发），不套这条；它们的门槛是上面的追平（积压在追平上限内归零）。
 	if scenario == "admission" && (result.AdmissionClosures == 0 || result.AdmissionReopens == 0 ||
 		float64(result.BacklogPeak) > 1.3*float64(result.AdmissionHigh) || result.ClosedTerminalsPerSecond <= 0) {
@@ -952,7 +952,7 @@ type scanResult struct {
 	WALAppended       uint64 `json:"wal_appended,omitempty"`
 	WALSyncs          uint64 `json:"wal_syncs,omitempty"`
 	CoordinatorEvents uint64 `json:"coordinator_events,omitempty"`
-	// 分区事件的 fenced 发布次数与条数（条数 / 次数即一轮一次发布带的事件数，设计 §4.4 的批）。
+	// 分区事件的 fenced 发布次数与条数（条数 / 次数即一轮一次发布携带的批量事件数）。
 	CoordinatorPublishes       uint64 `json:"coordinator_publishes,omitempty"`
 	CoordinatorPublishedEvents uint64 `json:"coordinator_published_events,omitempty"`
 	// 准入档：高水位、开→关 / 关→开次数、关闭时间占比、关闭期间每秒到终态的笔数（加压结束后的不计）。

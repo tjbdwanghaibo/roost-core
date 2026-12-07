@@ -19,7 +19,7 @@ import (
 //     耗尽）也发一次 OnEnded。
 //   - 延后队列有界（ErrDeferredQueueFull），回调互相触发不会无限执行（ErrDeferredRunaway），
 //     之后 runner 照常可用。
-// 历史：维护者 2026-10-05 决定 B7（方向 b），取代 U-0100 / NC-122 的 ErrReentrantMutation 分支
+// 回调内重入统一走延后队列，取代早期的 ErrReentrantMutation 拒绝分支。
 
 // callbackStarter 在指定回调里发起一次 Start(next)，并记录回调内看到的状态。
 type callbackStarter struct {
@@ -463,7 +463,6 @@ func TestPlanMissionAdvancesThroughADeferredStart(t *testing.T) {
 // 动作 Start 失败后 runner 调它的 Cancel；Cancel 里发起的 Start 延后到失败处理完成后执行：
 // 失败动作先完整收尾（离开一次、结束一次、Cancel 一次），再装上 next；外层只返回启动错误本身。
 // next 是当前动作、只启动一次、能被 Tick 结束；排队路径不越过它启动下一项。
-// 历史：RR-20261005-NC-122
 
 var errStartRefused = errors.New("start refused")
 
@@ -638,7 +637,6 @@ func newReentrancyRunner(t *testing.T, hooks ...ActionRunnerHooks) *ActionRunner
 
 // Start / Tick / Cancel / transition 回调里发起的 Start 在外层调用做完自己那一步后执行：外层
 // 调用返回 nil；内层动作是当前动作、只启动一次；外层动作恰好启动一次、Cancel 一次、OnEnded 一次。
-// 历史：U-0100
 func TestActionRunnerCallbackStartReplacesTheOuterActionExactlyOnce(t *testing.T) {
 	for _, from := range []string{"start", "tick", "cancel", "transition"} {
 		t.Run(from, func(t *testing.T) {

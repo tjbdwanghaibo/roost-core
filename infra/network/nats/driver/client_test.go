@@ -21,7 +21,7 @@ func TestNatsClientNilBoundaryFailsClosed(t *testing.T) {
 	client.Close()
 }
 
-// FEATURE_LOGIC M8 item 2: a handler panic is contained AND reported. The
+// A handler panic must be contained AND reported. The
 // previous version of this test set a flag after the call and asserted the
 // flag — an assertion that cannot fail once the line is reached, so it proved
 // containment only by not crashing and proved reporting not at all. Reverting
@@ -156,8 +156,8 @@ func TestRPCCallDoesNotRetryANonRetryableError(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > policy.BaseInterval {
 		t.Fatalf("a non-retryable error waited for a retry: %v", elapsed)
 	}
-	// 对照（RR-20261006-73 更正）：调用方期限已到时不再进入下一轮，直接回超时，并带 ctx 语义。之前这里
-	// 期望下一轮看到父上下文结束后回 ErrCancelled——期限到达被报成“取消”，正是 F09-R2 的错误链问题。
+	// 对照：调用方期限已到时不再进入下一轮，直接回超时，并带 ctx 语义。之前这里
+	// 期望下一轮看到父上下文结束后回 ErrCancelled，会导致期限到达被误报成“取消”。
 	expired, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
 	defer cancel()
 	<-expired.Done()

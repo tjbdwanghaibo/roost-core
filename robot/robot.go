@@ -180,7 +180,7 @@ func (c *Context) Close() error {
 // hooks the unregister into Close), repeated calls on the same session are
 // no-ops. This replaces the hand-written ensureXxxCapture family from cube.
 //
-// 标记记住的是注册时的会话（RR-20261005-NC-162）。重连（再跑一次 connect）经 SetSession
+// 标记记住的是注册时的会话。重连（再跑一次 connect）经 SetSession
 // 换上新会话、关闭旧会话，旧会话关闭时清空了自己的 handler；旧实现只看“标记存在”，重连后再次
 // 安装被当成已装过，新会话上没有 handler，之后的 push 被静默丢掉。现在标记指向的会话不是当前
 // 会话时，就在当前会话上重新注册。重连本身不会自动搬迁 capture：剧本在重连后再执行一次安装步骤。
@@ -279,7 +279,7 @@ type Coalescer[K comparable] struct {
 	closed  bool
 	wake    chan struct{}
 	done    chan struct{}
-	// exited 由当前 worker 退出时关闭；Close 等它，保证返回时最后一批已经 flush 完（RR-20261005-NC-265）。
+	// exited 由当前 worker 退出时关闭；Close 等它，保证返回时最后一批已经 flush 完。
 	exited chan struct{}
 }
 
@@ -366,8 +366,8 @@ func (c *Coalescer[K]) drain() bool {
 
 // Close flushes any pending batch and stops the worker. It returns after the
 // final flush has finished, so the caller may close the session the flush
-// writes to (RR-20261005-NC-265: the old Close only signalled the worker and
-// returned while the last batch was still being sent). flush runs without a
+// writes to (signalling the worker without waiting would let Close return
+// while the last batch is still being sent). flush runs without a
 // deadline; a flush that never returns keeps Close waiting.
 func (c *Coalescer[K]) Close() error {
 	if c == nil {

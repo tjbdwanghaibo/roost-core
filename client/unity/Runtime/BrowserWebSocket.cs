@@ -15,7 +15,7 @@ namespace Roost.Unity
 {
     /// <summary>
     /// Unity WebGL 上的连接：用浏览器的 WebSocket（同目录 WebGL/RoostWebSocket.jslib）同时实现连玩家接入的 IGateTransport 与
-    /// 开房间 relay 的 IRelayTransport。维护者 2026-11-18 定方案 B：桥接放进 Unity 包（之前是 unity-webgl-smoke 里的参考写法）。
+    /// 开房间 relay 的 IRelayTransport。桥接随 Unity 包提供，统一供游戏工程使用。
     /// 游戏一般不直接用它，而是经 <see cref="RoostPlatform"/> 按平台配置选项；RoostClientDriver 每帧先调 <see cref="PollAll"/> 再 Pump。
     ///
     /// 做法是轮询，不从 JS 回调 C#：JS 一侧把收到的二进制消息排成字节队列，PollAll 每帧把字节交给等着的 ReceiveAsync、并检查

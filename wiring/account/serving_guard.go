@@ -17,7 +17,7 @@ import (
 // ServingGuardModName 是启动自检 Mod 的名字（mods.ModAccountServingGuard）。
 const ServingGuardModName = mods.ModAccountServingGuard
 
-// ServingGuardMod 是装配了 account 的 game 进程的启动自检（别名合服，维护者 2026-10-20 决定）：本服已经并入
+// ServingGuardMod 是装配了 account 的 game 进程的启动自检（别名合服）：本服已经并入
 // 另一服（account 的服务器记录 MergedInto != 0）就拒绝启动，并点名承载服。
 //
 // 为什么需要它：合服后 A 的角色由 B 承载，误启动的 game(A) 收不到玩家，却会照常跑 World(A) 等按服逻辑、认领

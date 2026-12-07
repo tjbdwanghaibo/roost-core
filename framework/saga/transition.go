@@ -144,7 +144,7 @@ func startIntentDigest(request StartRequest) (string, error) {
 }
 
 // checkStartRoute 是启动时的路由检查：定义里有路由步骤（Step.Routed）就必须带合法的 StartRequest.Route——没有地址的路由
-// 步骤投不到任何消费者，只能等到截止，所以在启动时拒绝（维护者 2026-10-05 / 2026-11-11：不带路由 sid 的旧载荷不兼容、不兜底）。
+// 步骤投不到任何消费者，只能等到截止，所以在启动时有意拒绝（对不带路由 sid 的旧载荷不做兼容与兜底）。
 // 不路由的定义带了 Route 也接受（不影响投递，只是记录在案）；Route 本身必须是合法路由键。
 func checkStartRoute(definition Definition, request StartRequest) error {
 	if request.Route != "" && !validRoute(request.Route) {
@@ -153,8 +153,8 @@ func checkStartRoute(definition Definition, request StartRequest) error {
 	if request.Route == "" && definition.routed() {
 		return fmt.Errorf("%w: saga %s/%d has routed steps and the start names no route (StartRequest.Route)", ErrInvalidRecord, definition.Type, definition.Version)
 	}
-	// 退回不消耗尝试次数（维护者 2026-11-11），路由步骤正向唯一的时间上限就是 saga 截止：没有截止的路由 saga 会按
-	// BackoffMax 一直退回重派，所以启动时就拒绝（维护者 2026-11-11 方案 A）。补偿方向仍等属主收下（退款只能落在属主上）。
+	// 退回不消耗尝试次数，路由步骤正向唯一的时间上限就是 saga 截止：没有截止的路由 saga 会按
+	// BackoffMax 一直退回重派，所以启动时有意直接拒绝。补偿方向仍等属主收下（退款只能落在属主上）。
 	if request.DeadlineAt.IsZero() && definition.routed() {
 		return fmt.Errorf("%w: saga %s/%d has routed steps and the start sets no deadline (StartRequest.DeadlineAt): a bounce does not use up attempts, so the deadline is the only bound", ErrInvalidRecord, definition.Type, definition.Version)
 	}
@@ -261,7 +261,7 @@ func planResume(record Record, definition Definition, defined bool, request Resu
 		return Record{}, fmt.Errorf("%w: %s/%d", ErrDefinitionMissing, record.Type, record.DefinitionVersion)
 	}
 	if request.ClearDeadline && definition.routed() {
-		// 同 checkStartRoute：有路由步骤的 saga 不能没有截止（维护者 2026-11-11 方案 A）。
+		// 同 checkStartRoute：有路由步骤的 saga 不能没有截止，因此有意禁止清除。
 		return Record{}, fmt.Errorf("%w: saga %s/%d has routed steps; Resume may move its deadline but not clear it", ErrInvalidRecord, record.Type, record.DefinitionVersion)
 	}
 	now := request.Now
@@ -291,8 +291,8 @@ func planResume(record Record, definition Definition, defined bool, request Resu
 }
 
 // planCompensate 是人工 Compensate 的判定：write=true 时 after 是要写入的补偿状态（当前步骤正在重试退避时放弃它；
-// 补偿方向停下的记录进入新一生，B1——两者都由 planTransition 决定）；write=false 时按 (after, err) 原样回答调用方：
-// 已在补偿或已补偿返回记录本身，Completed 返回记录与 ErrSagaCompleted（维护者 2026-10-07 选 A：撤销已完成的业务走业务
+// 补偿方向停下的记录进入新一生——两者都由 planTransition 决定）；write=false 时按 (after, err) 原样回答调用方：
+// 已在补偿或已补偿返回记录本身，Completed 有意直接拒绝并返回记录与 ErrSagaCompleted（撤销已完成的业务走业务
 // 自己的冲正流程），在等结果或没有可补偿的步骤返回错误。
 func planCompensate(record Record, reason string, now time.Time) (Record, bool, error) {
 	if record.Status == StatusCompensated || record.Status == StatusCompensating {
@@ -535,7 +535,7 @@ func applyCompletion(record Record, definition Definition, result Completion) Re
 }
 
 // bounceState 处理参与方退回（Completion.Bounced，StepBounce）：这次尝试没有执行，按退回的次数退避后重派同一步，
-// 给了新地址就改投那里（Record.Route）。退回不算重试（维护者 2026-11-11）：不计入 MaxAttempts，所以玩家换服再久也不会
+// 给了新地址就改投那里（Record.Route）。退回不算重试：不计入 MaxAttempts，所以玩家换服再久也不会
 // 因为尝试用尽而补偿；正向的时间上限是 saga 截止——下一次派发不晚于截止，到期循环在截止时转补偿（planDue）。
 // 补偿方向没有截止，退回的补偿一直等到属主收下（退款类补偿只能落在属主上）。after 的版本已由调用方推进。
 func bounceState(after Record, definition Definition, result Completion, now time.Time) Record {

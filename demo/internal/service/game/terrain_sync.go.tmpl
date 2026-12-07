@@ -21,13 +21,13 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 地形同步（可编辑地形方案 §7，P2）：被改过的块（TerrainChunk 实体，sync=true）经场景的同一个 entitysync Manager
+// 地形同步：被改过的块（TerrainChunk 实体，sync=true）经场景的同一个 entitysync Manager
 // 下发——同一条玩家连接、同一个推送编号、同一个 epoch，客户端按命名空间 "terrain" 分流。
 //
 // 订阅是地形自己的一个 policy.Interest（独立订阅来源，与场景的 Interest 互不干扰）：
 //   - 观察者：每个进了场景的玩家（Join）以 Watch 登记一个主视野（只看不被看），视点跟着玩家的位置走（terrainMoves：
 //     玩家移动提交之后 MoveView，移动不到 terrainViewStep 不报，省掉每一步的 AOI 重评）。
-//   - subject：地图上每一块（方案 §31.9）。被改过的块（Version ≥ 1）是实体：启动时本进程写的改过的块装成实体登记
+//   - subject：地图上每一块。被改过的块（Version ≥ 1）是实体：启动时本进程写的改过的块装成实体登记
 //     （loadEdited），之后第一次改的块在提交后登记（terrainmap.Map.SetCommitted）。从没改过的块不建实体，登记一个就绪
 //     标记（terrain_chunk.Base：同一 ID / 命名空间 / 编码，全量只有 BaseRevision 与 Version 0；showBases），客户端收到
 //     它就知道“这块没改过、用本地原始地形包”，可以确认（C# TerrainChunkSync → TerrainRebuildScheduler.Confirm）。块第一次
@@ -37,11 +37,11 @@ import (
 //     220m 时至多约 37 块），64 是拉远视野或人为放大半径时的上限。每一块都有 subject 之后，视野里的块数不再随改过的块
 //     多少变化：进场时每会话约 30～37 个地形全量（标记每个约 20 字节），按快照预算每次 Flush 4 个、约 8～10 次 Flush。
 //
-// 容量与快照预算（方案 §7“对象上限”“基线限流”，决策 D15）：地形是 Manager 的一个单独计的命名空间
+// 容量与快照预算（对象上限与基线限流）：地形是 Manager 的一个单独计的命名空间
 // （entitysync.ManagerConfig.Namespaces，terrainNamespaceLimits）——一个会话最多持有 64 块地形（terrainMaxVisible），
 // 地形的全量每会话每次 Flush 至多 4 个（terrainSnapshotsPerFlush）。玩家 / 怪 / 场景 / 建筑不在其中，是场景按主视野
 // 名额定的上限（sceneSessionObjects：名额 + 自身 / 场景 / 队友 3 + 留给关系视野的 33）、不限快照，交付与不开地形时逐字节
-// 相同：开地形的普通场景是游戏尺度的 128 → 164（方案 §29），分区场景仍是 demo 原尺度的 64 → 100。会话的对象引用表合起来
+// 相同：开地形的普通场景是游戏尺度的 128 → 164，分区场景仍是 demo 原尺度的 64 → 100。会话的对象引用表合起来
 // 可持有 164 + 64 = 228（普通场景）或 100 + 64 = 164（分区场景）个（sceneTerrainMaxObjects），每帧对象数按前一类的上限切。
 // 可编辑地形里只有地形块是这样单独的一类、单独的订阅来源。地形块超过 64（视野上限配错）与玩家 / 怪超过会话上限一样不断开
 // （超额降级，D17）：Manager 暂缓放不下的块并通知地形的 Interest，视野收紧到放得下、从最远的块开始退订，有空位时逐步放宽；
@@ -55,9 +55,9 @@ const (
 	// terrainViewRadius 是地形视野的进入半径（世界单位，200m），离开半径多 terrainViewHysteresis（20m）。
 	terrainViewRadius     = 20000
 	terrainViewHysteresis = 2000
-	// terrainMaxVisible 是一个玩家的地形视野最多同时持有的块数（方案 §8.1）。
+	// terrainMaxVisible 是一个玩家的地形视野最多同时持有的块数。
 	terrainMaxVisible = 64
-	// terrainSnapshotsPerFlush 是每会话每次 Flush 至多发出的地形全量块数（方案 §8.1 初值 4；只计地形）。
+	// terrainSnapshotsPerFlush 是每会话每次 Flush 至多发出的地形全量块数（默认值 4；只计地形）。
 	terrainSnapshotsPerFlush = 4
 	// terrainViewStep 是玩家离上次报告的视点多远才移动地形视野（8m）：远小于离开滞回 20m，不会漏掉进出。
 	terrainViewStep = 800
@@ -271,7 +271,7 @@ func (s *terrainSync) forget(id int64) {
 	s.mu.Unlock()
 }
 
-// ---- 没改过的块的就绪标记（方案 §31.9）----
+// ---- 没改过的块的就绪标记 ----
 
 // showBase 给一块没改过的块登记就绪标记（terrain_chunk.Base）并放在块中心。这一块已有实体或标记时什么都不做（答 nil）；
 // 同一 ID 已有活着的副本登记时 Manager 拒绝（ErrSubjectRegistered，调用方只在没有副本时调用）。同一 ID 上一次撤下（hideBase / hideReplica）的退役还没发完时排在它之后登记（remove 先于 create）。
@@ -357,7 +357,7 @@ func (s *terrainSync) promoteLocked(base *terrain_chunk.Base, state *coreentity.
 // showBases 给本进程写的、视图里是原始块（Version 0）的块登记就绪标记（启动阶段，loadEdited 之后、玩家进来之前）。
 //
 // 装不进视图的块（Map.Unloadable：原始地形包里这块坏了、记录损坏或基于另一版原始地形而丢弃失败）同样登记标记，
-// 客户端按本地原始地形包确认（N4，维护者 2026-11-14 定 A：坏块本来也只能按原始地形包显示，不新增“不可用”标记、
+// 客户端按本地原始地形包确认（坏块本来也只能按原始地形包显示，有意不新增“不可用”标记、
 // 不改协议）。服务端自己仍不查询、不改这一块（查询 ErrNotLoaded、改块 ErrUnloadable），所以标记永远不会转成实体；
 // 运维修好之后重启，块照常装入。返回登记的个数。
 func (s *terrainSync) showBases(m *terrainmap.Map) (int, error) {

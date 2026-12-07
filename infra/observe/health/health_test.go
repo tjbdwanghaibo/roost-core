@@ -51,7 +51,7 @@ func TestRegistrySnapshotRecoversCheckerPanic(t *testing.T) {
 	}
 }
 
-// D1（维护者 2026-10-06 第五轮决定）：Degraded 算可用，只置 Degraded；Fail 与未知状态让 OK 为假。
+// 聚合规则：Degraded 算可用，只置 Degraded；Fail 与未知状态让 OK 为假。
 func TestRegistrySnapshotCountsDegradedAsAvailable(t *testing.T) {
 	reg := NewRegistry()
 	reg.Register("mongo", CheckerFunc(func(context.Context) Result { return Result{Status: StatusOK} }))

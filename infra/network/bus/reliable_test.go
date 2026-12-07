@@ -66,7 +66,7 @@ func TestBusDeadLetterListAndRequeue(t *testing.T) {
 	store := newReliableMemoryStore()
 	client := &captureNatsClient{}
 	b := New(client, nil, MessagePackCodec{}, Config{Sid: 1, SvcType: "game", Prefix: "roost"})
-	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建（RR-20261006-72）
+	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建，先注册以便写入和查询死信
 	b.EnableReliable(store, ReliableConfig{Enabled: true})
 	b.deadLetter(&fnats.NatsMsg{
 		ToSid:    2,
@@ -105,7 +105,7 @@ func TestBusDeadLetterRequeueLimitKeepsUnselectedEntries(t *testing.T) {
 	})
 	client := &captureNatsClient{}
 	b := New(client, nil, MessagePackCodec{}, Config{Sid: 1, SvcType: "game", Prefix: "roost"})
-	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建（RR-20261006-72）
+	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建，先注册以便写入和查询死信
 	b.EnableReliable(store, ReliableConfig{Enabled: true})
 
 	for _, id := range []string{"dead-1", "dead-2", "dead-3"} {
@@ -137,7 +137,7 @@ func TestBusDeadLetterRequeueUsesStableIDWhenDeleteFails(t *testing.T) {
 	store := newReliableMemoryStore()
 	client := &captureNatsClient{}
 	b := New(client, nil, MessagePackCodec{}, Config{Sid: 1, SvcType: "game", Prefix: "roost"})
-	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建（RR-20261006-72）
+	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建，先注册以便写入和查询死信
 	b.EnableReliable(store, ReliableConfig{Enabled: true})
 	b.deadLetter(&fnats.NatsMsg{ToSid: 2, ToModule: "mail", MsgName: "Changed", MsgID: "dead-1"}, "handler failed")
 
@@ -181,7 +181,7 @@ func TestBusDeadLetterAdminCommandsListAndRequeue(t *testing.T) {
 	store := newReliableMemoryStore()
 	client := &captureNatsClient{}
 	b := New(client, nil, MessagePackCodec{}, Config{Sid: 1, SvcType: "game", Prefix: "roost"})
-	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建（RR-20261006-72）
+	_ = b.Handle("mail", "Changed", func(*MsgContext) {}) // 死信桶只按注册过的名字建，先注册以便写入和查询死信
 	b.EnableReliable(store, ReliableConfig{Enabled: true})
 	reg := admin.NewRegistry()
 	if err := RegisterAdminCommands(reg, b); err != nil {

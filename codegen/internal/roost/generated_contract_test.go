@@ -213,7 +213,7 @@ func TestGeneratedGameDemoBuildsAndVetsAgainstThisCheckout(t *testing.T) {
 		t.Skip("builds a whole generated project")
 	}
 	if runtime.GOOS == "windows" {
-		// 生成形状与平台无关；windows-compatibility 作业的整包时长已经贴着 go test 的默认上限（RR-20260928-14）。
+		// 生成形状与平台无关；windows-compatibility 作业的整包时长已经贴着 go test 的默认上限。
 		t.Skip("the generated shape is platform independent; checked on the other runners")
 	}
 	t.Parallel()

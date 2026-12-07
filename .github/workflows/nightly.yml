@@ -41,10 +41,7 @@ jobs:
 
   # The fault matrix: Mongo primary failover, NATS outage and JetStream leader
   # failover, toxiproxy half-open / latency / reset, WAL replay under real
-  # services. It lived in roost-kit's own nightly; the subtree merge of
-  # 2026-09-21 brought kit's code and scripts across but not kit's .github,
-  # so for a day the matrix had no CI home and nothing said so
-  # (RR-20260922-02). TestSomeWorkflowRunsTheFaultMatrix now pins this step.
+  # services. TestSomeWorkflowRunsTheFaultMatrix pins this step.
   fault-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 40

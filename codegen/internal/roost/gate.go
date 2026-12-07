@@ -17,7 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 独立 Gate（roost add gate，维护者 2026-11-16 定的命令形态）。
+// 独立 Gate（roost add gate 命令形态）。
 //
 // roost.yaml 的表示：access.player.gate 写 Gate 服务的名字；那个服务本身照常声明在 services 下（mods: [etcd, nats]，
 // uses: [account]），所以它的配置文件、端口块、部署模板、deploy/dev/run.sh 都走普通业务服务的同一套生成，
@@ -217,7 +217,7 @@ func renderGateIngressNew(m Manifest) string {
 
 // renderGateServiceNames 是两端接线里的实际服务名（gatewiring.Options.GateService / GameService）：App 按服务名持
 // 单实例锁 <key_prefix>:<服务名>:<sid>，发现候选也按它登记与查找；协议角色 gate / game 只在 NATS 主题里。
-// Gate 服务（NewGateMod）与玩家服务（gateIngressOptions）写同一对名字（RV-20261116-02）。
+// Gate 服务（NewGateMod）与玩家服务（gateIngressOptions）写同一对名字。
 func renderGateServiceNames(m Manifest) string {
 	return fmt.Sprintf(" // 实际服务名：单实例身份核对与发现都按它们（协议角色 gate / game 只在 NATS 主题里），两端接线写同一对。\n options.GateService = %q\n options.GameService = %q\n",
 		playerGateService(m), m.Access["player"].Service)

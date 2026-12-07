@@ -20,7 +20,6 @@ import (
 // 派发取锁只用调用方 Guard 作用域里的 Guard：取锁、组迁移重试、释放都不把 Guard 归还池，否则同一个 Guard
 // 会被两个作用域取到、互相解对方的实体锁。没有作用域时不取任何锁，返回 errDispatchWithoutGuardScope；
 // 释放只放本次取得的实体锁，Guard 只由作用域结束时归还一次。
-// 历史：RR-20261006-12。
 
 // groupFlipMutex 第一次 Lock 成功后改实体的锁组：确定地落在“取锁之后、校验快照之前”，触发组迁移重试，不靠 sleep。
 type groupFlipMutex struct {
@@ -324,7 +323,6 @@ func TestDispatchRoutesPreserveArgumentsAndReleaseOnEveryOutcome(t *testing.T) {
 
 // 缺失实体：生产 ManagerAccess.Get 未命中且没有 loader 时返回 (nil, nil)。single 分派返回 ErrEntityNotFound（不是
 // nil 解引用），broadcast 跳过缺失目标、后面的目标照常执行。替身必须是生产的 (nil, nil) 形状。
-// 历史：RR-20260919-09。
 
 // nilForMissingGetter is the production contract: not found is (nil, nil).
 type nilForMissingGetter struct {

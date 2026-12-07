@@ -1,7 +1,7 @@
 // 显式创建的一条玩家接入连接（对应 C# Connection）：取票、连接超时、心跳（独占槽位）、心跳超时、自动重连（退避加抖动、
 // 每次重新取票、取新连接代号）、ReconnectResult、connectionVersion、heartbeatRoundTrips。不依赖账号、场景或引擎。
 //
-// 回调时机（维护者 2026-11-18 D6）：stateChanged / reconnected / push 都在 WebSocket 事件或计时器回调里同步派发，没有 Pump。
+// 回调时机：stateChanged / reconnected / push 都在 WebSocket 事件或计时器回调里同步派发，有意不做 Pump。
 // 重连语义与 C# 相同：断线时在途请求失败，不进重连队列，也不自动重发业务请求。
 
 import { CLOCK_PROBE, decodeClockSample, type ClockSample } from "./clock.js";
@@ -202,7 +202,7 @@ export class Connection {
     const fromLifetime = forward(lifetime.controller.signal);
     const fromCaller = signal ? forward(signal) : undefined;
     // 生命周期可能在进来之前就已中止：connect 先同步派发 Connecting，监听器里 disconnect / dispose 时 abort 事件已经
-    // 发过，之后挂的监听收不到（RV-20261118-11）。与调用方的信号一样先看一眼 aborted。
+    // 发过，之后挂的监听收不到。与调用方的信号一样先看一眼 aborted，确保断开后立刻中止。
     if (lifetime.controller.signal.aborted) budget.abort(lifetime.controller.signal.reason);
     else lifetime.controller.signal.addEventListener("abort", fromLifetime, { once: true });
     if (signal && fromCaller) {

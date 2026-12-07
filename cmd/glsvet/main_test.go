@@ -264,7 +264,7 @@ func (d *PlayerDao) SetLevel(v int32) {
 	}
 }
 
-// B4（维护者 2026-10-06）：skill.Runtime 的状态按决定不进事务，是 A1 的明确例外。A1 的提示只看
+// skill.Runtime 的状态有意不纳入事务回滚，属于组件状态回滚约束的明确例外。该提示只看
 // 组件方法里的 undo 登记，skill 各包（含手写 CombatDao 自己登记逆操作的 combatcomponent）都不应
 // 命中；命中说明提示的判定变了，需要先确认是否误报再决定豁免。
 func TestSkillPackagesGetNoComponentUndoHint(t *testing.T) {

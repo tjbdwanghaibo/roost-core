@@ -187,7 +187,7 @@ func TestGapmapWorkflowGroupsMatchScript(t *testing.T) {
 }
 
 // TestPretagScopeSelfTest 跑 scripts/pretag_scope_test.py：pretag 的范围脚本 scripts/pretag-scope.py 在“只改了某一类
-// 文件”时选中什么（SDK 验收脚本自身要触发对应 SDK 门，RV-20261118-12；文档不触发；整跑触发项照旧）。自检把 git 与
+// 文件”时选中什么（SDK 验收脚本自身也要触发对应 SDK 门；文档不触发；整跑触发项照旧）。自检把 git 与
 // go 换成假函数，在空临时目录里跑，几十毫秒。pretag 本身要 python3，所以缺 python3 时跳过而不是失败。
 func TestPretagScopeSelfTest(t *testing.T) {
 	python, err := exec.LookPath("python3")

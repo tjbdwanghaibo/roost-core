@@ -14,7 +14,6 @@ import (
 
 // websocket 拨号受 ctx 与 Config.DialTimeout 约束：端点接受 TCP 却不回 HTTP 升级响应（指错端口、
 // 网关卡住、黑洞代理）时，握手在超时或 ctx 取消时返回，connect 动作与 runner.Stop 不会被无限挡住。
-// 历史：RR-20261005-NC-163
 
 // silentListener 接受连接但从不回复。
 func silentListener(t *testing.T) string {

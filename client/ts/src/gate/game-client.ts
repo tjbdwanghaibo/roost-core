@@ -1,6 +1,6 @@
 // 引擎无关的业务入口（对应 C# GameClient）：订阅推送、回调形式的请求与校时、错误 / 状态 / 重连 / 未处理推送事件。
 //
-// 回调时机（维护者 2026-11-18 D6：立即派发，不做 Pump）：推送、请求的 received / failed、stateChanged 都在 WebSocket 的
+// 回调时机（立即派发，有意不做 Pump）：推送、请求的 received / failed、stateChanged 都在 WebSocket 的
 // message / close 事件或计时器回调里同步调用。一条消息里有几帧就按线上顺序逐帧处理，所以回调形式的应答与推送严格按线上
 // 顺序到达；Connection.requestAsync 的续行在微任务里，晚于同一条消息里的推送回调——顺序要紧的业务用回调形式。
 // 回调可以重入调用 SDK（例如在回调里 dispose 或再发请求）：每次通知前检查 disposed，dispose 之后这条消息里剩下的帧不再派发。

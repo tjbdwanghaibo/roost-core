@@ -29,7 +29,7 @@ var releaseVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`
 // v1.63.0：独立 Gate 可选 player_access.gate.dual；锁步双通道使用显式 WithFlush 接线；WorldTBS 模块验证使用 FreshBattleUnits。v1.62.0 项目留版时继续使用同版 CLI。
 // v1.62.0：DAO 声明的伴生（entity:"companion"）生成的注册代码调用 entity.RegisterDeclaredCompanion，v1.61.1 没有这个接口。
 // v1.51.0：roost add gate 生成的独立 Gate（access.player.gate、accessplayertcp.NewGateMod、Game Ingress 接线）；随发版后提高。
-// v1.53.0：生成的 Gate 装配传 wiring/gate.Options 的 GateService / GameService（RV-20261116-02）；随发版后提高。
+// v1.53.0：生成的 Gate 装配传 wiring/gate.Options 的 GateService / GameService；随发版后提高。
 // v1.54.0：生成的 bootstrap 把模块配置声明交给 wiring/modulehost（R5），声明了 websocket 的 server_gen 读 trusted_proxies，
 // lobby / relay 工程装配 wiring/lobby、wiring/relay；随发版后提高。
 // v1.55.0：生成的 Remote 登记对 ownership=shared 的 kind 调 entity.DeclareRemoteSharedKind（facebook、team），game-demo 机器人场景写 group，
@@ -127,8 +127,8 @@ type Manifest struct {
 	// Remote kind 交给 RemoteEntityMod（WithForeignKinds）。Not part of roost.yaml.
 	ownedRemote bool
 	// routeServices 是拥有 Remote 托管 kind 的服务：它们的 RemoteEntityMod 带 WithRouteKinds，实体加载后登记路由；
-	// preloadServices 是其中有 preload=startup kind 的服务：再带 WithPreloadKinds 并装 RemotePreloadMod
-	// （联盟服务方案 §2.7）。Not part of roost.yaml.
+	// preloadServices 是其中有 preload=startup kind 的服务：再带 WithPreloadKinds 并装 RemotePreloadMod。
+	// Not part of roost.yaml.
 	routeServices   map[string]bool
 	preloadServices map[string]bool
 	// localPreloadServices 是起服预加载本地实体（//roost:entity preload=startup，非 remote）的服务：bootstrap 给它们装

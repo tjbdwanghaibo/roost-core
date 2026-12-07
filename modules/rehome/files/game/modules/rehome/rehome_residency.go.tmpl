@@ -213,7 +213,7 @@ type Copied = wiringde.EntityCopy
 // ErrCopyConflict：目标服的库里已有这名玩家的另一个版本，不覆盖时拒绝（wiring/dataengine 的 ErrEntityCopyConflict）。
 var ErrCopyConflict = wiringde.ErrEntityCopyConflict
 
-// Documents 是换服的搬档（维护者 2026-11-13：本地实体的 DAO 缺省 dbscope=sid，物理库 <库>_<sid> 每个服一个；
+// Documents 是换服的搬档（本地实体的 DAO 缺省 dbscope=sid，物理库 <库>_<sid> 每个服一个；
 // 玩家换到别的服，他的文档要从本服的库搬到目标服的库，目标服才能加载他）。两个动作都只在本进程已经交出这名玩家的
 // 实体（Residency.Depart 成功、屏障保持）时可做，都可以原样重做；Driver 决定什么时候做哪一个：
 //

@@ -215,7 +215,7 @@ type entityCreateAdmitter struct {
 // CreateAdmitter 在没有事务捕获新实体时（Create 时当前 Guard 作用域没有绑定 CreatedEntityCapturer：Nest 之外、
 // handler 之外的 RunDetachedTransaction 等）为新建的持久实体建立一笔持久事务：开一个 Guard 作用域并在其上绑定
 // 事务捕获者，调用 create(scope)（即 CreateInScope），提交被接受后才返回、才释放新实体的锁。create 返回错误或提交
-// 被拒绝时事务回滚，新实体撤销发布。由 DataEngine Runtime 在启动后注册（维护者 2026-10-30：新建实体本身就要落库）。
+// 被拒绝时事务回滚，新实体撤销发布。由 DataEngine Runtime 在启动后注册（新建实体本身就要落库）。
 type CreateAdmitter func(ctx context.Context, create func(*GuardScope) (IThreadSafeEntity, error)) (IThreadSafeEntity, error)
 
 // RegisterCreateAdmitter 安装持久新建使用的唯一准入门，返回注销函数；重复注册返回 ErrCreateAdmitterExists。

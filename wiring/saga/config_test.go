@@ -223,7 +223,7 @@ func TestStepTimeoutMustBeShorterThanTheStepConsumersAckWait(t *testing.T) {
 	}
 }
 
-// saga.receipt_retention 必须盖住每个步骤解析后的重试窗口（RV-20261030-02）：参与方剪掉过了保留期的回执后，同一操作的重试会再
+// saga.receipt_retention 必须盖住每个步骤解析后的重试窗口：参与方剪掉过了保留期的回执后，同一操作的重试会再
 // 执行一次业务。规则用到定义（预算可写在定义里、step_defaults 或 saga.steps 覆盖），配置检查（--check-config / doctor）与
 // Init 都按 coresaga.CheckReceiptRetention 拒绝，不在运行期间才暴露。
 func TestReceiptRetentionMustCoverEveryStepsRetryWindow(t *testing.T) {

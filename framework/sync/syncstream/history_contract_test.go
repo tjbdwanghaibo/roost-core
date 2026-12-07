@@ -383,7 +383,6 @@ func (s snapshotStore) Save(HistorySnapshot) error     { return s.err }
 
 // 绑定了 journal 的 History，Import / Restore 先经 journal.Checkpoint 发布，成功才切换内存；失败保持旧状态（否则重启后替换丢失或
 // WAL 混入不同 epoch）。构造期加载走内部路径，不经 journal。
-// 历史：RR-20260915-08。
 func TestHistoryPromiseImportOnAJournaledHistoryIsDurable(t *testing.T) {
 	for _, mode := range []string{"import_same_epoch", "restore_same_epoch", "import_new_epoch", "restore_new_epoch", "checkpoint_same_epoch", "checkpoint_new_epoch"} {
 		t.Run(mode, func(t *testing.T) {

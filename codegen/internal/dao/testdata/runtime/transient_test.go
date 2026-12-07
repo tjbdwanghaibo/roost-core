@@ -1,6 +1,6 @@
 //go:build daoruntime
 
-// A1（维护者 2026-10-05：回滚统一走 DAO）：`dao:"nopersist,nosync"` 字段是“只参与事务”的状态。在真实
+// 事务回滚统一走 DAO：`dao:"nopersist,nosync"` 字段是“只参与事务”的状态。在真实
 // roost-core 上：undo 策略下它的 mutator 登记逆操作，事务失败时回到原值；state 策略的快照覆盖它；提交记录
 // （也就是 WAL 收到的记录）与同步载荷里没有它；从存储读回的文档也不带它。
 //

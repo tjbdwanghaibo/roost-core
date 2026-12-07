@@ -180,7 +180,6 @@ func interestKeyFor(t *testing.T, kind entity.EntityKind, unique int64) entity.R
 
 // 迟到的旧 release 不能取消更新的 renewal：renew / release 各带一个可比较、不可复用的 Generation，接收端只释放代际不落后的
 // 订阅（ExpiresAt 不能当版本用）；更旧的 renewal 也不能把租约往回改。
-// 历史：RR-20260913-02。
 func TestStaleInterestReleaseDoesNotCancelANewerRenewal(t *testing.T) {
 	key := interestKeyFor(t, 244, 9341)
 	registry := newRemoteInterestRegistry(remoteInterestLimits{})
@@ -301,7 +300,6 @@ func (p *capturingInterestPublisher) PublishRemoteInterest(_ context.Context, in
 
 // 同一进程里相继创建的两个 Manager 落进同一个时钟刻度时，第二个的首个代际仍高于本进程已发出的任何代际（时钟冻住，
 // 不依赖纳秒分辨率），owner 端不会按“落后代际忽略”丢掉新实例的 renewal。
-// 历史：RR-20260913-02。
 func TestInterestGenerationSeedAdvancesPastIssuedGenerationsUnderAFrozenClock(t *testing.T) {
 	key := interestKeyFor(t, 250, 9343)
 	previous := interestGenerationNow
@@ -450,7 +448,6 @@ func TestInterestOverflowFencesAreOnePerConsumerAndReclaimedOnExpiry(t *testing.
 }
 
 // 兴趣订阅的 payload 必须绑定信封 key / 版本 / 操作：不能用一个消费者的信封续租或撤销另一个 scope / SID 的 lease。
-// 历史：RR-20261005-NC-34。
 func TestInterestPayloadIdentityBeforeRegistryMutation(t *testing.T) {
 	key := interestKeyFor(t, 244, 9350)
 	base := entity.RemoteSnapshotInterest{Key: key, ConsumerSID: 7, ExpiresAt: time.Now().Add(time.Hour).UnixNano(), Generation: 11}
@@ -594,7 +591,6 @@ func (b *interestIdentityBus) Subscribe(topic string, h fsyncbus.Handler) (*fsyn
 
 // 兴趣续租的广播不拖住同条带其他 key 的读：条带锁只保护代际分配与本机表 / 兴趣表的更新，广播在锁外；同条带另一个 key
 // 的 L1 命中不等别人的广播。续租失败的回滚（rollbackLocalInterest）不变。
-// 历史：RR-20261006-68。
 type slowInterestPublisher struct {
 	capturingInterestPublisher
 	delay   atomic.Int64
@@ -801,7 +797,6 @@ func TestReadInterestQueueIsBoundedAndStopDrainsPublisher(t *testing.T) {
 
 // 兴趣表满时 release 仍留撤销水位：consumer 以代际 g 撤销后，在撤销之前发出（代际 ≤ g）、撤销之后才到的续租不能把租约
 // 带回来——release 落到不存在的条目且表已满时也一样。
-// 历史：RR-20261006-11。
 func TestInterestReleaseOnAFullRegistryStillFencesTheLateRenewal(t *testing.T) {
 	registry := newRemoteInterestRegistry(remoteInterestLimits{PerConsumer: 4, Total: 2})
 	keyA := interestKeyFor(t, 244, 9601)

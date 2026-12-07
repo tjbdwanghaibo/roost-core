@@ -90,7 +90,7 @@ func TestStringifyIDDoesNotExposeNilSentinel(t *testing.T) {
 	}
 }
 
-// FEATURE_LOGIC M8 item 3: an unknown write model type is refused with its
+// An unknown write model type is refused with its
 // index before anything reaches the driver — a nil model handed to the driver
 // panics inside it. The loop runs before c.coll is touched, so a zero
 // collection is enough to prove the refusal. Reverting the default branch made
@@ -142,7 +142,6 @@ func TestClientAndCollectionGuardsWithoutADeployment(t *testing.T) {
 }
 
 // 撞键转换成 fmongo.ErrDuplicateKey 时保留驱动错误链（errors.As 取回 WriteException、错误码与服务端标签）；非撞键错误原样返回。
-// 历史：RR-20260926-34。
 func TestWrapErrorKeepsTheDriverChainBehindTheSentinel(t *testing.T) {
 	duplicate := drivermongo.WriteException{
 		WriteErrors: drivermongo.WriteErrors{{Code: 11000, Message: "E11000 duplicate key error"}},

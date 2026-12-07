@@ -2,8 +2,8 @@
 
 package remoteentity
 
-// OPEN-ITEMS B12：RR-20260926-28 的持久拒绝（RejectUnresolvedRemoteCommits，非事务 InsertOne）
-// 与在途 Mongo 事务（CommitRemoteBatch 里插入同一事务 _id）之间的裁决，之前只在 mongotest 上验证过顺序化结果。
+// 真实副本集验证：持久拒绝（RejectUnresolvedRemoteCommits，非事务 InsertOne）
+// 与在途 Mongo 事务（CommitRemoteBatch 里插入同一事务 _id）之间的裁决。
 // 这里在真实副本集上把两种先后都钉住：
 //   - 事务先插入、尚未提交：拒绝插入必须等事务结束，提交则撞键读回 Applied（不覆盖、不回滚），
 //     事务中止则拒绝落库，之后迟到的提交只能得到 ErrRemoteRejected；

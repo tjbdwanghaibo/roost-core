@@ -15,7 +15,7 @@ import (
 // 所有返回 Role / Session 的出口都经它填 ServingServerID；Gate 与嵌入 TCP 的认证器按它路由与驻留，game
 // 进程仍只认自己的一个 sid。
 //
-// 记录只有一跳（拍平，维护者 2026-10-20 决定）：A 并入 B 时，原来并入 A 的服一并改指 B；B 自己不能已并入
+// 记录只有一跳（合服时拍平）：A 并入 B 时，原来并入 A 的服一并改指 B；B 自己不能已并入
 // 别处。解析因此只看一跳，遇到第二跳就是数据被手工改坏或两次合服并发，拒绝而不猜。
 //
 // 合服是停服窗口内的离线操作，由一个运维按 runbook（docs/operations/player-migration.md §6）执行；MergeServer

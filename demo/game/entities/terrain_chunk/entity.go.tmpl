@@ -15,11 +15,11 @@ const EntityKindTerrainChunk entity.EntityKind = 11
 // ITerrainChunkEntity is the lock-safe business view used by Nest handlers.
 type ITerrainChunkEntity interface{ entity.IThreadSafeEntity }
 
-// TerrainChunk 是一块被玩家改过的地形（可编辑地形方案 §3）：数据在 TerrainChunkDao，覆盖原始地形包里的同一块。
+// TerrainChunk 是一块被玩家改过的地形：数据在 TerrainChunkDao，覆盖原始地形包里的同一块。
 // 从没改过的块没有实体；第一次改一块时由地形服务（game/terrainmap）经 lifecycle 的 GetOrCreate 建出（数据为空、
 // Version 0），随后的改块事务用原始块数据填满它（game/components/terrainsurface 的 Component.Apply）。
 //
-// 一块只归包含它的格的进程写（格到进程静态映射、块不跨格，方案 §4）；邻格 Ghost 带里的块在本进程只读，不建、不装
+// 一块只归包含它的格的进程写（格到进程静态映射、块不跨格）；邻格 Ghost 带里的块在本进程只读，不建、不装
 // 实体，只把持久记录装进地形视图。
 //
 // 实体 ID：UniqueID(key) = key.ID() + 1（unique 0 是无效 ID，块 (0,0) 的 key.ID() 正是 0）。地图每边至多 1024 块，

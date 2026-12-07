@@ -96,8 +96,8 @@ func TestUnconfirmedProgressBackpressureNeverEvictsProof(t *testing.T) {
 	if err != nil || before.Score != MaxProgressWindow || len(before.PendingRequestIDs) != MaxProgressWindow {
 		t.Fatal(before, err)
 	}
-	// Full inside the TTL is backpressure (ErrProgressBacklog since
-	// RR-20261001-05; it was versionstore.ErrConflict before), never eviction.
+	// Full inside the TTL is backpressure (ErrProgressBacklog, rather than
+	// versionstore.ErrConflict), never eviction.
 	if _, err = s.ApplyProgress(ctx, key, "p", "extra", ProgressDelta{Score: 1}); !errors.Is(err, ErrProgressBacklog) {
 		t.Fatalf("full proof ignored: %v", err)
 	}
@@ -117,7 +117,6 @@ func TestUnconfirmedProgressBackpressureNeverEvictsProof(t *testing.T) {
 // ledger 条目被 TTL 删除后参与者 PendingRequestIDs 里的孤儿证明能回收；满了时报“背压”而不是“冲突”；owner 进程有对账入口。
 // 后端由 ROOST_REVIEW4_BACKEND 选：默认 Memory（ledger 无 TTL，用版本化 Delete 代替到期）；"redis" 时用 ROOST_REVIEW_REDIS 指向的隔离
 // Redis，ledger 配 3s TTL，真等它过期。
-// 历史：RR-20261001-05。
 
 type rr05Fixture struct {
 	s *Service

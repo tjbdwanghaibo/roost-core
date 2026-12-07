@@ -17,7 +17,6 @@ import (
 
 // handler 内新建实体的取锁遵循与 Cast 相同的锁序：新实体的锁组不高于已持有的锁组时只 try-lock，被占用时整条消息
 // 回滚并以 ErrLockTimeout 重新准入，不在业务 worker 上无界等待；memory 模式 handler 内 Create 同样持锁到 handler 结束。
-// 历史：RR-20260926-48。
 
 // blockingCommitter 让第一次 Commit 停在 release 上（模拟锁内 WAL 准入，属于业务池等待豁免），其余立即返回。
 type blockingCommitter struct {
@@ -293,8 +292,8 @@ func TestSameIDCreateDoesNotOccupyShortPool(t *testing.T) {
 				sendRequest(mgr, fmt.Sprintf("B%d", i), follower, ids[i], out)
 			}
 			// 等到每个 follower 的第一次 Create 都已返回（creator 仍停在提交里）；-race 下多包并行时 1s 可能不够，
-			// memory 子用例的断言依赖 follower 在 creator 提交之前对 X 做出取锁判定（RR-20260926-64）。只等 handler 入口不够：
-			// Create 内的 try-lock 可能被调度到放开提交之后（OPEN-ITEMS B40）。
+			// memory 子用例的断言依赖 follower 在 creator 提交之前对 X 做出取锁判定。只等 handler 入口不够：
+			// Create 内的 try-lock 可能被调度到放开提交之后。
 			deadline := time.Now().Add(10 * time.Second)
 			for decidedFollowers() < workers && time.Now().Before(deadline) {
 				time.Sleep(time.Millisecond)
@@ -596,7 +595,6 @@ func TestSymmetricCrossCreatePairsResolveWithinRequeueBudget(t *testing.T) {
 // 不跑定时器：Dispatcher 不启动延迟循环，直接看 requeueNestDispatch 写进延迟堆的到期时刻。同一原因、同一重排次数的一批消息
 // 每条延迟都不短于下限 entityGroupDispatchRequeueDelay，且至少有一对相差超过半个下限。
 // 用 [调用前, 调用后] 夹住 time.Now，判定与本机调度快慢无关：固定延迟时 max(下界) − min(上界) ≤ 0，必红。
-// 历史：U-0279。
 func TestSymmetricTransientRequeuesAreNotReadmittedInLockstep(t *testing.T) {
 	const batch = 64
 	d := &Dispatcher{delayed: make(map[*delayedMsg]struct{})}
@@ -646,7 +644,6 @@ func TestSymmetricTransientRequeuesAreNotReadmittedInLockstep(t *testing.T) {
 
 // handler 内新建实体时事务捕获失败：与新建锁冲突同一种处理——捕获失败记在事务上，即使业务吞掉错误返回 nil，handler 结束时
 // 也整条回滚，调用方拿到可 errors.Is 的捕获错误，committer 不被调用，新实体不发布。
-// 历史：RR-20260927-11。
 
 const captureFailingKind entity.EntityKind = 236
 
@@ -722,7 +719,6 @@ func TestCreateCaptureFailureFailsTheTransactionEvenIfSwallowed(t *testing.T) {
 
 // 事务回滚 / 拒绝时撤销 handler 内新建的实体，销毁回调收到 entity.DestroyReasonCreateRevoked：与业务 Destroy 的原因和
 // Unload 的 DestroyReasonMemoryUnload 都不同，业务 OnDestroy 能分清“新建被撤销、从未成为权威”。
-// 历史：RR-20260927-12。
 func TestRevokedCreationIsDestroyedWithCreateRevokedReason(t *testing.T) {
 	manager := entity.NewEntityManager()
 	pilots := addPilots(t, manager, 38300, 1)

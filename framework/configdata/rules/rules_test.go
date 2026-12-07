@@ -124,7 +124,7 @@ func TestRuleValidateRejectsBadDeclarations(t *testing.T) {
 	}
 }
 
-// configdata 大小写敏感（维护者 2026-10-06）：键必须与声明的字段名逐字一致。
+// configdata 大小写敏感：键必须与声明的字段名逐字一致。
 // 这里是加载层与生成器共用的那一条规则（MisspelledKey / CheckKeys / CheckObjectKeys）。
 // 它取代了 5a3c4a60 第 5 项的做法——Rows 在一行的几种大小写拼写里按文档顺序只留最后
 // 一个、Lookup 大小写不敏感地取值，以便规则查到 encoding/json 解出的那个值；现在这样

@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/service/directory"
 )
 
-// 结论按 account 的当前绑定判定，不按单个错误码（RV-20261111-BM-04）。
+// 换服结论按 account 的当前绑定判定，不依赖单个错误码（避免提交/中止应答丢失后重发误判）。
 //
 // account 按换服 ID 只认两样：在途的那一次、最近了结的那一次。一次提交或中止的应答丢了之后，重发得到的回答
 // 说的是“这个 ID 现在是什么”——在此期间别的换服一旦了结，它就不认识这个 ID 了：重发的 Commit 得到 stale，

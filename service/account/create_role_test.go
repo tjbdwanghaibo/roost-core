@@ -251,12 +251,12 @@ malformed     resolve         unres     unres    unres    unres     unres     un
 
 # Same name resumes without reading the name: Reserve is the atomic answer.
 # Refused, a never-admitted plan is released (a definite pre-role refusal);
-# an admitted one only when its name is final elsewhere (RR-20261001-06).
-# Another name gives way to a final fact (RR-20261001-06 残余), and — for a
+# an admitted one only when its name is final elsewhere.
+# Another name gives way to a final fact, and — for a
 # never-admitted plan — also to a foreign reservation, the fact on which a
-# same-name retry already releases it (维护者第五轮决定 2026-10-06), and to a
+# same-name retry already releases it, and to a
 # free name: nothing holds it, so no attempt of the plan is in flight past
-# Reserve (O37, 维护者第七轮决定 2026-10-06); the operator may release
+# Reserve; the operator may release
 # anything that does not hold its own name.
 unadmitted    same            resume    resume   resume   resume    resume    resume
 unadmitted    same-refused    read      taken-r  taken-r  taken-r   taken-r   taken-r
@@ -771,9 +771,8 @@ func TestConcurrentCreationRetriesShareOneDurablePlan(t *testing.T) {
 	}
 }
 
-// 没有建角计划的 slot（本版本从不写出；旧版本在计划出现之前写下的形态）不被推断：CreateRole 报
+// 没有建角计划的 slot（本版本从不写出；旧版本在计划出现之前写下的形态）有意不兼容、不被推断：CreateRole 报
 // ErrConflict，slot 原样保留，交线下处理。
-// 历史：RR-20260929-19；维护者 2026-10-13 决定不兼容旧数据。
 func TestSlotWithoutCreationPlanRequiresOfflineReconciliation(t *testing.T) {
 	s, _, cfg := newService(t)
 	ctx := context.Background()
@@ -917,8 +916,7 @@ func TestUnknownSlotOutcomePreservesRoleAndName(t *testing.T) {
 }
 
 // 身份记录的键由转义后的渠道与 open id 组成（identityKey）：("vendor:a", "b") 的键是 vendor%3Aa:b，不是未转义的
-// vendor:a:b。占着某个键的存量身份记录与验证结果不符时登录被拒绝，不合并。
-// 历史：账号号曾经就是这个键（2026-11-18 改为按游戏发号）；旧 ID 形态曾在登录时回查沿用，维护者 2026-10-13 决定不兼容旧数据。
+// vendor:a:b。占着某个键的存量身份记录与验证结果不符时登录被拒绝，不合并；有意不兼容未转义旧键形态。
 func TestLoginUsesTheEscapedIdentityKeyAndRefusesAMismatchedStoredIdentity(t *testing.T) {
 	s, _, cfg := newService(t, func(c *Config) {
 		c.Verifier = VerifierFunc(func(_ context.Context, i Identity) (Verified, error) {
@@ -946,9 +944,8 @@ func TestLoginUsesTheEscapedIdentityKeyAndRefusesAMismatchedStoredIdentity(t *te
 	}
 }
 
-// 已发布的角色必须带建角身份：slot 与角色都缺 CreationID 的形态（本版本从不写出）不可选、不可校验会话、
+// 已发布的角色必须带建角身份：slot 与角色都缺 CreationID 的形态（本版本从不写出）有意不兼容旧数据，不可选、不可校验会话、
 // 同名 CreateRole 也不把它当成已发布的角色返回。
-// 历史：此前按“旧版本已发布角色”放行；维护者 2026-10-13 决定不兼容旧数据。
 func TestARoleWithoutCreationIdentityIsRefused(t *testing.T) {
 	s, _, cfg := newService(t)
 	ctx := context.Background()

@@ -5,9 +5,9 @@
 // scripts/dao-golden-runtime.sh copies it next to the dao goldens inside a
 // throwaway module that depends on roost-core and the Mongo driver, strips
 // the build tag, and runs it. It is the check the text goldens cannot be: the
-// generated code compiled and pushed through the real codec (U-0224 was a
-// generated nested struct whose fields never reached Mongo, and every text
-// test was green).
+// generated code compiled and pushed through the real codec (otherwise a
+// generated nested struct whose fields never reached Mongo could still pass
+// every text test).
 package testdata
 
 import (
@@ -114,7 +114,7 @@ func TestNilNestedPointersStayNull(t *testing.T) {
 	}
 }
 
-// U-0232 · C2 · RR-20260917-05（Wanted-02 转入）：嵌套结构的第二层也要往上通知。
+// 嵌套结构的第二层也要往上通知。
 // 旧行为：DAO 会把自己的嵌套字段接到 markXDirty（template_dao.go），但一个嵌套结构
 // 内部的嵌套（EquipInfo 的 gems、Position 这类）从不 SetNotify，于是业务
 // GetGems(1).SetLevel(...) 改了 child、父级 EquipInfo 不脏、DAO 顶层也拿不到补丁——

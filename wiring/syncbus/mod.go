@@ -18,7 +18,7 @@ import (
 // defaultPrefix 是未配置 prefix 时本 Mod 用的主题前缀，与驱动缺省、生成配置一致；流名由它推出 ROOST_SYNC。
 const defaultPrefix = "roost.sync"
 
-// config 是 syncbus.* 的声明（维护者决定）。只读 syncbus 段，不回退到 room / sync 同名段
+// config 是 syncbus.* 的声明。只读 syncbus 段，不回退到 room / sync 同名段
 // （线上未部署，不做旧格式兼容）；拼错的键由 App 启动时的未知键告警与 doctor 报出。
 // 时长与整数写 0 取驱动缺省。
 type config struct {

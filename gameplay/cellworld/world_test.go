@@ -689,7 +689,7 @@ func scenarioJitter(t *testing.T, w *world, maxMiss int, rule gapRule, lastLeg f
 		})
 	}
 	w.move(1, 0, 0)
-	// RV-20261106-02：停下时最后一次交接可能还没收尾（旧格等 OfferReply 或隐式确认、区域表等角色的报告），这些都是异步
+	// 停下时最后一次交接可能还没收尾（旧格等 OfferReply 或隐式确认、区域表等角色的报告），这些都是异步
 	// 的几跳，固定 sleep 在完整包高负载下不够。等到交接真的收尾（有期限、超时打印诊断），再做与原来相同的断言。
 	sid, epoch := w.waitSettled(1, settleWithin)
 	if aborted := w.sumStats(func(s NodeStats) uint64 { return s.HandoffsAborted }); aborted != 0 {
@@ -861,7 +861,7 @@ func TestWorldJitterAtBoundary(t *testing.T) {
 	scenarioJitter(t, startWorld(t, spec), contMaxMiss, contGap, nil)
 }
 
-// RV-20261106-02：最后一次交接（B → A）的收尾慢到达：A 发给 B 的 OfferReply 与带着玩家的 Ghost 更新（隐式确认）都晚
+// 最后一次交接（B → A）的收尾慢到达：A 发给 B 的 OfferReply 与带着玩家的 Ghost 更新（隐式确认）都晚
 // 1 秒，旧格 B 在玩家停下之后还冻结着一段时间。断言与上面相同，只是不能靠固定 sleep 恰好等过收尾。
 func TestWorldJitterAtBoundarySlowHandoffConclusion(t *testing.T) {
 	spec, lb := loopbackSpec(t, 2, 1)

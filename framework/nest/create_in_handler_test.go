@@ -25,7 +25,6 @@ import (
 
 // handler 内 CreateInScope 新建的实体属于当前事务：提交确认前 Sync 不外发；回滚或拒绝时从 EntityManager 撤销、
 // 不持久、订阅者不收到它。
-// 历史：RR-20260926-35。
 
 const createdInScopeKind entity.EntityKind = 241
 
@@ -1110,7 +1109,7 @@ func (c *effectRecordingCommitter) snapshot() (records []CommitRecord, published
 	return records, published
 }
 
-// RV-20261106-01：失败新建在构建里 Emit 的 effect（reliable 与 best_effort 同样）属于一次没有发生的新建，不能逐项撤销，
+// 失败新建在构建里 Emit 的 effect（reliable 与 best_effort 同样）属于一次没有发生的新建，不能逐项撤销，
 // 业务吞掉创建错误也整条回滚：回复带 ErrFailedCreateLeftEffects，不产生提交记录，也不经 publisher 发出
 // best_effort effect。覆盖三个失败阶段与 strict / async / pipelined；最后一组是构建成功的对照（effect 照常发出），
 // 证明这里能观察到发布。

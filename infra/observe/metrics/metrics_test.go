@@ -209,7 +209,6 @@ func TestDeleteSeriesRemovesEveryKindByLabelAndReturnsTheQuota(t *testing.T) {
 
 // 直方图分位数的估计不落在观测到的最小 / 最大值之外：桶是 1ms 起翻倍的 17 个，估计在命中的桶里线性插值，插值区间夹到实际样本范围；
 // 排名落在溢出里的分位数不被低估成最大桶上界。任何分位数的真值都在 [最小样本, 最大样本] 里。
-// 历史：RR-20261006-27。
 
 func TestHistogramQuantileNeverExceedsTheSlowestObservation(t *testing.T) {
 	reg := NewRegistry()
@@ -259,7 +258,6 @@ func TestHistogramQuantileOfIdenticalSamplesIsThatSample(t *testing.T) {
 
 // Prometheus 文本格式的标签值只有三种转义：`\\`、`\"`、`\n`，其余字符（含制表符与非 ASCII）原样写出，内容须是合法 UTF-8；不能用
 // strconv.Quote（`\t`、`\u....`、`\x..` 都不在 exposition 格式的转义集合里，抓取器会解析失败或读成另一个字符串）。
-// 历史：RR-20261005-NC-264。
 func TestPrometheusLabelValuesUseTheExpositionEscapes(t *testing.T) {
 	cases := []struct {
 		name  string

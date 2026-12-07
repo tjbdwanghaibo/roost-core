@@ -33,7 +33,7 @@ func TestEveryClientModDependsOnTheNATSMod(t *testing.T) {
 		"session":  session.NewClientMod(),
 	}
 	// match and activity route methods by an affinity key, which needs the
-	// etcd Mod's discovery (RR-20261006-59); the others need only the bus.
+	// etcd Mod's discovery; the others need only the bus.
 	affinity := map[string]bool{"match": true, "activity": true}
 	for name, client := range clients {
 		want := []app.ModName{kitmods.ModNats}

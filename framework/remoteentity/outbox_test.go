@@ -275,7 +275,6 @@ func TestExplicitOutboxRecoveryIsDrainedBeforeStop(t *testing.T) {
 
 // Remote 事务的发布失败不挡 owner 的 WAL 投影：Mongo 已是 Applied 的记录记为已投影，后面的记录（包括普通 DAO）照常投影；
 // 发布由 owner 自己的补发循环（与启动时的 RecoverOutbox 同一路径）在恢复后补上——即使这个事务没有写者在等，也不需要等到下次重启。
-// 历史：RR-20261006-69。
 type failingPublicationStorage struct {
 	*MongoCommitter
 	target entity.RemoteTransactionID
@@ -428,7 +427,6 @@ func (s *flakyPublicationStorage) CommitRemote(ctx context.Context, commit entit
 // 投影器报告“结果未知”后 finalizer 回源并自行发布，投影器对同一事务的重试同时走 afterRemoteCommit → AcknowledgeRemoteCommit：
 // 两条路径并发确认同一提交是设计允许的，所以 AcknowledgeRemoteCommit 必须幂等且并发安全。以 -race 运行：参与者实现不得有
 // 数据竞争，两条路径都结束后写额度归还、实体确认到本提交的版本。
-// 历史：RR-20260926-63。
 func TestProjectorRetryAndFinalizerAcknowledgeConcurrently(t *testing.T) {
 	const kind entity.EntityKind = 125
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: kind, Category: 1, RemotePolicy: entity.RemotePolicyManaged})

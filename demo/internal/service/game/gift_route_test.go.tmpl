@@ -368,7 +368,7 @@ func TestAStepForAPlayerThisProcessIsMovingOutIsBounced(t *testing.T) {
 		t.Fatalf("a second reservation = %v, want rehome_moving", err)
 	}
 	expectBounce(t, "a step for a player with the leaving mark", giftruntime.Admit(ctx, home.gifts, command), "")
-	// From the mark on the write gate refuses his new requests (RV-20261111-BM-05):
+	// Once the leaving mark is set, the write gate refuses new requests for the player:
 	// a request admitted after the checks could undo what they checked. The
 	// login message is exempt — the check before entering answers it.
 	if err := home.owners.Admit(world.player); !errors.Is(err, apperrors.ErrRehomeMoving) {

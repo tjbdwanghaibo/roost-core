@@ -90,7 +90,7 @@ func NewFrameAssemblerLimits(maxBuffer, maxSnapshotBytes int) *FrameAssembler {
 //     坏分块返回 ErrFrameCorrupt，摘要不符返回 ErrSnapshotCorrupt；两者都丢弃进行中的传输。
 //
 // 快照的任何校验失败（坏分块、摘要不符、调用方恢复后状态 hash 不符）都应终止本场、不自动重试：
-// 可靠通道上出现即是实现或版本问题，同一份快照重来结果相同（设计 §7.3）。
+// 可靠通道上出现即是实现或版本问题，同一份快照重来结果相同。
 func (a *FrameAssembler) Receive(packet []byte) (Delivery, error) {
 	if a.hasUnapplied {
 		return Delivery{}, fmt.Errorf("%w: snapshot at frame %d", ErrSnapshotNotApplied, a.unapplied)

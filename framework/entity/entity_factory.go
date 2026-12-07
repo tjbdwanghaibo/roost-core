@@ -263,7 +263,7 @@ func GetAllEntityBuilders() []*EntityBuilderParam {
 // Deprecated: 不要再用。它清掉的是进程级的整张表，包括 init() 与 sync.Once 只注册一次的条目，
 // 同一进程里的后续用例（含 go test -count>1 的第二轮）因此拿不到它们。entity 包自己的测试使用按用例快照并恢复
 // 注册表的夹具；包外测试请让每个用例使用互不冲突的 kind，并用 sync.Once 保证只注册一次。
-// 维护者 2026-09-27 决定加弃用注释、保留为导出，供业务测试使用；仓内没有调用方不是删除它的理由。
+// 有意加弃用注释并保留为导出，供业务测试使用；仓内没有调用方不是删除它的理由。
 func ResetEntityRegistryForTest() {
 	registryMu.Lock()
 	defer registryMu.Unlock()
@@ -411,7 +411,7 @@ func buildEntity(param *EntityCreateParam, native lock.Mutex) (IThreadSafeEntity
 // DaoAggregate 是一个持久实体的全部 DAO（按集合名排序），由 BuildEntity 交给每个 DAO 的 tracker（AggregateMember）。
 //
 // 冷加载要求聚合的每个 DAO 都能还原，事务却只为登记过变化的 DAO 写文档。持久事务（Nest）第一次登记某个 DAO 时据此把
-// 同一聚合里还没有持久文档（版本 0）的 DAO 以整文档一并登记，一条规则覆盖两种来源（维护者 2026-10-30）：
+// 同一聚合里还没有持久文档（版本 0）的 DAO 以整文档一并登记，一条规则覆盖两种来源：
 //   - 新建实体：每个 DAO 都是版本 0，创建它的事务写齐全部 DAO（Nest 在捕获新实体时登记，不依赖业务改了哪个字段）；
 //   - 冷加载时补空的 DAO（上线后给已有 kind 新增的 DAO，库里没有文档，EntityRepository 按初值补上）：这个实体的下一笔
 //     持久提交把它写出，读路径本身不产生写。

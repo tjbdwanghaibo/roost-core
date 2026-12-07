@@ -137,9 +137,8 @@ func runTransaction(claimsMessage bool, meta HandlerMeta, es []entity.IThreadSaf
 	}
 	if nested && msg.RemoteWriteBatch != nil {
 		// 带 Remote 批次的消息里嵌套独立事务：批次只能随消息自己的事务 Commit / Abort。嵌套事务若经过批次分支，
-		// 会替外层 finalize 并置 remoteCommitted，外层失败时批次仍被 Commit、回复误报已提交。维护者决定直接拒绝、
+		// 会替外层 finalize 并置 remoteCommitted，外层失败时批次仍被 Commit、回复误报已提交。因此有意直接拒绝、
 		// 不引入嵌套独立批次：call 不执行，不碰批次与 Msg 上的 Remote 事实；收尾阶段同样拒绝。
-		// 历史：RR-20260926-75、RR-20260926-84。
 		return nil, fmt.Errorf("%w: nested %q in message %q", ErrNestedTransactionInRemoteMessage, handler, msg.Name)
 	}
 	if !takesPipelinedCompletion(meta, releaseLocks, msg) {
@@ -354,7 +353,7 @@ func (tx *RollbackTx) commitDurable(ctx context.Context, committer TransactionCo
 				// 嵌套独立事务结果未知：WAL 里可能已有它，外层消息同样不能重排。
 				msg.markNestedTransactionCommitted()
 				// 与消息自己的事务同一规则：返回业务之前 fence 引擎（同 invokeHandlerTransaction 的 mgr.Fence 入口与错误）。
-				// 契约（维护者 2026-09-30 决定不加哨兵）：业务吞掉这个错误、而外层自己没有要持久的记录（含 memory handler；
+				// 契约（有意不额外引入哨兵）：业务吞掉这个错误、而外层自己没有要持久的记录（含 memory handler；
 				// 带 Remote 批次的会被 fence 拒绝，不在此列）时，回复是成功——结果未知只能从此后请求得到的 ErrNestFenced
 				// 得知。嵌套事务的错误应当原样带进回复。
 				msg.fenceEngine(err)

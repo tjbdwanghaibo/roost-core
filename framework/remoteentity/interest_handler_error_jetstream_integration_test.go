@@ -19,7 +19,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 兴趣消息的 handler 出错时 JetStream 怎样结算（RR-20261006-11 复核；发版文档 REM-5 原写“未核对”）。
+// 兴趣消息的 handler 出错时 JetStream 的结算行为验证。
 //
 // 设计：兴趣主题走普通 Subscribe（DeliverAll durable），同步总线对本地 handler 的错误是“记日志、继续”
 // （jetStreamSyncBus.invoke），consume 回调返回 nil，驱动 Ack——不 NAK 重投、也不 Term。兴趣被拒

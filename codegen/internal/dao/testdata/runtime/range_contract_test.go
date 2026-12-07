@@ -1,6 +1,6 @@
 //go:build daoruntime
 
-// C7（维护者 2026-10-05）：遍历回调契约——回调里可以读写同一个容器，返回 false 立即停止。
+// 遍历回调契约：回调里可以读写同一个容器，返回 false 立即停止。
 // 生成 DAO 的 RangeX 直接委托给字段的 map，三种 map 选项（默认 small、map=fast、map=sharded）
 // 各跑一遍共用辅助 internal/rangecontract；回调里的读写走生成的 GetX / SetX / DelX（含标脏、
 // undo 登记），而不是底层 map。N13 观察 O7：同一个 RangeX 在 small / sharded 下是快照遍历、

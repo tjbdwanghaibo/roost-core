@@ -214,7 +214,6 @@ func (a *Assembly) Runtime() *Runtime {
 // 若无论结果都丢弃 Runtime，重试会拿到 nil 并报告成功，而 outbox worker 仍在运行，
 // 调用方随后释放底层连接就会从活着的 worker 下面抽走它们。Runtime.Shutdown 记得哪些
 // 组件已停止，重试不会重复 Flush 或 Close。
-// 历史：RR-20260909-03。
 func (a *Assembly) Shutdown(ctx context.Context) error {
 	if a == nil {
 		return nil

@@ -160,7 +160,7 @@ func directServiceConfigSection(m Manifest, service string) string {
 }
 
 // accountServiceConfigSection 是托管 account 的服务配置里的 account: 段：kitConfigSchemas 的起始段，另写一个以工程名命名的
-// 游戏（account.games 是 map，起始段写不出来）。登录必须落到 account.games 里的一个游戏（维护者 2026-11-18），只有一个游戏时
+// 游戏（account.games 是 map，起始段写不出来）。登录必须落到 account.games 里的一个游戏，只有一个游戏时
 // 它就是缺省游戏，客户端登录不用带 game；传统区服工程就是这一个游戏。名字与 lobby.games 的同一处派生（lobbyGameName），
 // 之后 roost add lobby 写的是同一个游戏。
 func accountServiceConfigSection(m Manifest) string {
@@ -332,7 +332,7 @@ func composeClientSettings(m Manifest, service string) string {
 	for _, port := range ports {
 		fmt.Fprintf(&b, "      - \"%d:%d\"\n", port.Port, port.Port)
 	}
-	// ops（维护者 2026-11-17）：容器里都是 9100，宿主机用端口块的 ops 端口（各服务不撞），只绑 127.0.0.1——不对公网，
+	// ops：容器里都是 9100，宿主机用端口块的 ops 端口（各服务不撞），只绑 127.0.0.1——不对公网，
 	// 宿主机上的采集器能抓 /metrics、/readyz（与 k8s 只放行监控命名空间同一口径）。
 	fmt.Fprintf(&b, "      - \"127.0.0.1:%d:9100\"\n", portsOf(m, service).Ops)
 	return b.String()

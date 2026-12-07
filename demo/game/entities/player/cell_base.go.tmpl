@@ -50,9 +50,8 @@ func (player *Player) SetBaseState(st cellworld.BaseState) {
 }
 
 // CellPanel is the battle panel the player's growth gives now — the Final
-// attribute layer's hp, attack and power (maintainer decision 2026-11-04,
-// item 3 = A: the growth inputs stay on the Base, the panel's authority is
-// the cell's Real). The Node numbers it and sends it when it changed.
+// attribute layer's hp, attack and power (the growth inputs stay on the Base,
+// while the panel's authority is the cell's Real). The Node numbers it and sends it when it changed.
 func (player *Player) CellPanel() cellworld.Panel {
 	final, ok := player.AttributeComp().Final()
 	if !ok {
@@ -93,8 +92,8 @@ func (player *Player) StopBase() {
 func (player *Player) TeamID() int64 { return player.dao.GetTeam().GetTeamID() }
 
 // CellGroup / SetCellGroup make the player a cellworld.GroupPlayer: the
-// Base's copy of its team's roster (maintainer decision 2026-11-04, item 4 =
-// A — the team panel across Bases). The team id is persisted (a restarted
+// Base's copy of its team's roster (the team panel across Bases). The team id
+// is persisted (a restarted
 // Base knows which team to reread); the version and the members are not, so
 // after a restart the version is 0 and the Node rereads the Team
 // (NodeConfig.GroupResync). Only under the player's own Nest lock.

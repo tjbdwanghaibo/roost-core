@@ -18,7 +18,7 @@ const SyncNamespaceBuilding = "building"
 // IBuildingEntity is the lock-safe business view used by Nest handlers.
 type IBuildingEntity interface{ entity.IThreadSafeEntity }
 
-// Building 是放在地形上的一座建筑（可编辑地形 P4，方案 §6 / §27）：一种预制的整体建筑（ConfigID，配置表 building）加
+// Building 是放在地形上的一座建筑：一种预制的整体建筑（ConfigID，配置表 building）加
 // 玩家给的修改参数值（Params），以及属主、锚点、朝向、地基高度，数据在 BuildingDao（BuildingSite 组件，game/components/buildingsite）。放置、拆除、改参数
 // 由地形服务（game/terrainmap 的 Place / Remove / SetParams）发起：放置 / 拆除时建筑与它占地覆盖的地形块、玩家的编辑账本
 // 在同一笔 Nest 事务里锁住、一起提交或回滚；改参数只锁建筑与账本（参数不改变占地）。
@@ -29,11 +29,11 @@ type IBuildingEntity interface{ entity.IThreadSafeEntity }
 // Category：rank 2（World，与地形块同档）：放置事务锁住它与占地覆盖的块（同档内按 ID 排序取锁），再锁玩家的编辑账本
 // （PlayerScoped）。
 //
-// 同步（方案 §27、§27.10）：普通实体，与 Player / Monster 同一条链路——sync=true，命名空间 "building"（客户端的分流键，
+// 同步：普通实体，与 Player / Monster 同一条链路——sync=true，命名空间 "building"（客户端的分流键，
 // 与 "monster" 一样），packer 见 sync_packer.go；站着的建筑由 game 服务（internal/service/<game>/building_sync.go）与怪
 // 一样经场景的 ShowSubject 登记、放进场景主视野（位置是占地中心），客户端用生成的 ApplySyncBuildingDao 应用。改参数是普通的 DAO 写，提交后按 on_change 发增量。
 //
-// 只归锚点所在格的进程写；首版只在不分区的普通场景放置（分区场景拒绝，方案 §25 / §27）。
+// 只归锚点所在格的进程写；首版只在不分区的普通场景放置（分区场景不支持直接本地放置）。
 //
 //roost:entity id=13 entityKind=EntityKindBuilding category=entity.EntityCategoryWorld sync=true syncNamespace="building" subjectPacker=NewBuildingSyncPacker
 type Building struct {

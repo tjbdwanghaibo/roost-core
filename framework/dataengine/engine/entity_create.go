@@ -16,7 +16,7 @@ const entityCreateHandler = "__dataengine_entity_create"
 
 // entityCreateAdmitter 返回 EntityManager 的持久新建准入门（entity.CreateAdmitter），由 Runtime 启动后注册。
 //
-// 新建的持久实体本身就要落库（维护者 2026-10-30）。Nest handler 内新建由 handler 的事务捕获；没有事务捕获时（Nest 之外的
+// 新建的持久实体本身就要落库。Nest handler 内新建由 handler 的事务捕获；没有事务捕获时（Nest 之外的
 // 生成 Lifecycle.Create / GetOrCreate，例如登录时建号、服务 Init 里建 World；handler 之外的 RunDetachedTransaction 里
 // 新建）由这里补一笔 strict 隔离事务：开一个 Guard 作用域，RunIsolatedTransaction 把事务绑定为它的捕获者，create 经
 // CreateInScope 新建并被捕获（每个 DAO 整文档登记），提交被接受后才返回并释放新实体的锁。create 失败或提交被拒绝时

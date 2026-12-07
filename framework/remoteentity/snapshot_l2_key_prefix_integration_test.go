@@ -18,7 +18,7 @@ import (
 	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 )
 
-// RR-20260927-17 后续验证（B27 第 4 批）：L2 快照键前缀在真实 Redis 上的表现。修复记录的回归只用 snapshotRedisFake；
+// 真实 Redis 验证：L2 快照键前缀在真实 Redis 上的表现。
 // 这里 CAS / DeleteAtVersion 的 Lua 由真实 Redis 执行，用原生命令核对：配置前缀后 Get / Set(CAS) / Delete / DeleteAtVersion
 // 触到的键全部是 "<prefix>:remote_entity:snapshot:…"，缺省时逐字是旧格式。单机用例以 ROOST_DATAENGINE_IT 准入；
 // Cluster 用例以 ROOST_REVIEW_CLUSTER（外部集群地址）准入，没有外部集群时 ROOST_REMOTE_CLUSTER_IT=1 用本包
@@ -139,7 +139,7 @@ func TestRealSnapshotL2KeyPrefixOnRedis(t *testing.T) {
 	if _, ok, err := legacy.Get(ctx, key); err != nil || ok {
 		t.Fatalf("unprefixed store sees the prefixed snapshot: ok=%v err=%v", ok, err)
 	}
-	// 真实 Lua 的 CAS 分支：更低版本被拒（键不变，RR-20261005-NC-130 起报 ErrStaleWrite）、同版本不同内容冲突。
+	// 真实 Lua 的 CAS 分支：更低版本被拒（键不变，返回 ErrStaleWrite）、同版本不同内容冲突。
 	if err := store.Set(ctx, l2Envelope(key, 3, "stale")); !errors.Is(err, cache.ErrStaleWrite) {
 		t.Fatalf("lower version: err=%v, want cache.ErrStaleWrite", err)
 	}
@@ -159,7 +159,7 @@ func TestRealSnapshotL2KeyPrefixOnRedis(t *testing.T) {
 	if err := store.DeleteAtVersion(ctx, key, 5); err != nil {
 		t.Fatal(err)
 	}
-	// RR-20260913-01 复核（2026-10-05）：版本化删除留下只有 deleted_version 的墓碑，仍在前缀键上。
+	// 版本化删除留下只有 deleted_version 的墓碑，仍在前缀键上。
 	if b27HashField(t, r, prefixedKey, "data") != "" || b27HashField(t, r, prefixedKey, "deleted_version") != "5" {
 		t.Fatal("DeleteAtVersion(5) did not leave a data-less tombstone on the prefixed key")
 	}

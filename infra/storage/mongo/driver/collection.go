@@ -265,7 +265,7 @@ func (c *collection) EnsureIndexes(ctx context.Context, indexes []fmongo.IndexMo
 	return nil
 }
 
-// electionRetry 是启动期索引创建遇到副本集选举时的有界重试（维护者决定）。
+// electionRetry 是启动期索引创建遇到副本集选举时的有界重试。
 //
 // EnsureIndexes 只在启动时调用（DataEngine、Remote owner、saga、效果收件箱建索引），createIndexes /
 // dropIndexes 不在驱动的可重试读写之列：主节点让位时在途的命令得到 InterruptedDueToReplStateChange，

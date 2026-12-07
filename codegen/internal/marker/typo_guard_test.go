@@ -23,7 +23,7 @@ import (
 )
 
 // 标记键名拼错必须报错，并点名键、文件和行：拼错的键不能被当成“没写”取缺省值（`durabilty=strict` 生成出 async、
-// `dbscop=sid` 写进全局库）。这里对每一种带选项的标记，各跑一次它所属的生成器，喂一个拼错的键。历史：RR-20261006-56。
+// `dbscop=sid` 写进全局库）。这里对每一种带选项的标记，各跑一次它所属的生成器，喂一个拼错的键。
 
 // typoCase is one marker kind fed a misspelt key through its own generator.
 type typoCase struct {

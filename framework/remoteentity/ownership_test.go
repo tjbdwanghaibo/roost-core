@@ -205,8 +205,8 @@ func TestLeaveSharedPromiseLostReplyFollowsAuthorityIntoLocalOwned(t *testing.T)
 	if err != nil || next.Shared || live.RemoteOwnershipState() != entity.RemoteOwnershipLocalOwned {
 		t.Fatalf("leave-shared applied but reported err=%v next=%+v state=%s", err, next, live.RemoteOwnershipState())
 	}
-	// RR-20260913-13:旧实现把 live 恢复成 shared,后续普通写第一次因刷新后非 shared 被拒,
-	// 第二、三次卡在 `shared -> local_owned` 非法迁移上永远不恢复。连续三次准入都必须成功。
+	// 退出共享并经权威刷新后，live 保持 local_owned 状态（不会误恢复成 shared 导致后续
+	// 卡在 `shared -> local_owned` 非法迁移上），连续三次准入都必须成功。
 	for attempt := 1; attempt <= 3; attempt++ {
 		if err := probeAdmission(t, mgr, live); err != nil {
 			t.Fatalf("attempt %d: repeated admission did not recover after authoritative refresh: %v (live=%s)", attempt, err, live.RemoteOwnershipState())
@@ -575,7 +575,7 @@ func (s *markerEvalStub) Eval(_ context.Context, script string, _ []string, args
 // markerLeaseAsLuaWould models how the script builds the new lease string: the
 // script increments the decimal digits itself (a Lua number would render 10^14
 // as "1e+14") and refuses anything past uint64, so this double does the same;
-// an empty result models that refusal. 历史：RR-20260913-11。
+// an empty result models that refusal.
 func markerLeaseAsLuaWould(lease entity.RemoteEntityMarkerLease, nextEpoch uint64) string {
 	if nextEpoch == 0 {
 		return ""
@@ -723,7 +723,7 @@ func (nopLoader) LoadRemoteEntity(context.Context, int64, entity.EntityKind) (en
 	return nil, nil
 }
 
-// 实体归属守卫（联盟服务方案 §2.10 第 1 条）：kind 声明归属于别的服务时，这个进程先写一个新实体不能把它认领走——
+// 实体归属守卫：kind 声明归属于别的服务时，这个进程先写一个新实体不能把它认领走——
 // 拒绝发生在读写任何所有权记录之前，权威里不留记录；归属服务照常首写认领；未声明归属的 kind 行为不变。
 func TestForeignKindIsRejectedBeforeOwnershipClaim(t *testing.T) {
 	const ownedElsewhere, undeclared entity.EntityKind = 160, 161

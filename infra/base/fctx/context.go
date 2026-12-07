@@ -139,7 +139,7 @@ func (c *Context) init() {
 	c.clearFrozen()
 }
 
-// Now 是业务时间的唯一入口（DESIGN-TODO D22-1，维护者 2026-10-21）：在 Nest 消息、心跳拍、entitytimer 的 Tick
+// Now 是业务时间的唯一入口：在 Nest 消息、心跳拍、entitytimer 的 Tick
 // 等一次执行里，返回这次执行开始时冻结的进程业务时钟（真实时间 + time.logic_offset），同一次执行里读多少次都是
 // 同一个值，handler、心跳的 Beat.Now、生成分发包装填的 nowUnix / nowUnixMilli 因此是同一时刻。
 //

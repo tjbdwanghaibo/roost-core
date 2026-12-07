@@ -364,7 +364,6 @@ func (*refusingStrategy) CanStopByNext(Strategy) bool { return false }
 
 // SetStrategy 拒绝 nil 控制器、切换中重入、当前策略拒绝被替换三种情形，被拒的切换不扰动
 // 当前策略；ParseTree 无注册表、时间节点无时钟、谓词过深、inverter 谓词缺 child 各报 ErrTreeInvalid。
-// 历史：U-0148
 func TestSetStrategyRefusesNilReentrantAndRejectedSwitches(t *testing.T) {
 	var none *Controller
 	if err := none.SetStrategy(&controllerTestStrategy{name: "x"}); !errors.Is(err, ErrStrategyInit) {

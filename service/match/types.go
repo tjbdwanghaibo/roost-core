@@ -26,12 +26,12 @@
 //     Here every operation naming a ticket also names its subject.
 //   - ExpiresAt was written and never read: nothing enforced a timeout. Here
 //     expiry is enforced on read and by an explicit sweep.
-//   - 已结束的票、比赛与排队请求记录保留 Config.Retention 后移除（维护者 2026-10-19 方案 A）。
+//   - 已结束的票、比赛与排队请求记录保留 Config.Retention 后移除。
 //     整个队列状态是一个整体读写的值，只增不删时每次操作随历史越来越慢；
 //     代价是重放与读历史只在保留期内有效。
 //   - 一个分区（Queue.Partition）是一个整体读写的值；大队列按段位档 / 地区 / sid 组拆成多个分区，
 //     每次操作只碰一个分区。一局票来自同一逻辑队列的几个分区（放宽匹配）时用 Store.CommitAcross，
-//     它在一次多键比较并设置里原子地改这几个分区（维护者 2026-10-19 批准）；键名的 hash tag 是逻辑队列，
+//     它在一次多键比较并设置里原子地改这几个分区；键名的 hash tag 是逻辑队列，
 //     Redis Cluster 下同一逻辑队列的分区同槽。
 //
 // This is the domain half of the match service: types, error codes, the
@@ -272,7 +272,7 @@ func waitedSeconds(createdAtUnix, nowUnix int64) int64 {
 // 花括号里是 LogicalKey（Mode + 人数段，不含 Partition），它是 Redis Cluster 的 hash tag：同一个逻辑队列的
 // 所有分区落在同一个 slot，跨分区成局（Store.CommitAcross）才能用一个多键脚本原子地改几个分区的状态；
 // 不同逻辑队列仍分散到不同 slot。单分区的 Enqueue / Cancel / Commit / Sweep 仍只碰自己这一个键。
-// 键名加 hash tag 是维护者 2026-10-19 批准的改动，旧键不迁移（尚未上线，CHANGELOG 写明）。
+// 键名采用 hash tag 形状，旧键有意不迁移（CHANGELOG 写明）。
 //
 // The rendering is injective: Mode and Partition are opaque strings that may
 // themselves contain ':', and {Mode "a:2", GroupSize 3, Partition "x"} and

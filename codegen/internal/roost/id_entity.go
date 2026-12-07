@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// `roost id entity`：完整 EntityID 与（唯一号、kind、category、remote）之间的双向换算（DESIGN-TODO D9，
-// 维护者 2026-10-16 决定 B）。DAO 文档的 _id、日志里的 entity= 都是完整 EntityID，运维手里的是玩家 ID，
+// `roost id entity`：完整 EntityID 与（唯一号、kind、category、remote）之间的双向换算。
+// DAO 文档的 _id、日志里的 entity= 都是完整 EntityID，运维手里的是玩家 ID，
 // 两边对不上时用它换算。
 //
 // 位布局是 framework/entity/idgen.go 的副本（生成器不 import 运行时，见根包 TestCoreDependencyBoundary），

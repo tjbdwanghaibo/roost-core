@@ -3,8 +3,8 @@
 # through it.
 #
 # roost-codegen deliberately has no runtime dependency, so its own test suite
-# can only compare generated text and gofmt it. That is the blind spot U-0224
-# lived in for the dao generator: the text was exactly what the goldens said,
+# can only compare generated text and gofmt it. That is the same blind spot
+# previously seen in the dao generator: the text was exactly what the goldens said,
 # and what it persisted was an empty document. cfggen has the same exposure —
 # its json tags, key types, index and ref metadata are only ever compared as
 # strings. This script is the missing half: generate from
@@ -15,7 +15,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 # The generator's minimum roost-core unless ROOST_CORE_PIN says otherwise;
-# core-pin.sh says why that is the pin (RR-20260921-05).
+# core-pin.sh says why that is the pin.
 core_pin=$(sh "$here/scripts/core-pin.sh")
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/cfggen-golden-runtime.XXXXXX")

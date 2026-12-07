@@ -5,7 +5,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/service/directory"
 )
 
-// 建角判定表（维护者决定）。
+// 建角判定表。
 //
 // 一个账号在一个区服的建角由两样持久事实决定：名额（slot，同时是持久的建角计划）和计划名字在
 // directory 里的条目。若每个入口各自写判断，同一个已判定的事实只会在部分入口生效（例如名字被别人
@@ -185,7 +185,7 @@ func decideCreation(slot slotState, entry creationEntry, name nameState) creatio
 		// plan also gives way when its name is reserved by someone else or
 		// free: nothing after admission has happened, so the release strands
 		// nothing — the same fact on which a same-name retry already releases
-		// it (maintainer decisions, 2026-10-06). Only a never-admitted plan that
+		// it. Only a never-admitted plan that
 		// still holds its own name keeps the slot: an attempt may be past
 		// Reserve and about to admit. The release itself is a DeleteIf that
 		// deletes only while the plan is still unadmitted (releaseCreationSlot).

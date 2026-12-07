@@ -119,7 +119,7 @@ func TestDefaultIOPoolCoversRemoteWriteAdmission(t *testing.T) {
 	}
 }
 
-// App 单实例锁方案 §5：任何 fail-stop（失锁、DataEngine fatal、Remote fatal）都经
+// 任何 fail-stop（失锁、DataEngine fatal、Remote fatal）都经
 // RuntimeFailure.OnFail 立即围栏 Nest，拒绝新的派发；模块自己不再各写一遍“找 Nest、围栏”。
 func TestRuntimeFailureFencesNestDispatch(t *testing.T) {
 	cfg := viper.New()
@@ -344,7 +344,7 @@ func (s *installerService) InstallNestHandlers(r corenest.HandlerRegistrar) erro
 	}, corenest.HandlerMeta{Rollback: corenest.RollbackNone, Durability: corenest.DurabilityMemory})
 }
 
-// E3（维护者 2026-11-03 决定 B）：服务在 Nest 引擎启动之前把 handler 注册到本引擎实例（NestHandlerInstaller，经
+// 服务在 Nest 引擎启动之前把 handler 注册到本引擎实例（NestHandlerInstaller，经
 // app.ModService 找到服务），不走包级注册表与派发时的兜底解析；钩子只执行一次，失败让 Nest Mod 启动失败。
 func TestServiceInstallsInstanceHandlersBeforeTheEngineStarts(t *testing.T) {
 	cfg := viper.New()

@@ -140,8 +140,8 @@ func dialTCP(ctx context.Context, cfg Config) (Conn, error) {
 	return NewTCPConn(cfg.Traffic.wrap(conn), cfg.MaxPayloadSize), nil
 }
 
-// dialWebSocket 的 DialTimeout 覆盖 TCP 建连加 HTTP 升级握手，并服从调用方 ctx
-// （RR-20261005-NC-163）。旧实现用 websocket.DialConfig，两者都不看：端点接受 TCP 却不回升级
+// dialWebSocket 的 DialTimeout 覆盖 TCP 建连加 HTTP 升级握手，并服从调用方 ctx。
+// 不使用 websocket.DialConfig（两者都不看）：端点接受 TCP 却不回升级
 // 响应时握手无限阻塞，connect 不返回，runner.Stop 也停不下这个机器人。
 func dialWebSocket(ctx context.Context, cfg Config) (Conn, error) {
 	if cfg.Endpoint == "" {

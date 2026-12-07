@@ -24,7 +24,7 @@ import (
 // from the module proxy: transactional generate runs go mod tidy, and doctor
 // compiles the generated project against what it resolved (GOWORK=off). The
 // default go test stays offline; the codegen-network job in
-// .github/workflows/framework-compat.yml sets it (维护者决定 C9). It replaced
+// .github/workflows/framework-compat.yml sets it. It replaced
 // the constant publishedDataEngineGeneratorDependencies, whose condition — the
 // minimum published core carrying the Data Engine packages — had long held.
 const networkTestsEnv = "ROOST_NETWORK_TESTS"
@@ -520,7 +520,7 @@ func TestBeginnerEntityComponentAndDAOFlowWiresAggregate(t *testing.T) {
 			t.Errorf("generated Nest wire missing %q:\n%s", want, nestWire)
 		}
 	}
-	// 骨架不写 durability：用缺省的 async（维护者 2026-11-18）。
+	// 骨架不写 durability，使用缺省的 async。
 	if strings.Contains(string(nestWire), "DurabilityStrict") {
 		t.Errorf("the handler scaffold asks for strict durability:\n%s", nestWire)
 	}
@@ -1130,7 +1130,7 @@ func TestAddPlayerTCPTransportIsExplicitAndProductionGuarded(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 15: the k8s Secret example gets the same player_access block as the
-	// production example it embeds (RR-20260928-07).
+	// production example it embeds.
 	if len(paths) != 15 {
 		t.Fatalf("transport paths = %v", paths)
 	}
@@ -2223,7 +2223,7 @@ func TestGeneratedBeginnerAndManifestDocumentationIsComplete(t *testing.T) {
 		`import "example.com/planet/game/view"`, "target view.IProfileEntity", "target.Profile().Rename(name)",
 		"game/view/component_profile.go", "game/view/holder_entities_gen.go", "Rename(name string) error", "SetName(name)",
 		"业务层不要再次", "//roost:nest rollback=undo\n", "ID、id、tracker",
-		// 组件包写法与缺省 async（compose 附录 A2，维护者 2026-11-18）。
+		// 组件包写法与缺省 async。
 		"game/components/profile/profile.go", "func (component *Component) Rename(name string) error", "component.owner.Dao().SetName(name)",
 		"durability 用缺省的 async",
 	} {
@@ -2520,7 +2520,7 @@ func profileHandlerSkeleton(name string) string {
 	return "func handler" + name + "(target view.IProfileEntity) error {\n\t// TODO: validate input and call target.Profile().<BusinessMethod>() (declare the method in view.Profile first).\n\treturn nil\n}"
 }
 
-// roost add module 已删除（整理轮，维护者 2026-11-16）：不再建 game/controllers/<名>.go，报错指向协议存根 / endpoint
+// roost add module 已移除：不再建 game/controllers/<名>.go，报错指向协议存根 / endpoint
 // 与装业务模块的 roost module add。
 func TestAddModuleWasRemoved(t *testing.T) {
 	t.Parallel()

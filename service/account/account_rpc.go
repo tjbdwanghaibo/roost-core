@@ -41,7 +41,7 @@ type Accounts interface {
 	// identity.Game, creating it on first sight. The channel is asked; the
 	// account id is never read from the request.
 	//
-	// 账号号按游戏分开（维护者 2026-11-18，identity_accounts.go）：同一个人在每个游戏里是不同的账号号。identity.Game
+	// 账号号按游戏分开（见 identity_accounts.go）：同一个人在每个游戏里是不同的账号号。identity.Game
 	// 必须在 account.games 里，空时取缺省游戏，没有缺省游戏答 ErrGameInvalid。返回的账号不带身份键，别的游戏的账号号
 	// 不经任何总线接口交出。渠道在 Verified.CredentialVersion 里给了凭证版本、且与身份上存的不同（之前存过）时，这次
 	// 登录把这个人的游戏账号 token 代数加一（与 RevokeGameTokens 同一个计数，所有游戏一起）；被封的人登录照样被拒，
@@ -124,12 +124,12 @@ type Accounts interface {
 	// 同一张票据重放或并发只会有一个映射。
 	EnterServer(ctx context.Context, ticket string) (entry ServerEntry, err error)
 
-	// 游戏账号 token（game_token.go，方案 2026-11-16 §4.1.1）：开房间类游戏的大厅凭它认“哪个账号、玩哪个游戏”。
+	// 游戏账号 token（见 game_token.go）：开房间类游戏的大厅凭它认“哪个账号、玩哪个游戏”。
 	// 签发与校验都在 account，大厅不持有密钥、不自己验签。
 
 	// IssueGameToken 凭账号票据给它的账号签一张 game 的游戏账号 token（gt2，寿命 account.games.<game>.token_ttl）。
 	// 只读。账号只取自票据：票据无效 ErrSessionInvalid；账号不在、被封 ErrAccountMissing / ErrIdentityDenied；
-	// game 不在 account.games 里、或不是票据的游戏 ErrGameInvalid（只给票据自己的游戏刷新，维护者 2026-11-18）。
+	// game 不在 account.games 里、或不是票据的游戏 ErrGameInvalid（只给票据自己的游戏刷新）。
 	IssueGameToken(ctx context.Context, accountTicket string, game string) (token GameToken, err error)
 
 	// ValidateGameToken 校验一张游戏账号 token，返回账号、游戏与过期时刻。只读。token 无效（过期、被改、

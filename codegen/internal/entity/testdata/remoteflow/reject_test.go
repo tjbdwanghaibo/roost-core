@@ -13,7 +13,7 @@ package remoteflow
 // 新写入唯一能到达的持久拒绝（RR-59 更正节）。async / strict / pipelined（Durability 1/2/3）在正式投影器上得不到持久拒绝：
 // 写权威冲突是 ErrProjectionConflict fatal。原先用投影存储替身经
 // Backend.RejectRemoteCommitsInTransaction / Manager.RejectRemoteTransaction 注入的 WAL 级拒绝用例已随这两个注入点删除
-// （维护者 2026-10-14 精简 WAL 级 Rejected 处理）；投影存储替身 holdingProjection 只保留“拖住一条记录”。
+// （WAL 级 Rejected 处理已精简）；投影存储替身 holdingProjection 只保留“拖住一条记录”。
 //
 // 断言：实例被仅内存卸载；订阅者收到重载后的全量（拒绝前什么都没收到），权威里没有该实体时收到 remove；重载后实体可写，
 // 被拒绝的修改没有写出（Mongo 与内存都等于“拒绝前 + 下一笔”）。
@@ -734,14 +734,14 @@ func TestGeneratedRemoteDurableRejectionReloadsSubscribers(t *testing.T) {
 	if got := rig.flushUntil(t, id, "the write after the reload"); got[len(got)-1].balance != 2 {
 		t.Fatalf("frames after the retried write=%v", got)
 	}
-	// RR-20260927-15 的前提：正式 authority 装配每次写都换新 fence，同一 fence 下的版本回退分支在这里不可达。
+	// 正式 authority 装配每次写都换新 fence，同一 fence 下的版本回退分支在这里不可达。
 	if fence := rig.lockFence(t, id); fence <= fenceBefore {
 		t.Fatalf("formal assembly reused lock fence %d -> %d across writes", fenceBefore, fence)
 	}
 	t.Logf("rejected tx %v unloaded, reloaded from Mongo (resync %+v), subscriber got the authority full, next write 2/2", gate.transaction(), rig.access.UnloadResyncStats())
 }
 
-// RR-20260928-11：带 Remote 批次的 pipelined 消息回退 strict 路径，本地记录经 WAL.Append 提交时要在返回前 fsync。组提交间隔
+// 带 Remote 批次的 pipelined 消息回退 strict 路径，本地记录经 WAL.Append 提交时要在返回前 fsync。组提交间隔
 // 拉到 1 小时，投影器拿到这条记录（停在 holdingProjection）时 WAL 已多 fsync 一次，只可能来自 Append 自己的 requireSync，
 // 而不是周期 ticker；等投影器结论期间 Sync 没有确认，放行后照常提交。
 // （原是 TestGeneratedRemoteDurableRejectionReloadsSubscribers/pipelined 的一部分；WAL 级拒绝注入删除后单独保留这条顺序断言。）
@@ -761,7 +761,7 @@ func TestGeneratedRemotePipelinedRemoteRecordIsFsyncedBeforeProjection(t *testin
 		t.Fatal("the pipelined Remote record never reached the projector")
 	}
 	if syncs := rig.wal.Stats().Syncs; syncs <= syncsBefore {
-		t.Fatalf("RR-20260928-11: the pipelined Remote record reached the projector before its WAL fsync (syncs %d -> %d, group commit 1h)", syncsBefore, syncs)
+		t.Fatalf("the pipelined Remote record reached the projector before its WAL fsync (syncs %d -> %d, group commit 1h)", syncsBefore, syncs)
 	}
 	rig.flushNone(t, id, "while the write waits for the projector")
 	gate.open()

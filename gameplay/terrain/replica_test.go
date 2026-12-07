@@ -523,7 +523,7 @@ func TestReplicaFollowsADiscardOnANewBaseRevision(t *testing.T) {
 	sameData(t, a2.view, b2.view, column0[0])
 }
 
-// 拥有者自己装不进的块（原始块坏了、记录装不进来）按原始块答（可编辑地形方案 §31.9 N4，维护者 2026-11-14 定 A）：
+// 拥有者自己装不进的块（原始块坏了、记录装不进来）按原始块答：
 // 副本拿到 Version 0，有了说法，之后的续期不再要它；拥有者计 Unloaded。修前拥有者对这样的块不答，副本 Held 一直是 -1，
 // 每次续期都再问一遍，game-demo 的客户端永远等不到这块的确认。
 func TestReplicaAnswersAChunkTheOwnerCannotLoadAsBase(t *testing.T) {
@@ -722,7 +722,7 @@ func (rig *subscriberRig) renewed(t *testing.T, owner int32) [][]ChunkKey {
 	return subs
 }
 
-// 一路副本对同一个拥有者的一份订阅至多 MaxSubscriptionChunks 块（RV-20261110-01）：订阅是一条消息，接收端的解码上限
+// 一路副本对同一个拥有者的一份订阅至多 MaxSubscriptionChunks 块：订阅是一条消息，接收端的解码上限
 // 就是这个数。超过时 Want 整份拒绝并返回 ErrSubscriptionTooLarge——不发出接收端必然解不了的消息；之前接受的那份订阅
 // 照常续期。上限按拥有者分别算，只算真正要订阅的块（重复的、地图外的、本进程自己写的、没有拥有者的不算）。
 func TestReplicaSubscriptionLimitPerOwner(t *testing.T) {

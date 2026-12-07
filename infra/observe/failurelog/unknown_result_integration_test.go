@@ -2,7 +2,7 @@
 
 package failurelog
 
-// RR-20261005-NC-160 的真实 Redis 版本：生产驱动（redis/driver，MaxRetries 缺省 3）经一个本地
+// 脚本结果未知时不走非原子降级的真实 Redis 验证：生产驱动（redis/driver，MaxRetries 缺省 3）经一个本地
 // TCP 代理连到真实 Redis；代理把第一条 EVAL 原样转给 Redis，Redis 执行完、回复回来时代理直接
 // 断开客户端连接，不转发回复——“脚本执行了、回复丢了”。修前 AppendRaw 把这当成脚本没执行，
 // 再走 RPUSH 降级，同一条死信在真实列表里出现两次。

@@ -286,7 +286,7 @@ func gateManifestNamed(gate, player string) Manifest {
 	return m
 }
 
-// RV-20261116-02：两端生成的接线都要带上实际服务名（App 按服务名持单实例锁、发现按服务名登记与查找），
+// 两端生成的接线都要带上实际服务名（App 按服务名持单实例锁、发现按服务名登记与查找），
 // 不能让 wiring/gate 退回协议角色名 gate / game。Gate 服务的 NewGateMod（server_gen.go 的 gateOptions）与玩家服务的
 // gateIngressOptions（bootstrap）写同一对名字；缺省名字照样显式写出。
 func TestGeneratedGateWiringCarriesActualServiceNames(t *testing.T) {

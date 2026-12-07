@@ -1,4 +1,4 @@
-// Web 端房主辅助（方案 §4.7.2～§4.7.4）：补帧与补帧上限、Worker 承载规则、visibilitychange 让出房主、
+// Web 端房主辅助：补帧与补帧上限、Worker 承载规则、visibilitychange 让出房主、
 // sessionStorage 存档与刷新后恢复。浏览器 API 全部注入假的。
 import { test } from "node:test";
 import assert from "node:assert/strict";

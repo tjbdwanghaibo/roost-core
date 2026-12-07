@@ -837,7 +837,7 @@ func (c *BusClient) call(ctx context.Context, method string, req any, resp any) 
 // identity.Game, creating it on first sight. The channel is asked; the
 // account id is never read from the request.
 //
-// 账号号按游戏分开（维护者 2026-11-18，identity_accounts.go）：同一个人在每个游戏里是不同的账号号。identity.Game
+// 账号号按游戏分开（见 identity_accounts.go）：同一个人在每个游戏里是不同的账号号。identity.Game
 // 必须在 account.games 里，空时取缺省游戏，没有缺省游戏答 ErrGameInvalid。返回的账号不带身份键，别的游戏的账号号
 // 不经任何总线接口交出。渠道在 Verified.CredentialVersion 里给了凭证版本、且与身份上存的不同（之前存过）时，这次
 // 登录把这个人的游戏账号 token 代数加一（与 RevokeGameTokens 同一个计数，所有游戏一起）；被封的人登录照样被拒，
@@ -1033,7 +1033,7 @@ func (c *BusClient) EnterServer(ctx context.Context, ticket string) (ServerEntry
 
 // IssueGameToken 凭账号票据给它的账号签一张 game 的游戏账号 token（gt2，寿命 account.games.<game>.token_ttl）。
 // 只读。账号只取自票据：票据无效 ErrSessionInvalid；账号不在、被封 ErrAccountMissing / ErrIdentityDenied；
-// game 不在 account.games 里、或不是票据的游戏 ErrGameInvalid（只给票据自己的游戏刷新，维护者 2026-11-18）。
+// game 不在 account.games 里、或不是票据的游戏 ErrGameInvalid（只给票据自己的游戏刷新）。
 // IssueGameToken implements Accounts.
 func (c *BusClient) IssueGameToken(ctx context.Context, accountTicket string, game string) (GameToken, error) {
 	var resp rpcIssueGameTokenResponse

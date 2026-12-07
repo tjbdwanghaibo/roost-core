@@ -292,7 +292,7 @@ func TestBrushRefusals(t *testing.T) {
 	}
 }
 
-// 方案 §4：玩家笔刷半径上限 16m（1600 单位）时一次最多覆盖 4 块（直径 32m 小于块边长 64m）。
+// 玩家笔刷半径上限 16m（1600 单位）时一次最多覆盖 4 块（直径 32m 小于块边长 64m）。
 func TestAPlayerSizedBrushNeverCoversMoreThanFourChunks(t *testing.T) {
 	meta := Meta{BaseRevision: 1, ChunksX: 5, ChunksY: 5}
 	most := 0

@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// 具名类型（维护者 2026-11-17，交接 C5 (a) 选项 1）：
+// 具名类型：
 //
 //   - schema 包里声明、底层是内建标量的具名类型（type Rank int32、type Tier Rank、别名 type Power = int64）
 //     按底层类型处理：CSV 转 JSON、index 的可用性与键、客户端导出（C# 生成底层类型，不生成 enum）都看

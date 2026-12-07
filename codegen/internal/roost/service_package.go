@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// 服务包名（DESIGN-TODO D8，维护者 2026-10-16 决定 C）。
+// 服务包名约定。
 //
 // internal/service/<name>/ 下的文件分两种所有者：service.go、managers.go、collaborators.go 归业务，
 // 生成一次后不再改写；framework_clients_gen.go 归生成器，每次 sync 重写。同一目录只能有一个包名，

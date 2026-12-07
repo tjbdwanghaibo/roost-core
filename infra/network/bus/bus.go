@@ -754,7 +754,7 @@ type RPCQueueLeaver interface {
 
 var _ RPCQueueLeaver = (*Bus)(nil)
 
-// LeaveRPCQueue 让本实例退出 method 的服务级队列组，是缩容的第一步（联盟服务方案 §2.7“缩容”）：之后不指定 sid 的
+// LeaveRPCQueue 让本实例退出 method 的服务级队列组，是缩容的第一步：之后不指定 sid 的
 // Call（生成客户端的缺省随机路由，创建类方法走它）只会落到别的实例；本 sid 的实例主题照常订阅，CallTo 本实例
 // （路由 RPC、改投）不受影响。退订之前已经投递到本实例的请求照常处理。
 //

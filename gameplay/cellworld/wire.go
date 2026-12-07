@@ -16,7 +16,7 @@ import (
 // WireVersion 是当前线上格式版本。v2：加版本号、witness 带每个对象的版本、写回消息。v3：EntityState 带心跳档位（Idle，D1）。
 // v4：EntityState 带战斗面板（Panel）；面板命令与结论（kindPanel / kindPanelResult）；伤害结论带实际伤害值；owner 通知带
 // Real 上的面板序号。v5：队伍面板的队员快照与成员表通知（kindGroupSnap / kindGroupNotice，group.go）。未上线，旧版本的
-// 消息按坏消息丢弃（升级须先停旧进程）。v6：入场序号（Entry，RV-20261106-03）随 Enter、Leave 与交接 Offer 传递，Leave
+// 消息按坏消息丢弃（升级须先停旧进程）。v6：入场序号（Entry）随 Enter、Leave 与交接 Offer 传递，Leave
 // 只结束同一次入场的角色。v7：扩展消息（kindExt：按命名空间交给 NodeConfig.Ext 的处理器，内容由处理器自己编码；
 // 第一个用户是可编辑地形的边界块副本，gameplay/terrain 的 Replicator）。v8：交接 Offer 带位置不足 1 单位的零头
 // （FracX / FracY，千分位，积分按千分位整数累计）。
@@ -58,14 +58,14 @@ type EntityState struct {
 	Panel Panel `msgpack:"pn,omitempty"`
 }
 
-// Panel 是角色的战斗面板（维护者 2026-11-04 第 3 项 = A）：最大 HP、攻击、战力，将来的 buff 层也归它。权威在角色所在格的
+// Panel 是角色的战斗面板：最大 HP、攻击、战力，将来的 buff 层也归它。权威在角色所在格的
 // Real；养成输入（等级、经验、装备）留在 Base 的 Player 上，Base 从养成输入推出面板、带单调序号 Ver 发给 Real
 // （kindPanel，与攻击同一套转发、去重、结果未知语义），Real 只接受序号更大的（幂等：重复、迟到、乱序都只应用一次），
 // 结果随 witness 与回写回到 Base。
 //
 // 零值字段表示“面板没有给出”：Attack 为 0 时伤害取请求里的缺省值（NodeConfig 之外由调用方给的固定伤害），MaxHP 为 0
 // 时当前 HP 不设上限（NPC、没有面板来源的玩家）。面板变化只改上限、不回血：上限变小时当前 HP 夹到新上限，变大时当前 HP
-// 不变（FEATURE §12.2 的暂定，可改）。
+// 不变（当前暂定规则，可按需调整）。
 type Panel struct {
 	MaxHP  int32  `msgpack:"mh,omitempty"`
 	Attack int32  `msgpack:"at,omitempty"`
@@ -242,7 +242,7 @@ type enterReq struct {
 	Entry uint64 `msgpack:"en"`
 }
 
-// leaveReq：Base 让玩家离场。Entry 是要结束的那一次入场（RV-20261106-03）：传输允许重复、乱序，上一次入场的 Leave
+// leaveReq：Base 让玩家离场。Entry 是要结束的那一次入场：传输允许重复、乱序，上一次入场的 Leave
 // 可能在玩家以同 ID 重新入场之后才到；只有 ID 时它会删掉新入场的角色。Real 只接受 Entry 与自己相同的 Leave。
 type leaveReq struct {
 	ID    int64  `msgpack:"i"`

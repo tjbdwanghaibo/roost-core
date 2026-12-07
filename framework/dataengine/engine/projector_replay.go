@@ -88,7 +88,7 @@ func (projector *Projector) ReplayPass(ctx context.Context) (processed int, resu
 	}()
 	for _, window := range projector.planReplayWindows(records) {
 		if window.lanes != nil {
-			// 并行窗口：先确认之前的成功前缀，窗口结束后只确认窗口内的连续成功前缀（设计 §6）。
+			// 并行窗口：先确认之前的成功前缀，窗口结束后只确认窗口内的连续成功前缀。
 			if err := checkpoint(true); err != nil {
 				ackFailed = true
 				return processed, err

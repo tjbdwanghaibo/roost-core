@@ -644,7 +644,7 @@ func (s *unlockEvalStub) Eval(_ context.Context, script string, _ []string, args
 	defer s.mu.Unlock()
 	switch script {
 	case versionedTryLockLua:
-		// ARGV[3] / ARGV[4]：owner 是同一锁对象更早序号的 token 时同样可取得（RR-20261004-01，与 versionedTryLockLua 同一判定）。
+		// ARGV[3] / ARGV[4]：owner 是同一锁对象更早序号的 token 时同样可取得（与 versionedTryLockLua 同一判定）。
 		if owner, held := s.hash["owner"]; held && !earlierOwnGeneration(owner, args) {
 			return []any{int64(0), int64(0), int64(0)}, nil
 		}
@@ -821,8 +821,8 @@ func awaitChan[T any](t *testing.T, ch <-chan T, what string) T {
 
 // A first-generation unlock that arrives after the lease lapsed and a second
 // generation acquired must not evict the second owner, and must not read the
-// second generation's state as its own success. FEATURE_LOGIC §4.2 item 4:
-// the old operation may only ever see its own receipt.
+// second generation's state as its own success: the old operation may only
+// ever see its own receipt.
 func TestStaleFirstGenerationUnlockCannotEvictSecondOwner(t *testing.T) {
 	stub := newUnlockEvalStub()
 	first := newVersionedLock(stub, 42, fredis.VersionedLockOptions{TTL: time.Second})

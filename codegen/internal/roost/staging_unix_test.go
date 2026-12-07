@@ -27,7 +27,7 @@ import (
 // SIGTERM / SIGHUP）先杀 go 的进程树、再把信号重发给自己，roost 照旧死于该信号——死于信号的进程不跑 defer，
 // 所以被中断命令自己的暂存树必须在重发信号之前删除，工程本身不被改动，不留 go 子树。
 //
-// roost 由重新执行的本测试二进制扮演（经 CLI 入口 Main 跑正式命令行，维护者决定 B6），PATH 上的替身 go 起长寿孙进程后
+// roost 由重新执行的本测试二进制扮演（经 CLI 入口 Main 跑正式命令行），PATH 上的替身 go 起长寿孙进程后
 // 等待，测试等替身报告后才发信号，没有按时间赛跑的步骤。其余阶段（复制、生成器、提交）见本文件后面的阶段用例。
 
 const interruptStageChildEnv = "ROOST_TEST_INTERRUPT_STAGE"
@@ -215,7 +215,7 @@ func newPathFakeGo(t *testing.T) pathFakeGo {
 	return fake
 }
 
-// 暂存类命令在复制工程、跑进程内生成器、提交这三个阶段收到中断（维护者决定 B6，由 CLI 入口 Main 统一接管信号）：
+// 暂存类命令在复制工程、跑进程内生成器、提交这三个阶段收到中断（由 CLI 入口 Main 统一接管信号）：
 // 命令按 ctx 走正常的错误 / 回滚路径，暂存树被删除；提交一旦开始就完整做完（不留半份提交），没开始的不提交；
 // 最后进程照旧死于该信号。roost 由重新执行的本测试二进制扮演，测试钩子 stagePhaseHook 在指定阶段报告后等待，
 // 测试收到报告才发信号，没有按时间赛跑的步骤。
@@ -432,7 +432,7 @@ func diffDigests(before, after map[string][sha256.Size]byte) []string {
 	return changed
 }
 
-// N08 O2 / O3（随维护者决定 B6 一并处理）：
+// 暂存升级与依赖解析失败时的提示行为：
 //
 // O2：普通 sync 是两阶段，解析失败提示用 project deps 收敛；主动 upgrade 在暂存树内解析，
 // 失败不提交清单、模板或依赖，应该重试 upgrade 而非让 deps 修复不存在的半升级。

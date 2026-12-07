@@ -465,7 +465,6 @@ func TestSnapshotBudgetDoesNotChargeUnattemptedSessions(t *testing.T) {
 
 // 游标从中间开始并轮转越过末尾时，RetryLater 后游标只停在按计划顺序实际尝试的前缀，不越过从未尝试的会话；计费只落在实际尝试
 // Push 的会话上。
-// 历史：RR-20260926-05。
 func TestSnapshotRetryWithRotatedCursorDoesNotSkipUnattempted(t *testing.T) {
 	cases := []struct {
 		name         string

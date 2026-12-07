@@ -101,7 +101,7 @@ func TestConfigDataModRefusesBareRegistriesAndStartWithoutStore(t *testing.T) {
 	}
 }
 
-// 新快照在 AfterApply 之前就已发布（维护者决定 C2），但热更失败（整次拒绝）与回滚必须看得见：每次 Load / Reload 恰好计一次
+// 新快照在 AfterApply 之前就已发布，但热更失败（整次拒绝）与回滚必须看得见：每次 Load / Reload 恰好计一次
 // `configdata.reload.total{result=ok|unchanged|failed}`（build / validate 阶段的失败也算；unchanged 是发布成功但内容与上一代相同），发布后被撤回（AfterApply 失败）与运维 Rollback 计
 // `configdata.rollback.total{trigger}`，标签只有这些低基数的取值（不带运维自由填写的 reason）；失败与回滚各留一条 Warn / Info 日志。
 

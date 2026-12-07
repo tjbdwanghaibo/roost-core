@@ -780,7 +780,7 @@ func validateModuleNext(hints []string) error {
 // （v1.47.0 起，须写 runtime.framework）。
 var moduleRuntimePackagePattern = regexp.MustCompile(`^(game/modules|services/[a-z][a-z0-9_]*)/[a-z][a-z0-9_]*(/[a-z][a-z0-9_]*)*$`)
 
-// moduleGameLayers 是工程 game/ 下固定的框架层（维护者 2026-11-15；event 是 2026-11-16 加的第七层）：game/ 只放这几层与
+// moduleGameLayers 是工程 game/ 下固定的框架层：game/ 只放这几层与
 // game/modules/。模块（以及生成器）自己的功能包一律在 game/modules/<包>/，包名与原来相同；game/modules/ 只是目录，本身不放文件。
 var moduleGameLayers = map[string]bool{"components": true, "controllers": true, "entities": true, "event": true, "handler": true, "managers": true, "view": true}
 

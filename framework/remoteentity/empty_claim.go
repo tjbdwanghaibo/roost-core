@@ -76,7 +76,7 @@ func (m *Manager) ListEmptyClaims(ctx context.Context, kinds []entity.EntityKind
 	return store.ListEmptyClaims(ctx, m.localSid, kinds, after, min(limit, OwnedListPageLimit))
 }
 
-// DeleteEmptyClaim 是“删空认领”的运维入口（维护者 2026-11-14 D17 A）：删除本 sid 独占的实体 id 的所有权记录，前提是它
+// DeleteEmptyClaim 是“删空认领”的运维入口：删除本 sid 独占的实体 id 的所有权记录，前提是它
 // 是空认领——这条所有权记录下从没有提交落进权威，本进程也没有在途的提交。
 //
 // 契约：

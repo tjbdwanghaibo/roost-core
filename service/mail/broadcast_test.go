@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// 全服邮件“存一份 + 拉取合并”（DESIGN-TODO D17，维护者 2026-10-20 决定 A）。
+// 全服邮件“存一份 + 拉取合并”。
 //
 // 修前：mail 没有内置投递策略，AudienceBroadcast 只能交给业务写的 Deliverer；广播发出之后才登录、
 // 或者发送时离线的玩家能不能收到，取决于业务自己维护的广播索引与每玩家水位。这里的用例钉住框架
@@ -432,7 +432,7 @@ func TestLazyBroadcastWaitsForRoomInsteadOfDropping(t *testing.T) {
 }
 
 // 满箱时合并没有追平：Summary / PullBroadcasts 仍然成功，但标出 BroadcastsBehind（经总线的客户端同样看得到）；
-// 腾出位置、合并补上之后不再标。换服离开前的合并靠它分辨“追平”与“停在半路”（RV-20261117-01）。
+// 腾出位置、合并补上之后不再标。换服离开前的合并靠它分辨“追平”与“停在半路”。
 func TestLazyBroadcastSummaryReportsAMergeThatDidNotCatchUp(t *testing.T) {
 	for _, transport := range []string{"local", "bus"} {
 		t.Run(transport, func(t *testing.T) {

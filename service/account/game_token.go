@@ -28,10 +28,10 @@ import (
 //	RevokeGameTokens(账号)      由账号找到身份，把身份上的代数加一并落库：这个人所有游戏在此之前签发的 gt2 全部失效。
 //
 // 校验不核对“是不是调用方的游戏”：调用方（lobby）拿返回的 Game 与请求里的游戏比较，用 GameAccount.RequireGame。
-// 账号号按游戏分开（维护者 2026-11-18，identity_accounts.go）：A 游戏的账号票据只能换 A 游戏的 token（刷新），
-// 要玩 B 游戏就带 B 登录，那是另一个账号号。封号与代数在身份级，一个人的各游戏共用；按游戏封号不在本期。
+// 账号号按游戏分开（见 identity_accounts.go）：A 游戏的账号票据只能换 A 游戏的 token（刷新），
+// 要玩 B 游戏就带 B 登录，那是另一个账号号。封号与代数在身份级，一个人的各游戏共用；有意不做按游戏封号。
 //
-// 吊销（交接 C6，维护者 2026-11-17 选“代数”）：不能单张吊销，只能让一个账号在此之前签发的全部失效。
+// 吊销按身份代数生效：不能单张吊销，只能让一个账号在此之前签发的全部失效。
 // 校验本来就要重读账号与身份（为了封号），比较代数不多一次读。代数是身份记录上的一个计数（IdentityRecord.GameTokenGeneration），
 // 只增不减；谁让它加一见 RevokeGameTokens（运维、当场吊销）与 Login（凭证版本变了）。吊销只拦以后的大厅调用（建房、加入、重连都要再校验一次），
 // 不把人从已经连上的 relay 房间里断开。
@@ -123,7 +123,7 @@ func (s *Service) Games() []string {
 //
 // 账号只取自账号票据：票据无效答 ErrSessionInvalid，账号不在或被封答 ErrAccountMissing / ErrIdentityDenied
 // （与 ValidateAccountTicket 相同）。game 不在 account.games 里、或不是票据的游戏，答 ErrGameInvalid，不签发：
-// 它只给票据自己的游戏重签（刷新），不能拿 A 游戏的票据换 B 游戏的 token（维护者 2026-11-18）。
+// 它只给票据自己的游戏重签（刷新），不能拿 A 游戏的票据换 B 游戏的 token。
 func (s *Service) IssueGameToken(ctx context.Context, accountTicket string, game string) (GameToken, error) {
 	account, identity, err := s.accountOfTicket(ctx, accountTicket)
 	if err != nil {
@@ -190,12 +190,12 @@ func (s *Service) ValidateGameToken(ctx context.Context, token string) (GameAcco
 }
 
 // RevokeGameTokens 吊销 accountID 所属的人在此之前签发的全部游戏账号 token：由账号找到身份，把身份上的代数加一并落库，
-// 返回新的代数。代数在身份级（维护者 2026-11-18）：这个人所有游戏的 gt2 一起失效。之后签发的 token 带新代数，照常可用；
+// 返回新的代数。代数在身份级：这个人所有游戏的 gt2 一起失效。之后签发的 token 带新代数，照常可用；
 // 封号状态、账号票据、进服票据都不受影响。
 //
 // 谁让代数加一：
-//   - 运维：accountctl 的 revoke-game-tokens 命令（login 模块的 cmd/accountctl），调这个方法（维护者 2026-11-17）。
-//   - 改密码（维护者 2026-11-18 选 B）：account 本身没有改密码的路径——身份由渠道确认（Verifier），密码在渠道那一侧。
+//   - 运维：accountctl 的 revoke-game-tokens 命令（login 模块的 cmd/accountctl），调这个方法。
+//   - 改密码：account 本身没有改密码的路径——身份由渠道确认（Verifier），密码在渠道那一侧。
 //     渠道在 Verified.CredentialVersion 里返回凭证版本，Login（任何一个游戏）发现它与身份上存的不同就在同一次落库里加一
 //     （identity_accounts.go 的 withCredentialVersion），不经这个方法。它在“改密之后的下一次登录”生效。
 //   - 要当场吊销（报告 token 泄露、换绑、改密之后玩家还没再登录）：渠道服务、工程自己的账号中心经总线调这个方法。

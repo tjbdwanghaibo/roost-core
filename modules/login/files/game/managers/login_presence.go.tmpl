@@ -40,7 +40,7 @@ import (
 //	    interval: 10s                 # 上报间隔，1s～200s；期限取它的三倍（缺省 10s / 30s）
 //	    tags: [new]                   # 给客户端与推荐规则看的标签，至多 8 个、每个至多 32 字节
 //
-// WebSocket 地址（维护者 2026-11-18：登录入口按客户端要的连接方式给地址）：写了 ws_addr 就报它；没写而本进程自己开着
+// WebSocket 地址（登录入口按客户端要的连接方式给地址）：写了 ws_addr 就报它；没写而本进程自己开着
 // 嵌入的 WebSocket 监听（player_access.tcp.enabled 为真、player_access.tcp.websocket.addr 非空）时，由 addr 的主机加
 // WebSocket 监听的端口与路径得出 ws://<addr 的主机>:<监听端口><路径，缺省 /ws>——与 TCP 一样，主机取给客户端的地址，
 // 不取监听的 0.0.0.0。前面有终结 TLS 的负载均衡（wss）、端口被映射、或玩家接入在独立 Gate 上（game 看不到 Gate 的

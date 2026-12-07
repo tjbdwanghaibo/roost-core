@@ -601,7 +601,7 @@ func (m *Manager) unregister(subjectID int64, only *entity.SubjectSyncState) err
 		// 同步；当作“旧登记已结束”的空操作会让卸载后重载的新登记在业务注销之后继续存活）。
 		// 锁序 subj.mu → m.mu 与 subscribe 相同。读锁一直持有到按 ID 删完撤销记录：forget 摘表要取 m.mu 写锁，
 		// 所以这段时间里同 ID 不会出现新登记，按 ID 删掉的都是本次登记名下的记录。释放戳也在这段里取，
-		// 新登记上的订阅戳一定更大。历史：RR-20260927-22。
+		// 新登记上的订阅戳一定更大。
 		m.mu.RLock()
 		if m.subjects[subjectID] != subj {
 			m.mu.RUnlock()
@@ -721,7 +721,6 @@ var _ entity.UnloadedSubjectSync = (*Manager)(nil)
 //
 // 按实例撤回：状态比对在 unregister 里、取 subj.mu 并确认表项之后进行。不能在锁外比对 subj.state == state
 // 后再按 ID 注销：两步之间同 ID 换成另一个状态登记时会注销新登记，锁外读 subj.state 也与 rebind 的写并发。
-// 历史：RR-20260927-28。
 func (m *Manager) RetractSyncSubject(state *entity.SubjectSyncState) {
 	if m == nil || state == nil {
 		return

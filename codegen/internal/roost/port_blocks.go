@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// 端口块（维护者 2026-10-19 决定）：开发配置集的服务在同一台机器上一起运行（deploy/dev/run.sh），每个服务要有自己的
+// 端口块：开发配置集的服务在同一台机器上一起运行（deploy/dev/run.sh），每个服务要有自己的
 // ops 端口与 etcd.advertise_addr。端口不再按服务名排序现算——那样 add 一个名字排在中间的服务，排在它后面的服务
 // 序号全部后移，run.sh 与配置文件对不上、新服务拿走别人的端口。每个服务在 roost.yaml 里有一个块号
 // （services.<name>.port_block），由生成器分配、一经分配不再改变：

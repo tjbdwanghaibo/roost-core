@@ -31,9 +31,9 @@ import (
 //		return left, step.Complete(true, "")
 //	}
 //
-// 生成的 handler 包装在调用 handlerDebit 之前先 step.Begin(target)（选项 N-A，业务 handler 不写）。
+// 生成的 handler 包装在调用 handlerDebit 之前先 step.Begin(target)（业务 handler 不写）。
 //
-// 契约（设计 §5.1）：
+// 契约：
 //   - 幂等键是 Command.IdempotencyKey（一个操作实例：saga + 步骤 + 方向）。同一操作实例的全部尝试里至多一次生效：回执放在
 //     被改的实体里（roost add saga -native 生成回执字段），同一实体的事务由实体锁串行，回执与业务修改在同一条 WAL 记录里。
 //     重投（结果未知、ack 丢失）在 Begin 读到回执就回放，不再执行业务。
@@ -101,7 +101,7 @@ func (step NativeStep) Complete(success bool, reason string) error {
 	return step.run.complete(success, reason)
 }
 
-// 原生步骤 handler 的登记（维护者 2026-10-29 决定：原生步骤推荐 durability=pipelined，配合 Nest 的 pipelined 异步完成）。
+// 原生步骤 handler 的登记（原生步骤推荐 durability=pipelined，配合 Nest 的 pipelined 异步完成）。
 //
 // 生成的注册函数对原生步骤 handler 调用 MustRegisterNativeStepHandler 而不是 nest.MustRegisterHandlerWithMeta：除了登记到
 // Nest 的包级注册表，这里另记一份“哪些 handler 是原生步骤、声明了什么 durability”。装配层（wiring/dataengine）在 Init 时

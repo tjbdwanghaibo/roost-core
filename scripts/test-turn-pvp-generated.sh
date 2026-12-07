@@ -24,7 +24,7 @@ sed "s|TURN_MODULE|$module|g" "$repo_root/scripts/testdata/turn-pvp-real/timer_t
 gofmt -w "$review_root/project/game/handler/turn_timer_real_test.go"
 cd "$review_root/project"
 # 默认档也编译 / vet 恢复夹具；只有显式 REAL 才接真实存储，不能以 SKIP 冒充验收。
-# 名字虽以 TestTurn 开头，turn 的 module verify 只运行、只统计 turn 装进工程的测试文件里的用例（维护者 2026-11-17），
+# 名字虽以 TestTurn 开头，turn 的 module verify 只运行、只统计 turn 装进工程的测试文件里的用例，
 # 不会把它缺省档的 SKIP 算进 turn 的条数，所以不需要构建标签。
 go test -mod=mod -run '^$' ./game/handler
 go vet -mod=mod ./game/handler

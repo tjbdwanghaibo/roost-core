@@ -12,12 +12,11 @@ type HeroDao struct {
 	Pos     Position             `store:"pos"`
 	Equips  map[int64]*EquipInfo `store:"equips"`
 	// Squad is the slice shape of the same ownership question: a top-level
-	// container of nested values (RR-20260918-10).
+	// container of nested values.
 	Squad []*EquipInfo `store:"squad"`
 	// Mount is the third shape at the TOP level: one nested pointer in a
-	// field of its own. U-0238 fixed the map and the slice and left this one,
-	// and it has the same defect (RR-20260919-01) — replacing it never
-	// released the old value's notification.
+	// field of its own. Replacing it must also release the old value's
+	// notification, just like map and slice containers.
 	Mount *EquipInfo `store:"mount"`
 }
 
@@ -32,7 +31,7 @@ type EquipInfo struct {
 	Gems  map[int32]*GemInfo `store:"gems"`
 	// Runes and Core lock the other two shapes a nested child can take
 	// (slice element, single pointer): notification ownership has to be
-	// established and released the same way in all three (RR-20260918-03).
+	// established and released the same way in all three.
 	Runes []*GemInfo `store:"runes"`
 	Core  *GemInfo   `store:"core"`
 	// Shape is a nested value: it is overwritten in place, so it is bound

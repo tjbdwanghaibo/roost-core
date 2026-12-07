@@ -146,7 +146,6 @@ func TestCastPipelinedReleasesAndStampsWithoutSync(t *testing.T) {
 
 // handler 内 Cast 取得实体后回滚捕获失败：捕获失败记在事务上，即使业务吞掉错误返回 nil，handler 结束时也整条回滚；
 // 调用方拿到可 errors.Is 的捕获错误（不是锁超时、不重排），committer 不被调用，Cast 已取得的锁在事务结束时归还。
-// 历史：RR-20260927-31。
 
 // kind 199：nest 包测试已用 11/12/13、171、193～195、206/207、236、238、241、248～252；199 未用（进程级 builder 注册表按 kind 区分）。
 const castCaptureFailingKind entity.EntityKind = 199
@@ -241,7 +240,6 @@ func TestCastCaptureFailureFailsTheTransactionEvenIfSwallowed(t *testing.T) {
 }
 
 // Cast 等锁期间目标被 Destroy / 仅内存卸载：返回 ErrEntityNotFound，错误文本带目标 ID（不是清理后归零的 GUId）。
-// 历史：RR-20260926-73。
 func TestCastTargetRemovedWhileWaitingNamesTheTarget(t *testing.T) {
 	for i, tc := range []struct {
 		name   string
@@ -323,7 +321,6 @@ func TestCastTargetRemovedWhileWaitingNamesTheTarget(t *testing.T) {
 
 // ReleaseCast 按实例释放：handler 内 Destroy X → 新建同 ID 的 X → ReleaseCast(旧 X) 只释放旧实例自己的锁
 // （正在等旧锁的访问者随即拿到它、看到已销毁退出），新 X 的锁保持到 handler 结束。
-// 历史：RR-20260927-26。
 func TestReleaseCastOfDestroyedInstanceKeepsRecreatedLock(t *testing.T) {
 	manager := entity.NewEntityManager()
 	pilots := addPilots(t, manager, 37200, 1)
@@ -416,7 +413,6 @@ func TestReleaseCastOfDestroyedInstanceKeepsRecreatedLock(t *testing.T) {
 
 // 广播按实例释放，一个目标结束时释放它取得的全部锁：广播 handler 里 Destroy 目标 X 再新建同 ID 的 X，
 // 下一个目标的 handler 里旧 X 与新 X 的锁都已释放；广播结束后新 X 是已发布实例且两把锁都空闲。
-// 历史：RR-20260930-14。
 func TestBroadcastReleasesDestroyedAndRecreatedLocksPerTarget(t *testing.T) {
 	for i, tc := range []struct {
 		name string

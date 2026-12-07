@@ -18,7 +18,7 @@ func moduleVerifyPassed(t *testing.T, report ModuleVerifyReport) map[string][2]i
 	return got
 }
 
-// 维护者 2026-11-17（PLAN-2026-11-17-r9-genre-modules §9.5）：模块场景在跑之前先按工程正式启动的方式装载工程的
+// 模块场景在跑之前先按工程正式启动的方式装载工程的
 // configs/data。卡牌 / 放置在 enter 的 EnterFirst 监听里发工程道具表里的道具；verify 跑 enter 自带的场景时如果
 // 不装工程的表，bag 认不出这个道具号，enter 有 13 条答 bag_item_invalid。
 func TestModuleVerifyLoadsTheProjectConfigData(t *testing.T) {
@@ -58,7 +58,7 @@ func (e *Player) OnGemsEnterFirst(event.EnterFirst) error {
 	}
 }
 
-// 维护者 2026-11-17（PLAN-2026-11-17-r9-genre-modules §9.5）：verify 只运行、只统计模块装进工程的那些测试文件里的用例。
+// verify 只运行、只统计模块装进工程的那些测试文件里的用例。
 // 工程自己的测试名字与模块场景同前缀（回合 PvP 的 TestTurnPVPRealTimerRecovery 之于 ^TestTurn）时不算进模块条数；
 // 联动 <a>+<b> 的条数照同样的规则。
 func TestModuleVerifyCountsOnlyTheModulesOwnTests(t *testing.T) {

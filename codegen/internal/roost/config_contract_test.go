@@ -713,7 +713,7 @@ func TestGeneratedEtcdServicePrefixSeparatesTheServerType(t *testing.T) {
 	}
 }
 
-// 所有进程读同一个 time.logic_offset（维护者决定 D-L3）：偏移不同，窗口 id、关窗截止、票据时间就错开一个偏移量。
+// 所有进程读同一个 time.logic_offset：偏移不同，窗口 id、关窗截止、票据时间就错开一个偏移量。
 // roost doctor 检查项目里每个服务的配置（dev、prod example、k8s secret example）是否一致，不一致时点名服务、文件和值；
 // 三类文件各是一套部署，分别比较（dev 配了 +24h 测试偏移而 prod example 是 0 是正常的）。
 
@@ -818,7 +818,7 @@ func mustManifest(t *testing.T, root string) Manifest {
 }
 
 // 手改 roost.yaml 给服务加 Mod（project sync 不补配置段）之后，doctor 只读报出每份配置缺的段，给出可追加的文本；
-// 业务有意删掉的段同样报出（WARN，不让 doctor 失败），留空段即可消掉。维护者 2026-10-17 决定 B。
+// 业务有意删掉的段同样报出（WARN，不让 doctor 失败），留空段即可消掉。
 func TestDoctorNamesTheConfigSectionsAManifestAddedModLacks(t *testing.T) {
 	t.Parallel()
 	root := copyOfNewProject(t, "configdata")
@@ -940,7 +940,7 @@ func TestFreshlyGeneratedConfigsHaveEveryModSection(t *testing.T) {
 
 // 生成配置里决定“与谁共享”的名字（总线主题前缀、effects / saga / sync 的主题与流、etcd 服务注册前缀、Mongo 库名前缀）
 // 按工程名派生：两个工程共用一套开发用 Mongo / NATS / etcd 时不撞库撞流。Mongo 只派生一处：mongo.database_prefix 是工程名
-// （daoDatabaseName），各处的库名写不带前缀的名字，Mongo 使用层统一加 <前缀>_（维护者 2026-11-19）。新建时写进的段与之后 roost add mod 追加的段派生规则相同，saga 读的 effects 流与 Data Engine
+// （daoDatabaseName），各处的库名写不带前缀的名字，Mongo 使用层统一加 <前缀>_。新建时写进的段与之后 roost add mod 追加的段派生规则相同，saga 读的 effects 流与 Data Engine
 // 写的那条一致：saga 不另写效果流，取 dataengine.effects 的值。
 func TestGeneratedSharedResourceNamesFollowTheProject(t *testing.T) {
 	t.Parallel()
@@ -1033,7 +1033,7 @@ func TestGeneratedLongProjectMongoHandles(t *testing.T) {
 	}
 }
 
-// RV-20261119-06：普通名不能与系统库避让规则生成同一前缀；同时覆盖开发和生产示例。
+// 普通名不能与系统库避让规则生成同一前缀；同时覆盖开发和生产示例。
 func TestGeneratedReservedProjectMongoPrefixes(t *testing.T) {
 	for _, system := range []string{"admin", "local", "config"} {
 		for _, tc := range []struct{ project, prefix string }{{system, system + "-data"}, {system + "_data", system + "_data"}} {
@@ -1051,7 +1051,7 @@ func TestGeneratedReservedProjectMongoPrefixes(t *testing.T) {
 	}
 }
 
-// 同一工程各服务之间的配置一致性（维护者 2026-10-19 批准）：跨进程共享的资源名（声明里带 shared 的键，例如
+// 同一工程各服务之间的配置一致性：跨进程共享的资源名（声明里带 shared 的键，例如
 // nats.prefix）在各服务必须相同；开发配置集里的服务在同一台机器上一起跑，监听地址（声明里带 listen 的键，例如
 // ops.addr）的端口不得冲突。单个进程看不到别的服务，规则只能在这里查：config check --all 与 doctor 的
 // config-across-services 用同一个实现（checkConfigAcrossServices）。修前两种改法都“通过”。
@@ -1170,7 +1170,7 @@ func TestConfigCheckKeysOnlyAndJSONReport(t *testing.T) {
 	}
 }
 
-// etcd.advertise_addr 是写进服务注册、别的进程据此连接本服务的地址（维护者 2026-10-19 决定）：同一台机器上一起跑的
+// etcd.advertise_addr 是写进服务注册、别的进程据此连接本服务的地址：同一台机器上一起跑的
 // 服务（开发配置集）必须各不相同。生成器按服务序号给每个带 etcd 的服务不同的端口（与 ops 端口同一套序号，9000 + 序号），
 // 新建工程与之后 add mod 追加的段一样；两个服务写成同一个地址时 config check --all（退出码 4）与 doctor
 // config-across-services 报出（声明上的 unique tag，规则只在声明里一处）。修前两个服务都是 127.0.0.1:9000，检查通过。
@@ -1268,7 +1268,7 @@ func TestPortBlocksAreStableAcrossAddService(t *testing.T) {
 
 // roost.yaml 的端口块号是生成器管的一等字段：缺了（手改 roost.yaml 加服务）普通命令报错并给出改法，project sync 分配
 // “当前最大块号 + 1”并写回；块号重复或超出 0-99 校验失败；配置里的端口与块号派生值不一致只 WARN（配置归应用）。
-// 不从旧配置推断（项目未上线，维护者 2026-10-19 决定不做旧工程兼容）。
+// 有意不从旧配置推断，也不做旧工程兼容。
 func TestPortBlockIsARequiredManagedManifestField(t *testing.T) {
 	t.Parallel()
 	target := filepath.Join(t.TempDir(), "planet")
@@ -1383,8 +1383,8 @@ func TestGeneratedRemoteEntityKeysCarryTheProjectPrefix(t *testing.T) {
 	}
 }
 
-// dataengine.projection.background_checkpoint（后台 checkpoint，2026-11-14 合入）缺省打开：声明为 bool、缺省 true
-// （维护者 2026-11-14 在 M-19 开 / 关对照无退步后决定），不写进生成的配置（Starter 为 false，新工程不显式带它）；
+// dataengine.projection.background_checkpoint（后台 checkpoint）缺省打开：声明为 bool、缺省 true，
+// 不写进生成的配置（Starter 为 false，新工程不显式带它）；
 // doctor / config-check 按同一份声明拒绝非布尔值。
 func TestBackgroundCheckpointIsDeclaredOnByDefault(t *testing.T) {
 	var key *configschema.Key

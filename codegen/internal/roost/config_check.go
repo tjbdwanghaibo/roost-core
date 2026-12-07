@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// roost config check 的退出码（维护者 2026-10-19 批准；写在 roost help config 与 CODEGEN_REFERENCE）。几类问题同时出现时
+// roost config check 的退出码（与 roost help config 及 CODEGEN_REFERENCE 保持一致）。几类问题同时出现时
 // 取最前面的一类：键错了，跨 Mod 规则的结论没有意义；跨 Mod 规则不过，进程起不来，跨服务比较排在其后。
 //
 //	0  全部检查都跑了并通过（--keys-only 时：键检查与 --all 的跨服务检查通过，跨 Mod 规则按要求没查）

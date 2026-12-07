@@ -13,7 +13,6 @@ import (
 )
 
 // consumer 退役窗口：空窗不 ACK、旧 consumer 未退出不重建、有限次数退避。
-// 历史：RR-20261008-25。
 func TestLastUnsubscribeWindowDoesNotAcknowledgeUndelivered(t *testing.T) {
 	js := newFakeJetStream()
 	b, err := NewJetStreamSyncBus(context.Background(), js, JetStreamSyncConfig{LocalSid: 7})

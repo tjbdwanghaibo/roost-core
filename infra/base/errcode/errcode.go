@@ -24,7 +24,7 @@ const (
 	// 这是可预期的客户端状态而不是服务端故障：典型场景是首登前就发业务请求，
 	// 客户端应先走登录 / 创角（生成工程的 EnterGame → lifecycle.GetOrCreate）再重试。
 	CodeEntityNotFound int32 = 2
-	// CodeEntityDeleted：请求的实体删过档（权威里只剩墓碑），这个 ID 不可再用（维护者 2026-10-17 决定 D10 方案 B）。
+	// CodeEntityDeleted：请求的实体删过档（权威里只剩墓碑），这个 ID 有意设为不可再用。
 	// 与 CodeEntityNotFound 分开：重新登录不会让它恢复（登录边界的 GetOrCreate 同样返回本码），
 	// 客户端不应重试或自动重新登录，而应提示角色已删除，由产品流程换用新的 ID（新建角色）。
 	CodeEntityDeleted int32 = 3

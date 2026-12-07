@@ -70,7 +70,7 @@ p.write_text(p.read_text().replace('category=entity.EntityCategoryOther', 'categ
 # 2001 钻石、2002 尘、2101～2106 六个英雄道具；卡池 2 单抽 2 金币、连续 4 抽没出 2106 第 5 抽必出；
 # 任务 101 永久“首胜”（事件 card.won）奖 10 钻石（task 的 item 奖励由 bag 联动登记）。
 # 钻石与尘在建档（enter 的 EnterFirst 监听）时就发，只靠这张表：模块场景的测试先按正式启动的方式装载工程的
-# configs/data（安装器写的 roost_config_data_test.go，维护者 2026-11-17），enter 自带的场景照样认得这两个道具号。
+# configs/data（安装器写的 roost_config_data_test.go），enter 自带的场景照样认得这两个道具号。
 rows = {
     'item.csv': ['2001,钻石,0', '2002,尘,0'] + [f'{2100 + i},英雄{i},0' for i in range(1, 7)],
     'gacha_pool.csv': ['2,2,5,2106,false'],

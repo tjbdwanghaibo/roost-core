@@ -12,7 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Roost.Client.Relay;
 
-// 单线程调度（WebGL A1，维护者 2026-11-18）：在一个“像 Unity WebGL 主线程”的环境里跑 RelayClientOptions.PumpDriven 的关键路径。
+// 单线程调度（WebGL）：在一个“像 Unity WebGL 主线程”的环境里跑 RelayClientOptions.PumpDriven 的关键路径。
 //
 // 环境（StrictLoop）：一个专用线程 + 只在这个线程上执行的 SynchronizationContext；每一轮先执行投进来的续行，再轮询连接与 HTTP，
 // 再对每个客户端调 Pump，像 Unity 每帧先 RoostPlatform.Poll()（轮询浏览器桥接）再 Pump。WebGL 上线程池、计时器不运行，这里没法让它们

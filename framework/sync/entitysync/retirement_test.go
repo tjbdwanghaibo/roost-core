@@ -15,7 +15,6 @@ import (
 
 // 事务内新建的实体被撤销时经 RetractSyncSubject 注销：已持有对象的会话先收到 ObjectRemove，未持有的订阅直接移除；状态随后关闭
 // 也不算 Flush 失败；退役完成前同 ID 不能重新登记（remove-before-create）。只撤回同一个状态对象。
-// 历史：RR-20260926-35。
 func TestRetractSyncSubjectRemovesHeldObjectsBeforeRecreate(t *testing.T) {
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{})
@@ -57,7 +56,6 @@ func TestRetractSyncSubjectRemovesHeldObjectsBeforeRecreate(t *testing.T) {
 
 // RetractSyncSubject(state) 只撤回以 state 登记的那一次：取到 subject 之后、注销生效之前同 ID 换成另一个状态登记时，撤回不能
 // 落到新登记上。窗口由 retractLookedUp 测试缝确定性进入。
-// 历史：RR-20260927-28。
 func TestRetractSyncSubjectDoesNotRetireALaterRegistration(t *testing.T) {
 	for _, shape := range []string{"rebound_to_new_state", "forgotten_then_registered_again"} {
 		t.Run(shape, func(t *testing.T) {
@@ -159,7 +157,6 @@ func retiringSubject(t *testing.T, manager *Manager, transport *recordingTranspo
 
 // 快速重连（同一 tick 里 Leave 之后立即 Join）时 subject 仍欠订阅者 ObjectRemove：RegisterAfterRetirement 把登记排在退役完成之后，
 // remove 发出的同一次 Flush 里重新登记，done 报告结果；新的订阅从全量快照开始。
-// 历史：RR-20260926-55。
 func TestRegisterAfterRetirementCompletesOnceTheRemoveIsOut(t *testing.T) {
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{})
@@ -327,7 +324,6 @@ func TestRegisterAfterRetirementIsRegisterWhenNothingIsRetiring(t *testing.T) {
 // 实体被仅内存卸载后 RetractUnloadedSubject 退回 remove（与 Unregister 同一退役）。退役完成前实体又被加载出来时，Rebind / Register
 // 把新状态排在退役完成之后登记（RegisterAfterRetirement 的同一机制），不返回 ErrSubjectRetiring；先交付 remove，同一步以新状态
 // 重新登记。业务自己 Unregister 的退役不受影响（仍返回 ErrSubjectRetiring）。
-// 历史：RR-20260926-59。
 
 func retractedUnloadedSubject(t *testing.T, manager *Manager, transport *recordingTransport, id int64) *entity.SubjectSyncState {
 	t.Helper()
@@ -407,7 +403,6 @@ func TestBusinessUnregisterStillRefusesRegistrationWhileRetiring(t *testing.T) {
 }
 
 // 卸载退役进行中，业务的 RegisterAfterRetirement 返回 queued=true，done 在 remove 交付后报告结果，恰好一次。
-// 历史：RR-20260926-72。
 func TestRegisterAfterRetirementDuringUnloadRetractionIsQueued(t *testing.T) {
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{})
@@ -603,7 +598,6 @@ func TestUnregisterOfAForgottenSubjectDoesNotReleaseTheNextRegistration(t *testi
 
 // 旧 subject 已被 forget 摘表、forgotten 标记还没打上时 Unregister 取到了锁：必须确认取到的仍是表里当前那一个。按 ID 注销的是
 // 当前登记，所以重新登记的那一个被退役，政策在新登记上的订阅随之释放，按 ID 待交还的记录也不再留下。
-// 历史：RR-20260927-22。
 func TestUnregisterBetweenUnlinkAndForgottenRetiresTheCurrentRegistration(t *testing.T) {
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{})
@@ -725,7 +719,6 @@ func TestUnregisterBetweenUnlinkAndForgottenRetiresTheCurrentRegistration(t *tes
 
 // 退役收尾（forget）把 subject 从表里摘下之后、清除旧 subject 的脏通知器之前，同一状态对象被 RegisterAfterRetirement 直接登记：
 // 新 subject 的通知器不被清掉，此后 MarkDirty 照常进入 pending。forgetUnlinked 测试缝让登记确定性地落在这个窗口里。
-// 历史：RR-20260926-69。
 func TestRegistrationInTheForgetWindowKeepsItsDirtyNotifier(t *testing.T) {
 	transport := newRecordingTransport()
 	manager := newTestManager(t, transport, ManagerConfig{})
@@ -816,7 +809,6 @@ func TestALateForgetOfTheOldSubjectLeavesTheNewOneAlone(t *testing.T) {
 
 // 实体同步状态关闭（DataEngine 驱逐）后重新绑定：关闭期间不捕获、不重试、不计失败；重新绑定后每个订阅者收到整份全量（已持有
 // 对象的是 ObjectUpdate + Full，对象引用不变），之后的增量从这份全量的版本继续，而不是接着旧状态续发。
-// 历史：RR-20260926-30。
 
 func labelledSubject(id int64, label string) *entity.SubjectSyncState {
 	return entity.NewSubjectSyncState(entity.SubjectSyncCreateParam{

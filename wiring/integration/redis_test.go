@@ -1336,7 +1336,7 @@ func TestGlobalRunsOnRedis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// RR-20261006-05：结果未知后用同样参数重试（这里第一次已成功，等价于回复丢失后的重试），
+	// 结果未知后用同样参数重试（这里第一次已成功，等价于回复丢失后的重试），
 	// 真实 Redis 的 Create 报“已存在”，Bind 回读后返回同一个绑定，而不是 ErrConflict。
 	if again, err := service.Bind(ctx, 7, "group-a", 100); err != nil || again != binding {
 		t.Fatalf("retried Bind against real Redis = %+v, %v; want the same binding %+v", again, err, binding)
@@ -1539,9 +1539,8 @@ var everyNamespace = []string{
 	// they sat under the global prefix and nothing drove them.
 	":activity:act:", ":activity:part:", ":activity:req:",
 	":activity:audit:", ":activity:disp:", ":activity:win:",
-	// The per-(group, game) owed index, added with U-0257 so a game server can
-	// enumerate what it is still owed. It arrived without a line here, and
-	// this guard is exactly what noticed.
+	// The per-(group, game) owed index allows a game server to
+	// enumerate what it is still owed; keep it covered by this guard.
 	":activity:owed:",
 	":mail:env:", ":mail:box:", ":mail:send:",
 	// D17：LazyBroadcast 的账本与版本提示。

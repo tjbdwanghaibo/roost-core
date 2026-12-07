@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/configschema"
 )
 
-// 模块的配置（维护者 2026-11-14 决定 D19 B）：模块清单的 config: 指出模块包里一个带 config tag 的结构体，
+// 模块的配置：模块清单的 config: 指出模块包里一个带 config tag 的结构体，
 // 写法与 Mod 的配置声明相同（键、缺省值、范围、说明写在 tag 上，跨键规则写在它的 ValidateConfig）。
 // 安装器在 bootstrap 里把它交给本包的 Mod（托管服务上就是装模块入口的那个 Mod，业务服务上另加一个只带配置的），
 // 于是：

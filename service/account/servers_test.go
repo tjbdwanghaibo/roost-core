@@ -275,7 +275,7 @@ func TestListServersWhenTheIndexAndTheRecordsDisagree(t *testing.T) {
 	}
 }
 
-// 索引有容量（2026-11-17 起 1024，方案 §4.1.2 放宽）：第 MaxServers 个之后的新服号被拒绝、什么也不写；已登记的照常更新；清单从不截断。
+// 索引有容量（MaxServers = 1024）：第 MaxServers 个之后的新服号被拒绝、什么也不写；已登记的照常更新；清单从不截断。
 func TestTheServerIndexRefusesNewServersWhenFull(t *testing.T) {
 	s, cfg := freshAccount(t)
 	ctx := context.Background()

@@ -107,7 +107,7 @@ func (m *Mod) Name() app.ModName { return domain.CapabilityName }
 // DependsOn implements app.ModDependencyProvider.
 func (m *Mod) DependsOn() []app.ModName { return []app.ModName{mods.ModRedis} }
 
-// config 是 match.* 的声明（维护者决定）。
+// config 是 match.* 的声明。
 type config struct {
 	mods.ServiceMetricsConfig
 	Match struct {
@@ -152,7 +152,7 @@ func (m *Mod) Provide(r *app.Registry) error {
 	if err != nil {
 		return err
 	}
-	// Ticket times are business time (maintainer decision): a ticket's
+	// Ticket times are business time: a ticket's
 	// creation, its deadline and the "the longer you wait, the wider the
 	// window" policy in the game's matchmaker all read the business clock, so
 	// a test environment that moves time.logic_offset moves them together.

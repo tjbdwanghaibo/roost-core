@@ -2,7 +2,7 @@ package saga
 
 import "time"
 
-// wheel 是分区循环内的哈希时间轮（设计 §4.7，从原型移植）：只在分区循环的 goroutine 里用，不加锁。槽宽 tick，按到期时刻
+// wheel 是分区循环内的哈希时间轮：只在分区循环的 goroutine 里用，不加锁。槽宽 tick，按到期时刻
 // 落槽，每次推进扫过去的槽，只取出已到期的条目，没到期的（多转一圈的）留在槽里。条目只是“到时看一眼”的提示：状态机按记录
 // 当前的 NextRunAt 判定（planDue 之前先核对），陈旧条目不改状态，所以重排时不必删除旧条目。
 type wheel struct {

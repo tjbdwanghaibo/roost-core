@@ -101,7 +101,7 @@ func TestMotionPipelineAggregatesStageSignalsAndEmitsTargetLostOnce(t *testing.T
 
 func TestMotionPayloadsControlTrajectoryAndSteering(t *testing.T) {
 	t.Run("path speed advances through segments", func(t *testing.T) {
-		// 实体衍生物的字段在移交后按衍生物上下文求值，读不到施法输入（RR-20261005-NC-224），
+		// 实体衍生物的字段在移交后按衍生物上下文求值，读不到施法输入，
 		// 所以 `points: "$input.path"` 不再能编译；这里直接驱动路径推进的算术。
 		points := []Position{{}, {X: 10}, {X: 10, Y: 10}}
 		position, index := Position{}, 0
@@ -132,7 +132,7 @@ func TestMotionPayloadsControlTrajectoryAndSteering(t *testing.T) {
 	})
 
 	t.Run("parabola uses height and reaches destination at duration", func(t *testing.T) {
-		// 目的地取施法者位置：实体衍生物字段读不到施法输入（RR-20261005-NC-224）。
+		// 目的地取施法者位置：实体衍生物字段读不到施法输入。
 		program := compileMotionTestProgram(t, `{"type":"none"}`, `"kind":"projectile","duration_ticks":10,"motion":{"frame":{"type":"world"},"trajectory":{"type":"parabola","destination":"$caster.position","height":4,"duration_ticks":4},"completion":{"type":"end"}}`)
 		runtime, cast, spawn := newMotionTestRuntime(program, nil)
 		cast.caster = 1
@@ -381,7 +381,7 @@ func TestCarryDetachesExactlyOnce(t *testing.T) {
 			name: "host error",
 			run: func(runtime *Runtime, cast *castInstance, spawn *SpawnInstance) error {
 				// 步进被宿主拒绝之后停止：解除 carry 恰好一次。之前经 spawnStepTask 步进；那类任务已删除，衍生物只由
-				// advanceOwnedSpawns 推进（RR-20261006-51），这里直接走同一个步进函数。
+				// advanceOwnedSpawns 推进，这里直接走同一个步进函数。
 				spawn.Scope = SpawnScopeEntity
 				fileSpawnForTest(runtime, spawn)
 				runtime.casts[cast.id] = cast
@@ -1030,7 +1030,7 @@ func TestMotionValuesUseTypeAndMemoryValidation(t *testing.T) {
 
 	t.Run("rejects a motion memory target", func(t *testing.T) {
 		// 实体衍生物每一步在脱离施法的上下文里求 motion 的值，那里没有 cast memory：
-		// 未初始化与否都不能读（RR-20261005-NC-224，此前报 MEMORY_MAYBE_UNINITIALIZED）。
+		// 未初始化与否都不能读（必须报 INPUT_UNAVAILABLE，而非 MEMORY_MAYBE_UNINITIALIZED）。
 		input := motionSkillJSON(`"kind":"projectile","duration_ticks":10,"motion":{"frame":{"type":"world"},"steering":{"type":"tracking","target":"$memory.target","duration_ticks":10},"trajectory":{"type":"linear","speed":10},"completion":{"type":"end"}}`)
 		input = strings.Replace(input, `"memory":{}`, `"memory":{"target":{"type":"entity","default":null}}`, 1)
 		_, diagnostics := compileToArtifacts(mustParseJSON(t, input), DefaultCompileEnvironment())
@@ -1039,7 +1039,7 @@ func TestMotionValuesUseTypeAndMemoryValidation(t *testing.T) {
 }
 
 func motionSkillJSON(spawn string) string {
-	// enter 以 wait + finish 结束：phase 没有计时，落空的 enter 不能编译（RR-20261005-NC-151）。
+	// enter 以 wait + finish 结束：phase 没有计时，落空的 enter 不能编译。
 	return strings.Replace(minimalSkillJSON, `{"flow":"finish","reason":"done"}`, `{"flow":"sequence","steps":[{"flow":"effect","effect":{"type":"summon","template":"deployable.trap","position":"$caster.position","count":1,"duration_ticks":10},"spawn":{`+spawn+`}},{"flow":"wait","ticks":10,"then":{"flow":"finish"}}]}`, 1)
 }
 

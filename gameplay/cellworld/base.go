@@ -33,7 +33,7 @@ type BaseState struct {
 	Epoch uint64 `msgpack:"e"`
 	// X / Y / HP / SnapVer：Player 的最近快照（回写与 witness 里的自己），重建 CellPlayer 用。SnapVer 是被接受的
 	// 最新回写版本：只接受更新的（幂等）。game 把这几项映射到持久字段。
-	// X、Y、VX、VY 各用自己的标签（RV-20261106-04：曾经 `X, Y` 共用 x、`VX, VY` 共用 v，MsgPack 编码丢了 X 与 VX）。
+	// X、Y、VX、VY 必须各用独立的 msgpack 标签（若共用标签，MsgPack 编码会丢字段）。
 	X       int64   `msgpack:"x"`
 	Y       int64   `msgpack:"y"`
 	HP      int32   `msgpack:"hp"`

@@ -86,7 +86,6 @@ func TestHotcodeEntryPointsRefuseMissingRegistryPathsAndPoints(t *testing.T) {
 
 // 一个补丁点的“当前函数 / Meta / 代数”作为一个整体切换：并发的 Replace 与 Revert 在任何交错下，list 读到的 Patched 与 Meta 都一致。
 // 没有可注入的调度点，用有界轮数的并发对撞。
-// 历史：RR-20261005-NC-123。
 
 func originalPatchTarget() int { return 1 }
 func patchedPatchTarget() int  { return 2 }
@@ -128,7 +127,6 @@ func adderFactory(delta int) func(int) int { return func(v int) int { return v +
 
 // hotcode.list 的 Patched 反映“有补丁在生效”：同一个函数字面量 / 工厂产生、只是捕获值不同的闭包代码指针相同，也要报 Patched=true。
 // Replace / Revert 自己记下是否打了补丁，与 Meta、代数一起整体发布。
-// 历史：RR-20261005-NC-246。
 func TestListReportsAClosurePatchFromTheSameFactoryAsPatched(t *testing.T) {
 	r := NewRegistry()
 	if err := r.Register("closure", adderFactory(1)); err != nil {
@@ -156,7 +154,6 @@ type namedAdder func(int) int
 
 // Resolve[T] 在签名相同、只差命名（func(int) int 与 type namedAdder func(int) int）时按 T 转换后照常生效；签名确实不同、无法转换时
 // 回落 fallback，但计入 PointInfo.ResolveMismatches，让运维在 hotcode.list 里看到“这个点的调用方类型对不上”。
-// 历史：RR-20261005-NC-247。
 func TestResolveConvertsAnIdenticalSignatureAndCountsRealMismatches(t *testing.T) {
 	ResetForTest()
 	t.Cleanup(ResetForTest)

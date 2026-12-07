@@ -414,7 +414,6 @@ func TestDirectBindsOnePairAtATime(t *testing.T) {
 
 // Manager 因传输失败自行丢掉一个会话而观察者仍在政策里时，重开会话后 Resubscribe 把该观察者持有的全部 pair 重说一次；其他观察者
 // 对它的订阅不受影响。
-// 历史：RR-20260926-40。
 func TestResubscribeRestoresAReopenedObserversView(t *testing.T) {
 	manager := newManager(t)
 	interest := newInterest(t, manager)
@@ -1395,7 +1394,7 @@ func TestSelfVisibilityFollowsConfigAndLeave(t *testing.T) {
 
 // self 跟着自己的目标走：自己的实体被 Hide（例如 Base 上自己的 mirror 过期：Hide + 注销）时 self 一起撤掉，再次
 // Show（重新登记之后）时恢复，客户端重新收到自己的全量。self 不是空间订阅，原先 Hide 不撤它：Interest 以为还持有、
-// Manager 却随注销丢了它，重新出现后谁也不再说，玩家从此看不到自己（维护者 2026-11-03 决定 E2 = B：Interest 的契约，
+// Manager 却随注销丢了它，重新出现后谁也不再说，玩家从此看不到自己（这是 Interest 的通用契约，
 // 不只 mirror 会碰到）。玩家 ID 与自身实体 ID 分开（mirror 的 ID 不是玩家 ID）。
 func TestSelfFollowsItsEntityThroughHideAndShow(t *testing.T) {
 	const self int64 = 9001

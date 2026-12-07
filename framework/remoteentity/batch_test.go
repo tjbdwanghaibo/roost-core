@@ -845,7 +845,6 @@ func countingLocalExecutor(hops *atomic.Int32) context.Context {
 }
 
 // Prepare 在 I/O 准备阶段失败时没有任何已定稿的本地状态，Abort 不投递业务池续行；已经取得的前序实体仍由 Close 释放。
-// 历史：RR-20260926-44。
 func TestPrepareRemoteWriteBatchFailureAbortsWithoutShortPoolHop(t *testing.T) {
 	m, loader := newRR44Manager(t)
 	present := newTestRemoteEntity(9301, 1, rr44Kind)

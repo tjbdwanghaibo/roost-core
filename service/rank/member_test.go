@@ -162,9 +162,8 @@ func TestDecodeEntryRefusesEachMalformedMember(t *testing.T) {
 	}
 }
 
-// 请求账本只有 JSON 环一种形态。旧版本写下的逗号分隔 ":applied" 账本不再读取、不再升级：带着它的 owner
+// 请求账本只有 JSON 环一种形态。旧版本写下的逗号分隔 ":applied" 账本有意不兼容，不再读取、不再升级：带着它的 owner
 // 提交与查名次都被明确拒绝，不把它当成空账本（那会让它记得的请求被重复应用），已存的分数不变。
-// 历史：此前按 v1 读出并在下次提交时升级为 v2；维护者 2026-10-13 决定不兼容旧数据。
 func TestARetiredCommaRequestLedgerIsRefused(t *testing.T) {
 	s, f := newStore(t)
 	ctx := context.Background()

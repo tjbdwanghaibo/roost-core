@@ -1,5 +1,5 @@
 // Command configschemagen 把 app 与 wiring 各 Mod 的配置声明快照成生成器的数据文件
-// codegen/internal/roost/kitconfig_gen.go（维护者决定）。
+// codegen/internal/roost/kitconfig_gen.go。
 //
 // 生成器不导入它生成的运行时（根包 TestCoreDependencyBoundary），读不到 wiring Mod 的 ConfigSchema；wiring 可以，
 // 所以由这里把声明写成 codegen 包里的 Go 字面量。生成器按它渲染配置段、doctor 按它检查工程配置。

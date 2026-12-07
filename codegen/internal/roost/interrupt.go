@@ -18,7 +18,7 @@ import (
 const reraisedSignalGrace = 10 * time.Second
 
 // Main is the roost command-line entry: Run under one owner of the
-// interrupting signals (维护者决定 B6).
+// interrupting signals.
 //
 // roost copies the project into a staging tree beside it, runs generators and
 // go commands there and commits the result back; the go commands run as their

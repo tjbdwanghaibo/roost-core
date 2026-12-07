@@ -94,7 +94,7 @@ func PoisonEffect(err error) error {
 //     （result=poison，ERROR 日志点名 durable、主题与流序号）。
 //   - 重投到 MaxDeliver 仍失败：broker 侧 Term，见 EffectConsumer.MaxDeliver。
 //
-// 进程内并发（Workers > 1，维护者 2026-11-05）：
+// 进程内并发（Workers > 1）：
 //   - 同一实体（信封的 Key）的 effect 在本进程按到达顺序逐条处理：前一条的 handler 返回、结算之后才开始下一条。
 //     不同 Key 的 effect 并发，同时在跑的 handler 不超过 Workers。Key 为空的 effect 各自处理、不承诺顺序（没有实体可排）。
 //   - 同一进程里不同实体的 effect 处理先后不再与流顺序相同；多个实例共享 durable 时本来就不成立。失败重投（nak 退避）

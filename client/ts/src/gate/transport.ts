@@ -1,4 +1,4 @@
-// SDK 与玩家接入之间的一条连接（对应 C# IGateTransport，维护者 2026-11-18 D7：以后的微信 / 抖音小游戏传输实现同一个接口，
+// SDK 与玩家接入之间的一条连接（对应 C# IGateTransport；后续微信 / 抖音小游戏传输实现同一个接口，
 // 放进 SDK，上层不改）。浏览器没有 TCP，第一版只有 WebSocket 一种实现。
 
 import { WEBSOCKET_OPEN, type WebSocketLike } from "../wire/websocket.js";
@@ -29,7 +29,7 @@ export interface BrowserWebSocketTransportOptions {
   webSocket?: (url: string) => WebSocketLike;
 }
 
-/** url 是不是 ws:// 或 wss:// 地址（SDK 不从 TCP 地址推算，维护者 2026-11-18 D8）。 */
+/** url 是不是 ws:// 或 wss:// 地址（SDK 有意不从 TCP 地址推算）。 */
 export function isWebSocketUrl(url: string): boolean {
   return /^wss?:\/\/[^/?#\s]+/i.test(url);
 }

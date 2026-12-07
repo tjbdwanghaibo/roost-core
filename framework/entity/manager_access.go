@@ -222,7 +222,7 @@ func (binding entityLoaderBinding) loadContext(leader context.Context) (context.
 
 // kindHasNoAuthority 报告 kind 是登记过的不持久种类（noPersist，或一个 DAO 都没有）：它没有权威存储，内存里没有就是
 // 不存在，ManagerAccess 不把它交给加载器——唯一的正式加载器 DataEngine Repository 对它只会答“聚合不存在”的错误，
-// 那样 Nest 会为一次不可能成功的加载把请求转到 I/O 阶段、再让整条请求失败（维护者 2026-11-03 决定 E1 = B：不持久种类
+// 那样 Nest 会为一次不可能成功的加载把请求转到 I/O 阶段、再让整条请求失败（不持久种类
 // 的“不存在”统一答 (nil, nil)，与没有加载器时相同）。判定与 Repository 拒绝的条件逐字相同（builder.NoPersist ||
 // len(DaoBuilders) == 0），所以持久种类的答复不变；没有登记 builder 的 kind 不算，照旧交给加载器报“没有 builder”。
 // 注册表是原子读，可在准入（任何 goroutine）与快池上调用。

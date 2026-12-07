@@ -149,14 +149,14 @@ environment_test() {
 	# — two of those directories had no test files left, so the matrix
 	# reported two green cells for nothing — and then looked for the core
 	# suites in a sibling `../roost-core` checkout that no longer exists,
-	# printed "NOT run" and exited 0 (RR-20260922-02).
+	# printed "NOT run" and exited 0, leaving core suites silently unexecuted.
 	#
 	# The package list is pinned to the files on disk by
 	# integration_coverage_test.go: every directory with a
 	# `//go:build integration` test file that keys on ROOST_DATAENGINE_IT,
 	# and nothing else. etcd/driver and wiring/etcd (the singleton-lock store)
 	# spawn etcd from PATH and skip loudly when the binary is absent;
-	# mongo/driver spawns its own standalone mongod (U-0153).
+	# mongo/driver spawns its own standalone mongod.
 	# Remote 也依赖同一隔离环境；故障套件按包串行，避免同时改动共享服务。
 	(
 		cd "$module_root"

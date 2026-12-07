@@ -19,7 +19,6 @@ import (
 // “本地已提交、Remote 结果未知”——Durability 0 回复丢失 / 从未到达、strict 等待中投影器报告未知、strict 等待 Remote 确认到截止——
 // 回复都带 ErrRemotePersistenceIndeterminate，按判别表“从上到下第一个命中的行”恰是第 2 行，且不带第 1 行的哨兵；strict 截止另外
 // 保留 ErrRemoteCommitTimeout 与 ctx 错误。
-// 历史：RR-20260927-24。
 func TestRemoteUnknownOutcomeRepliesHitDecisionTableRow2(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -88,7 +87,7 @@ func TestRemoteUnknownOutcomeRepliesHitDecisionTableRow2(t *testing.T) {
 				t.Fatalf("reply err=%v hits decision-table row %d (sentinels %s), want row 2", err, row, hits)
 			}
 			if errors.Is(err, nest.ErrRemotePartRejected) {
-				// RR-20260928-03：结果未知不是明确拒绝，两者互斥。
+				// 结果未知不是明确拒绝，两者互斥。
 				t.Fatalf("reply err=%v: an unknown Remote outcome must not claim the Remote part was rejected", err)
 			}
 		})
@@ -97,7 +96,6 @@ func TestRemoteUnknownOutcomeRepliesHitDecisionTableRow2(t *testing.T) {
 
 // Remote 批次在 FinalizeLocked（WAL 准入之前）被明确拒绝（这里用 sid 作用域拒绝）：回复按“第一个命中的行”落在 ErrCommitRejected
 // 那一行（第 12 行：未提交、已回滚），原因仍可 errors.Is，本地 committer 没收到记录。
-// 历史：RR-20260927-32。
 func TestRemoteFinalizeRejectionReplyHitsDecisionTableRow12(t *testing.T) {
 	f, live := newReloadFixture(t, 1996)
 	live.mu.Lock()
@@ -137,7 +135,6 @@ func TestRemoteFinalizeRejectionReplyHitsDecisionTableRow12(t *testing.T) {
 // 不带第 2 行（结果未知）与第 3 行（Remote 也已确认）的哨兵；本地 committer 确实收到了这笔记录。
 // memory：Durability 0 由 Commit 直接写权威、被版本冲突拒绝——框架自带 remoteentity 唯一会落在第 4 行的来源；
 // strict / pipelined 见 TestRemoteWALCommitFailureNeverRepliesRemotePartRejected。
-// 历史：RR-20260928-03。
 func TestRemoteRejectedAfterLocalCommitReplyHitsDecisionTableRow4(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -205,8 +202,6 @@ func TestRemoteRejectedAfterLocalCommitReplyHitsDecisionTableRow4(t *testing.T) 
 // （投影器写权威冲突是 fatal），本地记录已进 WAL 时“Remote 没写入”无从断定。这里在等待开始前让 tracker 变成 Rejected
 // （storage 拒绝后经 ApplyRemoteCommits 记下——正式投影器不会这样调用，只用来构造等待者能看到的最坏情形），原因仍可
 // errors.Is；批次照常交给 finalizer，按 tracker 结论回滚（业务池上一次）、隔离、卸载并交付 false，AfterCommit 不执行。
-// 维护者 2026-10-14 精简 WAL 级 Rejected 之前，这里回复第 4 行（ErrRemotePartRejected）；原 TestPipelinedRemoteOutcomeMatchesStrict
-// 与 TestPipelinedRemoteBatchLocalRecordIsFsyncedBeforeVisible 的 rejected 行并入本用例。
 func TestRemoteWALCommitFailureNeverRepliesRemotePartRejected(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -288,7 +283,6 @@ func TestRemoteWALCommitFailureNeverRepliesRemotePartRejected(t *testing.T) {
 // Commit 凡不是明确拒绝（entity.ErrRemoteRejected）的错误都带 ErrRemotePersistenceIndeterminate，回复按“第一个命中的行”落在第 2 行、
 // 不带 ErrRemotePartRejected（否则调用方会把已提交的 Remote 部分再写一次），原因 ErrRemoteOverloaded 仍可 errors.Is。
 // pipelined handler 带 Remote 批次时同样走 strict 提交路径，一并钉住。
-// 历史：RR-20260928-08。
 func TestRemoteStrictTrackerEvictedAfterCommitReplyHitsDecisionTableRow2(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -379,7 +373,6 @@ func (*pipelinedLocalCommitter) DurableLSN() uint64 { return 0 }
 // 判别表第 14 行：调用方自己的等待先结束，Nest.Request* 返回 ErrNestCanceled（与 ctx 错误并存）或 ErrNestTimeout，结果未知。
 // strict handler 本地已提交，Remote 确认还在等（没有投影器），调用方的 ctx 截止 / 引擎同步等待超时先到：回复按“第一个命中的行”
 // 落在第 14 行（不命中第 1～13 行，也不落到兜底第 15 行），且本地事务确实已提交——这正是第 14 行“不得据此重试”的原因。
-// 历史：RR-20260928-08。
 func TestCallerWaitEndedReplyHitsDecisionTableRow14(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

@@ -183,7 +183,7 @@ func startPartition(registry *app.Registry, config settings.ScenePartition, area
 		MirrorKind:  partitionMirrorKind,
 		Hooks:       cellworld.Hooks{AttackResult: rt.attackResult, PanelResult: rt.panelResult},
 		SettleDeath: settlePartitionDeath,
-		// 队伍面板（第 4 项 = A）：每名队员的 Base 每 snapshot_every 把他的 CellPlayer 状态发给其他队员的 Base，收到的进
+		// 队伍面板：每名队员的 Base 每 snapshot_every 把他的 CellPlayer 状态发给其他队员的 Base，收到的进
 		// 同一个 mirror、3 个周期没更新过期；每名玩家一个组关系视野（成员是其他队员的 CellPlayer）。成员表的权威是 Team
 		// 实体：缓存版本为 0 时与每 resync_every 投一笔 [Team, Player] 重读（只做准入，不等）。
 		GroupView: func(playerEntity int64) policy.ViewID {
@@ -392,7 +392,7 @@ func partitionMirrorKind(s cellworld.EntityState) (string, uint32) {
 }
 
 // packMirror 把 witness 里的一个对象打成客户端认识的载荷：玩家用 PlayerDao 的同步编码（位置、HP 与 Real 上的战斗
-// 面板：cell_max_hp / cell_attack / cell_power，第 3 项 = A），怪用
+// 面板：cell_max_hp / cell_attack / cell_power），怪用
 // MonsterDao 的（模板、位置与 HP）。直接填生成的同步补丁（db.SyncPlayerDao / db.SyncMonsterDao）再编码，不经 DAO 的
 // setter：这些对象不是本进程的实体，setter 会把持久字段（CellHP）登记进当前上下文的事务（Manager 的打包在别人的
 // 事务上下文里运行时就是一笔已关闭的事务，2026-11-03 端到端第一轮因此 panic）。
@@ -452,7 +452,7 @@ func (rt *partitionRuntime) attackResult(r cellworld.AttackResult) {
 	if rt.push == nil {
 		return
 	}
-	// 结论推给攻击方的客户端（维护者 2026-11-03 追加第 2 项）。这里在 Node 的提交后回调上（出站 goroutine），推送只准入
+	// 结论推给攻击方的客户端。这里在 Node 的提交后回调上（出站 goroutine），推送只准入
 	// 玩家连接的出站队列、不等写出；玩家已离线就丢掉（结论也在 gm.scene.partition 的计数里）。
 	push := attackResultPush(r)
 	playerID := coreentity.GetUniqueIDFromEntityID(r.Hit.Attacker)
@@ -476,7 +476,7 @@ func (rt *partitionRuntime) panelResult(r cellworld.PanelResult) {
 }
 
 // attackResultPush 把 cellworld 的结论翻成客户端的 AttackResultPush。伤害是目标格真正结算的值（攻击者面板的攻击，
-// 第 3 项 = A；没有面板时是 scene.partition.attack_damage）。
+// 没有面板时回退到 scene.partition.attack_damage）。
 func attackResultPush(r cellworld.AttackResult) *pb.AttackResultPush {
 	out := &pb.AttackResultPush{Seq: r.Hit.Seq, AttackID: r.Hit.ID, Target: r.Target, TargetHP: r.HP}
 	switch {

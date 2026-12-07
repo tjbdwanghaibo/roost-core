@@ -2,14 +2,14 @@ package roost
 
 import "fmt"
 
-// roost add rpc -entity-service 的骨架（联盟服务方案 §2.3 写 RPC 契约、§2.10 第 4 项）。拥有者是带 Nest 的实体服务：
+// roost add rpc -entity-service 的骨架（写 RPC 契约）。拥有者是带 Nest 的实体服务：
 // 写经 Nest 落到它独占的实体上，调用方经总线调用。骨架只写框架约定，不写业务规则：
 //
 //   - 每个写方法带 requestID（调用方生成、重试时不变）与调用者身份（callerID、callerSID 来自调用方已鉴权的会话），
 //     服务按 requestID 幂等；Result(target, requestID) 回答这笔请求的结局。
 //   - target 是完整 Entity ID（kind 在 ID 里）。对已有实体的方法标 //roost:rpc route（路由键缺省是 target，
 //     route=<param> 指定别的 int64 参数），客户端按实体的路由登记与所有权记录发往 owner、改投一次；创建类方法不标，
-//     走队列组随机路由，它的 requestID 记在按稳定 ID 路由的实体上（方案 §2.3）。骨架的 Apply、Result 都标了 route，
+//     走队列组随机路由，它的 requestID 记在按稳定 ID 路由的实体上。骨架的 Apply、Result 都标了 route，
 //     所以拥有者必须托管 Remote 实体 kind（addRPC 检查）。
 //   - 服务端前置检查：route 方法的生成 handler 先调 Service.CheckRoute（kitremoteentity.RPCRouteCheck）——实体不存在、
 //     不是 owner、所有权读不了时不进实现；owner Mod 在 Start 里把 Remote Manager 与本进程 sid 交给 Service

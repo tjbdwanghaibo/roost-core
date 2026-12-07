@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// partition.go 是 JetStream 协调器的分区单写者循环（设计 §4.3～§4.7）。
+// partition.go 是 JetStream 协调器的分区单写者循环。
 //
 // 一个分区一个 goroutine：取一批输入（启动 / 结果 / 运维）与到期定时器 → 在内存副本（overlay，写时复制）上用 transition.go
 // 的纯函数判定 → 把这一轮的事件一次发布（1 条普通发布、多条原子批量，超过服务端上限切成几次顺序 fenced 发布）→ PubAck 之后
@@ -256,7 +256,7 @@ func (p *partition) decide(batch []fnats.LogMsg, now time.Time) *round {
 	return r
 }
 
-// start 处理一条启动意图（设计 §2.3、§6、§7）：内存里没有这个 ID → 准入通过就新建；有且启动摘要相同 → 已存在；不同 → 身份冲突。
+// start 处理一条启动意图：内存里没有这个 ID → 准入通过就新建；有且启动摘要相同 → 已存在；不同 → 身份冲突。
 func (r *round) start(msg fnats.LogMsg) {
 	reply := msg.Headers[replyHeader]
 	in, err := decodeStartInput(msg.Data)
@@ -331,8 +331,8 @@ func (r *round) result(msg fnats.LogMsg) {
 	st := r.get(c.SagaID)
 	if st == nil || !strings.HasPrefix(c.IdempotencyKey, c.SagaID+":"+st.Record.Lifecycle+":") {
 		// 记录已过终态保留期被剪掉（或从没在这个分区存在过），或者操作属于同一业务键之前的另一笔（那一笔被剪掉后又开了新的
-		// 一笔，生命周期不同）：迟到成功也找不到归宿，只计数并记 ERROR（设计 §2.3）。不能交给当前这一笔判定——上一笔的
-		// 结论不是新一笔任何操作的结果（RV-20261030-01）。
+		// 一笔，生命周期不同）：迟到成功也找不到归宿，只计数并记 ERROR。不能交给当前这一笔判定——上一笔的
+		// 结论不是新一笔任何操作的结果。
 		r.counts.unknownSaga++
 		r.after = append(r.after, func() {
 			metrics.IncCounter("saga.completion.unknown_saga_total", nil, 1)
@@ -925,8 +925,8 @@ func containsStatus(list []Status, s Status) bool {
 // pruneBatch 是每轮最多剪掉的记录数，避免一次长停顿。
 const pruneBatch = 1024
 
-// prune 剪掉终态（Completed / Compensated / Failed）且更新时间早于 now − TerminalRetention 的记录（设计 §4.5）。ManualRequired
-// 与非终态常驻。剪掉之后同一业务键可以再开一笔（唯一性窗口 = 终态保留期，选项 W-A）。
+// prune 剪掉终态（Completed / Compensated / Failed）且更新时间早于 now − TerminalRetention 的记录。ManualRequired
+// 与非终态常驻。剪掉之后同一业务键可以再开一笔（唯一性窗口 = 终态保留期）。
 func (p *partition) prune(now time.Time) {
 	cutoff := now.Add(-p.e.opts.TerminalRetention)
 	n := 0

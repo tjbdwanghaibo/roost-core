@@ -557,8 +557,8 @@ loop:
 	return result
 }
 
-// remoteHeapProfiles 是长稳内存调查用的 heap profile 开关（RR-20260930-03 的 C01 调查引入，
-// 修复后正式保留）。默认关闭；设置 ROOST_REMOTE_HEAP_PROFILE_MINUTES="10,30,60" 后，
+// remoteHeapProfiles 是长稳内存调查用的 heap profile 开关，默认关闭；
+// 设置 ROOST_REMOTE_HEAP_PROFILE_MINUTES="10,30,60" 后，
 // 在负载开始后的对应分钟（随 10 秒采样检查，误差不超过一个采样周期）以及负载结束时，
 // 先 runtime.GC 再写 <ROOST_REMOTE_OUTPUT>.heap-<N>m.pprof / .heap-end.pprof。
 // 每次写入会多一次强制 GC 停顿，只用于内存调查，不与正式延迟验收混用。

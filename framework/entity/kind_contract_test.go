@@ -179,7 +179,7 @@ func expectErrContains(t *testing.T, err error, want string) {
 // The kind/category registry is the root of every entity id in the system:
 // each refusal is pinned by the reason it names; re-registering an identical pair stays idempotent.
 func TestRegisterEntityKindCategoryRefusesEachInvalidPair(t *testing.T) {
-	// 用例断言 kind 201 还没注册（“被拒的注册没有留下登记”），重复运行时必须撤销上一轮的登记（RR-20260926-83）。
+	// 用例断言 kind 201 还没注册（“被拒的注册没有留下登记”），重复运行时必须撤销上一轮的登记。
 	isolateEntityRegistry(t)
 	const kind EntityKind = 201
 	expectErrContains(t, RegisterEntityKindCategory(EntityKindNone, 1), "entity kind must not be none")
@@ -190,8 +190,7 @@ func TestRegisterEntityKindCategoryRefusesEachInvalidPair(t *testing.T) {
 	// categories and the field can express three. Checked on its own kind so
 	// the pair rules below still run against a fresh one. 239 rather than the
 	// original 231: snapshot_load_waiters_promises_test registers 231 in
-	// category 1, and only the whole-registry reset that RR-20260926-83 removed
-	// kept the two from colliding.
+	// category 1, so this test uses its own kind to avoid colliding across runs.
 	const aboveField EntityKind = 239
 	if err := RegisterEntityKindCategory(aboveField, EntityCategory(EntityCategoryMask)+1); err != nil {
 		t.Fatalf("category above the legacy field must now be accepted: %v", err)
@@ -320,7 +319,7 @@ func TestKindRegistryKeepsItsRegistrationRules(t *testing.T) {
 	// No reset here either: the package's init registers shared kinds that
 	// later tests need, and reset clears every slot. The builder registration
 	// below panics on a second run, so this test's own registrations are
-	// undone on cleanup instead (RR-20260926-83).
+	// undone on cleanup instead.
 	isolateEntityRegistry(t)
 	const (
 		plain    EntityKind = 152
@@ -394,8 +393,8 @@ func lockRegistryForTest()   { registryMu.Lock() }
 func unlockRegistryForTest() { registryMu.Unlock() }
 
 func TestRegisteredCategoriesMakeTheCategoryValueTheLockOrder(t *testing.T) {
-	// RR-20260926-83：收尾时原样放回注册表与锁档；原来的 t.Cleanup(resetEntityCategoriesForTest) 把所有 kind
-	// 的锁档清零，而重复注册同一定义不会重算锁档，第二轮起这些 kind 的锁档都变成“未派生”。
+	// 收尾时原样放回注册表与锁档：若清空所有 kind 的锁档，重复注册同一定义不会重算锁档，
+	// 第二轮起这些 kind 的锁档都会变成“未派生”。
 	isolateEntityRegistry(t)
 	resetEntityCategoriesForTest()
 
@@ -537,8 +536,8 @@ func TestEntityCategoriesBeyondTheIDMaskAreAllowed(t *testing.T) {
 // EntityCategoryRemote 档;本进程不认识的 kind 排最后,因为持有它之后什么都锁不了,
 // 是最保守的答案。
 func TestLockOrderIsTheCategoryWithNoApplicationHook(t *testing.T) {
-	// RR-20260926-83：收尾时原样放回注册表与锁档；原来的 t.Cleanup(resetEntityCategoriesForTest) 把所有 kind
-	// 的锁档清零，而重复注册同一定义不会重算锁档，第二轮起这些 kind 的锁档都变成“未派生”。
+	// 收尾时原样放回注册表与锁档：若清空所有 kind 的锁档，重复注册同一定义不会重算锁档，
+	// 第二轮起这些 kind 的锁档都会变成“未派生”。
 	isolateEntityRegistry(t)
 
 	const (
@@ -576,8 +575,7 @@ func TestLockOrderIsTheCategoryWithNoApplicationHook(t *testing.T) {
 
 	// A kind this process does not link ranks last, and one whose id carries
 	// the remote bit ranks with remote. 250 is claimed by no test in this
-	// package; the original 200 is registered by remote_snapshot_test, and
-	// only the whole-registry reset removed by RR-20260926-83 hid that.
+	// package (200 is registered by remote_snapshot_test).
 	unknown := int64(1) << UniqueIDShift
 	unknown |= int64(uint64(250) << EntityKindShift)
 	if got := GetEntityGroup(unknown); got != int(EntityCategoryUnknown) {

@@ -13,7 +13,7 @@ import (
 // reset 与增量对同一 observer 得出同样的可见性与同样的 Anchor。
 //
 // 衍生物有两种归属：仍在施法里（增量经施法发出，Source / PrimaryTarget 是施法者与施法目标），以及施法结束后移交出去
-// （增量经 detachedSpawnCast 发出，PrimaryTarget 是 lifecycle 实体）。两种都核对。历史：RR-20261006-22。
+// （增量经 detachedSpawnCast 发出，PrimaryTarget 是 lifecycle 实体）。两种都核对。
 
 // visualAreaSpawn 召出一个带 area 视觉的衍生物：lifecycle 实体是新生成的陷阱，不是施法目标。
 const visualAreaSpawn = `{"flow":"effect","effect":{"type":"summon","template":"deployable.trap","position":"$caster.position","count":1,"duration_ticks":8},"spawn":{"kind":"area","duration_ticks":8,"interval_ticks":1,"visual":{"category":"area","theme":"default","elements":["default"]},"area":{"from":"$caster","kind":"entity","shape":{"type":"circle","radius":10},"filters":[{"type":"targetable"}],"order":{"by":"stable_id","direction":"asc"},"limit":2}}}`

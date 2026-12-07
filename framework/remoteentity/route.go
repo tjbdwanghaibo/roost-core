@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 路由登记挂在 Manager 的生命周期上（联盟服务方案 §2.7）。登记的是“本进程持有、已加载、独占”的登记 kind 实体
+// 路由登记挂在 Manager 的生命周期上。登记的是“本进程持有、已加载、独占”的登记 kind 实体
 // （Config.RouteKinds，由声明了 service= 的 Remote 托管 kind 经 ModOption 传入）：
 //
 //   - 登记：写准入（beginWrite，覆盖冷加载后的第一次写与首写认领）、ClaimRemoteOwnership、路由 RPC 的服务端前置检查
@@ -237,7 +237,7 @@ func (m *Manager) routedOwnership(ctx context.Context, w *remoteEntityWrapper) (
 	return lease.OwnerSid, true, nil
 }
 
-// ServeRoutedRequest 是路由 RPC 服务端前置检查的框架一步（wiring/remoteentity.RPCRouteCheck 调它，联盟服务方案 §2.3）：
+// ServeRoutedRequest 是路由 RPC 服务端前置检查的框架一步（由 wiring/remoteentity.RPCRouteCheck 调用）：
 //
 //   - 实体的路由由本进程持有（已加载、独占、已登记）：直接返回本 sid，不做 I/O；
 //   - 否则在写门下读持久所有权记录：没有记录 found=false（非创建类请求不得认领不存在的实体）；owner 是别人返回它
@@ -305,7 +305,7 @@ const (
 	preloadConcurrency = 16
 )
 
-// PreloadOwnedEntities 是起服预加载（实体类型的显式策略 preload=startup，联盟服务方案 §2.7）：按 owner 枚举持久所有权
+// PreloadOwnedEntities 是起服预加载（实体类型的显式策略 preload=startup）：按 owner 枚举持久所有权
 // 记录里 owner 是本 sid、kind 在 kinds 里的独占实体，只加载、不写，加载完成后登记路由。
 //
 // 枚举（所有权记录查询）失败返回错误，调用方让启动失败，由进程管理拉起重试——与 DataEngine 恢复失败一样。单个实体

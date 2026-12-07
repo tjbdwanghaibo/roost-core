@@ -488,7 +488,7 @@ func TestModuleSpecValidationNamesWhatIsWrong(t *testing.T) {
 		"unknown key":         {moduleFixtureYAML + "surprise: 1\n", good, "field surprise not found"},
 		"name mismatch":       {strings.Replace(moduleFixtureYAML, "name: demo", "name: other", 1), good, "the directory is the name"},
 		"no files":            {moduleFixtureYAML, nil, "files/ is empty"},
-		// 工程目录（维护者 2026-11-15）：game/ 只放框架层与 game/modules/<包>/；game/modules/ 本身不放文件。
+		// 工程目录约束：game/ 只放框架层与 game/modules/<包>/；game/modules/ 本身不放文件。
 		"file in game/":           {moduleFixtureYAML, map[string]string{"game/x.go": "{{ID:component:Demo}} {{ID:errcode:demo_bad}}"}, "game/x.go sits directly in game/"},
 		"file in game/modules/":   {moduleFixtureYAML, map[string]string{"game/modules/x.go": "{{ID:component:Demo}} {{ID:errcode:demo_bad}}"}, "game/modules/x.go sits directly in game/modules/"},
 		"feature outside modules": {moduleFixtureYAML, map[string]string{"game/x/x.go": "{{ID:component:Demo}} {{ID:errcode:demo_bad}}"}, "game/x is not a framework layer"},
@@ -1046,7 +1046,7 @@ func TestModulesInstallOntoAGeneratedProjectAndVerify(t *testing.T) {
 	_ = try
 }
 
-// 装模块时补上它用到的托管框架服务（维护者 2026-11-13）：-template game 不带任何托管服务，
+// 装模块时补上它用到的托管框架服务：-template game 不带任何托管服务，
 // leaderboard（needs.uses: [rank]）在同一个安装事务里声明 rank、加进 game 的 uses，配置 / 协作者 / 部署随之生成；
 // plan 列出会新增的服务且不改工程；安装失败时 roost.yaml 与新服务的文件全部撤销；
 // 再装 matchmaking（match 按亲和键路由）给 game 的配置补上 etcd 段（工程用 -mods configdata,nest 起步，

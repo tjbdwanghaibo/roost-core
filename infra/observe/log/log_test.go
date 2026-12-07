@@ -308,7 +308,6 @@ func TestFileLogRotatesByTime(t *testing.T) {
 
 // Close 只撤下文件 sink，之后的日志不消失：只配了文件时 Close 之后的日志回落到 stderr，配了控制台时保留控制台（进程退出原因与停机期间
 // 的日志都还能看到）。
-// 历史：RR-20261005-NC-165。
 
 func restoreDefaultLogger(t *testing.T) {
 	t.Helper()
@@ -416,7 +415,6 @@ func TestServerTimeUsesSystemClockInsideBusinessContext(t *testing.T) {
 
 // 日志 sink 出错时能写的地方照常写，失败可数：轮转打开新分片失败时继续写当前分片（且不每行重试打开）；控制台出错不阻止文件 sink 写入；
 // 两种失败都计数。
-// 历史：RR-20261005-NC-263。
 
 func counterValue(name string, labels metrics.Labels) int64 {
 	var total int64

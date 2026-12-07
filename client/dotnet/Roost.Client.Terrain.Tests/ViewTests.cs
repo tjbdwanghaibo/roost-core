@@ -117,7 +117,7 @@ internal static partial class Program
         Console.WriteLine($"PASS terrain concurrent queries: {reads} reads during {version - 2} overlay swaps, none mixed versions");
     }
 
-    // 地图参数里的区域水位只读（RV-20261110-03，与 Go TestMetaIsACopyAtEveryPublicBoundary 对应）：区域配置只随原始地形包
+    // 地图参数里的区域水位只读（与 Go TestMetaIsACopyAtEveryPublicBoundary 对应）：区域配置只随原始地形包
     // 换版。构造时传入的列表事后再改不影响 TerrainMeta；把 WaterRegions 转回 IList（数组也是 IList）去写也改不到它。之后
     // 包头、视图的参数、视图按块算好的水位表与查询答的仍是同一条水位线。
     private static void TestMetaRegionsAreReadOnly()
@@ -146,7 +146,7 @@ internal static partial class Program
         Console.WriteLine("PASS terrain meta: water regions are read-only at TerrainMeta, TerrainPack.Meta and TerrainView.Meta");
     }
 
-    // 水深是水位线与地面高度两个 int 之差，按 long 给出（RV-20261110-04）：高度基准可以为负、水位线是独立配置的 int，合法的
+    // 水深是水位线与地面高度两个 int 之差，按 long 给出（避免 int 溢出）：高度基准可以为负、水位线是独立配置的 int，合法的
     // 地图参数下差值可以超出 int（最大 2³² − 1）。与 Go TestWaterDepthCoversTheWholeLevelRange 同一组数：2 × 1 块、地面原始值
     // 都是 0（地面高度就是高度基准），块 (0,0) 用全局水位、块 (1,0) 用区域水位；“无水”是 int.MinValue。
     private static void TestWaterDepthRange()

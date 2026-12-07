@@ -6,7 +6,7 @@ using Roost.Dao.Sync;
 
 internal static partial class Program
 {
-    // 建筑（可编辑地形方案 §27）是普通的同步实体：客户端收到命名空间 "building" 的 Full / Delta，用生成的 Apply 合并成完整的
+    // 建筑是普通的同步实体：客户端收到命名空间 "building" 的 Full / Delta，用生成的 Apply 合并成完整的
     // SyncBuildingDao，按 ConfigId 查配置表 building 得到预制体，按 Params 设参数，按 Gx / Gy / Facing / Foundation 摆放。
     // 夹具（Fixtures/building-sync.json，regen.sh 生成）是 Go 生成 DAO 写出的放置全量、只有参数的增量、换成没有参数的配置、
     // 拆除（State 0）；逐步核对 C# Apply 的结果与 Go 的全量相同、摆放字段与 Go 记下的相同、基线不被修改。

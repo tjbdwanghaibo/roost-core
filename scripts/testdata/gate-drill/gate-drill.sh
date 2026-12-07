@@ -11,7 +11,7 @@
 #
 # DRILL_PORT_SHIFT（缺省 31500）：开发端口平移量；DRILL_ETCD_PORT（缺省 41479）。
 # DRILL_GATE_NAME（缺省 gate）：Gate 服务名；写别的名字（例如 edge）就是 roost add gate edge 的演练——Gate 进程按
-# 实际服务名持单实例锁、登记发现，握手必须照样通过（RV-20261116-02）。DRILL_PLAYER_SERVICE（缺省 game）：玩家服务名
+# 实际服务名持单实例锁、登记发现，握手必须照样通过。DRILL_PLAYER_SERVICE（缺省 game）：玩家服务名
 # （project new -services <名字>），自定义玩家服务名同理。
 set -euo pipefail
 : "${ROOST_DATAENGINE_IT_MONGO_URI:?}" "${ROOST_DATAENGINE_IT_NATS_URL:?}" "${ROOST_DATAENGINE_IT_REDIS_ADDR:?}" "${DEMO_LOGIN_OUT:?}"

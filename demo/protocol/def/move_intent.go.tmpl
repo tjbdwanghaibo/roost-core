@@ -4,8 +4,8 @@ package protocoldef
 
 // MoveIntentRequest is how a player moves in a partitioned scene
 // (scene.partition): a velocity, units per second on each axis, kept until
-// the next intent; (0, 0) stops. Nothing else — no destination mode
-// (maintainer decision D6 = A). The authority over the player's position is
+// the next intent; (0, 0) stops. Nothing else — destination mode is
+// intentionally not supported here. The authority over the player's position is
 // the Cell process of the cell it stands in, which integrates the velocity on
 // its own beat and hands the player over to the next cell's process when it
 // walks across; the Base (this process) forwards the intent to whichever cell

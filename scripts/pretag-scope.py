@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pretag 的范围：按上一个发布 tag 以来改了什么，算出这次要跑的测试（维护者 2026-11-18：改动不多时只跑有影响的）。
+"""pretag 的范围：按上一个发布 tag 以来改了什么，算出这次要跑的测试（改动不多时只跑有影响的）。
 
 用法：python3 scripts/pretag-scope.py <上一个 tag 或提交> <生成工程脚本...>
 标准输出是给 bash eval 的变量（scope、go_packages、genre_scripts、run_dotnet、run_ts）；标准错误是给人看的说明。
@@ -159,7 +159,7 @@ def main():
     peers = ("client/spec/", "client/wire/", "service/relay/", "service/lobby/", "infra/network/wsconn/", "infra/network/gateway/")
     ts_codegen = ("codegen/internal/roost/client_export", "codegen/internal/roost/client_sync.go",
                   "codegen/internal/protocol/client_export", "codegen/internal/errcode/ts")
-    # 各自的验收脚本也是触发项：只改了 test-client-ts.sh / test-client-dotnet.sh 时，跑的正是它要验的那道门（RV-20261118-12）。
+    # 各自的验收脚本也是触发项：只改了 test-client-ts.sh / test-client-dotnet.sh 时，确保跑它要验的那道门。
     dotnet = any(f == "scripts/test-client-dotnet.sh" or f.startswith(("client/dotnet/", "client/unity/") + peers) for f in changed)
     ts = any(f == "scripts/test-client-ts.sh" or f.startswith(("client/ts/", "client/relay/") + peers + ts_codegen) for f in changed)
     say(f"affected run: {len(go_packages)} of {len(set(pkgs.values()))} packages, {len(genres)} of {len(GENRE_SCRIPTS)} genre scripts, "

@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-// RR-20261005-NC-130 与 RR-20260913-01 复核（2026-10-05，N05）在真实 Redis 上的验证：替身只证明我们对脚本的理解，
+// 真实 Redis 验证：L2 快照过期写拒绝与版本化删除墓碑在真实 Redis 上的表现，替身只证明我们对脚本的理解，
 // 这里 CAS / DeleteAtVersion 的 Lua 由真实 Redis 执行。键用独立部署前缀 revn05:<pid>:<ns>:<用例>，
 // 结束时逐键删除；以 ROOST_DATAENGINE_IT 准入（realRemoteRedis）。单独运行：
 //

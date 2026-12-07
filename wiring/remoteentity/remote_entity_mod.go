@@ -53,7 +53,7 @@ func WithMongoStorage(loader entity.IRemoteEntityLoader) ModOption {
 	return func(mod *RemoteEntityMod) { mod.mongoLoader = loader }
 }
 
-// WithForeignKinds 声明归属于别的服务的 Remote 托管 kind（联盟服务方案 §2.10 第 1 条）：本进程对它们不认领所有权、
+// WithForeignKinds 声明归属于别的服务的 Remote 托管 kind：本进程对它们不认领所有权、
 // 不发写许可，写准入与 ClaimRemoteOwnership 返回 entity.ErrRemoteKindNotOwned。生成工程由实体注解 service=<name>
 // 推出列表（每个服务传“归属于别的服务的 kind”）；手写装配直接传。不传 = 不限制，未声明归属的 kind 行为不变。
 // Init 时校验一次：每个 kind 都必须是已注册的 Remote 托管 kind。
@@ -61,7 +61,7 @@ func WithForeignKinds(kinds ...entity.EntityKind) ModOption {
 	return func(mod *RemoteEntityMod) { mod.foreignKinds = append(mod.foreignKinds, kinds...) }
 }
 
-// WithRouteKinds 声明本服务在 Redis 登记路由的 Remote 托管 kind（联盟服务方案 §2.7：声明了 service=<本服务> 的 kind，
+// WithRouteKinds 声明本服务在 Redis 登记路由的 Remote 托管 kind（声明了 service=<本服务> 的 kind，
 // 生成器由同一次扫描推出，与 WithForeignKinds 同一种传法，不加 YAML 键）。本进程加载这些 kind 的独占实体后登记
 // “实体 ID → sid + 所有权代际”（TTL 30s，每 10s 批量续期），转移出去、失去所有权与正常停机时按值删除；调用方经
 // RouteSource 找 owner。不传 = 不登记，行为不变。Init 时校验一次：必须是已注册的 Remote 托管 kind，且不在

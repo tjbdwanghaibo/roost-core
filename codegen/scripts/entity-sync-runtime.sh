@@ -5,7 +5,7 @@
 # only compare generated text. That is how the sync wiring drifted: the
 # generated file set `FlushPolicy` and `SubjectPackerFactory` on a struct that
 # has neither, and named a constant Core removed — every text test stayed
-# green while no project with sync=true could build (RR-20260918-01). This
+# green while no project with sync=true could build. This
 # script generates from internal/entity/testdata/syncruntime into a throwaway
 # module with roost-core (the generator's minimum from scripts/core-pin.sh
 # unless ROOST_CORE_PIN says otherwise) and runs the roundtrip test there.
@@ -13,7 +13,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 # The generator's minimum roost-core unless ROOST_CORE_PIN says otherwise;
-# core-pin.sh says why that is the pin (RR-20260921-05).
+# core-pin.sh says why that is the pin.
 core_pin=$(sh "$here/scripts/core-pin.sh")
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/entity-sync-runtime.XXXXXX")

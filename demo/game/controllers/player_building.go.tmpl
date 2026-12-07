@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/errcode"
 )
 
-// HandleBuilding 是玩家放置 / 拆除一座建筑、改它的修改参数（可编辑地形 P4 / 方案 §27；分区场景转发给写占地的格，P5）。校验、配额、权限、建实体
+// HandleBuilding 是玩家放置 / 拆除一座建筑、改它的修改参数（分区场景转发给写占地的格）。校验、配额、权限、建实体
 // 与事务都在 terrainmap.Map.Place / Remove / SetParams 里（这里只把线上的值换成请求、把拒绝换成业务码）；它会等数据库与 WAL，端点本来就在
 // Nest 业务 worker 之外。
 func (controller *Controller) HandleBuilding(context *playeraccess.Context, request *pb.BuildingRequest) (*pb.BuildingResponse, error) {

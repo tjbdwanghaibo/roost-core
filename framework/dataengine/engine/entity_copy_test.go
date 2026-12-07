@@ -11,7 +11,7 @@ import (
 )
 
 // lostReplyClient 让每个事务照常提交，但丢掉提交应答：调用方拿到 ErrCommitResultUnknown（驱动的“提交已发出、
-// 结果未确认”），目标库里却已经有了这次写的文档（RV-20261114-01）。
+// 结果未确认”），但目标库里已经落盘了这次写的文档。
 type lostReplyClient struct{ fmongo.IMongo }
 
 func (c lostReplyClient) StartSession(ctx context.Context) (fmongo.ISession, error) {

@@ -334,7 +334,7 @@ internal static partial class Program
         }
     }
 
-    // 服务端的确认来源接到调度器（方案 §31.9，TerrainChunkSync）：地形视野里每一块都是一个 TerrainChunk 对象，没改过的块是
+    // 服务端的确认来源接到调度器（TerrainChunkSync）：地形视野里每一块都是一个 TerrainChunk 对象，没改过的块是
     // Version 0 的就绪标记。按 EntityChanged 的顺序喂说法（Apply / Remove / BeginSession / SwitchTerrain），核对“只有收到
     // 服务端说法的块才就绪”，以及移动中新进入视距、重连、换包、业务卸载重装、标记换成实体这几种时序。
     private static void TestChunkSyncConfirm(byte[] packBytes)

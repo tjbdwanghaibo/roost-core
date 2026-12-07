@@ -162,7 +162,7 @@ func (s *Service) recordIdentity(ctx context.Context, key string, verified Verif
 	return result, banned, nil
 }
 
-// withCredentialVersion 把渠道这次给的凭证版本记到身份上（交接 C6 第 1 点，维护者 2026-11-18 选 B），
+// withCredentialVersion 把渠道这次给的凭证版本记到身份上，
 // 返回新记录与它是否变了：
 //
 //   - 渠道没给（空）：不动，已存的版本不抹掉。
@@ -306,7 +306,7 @@ func (s *Service) updateIdentityOf(ctx context.Context, accountID string, mutate
 	return written.Value.clone(), nil
 }
 
-// SetIdentityBanned 封或解封 accountID 所属的人（Admin，维护者 2026-11-18）：封号在身份级，他在所有游戏的账号一起
+// SetIdentityBanned 封或解封 accountID 所属的人（Admin）：封号在身份级，他在所有游戏的账号一起
 // 登录不了，已经签出去的账号票据、进服票据、游戏账号 token 当场失效（校验时都读身份记录），建不了角；已签发的角色
 // 会话令牌不受影响。按游戏封号以后再加。note 必填，记在身份记录上（系统时间）。返回身份记录：这是运维面，
 // 不在总线上，客户端与游戏代码拿不到。账号不在答 ErrAccountMissing。

@@ -76,7 +76,7 @@ fi
 #    The release workflow verifies it against the tag it was triggered by, so a
 #    silently, because the tag itself is perfectly usable and the only thing
 #    missing is the lock the gate produces. It drifted for ten releases in
-#    roost-codegen before this check existed (U-0270); the check moved here with
+#    roost-codegen before this check existed; the check moved here with
 #    the release when the three repositories became one.
 manifest="codegen/ci/framework-release.yaml"
 if [[ -f "$manifest" ]]; then
@@ -96,7 +96,7 @@ GOWORK=off go vet ./... >/dev/null
 echo "pretag: checking go.mod / go.sum are tidy"
 GOWORK=off go mod tidy
 git diff --quiet -- go.mod go.sum || fail "go.mod / go.sum are not tidy; commit the result of go mod tidy first (the CI unit job diffs them)"
-# 测试范围（维护者 2026-11-18：改动不多时只跑有影响的）。上一个发布 tag 以来的改动交给 scripts/pretag-scope.py：
+# 测试范围（改动不多时只跑有影响的）。上一个发布 tag 以来的改动交给 scripts/pretag-scope.py：
 # 受影响的 Go 包（含反向依赖）、生成工程脚本（生成器目录或生成代码会 import 的包改了才跑）、C# / TS SDK（客户端相关改了才跑）。
 # 改了 go.mod / go.sum / 发版脚本、改动超过上限、找不到上一个 tag、或设了 ROOST_PRETAG_FULL=1 时整跑。
 # 生成工程脚本的完整清单（只写在这里，根包 TestGeneratedScriptsAreInPretag 读它）；本次跑哪些由下面的范围决定。

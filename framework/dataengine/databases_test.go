@@ -57,7 +57,7 @@ func TestDatabaseMapPriorityAndResolverCalledOncePerLogicalDatabase(t *testing.T
 	}
 }
 
-// 同一个逻辑库，配置给了物理名、回调又返回非空且不同的物理名：拒绝启动（维护者 2026-10-20 选 B），
+// 同一个逻辑库，配置给了物理名、回调又返回非空且不同的物理名：拒绝启动，
 // 报错点名逻辑库与两个值，不再由回调覆盖配置。
 func TestDatabaseMapRefusesResolverConflictingWithConfig(t *testing.T) {
 	databases, warnings, err := NewDatabaseMap(DatabaseMapConfig{

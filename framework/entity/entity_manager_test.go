@@ -603,7 +603,7 @@ func TestEntityManagerDestroyPreservesReentrantLockOwnership(t *testing.T) {
 	}
 }
 
-// C7（维护者 2026-10-05）：遍历回调契约——回调里可以读写同一个容器，返回 false 立即停止。
+// 遍历回调契约——回调里可以读写同一个容器，返回 false 立即停止。
 // 实体管理器的“读写”是 Get / Add / Destroy；键是实体 ID，值由 ID 决定（KeysOnly）。交出的实体
 // ID 为 0（已被 doClear 清零）会被辅助判为“交出不存在的键”——这正是 NC-180 复审补修的承诺。
 // 没有 Clear，清空用例跳过。
@@ -665,7 +665,7 @@ func TestEntityRangeContract(t *testing.T) {
 	}
 }
 
-// lifetime=resident（维护者 2026-11-13）：常驻实体加载之后框架不把它移出内存。只把它从内存卸载的路径
+// lifetime=resident：常驻实体加载之后框架不把它移出内存。只把它从内存卸载的路径
 // （ManagerAccess.Unload、Destroy(deleteFromDB=false)，业务的空闲卸载与运维卸载都经它们）拒绝，实体仍在；删档
 // （deleteFromDB=true）照常。
 func TestResidentEntityStaysInMemory(t *testing.T) {

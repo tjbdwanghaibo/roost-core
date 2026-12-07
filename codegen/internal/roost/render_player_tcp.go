@@ -265,8 +265,8 @@ func defaultConfig() gateway.TCPConfig { return gateway.DefaultTCPConfig() }
 func validateConfig(config gateway.TCPConfig) error { return gateway.ValidateTCPConfig(config) }
 
 type Authenticator interface { Authenticate(context.Context,string,net.Addr)(gateway.Principal,error) }
-// configFromViper reads player_access.tcp.* through the declaration above
-// (maintainer decision): a value of the wrong type — "enabled: on",
+// configFromViper reads player_access.tcp.* through the declaration above:
+// a value of the wrong type — "enabled: on",
 // "max_payload_bytes: 8k", a duration without a unit — is refused by key
 // instead of being read as false / 0 (the default) / nanoseconds, every bad
 // key at once, and the App checks the same declaration before any Mod Init.

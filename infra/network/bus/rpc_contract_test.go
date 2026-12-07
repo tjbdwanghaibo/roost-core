@@ -348,7 +348,7 @@ func TestRPCErrorResponseUsesCodeReasonEnvelope(t *testing.T) {
 	}
 }
 
-// 缩容第一步（联盟服务方案 §2.7）：LeaveRPCQueue 只退出这个方法的服务级队列组订阅，本 sid 的实例主题与别的方法照常；
+// 缩容第一步：LeaveRPCQueue 只退出这个方法的服务级队列组订阅，本 sid 的实例主题与别的方法照常；
 // 重复调用无操作；没注册的方法与 JetStream 传输明确拒绝。
 func TestLeaveRPCQueueDropsOnlyThatMethodsQueueSubscription(t *testing.T) {
 	client := &lifecycleClient{}

@@ -1,6 +1,6 @@
 // Package entityowner 读实体的归属服务声明（//roost:entity ... service=<name>）。
 //
-// 归属只在实体标记上声明一次（维护者 2026-11-04 决定：不在 roost.yaml 再写一份）。声明了 service= 的 kind
+// 归属有意只在实体标记上声明一次（不在 roost.yaml 重复声明）。声明了 service= 的 kind
 // 只由那个服务写：生成器只在它的 Nest 引擎上注册这个 kind 的 handler，运行期别的服务的 Remote Manager 把它列为
 // 外来 kind（ForeignKinds），拒绝认领与写许可。没有声明的 kind 保持原行为：任何带 Nest 的服务都注册、都能写。
 //
@@ -38,7 +38,7 @@ type Owned struct {
 	// Shared 表示 ownership=shared（共享 kind，只能写在 remote=managed 上）。
 	Shared bool
 	// Preload 表示 preload=startup。Remote 托管 kind（必须同时声明 service=）：归属服务起服时加载 owner 是本 sid 的
-	// 全部实体并登记路由（联盟服务方案 §2.7“起服预加载”）。本地 kind（维护者 2026-11-13）：加载本服库（dbscope=sid）
+	// 全部实体并登记路由（起服预加载）。本地 kind：加载本服库（dbscope=sid）
 	// 里这个 kind 的全部未删除实体，由 wiring/dataengine.LocalPreloadMod 执行（见 LocalPreloads）。
 	Preload bool
 	// Order 是本地预加载的批次（preload_order=<N>，缺省 0，越小越先）；只对本地 preload=startup 的实体有意义。
@@ -161,11 +161,11 @@ func scanFile(path string, all bool) ([]Owned, error) {
 			service, declared := params["service"]
 			remote := strings.EqualFold(strings.TrimSpace(params["remote"]), "managed")
 			shared := strings.TrimSpace(params["ownership"]) == "shared"
-			// preload= 是实体类型的显式策略（维护者 2026-11-04：“没有规则就不加载，需要 entity 显示加规则”）。只有一个取值；
+			// preload= 是实体类型的显式策略：未声明规则时默认不预加载，需要实体显式声明。只有一个取值；
 			// 预加载的范围是“所有权记录的 owner 是本 sid 的实体”，所以只对归属某个服务的 Remote 托管 kind 有意义。
 			preload, hasPreload := params["preload"]
 			noPersist := strings.EqualFold(strings.TrimSpace(params["noPersist"]), "true")
-			// lifetime=resident（维护者 2026-11-13）：常驻实体起服时由本服的预加载载入、之后框架不卸载它，只用于本地持久实体；
+			// lifetime=resident：常驻实体起服时由本服的预加载载入、之后框架不卸载它，只用于本地持久实体；
 			// 它隐含 preload=startup（同写也可以），preload_order 照常排批次。
 			if strings.EqualFold(strings.TrimSpace(params["lifetime"]), "resident") {
 				if remote || noPersist {

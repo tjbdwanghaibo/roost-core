@@ -93,7 +93,7 @@ func TestReadThroughStoreCoalescesMisses(t *testing.T) {
 	// (Loads == 1) and the other seven registered as followers (Coalesced ==
 	// 7). Releasing on loads > 0 alone let a goroutine that had already
 	// missed L1 reach load after the leader was done and start a load of its
-	// own (RR-20260930-11).
+	// own.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		stats := store.Stats()
@@ -120,7 +120,6 @@ func TestReadThroughStoreCoalescesMisses(t *testing.T) {
 // AtomicLocalStore 的时钟记录 shard.order 随存活键数有界（否则永不淘汰的缓存会随写入次数线性增长）：
 //   - 覆盖写、Delete、过期与写入交替时，len(order) ≤ 4×存活键数 + 常量；
 //   - 压缩只丢弃已被取代的记录，不改变“覆盖写 = 重新插入”的淘汰顺序。
-// 历史：RR-20260930-03。
 
 // orderBound 是回归使用的上限（刻意不引用实现常量，基线上也能编译出红）：修复把未淘汰部分
 // 限制在 2×存活键数 + 1024（压缩触发线），已淘汰前缀 hand 由既有压缩限制在 max(1024, len/2)，

@@ -396,7 +396,7 @@ func TestAOIWorldSizeBlockLimit(t *testing.T) {
 	}
 }
 
-// 世界大小对 AOI 的成本（地形场景取地形图大小之前的测量，见可编辑地形方案 §23）：
+// 世界大小对 AOI 的成本：
 //   - new：构造（块表按块数急切分配，B/op 就是常驻内存）；blocks、observer-blocks 是块数与单个观察者最坏订阅块数；
 //   - gc：AOI 常驻、人群已放入时一次完整 GC 的耗时（块表的指针要逐个标记）；
 //   - move/spread|dense：同一群人（间距 25 / 10）每批 32 个目标与其中 8 个观察者移动 80，批量重评 + 收集事件。

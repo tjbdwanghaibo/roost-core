@@ -34,7 +34,7 @@ func demoGameMirrorStaleness(root, gameService string) error {
 		before = "确认不了就不交出。不配置时等于 snapshot_cache_ttl（这里写成与它相同）；配置了必须为正。\n"
 		after  = "确认不了就不交出。不配置时等于 snapshot_cache_ttl；配置了必须为正。game-demo：game 经 Mirror 读公会，\n"
 		value  = "cached_max_staleness: 30s\n"
-		next   = "推送中断时最长 5s 回源一次（回源量 = 在读的不同 key 数 / 5s，联盟服务方案 §1.3）。\n"
+		next   = "推送中断时最长 5s 回源一次（回源量 = 在读的不同 key 数 / 5s）。\n"
 	)
 	for _, rel := range []string{
 		"configs/service/config." + gameService + ".yaml",

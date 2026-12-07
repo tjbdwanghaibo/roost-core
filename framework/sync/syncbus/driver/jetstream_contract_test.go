@@ -400,7 +400,6 @@ func TestJetStreamSyncBusStopWithContextIsBoundedAndRetryable(t *testing.T) {
 
 // 流名跟随 prefix：两个 prefix 不同的部署共用一个 NATS 时互不改写对方的流；流名缺省由 prefix 派生，默认 prefix roost.sync 仍得到
 // ROOST_SYNC，显式配置的流名优先。
-// 历史：RR-20260926-56。
 func TestJetStreamSyncStreamFollowsThePrefix(t *testing.T) {
 	for _, tc := range []struct {
 		name, prefix, stream, want string

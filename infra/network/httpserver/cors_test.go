@@ -103,7 +103,7 @@ func TestCheckCORSOriginsRefusesWhatABrowserNeverSends(t *testing.T) {
 			t.Fatalf("%q: err = %v, want refused naming the key", origin, err)
 		}
 	}
-	// RV-20261118-08：写明默认端口（https 的 443、http 的 80）时浏览器发的 Origin 不带端口，永远对不上；拒绝并提示该写的值。
+	// 写明默认端口（https 的 443、http 的 80）时浏览器发的 Origin 不带端口，永远对不上；拒绝并提示该写的值。
 	// 非默认端口照常接受。
 	for origin, want := range map[string]string{
 		"https://play.example.com:443": "https://play.example.com",
@@ -120,7 +120,7 @@ func TestCheckCORSOriginsRefusesWhatABrowserNeverSends(t *testing.T) {
 	}
 }
 
-// RV-20261118-10：配置检查接受的每一项，都要与浏览器（WHATWG URL 序列化）实际发出的 Origin 逐字节相同，否则预检 403。
+// 配置检查接受的每一项，都要与浏览器（WHATWG URL 序列化）实际发出的 Origin 逐字节相同，否则预检 403。
 // 端口与数字主机有多种写法指向同一个地址：前导零的端口（:0443 → 省略，:08443 → :8443）、空端口（"…:" → 省略）、
 // 简写或八进制 / 十六进制的 IPv4（127.1、0x7f.0.0.1 → 127.0.0.1）。这些写法要么被拒绝（端口类给出该写的值），
 // 要么预检 204；不能“检查通过、预检 403”。浏览器解析不了的（越界的 IPv4、越界端口）一律拒绝。

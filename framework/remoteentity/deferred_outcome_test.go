@@ -20,7 +20,6 @@ import (
 // 本地已提交、Remote 结果未知或被拒绝时，Nest 把提交后工作（Sync Confirm、AfterCommit）交给批次。批次只在拿到持久结论后
 // 调用一次：Applied/Committed → true（gate 已释放之后，经本地执行入口），Rejected → false（回滚、隔离、释放、仅内存卸载之后），
 // 停机排空拿不到结论时不调用。
-// 历史：RR-20260926-37、RR-20260926-61。
 
 type outcomeRecorder struct {
 	mu        sync.Mutex
@@ -460,7 +459,6 @@ func TestNestDeferredPostCommitFollowsFinalizerOutcome(t *testing.T) {
 // 持久结论到达时 Nest 已停机或已 fence（NestMgr.RunLocal 拒绝投递）：提交后工作不在 finalizer goroutine 上就地执行——
 // AfterCommit 不执行、Sync 门保持冻结，计数 remote_entity.deferred_outcome_not_run_total{outcome=committed} +1；持久结果本身
 // 不受影响，资源照常交还。
-// 历史：RR-20260926-61。
 func TestNestDeferredPostCommitIsNotRunOffThePool(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

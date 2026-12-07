@@ -1,12 +1,12 @@
 package terrainmap
 
-// 建筑（可编辑地形 P4，方案 §6 / §25 / §27）：放置、拆除、改参数、占位与原始地形换版后的对账。
+// 建筑：放置、拆除、改参数、占位与原始地形换版后的对账。
 //
-// 数据（方案 §27）：一座建筑是一种预制的整体（配置表 building 的 ID）加玩家给的修改参数值（building_param 的槽），放置
+// 数据：一座建筑是一种预制的整体（配置表 building 的 ID）加玩家给的修改参数值（building_param 的槽），放置
 // 规则（宽高、坡度、整平）都来自配置（buildingsite.SpecOf，按当前请求钉住的配置快照）。占地只由配置的宽高与朝向决定，
 // 参数不改变占地，所以改参数只锁建筑与账本、不锁块。
 //
-// 同步（方案 §27、§27.10）：建筑实体本身就是同步对象，是普通实体（与 Player / Monster 同一条 entitysync 链路、同一个
+// 同步：建筑实体本身就是同步对象，是普通实体（与 Player / Monster 同一条 entitysync 链路、同一个
 // 场景主视野），放置 / 拆除提交之后经 SetBuildingCommitted 通知场景，与怪一样 ShowSubject / HideSubject；改参数是普通的
 // DAO 写，按 on_change 发增量。块上的 Lots 只是下面
 // 说的服务端串行化索引，不同步给客户端：客户端的占位由建筑实体（ConfigID、GX / GY、Facing）+ 配置推出。
@@ -24,7 +24,7 @@ package terrainmap
 // 身份与判重：放置 / 拆除与地形编辑共用（玩家 ID, 序号）与同一份编辑账本（D18），规则相同：同一（玩家, 序号）至多
 // 执行一次，重放答 Duplicate，窗口外答 ErrStale。账本还记玩家现有的建筑数，按 Policy.MaxBuildings 限制。
 //
-// 分区场景（P5，方案 §30）：玩家的 Base 校验、扣配额、发号之后把放置 / 拆除 / 改参数转发给写占地的格（relay.go），格在
+// 分区场景：玩家的 Base 校验、扣配额、发号之后把放置 / 拆除 / 改参数转发给写占地的格（relay.go），格在
 // 自己的事务里执行（账本是玩家在本格的 TerrainCellEditor）；占地跨两个格的放置拒绝（ErrBuildCrossCell，笔刷同样拒绝）。块上的
 // 占地随地形副本推给邻格（ReplicaLots / ApplyReplicaLots），邻格的行走判定看得见 Ghost 带里的建筑。
 
@@ -397,7 +397,7 @@ func (m *Map) Remove(ctx context.Context, playerID int64, seq uint64, gx, gy int
 // MinEditPoints（与拆除相同）。拒绝：同 Remove 的序号 / 配额，事务里 ErrNoBuilding、ErrDenied（不是属主）、
 // ErrBuildingConfig（建筑的配置 ID 在当前配置里没有了）、ErrBuildingParams。重复的序号答 Duplicate、什么都不写。
 //
-// 提交之后观看这座建筑的客户端按 on_change 收到 Params 的增量（建筑实体是同步对象，方案 §27）。
+// 提交之后观看这座建筑的客户端按 on_change 收到 Params 的增量（建筑实体本身是同步对象）。
 func (m *Map) SetParams(ctx context.Context, playerID int64, seq uint64, gx, gy int64, params []int32) (buildingsite.Result, error) {
 	if m == nil {
 		return buildingsite.Result{}, ErrDisabled
@@ -962,7 +962,7 @@ func checkLotsHold(surfaces []*terrainsurface.Component, lot terrainsurface.Lot)
 	return nil
 }
 
-// ---- 原始地形换版后的建筑对账（D13 之后，方案 §25）----
+// ---- 原始地形换版后的建筑对账 ----
 
 // BuildingStats 是一次 ReconcileBuildings 的结果。
 type BuildingStats struct {
@@ -975,7 +975,7 @@ type BuildingStats struct {
 	// Mismatched 是建筑实体与块上的占地记录对不上的（不改任何东西，记 Error）。
 	Mismatched int
 	// Misconfigured 是配置对不上的建筑（配置 ID 在当前配置里没有了，或配置的宽高按朝向推出的占地与建筑存下的占地不同）：
-	// 保留、什么都不改，记 Warn（方案 §27：热更新不许删配置、改宽高；这里兜住重启时换了配置文件的情形）。
+	// 保留、什么都不改，记 Warn（热更新不许删配置、改宽高；这里兜住重启时换了配置文件的情形）。
 	Misconfigured int
 }
 
@@ -983,7 +983,7 @@ type BuildingStats struct {
 // BuildingRebase）核对建筑与块记录一致，并在建筑基于旧原始地形版本时按新版本处置。Install 之后、玩家能进来之前调用
 // （handler 经 Active() 找到本 Map）；会等数据库与 WAL，只能在 Nest 业务 worker 之外调用。没接建筑（分区场景）时什么都不做。
 //
-// 处置规则（原始地形换版，维护者待确认，方案 §25，实施方先按推荐做）：保留建筑与占地；整平过地基的，在新地形上把占地
+// 原始地形换版时的处置规则：保留建筑与占地；整平过地基的，在新地形上把占地
 // 重新整平到原来的地基高度（世界高度，与 HeightBase 无关）；没整平的不动地形。之后按放置规则检查（水位、高差），不合规的
 // 保留并计 Unfit、记 Warn——不自动拆除。重新整平是一次地形编辑（Version + 1，走整字段守卫），不计玩家配额。
 func (m *Map) ReconcileBuildings(ctx context.Context) (BuildingStats, error) {

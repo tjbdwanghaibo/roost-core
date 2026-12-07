@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/configdata"
 )
 
-// 建筑的配置（方案 §27）：配置表 building（一行一种预制建筑：模型、占地宽高、放置规则）与 building_param（每种建筑的
+// 建筑的配置：配置表 building（一行一种预制建筑：模型、占地宽高、放置规则）与 building_param（每种建筑的
 // 修改参数槽）在这里合成 Spec。跨行规则（槽从 0 连续、名字不重复、Min ≤ Default ≤ Max、至多 MaxParams 个、宽高放得进
 // 一块的边长）由 CatalogOf 一次检查：game 服务在启动时对当前快照、在每次热更新的 Validate 阶段对新快照调用它，不合规的
 // 配置让启动失败 / 热更新被拒（internal/service/<game>/building_config.go），所以业务读到的快照总是合规的。
@@ -41,7 +41,7 @@ type ParamSlot struct {
 //   - MaxRise：不整平时，占地内各节点地面高度的最大差（厘米）；超过即坡太陡，不能放。
 //   - MaxCut：整平时允许的最大高差（厘米）：整平把占地压到一个高度，挖填量随高差变大，超过即拒绝（大工程不该一笔做完）。
 //   - MustLevel：只能整平放置。
-//   - 不在水下：占地的每个节点（整平之后的高度）都不能低于所在块的水位线（方案 §6；没有可以建在水里的类型）。
+//   - 不在水下：占地的每个节点（整平之后的高度）都不能低于所在块的水位线（没有可以建在水里的类型）。
 //
 // 占地只由 W、H 与朝向决定，修改参数不改变占地（参数要影响占地须先在配置里声明，见 configs/schema/building.go）。
 type Spec struct {
@@ -88,7 +88,7 @@ func (s Spec) Normalize(given []int32) ([]int32, error) {
 }
 
 // ParamsOf 是按当前配置读一座建筑存下的参数：存的值比槽少时（配置之后加了槽）缺的取缺省值，比槽多时（配置删了末尾的槽）
-// 多出的忽略；值本身原样返回（配置收窄了范围时不改玩家存下的值）。客户端按同一规则读（方案 §27）。
+// 多出的忽略；值本身原样返回（配置收窄了范围时不改玩家存下的值）。客户端按同一规则读取。
 func (s Spec) ParamsOf(stored []int32) []int32 {
 	out := make([]int32, len(s.Params))
 	for i, slot := range s.Params {

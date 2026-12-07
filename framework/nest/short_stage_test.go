@@ -232,7 +232,6 @@ func TestIOHandlerRunLocalDoesNotWaitForOwnPool(t *testing.T) {
 
 // NestMgr.RunLocal 是框架后台 goroutine 在业务池持锁执行的正式入口：fn 在业务 worker 上运行、调用方同步等它；
 // 业务 worker 上调用 fail-fast；未运行的引擎拒绝且不执行 fn；它不排在同 ID 链上，同一实体正在 I/O 准备时也能完成。
-// 历史：RR-20260926-30。
 
 type binderCommitter struct {
 	run func(func()) error

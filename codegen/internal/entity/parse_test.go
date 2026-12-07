@@ -100,7 +100,7 @@ func TestGenerate(t *testing.T) {
 		"param.NormalizeID(EntityKindPlayer)",
 		`"player"`,
 		// Core's EntitySyncBuilderParam has one packer field; the fixture
-		// names it with the current marker (RR-20260918-01).
+		// names it with the current marker.
 		"PackerFactory: clientsync.PlayerSubjectPacker",
 		"e.EntityBase = entity.NewEntityBaseWithMutex(param.Id, param.Category, false, param.Mutex, param.Kind)",
 		"func (e *Player) Base() *entity.EntityBase",

@@ -593,7 +593,7 @@ func remoteManagedEntitySource(raw []byte) bool {
 // renderDAODefinition 写 DAO 定义骨架。db= 是逻辑库名（物理库名在配置 dataengine.databases 里），文档 _id 是
 // 完整 EntityID（roost id entity 换算），两点都写进骨架注释，免得运维按逻辑名或玩家 ID 去 Mongo 里找。
 //
-// serverScoped 为 true 时写 dbscope=sid（维护者 2026-11-13：“local 就是 dbscope=sid”）：挂在本地 Nest 实体上的 DAO
+// serverScoped 为 true 时写 dbscope=sid（本地实体按服分库）：挂在本地 Nest 实体上的 DAO
 // （add dao --entity、模块自带的本地实体、-template game-demo 的 Player / World）按服分库，物理库 <库>_<sid>，
 // 每个服一个；起服预加载（preload=startup）与按 ID 冷加载都只看本服库。dbscope=global 只留给 Remote 托管等各服
 // 共用的实体（remote=managed 要求它）。不挂实体的独立 DAO（add dao 不带 --entity）不知道给谁用，不写，取缺省 global。
@@ -606,7 +606,7 @@ func renderDAODefinition(collection, typeName string, serverScoped bool) string 
 	return fmt.Sprintf("package dbdef\n\n// %s is stored in collection %q of the logical database %q (db=, the\n// constant db.%sDBName). The Mongo database it lands in is deployment\n// configuration: dataengine.databases maps %s to a physical database (the\n// generated config maps it to one named after the project).\n%s// Each document's _id is the full EntityID, not the bare player id: convert\n// with `roost id entity --unique <player-id> --entity <Entity>` and back with\n// `roost id entity <_id>`.\n//\n//roost:dao coll=%s db=%s%s\ntype %s struct {\n\t// Add domain fields here. Example:\n\t// Name string `store:\"name\" dao:\"persist,sync\"`\n\t// store:\"...\" is the required stable field key; missing or duplicate keys fail generation.\n\t// Write it on every generated field: renaming the Go field then keeps the\n\t// stored data, as long as the store key stays.\n\t// Never declare ID/id or tracker: codegen owns identity and dirty tracking.\n}\n", typeName, collection, defaultDAODatabase, typeName, defaultDAODatabase, note, collection, defaultDAODatabase, scope, typeName)
 }
 
-// daoDatabaseName 是按工程名派生的 Mongo 库名前缀（生成配置的 {project_db}：mongo.database_prefix，维护者 2026-11-19）：
+// daoDatabaseName 是按工程名派生的 Mongo 库名前缀（生成配置的 {project_db}：mongo.database_prefix）：
 // 工程名（roost.yaml project.name，已满足 ^[a-z][a-z0-9_]*$）。两条修正：
 //   - 与 Mongo 系统库同名（admin / local / config）时加后缀 "-data"：连字符不属于工程名，不会与 admin_data 等普通名重合；
 //   - 超过 40 字节时取前 15 字节、连字符与完整工程名的 96 位 SHA-256 摘要（24 个十六进制字符）。

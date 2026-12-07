@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// 严格类型解析（RR-20261005-NC-190、维护者决定 A4）。
+// 严格类型解析。
 //
 // viper 的 GetBool / GetDuration / GetInt 经 spf13/cast 宽松转换：转换失败返回零值而不报错，cast.ToDuration
 // 还会给不带单位的数字补 "ns"。于是 YAML 里的 `enabled: on`（yaml.v3 按 YAML 1.2 读成字符串）读成 false，

@@ -93,12 +93,9 @@ jobs:
         if: matrix.dependency-set == 'minimum'
         working-directory: ${{ runner.temp }}/planet
         run: |
-          # RR-20261006-57: the Makefile used to run the generator at
-          # versions.codegen, whose floor (v1.15.0) names a roost-core release
-          # without codegen/cmd/roost, so every make target of a project pinned
-          # at the floor failed while this lane stayed green (it only used the
-          # freshly built binary). Run a real make target through the pinned
-          # release, and check every generator invocation names that release.
+          # Verify the generated Makefile invokes the generator at the pinned
+          # core release rather than an older floor without codegen/cmd/roost:
+          # run a real make target and check every generator invocation.
           if make -n sync generate check-generated doctor id-check 2>/dev/null | grep 'cmd/roost@' | grep -v 'cmd/roost@v1.63.0 '; then
             echo "::error::the generated Makefile runs a generator other than the pinned core v1.63.0"
             exit 1
@@ -199,8 +196,8 @@ jobs:
               exit 1
             fi
             echo "$svc: service init reached, process alive"
-            # RR-20260926-12: the generated config asks for JetStream; the
-            # process must say it started on it, not fall back to plain NATS.
+            # The generated config asks for JetStream; the process must say it
+            # started on it rather than falling back to plain NATS.
             if [ "$svc" = game ] && ! grep -q '"msg":"syncbus mod: started".*"transport":"jetstream"' "$svc.boot.log"; then
               echo "::error::generated game process did not start the sync bus on the configured jetstream transport"
               grep 'syncbus mod' "$svc.boot.log" || true
@@ -232,14 +229,14 @@ jobs:
             sleep 2
           done
           docker compose -f deploy/dev/docker-compose.yaml exec -T mongo mongosh --quiet --eval 'rs.status().ok' | grep -q '^1$'
-          # RR-20260926-22: the guild allocator's real-Mongo tests (concurrent
-          # first mint on an existing collection, WAL restart) skip without
-          # this URI. The dev replica set is up here; the tests create and
-          # drop their own roost_guild_it_* databases.
+          # The guild allocator's real-Mongo tests (concurrent first mint on an
+          # existing collection, WAL restart) skip without this URI. The dev
+          # replica set is up here; the tests create and drop their own
+          # roost_guild_it_* databases.
           ROOST_GUILD_IT_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' go test -race -count=1 -run '^TestGuildIDs' -v ./game/controllers/player/
           READY_TIMEOUT=180 sh deploy/dev/run.sh start
-          # RR-20260926-12: the configured transport is the one the running
-          # game process uses (the unit-level check is the generated
+          # Confirm the configured transport is the one the running game
+          # process uses (the unit-level check is the generated
           # internal/service/game/syncbus_config_test.go).
           if ! grep -q '"msg":"syncbus mod: started".*"transport":"jetstream"' .dev/game.log; then
             echo "::error::game did not start the sync bus on the configured jetstream transport"
@@ -270,7 +267,7 @@ jobs:
         working-directory: ${{ runner.temp }}/planet
         run: docker compose -f deploy/dev/docker-compose.yaml down -v || true
 
-  # 维护者决定 C9：codegen 里有两条用例要从模块代理解析已发布的框架——事务 generate 跑
+  # codegen 里有两条用例要从模块代理解析已发布的框架——事务 generate 跑
   # go mod tidy、doctor 用解析到的版本编译生成工程（GOWORK=off）。默认 go test 不联网，由
   # ROOST_NETWORK_TESTS=1 打开；这个 lane 本来就从 proxy 解析依赖，所以在这里打开。
   # 设了变量还 SKIP 就算失败：门开了却没跑，和没有这条 lane 一样。根包

@@ -16,7 +16,7 @@ import (
 // moduleConfigFixtureName 是模块场景测试的公共夹具：安装器在每个放了模块测试文件（含联动的测试文件）的包里
 // 写一份（已经有了就不动），让这个包的测试开始之前先按 game 进程正式启动的方式装载工程的 configs/data。
 //
-// 维护者 2026-11-17（PLAN-2026-11-17-r9-genre-modules §9.5）：工程挂在模块流程上的业务会读工程的配置表——
+// 工程挂在模块流程上的业务会读工程的配置表——
 // 卡牌、放置在 enter 的 EnterFirst 监听里发道具表里的道具；模块场景不装工程的表时 bag 认不出这些道具号，
 // enter 有 13 条答 bag_item_invalid。夹具放在包级、由安装器统一写，不在每个模块的测试里各装一遍。
 const moduleConfigFixtureName = "roost_config_data_test.go"

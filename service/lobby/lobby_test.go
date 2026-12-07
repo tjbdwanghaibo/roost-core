@@ -521,7 +521,7 @@ func TestRelayReportsMaintainSeats(t *testing.T) {
 	})
 }
 
-// 被踢记在 lobby（方案 §4.4）：relay 报 member_left、原因 kicked，lobby 把账号记进被踢名单、让出席位，之后
+// 被踢记在 lobby：relay 报 member_left、原因 kicked，lobby 把账号记进被踢名单、让出席位，之后
 // join 被拒（ErrKicked）；迟到的报告也照记；relay 的在线名单里再出现它也不补回来。名单随房间记录一起过期。
 func TestKickedAccountsAreRecordedAndRefused(t *testing.T) {
 	backends(t, time.Hour, func(t *testing.T, h *harness) {
@@ -560,7 +560,7 @@ func TestKickedAccountsAreRecordedAndRefused(t *testing.T) {
 	})
 }
 
-// relay 每条连接的验权（方案 §4.3）：房间还在、分在这个 relay、没被踢、占着席位；建房的连接还要是目录里的房主。
+// relay 每条连接的验权：房间还在、分在这个 relay、没被踢、占着席位；建房的连接还要是目录里的房主。
 // 不核对角色：换 host 之后的新旧房主都按“能不能进房”答。
 func TestRelayVerification(t *testing.T) {
 	backends(t, time.Hour, func(t *testing.T, h *harness) {
@@ -618,7 +618,7 @@ func TestRelayVerification(t *testing.T) {
 	})
 }
 
-// relay 重启即丢房（维护者 2026-11-17 选 A，多进程演练 3b）：房间被 relay 报告过之后，任何连接都不能再用它建房。
+// relay 重启即丢房：房间被 relay 报告过之后，有意不允许任何连接再用它建房。
 // relay 在 room_ttl 内重启时，新进程上没有这个房间，房主拿着没过期的令牌重连会请求建房：以前验权放行，同一房间号在
 // 新进程上重建，比房主早到的成员收到 room_not_found、报告 seq 从 1 重数。现在答 room_not_found，房间按“relay 崩溃时
 // 房间丢失”处理，目录在 room_ttl 内消失。还没被报告过的房间（房主还没连上）照常建房。
@@ -718,7 +718,7 @@ func TestLeave(t *testing.T) {
 // lapse 让所有预留过期：令牌寿命加余量再多一秒。
 func (h *harness) lapse() { h.clock.Advance(token.DefaultTTL + reservationSlack + time.Second) }
 
-// 开局后掉线的席位（方案 §6 第 12 条）：已开始的房间里，连上过 relay 的成员掉线后席位一直留着，预留过期也不让出；
+// 开局后掉线的席位：已开始的房间里，连上过 relay 的成员掉线后席位一直留着，预留过期也不让出；
 // 他再 join 回到原座——不受“已开始”限制、满员也不算新人——签新令牌，relay 验权能过。新人照旧 room_started。
 func TestStartedRoomsKeepDroppedMembersSeats(t *testing.T) {
 	backends(t, time.Hour, func(t *testing.T, h *harness) {
@@ -1013,7 +1013,7 @@ func TestALateOnlineReportStillRecordsAReconnectAfterALeave(t *testing.T) {
 	})
 }
 
-// 同一账号跨两个席位的乱序（RV-20261118-06）：上一个席位已经删掉（relay 报告他主动离开，或经 lobby 离开、relay
+// 同一账号跨两个席位的乱序：上一个席位已经删掉（relay 报告他主动离开，或经 lobby 离开、relay
 // 确认），他在开局前重新 join，只拿到一个新的预留，还没连上 relay；这时上一个席位的旧在线报告（seq 2）晚到。新席位
 // 的事实从建席时的房间水位起算（Member.PresenceSeq），旧报告不能把它记成“连上过”：开局、预留过期后，只有房主在线的
 // 心跳就把席位释放，他也不能按重连回座。对照：新预留之后他真的连上过（seq 4）再掉线，席位照样留着。

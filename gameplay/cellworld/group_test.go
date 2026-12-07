@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 队伍面板（第 4 项 = A）：两个 Base 进程（sid 900、901）上的队员彼此不在视野里，经 Base 之间的快照在面板（组关系视野）
+// 队伍面板：两个 Base 进程（sid 900、901）上的队员彼此不在视野里，经 Base 之间的快照在面板（组关系视野）
 // 里看见对方；快照停了 3 个周期移除；成员变化经通知、丢了经重读收敛；换格交接时面板不闪；在视野里的队员只是一个 subject。
 
 const (

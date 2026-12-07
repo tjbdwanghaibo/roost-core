@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 建筑同步（可编辑地形方案 §27、§27.10）：建筑是普通的同步实体，订阅跟随玩家与怪——与 Monster 完全相同的接法：
+// 建筑同步：建筑是普通的同步实体，订阅跟随玩家与怪——与 Monster 完全相同的接法：
 // 场景的 ShowSubject（登记为场景 Manager 的 subject，再放进场景主视野那个 Interest）/ HideSubject（撤出主视野并退役
 // subject），同一个 Manager、同一个主视野（同一套半径、MaxVisible 与超额降级）、同一条玩家连接与推送编号；Manager 的
 // TypeSchedules 里没有建筑的条目，与玩家、怪一样按 Manager 的模式发（生产是 on_change）；Namespaces 里也没有建筑，
@@ -31,7 +31,7 @@ import (
 //   - 启动：地形服务的建筑对账核对通过的建筑（Map.ReconciledBuildings）在场景启动之后、玩家能进来之前登记（loadStanding）。
 //
 // 主视野的半径与上限是场景的（scene.go：进入 1.2m、离开 1.5m，客户端最多要到进入 2.7m / 离开 3m；最近 64 个），对建筑也一样：建筑与玩家、
-// 怪一起按占地中心的距离排“最近 64 个”，超额时一起降级（D17）。demo 尺度下的影响见方案 §27.10。
+// 怪一起按占地中心的距离排“最近 64 个”，超额时一起降级。
 type buildingSync struct {
 	// scene 是建筑进出场景的入口，就是怪用的那两个（ShowSubject / HideSubject）。
 	scene *Scene

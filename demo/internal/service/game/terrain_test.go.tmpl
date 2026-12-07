@@ -487,7 +487,7 @@ func TestTerrainEditsSurviveARestart(t *testing.T) {
 	}
 }
 
-// 原始地形换了版本（包换成 BaseRevision 2）：本进程写的块丢弃改动（维护者 2026-11-08）——记录经正式写路径（handler
+// 原始地形换了版本（包换成 BaseRevision 2）：本进程写的块丢弃旧改动——记录经正式写路径（handler
 // TerrainDiscard 的事务）重置为 Version 0 的空记录、这块回到新包的原始数据，重启后不再出现；丢弃事务失败时这块不装入
 // （查询 ErrNotLoaded、改块 ErrUnloadable、库里记录不动），不用原始块盖住旧记录；邻格（Ghost 带）的旧记录不越权丢弃、
 // 不装入。
@@ -670,7 +670,7 @@ func TestTerrainRegionFollowsThePartition(t *testing.T) {
 	if err := scene.ValidateConfig(false); err != nil {
 		t.Fatalf("cell_size 3000 without terrain: %v", err)
 	}
-	// 开地形的分区场景的主视野是游戏尺度（P5，方案 §29.8 ⑦）：witness 半径至少是它的离开上限 6720；README / 演练用的一组数
+	// 开地形的分区场景的主视野是游戏尺度：witness 半径至少是它的离开上限 6720；README / 演练用的一组数
 	// （格 128m、view_radius 68m、hysteresis 2m、ghost_band 70m）通过，demo 原尺度的 view_radius 400 拒绝。
 	scene.Terrain.Pack = "terrain.pack"
 	scene.Partition.CellSize, scene.Partition.ViewRadius, scene.Partition.Hysteresis, scene.Partition.GhostBand = 2*terrain.ChunkSize, 6800, 200, 7000
@@ -683,7 +683,7 @@ func TestTerrainRegionFollowsThePartition(t *testing.T) {
 	}
 }
 
-// 地形文档的库范围按地图归属（维护者 2026-11-14 D11 Q17 A）：不分区的普通场景是本服的图，块、建筑与玩家编辑账本按服
+// 地形文档的库范围按地图归属：不分区的普通场景是本服的图，块、建筑与玩家编辑账本按服
 // 分库（sid，与 terrain 模块的 terrain_chunk / terrain_building 相同）；分区场景的图跨服共享，各服共用（global）。核对的是
 // 真正决定写到哪个库的东西——被接受的提交里每条改动的文档键（WAL 与投影按它选库）与装入时查库的范围，范围由
 // terrainRegion（startTerrain 用的同一个函数）经 terrainmap.Open 定下。三张图在同一个测试二进制里依次打开（普通 → 分区 →
@@ -1162,7 +1162,7 @@ func TestTerrainEditLedgerRealMongo(t *testing.T) {
 	}
 }
 
-// 地形按地图归属的库范围在真实 Mongo 上（维护者 2026-11-14 D11 Q17 A + N3 A）：普通场景的块、建筑与编辑账本在
+// 地形按地图归属的库范围在真实 Mongo 上验证：普通场景的块、建筑与编辑账本在
 // <物理库>_<sid>，玩家换服时留在原服；分区场景的图在共用库。门变量同 TestTerrainRestartRealMongo。
 func TestTerrainMapOwnershipRealMongo(t *testing.T) {
 	uri := os.Getenv("ROOST_TERRAIN_IT_MONGO_URI")
@@ -1191,7 +1191,7 @@ func TestTerrainMapOwnershipRealMongo(t *testing.T) {
 		return terrain.Brush{Op: terrain.BrushPaint, X: 3200, Y: 3200, Radius: 300, Material: byte(seq)}
 	}
 
-	// 玩家换服（rehome：sid 1 → sid 2 → sid 1）时地形归地图（维护者 2026-11-14 D11 Q17 A + N3 A）：不分区的图归本服，块、
+	// 玩家换服（rehome：sid 1 → sid 2 → sid 1）时地形归地图、不随玩家迁移：不分区的图归本服，块、
 	// 建筑与编辑账本都在 <物理库>_<sid> 里，交出只交 Player。两个服各开一张同样坐标的图，同一块、同一个玩家的账本实体 ID
 	// 相同，各写各的库、互不相干；他在 sid 1 放的建筑留在 sid 1、仍是他的，sid 2 的账本从零起、不知道 sid 1 的建筑；
 	// 换回 sid 1 时那里的账本与建筑原样都在（序号 3 仍是重复）。修前三种文档都在共用库：两个服写同一份文档。
@@ -1454,7 +1454,7 @@ func viewMatches(t *testing.T, m *terrainmap.Map, want map[terrain.ChunkKey]terr
 
 const brushPlayer = int64(4242)
 
-// 重复与乱序（方案 §9 P2）：同一请求重发得到 Duplicate、什么都不写；先到的序号 3、后到的序号 2 各生效一次（按到达
+// 重复与乱序：同一请求重发得到 Duplicate、什么都不写；先到的序号 3、后到的序号 2 各生效一次（按到达
 // 顺序，窗口内的乱序），之后两者的重放都是 Duplicate；结果与“按到达顺序各应用一次”的纯计算逐点相同。四块交点上的
 // 笔刷在一笔事务里改 4 块，序号记进玩家的账本。
 func TestTerrainBrushRepeatsAndReordersApplyOnce(t *testing.T) {
@@ -1777,7 +1777,7 @@ func (r *brushRules) AllowEdit(context.Context, int64, terrain.Brush, []terrain.
 
 func (r *brushRules) Occupied(terrain.ChunkKey, int32) bool { return r.occupied }
 
-// ---- 每玩家改动点数配额（维护者 2026-11-08：每人每秒 270 点，取代每秒 2 次） ----
+// ---- 每玩家改动点数配额（每人每秒 270 点，按改动点数而非固定次数限流） ----
 
 // quotaProcess 是缺省 Policy（配额 270 点 / 秒、每次至少 20 点）、时钟由测试拨动的进程。
 func quotaProcess(t *testing.T, edit func(*terrainmap.Policy)) (*terrainProcess, *time.Time) {
@@ -1984,7 +1984,7 @@ func TestTerrainBrushQuotaChargesRepeatsAndRefusalsTheMinimum(t *testing.T) {
 	admittedAfter(t, p, now, 109, 177, 4, corner, "the corner paint")
 }
 
-// 多块事务回滚（方案 §9 P2）：跨四块（两块改过、两块第一次改）的一笔编辑被提交器拒绝时，四块的实体（版本、数据）、
+// 多块事务回滚：跨四块（两块改过、两块第一次改）的一笔编辑被提交器拒绝时，四块的实体（版本、数据）、
 // 视图与玩家的编辑账本全都不变；用同一序号重试则生效（序号也随回滚撤销了，不会被当成重复）。
 func TestTerrainBrushRollbackLeavesEveryChunkAndTheView(t *testing.T) {
 	p := brushProcess(t, &memoryChunkStore{})

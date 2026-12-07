@@ -139,7 +139,7 @@ func TestPurchaseGrantCommitsRewardAndCursor(t *testing.T) {
 		t.Fatalf("receipt=%+v err=%v", r, err)
 	}
 	f.expect(t, 1, 100, 1)
-	// 发货用 durability=pipelined（维护者 2026-11-18）：回复在 fsync 之后，补领随后才删外部快照。
+	// 发货用 durability=pipelined：回复在 fsync 之后，补领随后才删外部快照。
 	if got := dataengine.Durability(f.committer.durability.Load()); got != dataengine.DurabilityPipelined {
 		t.Fatalf("the grant committed with durability %v, want pipelined", got)
 	}

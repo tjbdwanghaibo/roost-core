@@ -59,7 +59,6 @@ func TestRouterCandidatesAreNormalizedBeforeEnqueue(t *testing.T) {
 // Host 事件派发给被动路由时出错，事件流不能停住，扣过费的施法不能被删：派发里的拒绝（Host 能力表覆盖不了的被动
 // Program、根事件表满）是这个候选或这个事件被动路由的永久结果，记一条 passive_suppressed（或 event_dispatch_dropped）、
 // 计指标、写一条 Warn，事件照常前进、已入队的候选不重复入队；付费之后不再有能让施法失败的派发步骤，付了费的施法照常运行。
-// 历史：RR-20261006-55。
 
 // noSummonTableHost 如实声明“没有召唤物”：带 summon 的被动 Program 在准入处被拒。
 type noSummonTableHost struct{ *MemoryHost }

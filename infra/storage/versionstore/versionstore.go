@@ -154,7 +154,7 @@ const (
 	DefaultRetryBackoff = 2 * time.Millisecond
 )
 
-// compare-and-set 的统一计数（维护者决定的“CAS 冲突率口径”）。
+// compare-and-set 的统一计数（CAS 冲突率统一口径）。
 //
 // 冲突率只在这一层数：RedisStore.Update 的每次尝试与预算用尽各计一次，不在 versionstore 里的
 // compare-and-set 循环（例如 service/rank 的有序集合 + 哈希脚本）调用同样的两个函数。服务不

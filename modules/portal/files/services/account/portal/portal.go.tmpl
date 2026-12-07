@@ -6,7 +6,7 @@
 //	POST /portal/enter       账号票据 + 服号 -> 进服票据 + 该连的地址
 //	POST /portal/game-token  账号票据 + 游戏名 -> 游戏账号 token（开房间类游戏的大厅凭它认人）
 //
-// 连接方式（维护者 2026-11-18）：玩家接入同时有 TCP 与 WebSocket（浏览器 / Unity WebGL 用后者）。客户端在
+// 连接方式：玩家接入同时有 TCP 与 WebSocket（浏览器 / Unity WebGL 用后者）。客户端在
 // /portal/servers、/portal/enter 与 /portal/login 的 enter 里写 transport（"tcp" 缺省、"ws"），入口只给那种方式的地址
 // （TCP 是 host:port，WebSocket 是完整的 ws:// / wss:// URL），响应里回显 transport；清单的每个服带上它支持的方式。
 // 推荐只在支持所请求方式的服里挑；要进的服没有这种方式的地址时答 portal_transport_unavailable，不回落到别的方式。
@@ -299,7 +299,7 @@ func (portal *Portal) handleLogin(w http.ResponseWriter, r *http.Request) {
 // 票据绑定的是 account 返回的账号（渠道确认过的身份），不是请求里的 open_id：拿自己的凭据配上别人的
 // open_id，得到的仍是自己的账号。account 拒绝登录（凭据不对、账号被封、渠道没接、游戏不对）时原样带着它的码答回去。
 //
-// 账号号按游戏分开（维护者 2026-11-18）：game 原样交给 account（Identity.Game），同一个人在每个游戏里是不同的账号号；
+// 账号号按游戏分开：game 原样交给 account（Identity.Game），同一个人在每个游戏里是不同的账号号；
 // 不带 game 时 account 落到它的缺省游戏（account.default_game，只有一个游戏时就是它），没有缺省游戏答 560120。
 // 带了 game 时，账号票据签好之后再凭它向 account 要一张这个游戏的游戏账号 token；要不到整个登录失败，不交出一个缺了
 // token 的“成功”。
@@ -673,7 +673,7 @@ func (portal *Portal) handleGameToken(w http.ResponseWriter, r *http.Request) {
 
 // issueGameToken 把账号票据与游戏名交给 account 换一张游戏账号 token。账号只取自票据（account 自己校验它）。
 // 只能换票据自己那个游戏的（刷新）：游戏不在 account.games 里、或不是票据的游戏时带着 account 的码（560120）拒绝；
-// 要玩另一个游戏，带那个游戏重新登录（维护者 2026-11-18）。
+// 要玩另一个游戏，需带那个游戏重新登录。
 func (portal *Portal) issueGameToken(ctx context.Context, request gameTokenRequest) (gameTokenResponse, error) {
 	if request.Game == "" || len(request.Game) > MaxNameBytes {
 		return gameTokenResponse{}, invalidRequest()

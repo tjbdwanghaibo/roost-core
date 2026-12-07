@@ -3,11 +3,12 @@
 # real JSON through it — the tablegen counterpart of cfggen-golden-runtime.sh.
 # tablegen's own tests compare text; whether a declared rule (ref=) is enforced
 # when the data is loaded is only visible against the real runtime
-# (RR-20261005-NC-75). The fixture is internal/tablegen/testdata/runtime; the
+# when the data is loaded is only visible against the real runtime.
+# The fixture is internal/tablegen/testdata/runtime; the
 # pinned roost-core is the generator's minimum from scripts/core-pin.sh unless
 # ROOST_CORE_PIN says otherwise. ROOST_CORE_DIR=<checkout> replaces the pin with
 # a local roost-core checkout, for a change that lands in configdata and the
-# generator together before the pin can move (B10).
+# generator together before the pin can move.
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)

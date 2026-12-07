@@ -874,7 +874,7 @@ func TestRemoteCreationConflictFencesProjectorAndKeepsWAL(t *testing.T) {
 		ExpectedVersion: 0, NextVersion: 1, Schema: 1, Codec: "remote", Remote: &commit,
 	})
 	p, wal := stoppedProjectorWithRecords(t, store, []coredata.CommitRecord{record}, 0)
-	// OnFatal 异步投递（RR-20260926-17 复核补修）；用带缓冲 channel 计数。
+	// OnFatal 异步投递；用带缓冲 channel 计数。
 	failures := make(chan error, 2)
 	p.opts.OnFatal = func(err error) { failures <- err }
 	for range 2 {

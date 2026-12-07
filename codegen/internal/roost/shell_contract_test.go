@@ -328,7 +328,7 @@ exec `+realMv+` "$@"
 	// systemd keeps the unit it loaded until daemon-reload; start runs the
 	// loaded unit's ExecStart in its WorkingDirectory, and is a no-op while the
 	// service is already running; stop stops it with the TimeoutStopSec of the
-	// unit loaded at that moment (RR-20260928-12), restart is stop + start.
+	// unit loaded at that moment, restart is stop + start.
 	// ROOST_TEST_RUNNING holds the running process: its release directory and
 	// the TimeoutStopSec it was started under; every stop appends
 	// "<release>|<TimeoutStopSec at start>|<TimeoutStopSec at stop>" to

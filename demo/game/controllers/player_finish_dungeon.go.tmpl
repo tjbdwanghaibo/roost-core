@@ -142,7 +142,7 @@ func (controller *Controller) HandleFinishDungeon(context *playeraccess.Context,
 	// window but past a 5-minute activity boundary lands in a new window under
 	// a new key and would count again — one run could score in up to 48
 	// windows. So the fact that drives the contribution is the payment, the
-	// same fact that drives the clear count (maintainer decision 2026-10-18).
+	// same fact that drives the clear count.
 	//
 	// The cost, deliberately accepted: a crash or a failed call between the
 	// payment and this contribution loses the point for good — no replay

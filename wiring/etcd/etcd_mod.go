@@ -50,7 +50,7 @@ func NewEtcdMod(options ...Option) *EtcdMod {
 
 func (m *EtcdMod) Name() app.ModName { return mods.ModEtcd }
 
-// config 是 etcd.* 的声明（维护者决定）。
+// config 是 etcd.* 的声明。
 //
 // 地址与凭据可以从环境变量读（R11）：etcd.endpoints / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
 // （docs/services/wiring.md §2.1）；endpoints 的变量值按逗号分隔。

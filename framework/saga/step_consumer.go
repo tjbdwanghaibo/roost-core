@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// step_consumer.go 是参与方的步骤消费者（设计 §5）：命令是 JetStream 协调器分区里的命令事件
+// step_consumer.go 是参与方的步骤消费者：命令是 JetStream 协调器分区里的命令事件
 // （<prefix>.<k>.ev.cmd.<topic>），每条流一个 durable（同名，过滤全部分区的这个主题）。执行后把结果直接发到命令所属分区的
 // in.res（MsgID res.<CommandID>），PubAck 之后才 ack 命令；没有 outbox、没有租约、不经 DataEngine effect。
 //
@@ -61,7 +61,7 @@ type StepConsumerConfig struct {
 	//   - nil：执行。
 	//   - StepBounce（BounceStep）：这条命令此刻不该在这里执行，退回发送端（协调器）——消费者把一份退回结果（Completion.Bounced，
 	//     可重试失败，Route 带上新地址，空表示照原地址）发回命令所属分区，PubAck 之后 ack。协调器按退回次数退避后重派，
-	//     有新地址就投到那里；退回不算重试，不消耗尝试次数（维护者 2026-11-11），正向到 saga 截止走补偿，补偿方向一直等到
+	//     有新地址就投到那里；退回不算重试，不消耗尝试次数，正向到 saga 截止走补偿，补偿方向一直等到
 	//     属主收下。用于路由步骤的属主核对：玩家已不绑定本 sid、或正在换服。不用 nak：路由步骤的 durable 只有这一个 sid
 	//     绑定，nak 只会把它再投回来。
 	//   - StepRejection（RejectStep）：这条命令永远不能执行（例如载荷里没有路由需要的 sid），把不可重试失败发回，PubAck 之后 ack。

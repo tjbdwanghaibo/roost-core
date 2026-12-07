@@ -359,7 +359,7 @@ func (w *WAL) Append(ctx context.Context, record corenest.CommitRecord) (corenes
 		// 经 Append 到达的 pipelined 记录来自回退到 strict 路径的事务（broadcast 未提前放锁、带 Remote
 		// 批次的两阶段协议，见 nest/execution.go）：Nest 在 Append 返回后就放锁、Confirm Sync、执行
 		// AfterCommit，所以必须与 strict 一样等 fsync，不能让成功先于持久对外可见。正常 pipelined
-		// 记录走 Enqueue，不经这里；encodeRecord 已拒绝大于 pipelined 的取值。历史：RR-20260928-11。
+		// 记录走 Enqueue，不经这里；encodeRecord 已拒绝大于 pipelined 的取值。
 		requireSync: record.Durability >= dataengine.DurabilityStrict,
 		done:        make(chan appendResult, 1),
 	}
@@ -662,7 +662,6 @@ func (w *WAL) Sync(ctx context.Context) error {
 // 之间 writer 可能仍持有未写入的批，屏障不能视为已满足；此时照常发送屏障，drainAndClose
 // 会回复队列中的全部请求。只有 doneCh 关闭后屏障才天然满足，这时以 WAL 的 terminal 状态
 // 作答——最后一次 sync 失败不能读成成功。这样干净关闭后 Sync 仍幂等，又不会抢在排空之前返回。
-// 历史：RR-20260914-01（曾在 closed 时直接返回 nil）。
 func (w *WAL) awaitWriteBarrier(ctx context.Context) error {
 	w.enqueueMu.Lock()
 	boundary := w.nextLSN

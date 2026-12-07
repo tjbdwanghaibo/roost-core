@@ -8,7 +8,7 @@ import (
 // MaxMongoDatabasePrefix 是 mongo.database_prefix 的字节上限：Mongo 库名上限 63 字节，给 _<库名>_<sid> 留出 22 字节。
 const MaxMongoDatabasePrefix = 40
 
-// MongoDatabasePrefix 是 mongo.database_prefix（维护者 2026-11-19：框架层的库名前缀能力，统一配置在这一个键里；
+// MongoDatabasePrefix 是 mongo.database_prefix（框架层的库名前缀能力，统一配置在这一个键里；
 // 按 roost-genre / 生成器生成的工程写成工程名，同一台机器上共用一个 Mongo 的不同工程不撞库）。Mongo Mod 用它封装交给
 // 其他 Mod 的客户端（wiring/mongo.WithDatabasePrefix），DataEngine 用它核对加了前缀的库名长度，两边匿名嵌入同一份声明。
 // 业务与框架各处写的库名（dataengine.database、dataengine.databases、saga.database、remote_entity.mongo.database、

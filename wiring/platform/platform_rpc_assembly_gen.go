@@ -213,7 +213,7 @@ func (m *ClientMod) Name() app.ModName { return domain.CapabilityName }
 // never be assembled in a real process: "unknown mod dependency \"bus\"".
 func (m *ClientMod) DependsOn() []app.ModName { return []app.ModName{mods.ModNats} }
 
-// clientModConfig is what the client Mod reads (maintainer decision):
+// clientModConfig is what the client Mod reads:
 // the declaration the App checks before any Mod Init, and Init reads it with
 // app.LoadConfig. A bare number for call_timeout is refused rather than read
 // as nanoseconds (5 → 5ns, every call times out), a negative one rather than

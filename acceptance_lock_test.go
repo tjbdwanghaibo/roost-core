@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// 维护者决定 A5：隔离测试环境按共享模式使用——多个会话可以并行跑各自 `-run` 选定、自建代理 / 进程注入故障的用例；会改动整套环境
+// 隔离测试环境按共享模式使用——多个会话可以并行跑各自 `-run` 选定、自建代理 / 进程注入故障的用例；会改动整套环境
 // 的全局操作（dataengine-env.sh 的 up / down / heal / reset / fault、remote-fault.sh、故障矩阵、长稳、调用这些命令的 Go 故障用例）
 // 运行期间必须持有 <根>/remote-acceptance.lock。脚本命令自己的持锁由 wiring/scripts/integration/dataengine_env_test.sh 用垫片验证；这里守调用方：
 //

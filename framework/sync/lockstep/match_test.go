@@ -569,7 +569,6 @@ func TestMatchLateDisconnectCannotDetachReplacement(t *testing.T) {
 
 // 被接受的追帧配置必须能在正常链路下追上帧头并切回 live：补帧净速度大于产帧速度，batch=1 在创建时拒绝；batch=2 从落后 5 帧起
 // 有限轮内收敛。
-// 历史：RR-20260914-05。
 
 func TestMatchPromiseCatchupBatchMustOutpaceFrameProduction(t *testing.T) {
 	for _, batch := range []int{1, 2} {
@@ -612,7 +611,7 @@ func TestMatchPromiseCatchupBatchMustOutpaceFrameProduction(t *testing.T) {
 }
 
 // lockstepMetricNames is the pinned metric surface of this package. The
-// alert rules in OBSERVABILITY.md are keyed on these exact names (历史：RR-20261006-61).
+// alert rules in OBSERVABILITY.md are keyed on these exact names.
 var lockstepMetricNames = []string{
 	"lockstep.catchup.frames.total",
 	"lockstep.catchup.unservable.total",
@@ -624,7 +623,7 @@ var lockstepMetricNames = []string{
 
 // TestMatchPromiseMetricNamesArePinned drives every metered path of the Match
 // and requires the emitted names to be exactly the pinned set, each listed
-// in OBSERVABILITY.md (RR-20261006-61).
+// in OBSERVABILITY.md.
 func TestMatchPromiseMetricNamesArePinned(t *testing.T) {
 	previous := metrics.DefaultRegistry()
 	metrics.SetDefaultRegistry(metrics.NewRegistry())
@@ -739,7 +738,7 @@ func (d *limitedDatagrams) MaxDatagramPayload() int { return d.limit }
 
 // TestMatchPromiseBudgetCountsTransportOverhead: a configuration NewMatch
 // accepts must never produce a full-load broadcast the transport refuses —
-// the whole match's downlink would black out at once (RR-20261006-62).
+// the whole match's downlink would black out at once.
 func TestMatchPromiseBudgetCountsTransportOverhead(t *testing.T) {
 	sender := &limitedDatagrams{limit: nettransport.DefaultMaxDatagram}
 	match, err := NewMatch(MatchConfig{
@@ -845,8 +844,7 @@ func (b *blockingReliable) SendReliable(ctx context.Context, _ nettransport.Sess
 
 // TestMatchPromiseSlowCatchupDoesNotStallTick: one catching-up client whose
 // reliable lane stalls must not stop the match — Tick keeps cutting and
-// broadcasting to everyone else, with no deadline on the caller's context
-// (RR-20261006-63).
+// broadcasting to everyone else, with no deadline on the caller's context.
 func TestMatchPromiseSlowCatchupDoesNotStallTick(t *testing.T) {
 	datagrams := newRecordingTransport()
 	reliable := &blockingReliable{release: make(chan struct{})}
@@ -896,7 +894,7 @@ func TestMatchPromiseSlowCatchupDoesNotStallTick(t *testing.T) {
 
 // TestMatchPromiseTwoSeatDesyncIsRuled: in a two-seat match any hash
 // disagreement must produce a verdict — the default majority quorum (2)
-// can never be met by a 1:1 split (RR-20261006-64).
+// can never be met by a 1:1 split.
 func TestMatchPromiseTwoSeatDesyncIsRuled(t *testing.T) {
 	var verdicts []DesyncVerdict
 	match, err := NewMatch(MatchConfig{
@@ -986,7 +984,7 @@ func (d *delayedReliable) SendReliable(ctx context.Context, session nettransport
 
 // TestMatchPromiseSlowButLiveCatchupConverges: when every page outlives
 // Tick's wait, the catch-up still reaches the head and hands over to live
-// broadcasts with no frame missing (RR-20261006-63).
+// broadcasts with no frame missing.
 func TestMatchPromiseSlowButLiveCatchupConverges(t *testing.T) {
 	datagrams := newRecordingTransport()
 	reliable := &delayedReliable{delay: 20 * time.Millisecond, pages: make(map[nettransport.SessionID][][]byte)}

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Roost.Client.Terrain
 {
-    // 把 entitysync 收到的 TerrainChunk 对象接到 TerrainView 与 TerrainRebuildScheduler 的确认上（可编辑地形方案 §31.9）。
+    // 把 entitysync 收到的 TerrainChunk 对象接到 TerrainView 与 TerrainRebuildScheduler 的确认上。
     //
     // 确认来源：服务端的地形 Interest 里每一块都是一个 TerrainChunk 对象——改过的块是实体（Version ≥ 1，带高度与材质），
     // 没改过的块是就绪标记（Version 0，只有 BaseRevision）。所以“服务端此刻把这块的状态告诉了本会话”就是“这块的对象在

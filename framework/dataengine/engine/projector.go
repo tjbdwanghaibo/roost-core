@@ -71,7 +71,7 @@ type ProjectorOptions struct {
 	// 本轮的单个后台写者（replayCheckpointWriter）确认，投影继续下一单元；WAL.Ack 仍是同步持久入口，未确认账本只在
 	// 它成功后释放。快路 / 非批量 Store / 含快路的并行窗口 / 下一并行窗口之前与每轮退出仍等持久确认，ReplayPass
 	// 返回前写者已排空退出，Flush、HandOff、Shutdown 不感知它。零值 false（直接构造 Projector 时同步确认）；经 wiring/dataengine 的
-	// 配置 dataengine.projection.background_checkpoint 缺省 true（维护者 2026-11-14 决定，M-19 开 / 关无退步）。
+	// 配置 dataengine.projection.background_checkpoint 缺省 true。
 	BackgroundCheckpoint bool
 	MaxUnackedRecords    uint64 // 0 不限制；拒绝发生于 WAL 准入前。
 	WarnUnackedRecords   uint64 // 0 不设独立预警；达到准入上限也会报告预警。
@@ -103,7 +103,7 @@ func DefaultProjectorOptions() ProjectorOptions {
 type EffectOrder string
 
 const (
-	// EffectOrderEntity（缺省，维护者 2026-11-05）：带 effect 的记录只靠实体 / 回执 / effect ID / 事务键串行；不相干实体的
+	// EffectOrderEntity（缺省）：带 effect 的记录只靠实体 / 回执 / effect ID / 事务键串行；不相干实体的
 	// 带 effect 记录可以在不同通道并行投影，它们的 effect 暂存（以及随后被 outbox 认领）的先后可能与 WAL 不同。
 	// outbox 的发布（多个认领循环、失败 Nack 后继续发后面的）与 JetStream 消费（共享 durable、并发在途、重投）本来就不保证全局顺序。
 	EffectOrderEntity EffectOrder = "entity"

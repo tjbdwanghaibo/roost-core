@@ -15,7 +15,7 @@ import (
 	"text/template"
 )
 
-// access.player.self_sync 的默认 packer（维护者 2026-10-17 决定）。
+// access.player.self_sync 的默认 packer。
 //
 // roost 在 roost.yaml 打开 self_sync 时用 -self-sync <实体名> 调本生成器。对那个实体：
 //

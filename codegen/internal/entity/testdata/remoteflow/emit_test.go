@@ -1,6 +1,6 @@
 package remoteflow
 
-// Remote 实体 handler 里 Emit / EmitStart 的真实依赖端到端（联盟服务方案 §1.6、阶段 1 ④）：正式装配（ManagerAccess 作 Remote
+// Remote 实体 handler 里 Emit / EmitStart 的真实依赖端到端测试：正式装配（ManagerAccess 作 Remote
 // loader、文件 WAL、Mongo 投影与 outbox、真实 Redis / NATS）上，Remote 实体的 handler 改实体并 Emit 一个业务 effect、
 // EmitStart 一个 saga 启动意图：
 //   - effect 与 Remote 写在同一条提交记录里投影（投影被拦住时两者都不可见，放行后一起出现），outbox 各发布一次；

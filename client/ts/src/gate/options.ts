@@ -41,7 +41,7 @@ export const defaultTimers: GateTimers = {
 export interface ConnectionOptions {
   /**
    * 必填：ws:// 或 wss:// 完整地址，通常取 portal 进服应答的地址（进服请求带 "transport":"ws"），路径与服务端
-   * player_access.{tcp,gate}.websocket.path 一致（缺省 /ws）。SDK 不从 TCP 地址推算（维护者 2026-11-18 D8）。
+   * player_access.{tcp,gate}.websocket.path 一致（缺省 /ws）。SDK 有意不从 TCP 地址推算。
    */
   webSocketUrl: string;
   /** 每次连接（含自动重连）新建一个传输；缺省 () => new BrowserWebSocketTransport()（浏览器全局 WebSocket）。 */

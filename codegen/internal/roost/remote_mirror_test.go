@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// 只读 Mirror Mod（联盟服务方案 §2.10 第 3 项）：只读进程装 remote_mirror、不装 remote_entity。catalog 认识它，
+// 只读 Mirror Mod：只读进程装 remote_mirror、不装 remote_entity。catalog 认识它，
 // 依赖 redis / syncbus / mongo 自动带上，配置段来自 Mirror Mod 自己的声明，停机预算按它声明的 5s 计入，
 // 与 remote_entity 装在同一个服务时拒绝。
 func TestRemoteMirrorModIsACatalogModExclusiveWithRemoteEntity(t *testing.T) {

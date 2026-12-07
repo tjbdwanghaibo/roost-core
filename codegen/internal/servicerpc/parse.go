@@ -74,7 +74,7 @@ type Method struct {
 	// //roost:rpc route=<param> → param), or "" for a method that may go to any
 	// instance (a create method). The generated client sends a route method to
 	// the instance that owns that entity, found through the framework's route
-	// lookup, and follows one redirect (联盟服务方案 §2.3、§2.7). The lookup is
+	// lookup, and follows one redirect. The lookup is
 	// a hint; the durable Remote ownership stays the authority.
 	Route string
 	// Doc is the method's own comment, carried into the generated client so

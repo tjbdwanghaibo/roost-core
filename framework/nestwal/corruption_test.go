@@ -144,7 +144,6 @@ func TestOpenRefusesEachCorruptFrameHeaderField(t *testing.T) {
 // 断电 / 快照后最后一段尾部可能是零填充（文件长度已持久、数据块未写回，读出为 0）。只有同时满足四个条件才截断：(1) 仅最后一段；
 // (2) 坏点不早于 checkpoint fence，不与已确认前缀重叠；(3) 自坏帧头起至文件末尾全为 0，而不是 CRC 不符的非零数据；(4) 截断后
 // 告警并计指标（reason 低基数）。否则仍 ErrCorrupt，且拒绝打开时不改动文件。不完整尾帧的既有截断不变，但同样先核对 fence。
-// 历史：RR-20260926-41。
 
 const (
 	tailTruncatedTotal = "nestwal.recovery.tail_truncated.total"

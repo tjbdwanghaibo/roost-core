@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
 )
 
-// 停止 panic 不跳过清理，单个 Engine 只取得一次启动权。历史：RR-20261004-NC-01/02。
+// 停止 panic 不跳过清理，单个 Engine 只取得一次启动权。
 type ownershipManager struct {
 	name          string
 	starts, stops atomic.Int32
@@ -407,7 +407,6 @@ func TestEngineConcurrentStopWaitsWithinItsOwnContext(t *testing.T) {
 }
 
 // Start 途中收到 Stop，最后一个（含唯一一个）管理器成功启动后恰好由一方清理，不在正常关闭后继续运行。
-// 历史：RR-20260916-06。
 type gatedManager struct {
 	name             string
 	entered, release chan struct{}

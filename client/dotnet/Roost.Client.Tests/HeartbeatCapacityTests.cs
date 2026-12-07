@@ -7,7 +7,7 @@ using Roost.Client;
 
 internal static partial class Program
 {
-    // RV-20261101-04：业务容量满不能阻止心跳；真正无应答仍须按期限断线。
+    // 业务容量满不能阻止心跳；真正无应答仍须按期限断线。
     private static async Task TestHeartbeatCapacity()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));

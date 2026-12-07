@@ -578,7 +578,7 @@ func TestFiltersFailLoudlyOnShapesTheFakeDoesNotModel(t *testing.T) {
 }
 
 // $in 的操作数是具名切片（如 saga 的 []Status）时按元素的底层类型比较，与驱动一致（驱动只把元素恰好是 byte 的切片编成二进制，
-// []namedStatus 是数组）。历史：RR-20261006-08。
+// []namedStatus 是数组）。
 type namedStatus uint8
 
 func (s namedStatus) String() string { return [...]string{"pending", "waiting", "done", "closed"}[s] }
@@ -681,7 +681,7 @@ func TestModMatchesIntegerRemainders(t *testing.T) {
 	}
 }
 
-// 页边界、排序后分页与 int64 大值在 Find / Stream 两入口一致。历史：RR-20261004-NC-20。
+// 页边界、排序后分页与 int64 大值在 Find / Stream 两入口一致。
 
 func TestPaginationBoundaryPromises(t *testing.T) {
 	cases := []struct {

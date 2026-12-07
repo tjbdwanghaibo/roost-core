@@ -182,7 +182,7 @@ func TestHandleNestStartTermsDeterministicStartRefusalsAndAlarms(t *testing.T) {
 			t.Errorf("saga.start.rejected_total grew by %d, want 1", grown)
 		}
 	})
-	// 守卫：定义缺失是滚动发布中的暂时状态，仍按可重试错误 nak；准入关闭与判定未达同样 nak（意图延迟而不是丢失，设计 §7.4）。
+	// 守卫：定义缺失是滚动发布中的暂时状态，仍按可重试错误 nak；准入关闭与判定未达同样 nak（意图延迟而不是丢失）。
 	t.Run("definition missing stays retryable", func(t *testing.T) {
 		engine, _ := idleEngine(t)
 		err := handleNestStart(context.Background(), envelope(t, StartRequest{Type: "rally", DefinitionVersion: 9, BusinessKey: "s7-rolling"}), engine)

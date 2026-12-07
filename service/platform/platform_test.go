@@ -374,8 +374,7 @@ func TestAFailedDeliveryIsRecordedNotDiscarded(t *testing.T) {
 	}
 	// The CAUSE is recorded, not a constant standing in for it: "game is
 	// down" is what the deliverer said, and it is what an operator needs.
-	// Replacing the recorded error with a fixed string kept this test green
-	// until this assertion existed (U-0018).
+	// Replacing the recorded error with a fixed string must fail this assertion.
 	if !strings.Contains(order.LastError, "game is down") {
 		t.Fatalf("the recorded error %q does not carry the deliverer's cause", order.LastError)
 	}

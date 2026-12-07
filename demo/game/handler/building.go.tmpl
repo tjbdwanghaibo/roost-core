@@ -6,7 +6,7 @@ import (
 	"{{MODULE}}/game/view"
 )
 
-// 建筑的四个事务（可编辑地形 P4 / 方案 §27，game/terrainmap 发起）：都是 rollback=undo durability=strict——回复、占位表的
+// 建筑的四个事务（由 game/terrainmap 发起）：都是 rollback=undo durability=strict——回复、占位表的
 // 发布与建筑同步的登记 / 撤出都在 WAL 持久之后，回滚的事务由生成 setter 的逆操作还原块、建筑与账本。放置 / 拆除 / 对账
 // 的目标组是建筑占地覆盖的全部地形块（至多 2 × 2 块），加建筑实体（与块同在 World 档，按 ID 排序取锁）与玩家的编辑账本
 // （PlayerScoped，最后取锁）；改参数不改变占地，只锁建筑与账本。块、建筑实体与账本由调用方先经 lifecycle 的 GetOrCreate

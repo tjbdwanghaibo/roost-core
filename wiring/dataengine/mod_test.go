@@ -240,7 +240,7 @@ func startWALTestMod(service string, sid int, dir string) (*Mod, error) {
 }
 
 func TestDataEngineProjectionCheckpointAndBacklogConfig(t *testing.T) {
-	// background_checkpoint 不写时打开（维护者 2026-11-14 决定，M-19 开 / 关无退步）。
+	// background_checkpoint 不写时默认打开。
 	defaults := viper.New()
 	defaults.Set("server_type", "game")
 	defaults.Set("persistence.engine", "dataengine")
@@ -693,7 +693,7 @@ func TestTransactionReceiptRetentionExceedsWALWindow(t *testing.T) {
 	}
 }
 
-// dataengine.startup_timeout 缺省 60s（维护者 2026-10-29“按推荐”，saga 设计第 5 批）：被 kill -9 的进程留下的 Mongo 事务最晚在
+// dataengine.startup_timeout 缺省 60s：被 kill -9 的进程留下的 Mongo 事务最晚在
 // 1.5 × transactionLifetimeLimitSeconds 回收，部署要求的 20s 对应最晚 30s；原缺省 30s 没有余量，这次启动会失败、靠部署重启。
 // 写了值就用写的值。Start 用它作启动排空的期限（engine 的 TestStartupDrainDeadlineFollowsTheCallerAndCapsOnlyWithoutOne）。
 func TestDataEngineStartupTimeoutDefaultOutlastsALeftoverTransaction(t *testing.T) {
@@ -748,7 +748,7 @@ func TestDataEngineModDeclaresShutdownTimeoutAsStopBudget(t *testing.T) {
 	}
 }
 
-// 维护者 2026-10-29 决定：Nest 异步完成按 handler 生效，只给 saga 原生步骤用，其他 handler 照旧。Init 由本进程登记的
+// Nest 异步完成按 handler 生效，只给 saga 原生步骤用，其他 handler 照旧。Init 由本进程登记的
 // pipelined 原生步骤（saga.MustRegisterNativeStepHandler）得出 Nest 的 pipelined 设置：异步完成名单恰好是这些原生步骤
 // （没有就为空，Nest 不建完成池），没有配置项；写了白名单时补上它们，没写（全部允许）时不收窄；声明 strict 的原生步骤
 // 与普通 handler（含自己声明 pipelined 的）不进异步完成名单。

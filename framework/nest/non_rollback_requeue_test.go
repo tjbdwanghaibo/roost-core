@@ -18,7 +18,6 @@ import (
 // 不能回滚的 handler（RollbackNone / memory 快路径）内新建实体遇到按锁序不能等待的锁冲突时，冲突前的内存修改不会被撤销，
 // 所以整条消息不自动重排；冲突以可 errors.Is 的 ErrCreatedEntityLockConflict 交给调用方（不带 ErrLockTimeout：它表示
 // “未执行、已重排”）；锁序允许时仍有序等待；可回滚的事务保持“整条回滚后重排”（见 create_lock_conflict_test.go）。
-// 历史：RR-20260926-64。
 
 // higherGroupCreatedKind 的锁组高于 pilot（category 1），用于“锁序允许时有序等待”。
 const higherGroupCreatedKind entity.EntityKind = 238
@@ -243,7 +242,6 @@ func derefErr(p *error) error {
 // 不能回滚的 handler（memory 快路径，或消息自己的事务是 RollbackNone）一旦开始执行，锁超时 / 组迁移类暂时性错误不再让框架
 // 自动重排——重排会让 handler 从头再执行，失败前已做且不撤销的修改重复生效；回复带 ErrNonRollbackNotRequeued（原因链保留）。
 // handler 开始执行之前的准入失败照常重排。Cast 取得锁后发现目标已被摘除，返回 ErrEntityNotFound，不伪装成锁超时。
-// 历史：RR-20260926-73。
 
 // lockEntrySignalMutex 在 armed 之后的第一次 Lock 入口关闭 entered：调用方此时已通过 Touch、正要（或正在）等这把锁。
 // 测试据此把“目标被摘除”排在等待者取得锁之前，不靠 sleep。

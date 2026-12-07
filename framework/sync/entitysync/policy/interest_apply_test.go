@@ -418,7 +418,7 @@ func TestPendingCountsAppliedButUnsettledCommands(t *testing.T) {
 	}
 }
 
-// ---- ApplySync 政策阶段的耗时预算：执行日志 + 结算一起计入（单写者方案 §12）----
+// ---- ApplySync 政策阶段的耗时预算：执行日志 + 结算一起计入 ----
 
 // budgetHarness 给同步模式的政策阶段装一套可控的耗时，不靠真实 sleep：Interest 的时钟 = 起点 + 每条已应用事实
 // perFact + 每个进入事件 perEvent。进入事件在结算里按距离档取层级（BandLayer）时计数，所以 perEvent 是结算的耗时。
@@ -506,7 +506,7 @@ func (h *budgetHarness) flush(t *testing.T) time.Duration {
 	return h.spent() - before
 }
 
-// warmUp 让政策阶段先测到一步与一次结算的耗时（估计来自之前的步与结算；启动后的第一次没有估计，见单写者方案 §12）。
+// warmUp 让政策阶段先测到一步与一次结算的耗时（估计来自之前的步与结算；启动后的第一次没有估计）。
 func (h *budgetHarness) warmUp(t *testing.T, ids ...int64) {
 	t.Helper()
 	h.show(t, ids...)
@@ -682,7 +682,7 @@ func TestPlanSyncStepRules(t *testing.T) {
 	}
 }
 
-// ---- 一步的切点：纯前缀（单写者方案 §11.2）----
+// ---- 一步的切点：纯前缀 ----
 
 // 切点用例里的目标与位置：a、d、b、e 先放在远处；b 被直接 Show 到 shownB，再由提交 X 移到 movedB。
 const (
@@ -869,7 +869,7 @@ func commitInScope(t *testing.T, m *entitysync.Manager, in *Interest, es []*queu
 // 一笔提交只要有一条事实还在等（它的实体前面还有没确认的提交），这一步就一条也不取用它的事实，整笔留在原位等，
 // 不切成两半；它留下的事实又挡住后面同一目标的事实，那些事实所属的提交也整笔等（连带）。排在后面的命令照常执行，
 // 不等它们。前面的提交确认之后，等着的提交在同一步里一起应用，按日志顺序。
-// （纯前缀切开要求切点落在已取用提交全部结束之后；取用部分就绪的提交会把它切开，见单写者方案 §11.2。）
+// （纯前缀切开要求切点落在已取用提交全部结束之后；取用部分就绪的提交会把它切开。）
 //
 // 日志：[move b (W，未确认)] [move a、move b (X，已确认)] [move g、move a (Z，已确认)] [Show c]。X 的 b 排在 W 之后，
 // 所以 X 整笔等；Z 的 a 排在 X 的 a 之后，不能越过它，所以 Z 也整笔等（g 也不动）。

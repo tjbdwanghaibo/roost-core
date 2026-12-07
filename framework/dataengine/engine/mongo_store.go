@@ -324,7 +324,7 @@ const databaseMapHint = "pass the frozen map (wiring does this; a self-assembled
 
 // physicalDatabase 是 key 所在的物理库名（不含 _<sid>）：逻辑库经映射表换算，空库名取 DataEngine 的默认库。
 // 本包访问业务文档的每条路径（单条与批量投影、冷加载、墓碑）都经 collection 走到这里，是 DataEngine 侧的
-// 唯一强制点：带库名而没有映射表时返回 coredata.ErrDatabaseMapNotBound，不按逻辑名访问库（维护者 2026-10-21）。
+// 唯一强制点：带库名而没有映射表时返回 coredata.ErrDatabaseMapNotBound，不按逻辑名访问库。
 func (store *MongoStore) physicalDatabase(key coredata.DocumentKey) (string, error) {
 	if key.Database == "" {
 		return store.cfg.DefaultDatabase, nil

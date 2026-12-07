@@ -270,7 +270,6 @@ func TestManagerAccessIsLoadedNeverLoads(t *testing.T) {
 
 // 快阶段的冷缺失本身不阻塞：访问未加载且配置了 loader 的目标时不做 I/O、不等待 singleflight，返回可 errors.Is 的
 // ErrColdLoadInLogic，业务可以据此降级。只有真正会等待的入口（I/O、等待 flight / 投影）才 fail-fast。
-// 历史：RR-20260926-26。
 func TestShortWorkerColdMissReturnsErrorInsteadOfPanicking(t *testing.T) {
 	manager := NewEntityManager()
 	access := NewManagerAccess(manager)
@@ -341,7 +340,7 @@ func (l *kindAwareLoader) LoadEntity(ctx context.Context, id int64, kind EntityK
 
 // 不持久的种类没有权威：内存里没有就是不存在。ManagerAccess 对它不问加载器，Get / GetMany 答 (nil, nil) / nil 占位，
 // IsLoaded 报告“无需加载”（Nest 准入不为它转 I/O 阶段），业务阶段（LoadedEntitiesOnly）同样是 nil 而不是 ErrColdLoadInLogic。
-// 持久种类的答复不变：未命中照旧交给加载器（维护者 2026-11-03 决定 E1 = B）。
+// 持久种类的答复不变：未命中照旧交给加载器。
 func TestManagerAccessAnswersAbsentNonPersistentKindsWithoutTheLoader(t *testing.T) {
 	manager := NewEntityManager()
 	access := NewManagerAccess(manager)

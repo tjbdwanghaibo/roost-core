@@ -41,7 +41,7 @@ import (
 	kitsyncbus "github.com/tjbdwanghaibo/roost-core/wiring/syncbus"
 )
 
-// 维护者决定 A4 ①：每个 kit Mod 声明自己读的配置键（ConfigSchema），Init 用 app.LoadConfig 按这份声明读；App 启动前用同一份
+// 每个 kit Mod 声明自己读的配置键（ConfigSchema），Init 用 app.LoadConfig 按这份声明读；App 启动前用同一份
 // 声明检查（app.CheckConfig）。越界值与写错的枚举（例如 `dataengine.outbox.workers: -1`、`syncbus.storage: flie`）在加载与启动检查
 // 两处都点名拒绝，不再静默取默认。
 
@@ -217,7 +217,7 @@ func TestProductionRefusesAPublicOpsAddrUnlessDeclared(t *testing.T) {
 	}
 }
 
-// 生产检查只要求有读取方的设置；没人读的开关写不写都不影响（维护者决定 C1 方案 1）。
+// 生产检查只要求有读取方的设置；没人读的开关写不写都不影响。
 func TestProductionDoesNotRequireSwitchesNothingReads(t *testing.T) {
 	base := "env: production\nredis:\n  addr: 10.0.0.1:6379\n"
 	for _, serverType := range []string{"game", "instance", "account", "global", "match_group"} {
@@ -241,7 +241,7 @@ func TestCheckConfigErrorsAreJoined(t *testing.T) {
 	}
 }
 
-// 维护者决定 A4：kit 的 Mod 在 Init 里严格读取类型化配置，写错类型时报错并点名键，而不是读成 0 / 纳秒后静默取默认
+// kit 的 Mod 在 Init 里严格读取类型化配置，写错类型时报错并点名键，而不是读成 0 / 纳秒后静默取默认
 // （例如 `remote_entity.lock_ttl: 15` 不能读成 15ns、`syncbus.ack_wait: 30` 不能读成 30ns）。App 启动时按 Mod 的声明先挡住这些键；
 // 这里守的是直接装配 Mod、不经 App 启动校验的调用方（测试、工具、自定义入口）同样拿到错误。
 

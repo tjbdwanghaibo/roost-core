@@ -11,7 +11,7 @@ import (
 	businessclock "github.com/tjbdwanghaibo/roost-core/infra/base/clock"
 )
 
-// D-L3 第八轮（维护者决定）：账号创建、角色创建、登录 / 登出时间是业务时间（Config.Now）；
+// 业务时间与系统时间的边界：账号创建、角色创建、登录 / 登出时间是业务时间（Config.Now）；
 // 会话 token 的签发与有效期、运维记录时间是系统时间（Config.SystemNow）。业务时钟比系统时钟快
 // 一天时，业务时间戳前移一天，token 仍按真实时间签发、按真实时间过期。
 func TestAccountTimesAreBusinessTimeAndSessionsAreSystemTime(t *testing.T) {

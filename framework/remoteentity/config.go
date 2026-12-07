@@ -13,7 +13,7 @@ type Config struct {
 	// 一律返回 entity.ErrRemoteKindNotOwned；读（GetRemoteOwnership、快照）不受影响。nil / 空 = 不限制，
 	// 未声明归属的 kind 行为与没有这个字段时逐字相同。
 	ForeignKinds []entity.EntityKind
-	// RouteKinds 是在 Redis 登记路由的 Remote 托管 kind（联盟服务方案 §2.7：声明了 service= 的 kind，生成器 / wiring 经
+	// RouteKinds 是在 Redis 登记路由的 Remote 托管 kind（声明了 service= 的 kind，生成器 / wiring 经
 	// ModOption 传入，不是 YAML 键）。本进程加载这些 kind 的独占实体后登记“实体 ID → sid + 所有权代际”，续期、转移出去
 	// 与停机时删除。nil / 空 = 不登记，行为与没有这个字段时逐字相同。
 	RouteKinds []entity.EntityKind

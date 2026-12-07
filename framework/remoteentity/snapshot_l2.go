@@ -23,7 +23,7 @@ import (
 const remoteSnapshotL2Lua = `
 -- Versions, marker epochs and route epochs are uint64 on the Go side. Lua
 -- numbers are float64, so tonumber collapses adjacent values above 2^53 and
--- the ordering this CAS exists to enforce silently breaks (RR-20260913-10).
+-- the ordering this CAS exists to enforce silently breaks.
 -- Everything ordered is therefore compared as an exact decimal string and
 -- stored verbatim; only the TTL, which is small and ordered against nothing,
 -- still goes through tonumber.
@@ -42,8 +42,7 @@ end
 `
 
 const remoteSnapshotL2CAS = remoteSnapshotL2Lua + `-- A versioned delete leaves a tombstone (deleted_version) instead of nothing:
--- a snapshot not newer than it is the past, whoever writes it
--- (RR-20260913-01 复核, 2026-10-05).
+-- a snapshot not newer than it is the past, whoever writes it.
 local deleted = redis.call("HGET", KEYS[1], "deleted_version")
 if deleted and cmp(ARGV[3], deleted) <= 0 then return 0 end
 local oldMarker = redis.call("HGET", KEYS[1], "marker") or "0"
@@ -60,8 +59,8 @@ local versionCmp = cmp(ARGV[3], oldVersion)
 if sameEpoch and versionCmp < 0 then return 0 end
 -- Same version must mean the same VALUE, and the value includes how its bytes
 -- are read: checksum covers the payload only, so schema and codec have to be
--- compared too or one version's bytes can change interpretation
--- (RR-20260913-07). The local cache has always compared all three.
+-- compared too or one version's bytes can change interpretation.
+-- The local cache has always compared all three.
 if sameEpoch and versionCmp == 0 and oldChecksum ~= "" and
    (oldChecksum ~= ARGV[4] or oldSchema ~= ARGV[7] or oldCodec ~= ARGV[8]) then return -1 end
 redis.call("HSET", KEYS[1], "marker", ARGV[1], "route", ARGV[2], "version", ARGV[3],

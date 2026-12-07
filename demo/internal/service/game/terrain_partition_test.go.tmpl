@@ -246,7 +246,7 @@ func raiseAt(key terrain.ChunkKey, radius int64, strength uint16) terrain.Brush 
 	return terrain.Brush{Op: terrain.BrushRaise, X: at.X, Y: at.Y, Radius: radius, Falloff: terrain.FalloffSmooth, Strength: strength}
 }
 
-// 方案 §31.9：分区场景里客户端同样要对视野里的每一块有服务端的说法。只做 Base 的进程（sid 103）不写任何块，视野里两个
+// 分区场景里客户端同样要对视野里的每一块有服务端的说法。只做 Base 的进程（sid 103）不写任何块，视野里两个
 // 格写的没改过的块要由拥有者答“原始块”才登记就绪标记——所以本进程没有任何说法的块订阅时报 Held = -1；格进程（sid 102）
 // 自己写的块启动时登记标记，Ghost 带里的块按视图登记，别的格写的块同样等拥有者答复。之后拥有者第一次改其中一块：两个
 // 客户端都看到同一个对象从标记换成副本 / 实体的全量，中间没有 remove。
@@ -318,7 +318,7 @@ func TestTerrainPartitionEveryChunkInViewReachesTheClient(t *testing.T) {
 	}
 }
 
-// N4（D12 A，维护者 2026-11-14）：拥有者装不进的块按原始地形包确认。原始地形包里 (2,0)、(3,0) 坏了（三个进程开的是
+// 拥有者装不进的块按原始地形包确认（坏块本来也只能按基础包显示）。原始地形包里 (2,0)、(3,0) 坏了（三个进程开的是
 // 同一个包），两块都归格 (0,0)（sid 101）写，它装不进自己的视图。修前拥有者对这样的块不答订阅（计 Replicator 的
 // Unloaded），只做 Base 的进程（sid 103）与格 (1,0)（sid 102，(3,0) 在它的 Ghost 带里、本地同样装不进）都拿不到说法：
 // 客户端永远缺这两块，订阅每次续期都再问一遍。现在拥有者对自己装不进的块答“原始块”，两个客户端都拿到视野里 11 块的
@@ -392,7 +392,7 @@ func TestTerrainPartitionChunksTheOwnerCannotLoadAreConfirmedAsTheBasePack(t *te
 	}
 }
 
-// 方案 §9 P3 / D14：格 (0,0) 改它边上的块 (3,0)，格 (1,0) 的 Ghost 带副本在有界时间内到同一版本、逐点相同，查询一致；
+// 跨格地形副本同步：格 (0,0) 改它边上的块 (3,0)，格 (1,0) 的 Ghost 带副本在有界时间内到同一版本、逐点相同，查询一致；
 // 只做 Base 的进程上站在格 (1,0) 里的玩家，客户端收到两个格写的改过的块（别的格写的块是副本：先全量，之后的小笔刷是
 // 按下标的增量），与写它们的格进程逐点一致；格 (1,0) 上的玩家看到本格的块（实体）与邻格的块（副本）。玩家走远（witness
 // 里的位置），远处的块进入他的订阅。推送全丢时由续期补齐；录下的旧消息倒序重放不回退。

@@ -234,7 +234,7 @@ func startedChunk(t *testing.T, key terrain.ChunkKey, base terrain.Chunk) *Terra
 	return e
 }
 
-// 整字段守卫（方案 §4）：一次提交在本块改动超过 HeightsGuard（1000）个高度时整字段写，同步增量是整字段替换；
+// 整字段守卫：一次提交在本块改动超过 HeightsGuard（1000）个高度时整字段写，同步增量是整字段替换；
 // 不超过时逐点写，同步增量按下标。两条路径写出的数据相同（同一组改动分别走守卫与逐点，结果逐点相等）。
 func TestTerrainChunkWholeFieldGuard(t *testing.T) {
 	base := testBase()
@@ -334,8 +334,8 @@ func TestTerrainChunkDiscardResetsOnlyAStaleRecord(t *testing.T) {
 	}
 }
 
-// 材质与高度一样按下标增量（D11，维护者 2026-11-08：下行预算低于 50KB/s）：一次提交在本块改动不超过 MaterialsGuard
-// （500，维护者 2026-11-08：字节持平点约 560 点）个材质时逐点写，同步增量按下标；超过时整字段。只改材质的提交不带高度，只改高度的不带材质。两条路径的数据
+// 材质与高度一样按下标增量（下行预算低于 50KB/s）：一次提交在本块改动不超过 MaterialsGuard
+// （500，字节持平点约 560 点）个材质时逐点写，同步增量按下标；超过时整字段。只改材质的提交不带高度，只改高度的不带材质。两条路径的数据
 // 相同。
 func TestTerrainChunkMaterialsGoOutPerPointUnderTheGuard(t *testing.T) {
 	base := testBase()

@@ -48,7 +48,7 @@ type UnloadCommand struct {
 //     （Runtime.RefreshEntity）：卸载后立刻从库重新载入，回答 reloaded=true，实体不离开内存；常驻实体此刻不在内存时
 //     直接载回（运维恢复常驻的入口）。
 //
-// 命令经 ops 的 /admin/execute 调用，鉴权与审计由 admin 注册表与 ops 统一完成，这里不另设审批（维护者 2026-10-20 决定）。
+// 命令经 ops 的 /admin/execute 调用，鉴权与审计由 admin 注册表与 ops 统一完成，这里有意不另设审批。
 func RegisterAdminCommands(reg *admin.Registry, runtime func() *Runtime) error {
 	if reg == nil {
 		return errors.New("dataengine: admin registry is required")

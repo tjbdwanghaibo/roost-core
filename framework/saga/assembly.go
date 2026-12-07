@@ -14,7 +14,7 @@ import (
 type AssemblyConfig struct {
 	Engine Options
 	Starts NestStartConsumerConfig
-	// ColdCopy 非 nil 时装配冷副本（设计 §8，选项 C-A）：每个进程都能回落读（Engine.Get / List），拥有分区的进程另跑投影
+	// ColdCopy 非 nil 时装配冷副本：每个进程都能回落读（Engine.Get / List），拥有分区的进程另跑投影
 	// （ColdCopyProjector）。nil 表示关闭（缺省）。
 	ColdCopy *ColdCopySettings
 }

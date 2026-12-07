@@ -298,7 +298,7 @@ func TestEntityRepositorySeparatesAbsentFromDeleted(t *testing.T) {
 
 // ---- 冷加载补空：部分 DAO 没有文档 ----
 //
-// 上线后给已有 kind 新增 DAO 是常态（维护者 2026-10-30）：存量实体只有旧 DAO 的文档。冷加载时至少一个 DAO 有活文档、
+// 上线后给已有 kind 新增 DAO 是常态：存量实体只有旧 DAO 的文档。冷加载时至少一个 DAO 有活文档、
 // 其余缺失（没有墓碑）就把缺的 DAO 按初值补上，不再判损坏；补空打 WARN 并计数，真实丢写 / 误删仍然看得见。
 // 删过档的实体不能因此复活：活文档一个都没有、只有墓碑与缺失时仍是删过档；活文档与墓碑混在一起仍是损坏；
 // Remote 托管实体部分缺失时还要查 Remote 元数据墓碑，删过档的不补。
@@ -1156,7 +1156,7 @@ func TestEntityRepositoryReadsRemoteTombstoneForAbsentRemoteAggregate(t *testing
 
 // ---- 新建实体本身就落库，聚合写齐每个 DAO；冷加载把缺的 DAO 补空 ----
 //
-// 维护者 2026-10-30 两条决定：（1）新建持久实体在创建它的持久事务提交时写齐每个 DAO，与本事务改没改字段无关——
+// 两条契约：（1）新建持久实体在创建它的持久事务提交时写齐每个 DAO，与本事务改没改字段无关——
 // 没有任何修改的新建实体也要落库；（2）冷加载时部分 DAO 缺文档（上线后给已有 kind 新增 DAO）按初值补上，补上的 DAO
 // 在这个实体的下一笔持久提交里以整文档写出。下面经正式 Nest（业务池、锁内 WAL 准入）、真实文件 WAL、投影与 Mongo
 // 替身走完整链路，再用全新的 EntityManager + EntityRepository 冷加载（等价于重启后的第一次加载）。

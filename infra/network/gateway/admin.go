@@ -32,7 +32,7 @@ type KickCommand struct {
 //     Gate 随即断开对应客户端连接。
 //
 // 命令经 ops 的 /admin/execute 调用，鉴权（ops.admin_token）与审计（admin command started / finished 日志、
-// admin.execute.total 指标）都由 admin 注册表与 ops 统一完成，这里不另设审批（维护者 2026-10-20 决定）。
+// admin.execute.total 指标）都由 admin 注册表与 ops 统一完成，这里有意不另设审批。
 func RegisterAdminCommands(reg *admin.Registry, players PlayerRuntime) error {
 	if reg == nil {
 		return errors.New("gateway: admin registry is required")

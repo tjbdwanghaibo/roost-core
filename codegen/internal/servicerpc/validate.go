@@ -108,9 +108,9 @@ func buildService(facts pkgFacts, pkgName, path, name string, options map[string
 			"— so rename the existing one",
 			where, emitted, emitted, kind, pkgName, emitted)
 	}
-	// route 方法按实体的 owner 选实例（联盟服务方案 §2.3、§2.10 第 2 项，维护者 2026-11-04“按推荐”）：路由键是方法的
+	// route 方法按实体的 owner 选实例：路由键是方法的
 	// int64 参数，取完整 Entity ID——kind 在 ID 里，Redis 路由登记与持久所有权记录都按它查，标记不用再写 kind。
-	// 路由是方法级策略（维护者 2026-11-04）：一个服务里可以同时有 route、affinity= 与不标的方法，每个方法按自己的标记
+	// 路由是方法级策略：一个服务里可以同时有 route、affinity= 与不标的方法，每个方法按自己的标记
 	// 选路径；同一个方法不能既按 owner 又按 key 的哈希选实例。
 	for index := range service.Methods {
 		method := &service.Methods[index]

@@ -3,7 +3,7 @@
 package generated
 
 // The tablegen runtime gate (codegen/scripts/tablegen-runtime.sh): the
-// generated loader against the real configdata runtime. RR-20261005-NC-75:
+// generated loader against the real configdata runtime. Previously,
 // `ref:"<table>"` was printed into the CSV rule row and enforced by nothing —
 // validateRows left it to "the generated loader", which never checked it, so a
 // monster pointing at a scene no table holds loaded and reloaded fine.
@@ -87,7 +87,7 @@ func TestDanglingRefIsRejectedOnLoadAndReload(t *testing.T) {
 	}
 }
 
-// B10 (RR-20261005-NC-75 follow-up): the rules a schema declares in its tags
+// Schema tag validation: the rules a schema declares in its tags
 // are enforced by the runtime on every load and reload, not only when the CSV
 // is converted. An operator who edits configs/data directly and reloads used
 // to get every one of these accepted: configdata only saw typed rows, so a

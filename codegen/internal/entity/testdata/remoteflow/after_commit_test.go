@@ -1,14 +1,13 @@
 package remoteflow
 
-// B27 第 2 批：Remote 事务提交后的 hook / Close 失败与 I/O 准备阶段失败的收尾，在正式装配（ManagerAccess 作 Remote loader、entitysync、
-// 真实 Mongo / Redis / NATS）上的端到端。
-//   - RR-20260926-32 的未验证项“没有用真实 Remote（Mongo ownership/fence + Redis）做‘提交后 hook panic’的端到端验证”与
-//     “本回归未直接观察 Sync 帧”：strict 持久提交后业务 release hook panic，Remote 批次仍 Commit（Mongo 有这一笔、没有 pending
+// Remote 事务提交后的 hook / Close 失败与 I/O 准备阶段失败的收尾，在正式装配（ManagerAccess 作 Remote loader、entitysync、
+// 真实 Mongo / Redis / NATS）上的端到端测试：
+//   - 提交后 release hook panic 与 Sync 帧观察：strict 持久提交后业务 release hook panic，Remote 批次仍 Commit（Mongo 有这一笔、没有 pending
 //     记录）、内存保留、Sync 门放行（订阅者收到这一笔），回复带 ErrAfterCommitFailed 与 hook 原因。
-//   - RR-20260926-46 的未验证项“没有在正式生成工程里构造‘提交后 Close 失败’”：提交后释放 Redis 锁失败（注入点在 Redis 适配器，
+//   - 提交后释放 Redis 锁失败（注入点在 Redis 适配器，
 //     其余全部真实），回复带 ErrAfterCommitFailed 且 errors.Is(ErrRemoteReleaseIncomplete)，Mongo 与内存都是已提交的值；
 //     未提交路径（业务失败）上同样的失败不带哨兵。
-//   - RR-20260926-44 的未验证项“未用真实 Nest io 池 + Remote 争用负载测量业务池续行数下降”：Prepare 在 I/O 准备阶段失败（实体在权威里
+//   - I/O 准备阶段失败不占业务池续行：Prepare 在 I/O 准备阶段失败（实体在权威里
 //     不存在，冷加载失败）时 Abort 就地收尾，不占业务池续行；用阶段指标 nest.stage.duration{stage=logic_queue} 计数。
 
 import (
@@ -216,9 +215,9 @@ func TestGeneratedRemoteCloseFailureAfterCommitCarriesSentinel(t *testing.T) {
 // 提交后释放 Redis 锁失败（回复已带 ErrAfterCommitFailed + ErrRemoteReleaseIncomplete）之后，同一实体在 Redis 租期（LockTTL 3s）
 // 到期后应当重新可写：释放失败只是资源没交还，不是实体从此不可写。
 func TestGeneratedRemoteEntityWritableAfterUnlockFailure(t *testing.T) {
-	// 2026-09-30 修前实跑（B27 第 2 批，RR-20260930-21）：10s 内 50 次重试全部 `remote_entity: shared lock <id>: versioned lock already acquired`。
-	// UnlockWithRetry 用尽重试后本地 acquired 仍为 true，下一次 beginWrite 的 rMu.Lock → TryLock 看本地状态就拒绝，不再问 Redis。
-	// 修后释放失败让锁进入"持有状态未知"，TryLock 以 Redis 为准：租约仍是上一代 token 就在同一条脚本里换成新 token 重新取得。
+	// 修复前，UnlockWithRetry 用尽重试后本地 acquired 仍为 true，下一次 beginWrite 的 rMu.Lock → TryLock 看本地状态就拒绝，
+	// 不再问 Redis（10s 内重试全部报 `remote_entity: shared lock <id>: versioned lock already acquired`）。
+	// 修复后释放失败让锁进入"持有状态未知"，TryLock 以 Redis 为准：租约仍是上一代 token 就在同一条脚本里换成新 token 重新取得。
 	rig, name := newAfterCommitRig(t)
 	id := rig.seed(t, 9715)
 	if err := rig.request(rig.ctx, id); err != nil {

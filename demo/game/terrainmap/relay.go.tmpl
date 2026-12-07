@@ -1,9 +1,9 @@
 package terrainmap
 
-// 分区场景的转发编辑与建筑（可编辑地形 P5，T08；方案 §30，单格规则见 §30.10）。
+// 分区场景的转发编辑与建筑（单格执行，不允许跨格）。
 //
 // 玩家连在自己的 Base 进程上，块只归包含它的格的进程写。一次编辑（笔刷 / 放置 / 拆除 / 改参数）覆盖的块必须都归同一个格
-// （维护者 2026-11-10：“跨格是指跨两个地图进程吗，如果是的话就直接拒绝”；笔刷 ErrBrushCrossCell、建筑 ErrBuildCrossCell，
+// （跨两个地图进程的编辑有意直接拒绝：笔刷 ErrBrushCrossCell、建筑 ErrBuildCrossCell，
 // 在预扣配额与发号之前拒绝，什么都不写）。玩法层靠地形设计避开跨格的编辑，没有拆分、也没有跨格的部分成功。Base 把整份
 // 请求转发给写这些块的那个格（Forwarder：本进程托管的那个格直接执行，别的经 cellworld 扩展消息，接线在
 // internal/service/<game>/terrain_relay.go），格一笔 strict 事务。接缝由各格的副本推送最终一致（T05）。
@@ -51,9 +51,9 @@ var (
 	// ErrPending：转发出去的一部分在期限内没拿到结论（或格的事务结果未知），可能已经生效。客户端用同一个序号重发：已执行
 	// 的格答 Duplicate，没执行的格这次执行。
 	ErrPending = errors.New("terrain: the edit's result in some cell is not known yet; send it again with the same sequence")
-	// ErrBuildCrossCell：建筑的占地覆盖了两个格的块（分区场景首版拒绝，方案 §30）。
+	// ErrBuildCrossCell：建筑的占地覆盖了两个格的块（分区场景有意直接拒绝）。
 	ErrBuildCrossCell = errors.New("terrain: the building's lot straddles two cells")
-	// ErrBrushCrossCell：笔刷覆盖的块归两个及以上的格（维护者 2026-11-10：与建筑一样直接拒绝，不拆分转发）。
+	// ErrBrushCrossCell：笔刷覆盖的块归两个及以上的格（与建筑一样有意直接拒绝，不拆分转发）。
 	ErrBrushCrossCell = errors.New("terrain: the brush covers chunks of two cells")
 	// ErrCellFailed：格答复了一个没有归类的失败（读库、建实体出错之类，确定没有执行）。答 internal。
 	ErrCellFailed = errors.New("terrain: the cell could not run the edit")
@@ -69,7 +69,7 @@ const (
 	PartParams PartOp = 4
 )
 
-// PartRequest 是 Base 转发给格的请求（名字沿用 P5 的拆分设计；维护者 2026-11-10 撤回拆分之后，一次编辑只转发给一个格、
+// PartRequest 是 Base 转发给格的请求（命名沿用早期分段思路；跨格编辑有意直接拒绝，一次编辑只转发给一个格、
 // 整份执行）：身份（PlayerID, Seq）与客户端的请求相同，格的账本按（玩家, 序号）判重。笔刷覆盖的块必须都归收到它的格写，
 // 否则格答 ErrNotOwned（格到进程的映射在途中变了），不执行其中一部分。
 type PartRequest struct {

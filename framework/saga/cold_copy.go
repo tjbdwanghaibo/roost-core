@@ -15,7 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// cold_copy.go 是可选的 saga 冷副本（设计 §8，选项 C-A，缺省关闭）：协调器进程把分区事件里的 saga 记录投影进
+// cold_copy.go 是可选的 saga 冷副本（缺省关闭）：协调器进程把分区事件里的 saga 记录投影进
 // Mongo `<saga.database>.<saga.cold_copy.collection>`，供 Get / GetByBusinessKey / List 在分区所有者内存里没有这条记录时
 // 回落读取（终态过了 saga.terminal_retention 被剪掉之后的历史查询）。
 //
@@ -28,7 +28,7 @@ import (
 // ev.done（terminal_only）；一批至多 batch_size 条、最多等 max_wait，同一 saga 只写这批里最新的一条，一次 BulkWrite，
 // 每条写是“更新才整文档替换”的管道 upsert（见 coldCopyNewer），写成功后逐条 ack，写失败逐条 nak 重投。
 //
-// 为什么逐条 ack、不用 AckAll（原型稿 §12 的教训）：前一个进程取走、没 ack 就死掉的消息在等 AckWait 重投；AckAll 确认本批
+// 为什么逐条 ack、不用 AckAll：前一个进程取走、没 ack 就死掉的消息在等 AckWait 重投；AckAll 确认本批
 // 最后一条会把序号更小、还没写的那几条一并确认掉，冷副本就永远缺它们。这里每条投递只由写过它（或这批里同一 saga 更新版本）的
 // 那次 BulkWrite 结算。
 //

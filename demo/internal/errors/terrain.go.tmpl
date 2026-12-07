@@ -55,10 +55,10 @@ var ErrBuildingLimit = errcode.Define(100064, "building_limit", "building limit 
 // ErrBuildingMissing：拆除的锚点上没有建筑。
 var ErrBuildingMissing = errcode.Define(100065, "building_missing", "no building stands here")
 
-// ErrBuildingConfig：建筑配置 ID 不在配置表 building 里（方案 §27）。
+// ErrBuildingConfig：建筑配置 ID 不在配置表 building 里。
 var ErrBuildingConfig = errcode.Define(100066, "building_config", "unknown building config")
 
-// ErrBuildingParams：修改参数个数多于配置的槽数，或有值不在槽的范围里（方案 §27）。
+// ErrBuildingParams：修改参数个数多于配置的槽数，或有值不在槽的范围里。
 var ErrBuildingParams = errcode.Define(100067, "building_params", "building parameters refused")
 
 // ErrTerrainPending：分区场景里这次编辑转发给某个格之后，期限内没拿到结论（或那个格的事务结果未知），可能已经生效
@@ -70,7 +70,7 @@ var ErrTerrainPending = errcode.Define(100068, "terrain_pending", "the edit's re
 // 占地覆盖的全部块）。换个位置，让占地落在一个格里。
 var ErrBuildingCrossCell = errcode.Define(100069, "building_cross_cell", "the building's lot straddles two cells")
 
-// ErrTerrainCrossCell：分区场景里笔刷覆盖的块归两个及以上的格（地图进程）。维护者 2026-11-10：与建筑占地
-// （building_cross_cell）一样直接拒绝，不拆分转发——什么都没写、不扣配额、不占序号（同一个 Seq 可以用在下一笔上）。
+// ErrTerrainCrossCell：分区场景里笔刷覆盖的块归两个及以上的格（地图进程）。与建筑占地
+// （building_cross_cell）一样有意直接拒绝，不拆分转发——什么都没写、不扣配额、不占序号（同一个 Seq 可以用在下一笔上）。
 // 玩法层靠地形设计避开；客户端把笔刷挪进一个格里再发。
 var ErrTerrainCrossCell = errcode.Define(100070, "terrain_cross_cell", "the brush covers ground of two cells")

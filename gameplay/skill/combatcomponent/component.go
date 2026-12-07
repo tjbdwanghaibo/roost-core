@@ -56,7 +56,7 @@ func NewCombatDao(id int64, dbName string) *CombatDao {
 	return NewCombatDaoIn(id, dbName, dataengine.DatabaseGlobal)
 }
 
-// NewCombatDaoIn 构造范围为 scope 的空 DAO。组件 DAO 跟随宿主实体的 dbscope（维护者 2026-11-13）：传宿主主 DAO 的
+// NewCombatDaoIn 构造范围为 scope 的空 DAO。组件 DAO 跟随宿主实体的 dbscope：传宿主主 DAO 的
 // DbScope()，例如 dbscope=sid 的 Player 上就是 DatabaseServer，战斗状态与玩家的其余文档同在本服库里，起服预加载与
 // 换服搬档才覆盖得到它。实体注册校验（entity.ValidateEntityRegistry）拒绝与主 DAO 范围不同的组件 DAO。
 func NewCombatDaoIn(id int64, dbName string, scope dataengine.DatabaseScope) *CombatDao {

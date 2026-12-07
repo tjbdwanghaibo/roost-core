@@ -17,7 +17,6 @@ import (
 
 // ManagerAccess.Unload 之后若该 subject 仍有订阅者，框架在业务池之外的重载 worker 上主动从权威重载实体并 Rebind 全量；权威没有该实体
 // 或有界重试后仍失败时退回 remove；无订阅者不重载；并发访问共用一次加载；重载有界；停机取消。
-// 历史：RR-20260926-59。
 
 type resyncEntity struct {
 	*entity.EntityBase
@@ -97,7 +96,7 @@ type resyncHarness struct {
 	decoder *entitysync.Decoder // 订阅者的接收端，按顺序解帧
 	runs    atomic.Int32
 	stop    func(context.Context) error
-	// unhookLoader 注销 loader（DataEngine Runtime 停机时的动作），取消在途共享加载（RR-20260926-54）。
+	// unhookLoader 注销 loader（DataEngine Runtime 停机时的动作），取消在途共享加载。
 	unhookLoader func()
 }
 
@@ -378,7 +377,6 @@ func TestUnloadResyncStopCancelsInflightReload(t *testing.T) {
 
 // 卸载后重载在持续故障下的积压可观测：低基数（无标签）的 gauge entity.unload_resync.backlog 实时反映等待或正在重载的实体数，
 // 排空后回到 0，停止后为 0；UnloadResyncStats.Backlog 给出同一个数。
-// 历史：RR-20260927-14。
 
 const backlogMetric = "entity.unload_resync.backlog"
 
@@ -470,7 +468,6 @@ func TestUnloadResyncBacklogIsZeroAfterStop(t *testing.T) {
 
 // 一个进程可以有多个 ManagerAccess，各有自己的卸载后重载接线：无标签 gauge 是进程内全部接线积压之和——两个接线积压 3 + 2 时
 // 为 5；停掉其中一个只撤回它自己的 2；全部停掉后为 0。
-// 历史：RR-20260928-01。
 func TestUnloadResyncBacklogSumsAcrossManagerAccesses(t *testing.T) {
 	reg := metrics.NewRegistry()
 	previous := metrics.DefaultRegistry()

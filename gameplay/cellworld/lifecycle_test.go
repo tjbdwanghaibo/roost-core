@@ -276,7 +276,7 @@ func (w *world) requireLeaveRemoves(unique int64, cell CellID) {
 	}
 }
 
-// RV-20261106-03：Leave 只结束发出它的那一次入场。同一玩家离场后以同 ID 重新入场，传输把第一次的 Leave 重复 / 迟到
+// Leave 只结束发出它的那一次入场：同一玩家离场后以同 ID 重新入场，传输把第一次的 Leave 重复 / 迟到
 // 送达（Transport 允许）：新角色必须留下；当前这次入场的 Leave 照常删除它。
 func TestLateLeaveDoesNotRemoveReenteredActor(t *testing.T) {
 	spec, lb := loopbackSpec(t, 1, 1)
@@ -294,7 +294,7 @@ func TestLateLeaveDoesNotRemoveReenteredActor(t *testing.T) {
 	w.requireLeaveRemoves(1, cell)
 }
 
-// RV-20261106-03：入场身份随交接带走。第一次入场在 B 离场（Leave 发给 B）；第二次在 A 入场再走进 B（交接装出的 Real）。
+// 入场身份随交接带走：第一次入场在 B 离场（Leave 发给 B）；第二次在 A 入场再走进 B（交接装出的 Real）。
 // 第一次的 Leave 迟到到达 B 不能删它；第二次的 Leave 能删——交接后的 Real 仍认得自己是哪一次入场。
 func TestLateLeaveAfterHandoffKeepsTheNewEntry(t *testing.T) {
 	spec, lb := loopbackSpec(t, 2, 1)
@@ -382,8 +382,8 @@ func fillDistinct(v reflect.Value, next *int64) {
 	}
 }
 
-// RV-20261106-04：BaseState / ActorState 是接入方会整份保存或传递的公开状态，MsgPack 往返必须保留每个字段（曾经 X/Y、
-// VX/VY 共用一个标签，编码丢了 X 与 VX）。交接 Offer 带走 ActorState 的一部分（含位置零头），同样逐字段往返。
+// BaseState / ActorState 是接入方会整份保存或传递的公开状态，MsgPack 往返必须保留每个字段（各字段使用独立标签，
+// 避免 X/Y 或 VX/VY 共用标签导致丢字段）。交接 Offer 带走 ActorState 的一部分（含位置零头），同样逐字段往返。
 func TestStateMsgpackRoundTrip(t *testing.T) {
 	for _, want := range []any{&BaseState{}, &ActorState{}, &handoffOffer{}} {
 		var next int64

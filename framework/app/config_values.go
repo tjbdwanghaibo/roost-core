@@ -8,7 +8,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/configschema"
 )
 
-// 单键的严格读取（维护者决定）。
+// 单键的严格读取。
 //
 // Mod 读配置用 LoadConfig 按声明一次读完；这几个函数留给工具与测试临时读一个键。规则与声明读取相同：
 // `on` / `yes` 不是布尔值、不带单位的时长、`8k` 这样的整数都报错并点名键，未设置时返回零值。

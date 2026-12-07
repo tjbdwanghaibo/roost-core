@@ -159,7 +159,7 @@ func TestAnExpiredWriteDeadlineRefusesTheVeryNextWrite(t *testing.T) {
 // 写必须真的卡住，旧期限的回调才会碰上“写在进行”。这作为前提显式检查，不靠睡多久：客户端 goroutine 等到观察到写已开始
 // （只有一个处理器，它能跑就说明测试 goroutine 卡在写里让出了处理器）才读；写不经阻塞就写完了，用例按前提不成立失败。
 // 客户端用缺省的接收缓冲，开始读之前不读任何东西，靠 32 MiB 的消息塞满两端的 socket 缓冲；开始读之后内核自动调大窗口，
-// 很快读完（v1.54.0 审查 RV-20261118-04：原来把接收缓冲设成 4 KiB 来让写卡住，Linux 上连接建立时就把接收窗口钳在这个
+// 很快读完（避免把接收缓冲设成 4 KiB 来让写卡住：Linux 上连接建立时就把接收窗口钳在这个
 // 大小，小于一个 MSS 的窗口按糊涂窗口规避一小段一小段地放，4 MiB 在 5 秒内只读到约 25 万字节，读超时关掉连接，写报
 // broken pipe，被误报成旧期限关了连接）。写完再写一条确认连接仍可用；失败时同时打印写错误与客户端读到的结果。
 func TestAStaleWriteDeadlineDoesNotCloseALaterWrite(t *testing.T) {

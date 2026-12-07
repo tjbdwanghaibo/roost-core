@@ -35,7 +35,7 @@ namespace Roost.Client.Relay
         /// <summary>等 Pump 派发的通知上限；业务长期不 Pump、积压超过它时断开连接，不无界占内存。</summary>
         public int MaxPendingEvents { get; set; } = 65536;
 
-        // ---------- 调度（WebGL A1，维护者 2026-11-18） ----------
+        // ---------- 调度（WebGL 单线程） ----------
 
         /// <summary>
         /// 由 Pump 驱动（Unity WebGL 必开；缺省 false，其他平台行为不变）。打开时 SDK 不用线程池与计时器：读循环在调用
@@ -643,7 +643,7 @@ namespace Roost.Client.Relay
         /// SnapshotMaxBytes（否则抛 ArgumentException），relay 原样放进新房主的 YouAreHost；目标不在线或是自己时 relay 回 Rejected{BadTarget}。
         /// DL1 房里 handoff 必须为空（否则抛 InvalidOperationException）：新房主从检查点恢复，先 Checkpoint 再转交。
         /// 这次转交属于调用时的连接与房主任期（同 Snapshot，见 HostTerm）：压缩期间网络线程可能已经把房主换了一圈（A→B→A）或断线重连，
-        /// 这时返回 Stale、不发出——旧任期的交接数据不能开启新任期（v1.55.0 审查 RV-20261118-07，与 Go / TS SDK 相同）。帧里带上这一任期的
+        /// 这时返回 Stale、不发出——旧任期的交接数据不能开启新任期（与 Go / TS SDK 相同）。帧里带上这一任期的
         /// epoch：发出之后、到达 relay 之前任期又变了的，relay 回 Rejected{StaleEpoch}（经 OnRejected 通知），房间不变。
         /// </summary>
         public RelayTransferResult Transfer(uint slot, ReadOnlySpan<byte> handoff)
@@ -691,12 +691,12 @@ namespace Roost.Client.Relay
         /// <summary>
         /// 一份快照所属的连接与房主任期（epoch）。压缩（定时快照还有向游戏要状态）在锁外，可能很慢；Snapshot 可以从任意线程调，期间网络线程
         /// 可能已经把房主换了一圈（A→B→A，epoch 0→2）或断线重连。旧任期的状态拿新任期的 seq 发出去，relay 会把它当成新任期最新的一份存下，
-        /// 下一任房主恢复的就是旧状态（v1.54.0 审查 RV-20261118-02）。所以准备之前记下任期，分配 seq 之前在同一把锁里核对：变了就丢弃，
+        /// 下一任房主恢复的就是旧状态。所以准备之前记下任期，分配 seq 之前在同一把锁里核对：变了就丢弃，
         /// 不发、不占 seq（与 Go / TS SDK 相同）。核对通过后 seq 已按这一任期分配，之后再换任期的话，relay 按 seq 递增（新任期的 seq
         /// 不低于 epoch&lt;&lt;32，见 SeqFloor）拒收它。
         /// 同一任期里也可以并发推（游戏从几个线程调 Snapshot，或 Snapshot 与 Pump 里的定时快照重叠）：先发起的一份若压缩更慢，会拿到
         /// 更大的 seq，盖掉 relay 已存的、后发起的较新状态。所以每份在发起时取一个递增的号（Ticket），分配 seq 时同样在锁里核对：比它晚
-        /// 发起的一份已经分配过 seq，就丢弃这一份（Stale），并发推送以发起顺序为准、后发起的胜出（维护者 2026-11-18 定，与 Go / TS SDK 相同）。
+        /// 发起的一份已经分配过 seq，就丢弃这一份（Stale），并发推送以发起顺序为准、后发起的胜出（与 Go / TS SDK 相同）。
         /// </summary>
         private readonly struct HostTerm
         {
@@ -776,8 +776,7 @@ namespace Roost.Client.Relay
         /// <summary>
         /// 离开房间，然后 Dispose：先在 relay 连接上发 Leave（房主离开时 relay 不等宽限期，立即用存着的快照换 host；不经 lobby 也能离开），
         /// 再经 lobby 离开（让出席位）。没有连接时只经 lobby 离开。
-        /// lobby 答 room_not_found 算离开成功，结果的 RoomGone 为 true：房间已关或过了寿命，人已经不在里面（维护者 2026-11-18 定：
-        /// 让调用方分得出“房间早就不在”与“正常离开”）。最常见的是房间里最后一个人离开——relay 收到 Leave 随即关房并报给 lobby，
+        /// lobby 答 room_not_found 算离开成功，结果的 RoomGone 为 true：房间已关或过了寿命，人已经不在里面（让调用方分得出“房间早就不在”与“正常离开”）。最常见的是房间里最后一个人离开——relay 收到 Leave 随即关房并报给 lobby，
         /// lobby 的 leave 晚到一步就答 room_not_found。其余 lobby 错误照常抛出。
         /// </summary>
         public async Task<RelayLeaveResult> LeaveAsync(CancellationToken cancellation = default)

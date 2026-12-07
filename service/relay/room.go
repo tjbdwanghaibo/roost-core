@@ -13,7 +13,7 @@ import (
 // firstSlot 是建房连接（第一个房主）的槽位；之后进房的新账号依次取 2、3……。0 是“全体”。
 const firstSlot uint32 = 1
 
-// phase 是房间的房主状态（方案 §4.6）。
+// phase 是房间的房主状态。
 type phase uint8
 
 const (
@@ -499,11 +499,11 @@ func (r *room) hostReadyLocked(c *conn, epoch uint64, eff *effects) {
 	eff.report(report)
 }
 
-// transfer 是房主的主动转交（§4.6.1）：不等，旧房主降为成员，交接数据原样交给目标。目标不在线、是自己、
+// transfer 是房主的主动转交：不等，旧房主降为成员，交接数据原样交给目标。目标不在线、是自己、
 // 发送者此刻不是房主、转交带的 epoch 不是此刻的房主任期时拒收（RelayOpRejected），房间不变。交接数据的大小在读帧时已检查过。
 // 扩展房还没有检查点时也拒收，房主收到 DL1 回执 need_checkpoint。
 //
-// epoch 核对（v1.55.0 审查 RV-20261118-07）：SDK 准备交接数据（压缩）在发帧之前，期间房主可能转出去又转回来
+// epoch 核对：SDK 准备交接数据（压缩）在发帧之前，期间房主可能转出去又转回来
 // （A→B→A，epoch 0→2）。那份转交仍从房主的连接发来，只看“发送者是不是房主”会让旧任期的交接数据开启新任期；
 // SDK 发出前也核对任期，但核对之后、帧到达之前任期仍可能变化，所以以这里为准。稳定阶段 r.epoch 就是当前房主的任期。
 func (r *room) transfer(from *conn, target uint32, t wire.RelayTransfer) {
@@ -747,7 +747,7 @@ func (r *room) sendLocked(from *conn, target uint32, data []byte) {
 // kick 是房主的踢人控制帧：踢出槽位 slot 上的成员，删掉它的座位并记下账号，房间存续期间不让它再进。
 // 报告里的原因是 kicked，lobby 据此把账号写进被踢名单（之后 join 与验权都拒绝它）。
 //
-// 有座位但不在线的账号也能踢（方案 §6 第 12 条：已开始的房间里掉线的人一直占着 lobby 的席位，要房主踢掉才空出来）：
+// 有座位但不在线的账号也能踢（已开始的房间里掉线的人一直占着 lobby 的席位，要房主踢掉才空出来）：
 // 同样记下账号、删座位、报 member_left{kicked}，房主收到 MemberLeft{kicked} 作为确认。座位删掉后它的槽位不会再
 // 有连接（槽位不复用、账号进不来），所以候选顺序里留着这个槽位也选不到它。
 func (r *room) kick(from *conn, slot uint32) {

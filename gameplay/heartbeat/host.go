@@ -21,8 +21,8 @@ var (
 	ErrHostClosed = errors.New("heartbeat: host is closed")
 	// ErrRegClosed 表示登记已撤销（Reg.Close 之后），不能再启动或换档。
 	ErrRegClosed = errors.New("heartbeat: registration is closed")
-	// ErrUnsupportedDurability 表示 WithDurability 选了心跳不支持的持久级别。支持 memory / async / strict；pipelined 不支持
-	// （维护者 2026-10-29：只有 saga 原生步骤真正需要 pipelined，心跳不为它单独注册 handler）。
+	// ErrUnsupportedDurability 表示 WithDurability 选了心跳不支持的持久级别。支持 memory / async / strict；有意不支持 pipelined
+	// （只有 saga 原生步骤真正需要 pipelined，心跳不为它单独注册 handler）。
 	ErrUnsupportedDurability = errors.New("heartbeat: unsupported durability (supported: memory, async, strict)")
 	// ErrHeartbeatRemoteShared 表示 Remote 托管实体处于共享模式（Sharing / Shared），不允许挂载心跳：
 	// 共享模式下各写者进程的实例状态都是 Shared、都经分布式锁写，本地分不出谁该跳，心跳无法执行。Register 与 Start
@@ -323,7 +323,7 @@ func (r *Reg) change(active bool, t tier) {
 // --- 心跳 handler ---
 
 // 心跳 handler 按持久级别各注册一个（包级，进程内全部驱动共用）：参数是这一次投递的凭据（*beatTicket，见
-// delivery.go），回滚策略 undo。没有 pipelined：只有 saga 原生步骤需要它（维护者 2026-10-29），心跳选 pipelined 由
+// delivery.go），回滚策略 undo。有意不提供 pipelined（只有 saga 原生步骤需要它），心跳选 pipelined 由
 // Register 拒绝（ErrUnsupportedDurability）。Nest 本身仍允许别的 handler 声明 pipelined。
 var beatHandlers = [...]struct {
 	durability nest.DurabilityPolicy

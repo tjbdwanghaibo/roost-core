@@ -444,7 +444,7 @@ type LeaveResult struct {
 // Leave 离开房间，然后 Close：先在 relay 连接上发 RelayOpLeave（房主离开时 relay 不等宽限期，立即用存着的快照换 host；
 // 不经 lobby 也能离开），再经 lobby 离开（让出席位）。返回 lobby 的错误；没有连接时只经 lobby 离开。
 //
-// lobby 答 room_not_found 算离开成功，结果里 RoomGone 为 true（维护者 2026-11-18 定：让调用方分得出“房间早就不在”与
+// lobby 答 room_not_found 算离开成功，结果里 RoomGone 为 true（让调用方分得出“房间早就不在”与
 // “正常离开”）。其余 lobby 错误照常返回。
 func (c *Client) Leave(ctx context.Context) (LeaveResult, error) {
 	c.mu.Lock()

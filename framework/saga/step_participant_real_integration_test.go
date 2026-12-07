@@ -7,7 +7,7 @@ package saga
 // （DAO 形状与生成 DAO 相同：字段补丁、回执 map 的逆操作按键登记），回执经 StepReceipts 适配放在实体文档的 r.<操作> 里。
 //
 //   - TestRealJetStreamNativeStepsEndToEnd：正向、业务拒绝后的补偿、“Nest 已提交但步骤体报错”的重投回放；另有一个从来没有命令的
-//     空闲步骤 durable，核对它不挡分区清理（设计 §16 第 1 条）。只要私有集群。
+//     空闲步骤 durable，核对它不挡分区清理。只要私有集群。
 //   - TestRealJetStreamParticipantKill9：参与方子进程开 DataEngine 投影（共享隔离 Mongo，唯一库），10% 的步骤在 Nest 提交后报
 //     “结果未知”（重投必须回放），跑一批转账 saga 时 kill -9，
 //     同一 WAL 重启（先排空 WAL 进 Mongo 再加载），全部到终态后核对 Mongo 里每个账户的余额 = 按终态算出的预期：任何一个操作
@@ -20,7 +20,7 @@ package saga
 // ~/.roost-it/roost-dataengine-it/env.sh，运行期间持有 $ROOST_DATAENGINE_IT_ROOT/remote-acceptance.lock），库名
 // roost_sagajs3_<pid>_<ns>，用后删除。Mongo 地址只经环境变量传给子进程，不打印。
 // 变异：ROOST_SAGA_MUTATE=noreceipt 让账户 handler 的 Begin 看不到已有回执，kill -9 与端到端用例必须变红；
-// ROOST_SAGA_MUTATE=noadmit 让协调器不做准入（原型 SAGAJS_MUTATE=noadmit 的迁移，设计 §11.2），TestRealJetStreamLoadPublisherDrivesAdmission
+// ROOST_SAGA_MUTATE=noadmit 让协调器不做准入，TestRealJetStreamLoadPublisherDrivesAdmission
 // 必须变红。
 // 长停机：ROOST_SAGA_JS_RESTART_DELAY=60s 让 kill -9 之后过 60s 再拉起参与方（协调器在这期间按步骤超时反复重试）。
 // 提交方式：参与方缺省按生产方式跑——步骤 handler 用 DurabilityPipelined 并开 Nest pipelined 异步完成（点名步骤 handler；
@@ -250,7 +250,7 @@ func openPtParticipant(walDir string, mongo fmongo.IMongo, database string, acco
 	return openPtParticipantWith(walDir, mongo, database, accounts, ptParticipantOptions{Commit: ptCommitFromEnv()})
 }
 
-// ptCommitMode 是参与方步骤 handler 的提交方式。零值是原生步骤的生产方式（维护者 2026-10-29，SAGA.md「原生步骤的提交方式」）。
+// ptCommitMode 是参与方步骤 handler 的提交方式。零值是原生步骤的生产方式（见 SAGA.md「原生步骤的提交方式」）。
 type ptCommitMode int
 
 const (
@@ -404,7 +404,7 @@ func openPtProjection(wal *nestwal.WAL, mongo fmongo.IMongo, database string, do
 		return nil, err
 	}
 	// 先恢复再服务：WAL 尾巴投影完才加载。被 kill -9 的进程可能留下没结束的 Mongo 事务（服务端 transactionLifetimeLimitSeconds
-	// 才回收，期间同文档写冲突），所以重试到成功（上限 3 分钟；设计 §10 T-A 第 3 条，wiring 侧的有界重试在第 4 批）。
+	// 才回收，期间同文档写冲突），所以有界重试到成功（上限 3 分钟）。
 	for deadline := time.Now().Add(3 * time.Minute); ; {
 		flushCtx, flushCancel := context.WithTimeout(ctx, 30*time.Second)
 		err := projector.Flush(flushCtx)

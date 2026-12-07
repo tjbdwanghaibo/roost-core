@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// “声明与读取一致”的源码守卫（维护者决定 A4 ①）：读配置只经声明（LoadConfig），声明了的字段必须被读。
+// “声明与读取一致”的源码守卫：读配置只经声明（LoadConfig），声明了的字段必须被读。
 // 框架（app、kit）的守卫测试与 codegen 对生成工程的守卫用同一份实现，所以放在这个叶子包里（只依赖标准库）。
 //
 //   - 读了没声明（UndeclaredReads）：直接调 *viper.Viper 的读方法（参数、字段、变量、Registry.Config() 的返回值），

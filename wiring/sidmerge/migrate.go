@@ -23,15 +23,14 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// 迁移按 sid 独占的数据（设计 §6.1）：每个有 dbscope=sid DAO 的逻辑库，把 A 的 <物理名A>_<A> 里的每个集合
+// 迁移按 sid 独占的数据：每个有 dbscope=sid DAO 的逻辑库，把 A 的 <物理名A>_<A> 里的每个集合
 // 原样拷进 B 的 <物理名B>_<B>（两侧各按自己的 D9 映射换算），文档连同 _version / _schema / _last_tx 与墓碑
 // 字段一字不改，B 冷加载时从这些元数据继续。不拷贝 DataEngine 自己的控制集合（_dataengine_*，在
 // dataengine.database 里，outbox 另查）、不拷贝索引（B 启动时按 DAO 建）。
 //
 // 冲突（同一 _id 两边内容不同）整体停止、逐条报告，不覆盖、不跳过：在各服取同一常量 ID、或用按服序列发 ID
 // 的文档会撞，由业务处置后重跑。重跑幂等：目标里已有、内容相同的文档记为 already_present，不再写。每一份迁入
-// （或已在）的文档写进清单（Manifest），开服前核对与回退都按它。源库保留为只读归档，由运维确认后手动删除
-// （维护者 2026-10-20 决定）。
+// （或已在）的文档写进清单（Manifest），开服前核对与回退都按它。源库有意保留为只读归档，由运维确认后手动删除。
 //
 // 中途失败（网络、权限）时已拷贝的文档留在 B：原样重跑即可补完，清单以最后一次成功的运行为准。
 
@@ -312,7 +311,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 // coLocation：非按 sid 的部分只有在两侧映射到同一 Mongo 上的同一物理库时，A 的文档才已经在 B 读得到的地方；
-// 不同就拒绝合服并点名逻辑库（维护者 2026-10-20 决定，不做通用搬迁）。按 sid 分库的逻辑库也可能有不按 sid 的 DAO：
+// 不同就拒绝合服并点名逻辑库（有意不做通用搬迁）。按 sid 分库的逻辑库也可能有不按 sid 的 DAO：
 // 两侧基础库不同、且 A 的基础库里没有任何集合时，说明这部分没有数据，放行。
 func (r *run) coLocation(ctx context.Context, database coredata.LogicalDatabase) (Check, error) {
 	check := Check{Name: "co-location:" + database.Name}

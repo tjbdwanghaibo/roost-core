@@ -7,7 +7,6 @@ import (
 
 // attribute 容器的框架承诺：快照交出去的是副本（读者改不动容器里的那份）、空层礼貌回答而不是
 // panic、未命名的 Selector 就是 Base、Apply / Dirty / ClearDirty 按层隔离。
-// 历史：U-0230 / RR-20260917-06
 
 // stubProfile is the minimum a generated profile does: hold values, track a
 // dirty mask, and clone deeply.
@@ -144,7 +143,6 @@ func TestLayersAreIsolated(t *testing.T) {
 
 // Container.Snapshot 在容器锁下复制：快照永远读不到本容器 Apply / ClearDirty 的半截写入。
 // 这里用钩子把 Snapshot 停在复制中途，再发起 Apply，有界等待它是否进入 LoadValues。
-// 历史：RR-20261005-NC-60
 
 // gatedProfile 在 CloneProfile 和 LoadValues 入口各发一个信号，CloneProfile 停在 release 上。
 type gatedProfile struct {

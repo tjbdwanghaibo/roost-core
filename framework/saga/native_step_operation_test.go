@@ -23,10 +23,8 @@ import (
 //   - (b) k 的结果在 k+1 投递前没有送达协调器（参与方在发布前崩溃）：k+1 投递时回放 k 的回执，协调器接收并前进，
 //     而不是让 k+1 再扣一次；(b') 退避中送达的成功被接收。
 //   - (c) 尝试 k 没有提交（进程在 Nest 事务前崩溃）、协调器放弃之后它才被重投：命令截止已过，Begin 判定过期，不执行、不留回执。
-//     （回执放进实体之后，“已提交、截止后才送达”的那一种由 (c') 的迟到成功补偿处理：设计 §5.1，决定 2A。）
+//     （回执放进实体之后，“已提交、截止后才送达”的那一种由 (c') 的迟到成功补偿处理。）
 //   - (d) k 已提交、结果还没送达时协调器发出 k+1：k+1 回放 k 的回执，这一步只生效一次。
-//
-// 历史：U-0280（演练 drill6 的交错）；第 4 批把参与方从原生收件箱（租约 + DataEngine 回执 + lease fence）换成实体里的回执。
 func TestNativeStepTakesEffectAtMostOncePerOperation(t *testing.T) {
 	t.Run("a: late result accepted while k+1 waits, k+1 replays it", func(t *testing.T) {
 		w := newNativeWorld(t, 15, time.Now().UTC())
@@ -59,7 +57,7 @@ func TestNativeStepTakesEffectAtMostOncePerOperation(t *testing.T) {
 		w.assertEffective(k.IdempotencyKey, 1)
 	})
 
-	// RR-20261006-42：k 的结果在退避期间送达 → 接收（操作还开着），saga 前进；k+1 不会再派发。
+	// k 的结果在退避期间送达 → 接收（操作还开着），saga 前进；k+1 不会再派发。
 	t.Run("b': late result delivered during backoff is accepted", func(t *testing.T) {
 		w := newNativeWorld(t, 15, time.Now().UTC())
 		w.tick(0)
@@ -271,8 +269,7 @@ func TestNativeStepOperationInterleavingsWithCoordinatorDecisions(t *testing.T) 
 		}
 	})
 
-	// 终态过了保留期被剪掉之后才到的成功：协调器找不到记录，不接收、不改任何状态，只计 saga.completion.unknown_saga_total
-	// （设计 §2.3；Redis 协调器时这一条是“回执与 tombstone 过 TTL 之后按 ErrNotWaiting 丢弃”）。
+	// 终态过了保留期被剪掉之后才到的成功：协调器找不到记录，不接收、不改任何状态，只计 saga.completion.unknown_saga_total。
 	t.Run("after terminal retention a late success is not recorded and not applied", func(t *testing.T) {
 		w := newNativeWorld(t, 1, time.Now().UTC())
 		w.tick(0)

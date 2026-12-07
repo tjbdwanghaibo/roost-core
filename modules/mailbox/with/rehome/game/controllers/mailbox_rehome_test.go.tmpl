@@ -132,7 +132,7 @@ func TestWithMailboxRehomeMergesTheOldServersMailBeforeLeaving(t *testing.T) {
 
 // 邮箱满（全是未读）时 mail 服务的合并停在放不下的那封之前、Summary 仍然成功（正常背压，见 service/mail 的
 // mergeBroadcasts）。离开钩子不能把这当作“旧服的全服邮件已合并完”：那样换走之后按新服范围合并，旧服那封永远补不回来，
-// 离开前发给新服的反而在腾出位置后被合并（RV-20261117-01）。这里钩子必须拒绝（带 mail 的 ErrMailboxFull），换服中止、
+// 离开前发给新服的邮件反而在腾出位置后被误合并。这里钩子必须拒绝（带 mail 的 ErrMailboxFull），换服中止、
 // 画像不变；腾出一个位置再离开就合并上旧服那封，到新服之后离开前发给新服的那封仍不属于他。
 func TestWithMailboxRehomeRefusesToLeaveWithTheOldServersMailUnmerged(t *testing.T) {
 	const playerID, from, to = int64(94309), int32(3), int32(4)

@@ -467,7 +467,7 @@ func addArtifact(root string, m Manifest, o AddOptions) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		// 缺省 durability（async，维护者 2026-11-18）：骨架不写 durability。
+		// 缺省 durability 为 async，骨架不显式写 durability。
 		body = fmt.Sprintf("package handler\n\nimport %s\n\n// handler%s runs in one Nest transaction on the locked entity. Business rules live in the\n// component (call its methods through the view accessor); the handler validates\n// the input, calls the component and builds the reply.\n//\n//roost:nest rollback=undo%s\nfunc handler%s(target %s) error {\n\t// TODO: validate input and call %s.\n\treturn nil\n}\n", target.importSpec, pascal, target.marker, pascal, target.paramType, target.call)
 	case "lifecycle":
 		// v1.47.0 起每个实体包由 roost generate 产出 lifecycle_gen.go（core 泛型 wiring/entitylifecycle 的具名入口），
@@ -488,7 +488,7 @@ func addArtifact(root string, m Manifest, o AddOptions) ([]string, error) {
 		path = "internal/errors/" + snake + ".go"
 		body = fmt.Sprintf("package errors\n\nimport \"github.com/tjbdwanghaibo/roost-core/infra/base/errcode\"\n\nvar Err%s = errcode.Define(%d, %q, %q)\n", pascal, o.ID, snake, "TODO")
 	case "module":
-		// 整理轮删除（维护者 2026-11-16）：game/controllers 合成一个包之后，分组文件由协议存根与 endpoint 追加时按需新建，
+		// 已移除：game/controllers 合成一个包之后，分组文件由协议存根与 endpoint 追加时按需新建，
 		// 单独建空分组文件的命令没有用处，又容易和装业务模块的 roost module add 混淆。
 		return nil, fmt.Errorf("roost add module was removed: game/controllers/<group>.go is created when needed by roost add protocol --handler <group> (then roost generate) or roost add endpoint --handler <group>; to install a business module use roost module add %s", snake)
 	default:

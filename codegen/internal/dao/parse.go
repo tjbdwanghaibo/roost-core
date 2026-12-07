@@ -236,7 +236,7 @@ const referenceShapeAdvice = "use []byte, a slice of a basic type, a basic type,
 	"the generated accessors hand such a value out without copying it, so a caller changing it would change the DAO behind its setters " +
 	"(no dirty mark, no WAL or sync, not undone by a rollback)"
 
-// validateReferenceShapes 在生成期拒绝取值方法会与调用方共用内存的引用形状（维护者 2026-10-30 决定 A）。生成的 Get / Range
+// validateReferenceShapes 在生成期拒绝取值方法会与调用方共用内存的引用形状。生成的 Get / Range
 // 原样交出内部的值、Set / Add 原样存下调用方的值，只有 []byte 的 GetXAll 与 map 的 []<基本类型> 值收发副本（一层切片、
 // 元素是基本类型，浅拷贝就是完整副本）；嵌套类型指针的改动经嵌套类型自己的 setter 标脏。其余引用形状里调用方改手里的值就
 // 绕过 setter 改了 DAO，所以一律报错，不生成深拷贝。

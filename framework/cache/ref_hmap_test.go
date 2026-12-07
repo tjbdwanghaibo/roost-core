@@ -477,7 +477,7 @@ func (r *refHMapFakeRedis) Pipeline() fredis.IPipeline {
 }
 func (r *refHMapFakeRedis) Eval(_ context.Context, script string, keys []string, args ...any) (any, error) {
 	if script == refHMapPatchScript {
-		// KEYS[:pathCount] 是根到叶路径，其后是布局里其余的 hash（RR-20261004-03）。
+		// KEYS[:pathCount] 是根到叶路径，其后是布局里其余的 hash。
 		pathCount := 0
 		if len(args) > 3 {
 			pathCount, _ = strconv.Atoi(toRefHMapFakeString(args[3]))
@@ -751,7 +751,7 @@ func TestRedisRefHMapStoreReusesTypeLayoutAcrossOperations(t *testing.T) {
 	}
 }
 
-// Lua 结果未知时保留错误，不重放覆盖另一已完成的写。历史：RR-20261004-NC-21。
+// Lua 结果未知时保留错误，不重放覆盖另一已完成的写。
 type unknownWriteRedis struct {
 	fredis.IRedis
 	afterApply  func() error

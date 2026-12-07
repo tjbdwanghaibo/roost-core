@@ -141,8 +141,6 @@ func TestJetStreamOutboxPublisherRefusesIncompleteEffects(t *testing.T) {
 //   - 重试的 Shutdown 在外部投影退出前不返回、不丢 runtime、不交出 WAL 目录（新拥有者此时打不开同一目录）；
 //   - 外部投影放行后 Shutdown 返回 nil，外部投影的 ack 在 WAL 交出前完成；
 //   - 新拥有者（同配置重新 Start）启动恢复不重放旧拥有者已确认的记录；新拥有者自己确认的记录在下一次启动也不重放。
-//
-// 历史：RR-20260926-17。
 func TestAssemblyRetriedShutdownHandsOverWALWithoutCheckpointRegression(t *testing.T) {
 	mongo := &gatedTransactionMongo{Client: mongotest.NewClient(), entered: make(chan struct{}), release: make(chan struct{})}
 	t.Cleanup(mongo.open)
@@ -304,7 +302,6 @@ func (s *slowClaimOutboxStore) Claim(ctx context.Context, _ string, _ time.Time,
 }
 
 // Shutdown 的 context 先到期、worker 还没退出时，Assembly 不忘掉 runtime：重试继续等同一批组件，等到了才算停下、才释放引用。
-// 历史：RR-20260909-03。
 func TestAssemblyKeepsTheRuntimeUntilShutdownCompletes(t *testing.T) {
 	store := &slowClaimOutboxStore{projectorOutboxFake: newProjectorOutboxFake(), entered: make(chan struct{}), release: make(chan struct{})}
 	worker, err := NewOutboxWorker(store, failingOutboxPublisher{}, OutboxWorkerOptions{Owner: "review"})
@@ -599,10 +596,10 @@ func (m *conflictingSessionsMongo) StartSession(ctx context.Context) (fmongo.ISe
 	return m.Client.StartSession(ctx)
 }
 
-// 设计 T-A 第 3 条：启动排空撞上遗留事务的写冲突时，在启动期限内退避重试；遗留事务回收之后启动成功、记录恰好投影一次。
+// 启动排空撞上遗留事务的写冲突时，在启动期限内退避重试；遗留事务回收之后启动成功、记录恰好投影一次。
 // 期限到了仍失败才报错（带最后一次错误）。
 // 启动排空的重试期限跟随调用方（wiring 传 dataengine.startup_timeout，缺省 60s）：给了期限就原样使用，比 2 分钟上限
-// 长也不截短；只有没给期限时才套 2 分钟上限（设计 T-A 第 3 条；saga 设计第 5 批维护者决定）。
+// 长也不截短；只有没给期限时才套 2 分钟上限。
 func TestStartupDrainDeadlineFollowsTheCallerAndCapsOnlyWithoutOne(t *testing.T) {
 	for _, given := range []time.Duration{time.Second, 60 * time.Second, 5 * time.Minute} {
 		parent, cancel := context.WithTimeout(context.Background(), given)

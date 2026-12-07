@@ -20,7 +20,6 @@ import (
 // fsync 一旦失败，WAL 进入 terminal；此后 Ack 拒绝且不写 checkpoint，ticker / Sync 不再 fsync、不清 unsynced、不推进 DurableLSN；
 // 排空关闭最后一次 sync 失败时在途 Ack 返回错误；这些错误（含 Ack 自身首次 fsync 失败传给票据的错误）都 errors.Is(ErrCommitIndeterminate)。
 // 干净关闭后在途 Ack（active==nil 且无未刷写入）仍返回 nil；“先刷段再存 checkpoint”不变。
-// 历史：RR-20260926-33。
 
 // fsyncScript 通过 Options.syncFile 测试缝按调用序号注入段文件 fsync 结果：
 // fail 返回真时回 EIO，否则做真实 fsync。onCall 在返回前调用，供测试观察时序。

@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/configschema"
 )
 
-// 配置声明（维护者决定；现行说明见 docs/core/config.md）。
+// 配置声明（现行说明见 docs/core/config.md）。
 //
 // 每个 Mod 把自己读的键写成一个带 tag 的结构体，实现 ConfigSchema 返回它的声明，在 Init 里用 LoadConfig 读：
 //
@@ -36,7 +36,7 @@ type ConfigSchema = configschema.Schema
 // App 启动时合并 App 自己、本服务全部 Mod 与服务本身的声明检查配置，`--print-config` 按它打印配置段，
 // `--print-config-schema` 把它打印成 JSON（`roost project doctor` 读它，见 printConfigSchema）。
 //
-// 业务服务的声明（维护者决定，2026-10-07）：生成的 bootstrap 给业务服务注册的是框架 Mod，没有业务 Mod
+// 业务服务的声明：生成的 bootstrap 给业务服务注册的是框架 Mod，没有业务 Mod
 // 的位置，业务代码读的键（game-demo 的 activity.* / platform.* 等）就写在服务上，与 Mod 同样两行：
 //
 //	func (*Service) ConfigSchema() app.ConfigSchema { return app.SchemaOf(gameConfig{}) }

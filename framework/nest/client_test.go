@@ -314,7 +314,6 @@ func BenchmarkClientRequestSingle(b *testing.B) {
 }
 
 // 停机时取走的延迟消息：已接受的同步 Request 先收到 ErrNestStopped 终态，不能只回收不回答。
-// 历史：RR-20260911-04。
 func TestShutdownAnswersDelayedRequestsInsteadOfDroppingThem(t *testing.T) {
 	dispatcher := NewDispatcher("nest", 2, 64, func(*Msg) {
 		t.Error("a delayed message that never came due must not be dispatched")

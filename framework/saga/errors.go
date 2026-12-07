@@ -15,10 +15,10 @@ var (
 	ErrNotWaiting        = errors.New("saga: step is not waiting for a result")
 	ErrDeadlineExpired   = errors.New("saga: resume requires a future or explicitly cleared deadline")
 	ErrClosed            = errors.New("saga: engine is closed")
-	// ErrSagaCompleted：Completed 的 saga 不能再人工 Compensate（维护者 2026-10-07 选 A）。
+	// ErrSagaCompleted：Completed 的 saga 有意不允许再人工 Compensate（撤销已完成业务应走业务冲正流程）。
 	ErrSagaCompleted = errors.New("saga: completed saga cannot be compensated")
-	// ErrBackpressure：参与方投影积压让准入关闭，这次启动现在没有建立；用同一请求重试（维护者 2026-10-28 定 R-A 的持久性
-	// 选项 A：拒绝只回复这次尝试、不写日志，所有者在下一次写事件之前崩溃时，重放会按当时的准入重新判定这条意图，可能接受它——
+	// ErrBackpressure：参与方投影积压让准入关闭，这次启动现在没有建立；用同一请求重试（拒绝只回复这次尝试、不写日志，
+	// 所有者在下一次写事件之前崩溃时，重放会按当时的准入重新判定这条意图，可能接受它——
 	// 所以它的含义是“现在没建立”，不是“永远不会建立”；同一请求重试得到“已存在”）。已存在的 saga 照常推进。
 	ErrBackpressure = errors.New("saga: backpressure, retry later")
 
@@ -29,7 +29,7 @@ var (
 	// 返回的错误同时满足 errors.Is(err, ctx.Err())。
 	ErrStartUnconfirmed = errors.New("saga: intent persisted but the owner's verdict was not received")
 	// ErrStartIdentityReused：启动尝试标识第一次发布就被流按 MsgID 判成重复——标识撞上了去重窗口里的另一次尝试，意图没有入流。
-	// 标识全局唯一（RV-20261028-01），出现说明标识生成坏了，不能当成功返回。
+	// 每次启动尝试的标识都应全局唯一，出现重复说明标识生成异常，不能当成功返回。
 	ErrStartIdentityReused = errors.New("saga: start attempt identity already used within the duplicate window")
 	// ErrPartitionUnavailable：查询要的分区所有者在超时内没有回答（List 不返回残缺结果）。错误文本点名分区。
 	ErrPartitionUnavailable = errors.New("saga: partition owner unavailable")

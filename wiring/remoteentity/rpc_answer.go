@@ -10,7 +10,7 @@ import (
 )
 
 // RPCWriteAnswer 把实体服务里一次 Remote 实体写（RPC handler 在 I/O 段调生成的 Sync_* Sender）的错误转成路由
-// RPC 的答复（联盟服务方案 §2.3、§2.7），由 handler 写进响应：code, reason := servicerpc.Error(answer)，
+// RPC 的答复，由 handler 写进响应：code, reason := servicerpc.Error(answer)，
 // 响应的 RedirectSID 字段取 servicerpc.RedirectSID(answer)。
 //
 //   - nil、业务错误：原样返回（成功 / 业务拒绝）。

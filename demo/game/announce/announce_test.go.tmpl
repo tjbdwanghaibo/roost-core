@@ -46,7 +46,7 @@ func (p *published) waitSent(t *testing.T) {
 }
 
 // 一次登录潮（一个窗口里 50 人进入）只发一条公告：总数准确，点名最早的 MaxListed 个，其余计数；空窗口不发；
-// 下一个窗口另起一条，幂等键不同。维护者 2026-11-15：登录公告合并成每秒至多一条。
+// 下一个窗口另起一条，幂等键不同（登录公告合并为每秒至多一条）。
 func TestALoginBurstIsAnnouncedOncePerWindow(t *testing.T) {
 	sink := newPublished()
 	ticks := make(chan time.Time)

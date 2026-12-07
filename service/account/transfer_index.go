@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// 在途换服的索引、列举与按期限了结（D8 A，维护者 2026-11-14）。
+// 在途换服的索引、列举与按期限了结。
 //
 // 原来期限（RoleTransfer.DeadlineUnix）只记录：源服受理之后重启、玩家又不再来登录源服的，换服一直停在在途，
 // account 也说不出有哪些。现在三件事：
@@ -37,7 +37,7 @@ import (
 type TransferIndex interface {
 	// TransfersDue 返回期限不晚于 deadlineUnix 的在途换服的玩家号，期限早的在前；跳过前 offset 个，至多 limit 个。
 	// 一次调用是索引在同一时刻的读（Redis 上一条 ZRANGEBYSCORE，进程内同一把锁）：limit 取 math.MaxInt 就是那一刻的全集。
-	// 跨调用按 offset 翻页不是快照——中间有条目移出，后面的前移，下一页会跳过一条（RV-20261118-05），要全集的不要翻页。
+	// 跨调用按 offset 翻页不是快照——中间有条目移出，后面的前移，下一页会跳过一条，要全集的不要翻页。
 	TransfersDue(ctx context.Context, deadlineUnix int64, offset, limit int) ([]int64, error)
 	// DeferTransfer 把一个条目的分数挪到 untilUnix：记录读不出来、一时处理不了时用，不让它占住每一页的开头。
 	// 条目不在索引里时什么都不做。
@@ -100,7 +100,7 @@ func (s *Service) transfersInvolving(ctx context.Context, serverID int32) ([]Rol
 // scanTransfers 一次读出索引的全集、逐条读角色记录核对，返回 keep 认的在途换服（按期限从早到晚）；limit > 0 时至多 limit 条。
 //
 // 索引只读一次，不按 offset 翻页：翻页之间有换服了结，后面的条目前移，下一页就跳过一条，合服预检会带着一直在途的换服
-// 放行（RV-20261118-05）。全集只是玩家号，在途的换服正常只有几十上百条；角色记录才是逐条读的大头，与翻页时相同。
+// 放行。全集只是玩家号，在途的换服正常只有几十上百条；角色记录才是逐条读的大头，与翻页时相同。
 func (s *Service) scanTransfers(ctx context.Context, keep func(RoleTransfer) bool, limit int) ([]RoleBinding, error) {
 	index := s.transferIndex()
 	if index == nil {

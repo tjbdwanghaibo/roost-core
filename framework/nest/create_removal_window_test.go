@@ -427,7 +427,6 @@ func TestOuterCreateAfterNestedRevokeInSameGuardFailsDeterministically(t *testin
 // 撤销记录按 EntityManager 区分：同一 handler 在 Manager A 上新建 X 后被嵌套事务撤销，随后在 Manager B 上新建同 ID 的 X，
 // 而 B 上的 X 正处在别的持有者的 Destroy 收尾窗口：仍给 ErrCreatedEntityLockConflict（不带 ErrEntityRemoved），
 // 不能误判成“本 handler 内已撤销”。对照组不在 A 上撤销，两组结论一致。
-// 历史：RR-20260928-02。
 func TestCreateInOtherManagerAfterSameIDRevokeKeepsRemovalWindowConflict(t *testing.T) {
 	for i, revokeInA := range []bool{false, true} {
 		name := map[bool]string{false: "no_revoke_in_A", true: "revoked_in_A"}[revokeInA]
@@ -486,7 +485,6 @@ func TestCreateInOtherManagerAfterSameIDRevokeKeepsRemovalWindowConflict(t *test
 
 // handler 内先 Destroy 声明目标 X，再新建同 ID 的 X：新实例拿到新的 mutex，按锁序规则取锁（同组 → try-lock），持锁到
 // handler 结束并纳入本次提交边界；回滚时新实例撤销发布，旧实例的销毁不回滚（Destroy 不是事务操作）。
-// 历史：RR-20260926-67。
 
 type destroyRecreateRun struct {
 	old, fresh             entity.IThreadSafeEntity

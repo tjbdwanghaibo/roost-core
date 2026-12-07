@@ -64,9 +64,9 @@ type Options struct {
 	MaxPayloadBytes int
 	// StepBudgets 在 Register 时补齐步骤预算（定义里没写的字段取配置，按步骤的覆盖优先）。
 	StepBudgets StepBudgets
-	// Admission 是按参与方投影积压的新启动准入（设计 §6）。
+	// Admission 是按参与方投影积压的新启动准入。
 	Admission AdmissionOptions
-	// ColdCopy 是可选的冷副本（设计 §8，缺省关闭）：非 nil 时 Get / GetByBusinessKey / List 在分区所有者内存里没有这条记录时
+	// ColdCopy 是可选的冷副本（缺省关闭）：非 nil 时 Get / GetByBusinessKey / List 在分区所有者内存里没有这条记录时
 	// 回落读它（只读，不参与唯一性与任何判定），拥有分区的进程清理时把它的 durable 当守卫（找不到就不清理）。
 	ColdCopy *ColdCopy
 	// Failure 收分区 fail-stop（被隔离、发布结果未知超预算、流满等），一般是 App 的 RuntimeFailure；nil 时只停这个分区。
@@ -634,10 +634,10 @@ func (e *Engine) Stats() Stats {
 
 // ---- 发起方 API ----
 
-// StartSaga 追加一条启动意图并等分区所有者的判定（设计 §7）：接受或同一意图已存在 → 返回记录；同业务键不同意图 →
+// StartSaga 追加一条启动意图并等分区所有者的判定：接受或同一意图已存在 → 返回记录；同业务键不同意图 →
 // ErrIdentityConflict；准入关闭 → ErrBackpressure（提示关闭时不写意图，写入后被拒同样返回它）；所有者缺定义 →
 // ErrDefinitionMissing；ctx 到期仍无判定 → ErrStartUnconfirmed（意图已持久、结果未知，用同一请求重试安全）。
-// saga ID 恒为 IDOf(Type, BusinessKey)（选项 ID-A）；request.Now 不用（时间以所有者为准）。
+// saga ID 恒为 IDOf(Type, BusinessKey)；request.Now 不用（时间以所有者为准）。
 func (e *Engine) StartSaga(ctx context.Context, request StartRequest) (Record, error) {
 	definition, ok := e.definition(request.Type, request.DefinitionVersion)
 	if !ok {

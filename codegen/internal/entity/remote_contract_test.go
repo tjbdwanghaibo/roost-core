@@ -244,7 +244,7 @@ func TestSnapshotsNoneDropsTheRemoteSnapshots(t *testing.T) {
 	}
 }
 
-// ownership=shared（Remote 托管 kind 级选项，维护者 2026-11-18）：登记时把 kind 声明为共享 kind（首次认领一条插入就是
+// ownership=shared（Remote 托管 kind 级选项）：登记时把 kind 声明为共享 kind（首次认领一条插入就是
 // 共享记录），不写就不声明；exclusive 是缺省值的显式写法；不是 remote=managed 的实体、拼错的值在生成前被拒。
 func TestOwnershipSharedDeclaresASharedKind(t *testing.T) {
 	entities, pkg, err := parseDir(filepath.Join("testdata", "remote"))
@@ -324,7 +324,7 @@ func TestMirrorOfASnapshotlessKindIsRefused(t *testing.T) {
 	}
 }
 
-// 本地实体写了 preload=startup（维护者 2026-11-13：“local 就是 dbscope=sid”）：预加载的是本服库里这个 kind 的文档，
+// 本地实体写了 preload=startup（本地实体固定按服分库 dbscope=sid）：预加载的是本服库里这个 kind 的文档，
 // 有 dbscope=global 的 DAO 时生成期拒绝；全是 dbscope=sid 时生成，preload_order 写进 EntityBuilderParam.LoadPriority。
 // DAO 的作用域读不出来（没有 DbScope 方法）时不在生成期判，留给运行期 LocalPreloadMod 的 Init。
 func TestLocalPreloadNeedsServerScopedDaos(t *testing.T) {
@@ -344,7 +344,7 @@ func TestLocalPreloadNeedsServerScopedDaos(t *testing.T) {
 		{"sid dao with preload and order", daoSid, " preload=startup preload_order=3", false, "LoadPriority: 3,"},
 		{"sid dao with preload", daoSid, " preload=startup", false, ""},
 		{"unknown scope with preload", "package db\n\ntype PlayerDao struct{}\n", " preload=startup", false, ""},
-		// lifetime=resident 隐含 preload=startup（维护者 2026-11-13）：同一条 DAO 范围规则。
+		// lifetime=resident 隐含 preload=startup：适用同一条 DAO 范围规则。
 		{"global dao with resident", daoGlobal, " lifetime=resident", true, ""},
 		{"sid dao with resident and order", daoSid, " lifetime=resident preload_order=2", false, "LoadPriority: 2,"},
 	} {

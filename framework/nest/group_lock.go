@@ -304,7 +304,7 @@ var errDispatchWithoutGuardScope = errors.New("nest: dispatch locking requires t
 // 正好一次；取锁、组迁移重试和 releaseDispatchEntities 只放本次取得的实体锁，从不归还 Guard。若派发自己从池里取
 // Guard 并在每次释放时归还，组迁移重试会让同一 Guard 进池两次，之后两个业务 worker 共用它、互相解对方的实体锁。
 // 也不采用“无作用域时调用方持有、重试不归还”：handler 新建实体的锁、被取代实例和解锁后回调都挂在 Guard 上，
-// 只有完整的作用域释放能收尾，调用方等于要自己再写一遍作用域。历史：RR-20261006-12。
+// 只有完整的作用域释放能收尾，调用方等于要自己再写一遍作用域。
 func dispatchScopeGuard() (*entity.EntityGuard, error) {
 	scope := entity.CurrentGuardScope()
 	if scope == nil || scope.Guard() == nil {

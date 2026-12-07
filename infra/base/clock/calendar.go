@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 业务日（DESIGN-TODO D18，维护者 2026-10-20 决定 A）。
+// 业务日。
 //
 // 存储与协议里的时间一律是绝对时刻（Unix 时间戳 / UTC），“哪一天”只在业务时区里算：业务时区与每日重置时刻
 // 是部署配置（time.business_timezone，缺省 UTC；time.business_day_start，缺省 00:00），App 启动时读一次，

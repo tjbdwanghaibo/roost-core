@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Roost.Client.Terrain
 {
-    // 块网格的 LOD 与接缝（可编辑地形 T04，方案 §31）。顶点永远是 TerrainMesh 的 65 × 65 网格（下标 j·65 + i），LOD 只决定
+    // 块网格的 LOD 与接缝。顶点永远是 TerrainMesh 的 65 × 65 网格（下标 j·65 + i），LOD 只决定
     // 用哪些顶点连三角形：级别 l 的步长 2^l（0～5，即 1～32 个采样间隔）。
     //
     // 接缝规则：块边上的顶点步长 = max(本块步长, 共边邻块步长)；邻块没有网格（不在显示集合 / 地图外）时用本块步长。

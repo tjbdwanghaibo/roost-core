@@ -1,4 +1,4 @@
-// 路由 RPC（联盟服务方案 §2.3、§2.7）：目标实体的 owner 只由 Remote 的持久所有权记录决定；owner 加载实体时在 Redis
+// 路由 RPC：目标实体的 owner 只由 Remote 的持久所有权记录决定；owner 加载实体时在 Redis
 // 登记一份带过期的“实体 ID → sid + 所有权代际”，调用方按本地缓存 → 查找接口（RouteResolver：Redis 登记 → 所有权
 // 记录）找到 owner 再 CallTo。查找结果只是路由提示：服务端发现自己不是 owner 时答复“改投”并带它所知的 owner sid，
 // 客户端改投一次；no responders（owner 下线、缩容后的旧缓存）时清掉缓存重新查找一次。四类答复（成功 / 业务拒绝 /
@@ -258,7 +258,7 @@ func (c *routeCache) len() int {
 	return len(c.entries)
 }
 
-// CallRoutedChecked 是路由 RPC 的客户端（联盟服务方案 §2.7）：按 entityID（完整 Entity ID）找到 owner，CallTo 它并
+// CallRoutedChecked 是路由 RPC 的客户端：按 entityID（完整 Entity ID）找到 owner，CallTo 它并
 // 检查响应状态。查找顺序是本客户端的路由缓存 → resolver；都只是路由提示，由服务端裁决：
 //
 //   - 服务端答复改投（CodeRedirect，响应实现 RedirectProvider 给出另一个 sid）：缓存改成改投目标，改投一次。

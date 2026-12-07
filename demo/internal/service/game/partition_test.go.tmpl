@@ -18,7 +18,7 @@ import (
 )
 
 // What a client sees of a partitioned scene are the Base's mirrors, packed with the Player's and the Monster's own
-// sync encoding (maintainer decision D2 = A): the demo's decoder reads them unchanged, by namespace.
+// sync encoding: the demo's decoder reads them unchanged, by namespace.
 func TestPartitionMirrorsDecodeAsPlayersAndMonsters(t *testing.T) {
 	rt := &partitionRuntime{config: settings.ScenePartition{MonsterTemplate: 9001}}
 	for _, tc := range []struct {

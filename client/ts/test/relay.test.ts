@@ -420,7 +420,7 @@ test("host disconnect: HostChanging while waiting, the snapshot goes to the succ
   for (const p of [m1, m2]) p.client.close();
 });
 
-// 旧任期的快照不覆盖新任期（v1.54.0 审查 RV-20261118-02）：A 在 epoch 0 发起一次取状态很慢的推送，期间把房间转给 B、
+// 旧任期的快照不覆盖新任期：A 在 epoch 0 发起一次取状态很慢的推送，期间把房间转给 B、
 // B 又转回 A（epoch 2），A 推出 epoch-two-state。旧推送这时才取到状态：它不发出、不占 seq，relay 存的仍是
 // epoch-two-state；A 离开后 B 恢复的就是它。
 test("a snapshot started in an earlier host term is dropped: the next host recovers the newest state", async () => {
@@ -465,7 +465,7 @@ test("a snapshot started in an earlier host term is dropped: the next host recov
   b.client.close();
 });
 
-// 同一任期内并发推送以发起顺序为准（维护者 2026-11-18 定 A）：A 发起一次取状态很慢的推送，期间又推出 newer-state。
+// 同一任期内并发推送以发起顺序为准：A 发起一次取状态很慢的推送，期间又推出 newer-state。
 // 慢的那份这时才取到 older-state：它落后于已发出的一份，不发、不占 seq；relay 存的仍是 newer-state，A 离开后 B 恢复的就是它。
 test("an earlier-started snapshot that finishes last is dropped: the next host recovers the later-started state", async () => {
   let finish!: (data: Uint8Array) => void;
@@ -501,7 +501,7 @@ test("an earlier-started snapshot that finishes last is dropped: the next host r
   b.client.close();
 });
 
-// 旧任期的转交不开启新任期（v1.55.0 审查 RV-20261118-07，三份 SDK 一致）：A 在 epoch 0 发起转交给 C，压缩交接数据很慢；
+// 旧任期的转交不开启新任期（三份 SDK 一致）：A 在 epoch 0 发起转交给 C，压缩交接数据很慢；
 // 期间 A 转给 B、B 带新状态转回 A（epoch 2）。旧的那次这时才压缩完：返回 false、不发出，A 仍是房主；A 在 epoch 2 转给 C，
 // C 收到的第一份 YouAreHost 是 epoch 3 的 current。修前旧的那次照样发出，relay 开启 epoch 3，C 收到 old。
 test("a transfer started in an earlier host term is dropped: the target never sees the old handoff", async () => {
@@ -662,7 +662,7 @@ test("kick: the lobby answers 403 kicked and an unused old token is refused; a l
 });
 
 // 房间里最后一个人 leave：房间已被 relay 关掉（例如他先在 relay 上发了 Leave 帧，或房间因别的原因关了）时 lobby 答
-// room_not_found。房间已经不在，“我要离开”的目的已达到，leave 不报错，结果的 roomGone 为 true（维护者 2026-11-18）；
+// room_not_found。房间已经不在，“我要离开”的目的已达到，leave 不报错，结果的 roomGone 为 true；
 // 房间还在时的正常离开 roomGone 为 false；别的 lobby 错误照常抛。
 test("the last member's leave succeeds after the room closes", async () => {
   const gone = async (host: Player, roomId: string): Promise<boolean> => {

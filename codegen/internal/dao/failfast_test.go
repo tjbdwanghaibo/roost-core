@@ -400,7 +400,7 @@ func mustAbs(t *testing.T, path string) string {
 }
 
 // 生成的取值方法不复制引用（只有 []byte 的 GetXAll 与 map 的 []<基本类型> 值收发副本），拿到的值与 DAO 内部共用内存，
-// 改它就绕过 setter：没有脏标记、不进 WAL 与同步、回滚覆盖不到。维护者 2026-10-30 决定这些形状在生成期拒绝（方案 A），
+// 改它就绕过 setter：没有脏标记、不进 WAL 与同步、回滚覆盖不到。这些形状在生成期有意拒绝，
 // 报错点名类型、字段与建议写法。走完整的 Run：修前这些定义都能生成成功。
 func TestGenerationRejectsReferenceShapesTheAccessorsWouldShare(t *testing.T) {
 	cases := []struct {

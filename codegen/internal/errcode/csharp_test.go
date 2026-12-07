@@ -49,7 +49,7 @@ var csharpClashingNames = []string{
 	"equals", "get_hash_code", "to_string", "get_type", "reference_equals", "memberwise_clone",
 }
 
-// 撞名的常量改名（加后缀 _），Name / Message 按码仍答原来的 errcode 名与说明；普通名字不受影响（RV-20261117-02）。
+// 撞名的常量改名（加后缀 _），Name / Message 按码仍答原来的 errcode 名与说明；普通名字不受影响。
 func TestGenerateCSharpRenamesIdentifiersThatClashWithItsOwnSymbols(t *testing.T) {
 	defs := make([]Definition, len(csharpClashingNames))
 	for i, name := range csharpClashingNames {
@@ -83,7 +83,7 @@ func TestGenerateCSharpRenamesIdentifiersThatClashWithItsOwnSymbols(t *testing.T
 }
 
 // TestGenerateCSharpCompiles 用 .NET SDK 实际编译 ErrorCodes.cs（netstandard2.1、LangVersion 8、Nullable、警告即错误、
-// XML 文档，与 client export 配置表 C# 的编译严格度相同），覆盖撞名的合法 errcode 名和普通名字（RV-20261117-02）。
+// XML 文档，与 client export 配置表 C# 的编译严格度相同），覆盖撞名的合法 errcode 名和普通名字。
 // 本机有 dotnet 就随 go test 运行（不下载依赖），没有就 SKIP；ROOST_REQUIRE_DOTNET=1 时缺 dotnet 直接失败。
 func TestGenerateCSharpCompiles(t *testing.T) {
 	if testing.Short() {

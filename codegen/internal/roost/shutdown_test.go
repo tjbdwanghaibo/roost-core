@@ -72,10 +72,10 @@ type declaringMods struct{ dataengine, playerTCP, mirror bool }
 // expectedShutdown is the formula of the fix, applied to what the bootstrap
 // registers: dataengine declares dataengine.shutdown_timeout (30s in the
 // generated config), the player TCP Mod player_access.tcp.shutdown_timeout
-// (10s, RR-20260927-05), the read-only Remote mirror
+// (10s), the read-only Remote mirror
 // remote_entity.mirror.shutdown_timeout (5s); every other Mod declares nothing. A service with
 // dataengine has singleton.enabled: true in its generated config, and the App
-// keeps 3s of the window back from the Mods for the release (APP-SINGLETON-LOCK §3.5).
+// keeps 3s of the window back from the Mods for the release.
 func expectedShutdown(mods int, declares declaringMods) (totalSeconds, graceSeconds int) {
 	declared, undeclared, release := 0, mods, 0
 	if declares.dataengine {
@@ -412,8 +412,8 @@ func TestDoctorChecksEachServicesShutdownWindow(t *testing.T) {
 }
 
 // shutdownBlockEnd is the end of the first shutdown: block's total_timeout
-// line, the block's last line since RR-20261006-38 dropped the unread
-// serve_wait_timeout.
+// line, which is the block's last line since the unread
+// serve_wait_timeout field was dropped.
 func shutdownBlockEnd(body string) int {
 	start := strings.Index(body, "shutdown:\n")
 	line := strings.Index(body[start:], "  total_timeout: ") + start

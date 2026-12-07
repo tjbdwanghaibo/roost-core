@@ -29,7 +29,7 @@ func TestClusterAddrsAcceptAYAMLListAndTrimEntries(t *testing.T) {
 	}
 }
 
-// redis.db / redis.pool_size / redis.min_idle_conns 由 Redis Mod 自己严格读取（维护者决定 A4）：
+// redis.db / redis.pool_size / redis.min_idle_conns 由 Redis Mod 自己严格读取：
 // 写成 8k、1.5、10s 这样的值在 Init 时点名报错，不被宽松 getter 读成 0；直接装配 Mod 的调用方（测试、工具）同样拿到错误。
 func TestRedisIntegerKeysAreReadStrictly(t *testing.T) {
 	for _, key := range []string{"db", "pool_size", "min_idle_conns"} {

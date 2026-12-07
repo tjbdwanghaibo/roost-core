@@ -19,7 +19,7 @@ func Definitions(root string) ([]Definition, error) {
 // csharpOwnSymbols 是 ErrorCodes 类里已经有的名字：类名本身、生成的 Name / Message 方法，以及静态类从 object
 // 继承的公开 / 受保护成员。常量与它们同名时 C# 编译失败（CS0542 成员与类同名、CS0102 重复定义；隐藏继承成员是
 // CS0108 警告，客户端警告即错误时同样失败），而这些都是服务端合法的 errcode 名（name、message、error_codes、equals……），
-// 所以撞上的常量在名字后加 _（RV-20261117-02）。改动这张表或生成的方法时两边一起改。
+// 所以撞上的常量在名字后加 _。改动这张表或生成的方法时两边一起改。
 var csharpOwnSymbols = map[string]bool{
 	"ErrorCodes": true, "Name": true, "Message": true,
 	"Equals": true, "GetHashCode": true, "ToString": true, "GetType": true, "ReferenceEquals": true, "MemberwiseClone": true,

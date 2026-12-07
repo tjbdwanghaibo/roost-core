@@ -11,7 +11,6 @@ import (
 )
 
 // 准入：fatal 拒绝不降级，L1 拒绝的回填不交付，旧写返回 ErrStaleWrite。依赖只控制错误与事件顺序，准入决策使用正式 Store 实现。
-// 历史：RR-20261004-NC-13～15。
 type admissionPolicyRemote struct {
 	Store[int, staleValue]
 	getErr, deleteErr error
@@ -180,7 +179,7 @@ func TestCacheAdmissionBackfillAdmission(t *testing.T) {
 }
 
 // 读取与删除路径上 fatal 与普通故障分流：fatal 判定（以及 strict 模式下的任何远端错误）返回错误、读取不回源也不发布 L1、
-// 删除失败不清 L1；可忽略的故障降级到 loader 并写 L1。历史：RR-20261004-NC-13～15。
+// 删除失败不清 L1；可忽略的故障降级到 loader 并写 L1。
 func TestCacheAdmissionRemoteErrorPolicyOnGetAndDelete(t *testing.T) {
 	for _, operation := range []string{"get", "delete"} {
 		for _, mode := range []string{"fatal_ignore", "fatal_strict", "outage_ignore", "outage_strict", "unclassified"} {
@@ -279,7 +278,7 @@ func TestCacheAdmissionLayeredRejectedReadFailures(t *testing.T) {
 			}
 			store := NewLayeredStore[int, staleValue](local, remote, 0, cfg)
 			if mode == "stale_read_error" {
-				// RR-20261004-02：stale 拒绝只在 L1 窗口有效时才读回 L1；窗口外
+				// stale 拒绝只在 L1 窗口有效时才读回 L1；窗口外
 				// （含 ttl≤0）过期副本没有否决权，交付权威值。这里验证窗口内读回
 				// 失败的情形：第一次 L1 检查正常 miss，回填被拒后的读回失败。
 				store = NewLayeredStore[int, staleValue](local, remote, time.Minute, cfg)

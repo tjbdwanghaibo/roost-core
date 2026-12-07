@@ -83,7 +83,7 @@ type EntityGuard struct {
 	// eMap 以 ID 记当前持有的实例。同 ID 的另一实例若换了锁（handler 内 Destroy 后 LockManager 摘掉了旧锁，
 	// 重建的实例拿到新锁），取得新锁后新实例进 eMap，旧实例连同它仍被本 Guard 持有的锁移到 superseded，
 	// Guard 释放时一并解锁。
-	// 契约（维护者 2026-09-30 定）：账本只按 ID、不按 EntityManager——一个 handler 不跨 Manager 持有同 ID 的
+	// 契约：账本只按 ID、不按 EntityManager——一个 handler 不跨 Manager 持有同 ID 的
 	// 实体。同一 Guard 先持有 Manager A 上的 X、再对 Manager B 上同 ID 的 X 取锁时，按“同 ID 换了实例”处理（B 上的 X 进 eMap、
 	// A 上的转入 superseded），锁序判断同样按 eMap 条目；这不是支持的用法，框架不为它收紧也不为它扩大记账。
 	eMap        map[int64]IThreadSafeEntity
@@ -385,7 +385,7 @@ func (e *EntityGuard) TryRequireEntity(permit entitypermit.Token, ent IThreadSaf
 }
 
 // requirePointerEntity 校验实体实现是指针（契约）。holding 与 doReleaseEntity 直接比较接口值（current == ent）：指针恒可
-// 比较；值类型实现若含 func / map / slice 字段，同 ID 两个实例在同一 Guard 相遇时 == 会在运行期 panic。维护者决定不改热路径
+// 比较；值类型实现若含 func / map / slice 字段，同 ID 两个实例在同一 Guard 相遇时 == 会在运行期 panic。有意不改热路径
 // 的比较，改为在实体进入框架的入口（BuildEntity、EntityManager.TryAdd）校验一次：只看动态类型的 Kind，不做逐字段反射；
 // 可比较的值类型同样拒绝——值类型实体每次经接口传递都是一份拷贝，“同一实例”没有意义。
 func requirePointerEntity(ent IThreadSafeEntity) error {

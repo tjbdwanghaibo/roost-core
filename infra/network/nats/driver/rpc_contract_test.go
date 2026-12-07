@@ -135,7 +135,7 @@ func TestRPCBudgetStopRetainsFullQueueFallbackAndAllowsRetry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	asm := &Assembly{RPC: r}
-	// RR-20261004-07（复审 S4）：有界等待，让一个忽略取消的 Close 变成断言失败而不是挂到 -timeout。
+	// 有界等待，让一个忽略取消的 Close 变成断言失败而不是挂到 -timeout。
 	closed := make(chan error, 1)
 	go func() { closed <- asm.Close(ctx) }()
 	select {

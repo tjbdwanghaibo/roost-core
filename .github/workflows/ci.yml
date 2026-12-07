@@ -47,8 +47,8 @@ jobs:
       - run: go test -run '^$' -bench BenchmarkRemoteSnapshotCacheL1Get4K -benchtime=1s ./framework/entity
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
-  # RR-20260921-05: what this repository generates, and the guards that run
-  # what the generator emits, are checked here and nowhere else.
+  # What this repository generates, and the guards that run what the generator
+  # emits, are checked here and nowhere else.
   #
   # The //go:generate outputs under kit/service and service/ are committed; a
   # stale or hand-edited *_gen.go builds, vets and tests green, and only
@@ -79,15 +79,15 @@ jobs:
             git --no-pager diff
             exit 1
           fi
-      - name: dao goldens against roost-core (U-0224, RR-20260917-05)
+      - name: dao goldens against roost-core
         run: sh codegen/scripts/dao-golden-runtime.sh
-      - name: attribute scaffold and generator against roost-core (RR-20260917-06)
+      - name: attribute scaffold and generator against roost-core
         run: sh codegen/scripts/attribute-runtime.sh
-      - name: sync=true entity against roost-core (RR-20260918-01)
+      - name: sync=true entity against roost-core
         run: sh codegen/scripts/entity-sync-runtime.sh
       - name: cfggen output against roost-core configdata
         run: sh codegen/scripts/cfggen-golden-runtime.sh
-      - name: tablegen output against roost-core configdata (RR-20261005-NC-75)
+      - name: tablegen output against roost-core configdata
         run: sh codegen/scripts/tablegen-runtime.sh
       - name: awaitflow generated chain (await on long pool, dispatch business time) against this checkout
         run: sh codegen/scripts/awaitflow-runtime.sh
@@ -155,10 +155,9 @@ jobs:
   # -p 1: the suites share one Redis and service/integration measures the
   # whole keyspace before/after.
   #
-  # Both halves of a service are listed: the assembly half under kit/service
-  # AND the transport half under service/ (mail's Redis suite moved there with
-  # the M-11 split and was run by nobody for two weeks — the skip guard below
-  # can only see packages this job actually ran; RR-20260922-03).
+  # Both halves of a service are listed: the assembly half under wiring/
+  # AND the transport half under service/ (the skip guard below can only see
+  # packages this job actually ran).
   # kit/redis carries the App singleton lock's Redis store suite (same REDIS_ADDR gate).
   # infra/storage/redis/...、infra/storage/versionstore、framework/cache 的真实 Redis
   # 用例不带 integration 标签、以 ROOST_REDIS_TEST_ADDR 准入，也在这里跑（2026-10-14
@@ -179,8 +178,8 @@ jobs:
           --health-retries 15
     env:
       REDIS_ADDR: 127.0.0.1:6379
-      # RR-20261001-01：09-29 的 service 修复把 Redis 变体挂在另外四个变量上；只设
-      # REDIS_ADDR 时它们静默 SKIP 或落回 Memory 替身，这个 job 等于没跑它们。
+      # service 层 Redis 变体测试挂在以下变量上；只设 REDIS_ADDR 时它们静默
+      # SKIP 或落回 Memory 替身，这个 job 等于没跑它们。
       # integration_coverage_test.go 把这组名字钉在测试文件里的 os.Getenv 上。
       ROOST_REDIS_TEST_ADDR: 127.0.0.1:6379
       ROOST_REVIEW_REDIS: 127.0.0.1:6379

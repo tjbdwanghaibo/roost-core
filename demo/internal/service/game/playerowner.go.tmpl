@@ -724,7 +724,7 @@ var _ gamerehome.Residency = (*PlayerOwners)(nil)
 // 读回内存。返回的 release 撤掉屏障。
 //
 // 只交出 Player：他的地形编辑账本（TerrainEditor）与建筑归地图，不归他——普通场景里这三种地形文档按服分库
-// （terrainmap.DatabaseScope，维护者 2026-11-14 D11 Q17 A + N3 A），留在本服的库里、本进程照旧是它们唯一的写者；他在
+// （terrainmap.DatabaseScope），留在本服的库里、本进程照旧是它们唯一的写者；他在
 // 新服编辑时用新服库里自己的那份账本，换回来时本服的账本仍在、仍是最新的。分区场景的服不受理换服（rehome_checks.go）。
 func (evictor playerEvictor) DepartPlayer(ctx context.Context, playerID int64) (func(context.Context) error, error) {
 	if evictor.handOff == nil {

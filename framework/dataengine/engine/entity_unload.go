@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 运维卸载单个实体（admin 命令 entity.unload，D16，维护者 2026-10-20 决定 C）。
+// 运维卸载单个实体（admin 命令 entity.unload）。
 //
 // 把一个常驻实体从本进程内存卸载、不删持久数据，下一次访问按正常冷加载从 Mongo 读回。卸载本身与 Remote 持久拒绝后
 // 的卸载是同一入口（ManagerAccess.Unload，DestroyReasonMemoryUnload，同一条 Sync 规则）；不同的是那条路径卸载的是

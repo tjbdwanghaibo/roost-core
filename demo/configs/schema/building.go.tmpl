@@ -1,6 +1,6 @@
 package schema
 
-// Building 是建筑的配置（可编辑地形 P4，方案 §27）：一行是一种预制的建筑——客户端按 Model 实例化的预制体 / 模型，
+// Building 是建筑的配置：一行是一种预制的建筑——客户端按 Model 实例化的预制体 / 模型，
 // 加上服务端放置时检查的规则。建筑实体（BuildingDao）只记配置 ID 与玩家给的修改参数值（Params，按 BuildingParam 的
 // 槽定义），客户端拿到 ConfigID + Params + 锚点 / 朝向 / 地基高度就能实例化。
 //
@@ -13,7 +13,7 @@ package schema
 //   - MaxRise：不整平时占地内各节点地面高度的最大差（厘米）；超过即坡太陡，不能放。
 //   - MaxCut：整平时允许的最大高差（厘米）：整平把占地压到一个高度，挖填量随高差变大，超过即拒绝。
 //   - MustLevel：为真时只能整平放置（不整平的请求答 building_bad）。
-//   - 不在水下：所有类型都不能建在水位线以下（方案 §6），没有配置项。
+//   - 不在水下：所有类型都不能建在水位线以下，没有配置项。
 //
 //roost:table name=building key=ID
 type Building struct {

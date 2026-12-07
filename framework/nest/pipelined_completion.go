@@ -28,7 +28,7 @@ const (
 )
 
 // completionRoute 是一笔事务的 pipelined 完成路线。pump 是引擎的完成泵（nil = 本引擎没有异步完成）；deferred 表示
-// 本事务的 handler 被 NestOptionWithPipelinedAsyncCompletion 点名使用异步完成（按 handler，维护者 2026-10-29 决定）。
+// 本事务的 handler 被 NestOptionWithPipelinedAsyncCompletion 点名使用异步完成（按 handler 生效）。
 // pump 非 nil 而 deferred 为假：第一阶段 worker 内等待，只在完成链上占位（见 commitPipelined）。
 type completionRoute struct {
 	pump     *completionPump
@@ -320,7 +320,7 @@ func completionEntityID(es []entity.IThreadSafeEntity, msg *Msg) int64 {
 }
 
 // commitOrdering 是不走 pipelined 完成路径的事务（strict / async / memory，以及回退到 strict 路径的 pipelined）在完成链上
-// 的占位：只在它的某个声明实体有在途异步完成时建立。维护者 2026-10-29 决定（选 A）：同一实体上每笔事务对外可见的
+// 的占位：只在它的某个声明实体有在途异步完成时建立。同一实体上每笔事务对外可见的
 // 效果——回复、AfterCommit——都按提交（LSN / 准入）序；异步完成事务 T1 放锁后，同实体上紧接着提交的普通事务 T2 的
 // 回复与 AfterCommit 不能先于 T1 的完成，async 的 T2 回复更不能把 T1 尚未持久的状态带出进程。
 //

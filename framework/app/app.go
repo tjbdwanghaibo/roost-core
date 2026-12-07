@@ -115,7 +115,7 @@ func (a *App) RegisterServer(serverType ServiceName, svc Service, mods ...Mod) *
 			return a.run(serverType)
 		},
 	}
-	// 配置按本服务全部 Mod 的声明检查（维护者决定）。--check-config 只加载并检查配置（与启动前的检查相同），
+	// 配置按本服务全部 Mod 的声明检查。--check-config 只加载并检查配置（与启动前的检查相同），
 	// 不启动任何 Mod，用来在发布前检查真实的生产配置；--print-config 打印本服务全部声明（含业务 Mod）生成的配置段。
 	cmd.Flags().Bool("check-config", false, "load and check the config against every mod's declaration, then exit")
 	cmd.Flags().Bool("print-config", false, "print every config key this service's mods declare, with defaults and help, then exit")
@@ -438,8 +438,7 @@ func (run *appRun) stopProvidedMods() bool {
 		stopModsReverse(run.providedSharedMods, "mod stop"))
 }
 
-// stopInterruptedStartup 是启动阶段没在等待中结束（pending 仍在跑）时的收尾，与停机同一套顺序，只停已经开始的部分
-// （App 生命周期方案 §3.5）：
+// stopInterruptedStartup 是启动阶段没在等待中结束（pending 仍在跑）时的收尾，与停机同一套顺序，只停已经开始的部分：
 //
 //  1. 停机预算（shutdown.total_timeout）开始计时，关已启动部分的输入并排空：在途请求答完，之后的答“没执行”。
 //  2. startup.timeout 到期（不是信号）：那一步已经超过自己的预算、多半卡住，不再等它，保留依赖与锁返回（待决定 D2）。

@@ -939,7 +939,7 @@ internal static partial class Program
     }
 
     // 房间里最后一个人 LeaveAsync：relay 收到 Leave 帧随即关房并报 room.closed，lobby 的 leave 可能答 room_not_found。房间已经不在，
-    // “我要离开”的目的已达到，LeaveAsync 不抛，结果的 RoomGone 为 true（维护者 2026-11-18）；房间还在时正常离开 RoomGone 为 false。
+    // “我要离开”的目的已达到，LeaveAsync 不抛，结果的 RoomGone 为 true；房间还在时正常离开 RoomGone 为 false。
     // 自然先后（房间 a）下两种答复都可能，只要求不抛。第二个房间把先后定下来：最后一人先只在 relay 上发 Leave 帧，等 lobby 确认房间已关，
     // 再 LeaveAsync。别的 lobby 错误照常抛（这里拿一个从没有过的房间号经 lobby 直接离开）。
     private static async Task LastMemberLeave(Peer peer)
@@ -1018,7 +1018,7 @@ internal static partial class Program
         Dispose(host, members);
     }
 
-    // 旧任期的快照不覆盖新任期（v1.54.0 审查 RV-20261118-02，三份 SDK 一致）：A 在 epoch 0 从工作线程调 Snapshot（Send 一类方法可以从任意
+    // 旧任期的快照不覆盖新任期（三份 SDK 一致）：A 在 epoch 0 从工作线程调 Snapshot（Send 一类方法可以从任意
     // 线程调），压缩没结束时房间转给 B、B 又转回 A（epoch 2），A 推出 epoch-two-state。旧的那份压缩完时属于 epoch 0：返回 Stale，不发、
     // 不占 seq；A 离开后 B 恢复的是 epoch-two-state。断线重连（宽限期内回来仍是房主、同一任期）也一样：旧连接上准备的那份不在新连接上发。
     private static async Task StaleSnapshot(Peer peer)
@@ -1084,7 +1084,7 @@ internal static partial class Program
         Dispose(host, others);
     }
 
-    // 旧任期的转交不开启新任期（v1.55.0 审查 RV-20261118-07，三份 SDK 一致）：A 在 epoch 0 从工作线程调 Transfer 交给 C，压缩没结束时
+    // 旧任期的转交不开启新任期（三份 SDK 一致）：A 在 epoch 0 从工作线程调 Transfer 交给 C，压缩没结束时
     // 房间转给 B、B 又转回 A（epoch 2）。旧的那次压缩完时属于 epoch 0：返回 Stale、不发出，A 仍是房主；A 在 epoch 2 转给 C，C 收到的第一份
     // YouAreHost 是 epoch 3 的 current（旧的若被发出，C 先收到 old，这次转交也会因 A 已不是房主被拒）。修前旧的那次照样发出，relay 开启
     // epoch 3，C 收到 old。断线重连（宽限期内回来仍是房主、同一任期）也一样：旧连接上准备的那次转交不在新连接上发出。
@@ -1141,7 +1141,7 @@ internal static partial class Program
         Dispose(host, others);
     }
 
-    // 同一任期内并发推送以发起顺序为准（维护者 2026-11-18 定 A，三份 SDK 一致）：A 从工作线程调 Snapshot(older-state)，压缩没结束时
+    // 同一任期内并发推送以发起顺序为准（三份 SDK 一致）：A 从工作线程调 Snapshot(older-state)，压缩没结束时
     // 又推出 newer-state（seq 1）。较早发起的那份压缩完时落后于已发出的一份：返回 Stale，不发、不占 seq；A 离开后 B 恢复的是 seq 1 的
     // newer-state。修前它拿到 seq 2 发出，relay 按 seq 递增存下，B 恢复成较旧的 older-state。
     private static async Task SnapshotStartOrder(Peer peer)

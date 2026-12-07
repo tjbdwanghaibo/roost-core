@@ -207,7 +207,6 @@ func TestCommitReplayReturnsOriginalMatchForSameTicketSet(t *testing.T) {
 }
 
 // Enqueue 的幂等重放先校验归属：同一队列里另一个主体用同一个 requestID 时拒绝（客户端缺陷要暴露出来），不交出别人的票。
-// 历史：RR-20260909-05。
 func TestEnqueueReplayRefusesARequestIDFromAnotherSubject(t *testing.T) {
 	store, _ := newStore(t)
 	ctx := context.Background()
@@ -297,7 +296,7 @@ func TestGroupingValidatesBeforeReadingCandidates(t *testing.T) {
 	}
 }
 
-// 内存 Store 的输入与返回值不与存储共享可变切片（Subject.Payload、Match.Members、Match.TicketIDs）。历史：RR-20260917-03。
+// 内存 Store 的输入与返回值不与存储共享可变切片（Subject.Payload、Match.Members、Match.TicketIDs）。
 func TestReturnedAndInputSlicesDoNotAliasTheStore(t *testing.T) {
 	ctx := context.Background()
 	queue := Queue{Mode: "ranked", GroupSize: 2}

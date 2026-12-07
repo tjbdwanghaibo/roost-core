@@ -145,7 +145,7 @@ func TestRealGateLockstepInputFramesCatchupAndOldDisconnect(t *testing.T) {
 // （下行 bandwidth toxic，LS_DRILL_RATES 逗号分隔的 KB/s，0 = 不限速）连上 Gate，从第 1 帧追帧，之后 30Hz Tick。
 // 报服务端追帧结束时间、客户端回到头部时间、与“积压 /（链路 − 每秒新帧）”之比、Tick 错误、连接是否被关、追帧计数。
 // 独立 Gate 下 Game 侧的“发出”只到 Gate 准入（不是写出），慢链路上的积压落在 Gate 的每连接出站队列里，可能被 Gate 关闭
-// （与大快照同一结构，维护者 2026-10-20 决定暂不做写出回执）；本演练测的就是纯追帧页是否也这样。
+// （与大快照同一结构，有意暂不做写出回执）；本演练测的就是纯追帧页是否也这样。
 //
 // 只在设置 LS_DRILL_RATES、ROOST_DATAENGINE_IT_TOXIPROXY_URL 与 ROOST_DATAENGINE_IT_NATS_URL 时运行（测量，不是回归）：
 //

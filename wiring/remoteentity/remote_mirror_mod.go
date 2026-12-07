@@ -151,7 +151,7 @@ func (m *RemoteMirrorMod) Provide(r *app.Registry) error {
 	if err := r.Register(mods.ModRemoteMirror, entity.RemoteSnapshotReadOnly(client)); err != nil {
 		return fmt.Errorf("remote_entity mirror mod: %w", err)
 	}
-	// 路由查找（联盟服务方案 §2.7）：Redis 登记 → 只读的持久所有权记录查询。只读进程没有写 Manager，所有权记录经
+	// 路由查找：Redis 登记 → 只读的持久所有权记录查询。只读进程没有写 Manager，所有权记录经
 	// remote_entity.mongo.database 直接读；用 WithMirrorLoader 换掉 Mongo 又没装 mongo 时不提供（RouteSource 报缺能力）。
 	if mongoClient, ok := app.Lookup[fmongo.IMongo](r, mods.ModMongo); ok && mongoClient != nil {
 		publisher, err := coreremote.NewLocalViewPublisher(mongoClient, m.database, client)

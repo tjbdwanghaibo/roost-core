@@ -38,7 +38,7 @@ import (
 var ErrAuthorityEntityNotFound = errors.New("entity: entity does not exist in its authority")
 
 // ErrAuthorityEntityDeleted 由 AggregateLoader 报告“这个 ID 在权威里删过档（全部只剩墓碑）”
-// （DataEngine 的 ErrEntityAggregateDeleted 满足它）。维护者 2026-10-17 决定 D10 方案 B（范围只守 GetOrCreate）：
+// （DataEngine 的 ErrEntityAggregateDeleted 满足它）。该保护有意只覆盖 GetOrCreate 路径：
 // 删档后该 ID 不可再用，冷加载明确失败、生成 GetOrCreate 不重建。直接 Create 不读存储，不受这里保护：
 // 它必须使用 id-gen 发的新 ID。它刻意不满足 errors.Is(err, ErrAuthorityEntityNotFound)：“不存在就创建”的代码
 // （生成 lifecycle 的 GetOrCreate、业务自写的同类逻辑）遇到删过档的 ID 不会去创建，而是把错误交给调用方。

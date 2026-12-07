@@ -9,7 +9,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// 常驻实体（lifetime=resident，维护者 2026-11-13）。
+// 常驻实体（lifetime=resident）。
 //
 // 常驻实体起服时由本服的预加载载入（生成器把 lifetime=resident 当作 preload=startup，见 framework/dataengine/engine
 // 的 PreloadLocalEntities），之后框架不把它移出内存。把实例移出内存的唯一入口是 EntityManager.Destroy（ManagerAccess.Unload、

@@ -10,7 +10,6 @@ import (
 // 协调器外观的承诺：正向推进、倒序补偿、启动身份（业务键 + 启动摘要）、定义版本、缺定义 fence、结果去重、可重试失败的新尝试、
 // 协调器时钟、截止后的成功进入补偿、Resume 的截止策略与新一生的 CommandID。驱动是 simEngine（单元分区，见
 // jetstream_coordinator_test.go）：每个操作是一轮判定 + 提交，到期由用例推进时钟触发。
-// 历史：Redis 协调器（内存 Store + 后台循环）上的同名用例，第 4 批换驱动、断言不变（设计 §11.1）。
 
 func testDefinition() Definition {
 	return Definition{Type: "rally", Version: 1, Steps: []Step{{Name: "reserve", ForwardTopic: "reserve", CompensateTopic: "reserve.cancel", Timeout: time.Second, MaxAttempts: 2, BackoffMin: time.Millisecond, BackoffMax: 10 * time.Millisecond}, {Name: "march", ForwardTopic: "march", CompensateTopic: "march.cancel", Timeout: time.Second, MaxAttempts: 2, BackoffMin: time.Millisecond, BackoffMax: 10 * time.Millisecond}}}

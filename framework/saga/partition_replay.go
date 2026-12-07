@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// partition_replay.go 是分区的启动（快照 + 尾巴重放）、快照与清理（设计 §4.5、§10）。
+// partition_replay.go 是分区的启动（快照 + 尾巴重放）、快照与清理。
 //
 // 快照是一轮结束时的已提交状态：清单（KV 键 p<k>，按修订号 CAS）记 LastEv / InHi 与正文对象名、长度、SHA-256；正文在对象桶里。
 // 重放：读清单 → 校验版本 / 分区 / 布局（不符 ErrSnapshotIncompatible，分区不启动，不退回从头重放——日志已按快照清理）→
@@ -173,7 +173,7 @@ type snapshotView struct {
 }
 
 // maybeSnapshot 到点（每 SnapshotEveryEvents 条事件，或 SnapshotInterval 且有新事件）时交一个快照给后台 goroutine；
-// 同一分区同时最多一个快照在途，在途时到点就跳过。快照不阻塞循环（设计 §4.5 相对原型的差异）。
+// 同一分区同时最多一个快照在途，在途时到点就跳过。快照在后台执行，不阻塞分区循环。
 func (p *partition) maybeSnapshot(ctx context.Context, now time.Time) {
 	opts := p.e.opts
 	if p.sinceSnapshot == 0 || (p.sinceSnapshot < opts.SnapshotEveryEvents && now.Sub(p.lastSnapshotAt) < opts.SnapshotInterval) {

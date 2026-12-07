@@ -76,7 +76,6 @@ func TestLayeredExpiryChurnAndColdExpiration(t *testing.T) {
 // Layered 的 L1 副本只在自己的 TTL 窗口内可信：窗口过后（或 ttl≤0）它只是旧缓存，不能凭 Stale 否决权威（L2）的值；远端已接受的写
 // 也不能因为 L1 的旧副本拒写而报 ErrStaleWrite。两个副本 A、B 共用同一个权威；B 删除后以较低版本开始新的生命周期，A 的 L1 仍记着
 // 上一个生命周期的 v5。L1 窗口由 expireLayeredWindow 直接置为过期，不靠 sleep 等 TTL。
-// 历史：RR-20261004-02。
 func TestLayeredExpiredLocalCopyDoesNotVetoAuthority(t *testing.T) {
 	runLayeredExpiredVeto(t, func(*testing.T) Store[int, staleValue] { return NewLocalStore(staleConfig()) })
 }

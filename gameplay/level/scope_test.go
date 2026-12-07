@@ -7,7 +7,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
 )
 
-// 组件 DAO 跟随宿主实体的 dbscope（维护者 2026-11-13）：挂在 dbscope=sid 的实体（如副本 Dungeon）上的关卡状态，
+// 组件 DAO 跟随宿主实体的 dbscope：挂在 dbscope=sid 的实体（如副本 Dungeon）上的关卡状态，
 // 声明的范围与提交写入键的范围都要是宿主的那一个。
 func TestLevelDAOFollowsItsHostsDatabaseScope(t *testing.T) {
 	for _, scope := range []dataengine.DatabaseScope{dataengine.DatabaseServer, dataengine.DatabaseGlobal} {

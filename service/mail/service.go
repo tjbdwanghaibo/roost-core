@@ -1083,7 +1083,7 @@ type Summary struct {
 	Evicted  uint64
 	// BroadcastsBehind 表示这一次合并没有追平：还有属于他（按记着的画像）的全服邮件因为邮箱放不下（全是未读）
 	// 停在水位之上。这是正常背压，Summary 本身仍然成功；腾出位置后下一次 List / Summary 补上。要“已经追平”这个
-	// 事实的调用方（换服离开前按旧范围合并，RV-20261117-01）必须看它，不能把 Summary 成功当作追平。
+	// 事实的调用方（换服离开前按旧范围合并）必须看它，不能把 Summary 成功当作追平。
 	BroadcastsBehind bool
 }
 

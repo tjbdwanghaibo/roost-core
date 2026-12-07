@@ -231,7 +231,7 @@ func runRemotePublicationAndWALRecovery(t *testing.T, interruptSecondPublication
 		t.Fatal(err)
 	}
 	publisher.fail.Store(true)
-	// RR-20261006-69：Mongo 已持久、仅快照发布失败，由独立 outbox 补发，
+	// Mongo 已持久、仅快照发布失败时，由独立 outbox 补发，
 	// 不再让这条 WAL 堵住后续事务。未知持久结论仍不得按成功确认。
 	if n, err := p.ReplayPass(fx.context()); n != 1 || err != nil {
 		t.Fatalf("persisted publication pending n=%d err=%v", n, err)

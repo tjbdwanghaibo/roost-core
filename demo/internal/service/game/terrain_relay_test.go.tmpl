@@ -23,8 +23,8 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 分区场景的转发编辑（terrain_relay.go 与 game/terrainmap/relay.go，可编辑地形 P5，方案 §30；跨格的编辑在转发之前拒绝，
-// §30.10）：两个格进程（sid 101 写块
+// 分区场景的转发编辑（terrain_relay.go 与 game/terrainmap/relay.go；跨格的编辑有意在转发之前直接拒绝）：
+// 两个格进程（sid 101 写块
 // x 0～3，sid 102 写块 x 4～7）与一个只做 Base 的进程（sid 103），各自有正式的 Map + Nest + 实体与 terrainRelay；进程之间
 // 是一张进程内的网（代替 cellworld Node 的扩展消息，可以丢掉某一类消息、每条投两次、录下重放）。地图 8 × 2 块平地。
 //
@@ -325,7 +325,7 @@ func cellBrush(key terrain.ChunkKey, op terrain.BrushOp, material byte) terrain.
 		Radius: 1600, Falloff: terrain.FalloffSmooth, Strength: 20, Material: material}
 }
 
-// 转发（方案 §30）：只做 Base 的进程上的玩家一次笔刷，整个落在格 102 的块里：整份转发给 102、一笔事务；块的结果与“在
+// 转发编辑：只做 Base 的进程上的玩家一次笔刷，整个落在格 102 的块里：整份转发给 102、一笔事务；块的结果与“在
 // 一张整图上应用一次”的纯计算逐点相同，版本 1，102 的账本记下这个序号、101 什么都没收到，Base 的账本发了这个号。玩家在
 // 格进程上时：落在本格的笔刷直接执行、不经网络，落在邻格的整份经网络转发。
 func TestTerrainRelayForwardsABrushToTheCellThatWritesIt(t *testing.T) {
@@ -387,7 +387,7 @@ func TestTerrainRelayForwardsABrushToTheCellThatWritesIt(t *testing.T) {
 	}
 }
 
-// 跨格笔刷直接拒绝（维护者 2026-11-10：“跨格是指跨两个地图进程吗，如果是的话就直接拒绝”，与建筑占地同一规则）：覆盖的块
+// 跨格笔刷有意直接拒绝（跨两个地图进程时与建筑占地同一规则，不拆分转发）：覆盖的块
 // 归两个格时，Base 在预扣配额与发号之前答 ErrBrushCrossCell——两个格都没写（块版本、格账本），配额不扣（时钟冻结：满桶时
 // 一份大于每秒点数的笔刷能透支一次，扣过任何一点就过不去），序号不前进（同一个序号接着用在格内的笔刷上，Base 账本答新号
 // 而不是 Again，之后 LastSeq 是 1）。玩家在格进程上时同样拒绝，本格那一部分也不执行、什么都不发。
@@ -691,7 +691,7 @@ func TestTerrainRelayChargesTheBaseByWhatWasApplied(t *testing.T) {
 	}
 }
 
-// 分区场景的建筑（方案 §30）：只做 Base 的进程上的玩家把建筑放进一个格（转发给写占地的格，那个格一笔事务：块、建筑、
+// 分区场景的建筑：只做 Base 的进程上的玩家把建筑放进一个格（转发给写占地的格，那个格一笔事务：块、建筑、
 // 玩家在本格的账本），重发答 Duplicate；改参数、拆除同样转发。占地跨两个格的放置在转发之前拒绝（ErrBuildCrossCell），
 // 什么都没写、没发号。笔刷改到格里建筑占着的点：那个格在自己的锁里查占位、拒绝。
 func TestTerrainRelayBuildingsStayInOneCell(t *testing.T) {
@@ -759,7 +759,7 @@ func TestTerrainRelayBuildingsStayInOneCell(t *testing.T) {
 	}
 }
 
-// Ghost 带里邻格的建筑（方案 §30）：格 101 在它与 102 交界的块 (3,0) 上放了建筑，102 的 Ghost 带经地形副本收到这块的
+// Ghost 带里邻格的建筑：格 101 在它与 102 交界的块 (3,0) 上放了建筑，102 的 Ghost 带经地形副本收到这块的
 // 占位，102 的行走判定（Walker）不能走进去；拆了之后又能走。102 重启后（启动时按库里的记录、之后按副本）同样看得见。
 func TestTerrainPartitionGhostBandSeesNeighbourBuildings(t *testing.T) {
 	pack := writeRelayPack(t, t.TempDir())

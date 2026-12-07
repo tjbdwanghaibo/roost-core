@@ -38,8 +38,8 @@ type conflictKey struct {
 }
 
 var (
-	// effectOrderKey 让带 effect 的记录之间保持 WAL 顺序：outbox 暂存顺序与串行投影相同（设计 §5）。只在 EffectOrderWAL 时加；
-	// 缺省 EffectOrderEntity 不加，带 effect 的记录只靠实体 / 回执 / effect ID / 事务键串行（维护者 2026-11-05）。
+	// effectOrderKey 让带 effect 的记录之间保持 WAL 顺序：outbox 暂存顺序与串行投影相同。只在 EffectOrderWAL 时加；
+	// 缺省 EffectOrderEntity 不加，带 effect 的记录只靠实体 / 回执 / effect ID / 事务键串行。
 	effectOrderKey = conflictKey{kind: conflictClass, name: "effects"}
 	// serialRemoteKey：Store 没有声明 Remote 适配器可并发调用时，所有 Remote 记录之间串行。
 	serialRemoteKey = conflictKey{kind: conflictClass, name: "remote"}
@@ -185,7 +185,7 @@ func planParallelWindow(keys [][]conflictKey, records []coredata.CommitRecord, w
 		lanes[lane] = append(lanes[lane], i)
 	}
 	// 单 mutation 快路不写事务标记，幂等只靠 _last_tx。只有本窗口里它的所有键都不再出现（之后的同文档写只可能在
-	// 下一轮、且下一轮从确认前缀重读、它先被重放）时才允许走快路；否则进批量路径写标记（设计 §4 第 5 点）。
+	// 下一轮、且下一轮从确认前缀重读、它先被重放）时才允许走快路；否则进批量路径写标记。
 	fastPath := make([]bool, len(records))
 	for i := range records {
 		if !projectsOnFastPath(records[i]) {

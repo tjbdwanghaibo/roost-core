@@ -13,7 +13,7 @@ import (
 	fredis "github.com/tjbdwanghaibo/roost-core/infra/storage/redis"
 )
 
-// Redis 路由登记（联盟服务方案 §2.7）：owner 在实体加载完成后把“实体 ID → owner sid + 所有权代际”写进 Redis，带 TTL，
+// Redis 路由登记：owner 在实体加载完成后把“实体 ID → owner sid + 所有权代际”写进 Redis，带 TTL，
 // 由 owner 批量续期，转移出去、失去所有权与正常停机时按值删除，kill -9 靠过期。它只是路由提示：调用方查不到或查到旧
 // owner 时回退读持久所有权记录、由服务端改投纠正；写准入永远只看所有权记录与 fence，不读这里。
 //

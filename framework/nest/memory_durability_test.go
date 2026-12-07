@@ -18,7 +18,6 @@ import (
 // 的 handler 改了持久字段时，整笔事务失败（errors.Is ErrMemoryTransactionPersistentWrite，错误点名实体与字段），按事务的
 // 回滚策略撤销内存修改；只改非持久字段的 memory 事务照常成功。rollback=none 的 memory 快路径没有事务，持久 setter 以
 // ErrTransactionClosed panic（TestMemoryFastPathPersistentSetterStillPanics）。
-// 历史：RR-20261006-41。
 
 // memoryWriteDao 有一个持久字段 Value（bit 1）和一个非持久字段 Scratch（只标同步脏位，不进 MarkPersist）。
 type memoryWriteDao struct {

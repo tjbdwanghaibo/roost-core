@@ -1,11 +1,11 @@
 package persistflow
 
-// B27 第 2 批：嵌套独立事务与 fence 在真实 WAL + Mongo 链路上的端到端。
-//   - RR-20260926-74 / RR-20260927-07 的未验证项“未在真实 WAL + Mongo 环境验证，回归使用受控 committer”：外层可回滚 handler 里
-//     RunIsolatedTransaction 持久写外层已快照的实体——经生成 DAO setter（RR-74）或直接 AddMutation 原始 mutation（RR-07）——
+// 嵌套独立事务与 fence 在真实 WAL + Mongo 链路上的端到端测试：
+//   - 真实 WAL + Mongo 下的外层可回滚 handler 冲突检测：外层可回滚 handler 里
+//     RunIsolatedTransaction 持久写外层已快照的实体——经生成 DAO setter 或直接 AddMutation 原始 mutation——
 //     在交给 committer 之前以 ErrNestedTransactionRollbackConflict 拒绝，WAL 没有多出记录，外层回滚后内存 == Mongo，下一笔照常投影。
-//     memory 外层不检查（RR-74 保持性）：嵌套照常提交，外层随后失败的回复带 ErrNestedTransactionCommitted（RR-20260926-65）。
-//   - RR-20260927-06 的未验证项“没有在 Mongo 投影 / 生成链路上跑”：引擎 fence 之后，消息自己的事务在交给 committer 之前返回
+//     memory 外层不检查（保持性）：嵌套照常提交，外层随后失败的回复带 ErrNestedTransactionCommitted。
+//   - Mongo 投影 / 生成链路上的引擎 fence 拒绝：引擎 fence 之后，消息自己的事务在交给 committer 之前返回
 //     ErrNestFenced，WAL 没有记录，修改已回滚。
 
 import (
@@ -153,7 +153,7 @@ func TestGeneratedDataEngineNestedIsolatedWriteUnderMemoryOuterCommits(t *testin
 
 var errFenceInjected = errors.New("persistflow: injected engine fence")
 
-// RR-20260927-06：handler 执行期间引擎被 fence（这里由 handler 自己触发，等价于别的消息 fence 了引擎），消息自己的事务
+// handler 执行期间引擎被 fence（这里由 handler 自己触发，等价于别的消息 fence 了引擎），消息自己的事务
 // 在交给 committer 之前被拒绝：回复 ErrNestFenced、不带 ErrCommitIndeterminate，WAL 没有记录，修改已回滚，Mongo 不变。
 func TestGeneratedDataEngineOuterCommitAfterFenceIsRefusedBeforeWAL(t *testing.T) {
 	ctx, client := reloadTestClient(t)

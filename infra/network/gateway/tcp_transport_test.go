@@ -577,7 +577,7 @@ func TestACallerDeadlineThatEndsAWebSocketWriteBreaksTheConnection(t *testing.T)
 // 关掉整条连接——relay 成员在心跳整 10s 点被断开是同一个原因（wsconn 的 TestAStaleWriteDeadlineDoesNotCloseALaterWrite）。
 // 调度次序的固定方法见那个用例：GOMAXPROCS(1)、占住处理器跨过两个到期点、由唤醒计时器把测试 goroutine 排在回调之前；
 // “写真的卡住”也照那个用例作为前提显式检查（观察到写已开始才读，写不经阻塞就写完按前提不成立失败），客户端用缺省接收
-// 缓冲、靠 32 MiB 的帧塞满两端缓冲（v1.54.0 审查 RV-20261118-04 的同类问题：原来 4 KiB 缓冲加 1 MiB，Linux 上 5 秒内
+// 缓冲、靠 32 MiB 的帧塞满两端缓冲（避免把接收缓冲设成 4 KiB 触发 Linux 糊涂窗口规避导致 5 秒内
 // 只读到约 25 万字节就读超时）。-race 下 runnext 随机化，修复撤掉时只部分轮次变红。
 func TestAnEarlierFramesDeadlineDoesNotBreakTheNextWebSocketWrite(t *testing.T) {
 	session, client := stalledWebSocketSession(t, time.Minute, 0)
@@ -646,7 +646,7 @@ func (c *writeObservedConn) WriteMessage(parts ...[]byte) (int64, error) {
 // 所以 WebSocketConfig.AllowedOrigins 是逗号分隔的字符串而不是切片。这一行在它变得不可比较时编译失败。
 var _ = TCPConfig{} == TCPConfig{}
 
-// C# 客户端（client/dotnet/Roost.Client，Unity 托管路线同用）经 WebSocket 连嵌入 TCP 的玩家接入（维护者 2026-11-18）：
+// C# 客户端（client/dotnet/Roost.Client，Unity 托管路线同用）经 WebSocket 连嵌入 TCP 的玩家接入：
 // 真实 C# 进程（ROOST_CLIENT_TEST_DLL，scripts/test-client-dotnet.sh 构建后设置；没设时跳过）用 ConnectionOptions.WebSocketUrl
 // 连 webSocketPlayerAccess 的 WebSocket 监听，两种调度各跑一遍：缺省（线程池），以及 PumpDriven（Unity WebGL 的单线程调度：
 // 单线程环境 + 像浏览器桥接那样只在轮询里交字节的传输，凡是线程池、计时器上的续行都记违规）。C# 一侧核对握手、请求应答、
@@ -660,7 +660,7 @@ func TestTheCSharpClientWorksOverWebSocket(t *testing.T) {
 	checkGenerationsIncrease(t, generations(), "ws-threaded", "ws-pump")
 }
 
-// TS 客户端（client/ts 的 @roost/client/gate，维护者 2026-11-18：H5 用 TS 连玩家接入）经 WebSocket 连同一个嵌入玩家接入：
+// TS 客户端（client/ts 的 @roost/client/gate，用于 H5 经 WebSocket 连玩家接入）经 WebSocket 连同一个嵌入玩家接入：
 // 真实 node 进程跑 client/ts/test/gate-driver.mjs（ROOST_TS_GATE_DRIVER 指向它，scripts/test-client-ts.sh 构建后设置；没设
 // 或没有 node 时跳过），node 的 ws 包代替浏览器 WebSocket。TS 一侧核对握手、请求应答、校时、推送、心跳撑过 idle_timeout 且
 // 往返 ≥ 5、服务端关会话后自动重连且代号更大、请求超时且迟到应答被丢弃、计时器冻结（像手机浏览器冻结后台页面）时被 idle_timeout

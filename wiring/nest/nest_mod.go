@@ -86,7 +86,7 @@ type NestSyncObserverProvider interface {
 // 上去（RegisterHandlerWithMeta 只在 Start 之前接受）。Service.Init 在全部 Mod 启动之后才执行，服务在 Init 里才建好
 // 的对象（例如分区场景的 cellworld.Node）由服务先给出 handler、Init 里再接上它们的实现（cellworld.Handlers）。
 // 钩子在 Mod Start 里同步执行，不能等待；返回错误则 Nest Mod 启动失败。App 经 app.ModService 把本次运行的 Service
-// 交给 Mod（见 framework/app），所以 Nest 在 shared_mods 还是服务专属 Mod 里都一样生效。维护者 2026-11-03 决定 E3 = B。
+// 交给 Mod（见 framework/app），所以 Nest 在 shared_mods 还是服务专属 Mod 里都一样生效。
 type NestHandlerInstaller interface {
 	InstallNestHandlers(corenest.HandlerRegistrar) error
 }
@@ -113,7 +113,7 @@ type workerPool struct {
 	QueueCapacity int `config:"queue_capacity" min:"0" example:"0"`
 }
 
-// config 是 wiring/nest 读的键（维护者决定）。数字与时长写 0 取框架缺省（core nest / entity 的默认值）。
+// config 是 wiring/nest 读的键。数字与时长写 0 取框架缺省（core nest / entity 的默认值）。
 type config struct {
 	mods.PersistenceConfig
 	// saga.max_payload_bytes：EmitStart 在 Nest 事务里按它拒绝超限的启动意图，与协调器（wiring/saga）共用一份声明。

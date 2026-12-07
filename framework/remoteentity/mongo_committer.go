@@ -36,7 +36,7 @@ type MongoCommitter struct {
 	// databases 是 DataEngine 冻结的逻辑库 → 物理库表（D9 修订版 A），由 BindDatabaseMap 绑定一次。
 	// RemoteDataMutation.Database 是 DAO 的逻辑库名，写 DAO 文档前经它换成物理库名；控制库 database
 	// 是配置给出的物理名，不经映射。无论 wiring 装配还是直接构造（测试、自建装配），没绑定映射表就写带库名的
-	// DAO 文档一律返回 coredata.ErrDatabaseMapNotBound，不按逻辑名写进错误的库（维护者 2026-10-21）。已绑定、但表里
+	// DAO 文档一律返回 coredata.ErrDatabaseMapNotBound，不按逻辑名写进错误的库。已绑定、但表里
 	// 没有某个逻辑库时物理名仍是逻辑名本身（DatabaseMap.Physical 的 identity 规则），不在这里拦。
 	databases atomic.Pointer[coredata.DatabaseMap]
 }
@@ -592,7 +592,7 @@ func (*MongoCommitter) SupportsConcurrentRemoteCommits() bool { return true }
 // RejectUnresolvedRemoteCommits 为结果未知、且没有 WAL 会重放的事务（Durability 0）
 // 写下持久结论。拒绝记录占用同一事务 _id：插入成功后，任何迟到的提交都会在自己的 Mongo 事务里撞上这条记录而失败，
 // CommitRemoteBatch 读到它也只会返回 ErrRemoteRejected。这是正式链路上唯一写 Remote Rejected 记录的入口；
-// WAL 级（Durability 1/2/3）投影不写拒绝记录（维护者 2026-10-14 精简）。
+// WAL 级（Durability 1/2/3）投影有意不写拒绝记录。
 //
 // 插入撞键说明事务已经存在（提交先落库，或更早的拒绝），按读回的真实状态返回，
 // 由调用方发布或回滚；绝不覆盖已有记录。其他错误表示仍无结论，调用方必须保持隔离并重试。

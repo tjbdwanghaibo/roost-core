@@ -24,7 +24,7 @@ var transferSweepEvery = TransferSweepInterval
 // enforces it on every read, so an expired session is refused the next time it
 // is used and nothing a sweep would make true is not already true.
 //
-// 在途的换服不一样（D8 A，维护者 2026-11-14）：它是存着的记录，占着目标服的名额，期限到了也没有谁的读会
+// 在途的换服不一样：它是存着的记录，占着目标服的名额，期限到了也没有谁的读会
 // 让它了结——源服可能再也不来提交。所以这里定期按索引中止过期的换服（SweepExpiredTransfers）。多个 account
 // 副本同时清扫无害（中止按角色记录的版本比较落地）。角色存储没有索引（不是 Redis 的那一种）时不清扫，启动时
 // 记一条 Warn：期限仍由提交那一侧执行，只是没有人提交的那些不会自己了结。

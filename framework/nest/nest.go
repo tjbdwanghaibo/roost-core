@@ -395,9 +395,9 @@ var (
 	// 不再在提交票据上等待，记录持久后 AfterCommit 与回复在完成池执行（按实体哈希，同实体的完成保持提交顺序）。因此
 	// 这些回调不带请求上下文、也不持实体锁；启用前先读 NEST_PIPELINED_COMMIT.md §11。
 	//
-	// 按 handler 生效（维护者 2026-10-29 决定）：没点名的 pipelined handler 保持第一阶段，worker 在票据上等、AfterCommit
-	// 在派发 goroutine 上回复之前执行；没有“全部”通配。handler 也可以自己在 HandlerMeta 声明 AsyncCompletion
-	// （//roost:nest completion=async，维护者 2026-11-15 批次），不必出现在名单里；名单为空且没有 handler 声明时不建完成泵，
+	// 按 handler 生效：没点名的 pipelined handler 保持第一阶段，worker 在票据上等、AfterCommit
+	// 在派发 goroutine 上回复之前执行；有意不提供“全部”通配。handler 也可以自己在 HandlerMeta 声明 AsyncCompletion
+	// （//roost:nest completion=async），不必出现在名单里；名单为空且没有 handler 声明时不建完成泵，
 	// 只传规模（handlers 为空）用来给声明了 AsyncCompletion 的 handler 定完成池大小。点名的 handler 不是 pipelined 时
 	// 没有作用（异步完成只改 pipelined 的完成路径）。多次调用名单累加，workers 与 queueCap 取最后一次。
 	//

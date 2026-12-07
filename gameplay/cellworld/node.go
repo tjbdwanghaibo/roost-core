@@ -917,7 +917,7 @@ var (
 // NestHandlerInstaller 钩子在引擎启动前调用 Register（实例表只在 Start 之前接受注册），Node 在 Service.Init 里才建好
 // （它要场景实体、场景桥的 Manager / Interest），NewNode 时经 NodeConfig.Handlers 接上。接上之前的派发答
 // errHandlersUnbound（不会发生：只有 Node 自己投这些消息）。一个 Handlers 只接一个 Node，不是进程级注册表：
-// 它跟着服务实例走，同一进程的两个引擎各有各的（维护者 2026-11-03 决定 E3 = B）。
+// 它跟着服务实例走，同一进程的两个引擎各有各的。
 type Handlers struct {
 	node atomic.Pointer[Node]
 }
@@ -991,7 +991,7 @@ func regionOf(es []fentity.IThreadSafeEntity) (*Region, error) {
 
 // dispatch 把消息投给 handler：ids[0] 是 Scene（多实体请求）或唯一的角色。名单里不在本进程内存的角色 / NPC（还没建出、
 // 已交出或已销毁）由 Nest 按不存在处理：它们是不持久的种类，getter 内存未命中即答 nil（framework/entity
-// kindHasNoAuthority，维护者 2026-11-03 决定 E1 = B），多实体请求里 handler 拿到 nil、按实体 ID 取角色（actorOf），
+// kindHasNoAuthority），多实体请求里 handler 拿到 nil、按实体 ID 取角色（actorOf），
 // 只锁角色的单实体请求（输入、换档）由 Nest 以 ErrEntityNotFound 丢弃（Base 从新 owner 的 witness 里看到输入序号
 // 落后会重发；区域按下一份报告重新判断档位）。新建实体的请求都锁 Scene，所以“检查时不在、handler 里已被另一个 Scene
 // handler 建出”时新建失败、事务回滚，由对方重传。
@@ -1252,7 +1252,7 @@ func (n *Node) onEnter(r *Region, a Actor, from int32, req *enterReq, now time.T
 			}
 			// 幂等重进（Base 重启、看门狗误判）：Real 留着，Base 带来的面板更新就应用（与面板命令同一条规则）。
 			// 入场序号只前进：Base 重启后的新一次入场接管这个 Real（之后它的 Leave 能删），迟到的旧 Enter 不把序号改回去
-			// （否则上一次入场迟到的 Leave 又能删它，RV-20261106-03）。
+			// （否则上一次入场迟到的 Leave 又能删它）。
 			if req.Entry > cs.Entry {
 				// 新入场先提高共享入场高水位，再接管现有状态；期间暂停写入，不从旧快照覆盖位置 / HP。
 				prev := cs
@@ -1313,7 +1313,7 @@ func (n *Node) onEnter(r *Region, a Actor, from int32, req *enterReq, now time.T
 	return created.StartCell()
 }
 
-// onLeave：Base 让玩家离场。只删 Entry 与请求相同的 Real（RV-20261106-03）：上一次入场重复 / 迟到的 Leave 碰到同 ID
+// onLeave：Base 让玩家离场。只删 Entry 与请求相同的 Real：上一次入场重复 / 迟到的 Leave 碰到同 ID
 // 重新入场的角色时丢弃。非 Real（冻结、等销毁）也不处理：交接中的离场由新 owner 的租约兜底。
 func (n *Node) onLeave(r *Region, a Actor, req *leaveReq, now time.Time, fx *txEffects) {
 	if a == nil {

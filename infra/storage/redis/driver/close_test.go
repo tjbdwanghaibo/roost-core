@@ -14,7 +14,6 @@ import (
 // 驱动 Close 的统一口径：重复 Close 幂等返回 nil，第一次的错误只报一次；并发 Close 的后到者等第一个做完；Close 之后的其他调用返回已关闭
 // 错误（goredis.ErrClosed），分布式锁据此确定“没执行”而不是记成结果未知。单机与 Cluster 口径一致。
 // 用不可达地址（127.0.0.1:1），不需要真实 Redis：Close / 关闭后的命令都不经过网络。
-// 历史：RR-20261006-10。
 func closeContractConfig(cluster bool) *fredis.Config {
 	cfg := fredis.DefaultConfig("127.0.0.1:1")
 	cfg.MaxRetries = -1

@@ -297,7 +297,7 @@ func TestLockstepBotUnservableCatchupRequestIsTerminal(t *testing.T) {
 	}
 }
 
-// ---- 快照恢复（设计 §7.2 / §7.3） ----
+// ---- 快照恢复 ----
 
 // snapshotPackets 把 data 编成一次快照传输的 CA 分块（每块 chunk 字节）。
 func snapshotPackets(t *testing.T, transfer uint64, frame lockstep.FrameID, data []byte, chunk int, hash *uint64) [][]byte {

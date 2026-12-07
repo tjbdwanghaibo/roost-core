@@ -55,7 +55,6 @@ var (
 // 并发删除、Set 与 Delete 交错、记录整条到期）也会让字节变化，被误报成
 // ErrRefHMapRegistryChanged；这些情形里清理清单仍覆盖注册表的全部键，DEL 不会漏。
 // 字节相等只作为快路径（相等时必然覆盖）。
-// 历史：RR-20261004-NC-30、RR-20261004-09。
 // 脚本只读 KEYS[1]，不访问未声明的键；root 固定为 KEYS[1]（registeredKeys）。
 const refHMapRegistryGuardLua = `
 local function registry_covered(snapshot)
@@ -80,7 +79,7 @@ end
 const refHMapWriteScript = refHMapRegistryGuardLua + `
 local ttl_ms = tonumber(ARGV[1])
 local write_count = tonumber(ARGV[2])
--- RR-20261004-NC-30 / RR-20261004-09: refuse an uncovered registry before any DEL.
+-- Refuse an uncovered registry before any DEL.
 if not registry_covered(ARGV[3]) then
 	return 0
 end

@@ -3,7 +3,7 @@ package errors
 import "github.com/tjbdwanghaibo/roost-core/infra/base/errcode"
 
 // ErrScenePartitioned answers a request the partitioned scene does not take
-// (scene.partition; maintainer decisions D5 / D6 = A): Move and MoveTarget —
+// (scene.partition): Move and MoveTarget —
 // a player of a partitioned scene sends a move intent instead (MoveIntent),
 // because the authority over its position is the Cell process of the cell it
 // stands in, and the Base cannot answer "where you landed" without waiting on

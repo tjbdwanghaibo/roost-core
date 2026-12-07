@@ -212,7 +212,7 @@ func TestAreaCallbackFinishStopsRemainingSignals(t *testing.T) {
 	finish := `{"flow":"finish","reason":"area_complete"}`
 	command := `{"flow":"effect","effect":{"type":"issue_entity_command","target":"$event.target","command":"hold_position"}}`
 	flow := `{"flow":"effect","effect":{"type":"summon","template":"deployable.trap","position":"$caster.position","count":1,"duration_ticks":4},"spawn":{"kind":"area","duration_ticks":4,"interval_ticks":1,"area":{"from":"$caster","kind":"entity","shape":{"type":"circle","radius":10},"filters":[{"type":"targetable"}],"order":{"by":"stable_id","direction":"asc"},"limit":2}},"on":{"enter":` + finish + `,"tick":` + command + `}}`
-	// enter 以 wait + finish 兜底：phase 没有计时，落空的 enter 不能编译（RR-20261005-NC-151）。
+	// enter 以 wait + finish 兜底：phase 没有计时，落空的 enter 不能编译。
 	flow = `{"flow":"sequence","steps":[` + flow + `,{"flow":"wait","ticks":5,"then":{"flow":"finish"}}]}`
 	input := strings.Replace(minimalSkillJSON, `{"flow":"finish","reason":"done"}`, flow, 1)
 	program, diagnostics := Compile(mustParseJSON(t, input), DefaultCompileEnvironment())
@@ -392,7 +392,7 @@ func assertEntityIDs(t *testing.T, got, want []EntityID) {
 
 // 召唤效果带的 area 衍生物允许在 enter / tick / leave 回调里 finish，含义是“结束拥有它的施法并停止本 area 余下的信号”。
 // 施法先结束、衍生物已移交（handedOff）时，回调里的 finish 没有施法可结束，只结束本 area 衍生物；编译通过的定义
-// 不能在运行期触发 ErrProgramInvariant。历史：RR-20261005-NC-211。
+// 不能在运行期触发 ErrProgramInvariant。
 func areaHandoffFinishSkill(callbacks string) string {
 	area := `{"flow":"effect","effect":{"type":"summon","template":"deployable.trap","position":"$caster.position","count":1,"duration_ticks":6},"spawn":{"kind":"area","duration_ticks":6,"interval_ticks":1,"emit_leave_on_stop":true,"area":{"from":"$caster","kind":"entity","shape":{"type":"circle","radius":10},"filters":[{"type":"targetable"}],"order":{"by":"stable_id","direction":"asc"},"limit":2}},"on":` + callbacks + `}`
 	return strings.Replace(minimalSkillJSON, `{"flow":"finish","reason":"done"}`, `{"flow":"sequence","steps":[`+area+`,{"flow":"finish"}]}`, 1)
