@@ -19,6 +19,14 @@
 
 **主动升级普通生成工程：** 在独立副本备份并记录原 `roost.yaml`、业务文件、`go.mod/go.sum`、SDK/插件与数据快照。目标版本实际发布后，用该版本的 CLI（不是旧 CLI，也不是 `@latest`）先执行 `project upgrade --root . --dry-run -core <目标版本>`，审阅变更后再去掉 `--dry-run`。核对业务文件、数据目录和实际选中的 core，完成构建与业务验收后再切流量。正式升级不靠本地 `go.work` 隐式替换已发布依赖。如果依赖解析失败或项目依赖下列不支持的旧接口，不要用半升级的副本上线；保留原部署。不承诺新库的写入可以无损倒灌回旧库。
 
+**保留已发布入口：** C++ `roost::client::connect(address, port, ticket)` 仍是唯一的三参 TCP 成员函数；新 Dual 用 `connect_dual`。Go `lockstep.NewTCPSender` 保留五参，用于原有的同一条有序 TCP/WebSocket 流。使用分开的实时/恢复通道（包括 Dual）必须选择 `NewTCPSenderWithFlush` 并接入真实可靠写屏障，让恢复尾帧先到再接实时帧。新生成的 battle 已这样接线；不要把旧工程切到分通道却仍沿用单流假设。
+
+**生成器的版本错误：** 正常 `project upgrade` 在暂存副本中核对 Go 实际选中的 core，再一并提交生成文件和依赖。代理落后、拿不到最低版本时退出且不改变原工程。`--skip-deps` 不解析依赖，不构成已发布版本验收；普通 `project sync` 不等于事务升级，其依赖阶段失败前模板可能已经同步。
+
+**定制 Go 代码的编译检查：** 如果曾按字段位置构造 `gateway.TCPConfig`、`client/relay.Options` 等公开结构体，改写成带字段名的字面量；新字段改变了按位置构造所需的参数。`lobby.GameRule`、`lobby.RedisRooms`、`lobby.Relay` 和 `wiring/relay.Advertisement` 的值现在不能作 map 键或直接用 `==` 比较。用业务已有的稳定 ID 作键，并按业务语义比较所需字段；不能修改的项目继续整套留版。
+
+**配置文件发现：** 间接依赖 `locafero` 升到 `v0.12.0`，根模块不再需要原 `conc` 伪版本。框架按明确路径读配置，多个成功匹配项的顺序不变。业务自定义 Viper Finder 若并发依赖多处文件错误的返回顺序，需要注意：新版顺序查找，遇到第一个失败即返回。
+
 - **新生成工程的 `roost doctor` 不再误报 Dual 保留段**：嵌入 TCP 用一个空的 `closed` 段封住 `player_access.tcp.dual`，`config-reads` 检查把它当成“声明了没人读”，新工程一生成就 FAIL。保留段没有值、段下的键一律被拒绝，现在不要求被读；不带 `closed` 的空段和有字段的段照旧检查。见[工程生成器](codegen/docs/PROJECT_GENERATOR.zh-CN.md)的 doctor 检查表。
 - **实体 Kind 重复在编译期报出**：生成的 `internal/registry/generated.go` 把每个实体的 Kind 常量列进一个 `switch`，两个实体取值相同时工程编译失败（`duplicate case …`），不再等到启动注册 panic `duplicate entity builder`。取值由编译器按构建目标计算，覆盖 ID 扫描求不出值的写法（前向引用、按平台声明的常量）。不改标记写法，也不新增必填项；DAO 声明的伴生撞了主实体时，给主实体标记写 `id=` 后重新生成即改号。见 [DAO 声明的伴生](docs/core/dao-entity-relations.md)。
 - **开房间（Lobby / Relay）**：新建大厅工程独立部署 Rank，只有大厅业务通过内部 RPC 使用，不新增玩家榜单接口。另补[游戏层发送规则](docs/networking/relay.md#4b-游戏层发送准则)，区分可覆盖状态和不能跳过的事件，不改 Relay 协议或 SDK。
