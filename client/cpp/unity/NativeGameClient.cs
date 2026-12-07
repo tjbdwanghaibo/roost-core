@@ -47,6 +47,8 @@ public sealed class NativeGameClient : IDisposable
         ConnectCore(() => connection.ConnectDual(address, port, ticket, serverPublicKey, mode));
     }
 
+    public bool NotifyNetworkChanged() { Check(); return connection.NotifyNetworkChanged(); }
+
     private void ConnectCore(Action connect)
     {
         Check();

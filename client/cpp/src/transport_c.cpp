@@ -42,6 +42,9 @@ roost_transport *roost_transport_create(const char *address, uint16_t port,
     return nullptr;
   }
 }
+int roost_transport_network_changed(roost_transport *p) {
+  return p && p->call([](auto &s) { return int(s.migrate()); }) == 1;
+}
 int roost_transport_poll(roost_transport *p, uint32_t wait) {
   return p ? p->call([wait](auto &s) {
     s.poll(wait);

@@ -66,6 +66,13 @@ func (c Config) normalized() Config {
 }
 
 func (c Config) Validate() error {
+	if _, err := parseKey(c.PrivateKey); err != nil {
+		return fmt.Errorf("dualconn private key: %w", err)
+	}
+	return c.validateLimits()
+}
+
+func (c Config) validateLimits() error {
 	c = c.normalized()
 	if c.Addr != "" {
 		_, port, err := net.SplitHostPort(c.Addr)
@@ -73,9 +80,6 @@ func (c Config) Validate() error {
 		if err != nil || portErr != nil || number < 0 || number > 65535 {
 			return errors.New("dualconn: Addr must be host:port with a numeric port in 0..65535")
 		}
-	}
-	if _, err := parseKey(c.PrivateKey); err != nil {
-		return fmt.Errorf("dualconn private key: %w", err)
 	}
 	if c.MaxSessions < 1 || c.MaxSessions > 100000 || c.MaxSessionsPerIP < 1 || c.MaxSessionsPerIP > c.MaxSessions || c.MaxBufferedBytes < chunkSize+messageHeader || c.MaxBufferedBytes > 64<<20 || c.ResidentBytes < int64(c.MaxBufferedBytes) || c.ResidentBytes > 1<<40 {
 		return ErrCapacity

@@ -24,6 +24,12 @@ class game_client {
   client connection_;
   const std::thread::id thread_ = std::this_thread::get_id();
   bool connecting_ = false;
+  void open(const connection_ticket &t) {
+    if (t.mode)
+      connection_.connect_dual(t.address, t.port, t.ticket, t.mode, t.server_key);
+    else
+      connection_.connect(t.address, t.port, t.ticket);
+  }
   void check() const {
     if (std::this_thread::get_id() != thread_)
       throw std::logic_error("game client consumer thread required");
@@ -163,9 +169,9 @@ public:
     attempts_ = 0;
     delay_ = retry_.initial_delay;
     reset();
-    connection_.connect(ticket.address, ticket.port, ticket.ticket, ticket.mode,
-                        ticket.server_key);
+    open(ticket);
   }
+  bool notify_network_changed() { return connection_.notify_network_changed(); }
   void disconnect() {
     check();
     stopped_ = true;
@@ -278,8 +284,7 @@ public:
         callback([&] { on_reconnect_attempt(attempts_); });
       if (stopped_)
         return;
-      connection_.connect(ticket->address, ticket->port, ticket->ticket,
-                          ticket->mode, ticket->server_key);
+      open(*ticket);
     } catch (...) {
       if (!attempted)
         ++attempts_;

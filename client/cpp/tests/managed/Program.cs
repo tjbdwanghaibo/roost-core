@@ -6,6 +6,13 @@ internal static class Program
     private static void Main(string[] args)
     {
         DisposalTests.Run();
+        if (args.Length == 4)
+        {
+            if (args[3] != "--kcp-move" && args[3] != "--kcp-auto")
+                throw new ArgumentException("port public-key mode [--kcp-move|--kcp-auto]");
+            PathChange(ushort.Parse(args[0]), args[1], (NativeClient.LinkMode)uint.Parse(args[2]), args[3] == "--kcp-move");
+            return;
+        }
         if (args.Length != 0)
         {
             if (args.Length != 1 && args.Length != 3)
@@ -30,6 +37,44 @@ internal static class Program
             Thread.Sleep(1);
         }
         throw new Exception("Native worker did not report failure");
+    }
+
+    private static void PathChange(ushort port, string publicKey, NativeClient.LinkMode mode, bool notify)
+    {
+        using var game = new NativeGameClient();
+        int ready = 0, responses = 0, pushes = 0;
+        Exception failure = null;
+        void CheckPayload(byte[] data, int i)
+        {
+            if (data.Length != (i % 2 == 0 ? 20 * 1024 : 128) || Array.Exists(data, b => b != (byte)i))
+                throw new Exception("KCP Dual payload mismatch");
+        }
+        game.Error += e => failure = e;
+        game.Closed += e => failure = new Exception("unexpected KCP Dual close");
+        game.Ready += () => ready++;
+        game.Push += e => { if (e.MessageId != 200) throw new Exception("unexpected push"); CheckPayload(e.Payload, pushes++); };
+        game.ConnectDual("127.0.0.1", port, "dual-test", publicKey, mode);
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        void Until(Func<bool> done)
+        {
+            while (!done()) {
+                game.Pump();
+                if (failure != null) throw failure;
+                if (DateTime.UtcNow >= deadline) throw new TimeoutException("KCP Dual native event");
+                Thread.Sleep(1);
+            }
+        }
+        Until(() => ready != 0);
+        for (int i = 0; i < 32; ++i) {
+            if (notify && (i == 4 || i == 14) && game.NotifyNetworkChanged() != (mode != NativeClient.LinkMode.Tcp)) throw new Exception("migration request rejected");
+            var data = new byte[i % 2 == 0 ? 20 * 1024 : 128];
+            Array.Fill(data, (byte)i);
+            game.Request(100, 101, data, b => b, b => CheckPayload(b, responses++), e => failure = e);
+            Until(() => pushes == i+1 && responses == i+1);
+        }
+        if (ready != 1 || game.ActiveLink != (mode == NativeClient.LinkMode.Udp ? NativeClient.LinkMode.Udp : NativeClient.LinkMode.Tcp))
+            throw new Exception("unexpected KCP Dual session or active link");
+        Console.WriteLine($"ready={ready} responses={responses} pushes={pushes} closed=0 active={game.ActiveLink}");
     }
 
     private static void Game(ushort port, string publicKey, NativeClient.LinkMode? mode)

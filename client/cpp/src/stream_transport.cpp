@@ -1,4 +1,5 @@
-#include "stream_transport.hpp"
+#include "stream_backend.hpp"
+#include "kcp_path_probe.hpp"
 #include "dual_compact.hpp"
 #include "../third_party/kcp/ikcp.h"
 #include "../third_party/monocypher/monocypher.h"
@@ -11,6 +12,7 @@
 #include <map>
 #include <mutex>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #include <winsock2.h>
@@ -29,33 +31,13 @@
 #endif
 
 namespace roost::detail {
+#ifdef ROOST_TEST_KCP_CLOCK
+// Only the loopback test executable can step the KCP protocol clock.
+extern thread_local const uint32_t *test_kcp_ms;
+#endif
 namespace {
 using bytes = std::vector<uint8_t>;
 using clock = std::chrono::steady_clock;
-#ifdef _WIN32
-using socket_type = SOCKET;
-constexpr socket_type no_socket = INVALID_SOCKET;
-void close_socket(socket_type s) {
-  if (s != no_socket)
-    closesocket(s);
-}
-bool blocked() {
-  int e = WSAGetLastError();
-  return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS || e == WSAEINTR;
-}
-#else
-using socket_type = int;
-constexpr socket_type no_socket = -1;
-void close_socket(socket_type s) {
-  if (s != no_socket)
-    ::close(s);
-}
-bool blocked() {
-  return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS ||
-         errno == EINTR;
-}
-#endif
-[[noreturn]] void fail(const char *reason) { throw std::runtime_error(reason); }
 uint32_t get32(const uint8_t *p) {
   return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 |
          p[3];
@@ -111,63 +93,13 @@ bytes parse_key(const std::string &text) {
     out[i] = uint8_t(nibble(text[i * 2]) * 16 + nibble(text[i * 2 + 1]));
   return out;
 }
-void random_bytes(uint8_t *out, size_t count) {
-#ifdef _WIN32
-  if (BCryptGenRandom(nullptr, out, ULONG(count),
-                      BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
-    fail("OS random failed");
-#else
-  int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
-  if (fd < 0)
-    fail("OS random unavailable");
-  while (count) {
-    auto n = ::read(fd, out, count);
-    if (n < 0 && errno == EINTR)
-      continue;
-    if (n <= 0) {
-      ::close(fd);
-      fail("OS random failed");
-    }
-    out += n;
-    count -= size_t(n);
-  }
-  ::close(fd);
-#endif
-}
 uint32_t milliseconds() {
+#ifdef ROOST_TEST_KCP_CLOCK
+  if (test_kcp_ms) return *test_kcp_ms;
+#endif
   return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                       clock::now().time_since_epoch())
                       .count());
-}
-void nonblocking(socket_type fd) {
-#ifdef _WIN32
-  u_long one = 1;
-  if (ioctlsocket(fd, FIONBIO, &one))
-    fail("nonblocking socket failed");
-#else
-  if (fd >= FD_SETSIZE)
-    fail("socket exceeds select capacity");
-  const int flags = fcntl(fd, F_GETFL, 0);
-  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 ||
-      fcntl(fd, F_SETFD, FD_CLOEXEC) < 0)
-    fail("nonblocking socket failed");
-#ifdef SO_NOSIGPIPE
-  int one = 1;
-  if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)))
-    fail("socket SIGPIPE protection failed");
-#endif
-#endif
-}
-// send 的返回值才表示旧 TCP 流已交给 socket；不能用内部排队冒充它。
-int write_socket(socket_type socket, const uint8_t *data, size_t size) {
-  int flags = 0;
-#ifdef MSG_NOSIGNAL
-  flags = MSG_NOSIGNAL;
-#endif
-  const int count =
-      int(std::min(size, size_t(std::numeric_limits<int>::max())));
-  return int(
-      ::send(socket, reinterpret_cast<const char *>(data), count, flags));
 }
 constexpr size_t chunk_size = 16384, message_header = 32, record_header = 32;
 constexpr size_t max_record = chunk_size + message_header + record_header + 16;
@@ -357,7 +289,20 @@ struct ordered_lane {
   clock::time_point last_window_probe{};
 };
 
-struct stream_transport::state : ordered_lane {
+void transport_wakeup::wait(unsigned wait_ms) {
+  const auto fd = static_cast<socket_type>(descriptor());
+  fd_set reads;
+  FD_ZERO(&reads);
+  FD_SET(fd, &reads);
+  timeval timeout{};
+  timeout.tv_usec = decltype(timeout.tv_usec)(std::min(wait_ms, 10u) * 1000);
+  int n = select(int(fd) + 1, &reads, nullptr, nullptr, &timeout);
+  if (n < 0 && !blocked()) fail("wakeup wait failed");
+  if (n > 0) consume();
+}
+struct stream_transport::state : ordered_lane, stream_backend {
+  bool connected() const override { return ready; }
+  unsigned active_link() const override { return active ? active : 1; }
   ordered_lane bulk;
   size_t rx_chunks = 0;
   ordered_lane &lane(unsigned id) { return id ? bulk : *this; }
@@ -370,11 +315,20 @@ struct stream_transport::state : ordered_lane {
   size_t max_buffer, tx_bytes = 0, rx_bytes = 0, tcp_offset = 0, rx_offset = 0;
   size_t peer_held_bytes = 0;
   uint32_t epoch = 1, failover_ms = 750, session_timeout_ms = 10000;
+  const uint32_t handshake_timeout_ms;
   clock::time_point deadline,
       last_udp = clock::now(), last_tcp = clock::now(),
       next_probe = clock::now(), next_hello = clock::now();
   std::array<uint8_t, 128> hello{};
-  bytes master, id;
+  bytes master, id, resume_key;
+  sockaddr_storage gate_endpoint{};
+  int gate_endpoint_size = 0;
+  uint64_t generation = 0, last_attempt = 0;
+  std::unique_ptr<roam_exchange> candidate;
+  clock::time_point recovery_deadline{}, retry_at{}, next_standby_probe{};
+  bool need_new_primary = false;
+  unsigned standby_backoff = 0;
+  bool retry_standby = false;
   std::array<bytes, 2> send_keys, recv_keys;
   std::array<uint64_t, 2> counters{};
   std::array<replay_window, 2> replay{};
@@ -382,7 +336,8 @@ struct stream_transport::state : ordered_lane {
   std::deque<ready_chunk> rx;
   bytes tcp_input;
   bool standby_probe_pending = false;
-  clock::time_point next_standby_probe{};
+  dual_wire::standby_witness standby_health;
+  unsigned roam_udp_budget_ms = 0;
   bool bulk_tcp_disabled = false;
   transport_wakeup *wakeup = nullptr;
   // KCP 由各自的 ordered_lane 持有。
@@ -390,7 +345,7 @@ struct stream_transport::state : ordered_lane {
   bool winsock = false;
 #endif
   state(unsigned m, size_t limit, uint32_t timeout)
-      : mode(m), active(m == 3 ? 2 : m), max_buffer(limit),
+      : mode(m), active(m == 3 ? 2 : m), max_buffer(limit), handshake_timeout_ms(timeout),
         deadline(clock::now() + std::chrono::milliseconds(timeout)) {}
   ~state() {
     try {
@@ -402,6 +357,7 @@ struct stream_transport::state : ordered_lane {
     close_socket(tcp);
     close_socket(udp);
     crypto_wipe(master.data(), master.size());
+    crypto_wipe(resume_key.data(), resume_key.size());
     for (auto &key : send_keys)
       crypto_wipe(key.data(), key.size());
     for (auto &key : recv_keys)
@@ -431,6 +387,11 @@ struct stream_transport::state : ordered_lane {
       fail("numeric endpoint required");
     std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> addresses(list,
                                                                  freeaddrinfo);
+    if (mode == 3) {
+      if (list->ai_addrlen > sizeof(gate_endpoint)) fail("invalid gate address");
+      gate_endpoint_size = int(list->ai_addrlen);
+      std::memcpy(&gate_endpoint,list->ai_addr,list->ai_addrlen);
+    }
     if (mode != 2) {
       tcp = ::socket(list->ai_family, SOCK_STREAM, 0);
       if (tcp == no_socket)
@@ -471,6 +432,7 @@ struct stream_transport::state : ordered_lane {
     hello[5] = uint8_t(mode);
     std::copy(pub.begin(), pub.end(), hello.begin() + 8);
     random_bytes(hello.data() + 40, 16);
+    if (mode == 3) std::memcpy(hello.data()+56,"RM01",4);
     put32(hello.data() + 88, uint32_t(max_buffer));
     bytes material;
     append(material, "roost-dual-v4");
@@ -510,7 +472,9 @@ struct stream_transport::state : ordered_lane {
     auto capacity = get32(p + 88);
     const uint32_t negotiated = get32(p + 92);
     compact = (negotiated & 0x80000000u) != 0;
-    failover_ms = negotiated & 0x7fffffffu;
+    const bool roaming = (negotiated & 0x40000000u) != 0;
+    if (roaming && (mode != 3 || !compact)) fail("invalid roaming negotiation");
+    failover_ms = negotiated & 0x3fffffffu;
     session_timeout_ms = (uint32_t(p[6]) << 8 | p[7]) * 100;
     if (capacity < chunk_size + message_header || capacity > max_buffer ||
         failover_ms < 100 || failover_ms >= session_timeout_ms ||
@@ -522,6 +486,11 @@ struct stream_transport::state : ordered_lane {
     append(material, "session");
     auto key = hash(32, material);
     id = derive(key, "id", 16);
+    if (roaming) {
+      bytes label;
+      append(label, "roost-kcp-roam/1");
+      resume_key = hash(32,label,key);
+    }
     send_keys = {derive(key, "c2s-tcp"), derive(key, "c2s-udp")};
     recv_keys = {derive(key, "s2c-tcp"), derive(key, "s2c-udp")};
     crypto_wipe(key.data(), key.size());
@@ -666,6 +635,189 @@ struct stream_transport::state : ordered_lane {
     stream.kcp_pending_flush = true;
     return true;
   }
+  bool can_migrate() const override {
+    return ready && !peer_closed && !resume_key.empty();
+  }
+
+  void start_candidate(roam_role role, clock::time_point now) {
+    const bool standby = role == roam_role::tcp_standby;
+    if (!standby && last_attempt == std::numeric_limits<uint64_t>::max())
+      fail("roaming generation exhausted");
+    const auto handshake_deadline = now + std::chrono::milliseconds(handshake_timeout_ms);
+    auto limit = std::min(handshake_deadline, now + std::chrono::milliseconds(failover_ms));
+    if (role == roam_role::udp_primary)
+      limit = std::min(limit, now + (recovery_deadline - now) / 2);
+    if (role == roam_role::tcp_primary)
+      limit = std::min(handshake_deadline, recovery_deadline);
+    // 旧路径的 RTT 只限制等待新路由 Challenge 的首段；一旦验证，允许完成原握手期限内的第二次往返。
+    const auto first_reply = role == roam_role::udp_primary ?
+        std::min(limit, now + std::chrono::milliseconds(roam_udp_budget_ms)) : limit;
+    candidate = std::make_unique<roam_exchange>(
+        role, standby ? generation : ++last_attempt, first_reply, limit);
+    try {
+      if (candidate->start(gate_endpoint, gate_endpoint_size, id, resume_key))
+        return;
+    } catch (const std::runtime_error &) {
+      // A candidate socket may hit an OS limit while the previous path is still
+      // usable.
+    }
+    candidate->expires = now;
+  }
+  bool migrate() override {
+    return start_migration(clock::now(), failover_ms);
+  }
+  bool start_migration(clock::time_point now, unsigned udp_budget_ms) {
+    if (!can_migrate() || need_new_primary)
+      return false;
+    need_new_primary = true;
+    roam_udp_budget_ms = udp_budget_ms;
+    recovery_deadline = now + std::chrono::milliseconds(session_timeout_ms);
+    start_candidate(roam_role::udp_primary, now);
+    return true;
+  }
+  void retire_tcp() {
+    close_socket(tcp);
+    tcp = no_socket;
+    tcp_connected = standby_probe_pending = false;
+    standby_health = {};
+    tcp_queue.clear();
+    tcp_input.clear();
+    tcp_offset = 0;
+  }
+  void install_candidate(clock::time_point now) {
+    const auto role = candidate->role;
+    const auto gen = candidate->generation;
+    auto accepted = std::move(candidate);
+    retire_tcp();
+    if (role == roam_role::tcp_standby) {
+      tcp = std::exchange(accepted->fd, no_socket);
+      retry_standby =
+          false; // 一个 generation 的已确认备用 TCP 不能被二次替换。
+      tcp_connected = true;
+      bulk_tcp_disabled = false;
+      last_tcp = now;
+      next_standby_probe = now;
+      return;
+    }
+    close_socket(udp);
+    udp = no_socket;
+    generation = gen;
+    bytes label;
+    append(label, "traffic");
+    label.resize(15);
+    put64(label.data() + 7, gen);
+    auto key = hash(32, label, resume_key);
+    send_keys = {derive(key, "c2s-tcp"), derive(key, "c2s-udp")};
+    recv_keys = {derive(key, "s2c-tcp"), derive(key, "s2c-udp")};
+    crypto_wipe(key.data(), key.size());
+    counters = {};
+    replay = {};
+    // KCP 片段只对原路径有效；完整的收包、ACK 前沿及应用未读字节属于 Session。
+    for (auto *s : {static_cast<ordered_lane *>(this), &bulk}) {
+      if (s->kcp) {
+        ikcp_release(s->kcp);
+        s->kcp = nullptr;
+      }
+      s->kcp_pending_flush = false;
+      s->sent_seq = s->rescue_through = 0;
+      s->ack_pending = true;
+      // Gate 等首个新代的认证记录才放行业务；即使玩家只收推送，也立即通告本 lane 的前沿。
+      s->delivery_ack.path_ready(s->recv_seq, now);
+      s->last_ack = now;
+    }
+    need_new_primary = false;
+    recovery_deadline = {};
+    last_udp = last_tcp = next_probe = now;
+    if (role == roam_role::udp_primary) {
+      active = 2;
+      epoch = 1;
+      udp_failed = false;
+      bulk_tcp_disabled = true;
+      udp = std::exchange(accepted->fd, no_socket);
+      standby_backoff = 0;
+      retry_standby = true;
+      ensure_kcp(0);
+      start_candidate(roam_role::tcp_standby, now);
+    } else {
+      active = 1;
+      epoch = 2;
+      udp_failed = true;
+      bulk_tcp_disabled = false;
+      retry_standby = false;
+      tcp = std::exchange(accepted->fd, no_socket);
+      tcp_connected = true;
+    }
+  }
+  unsigned quiet_guard_ms() const {
+    const ikcpcb *sample = kcp && kcp->rx_srtt > 0 ? kcp : bulk.kcp;
+    return dual_wire::kcp_quiet_guard(sample ? sample->rx_srtt : 0,
+                                      sample ? sample->rx_rttval : 0, failover_ms);
+  }
+  void pump_roaming(clock::time_point now) {
+    if (resume_key.empty())
+      return;
+    const auto failover = std::chrono::milliseconds(failover_ms);
+    const bool no_udp =
+        udp_failed || udp == no_socket || now - last_udp >= failover;
+    const bool tcp_gone = tcp == no_socket || !tcp_connected;
+    const bool no_tcp = tcp_gone || now - last_tcp >=
+        std::min(2 * failover, std::chrono::milliseconds(session_timeout_ms));
+    const auto guard_ms = quiet_guard_ms();
+    const auto guard = std::chrono::milliseconds(guard_ms);
+    const bool in_flight = (kcp && ikcp_waitsnd(kcp) != 0) ||
+                           (bulk.kcp && ikcp_waitsnd(bulk.kcp) != 0);
+    if (!need_new_primary && epoch == 1 && in_flight && now - last_udp >= guard / 2) {
+      if (now - last_udp >= guard && tcp_gone) {
+        start_migration(now, guard_ms);
+      } else if (!tcp_gone && now - last_udp >= guard && standby_health.confirmed(last_udp)) {
+        switch_tcp();
+      } else if (!tcp_gone && standby_health.may_probe(last_udp) &&
+                 send_tcp(message{3, epoch, 0, bulk.recv_seq, {}, 1})) {
+        standby_health.sent = now;
+        send_message(message{3, epoch, 0, recv_seq, {}});
+      }
+    }
+    // UDP 长期无响应时，旧 TCP 必须在这段静默中有过新进展；否则认证真正的新路径。
+    const bool stranded = epoch == 2 ? no_tcp :
+        no_udp && (no_tcp || (!udp_failed && !dual_wire::standby_progress_since(last_tcp, last_udp, failover_ms)));
+    if (!need_new_primary && stranded)
+      start_migration(now, guard_ms);
+    if (need_new_primary && now >= recovery_deadline) {
+      candidate.reset();
+      need_new_primary = false;
+      if (epoch == 2 ? no_tcp : no_udp)
+        fail("KCP Session recovery timeout");
+      return;
+    }
+    if (!candidate) {
+      if (now < retry_at)
+        return;
+      if (need_new_primary)
+        start_candidate(roam_role::udp_primary, now);
+      else if (retry_standby && epoch == 1 && tcp == no_socket)
+        start_candidate(roam_role::tcp_standby, now);
+      else
+        return;
+    }
+    const auto result = candidate->poll(resume_key, now);
+    if (result == roam_exchange::progress::accepted) {
+      install_candidate(now);
+    } else if (result == roam_exchange::progress::failed) {
+      const auto failed = candidate->role;
+      const bool ambiguous = candidate->confirm_attempted();
+      candidate.reset();
+      if (failed == roam_role::udp_primary) {
+        start_candidate(roam_role::tcp_primary, now);
+      } else if (failed == roam_role::tcp_standby) {
+        // CONFIRM 可能已经到 Gate；相同 generation 下不能替换已绑定的 TCP。
+        retry_standby = !ambiguous;
+        retry_at = now + std::chrono::seconds(1u << standby_backoff);
+        standby_backoff = std::min(standby_backoff + 1, 3u);
+      } else {
+        retry_at = now + std::chrono::milliseconds(100);
+      }
+    }
+  }
   void switch_tcp() {
     if (epoch == 2)
       return;
@@ -787,7 +939,10 @@ struct stream_transport::state : ordered_lane {
       else
         send_message(reply);
     } else if (m.kind == 4 && link == 1) {
-      standby_probe_pending = false;
+      if (m.lane == 1 && can_migrate())
+        standby_health.pong();
+      else
+        standby_probe_pending = false;
     } else if (m.kind == 6)
       peer_closed = true;
   }
@@ -802,12 +957,11 @@ struct stream_transport::state : ordered_lane {
   }
   // graceful 表示对端正常关闭（EOF）：会话以 TCP 为承载时，已收齐的数据仍交给 read。
   void lose_tcp(bool graceful) {
-    close_socket(tcp);
-    tcp = no_socket;
-    tcp_connected = false;
-    tcp_queue.clear();
-    tcp_input.clear();
-    tcp_offset = 0;
+    retire_tcp();
+    if (can_migrate() && epoch == 2) {
+      start_migration(clock::now(), quiet_guard_ms());
+      return;
+    }
     if (!ready || mode != 3 || epoch == 2) {
       if (graceful && ready) {
         peer_closed = true;
@@ -893,7 +1047,9 @@ struct stream_transport::state : ordered_lane {
       if (ikcp_input(channel, reinterpret_cast<const char *>(plain.data()),
                      long(plain.size())) < 0)
         continue;
-      stream.kcp_pending_flush = true;
+      // RD05 receive-only turns use ikcp_update's native ACK clock. Fresh local
+      // DATA can still request a flush in send_message; preserve RD04 behavior.
+      if (!compact) stream.kcp_pending_flush = true;
       last_udp = clock::now();
       while (epoch == 1) {
         int size = ikcp_peeksize(channel);
@@ -950,12 +1106,19 @@ struct stream_transport::state : ordered_lane {
     auto age = [now](clock::time_point t) {
       return std::chrono::duration_cast<std::chrono::milliseconds>(now - t).count();
     };
+    pump_roaming(now);
     const bool udp_stalled = udp_failed || age(last_udp) >= failover_ms;
-    if (mode != 1 && epoch == 1 && udp_stalled) {
-      if (mode == 3) switch_tcp();
-      else if (udp_failed || age(last_udp) >= session_timeout_ms) fail("UDP session timeout");
+    if (!need_new_primary && mode != 1 && epoch == 1 && udp_stalled) {
+      if (mode == 3) {
+        if (can_migrate() && tcp == no_socket)
+          start_migration(now, quiet_guard_ms());
+        else
+          switch_tcp();
+      } else if (udp_failed || age(last_udp) >= session_timeout_ms)
+        fail("UDP session timeout");
     }
-    if ((mode == 1 || epoch == 2) && age(last_tcp) >= session_timeout_ms)
+    if (!need_new_primary && (mode == 1 || epoch == 2) &&
+        age(last_tcp) >= session_timeout_ms)
       fail("TCP session timeout");
     pump_lane(*this, 0);
     pump_lane(bulk, 1);
@@ -978,7 +1141,8 @@ struct stream_transport::state : ordered_lane {
       next_probe = now + std::chrono::milliseconds(probe_ms);
     }
     for (auto *stream : {static_cast<ordered_lane *>(this), &bulk}) {
-      if (!stream->kcp) continue;
+      if (!stream->kcp)
+        continue;
       ikcp_update(stream->kcp, milliseconds());
       if (stream->kcp_pending_flush) {
         stream->kcp_pending_flush = false;
@@ -992,11 +1156,15 @@ struct stream_transport::state : ordered_lane {
   }
   void pump_lane(ordered_lane &stream, uint8_t lane_id) {
     auto age = [](clock::time_point t) {
-      return std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t).count();
+      return std::chrono::duration_cast<std::chrono::milliseconds>(
+                 clock::now() - t)
+          .count();
     };
-    // 本端读走的量攒够窗口四分之一就补发 ACK；写入被对端窗口挡住时按探活间隔发本 lane 的
-    // Ping，Pong 带回对端最新 held，通告丢失也不会一直等下去。
-    if (stream.freed_chunks && (stream.freed_bytes >= max_buffer / 4 || stream.freed_chunks >= 1024)) {
+    // 本端读走的量攒够窗口四分之一就补发
+    // ACK；写入被对端窗口挡住时按探活间隔发本 lane 的 Ping，Pong 带回对端最新
+    // held，通告丢失也不会一直等下去。
+    if (stream.freed_chunks &&
+        (stream.freed_bytes >= max_buffer / 4 || stream.freed_chunks >= 1024)) {
       stream.freed_bytes = stream.freed_chunks = 0;
       stream.ack_pending = true;
     }
@@ -1004,25 +1172,36 @@ struct stream_transport::state : ordered_lane {
         age(stream.last_window_probe) >= std::min(100u, failover_ms / 4) &&
         send_message(message{3, epoch, 0, stream.recv_seq, {}, lane_id}))
       stream.last_window_probe = clock::now();
-    if (!stream.tx.empty() && mode == 3 && epoch == 1 &&
+    if (!need_new_primary && !stream.tx.empty() && mode == 3 && epoch == 1 &&
         age(stream.last_ack) >= failover_ms && !bulk_tcp_disabled &&
         tcp != no_socket && stream.tx.front().seq > stream.rescue_through) {
       const auto &head = stream.tx.front();
-      const bool head_tcp = head.seq <= stream.sent_seq ? head.sent_tcp : head.prefer_tcp && tcp_connected;
-      if (head_tcp) rescue_bulk_tcp(stream);
-      else if (tcp_connected) switch_tcp();
+      const bool head_tcp = head.seq <= stream.sent_seq
+                                ? head.sent_tcp
+                                : head.prefer_tcp && tcp_connected;
+      if (head_tcp)
+        rescue_bulk_tcp(stream);
+      else if (tcp_connected && (resume_key.empty() ||
+               dual_wire::standby_progress_since(last_tcp, stream.last_ack, failover_ms)))
+        switch_tcp();
     }
     const bool delay_ack = compact_kcp();
     flush_delivery_ack(stream, lane_id);
-    if (!stream.tx.empty() && age(stream.last_ack) >= session_timeout_ms)
+    if (!need_new_primary && !stream.tx.empty() &&
+        age(stream.last_ack) >= session_timeout_ms)
       fail("delivery acknowledgement timeout");
     for (auto &item : stream.tx) {
-      if (item.seq <= stream.sent_seq) continue;
-      const bool use_tcp = mode == 1 || epoch == 2 ||
-          (mode == 3 && item.prefer_tcp && !bulk_tcp_disabled && item.seq > stream.rescue_through &&
-           tcp != no_socket && tcp_connected);
-      const message data{1, epoch, item.seq, stream.recv_seq, item.data, lane_id, item.more};
-      if (!(use_tcp ? send_tcp(data) : send_message(data))) break;
+      if (item.seq <= stream.sent_seq)
+        continue;
+      const bool use_tcp =
+          mode == 1 || epoch == 2 ||
+          (mode == 3 && item.prefer_tcp && !bulk_tcp_disabled &&
+           item.seq > stream.rescue_through && tcp != no_socket &&
+           tcp_connected);
+      const message data{1,         epoch,   item.seq, stream.recv_seq,
+                         item.data, lane_id, item.more};
+      if (!(use_tcp ? send_tcp(data) : send_message(data)))
+        break;
       if (!use_tcp && delay_ack && stream.ack_pending)
         stream.delivery_ack.on_queued_data = true;
       item.sent_tcp = use_tcp;
@@ -1030,7 +1209,7 @@ struct stream_transport::state : ordered_lane {
       stream.highest_sent = std::max(stream.highest_sent, item.seq);
     }
   }
-  void step(unsigned wait_ms, bool wake_on_readable) {
+  void step(unsigned wait_ms, bool wake_on_readable) override {
     if (peer_closed && rx.empty())
       fail("transport session closed");
     if (!peer_closed) {
@@ -1106,7 +1285,7 @@ struct stream_transport::state : ordered_lane {
       flush_tcp();
     }
   }
-  size_t write(const uint8_t *data, size_t size) {
+  size_t write(const uint8_t *data, size_t size) override {
     if (!ready || peer_closed)
       return 0;
     if (!size)
@@ -1147,7 +1326,7 @@ struct stream_transport::state : ordered_lane {
     tx_bytes += cost;
     return size;
   }
-  size_t read(uint8_t *data, size_t size) {
+  size_t read(uint8_t *data, size_t size) override {
     if (rx.empty() || !size)
       return 0;
     auto &front = rx.front();
@@ -1170,22 +1349,21 @@ struct stream_transport::state : ordered_lane {
     return n;
   }
 };
-stream_transport::stream_transport(const std::string &a, uint16_t p, unsigned m,
-                                   const std::string &key, size_t limit,
-                                   uint32_t timeout, transport_wakeup *wakeup)
-    : impl(std::make_unique<state>(m, limit, timeout)) {
-  impl->wakeup = wakeup;
-  impl->open(a, p, key);
+stream_transport::stream_transport(const std::string &address, uint16_t port, unsigned mode,
+                                   const std::string &key, size_t limit, uint32_t timeout,
+                                   transport_wakeup *wakeup) {
+  auto connection = std::make_unique<state>(mode, limit, timeout);
+  connection->wakeup = wakeup;
+  connection->open(address, port, key);
+  impl = std::move(connection);
 }
 stream_transport::~stream_transport() = default;
 void stream_transport::step(unsigned wait) { impl->step(wait, true); }
 void stream_transport::poll(unsigned wait) { impl->step(wait, false); }
-bool stream_transport::connected() const { return impl->ready; }
-size_t stream_transport::write(const uint8_t *p, size_t n) {
-  return impl->write(p, n);
-}
+bool stream_transport::connected() const { return impl->connected(); }
+size_t stream_transport::write(const uint8_t *p, size_t n) { return impl->write(p, n); }
 size_t stream_transport::read(uint8_t *p, size_t n) { return impl->read(p, n); }
-unsigned stream_transport::active_link() const {
-  return impl->active ? impl->active : 1;
-}
+unsigned stream_transport::active_link() const { return impl->active_link(); }
+bool stream_transport::migrate() { return impl->migrate(); }
+bool stream_transport::can_migrate() const { return impl->can_migrate(); }
 } // namespace roost::detail

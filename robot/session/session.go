@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -93,6 +94,25 @@ func (s *Session) SendPacket(packet *transport.Packet) error {
 	default:
 	}
 	return s.conn.WritePackets([]*transport.Packet{packet})
+}
+
+// NotifyNetworkChanged 把换网通知交给当前传输。进行中的 Call、推送订阅与读循环继续使用原 Session。
+func (s *Session) NotifyNetworkChanged(ctx context.Context, local *net.UDPAddr) error {
+	if s == nil || s.conn == nil {
+		return ErrClosed
+	}
+	select {
+	case <-s.closed:
+		return ErrClosed
+	default:
+	}
+	path, ok := s.conn.(interface {
+		NotifyNetworkChanged(context.Context, *net.UDPAddr) error
+	})
+	if !ok {
+		return fmt.Errorf("robot session: network change: %w", errors.ErrUnsupported)
+	}
+	return path.NotifyNetworkChanged(ctx, local)
 }
 
 // Notify encodes and sends a fire-and-forget message (seq 0, no response).

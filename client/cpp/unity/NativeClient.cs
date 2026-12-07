@@ -68,6 +68,8 @@ public sealed class NativeClient : IDisposable
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     private static extern int roost_connect_dual(IntPtr client, string endpoint, ushort port, byte[] ticket, UIntPtr size, uint mode, string publicKey);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int roost_network_changed(IntPtr client);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern uint roost_active_link(IntPtr client);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern uint roost_request_with_timeout(IntPtr client, uint id, uint reply, byte[] data, UIntPtr size,
@@ -121,6 +123,7 @@ public sealed class NativeClient : IDisposable
         if (roost_connect_dual(handle, numericAddress, port, bytes, (UIntPtr)bytes.Length, (uint)mode, serverPublicKey) == 0)
             throw new InvalidOperationException("Dual connection rejected");
     }
+    public bool NotifyNetworkChanged() { Check(); return roost_network_changed(handle) == 1; }
     /// <summary>主承载；Hybrid 返回 Udp 时，大块仍可同时经 TCP 发送。</summary>
     public LinkMode ActiveLink { get { Check(); return (LinkMode)roost_active_link(handle); } }
     public uint Request(uint id, uint reply, byte[] payload, uint timeoutMilliseconds = 0)

@@ -7,7 +7,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Roost.Client;
 
-if (args.Length != 3) throw new ArgumentException("port public-key mode");
+bool kcpMove = args.Length == 4 && args[3] == "--kcp-move", kcpAuto = args.Length == 4 && args[3] == "--kcp-auto";
+if (args.Length != 3 && !kcpMove && !kcpAuto) throw new ArgumentException("port public-key mode [--kcp-move|--kcp-auto]");
 var mode = (DualMode)uint.Parse(args[2]);
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 if (mode == DualMode.Tcp) await CheckTransportCancellation(args[1]);
@@ -22,6 +23,7 @@ await connection.ConnectAsync("dual-test", deadline.Token);
 int responses = 0, pushes = 0;
 for (int i = 0; i < 32; ++i)
 {
+    if (kcpMove && (i == 4 || i == 14) && connection.NotifyNetworkChanged() != (mode != DualMode.Tcp)) throw new Exception("Migration request rejected");
     byte[] body = Enumerable.Repeat((byte)i, i % 2 == 0 ? 20 * 1024 : 128).ToArray();
     Packet response = await connection.RequestAsync(100, 101, body, deadline.Token);
     if (!response.Payload.Span.SequenceEqual(body)) throw new Exception("Incorrect response");

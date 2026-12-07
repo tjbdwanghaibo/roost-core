@@ -44,6 +44,9 @@ static void nonblocking(socket_type s) {
 #endif
 }
 #endif
+namespace roost::detail {
+thread_local const uint32_t *test_kcp_ms = nullptr;
+}
 namespace {
 using bytes = std::vector<uint8_t>;
 using clock_type = std::chrono::steady_clock;
@@ -67,10 +70,40 @@ void test_delivery_ack() {
   require(!ack.ready(4, start, 750, true) && ack.ready(5, start, 750, true),
           "four newly received chunks must acknowledge immediately");
   require(ack.ready(2, start, 750, false), "legacy and primary TCP ACKs must be immediate");
+  ack.path_ready(1, start);
+  require(ack.ready(1, start, 750, true), "a new UDP path needs an immediate authenticated ACK");
+  ack.sent(1);
+  require(!ack.ready(2, start, 750, true), "only the first ACK after migration is immediate");
   roost::detail::dual_wire::delivery_ack bulk;
   require(!bulk.ready(1, start, 100, true) && !bulk.ready(1, start+11ms, 100, true) &&
           bulk.ready(1, start+12ms, 100, true), "a lane's fixed delay is capped by failover/8");
   require(!ack.ready(2, start+12ms, 750, true), "lanes shared their deadlines");
+}
+void test_standby_health() {
+  using namespace std::chrono_literals;
+  namespace wire = roost::detail::dual_wire;
+  require(wire::kcp_quiet_guard(0, 0, 750) == 250 &&
+          wire::kcp_quiet_guard(10, 2, 750) == 200 &&
+          wire::kcp_quiet_guard(80, 20, 750) == 340 &&
+          wire::kcp_quiet_guard(500, 300, 750) == 750 &&
+          wire::kcp_quiet_guard(100, 50, 100) == 100, "adaptive silence guard bounds");
+  constexpr clock_type::time_point stalled{};
+  static_assert(!wire::standby_progress_since(stalled, stalled, 750));
+  static_assert(!wire::standby_progress_since(stalled + 375ms, stalled, 751));
+  static_assert(wire::standby_progress_since(stalled + 375500us, stalled, 751));
+  static_assert(wire::standby_progress_since(stalled + 400ms, stalled, 750));
+  wire::standby_witness probe;
+  const auto start = clock_type::now();
+  probe.pong();
+  require(!probe.confirmed(start) && probe.may_probe(start), "unsolicited standby pong");
+  probe.sent = start + 90ms;
+  require(!probe.may_probe(start), "duplicate standby probe");
+  const auto resumed = start + 100ms;
+  probe.pong();
+  require(!probe.confirmed(resumed) && probe.may_probe(resumed), "late pong reused after live UDP");
+  probe.sent = resumed + 100ms;
+  probe.pong();
+  require(probe.confirmed(resumed) && !probe.may_probe(resumed), "fresh standby proof lost");
 }
 void test_compact_wire() {
   namespace codec = roost::detail::dual_wire;
@@ -203,6 +236,10 @@ public:
   uint16_t timeout_units = 100;
   uint32_t failover_ms = 100;
   bytes received;
+  // Clock test: capture decrypted client KCP output, without ACKing its test PUSH.
+  struct kcp_record { uint32_t at; uint8_t lane; size_t wire_bytes; bytes plain; };
+  std::vector<kcp_record> capture;
+  bool compact = false;
   bytes last_direct_record;
   std::string public_key;
   uint64_t received_sequence = 0;
@@ -291,7 +328,8 @@ public:
           require(size <= 16500, "peer TCP length");
           if (tcp_input.size() < size + 4)
             break;
-          consume(unseal(1, tcp_input.data() + 4, size), 1);
+          auto plain = unseal(1, tcp_input.data() + 4, size);
+          if (!roost::detail::test_kcp_ms) consume(plain, 1);
           tcp_input.erase(tcp_input.begin(), tcp_input.begin() + size + 4);
           ++records;
         }
@@ -311,6 +349,15 @@ public:
         last_udp_packet = clock_type::now();
         remote_known = true;
         const auto plain = unseal(2, data.data(), size_t(n));
+        if (auto time = roost::detail::test_kcp_ms) {
+          if (data[5] == 1) {
+            if ((plain.at(0) & 7) == 4) ++udp_pongs;
+          } else {
+            require(data[5] == 0 || data[5] == 2, "unexpected KCP lane");
+            capture.push_back({*time, uint8_t(data[5] == 2), size_t(n), plain});
+          }
+          continue;
+        }
         if (data[5] == 1) {
           require(plain.size() == 32 && plain[0] >= 2 && (plain[0] <= 4 || plain[0] == 6),
                   "peer direct control");
@@ -339,16 +386,7 @@ public:
                     uint64_t seq = 0, const bytes &payload = {},
                     uint64_t ack = 0, bool force_direct = false, uint8_t lane = 0, bool more = false,
                     uint32_t held = 0) {
-    bytes message(32 + payload.size());
-    message[0] = kind;
-    message[1] = lane;
-    message[2] = more ? 1 : 0;
-    put32(message.data() + 4, epoch);
-    put64(message.data() + 8, seq);
-    put64(message.data() + 16, ack);
-    put32(message.data() + 24, uint32_t(payload.size()));
-    put32(message.data() + 28, held);
-    std::copy(payload.begin(), payload.end(), message.begin() + 32);
+    auto message = body(kind, epoch, seq, payload, ack, lane, more, held);
     if (link == 2) {
       if (force_direct || (kind >= 2 && kind <= 4)) {
         last_direct_record = seal(2, message, true);
@@ -365,6 +403,36 @@ public:
       append(frame, record);
       output.push_back(std::move(frame));
     }
+  }
+  bytes body(uint8_t kind, uint32_t epoch, uint64_t seq, const bytes &payload,
+             uint64_t ack, uint8_t lane, bool more, uint32_t held) {
+    if (compact)
+      return roost::detail::dual_wire::encode_message({kind, epoch, seq, ack, payload, lane, more, held});
+    bytes message(32 + payload.size());
+    message[0] = kind;
+    message[1] = lane;
+    message[2] = more ? 1 : 0;
+    put32(message.data() + 4, epoch);
+    put64(message.data() + 8, seq);
+    put64(message.data() + 16, ack);
+    put32(message.data() + 24, uint32_t(payload.size()));
+    put32(message.data() + 28, held);
+    std::copy(payload.begin(), payload.end(), message.begin() + 32);
+    return message;
+  }
+  // A single authenticated in-order peer PUSH; UNA=0 deliberately leaves the
+  // client's first PUSH unacknowledged so its ordinary RTO can be observed.
+  void clock_push(uint8_t lane, uint32_t sn, uint8_t value) {
+    auto data = body(1, 1, sn + 1, {value}, 0, lane, false, 0);
+    bytes seg(24, 0);
+    auto le = [&](size_t i, uint32_t n) {
+      for (unsigned j = 0; j < 4; ++j) seg[i+j] = uint8_t(n >> (8*j));
+    };
+    le(0, kcp->conv ^ (uint32_t(lane) << 31));
+    seg[4] = 81; seg[6] = 128;
+    le(8, *roost::detail::test_kcp_ms); le(12, sn); le(20, uint32_t(data.size()));
+    append(seg, data);
+    send_udp_record(seal(2, seg, lane ? 2 : 0));
   }
   void send_udp_record(const bytes &record) {
     require(remote_known, "peer UDP address unknown");
@@ -407,14 +475,12 @@ private:
     require(crypto_verify32(expected.data(), hello.data() + 96) == 0,
             "peer hello MAC");
     require(std::memcmp(hello.data() + 92, "RC01", 4) == 0, "compact capability not signed");
-    require(std::all_of(hello.begin() + 56, hello.begin() + 88, [](uint8_t b) { return b == 0; }),
-            "Open must not offer an independent path-migration capability");
-    // This peer deliberately negotiates the fixed RD04 format.
+    // Existing loopback tests negotiate RD04. The scheduling test covers both.
     hello[4] = 4;
     hello[6] = uint8_t(timeout_units >> 8);
     hello[7] = uint8_t(timeout_units);
     std::fill(hello.begin() + 56, hello.begin() + 88, 9);
-    put32(hello.data() + 92, failover_ms);
+    put32(hello.data() + 92, failover_ms | (compact ? 0x80000000u : 0));
     const auto mac = hash(bytes(hello.begin(), hello.begin() + 96), 32, master);
     std::copy(mac.begin(), mac.end(), hello.begin() + 96);
     material = master;
@@ -468,29 +534,44 @@ private:
     ready = true;
   }
   bytes seal(unsigned link, const bytes &plain, uint8_t flags = 0) {
-    bytes record(48 + plain.size());
-    std::memcpy(record.data(), "RD04", 4);
-    record[4] = uint8_t(link);
-    record[5] = flags;
-    std::copy(id.begin(), id.end(), record.begin() + 8);
-    put64(record.data() + 24, ++counters[link - 1]);
+    bytes record;
+    auto counter = ++counters[link - 1];
+    if (compact) {
+      roost::detail::dual_wire::append_header(record, link, flags, id, counter);
+    } else {
+      record.resize(32);
+      std::memcpy(record.data(), "RD04", 4);
+      record[4] = uint8_t(link);
+      record[5] = flags;
+      std::copy(id.begin(), id.end(), record.begin() + 8);
+      put64(record.data() + 24, counter);
+    }
+    auto header = record.size();
+    record.resize(header + plain.size() + 16);
     std::array<uint8_t, 24> nonce{};
-    std::copy_n(record.data() + 24, 8, nonce.data() + 16);
-    crypto_aead_lock(record.data() + 32, record.data() + 32 + plain.size(),
+    put64(nonce.data() + 16, counter);
+    crypto_aead_lock(record.data() + header, record.data() + header + plain.size(),
                      send_keys[link - 1].data(), nonce.data(), record.data(),
-                     32, plain.data(), plain.size());
+                     header, plain.data(), plain.size());
     return record;
   }
   bytes unseal(unsigned link, const uint8_t *record, size_t size) {
-    require(size >= 48 && std::memcmp(record, "RD04", 4) == 0 &&
-                record[4] == link,
-            "peer record");
+    uint64_t counter = 0;
+    size_t header = 32;
+    if (compact) {
+      header = roost::detail::dual_wire::read_header(link, record, size, id, counter);
+      require(header != 0, "peer compact record");
+    } else {
+      require(size >= 48 && std::memcmp(record, "RD04", 4) == 0 && record[4] == link,
+              "peer record");
+      counter = get64(record + 24);
+    }
     std::array<uint8_t, 24> nonce{};
-    std::copy_n(record + 24, 8, nonce.data() + 16);
-    bytes plain(size - 48);
+    put64(nonce.data() + 16, counter);
+    bytes plain(size - header - 16);
     require(crypto_aead_unlock(plain.data(), record + size - 16,
                                receive_keys[link - 1].data(), nonce.data(),
-                               record, 32, record + 32, plain.size()) == 0,
+                               record, header, record + header, plain.size()) == 0,
             "peer record MAC");
     return plain;
   }
@@ -575,6 +656,93 @@ void drain(roost::detail::stream_transport &client, bytes &out) {
       return;
     append(out, buffer.data(), count);
   }
+}
+// The protocol clock is held while real loopback sockets drain. A direct
+// ping/pong fences previously emitted records without creating KCP traffic.
+void test_adapter_kcp_clock(bool compact) {
+  uint32_t now = 1000;
+  struct clock_scope {
+    explicit clock_scope(const uint32_t &t) { roost::detail::test_kcp_ms = &t; }
+    ~clock_scope() { roost::detail::test_kcp_ms = nullptr; }
+  } scope(now);
+  peer server;
+  server.compact = compact;
+  server.failover_ms = 5000;
+  roost::detail::stream_transport client("127.0.0.1", server.port, 3, server.public_key, 1u << 20, 1000);
+  until(server, client, [&] { return client.connected(); });
+  auto fence = [&] {
+    auto pongs = server.udp_pongs;
+    server.send_message(2, 3, 1);
+    until(server, client, [&] { return server.udp_pongs > pongs; });
+  };
+  auto send_pair = [&](uint32_t sn) {
+    server.clock_push(0, sn, uint8_t(2*sn));
+    server.clock_push(1, sn, uint8_t(2*sn+1));
+    bytes received;
+    until(server, client, [&] { drain(client, received); return received.size() >= 2; });
+    std::sort(received.begin(), received.end());
+    require(received == bytes({uint8_t(2*sn), uint8_t(2*sn+1)}), "both lane payloads must be delivered");
+    fence();
+  };
+  const uint8_t local = 'Z';
+  now = 1001; // Between normal updates. No peer PUSH or ACK has been sent.
+  require(client.write(&local, 1) == 1, "new local DATA not admitted");
+  until(server, client, [&] { return !server.capture.empty(); });
+  auto first = server.capture.front();
+  require(first.at == now && first.lane == 0 && first.plain.size() > 24 && first.plain[4] == 81 &&
+          first.plain[12] == 0 && first.plain.back() == local, "new DATA did not emit its first PUSH this turn");
+  now = 1010;
+  send_pair(0); // Lazily initializes the bulk KCP. Do not score its first Update.
+  now = 1020;
+  client.poll(0);
+  fence();
+  server.capture.clear();
+  const std::array<uint32_t, 3> arrivals{1021, 1024, 1027};
+  for (uint32_t i = 0; i < arrivals.size(); ++i) { now = arrivals[i]; send_pair(i+1); }
+  now = 1030;
+  client.poll(0);
+  fence();
+  size_t early = 0, wire_bytes = 0;
+  std::array<unsigned, 2> packets{};
+  std::array<std::vector<uint32_t>, 2> sn_seen;
+  std::array<std::vector<uint32_t>, 2> waits;
+  for (const auto &r : server.capture) {
+    require(!r.plain.empty() && r.plain.size()%24 == 0, "not an ACK-only datagram");
+    ++packets[r.lane];
+    wire_bytes += r.wire_bytes;
+    early += r.at < 1030;
+    for (size_t k = 0; k < r.plain.size(); k += 24) {
+      auto le = [&](size_t off) { return uint32_t(r.plain[k+off]) | (uint32_t(r.plain[k+off+1]) << 8) |
+        (uint32_t(r.plain[k+off+2]) << 16) | (uint32_t(r.plain[k+off+3]) << 24); };
+      require(r.plain[k+4] == 82 && le(20) == 0, "expected only stock KCP ACK segments");
+      auto sn = le(12);
+      require(sn >= 1 && sn <= 3 && le(8) == arrivals[sn-1] && r.at >= arrivals[sn-1], "unexpected ACK identity or clock");
+      sn_seen[r.lane].push_back(sn);
+      waits[r.lane].push_back(r.at - arrivals[sn-1]);
+    }
+  }
+  for (const auto &sns : sn_seen) require(sns == std::vector<uint32_t>({1,2,3}), "missing, duplicated or cross-lane ACK");
+  // No peer ACK for local SN=0: no proactive copies, then exactly one RTO
+  // retransmit on the first 10ms update after its initial 200ms timeout.
+  server.capture.clear();
+  for (now = 1040; now <= 1200; now += 10) client.poll(0);
+  now = 1200; fence();
+  require(server.capture.empty(), "retransmit before stock RTO");
+  now = 1210; client.poll(0); fence();
+  require(server.capture.size() == 1, "missing or duplicate RTO retransmit");
+  const auto &retry = server.capture.front();
+  require(retry.lane == first.lane && retry.plain.size() == first.plain.size() && retry.plain[4] == 81 &&
+          std::equal(first.plain.begin()+12, first.plain.begin()+16, retry.plain.begin()+12) &&
+          std::equal(first.plain.begin()+24, first.plain.end(), retry.plain.begin()+24), "RTO changed lane, SN or payload");
+  std::cout << (compact ? "RD05" : "RD04") << " local_first_ms=" << first.at-1001
+            << " ack_only_packets(rt,bulk)=" << packets[0] << ',' << packets[1]
+            << " sealed_udp_payload_bytes=" << wire_bytes << " pre_tick_packets=" << early
+            << " ack_wait_ms(rt/bulk)=";
+  for (const auto &lane : waits) std::cout << '[' << lane[0] << ',' << lane[1] << ',' << lane[2] << ']';
+  std::cout << " RTO_repeat_ms=" << retry.at-first.at << '\n';
+  require(compact ? (early == 0 && packets[0] == 1 && packets[1] == 1) :
+                    (early == 6 && packets[0] == 3 && packets[1] == 3),
+          compact ? "RD05 receive-only turn flushed before the KCP deadline" : "RD04 receive behavior changed");
 }
 void expect_receive_error(peer &server, roost::detail::stream_transport &client,
                           const char *expected) {
@@ -1317,6 +1485,7 @@ int main(int argc, char **argv) {
     try {
       test_compact_wire();
       test_delivery_ack();
+      test_standby_health();
       test_stock_kcp();
       std::cout << "native in-memory KCP baseline passed\n";
       return 0;
@@ -1326,15 +1495,22 @@ int main(int argc, char **argv) {
     }
   }
   // Do not fall through to loopback tests for unknown/retired focused flags.
-  if (argc != 1) return 2;
+  const bool schedule = argc == 2 && std::strcmp(argv[1], "--adapter-kcp-clock") == 0;
+  if (argc != 1 && !schedule) return 2;
 #ifdef _WIN32
   WSADATA data{};
   if (WSAStartup(MAKEWORD(2, 2), &data))
     return 1;
 #endif
   try {
+    if (schedule) {
+      test_adapter_kcp_clock(false);
+      test_adapter_kcp_clock(true);
+      return 0;
+    }
     test_compact_wire();
     test_delivery_ack();
+    test_standby_health();
     test_stock_kcp();
     test_wakeup_coalescing_and_handoff();
     test_transport_consumes_wakeup();

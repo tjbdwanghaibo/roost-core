@@ -8,6 +8,8 @@ public sealed class RoostNativeDriver : MonoBehaviour
 {
     [SerializeField]
     private int callbackBudget = 64;
+    [SerializeField] private bool watchNetworkChanges = true;
+    private ReachabilityMonitor network;
     public NativeGameClient Client { get; private set; }
     public NativeReconnect Reconnect { get; private set; }
     public event Action ResumeRequested;
@@ -27,6 +29,7 @@ public sealed class RoostNativeDriver : MonoBehaviour
     }
     public void Detach()
     {
+        network = default;
         Reconnect?.Dispose();
         Reconnect = null;
         Client?.Dispose();
@@ -38,6 +41,8 @@ public sealed class RoostNativeDriver : MonoBehaviour
             return;
         try
         {
+            if (Client != null && watchNetworkChanges && network.Poll())
+                Client.NotifyNetworkChanged();
             Client?.Pump(Math.Max(1, callbackBudget));
             Reconnect?.Tick();
         }
@@ -53,6 +58,7 @@ public sealed class RoostNativeDriver : MonoBehaviour
         paused = value;
         if (value)
         {
+            network = default;
             Reconnect?.Stop();
             Client?.Disconnect();
         }
@@ -62,6 +68,7 @@ public sealed class RoostNativeDriver : MonoBehaviour
     private void OnDisable()
     {
         disabled = true;
+        network = default;
         Reconnect?.Stop();
         Client?.Disconnect();
     }

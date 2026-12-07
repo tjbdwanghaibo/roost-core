@@ -12,6 +12,7 @@ using Roost.Unity;
 namespace UnityEngine
 {
     public class MonoBehaviour { }
+    public enum NetworkReachability { NotReachable, ReachableViaCarrierDataNetwork, ReachableViaLocalAreaNetwork }
     [AttributeUsage(AttributeTargets.Field)] public sealed class SerializeField : Attribute { }
     public static class Debug { public static void LogException(Exception error) => Console.Error.WriteLine(error); }
 }
@@ -20,6 +21,14 @@ internal static partial class Program
 {
     private static async Task TestUnitySyncAdapter()
     {
+        // Exercise the shipped monitor, not a simulated mobile OS callback.
+        var network = new ReachabilityMonitor();
+        var offline = UnityEngine.NetworkReachability.NotReachable;
+        var wifi = UnityEngine.NetworkReachability.ReachableViaLocalAreaNetwork;
+        var cellular = UnityEngine.NetworkReachability.ReachableViaCarrierDataNetwork;
+        Check(!network.Observe(offline) && !network.Observe(wifi), "first reachable network establishes the baseline");
+        Check(network.Observe(cellular) && !network.Observe(cellular), "network category change is notified once");
+        Check(!network.Observe(offline) && network.Observe(wifi) && !network.Observe(wifi), "only a return to online is notified");
         foreach (bool applicationFailure in new[] { false, true })
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);

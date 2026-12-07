@@ -13,7 +13,7 @@ namespace Roost.Client
     public enum DualMode : uint { Disabled = 0, Tcp = 1, Udp = 2, Hybrid = 3 }
 
     /// <summary>
-    /// 共享 native 传输会话；Hybrid 默认 KCP，UDP 故障后原 TCP 续传。
+    /// 共享 native 传输会话；Hybrid 默认使用 KCP，UDP 故障后由同一会话的 TCP 续传。
     /// 上层 TcpSession 始终持有同一实例，切换不会结束 ReceiveAsync 或触发业务断线。
     /// 依赖 roost_client 原生插件；浏览器 WebGL 使用现有 WebSocket。
     /// </summary>
@@ -26,6 +26,8 @@ namespace Roost.Client
 #endif
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         private static extern IntPtr roost_transport_create(string address, ushort port, uint mode, string key, uint capacity, uint timeout);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int roost_transport_network_changed(IntPtr handle);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         private static extern int roost_transport_poll(IntPtr handle, uint wait);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -72,6 +74,17 @@ namespace Roost.Client
         public DualMode ActiveLink
         {
             get { lock (gate) { Check(); return (DualMode)roost_transport_active_link(handle); } }
+        }
+
+        /// <summary>切网后认证 KCP Hybrid 的新路径，返回是否已受理。</summary>
+        public bool NotifyNetworkChanged()
+        {
+            lock (gate)
+            {
+                if (handle == IntPtr.Zero || disposed || failure != null) return false;
+                roost_transport_wake(handle);
+                return roost_transport_network_changed(handle) == 1;
+            }
         }
 
         internal static void ValidatePublicKey(string key)

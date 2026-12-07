@@ -19,6 +19,7 @@ namespace Roost.Client
             internal Pending(uint responseId) { ResponseId = responseId; }
         }
         private readonly IGateTransport transport;
+        public bool NotifyNetworkChanged() => transport is DualGateTransport dual && dual.NotifyNetworkChanged();
         private readonly PumpScheduler scheduler;
         private readonly bool context; // 每个 await 的 ConfigureAwait 参数：PumpDriven 时回到调用者的上下文
         private readonly object gate = new object();

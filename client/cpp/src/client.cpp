@@ -59,6 +59,7 @@ struct roost_client {
   std::thread worker;
   std::atomic<bool> stop{false}, ready{false};
   std::atomic<uint32_t> sequence{1};
+  std::atomic<bool> migrate_requested{false}, migration_available{false};
   std::atomic<unsigned> active_link{1};
   std::set<uint32_t> active, canceled;
   uint64_t generation = 0;
@@ -109,6 +110,7 @@ struct roost_client {
       uint32_t heartbeat_seq = 0;
       Clock::time_point heartbeat_deadline;
       while (!stop) {
+        if (migrate_requested.exchange(false)) transport.migrate();
         auto now = Clock::now();
         if (!ready && now >= connect_deadline)
           throw std::runtime_error("connect/authentication timeout");
@@ -195,6 +197,7 @@ struct roost_client {
         if (stop)
           break;
         active_link = transport.active_link();
+        migration_available = transport.can_migrate();
         if (!transport.connected())
           continue;
         if (!outgoing.empty()) {
@@ -352,6 +355,8 @@ static int connect_transport(roost_client *c, const char *address,
       c->wakeup.consume();
     }
     c->stop = false;
+    c->migrate_requested = false;
+    c->migration_available = false;
     c->sequence = 1;
     ++c->generation;
     c->worker = std::thread(
@@ -374,6 +379,12 @@ int roost_connect_dual(roost_client *c, const char *address, uint16_t port,
   if (!mode)
     return 0;
   return connect_transport(c, address, port, ticket, size, mode, server_key);
+}
+int roost_network_changed(roost_client *c) {
+  if (!c || !c->ready || c->stop || !c->migration_available) return 0;
+  c->migrate_requested = true;
+  c->wakeup.notify();
+  return 1;
 }
 uint32_t roost_active_link(roost_client *c) {
   return c ? c->active_link.load() : 0;

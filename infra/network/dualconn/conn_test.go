@@ -92,18 +92,21 @@ func TestModesRoundTrip(t *testing.T) {
 }
 
 type blackholeProxy struct {
-	tcp         net.Listener
-	udp         net.PacketConn
-	target      *net.UDPAddr
-	drop        atomic.Bool
-	dropUp      atomic.Bool
-	dropDown    atomic.Bool
-	closed      bool
-	wait        sync.WaitGroup
-	mu          sync.Mutex
-	client      net.Addr
-	connections []net.Conn
-	packets     atomic.Int64
+	tcp              net.Listener
+	udp              net.PacketConn
+	target           *net.UDPAddr
+	drop             atomic.Bool
+	dropUp           atomic.Bool
+	dropDown         atomic.Bool
+	dropRoamReady    atomic.Bool
+	delayRoamReady   atomic.Int64 // 纳秒，仅延迟下一条经过代理的 RM01 Ready。
+	droppedRoamReady atomic.Int64
+	closed           bool
+	wait             sync.WaitGroup
+	mu               sync.Mutex
+	client           net.Addr
+	connections      []net.Conn
+	packets          atomic.Int64
 }
 
 func newBlackholeProxy(t *testing.T, target string) *blackholeProxy {
@@ -170,6 +173,15 @@ func newBlackholeProxy(t *testing.T, target string) *blackholeProxy {
 			}
 			p.packets.Add(1)
 			up := from.String() != target
+			if !up && n == helloSize && string(buf[:4]) == roamMagic && buf[4] == roamReady {
+				if p.dropRoamReady.Load() {
+					p.droppedRoamReady.Add(1)
+					continue
+				}
+				if delay := p.delayRoamReady.Swap(0); delay > 0 {
+					time.Sleep(time.Duration(delay))
+				}
+			}
 			if p.drop.Load() || (up && p.dropUp.Load()) || (!up && p.dropDown.Load()) {
 				continue
 			}
