@@ -190,11 +190,12 @@ ready "$ops_b" || drill_fail "B stopped being ready after A resumed"
 drill_log "step 3 PASS: A failed stop (exit $code) with the lost-lock log; B still serving"
 
 # 4. etcd 停 20s：持锁的 B fail-stop（在窗口内，不等 etcd 恢复）；恢复后同 sid 重新拉起能拿到锁。
+# 中断从发信号算起：etcd 收到 SIGTERM 立刻拒绝连接，进程本身要再过几秒才退出（3.7 约 7s），退出前不能在同一数据目录重启。
+stopped_at=$(date +%s)
 kill "$etcd_pid"
 wait "$etcd_pid" 2>/dev/null || true
 etcd_pid=""
-drill_log "etcd stopped"
-stopped_at=$(date +%s)
+drill_log "etcd stopped (the process exited $(($(date +%s) - stopped_at))s after the signal)"
 wait_exit lock-b 20
 code=$exit_code
 lost_after=$(($(date +%s) - stopped_at))
