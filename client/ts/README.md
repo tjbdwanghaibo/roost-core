@@ -443,7 +443,7 @@ const d = client.delivery!; // 当前连接/任期的句柄；异步工作开始
 const queued = d.submitIntent(stableRequestId, messageId, bytes);
 ```
 
-- `submitIntent`、`commitEvent`（裁决时给 `from` 与 `ref`）、`rejectIntent`、`query`：游戏提供稳定请求 ID。返回 `true` 只表示本地接受发送；结果未知时查原 ID，不换新 ID 重做。`onIntent` 接待裁决意图，`onReceipt` 接 Relay 回执。
+- `submitIntent`、`commitEvent`（`stream` 必填，类型上也是；裁决时给 `from` 与 `ref`）、`rejectIntent`、`query`：游戏提供稳定请求 ID。返回 `true` 只表示本地接受发送；结果未知时查原 ID，不换新 ID 重做。`onIntent` 接待裁决意图，`onReceipt` 接 Relay 回执。
 - `publishLatest`、`publishDelta`、`emitTransient`、`setGroup`：受众用 `target` 或 `group`，不能并用。状态的 `after` 只能配具名的 `stream` 和单席 `target`，其余组合本地抛错。所有发布的字段都按 relay 的[上行准入](../../docs/networking/relay-delivery-wire.md#上行准入)在本地先判（导出为 `deliveryAdmissible`）：缺 `msg`、事件缺 `stream`、Delta 的 `base` 为 0、名字超过 128 字节或带控制字符、用保留流 `authority` 发布、带了这类消息不该带的字段，直接发送和 `DeliveryOutbox` 入队都抛 `RelayProtocolError`，不写 socket。`applyState` 收完整值或基线匹配的增量，缺基线时 SDK 请求 `needFull`，生产者在 `onNeedFull` 中用授权的完整值修复。`onTransient` 只处理可丢的提示。
 - `applyEvent`、`applyState` 和两个恢复回调都必须**应用完成后**才返回或 resolve；抛错、reject 或返回 `false` 不算应用成功。连接/任期失效时 `signal` 会被中止。要跨进程恢复，存档必须原子地记录玩法状态和已应用游标；SDK 不替业务账本去重。每次连接都会发现离线新增的流，`resume_required` 只触发从本地游标（未知为 `0n`）追赶；收到回执不会抬高本地游标。
 - `d.checkpoint(cursor, bytes)` 提交权威检查点，候选单独执行 `restoreCheckpoint` + `replayHostEvent`。`d.ready(epoch, cursor)` 只允许在对应的 `caught_up` 边界对齐后发送；`HostChanged` 才授写权。DL1 不走原 `HostReady`、`sendGame`、旧快照；`WebHost` 在此模式也不启动旧的 `RulesRunner` 或读取旧存档。
