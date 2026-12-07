@@ -1,0 +1,71 @@
+{
+  "armature": "DragonRig",
+  "clip": "Dragon",
+  "hz": 60,
+  "active": [
+    0.55,
+    1.25
+  ],
+  "parts": [
+    {
+      "id": "chest",
+      "bone": "Chest",
+      "radius": 0.85
+    },
+    {
+      "id": "head",
+      "bone": "Head",
+      "radius": 0.52
+    },
+    {
+      "id": "neck",
+      "bone": "Neck4",
+      "radius": 0.32
+    },
+    {
+      "id": "leftWing",
+      "bone": "WingHandL",
+      "radius": 0.4
+    },
+    {
+      "id": "rightWing",
+      "bone": "WingHandR",
+      "radius": 0.4
+    },
+    {
+      "id": "tailRoot",
+      "bone": "Tail3",
+      "radius": 0.32
+    },
+    {
+      "id": "tail5",
+      "bone": "Tail5",
+      "radius": 0.28
+    },
+    {
+      "id": "tail7",
+      "bone": "Tail7",
+      "radius": 0.23
+    },
+    {
+      "id": "tail9",
+      "bone": "Tail9",
+      "radius": 0.2
+    },
+    {
+      "id": "tail11",
+      "bone": "Tail11",
+      "radius": 0.16
+    },
+    {
+      "id": "tail13",
+      "bone": "Tail13",
+      "radius": 0.13
+    },
+    {
+      "id": "tailTip",
+      "bone": "Tail14",
+      "radius": 0.1
+    }
+  ]
+}

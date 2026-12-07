@@ -1,0 +1,4 @@
+# Normalize the author's Windows line endings on checkout; leave original binary art untouched.
+SOURCE-LICENSE.txt text eol=lf
+*.fbx binary
+*.glb binary
