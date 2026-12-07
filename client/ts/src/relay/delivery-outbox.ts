@@ -112,7 +112,7 @@ export class DeliveryOutbox {
     switch(kind) {
       case K.Latest: return this.handle.publishLatest({...m,key:m.key!,msg:m.msg ?? 0,version:m.version!},body);
       case K.Delta: return this.handle.publishDelta({...m,key:m.key!,msg:m.msg ?? 0,version:m.version!,base:m.base ?? 0n},body);
-      case K.Event: return this.handle.commitEvent({...m,request:m.request!,msg:m.msg ?? 0},body);
+      case K.Event: return this.handle.commitEvent({...m,request:m.request!,msg:m.msg ?? 0,stream:m.stream!},body); // 入队时已按准入规则查过
       case K.Intent: return this.handle.submitIntent(m.request!,m.msg ?? 0,body);
       case K.Group: return this.handle.setGroup(m.group!,m.slots ?? []);
       default: throw new Error("unexpected DL1 outbox kind");

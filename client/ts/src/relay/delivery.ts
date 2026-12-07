@@ -36,8 +36,8 @@ export interface DeliveryOptions {
   onError?: (error: Error, message?: DeliveryMessage) => void;
 }
 export interface DeliveryAudience { target?: number; group?: string }
-/** stream 必须给：事件记在一条具名的流上，relay 不受理不带流名的事件。类型上保持可选，缺了在发送时抛错。 */
-export interface EventRequest extends DeliveryAudience { request: string; msg: number; stream?: string; ref?: string; from?: number }
+/** stream 必须给：事件记在一条具名的流上，relay 不受理不带流名的事件。 */
+export interface EventRequest extends DeliveryAudience { request: string; msg: number; stream: string; ref?: string; from?: number }
 /** after：收到的席位先在 stream 上应用到这个游标才应用这份状态。只能配具名的 stream 和单席 target，见 deliveryAdmissible。 */
 export interface StateRequest extends DeliveryAudience { key: string; msg: number; version: bigint; after?: bigint; stream?: string }
 

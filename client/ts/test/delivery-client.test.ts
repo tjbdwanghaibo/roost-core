@@ -648,7 +648,7 @@ test("publications the relay would reject are refused locally, directly and when
   const h=await setup(t,{},true), d=h.client.delivery!, before=h.ws.frames.length;
   const q=new DeliveryOutbox(d); t.after(()=>q.close());
   const ball={key:"ball",stream:"play",msg:203,version:2n}, event={request:"e-1",stream:"play",msg:201};
-  const noStream={...event,stream:undefined}, longKey={...ball,key:"\u7403".repeat(43)}; // 43 个字符，UTF-8 是 129 字节
+  const noStream={...event,stream:""}, longKey={...ball,key:"\u7403".repeat(43)}; // 43 个字符，UTF-8 是 129 字节
   const bad:Record<string,()=>unknown>={
     "delta without a base": ()=>d.publishDelta({...ball,base:0n},empty),
     "latest without a message type": ()=>d.publishLatest({...ball,msg:0},empty),
