@@ -425,7 +425,7 @@ func TestDL1UplinkHonoursRelayFrameLimit(t *testing.T) {
 				t.Fatalf("large baseline: ops=%v", ops)
 			}
 			// 事件不能分片，基线信封不能超过协议硬上限：都在本地拒绝，之后的标记帧前没有任何上行。
-			if err := d.CommitEvent(wire.DeliveryMeta{Request: "big", Msg: 1}, make([]byte, tc.frame)); !errors.Is(err, wire.ErrPacketTooBig) {
+			if err := d.CommitEvent(wire.DeliveryMeta{Request: "big", Stream: "play", Msg: 1}, make([]byte, tc.frame)); !errors.Is(err, wire.ErrPacketTooBig) {
 				t.Fatalf("oversize event: %v", err)
 			}
 			meta.Version++
@@ -510,7 +510,7 @@ func TestDL1ChunkedBaselinesAtomicBoundAndNoInterleave(t *testing.T) {
 	if !seen[wire.DeliveryCheckpoint] || !seen[wire.DeliveryLatest] || dlTake(t, errs) != nil || dlTake(t, errs) != nil {
 		t.Fatal(seen)
 	}
-	if e := d.CommitEvent(wire.DeliveryMeta{Request: "oversize-event"}, blob); !errors.Is(e, wire.ErrPacketTooBig) {
+	if e := d.CommitEvent(wire.DeliveryMeta{Request: "oversize-event", Stream: "play", Msg: 1}, blob); !errors.Is(e, wire.ErrPacketTooBig) {
 		t.Fatal(e)
 	}
 	if e := d.Checkpoint(1, make([]byte, 4096)); !errors.Is(e, wire.ErrPacketTooBig) {

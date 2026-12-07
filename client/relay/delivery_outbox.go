@@ -123,7 +123,7 @@ func (q *DeliveryOutbox) push(kind uint8, m wire.DeliveryMeta, body []byte) erro
 	if q.failure != nil {
 		return q.failure
 	}
-	if err := validatePublication(kind, m); err != nil {
+	if err := validatePublication(kind, m, len(body)); err != nil {
 		return err
 	}
 	// 发不出去的发布不能进队列：它会成为一个丢不掉的队头，把后面的发布全部挡住。

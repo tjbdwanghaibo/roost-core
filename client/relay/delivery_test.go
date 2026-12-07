@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,7 +261,7 @@ func TestDL1ApplyGapBaselineAndDiscovery(t *testing.T) {
 	if e := p.c.SendGame(0, 3, nil); !errors.Is(e, ErrDeliveryMode) {
 		t.Fatal(e)
 	}
-	if e := d.CommitEvent(wire.DeliveryMeta{Request: "forged"}, nil); !errors.Is(e, ErrNotRoomHost) {
+	if e := d.CommitEvent(wire.DeliveryMeta{Request: "forged", Stream: "play", Msg: 1}, nil); !errors.Is(e, ErrNotRoomHost) {
 		t.Fatal(e)
 	}
 }
@@ -463,6 +465,72 @@ func TestDL1CandidateReadiesAgainOnAReissuedBoundary(t *testing.T) {
 	}
 }
 
+// 本地校验与 relay 的准入是同一份规则：共享样例里 relay 会拒绝的每一条，客户端都在写 socket 之前
+// 返回 ErrInvalidPacket，Outbox 也不接纳；relay 会受理的，本地校验不拦。
+func TestDL1LocalValidationFollowsRelayAdmission(t *testing.T) {
+	data, err := os.ReadFile("../spec/relay-delivery-admission.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct {
+		Name string            `json:"name"`
+		Kind uint8             `json:"kind"`
+		Meta wire.DeliveryMeta `json:"meta"`
+		Body int               `json:"body"`
+		OK   bool              `json:"ok"`
+	}
+	if err := json.Unmarshal(data, &rows); err != nil || len(rows) == 0 {
+		t.Fatal("shared admission vectors:", err)
+	}
+	for _, row := range rows {
+		err := validatePublication(row.Kind, row.Meta, row.Body)
+		if row.OK && err != nil || !row.OK && !errors.Is(err, wire.ErrInvalidPacket) {
+			t.Errorf("%s: local validation returned %v, relay admits=%v", row.Name, err, row.OK)
+		}
+	}
+
+	// 走公开接口再确认一遍：这些发布 relay 都答 rejected，现在一个字节也不发。
+	p, d := dlPair(t, Options{}, true, nil)
+	q, err := NewDeliveryOutbox(d, OutboxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	ball := wire.DeliveryMeta{Msg: 203, Stream: "play", Key: "ball", Version: 2}
+	event := wire.DeliveryMeta{Request: "e-1", Stream: "play", Msg: 201}
+	edit := func(m wire.DeliveryMeta, change func(*wire.DeliveryMeta)) wire.DeliveryMeta {
+		change(&m)
+		return m
+	}
+	noType := edit(ball, func(m *wire.DeliveryMeta) { m.Msg = 0 })
+	both := edit(ball, func(m *wire.DeliveryMeta) { m.Target, m.Group = 2, "g" })
+	longKey := edit(ball, func(m *wire.DeliveryMeta) { m.Key = strings.Repeat("球", 43) }) // 129 字节
+	noStream := edit(event, func(m *wire.DeliveryMeta) { m.Stream = "" })
+	reserved := edit(event, func(m *wire.DeliveryMeta) { m.Stream = wire.DeliveryAuthorityStream })
+	control := edit(event, func(m *wire.DeliveryMeta) { m.Request = "e\n1" })
+	for what, err := range map[string]error{
+		"delta without a base":           d.PublishDelta(ball, nil),
+		"latest without a message type":  d.PublishLatest(noType, nil),
+		"latest for a seat and a group":  d.PublishLatest(both, nil),
+		"latest with an over-long key":   d.PublishLatest(longKey, nil),
+		"event without a stream":         d.CommitEvent(noStream, nil),
+		"event on the reserved stream":   d.CommitEvent(reserved, nil),
+		"event with a control character": d.CommitEvent(control, nil),
+		"transient above the TTL cap":    d.EmitTransient(wire.DeliveryMeta{Msg: 204, TTL: wire.DeliveryMaxTTL + 1}, nil),
+		"checkpoint without a body":      d.Checkpoint(8, nil),
+		"queued delta without a base":    q.PublishDelta(ball, nil),
+		"queued event without a stream":  q.CommitEvent(noStream, nil),
+	} {
+		if !errors.Is(err, wire.ErrInvalidPacket) {
+			t.Errorf("%s: err=%v, want a local refusal", what, err)
+		}
+	}
+	if n, _, _ := q.Pending(); n != 0 {
+		t.Fatal("refused publications were queued:", n)
+	}
+	p.barrier() // 以上都没有写 socket
+}
+
 // 状态的 after 是“这个席位在该流上先应用到第几条”。各席的流序号从自己获得读权时起算，互不相同，
 // 所以它只能配单席 Target：广播或组发布带 after，序号较小的席位永远等不到。relay 对这样的发布答
 // rejected；客户端在本地就拒绝，不写 socket，Outbox 也不接纳。
@@ -584,14 +652,12 @@ func TestDL1PublicCommands(t *testing.T) {
 	}
 	call(wire.DeliveryGroup, d.SetGroup("g", []uint32{2}))
 	call(wire.DeliveryEvent, d.CommitEvent(meta, []byte{0, 255}))
-	meta.Key = "ball"
-	meta.Version = 4
+	meta = wire.DeliveryMeta{Stream: "duel", Msg: 101, Group: "g", Key: "ball", Version: 4}
 	call(wire.DeliveryLatest, d.PublishLatest(meta, []byte{1}))
 	meta.Base = 4
 	meta.Version = 5
 	call(wire.DeliveryDelta, d.PublishDelta(meta, nil))
-	meta.TTL = 20
-	call(wire.DeliveryTransient, d.EmitTransient(meta, nil))
+	call(wire.DeliveryTransient, d.EmitTransient(wire.DeliveryMeta{Stream: "duel", Msg: 101, Group: "g", TTL: 20}, nil))
 	call(wire.DeliveryCheckpoint, d.Checkpoint(8, []byte("opaque")))
 	call(wire.DeliveryRejectIntent, d.RejectIntent(2, "i"))
 	call(wire.DeliveryQuery, d.Query("i"))

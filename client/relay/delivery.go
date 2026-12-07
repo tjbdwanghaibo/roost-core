@@ -290,7 +290,7 @@ func (d *Delivery) fence(kind uint8, meta wire.DeliveryMeta, body int) (wire.Del
 	if meta.Epoch != 0 && meta.Epoch != d.epoch || meta.Generation != 0 && meta.Generation != d.s.dl.generation {
 		return meta, ErrDeliveryStale
 	}
-	if err := validatePublication(kind, meta); err != nil {
+	if err := validatePublication(kind, meta, body); err != nil {
 		return meta, err
 	}
 	meta.Epoch, meta.Generation = d.epoch, d.s.dl.generation
@@ -349,43 +349,12 @@ func (d *Delivery) send(kind uint8, meta wire.DeliveryMeta, body []byte) error {
 	return c.write(d.s, data)
 }
 
-// Validate sender-owned fields before queueing; Relay still authenticates roles and registered message semantics.
-func validatePublication(kind uint8, m wire.DeliveryMeta) error {
-	// 状态的 After 是某一个席位在该流上的序号，各席从自己获得读权时起算、互不相同：只能配单席 Target。
-	// 广播或组发布带 After，relay 答 rejected。
-	state := kind == wire.DeliveryLatest || kind == wire.DeliveryDelta || kind == wire.DeliveryTransient
-	if state && m.After != 0 && (m.Stream == "" || m.Target == 0) {
+// validatePublication 在写出或入队之前按 relay 的准入规则判一遍发送方字段：必填项、取值关系、文本上限、
+// 保留流、每类消息之外的字段必须为零。规则本身在 wire.DeliveryAdmissible，与 relay 逐条一致；
+// 角色、任期和房间状态仍由 relay 判断。
+func validatePublication(kind uint8, m wire.DeliveryMeta, body int) error {
+	if !wire.DeliveryAdmissible(kind, m, body) {
 		return wire.ErrInvalidPacket
-	}
-	switch kind {
-	case wire.DeliveryIntent:
-		if m.Request == "" {
-			return wire.ErrInvalidPacket
-		}
-	case wire.DeliveryEvent:
-		if m.Request == "" || m.Cursor != 0 || (m.From == 0) != (m.Ref == "") {
-			return wire.ErrInvalidPacket
-		}
-	case wire.DeliveryLatest, wire.DeliveryDelta:
-		if m.Key == "" || m.Version == 0 || m.Cursor != 0 || m.From != 0 || kind == wire.DeliveryDelta && m.Base >= m.Version {
-			return wire.ErrInvalidPacket
-		}
-	case wire.DeliveryTransient:
-		if m.TTL == 0 || m.Cursor != 0 || m.From != 0 {
-			return wire.ErrInvalidPacket
-		}
-	case wire.DeliveryGroup:
-		if m.Group == "" {
-			return wire.ErrInvalidPacket
-		}
-	case wire.DeliveryQuery:
-		if m.Request == "" {
-			return wire.ErrInvalidPacket
-		}
-	case wire.DeliveryRejectIntent:
-		if m.Ref == "" || m.From == 0 {
-			return wire.ErrInvalidPacket
-		}
 	}
 	return nil
 }

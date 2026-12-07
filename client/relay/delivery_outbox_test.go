@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -100,22 +100,26 @@ func TestDeliveryOutboxRefusesWhatItsHandleCannotSend(t *testing.T) {
 			t.Fatalf("%s: admission returned %v, want %v", what, err, target)
 		}
 	}
-	want("oversize event", q.CommitEvent(wire.DeliveryMeta{Request: "big", Msg: 202}, make([]byte, frame)), wire.ErrPacketTooBig)
+	want("oversize event", q.CommitEvent(wire.DeliveryMeta{Request: "big", Stream: "play", Msg: 202}, make([]byte, frame)), wire.ErrPacketTooBig)
 	want("baseline above the protocol cap", q.PublishLatest(ballMeta(4), make([]byte, wire.DeliveryMaxAssembly)), wire.ErrPacketTooBig)
 	// 元数据不带任期时恰好放得下，句柄加上 epoch / generation 后超过 4096 字节。
-	long := ballMeta(5)
-	for long.Key = strings.Repeat("k", 4096); ; long.Key = long.Key[1:] {
-		if _, err := wire.EncodeDelivery(wire.DeliveryMessage{Kind: wire.DeliveryLatest, Meta: long}); err == nil {
+	// 文本字段各有 128 字节的上限，撑不到这个大小；能撑到的只有组的席位表。
+	wide := make([]uint32, wire.DeliveryMaxSlots)
+	for i := range wide {
+		wide[i] = math.MaxUint32 - uint32(i)
+	}
+	for ; ; wide = wide[1:] {
+		if _, err := wire.EncodeDelivery(wire.DeliveryMessage{Kind: wire.DeliveryGroup, Meta: wire.DeliveryMeta{Group: "g", Slots: wide}}); err == nil {
 			break
 		}
 	}
-	want("metadata that only overflows with the fence", q.PublishLatest(long, nil), wire.ErrInvalidPacket)
+	want("metadata that only overflows with the fence", q.SetGroup("g", wide), wire.ErrInvalidPacket)
 	want("intent from the host", q.SubmitIntent("i", 101, nil), ErrDeliveryMode)
 	if n, b, ids := q.Pending(); n != 0 || b != 0 || ids != 0 {
 		t.Fatalf("refused publications left a reservation: frames=%d bytes=%d ids=%d", n, b, ids)
 	}
 	// 被拒的请求 ID 没有被占用；单帧放不下但不超过基线上限的 Latest 仍然接纳，分片发出。
-	outboxOK(t, q.CommitEvent(wire.DeliveryMeta{Request: "big", Msg: 202}, []byte("fits")))
+	outboxOK(t, q.CommitEvent(wire.DeliveryMeta{Request: "big", Stream: "play", Msg: 202}, []byte("fits")))
 	big := bytes.Repeat([]byte{9}, frame)
 	outboxOK(t, q.PublishLatest(ballMeta(6), big))
 	outboxOK(t, q.Flush())
@@ -143,7 +147,7 @@ func TestDeliveryOutboxRefusesWhatItsHandleCannotSend(t *testing.T) {
 	outboxOK(t, err)
 	defer mq.Close()
 	want("group change from a member", mq.SetGroup("g", []uint32{2}), ErrNotRoomHost)
-	want("event from a member", mq.CommitEvent(wire.DeliveryMeta{Request: "e", Msg: 202}, nil), ErrNotRoomHost)
+	want("event from a member", mq.CommitEvent(wire.DeliveryMeta{Request: "e", Stream: "play", Msg: 202}, nil), ErrNotRoomHost)
 	outboxOK(t, mq.SubmitIntent("i", 101, nil))
 	outboxOK(t, mq.Flush())
 	p2.up(wire.DeliveryIntent)
@@ -288,7 +292,7 @@ func TestDeliveryOutboxIntervalsAndClock(t *testing.T) {
 	d.Base = 8
 	outboxOK(t, q.PublishDelta(d, nil))
 	pose(10, 0, "g", 0)
-	outboxOK(t, q.CommitEvent(wire.DeliveryMeta{Request: "shot", Msg: 202}, nil))
+	outboxOK(t, q.CommitEvent(wire.DeliveryMeta{Request: "shot", Stream: "play", Msg: 202}, nil))
 	pose(11, 0, "g", 0)
 	pose(12, 0, "g", 0)
 	outboxOK(t, q.Flush())
