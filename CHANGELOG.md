@@ -13,7 +13,11 @@
 - **配置与生成实体**：托管 account 的预检会检查启动同样要求的游戏目录，以及实际选择声明配置的协作者；不改变登录政策和 `--keys-only` 的范围。新生成的实体在组件初始化失败时标记该未发布实例，让定时器在到期检查时将它淘汰，避免反复投递。旧工程需要重新生成对应构造代码才能取得该修复。
 - **移动与锁步观测**：普通网格 Terrain 检查斜向线段实际穿过的格，阻挡停点与 Surface 的移动预算不变。手动剪历史使取回的恢复快照失效时，失败指标按一次取回记录，不改变恢复或下载行为。
 
-**继续使用 v1.62.0 不需要升级。** 已部署的旧服和 SDK 可保留原组合。要让下次生成和构建也停留在旧版，将 `roost.yaml` 的 `versions.core`、生成 Makefile 的 `CORE_VERSION` 和 CI 中实际调用的 `roost` 固定为 `v1.62.0`，保留原 `go.mod` / `go.sum` 并核对构建最终选择的 core。不要在留版 CI 中调用 `cmd/roost@latest` 或自动合并依赖升级 PR；SDK、Unity 绑定及 Native 插件也使用同一发行版的工件。该路径不要求旧客户端连接尚未验收的新服务。
+**升级是整套部署的主动选择。** 旧代码、旧存档或插件不能升级时，保留原源码、依赖、工具链、数据库/日志目录及备份，由项目方自行维护。本版不自动转换旧格式，不要求旧客户端连接新版服务。新旧服务分池、存储与消息命名空间隔离；新版开始写入后，不要让旧服务直接回读新数据。
+
+**继续使用 v1.62.0 不需要升级。** 已部署的旧服和 SDK 可保留原组合。要让下次生成和构建也停留在旧版，将 `roost.yaml` 的 `versions.core`、生成 Makefile 的 `CORE_VERSION` 和 CI 中实际调用的 `roost` 固定为 `v1.62.0`，保留原 `go.mod` / `go.sum` 并核对构建最终选择的 core。不要在留版 CI 中调用 `cmd/roost@latest` 或自动合并依赖升级 PR；SDK、Unity 绑定及 Native 插件也使用同一发行版的工件。不承诺跨版本混部。
+
+**主动升级普通生成工程：** 在独立副本备份并记录原 `roost.yaml`、业务文件、`go.mod/go.sum`、SDK/插件与数据快照。目标版本实际发布后，用该版本的 CLI（不是旧 CLI，也不是 `@latest`）先执行 `project upgrade --root . --dry-run -core <目标版本>`，审阅变更后再去掉 `--dry-run`。核对业务文件、数据目录和实际选中的 core，完成构建与业务验收后再切流量。正式升级不靠本地 `go.work` 隐式替换已发布依赖。如果依赖解析失败或项目依赖下列不支持的旧接口，不要用半升级的副本上线；保留原部署。不承诺新库的写入可以无损倒灌回旧库。
 
 - **新生成工程的 `roost doctor` 不再误报 Dual 保留段**：嵌入 TCP 用一个空的 `closed` 段封住 `player_access.tcp.dual`，`config-reads` 检查把它当成“声明了没人读”，新工程一生成就 FAIL。保留段没有值、段下的键一律被拒绝，现在不要求被读；不带 `closed` 的空段和有字段的段照旧检查。见[工程生成器](codegen/docs/PROJECT_GENERATOR.zh-CN.md)的 doctor 检查表。
 - **实体 Kind 重复在编译期报出**：生成的 `internal/registry/generated.go` 把每个实体的 Kind 常量列进一个 `switch`，两个实体取值相同时工程编译失败（`duplicate case …`），不再等到启动注册 panic `duplicate entity builder`。取值由编译器按构建目标计算，覆盖 ID 扫描求不出值的写法（前向引用、按平台声明的常量）。不改标记写法，也不新增必填项；DAO 声明的伴生撞了主实体时，给主实体标记写 `id=` 后重新生成即改号。见 [DAO 声明的伴生](docs/core/dao-entity-relations.md)。
@@ -29,11 +33,11 @@
   - SDK：Outbox 会提前拒绝部分可在本地判定的无效发布。入队不等于实际写出或服务端接受；C# 的部分角色、失效句柄仍到 Flush 才拒绝。TypeScript 接收队列合并同键的 Latest，放不下时按断线重连。TypeScript 和 C# 在换主、断线前已收到的帧按到达顺序交付完。C# 在可接管房收到 relay 停机后按重连策略回去。重连票据与房间身份不符时不再重试。
   - 账本镜像的格式标记改为 `DLJ2`，旧镜像不再读取：升级前已存在的可接管房不能在新版本上恢复。
 - **DualConn（玩家 Gate 双栈）**：
-  - 独立 Gate 与嵌入接入均可在不同端口同时开启 KCP 和 QUIC。默认 Dual 走 KCP：RH04 协商 RD05（兼容 RD04），双方协商 RM01 的 Hybrid 可换源接回原会话。可选 QUIC 入口用 TLS 1.3 认证 QUIC/UDP 与 TLS/TCP，支持新 UDP 路径验证和 Hybrid 的 TCP 续传；两种入口均复用玩家鉴权及 Binding，不跨 Gate 或进程重启迁移。见 [Gate Dual 接入与部署](docs/networking/gateway-dual-transport.md)。
+  - 生成的独立 Gate 可在不同端口同时开启 KCP 和 QUIC；生成的嵌入式玩家接入支持 `player_access.tcp.quic`，其 `player_access.tcp.dual` 是空的保留段，不接受 KCP 监听配置。底层自行装配的 `gateway.TCPConfig` 不等于生成模板的配置项。独立 Gate 的 Dual 走 KCP：RH04 协商 RD05（兼容 RD04），双方协商 RM01 的 Hybrid 可换源接回原会话。可选 QUIC 入口用 TLS 1.3 认证 QUIC/UDP 与 TLS/TCP，支持新 UDP 路径验证和 Hybrid 的 TCP 续传；两种入口均复用玩家鉴权及 Binding，不跨 Gate 或进程重启迁移。见 [Gate Dual 接入与部署](docs/networking/gateway-dual-transport.md)。
   - Go Robot 选 `player-dual` / `player-quic`；C++、.NET 和 Unity 的 Dual 需配套原生插件。默认 `ROOST_WITH_QUIC=OFF` 保留 KCP；`ON` 增加 QUIC。ABI 仍为 2，旧插件可能缺新增符号，绑定与插件须配套更新；WebGL 继续走 WebSocket。见[插件构建](client/cpp/README.md#构建-quic-插件)。
   - RD05 不发保护副本、不捎带旧 KCP 段、不额外提前刷 ACK；原生 KCP 的 ACK/UNA、快重传与超时重传仍在。删除开发版 KCP 调参调用和 `kcp_tuning` 配置后重新构建。Room 须验双向输入与逐席应用状态，Lockstep 须验逐席连续权威帧、操作内容并单查上行；传输 ACK 不能代替业务交付。见[迁移与分玩法验收](docs/networking/kcp-native-room-lockstep.md)。
 - **WorldTBS（不跨重启续战 + 技能战役 + 可选持久 owner）**：
-  - 移除 `FileStore` / `OpenFileStore` / `PendingPlans` 等旧账本与跨重启恢复接口，改由 `worldtbs.FreshBattleUnits` 从实体当前权威状态新建交战。
+  - 新版不提供 `FileStore` / `OpenFileStore` / `PendingPlans` 和旧文件账本续战，`SnapshotStore` 的新版契约还要求 `Finish`。依赖这些接口或仍有旧战局的项目，不要只升级 `go.mod` 或把旧账本目录交给新服；保留整套旧实现、原数据与备份，由项目方维护。不提供自动迁移器。`worldtbs.FreshBattleUnits` 只从已确认的实体状态**开一场新战斗**，不重放旧战局。
   - 新增 `SkillCombatV1` / `SkillCombatV2`、`gameplay/worldtbs/skillbattle`、`gameplay/worldtbs/skillcast`、可选持久模块 `worldtbs_owner`（内置业务模块现共 56 个）与显式 C3 内存候选入口（详见 [WorldTBS 手册](docs/gameplay/world-tbs.md)）。
   - `framework/app` 新增 `ErrDrainIncomplete` 停机排空约束，用于显式表达输入关闭但排空未完成。
 - **文档中心**：按读者动线重组，完整入口见 [docs/README.md](docs/README.md)。

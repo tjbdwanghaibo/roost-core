@@ -11,7 +11,7 @@ roost project doctor
 
 本机性能数据见[性能报告](../performance/gate-aoi.md)。
 
-客户端可选原 TCP、WebSocket，或[玩家 Gate Dual](gateway-dual-transport.md)。独立 Gate 在 `player_access.gate.dual` 配 KCP 地址与 X25519 私钥，在同级 `quic` 配另一端口与 TLS 证书、私钥；嵌入模式用 `player_access.tcp` 下的同名配置。两种 Dual 入口均可选 TCP-only、UDP-only 或 Hybrid，不会互相改拨。Hybrid 在同一 Session 内让小消息优先 UDP，≥16KiB 的写入和恢复 lane 优先 TCP；接管时续传未确认块，保留登录与 Binding。部署配置给客户端对应地址、KCP 公钥或 QUIC 证书信任信息，内部 NATS 不变。
+客户端可选原 TCP、WebSocket，或[玩家 Gate Dual](gateway-dual-transport.md)。独立 Gate 在 `player_access.gate.dual` 配 KCP 地址与 X25519 私钥，在同级 `quic` 配另一端口与 TLS 证书、私钥；生成的嵌入模式仅支持其中的 `player_access.tcp.quic`；`player_access.tcp.dual` 是封闭的空段，不能用于开启 KCP。两种 Dual 入口均可选 TCP-only、UDP-only 或 Hybrid，不会互相改拨。Hybrid 在同一 Session 内让小消息优先 UDP，≥16KiB 的写入和恢复 lane 优先 TCP；接管时续传未确认块，保留登录与 Binding。部署配置给客户端对应地址、KCP 公钥或 QUIC 证书信任信息，内部 NATS 不变。
 
 ### 拓扑与传输选型
 

@@ -149,7 +149,7 @@ KCP 入口另看 `CompactKCP`（是否协商 RD05）、`KCPMigration`（是否�
 
 ### 7.1 Gate 配置
 
-已有独立 Gate 的工程先用同版本生成器执行 `roost project sync`；从嵌入模式拆出独立 Gate 才需要 `roost add gate`。下面是独立 Gate 同时开放两个端口的配置片段。保留嵌入式接入时，把同样的 `dual` / `quic` 放在已启用的 `player_access.tcp` 下。不需要的入口省略或留空 `addr`，不必提供相应凭据。
+已有独立 Gate 的工程先用同版本生成器执行 `roost project sync`；从嵌入模式拆出独立 Gate 才需要 `roost add gate`。生成的独立 Gate 可同时开启 `player_access.gate.dual`（KCP）和 `player_access.gate.quic`（QUIC），如下例所示。不需要的入口省略或留空 `addr`，不必提供相应凭据。
 
 ```yaml
 player_access:
@@ -170,9 +170,11 @@ player_access:
       tls_key_file: /run/tls/privkey.pem
 ```
 
+生成的嵌入式接入不能照抄上面的 `dual` 段：已启用 `player_access.tcp` 时，可以配置 `player_access.tcp.quic` 增加 QUIC 入口；`player_access.tcp.dual` 是封闭的空保留段，不接受 `addr`、`private_key` 等子键，不能用来开启 KCP。
+
 - `dualconn.GenerateKey()` 生成配套的私钥与公钥 hex；私钥仅存于 Gate，公钥与 Dual 监听地址通过部署配置分发给客户端（Account 发现不携带 Dual 字段）。
 - `ValidateConfig` 与启动期共用 `gateway.ValidateTCPConfigSection`，校验字段格式、端口不与原生 TCP/WebSocket 冲突，以及 `max_buffered_bytes` 足以容纳最大合法 RS 帧（按 bulk 通道扣除实时预留后计算下限：`最大帧 + 分块头 + 16KiB + 32B`）。
-- 手工装配用 `TCPConfig.Dual` / `TCPConfig.QUIC`；独立 Gate 可分别读 `GateMod.DualAddr()` / `GateMod.QUICAddr()`。
+- 在 Go 代码中自行装配 `gateway.TCPConfig` 可设置 `Dual` 和 `QUIC` 字段；这与生成服务接受哪些 YAML 键是两回事。独立 Gate 可分别读 `GateMod.DualAddr()` / `GateMod.QUICAddr()`。
 - 上线前用生成服务的 `--check-config` 验证配置和 QUIC 证书/私钥可读、匹配。给每个启用的端口同时开放 TCP/UDP；负载均衡须让原链路和换源后的链路都回到持有 Session 的同一 Gate。部署配置分发各入口的地址与信任材料，不能从原 TCP 或 portal 的 WebSocket 地址推算。
 
 ### 7.2 客户端接入
@@ -180,7 +182,7 @@ player_access:
 同一个 Dual 端口支持 `TCP=1`、`UDP=2`、`Hybrid=3`；客户端默认仍连原生 TCP，需要弱网无感接管时选用 Hybrid。
 
 - **.NET / Unity 托管路线**：设 `ConnectionOptions.Host`、`Port` 和 `DualMode`，由 `DualGateTransport` 调用配套的 `roost_client`。KCP 选 `DualProtocol.Kcp`（默认）并给 `DualServerPublicKey`；QUIC 选 `DualProtocol.Quic`，用 `QuicServerName`（默认验证 Host）与可选的 `QuicRootCertificatePem`，不使用 KCP 公钥。Dual 不能与 `WebSocketUrl`、`TransportFactory` 或 `PumpDriven` 并用。Unity 原生路线分别调 `NativeGameClient.ConnectDual` / `ConnectQuic`。
-- **C++ / C ABI**：低层调用 `client.connect(address, port, ticket, ROOST_DUAL_HYBRID, public_key)`（`client.active_link()` 查询主承载）；高层 `game_client` 通过 `connection_ticket.mode` / `server_key` 透传；C ABI 提供 `roost_connect_dual`、`roost_active_link` 与 `roost_transport_*`，须使用支持 Wire v4 的插件。
+- **C++ / C ABI**：低层原 TCP 仍用 `client.connect(address, port, ticket)`；Dual 调用 `client.connect_dual(address, port, ticket, ROOST_DUAL_HYBRID, public_key)`（`client.active_link()` 查询主承载）；高层 `game_client` 通过 `connection_ticket.mode` / `server_key` 透传；C ABI 提供 `roost_connect_dual`、`roost_active_link` 与 `roost_transport_*`，须使用支持 Wire v4 的插件。
 - **Go Robot**：配置 `transport.PlayerDualType` 与 `transport.PlayerDualConfig{ServerPublicKey, Mode}`，通过 `transport.DialPlayerDual` 或 `robot.RegisterPlayerDualDialer` 接入。
 
 Go 用 `PlayerConn.NotifyNetworkChanged(ctx, nil)` 走新的默认路由，也可传入本机新源地址。C++ 用 `game_client::notify_network_changed()`，Unity 和托管 .NET 用 `NotifyNetworkChanged()`。Go 等待本次尝试完成，原生接口返回能否将通知交给网络线程。业务继续使用原连接收发。
@@ -189,7 +191,7 @@ Unity 的 Android/iOS 前台 Driver 默认识别 Wi-Fi 与蜂窝之间的切换�
 
 ### 7.3 可选 QUIC 与 TLS/TCP 入口
 
-在独立 Gate 的 `player_access.gate.quic` 或嵌入 Game 的 `player_access.tcp.quic` 下配置 `addr`、`tls_cert_file` 和 `tls_key_file`。地址为空时关闭该入口。可以同时配置 `dual.addr` 提供 KCP，两者分别占用一个端口号。每个 Hybrid 端口的 UDP 和 TCP 以及重新接入的流量都要路由到同一个 Gate 进程。
+在独立 Gate 的 `player_access.gate.quic` 或嵌入 Game 的 `player_access.tcp.quic` 下配置 `addr`、`tls_cert_file` 和 `tls_key_file`。地址为空时关闭该入口。只有生成的独立 Gate 还可以同时配置 `player_access.gate.dual.addr` 提供 KCP，两个入口分别占用一个端口号；生成的嵌入 Game 不能通过 YAML 开启 KCP。每个 Hybrid 端口的 UDP 和 TCP 以及重新接入的流量都要路由到同一个 Gate 进程。
 
 QUIC 在 UDP 数据报上用 TLS 1.3 建立密钥，备用 TCP 也使用 TLS 1.3。客户端验证证书与服务名，两条链路协商同一 ALPN `roost-dual-quic/1`。Hybrid 使用最初的 TLS 导出密钥和新握手的证明绑定两条物理连接，然后只向 Gate 暴露一个业务 Session。UDP 被阻断时可以从已认证的 TCP 启动，证书错误则终止握手。游戏票据仍负责业务身份认证。
 

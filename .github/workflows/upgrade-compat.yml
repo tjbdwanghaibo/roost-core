@@ -31,7 +31,7 @@ jobs:
         # --upgrade-compat also does it for a patch). The hand edits below
         # target v1.25.0 projects and find nothing to change in later ones;
         # upgrade assigns the port_block that v1.29.0 made a required roost.yaml field.
-        core: [v1.25.0, v1.27.0, v1.28.0, v1.29.0, v1.31.2, v1.32.0, v1.33.2, v1.34.2, v1.35.0, v1.36.0, v1.37.1, v1.38.0, v1.39.0, v1.40.1, v1.41.0, v1.42.2, v1.43.0, v1.44.0, v1.45.0, v1.46.0, v1.47.0, v1.48.0, v1.49.0, v1.50.0, v1.51.0, v1.52.0, v1.53.0, v1.54.0, v1.55.0, v1.56.0, v1.57.1, v1.58.0, v1.59.0, v1.60.0, v1.61.1]
+        core: [v1.25.0, v1.27.0, v1.28.0, v1.29.0, v1.31.2, v1.32.0, v1.33.2, v1.34.2, v1.35.0, v1.36.0, v1.37.1, v1.38.0, v1.39.0, v1.40.1, v1.41.0, v1.42.2, v1.43.0, v1.44.0, v1.45.0, v1.46.0, v1.47.0, v1.48.0, v1.49.0, v1.50.0, v1.51.0, v1.52.0, v1.53.0, v1.54.0, v1.55.0, v1.56.0, v1.57.1, v1.58.0, v1.59.0, v1.60.0, v1.61.1, v1.62.0]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -41,8 +41,26 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go build -o "${RUNNER_TEMP}/roost-current" ./codegen/cmd/roost
-      - name: create historical project
-        run: GOWORK=off go run github.com/tjbdwanghaibo/roost-core/codegen/cmd/roost@${{ matrix.core }} project new planet -module example.com/planet -out "${RUNNER_TEMP}/planet" -mods configdata
+      - name: create historical project with the released CLI and matching core
+        env:
+          BASELINE: ${{ matrix.core }}
+          GOWORK: 'off'
+        run: |
+          go run "github.com/tjbdwanghaibo/roost-core/codegen/cmd/roost@$BASELINE" project new planet -module example.com/planet -out "${RUNNER_TEMP}/planet" -mods configdata -roost-core-version "$BASELINE"
+          cd "${RUNNER_TEMP}/planet"
+          actual="$(go list -m -f '{{if .Replace}}replaced{{else}}{{.Version}}{{end}}' github.com/tjbdwanghaibo/roost-core)"
+          test "$actual" = "$BASELINE" || { echo "expected original $BASELINE, got $actual"; exit 1; }
+      - name: verify the last release can stay pinned before any upgrade
+        if: matrix.core == 'v1.62.0'
+        working-directory: ${{ runner.temp }}/planet
+        env:
+          GOWORK: 'off'
+          BASELINE: ${{ matrix.core }}
+        run: |
+          sha256sum roost.yaml go.mod go.sum internal/service/game/service.go > "${RUNNER_TEMP}/pinned.before"
+          make -n id-check | grep -F "cmd/roost@$BASELINE "
+          go test -mod=readonly ./...
+          sha256sum -c "${RUNNER_TEMP}/pinned.before"
       - name: upgrade without overwriting business files
         working-directory: ${{ runner.temp }}/planet
         run: |
@@ -63,7 +81,9 @@ jobs:
             exit 1
           fi
           core=latest
+          sha256sum roost.yaml go.mod go.sum internal/service/game/service.go > "${RUNNER_TEMP}/preview.before"
           "${RUNNER_TEMP}/roost-current" project upgrade --root . --dry-run -core "$core"
+          sha256sum -c "${RUNNER_TEMP}/preview.before"
           "${RUNNER_TEMP}/roost-current" project upgrade --root . --skip-deps -core "$core"
           sha256sum -c "${RUNNER_TEMP}/business.before"
           # The upgraded templates may need APIs of this checkout that no

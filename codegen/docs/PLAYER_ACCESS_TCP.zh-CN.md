@@ -29,7 +29,7 @@ roost config enable player-tcp
 
 刚生成的工程有两道独立的关闭防线：`auth.go` 默认返回 `gateway.ErrUnauthenticated`，listener 默认不开。这样脚手架不会一生成就暴露一个相信客户端自报 PlayerID 的公网端口。
 
-**给已有工程加玩家 Gate 双栈**：升级生成器与运行库后执行 `roost project sync`；在已开启的嵌入接入下配 `player_access.tcp.dual`（KCP，服务端配 X25519 私钥）或 `player_access.tcp.quic`（QUIC，服务端配 TLS 证书与私钥）。独立 Gate 对应 `player_access.gate.dual` / `player_access.gate.quic`。它们不是新的 `access.player.transports` 条目；可同时启用，但每个入口须有独立端口，且该端口的 TCP/UDP 都要通往同一进程。保留原鉴权与 RS 帧，上线前跑生成服务的 `--check-config`。配置片段、部署信任材料与客户端选择见[玩家 Gate 双栈手册](../../docs/networking/gateway-dual-transport.md#71-gate-配置)。
+**给已有工程加玩家 Gate 双栈**：升级生成器与运行库后执行 `roost project sync`；生成的嵌入接入可配 `player_access.tcp.quic`（TLS 证书与私钥）；`player_access.tcp.dual` 是空的保留段，不接受 KCP 配置。要通过生成配置启用 KCP，使用独立 Gate 的 `player_access.gate.dual`（X25519 私钥）；独立 Gate 还可同时启用 `player_access.gate.quic`。它们不是新的 `access.player.transports` 条目；每个启用的入口须有独立端口，且该端口的 TCP/UDP 都要通往同一进程。保留原鉴权与 RS 帧，上线前跑生成服务的 `--check-config`。配置片段、部署信任材料与客户端选择见[玩家 Gate 双栈手册](../../docs/networking/gateway-dual-transport.md#71-gate-配置)。
 
 ## 2. 帧协议
 
