@@ -32,7 +32,7 @@ const (
 	KindStrings  Kind = "strings"
 	// KindMap 是 map 字段本身（例如 saga.steps）：只要求写了就是映射，下面的键按 `*` 通配声明。
 	KindMap Kind = "map"
-	// KindSection 是带说明的嵌套段，只用于生成配置时在段名上方写注释，不参与检查。
+	// KindSection 是带说明或封闭的嵌套段：说明在生成配置时写在段名上方；封闭段拒绝未知键时，说明也附在报错后面。
 	KindSection Kind = "section"
 )
 
@@ -56,7 +56,8 @@ type Key struct {
 	// SecretOptional（secret:"optional"）允许未启用功能时留空；非空值仍执行 secret 校验。
 	// 功能启用后的必填条件由跨键 Validator 检查。
 	SecretOptional bool
-	// Closed 只用于段：段下没有声明的键报错（map 的元素总是 closed）。
+	// Closed 只用于段：段下没有声明的键报错（map 的元素总是 closed）。报错写明段接受的子键并附上段的 Help，
+	// 所以保留段（不声明任何键）的 Help 要写成一句能照着改的话：这些键该写到哪。
 	Closed bool
 	Help   string
 	// Shared（tag `shared:"<资源名>"`）标记同一工程的各服务必须取同一个值的键：总线主题前缀、效果流名、saga 库等

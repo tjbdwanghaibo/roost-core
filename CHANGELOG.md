@@ -6,6 +6,7 @@
 
 - **可选 Jolt 战斗实例**：`service/dungeon` 创建独立的固定步长 Jolt 世界（`-tags jolt` + CGO）；`tools/battleasset` 可离线读取现有 FBX/GLB 的骨架与动作，生成服务端部位轨迹包。附四足双翼龙原装扫尾的挡柱验证及本地 Unity 权威服示例。无需迁移原有 PhysX 房间或修改美术源文件；不改变默认原生依赖。见 [Jolt Dungeon 接入与复跑](docs/services/jolt-dungeon.md)。
 - **TypeScript relay SDK：`EventRequest.stream` 改为必填。** relay 不受理不带流名的事件，原先类型上可以不写、运行到发送时才抛错。升级后没写 `stream` 的 `commitEvent` 调用编译不过，补上流名即可；运行期行为不变。
+- **配置检查：封闭段拒绝未知键的报错带上段的说明。** 报错原来只列出这个段接受的子键；现在一个键也不接受的保留段写成 `takes no keys`，段声明了说明时附在括号里，例如嵌入式玩家 TCP 的 `player_access.tcp.dual` 会提示 Dual 要配在独立 Gate 的 `player_access.gate.dual` 下。只是报错文字变了，哪些配置被拒绝不变。
 
 ## [v1.63.0] - 2026-12-07
 

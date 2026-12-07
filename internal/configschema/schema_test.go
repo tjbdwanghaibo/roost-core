@@ -3,6 +3,7 @@ package configschema
 import (
 	"errors"
 	"math"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -216,6 +217,41 @@ func TestUnderscoreClosedChecksBothSchemaForms(t *testing.T) {
 		}
 	}
 }
+
+// 封闭段拒绝没有声明的键时，报错要让人知道怎么改：列出这个段接受的子键；一个键也不声明的保留段写明不接受任何键，
+// 不留一个空列表；段声明了 help 时把它附在后面（保留段的 help 写的就是这些键该挪到哪）。help 里的换行并成一行，
+// 一条报错不拆成几行。结构体声明与数据声明两种形式报同一句。
+func TestClosedSectionRefusalSaysWhatTheSectionTakes(t *testing.T) {
+	type cfg struct {
+		Limits struct {
+			Max int `config:"max"`
+		} `config:"demo.limits,closed"`
+		Budget struct {
+			Max int `config:"max"`
+		} `config:"demo.budget,closed" help:"per-step budget"`
+		Sealed struct{} `config:"demo.sealed,closed"`
+		Old    struct{} `config:"demo.old,closed" help:"moved:\n  write these keys under demo.new"`
+	}
+	schema := MustOf(cfg{})
+	src := source(t, map[string]any{"demo.limits.min": 1, "demo.budget.min": 1, "demo.sealed.x": 1, "demo.old.enabled": true})
+	want := []string{
+		"config: demo.budget.min is not a known key; demo.budget takes max (per-step budget)",
+		"config: demo.limits.min is not a known key; demo.limits takes max",
+		"config: demo.old.enabled is not a known key; demo.old takes no keys (moved: write these keys under demo.new)",
+		"config: demo.sealed.x is not a known key; demo.sealed takes no keys",
+	}
+	for name, s := range map[string]Schema{"struct declaration": schema, "data declaration": {Keys: schema.Keys}} {
+		var got []string
+		for _, err := range s.Check(src, false) {
+			got = append(got, err.Error())
+		}
+		sort.Strings(got)
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s:\n got  %q\n want %q", name, got, want)
+		}
+	}
+}
+
 func TestMapSourcePreservesUnderscoreYAMLHierarchy(t *testing.T) {
 	src := NewMapSource(map[string]any{"saga": map[string]any{"result_": map[string]any{"wait": 5}}})
 	if _, found := src.Get("saga.result_wait"); found {

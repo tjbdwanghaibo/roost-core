@@ -120,7 +120,10 @@ func TestRejectUnknownTransportKeys(t *testing.T) {
    yaml:="player_access:\n  "+section+":\n    dual:\n      kcp_tuning:\n        "+tc.key+": "+tc.value+"\n"
    if err:=v.ReadConfig(strings.NewReader(yaml));err!=nil {t.Fatal(err)}
    want:="player_access."+section+".dual.kcp_tuning."+tc.key
-   if err:=load(v);err==nil || !strings.Contains(err.Error(),want+" is not a known key") {t.Errorf("enabled=%t: %s: %v",enabled,want,err)}
+   err:=load(v)
+   if err==nil || !strings.Contains(err.Error(),want+" is not a known key") {t.Errorf("enabled=%t: %s: %v",enabled,want,err)}
+   // 嵌入 TCP 的 dual 是不接受任何键的保留段：报错要说明 Dual 配在独立 Gate 的 player_access.gate.dual 下。
+   if section=="tcp" && (err==nil || !strings.Contains(err.Error(),"player_access.tcp.dual takes no keys (") || !strings.Contains(err.Error(),"player_access.gate.dual")) {t.Errorf("enabled=%t: %s: the refusal does not say where Dual is configured: %v",enabled,want,err)}
   }
  }
 }

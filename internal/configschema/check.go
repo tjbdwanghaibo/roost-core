@@ -29,7 +29,7 @@ func Decode(src Source, dst any, production bool) error {
 		return err
 	}
 	d := decoder{src: src, production: production}
-	d.structValue(value.Elem(), "", false)
+	d.structValue(value.Elem(), "", false, "")
 	if len(d.errs) == 0 {
 		d.validate(value.Elem())
 	}
@@ -48,8 +48,8 @@ func (d *decoder) note(err error) {
 	}
 }
 
-// structValue 读一个结构体的全部字段；closed 时还拒绝段下没有声明的键。
-func (d *decoder) structValue(value reflect.Value, prefix string, closed bool) {
+// structValue 读一个结构体的全部字段；closed 时还拒绝段下没有声明的键，help 是这个段声明的说明（附在拒绝的报错后面）。
+func (d *decoder) structValue(value reflect.Value, prefix string, closed bool, help string) {
 	typ := value.Type()
 	known := map[string]bool{}
 	for i := 0; i < typ.NumField(); i++ {
@@ -58,7 +58,7 @@ func (d *decoder) structValue(value reflect.Value, prefix string, closed bool) {
 		name, options, _ := strings.Cut(tag, ",")
 		if !hasTag {
 			if field.Anonymous && field.Type.Kind() == reflect.Struct {
-				d.structValue(value.Field(i), prefix, false)
+				d.structValue(value.Field(i), prefix, false, "")
 				for _, child := range childNames(field.Type) {
 					known[child] = true
 				}
@@ -71,7 +71,7 @@ func (d *decoder) structValue(value reflect.Value, prefix string, closed bool) {
 		target := value.Field(i)
 		switch {
 		case field.Type.Kind() == reflect.Struct && field.Type != durationType:
-			d.structValue(target, full, options == "closed")
+			d.structValue(target, full, options == "closed", field.Tag.Get("help"))
 		case field.Type.Kind() == reflect.Map:
 			d.mapValue(target, full)
 		default:
@@ -84,7 +84,7 @@ func (d *decoder) structValue(value reflect.Value, prefix string, closed bool) {
 		}
 	}
 	if closed {
-		d.rejectUnknown(prefix, known)
+		d.rejectUnknown(prefix, known, help)
 	}
 }
 
@@ -107,7 +107,10 @@ func childNames(typ reflect.Type) []string {
 	return out
 }
 
-func (d *decoder) rejectUnknown(prefix string, known map[string]bool) {
+// rejectUnknown 报出封闭段 prefix 下没有声明的键。报错写明这个段接受哪些子键；一个键也不声明的保留段写“不接受任何键”。
+// 段有说明（help）时附在后面：保留段的说明写的是这些键该挪到哪，只说“不是已知键”的话读的人不知道怎么改。说明里的
+// 换行并成一行，一条报错始终是一行。
+func (d *decoder) rejectUnknown(prefix string, known map[string]bool, help string) {
 	var unknown []string
 	for _, key := range d.src.Keys() {
 		rest, ok := strings.CutPrefix(key, joinKey(prefix, ""))
@@ -128,8 +131,15 @@ func (d *decoder) rejectUnknown(prefix string, known map[string]bool) {
 	}
 	sort.Strings(names)
 	sort.Strings(unknown)
+	takes := "no keys"
+	if len(names) > 0 {
+		takes = strings.Join(names, ", ")
+	}
+	if note := strings.Join(strings.Fields(help), " "); note != "" {
+		takes += " (" + note + ")"
+	}
 	for _, key := range unknown {
-		d.note(fmt.Errorf("config: %s is not a known key; %s takes %s", key, prefix, strings.Join(names, ", ")))
+		d.note(fmt.Errorf("config: %s is not a known key; %s takes %s", key, prefix, takes))
 	}
 }
 
@@ -151,7 +161,7 @@ func (d *decoder) mapValue(target reflect.Value, prefix string) {
 				d.note(fmt.Errorf("config: %s must be a map, got %v", full, raw))
 				continue
 			}
-			d.structValue(elem, full, true)
+			d.structValue(elem, full, true, "")
 		case elemType.Kind() == reflect.Map:
 			d.mapValue(elem, full)
 		default:
@@ -313,7 +323,7 @@ func (s Schema) Check(src Source, production bool) []error {
 						known[first] = true
 					}
 				}
-				d.rejectUnknown(key.Name, known)
+				d.rejectUnknown(key.Name, known, key.Help)
 			}
 		case key.Kind == KindMap:
 			if raw, set := src.Get(key.Name); set && raw != nil && !isMapValue(raw) {
