@@ -348,6 +348,10 @@ func decodeManifest(root string) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read %s: %w", path, err)
 	}
+	return decodeManifestBytes(path, raw)
+}
+
+func decodeManifestBytes(path string, raw []byte) (Manifest, error) {
 	if err := rejectRetiredVersionKeys(raw); err != nil {
 		return Manifest{}, fmt.Errorf("decode %s: %w", path, err)
 	}

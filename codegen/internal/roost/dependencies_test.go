@@ -12,6 +12,15 @@ import (
 	"testing"
 )
 
+// Only for command-runner doubles. Tests of version selection use the real Go tool.
+func stubSelectedCore(out io.Writer, args []string) bool {
+	if args[0] != "list" {
+		return false
+	}
+	io.WriteString(out, `{"Path":"`+coreModulePath+`","Version":"`+minimumVersions.Core+`"}`)
+	return true
+}
+
 func TestFrameworkDependencyUpdateStagesAndCommitsOnlyModuleFiles(t *testing.T) {
 	root := t.TempDir()
 	manifest := DefaultManifest("planet", "example.com/planet", nil, nil, nil)
@@ -29,7 +38,10 @@ func TestFrameworkDependencyUpdateStagesAndCommitsOnlyModuleFiles(t *testing.T) 
 	if err := os.WriteFile(businessPath, []byte("package planet\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runner := func(_ context.Context, stage string, _, _ io.Writer, args ...string) error {
+	runner := func(_ context.Context, stage string, out, _ io.Writer, args ...string) error {
+		if stubSelectedCore(out, args) {
+			return nil
+		}
 		if args[0] == "get" {
 			if err := os.WriteFile(filepath.Join(stage, "go.mod"), []byte("module example.com/planet\n\nrequire example.com/dependency v1.0.0\n"), 0o644); err != nil {
 				return err
@@ -67,7 +79,8 @@ func TestUpdateFrameworkDependenciesResolvesAllDirectModulesTogether(t *testing.
 	}
 	manifest := DefaultManifest("planet", "example.com/planet", nil, nil, nil)
 	var commands [][]string
-	runner := func(_ context.Context, gotRoot string, _, _ io.Writer, args ...string) error {
+	runner := func(_ context.Context, gotRoot string, out, _ io.Writer, args ...string) error {
+		stubSelectedCore(out, args)
 		if gotRoot != root {
 			t.Fatalf("command root = %q, want %q", gotRoot, root)
 		}
@@ -82,6 +95,7 @@ func TestUpdateFrameworkDependenciesResolvesAllDirectModulesTogether(t *testing.
 	want := [][]string{
 		{"get", "github.com/tjbdwanghaibo/roost-core@upgrade"},
 		{"mod", "tidy"},
+		{"list", "-mod=readonly", "-m", "-json", coreModulePath},
 	}
 	if !reflect.DeepEqual(commands, want) {
 		t.Fatalf("commands = %#v, want %#v", commands, want)
@@ -98,7 +112,8 @@ func TestUpdateFrameworkDependenciesUsesExplicitPolicies(t *testing.T) {
 	// below it, because the code this generator emits does not compile there.
 	manifest.Versions.Core = minimumVersions.Core
 	var get []string
-	runner := func(_ context.Context, _ string, _, _ io.Writer, args ...string) error {
+	runner := func(_ context.Context, _ string, out, _ io.Writer, args ...string) error {
+		stubSelectedCore(out, args)
 		if len(args) > 0 && args[0] == "get" {
 			get = append([]string(nil), args...)
 		}
@@ -153,14 +168,15 @@ func TestTidyProjectDependenciesDoesNotUpgradeFramework(t *testing.T) {
 		t.Fatal(err)
 	}
 	var commands [][]string
-	runner := func(_ context.Context, _ string, _, _ io.Writer, args ...string) error {
+	runner := func(_ context.Context, _ string, out, _ io.Writer, args ...string) error {
+		stubSelectedCore(out, args)
 		commands = append(commands, append([]string(nil), args...))
 		return nil
 	}
 	if err := tidyProjectDependencies(context.Background(), root, io.Discard, io.Discard, runner); err != nil {
 		t.Fatal(err)
 	}
-	want := [][]string{{"mod", "tidy"}}
+	want := [][]string{{"mod", "tidy"}, {"list", "-mod=readonly", "-m", "-json", coreModulePath}}
 	if !reflect.DeepEqual(commands, want) {
 		t.Fatalf("commands = %#v, want %#v", commands, want)
 	}
@@ -288,7 +304,10 @@ func TestFrameworkDependencyUpdateRejectsConcurrentInputChanges(t *testing.T) {
 		t.Run(rel, func(t *testing.T) {
 			root, manifest, files := dependencyProject(t)
 			concurrent := files[rel] + "\n// concurrent edit\n"
-			runner := func(_ context.Context, stage string, _, _ io.Writer, args ...string) error {
+			runner := func(_ context.Context, stage string, out, _ io.Writer, args ...string) error {
+				if stubSelectedCore(out, args) {
+					return nil
+				}
 				if args[0] == "get" {
 					if err := os.WriteFile(filepath.Join(root, rel), []byte(concurrent), 0o644); err != nil {
 						return err
@@ -327,7 +346,7 @@ func TestUpdateFrameworkDependenciesNeverDowngradesTheCoreRequirement(t *testing
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOFLAGS", "-mod=mod")
 	runner := func(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {
-		if len(args) > 0 && args[0] == "get" {
+		if len(args) > 0 && (args[0] == "get" || args[0] == "list") {
 			return runDependencyCommand(ctx, dir, stdout, stderr, args...)
 		}
 		return nil

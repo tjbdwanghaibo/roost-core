@@ -1,7 +1,9 @@
 package roost
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +14,19 @@ import (
 )
 
 const dependencyUpdateTimeout = 5 * time.Minute
+const coreModulePath = "github.com/tjbdwanghaibo/roost-core"
+
+// A nil resolver is files-only (including --skip-deps); it makes no Go query.
+type stageDependencyResolver func(context.Context, string, Manifest) error
+
+func projectDependencyResolver(skip bool, stdout, stderr io.Writer) stageDependencyResolver {
+	if skip {
+		return nil
+	}
+	return func(ctx context.Context, stage string, m Manifest) error {
+		return updateFrameworkDependencies(ctx, stage, m, stdout, stderr, runDependencyCommand)
+	}
+}
 
 type dependencyCommandRunner func(context.Context, string, io.Writer, io.Writer, ...string) error
 
@@ -94,7 +109,7 @@ func tidyProjectDependencies(ctx context.Context, root string, stdout, stderr io
 	}
 	ctx, cancel := context.WithTimeout(ctx, dependencyUpdateTimeout)
 	defer cancel()
-	if err := run(ctx, absRoot, stdout, stderr, "mod", "tidy"); err != nil {
+	if err := tidyAndCheckCore(ctx, absRoot, stdout, stderr, run); err != nil {
 		return rollbackDependencyUpdate(snapshots, fmt.Errorf("tidy generated dependencies: %w", err))
 	}
 	return nil
@@ -126,13 +141,51 @@ func updateFrameworkDependencies(ctx context.Context, root string, manifest Mani
 	// not a module path — asking `go get` for it would be asking for a module
 	// that does not exist. The version a project pins for it is the core version.
 	queries := []string{
-		"github.com/tjbdwanghaibo/roost-core@" + normalizedVersionPolicy(manifest.Versions.Core),
+		coreModulePath + "@" + normalizedVersionPolicy(manifest.Versions.Core),
 	}
 	if err := run(ctx, absRoot, stdout, stderr, append([]string{"get"}, queries...)...); err != nil {
 		return rollbackDependencyUpdate(snapshots, fmt.Errorf("resolve framework dependencies: %w", err))
 	}
-	if err := run(ctx, absRoot, stdout, stderr, "mod", "tidy"); err != nil {
+	if err := tidyAndCheckCore(ctx, absRoot, stdout, stderr, run); err != nil {
 		return rollbackDependencyUpdate(snapshots, fmt.Errorf("tidy framework dependencies: %w", err))
+	}
+	return nil
+}
+
+// No @query here. Read the module Go actually selected after tidy, not the
+// policy, proxy's newest tag, or a version guessed from a require line.
+func tidyAndCheckCore(ctx context.Context, root string, stdout, stderr io.Writer, run dependencyCommandRunner) error {
+	if err := run(ctx, root, stdout, stderr, "mod", "tidy"); err != nil {
+		return err
+	}
+	var raw bytes.Buffer
+	if err := run(ctx, root, &raw, stderr, "list", "-mod=readonly", "-m", "-json", coreModulePath); err != nil {
+		return fmt.Errorf("read selected core: %w", err)
+	}
+	var selected struct {
+		Path, Version string
+		Replace       *struct{ Path, Version string }
+	}
+	if err := json.Unmarshal(raw.Bytes(), &selected); err != nil {
+		return fmt.Errorf("read selected core: %w", err)
+	}
+	if selected.Path != coreModulePath || selected.Version == "" {
+		return fmt.Errorf("expected the selected %s module, got %q at %q", coreModulePath, selected.Path, selected.Version)
+	}
+	check := func(path, version string) error {
+		if err := validateVersionPolicy("core", version, minimumVersions.Core); err != nil {
+			return fmt.Errorf("Go selected %s@%s: %w; use a proxy that provides a supported core or stay on the matching older CLI", path, version, err)
+		}
+		return nil
+	}
+	if err := check(selected.Path, selected.Version); err != nil {
+		return err // a replace must not hide an insufficient version in the lock
+	}
+	if r := selected.Replace; r != nil {
+		if r.Version != "" {
+			return check(r.Path, r.Version)
+		}
+		fmt.Fprintf(stdout, "core replaced by local source %s; published core compatibility not verified\n", r.Path)
 	}
 	return nil
 }

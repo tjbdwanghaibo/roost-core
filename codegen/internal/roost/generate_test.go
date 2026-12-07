@@ -128,6 +128,11 @@ func assertRuntimeOutputKept(t *testing.T, root string) {
 	}
 }
 
+// Shell Go doubles must also answer the read-only post-tidy module check.
+func fakeGoScript(script string) []byte {
+	return []byte("#!/bin/sh\nif [ \"$1\" = list ]; then echo '{\"Path\":\"" + coreModulePath + "\",\"Version\":\"" + minimumVersions.Core + "\"}'; exit 0; fi\n" + script + "\nexit 0\n")
+}
+
 // fakeTidyGo puts a `go` on PATH whose `go mod tidy` runs script first, so
 // GenerateTransactional's only external step doubles as the concurrent writer.
 func fakeTidyGo(t *testing.T, script string) {
@@ -136,7 +141,7 @@ func fakeTidyGo(t *testing.T, script string) {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"+script+"\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "go"), fakeGoScript(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

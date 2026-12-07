@@ -70,6 +70,10 @@ func NewProject(options NewOptions) (SyncResult, string, error) {
 // nothing is created and the staging tree is removed. 模板脚手架也在暂存树完成，
 // 只有完整工程才被一次 rename 发布。
 func NewProjectContext(ctx context.Context, options NewOptions) (SyncResult, string, error) {
+	return newProjectContext(ctx, options, nil)
+}
+
+func newProjectContext(ctx context.Context, options NewOptions, resolve stageDependencyResolver) (SyncResult, string, error) {
 	if !validName(options.Name) {
 		return SyncResult{}, "", fmt.Errorf("invalid project name %q", options.Name)
 	}
@@ -168,6 +172,17 @@ func NewProjectContext(ctx context.Context, options NewOptions) (SyncResult, str
 		}
 		result.Created = append(result.Created, created...)
 	}
+	// Templates and recipes may have installed modules since the initial manifest.
+	// Validate the finished project before publishing even in files-only mode.
+	manifest, err = LoadManifest(stage)
+	if err != nil {
+		return SyncResult{}, "", inProjectPaths(err, stage, absTarget)
+	}
+	if resolve != nil {
+		if err := resolve(ctx, stage, manifest); err != nil {
+			return SyncResult{}, "", inProjectPaths(fmt.Errorf("project not created: %w", err), stage, absTarget)
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return SyncResult{}, "", fmt.Errorf("project not created: %w", err)
 	}
@@ -236,14 +251,32 @@ func SyncProjectContext(ctx context.Context, root string) (SyncResult, error) {
 type stageConfigEdit func(stage string, manifest Manifest) ([]string, error)
 
 func syncProjectConfigured(ctx context.Context, root string, configure stageConfigEdit) (SyncResult, error) {
+	return syncProjectStaged(ctx, root, configure, nil)
+}
+
+// Upgrade differs from sync: its input manifest may be below the floor. Stage
+// the requested policy, regenerated files and resolved graph as one commit.
+type projectUpgrade struct {
+	manifest Manifest
+	before   []byte
+	resolve  stageDependencyResolver
+}
+
+func syncProjectStaged(ctx context.Context, root string, configure stageConfigEdit, upgrade *projectUpgrade) (SyncResult, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return SyncResult{}, err
 	}
 	// project sync 是给手改 roost.yaml 加进来的服务分配端口块号的地方（其余命令遇到缺块号的 roost.yaml 报错并指向这里）。
-	manifest, assignedBlocks, err := loadManifestAssigningPortBlocks(absRoot)
-	if err != nil {
-		return SyncResult{}, err
+	var manifest Manifest
+	var assignedBlocks []string
+	if upgrade != nil {
+		manifest = upgrade.manifest.withPortBlocks()
+	} else {
+		manifest, assignedBlocks, err = loadManifestAssigningPortBlocks(absRoot)
+		if err != nil {
+			return SyncResult{}, err
+		}
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(absRoot), ".roost-sync-*")
 	if err != nil {
@@ -257,9 +290,21 @@ func syncProjectConfigured(ctx context.Context, root string, configure stageConf
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("snapshot project inputs: %w", err)
 	}
+	var depInputs []dependencyFileSnapshot
+	if upgrade != nil && upgrade.resolve != nil {
+		depInputs, err = snapshotDependencyFiles(filepath.Join(stage, "go.mod"), filepath.Join(stage, "go.sum"))
+		if err != nil {
+			return SyncResult{}, err
+		}
+	}
 	// 新分配的块号写进暂存树的 roost.yaml（在快照之后：快照描述的是真实工程），随这次提交一起写回。
 	var recorded []string
-	if len(assignedBlocks) > 0 {
+	if upgrade != nil {
+		if err := verifySyncChangeCurrent(syncChange{rel: ManifestName, path: filepath.Join(stage, ManifestName), before: upgrade.before, existed: true}); err != nil {
+			return SyncResult{}, inProjectPaths(err, stage, absRoot)
+		}
+	}
+	if upgrade != nil || len(assignedBlocks) > 0 {
 		raw, marshalErr := manifest.Marshal()
 		if marshalErr != nil {
 			return SyncResult{}, marshalErr
@@ -300,6 +345,12 @@ func syncProjectConfigured(ctx context.Context, root string, configure stageConf
 	if err := generate(ctx, stage, GenerateOptions{Stdout: io.Discard}); err != nil {
 		return SyncResult{}, inProjectPaths(fmt.Errorf("refresh generated artifacts: %w", err), stage, absRoot)
 	}
+	if upgrade != nil && upgrade.resolve != nil {
+		if err := upgrade.resolve(ctx, stage, manifest); err != nil {
+			return SyncResult{}, inProjectPaths(fmt.Errorf("project not upgraded: %w", err), stage, absRoot)
+		}
+		recorded = append(recorded, "go.mod", "go.sum")
+	}
 	changes, err := planStagedProjectCommit(absRoot, stage, manifest)
 	if err != nil {
 		return SyncResult{}, err
@@ -324,6 +375,12 @@ func syncProjectConfigured(ctx context.Context, root string, configure stageConf
 	}
 	if err := verifyProjectInputs(absRoot, manifest, inputs); err != nil {
 		return SyncResult{}, err
+	}
+	for _, input := range depInputs {
+		rel := filepath.Base(input.path)
+		if err := verifySyncChangeCurrent(syncChange{rel: rel, path: filepath.Join(absRoot, rel), before: input.body, existed: input.exists}); err != nil {
+			return SyncResult{}, err
+		}
 	}
 	reachStagePhase(ctx, "commit")
 	if err := commitSyncChanges(changes); err != nil {

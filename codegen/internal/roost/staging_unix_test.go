@@ -145,7 +145,7 @@ func TestInterruptedCommandRemovesItsStagingTree(t *testing.T) {
 			if err := os.Mkdir(okBin, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(okBin, "go"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(okBin, "go"), fakeGoScript(""), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", okBin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -277,7 +277,7 @@ func TestInterruptInEveryStagePhaseRemovesTheStageAndDiesOfTheSignal(t *testing.
 			if err := os.Mkdir(okBin, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(okBin, "go"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(okBin, "go"), fakeGoScript(""), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			marker := filepath.Join(t.TempDir(), "phase-reached")
@@ -434,9 +434,8 @@ func diffDigests(before, after map[string][sha256.Size]byte) []string {
 
 // N08 O2 / O3（随维护者决定 B6 一并处理）：
 //
-// O2：`roost project upgrade` 先把 roost.yaml 与模板升级、再解析依赖；依赖解析失败时工程处于
-// “manifest 已升级、go.mod 未变”的半升级态，收敛它的命令是 `roost project deps`，旧错误文字
-// 只说 “framework resolution failed”，不像 `project new` 那样指路（`project sync` 同形）。
+// O2：普通 sync 是两阶段，解析失败提示用 project deps 收敛；主动 upgrade 在暂存树内解析，
+// 失败不提交清单、模板或依赖，应该重试 upgrade 而非让 deps 修复不存在的半升级。
 //
 // O3：generate / sync 在工程旁的暂存树里跑生成器，生成器报错时带的是暂存树里的路径
 // （…/.roost-generate-*/…、…/.roost-sync-*/…），命令返回时那棵树已经删掉，用户照着路径找不到文件。
@@ -478,7 +477,7 @@ func TestStagedGeneratorErrorsNameTheProjectPath(t *testing.T) {
 	}
 }
 
-func TestDependencyFailureAfterUpgradeOrSyncPointsAtProjectDeps(t *testing.T) {
+func TestDependencyFailurePreservesUpgradeOrPointsSyncAtProjectDeps(t *testing.T) {
 	root := copyOfNewProject(t, "configdata")
 	bin := filepath.Join(t.TempDir(), "bin")
 	if err := os.Mkdir(bin, 0o755); err != nil {
@@ -489,9 +488,17 @@ func TestDependencyFailureAfterUpgradeOrSyncPointsAtProjectDeps(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, command := range []string{"upgrade", "sync"} {
+		before := snapshotTree(t, root)
 		err := Run([]string{"project", command, "--root", root}, io.Discard, io.Discard)
 		if err == nil {
 			t.Fatalf("project %s with a failing go succeeded", command)
+		}
+		if command == "upgrade" {
+			if !strings.Contains(err.Error(), "project not upgraded") {
+				t.Fatal(err)
+			}
+			assertTreeUnchanged(t, command, before, snapshotTree(t, root))
+			continue
 		}
 		if want := "roost project deps --root " + root; !strings.Contains(err.Error(), want) {
 			t.Errorf("project %s dependency failure does not say how to converge (%q):\n%v", command, want, err)

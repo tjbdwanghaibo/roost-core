@@ -140,11 +140,7 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
-		result, target, err := NewProjectContext(ctx, NewOptions{Name: toSnake(args[1]), Module: *module, Out: *out, Services: splitOrderedList(*services), Mods: splitList(*mods), Features: splitList(*features), Versions: VersionSpec{Core: *core}, Template: *template, Frameworks: selected, Recipe: *recipe})
-		if err != nil {
-			return err
-		}
-		manifest, err := LoadManifest(target)
+		result, target, err := newProjectContext(ctx, NewOptions{Name: toSnake(args[1]), Module: *module, Out: *out, Services: splitOrderedList(*services), Mods: splitList(*mods), Features: splitList(*features), Versions: VersionSpec{Core: *core}, Template: *template, Frameworks: selected, Recipe: *recipe}, projectDependencyResolver(*newSkipDeps, stdout, stderr))
 		if err != nil {
 			return err
 		}
@@ -152,10 +148,9 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		fmt.Fprintf(stdout, "project files ready: %s\n", target)
 		if *newSkipDeps {
 			fmt.Fprintln(stdout, "new: --skip-deps, framework dependencies not resolved")
-		} else if err := UpdateFrameworkDependencies(ctx, target, manifest, stdout, stderr); err != nil {
-			return fmt.Errorf("project files created at %s but framework resolution failed; after connectivity recovers run roost project deps --root %s: %w", target, target, err)
+		} else {
+			fmt.Fprintf(stdout, "project ready: %s\n", target)
 		}
-		fmt.Fprintf(stdout, "project ready: %s\n", target)
 		if *template == lobbyTemplateName {
 			fmt.Fprintln(stdout, "rank: independent rank owner; lobby calls it via rank.NewClientMod() (no rank client in relay)")
 			// 生成器只出框架骨架；account 的登录协作者与 HTTP 登录入口是模块，按需装（roost help lobby）。
@@ -225,7 +220,12 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			}
 			return UpdateFrameworkDependencies(ctx, root, manifest, stdout, stderr)
 		case "upgrade":
-			m, err := loadManifestForUpgrade(root)
+			path := filepath.Join(root, ManifestName)
+			before, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			m, err := decodeManifestBytes(path, before)
 			if err != nil {
 				return err
 			}
@@ -239,24 +239,12 @@ func runProject(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			if _, _, err := planManifestSync(root, m); err != nil {
 				return fmt.Errorf("preflight project upgrade: %w", err)
 			}
-			manifestBefore, err := os.ReadFile(filepath.Join(root, ManifestName))
-			if err != nil {
-				return err
-			}
-			result, err := commitManifestSyncResult(ctx, root, manifestBefore, m)
-			if err != nil {
-				return err
-			}
-			manifest, err := LoadManifest(root)
+			result, err := syncProjectStaged(ctx, root, nil, &projectUpgrade{manifest: m, before: before, resolve: projectDependencyResolver(*skipDeps, stdout, stderr)})
 			if err != nil {
 				return err
 			}
 			if *skipDeps {
 				fmt.Fprintln(stdout, "upgrade: --skip-deps, framework dependencies not resolved")
-			} else if err := UpdateFrameworkDependencies(ctx, root, manifest, stdout, stderr); err != nil {
-				// roost.yaml and the templates are already upgraded,
-				// go.mod is not; deps is the step that converges the two.
-				return fmt.Errorf("project upgraded but framework resolution failed; after the cause is fixed run roost project deps --root %s: %w", root, err)
 			}
 			printSyncResult(stdout, result)
 			return nil

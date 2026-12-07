@@ -77,7 +77,7 @@ func DoctorWithOptions(ctx context.Context, root string, options DoctorOptions, 
 	var process *projectProcess
 	if goAvailable {
 		report.Items = append(report.Items, runDoctorGoCommand(ctx, root, "dependencies:go-mod-verify", 2*time.Minute, "go mod verify passed", "run GOWORK=off go mod download, then retry", "mod", "verify"))
-		list := runDoctorGoCommand(ctx, root, "compile:go-list", 2*time.Minute, "all packages loaded with -mod=readonly", "fix package/import errors without changing go.mod, then retry; after a failed or interrupted project upgrade run roost project deps first", "list", "-buildvcs=false", "-mod=readonly", "./...")
+		list := runDoctorGoCommand(ctx, root, "compile:go-list", 2*time.Minute, "all packages loaded with -mod=readonly", "fix package/import errors without changing go.mod, then retry; if project sync reported a dependency failure run roost project deps first", "list", "-buildvcs=false", "-mod=readonly", "./...")
 		report.Items = append(report.Items, list)
 		if list.Status == StatusOK {
 			if item, ok := checkSkillCatalog(ctx, root); ok {
