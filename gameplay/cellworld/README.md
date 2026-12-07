@@ -268,7 +268,7 @@ Ghost 和 Witness（格算出来、发给 Base 的每个观察者的视野）传
 
 ## 诊断
 
-`Node.Stats()` 返回计数快照，可以并发读取。game-demo 的 GM 命令 `gm.scene.partition` 返回 Node 计数、mirror、角色数和区域快照。
+`Node.Stats()` 返回计数快照，可以并发读取。game-demo 的 GM 命令 `gm.cellworld.stats` 返回 Node 计数、mirror、角色数和区域快照。
 
 先看这几组计数：
 

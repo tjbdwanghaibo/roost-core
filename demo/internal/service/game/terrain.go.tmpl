@@ -166,7 +166,7 @@ func startTerrainSync(registry *app.Registry, scene *Scene, m *terrainmap.Map) e
 // terrainRegion 是本进程写与装入的地形范围：
 //   - 不分区：整张地形图——它也是场景的世界（sceneWorld），所以普通场景放不下的图（gamescene.TerrainConfig：AOI 块表
 //     超过上限）在这里、装入任何块之前就拒绝，进程启动失败，日志说明改用分区场景；
-//   - 分区且本 sid 托管一个格：写本格（cell_size 是块边长的整数倍，Scene.ValidateConfig 已查），装入本格外扩
+//   - 分区且本 sid 托管一个格：写本格（cell_size 是块边长的整数倍，settings 加载配置时已查），装入本格外扩
 //     ghost_band（邻格 Ghost 带里的块只读）；
 //   - 分区但本 sid 不托管格：空（只做 Base 的进程不装块）。
 //

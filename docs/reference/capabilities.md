@@ -288,7 +288,7 @@
 通过 `roost project new <name> -module <mod> -template game-demo` 生成（源码位于 [demo](../../demo/README.md)，完整导读见 [WALKTHROUGH](../../demo/WALKTHROUGH.md)），综合演示：
 
 - **直接复用业务模块**：登录与入口（`login`、`portal`、`servertime`）、聊天（`chat`）、联盟服务（`alliance`）、升级奖励邮件联动（`mailbox` + `profile`）、技能目录（`skillbook`）、玩家换服（`rehome`）。
-- **工程级参考示例**：背包/经验/装备栏/属性分层、副本 `session` 与匹配、送礼 Saga、地图 Scene/移动/怪物/刷怪/副本 2 倍速时间域、服务端权威同步与视图/Interest、Lockstep 实时战斗、World 单例与跨实体锁档、GM 运维面、Robot 压测、离线 Schema 迁移与 sid 搬机工具，以及默认关闭的可编辑地形与固定拓扑分区场景（`scene.partition`）。
+- **工程级参考示例**：背包/经验/装备栏/属性分层、副本 `session` 与匹配、送礼 Saga、地图 Scene/移动/怪物/刷怪/副本 2 倍速时间域、服务端权威同步与视图/Interest、Lockstep 实时战斗、World 单例与跨实体锁档、GM 运维面、Robot 压测、离线 Schema 迁移与 sid 搬机工具，以及默认关闭的可编辑地形与固定拓扑分区场景（配置段 `cellworld`）。
 
 ## 13. 按业务需求速查
 

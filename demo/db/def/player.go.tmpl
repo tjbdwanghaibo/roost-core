@@ -72,7 +72,7 @@ type PlayerDao struct {
 	SagaReceipts map[string][]byte `dao:"nosync" store:"saga_receipts"`
 
 	// The Cell* fields are the player's routing state for a partitioned scene
-	// (scene.partition, gameplay/cellworld.BaseState): this process is the
+	// (cellworld.* config, gameplay/cellworld.BaseState): this process is the
 	// player's Base, the scene's authority is the Cell process of the cell
 	// the player stands in, and these say which one that is, which epoch,
 	// the move intent and its sequence, the attack sequence and the watchdog

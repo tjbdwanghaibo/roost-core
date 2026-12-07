@@ -293,7 +293,7 @@ func (r *terrainRelay) stop() {
 	r.execs.Wait()
 }
 
-// stats 是 gm.scene.partition 的跨格编辑一栏。
+// stats 是 gm.cellworld.stats 的跨格编辑一栏。
 func (r *terrainRelay) stats() map[string]any {
 	return map[string]any{
 		"requests_out": r.requestsOut.Load(), "resends": r.resends.Load(), "answers_in": r.answersIn.Load(), "timeouts": r.timeouts.Load(),

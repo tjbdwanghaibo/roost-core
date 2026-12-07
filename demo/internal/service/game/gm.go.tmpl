@@ -44,19 +44,19 @@ import (
 // The dev config enables admin with a dev-token; config check --production
 // refuses dev tokens, so a production deployment has to mint a real one.
 const (
-	gmJoinAlliance = "gm.player.join_alliance"
-	gmWorldStat    = "gm.world.stats"
-	gmSagaGet      = "gm.saga.get"
-	gmSagaList     = "gm.saga.list"
-	gmScenePop     = "gm.scene.population"
-	gmSceneKill    = "gm.scene.kill"
-	gmSceneRoot    = "gm.scene.root"
-	gmSceneTime    = "gm.scene.time_rate"
-	gmScenePart    = "gm.scene.partition"
-	gmTerrainProbe = "gm.terrain.probe"
-	gmActClose     = "gm.activity.close"
-	gmFlagList     = "gm.flag.list"
-	gmFlagSet      = "gm.flag.set"
+	gmJoinAlliance   = "gm.player.join_alliance"
+	gmWorldStat      = "gm.world.stats"
+	gmSagaGet        = "gm.saga.get"
+	gmSagaList       = "gm.saga.list"
+	gmScenePop       = "gm.scene.population"
+	gmSceneKill      = "gm.scene.kill"
+	gmSceneRoot      = "gm.scene.root"
+	gmSceneTime      = "gm.scene.time_rate"
+	gmCellWorldStats = "gm.cellworld.stats"
+	gmTerrainProbe   = "gm.terrain.probe"
+	gmActClose       = "gm.activity.close"
+	gmFlagList       = "gm.flag.list"
+	gmFlagSet        = "gm.flag.set"
 )
 
 type gmFlagSetPayload struct {
@@ -75,7 +75,7 @@ type gmSceneRootPayload struct {
 	Seconds   int64 `json:"seconds,omitempty"`
 }
 
-type gmScenePartPayload struct {
+type gmCellWorldStatsPayload struct {
 	PlayerID int64 `json:"player_id,omitempty"`
 }
 
@@ -317,15 +317,15 @@ func registerGMCommands(registry *app.Registry, spawn *spawner, activity *Activi
 			},
 		},
 		{
-			Name: gmScenePart,
-			Description: "the partitioned scene on this process (scene.partition): its cell, the node's counters, the Base's " +
+			Name: gmCellWorldStats,
+			Description: "the partitioned scene on this process (cellworld.* config): its cell, the node's counters, the Base's " +
 				"attack verdicts and mirrors, and the cell's region (reals, frozen, ghosts). With {\"player_id\": <id>} the " +
 				"Base's routing state of that player instead (owner cell, epoch, snapshot HP and version).",
 			Handler: func(ctx context.Context, command admin.Command) (admin.Result, error) {
 				if partitioned == nil {
 					return admin.Result{}, apperrors.ErrSceneNotPartitioned
 				}
-				payload, err := admin.DecodePayload[gmScenePartPayload](command)
+				payload, err := admin.DecodePayload[gmCellWorldStatsPayload](command)
 				if err != nil {
 					return admin.Result{}, err
 				}

@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// ScenePartition 声明分区场景（gameplay/cellworld 的 Cell + Ghost）：把 game 的场景切成静态网格，每个格由一个
+// ScenePartition 声明分区场景（gameplay/cellworld 的 Cell + Ghost），键在顶层的 cellworld 段：把 game 的场景切成静态网格，每个格由一个
 // game 进程（Cell）托管，玩家留在自己 sid 的进程（Base），站在哪个格就由那个格的 Cell 进程上的 CellPlayer 代表。
 // 每个 game 进程读同一份；enabled 为 false（缺省）时本进程跑普通场景，其余键不读、不校验，demo 现有行为不变。
 //
@@ -86,7 +86,7 @@ const PartitionBaseWatchPeriod = 100 * time.Millisecond
 
 // PartitionMaxBaseLeaveRadius 是 Base 进程 Interest 能有的最大离开半径（Base 的主视野是 demo 原尺度 game/scene 的
 // DefaultView，它的离开上限 DefaultMaxLeaveRadius；internal/service/game/partition.go 有编译期断言二者一致。开地形的
-// 普通场景放大了主视野；开地形的分区场景也放大了，它的下限是 PartitionTerrainMaxBaseLeaveRadius，见 terrain.go 的 Scene.ValidateConfig）。客户端视野由 Base 的 Interest 按 mirror 位置决定，mirror 的位置
+// 普通场景放大了主视野；开地形的分区场景也放大了，它的下限是 PartitionTerrainMaxBaseLeaveRadius，见 terrain.go 的 checkTerrainInCells）。客户端视野由 Base 的 Interest 按 mirror 位置决定，mirror 的位置
 // 只来自 witness：离开半径超过 witness 半径时，视野边上的对象会停在最后位置直到过期。
 const PartitionMaxBaseLeaveRadius = 300
 
@@ -96,7 +96,7 @@ func (p ScenePartition) ValidateConfig(bool) error {
 		return nil
 	}
 	var errs []error
-	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf("scene.partition: "+format, args...)) }
+	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf("cellworld: "+format, args...)) }
 	grid, err := p.Grid()
 	if err != nil {
 		bad("%v", err)

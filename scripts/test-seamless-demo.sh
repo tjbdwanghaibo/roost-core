@@ -37,7 +37,7 @@
 # ROOST_SEAMLESS_ROBOT_ONLY=1 skips the fault drill; useful for isolated capacity measurements.
 # ROOST_SEAMLESS_CAPACITY=1 installs 9000 NPCs and enables a 30s Robot spread warmup; requires ROBOT_ONLY=1.
 # ROOST_SEAMLESS_SPAWN_SPREAD=N（只在 CAPACITY=1 时生效，缺省 0）：没有快照的玩家进入点分散在出生点周围半边长 N 的
-# 正方形里（scene.partition.spawn_spread，按玩家号固定）；0 = 千人都从出生点进入。容量测量默认取 1400
+# 正方形里（cellworld.spawn_spread，按玩家号固定）；0 = 千人都从出生点进入。容量测量默认取 1400
 # （同一出生点与分散出生点的测量条件不同，不能直接对比）。
 set -euo pipefail
 # Portable in-place sed: macOS and Linux use different -i spellings.
@@ -181,54 +181,53 @@ if [[ "$terrain" == 1 ]]; then
 scene:
   terrain:
     pack: configs/terrain/drill-flat.pack
-  partition:
-    enabled: true
-    world: cwdemo
-    cell_size: 12800
-    cols: 2
-    rows: 1
-    owners: ["1001", "1002"]
-    ghost_band: 7000
-    hysteresis: 200
-    view_radius: 6800
-    idle_period: 0s
-    writeback_every: 1s
-    lease_timeout: 3s
-    max_speed: 600
-    attack_damage: 10
-    spawn_x: 11800
-    spawn_y: 3000
-    player_hp: 100
-    spawns:
-      walker: {x: 6000, y: 9000, count: 1, vx: 600}
+cellworld:
+  enabled: true
+  world: cwdemo
+  cell_size: 12800
+  cols: 2
+  rows: 1
+  owners: ["1001", "1002"]
+  ghost_band: 7000
+  hysteresis: 200
+  view_radius: 6800
+  idle_period: 0s
+  writeback_every: 1s
+  lease_timeout: 3s
+  max_speed: 600
+  attack_damage: 10
+  spawn_x: 11800
+  spawn_y: 3000
+  player_hp: 100
+  spawns:
+    walker: {x: 6000, y: 9000, count: 1, vx: 600}
 YAML
 else
 # 分区场景：2 × 1 个 3000 × 3000 的格；格 (0,0) 归 sid 1001、格 (1,0) 归 sid 1002。四组怪：分界线两侧各三只静止的
 # （视野连续与跨界攻击），一只沿 X 往返的（约每 40s 过一次分界线：Monster 跨界）。回写 1s：崩溃前的 HP 很快进快照。
 cat >>configs/service/config.game.yaml <<'YAML'
-scene:
-  partition:
-    enabled: true
-    world: cwdemo
-    cell_size: 3000
-    cols: 2
-    rows: 1
-    owners: ["1001", "1002"]
-    ghost_band: 500
-    hysteresis: 50
-    view_radius: 400
-    idle_period: 1s
-    writeback_every: 1s
-    lease_timeout: 3s
-    max_speed: 300
-    attack_damage: 10
-    spawn_x: 2900
-    spawn_y: 1500
-    player_hp: 100
-    spawns:
-      near_a: {x: 2960, y: 1500, count: 3, spread: 15}
-      near_b: {x: 3010, y: 1500, count: 3, spread: 15}
-      walker: {x: 1500, y: 1700, count: 1, vx: 150}
+cellworld:
+  enabled: true
+  world: cwdemo
+  cell_size: 3000
+  cols: 2
+  rows: 1
+  owners: ["1001", "1002"]
+  ghost_band: 500
+  hysteresis: 50
+  view_radius: 400
+  idle_period: 1s
+  writeback_every: 1s
+  lease_timeout: 3s
+  max_speed: 300
+  attack_damage: 10
+  spawn_x: 2900
+  spawn_y: 1500
+  player_hp: 100
+  spawns:
+    near_a: {x: 2960, y: 1500, count: 3, spread: 15}
+    near_b: {x: 3010, y: 1500, count: 3, spread: 15}
+    walker: {x: 1500, y: 1700, count: 1, vx: 150}
 YAML
 fi
 if [[ "$capacity" == 1 ]]; then
@@ -250,10 +249,12 @@ s=p.read_text()
 s=s.replace('    max_connections_per_ip: 128',f'    max_connections_per_ip: {max(128,robots)}',1)
 if spread>0:
  # 找不到锚点时明确失败，不让“分散出生点”悄悄没生效、测成同一出生点的结果。
- if '    player_hp: 100' not in s: raise SystemExit('spawn spread: player_hp anchor not found in config.game.yaml')
- s=s.replace('    player_hp: 100',f'    spawn_spread: {spread}\n    player_hp: 100',1)
-start=s.index('    spawns:',s.index('  partition:'))
-s=s[:start].replace('    idle_period: 1s','    idle_period: 0s')+'    spawns:\n'
+ if '\n  player_hp: 100\n' not in s: raise SystemExit('spawn spread: player_hp anchor not found in config.game.yaml')
+ s=s.replace('\n  player_hp: 100\n',f'\n  spawn_spread: {spread}\n  player_hp: 100\n',1)
+# cellworld 是文件末尾追加的顶层段：只改这一段里的键，不碰前面别的段里同名的键。
+cells=s.index('\ncellworld:\n')
+start=s.index('  spawns:',cells)
+s=s[:cells]+s[cells:start].replace('  idle_period: 1s','  idle_period: 0s')+'  spawns:\n'
 for row in range(90):
  # A coprime stride distributes exactly active/100 moving NPCs over both Cells.
  moving=[(col*37+row*17)%100<active for col in range(100)]
@@ -262,14 +263,15 @@ for row in range(90):
   end=start+1
   while end<100 and moving[end]==moving[start]: end+=1
   vx=(150 if row%2==0 else -150) if moving[start] else 0
-  s+=f'      load_{row:03d}_{start:03d}: {{x: {30+60*start}, y: {16+33*row}, count: {end-start}, spread: 60, vx: {vx}}}\n'
+  s+=f'    load_{row:03d}_{start:03d}: {{x: {30+60*start}, y: {16+33*row}, count: {end-start}, spread: 60, vx: {vx}}}\n'
   start=end
 p.write_text(s)
 PYCONFIG
 fi
 
 # Each run has its own durable ownership/birth namespace; restarts inside this run keep it.
-edit_file -e "s/^    world: cwdemo$/    world: $world/" configs/service/config.game.yaml
+edit_file -e "s/^  world: cwdemo$/  world: $world/" configs/service/config.game.yaml
+grep -q "^  world: $world\$" configs/service/config.game.yaml
 
 derive() { # sid ops client advertise source
 	sed -e "s/^\(  *\)sid: .*/\1sid: $1/" -e "s/^sid: .*/sid: $1/" \
@@ -281,7 +283,7 @@ derive() { # sid ops client advertise source
 derive 1001 "$(p 9201)" "$(p 7001)" "$(p 8901)" configs/service/config.game.yaml
 derive 1002 "$(p 9202)" "$(p 7002)" "$(p 8902)" configs/service/config.game.yaml
 derive 1004 "$(p 9204)" "$(p 7004)" "$(p 8904)" configs/service/config.game.yaml
-# sid 1003 没有 scene.partition：普通场景（开地形的演练不起它）。
+# sid 1003 没有 cellworld 段：普通场景（开地形的演练不起它）。
 [[ "$terrain" == 1 ]] || derive 1003 "$(p 9203)" "$(p 7003)" "$(p 8903)" "$work_dir/config.game.ordinary.yaml"
 
 # 起进程前核对：每个 game 配置的玩家 TCP、ops、注册地址就是下面 endpoints / -ops 用的端口；其余服务的 ops 与 account
@@ -405,7 +407,7 @@ if [[ "$robots" -gt 0 ]]; then
   # 文件名用缺省端口（不随偏移变），请求发到加偏移后的端口。
   for port in 9100 9201 9202; do
    curl -fsS --max-time 10 -H 'Content-Type: application/json' -H 'X-Admin-Token: dev-gm-token' \
-    -d '{"name":"gm.scene.partition"}' "http://127.0.0.1:$(p "$port")/admin/execute" >"$out/partition-$port-$phase.json"
+    -d '{"name":"gm.cellworld.stats"}' "http://127.0.0.1:$(p "$port")/admin/execute" >"$out/partition-$port-$phase.json"
    curl -fsS --max-time 10 "http://127.0.0.1:$(p "$port")/metrics" >"$out/metrics-$port-$phase.txt"
   done
   python3 - "$out" "$phase" <<'PYSNAPSHOT'

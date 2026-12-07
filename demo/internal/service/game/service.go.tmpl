@@ -122,8 +122,7 @@ func (s *Service) Init(registry *app.Registry) error {
 		return fmt.Errorf("{{GAME_SERVICE}}: %w", err)
 	}
 	s.terrain = terrainMap
-	sceneSettings, err := settings.LoadScene(registry)
-	partitioned := sceneSettings.Partition
+	sceneSettings, partitioned, err := settings.LoadScene(registry)
 	if err != nil {
 		return fmt.Errorf("{{GAME_SERVICE}}: %w", err)
 	}
@@ -190,11 +189,11 @@ func (s *Service) Init(registry *app.Registry) error {
 	if checks, ok := app.Lookup[*health.Registry](registry, mods.ModHealth); ok && checks != nil {
 		checks.Register("entitysync.scene", scene)
 	}
-	// A partitioned scene (scene.partition, partition.go) instead of the
+	// A partitioned scene (cellworld.* config, partition.go) instead of the
 	// spawner: this process is a Cell (its sid owns a cell: it hosts the
 	// cell's region and spawns the cell's monsters) and the Base of its own
 	// players. Before the player owners are published, so no login can join
-	// before it is in place. Without scene.partition.enabled nothing of it
+	// before it is in place. Without cellworld.enabled nothing of it
 	// exists and the scene is the ordinary one.
 	if partitioned.Enabled {
 		runtime, err := startPartition(registry, partitioned, area, scene, s.cellHandlers)

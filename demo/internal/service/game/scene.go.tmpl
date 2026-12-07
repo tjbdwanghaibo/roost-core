@@ -331,11 +331,10 @@ func (s *Service) newScene(registry *app.Registry) (*Scene, error) {
 	if !ok || loads == nil {
 		return nil, errors.New("scene: the data engine does not report entity loads, so a player loaded again after an unload would stay unbound from the scene")
 	}
-	mapSettings, err := settings.LoadScene(registry)
+	mapSettings, partitioned, err := settings.LoadScene(registry)
 	if err != nil {
 		return nil, fmt.Errorf("scene: %w", err)
 	}
-	partitioned := mapSettings.Partition
 	terrainMap := terrainmap.Active()
 	config, err := replicatedWorld(partitioned, terrainMap)
 	if err != nil {
@@ -378,7 +377,7 @@ func (s *Service) newScene(registry *app.Registry) (*Scene, error) {
 // scale (DefaultView on 2m blocks); with terrain it is the game's scale like
 // the ordinary terrain scene (TerrainView on 32m blocks, game-scale main
 // view). What a client sees comes only from the witness, so the
-// witness radius (scene.partition.view_radius) must cover the view's largest
+// witness radius (cellworld.view_radius) must cover the view's largest
 // leave radius — settings checks it at load (PartitionMaxBaseLeaveRadius /
 // PartitionTerrainMaxBaseLeaveRadius), and this refuses a mismatch should the
 // view and the settings constant drift apart.
@@ -393,7 +392,7 @@ func replicatedWorld(partitioned settings.ScenePartition, m *terrainmap.Map) (ga
 			config.BlockSize, config.View = gamescene.TerrainBlockSize, gamescene.TerrainView()
 		}
 		if partitioned.ViewRadius != 0 && partitioned.ViewRadius < config.View.MaxLeaveRadius {
-			return gamescene.Config{}, fmt.Errorf("scene: scene.partition.view_radius %d does not cover the main view's largest leave radius %d", partitioned.ViewRadius, config.View.MaxLeaveRadius)
+			return gamescene.Config{}, fmt.Errorf("scene: cellworld.view_radius %d does not cover the main view's largest leave radius %d", partitioned.ViewRadius, config.View.MaxLeaveRadius)
 		}
 		return config, nil
 	}

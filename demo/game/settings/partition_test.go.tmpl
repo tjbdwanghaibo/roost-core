@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,10 +25,107 @@ func validPartition() ScenePartition {
 func TestPartitionReconnectGraceAllowsImmediateLeave(t *testing.T) {
 	for _, tc := range []struct { value string; want time.Duration }{{"", 30*time.Second}, {"0s", 0}, {"750ms", 750*time.Millisecond}} {
 		v := viper.New()
-		if tc.value != "" { v.Set("scene.partition.reconnect_grace", tc.value) }
-		var config struct { Scene struct { Partition ScenePartition `config:"partition"` } `config:"scene"` }
-		if err := app.LoadConfig(v, &config); err != nil || config.Scene.Partition.ReconnectGrace != tc.want {
-			t.Fatalf("grace %q: got %s, want %s, err %v", tc.value, config.Scene.Partition.ReconnectGrace, tc.want, err)
+		if tc.value != "" { v.Set("cellworld.reconnect_grace", tc.value) }
+		partition, err := LoadPartition(app.NewRegistry(v))
+		if err != nil || partition.ReconnectGrace != tc.want {
+			t.Fatalf("grace %q: got %s, want %s, err %v", tc.value, partition.ReconnectGrace, tc.want, err)
+		}
+	}
+}
+
+// 分区场景的键在顶层 cellworld 段，经声明读出；scene 段只剩普通场景与地形的键。scene.partition 只作为封闭的保留段
+// 留在声明里：它下面一个键也不声明，写在那里的键在配置检查时被拒绝（见 TestKeysLeftUnderScenePartitionAreRefused）。
+func TestPartitionKeysAreDeclaredUnderCellWorld(t *testing.T) {
+	schema := Schema()
+	for _, key := range []string{"cellworld.enabled", "cellworld.owners", "cellworld.team.snapshot_every", "scene.aoi_index", "scene.player_capacity", "scene.terrain.pack"} {
+		if _, ok := schema.Lookup(key); !ok {
+			t.Errorf("%s is not declared", key)
+		}
+	}
+	for _, key := range schema.Keys {
+		if key.Name == "scene.partition" {
+			if string(key.Kind) != "section" || !key.Closed {
+				t.Errorf("scene.partition is declared as %s (closed %v); it is kept only as a closed, empty section that refuses whatever is written under it", key.Kind, key.Closed)
+			}
+			continue
+		}
+		if strings.HasPrefix(key.Name, "scene.") && !slices.Contains([]string{"scene.aoi_index", "scene.player_capacity", "scene.terrain", "scene.terrain.pack"}, key.Name) {
+			t.Errorf("%s is declared under scene: the partitioned scene's keys belong to cellworld", key.Name)
+		}
+	}
+	v := viper.New()
+	v.Set("cellworld.enabled", true)
+	v.Set("cellworld.owners", []string{"1001", "1002"})
+	partition, err := LoadPartition(app.NewRegistry(v))
+	if err != nil || !partition.Enabled || len(partition.Owners) != 2 {
+		t.Fatalf("cellworld.enabled with two owners: %+v, %v", partition, err)
+	}
+}
+
+// 地形与分区之间的规则只有一份，每个读取入口（整份声明、只读 scene、只读地形、只读分区）都得到同一个结论：
+// 入口不同结论不同的话，启动检查放过的配置会在某个组件自己读的时候才失败，或者反过来。Load 读的就是 Schema() 的
+// 那份声明（App 启动前、--check-config 检查的那一份）。
+func TestTerrainInCellsIsCheckedByEveryLoader(t *testing.T) {
+	config := func(cellSize, viewRadius, hysteresis, ghostBand int64) *app.Registry {
+		v := viper.New()
+		v.Set("scene.terrain.pack", "terrain.pack")
+		v.Set("cellworld.enabled", true)
+		v.Set("cellworld.owners", []string{"1001", "1002"})
+		v.Set("cellworld.cell_size", cellSize)
+		v.Set("cellworld.view_radius", viewRadius)
+		v.Set("cellworld.hysteresis", hysteresis)
+		v.Set("cellworld.ghost_band", ghostBand)
+		v.Set("cellworld.spawn_x", 100)
+		v.Set("cellworld.spawn_y", 100)
+		// 整份声明的必填键：声明检查没过时不会走到跨键规则。
+		v.Set("activity.key_prefix", "t:activity")
+		v.Set("activity.groups_file", "groups.yaml")
+		v.Set("platform.key_prefix", "t:platform")
+		v.Set("platform.payment_secret", "secret")
+		return app.NewRegistry(v)
+	}
+	for name, load := range mapLoaders {
+		// demo 缺省尺度的格（3000）切开了 6400 见方的地形块，witness 半径 400 也盖不住游戏尺度的主视野。
+		err := load(config(3000, 400, 50, 500))
+		if err == nil || !strings.Contains(err.Error(), "cellworld.cell_size 3000 must be a multiple") || !strings.Contains(err.Error(), "cellworld.view_radius 400 must cover") {
+			t.Errorf("%s: a cell that splits terrain chunks: %v", name, err)
+		}
+		// README 的那组数：两块见方的格、68m 的 witness、2m 的滞回、70m 的 Ghost 带。
+		if err := load(config(12800, 6800, 200, 7000)); err != nil {
+			t.Errorf("%s: the game-scale partition with terrain: %v", name, err)
+		}
+	}
+}
+
+// mapLoaders 是读地图键的全部入口：整份声明（Load，与 Schema() 同一份）和三个只读部分键的入口。
+var mapLoaders = map[string]func(*app.Registry) error{
+	"Load":          func(r *app.Registry) error { _, err := Load(r); return err },
+	"LoadScene":     func(r *app.Registry) error { _, _, err := LoadScene(r); return err },
+	"LoadTerrain":   func(r *app.Registry) error { _, _, err := LoadTerrain(r); return err },
+	"LoadPartition": func(r *app.Registry) error { _, err := LoadPartition(r); return err },
+}
+
+// 分区场景的键原来写在 scene.partition 下。留在那里的键不能被悄悄忽略：进程会按没开分区起成普通场景，而配置的
+// 作者以为开了分区。每个读取入口都拒绝这样的配置，点名那个键并说明要写到顶层的 cellworld 段；同样的键写在
+// cellworld 下照常通过。
+func TestKeysLeftUnderScenePartitionAreRefused(t *testing.T) {
+	config := func(section string) *app.Registry {
+		v := viper.New()
+		v.Set(section+".enabled", true)
+		v.Set(section+".owners", []string{"1001", "1002"})
+		v.Set("activity.key_prefix", "t:activity")
+		v.Set("activity.groups_file", "groups.yaml")
+		v.Set("platform.key_prefix", "t:platform")
+		v.Set("platform.payment_secret", "secret")
+		return app.NewRegistry(v)
+	}
+	for name, load := range mapLoaders {
+		const want = "config: scene.partition.enabled is not a known key; scene.partition takes no keys (moved: write the partitioned scene's keys under the top-level cellworld section)"
+		if err := load(config("scene.partition")); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: scene.partition.enabled: true: got %v, want a refusal containing %q", name, err, want)
+		}
+		if err := load(config("cellworld")); err != nil {
+			t.Errorf("%s: the same keys under cellworld: %v", name, err)
 		}
 	}
 }

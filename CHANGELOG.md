@@ -7,6 +7,7 @@
 - **可选 Jolt 战斗实例**：`service/dungeon` 创建独立的固定步长 Jolt 世界（`-tags jolt` + CGO）；`tools/battleasset` 可离线读取现有 FBX/GLB 的骨架与动作，生成服务端部位轨迹包。附四足双翼龙原装扫尾的挡柱验证及本地 Unity 权威服示例。无需迁移原有 PhysX 房间或修改美术源文件；不改变默认原生依赖。见 [Jolt Dungeon 接入与复跑](docs/services/jolt-dungeon.md)。
 - **TypeScript relay SDK：`EventRequest.stream` 改为必填。** relay 不受理不带流名的事件，原先类型上可以不写、运行到发送时才抛错。升级后没写 `stream` 的 `commitEvent` 调用编译不过，补上流名即可；运行期行为不变。
 - **配置检查：封闭段拒绝未知键的报错带上段的说明。** 报错原来只列出这个段接受的子键；现在一个键也不接受的保留段写成 `takes no keys`，段声明了说明时附在括号里，例如嵌入式玩家 TCP 的 `player_access.tcp.dual` 会提示 Dual 要配在独立 Gate 的 `player_access.gate.dual` 下。只是报错文字变了，哪些配置被拒绝不变。
+- **game-demo 分区场景的配置键从 `scene.partition.*` 改为顶层的 `cellworld.*`。** 子键的名字、缺省值和校验规则不变，`scene` 段只剩普通场景和地形的键。旧键不再读、没有别名：`scene.partition` 下还留着键时，进程启动和 `--check-config` 报 `scene.partition.<键> is not a known key; scene.partition takes no keys (moved: write the partitioned scene's keys under the top-level cellworld section)` 并拒绝启动，`roost project doctor` 同样报失败；把这些键原样挪到顶层的 `cellworld` 段即可。已生成的 demo 工程重新生成或手工合入新模板时，要把配置里的 `scene.partition` 段改成顶层的 `cellworld` 段，见 [打开分区](demo/README.md#打开分区)。GM 命令 `gm.scene.partition` 同时改名为 `gm.cellworld.stats`，能力名改为 `<game>.cellworld`。
 
 ## [v1.63.0] - 2026-12-07
 

@@ -37,9 +37,9 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// 分区场景（scene.partition）：本进程的 Base / Cell 装配，复用 cellworldhost 的生命周期。
+// 分区场景（配置段 cellworld）：本进程的 Base / Cell 装配，复用 cellworldhost 的生命周期。
 //
-// 每个 game 进程读同一份 scene.partition。sid 是 owners 之一的进程是那个格的 **Cell**：本进程的 Scene 实体持有
+// 每个 game 进程读同一份 cellworld 配置。sid 是 owners 之一的进程是那个格的 **Cell**：本进程的 Scene 实体持有
 // 格的区域表（cellworld.Region），刷本格的怪，站在本格的玩家由这里的 CellPlayer 代表；每个进程都是自己玩家的
 // **Base**：Player 不迁移，玩家的路由状态在 Player 上，Cell 发来的视野（witness）喂给场景桥的 Sync mirror，
 // 客户端照旧从本进程这一条连接收帧。两边都在同一个 cellworld.Node 上，Node 把 NATS 上的消息投成 Nest 请求，
@@ -50,7 +50,7 @@ import (
 
 // PartitionCapability is the name the partitioned scene is published under
 // (only on a process whose scene is partitioned).
-const PartitionCapability app.ModName = "{{GAME_SERVICE}}.scene.partition"
+const PartitionCapability app.ModName = "{{GAME_SERVICE}}.cellworld"
 
 // partitionMirrorTTL：mirror 多久没有出现在任何 witness 里就删除（witness 每个区域心跳一份，缺省 50ms）。
 const partitionMirrorTTL = time.Second
@@ -453,7 +453,7 @@ func (rt *partitionRuntime) attackResult(r cellworld.AttackResult) {
 		return
 	}
 	// 结论推给攻击方的客户端。这里在 Node 的提交后回调上（出站 goroutine），推送只准入
-	// 玩家连接的出站队列、不等写出；玩家已离线就丢掉（结论也在 gm.scene.partition 的计数里）。
+	// 玩家连接的出站队列、不等写出；玩家已离线就丢掉（结论也在 gm.cellworld.stats 的计数里）。
 	push := attackResultPush(r)
 	playerID := coreentity.GetUniqueIDFromEntityID(r.Hit.Attacker)
 	if err := rt.push(context.Background(), playerID, msgid.MsgAttackResult, push); err != nil {
@@ -476,7 +476,7 @@ func (rt *partitionRuntime) panelResult(r cellworld.PanelResult) {
 }
 
 // attackResultPush 把 cellworld 的结论翻成客户端的 AttackResultPush。伤害是目标格真正结算的值（攻击者面板的攻击，
-// 没有面板时回退到 scene.partition.attack_damage）。
+// 没有面板时回退到 cellworld.attack_damage）。
 func attackResultPush(r cellworld.AttackResult) *pb.AttackResultPush {
 	out := &pb.AttackResultPush{Seq: r.Hit.Seq, AttackID: r.Hit.ID, Target: r.Target, TargetHP: r.HP}
 	switch {
@@ -627,7 +627,7 @@ func (rt *partitionRuntime) MoveIntent(ctx context.Context, playerID, vx, vy int
 
 // AttackTarget returns the Base admission receipt; retries with a request ID never send a second attack.
 // The damage is the attacker's panel attack on its Real
-// (item 3 = A); scene.partition.attack_damage is the default for an attacker without a panel.
+// (item 3 = A); cellworld.attack_damage is the default for an attacker without a panel.
 func (rt *partitionRuntime) AttackTarget(ctx context.Context, playerID, target, requestID int64) (cellworld.HitID, error) {
 	entityID, err := partitionPlayer(playerID)
 	if err != nil {
@@ -646,7 +646,7 @@ func (rt *partitionRuntime) leave(ctx context.Context, playerEntity int64) {
 	}
 }
 
-// stats 是 gm.scene.partition 的结果：本进程的格、Node 计数、Base 侧攻击结论、mirror 计数，Cell 还带区域表快照。
+// stats 是 gm.cellworld.stats 的结果：本进程的格、Node 计数、Base 侧攻击结论、mirror 计数，Cell 还带区域表快照。
 func (rt *partitionRuntime) stats(ctx context.Context) (map[string]any, error) {
 	out := map[string]any{
 		"sid": rt.sid, "node": rt.node.Stats(), "mirrors": rt.mirrors.Stats(), "mirrors_held": rt.mirrors.Len(),
@@ -684,7 +684,7 @@ func (rt *partitionRuntime) stats(ctx context.Context) (map[string]any, error) {
 	return out, nil
 }
 
-// player state for gm.scene.partition {"player_id": …}: the Base's view of one player.
+// player state for gm.cellworld.stats {"player_id": …}: the Base's view of one player.
 func (rt *partitionRuntime) playerState(ctx context.Context, playerEntity int64) (map[string]any, error) {
 	st, err := rt.node.BaseStateOf(ctx, playerEntity)
 	if err != nil {

@@ -7,7 +7,7 @@ package dbdef
 //
 // 实体 ID 就是玩家的 unique ID（与 TerrainEditor 同一个号，kind 不同）；dbscope=sid：每个格进程（一个 sid 托管一个格）
 // 写自己的库，同一个玩家在各个格上的账本是各自库里的不同文档，不会有两个进程写同一个文档。格到进程的映射是静态的
-// （scene.partition.owners）；改映射（一个格换到别的 sid）时这些账本不跟着搬，须先停机、等客户端的在途重试结束。
+// （cellworld.owners）；改映射（一个格换到别的 sid）时这些账本不跟着搬，须先停机、等客户端的在途重试结束。
 //
 // 只持久、不同步。store 键按仓库规则写数字短键，改动须按 codegen/docs/TAGS.zh-CN.md 处理。
 //

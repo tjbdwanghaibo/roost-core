@@ -1787,7 +1787,7 @@ demo 缺省用嵌入 TCP。独立 Gate 部署下 Gate 与 Game Ingress 各认证
 | 同时有效的邀请 | 64 |
 | 邀请期限 | 60 秒 |
 
-这些规则归生成工程的 Team 业务文件。`scene.partition.team.max_members` / `invite_ttl` 已经不再使用。
+这些规则归生成工程的 Team 业务文件。分区场景配置里原来的 `team.max_members` / `team.invite_ttl` 已经不再使用。
 
 分区场景保留了队伍面板：
 
@@ -1795,7 +1795,7 @@ demo 缺省用嵌入 TCP。独立 Gate 部署下 Gate 与 Game Ingress 各认证
 - demo 的 Player 监听它（`game/entities/player/cell_team.go` 的 `OnTeamChanged`），更新 Player 投影，再由 cellworld 的提交后通知发出去。
 - TeamSync 周期重读仍然兜底。
 
-`scene.partition.team` 只控制 `snapshot_every` / `resync_every`。Player 的持久队伍引用统一为 `PlayerDao.Team.TeamID`。无缝场景的 drill 也用这套新协议。
+`cellworld.team` 只控制 `snapshot_every` / `resync_every`。Player 的持久队伍引用统一为 `PlayerDao.Team.TeamID`。无缝场景的 drill 也用这套新协议。
 
 普通场景里旧的 duel/ranked → lockstep battle 匹配仍然保留。它和新的 `matchmaking` → `matchroom` → `turn` 是两条不同的玩法链路，后者用在 turn-pvp 配方里。
 

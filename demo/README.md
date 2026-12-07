@@ -329,9 +329,9 @@ Redis Cluster 用 `-redis-cluster <种子,…>`。`make dev-run` 已经代为执
 
 ## 分区场景（CellWorld）
 
-默认不分区。配置里没有 `scene.partition` 时，game 跑普通场景，前面讲的一切照旧。
+默认不分区。配置里没有 `cellworld` 段时，game 跑普通场景，前面讲的一切照旧。
 
-写上 `scene.partition.enabled: true`，本进程的场景就成为**分区场景**（`gameplay/cellworld`，Cell + Ghost）的一员：
+写上 `cellworld.enabled: true`，本进程的场景就成为**分区场景**（`gameplay/cellworld`，Cell + Ghost）的一员：
 
 - sid 列在 `owners` 里的进程托管对应的格，这个格叫 **Cell**。
 - 每个进程都是自己玩家的 **Base**。Player 不迁移。玩家站在哪个格，那个格的进程上就有他的 CellPlayer。
@@ -347,32 +347,31 @@ Redis Cluster 用 `-redis-cluster <种子,…>`。`make dev-run` 已经代为执
 
 ### 打开分区
 
-每个 game 进程读同一份配置，加到 `configs/service/config.game*.yaml`。键的声明和校验在 `game/settings/partition.go`，校验在进程启动时做。
+每个 game 进程读同一份配置，加到 `configs/service/config.game*.yaml`。分区场景的键都在顶层的 `cellworld` 段，`scene` 段只放普通场景和地形的键。`scene.partition` 是封闭的保留段：下面写了任何键，进程启动和 `--check-config` 都会失败，报错是 `scene.partition.<键> is not a known key; scene.partition takes no keys (moved: write the partitioned scene's keys under the top-level cellworld section)`，把这些键挪到 `cellworld` 下。键的声明和校验在 `game/settings/partition.go`，校验在进程启动时做。
 
 ```yaml
-scene:
-  partition:
-    enabled: true
-    world: planet          # Cell / Base 消息的 NATS 主题命名空间（core pub/sub）
-    cell_size: 3000        # 2 × 1 个 3000 的格：世界 6000 × 3000
-    cols: 2
-    rows: 1
-    owners: ["1001", "1002"]   # 行优先：格 (0,0) 归 sid 1001，(1,0) 归 sid 1002
-    ghost_band: 500        # G：边界带
-    hysteresis: 50         # H：越出本格多远才交接
-    view_radius: 400       # R：witness 半径；R + H ≤ G，R ≥ Base 的最大离开半径 300
-    idle_period: 1s        # 附近没有玩家的怪的心跳档位（默认 1s；0 不降档）
-    writeback_every: 5s    # HP / 位置 / Buff 与冷却回写 Player 的发送周期，不是硬 RPO
-    reconnect_grace: 30s   # 嵌入式玩家 TCP 断开后保留格内化身的宽限；0s 表示立即离场
-    attack_damage: 10      # 缺少业务面板时的后备值；Player 用 attribute 的最终攻击力
-    spawn_x: 2900          # 没有快照的玩家从这里进入
-    spawn_y: 1500
-    spawns:                # 持久出生目录：稳定 Key / ID / 代次；跨格不补刷
-      near_border: {x: 2960, y: 1500, count: 3, spread: 15}
-      walker: {x: 1500, y: 1700, count: 1, vx: 150}
-    team:                  # 队伍面板的节奏（示例值，都可省略）
-      snapshot_every: 1s   # 每名队员的 Base 多久把他的位置 / HP 发给其他队员的 Base；3 个周期没更新的队友从面板移除
-      resync_every: 10s    # Base 多久从 Team 重读一次成员表，兜住丢失的变化通知；要长于 snapshot_every
+cellworld:
+  enabled: true
+  world: planet          # Cell / Base 消息的 NATS 主题命名空间（core pub/sub）
+  cell_size: 3000        # 2 × 1 个 3000 的格：世界 6000 × 3000
+  cols: 2
+  rows: 1
+  owners: ["1001", "1002"]   # 行优先：格 (0,0) 归 sid 1001，(1,0) 归 sid 1002
+  ghost_band: 500        # G：边界带
+  hysteresis: 50         # H：越出本格多远才交接
+  view_radius: 400       # R：witness 半径；R + H ≤ G，R ≥ Base 的最大离开半径 300
+  idle_period: 1s        # 附近没有玩家的怪的心跳档位（默认 1s；0 不降档）
+  writeback_every: 5s    # HP / 位置 / Buff 与冷却回写 Player 的发送周期，不是硬 RPO
+  reconnect_grace: 30s   # 嵌入式玩家 TCP 断开后保留格内化身的宽限；0s 表示立即离场
+  attack_damage: 10      # 缺少业务面板时的后备值；Player 用 attribute 的最终攻击力
+  spawn_x: 2900          # 没有快照的玩家从这里进入
+  spawn_y: 1500
+  spawns:                # 持久出生目录：稳定 Key / ID / 代次；跨格不补刷
+    near_border: {x: 2960, y: 1500, count: 3, spread: 15}
+    walker: {x: 1500, y: 1700, count: 1, vx: 150}
+  team:                  # 队伍面板的节奏（示例值，都可省略）
+    snapshot_every: 1s   # 每名队员的 Base 多久把他的位置 / HP 发给其他队员的 Base；3 个周期没更新的队友从面板移除
+    resync_every: 10s    # Base 多久从 Team 重读一次成员表，兜住丢失的变化通知；要长于 snapshot_every
 ```
 
 所有 Cell 都需要 App singleton 和持久的 Redis 权威。
@@ -382,14 +381,14 @@ scene:
 | 场景 | 可用的请求 | 会被拒绝的请求 |
 | --- | --- | --- |
 | 分区场景 | `MoveIntent(vx, vy)` 按速度移动，`(0,0)` 停下；`AttackTarget(target)` 攻击 | `Move`、`MoveTarget` 和 `gm.scene.root` 返回 `scene_partitioned` |
-| 普通场景 | `Move`、`MoveTarget` | `MoveIntent`、`AttackTarget` 和 `gm.scene.partition` 返回 `scene_not_partitioned` |
+| 普通场景 | `Move`、`MoveTarget` | `MoveIntent`、`AttackTarget` 和 `gm.cellworld.stats` 返回 `scene_not_partitioned` |
 
 分区相关的错误码定义在 `internal/errors/scene_partition.go`：
 
 | 错误码 | 什么时候返回 |
 | --- | --- |
 | `scene_partitioned` | 分区场景不支持这个请求：`Move`、`MoveTarget`，以及要用怪物 AI、走路或 Buff 的 GM 命令 |
-| `scene_not_partitioned` | 普通场景收到 `MoveIntent`、`AttackTarget` 或 `gm.scene.partition` |
+| `scene_not_partitioned` | 普通场景收到 `MoveIntent`、`AttackTarget` 或 `gm.cellworld.stats` |
 | `partition_not_entered` | 玩家还没进入分区场景，或者还不知道他在哪个格 |
 | `partition_stale_session` | 发请求的连接已经被新连接接替 |
 | `attack_request_invalid` | `AttackTarget` 的 `RequestID` 是负数 |
@@ -398,7 +397,7 @@ scene:
 
 客户端看到的其他玩家和自己在 `player` 命名空间里，带位置和 `cell_hp`。怪在 `monster` 命名空间里。
 
-运维用 `gm.scene.partition` 查看本进程的格、计数和区域表。
+运维用 `gm.cellworld.stats` 查看本进程的格、计数和区域表。
 
 ### 断线与重连
 
@@ -407,14 +406,14 @@ scene:
 - `EnterGame` 成功后，这条连接才获得这名玩家的分区输入权。客户端不用自报连接号。
 - 只有当前连接能发移动、攻击、`SceneReady` 和主视野请求。已被接替的连接收到 `partition_stale_session`。
 - 当前连接断开时，Base 提交一个零速度意图。实际在哪里停下以 Cell 为准。
-- 在 `scene.partition.reconnect_grace` 内重连，沿用同一个化身和 Entry。发 `SceneReady` 后会重新收到当前视野的全量。
+- 在 `cellworld.reconnect_grace` 内重连，沿用同一个化身和 Entry。发 `SceneReady` 后会重新收到当前视野的全量。
 - 宽限到期仍然离线，玩家才彻底离场。显式离场不等宽限。
 
 `reconnect_grace` 只作用于嵌入式玩家 TCP。独立 Gate 部署仍走原来的转发会话路径。普通场景的驻留名额规则不受它影响。
 
 ### 组队与队伍面板
 
-组队协议来自 [team 模块](../modules/team/README.md)，普通场景同样可用。客户端先发 `TeamCreate` 建队，再用 `TeamInvite` / `TeamAccept` 邀请和入队，另有 `TeamLeave`、`TeamDisband`、`TeamInfo`、`TeamInvites`。成员信息在 `TeamResponse.Info` 里。队长离队时，队长交给玩家号最小的成员；`TeamDisband` 只有队长能发。人数上限和邀请期限是 team 模块里的常量，不在 `scene.partition.team` 下配置。
+组队协议来自 [team 模块](../modules/team/README.md)，普通场景同样可用。客户端先发 `TeamCreate` 建队，再用 `TeamInvite` / `TeamAccept` 邀请和入队，另有 `TeamLeave`、`TeamDisband`、`TeamInfo`、`TeamInvites`。成员信息在 `TeamResponse.Info` 里。队长离队时，队长交给玩家号最小的成员；`TeamDisband` 只有队长能发。人数上限和邀请期限是 team 模块里的常量，不在 `cellworld.team` 下配置。
 
 成员表放在 Remote 托管的 `Team` 实体上。它是 `service=game` 的共享实体，因为队员可能连在不同的 game 进程上。所以 game 装着 `remote_entity`。每个组队端点都是一笔 [Team, Player] 事务。
 
@@ -503,7 +502,7 @@ scene:
 每个进程装哪些块、写哪些块：
 
 - 不分区时，整张图都归本进程。
-- 分区场景（`scene.partition`）里，本 sid 托管的格里的块归本进程写。本格外扩 `ghost_band` 范围内的块也装入，但只读：启动时按库里的记录装入，之后由写它的格推送，见下面“分区场景的 Ghost 副本”。
+- 分区场景（`cellworld.enabled`）里，本 sid 托管的格里的块归本进程写。本格外扩 `ghost_band` 范围内的块也装入，但只读：启动时按库里的记录装入，之后由写它的格推送，见下面“分区场景的 Ghost 副本”。
 - 只做 Base 的 sid 不装块。
 
 开地形的分区场景对配置有额外要求，都在加载配置时检查：
@@ -517,16 +516,15 @@ scene:
 开地形的分区场景的主视野和开地形的普通场景是同一份 `TerrainView`：32m、最近 128 个。下面是一组可用的数：四个 512m 的格，世界 102400 × 102400，正好是缺省地形包的 16 × 16 块。`spawn_x` / `spawns` 要落在新的世界里。
 
 ```yaml
-scene:
-  partition:
-    enabled: true
-    cell_size: 51200
-    cols: 2
-    rows: 2
-    owners: ["1001", "1002", "1003", "1004"]
-    view_radius: 6800
-    hysteresis: 200
-    ghost_band: 7000
+cellworld:
+  enabled: true
+  cell_size: 51200
+  cols: 2
+  rows: 2
+  owners: ["1001", "1002", "1003", "1004"]
+  view_radius: 6800
+  hysteresis: 200
+  ghost_band: 7000
 ```
 
 ### 查询和改块
@@ -662,7 +660,7 @@ Service 的 `NestSyncObserver()` 在 Nest 构造前绑定，Init 创建 Scene �
 
 实现在 `internal/service/<game>/terrain_partition.go`，协议是 `gameplay/terrain` 的 `Replicator`，见 [gameplay/terrain](../gameplay/terrain/README.md) 的“在进程之间复制块”一节。
 
-开地形的分区场景（`scene.partition` + `scene.terrain.pack`，`cell_size` 是 6400 的整数倍）会自动接上，没有新的配置键。
+开地形的分区场景（`cellworld.enabled` + `scene.terrain.pack`，`cell_size` 是 6400 的整数倍）会自动接上，没有新的配置键。
 
 #### Ghost 带跟随邻格
 
@@ -689,7 +687,7 @@ Service 的 `NestSyncObserver()` 在 Nest 构造前绑定，Init 创建 Scene �
 本进程对同一个格至多订 32768 块（`terrain.MaxSubscriptionChunks`），Ghost 带和玩家附近的块合在一路里算。缺省的格（48 × 48 = 2304 块）到不了这个数。
 
 - Ghost 带本身就超了的配置，启动时报错。
-- 运行中玩家视野的订阅被拒（`terrain.ErrSubscriptionTooLarge`）时，保留上一份订阅，记一条 Error，恢复时记一条 Info。计数是 `gm.scene.partition` 里的 `terrain.replicator.WantsRejected`。被拒期间新进视野的别的格的块拿不到拥有者的状态，视点再变时重试。
+- 运行中玩家视野的订阅被拒（`terrain.ErrSubscriptionTooLarge`）时，保留上一份订阅，记一条 Error，恢复时记一条 Info。计数是 `gm.cellworld.stats` 里的 `terrain.replicator.WantsRejected`。被拒期间新进视野的别的格的块拿不到拥有者的状态，视点再变时重试。
 
 #### 编辑
 
@@ -697,7 +695,7 @@ Service 的 `NestSyncObserver()` 在 Nest 构造前绑定，Init 创建 Scene �
 
 #### 观测
 
-`gm.scene.partition` 多一栏 `terrain`：副本计数（订阅、推送、应用、旧版本、包版本不同丢弃、错拥有者等），Ghost 带块数，客户端想要的块与副本数。
+`gm.cellworld.stats` 多一栏 `terrain`：副本计数（订阅、推送、应用、旧版本、包版本不同丢弃、错拥有者等），Ghost 带块数，客户端想要的块与副本数。
 
 只读 GM 命令 `gm.terrain.probe` 报本进程地形视图里的状态，不开分区的进程也能用：
 
@@ -974,7 +972,7 @@ Base 预扣，按结论退回多扣的部分：
 
 #### 观测
 
-`gm.scene.partition` 多一栏 `terrain_relay`：发出、重发、答复、超时、迟到答复；收到、在途重复、缓存答复、忙时丢弃、执行次数、坏消息。
+`gm.cellworld.stats` 多一栏 `terrain_relay`：发出、重发、答复、超时、迟到答复；收到、在途重复、缓存答复、忙时丢弃、执行次数、坏消息。
 
 ### 错误码
 
@@ -1101,7 +1099,7 @@ go run ./cmd/loadtest -scenario turn -count 2
 - 地形块每秒同步一次，客户端最多晚约 1 秒看到地形改动；预测和服务端不一致时以服务端位置为准。
 - 陡壁深坑会困住玩家，服务端不替玩家找出路，要靠填平或玩法设计脱困。
 - 寻路的路线开头可能先折回起点节点中心，最多约 0.7m。
-- 改 `scene.partition.owners`（把格换给别的进程）要先停机，格上的编辑账本不会跟着搬。
+- 改 `cellworld.owners`（把格换给别的进程）要先停机，格上的编辑账本不会跟着搬。
 - 运行中玩家视野的地形订阅超过 32768 块被拒时，保留上一份订阅，新进视野的别的格的块暂时拿不到更新，直到视点再变时重试。
 - 编辑配额每秒 270 点没有做过最终的容量验收，地形块的 1 秒周期同步也没做过容量压测，上线前要自己压测。
 - 换服后，旧服上没确认的地形编辑不能拿到新服重发，新服的账本不知道它；客户端要先用 `Seq = 0` 查 `last_seq`。

@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/cellworld"
 )
 
-// In a partitioned scene (scene.partition, gameplay/cellworld) the player does
+// In a partitioned scene (cellworld.* config, gameplay/cellworld) the player does
 // not move between processes: this process is its Base, and its part on the
 // map is a CellPlayer on the Cell process of the cell it stands in. What the
 // Base needs to follow it — which cell owns it at which epoch, the move

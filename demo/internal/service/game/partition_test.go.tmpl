@@ -133,14 +133,14 @@ func TestWorldSceneCellBeatAndTeardown(t *testing.T) {
 	w.bridge.manager.CloseSession(9761)
 }
 
-// A process without scene.partition publishes no partitioned scene: the endpoints take that as "ordinary scene"
+// A process without the cellworld keys publishes no partitioned scene: the endpoints take that as "ordinary scene"
 // (Move works, MoveIntent answers scene_not_partitioned), and the default config keeps it so.
 func TestPartitionIsOffByDefault(t *testing.T) {
 	var config settings.Config
-	if config.Scene.Partition.Enabled {
+	if config.CellWorld.Enabled {
 		t.Fatal("the partitioned scene is on in a zero config")
 	}
-	if err := config.Scene.Partition.ValidateConfig(false); err != nil {
+	if err := config.CellWorld.ValidateConfig(false); err != nil {
 		t.Fatalf("a disabled partition is refused: %v", err)
 	}
 }

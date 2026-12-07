@@ -96,7 +96,7 @@ func DefaultConfig() Config {
 //
 // A map larger than maxTerrainArea (2048m × 2048m, 32 × 32 chunks) is
 // refused, with a reason: a world that size is a partitioned scene's
-// (scene.partition), not one process's. The limit is the ordinary scene's
+// (cellworld.* config), not one process's. The limit is the ordinary scene's
 // map budget, not the AOI block table's (2048m is 64 × 64 blocks of 32m,
 // about 0.2MiB of index): the whole terrain of an ordinary scene is loaded
 // into the one process, and 2048m × 2048m is the single-process capacity
@@ -108,7 +108,7 @@ func TerrainConfig(bounds spatial.Rect) (Config, error) {
 		return Config{}, fmt.Errorf("scene: terrain map %v must start at (0, 0) and not be empty", bounds)
 	}
 	if bounds.Max.X > maxTerrainArea/bounds.Max.Y {
-		return Config{}, fmt.Errorf("scene: terrain map %d × %d is too large for an ordinary scene: at most %dm² (about %dm × %dm); use a partitioned scene (scene.partition) for a map this size",
+		return Config{}, fmt.Errorf("scene: terrain map %d × %d is too large for an ordinary scene: at most %dm² (about %dm × %dm); use a partitioned scene (cellworld.enabled) for a map this size",
 			bounds.Max.X, bounds.Max.Y, maxTerrainArea/100/100, maxTerrainSide/100, maxTerrainSide/100)
 	}
 	cols, rows := spatial.DivideCeil(bounds.Max.X, TerrainBlockSize), spatial.DivideCeil(bounds.Max.Y, TerrainBlockSize)

@@ -674,7 +674,7 @@ func demoScaffoldSteps(gameService string) []demoScaffoldStep {
 		{write: "game/entities/monster/cell_test.go", why: "MonsterDao carries the cellworld module's cell fields: the whole state reads back through the module's mapping and a failed beat restores it"},
 		{write: "game/entities/player/cell_group_test.go", why: "the team copy on the Player: the team id persists, the version and members do not, a read is a copy, a failed transaction restores it"},
 		{write: "game/settings/partition_test.go", why: "the partition rules refused at load: owners, the band, the Base's leave radius, the wake radius, the idle tier, spawn points and speeds"},
-		{write: "game/settings/partition.go", why: "scene.partition declared once and checked at load: the grid, the owners, the radii the cell protocol needs (R + H <= G, W + H <= G, R covers the Base's leave radius), the idle tier and the per-cell spawn points"},
+		{write: "game/settings/partition.go", why: "cellworld declared once and checked at load: the grid, the owners, the radii the cell protocol needs (R + H <= G, W + H <= G, R covers the Base's leave radius), the idle tier and the per-cell spawn points"},
 		{write: "internal/errors/scene_partition.go", why: "what a partitioned scene refuses (Move, MoveTarget, a root) and what an ordinary one does (MoveIntent, AttackTarget) are coded, not internal"},
 		{write: "protocol/def/move_intent.go", why: "a velocity in, taken out: the cell integrates it and the position comes with the replicated state"},
 		{write: "protocol/def/attack_target.go", why: "a target in, the attack's sequence out; the verdict and the HP come later"},

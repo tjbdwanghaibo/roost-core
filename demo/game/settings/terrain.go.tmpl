@@ -11,7 +11,7 @@ import (
 // SceneTerrain 声明可编辑地形（gameplay/terrain + game/terrainmap）。pack 为空（缺省）时本进程
 // 没有地形，其余功能不受影响。
 //
-// 本进程装入与写哪些块由分区场景决定（Scene.ValidateConfig 检查二者的对齐）：
+// 本进程装入与写哪些块由分区场景决定（checkTerrainInCells 检查二者的对齐）：
 //   - 不分区：整张地形图都归本进程，全部装入。
 //   - 分区且本 sid 托管一个格：写本格里的块，装入本格外扩 ghost_band 范围内的块（邻格的块只读）。
 //   - 分区但本 sid 不托管格（只做 Base）：不装块。
@@ -32,24 +32,26 @@ func (t SceneTerrain) ValidateConfig(bool) error {
 	return nil
 }
 
-// ValidateConfig 检查分区场景与地形之间的规则：开了地形的分区场景里，一块地形必须整块落在一个格里（块只归包含它的
-// 格的进程写），即 cell_size 是地形块边长（terrain.ChunkSize = 6400，64m）的整数倍（网格原点是 (0, 0)，
-// 也是块的边界）。demo 缺省的 cell_size 3000 不满足：开地形时要把格改成 6400 的倍数（README 有示例）；不开地形的
-// 分区场景不受影响。
+// checkTerrainInCells 检查可编辑地形（scene.terrain）与分区场景（cellworld）之间的规则。两段在配置里是并列的顶层段，
+// 所以规则挂在同时声明两段的结构体上（Config 与 mapConfig 的 ValidateConfig），不挂在其中任何一段上。
 //
-// 开了地形的分区场景，Base 的主视野是游戏尺度（与开地形的普通场景同一份 game/scene.TerrainView）：
-// witness 的 view_radius 至少是它的离开上限 PartitionTerrainMaxBaseLeaveRadius（6720，67.2m），于是 ghost_band
-// ≥ view_radius + hysteresis（ScenePartition.ValidateConfig 查），cell_size > ghost_band（网格查）。README 有一组可用的数。
-func (s Scene) ValidateConfig(bool) error {
-	if !s.Terrain.Enabled() || !s.Partition.Enabled {
+// 开了地形的分区场景里，一块地形必须整块落在一个格里（块只归包含它的格的进程写），即 cell_size 是地形块边长
+// （terrain.ChunkSize = 6400，64m）的整数倍（网格原点是 (0, 0)，也是块的边界）。demo 缺省的 cell_size 3000 不满足：
+// 开地形时要把格改成 6400 的倍数（README 有示例）；不开地形的分区场景不受影响。
+//
+// 开了地形的分区场景，Base 的主视野是游戏尺度（与开地形的普通场景同一份 game/scene.TerrainView）：witness 的
+// view_radius 至少是它的离开上限 PartitionTerrainMaxBaseLeaveRadius（6720，67.2m），于是 ghost_band ≥ view_radius +
+// hysteresis（ScenePartition.ValidateConfig 查），cell_size > ghost_band（网格查）。README 有一组可用的数。
+func checkTerrainInCells(terrainKeys SceneTerrain, cells ScenePartition) error {
+	if !terrainKeys.Enabled() || !cells.Enabled {
 		return nil
 	}
 	var errs []error
-	if s.Partition.CellSize%terrain.ChunkSize != 0 {
-		errs = append(errs, fmt.Errorf("scene.terrain: scene.partition.cell_size %d must be a multiple of the terrain chunk side %d, so that no chunk straddles two cells", s.Partition.CellSize, terrain.ChunkSize))
+	if cells.CellSize%terrain.ChunkSize != 0 {
+		errs = append(errs, fmt.Errorf("scene.terrain: cellworld.cell_size %d must be a multiple of the terrain chunk side %d, so that no chunk straddles two cells", cells.CellSize, terrain.ChunkSize))
 	}
-	if s.Partition.ViewRadius < PartitionTerrainMaxBaseLeaveRadius {
-		errs = append(errs, fmt.Errorf("scene.terrain: scene.partition.view_radius %d must cover the terrain scene's largest leave radius %d (the main view at the game's scale); ghost_band then needs at least view_radius + hysteresis", s.Partition.ViewRadius, PartitionTerrainMaxBaseLeaveRadius))
+	if cells.ViewRadius < PartitionTerrainMaxBaseLeaveRadius {
+		errs = append(errs, fmt.Errorf("scene.terrain: cellworld.view_radius %d must cover the terrain scene's largest leave radius %d (the main view at the game's scale); ghost_band then needs at least view_radius + hysteresis", cells.ViewRadius, PartitionTerrainMaxBaseLeaveRadius))
 	}
 	return errors.Join(errs...)
 }

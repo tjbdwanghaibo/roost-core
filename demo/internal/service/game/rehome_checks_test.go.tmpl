@@ -15,8 +15,8 @@ import (
 
 func TestRehomeRefusesPartitionedScene(t *testing.T) {
 	cfg := viper.New()
-	cfg.Set("scene.partition.enabled", true)
-	cfg.Set("scene.partition.owners", []string{"1001", "1002"})
+	cfg.Set("cellworld.enabled", true)
+	cfg.Set("cellworld.owners", []string{"1001", "1002"})
 	r := app.NewRegistry(cfg)
 	if err := refuseRehomeInAPartitionedScene(context.Background(), r, gamerehome.Move{PlayerID: 7, From: 1000, To: 1001}); !errors.Is(err, apperrors.ErrRehomeRefused) {
 		t.Fatalf("partitioned scene: %v", err)
@@ -31,7 +31,7 @@ func TestRehomeOrdinarySceneHasNoDemoMembershipRestriction(t *testing.T) {
 
 func TestRehomeRejectsInvalidPartitionSettings(t *testing.T) {
 	cfg := viper.New()
-	cfg.Set("scene.partition.enabled", true)
+	cfg.Set("cellworld.enabled", true)
 	r := app.NewRegistry(cfg)
 	err := refuseRehomeInAPartitionedScene(context.Background(), r, gamerehome.Move{PlayerID: 7, From: 1000, To: 1001})
 	if err == nil || !strings.Contains(err.Error(), "owners lists") {

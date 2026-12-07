@@ -101,7 +101,7 @@ func newPartitionTerrain(m *terrainmap.Map, sync *terrainSync, grid *cellworld.G
 	meta := m.Meta()
 	cfg := terrain.ReplicatorConfig{
 		Self: sid, Meta: meta, Send: send,
-		// 写一块的是它所在的格的进程（cell_size 是块边长的整数倍，块不跨格：settings 的 Scene.ValidateConfig 已查）。
+		// 写一块的是它所在的格的进程（cell_size 是块边长的整数倍，块不跨格：settings 加载配置时已查）。
 		OwnerOf: func(key terrain.ChunkKey) (int32, bool) {
 			if !meta.Contains(key) {
 				return 0, false
@@ -217,7 +217,7 @@ func (p *partitionTerrain) follow(playerID int64, at spatial.Point, watching boo
 //
 // 订阅被拒（terrain.ErrSubscriptionTooLarge：本进程的玩家在同一个格里想要的块超过一份订阅的上限）时 Replicator 保留上一份
 // 订阅：已订的块照常续期，新进视野的别的格的块等不到拥有者的状态（客户端那几块停在未确认）。只在被拒与恢复的那一次
-// 记日志（计数在 gm.scene.partition 的 replicator.WantsRejected）；视点再变时照常重算、重试。
+// 记日志（计数在 gm.cellworld.stats 的 replicator.WantsRejected）；视点再变时照常重算、重试。
 func (p *partitionTerrain) loop(ctx context.Context) {
 	rejected := false
 	for {
@@ -428,7 +428,7 @@ func (p *partitionTerrain) ApplyLots(key terrain.ChunkKey, rev int64, lots []int
 	return nil
 }
 
-// stats 是 gm.scene.partition 的地形一栏：副本端点的计数、Ghost 带块数、客户端想要的块与已登记的副本数。
+// stats 是 gm.cellworld.stats 的地形一栏：副本端点的计数、Ghost 带块数、客户端想要的块与已登记的副本数。
 func (p *partitionTerrain) stats() map[string]any {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -19,7 +19,7 @@ import (
 // SCALE=demo|game 选格的几何（measureScales）：demo 是原来的测量尺度，game 是开地形的分区场景的游戏尺度
 // （game-demo 的 view_radius 6800、ghost_band 7000、hysteresis 200、12800 见方的格，可编辑地形 T09），两次同机对照
 // witness 可见数、每格 Real / Ghost 数与 CPU。地形副本订阅的块数不在这里（cellworld 不装地形），看无缝演练的
-// gm.scene.partition 的 terrain 栏。
+// gm.cellworld.stats 的 terrain 栏。
 
 func TestCellWorldMeasure(t *testing.T) {
 	if os.Getenv("ROOST_CELLWORLD_PERF") != "1" {

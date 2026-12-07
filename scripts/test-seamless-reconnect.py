@@ -85,7 +85,7 @@ def main():
     run('replace',['go','mod','edit','-replace',f'github.com/tjbdwanghaibo/roost-core={ROOT}'],demo)
     check=(demo/'game/settings/partition.go').read_text()
     if not re.search(r'config:"reconnect_grace"[^`]*default:"30s"',check):
-        raise RuntimeError('generated demo does not declare scene.partition.reconnect_grace with default 30s')
+        raise RuntimeError('generated demo does not declare cellworld.reconnect_grace with default 30s')
     probe=demo/'cmd'/'reconnectprobe';probe.mkdir()
     for name in ('drill','terrain','reconnect'):
         source=(ROOT/'scripts/testdata/seamless'/(name+'.go.txt')).read_text().replace('MMO_MODULE','example.com/cwdemo')
@@ -106,29 +106,28 @@ def main():
     run('mongo-init',['mongosh','--quiet','--port',port(27017),'--eval','rs.initiate({_id:"rs0", members:[{_id:0,host:"'+addr(27017)+'"}]})'])
     wait(lambda:'true' in run('mongo-primary',['mongosh','--quiet','--port',port(27017),'--eval','db.hello().isWritablePrimary']))
     cfgdir=demo/'configs/service'; secret=secrets.token_hex(32)
-    scene=f'''\nscene:
-  partition:
-    enabled: true
-    world: {world}
-    cell_size: 3000
-    cols: 2
-    rows: 1
-    owners: ["1001", "1002"]
-    ghost_band: 500
-    hysteresis: 20
-    view_radius: 400
-    idle_period: 0s
-    writeback_every: 500ms
-    lease_timeout: 3s
-    max_speed: 300
-    attack_damage: 10
-    spawn_x: 2970
-    spawn_y: 1500
-    player_hp: 100
-    spawns:
-      witness_walker: {{x: 2895, y: 1520, count: 1, vx: 12}}
+    cells=f'''\ncellworld:
+  enabled: true
+  world: {world}
+  cell_size: 3000
+  cols: 2
+  rows: 1
+  owners: ["1001", "1002"]
+  ghost_band: 500
+  hysteresis: 20
+  view_radius: 400
+  idle_period: 0s
+  writeback_every: 500ms
+  lease_timeout: 3s
+  max_speed: 300
+  attack_damage: 10
+  spawn_x: 2970
+  spawn_y: 1500
+  player_hp: 100
+  spawns:
+    witness_walker: {{x: 2895, y: 1520, count: 1, vx: 12}}
 '''
-    if args.grace_seconds!=30:scene+=f'    reconnect_grace: {args.grace_seconds}s\n'
+    if args.grace_seconds!=30:cells+=f'  reconnect_grace: {args.grace_seconds}s\n'
     def boot(kind, sid, baseops):
         name=kind if kind!='game' else f'game-{sid}'
         cfg=(cfgdir/f'config.{kind}.yaml').read_text()
@@ -142,11 +141,9 @@ def main():
         cfg=re.sub(r'^sid: \d+',f'sid: {sid}',cfg,flags=re.M)
         cfg=cfg.replace('max_bytes: 8589934592','max_bytes: 67108864').replace('session_secret: CHANGE_ME','session_secret: '+secret)
         if kind=='game':
-            if re.search(r'^scene:\s*(?:#.*)?$',cfg,re.M):
-                # Merge into the generated scene block (which can already contain other scene settings).
-                if re.search(r'^  partition:\s*(?:#.*)?$',cfg,re.M):raise ValueError('scene.partition already configured: review config merge')
-                cfg=re.sub(r'^scene:\s*$',lambda m:scene.rstrip(),cfg,count=1,flags=re.M)
-            else:cfg+=scene
+            # cellworld is a top-level section of its own; the generated config must not carry one already.
+            if re.search(r'^cellworld:\s*(?:#.*)?$',cfg,re.M):raise ValueError('cellworld already configured: review config merge')
+            cfg+=cells
         file=out/(name+'.yaml');file.write_text(cfg);file.chmod(0o600)
         key=(baseops,sid) if kind=='game' and sid!=1000 else baseops
         start(name,[out/'app',kind,'--sid',sid,'--config',file],demo)

@@ -30,18 +30,47 @@ type Config struct {
 	app.ServiceIdentity
 	Activity Activity `config:"activity"`
 	Platform Platform `config:"platform"`
-	Scene    Scene    `config:"scene"`
+	// scene and cellworld: the same two sections as mapConfig below, which is
+	// what the loaders that read only the map keys decode.
+	Scene     Scene          `config:"scene"`
+	CellWorld ScenePartition `config:"cellworld"`
 }
 
-// Scene is the game's map settings: the partitioned mode and the editable
-// terrain. Without their keys every process runs the ordinary scene and has no
-// terrain.
+// ValidateConfig is the rule between the two map sections (checkTerrainInCells
+// in terrain.go). The App runs it on this declaration before any Mod starts,
+// and so does --check-config.
+func (c Config) ValidateConfig(bool) error { return checkTerrainInCells(c.Scene.Terrain, c.CellWorld) }
+
+// Scene is the ordinary scene's settings and the editable terrain. Without
+// their keys the process runs the default ordinary scene and has no terrain.
+// The partitioned scene has its own top-level section, cellworld
+// (ScenePartition).
 type Scene struct {
 	AOIIndex string `config:"aoi_index" default:"block" enum:"block|crosslist|kdtree" help:"main view index selected at scene creation; does not change terrain chunks or Cell ownership"`
 	PlayerCapacity int `config:"player_capacity" default:"0" min:"0" help:"ordinary-map resident player slots (0: unlimited); disconnect alone does not release a slot"`
-	Partition ScenePartition `config:"partition"`
-	Terrain   SceneTerrain   `config:"terrain"`
+	Terrain SceneTerrain `config:"terrain"`
+	// Partition seals scene.partition, where the partitioned scene's keys were
+	// before they became the top-level cellworld section. It declares no key,
+	// so anything written under it fails the config check (at start and in
+	// --check-config) instead of being ignored: an ignored "enabled: true"
+	// would start the process as an ordinary scene while its config says
+	// partitioned. The help is appended to that refusal, so it says where the
+	// keys go.
+	Partition struct{} `config:"partition,closed" help:"moved: write the partitioned scene's keys under the top-level cellworld section"`
 }
+
+// mapConfig is the two map sections together: scene (ordinary scene, editable
+// terrain) and cellworld (partitioned scene). LoadScene, LoadPartition and
+// LoadTerrain all decode this one struct, whichever part they return: the rule
+// between terrain and cells needs both sections, and a loader that read only
+// one of them would accept a config the start-up check refuses.
+type mapConfig struct {
+	Scene     Scene          `config:"scene"`
+	CellWorld ScenePartition `config:"cellworld"`
+}
+
+// ValidateConfig: the same rule Config applies.
+func (m mapConfig) ValidateConfig(bool) error { return checkTerrainInCells(m.Scene.Terrain, m.CellWorld) }
 
 // Activity is where the activity coordinator keeps its keys and which group
 // this server is in. The prefix must be the coordinator's own: the game keeps
@@ -103,30 +132,28 @@ func LoadActivity(registry *app.Registry) (app.ServiceIdentity, Activity, error)
 	return config.ServiceIdentity, config.Activity, nil
 }
 
-// LoadPartition reads only the partitioned-scene keys.
+// LoadPartition returns the partitioned-scene keys (cellworld.*).
 func LoadPartition(registry *app.Registry) (ScenePartition, error) {
-	s, err := LoadScene(registry)
-	return s.Partition, err
+	_, cells, err := LoadScene(registry)
+	return cells, err
 }
 
-func LoadScene(registry *app.Registry) (Scene, error) {
-	var config struct {
-		Scene Scene `config:"scene"`
-	}
-	err := load(registry, &config)
-	return config.Scene, err
-}
-
-// LoadTerrain reads the editable-terrain keys together with the partition
-// keys: which chunks this process loads and writes follows from its cell.
-func LoadTerrain(registry *app.Registry) (SceneTerrain, ScenePartition, error) {
-	var config struct {
-		Scene Scene `config:"scene"`
-	}
+// LoadScene returns the scene.* keys and the partitioned-scene keys: the
+// service builds its map from both.
+func LoadScene(registry *app.Registry) (Scene, ScenePartition, error) {
+	var config mapConfig
 	if err := load(registry, &config); err != nil {
-		return SceneTerrain{}, ScenePartition{}, err
+		return Scene{}, ScenePartition{}, err
 	}
-	return config.Scene.Terrain, config.Scene.Partition, nil
+	return config.Scene, config.CellWorld, nil
+}
+
+// LoadTerrain returns the editable-terrain keys together with the
+// partitioned-scene keys: which chunks this process loads and writes follows
+// from its cell.
+func LoadTerrain(registry *app.Registry) (SceneTerrain, ScenePartition, error) {
+	scene, cells, err := LoadScene(registry)
+	return scene.Terrain, cells, err
 }
 
 // LoadPlatform reads only the platform keys.

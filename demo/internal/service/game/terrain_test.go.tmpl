@@ -661,24 +661,24 @@ func TestTerrainRegionFollowsThePartition(t *testing.T) {
 		t.Fatalf("a Base-only sid: %+v, %v", baseOnly, err)
 	}
 	// 块跨格（格边长不是 6400 的倍数）在加载配置时拒绝；不开地形的分区场景不受影响。
-	scene := settings.Scene{Partition: partition, Terrain: settings.SceneTerrain{Pack: "terrain.pack"}}
-	scene.Partition.CellSize = 3000
-	if err := scene.ValidateConfig(false); err == nil {
+	config := settings.Config{CellWorld: partition, Scene: settings.Scene{Terrain: settings.SceneTerrain{Pack: "terrain.pack"}}}
+	config.CellWorld.CellSize = 3000
+	if err := config.ValidateConfig(false); err == nil {
 		t.Fatal("cell_size 3000 with terrain was accepted")
 	}
-	scene.Terrain.Pack = ""
-	if err := scene.ValidateConfig(false); err != nil {
+	config.Scene.Terrain.Pack = ""
+	if err := config.ValidateConfig(false); err != nil {
 		t.Fatalf("cell_size 3000 without terrain: %v", err)
 	}
 	// 开地形的分区场景的主视野是游戏尺度：witness 半径至少是它的离开上限 6720；README / 演练用的一组数
 	// （格 128m、view_radius 68m、hysteresis 2m、ghost_band 70m）通过，demo 原尺度的 view_radius 400 拒绝。
-	scene.Terrain.Pack = "terrain.pack"
-	scene.Partition.CellSize, scene.Partition.ViewRadius, scene.Partition.Hysteresis, scene.Partition.GhostBand = 2*terrain.ChunkSize, 6800, 200, 7000
-	if err := scene.ValidateConfig(false); err != nil {
+	config.Scene.Terrain.Pack = "terrain.pack"
+	config.CellWorld.CellSize, config.CellWorld.ViewRadius, config.CellWorld.Hysteresis, config.CellWorld.GhostBand = 2*terrain.ChunkSize, 6800, 200, 7000
+	if err := config.ValidateConfig(false); err != nil {
 		t.Fatalf("the game-scale partition with terrain: %v", err)
 	}
-	scene.Partition.ViewRadius = 400
-	if err := scene.ValidateConfig(false); err == nil || !strings.Contains(err.Error(), "view_radius 400 must cover") {
+	config.CellWorld.ViewRadius = 400
+	if err := config.ValidateConfig(false); err == nil || !strings.Contains(err.Error(), "view_radius 400 must cover") {
 		t.Fatalf("view_radius 400 with terrain: %v", err)
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/cellworld"
 )
 
-// A monster of a partitioned scene (scene.partition) is a walker of its cell:
+// A monster of a partitioned scene (cellworld.* config) is a walker of its cell:
 // position, velocity, HP and the idle tier,
 // moved by the cell's own beat ("cell.actor", Node.ActorBeat), handed over
 // to the next cell's process when it walks across. None of the AI, the walk

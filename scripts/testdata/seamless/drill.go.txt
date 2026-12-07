@@ -1,4 +1,4 @@
-// Command seamlessdrill 是分区场景（scene.partition）在生成 game-demo 上的端到端演练客户端：经真实 account 登录、
+// Command seamlessdrill 是分区场景（配置段 cellworld）在生成 game-demo 上的端到端演练客户端：经真实 account 登录、
 // 真实玩家 TCP 连接、demo 的协议与同步帧解码（game/clientsync），驱动玩家在两个 Cell 进程之间走动、打怪、互打，
 // 由脚本在约定的时刻 kill -9 一个 Cell 进程并重启，最后检查普通场景照常可用。只在独立开发环境运行。
 //
@@ -69,7 +69,7 @@ var (
 	killBase    = flag.String("kill-base", "", "shell command that kill -9s the Base-only process sid 1004")
 	restartBase = flag.String("restart-base", "", "shell command that starts sid 1004 again and waits for it to be ready")
 	outPath     = flag.String("out", "", "evidence JSON")
-	damage      = flag.Int64("damage", 10, "scene.partition.attack_damage")
+	damage      = flag.Int64("damage", 10, "cellworld.attack_damage")
 )
 
 // Optional instrumentation installed only by the separately built reconnect probe.
@@ -639,9 +639,9 @@ func attackStat(stats map[string]any, key string) int64 {
 	return asInt(attacks[key])
 }
 
-// cellEntities lists the region entries of a Cell process (gm.scene.partition).
+// cellEntities lists the region entries of a Cell process (gm.cellworld.stats).
 func cellEntities(ctx context.Context, sid int32) ([]map[string]any, error) {
-	stats, err := gm(ctx, sid, "gm.scene.partition", nil)
+	stats, err := gm(ctx, sid, "gm.cellworld.stats", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -659,7 +659,7 @@ func cellEntities(ctx context.Context, sid int32) ([]map[string]any, error) {
 // transient dual authority; two sequential GM samples cannot prove its absence.
 func verifyPlayerOwner(ctx context.Context, c *client, owner, other int32, match func(map[string]any) bool) error {
 	return waitFor(ctx, 10*time.Second, c.name+" owner and route agree", func() (bool, string) {
-		base, err := gm(ctx, c.sid, "gm.scene.partition", map[string]any{"player_id": c.playerID})
+		base, err := gm(ctx, c.sid, "gm.cellworld.stats", map[string]any{"player_id": c.playerID})
 		if err != nil {
 			return false, err.Error()
 		}
@@ -868,9 +868,9 @@ func run(ctx context.Context) error {
 	if err := p3.walkTo(ctx, 2940, 1470, 200); err != nil {
 		return err
 	}
-	base0, _ := gm(ctx, 1000, "gm.scene.partition", nil)
-	cellA0, _ := gm(ctx, 1001, "gm.scene.partition", nil)
-	cellB0, _ := gm(ctx, 1002, "gm.scene.partition", nil)
+	base0, _ := gm(ctx, 1000, "gm.cellworld.stats", nil)
+	cellA0, _ := gm(ctx, 1001, "gm.cellworld.stats", nil)
+	cellB0, _ := gm(ctx, 1002, "gm.cellworld.stats", nil)
 
 	// 2. 直线跨界：p1 从格 (0,0) 走进格 (1,0) 再走回来。附近的怪与其它玩家（p2、p3）在他的客户端里不被 remove。
 	since := time.Now()
@@ -895,7 +895,7 @@ func run(ctx context.Context) error {
 	if gap > 500*time.Millisecond {
 		return fmt.Errorf("straight crossing: p1's own state stalled %s", gap)
 	}
-	base1, _ := gm(ctx, 1000, "gm.scene.partition", nil)
+	base1, _ := gm(ctx, 1000, "gm.cellworld.stats", nil)
 	step("straight", map[string]any{"owner_changes": nodeStat(base1, "OwnerChanges") - nodeStat(base0, "OwnerChanges"),
 		"self_gap_ms": gap.Milliseconds(), "nearby_removed": 0, "creates_p2": p1.createCount(p2.actorID)})
 
@@ -924,7 +924,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("jitter: p1 lost nearby objects %+v", bad)
 	}
 	gap = selfGap(p1, since)
-	base2, _ := gm(ctx, 1000, "gm.scene.partition", nil)
+	base2, _ := gm(ctx, 1000, "gm.cellworld.stats", nil)
 	if gap > 500*time.Millisecond {
 		return fmt.Errorf("jitter: p1's own state stalled %s", gap)
 	}
@@ -978,7 +978,7 @@ func run(ctx context.Context) error {
 		startHP := p1.snapshot()[target].hp()
 		// 伤害是 p1 的 Real 上面板的攻击（客户端从自己 CellPlayer 的 mirror 看到 cell_attack）。
 		atk := attackOf(p1)
-		statsBefore, _ := gm(ctx, 1000, "gm.scene.partition", nil)
+		statsBefore, _ := gm(ctx, 1000, "gm.cellworld.stats", nil)
 		forwardedBefore := cellsStat(ctx, "DamageForwarded")
 		n := min(int64(10), (startHP-1)/atk)
 		if n < 1 {
@@ -1020,7 +1020,7 @@ func run(ctx context.Context) error {
 		}
 		var statsAfter map[string]any
 		if err := waitFor(ctx, 5*time.Second, "attack verdicts", func() (bool, string) {
-			statsAfter, _ = gm(ctx, 1000, "gm.scene.partition", nil)
+			statsAfter, _ = gm(ctx, 1000, "gm.cellworld.stats", nil)
 			got := attackStat(statsAfter, "applied") + attackStat(statsAfter, "rejected") + attackStat(statsAfter, "unknown") -
 				attackStat(statsBefore, "applied") - attackStat(statsBefore, "rejected") - attackStat(statsBefore, "unknown")
 			return got >= n, fmt.Sprintf("verdicts %d", got)
@@ -1143,12 +1143,12 @@ func run(ctx context.Context) error {
 				return fmt.Errorf("p1's own Player view carries %s (fields %v): a second copy of the HP / panel", key, own.fields)
 			}
 		}
-		state, err := gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p1.playerID})
+		state, err := gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p1.playerID})
 		if err != nil {
 			return err
 		}
 		if err := waitFor(ctx, 5*time.Second, "the base sees the panel confirmed", func() (bool, string) {
-			state, _ = gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p1.playerID})
+			state, _ = gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p1.playerID})
 			return asInt(state["panel_ver"]) > 0 && asInt(state["panel_acked"]) == asInt(state["panel_ver"]) && asInt(state["attack"]) == atkAfter,
 				fmt.Sprintf("%v", state)
 		}); err != nil {
@@ -1210,8 +1210,8 @@ func run(ctx context.Context) error {
 	if bad := nearbyRemovals(p2, since, walkerKeepRadius); len(bad) > 0 {
 		return fmt.Errorf("monster crossing: p2 lost nearby objects %+v", bad)
 	}
-	cellA1, _ := gm(ctx, 1001, "gm.scene.partition", nil)
-	cellB1, _ := gm(ctx, 1002, "gm.scene.partition", nil)
+	cellA1, _ := gm(ctx, 1001, "gm.cellworld.stats", nil)
+	cellB1, _ := gm(ctx, 1002, "gm.cellworld.stats", nil)
 	step("monster_cross", map[string]any{"walker": walker, "from_sid": owner, "creates_on_p2": p2.createCount(walker),
 		"handoffs_accepted_cell_a": nodeStat(cellA1, "HandoffsAccepted") - nodeStat(cellA0, "HandoffsAccepted"),
 		"handoffs_accepted_cell_b": nodeStat(cellB1, "HandoffsAccepted") - nodeStat(cellB0, "HandoffsAccepted")})
@@ -1229,7 +1229,7 @@ func run(ctx context.Context) error {
 	if err := verifyPlayerOwner(ctx, p2, 1002, 1001, nil); err != nil {
 		return err
 	}
-	preHit, err := gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p2.playerID})
+	preHit, err := gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p2.playerID})
 	if err != nil {
 		return err
 	}
@@ -1241,7 +1241,7 @@ func run(ctx context.Context) error {
 	}
 	wantHP := p2Self.hp() - 2*attackOf(p1)
 	if err := waitFor(ctx, 10*time.Second, "p2's hp written back to its Player", func() (bool, string) {
-		state, err := gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p2.playerID})
+		state, err := gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p2.playerID})
 		if err != nil {
 			return false, err.Error()
 		}
@@ -1250,7 +1250,7 @@ func run(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	before7, err := gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p2.playerID})
+	before7, err := gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p2.playerID})
 	if err != nil {
 		return err
 	}
@@ -1270,7 +1270,7 @@ func run(ctx context.Context) error {
 				return
 			case <-time.After(500 * time.Millisecond):
 			}
-			if state, err := gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p2.playerID}); err == nil {
+			if state, err := gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p2.playerID}); err == nil {
 				state["at"] = time.Now().Format("15:04:05.000")
 				trace = append(trace, state)
 			}
@@ -1294,7 +1294,7 @@ func run(ctx context.Context) error {
 	}
 	restartedAt := time.Now()
 	if err := waitFor(ctx, 30*time.Second, "p2 re-entered with its snapshot hp", func() (bool, string) {
-		state, err := gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p2.playerID})
+		state, err := gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p2.playerID})
 		if err != nil {
 			return false, err.Error()
 		}
@@ -1304,8 +1304,8 @@ func run(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	after7, _ := gm(ctx, 1000, "gm.scene.partition", map[string]any{"player_id": p2.playerID})
-	cellB2, _ := gm(ctx, 1002, "gm.scene.partition", nil)
+	after7, _ := gm(ctx, 1000, "gm.cellworld.stats", map[string]any{"player_id": p2.playerID})
+	cellB2, _ := gm(ctx, 1002, "gm.cellworld.stats", nil)
 	selfNow, _ := p2.self()
 	step("cell_crash", map[string]any{"p2_hp_before": wantHP, "p2_hp_after": selfNow.hp(), "epoch_before": before7["epoch"], "epoch_after": after7["epoch"],
 		"owner_after": after7["owner_sid"], "restart_seconds": restartedAt.Sub(killedAt).Seconds(),
@@ -1358,7 +1358,7 @@ func run(ctx context.Context) error {
 				return err
 			}
 			if err := waitFor(ctx, 10*time.Second, "p5's position written back", func() (bool, string) {
-				state, err := gm(ctx, 1004, "gm.scene.partition", map[string]any{"player_id": p5.playerID})
+				state, err := gm(ctx, 1004, "gm.cellworld.stats", map[string]any{"player_id": p5.playerID})
 				if err != nil {
 					return false, err.Error()
 				}
@@ -1369,7 +1369,7 @@ func run(ctx context.Context) error {
 			time.Sleep(1500 * time.Millisecond) // 再过一次回写周期：保存的位置是停下之后的
 			// 停下的位置：walkTo 越过目标才停（客户端看到的自己晚约 100ms，300 单位 / 秒时越过 25～40），比较对象是停下之后
 			// Base 所知的位置（已随回写进快照），不是字面的 1200（v2.5 轮次里两次越过 40 而误报）。
-			stopped, err := gm(ctx, 1004, "gm.scene.partition", map[string]any{"player_id": p5.playerID})
+			stopped, err := gm(ctx, 1004, "gm.cellworld.stats", map[string]any{"player_id": p5.playerID})
 			if err != nil {
 				return err
 			}
@@ -1449,9 +1449,9 @@ func run(ctx context.Context) error {
 			return err
 		}
 	}
-	baseEnd, _ := gm(ctx, 1000, "gm.scene.partition", nil)
-	cellAEnd, _ := gm(ctx, 1001, "gm.scene.partition", nil)
-	cellBEnd, _ := gm(ctx, 1002, "gm.scene.partition", nil)
+	baseEnd, _ := gm(ctx, 1000, "gm.cellworld.stats", nil)
+	cellAEnd, _ := gm(ctx, 1001, "gm.cellworld.stats", nil)
+	cellBEnd, _ := gm(ctx, 1002, "gm.cellworld.stats", nil)
 	evidence["stats_end"] = map[string]any{"base_1000": baseEnd, "cell_1001": cellAEnd, "cell_1002": cellBEnd}
 	evidence["stats_start"] = map[string]any{"base_1000": base0, "cell_1001": cellA0, "cell_1002": cellB0}
 	// Closing the final socket starts the configured reconnect grace; it is not a Leave.
@@ -1504,7 +1504,7 @@ func (c *client) removedAt(playerID int64, since time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// teamPanel 是 7b 的演练（见 run 里的说明）。快照周期是 scene.partition.team.snapshot_every 的缺省 1s。
+// teamPanel 是 7b 的演练（见 run 里的说明）。快照周期是 cellworld.team.snapshot_every 的缺省 1s。
 func teamPanel(ctx context.Context, accountsClient *svcaccount.BusClient, nonce string, p1 *client) error {
 	const every = time.Second
 	p6, err := login(ctx, accountsClient, "p6", 1004, nonce)
@@ -1713,7 +1713,7 @@ func findWalker(ctx context.Context) (int64, int32, int64, error) {
 func cellsStat(ctx context.Context, key string) int64 {
 	var total int64
 	for _, sid := range []int32{1001, 1002} {
-		stats, err := gm(ctx, sid, "gm.scene.partition", nil)
+		stats, err := gm(ctx, sid, "gm.cellworld.stats", nil)
 		if err == nil {
 			total += nodeStat(stats, key)
 		}
@@ -1722,7 +1722,7 @@ func cellsStat(ctx context.Context, key string) int64 {
 }
 
 func after7base(ctx context.Context) map[string]any {
-	stats, _ := gm(ctx, 1000, "gm.scene.partition", nil)
+	stats, _ := gm(ctx, 1000, "gm.cellworld.stats", nil)
 	return stats
 }
 

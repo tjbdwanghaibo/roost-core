@@ -3,9 +3,9 @@
 package protocoldef
 
 // AttackTargetRequest attacks one thing the player sees in a partitioned
-// scene (scene.partition): Target is its subject id as the replicated state
+// scene (cellworld.* config): Target is its subject id as the replicated state
 // names it — a monster, or another player's cell player. The damage is fixed
-// (scene.partition.attack_damage; skills and buffs intentionally do not cross cells). The attacker's cell checks that the target is in
+// (cellworld.attack_damage; skills and buffs intentionally do not cross cells). The attacker's cell checks that the target is in
 // its view and in range, and the target's own cell — the other cell's
 // process when the target is across the border — settles the Hit.
 type AttackTargetRequest struct {

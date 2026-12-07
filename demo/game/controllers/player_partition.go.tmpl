@@ -14,7 +14,7 @@ import (
 )
 
 // scenePartition is the slice of the game service's partitioned scene
-// (scene.partition, internal/service/<game>/partition.go) the endpoints use.
+// (cellworld.* config, internal/service/<game>/partition.go) the endpoints use.
 // It is published only on a process whose scene is partitioned, so its
 // absence is how an endpoint knows the scene is an ordinary one.
 type scenePartition interface {
@@ -38,7 +38,7 @@ func partitionSessionError(err error) error {
 
 // partitionCapability is what the game service publishes its partitioned
 // scene under.
-const partitionCapability app.ModName = "{{GAME_SERVICE}}.scene.partition"
+const partitionCapability app.ModName = "{{GAME_SERVICE}}.cellworld"
 
 // Partition is this process's partitioned scene, or nil when its scene is an
 // ordinary one.

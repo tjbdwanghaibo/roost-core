@@ -411,7 +411,7 @@ func realIn(ctx context.Context, sid int32, id int64) (map[string]any, bool, err
 }
 
 func ownerOf(ctx context.Context, baseSid int32, playerID int64) (int64, map[string]any, error) {
-	state, err := gm(ctx, baseSid, "gm.scene.partition", map[string]any{"player_id": playerID})
+	state, err := gm(ctx, baseSid, "gm.cellworld.stats", map[string]any{"player_id": playerID})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -419,7 +419,7 @@ func ownerOf(ctx context.Context, baseSid int32, playerID int64) (int64, map[str
 }
 
 func cellStat(ctx context.Context, sid int32, key string) int64 {
-	stats, err := gm(ctx, sid, "gm.scene.partition", nil)
+	stats, err := gm(ctx, sid, "gm.cellworld.stats", nil)
 	if err != nil {
 		return -1
 	}
@@ -427,7 +427,7 @@ func cellStat(ctx context.Context, sid int32, key string) int64 {
 }
 
 func replicaStats(ctx context.Context, sid int32) map[string]any {
-	stats, err := gm(ctx, sid, "gm.scene.partition", nil)
+	stats, err := gm(ctx, sid, "gm.cellworld.stats", nil)
 	if err != nil {
 		return map[string]any{"err": err.Error()}
 	}
