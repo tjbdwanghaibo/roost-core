@@ -52,10 +52,9 @@ case "$remote_code" in
 esac
 
 # 3. A releasable module has no replace directives and a clean tree.
-if grep -Eq '^[[:space:]]*replace([[:space:]]|\()' go.mod; then
-  grep -nE '^[[:space:]]*replace([[:space:]]|\()' go.mod >&2
-  fail "go.mod contains replace directives"
-fi
+# shellcheck source=scripts/release-lib.sh
+. "$(dirname "$0")/release-lib.sh"
+rel_check_root_go_mod go.mod || fail "root go.mod fails tagged release hygiene"
 if [[ -n "$(git status --porcelain)" ]]; then
   git status --short >&2
   fail "working tree is not clean"

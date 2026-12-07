@@ -23,6 +23,20 @@ rel_version_gt() {
 	((a3 > b3))
 }
 
+# Root go.mod only, not the transitive graph. The pre-tag and tagged checks
+# must agree before any immutable release is published.
+rel_check_root_go_mod() {
+	local file="$1" rc
+	[[ -f "$file" && -r "$file" ]] || { echo "release: unreadable $file" >&2; return 1; }
+	if grep -nE '^[[:space:]]*replace([[:space:]]|\()|v[0-9]+\.[0-9]+\.[0-9]+-0\.[0-9]{14}-[0-9a-f]{12}' "$file" >&2; then
+		echo "release: $file contains a replace directive or a disallowed pseudo-version" >&2
+		return 1
+	else
+		rc=$?
+		[[ "$rc" == 1 ]] # no match; do not pass an I/O error
+	fi
+}
+
 # A zero patch number denotes a feature release.
 rel_is_feature() {
 	[[ "${1##*.}" == 0 ]]

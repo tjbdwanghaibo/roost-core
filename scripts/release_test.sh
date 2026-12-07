@@ -19,6 +19,14 @@ changed_lines() {
 	diff "$1" "$2" | grep -c '^[<>]' || true
 }
 
+printf '%s\n' 'module example.com/root' 'require example.com/dep v1.2.3 // indirect' >"$scratch/hygiene.mod"
+rel_check_root_go_mod "$scratch/hygiene.mod" || fail 'stable dependency rejected'
+for line in 'replace example.com/dep => ../dep' '  replace (' 'require example.com/dep v0.3.1-0.20240121214520-5f936abd7ae8 // indirect'; do
+	printf '%s\n' "$line" >"$scratch/hygiene.mod"
+	if rel_check_root_go_mod "$scratch/hygiene.mod" 2>/dev/null; then fail "release hygiene accepted $line"; fi
+done
+if rel_check_root_go_mod "$scratch/no-such.mod" 2>/dev/null; then fail 'release hygiene accepted missing go.mod'; fi
+
 for v in v1.33.0 v0.0.1 v1.10.0 v10.0.12; do
 	rel_valid_version "$v" || fail "rel_valid_version rejected valid version $v"
 done
