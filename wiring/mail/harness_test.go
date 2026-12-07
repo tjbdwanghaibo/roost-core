@@ -12,8 +12,8 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// The domain tests moved to roost-core/service/mail with the implementation
-// (M-07). What stays here is the Mod / transport half, and it still needs a
+// The domain tests moved to roost-core/service/mail with the implementation.
+// What stays here is the Mod / transport half, and it still needs a
 // running Service to wire: this is the minimum of the old harness.
 type harness struct {
 	service *domain.Service

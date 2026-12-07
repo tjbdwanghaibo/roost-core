@@ -540,7 +540,7 @@ func TestSubmitAndPageReportWhatTheyDid(t *testing.T) {
 	if _, err := store.Page(ctx, arena(), 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	// C6：看板大小是固定名 board 加 key 标签，看板 ID 不进指标名（N12 O1）。
+	// 看板大小是固定名 board 加 key 标签，看板 ID 不进指标名。
 	if got := sink.Count("depth:board{arena}"); got != 1 {
 		t.Fatalf("board depth reported %d under the fixed name board keyed by the board, want 1; %s", got, sink.Events())
 	}
@@ -550,7 +550,7 @@ func TestSubmitAndPageReportWhatTheyDid(t *testing.T) {
 
 	// Contention is counted rather than left as an opaque internal error — on
 	// versionstore's compare-and-set counters, the one measure every CAS loop
-	// in the repository reports to (maintainers' round-12 decision); rank no
+	// in the repository reports to; rank no
 	// longer reports a servicemetrics Conflict of its own for it.
 	oldRegistry := metrics.DefaultRegistry()
 	registry := metrics.NewRegistry()

@@ -15,7 +15,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-// 房间玩法（回合 PvP、合作 Roguelike）共用：命令目标是 room 模块的 Room（Q3 A：GameRoom 并入 Room，玩法状态是
+// 房间玩法（回合 PvP、合作 Roguelike）共用：命令目标是 room 模块的 Room（GameRoom 并入 Room，玩法状态是
 // RoomDao 末尾的字段）。席位、代际、连接与在线都归 room；夹具给每名成员一条固定连接串，命令带它与当前代际。
 func (e *scenarioEnv) room() *roomentity.Room { return e.target.(*roomentity.Room) }
 

@@ -239,7 +239,6 @@ func TestARunThatFinishesBeforeItsDurationIsCompleted(t *testing.T) {
 // 运行的 robot.runner.* 序列带 run 标签、跟着运行记录走：运行被挤出历史（HistoryLimit）时，Manager
 // 删掉带它 run 标签的全部序列，/metrics 里不再有它，序列基数有上界，新运行的直方图不会因触到
 // 每指标序列上限被丢弃。
-// 历史：维护者第十二轮决定（metrics 按标签删除）
 
 func TestRunSeriesLeaveTheRegistryWithTheRunRecord(t *testing.T) {
 	old := metrics.DefaultRegistry()

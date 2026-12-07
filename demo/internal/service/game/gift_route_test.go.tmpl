@@ -35,7 +35,7 @@ import (
 // started with, so the wrong process never sees them (roost-core SAGA.md,
 // 按 sid 确切路由; the delivery itself is pinned in roost-core
 // framework/saga step_consumer_test.go). These tests pin the two halves this
-// project owns, neither of which needs a Mongo or a bus (§9.11, §9.12):
+// project owns, neither of which needs a Mongo or a bus:
 //
 //   - the definitions route exactly the Player steps;
 //   - admitBound, on the process the command reached, still checks the
@@ -506,8 +506,8 @@ func (routeProfile) Arrive(context.Context, int64, int32) (gamerehome.ArriveResu
 // A payload with no sender sid cannot be routed: it is rejected (a
 // non-retryable failure goes back to the coordinator, logged as an error)
 // and nobody is taken into service — even a sender who happens to be resident
-// here. Payloads from before from_sid existed are not migrated (maintainer
-// decisions 2026-10-05 / 2026-11-11). Encode refuses to write such a gift.
+// here. Payloads from before from_sid existed are intentionally not migrated.
+// Encode refuses to write such a gift.
 func TestAStepThatNamesNoSenderSidIsRejected(t *testing.T) {
 	if _, err := gift.Encode(gift.State{From: 42, To: 43, ItemID: 1001, Count: 1}); err == nil {
 		t.Fatal("gift.Encode wrote a gift with no sender sid")

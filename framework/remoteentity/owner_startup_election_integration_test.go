@@ -17,10 +17,10 @@ import (
 	mongodriver "github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/driver"
 )
 
-// O-M6-5（维护者第十二轮决定）：owner 启动时建 Remote 存储索引（EnsureRemoteStorage → EnsureIndexes）
+// owner 启动时建 Remote 存储索引（EnsureRemoteStorage → EnsureIndexes）
 // 撞上 Mongo 选举，做有界重试而不是启动失败。私有副本集上一边让主节点 stepDown，一边连续执行 owner
 // 启动的存储初始化（每次一个新库，都要真正建索引）：选举期间的每一次都必须成功。修前在开发期观察到
-// InterruptedDueToReplStateChange 让 owner 子进程启动失败（MIRROR-STEP-6-LOCAL §3.5）。
+// InterruptedDueToReplStateChange 让 owner 子进程启动失败。
 func TestMirrorLocalOwnerStorageInitSurvivesAMongoElection(t *testing.T) {
 	if os.Getenv("ROOST_DATAENGINE_IT") != "1" || os.Getenv("ROOST_MIRROR_LOCAL") != "1" {
 		t.Skip("run scripts/mirror-local.sh test-core (private dependency processes)")

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 回合 PvP：turn（轮到谁、命令序号与重放、持久回合期限与超时推进；连带 room 的席位、代际、连接与在线，
-# GameRoom 并入 Room，Q3 A）+ wallet（命中奖励）。
+# GameRoom 并入 Room）+ wallet（命中奖励）。
 # 手写（scripts/testdata/turn-pvp）：生命、胜负、带内容的攻击回执、名单准入（RoomJoining 监听），以及对 turn 组件的两处
 # 扩展（超时扣行动方生命、分出胜负即结束；turn README“超时要做别的事改 OnDeadline”）。
-# 纵切与配方 -recipe turn-pvp 从此是同一套 Room / Turn 模型（Q7 A）：REAL 档的定时器用例测 Room 上 turn 的 TurnDeadline。
+# 纵切与配方 -recipe turn-pvp 共用同一套 Room / Turn 模型：REAL 档的定时器用例测 Room 上 turn 的 TurnDeadline。
 set -euo pipefail
 genre_modules=(turn wallet)
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,7 +40,7 @@ if [[ "${ROOST_TURN_PVP_REAL:-0}" == 1 ]]; then
     if grep -q -- '--- SKIP:' "$review_root/timer-$phase.log"; then echo "unexpected timer SKIP" >&2; exit 1; fi
     grep 'PASS real timer' "$review_root/timer-$phase.log"
   done
-  # 纵切与配方用同一套 Room / Turn 模型（Q7 A）；配方另验真实登录 / 匹配 / Gate / NATS 与 SIGKILL 重启，两者分别计数。
+  # 纵切与配方用同一套 Room / Turn 模型；配方另验真实登录 / 匹配 / Gate / NATS 与 SIGKILL 重启，两者分别计数。
   bash "$repo_root/scripts/test-turn-pvp-real.sh"
 fi
 succeeded=1

@@ -727,7 +727,7 @@ func TestANewPlayerStartsAtTheSpawnThroughTheFirstEnterHookOnce(t *testing.T) {
 
 // World 只有一个，每名玩家的登录都要在它上面记一次数；这笔计数是 strict，World 锁内等 fsync，同一实体的消息
 // 一条接一条，所以 World 每次 fsync 只记一人。登录不能等它：千人登录潮里后来的玩家曾在 World 队列里等光 3 秒的
-// 请求预算，之后的进场景、进入钩子全部超时（M-15）。这里让 World 计数的提交停住（像一次迟迟不回的 fsync）：
+// 请求预算，之后的进场景、进入钩子全部超时。这里让 World 计数的提交停住（像一次迟迟不回的 fsync）：
 // EnterGame 照常答复；放行之后，这次登录仍在 World 上记了数。
 func TestEnterGameDoesNotWaitForTheWorldsLoginCount(t *testing.T) {
 	s := newLoginScenario(t)

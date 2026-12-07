@@ -444,7 +444,7 @@ type RoleTransfer struct {
 	// DeadlineUnix 是发起方给的期限（系统时间，TransferRequest.TTLSeconds，缺省 DefaultTransferTTL）。期限之前
 	// 中途停下的由源服向前恢复（rehome 模块起服与定期按 ListRoleTransfers 续做）；到了期限（now >= DeadlineUnix）
 	// 就不能再提交：迟到的 CommitRoleTransfer 答 ErrTransferStale 并把这一次记为已中止，没有人来提交的由 account
-	// 进程的清扫中止（transfer_index.go，D8）。中止对源服安全：角色一直绑在源服，源服按“没换成”收尾。
+	// 进程的清扫中止（transfer_index.go）。中止对源服安全：角色一直绑在源服，源服按“没换成”收尾。
 	DeadlineUnix int64  `json:"deadline_unix"`
 	Note         string `json:"note,omitempty"`
 }

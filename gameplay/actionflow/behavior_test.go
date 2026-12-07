@@ -212,7 +212,7 @@ func newBeatBehaviorForTest(t *testing.T, now *time.Time) (*Behavior, *behaviorO
 	return behavior, observer, d
 }
 
-// 任务心跳（A6）只在当前步有时限时挂（周期按计划的 Period 取档）；时限（A8）到了把这一步的动作以过期结束，还有重试
+// 任务心跳只在当前步有时限时挂（周期按计划的 Period 取档）；时限到了把这一步的动作以过期结束，还有重试
 // 次数就原地再来一次（新的时限从重试时算），用完走 OnFail；任务结束后心跳停。
 func TestAMissionStepTimesOutRetriesAndFailsOnTheMissionHeartbeat(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)

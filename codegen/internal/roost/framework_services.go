@@ -673,7 +673,7 @@ func applyGameTemplate(m *Manifest, gameService string, frameworks []string) err
 // Everything it writes is business-owned and written once.
 func scaffoldGameTemplate(root string, m Manifest, gameService string) ([]string, error) {
 	var created []string
-	// Player 缺省带主 DAO（维护者规则：预加载按主 DAO 枚举，往 Player 加状态的模块也要它），
+	// Player 缺省带主 DAO（预加载按主 DAO 枚举，往 Player 加状态的模块也要它），
 	// 业务不用先 roost add dao Player --entity Player；World 的 DAO 仍按需添加。
 	for _, step := range []AddOptions{
 		{Kind: "entity", Name: "Player"},
@@ -716,8 +716,7 @@ const worldSingletonPath = "game/entities/world/singleton.go"
 // The id has to carry the sid. A constant looks harmless while there is one
 // game process, but two processes against one database then address one
 // document as two entities, each with its own version counter, and the second
-// commit is a `fatal projection version conflict` that takes a process down
-// (GAME_DEMO_TEMPLATE §9.11).
+// commit is a `fatal projection version conflict` that takes a process down.
 func renderWorldSingleton() string {
 	return `package world
 

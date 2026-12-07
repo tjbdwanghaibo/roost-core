@@ -168,7 +168,7 @@ type Refusal struct {
 // 都看得见同一个敌人——held 按视野记各自给的层级：第一个持有的视野订阅，最后一个释放的视野才退订，所以一个视野
 // 看不见了不会把另一个视野还要的订阅退掉。层级按 selectedProfile 合并：包含关系取数据多的，不包含取并集。
 //
-// 单写者（设计见 impl/04-sync §2E 第 3、4 条）：全部写入口——Enter / Leave / Show / Hide / Move / 视野操作 /
+// 单写者（实现说明见 docs/internals/04-sync.md）：全部写入口——Enter / Leave / Show / Hide / Move / 视野操作 /
 // QueueMove 等——只取登记侧短锁（registry.mu）：校验参数、改登记事实、追加一条有序日志，错误当场返回，不等待空间
 // 计算。只有应用方持 mu 按日志顺序执行：同步模式在 Manager Flush 的政策阶段，异步模式在应用线程，另有显式 Apply 与
 // 诊断读。所以业务线程（Nest worker、提交后回调）上的调用不会等 AOI 批次，且“先调用的先生效”对全部入口成立。
@@ -220,7 +220,7 @@ type Interest struct {
 	followers      map[int64]map[int64]struct{}
 	selfOf         map[int64]int64
 	// selfBy 是 selfOf 的反查：自身实体 → 以它为 self 的玩家。目标被 Hide（退出空间索引）时 self 一起撤掉、
-	// 再次放进空间索引（Show / Move / Enter）时恢复：self 跟着自己的目标走，Hide 期间不看自己（E2）。
+	// 再次放进空间索引（Show / Move / Enter）时恢复：self 跟着自己的目标走，Hide 期间不看自己。
 	selfBy map[int64]map[int64]struct{}
 	placed map[int64]uint64
 	// departedPlayers / departedSubjects：自上次结算以来被 Leave / Unwatch / Hide 撤除的玩家与目标。同一次结算里

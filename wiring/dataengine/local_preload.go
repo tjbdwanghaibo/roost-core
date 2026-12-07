@@ -46,7 +46,7 @@ type LocalPreloadMod struct {
 // 其余计入 Skipped；它出错时预加载失败、起服失败。按 PreloadAdmitCapability(kind) 发布到 Registry，**在 Provide 阶段发布**
 // （预加载在 Start 里跑，Start 时查一次）。没有发布的 kind 全部加载。
 //
-// 用途：本服库里的档不一定还归本服（换服提交之后、删源库之前崩溃留下的旧档，D7）；知道“归谁”的一方（rehome 模块
+// 用途：本服库里的档不一定还归本服（换服提交之后、删源库之前崩溃留下的旧档）；知道“归谁”的一方（rehome 模块
 // 按 account 的绑定）登记检查，框架在加载之前问。
 type PreloadAdmitter interface {
 	AdmitPreload(ctx context.Context, kind entity.EntityKind, ids []int64) ([]int64, error)

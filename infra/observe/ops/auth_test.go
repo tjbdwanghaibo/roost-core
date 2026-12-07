@@ -40,8 +40,8 @@ func TestOpsAdminAuthorizationRejectsEverythingWithoutAConfiguredToken(t *testin
 // The admin endpoint executes every registered admin command, so its token is
 // a credential — compared in constant time, accepted from either header form,
 // and never satisfied by an empty configured token. Authorization must name the
-// Bearer scheme (case-insensitive, RFC 7235): a bare token there used to pass
-// and is refused since the maintainers' round-12 decision (N01b O-P1).
+// Bearer scheme (case-insensitive, RFC 7235); a bare token without the Bearer
+// scheme is refused.
 func TestOpsAdminAuthorizationAcceptsOnlyTheExactToken(t *testing.T) {
 	mod := &Server{adminToken: "s3cret-token"}
 	for name, header := range map[string]map[string]string{

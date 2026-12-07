@@ -813,7 +813,7 @@ func run(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	// 普通移动协议在分区场景里被拒（D6 = A）。
+	// 普通移动协议在分区场景里被拒。
 	moveResp, err := p1.call(ctx, msgid.MsgMove, must(pb.MarshalMoveRequest(&pb.MoveRequest{X: 1, Y: 1})))
 	if err != nil {
 		return err
@@ -824,7 +824,7 @@ func run(ctx context.Context) error {
 	step("enter", map[string]any{"p1": p1.playerID, "p2": p2.playerID, "p3": p3.playerID, "p1_at": self1.pos(), "p1_hp": self1.hp(),
 		"monsters_near_p1": monstersNear(p1, self1.pos(), keepRadius), "move_refused": "scene_partitioned"})
 
-	// E4：分区场景里自己的 Player 字段（exp 等）经自身视图走同一条连接：AddExp 之后客户端看到自己的 exp 变了；
+	// 分区场景里自己的 Player 字段（exp 等）经自身视图走同一条连接：AddExp 之后客户端看到自己的 exp 变了；
 	// CellPlayer 的 mirror 不带这些字段。
 	soft("own_state", func() error {
 		var before int64
@@ -1742,7 +1742,7 @@ func attackOf(c *client) int64 {
 	return *damage
 }
 
-// ownPlayer 是客户端手里自己的 Player（kind 是 Player、unique 是玩家 ID；分区场景里经 self 视图来，E4）。
+// ownPlayer 是客户端手里自己的 Player（kind 是 Player、unique 是玩家 ID；分区场景里经 self 视图来）。
 func (c *client) ownPlayer() (object, bool) {
 	for id, o := range c.snapshot() {
 		if entity.GetEntityKindFromID(id) != kindCellPlayer && entity.GetUniqueIDFromEntityID(id) == c.playerID && o.ns == "player" {
@@ -1767,7 +1767,7 @@ func (c *client) resultsFor(from, to uint64) []*pb.AttackResultPush {
 	return out
 }
 
-// softFailures 收集追加检查（E4、第 1、2 项）的失败：一轮演练里全部跑完再报，修前一次就能看到每一项的红。
+// softFailures 收集追加检查的失败：一轮演练里全部跑完再报，修前一次就能看到每一项的红。
 var softFailures []string
 
 func soft(name string, err error) {

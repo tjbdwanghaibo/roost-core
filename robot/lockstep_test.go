@@ -461,7 +461,7 @@ func TestLockstepBotWithoutRestoreContinuesTheInputChain(t *testing.T) {
 	}
 }
 
-// 校验失败一律终止、不重试（§7.3）：hash 不符、Restore 出错、没有恢复回调、摘要不符、坏分块。
+// 校验失败一律终止、不重试：hash 不符、Restore 出错、没有恢复回调、摘要不符、坏分块。
 func TestLockstepBotSnapshotFailuresAreTerminal(t *testing.T) {
 	want := uint64(42)
 	good := snapshotPackets(t, 1, 50, []byte("state at fifty"), 64, &want)

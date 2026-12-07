@@ -9,7 +9,7 @@ import (
 
 // handlerAllianceDeclareWar declares war between two alliances on the same
 // service instance: both sides are checked and recorded in one transaction,
-// so either both alliances are at war or neither is (plan §2.9).
+// so either both alliances are at war or neither is.
 //
 //roost:nest rollback=undo
 func handlerAllianceDeclareWar(target view.IAllianceRosterEntity, enemy view.IAllianceRosterEntity, requestID string, actorID int64, retentionSeconds int64, nowUnix int64) (alliancerule.Answer, error) {
@@ -76,8 +76,8 @@ func handlerAllianceWarAcks(target view.IAllianceRosterEntity) ([]alliancerule.W
 // handlerAllianceAcknowledgeWar records the enemy side of a cross-instance
 // declaration. A side that cannot take the war (already at war with too
 // many) records the refusal in its receipt; the declaring side keeps its
-// record — the two-step form is eventually consistent, not atomic, which is
-// the maintainer's decision for cross-instance diplomacy (plan §6, item 4 A).
+// record — the two-step form is intentionally eventually consistent rather than
+// atomic for cross-instance diplomacy.
 // The receipt makes a repeated acknowledgment (the declarer asks again after a
 // lost answer, a restart, a retried declaration) a replay.
 //

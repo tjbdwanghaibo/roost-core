@@ -40,8 +40,8 @@ func (m *MongoMod) Name() app.ModName { return mods.ModMongo }
 
 // config 是 mongo.* 的声明。时长与连接池写 0 取驱动缺省。
 //
-// 连接串与账号可以从环境变量读（R11）：mongo.uri / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
-// （docs/services/wiring.md §2.1）。账号也可以写在 mongo.uri 的 userinfo 里，二选一，见 connection。
+// 连接串与账号可以从环境变量读：mongo.uri / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
+// （docs/services/wiring.md §3）。账号也可以写在 mongo.uri 的 userinfo 里，二选一，见 connection。
 type config struct {
 	mods.MongoDatabasePrefix
 	URI                string        `config:"mongo.uri" default:"mongodb://localhost:27017" example:"mongodb://127.0.0.1:27017/?replicaSet=rs0"`
@@ -62,7 +62,7 @@ type config struct {
 	} `config:"mongo.index"`
 }
 
-// endpoint 是连接串与账号的取值（R11）：Init 经 mods.ReadEnv 读环境变量，ValidateConfig 经 mods.CheckEnvNames 只查变量名。
+// endpoint 是连接串与账号的取值：Init 经 mods.ReadEnv 读环境变量，ValidateConfig 经 mods.CheckEnvNames 只查变量名。
 func (c *config) endpoint(env *mods.EnvValues) (uri, username, password string) {
 	return env.String("mongo.uri", c.URI, c.URIEnv),
 		env.String("mongo.username", c.Username, c.UsernameEnv),
@@ -138,7 +138,7 @@ func (m *MongoMod) Init(cfg *viper.Viper) error {
 	return nil
 }
 
-// Connection 按 Mongo Mod 的声明与同一条规则（含 `_env` 环境变量，R11）读 mongo.* 的连接配置，不建连接。
+// Connection 按 Mongo Mod 的声明与同一条规则（含 `_env` 环境变量）读 mongo.* 的连接配置，不建连接。
 // 运维工具（wiring/sidmerge）用：与 game 进程连同一个 Mongo、用同一个账号。
 func Connection(cfg *viper.Viper) (*fmongo.Config, error) {
 	var settings config

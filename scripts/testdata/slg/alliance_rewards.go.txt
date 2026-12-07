@@ -28,7 +28,7 @@ func handlerAllianceHomeInit(p view.PlayerEntity, sid int32) (int64, error) {
 	return p.Wallet().Balance(), nil
 }
 
-// 金币和永久到账回执同一 Player 事务（金币在 wallet 模块，R9）。key 与 amount 来自原服持久义务，
+// 金币和永久到账回执同一 Player 事务（金币在 wallet 模块）。key 与 amount 来自原服持久义务，
 // sid 来自本进程可信配置；本方法不是公网 handler，不允许客户端自报奖励。RPC / Redis 读取在事务外。
 //
 // “这一笔做过没有”看 Player 上的永久回执 SLGReceipts（活动身份 → 金额），不靠 wallet 的回执窗口：

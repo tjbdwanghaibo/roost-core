@@ -919,7 +919,7 @@ func TestSingletonUnknownRenewalsLoseOnlyAtTheEndOfTheWindow(t *testing.T) {
 	}
 }
 
-// #6 / §3.3 关系 1：续期一直 Unknown 时，Lost 必须不晚于 validUntil 判定——键最早在 validUntil 过期，
+// 续期一直 Unknown 时，Lost 必须不晚于 validUntil 判定——键最早在 validUntil 过期，
 // 之后新进程就可能拿到锁。前几拍快速报错（连接被拒）、结论落在窗口内，于是进入
 // [validUntil−guard, validUntil) 的那一拍才发起；这一拍若是超时，它的单次超时不能越过 validUntil，
 // 否则 Lost 判定晚于键过期：只有 renew_interval ≤ guard 不够，结论最晚会落在 validUntil−guard+2×renew_interval。
@@ -1348,7 +1348,7 @@ func TestSingletonIsReleasedAfterAStartupFailureStopsTheMods(t *testing.T) {
 	}
 }
 
-// §5：启动期间发生的 RuntimeFailure 让 run 停在下一个阶段边界，不再启动后面的 Mod。单实例锁开启时
+// 启动期间发生的 RuntimeFailure 让 run 停在下一个阶段边界，不再启动后面的 Mod。单实例锁开启时
 // 同样如此，而且这种失败不是失锁：已启动的 Mod 停完后照常 Release。
 func TestRunStopsStartingModsAfterARuntimeFailure(t *testing.T) {
 	for _, singleton := range []bool{false, true} {

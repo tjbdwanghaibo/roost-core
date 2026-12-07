@@ -13,7 +13,7 @@ type Command struct {
 	Count           int64
 }
 // Receipt 是一条命令的原结果。金币与宝石在模块里（wallet 余额、bag 道具），回执不再记金币快照：
-// 重放只返回这份回执、不再动模块（R9：金币走 wallet、宝石走 bag，Q2 B）。
+// 重放只返回这份回执、不再动模块（金币走 wallet、宝石走 bag）。
 type Receipt struct {
 	Command          Command
 	At, Raw, Pending int64

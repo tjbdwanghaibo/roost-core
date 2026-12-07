@@ -30,8 +30,8 @@ const EntityKindAlliance entity.EntityKind = {{ID:entity:Alliance}}
 // over by writing it first.
 //
 // preload=startup: an instance loads every alliance it owns when it starts,
-// before its RPC handlers are registered, and registers their routes in Redis
-// (plan §2.7) — alliances are few and stay loaded. A kind without it (the
+// before its RPC handlers are registered, and registers their routes in Redis —
+// alliances are few and stay loaded. A kind without it (the
 // AllianceMember) is loaded on its first request.
 //
 //roost:entity id={{ID:entity:Alliance}} entityKind=EntityKindAlliance category=entity.EntityCategoryRemote remote=managed service=alliance preload=startup

@@ -94,7 +94,7 @@ func (b *Backend) ApplyRemoteCommitsInTransaction(ctx context.Context, commits [
 }
 
 // RemoteEntityDeleted 转发存储的删档墓碑查询（MongoCommitter 读 Remote 元数据）；存储不提供时返回 false。
-// DataEngine 聚合仓库经 MongoStore 用它区分 Remote 实体删过档与从未创建（D10）。
+// DataEngine 聚合仓库经 MongoStore 用它区分 Remote 实体删过档与从未创建。
 func (b *Backend) RemoteEntityDeleted(ctx context.Context, id int64) (bool, error) {
 	reader, ok := b.storage.(interface {
 		RemoteEntityDeleted(context.Context, int64) (bool, error)

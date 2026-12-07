@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Roost.Unity
 {
-    // 场景时间域（服务端 gameplay/timedomain，D22）的 Unity 适配：每帧按场景的倍率推进一份“场景时间”，
+    // 场景时间域（服务端 gameplay/timedomain）的 Unity 适配：每帧按场景的倍率推进一份“场景时间”，
     // 动画、倒计时、特效读它，就能跟上服务端的 2 倍速副本、慢放与时停。外推规则全在 Roost.Client.SceneTimeDomain，
     // 这里只把它接到 Unity 的帧循环上。
     //

@@ -14,7 +14,7 @@ import (
 )
 
 // The lifecycle tests (ordering, rollback, abort on shutdown, idempotent stop)
-// moved to roost-core/manager with the engine (M-09). What is asserted here is
+// moved to roost-core/manager with the engine. What is asserted here is
 // the Mod shape around it: the name, what Provide publishes, and that every
 // Mod method reaches the engine.
 type fakeManager struct {

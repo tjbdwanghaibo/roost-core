@@ -63,8 +63,8 @@ const (
 	// (gamescene.Config.View): the demo's scale (DefaultView: enter 1.2m,
 	// leave 1.5m, a client may ask for 0.6m～2.7m, the nearest 64) without
 	// editable terrain, the game's scale (TerrainView: 32m / 35.2m, up to
-	// 64m, the nearest 128, on 32m blocks) on an ordinary scene with terrain
-	// — editable terrain plan §29. BlockSize is the AOI
+	// 64m, the nearest 128, on 32m blocks) on an ordinary scene with terrain.
+	// BlockSize is the AOI
 	// grid's cell (the scene's Config too) and the number of cells an
 	// observer subscribes to is (⌈2·LeaveRadius/BlockSize⌉+1)², checked at
 	// start-up for the widest view a client may ask for (the policy's
@@ -103,7 +103,7 @@ const (
 	// two). sceneSessionObjects puts the three together, so the session limit
 	// follows the cap: the demo's 64 gives frame.DefaultLimits' 100 (the
 	// manager's Limits stay the default, byte for byte), the game scale's
-	// 128 gives 164 (plan §29).
+	// 128 gives 164.
 	sceneReservedObjects  = 3
 	sceneRelationHeadroom = 33
 
@@ -145,7 +145,7 @@ type Scene struct {
 	interest *policy.Interest   // 普通图是 ordinary.Interest 的引用；分区图为自身的 Base 政策。
 	ordinary *modulescene.Space // 只在普通图构造。成员视野、重连、移动与离开只写这个空间。
 	// sessionObjects 是一个会话可持有的玩家 / 怪 / 建筑 / 场景对象数（Manager 的 Limits.MaxObjects，sceneSessionObjects）；
-	// 开地形时地形另计 terrainMaxVisible（D15）。
+	// 开地形时地形另计 terrainMaxVisible。
 	sessionObjects int
 	// self binds, in a partitioned scene only, each member's own session to
 	// its Player subject with the "self" view:
@@ -212,7 +212,7 @@ type Scene struct {
 	terrain *terrainSync
 	// buildings turns placements and removals into ShowSubject / HideSubject
 	// on this scene — buildings are seen like monsters, in the main view
-	// (building_sync.go, plan §27.10). Nil without buildings. Set before
+	// (building_sync.go). Nil without buildings. Set before
 	// Start, never changed.
 	buildings *buildingSync
 
@@ -376,8 +376,8 @@ func (s *Service) newScene(registry *app.Registry) (*Scene, error) {
 //
 // The partitioned scene's main view: without terrain it keeps the demo's
 // scale (DefaultView on 2m blocks); with terrain it is the game's scale like
-// the ordinary terrain scene (TerrainView on 32m blocks, editable terrain P5,
-// plan §29.8 ⑦). What a client sees comes only from the witness, so the
+// the ordinary terrain scene (TerrainView on 32m blocks, game-scale main
+// view). What a client sees comes only from the witness, so the
 // witness radius (scene.partition.view_radius) must cover the view's largest
 // leave radius — settings checks it at load (PartitionMaxBaseLeaveRadius /
 // PartitionTerrainMaxBaseLeaveRadius), and this refuses a mismatch should the

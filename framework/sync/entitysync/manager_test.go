@@ -688,7 +688,7 @@ func TestChangingTheProfileResendsAFullSnapshotOnTheSameObject(t *testing.T) {
 }
 
 // 一个会话一 tick 一帧，帧里装它订阅的所有变化；超过对象上限才分成多帧。
-// 会话持有的对象数也受 MaxObjects 约束：放不下的新对象不创建、会话不关（超额降级，D17），有空位时补上。
+// 会话持有的对象数也受 MaxObjects 约束：放不下的新对象不创建、会话不关（超额降级），有空位时补上。
 func TestOneFramePerSessionPerTickSplitOnlyAtTheObjectLimit(t *testing.T) {
 	transport := newRecordingTransport()
 	var cause error
@@ -1283,7 +1283,7 @@ func TestNamespaceLimitsLeaveUnlistedNamespacesByteIdentical(t *testing.T) {
 }
 
 // 每一类各自计上限：没列出的命名空间仍是 Limits.MaxObjects（不因加了一类而放宽），列出的命名空间是自己的上限；
-// 引用表合起来可持有各类之和。任一类超出时只暂缓该类放不下的新对象（超额降级，D17）：不截断、不关会话，
+// 引用表合起来可持有各类之和。任一类超出时只暂缓该类放不下的新对象（超额降级）：不截断、不关会话，
 // 另一类照常，计数按类别（命名空间）记。
 func TestNamespaceObjectLimitsAreCountedPerClass(t *testing.T) {
 	setup := func(t *testing.T) (*Manager, *recordingTransport, *error) {

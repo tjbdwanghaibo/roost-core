@@ -134,7 +134,7 @@ func TestToolKeysMatchModDeclarations(t *testing.T) {
 }
 
 // Mongo 与 NATS 的连接按 Mongo / NATS Mod 的同一条规则读（kitmongo.Connection、kitnats.ServerURL）：`_env` 写了变量名就用
-// 变量的值（R11），账号键也带上；命令行的 MongoURI 取代 mongo.uri 与 mongo.uri_env，账号键照旧生效。
+// 变量的值，账号键也带上；命令行的 MongoURI 取代 mongo.uri 与 mongo.uri_env，账号键照旧生效。
 func TestSidesConnectLikeTheGameProcess(t *testing.T) {
 	t.Setenv("ROOST_TEST_SIDMERGE_MONGO_URI", "mongodb://h1:27017/?replicaSet=rs0")
 	t.Setenv("ROOST_TEST_SIDMERGE_MONGO_USER", "roost")

@@ -14,7 +14,7 @@ const EntityKindTerrainCellEditor entity.EntityKind = 14
 // ITerrainCellEditorEntity is the lock-safe business view used by Nest handlers.
 type ITerrainCellEditorEntity interface{ entity.IThreadSafeEntity }
 
-// TerrainCellEditor 是分区场景里一个玩家在本格进程上的地形编辑账本（可编辑地形 P5）：玩家的一次编辑经他的 Base 进程
+// TerrainCellEditor 是分区场景里一个玩家在本格进程上的地形编辑账本（转发编辑）：玩家的一次编辑经他的 Base 进程
 // 转发给写这些块的格（game/terrainmap 的 Relay*；跨格的编辑在 Base 上拒绝），格按（玩家, 编辑序号）判断是否已经执行过——
 // 账本就在这个格上，与编辑覆盖的块（或建筑）同一笔 Nest 事务锁住、一起提交或回滚。规则与 terrain_editor 的 SeqWindow
 // 相同（同一序号在本格至多执行一次），只是不判“超前”：超前由玩家 Base 上面向客户端的账本（TerrainEditor）判过，

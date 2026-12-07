@@ -33,7 +33,7 @@ const TerrainCapability app.ModName = "{{GAME_SERVICE}}.terrain"
 // terrainLoadTimeout 是启动时装入地形（读改过的块的记录 + 读包）的上限。
 const terrainLoadTimeout = 2 * time.Minute
 
-// startTerrain 打开 scene.terrain.pack、按本进程的格装入块、发布 Map（可编辑地形 P1 的实体接入）。没配 pack 时
+// startTerrain 打开 scene.terrain.pack、按本进程的格装入块、发布 Map（可编辑地形的实体接入）。没配 pack 时
 // 返回 nil、什么都不做。
 //
 // 在 Init 里、DataEngine 启动之后运行（Mod 都已 Start：历史 WAL 已投影进库，库里就是最新已提交状态），是启动阶段
@@ -81,7 +81,7 @@ func startTerrain(registry *app.Registry) (*terrainmap.Map, error) {
 		return nil, fmt.Errorf("terrain: %w", err)
 	}
 	m.EnableBuildings(buildings, syncsender.NewBuildingSender(nestClient))
-	// 托管格的进程执行别的 Base 转发来的那一份编辑（P5），账本是玩家在本格的 TerrainCellEditor（按 sid 分库）。
+	// 托管格的进程执行别的 Base 转发来的那一份编辑，账本是玩家在本格的 TerrainCellEditor（按 sid 分库）。
 	if partition.Enabled && !m.Region().Own.Empty() {
 		cellEditors, err := terrain_cell_editor.LifecycleFromRegistry(registry)
 		if err != nil {

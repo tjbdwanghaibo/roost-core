@@ -2,7 +2,7 @@ package errors
 
 import "github.com/tjbdwanghaibo/roost-core/infra/base/errcode"
 
-// 可编辑地形的玩家编辑（TerrainEdit，可编辑地形方案 P2）答复的业务码；每个码对应 game/terrainmap 的一个拒绝，
+// 可编辑地形的玩家编辑（TerrainEdit）答复的业务码；每个码对应 game/terrainmap 的一个拒绝，
 // 拒绝时什么都没写。
 
 // ErrTerrainDisabled：本服没有可编辑地形（没配 scene.terrain.pack）。
@@ -12,7 +12,7 @@ var ErrTerrainDisabled = errcode.Define(100052, "terrain_disabled", "this server
 var ErrTerrainBrush = errcode.Define(100053, "terrain_brush", "brush refused")
 
 // ErrTerrainNotOwned：笔刷 / 占地覆盖到的块没有进程写（在分区网格外，或它的格没有托管进程），或收到转发的格不写这块
-// （格到进程的映射在途中变了）。分区场景里编辑由玩家的 Base 转发给写这些块的格（可编辑地形 P5），覆盖两个格的笔刷答
+// （格到进程的映射在途中变了）。分区场景里编辑由玩家的 Base 转发给写这些块的格，覆盖两个格的笔刷答
 // terrain_cross_cell、占地答 building_cross_cell，不答这个码。
 var ErrTerrainNotOwned = errcode.Define(100054, "terrain_not_owned", "this ground is edited by another cell")
 
@@ -26,18 +26,18 @@ var ErrTerrainRate = errcode.Define(100056, "terrain_rate", "terrain edit point 
 // ErrTerrainDenied：领地 / 权限规则不允许（业务钩子 terrainmap.Rules.AllowEdit）。
 var ErrTerrainDenied = errcode.Define(100057, "terrain_denied", "not allowed to edit here")
 
-// ErrTerrainOccupied：编辑会改到建筑占着的点（P4 的建筑；钩子 terrainmap.Rules.Occupied）。
+// ErrTerrainOccupied：编辑会改到建筑占着的点（建筑占地；钩子 terrainmap.Rules.Occupied）。
 var ErrTerrainOccupied = errcode.Define(100058, "terrain_occupied", "a building stands here")
 
-// ErrTerrainSeq：编辑序号不在玩家编辑账本的窗口里（terrainmap.ErrStale / ErrSeqAhead，可编辑地形 T01/T02）。这次没做；
+// ErrTerrainSeq：编辑序号不在玩家编辑账本的窗口里（terrainmap.ErrStale / ErrSeqAhead）。这次没做；
 // 答复带 LastSeq：Seq ≤ LastSeq 是太旧的请求（已无法确认当时是否生效），Seq > LastSeq 是跳得太远（从 LastSeq + 1 续号）。
 var ErrTerrainSeq = errcode.Define(100059, "terrain_seq", "terrain edit sequence outside the server's window")
 
-// 建筑（可编辑地形 P4，协议 Building）的拒绝。放置 / 拆除与地形编辑共用 terrain_disabled、terrain_not_owned、
+// 建筑（协议 Building）的拒绝。放置 / 拆除与地形编辑共用 terrain_disabled、terrain_not_owned、
 // terrain_unavailable、terrain_rate、terrain_denied（领地 / 权限，或拆除别人的建筑）、terrain_occupied（锚点或占地有建筑）、
 // terrain_seq（序号不在玩家编辑账本的窗口里）。
 
-// ErrBuildingDisabled：这个进程不接建筑（没有建筑的 lifecycle；分区场景自 P5 起接建筑）。
+// ErrBuildingDisabled：这个进程不接建筑（没有建筑的 lifecycle；普通场景与分区场景均可按需启用）。
 var ErrBuildingDisabled = errcode.Define(100060, "building_disabled", "buildings cannot be placed in this scene")
 
 // ErrBuildingBad：请求不合法（朝向、锚点不在地图里、操作、编辑序号、必须整平的建筑没有整平）。
@@ -61,12 +61,12 @@ var ErrBuildingConfig = errcode.Define(100066, "building_config", "unknown build
 // ErrBuildingParams：修改参数个数多于配置的槽数，或有值不在槽的范围里。
 var ErrBuildingParams = errcode.Define(100067, "building_params", "building parameters refused")
 
-// ErrTerrainPending：分区场景里这次编辑转发给某个格之后，期限内没拿到结论（或那个格的事务结果未知），可能已经生效
-// （可编辑地形 P5）。用同一个 Seq 重发：已生效的部分答 Duplicate、不会再改一次，没生效的部分这次执行。答复的 Chunks
+// ErrTerrainPending：分区场景里这次编辑转发给某个格之后，期限内没拿到结论（或那个格的事务结果未知），可能已经生效。
+// 用同一个 Seq 重发：已生效的部分答 Duplicate、不会再改一次，没生效的部分这次执行。答复的 Chunks
 // 逐块带结论（Outcome），已确定的块照常列出。
 var ErrTerrainPending = errcode.Define(100068, "terrain_pending", "the edit's result is not known yet; send it again with the same sequence")
 
-// ErrBuildingCrossCell：分区场景里建筑的占地跨了两个格（可编辑地形 P5 首版不支持：一座建筑的放置要在一笔事务里锁住
+// ErrBuildingCrossCell：分区场景里建筑的占地跨了两个格（有意不支持：一座建筑的放置要在一笔事务里锁住
 // 占地覆盖的全部块）。换个位置，让占地落在一个格里。
 var ErrBuildingCrossCell = errcode.Define(100069, "building_cross_cell", "the building's lot straddles two cells")
 

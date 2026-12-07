@@ -1,6 +1,6 @@
 // Package settings declares the config keys the game service's own code
-// reads, the same way every framework Mod declares its keys (maintainer
-// decision): one struct, the key names and rules in its tags, read with
+// reads, the same way every framework Mod declares its keys:
+// one struct, the key names and rules in its tags, read with
 // app.LoadConfig. The game service returns Schema() from its ConfigSchema
 // method, so the App checks these keys before any Mod starts, together with
 // every Mod's, and `<bin> {{GAME_SERVICE}} --print-config` / `roost project

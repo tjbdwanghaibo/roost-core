@@ -12,7 +12,7 @@ import (
 // newDirectory 决定入口用哪个区服目录（Directory：每个服该连哪个地址、多忙）。入口启动时调一次。
 //
 //   - configured 是配置 portal.servers（TCP）与 portal.websocket_servers（WebSocket）的静态目录（没有配置时是空的）；
-//   - reported 是 account 的区服入口登记表（NewPresenceDirectory，维护者 D23）：game 进程经总线定期上报本服的地址与
+//   - reported 是 account 的区服入口登记表（NewPresenceDirectory）：game 进程经总线定期上报本服的地址与
 //     负载（login 模块的 manager，game 配置 login.presence.addr），停报的服到期自动消失。
 //
 // 缺省 Overlay(configured, reported)：上报的盖住配置的，没有上报（或已过期）的回到配置。清单里有哪些服仍由 account

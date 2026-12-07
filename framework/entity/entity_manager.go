@@ -384,7 +384,7 @@ func (m *EntityManager) Destroy(ctx context.Context, e IThreadSafeEntity, reason
 // 归还引用。e 已移除或已不是当前托管实例时返回 ErrEntityRemoved / ErrEntityNotManaged，ctx 先结束时返回 ctx 的错误，
 // 这些情况下 fn 都不执行。fn 在持锁时运行，不能做 I/O 或等待；回调不获原生锁，不能用 GetMutex 再取锁或提前解锁。
 // 要取实体锁：在本地执行入口（业务池，或 Nest 未装配时就地）调用。框架用它在实体锁内登记 DataEngine 的卸载屏障
-// （entity.unload，D16）。
+// （entity.unload）。
 func (m *EntityManager) WithLocked(permit entitypermit.Token, ctx context.Context, e IThreadSafeEntity, fn func()) error {
 	if !permit.Valid() {
 		return ErrEntityLockScope

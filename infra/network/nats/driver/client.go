@@ -23,7 +23,7 @@ const (
 
 // Client implements fnats.IClient by wrapping nats-io/nats.go.
 //
-// 已关闭判据（REFACTOR-2026-10-06-nats-driver-closed-state）：Client 自己持有唯一的“已关闭”状态
+// 已关闭判据：Client 自己持有唯一的“已关闭”状态
 // state.closed，Close 一开始就置位，排空正常结束时也置位。Client、Assembly、JetStreamClient、
 // RPCClient 与订阅句柄的公开方法入口先经 admit 查它（关闭类的 Close / Stop 幂等返回 nil，状态查询返回
 // false），已关闭直接返回 fnats.ErrClosed、不碰 nats.go；

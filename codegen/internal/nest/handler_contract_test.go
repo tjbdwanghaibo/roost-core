@@ -249,7 +249,7 @@ func handlerClaim(target player.IBagEntity, nowUnix int64, mailID string, nowUni
 	}
 }
 
-// 原生步骤 handler（参数里有 saga.NativeStep，设计 2026-10-28 §5.1 选项 N-A）：分发包装在调用业务函数之前调用
+// 原生步骤 handler（参数里有 saga.NativeStep）：分发包装在调用业务函数之前调用
 // step.Begin(第一个锁目标)，回放 / 过期时以零值成功返回、不执行业务；durability 必须 strict / pipelined，第一个锁目标不能是组。
 func TestNativeStepHandlerDispatchBeginsBeforeTheBusinessCall(t *testing.T) {
 	const head = "package handler\nimport sg \"github.com/tjbdwanghaibo/roost-core/framework/saga\"\ntype IWalletEntity interface{ ID() int64 }\n"

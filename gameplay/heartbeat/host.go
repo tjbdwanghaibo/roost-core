@@ -74,7 +74,7 @@ func WithDurability(policy nest.DurabilityPolicy) RegOption {
 	return func(o *regOptions) { o.durability = policy }
 }
 
-// WithTimeDomain 让本登记按场景的时间域计时（见 impl/10-time §2F）：调度仍按真实时间（档位
+// WithTimeDomain 让本登记按场景的时间域计时（见 docs/internals/10-time.md）：调度仍按真实时间（档位
 // 不缩放，CPU 不随倍率涨）；Beat.Now 是这一拍消息的域时间（timedomain.Domain.Now），Elapsed 是距上次执行的域时间，
 // 时停时为 0；Elapsed 的上限乘这一拍的倍率（max(DefaultMaxElapsed, 档位) × 倍率），否则 10 倍速时 100ms 档每拍
 // 都被夹住。d 为 nil 时不挂。

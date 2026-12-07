@@ -359,7 +359,7 @@ func TestAllianceE2ESocialRehome(t *testing.T) {
 		_ = os.Remove(filepath.Join(dir, "reached.json"))
 		s.launch(games[1])
 		s.waitReady(games[1], 2*time.Minute)
-		// handed-off：account 尚未改绑，不登录——源服重启后的恢复循环按 account 的在途索引接着做完（D8 A）。
+		// handed-off：account 尚未改绑，不登录——源服重启后的恢复循环按 account 的在途索引接着做完。
 		// 在这里登录会与恢复循环赛跑（答 rehome_moving 还是 player_elsewhere 取决于谁先到），所以不登录。
 		s.eventually("account committed to target", time.Minute, func() (bool, string) {
 			b, err := accounts.RoleBinding(s.ctx, member.id)

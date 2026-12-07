@@ -37,7 +37,7 @@ import (
 	mongodriver "github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/driver"
 )
 
-// 可编辑地形 P1 的实体接入（terrain.go、game/terrainmap、handler TerrainEdit）端到端：真实 Nest 引擎与生成的 handler /
+// 可编辑地形的实体接入（terrain.go、game/terrainmap、handler TerrainEdit）端到端：真实 Nest 引擎与生成的 handler /
 // Sender / lifecycle、真实地形包与视图。
 //
 // 离线用例的持久层是替身：提交器只收下记录（可注入一次拒绝），“库”是重启时从上一进程每个 TerrainChunk 实体的 DAO
@@ -583,7 +583,7 @@ func TestTerrainRecordOnAnotherBaseRevisionIsDiscarded(t *testing.T) {
 	}
 }
 
-// DAO 的材质是 []uint16（D11），terrain 与原始地形包里是每点 1 字节：库里出现 > 255 的材质（不是本程序写出的）
+// DAO 的材质是 []uint16，terrain 与原始地形包里是每点 1 字节：库里出现 > 255 的材质（不是本程序写出的）
 // 按损坏的记录处理——这块不装入、计入 Corrupt，查询 ErrNotLoaded、改块 ErrUnloadable，不截断成别的材质。
 func TestTerrainRecordWithAMaterialOutsideAByteIsNotLoaded(t *testing.T) {
 	dir := t.TempDir()
@@ -1342,7 +1342,7 @@ func TestTerrainMapOwnershipRealMongo(t *testing.T) {
 	})
 }
 
-// ---- 玩家编辑（P2：笔刷、校验、幂等、多块事务） ----
+// ---- 玩家编辑（笔刷、校验、幂等、多块事务） ----
 
 // brushProcess 是只有地形的一个进程，玩家编辑不限频（限速另有用例），时钟固定。
 func brushProcess(t *testing.T, store *memoryChunkStore) *terrainProcess {

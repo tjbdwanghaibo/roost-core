@@ -36,7 +36,7 @@ const (
 // longKeysDaoPersistDoc is LongKeysDao's document in collection "long_keys", and the only
 // place a stored key is spelled: each tag below is the key the field is stored
 // under (the definition's required store:"..." key). Full writes, hydration, the rollback snapshot and
-// the incremental patch paths all use these keys (DESIGN-TODO D13).
+// the incremental patch paths all use these keys.
 //
 // Renaming a key here — a renamed or removed field, persist changed to
 // nopersist — leaves documents already stored with a key nothing reads:
@@ -760,7 +760,7 @@ func (d *LongKeysDao) Unmarshal(raw []byte) error {
 // Data Engine aggregate repository. Schema must match before decoding or changing the tracker.
 // A stored key longKeysDaoPersistDoc does not declare is reported (once per key per
 // process) and the document still loads without it: the value is not read,
-// and the next full write of the document drops the key (DESIGN-TODO D13).
+// and the next full write of the document drops the key.
 func (d *LongKeysDao) RestorePersisted(raw []byte, schemaVersion uint32, version uint64) error {
 	if schemaVersion != LongKeysDaoSchemaVersion {
 		return fmt.Errorf("%w: dao LongKeysDao stored=%d runtime=%d", dataengine.ErrSchemaMismatch, schemaVersion, LongKeysDaoSchemaVersion)

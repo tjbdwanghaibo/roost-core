@@ -25,7 +25,7 @@ func TestAddEffectGeneratesPayloadEmitAndConsumer(t *testing.T) {
 		"func EmitPlayerLevelUp(key string, event PlayerLevelUp) error",
 		"const DeliveryPlayerLevelUp = nest.EffectReliable",
 		"nest.Emit(nest.Effect{Topic: TopicPlayerLevelUp, Key: key, Payload: payload, Delivery: DeliveryPlayerLevelUp})",
-		// 组件里取玩家号要用 UniqueID：ID() 是编码后的 EntityID（新用户第七轮照直觉写 Owner().ID() 发出 9423877 而不是 9203）。
+		// 组件里取玩家号要用 UniqueID：ID() 是编码后的 EntityID（直接写 Owner().ID() 会发出编码后的 ID 而不是玩家号）。
 		"Owner().UniqueID()",
 	} {
 		if !strings.Contains(effect, want) {

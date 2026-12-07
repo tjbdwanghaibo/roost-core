@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// DAO 的 db= 是逻辑库名，物理库名只能经 DataEngine 冻结的映射表（dataengine.DatabaseMap.Physical）得到
-// （DESIGN-TODO D9 修订版 A）。这条守卫在产品代码与生成模板里找“把逻辑库名直接交给 Mongo 打开库”的写法：
+// DAO 的 db= 是逻辑库名，物理库名只能经 DataEngine 冻结的映射表（dataengine.DatabaseMap.Physical）得到。
+// 这条守卫在产品代码与生成模板里找“把逻辑库名直接交给 Mongo 打开库”的写法：
 // .Database( / .DatabaseForSid( 的参数里出现 DbName()、<Dao>DBName、db.Database<名字> 常量，或 DocumentKey /
 // Remote mutation 的 .Database 字段，而没有经过 .Physical(。
 //

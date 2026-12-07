@@ -40,7 +40,7 @@ type turnTimerFacts struct {
 	Epochs [2]uint64
 }
 
-// TestTurnPVPRealTimerRecovery 分别在两个 OS 进程运行（R9：纵切与配方同一套 Room / Turn 模型，Q7 A）。seed 用正式 Sender
+// TestTurnPVPRealTimerRecovery 分别在两个 OS 进程运行（纵切与配方同一套 Room / Turn 模型）。seed 用正式 Sender
 // 开房 + 名单、两人 RoomJoin、房主 TurnStart、玩家 0 攻击一次（turn 的回执、命中奖励与新的 TurnDeadline 节点），刷盘后退出；
 // recover 冷加载同一真实 Mongo / 文件 WAL，先核对完整持久文档及驱动的到期索引。在线状态不落库：原连接的重放被拒（turn 的
 // 重放也要求在线），两人换连接 RoomReconnect 后重放得原结果。再启动正式驱动循环：业务钟一次越过两小时，循环只补消费

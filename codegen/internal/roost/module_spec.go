@@ -35,11 +35,11 @@ type ModuleSpec struct {
 	Needs     ModuleNeeds    `yaml:"needs" json:"needs"`
 	Access    ModuleAccess   `yaml:"access" json:"access"`
 	Runtime   *ModuleRuntime `yaml:"runtime,omitempty" json:"runtime,omitempty"`
-	// Config 指出模块的配置结构体（D19 B，见 module_config.go）：安装器把它标了 example 的键写进模块所在进程的配置，
+	// Config 指出模块的配置结构体（见 module_config.go）：安装器把它标了 example 的键写进模块所在进程的配置，
 	// bootstrap 把它接进 App 的配置声明（wiring/modulehost），`--check-config` / `roost config check` 按它检查，
 	// 进程启动时装载一次交给模块。
 	Config *ModuleConfig `yaml:"config,omitempty" json:"config,omitempty"`
-	// Managers 是模块的后台 manager（D22）：构造函数名（func() app.IManager），定义在 files/game/managers/ 下的模板里
+	// Managers 是模块的后台 manager：构造函数名（func() app.IManager），定义在 files/game/managers/ 下的模板里
 	// （package managers）。安装器把 "<名字>()," 加到 game/managers/managers.go 的 Managers() 列表末尾，由 manager Mod
 	// 统一启停。不在 runtime: 里的后台循环（会话激活后的告知、换服的后台步骤）放在这里。见 module_managers.go。
 	Managers []string `yaml:"managers,omitempty" json:"managers,omitempty"`

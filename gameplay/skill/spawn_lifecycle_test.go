@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-// 衍生物“施放 → 移交 → 停止”端到端用例（覆盖 docs/internals/08-skill.md §11 的完整生命周期）。
+// 衍生物“施放 → 移交 → 停止”端到端用例（覆盖完整生命周期，见 docs/internals/08-skill.md）。
 //
 // 在 MemoryHost 上跑真实的 Activate / Advance / Cancel / Interrupt / Shutdown，覆盖 area、projectile、beam、
 // orbit 四种衍生物，每种走一遍：召唤后立即 finish、召唤后 wait 再 finish（移交前后都在推进）、同上但施放中
@@ -562,7 +562,7 @@ func TestEntityCarrySurvivesGotoAndNormalFinish(t *testing.T) {
 	}
 }
 
-// O29（维护者第十二轮决定，2026-10-06，只改文案）：effect result 分支（以及 status 实例
+// effect result 分支（以及 status 实例
 // 选择的消费流程）不能挂起、不能启动带 on 回调的衍生物——规则是 effectResultBranchMaySuspend：
 // wait、带间隔的 repeat、带 on 的效果。召唤效果加不带回调的衍生物照常编译、分支执行时照常
 // 启动衍生物。以前诊断写 “cannot suspend or start a spawn”，与规则不符。

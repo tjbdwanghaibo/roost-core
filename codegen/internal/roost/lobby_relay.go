@@ -197,7 +197,7 @@ func devRunRelayTokenKey(m Manifest) string {
 // ---- 部署模板：客户端端口与 relay 令牌密钥 ----
 
 // playerWebSocketPort 是部署模板为玩家 WebSocket 发布的端口（声明了 websocket 时，Gate 或嵌入 TCP 所在的那个服务）。
-// 生成器不写 player_access.{tcp,gate}.websocket.addr：写上地址才开（GATEWAY.md §6 “WebSocket 接入”）。部署模板按这个
+// 生成器不写 player_access.{tcp,gate}.websocket.addr：写上地址才开（docs/networking/gateway.md §6 “WebSocket 接入”）。部署模板按这个
 // 约定的端口发布，开 WebSocket 时把 addr 写成 0.0.0.0:7080；换端口时同步改部署模板。7080 不在任何端口块里（port_blocks.go）。
 const playerWebSocketPort = 7080
 

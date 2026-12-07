@@ -2,7 +2,7 @@
 
 package protocoldef
 
-// 可编辑地形的玩家编辑（可编辑地形方案 P2）：一次笔刷。普通场景里玩家所在进程写整张图；分区场景（P5）里玩家所在的
+// 可编辑地形的玩家编辑：一次笔刷。普通场景里玩家所在进程写整张图；分区场景里玩家所在的
 // Base 把笔刷整份转发给写这些块的格进程，那个格一笔事务，答复逐块带结论（TerrainChunkVersion.Outcome）。覆盖的块归两个
 // 格（地图进程）的笔刷有意直接拒绝（terrain_cross_cell），不拆分。
 // 改动不从答复里来，而是从同一条同步流：改过的块是 terrain 命名空间的同步对象（TerrainChunkDao 的 BaseRevision /
@@ -11,7 +11,7 @@ package protocoldef
 
 // TerrainEditRequest 是一次笔刷。坐标是世界坐标（厘米），高度是原始值（1 = 10cm）。
 //
-//   - Seq：这次编辑的序号，与玩家 ID 一起是编辑的身份（T01/T02，可编辑地形方案 D18）。客户端按玩家单调递增地取：
+//   - Seq：这次编辑的序号，与玩家 ID 一起是编辑的身份。客户端按玩家单调递增地取：
 //     新编辑用上一次的序号 + 1（跳号可以），取值 1～2^63−1；结果未知（超时、断线）时用同一个 Seq 重发：已经生效的答
 //     Duplicate，不会再改一次。客户端不知道上一次用到哪里时（会话开始、重装、换设备）先发 Seq = 0 的查询（其余字段
 //     不看、什么都不改），按答复的 LastSeq 从 LastSeq + 1 开始。
@@ -33,7 +33,7 @@ type TerrainEditRequest struct {
 
 // TerrainChunkVersion 是一块（块坐标）在这次编辑之后的版本；0 表示仍是原始块。
 //
-// Outcome 只在分区场景（P5）给出，是写这块的格对这次编辑的结论：1 这次执行了、2 以前执行过（这次没写）、3 拒绝（这块
+// Outcome 只在分区场景给出，是写这块的格对这次编辑的结论：1 这次执行了、2 以前执行过（这次没写）、3 拒绝（这块
 // 没改，原因是答复的 Code）、4 结果未知（可能已生效，用同一个 Seq 重发）。3、4 时 Version 没有意义。普通场景为 0。
 type TerrainChunkVersion struct {
 	ChunkX  int32 `pb:"1"`
@@ -51,7 +51,7 @@ type TerrainChunkVersion struct {
 // terrain_pending（分区场景：格期限内没有结论，可能已生效；用同一个 Seq 重发）,
 // terrain_cross_cell（分区场景：笔刷覆盖的块归两个格；什么都没写、不扣配额、不占序号，同一个 Seq 可以用在下一笔上）。
 //
-// 分区场景（P5）里一次笔刷只由一个格执行，没有部分成功：Chunks 的 Outcome 全部相同。
+// 分区场景里一次笔刷只由一个格执行，没有部分成功：Chunks 的 Outcome 全部相同。
 type TerrainEditResponse struct {
 	Code      int32                 `pb:"1"`
 	Reason    string                `pb:"2"`

@@ -439,9 +439,9 @@ func (l *repositoryLoader) LoadRemoteEntity(ctx context.Context, id int64, kind 
 	}
 }
 
-// 空认领（联盟服务阶段 5）：首写认领发生在写准入，认领它的事务被拒绝回滚后认领不撤销，权威里没有聚合。同 sid 重启后
+// 空认领：首写认领发生在写准入，认领它的事务被拒绝回滚后认领不撤销，权威里没有聚合。同 sid 重启后
 // 预加载把它计为 Empty（不算失败、不登记），前置检查答“由本实例服务”（交给业务：读请求由 Nest 答不存在，创建类请求
-// 照常首写），之后同 ID 的首写成功并登记路由。删过档的（D10）与之区分：预加载计为 Deleted，前置检查答删过档。
+// 照常首写），之后同 ID 的首写成功并登记路由。删过档的与之区分：预加载计为 Deleted，前置检查答删过档。
 func TestEmptyClaimIsAnOwnedEntityThatDoesNotExist(t *testing.T) {
 	registerRouteKinds()
 	ctx := context.Background()

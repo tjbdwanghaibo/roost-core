@@ -509,7 +509,7 @@ func forwardedFor(values ...string) http.Header {
 	return header
 }
 
-// 可信代理（七层负载均衡，GATEWAY.md §6）：直连对端在 TrustedProxies 里时，RemoteAddr 是 X-Forwarded-For 从右往左
+// 可信代理（七层负载均衡，docs/networking/gateway.md §6）：直连对端在 TrustedProxies 里时，RemoteAddr 是 X-Forwarded-For 从右往左
 // 剥掉可信项之后的第一个不可信地址；PeerAddr 仍是 TCP 对端。客户端自己在最左边填的地址不被采用。
 func TestATrustedProxyForwardsTheClientAddress(t *testing.T) {
 	config := testConfig()

@@ -79,7 +79,7 @@ func handlerClaimDungeon(target view.PlayerEntity, stats view.IStatsEntity, runI
 	if err := stats.Stats().RecordExp(amount); err != nil {
 		return dungeon.ClaimResult{}, err
 	}
-	// 金币（D26）：wallet 模块的 Add，不带业务键——只发一次由上面的账本保证（见 dungeon.ClearCoins）。
+	// 金币：wallet 模块的 Add，不带业务键——只发一次由上面的账本保证（见 dungeon.ClearCoins）。
 	if _, err := target.Wallet().Add(dungeon.ClearCoins); err != nil {
 		return dungeon.ClaimResult{}, err
 	}

@@ -53,7 +53,7 @@ func (m *Mod) Init(*viper.Viper) error {
 	return nil
 }
 
-// Provide 把 Nest 客户端与只读实体查找交给每个驱动。业务时间不在这里接：驱动缺省读 fctx.Now（D22-1），Nest 消息
+// Provide 把 Nest 客户端与只读实体查找交给每个驱动。业务时间不在这里接：驱动缺省读 fctx.Now，Nest 消息
 // 里是这条消息冻结的业务时间，它来自进程业务时钟——App 启动时按 time.logic_offset 设定，与 app.BusinessClock(r)
 // 同一份配置。
 func (m *Mod) Provide(r *app.Registry) error {

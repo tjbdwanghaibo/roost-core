@@ -834,8 +834,7 @@ type OpeningEntry struct {
 	// This package always writes one; a nil or unexecutable plan is
 	// malformed — a same-key Open is refused, the sweep skips and reports it,
 	// and the slot is kept for an operator (Admin.RemoveMalformedWindowEntry).
-	// Admissions written before plans existed are not supported
-	// (maintainer 2026-10-13).
+	// Admissions written before plans existed are not supported.
 	Intent *Activity `json:"intent,omitempty"`
 }
 

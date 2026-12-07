@@ -221,7 +221,7 @@ func TestTheDemoCommandsAreReachableBesideTheLoginModulesOwn(t *testing.T) {
 	}
 }
 
-// transfer-role list 列出在途的换服（D8）：发起之后列得出来、带期限，按源服过滤，了结之后列表为空（打印 []，不是 null）。
+// transfer-role list 列出在途的换服：发起之后列得出来、带期限，按源服过滤，了结之后列表为空（打印 []，不是 null）。
 func TestTransferRoleListShowsTheTransfersInFlight(t *testing.T) {
 	ctx := context.Background()
 	service, role := accountWithRole(t)

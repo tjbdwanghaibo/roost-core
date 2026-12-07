@@ -84,7 +84,7 @@ type partitionRuntime struct {
 	mirrors *policy.Mirrors[cellworld.EntityState]
 	// terrain 是可编辑地形的副本端点（terrain_partition.go：Ghost 带推送、邻格玩家可见）；没有地形时为 nil。
 	terrain *partitionTerrain
-	// relay 是跨格编辑的端点（terrain_relay.go，P5：本进程玩家的编辑转发给写那些块的格、执行别的 Base 转发来的那一份）；
+	// relay 是跨格编辑的端点（terrain_relay.go：本进程玩家的编辑转发给写那些块的格、执行别的 Base 转发来的那一份）；
 	// 没有地形时为 nil。
 	relay *terrainRelay
 	// push 是玩家连接的推送（player TCP Runtime.PushPlayer）：攻击结论推给攻击方。没有接入层时为 nil。
@@ -92,13 +92,13 @@ type partitionRuntime struct {
 
 	// 攻击结论（Base 侧，AttackResult 观察点）：诊断与端到端核对用的计数，不是业务状态。
 	attacksApplied, attacksDuplicate, attacksRejected, attacksUnknown atomic.Uint64
-	// 面板结论（Base 侧，PanelResult 观察点，第 3 项）：同样只是计数。
+	// 面板结论（Base 侧，PanelResult 观察点）：同样只是计数。
 	panelsApplied, panelsDuplicate, panelsUnknown atomic.Uint64
 	spawned                                       atomic.Int64
 }
 
 // partitionPlayerMirrorMask / partitionMonsterMirrorMask：mirror 打包时写进载荷的字段（Player / Monster 的同步编码，
-// 客户端照常按 player / monster 命名空间解码，维护者 D2 = A）。
+// 客户端照常按 player / monster 命名空间解码）。
 var (
 	partitionPlayerMirrorMask  = syncMask(db.PlayerDaoSyncFields(), "PosX", "PosY", "CellHP", "CellMaxHP", "CellAttack", "CellPower")
 	partitionMonsterMirrorMask = syncMask(db.MonsterDaoSyncFields(), "Template", "PosX", "PosY", "HP")
@@ -199,7 +199,7 @@ func startPartition(registry *app.Registry, config settings.ScenePartition, area
 		rt.cell = &cell
 		cfg.Cell = &cell
 	}
-	// 可编辑地形（P3）：块的副本经本 Node 的扩展消息收发；玩家的地形视点跟着 witness 里他自己的位置走。
+	// 可编辑地形（跨格副本同步）：块的副本经本 Node 的扩展消息收发；玩家的地形视点跟着 witness 里他自己的位置走。
 	if m := terrainmap.Active(); m != nil && bridge.terrain != nil {
 		rt.terrain, err = newPartitionTerrain(m, bridge.terrain, grid, identity.Sid, func(to int32, body []byte) bool {
 			return rt.node.SendExt(to, terrainReplicaSpace, body)
@@ -211,7 +211,7 @@ func startPartition(registry *app.Registry, config settings.ScenePartition, area
 		cfg.Ext = map[string]cellworld.ExtHandler{terrainReplicaSpace: rt.terrain.deliver}
 		cfg.Hooks.Witness = rt.terrain.witness
 	}
-	// 跨格编辑（P5）：玩家的编辑与建筑操作经他的 Base 拆给写那些块的格（terrainmap.Map.RelayBrush 等），每个格那一份经本
+	// 跨格编辑（转发编辑）：玩家的编辑与建筑操作经他的 Base 拆给写那些块的格（terrainmap.Map.RelayBrush 等），每个格那一份经本
 	// Node 的扩展消息送达、在格上一笔 strict 事务执行（terrainmap.Map.Exec）。
 	if m := terrainmap.Active(); m != nil {
 		rt.relay, err = newTerrainRelay(relayConfig{
@@ -382,7 +382,7 @@ func (rt *partitionRuntime) spawnMonsters(ctx context.Context) error {
 	return nil
 }
 
-// partitionMirrorKind 给出 mirror 在帧上的命名空间与 kind：玩家的 CellPlayer 是 player（D2 = A：客户端不变），
+// partitionMirrorKind 给出 mirror 在帧上的命名空间与 kind：玩家的 CellPlayer 是 player（保持客户端协议不变），
 // NPC 是 monster。
 func partitionMirrorKind(s cellworld.EntityState) (string, uint32) {
 	if s.Kind == cellworld.KindPlayer {
@@ -395,7 +395,7 @@ func partitionMirrorKind(s cellworld.EntityState) (string, uint32) {
 // 面板：cell_max_hp / cell_attack / cell_power），怪用
 // MonsterDao 的（模板、位置与 HP）。直接填生成的同步补丁（db.SyncPlayerDao / db.SyncMonsterDao）再编码，不经 DAO 的
 // setter：这些对象不是本进程的实体，setter 会把持久字段（CellHP）登记进当前上下文的事务（Manager 的打包在别人的
-// 事务上下文里运行时就是一笔已关闭的事务，2026-11-03 端到端第一轮因此 panic）。
+// 事务上下文里运行时就是一笔已关闭的事务，会因此 panic）。
 func (rt *partitionRuntime) packMirror(s cellworld.EntityState, _ coreentity.SyncProfile) (coreentity.FrozenSyncPayload, error) {
 	if s.Kind == cellworld.KindPlayer {
 		raw, err := db.MarshalSyncPlayerDao(&db.SyncPlayerDao{
@@ -498,7 +498,7 @@ func attackResultPush(r cellworld.AttackResult) *pb.AttackResultPush {
 
 // ---- 端点用的能力（PartitionCapability）----
 
-// TerrainForwarder 是本进程玩家的地形编辑与建筑操作的转发通道（P5，game/controllers/player_*.go 的端点用它调
+// TerrainForwarder 是本进程玩家的地形编辑与建筑操作的转发通道（game/controllers/player_*.go 的端点用它调
 // terrainmap.Map.RelayBrush 等）；没有地形时为 nil。
 func (rt *partitionRuntime) TerrainForwarder() terrainmap.Forwarder {
 	if rt == nil || rt.relay == nil {

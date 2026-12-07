@@ -23,11 +23,11 @@ func demoAllianceSteps(gameService string) []demoScaffoldStep {
 
 // demoGameMirrorStaleness sets remote_entity.cached_max_staleness to 5s in
 // the game service's three configs (dev, production example, k8s Secret
-// example). The game reads every alliance through Remote mirrors (plan §1.3):
+// example). The game reads every alliance through Remote mirrors:
 // while pushes flow a read is fresh within tens of milliseconds; when they
 // stop (an owner restarting, a reader past its push quota) a cached snapshot
-// is re-confirmed once it is older than this. Measured in phase 5: the
-// re-confirmations are the distinct keys being read divided by this bound —
+// is re-confirmed once it is older than this. The re-confirmations are the
+// distinct keys being read divided by this bound —
 // about 20,000 Redis HGET per second for 100,000 players online at 5s.
 func demoGameMirrorStaleness(root, gameService string) error {
 	const (

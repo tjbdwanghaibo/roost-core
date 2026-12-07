@@ -346,7 +346,7 @@ func TestRedisClusterScriptNamesEveryClusterKeyedSuite(t *testing.T) {
 	}
 }
 
-// 连接 Mod 从环境变量读凭据（R11）的真实依赖用例以 ROOST_IT_AUTH_* 准入，要开了鉴权的 Mongo / Redis / NATS / etcd，CI 与
+// 连接 Mod 从环境变量读凭据的真实依赖用例以 ROOST_IT_AUTH_* 准入，要开了鉴权的 Mongo / Redis / NATS / etcd，CI 与
 // 共享隔离环境都不开鉴权，所以它们只有 wiring/scripts/integration/auth-credentials.sh 一个入口（脚本自起私有实例）。
 // 脚本要列出每个含这类文件的包，不能列没有的包（那一格是空绿）。
 func TestAuthCredentialsScriptNamesEverySuite(t *testing.T) {
@@ -356,7 +356,7 @@ func TestAuthCredentialsScriptNamesEverySuite(t *testing.T) {
 		suites = mergeSorted(suites, dirs)
 	}
 	if len(suites) == 0 {
-		t.Fatal("no integration test reads a ROOST_IT_AUTH_ variable; the R11 suites moved or the scan changed")
+		t.Fatal("no integration test reads a ROOST_IT_AUTH_ variable; the auth-credentials suites moved or the scan changed")
 	}
 	script := filepath.Join("wiring", "scripts", "integration", "auth-credentials.sh")
 	raw, err := os.ReadFile(script)
@@ -1105,7 +1105,7 @@ var realProcessDependencyEntries = []struct {
 	{
 		script:      "scripts/test-demo-rehome.sh",
 		environment: "mirror-local 私有 Mongo 副本集 / Redis / NATS，自起 etcd；DEMO_REHOME_OUT=/abs/path bash scripts/test-demo-rehome.sh",
-		scope:       "account + game 1000/1001 六个阶段 SIGKILL，重启后不登录：在途四点由恢复循环续做（D8）、committed 点起服核对删源档（D7），之后 TCP 重登、钱包去重、背包、源档和 checkpoint 阻塞；不进 pretag",
+		scope:       "account + game 1000/1001 六个阶段 SIGKILL，重启后不登录：在途四点由恢复循环续做、committed 点起服核对删源档，之后 TCP 重登、钱包去重、背包、源档和 checkpoint 阻塞；不进 pretag",
 		fixtures: []string{
 			"scripts/testdata/demo-drill/rehome.go.txt",
 			"scripts/testdata/demo-drill/rehome-instrument.py",

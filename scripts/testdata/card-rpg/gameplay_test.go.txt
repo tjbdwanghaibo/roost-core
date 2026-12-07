@@ -294,7 +294,7 @@ func finishCardBattle(t *testing.T, engine *nest.NestMgr, runID, ownerID int64, 
 	t.Fatal("battle failed to reach bounded terminal")
 	return cardrpg.BattleView{}
 }
-// 抽卡交给 gacha（R9）：同一个请求键并发重放只扣一次金币、结果相同；卡池 2 的保底道具是英雄 6，连续 4 抽没出它
+// 抽卡交给 gacha：同一个请求键并发重放只扣一次金币、结果相同；卡池 2 的保底道具是英雄 6，连续 4 抽没出它
 // 第 5 抽必出；十连的道具全部在同一笔事务里换成卡牌实例或碎片；同键换次数、非法键被拒；卡池热更不重算旧回执。
 func TestCardRPGDrawConcurrentReplayPityAndConfigIdentity(t *testing.T) {
 	f := newCardFixture(t)
@@ -361,7 +361,7 @@ func TestCardRPGDrawConcurrentReplayPityAndConfigIdentity(t *testing.T) {
 	}
 }
 
-// gacha 失败的尝试没有持久结果（Q1 A：跟 gacha）：抽完之后整笔被拒，金币、背包、保底、回执与卡牌都不变；同一个键再来
+// gacha 失败的尝试没有持久结果（与 gacha 语义一致）：抽完之后整笔被拒，金币、背包、保底、回执与卡牌都不变；同一个键再来
 // 是一次新的抽样，成功之后结果由回执固定（重放得到同一份、零写入）；金币不足整笔拒绝、什么都没写。
 func TestCardRPGDrawRefusalAndUndoKeepFundsAndRandomStream(t *testing.T) {
 	f := newCardFixture(t)

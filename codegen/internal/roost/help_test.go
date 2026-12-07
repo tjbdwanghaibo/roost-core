@@ -155,7 +155,7 @@ func TestHelpAccessExplainsSelfSync(t *testing.T) {
 	}
 }
 
-// roost help client 写明 ts 导出、顶层 client_export.protoc（D4）、protoc-gen-es 版本与 --lang（D9），且版本与生成器核对的一致。
+// roost help client 写明 ts 导出、顶层 client_export.protoc、protoc-gen-es 版本与 --lang，且版本与生成器核对的一致。
 func TestHelpClientExplainsTheTSExport(t *testing.T) {
 	var output bytes.Buffer
 	if err := Run([]string{"help", "client"}, &output, &output); err != nil {

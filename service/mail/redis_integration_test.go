@@ -51,7 +51,7 @@ func integrationStores(t *testing.T) (RedisStores, string) {
 	t.Helper()
 	client := integrationClient(t)
 	prefix := fmt.Sprintf("mailtest:%d", time.Now().UnixNano())
-	// OPEN-ITEMS B45：之前每跑一次在目标 Redis 留下约 30 个键（信封、收件箱、发送记录）。
+	// 测试结束清理本次前缀下的全部键（信封、收件箱、发送记录），避免在目标 Redis 留下残留。
 	redistest.Cleanup(t, os.Getenv("REDIS_ADDR"), prefix)
 	stores, err := NewRedisStores(client, RedisConfig{Prefix: prefix, SendTTL: time.Hour})
 	if err != nil {
@@ -285,7 +285,7 @@ func TestIntegrationTheServiceRunsEndToEndOnRedis(t *testing.T) {
 	}
 }
 
-// D17：LazyBroadcast 的 Redis 账本。两个 Service 共用同一前缀，模拟两个 mail 进程：各自有进程内账本
+// LazyBroadcast 的 Redis 账本。两个 Service 共用同一前缀，模拟两个 mail 进程：各自有进程内账本
 // 缓存，一边发布 / 撤回，另一边靠版本提示察觉变化；并发拉取同一玩家只合并一次。
 func TestIntegrationLazyBroadcastOverRedis(t *testing.T) {
 	client := integrationClient(t)

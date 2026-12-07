@@ -115,7 +115,7 @@ func TestAllianceOnePlayerOneAllianceAcrossInstances(t *testing.T) {
 // the claim of the first write is atomic, so exactly one becomes the guard's
 // owner; the other's transaction is fenced, commits nothing, and goes on in
 // two steps through the route RPC to the winner — one player, one alliance,
-// and both answers final (plan §2.5).
+// and both answers final.
 func TestAllianceConcurrentGuardCreationHasOneOwner(t *testing.T) {
 	c := newCluster(t, defaultRules(), 3000, 3001)
 	alliances, leaders := [2]int64{found(t, c, 3000, "found-a", 100, false), found(t, c, 3001, "found-b", 102, false)}, [2]int64{100, 102}
@@ -240,7 +240,7 @@ func TestAllianceReservationDeadlineIsSettledByTheAlliance(t *testing.T) {
 }
 
 // Found carries no route, so a retry of the same request id may reach
-// another instance (plan §2.3): it founds the alliance the founder's guard
+// another instance: it founds the alliance the founder's guard
 // bound the request to, never a second one.
 func TestAllianceFoundRetriedOnAnotherInstanceFoundsNoSecondAlliance(t *testing.T) {
 	c := newCluster(t, defaultRules(), 3000, 3001)
@@ -344,7 +344,7 @@ func TestAllianceWarIsOneTransactionOnOneInstance(t *testing.T) {
 	requireRejected(t, "declaring on an alliance nobody founded", err, apperrors.ErrAllianceMissing)
 }
 
-// Across instances the declaration is two steps (plan §2.9): the declaring side
+// Across instances the declaration is two steps: the declaring side
 // now, the enemy's side asked for by the service after the declaration
 // answered (AcknowledgeWar, the route RPC) — no effect.
 func TestAllianceWarAcrossInstancesIsEventuallyBothSides(t *testing.T) {
@@ -498,8 +498,8 @@ func TestAllianceTransferOwnershipMovesWhatThisInstanceOwns(t *testing.T) {
 	}
 }
 
-// No alliance write records an effect, reliable or best effort (maintainer,
-// 2026-11-05): founding, joining, approving, leaving and kicking on one
+// No alliance write records an effect, reliable or best effort: founding,
+// joining, approving, leaving and kicking on one
 // instance and across two, a reservation and its deadline, wars on one
 // instance and across. What effects used to carry is the service's, after
 // the write answered: the member's game server is notified straight away —

@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// 模块的后台 manager（维护者 D22，2026-11-14）：不在模块 runtime: 里的后台循环做成 manager，代码写在 game/managers，
+// 模块的后台 manager：不在模块 runtime: 里的后台循环做成 manager，代码写在 game/managers，
 // 在 game/managers/managers.go 的 Managers() 里登记，由 manager Mod 统一启停（依赖先启、反序停、停机带期限）。
 //
 // 清单写 managers: [<构造函数名>]：函数在模块的 files/game/managers/ 下的模板里定义（package managers，

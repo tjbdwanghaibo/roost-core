@@ -362,8 +362,8 @@ func (s *failingOnceStore) Project(ctx context.Context, record coredata.CommitRe
 // 后面的记录先投影完、前面的记录失败：ack 不越过失败点（WAL 一条都没确认）；之后用同一个 WAL 目录重启
 // 一个新的投影器重放全部记录，已成功的后缀靠持久事务标记幂等，不误报冲突，最终版本与 outbox 恰好一次。
 // 实体 8 上三条记录：两条普通 Patch 之间夹一条带 effect 的记录，前一条普通记录独占一个批；
-// 并行通道里它若走单 mutation 快路（不写标记），重放时文档已是更高版本 → ErrProjectionConflict（变异核对 M4）。
-// 去掉前缀确认（整窗 ack）时第一轮之后 WAL 已空、失败的记录丢失（变异核对 M3）。
+// 并行通道里它若走单 mutation 快路（不写标记），重放时文档已是更高版本 → ErrProjectionConflict。
+// 去掉前缀确认（整窗 ack）时第一轮之后 WAL 已空、失败的记录丢失。
 func TestEntityParallelFailedPrefixStopsAckAndRestartReplaysSuffixIdempotently(t *testing.T) {
 	mongoStore, client, heroes := newMongoStoreTest(t)
 	for _, seed := range []bson.M{{"_id": int64(7), "_version": int64(1)}, {"_id": int64(8), "_version": int64(1)}} {

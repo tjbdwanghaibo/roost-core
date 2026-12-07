@@ -26,7 +26,7 @@ const MaxRequestBytes = 16 << 10
 //
 // 错误答 {"error": <错误名>, "message": <说明>}，状态码见 errorStatus；503 的说明不带内部细节（细节进日志）。
 //
-// corsOrigins 是允许跨域调用的游戏页面 Origin（§4.7.1），例如 https://play.example.com；"*" 表示任何 Origin
+// corsOrigins 是允许跨域调用的游戏页面 Origin，例如 https://play.example.com；"*" 表示任何 Origin
 // （凭证是 Authorization 头而不是 cookie，放开不会让别的站点借用用户的登录）。不在列表里的 Origin 拿不到 CORS 头，
 // 预检答 403。
 func (s *Service) Handler(corsOrigins []string) http.Handler {

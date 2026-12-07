@@ -409,7 +409,7 @@ func (mod *Mod) Provide(registry *app.Registry) error {
 		return fmt.Errorf("dataengine mod: capability %q not found", mods.ModHealth)
 	}
 	healthRegistry.Register("dataengine", health.CheckerFunc(mod.checkHealth))
-	// entity.unload（D16）是运维动作，由框架挂到 App 的 admin 注册表（与 configdata.* 相同），经 ops 的 /admin/execute
+	// entity.unload 是运维动作，由框架挂到 App 的 admin 注册表（与 configdata.* 相同），经 ops 的 /admin/execute
 	// 调用；Runtime 在 Start 之后才存在，命令执行时再取。
 	commands, ok := app.Lookup[*admin.Registry](registry, mods.ModAdmin)
 	if !ok || commands == nil {
@@ -569,7 +569,7 @@ func (mod *Mod) DropEntityCopy(ctx context.Context, copied EntityCopy, sid int32
 }
 
 // ListLocalEntityIDs 按 _id 升序列出本服库里 kind 的未删除实体（主 DAO，dbscope=sid），不加载它们
-// （engine.Runtime.ListLocalEntityIDs）：起服时要核对本服库里的实体、又不预加载那个 kind 的部件用（rehome 模块，D7）。
+// （engine.Runtime.ListLocalEntityIDs）：起服时要核对本服库里的实体、又不预加载那个 kind 的部件用（rehome 模块）。
 // 会等待，只能在 io 池或独立 goroutine 调用。kind 的主 DAO 不是 dbscope=sid（本服没有自己的库可列）时返回
 // ErrLocalEntityKind。
 func (mod *Mod) ListLocalEntityIDs(ctx context.Context, kind entity.EntityKind, after int64, limit int) ([]int64, int64, error) {

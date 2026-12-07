@@ -18,8 +18,7 @@ import (
 // "taken" at once — the position arrives with the replicated state. This
 // process waits on nothing in another process: the Base cannot know where a
 // Cell has walked the player without asking it, which is why a partitioned
-// scene has no Move ("where did I land") and no MoveTarget (maintainer
-// decision D6 = A).
+// scene intentionally has no Move ("where did I land") and no MoveTarget.
 func (controller *Controller) HandleMoveIntent(context *playeraccess.Context, request *pb.MoveIntentRequest) (*pb.MoveIntentResponse, error) {
 	if context == nil || request == nil {
 		return nil, fmt.Errorf("move_intent endpoint: context and request are required")

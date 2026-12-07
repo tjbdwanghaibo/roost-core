@@ -80,13 +80,11 @@ func (m *Mod) ConfigSchema() app.ConfigSchema { return app.SchemaOf(config{}) }
 //	  sweep_groups: [alliance-a]   # groups whose grace windows THIS process back-stops
 //
 // groups_file is the activity groups file the game servers read too
-// (LoadGroupsFile, decision C4). It is required: a coordinator without it has
+// (LoadGroupsFile). It is required: a coordinator without it has
 // nothing to check a window's expected set against, so Init refuses to start
 // and names the key and the path the generator writes (the declaration's
-// example, configs/activity_groups.yaml).
-// It was optional until 2026-10-06 so projects generated before C4 kept
-// starting; the maintainer dropped that compatibility (nothing is deployed
-// yet, and one way to configure the coordinator is simpler than two).
+// example, configs/activity_groups.yaml). One way to configure the coordinator
+// is simpler than two, so no legacy optional fallback is supported.
 //
 // The file is validated here, so a coordinator never starts beside a group
 // definition no window could open with, and an empty sweep_groups means
@@ -108,7 +106,7 @@ func (m *Mod) Init(cfg *viper.Viper) error {
 	if err := app.LoadConfig(cfg, &settings); err != nil {
 		return fmt.Errorf("activity mod: %w", err)
 	}
-	// service_metrics.enabled: false turns the collaborator's reporter off (C6).
+	// service_metrics.enabled: false turns the collaborator's reporter off.
 	settings.ApplyServiceMetrics(&m.metrics)
 	c := settings.Activity
 	if err := mods.CheckKeyPrefix("activity", c.KeyPrefix); err != nil {

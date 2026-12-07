@@ -15,7 +15,7 @@ import (
 	relaysvc "github.com/tjbdwanghaibo/roost-core/service/relay"
 )
 
-// 换 host 的用例（见 RELAY.md §4A），连真实的 relay 与 lobby（peer_test.go）。
+// 换 host 的用例（见 docs/networking/relay.md §4A），连真实的 relay 与 lobby（peer_test.go）。
 
 // room 建一个房间：房主 + 若干成员（槽位依次 2、3…），等房主收到每个成员上线。
 func openRoom(t *testing.T, peer *testPeer, prefix string, hostOpts relay.Options, memberOpts []relay.Options) (*player, []*player, string) {

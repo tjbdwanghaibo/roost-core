@@ -39,7 +39,7 @@ import (
 //	之后      块数据，codec 1 的编码见 codec.go
 //
 // 包头、索引表与区域表由 metaSHA256 整体校验（打开时一次），每块由自己的 SHA-256 校验（每次读块）。
-// 版本 2（2026-11-10，可编辑地形 P4）在版本 1 上加了区域水位（D3）；版本 1 的包按 ErrPackVersion 拒绝，用新工具重新生成。
+// 版本 2 在版本 1 上加了区域水位；版本 1 的包按 ErrPackVersion 拒绝，用新工具重新生成。
 const (
 	packMagic       = "RTERRAIN"
 	packVersion     = 2

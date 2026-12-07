@@ -26,7 +26,7 @@ const (
 	// EventMemberJoined / EventMemberLeft 在成员进出时立即发（Account 是进出的人），同样带全量快照。
 	EventMemberJoined = "room.member_joined"
 	EventMemberLeft   = "room.member_left"
-	// EventHostChanged 在换 host 完成（新房主回了 host_ready，§4.6.4 第 7 步）时立即发。
+	// EventHostChanged 在换 host 完成（新房主回了 host_ready）时立即发。
 	EventHostChanged = "room.host_changed"
 	// EventClosed 在房间关闭时发；lobby 把记录标成已关闭，记录随 TTL 消失。
 	EventClosed = "room.closed"
@@ -51,7 +51,7 @@ const (
 //   - Seq：同一房间内由 relay 严格递增，从 1 开始。lobby 只用序号更大的报告改写在线名单，迟到的旧报告不改名单，
 //     只续 TTL、并记下其中比各成员已知事实更新的“连上过 / 主动离开”（Room.notePresence）；
 //   - Host / Epoch：relay 的当前房主与 host_epoch（建房时的房主是 epoch 0，每次换 host 加 1）。lobby 按 epoch 做 CAS，
-//     只接受更大的 epoch（§4.6.4 第 7 步），与消息类型无关——心跳也带着，丢了一条 host_changed 下一次心跳补上；
+//     只接受更大的 epoch，与消息类型无关——心跳也带着，丢了一条 host_changed 下一次心跳补上；
 //   - Online：此刻连在 relay 上的账号（含房主）。
 //
 // Relay 必须等于房间记录里的 relay 实例，不等就整条忽略（不是这个房间的 relay 发的）。

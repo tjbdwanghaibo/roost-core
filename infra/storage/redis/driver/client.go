@@ -13,7 +13,7 @@ import (
 // Client implements fredis.IRedis by wrapping go-redis.
 //
 // 读命令交给 go-redis 自动重试；写命令（含脚本、含写的 pipeline）只发一次，驱动不重放，
-// 仅在错误证明命令没执行时重发（replay.go，A2）。行为契约表见 README.md。
+// 仅在错误证明命令没执行时重发（replay.go）。行为契约表见 README.md。
 type Client struct {
 	rdb goredis.UniversalClient
 	// resends 是写命令在“确定未执行”错误上的重发次数，由 Config.MaxRetries 换算（resendsFor）。

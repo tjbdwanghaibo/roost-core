@@ -10,7 +10,7 @@ import (
 )
 
 // 这个文件是换服后台部分的执行者。受理之后的步骤（安静下来、复核、离开钩子、交出、搬档、提交、落定）与“重发到 account
-// 给出结论为止”的那些循环都不在申请的请求里跑，而是交给 Background。它的生命周期归 manager（维护者 D22）：
+// 给出结论为止”的那些循环都不在申请的请求里跑，而是交给 Background。它的生命周期归 manager：
 // game/managers 里的 NewRehomeBackground（rehome 模块安装时登记进 game/managers/managers.go）在 Start 时建一个、
 // 以 BackgroundCapability 发布，Stop 时 Close——不再接新的步骤、取消在途步骤的 ctx、在停机期限内等它们返回。
 //

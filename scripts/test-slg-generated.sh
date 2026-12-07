@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# SLG 业务接入纵切：正式生成器 + 业务模块（R9）+ 只手写模块没覆盖的部分。
+# SLG 业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
 # 模块：wallet（玩家金币：建造 / 研究 / 抢地扣费、取消退款、离线收益、原服奖励到账都走它的 Add）。
 # 手写（scripts/testdata/slg）：Player / Tile / AllianceAuthority（Remote 托管）DAO 字段、建造 / 研究 / 行军队列与 Player 定时器、
 # 抢地（[Player, Tile] 多实体事务）、离线收益补发、联盟活动教学消费者（service/activity 协调器、Redis CAS 联盟、
-# AllianceAuthority Remote 托管、原服奖励义务账本与 Player 上的永久到账回执；Q4 保留）。这些不是框架默认玩法，生成器也不生成这些文件。
+# AllianceAuthority Remote 托管、原服奖励义务账本与 Player 上的永久到账回执）。这些不是框架默认玩法，生成器也不生成这些文件。
 # 缺省不连接外部存储：提交器是替身，离线恢复用 DAO 序列化；联盟活动的业务文件与 Remote Sender 参与编译与 vet，
 # 另跑两条纯内存用例（补报截止跟随协调器保留期、普通 Bus RPC 接收端预算）。
 # ROOST_SLG_REAL=1（并提供隔离 Mongo 副本集、Redis、NATS：ROOST_DATAENGINE_IT_MONGO_URI / _REDIS_ADDR / _NATS_URL）
@@ -41,7 +41,7 @@ go build -o "$review_root/roost" ./codegen/cmd/roost
 cd "$project_root"
 # 先指向本检出：后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
-# 模块清单写在脚本里（Q8：不建配方）；Player 实体与主 DAO 来自 game 模板，wallet 把余额与回执窗口装在 PlayerDao 上。
+# 模块清单写在脚本里（不建配方）；Player 实体与主 DAO 来自 game 模板，wallet 把余额与回执窗口装在 PlayerDao 上。
 genre_modules=(wallet)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1

@@ -9,12 +9,12 @@ import (
 	"time"
 )
 
-// 技能 Runtime 的推进器（心跳只是技能 / Buff 的驱动方式之一，skill 只用接口；实现说明见 impl/10-time §2G）。
+// 技能 Runtime 的推进器（心跳只是技能 / Buff 的驱动方式之一，skill 只用接口；实现说明见 docs/internals/10-time.md）。
 // Stepper 持有推进规则，驱动方式经 Driver 接进来：实体心跳（combatcomponent.NewRuntimeBeat）、Lockstep 房间
 // 的定步长循环、测试里手动调用，规则都是这一份。本文件不依赖 Nest、心跳、时间域：时刻由驱动（StepTo 的参数）与
 // 输入侧的 StepperConfig.Now 给出，“本条消息冻结的时刻”是适配层的事。
 //
-// 推进规则（确定性的前提，impl/10-time §2G）：
+// 推进规则（确定性的前提，见 docs/internals/10-time.md）：
 //
 //  1. tick = TickClock.TickAt(时刻)。驱动的一步用驱动给的时刻（心跳是本拍 Beat.Now，挂了时间域时是域时间），输入用
 //     StepperConfig.Now（心跳适配层给的是本条消息冻结的 fctx.Now 或 Domain.Now），同一把尺子；直接给 tick 的驱动用

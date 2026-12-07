@@ -42,7 +42,7 @@ const (
 	StateStarted RoomState = "started" // 已开始：不在列表里、新人不能加入，已在房间里的人照常可以重连
 )
 
-// Room 是 lobby 返回的房间（LOBBY.md §2 的 room）。
+// Room 是 lobby 返回的房间（docs/networking/lobby.md §2 的 room）。
 type Room struct {
 	Delivery    DeliveryPolicy `json:"delivery,omitempty"`
 	Incarnation string         `json:"incarnation,omitempty"`

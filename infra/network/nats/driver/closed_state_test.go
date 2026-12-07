@@ -18,7 +18,7 @@ import (
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 )
 
-// REFACTOR-2026-10-06-nats-driver-closed-state：驱动自己持有唯一的“已关闭”状态（Client.state.closed），
+// 驱动自己持有唯一的“已关闭”状态（Client.state.closed），
 // 每个公开方法入口先查它。下面三组用例钉住这个判据：
 //
 //   - 守卫：解析本包全部非测试源码，列出每个导出方法，要求 closedStateChecks 里都有一行；Close 之后逐个

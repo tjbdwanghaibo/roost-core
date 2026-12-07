@@ -274,7 +274,7 @@ func TestSameIDCreateDoesNotOccupyShortPool(t *testing.T) {
 			mgr.MustRegisterHandlerWithMeta(follower, func(es []entity.IThreadSafeEntity, _ []any, _ ...HandlerOption) (any, error) {
 				attempts.Add(1)
 				_, err := access.Create(createParam(x))
-				decidedBy.Store(es[0].GUId(), struct{}{}) // 这个 follower 的 Create 已返回：对 X 的取锁判定已做出（B40）
+				decidedBy.Store(es[0].GUId(), struct{}{}) // 这个 follower 的 Create 已返回：对 X 的取锁判定已做出
 				if errors.Is(err, entity.ErrEntityExists) {
 					return "exists", nil
 				}

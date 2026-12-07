@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/timedomain"
 )
 
-// 心跳驱动的 runner（实现说明见 impl/10-time §2C）：一个实体的 ActionRunner 由该实体自己的心跳 tick。所有控制实体行为的
+// 心跳驱动的 runner（实现说明见 docs/internals/10-time.md）：一个实体的 ActionRunner 由该实体自己的心跳 tick。所有控制实体行为的
 // 逻辑（移动、技能、AI 决策……）都经 ActionRunner 下发与收尾，不绕过动作直接驱动组件：组件
 // 只提供推进接口（例如 movement.Move.Advance），由动作在自己的 Tick 里调用。
 //

@@ -7,10 +7,9 @@
 // (internal/rpc/alliance/mod.go) binds the service and registers its bus
 // handlers before this runs.
 //
-// It consumes no effects: no alliance write records one (maintainer,
-// 2026-11-05). The member's notice, finishing a guard on another instance, a
-// reservation's deadline and the enemy's side of a war are the RPC service's,
-// after the write answered (plan §2.5B).
+// It consumes no effects: no alliance write records one. The member's notice,
+// finishing a guard on another instance, a reservation's deadline and the
+// enemy's side of a war are the RPC service's, after the write answered.
 //
 // This service is the game's alliance. Game processes write
 // alliances only through its RPC (directly, or as a alliance saga's step) and read

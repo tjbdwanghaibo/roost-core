@@ -211,7 +211,7 @@ func TestNetworkCodegenTestsRunInSomeWorkflow(t *testing.T) {
 	t.Errorf("no workflow step sets %s=1 and runs %s in ./codegen/internal/roost/ unconditionally; the default go test skips them, so nothing would ever run them", gate, strings.Join(gated, ", "))
 }
 
-// F12 G7（REFACTOR-2026-10-07-structural-guards §4）：pretag 是发版前唯一在打 tag 之前跑的检查，
+// pretag 是发版前唯一在打 tag 之前跑的检查，
 // ci.yml 的 generate 漂移检查在 tag 推上去之后才跑、而且没人等它。pretag 必须自己跑一次
 // `go generate ./...` 并在 tree 变脏时失败，且这一步在打印 ready 之前。
 // pretagGenerateCommand matches the command itself, not an echo or a fail message naming it.

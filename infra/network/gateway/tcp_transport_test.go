@@ -24,7 +24,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
 )
 
-// testTransport 是表驱动用例的一种接入（GATEWAY.md“WebSocket 接入”）：握手、收发的关键用例在 TCP 与 WebSocket 上
+// testTransport 是表驱动用例的一种接入（docs/networking/gateway.md §6）：握手、收发的关键用例在 TCP 与 WebSocket 上
 // 各跑一遍，服务端是同一个 TCPServer，WebSocket 连接经 wsconn 包成 net.Conn 走同一条会话路径。
 type testTransport struct {
 	name string
@@ -306,7 +306,7 @@ func connectWebSocketThrough(t *testing.T, server *TCPServer, header http.Header
 	return nil
 }
 
-// 七层负载均衡后的按 IP 上限（GATEWAY.md §6“部署注意”）：websocket.trusted_proxies 列出负载均衡时，同一个代理后面
+// 七层负载均衡后的按 IP 上限（docs/networking/gateway.md §6）：websocket.trusted_proxies 列出负载均衡时，同一个代理后面
 // 不同的客户端地址各算各的，同一个客户端地址的第二条连接被拒；对端可信却没带 X-Forwarded-For 的连接退回按代理的地址
 // 计数（更严），并计 player_tcp_websocket_forwarded_fallback_total；不配可信代理时请求头不起作用。
 func TestWebSocketPerIPLimitCountsTheForwardedClientBehindATrustedProxy(t *testing.T) {

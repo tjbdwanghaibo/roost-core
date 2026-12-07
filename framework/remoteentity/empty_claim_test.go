@@ -1,4 +1,4 @@
-// 删空认领（D17）：空认领是“所有权记录在、这条记录下从没有提交落进权威”的实体。运维入口 Manager.DeleteEmptyClaim 只删
+// 删空认领：空认领是“所有权记录在、这条记录下从没有提交落进权威”的实体。运维入口 Manager.DeleteEmptyClaim 只删
 // 本 sid 独占、仍是判定时那一代、仍没有提交的记录（比较删除）；有提交的、别人的、判定之后变了的一律不删。累积计数
 // remote_entity.empty_claim_total{event} 记留下（left）与删掉（deleted）的条数。
 

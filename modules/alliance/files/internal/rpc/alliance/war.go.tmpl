@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// DeclareWar implements Alliance (plan §2.9). Two alliances this instance
+// DeclareWar implements Alliance. Two alliances this instance
 // owns are written in one transaction. An enemy on another instance: this
 // side records the war and a durable wait for the enemy (AllianceDao.WarAcks)
 // in one transaction, the declaration answers, and the service then asks the
@@ -27,7 +27,7 @@ import (
 // record was never founded: refused as alliance_missing, before anything is
 // written.
 //
-// Why the enemy's side is recorded eventually (plan §2.9): the wait commits
+// Why the enemy's side is recorded eventually: the wait commits
 // with this side, and is ended only once the enemy gave a final answer
 // (recorded, or refused — the declaring side keeps its record either way).
 // While it exists, the instance that owns this alliance asks again: right

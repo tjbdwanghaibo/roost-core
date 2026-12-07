@@ -994,7 +994,7 @@ func (m *serviceProbeMod) Start() error { m.atStart, _ = m.registry.Get(ModServi
 func (m *serviceProbeMod) Stop()        {}
 
 // App 在任何 Mod 之前把本次运行的 Service 登记为 ModService：Mod 在自己的引擎启动前调用服务声明的钩子
-// （wiring/nest 的 NestHandlerInstaller，E3）。Service.Init 照旧在全部 Mod 启动之后。
+// （wiring/nest 的 NestHandlerInstaller）。Service.Init 照旧在全部 Mod 启动之后。
 func TestModsSeeTheRunningServiceBeforeTheyStart(t *testing.T) {
 	svc := &errService{}
 	probe := &serviceProbeMod{}

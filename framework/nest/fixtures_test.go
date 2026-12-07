@@ -132,7 +132,7 @@ const (
 func init() {
 	// Remote-capable but not managed. RemotePolicyCapable used to say this;
 	// Mirror says it now, and says something real besides: a local read-only
-	// replica of state another service owns (M-04).
+	// replica of state another service owns.
 	entity.RegisterEntityBuilder(&entity.EntityBuilderParam{
 		Category:     entity.EntityCategoryRemote,
 		Kind:         nestRemoteCapableKind,

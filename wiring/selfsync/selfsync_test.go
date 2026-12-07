@@ -845,7 +845,7 @@ func TestSelfSyncReportsPlayersOnlineWithoutASession(t *testing.T) {
 // 会话 ID 就是玩家 ID 的 Manager（自身视图、game-demo 场景）丢会话之后不留下“连接活着、同步会话已死”的玩家：
 // 单个实体超过帧上限（frame.ErrFrameTooLarge）时帧编不出来、没有交给传输，连接没拒收任何东西；
 // DisconnectLostPlayer 断开该玩家（计 reason=too_large）。客户端重连、重开会话，收到新 epoch 的全量。
-// 会话持有的对象超过 Limits.MaxObjects 不再丢会话（超额降级，D17）：多出来的对象暂缓，连接不动、不计断开。
+// 会话持有的对象超过 Limits.MaxObjects 不再丢会话（超额降级）：多出来的对象暂缓，连接不动、不计断开。
 // 推送拒收的旧路径不变：PushPlayerFrame 关连接（计 push_refused closed），SessionLost 不再关第二次。
 func TestALostSessionDisconnectsThePlayerUnlessThePushWasRefused(t *testing.T) {
 	playerKind(t)

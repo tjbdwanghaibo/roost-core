@@ -179,7 +179,7 @@ environment_test() {
 		# 夹具只接受一个本地 seed；驱动按同一 replicaSet 发现其余节点，不改变其他套件的三节点 URI。
 		ROOST_DATAENGINE_IT_MONGO_URI="mongodb://127.0.0.1:$(mongo_node_port 1)/?replicaSet=$ROOST_IT_MONGO_REPLICA_SET" \
 			ROOST_WORLDTBS_OUTPUT="$worldtbs_dir/run" ROOST_WORLDTBS_REAL=1 bash scripts/test-worldtbs-owner-generated.sh
-		# DAO 生成器 golden 的运行时用例（含真实 Mongo 上旧持久键不再读取、整文档写回去掉，DESIGN-TODO D13）：对本检出编译。
+		# DAO 生成器 golden 的运行时用例（含真实 Mongo 上旧持久键不再读取、不再整文档写回）：对本检出编译。
 		ROOST_CORE_REPLACE="$module_root" bash codegen/scripts/dao-golden-runtime.sh
 	)
 }

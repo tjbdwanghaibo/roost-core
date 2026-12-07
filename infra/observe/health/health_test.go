@@ -72,7 +72,7 @@ func TestRegistrySnapshotCountsDegradedAsAvailable(t *testing.T) {
 	}
 }
 
-// 维护者第十二轮决定（readyz checker 期限）：每个 checker 有自己的期限，到期报 Fail；checker 并发
+// readyz checker 期限：每个 checker 有自己的期限，到期报 Fail；checker 并发
 // 调用，几个同时卡住也只等一个期限；checker 拿到的 ctx 带这个期限，配合 ctx 的 checker 会自己返回。
 func TestSnapshotBoundsEveryCheckerByOneDeadline(t *testing.T) {
 	release := make(chan struct{})

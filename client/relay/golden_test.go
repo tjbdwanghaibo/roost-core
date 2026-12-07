@@ -282,7 +282,7 @@ func TestSnapshotSeqContinuesAcrossHosts(t *testing.T) {
 	}
 }
 
-// 快照字节的压缩方式标识（SDK 之间的约定，RELAY.md §2.3）：发出的非空状态以 Compressor.ID() 开头，空状态不带标识；
+// 快照字节的压缩方式标识（SDK 之间的约定，docs/networking/relay.md §2.3）：发出的非空状态以 Compressor.ID() 开头，空状态不带标识；
 // 收到时按标识选解压方式——自己的 Compressor 或内置的两种。标识不认识返回 ErrUnknownCompression；标识对、内容坏返回
 // 解压错误（不是 ErrUnknownCompression）。房间里混用了游戏自带的压缩方式时，新房主据此得到明确的错误。
 func TestStateCarriesTheCompressionMarker(t *testing.T) {

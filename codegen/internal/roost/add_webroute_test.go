@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// roost add webroute 修通生成链路（新用户第七轮：修前只写 service/web/<name>.go，引用的 *Service 未定义、包编译失败，
-// roost.yaml 不开 webroute feature，生成的 RegisterRoutes 也没有任何东西提供服务）：开启 feature（doc.go 定义 Service）、
+// roost add webroute 需打通完整生成链路（不能只写 service/web/<name>.go 而缺 *Service 定义、不开 feature 或无人挂
+// RegisterRoutes）：开启 feature（doc.go 定义 Service）、
 // 宿主服务装上 web Mod 并补 web: 配置段、立即生成 webroute_gen.go，工程对当前 roost-core 能编译；服务 Init 里加一行
 // kitweb.RegisterRoutes 之后 doctor 的 webroute:serve 由 WARN 变 OK。
 func TestAddWebRouteEnablesFeatureMountsWebModAndBuilds(t *testing.T) {

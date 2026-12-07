@@ -283,7 +283,7 @@ func TestPruneFailureIsCountedNotJustReturned(t *testing.T) {
 		t.Fatalf("a wire error was counted as a conflict %d times", got)
 	}
 
-	// 冲突不算失败；冲突本身由 versionstore 统一计数（第十二轮决定），chat 不再另报 Conflict。
+	// 冲突不算失败；冲突本身由 versionstore 统一计数，chat 不再另报 Conflict。
 	conflicting, err := NewStore(failingChannelState{Store: versionstore.NewMemoryStore[string, channelState](), err: versionstore.ErrConflict}, Config{
 		RetentionAge: DefaultRetentionAge, Policy: allowAllPolicy{}, Bodies: testRegistry(t), Metrics: recorder,
 	})

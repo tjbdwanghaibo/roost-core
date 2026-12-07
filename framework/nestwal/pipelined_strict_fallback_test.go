@@ -432,7 +432,7 @@ func TestBroadcastPipelinedIsInvisibleUntilFsync(t *testing.T) {
 	}
 }
 
-// 快路径不变（NEST_PIPELINED_COMMIT.md §5）：Enqueue 之后、fsync 完成之前实体锁已释放；回复、AfterCommit、Sync 门等到持久之后。
+// 快路径不变（见 docs/core/nest-pipelined-commit.md）：Enqueue 之后、fsync 完成之前实体锁已释放；回复、AfterCommit、Sync 门等到持久之后。
 func TestPipelinedFastPathStillReleasesLockBeforeFsync(t *testing.T) {
 	f := newFallbackFixture(t, 53010, "rr11_fast_path", corenest.HandlerMeta{Rollback: corenest.RollbackUndo, Durability: corenest.DurabilityPipelined})
 	f.gate.armed.Store(true)

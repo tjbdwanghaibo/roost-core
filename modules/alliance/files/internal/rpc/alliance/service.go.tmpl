@@ -50,7 +50,7 @@ type Entities interface {
 	EnsureGuard(ctx context.Context, playerID int64) error
 }
 
-// Sequence mints alliance ids from one counter (plan §2.2). Production: a
+// Sequence mints alliance ids from one counter. Production: a
 // Mongo counter (wiring.go). A number whose alliance never got founded stays
 // unused.
 type Sequence interface {
@@ -99,7 +99,7 @@ type Deps struct {
 //
 // What follows a write — the member's notice, finishing a guard on another
 // instance, the enemy's side of a war — is the service's too, after the
-// write answered: no alliance write records an effect (plan §2.5B). Work that
+// write answered: no alliance write records an effect. Work that
 // waits for a clock or a retry runs in follow (followUps); picked is the
 // alliances whose wars' waits this process has taken over (ScanWars).
 type Service struct {
@@ -163,7 +163,7 @@ func GuardTarget(playerID int64) (int64, error) {
 // (one owned here but not loaded yet is loaded, and its route registered);
 // otherwise it answers "entity not found" (no ownership record — a request
 // that does not create must not claim it), a redirect to the owner, or "not
-// executed, retry" (plan §2.3, wiring/remoteentity.RPCRouteCheck).
+// executed, retry" (wiring/remoteentity.RPCRouteCheck).
 func (s *Service) CheckRoute(ctx context.Context, target int64) error {
 	return kitremoteentity.RPCRouteCheck(ctx, s.deps.Owners, s.deps.LocalSID, target)
 }

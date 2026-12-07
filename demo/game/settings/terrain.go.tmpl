@@ -8,7 +8,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/terrain"
 )
 
-// SceneTerrain 声明可编辑地形（可编辑地形方案 P1；gameplay/terrain + game/terrainmap）。pack 为空（缺省）时本进程
+// SceneTerrain 声明可编辑地形（gameplay/terrain + game/terrainmap）。pack 为空（缺省）时本进程
 // 没有地形，其余功能不受影响。
 //
 // 本进程装入与写哪些块由分区场景决定（Scene.ValidateConfig 检查二者的对齐）：
@@ -37,8 +37,8 @@ func (t SceneTerrain) ValidateConfig(bool) error {
 // 也是块的边界）。demo 缺省的 cell_size 3000 不满足：开地形时要把格改成 6400 的倍数（README 有示例）；不开地形的
 // 分区场景不受影响。
 //
-// 开了地形的分区场景，Base 的主视野是游戏尺度（与开地形的普通场景同一份 game/scene.TerrainView，可编辑地形 P5 / 方案
-// §29.8 ⑦）：witness 的 view_radius 至少是它的离开上限 PartitionTerrainMaxBaseLeaveRadius（6720，67.2m），于是 ghost_band
+// 开了地形的分区场景，Base 的主视野是游戏尺度（与开地形的普通场景同一份 game/scene.TerrainView）：
+// witness 的 view_radius 至少是它的离开上限 PartitionTerrainMaxBaseLeaveRadius（6720，67.2m），于是 ghost_band
 // ≥ view_radius + hysteresis（ScenePartition.ValidateConfig 查），cell_size > ghost_band（网格查）。README 有一组可用的数。
 func (s Scene) ValidateConfig(bool) error {
 	if !s.Terrain.Enabled() || !s.Partition.Enabled {

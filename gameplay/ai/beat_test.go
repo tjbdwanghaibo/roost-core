@@ -142,7 +142,7 @@ func TestTheAIBeatsAtTheStrategysIntervalAndStopsWhenIdleOrFrozen(t *testing.T) 
 	}
 }
 
-// 定时冻结（C3）：冻结期间心跳照常跳但不决策，到期后的第一拍恢复并决策；可选同时结束在途动作；Freeze 取消定时。
+// 定时冻结：冻结期间心跳照常跳但不决策，到期后的第一拍恢复并决策；可选同时结束在途动作；Freeze 取消定时。
 func TestFreezeForRecoversOnTheFirstBeatAfterItEnds(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	ended := 0

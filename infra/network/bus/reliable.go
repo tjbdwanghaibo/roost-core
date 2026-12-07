@@ -52,7 +52,7 @@ func (c ReliableConfig) normalize() ReliableConfig {
 // ReliableStore is the durable side channel used by Bus to deduplicate
 // messages and keep failed deliveries inspectable.
 //
-// 去重契约（维护者第十二轮决定：保持现状，写明契约）：
+// 去重契约：
 //
 //   - 只对带 MsgID 的消息、按消费者（ServiceType:Sid）去重；广播给多个消费者时各自独立。
 //   - 处理前 BeginConsume 用 SETNX 写入 "processing"（TTL = InboxTTL，缺省 24h），处理完
@@ -60,7 +60,7 @@ func (c ReliableConfig) normalize() ReliableConfig {
 //     bus_duplicate_total。所以同一 MsgID 在 InboxTTL 内对同一消费者至多执行一次：handler
 //     执行中进程崩溃留下的 "processing" 会让后来的同 ID 投递一直被跳过，直到 TTL 到期——
 //     这条消息等于丢了，靠死信和运维重投补，不靠自动重试。
-//   - BeginConsume 出错（含 SETNX 回复丢失这种结果未知；A2 之后驱动不重放写命令）时，消息
+//   - BeginConsume 出错（含 SETNX 回复丢失这种结果未知；驱动不重放写命令）时，消息
 //     不执行、直接进死信。键可能已经写进去了，所以原 MsgID 之后的投递可能被当成重复。
 //     从死信重投用新 ID（requeue:<条目摘要>，见 requeueMsgID），不受旧键影响。
 //   - FinishConsume 出错时 handler 已经执行过，消息同样进死信；从死信重投会再执行一次。
@@ -301,7 +301,7 @@ func (e DeadLetterEntry) requeueMsgID() (string, error) {
 	// The ID must remain stable when publish succeeds but DLQ deletion fails;
 	// otherwise an operator retry bypasses inbox deduplication. An entry that
 	// cannot be marshalled has no stable ID: refuse rather than publish every
-	// such entry under the digest of nil (B-14).
+	// such entry under the digest of nil.
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return "", err

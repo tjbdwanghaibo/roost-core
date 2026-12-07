@@ -98,7 +98,7 @@ func TestModName(t *testing.T) {
 	}
 }
 
-// C6：service_metrics.enabled: false 让 Mod 不把 collaborator 的 Reporter 交给服务。
+// service_metrics.enabled: false 让 Mod 不把 collaborator 的 Reporter 交给服务。
 func TestModHonoursTheServiceMetricsSwitch(t *testing.T) {
 	cfg := viper.New()
 	cfg.Set("rank.key_prefix", "roost:rank")

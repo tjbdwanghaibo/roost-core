@@ -591,8 +591,8 @@ func (w *scaleWorld) observe(enter, leave, block int64) (visible, buildings, mis
 // 每个玩家的可见数、可见的建筑数、镇子里漏掉的进入半径以内的对象数、订阅块数，进出视野的下行（全量 / remove，不含位置
 // 增量），以及整个场景（块表、会话、可见集）的常驻内存。
 //
-// 变体：map1024/old-view30m-64 是 §28 的参数（进入 30m / 离开 33m、最近 64 个、会话 100，32m 块），与 §29 的
-// map1024/view32m-128 在同一张图、同一群人上对照；map2048/* 是 §29 的 2048m 地图（4 倍的人群），块边长 16m / 32m / 64m
+// 变体：map1024/old-view30m-64 是旧版 30m 视野参数（进入 30m / 离开 33m、最近 64 个、会话 100，32m 块），与游戏尺度的
+// map1024/view32m-128 在同一张图、同一群人上对照；map2048/* 是游戏尺度的 2048m 地图（4 倍的人群），块边长 16m / 32m / 64m
 // 复核 32m 是否仍合适，view64m 是人人都要客户端最大视野。
 func BenchmarkSceneMainViewScale(b *testing.B) {
 	terrainConfig := func(chunks int32, block int64) gamescene.Config {
@@ -704,7 +704,7 @@ func TestAnOrdinarySceneTakesA2048mMap(t *testing.T) {
 // 写包与包大小另记。重，只在 ROOST_TERRAIN_SCALE_MEASURE=1 时跑。
 func TestTerrainGameScaleLoadMeasure(t *testing.T) {
 	if os.Getenv("ROOST_TERRAIN_SCALE_MEASURE") == "" {
-		t.Skip("measurement: set ROOST_TERRAIN_SCALE_MEASURE=1 to load whole 1024m / 2048m maps (plan §29)")
+		t.Skip("measurement: set ROOST_TERRAIN_SCALE_MEASURE=1 to load whole 1024m / 2048m maps")
 	}
 	rounds := 3
 	heap := func() uint64 {

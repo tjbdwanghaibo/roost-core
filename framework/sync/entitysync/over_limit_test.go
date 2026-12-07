@@ -137,7 +137,7 @@ func TestUnderTheLimitFramesAreByteIdentical(t *testing.T) {
 	}
 }
 
-// ---- 超额降级（D17） ----
+// ---- 超额降级 ----
 
 // clientTable 是接收端的对象表：按帧应用 create / remove，Full 清空旧对象。
 type clientTable struct {

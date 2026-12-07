@@ -25,7 +25,7 @@ type Command struct {
 	Value            int64
 }
 // Receipt 是一条命令的原结果。金币在 wallet、体力在 stamina，回执不再记它们的快照：重放只返回这份回执、
-// 不再动模块（R9：Gold 走 wallet，Energy 走 stamina）。
+// 不再动模块（Gold 走 wallet，Energy 走 stamina）。
 type Receipt struct {
 	Command    Command
 	Revision   uint64

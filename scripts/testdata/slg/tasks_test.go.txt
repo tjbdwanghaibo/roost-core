@@ -101,7 +101,7 @@ func newSLGFixtureWith(t *testing.T, committer nest.TransactionCommitter) *slgFi
 	}
 	fund := nest.NewHandlerName("slg_fund_" + t.Name())
 	nest.MustRegisterHandlerWithMeta(fund, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
-		// 初始金币经 wallet（R9）：不留回执的 Add，与正式发放同一条组件入口。
+		// 初始金币经 wallet：不留回执的 Add，与正式发放同一条组件入口。
 		_, err := es[0].(*player.Player).Wallet().Add(50)
 		return nil, err
 	}, nest.HandlerMeta{Rollback: nest.RollbackUndo, Durability: nest.DurabilityAsync})

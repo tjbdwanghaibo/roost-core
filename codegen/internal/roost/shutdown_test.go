@@ -163,7 +163,7 @@ func TestGeneratedShutdownTimeoutFollowsEachServicesMods(t *testing.T) {
 	target := newGameDemo(t)
 	counts, declares := bootstrapModCounts(t, target)
 	// This fixture's explicit Mod list omits manager, but the login and rehome modules run their background
-	// work in managers (D22), so the installer adds it: 26 service Mods (etcd among them, for the
+	// work in managers, so the installer adds it: 26 service Mods (etcd among them, for the
 	// match / activity clients that route by key; the account serving guard; the
 	// Remote runtime for its own Team and the Team's handler Mod; the alliance RPC
 	// client; turn's persistent Room timer driver) + lock, ops, statslog.

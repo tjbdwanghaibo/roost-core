@@ -449,7 +449,7 @@ func TestReplicaCatchesUpAfterEitherSideRestarts(t *testing.T) {
 	sameData(t, a.view, b2.view, column0[0])
 }
 
-// 原始地形换版（D13）：A、B 都换成 BaseRevision 4 的包；B 的这块记录基于旧版本、显示不了（-1），A 已把它丢弃成原始块
+// 原始地形换版：A、B 都换成 BaseRevision 4 的包；B 的这块记录基于旧版本、显示不了（-1），A 已把它丢弃成原始块
 // （Version 0）。B 订阅后得到“原始块”、按新包装入；换版之前的旧消息（BaseRevision 3 的覆盖块，版本再大）被丢弃，
 // 不会把丢弃掉的覆盖块装回来；之后 A 在新包上改出版本 1，迟到的“原始块”消息按旧版本忽略。
 func TestReplicaFollowsADiscardOnANewBaseRevision(t *testing.T) {
@@ -902,7 +902,7 @@ func waitLots(t *testing.T, p *replicaProc, store *lotStore, key ChunkKey, rev i
 	}
 }
 
-// 占位记录（P5：分区场景邻格的建筑占地进 Ghost 带）：拥有者改了占位（块数据不变）之后推到想要它的副本；推送全丢时
+// 占位记录（分区场景邻格的建筑占地进 Ghost 带）：拥有者改了占位（块数据不变）之后推到想要它的副本；推送全丢时
 // 续期的答复补齐，且只差占位时答复不带块数据；录下的旧消息倒序重放不回退；之后的块提交照常到、不动占位；不要占位记录
 // 的一路（存放处没实现 ReplicaLotStore）订阅里没有修订号，收到的块状态也不带占位记录。
 func TestReplicaCarriesTheOwnersLots(t *testing.T) {

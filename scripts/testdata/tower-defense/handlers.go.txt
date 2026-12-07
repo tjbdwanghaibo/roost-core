@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// ITowerRoomEntity 是塔防挂在 room 模块的 Room 实体上的 handler 参数（Q3：TowerRoom 并入 Room）：
+// ITowerRoomEntity 是塔防挂在 room 模块的 Room 实体上的 handler 参数（TowerRoom 并入 Room）：
 // Room() 是 room 模块的席位、代际与连接；RoomDao 末尾的 TowerState / TowerWakeTimer 是塔防自己的字段；
 // TimerComp() 是 Room 上的实体定时器（roost add timer --entity Room，波次期限一个类型）。
 type ITowerRoomEntity interface {

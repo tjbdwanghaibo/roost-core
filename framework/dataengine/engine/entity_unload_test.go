@@ -20,7 +20,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// entity.unload（D16）：Runtime.UnloadEntity 的契约，经正式 Nest（业务池、锁内 WAL 准入、undo 回滚）、真实文件 WAL、
+// entity.unload：Runtime.UnloadEntity 的契约，经正式 Nest（业务池、锁内 WAL 准入、undo 回滚）、真实文件 WAL、
 // 共享冷加载与 Mongo 替身。投影器是手动回放的（manualProjector）：记录准入之后，Flush 之前一直在途，用来控制
 // “已提交、未投影”的窗口。带真实 Mongo 的同一流程见生成工程用例 TestGeneratedDataEngineAdminUnload。
 

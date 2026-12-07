@@ -1,4 +1,4 @@
-// Command mergedrill 经生成 game-demo 的真实 account 与玩家 TCP 验收别名合服（D15）：建角、按承载服登录、写入、读背包。
+// Command mergedrill 经生成 game-demo 的真实 account 与玩家 TCP 验收别名合服：建角、按承载服登录、写入、读背包。
 // scripts/test-demo-merge.sh 复制进生成工程的 cmd/mergedrill/ 后编译；只在私有环境运行，状态文件含测试账号标识，不提交。
 // 2026-10-20 演练的客户端（当时留在证据目录，后移入 Git 历史），加了 -gate：经独立 Gate 登录。
 //

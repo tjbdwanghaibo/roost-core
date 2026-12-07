@@ -136,7 +136,7 @@ func startupDrainContext(ctx context.Context) (context.Context, context.CancelFu
 
 // drainAtStartup 把 WAL 里没投影的记录全部投影进 Mongo，在 ctx（wiring 的 dataengine.startup_timeout）内有界重试。
 //
-// 为什么要重试（saga 设计 T-A，DESIGN-2026-10-28 §10）：被 kill -9 的进程留下的投影事务在服务端保持打开、持锁，直到
+// 为什么要重试：被 kill -9 的进程留下的投影事务在服务端保持打开、持锁，直到
 // transactionLifetimeLimitSeconds（部署要求 20s，服务端缺省 60s）才回收；这期间对同一文档的写一直 WriteConflict。驱动在
 // 一次 WithTransaction 里重跑暂时性错误，但只到 mongo.transaction_timeout 为止；之后 Flush 返回错误。这里在启动期限内退避
 // 再 Flush，所以排空能等的上限是 startup_timeout，而不是两者中较小的那个。

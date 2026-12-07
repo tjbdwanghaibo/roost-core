@@ -78,7 +78,7 @@ type FieldDef struct {
 	SliceElem string    // for slice types: element type
 	IsPtr     bool      // whether the value type is pointer (map val or slice elem)
 	// Key 是字段在文档里的键：持久字段的持久键、同步字段的 WireName、回滚快照里的键，三者是同一个。DAO 定义里
-	// 写了 store:"x" 时是 x，DAO / 嵌套生成要求显式声明（DESIGN-TODO D13）。生成的持久文档结构体把它写成显式
+	// 写了 store:"x" 时是 x，DAO / 嵌套生成要求显式声明。生成的持久文档结构体把它写成显式
 	// bson 标签，模板里所有用到键的地方都取这个值，不再另行推导。
 	Key string
 	// KeyDeclared 表示 Key 来自 store 标签；StoreOptions 是标签逗号后的选项（只允许 omitempty），StoreSkip 是

@@ -90,8 +90,8 @@ func DefaultConfig() Config {
 // TerrainConfig is an ordinary scene's map with editable terrain: the terrain
 // map itself (terrain.Meta.Bounds — origin (0, 0), one world unit is a
 // centimetre), so every place of the map can be walked to and nothing outside
-// it can, seen at the game's scale (TerrainView on TerrainBlockSize blocks:
-// editable terrain plan §29). The spawn point stays the default map's (a
+// it can, seen at the game's scale (TerrainView on TerrainBlockSize blocks).
+// The spawn point stays the default map's (a
 // terrain map is at least one chunk, 64m, so it always contains it).
 //
 // A map larger than maxTerrainArea (2048m × 2048m, 32 × 32 chunks) is
@@ -99,8 +99,8 @@ func DefaultConfig() Config {
 // (scene.partition), not one process's. The limit is the ordinary scene's
 // map budget, not the AOI block table's (2048m is 64 × 64 blocks of 32m,
 // about 0.2MiB of index): the whole terrain of an ordinary scene is loaded
-// into the one process, and plan §29 measured that load at 2048m (the
-// maintainer's 2026-11-10 bar: one process holds at least 2048m × 2048m).
+// into the one process, and 2048m × 2048m is the single-process capacity
+// target verified by measurement.
 func TerrainConfig(bounds spatial.Rect) (Config, error) {
 	config := DefaultConfig()
 	bounds = spatial.NormalizeRect(bounds)

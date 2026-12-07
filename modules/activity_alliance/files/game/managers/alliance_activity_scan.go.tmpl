@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
 )
 
-// 这个文件是 activity_alliance 模块的 manager（维护者 D22：不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
+// 这个文件是 activity_alliance 模块的 manager（不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
 // 它跑在 alliance 服务进程里：安装 activity_alliance 时，安装器在 internal/service/alliance/managers.go 的 Managers() 列表里加了一行
 // gamemanagers.NewAllianceActivityScan()，并给 alliance 服务装上 manager Mod。
 //

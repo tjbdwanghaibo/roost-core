@@ -38,12 +38,12 @@ type gameConfig struct {
 	Layout string
 	// ObservedBlocks 是场景 Sync 下每次改值时玩家 Unit 额外声明的被观察块数（ROOST_NEST_GAME_OBSERVED_BLOCKS，缺省 0）：
 	// 大于 0 时改值走 Interest.QueueSpatial（与 SpatialComponent.MoveWithObservedBlocks 同一入口），覆盖自己右侧
-	// 连续 N 个块；块来源不占 MaxVisible，用来压 Block AOI 的额外扇出（INTEREST-BLOCK-AOI §5、§8）。
+	// 连续 N 个块；块来源不占 MaxVisible，用来压 Block AOI 的额外扇出。
 	ObservedBlocks int
 	// Settle 是负载结束后等客户端终值收敛的上限（ROOST_NEST_GAME_SETTLE，缺省 10s）。
 	Settle time.Duration
 	// Warmup 是计时窗口之前照常发压、不计时延的预热时长（ROOST_NEST_GAME_WARMUP，缺省 0，整秒）。开局几秒里
-	// 超额暂缓、Interest 收紧冷却等状态还在建立（M-16 c4 同步模式前 15s 积压到秒级、随后回落），预热让时延门槛
+	// 超额暂缓、Interest 收紧冷却等状态还在建立（同步模式前 15s 可能积压到秒级、随后回落），预热让时延门槛
 	// 只评估稳态。计划时刻落在预热期的请求、心跳和同步变化都不进任何时延统计；数量与终值核对仍覆盖预热加计时窗口。
 	Warmup time.Duration
 }
@@ -448,7 +448,7 @@ func TestNestGameLoad(t *testing.T) {
 		t.Fatal("self_sync load needs a player connection: embedded TCP (ROOST_NEST_GAME_EMBEDDED=1) or the independent Gate (ROOST_NEST_GAME_GATE=1)")
 	case c.SelfSync && c.SceneSync:
 		// 一个 SubjectSyncState 只能登记在一个 Manager（entitysync.ErrSubjectRegisteredElsewhere）；生产同样不支持
-		// 场景与自身视图同时覆盖玩家实体（PLAYER-ACCESS §7）。
+		// 场景与自身视图同时覆盖玩家实体。
 		t.Fatal("ROOST_NEST_GAME_SELF_SYNC and ROOST_NEST_GAME_SYNC cannot both cover the player units: a subject feeds one entity sync manager")
 	}
 	if c.Entities < 1 || c.Entities > 100000 || c.Players < 1 || c.Players > c.Entities || c.MessageTargets < 1 || c.MessageTargets > c.Entities || c.MessagesPerPlayer < 0 || c.MessagesPerPlayer > 1000 || c.HeartbeatHz < 0 || c.HeartbeatHz > 1000 || c.DirtyPercent < 0 || c.DirtyPercent > 100 || c.Workers < 1 || c.IOWorkers < 1 || c.Queue < 1 || c.Duration < time.Second || c.Duration > time.Hour || c.Duration%time.Second != 0 {

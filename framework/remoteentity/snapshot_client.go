@@ -70,7 +70,7 @@ type SnapshotClient struct {
 	refreshRep *mirror.Replicator
 	started    bool
 	stopped    atomic.Bool
-	// work 是访问依赖（L2、权威 loader、兴趣广播）的准入与在途计数（共用 operation.Lifetime，A3）。
+	// work 是访问依赖（L2、权威 loader、兴趣广播）的准入与在途计数（共用 operation.Lifetime）。
 	// Stop 关闭它并在调用方 ctx 内等在途调用返回；返回 nil 之后调用方才能释放 Redis / 权威 / 总线。
 	work operation.Lifetime
 	// stopCtx 在 Stop 时取消，在途的权威加载据此放弃（loader 不响应取消时 Stop 如实超时）。

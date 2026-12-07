@@ -1,5 +1,5 @@
 // 实体事件与 Nest 事务：监听在 handler 的同一笔事务里执行，监听（含嵌套发布里的监听）出错时整笔回滚，
-// handler 与先执行的监听所做的修改一起撤销；全部成功时一起提交。契约见 docs/core/nest-entity.md §3A。
+// handler 与先执行的监听所做的修改一起撤销；全部成功时一起提交。契约见 docs/core/nest-entity.md。
 
 package nest
 

@@ -22,7 +22,7 @@ import (
 //
 // 告知只是告知：它在握手之后、后台执行，可能被丢弃（见 Notifier），所以不能是任何规则的唯一执行处——
 // 权威判断仍在客户端随后发的请求里。没有登记任何告知的工程，这个文件什么都不做。
-// 后台执行由 game/managers 里的 login manager 启停（D22）：停机时不再接新的告知，在途的被取消并在期限内等完。
+// 后台执行由 game/managers 里的 login manager 启停：停机时不再接新的告知，在途的被取消并在期限内等完。
 
 // EnterTicketClaim 只在用进服票据握手的会话上有，值 "1"（authenticateEnter 写）。它说的是握手的方式：
 // 这条会话的客户端走的是“登录 → 选服 → 进服票据”那条链路，账号在本服的角色名与玩家数据由游戏服负责建。
@@ -91,7 +91,7 @@ const (
 	NoticeDroppedMetric = "login.notice_dropped_total"
 )
 
-// Notifier 把“会话激活了”交给登记的告知，在后台执行它们。它的生命周期归 manager（D22）：game/managers 里的
+// Notifier 把“会话激活了”交给登记的告知，在后台执行它们。它的生命周期归 manager：game/managers 里的
 // NewLoginNotices（login 模块安装时登记进 game/managers/managers.go）在 Start 时建一个、以 NoticesCapability 发布，
 // Stop 时 Close——不再接新的会话、取消在途告知的 ctx、在停机期限内等它们返回。认证器（internal/access/player/tcp/auth.go）
 // 不持有它，会话激活时经 AnnounceActive 按能力名取。

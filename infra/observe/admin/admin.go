@@ -61,7 +61,7 @@ const (
 
 // CommandMeta 是供外部运维界面使用的描述，不参与 Registry.Execute 的授权。
 // ApprovalRequired / DryRunSupported / Hidden 不会自动改变执行行为；宿主必须自己落实。
-// 按维护者 C8 保留公开接口，不把无执行方的声明当作已实现的审批功能。
+// 保留这些公开描述字段，不把无执行方的声明当作已实现的审批功能。
 type CommandMeta struct {
 	Name        string    `json:"name"`
 	Title       string    `json:"title,omitempty"`

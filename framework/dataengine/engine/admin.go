@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/admin"
 )
 
-// AdminCommandEntityUnload 是运维卸载单个实体的 admin 命令名（D16）。
+// AdminCommandEntityUnload 是运维卸载单个实体的 admin 命令名。
 const AdminCommandEntityUnload = "entity.unload"
 
 // DefaultEntityUnloadTimeout 是 entity.unload 不写 timeout 时等实体锁与在途投影的上限。实际还受 ops.admin_timeout

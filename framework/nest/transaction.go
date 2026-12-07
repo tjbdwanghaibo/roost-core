@@ -25,7 +25,7 @@ const (
 	DurabilityAsync
 	DurabilityStrict
 	// DurabilityPipelined 拆分准入：锁内 Enqueue 是唯一拒绝点，fsync 在锁外进行，提交票据确认持久后才对外
-	// 可见（回复、AfterCommit）。完整契约见 NEST_PIPELINED_COMMIT.md。
+	// 可见（回复、AfterCommit）。完整契约见 docs/core/nest-pipelined-commit.md。
 	DurabilityPipelined
 )
 
@@ -149,7 +149,7 @@ type CommitTicket interface {
 
 // PipelinedTransactionCommitter 是支撑 DurabilityPipelined 的 committer 可选能力。Enqueue 在持实体锁时调用：必须同步
 // 完成全部可拒绝的校验与缓冲准入（背压时拒绝而不是等待——调用方持锁）、分配 LSN 后返回，由组提交 worker 完成票据。
-// DurableLSN 是单调水位：LSN 不大于它的记录都已持久（前缀持久）。见 NEST_PIPELINED_COMMIT.md。
+// DurableLSN 是单调水位：LSN 不大于它的记录都已持久（前缀持久）。见 docs/core/nest-pipelined-commit.md。
 type PipelinedTransactionCommitter interface {
 	TransactionCommitter
 	Enqueue(ctx context.Context, record CommitRecord) (CommitTicket, error)

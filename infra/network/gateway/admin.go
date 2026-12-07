@@ -9,7 +9,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/admin"
 )
 
-// AdminCommandEntityKick 是踢下线的 admin 命令名（D16）。
+// AdminCommandEntityKick 是踢下线的 admin 命令名。
 const AdminCommandEntityKick = "entity.kick"
 
 // ErrSessionKicked 是 entity.kick 交给 PlayerRuntime.CloseSessions 的关闭原因（带 reason 时包裹它），

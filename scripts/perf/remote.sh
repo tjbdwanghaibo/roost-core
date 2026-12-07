@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 正式生成业务链路；数据和日志保留在独立目录。
-# 时长缺省 15m：维护者规定每轮性能测量（含环境恢复、生成工程编译、预热与最终全量核验）不超过 30 分钟，
+# 时长缺省 15m：每轮性能测量（含环境恢复、生成工程编译、预热与最终全量核验）控制在 30 分钟以内，
 # 15m 计时段的整轮墙钟约 16～20 分钟；长稳显式设 ROOST_REMOTE_DURATION=24h（ROOST_REMOTE_TIMEOUT 缺省 25h 已够）。
-# 内存调查：ROOST_REMOTE_HEAP_PROFILE_MINUTES=5,10（长稳如 10,30,60）在对应分钟与结束时写 heap profile 到结果目录（默认关闭，见 REMOTE-ACCEPTANCE）。
+# 内存调查：ROOST_REMOTE_HEAP_PROFILE_MINUTES=5,10（长稳如 10,30,60）在对应分钟与结束时写 heap profile 到结果目录（默认关闭）。
 set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 label="${ROOST_REMOTE_LABEL:-remote-$(date +%Y%m%d-%H%M%S)}"

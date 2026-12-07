@@ -382,7 +382,7 @@ func TestFullDirtyReusesSnapshotAndEmptyViewsStillCommit(t *testing.T) {
 	}
 }
 
-// 层级并集（D19）：并集身份可拆回各层级、与输入顺序无关、单个层级就是它本身；视图集把并集解析为字段的并集与最优优先级，
+// 层级并集：并集身份可拆回各层级、与输入顺序无关、单个层级就是它本身；视图集把并集解析为字段的并集与最优优先级，
 // 任一层级未声明即未知；业务视图 Key 不能使用并集保留字符。
 func TestSyncLayerUnionResolvesFieldsAndPriority(t *testing.T) {
 	near, far, alliance := SyncProfile{Key: "near"}, SyncProfile{Key: "far", LOD: 1}, SyncProfile{Key: "alliance", SchemaVersion: 3}

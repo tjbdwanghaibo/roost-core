@@ -715,7 +715,7 @@ func TestClientExportRetiredCSharpProtoc(t *testing.T) {
 	}
 }
 
-// roost client sync --lang（D9）：两种语言都声明时必须写 --lang；--lang ts 平铺 ts/；报告写明要装的 @bufbuild/protobuf 版本；
+// roost client sync --lang：两种语言都声明时必须写 --lang；--lang ts 平铺 ts/；报告写明要装的 @bufbuild/protobuf 版本；
 // 拒绝覆盖不是上次同步写的文件；--lang csharp 用在只声明 ts 的导出上报错。
 func TestClientSyncTS(t *testing.T) {
 	t.Parallel()

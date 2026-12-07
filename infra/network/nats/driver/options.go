@@ -69,7 +69,7 @@ func buildNatsOptions(cfg *fnats.Config, state *natsLifecycleState, extra Client
 }
 
 // RedactedURLs 把 NATS 地址（可能是逗号分隔的多个）里的 userinfo 整段换成 ***，供日志与错误使用。nats.url 可以由部署从
-// 环境变量注入（R11），可能带 user:password@ 或 token@（token 在用户名的位置，所以用户名也一并盖掉）。
+// 环境变量注入，可能带 user:password@ 或 token@（token 在用户名的位置，所以用户名也一并盖掉）。
 func RedactedURLs(urls string) string {
 	parts := strings.Split(urls, ",")
 	for i, part := range parts {

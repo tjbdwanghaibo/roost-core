@@ -175,7 +175,7 @@ func (m *Manager) withEntityGate(parent context.Context, id int64, fn func(conte
 //     首写（同 ID 再建），其余请求由 Nest 冷加载答确定的“不存在”（errcode.ErrEntityNotFound，nest 的 entityStateError）；
 //   - 起服预加载计入 PreloadReport.Empty，不算失败、不记 ERROR、不登记路由。
 //
-// 删过档的实体（entity.ErrAuthorityEntityDeleted，D10）不是空认领：那个 ID 不可再用，前置检查答“删过档”，预加载计入
+// 删过档的实体（entity.ErrAuthorityEntityDeleted）不是空认领：那个 ID 不可再用，前置检查答“删过档”，预加载计入
 // PreloadReport.Deleted。满足 errors.Is(err, entity.ErrAuthorityEntityNotFound)。
 var errOwnedEntityEmpty = fmt.Errorf("remote_entity: owned by this instance but the entity does not exist in its authority (empty claim): %w", entity.ErrAuthorityEntityNotFound)
 

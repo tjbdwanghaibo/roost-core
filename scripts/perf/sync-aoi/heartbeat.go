@@ -20,7 +20,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 心跳驱动的移动负载（-move-driver=heartbeat，DESIGN-TODO D20 第 4 期）：每个实体装 gameplay/heartbeat 的宿主、
+// 心跳驱动的移动负载（-move-driver=heartbeat）：每个实体装 gameplay/heartbeat 的宿主、
 // movement 的 MapBasic / Move 与 actionflow 的 BeatRunner，和业务实体的接法相同（gameplay/movement Example）。
 // 被选中的移动者各自巡逻：MoveTo 一个随机目标，到达后在 OnEnded 里发起下一段（经 runner 的延后队列），由 runner 的
 // 移动组心跳每拍 Move.Advance(Beat.Elapsed)、写 MapBasic、QueueMove 进 AOI。压测端循环不再发改值请求，只等 tick、

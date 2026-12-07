@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/admin"
 )
 
-// AdminCommandEmptyClaims 是列出 / 删除本进程空认领的 admin 命令名（D17）。
+// AdminCommandEmptyClaims 是列出 / 删除本进程空认领的 admin 命令名。
 const AdminCommandEmptyClaims = "remote_entity.empty_claims"
 
 // DefaultEmptyClaimPage 是 remote_entity.empty_claims 不写 limit 时一页处理的候选数。
@@ -34,7 +34,7 @@ type EmptyClaimsCommand struct {
 // RegisterAdminCommands 把 Remote 的运维命令注册到 reg（传 app.Lookup(app.ModAdmin) 拿到的实例）。manager 返回本进程的
 // 写 Manager（Assemble 之后才有；没有时执行命令明确失败）。
 //
-//   - remote_entity.empty_claims {kinds?, after?, limit?, delete?, reason?}（D17）：列出本 sid 独占、权威记录看起来是空认领
+//   - remote_entity.empty_claims {kinds?, after?, limit?, delete?, reason?}：列出本 sid 独占、权威记录看起来是空认领
 //     的实体（候选，Manager.ListEmptyClaims），delete=true 时逐个执行 Manager.DeleteEmptyClaim（写门下复核、带所有权
 //     代际守护的比较删除）。回答 candidates（这一页的候选 ID）、next；删除时另答 deleted / not_empty / not_owned /
 //     changed / failed 的个数与 deleted_ids。单个候选失败只计数、记日志，继续下一个；列不出候选时命令失败。

@@ -66,7 +66,7 @@ func TestGeneratedPlayerTCPTestsWaitForTheSessionsTheyUse(t *testing.T) {
 		}
 	}
 
-	// 表驱动的用例（同一组在 TCP 与 WebSocket 上各跑一遍，GATEWAY.md §6）正文在小写的 test* 函数里，经 transport 拨号。
+	// 表驱动的用例（同一组在 TCP 与 WebSocket 上各跑一遍，docs/networking/gateway.md §6）正文在小写的 test* 函数里，经 transport 拨号。
 	dials := []string{"dialAuthenticated(t, server,", "stalled(t, server,", "dialAuthenticatedOver(t, transport, server,", "stalledOver(t, transport, server,"}
 	uses := []string{"runtime.PushPlayer(", "runtime.PushSession(", "runtime.CloseSessions(", "runtime.ActiveSessions(", "fillUntilOneFails("}
 	checked := map[string]bool{}

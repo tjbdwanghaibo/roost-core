@@ -194,7 +194,7 @@ func TestWriteTerrainChunkSyncFixture(t *testing.T) {
 		}
 		d.SetVersion(d.GetVersion() + 1)
 	})
-	// 改材质（小范围）：逐点 SetMaterialsAt，同步是 list delta（按下标），高度不在补丁里（D11：材质也按下标增量）。
+	// 改材质（小范围）：逐点 SetMaterialsAt，同步是 list delta（按下标增量），高度不在补丁里。
 	edit("materials", func() {
 		for _, i := range disk(30, 30, 8) {
 			d.SetMaterialsAt(i, 9)

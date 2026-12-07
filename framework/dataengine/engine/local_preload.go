@@ -79,7 +79,7 @@ type LocalPreloadCounts struct {
 	// Failed 是加载失败、留给按需加载的实体数。
 	Failed int
 	// Skipped 是被准入检查（LocalPreloadAdmit）拒绝、没有加载的实体数：例如换服提交之后、删源库之前崩溃留下的
-	// 旧档（account 已把那名玩家绑到别的服，D7）。它们不进内存、不跑定时逻辑，留给登记检查的那一方处理。
+	// 旧档（account 已把那名玩家绑到别的服）。它们不进内存、不跑定时逻辑，留给登记检查的那一方处理。
 	Skipped int
 }
 
@@ -420,7 +420,7 @@ func admitPage(ctx context.Context, admit LocalPreloadAdmit, kind entity.EntityK
 
 // ListLocalEntityIDs 按 _id 升序列出本服库里 kind 的主 DAO（builder 的第一个 DAO）集合中 _id 大于 after 的未删除文档，
 // 至多 limit 个；next 是这一页最后一个 _id，页不满时为 0。给“起服时核对本服库里的实体”而不加载它们的调用方用
-// （rehome 模块在 Player 不预加载时核对旧档，D7）。kind 要是本地（没有 Remote 策略）、持久、主 DAO 是 dbscope=sid，
+// （rehome 模块在 Player 不预加载时核对旧档）。kind 要是本地（没有 Remote 策略）、持久、主 DAO 是 dbscope=sid，
 // 否则返回 ErrLocalPreloadKind。只读 _id；要 I/O，只能在业务池之外调用。
 func (runtime *Runtime) ListLocalEntityIDs(ctx context.Context, kind entity.EntityKind, after int64, limit int) (ids []int64, next int64, err error) {
 	if runtime == nil || runtime.Store == nil {

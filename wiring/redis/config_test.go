@@ -93,7 +93,7 @@ func TestProductionRedisNeedsAnAddrOrClusterSeeds(t *testing.T) {
 	}
 }
 
-// 连接与凭据从环境变量读（R11，规则见 docs/services/wiring.md §2.1）：redis.addr / redis.username / redis.password
+// 连接与凭据从环境变量读（规则见 docs/services/wiring.md §3）：redis.addr / redis.username / redis.password
 // 各有 `_env` 伴随键。
 func TestRedisAddressAndPasswordComeFromTheNamedEnvironmentVariables(t *testing.T) {
 	t.Setenv("ROOST_TEST_REDIS_ADDR", "env-redis:6379")

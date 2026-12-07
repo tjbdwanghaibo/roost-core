@@ -711,7 +711,7 @@ func (m *Manager) historyLocked(limit int) []RunSnapshot {
 
 // appendHistoryLocked 记下一次结束的运行；被挤出历史的运行，连同它带 run 标签的指标序列一起删除。
 //
-// 序列的拥有者是运行记录（维护者第十二轮决定“metrics 按标签删除”，N12 观察 O2）：默认 RunnerFactory
+// 序列的拥有者是运行记录：默认 RunnerFactory
 // 给 robot.runner.* 加 run 标签，每次运行一组新序列。不删的话长期运行的控制面只增不减，约一千次运行后
 // 触到每指标序列上限，新运行的耗时直方图被丢弃、分位数阈值无从判定。运行结束时不立即删：还在历史里的
 // 运行保持可抓取，最后一个抓取周期内的增量不丢；挤出历史时删，基数上界是 HistoryLimit 次运行的序列。

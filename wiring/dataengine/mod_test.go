@@ -64,7 +64,7 @@ func TestDataEngineModReadsProjectionBatchByteLimit(t *testing.T) {
 	}
 }
 
-// 0 取 core 缺省；负数自 A4 ① 起由声明拒绝（以前静默取缺省）。
+// 0 取 core 缺省；负数由配置声明直接拒绝（不再静默取缺省）。
 func TestDataEngineModKeepsProjectionBatchByteDefaultForZero(t *testing.T) {
 	cfg := viper.New()
 	cfg.Set("server_type", "game")
@@ -433,7 +433,7 @@ const modUnloadKind entity.EntityKind = 238
 
 var registerModUnloadKind sync.Once
 
-// D16：entity.unload 由 DataEngine Mod 在 Provide 时挂到 App 的 admin 注册表（与 configdata.* 相同的接线），
+// entity.unload 由 DataEngine Mod 在 Provide 时挂到 App 的 admin 注册表（与 configdata.* 相同的接线），
 // 所有装配了 DataEngine 的进程都带这条命令、走 ops /admin/execute 的同一套鉴权与审计。Runtime 启动前执行明确失败；
 // 启动后对没有常驻的实体回答 resident=false、什么也不做。
 func TestModRegistersEntityUnloadAdminCommand(t *testing.T) {

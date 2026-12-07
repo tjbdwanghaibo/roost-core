@@ -465,7 +465,7 @@ func TestSlotsKickAndReplace(t *testing.T) {
 	host2.expect(wire.RelayGame, 4, 4, "to new host")
 }
 
-// 角色以房间状态为准（§4.6.5）：房间建好以后不看令牌里的角色字段。
+// 角色以房间状态为准：房间建好以后不看令牌里的角色字段。
 func TestRoleFollowsTheRoomNotTheToken(t *testing.T) {
 	h := newHarness(t, false, nil)
 	host, _ := h.connect("room-role", "host", token.RoleHost, 8)
@@ -637,7 +637,7 @@ func TestLobbyLeaveCommand(t *testing.T) {
 	host.send(wire.FlagRelayGame, 1, 3, []byte("b still here"))
 	b.expect(wire.RelayGame, 1, 1, "b still here")
 
-	// 房主被 lobby 移出：不等宽限期，立即换 host，剩下的 b 被选中（§4.6.1“房主离开”）。
+	// 房主被 lobby 移出：不等宽限期，立即换 host，剩下的 b 被选中。
 	h.server.Leave("room-leave", "host")
 	host.expectClosed(wire.RelayReasonLeft)
 	offer := b.expectYouAreHost(1)
@@ -651,7 +651,7 @@ func TestLobbyLeaveCommand(t *testing.T) {
 	})
 }
 
-// 没有成员时房主断开就关房（§5“没有成员时房主断开就关房”），不等宽限期。
+// 没有成员时房主断开就关房，不等宽限期。
 func TestHostDisconnectWithoutMembersClosesTheRoom(t *testing.T) {
 	h := newHarness(t, false, func(c *relay.Config) { c.HostGrace = time.Hour })
 	host, _ := h.connect("room-close", "host", token.RoleHost, 8)
@@ -719,7 +719,7 @@ func TestTokenMustArriveInTime(t *testing.T) {
 	silent.expectClosed(wire.RelayReasonIdleTimeout)
 }
 
-// 每条连接都向 lobby 验权（§4.3）：建房的连接带 Create；lobby 拒绝时 Closed{lobby_rejected}，不应答时到
+// 每条连接都向 lobby 验权：建房的连接带 Create；lobby 拒绝时 Closed{lobby_rejected}，不应答时到
 // AdmitTimeout 后 Closed{lobby_unavailable}（失败即关闭）；被拒的连接不进房、房主收不到 MemberJoined。
 func TestEveryConnectionIsCheckedWithTheLobby(t *testing.T) {
 	h := newHarness(t, false, func(c *relay.Config) { c.AdmitTimeout = 200 * time.Millisecond })

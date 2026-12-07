@@ -431,7 +431,7 @@ func TestTerrainRelayRefusesABrushAcrossCells(t *testing.T) {
 	if a.version(t, relayLeft) != 0 || a.relay.requestsOut.Load() != 0 {
 		t.Fatalf("the cell ran its part of a refused brush: version %d, %d requests out", a.version(t, relayLeft), a.relay.requestsOut.Load())
 	}
-	// 格一侧：转发来的笔刷覆盖了别的格的块（Base 与格对映射的看法不同，§30.8 ⑥）：答 ErrNotOwned，本格那一部分也不执行。
+	// 格一侧：转发来的笔刷覆盖了别的格的块（Base 与格对映射的看法不同）：答 ErrNotOwned，本格那一部分也不执行。
 	answer := lockedExec(a.process.m)(context.Background(), terrainmap.PartRequest{Op: terrainmap.PartBrush, PlayerID: relayPlayer, Seq: 9, Brush: cross})
 	if answer.Outcome != terrainmap.OutcomeRefused || !errors.Is(answer.Refusal, terrainmap.ErrNotOwned) {
 		t.Fatalf("a cell given a brush that also covers its neighbour's ground: %+v, want refused as not owned", answer)
@@ -448,7 +448,7 @@ func (r *occupiedRules) AllowEdit(context.Context, int64, terrain.Brush, []terra
 func (r *occupiedRules) Occupied(terrain.ChunkKey, int32) bool                                    { return r.on.Load() }
 
 // 格拒绝（占位）：什么都没写（块、账本），Base 的结论是格的原因。用同一个序号重发：Base 的账本答 Again，格这次执行。
-// （P5 原来的“跨格笔刷一个格拒绝、另一个格照常提交”的部分成功随跨格笔刷撤回，见 TestTerrainRelayRefusesABrushAcrossCells。）
+// （跨格笔刷直接拒绝，不存在部分成功，见 TestTerrainRelayRefusesABrushAcrossCells。）
 func TestTerrainRelayRefusalWritesNothingAndRetries(t *testing.T) {
 	w := newRelayWorld(t)
 	rules := &occupiedRules{}
@@ -641,7 +641,7 @@ func footprintOf(b terrain.Brush, meta terrain.Meta) (total int, byKey map[terra
 	return total, byKey
 }
 
-// 配额（D16，Base 扣）：Base 按 Footprint 预扣，按格的结论多退——Applied 计实际改动的点数，Unknown 计 Footprint（可能已
+// 配额（Base 扣）：Base 按 Footprint 预扣，按格的结论多退——Applied 计实际改动的点数，Unknown 计 Footprint（可能已
 // 生效，不退），至少 MinEditPoints。时钟冻结，用“下一份笔刷能不能过”读余额。
 func TestTerrainRelayChargesTheBaseByWhatWasApplied(t *testing.T) {
 	w := newRelayWorld(t)

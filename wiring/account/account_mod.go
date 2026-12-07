@@ -85,7 +85,7 @@ func KeyPrefix(cfg *viper.Viper) (string, error) {
 // config 是 account.* 的声明。
 type config struct {
 	mods.ServiceMetricsConfig
-	// redis.cluster_addrs：角色记录与在途换服的索引同一个脚本写（D8），Redis Cluster 上 key_prefix 要带 hash tag。
+	// redis.cluster_addrs：角色记录与在途换服的索引同一个脚本写，Redis Cluster 上 key_prefix 要带 hash tag。
 	kitredis.ClusterConfig
 	Account struct {
 		keyPrefixConfig
@@ -161,7 +161,7 @@ func (m *Mod) Init(cfg *viper.Viper) error {
 	if err := app.LoadConfig(cfg, &settings); err != nil {
 		return fmt.Errorf("account mod: %w", err)
 	}
-	// service_metrics.enabled: false turns the collaborator's reporter off (C6).
+	// service_metrics.enabled: false turns the collaborator's reporter off.
 	settings.ApplyServiceMetrics(&m.metrics)
 	c := settings.Account
 	if err := mods.CheckKeyPrefix("account", c.KeyPrefix); err != nil {

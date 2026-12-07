@@ -202,7 +202,7 @@ func TestProjectedReferencesCompileAndRun(t *testing.T) {
 }
 
 // 表外引用在 Runtime 报 ErrReferenceOutOfContext 并点名上下文与表项，不再落到
-// ErrProgramInvariant（维护者第五轮决定）。用移交后的衍生物上下文直接求一个施法输入引用。
+// ErrProgramInvariant。用移交后的衍生物上下文直接求一个施法输入引用。
 func TestRuntimeReportsOutOfContextReferencesAgainstTheTable(t *testing.T) {
 	program, _ := compileRuntimeJSON(t, agreementSkillJSON("none", "{}", "[]", agreementSteps(evalContextAreaSpawn(captureDamage("$event.target", "1")))))
 	runtime := NewRuntime(runtimeTestHost(DefaultCompileEnvironment()), RuntimeOptions{})
@@ -580,7 +580,7 @@ func TestRuntimeEvaluatesReferencesOnlyWhereTheTableAllows(t *testing.T) {
 	}
 }
 
-// O33（维护者第七轮决定）：`$primary_target` 作 area 选择的起点。此前编译通过，启动那一步以施法目标
+// `$primary_target` 作 area 选择的起点。此前编译通过，启动那一步以施法目标
 // （实体 2，远处）为圆心，移交后漂移成以 lifecycle 实体（陷阱，施法者脚下）为圆心；现在编译期拒绝，
 // 诊断点名 spawn_step 上下文与 `$primary_target` 表项，并给出替代写法。
 func TestSpawnStepPrimaryTargetIsRejectedAtCompileTime(t *testing.T) {
@@ -588,7 +588,7 @@ func TestSpawnStepPrimaryTargetIsRejectedAtCompileTime(t *testing.T) {
 	area := `{"flow":"effect","effect":{"type":"summon","template":"deployable.trap","position":"$caster.position","count":1,"duration_ticks":4},"spawn":{"kind":"area","duration_ticks":4,"interval_ticks":1,"area":{"from":"$primary_target","kind":"entity","shape":{"type":"circle","radius":2},"filters":[],"order":{"by":"stable_id","direction":"asc"},"limit":4}},"on":{"enter":` + enter + `}}`
 	program, diagnostics := Compile(mustParseJSON(t, agreementSkillJSON("entity", "{}", "[]", agreementSteps(area))), DefaultCompileEnvironment())
 	if program != nil {
-		t.Fatalf("$primary_target in a spawn field compiled; it drifts to the lifecycle entity after handoff (O33)")
+		t.Fatalf("$primary_target in a spawn field compiled; it drifts to the lifecycle entity after handoff")
 	}
 	for _, diagnostic := range diagnostics {
 		if diagnostic.Code == DiagnosticInputUnavailable && strings.HasSuffix(diagnostic.Path, ".area.from") &&

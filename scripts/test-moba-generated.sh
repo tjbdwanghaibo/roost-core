@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# MOBA 业务接入纵切：正式生成器 + 业务模块（R9）+ 只手写模块没覆盖的部分。
+# MOBA 业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
 # 模块：wallet（玩家金币：结算与原服奖励的胜者 +10 走 Wallet().Add）。
 # 手写：Player 的 Wins / Losses 与原服奖励账本 MobaRewards、MatchResult / BattleRound / BattleDirectory DAO、多实体 Sender
-# 与 Nest，加框架 Lockstep（Match / Sequencer / FrameAssembler；D5：不迁 Stepper）、真实 loopback KCP 与 service/match
+# 与 Nest，加框架 Lockstep（Match / Sequencer / FrameAssembler；不迁 Stepper）、真实 loopback KCP 与 service/match
 # 领域存储（CommitAcross 跨分区成局，matchmaking 模块只做本 sid）。业务规则只在 scripts/testdata/moba：单路双英雄入门与
 # 5v5 三路参考模拟、持久对局、宿主与原服奖励 handler，不是框架默认玩法。
 # 缺省不连接外部存储：提交器是替身。ROOST_MOBA_REAL=1（并提供隔离 Mongo 副本集
@@ -44,7 +44,7 @@ cd "$project_root"
 # 先指向本检出：module add 与后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
 export ROOST_MOBA_DB="roost_moba_it_${PPID}_$$"
-# 模块清单写在脚本里（Q8：不建配方）；Player 实体与主 DAO 来自 game 模板，wallet 把余额与回执窗口装在 PlayerDao 上。
+# 模块清单写在脚本里（不建配方）；Player 实体与主 DAO 来自 game 模板，wallet 把余额与回执窗口装在 PlayerDao 上。
 genre_modules=(wallet)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1

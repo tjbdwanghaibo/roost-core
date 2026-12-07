@@ -15,7 +15,7 @@
 // Neither is trusted for a decision — the service decides every write on its
 // authoritative state.
 //
-// Which path an operation takes (plan §2.6):
+// Which path an operation takes:
 //
 //   - found, donate, claim reward change the player's Bag as well as the
 //     alliance, two transaction domains in two processes: a saga each, with the
@@ -116,8 +116,8 @@ func RequestID(op string, playerID int64, sessionID string, seq uint32) string {
 	return fmt.Sprintf("alliance-%s:%d:%s:%d", op, playerID, sessionID, seq)
 }
 
-// Answer turns an alliance RPC error into what the client sees (plan §2.3,
-// the four answers):
+// Answer turns an alliance RPC error into what the client sees (the four
+// answers):
 //
 //   - nil: success;
 //   - a rejection: the service's own code (alliance_*), except that an

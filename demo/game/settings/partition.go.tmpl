@@ -17,7 +17,7 @@ import (
 // game 进程（Cell）托管，玩家留在自己 sid 的进程（Base），站在哪个格就由那个格的 Cell 进程上的 CellPlayer 代表。
 // 每个 game 进程读同一份；enabled 为 false（缺省）时本进程跑普通场景，其余键不读、不校验，demo 现有行为不变。
 //
-// 声明一次、加载时校验一次（维护者的配置规则）：cellworld 的几何约束（R + H ≤ G、W + H ≤ G、R ≥ Base 的最大
+// 声明一次、加载时校验一次：cellworld 的几何约束（R + H ≤ G、W + H ≤ G、R ≥ Base 的最大
 // 离开半径）、owner 映射、慢档档位与刷怪点都在 ValidateConfig 里，进程启动前就拒绝，doctor 与 --check-config 同一份。
 type ScenePartition struct {
 	Enabled bool `config:"enabled" default:"false" help:"turn this process's scene into a member of the partitioned scene: a Cell when its sid is one of owners, otherwise a Base for its own players"`
@@ -41,7 +41,7 @@ type ScenePartition struct {
 	WritebackEvery time.Duration `config:"writeback_every" default:"5s" min:"100ms" help:"how often a player's CellPlayer writes its HP and position back to the Player (also on leaving)"`
 	LeaseTimeout   time.Duration `config:"lease_timeout" default:"3s" min:"1s" help:"a CellPlayer whose Base has not renewed its lease for this long leaves the scene"`
 	ReconnectGrace time.Duration `config:"reconnect_grace" default:"30s" min:"0s" help:"how long a disconnected partition player stays in the scene; 0s takes the normal leave path immediately"`
-	// MaxSpeed 是 MoveIntent 速度每个分量的上限；AttackDamage 是 AttackTarget 的固定伤害（D7 = A：技能 / Buff 不跨格）。
+	// MaxSpeed 是 MoveIntent 速度每个分量的上限；AttackDamage 是 AttackTarget 的固定伤害（技能 / Buff 不跨格）。
 	MaxSpeed     int64 `config:"max_speed" default:"300" min:"1" help:"largest move-intent speed per axis, units per second"`
 	AttackDamage int32 `config:"attack_damage" default:"10" min:"1" help:"the fixed damage of one attack_target"`
 	// 玩家进入时的位置与 HP（没有快照时）。

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 合作塔防业务接入纵切：正式生成器 + 业务模块（R9 批 0 试点）+ 只手写模块没覆盖的部分。
-# 模块：room（席位、代际与连接、在线；塔防房并入 room 的 Room 实体，Q3）、wallet（玩家金币）、enter（建档；Q6 只装 enter）。
+# 合作塔防业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
+# 模块：room（席位、代际与连接、在线；塔防房并入 room 的 Room 实体）、wallet（玩家金币）、enter（建档）。
 # 手写（scripts/testdata/tower-defense）：配置校验、5×5 地图与阻路 BFS、共享金币建造 / 升级 / 出售、准备与托管、
 # 波次战斗与 Room 上的波次定时器、基地胜负、团队奖励（Claimed 在 Room，金币经 wallet）、名单准入（RoomJoining 监听）。
 # 这些不是框架默认玩法，生成器也不生成这些文件。
@@ -37,7 +37,7 @@ cd "$project_root"
 # 先指向本检出：后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
 export ROOST_TOWER_DEFENSE_DB="roost_tower_defense_it_${PPID}_$$"
-# 模块清单写在脚本里（Q8：不建配方）；依赖由安装器连带装上，Player / Room 的主 DAO、玩家 TCP 接入由 plan 代办。
+# 模块清单写在脚本里（不建配方）；依赖由安装器连带装上，Player / Room 的主 DAO、玩家 TCP 接入由 plan 代办。
 genre_modules=(room wallet enter)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1

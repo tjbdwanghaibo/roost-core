@@ -80,7 +80,7 @@ type NodeConfig struct {
 	LeaseTimeout time.Duration
 	// WritebackEvery：玩家 CellPlayer 定时回写 Player 的间隔（战斗中每 N 秒）；零值 5s。
 	WritebackEvery time.Duration
-	// IdlePeriod：附近没有玩家的 NPC 的心跳档位（D1，见 tier.go）；必须是长于 Period 的 heartbeat 档位。零值不降档
+	// IdlePeriod：附近没有玩家的 NPC 的心跳档位（见 tier.go）；必须是长于 Period 的 heartbeat 档位。零值不降档
 	// （NPC 恒为 Period）。
 	IdlePeriod time.Duration
 	// WakeRadius：NPC 半径 W 内有玩家（本格玩家 Real 或邻格玩家 Ghost）就算“有人在附近”；零值等于 ViewRadius。
@@ -131,7 +131,7 @@ type NodeConfig struct {
 	GroupView  func(playerEntity int64) policy.ViewID
 	GroupLayer fentity.SyncProfile
 	// GroupEvery：本进程每名队员的快照发给其他队员的 Base 的间隔，零值 1s，不短于 WatchPeriod。GroupHold：收到的快照
-	// 保留多久，超过就从面板移除；零值 3 × GroupEvery（维护者：3 个周期没更新视为过期），必须长于 GroupEvery。
+	// 保留多久，超过就从面板移除；零值 3 × GroupEvery（3 个周期没更新视为过期），必须长于 GroupEvery。
 	GroupEvery, GroupHold time.Duration
 	// GroupResync 从权威重读玩家的成员表（game 的一笔事务，demo 是 [Team, Player]）：在出站 goroutine 上调用，只做准入、
 	// 不等结论。缓存的版本为 0（Base 重启、Player 重新加载）时下一个 GroupEvery 就调，之后每 GroupResyncEvery 一次，兜住
@@ -724,7 +724,7 @@ func (n *Node) registerCommit(fx *txEffects) {
 // receiveFrom 是一个收件订阅的传输回调：from 是订阅的来源格的 sid，0 表示 Base-only 共用的主题。解码后投成 Nest
 // 请求。不阻塞（Dispatch 只做准入）；准入失败计数，协议靠重传容忍。
 //
-// 不同来源的回调并发执行（D13 C）：这里与它调到的 decodeReplica / requestReplicaRepair / receiveMessage 只碰
+// 不同来源的回调并发执行：这里与它调到的 decodeReplica / requestReplicaRepair / receiveMessage 只碰
 // receivedReplicas 的来源分片（按 m.From，下面核对它就是订阅的来源）、原子统计、并发安全的 Nest 准入与出站队列、
 // 自带锁的 mirror 与 sentReplica；配置里的回调（PlayerEntity、Ext 处理器）因此也会被不同来源并发调用。
 func (n *Node) receiveFrom(from int32, data []byte) {

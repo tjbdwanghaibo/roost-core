@@ -48,7 +48,7 @@ func handlerBuildingParams(site view.IBuildingSiteEntity, editor view.ITerrainLe
 }
 
 // handlerBuildingPlacePart / handlerBuildingRemovePart / handlerBuildingParamsPart 是分区场景里写这块地的格执行玩家的 Base
-// 转发来的放置 / 拆除 / 改参数（P5，Map.Exec 发起）：同上面三个，账本是玩家在本格的 TerrainCellEditor。
+// 转发来的放置 / 拆除 / 改参数（转发编辑，Map.Exec 发起）：同上面三个，账本是玩家在本格的 TerrainCellEditor。
 //
 //roost:nest rollback=undo durability=strict
 func handlerBuildingPlacePart(targets []view.ITerrainSurfaceEntity, site view.IBuildingSiteEntity, editor view.ITerrainCellLedgerEntity, seq int64, placement buildingsite.Placement) (buildingsite.Result, error) {

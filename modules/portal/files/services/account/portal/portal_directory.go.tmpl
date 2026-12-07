@@ -21,7 +21,7 @@ import (
 //   - 静态的：配置 portal.servers（服号 -> TCP 的 host:port）与 portal.websocket_servers（服号 -> WebSocket 的 URL），
 //     见 NewStaticTransportDirectory；
 //   - 动态的：account 的区服入口登记表（NewPresenceDirectory）。game 进程经总线定期上报本服的地址与负载
-//     （login 模块的 manager，配置 login.presence.addr），account 放进带过期的登记表，停报的服到期自动消失（维护者 D23）；
+//     （login 模块的 manager，配置 login.presence.addr），account 放进带过期的登记表，停报的服到期自动消失；
 //   - 工程也可以自己实现 Directory（读服务发现……）。
 //
 // 缺省是 Overlay(静态, 登记表)：上报的盖住配置的，没有上报（或已过期）的回到配置；按连接方式分开叠——上报里没有

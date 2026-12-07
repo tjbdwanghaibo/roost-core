@@ -19,18 +19,18 @@ type phase uint8
 const (
 	// phaseStable：有在线的房主，游戏帧正常转发。
 	phaseStable phase = iota
-	// phaseGrace：房主断线，等它在 HostGrace 内用同一账号重连回来（§4.6.1）。成员发给房主的游戏帧丢弃。
+	// phaseGrace：房主断线，等它在 HostGrace 内用同一账号重连回来。成员发给房主的游戏帧丢弃。
 	phaseGrace
-	// phaseMigrating：正在选新房主（§4.6.4）：已给候选发 you_are_host，等它在 HostReadyTimeout 内回 host_ready。
+	// phaseMigrating：正在选新房主：已给候选发 you_are_host，等它在 HostReadyTimeout 内回 host_ready。
 	// 这期间没有房主，成员发给房主的游戏帧丢弃。
 	phaseMigrating
 )
 
 // room 是一个房间。全部字段（以及 conn.changingSeen）由 mu 保护；方法在锁内只改状态、往连接的发送队列里放帧
 // （不阻塞），报告在释放锁之后发出（room.do）。宽限期与等 host_ready 的计时器回调也在锁内执行，所以一个房间的
-// 换 host 步骤（§4.6.4）是单线程的：步骤之间插不进别的事件。
+// 换 host 步骤是单线程的：步骤之间插不进别的事件。
 //
-// 角色以这里的状态为准（§4.6.5）：只有 host 指向的连接是房主，不看令牌里的角色字段；换 host 之后旧房主拿着
+// 角色以这里的状态为准：只有 host 指向的连接是房主，不看令牌里的角色字段；换 host 之后旧房主拿着
 // 没过期的 host 令牌重连只是普通成员。
 //
 // 槽位属于账号，房间存续期间不变（seats）：成员掉线重连拿回原来的槽位，房主的候选顺序（successors）按槽位
@@ -49,10 +49,10 @@ type room struct {
 	leaveSeq uint64 // DL1 已执行的目录撤权前缀；和撤权本身同一笔持久化，不随接管清零
 
 	phase phase
-	// epoch 是 host_epoch：建房时为 0，每次进入选人阶段加 1（§4.6.4 第 1 步）；控制帧里带的就是它。
+	// epoch 是 host_epoch：建房时为 0，每次进入选人阶段加 1；控制帧里带的就是它。
 	epoch uint64
 	// hostAccount / hostSlot / hostEpoch 是最近一个已就绪的房主（宽限期内是断线的那个）。报告给 lobby 的
-	// Host、Epoch 用它们：选人阶段仍报旧房主与旧 epoch，新房主回了 host_ready 才报新的（§4.6.4 第 7 步）。
+	// Host、Epoch 用它们：选人阶段仍报旧房主与旧 epoch，新房主回了 host_ready 才报新的。
 	hostAccount string
 	hostSlot    uint32
 	hostEpoch   uint64
@@ -66,8 +66,8 @@ type room struct {
 
 	aloneSince time.Time // 只剩在线房主的起点；有成员在线、或没有在线房主时为零
 
-	successors []uint32 // 当前房主声明的候选顺序（§4.6.2），换 host 后清空
-	snapshot   snapshot // 最新一份快照（§4.6.3）
+	successors []uint32 // 当前房主声明的候选顺序，换 host 后清空
+	snapshot   snapshot // 最新一份快照
 
 	// 选人阶段的状态。
 	candidate  *conn           // 收到 you_are_host、还没回 host_ready 的候选
@@ -188,7 +188,7 @@ func (r *room) joinLocked(account string, c *conn, now time.Time, eff *effects) 
 		return wire.RelayReasonNone
 	}
 	if seated && r.phase == phaseGrace && account == r.hostAccount {
-		// 宽限期内房主用同一账号回来：仍是房主，不换（§4.6.1），通知成员 host_resumed。
+		// 宽限期内房主用同一账号回来：仍是房主，不换，通知成员 host_resumed。
 		r.stopTimerLocked()
 		if r.delivery != nil {
 			r.members[slot], c.slot = c, slot
@@ -298,7 +298,7 @@ func (r *room) connGoneLocked(c *conn, reason wire.RelayReason, eff *effects) {
 	}
 }
 
-// hostLostLocked 处理房主连接的结束（§4.6.1）：
+// hostLostLocked 处理房主连接的结束：
 //   - 房主离开（RelayOpLeave 或 lobby 的 leave）：不等，立即用 relay 存的快照换 host；
 //   - 断线（读写出错、心跳超时、超限被断开）：没有在线成员就关房；否则进宽限期，期间同一账号重连回来仍是房主，
 //     期满再换 host。
@@ -329,7 +329,7 @@ func (r *room) hostLostLocked(c *conn, reason wire.RelayReason, eff *effects) {
 	})
 }
 
-// startMigrationLocked 是 §4.6.4 第 1～2、4 步：epoch 加 1、进入选人阶段；旧房主的连接还在（主动转交）就降为成员
+// startMigrationLocked 开始换 host：epoch 加 1、进入选人阶段；旧房主的连接还在（主动转交）就降为成员
 // 并收到 you_are_member；然后把 you_are_host 发给目标（主动转交）或按候选顺序选出的人。选不出人就关房。
 func (r *room) startMigrationLocked(old *conn, target uint32, handoff []byte, hasHandoff bool, now time.Time, eff *effects) {
 	r.stopTimerLocked()
@@ -354,7 +354,7 @@ func (r *room) startMigrationLocked(old *conn, target uint32, handoff []byte, ha
 	r.offerNextLocked(eff)
 }
 
-// offerNextLocked 按候选顺序选下一个人（§4.6.2）；没人可选就关房（§4.6.4 第 5 步“都失败”）。
+// offerNextLocked 按候选顺序选下一个人；没人可选就关房。
 // 可接管房先在时限内等后来的席位（awaitCandidateLocked），超时才关。
 func (r *room) offerNextLocked(eff *effects) {
 	if c := r.pickCandidateLocked(); c != nil {
@@ -419,7 +419,7 @@ func (r *room) pickCandidateLocked() *conn {
 	return best
 }
 
-// offerLocked 是 §4.6.4 第 4 步：把 you_are_host 发给候选（成员名单、交接数据或快照），开始等 host_ready。
+// offerLocked 把 you_are_host 发给候选（成员名单、交接数据或快照），开始等 host_ready。
 func (r *room) offerLocked(c *conn, now time.Time) {
 	r.candidate = c
 	if r.delivery != nil {
@@ -448,7 +448,7 @@ func (r *room) offerLocked(c *conn, now time.Time) {
 			if r.closed || r.phase != phaseMigrating || r.candidate != c || gen != r.timerGen {
 				return
 			}
-			// 超时：这个候选不行了，告诉它仍是成员，换下一个（§4.6.4 第 5 步）。
+			// 超时：这个候选不行了，告诉它仍是成员，换下一个。
 			r.tried[c.slot] = true
 			r.candidate = nil
 			if r.delivery != nil {
@@ -470,7 +470,7 @@ func (r *room) seatsLocked() []wire.RelaySeat {
 	return seats
 }
 
-// hostReady 是 §4.6.4 第 5～7 步的收尾：当前候选回了这一轮的 host_ready，它就是新房主；向房间里每个人广播
+// hostReady 处理换 host 收尾：当前候选回了这一轮的 host_ready，它就是新房主；向房间里每个人广播
 // host_changed、恢复转发，并报告 lobby（room.host_changed）。迟到的、别的连接发的、epoch 不对的都忽略。
 func (r *room) hostReady(c *conn, epoch uint64) {
 	if r.delivery != nil {
@@ -545,7 +545,7 @@ func (r *room) setSuccessors(from *conn, slots []uint32) {
 	})
 }
 
-// storeSnapshot 存房主推来的快照（§4.6.3）：只留最新一份，seq 必须递增（跨房主），同一房主两份之间不少于
+// storeSnapshot 存房主推来的快照：只留最新一份，seq 必须递增（跨房主），同一房主两份之间不少于
 // SnapshotMinInterval；不满足的拒收并告诉房主。大小在读帧时已检查过。
 func (r *room) storeSnapshot(from *conn, s wire.RelaySnapshot) {
 	if r.delivery != nil {
@@ -682,7 +682,7 @@ func (r *room) updateAloneLocked(now time.Time) {
 
 // forwardGame 转发游戏通道的帧。有房主时：成员的帧只到房主（Seq 改写为成员槽位，成员写的目标不看）；房主的帧按
 // Seq 的目标转给某个成员或全体成员。房主不在（宽限期、选人阶段）时成员的帧丢弃，发送者收到一次 host_changing
-// （§4.6.4 第 3 步，relay 不缓存）；降为成员的旧房主、还没回 host_ready 的候选发的帧同样不再按房主帧转出。
+// （relay 不缓存）；降为成员的旧房主、还没回 host_ready 的候选发的帧同样不再按房主帧转出。
 func (r *room) forwardGame(from *conn, p *wire.Packet) {
 	if r.delivery != nil {
 		return

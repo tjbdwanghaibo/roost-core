@@ -110,7 +110,7 @@ func TestAddSagaNativeGeneratesStepsHandlersAndSenders(t *testing.T) {
 	if strings.Contains(definition, "func Subscribe") || strings.Contains(definition, "SubscribeMongoStep") {
 		t.Errorf("definition.go still generates the Subscribe* helpers, a second way next to steps.go:\n%s", definition)
 	}
-	// 发起方按自己给 EmitStart 的业务键查结果（EmitStart 不带 saga ID；新用户第七轮：修前发起方查不到结果）。
+	// 发起方按自己给 EmitStart 的业务键查结果（EmitStart 不带 saga ID，需提供按业务键查询的 Lookup）。
 	if !strings.Contains(definition, "func Lookup(ctx context.Context, engine *saga.Engine, businessKey string) (saga.Record, error)") ||
 		!strings.Contains(definition, "engine.GetByBusinessKey(ctx, Type, businessKey)") {
 		t.Errorf("definition.go has no Lookup by business key for the initiator:\n%s", definition)
@@ -170,7 +170,7 @@ func TestAddSagaNativeGeneratesStepsHandlersAndSenders(t *testing.T) {
 	}
 }
 
-// add saga -native 把回执放进实体（设计 2026-10-28 §5.1，决定 2A）：实体主 DAO 加 SagaReceipts、实体加 SagaStepReceipts 适配，
+// add saga -native 把回执放进实体：实体主 DAO 加 SagaReceipts、实体加 SagaStepReceipts 适配，
 // 生成的 Nest 分发包装在业务函数之前调用 step.Begin(target)。同一实体上的第二个原生 saga 不再改 DAO 定义与适配文件。
 func TestAddSagaNativeKeepsStepReceiptsOnTheEntity(t *testing.T) {
 	t.Parallel()

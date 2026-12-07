@@ -48,7 +48,7 @@ import (
 //	HB_HOT_SHARE 业务消息打到热点实体上的比例（0～1，缺省 0）：其余照旧在全部实体里随机。热点实体上业务消息与心跳
 //	             同 ID 冲突多，c 模式下转单目标的次数计 c_converted_per_s，占批量投递的比例计 c_converted_per_beat
 //
-// 组大小 / 时间片（framework/nest 的 tryBatchGroup / tryBatchSlice）是编译期常数，测更小的组或时间片按 §3G 的做法
+// 组大小 / 时间片（framework/nest 的 tryBatchGroup / tryBatchSlice）是编译期常数，测更小的组或时间片可
 // 在临时工作树里改常数后跑本用例。
 
 const hbKind entity.EntityKind = 201

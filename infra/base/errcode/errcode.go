@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// 码段归属（2026-10-16 登记，D7）：
+// 码段归属：
 //
 //	0              CodeOK
 //	1 – 999        框架段：本包定义的、跨模块通用的框架码（CodeInternal、CodeEntityNotFound、CodeEntityDeleted …）

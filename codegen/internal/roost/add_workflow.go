@@ -347,7 +347,7 @@ func (controller *Controller) Handle%s(ctx *playeraccess.Context, req *pb.%sRequ
 
 // planLifecycleEndpoint 生成登录边界：endpoint 经 <Entity>FromRegistry 取得实例级 lifecycle，对
 // context.PlayerID 调 GetOrCreate，保证之后的玩法请求打到的 Entity 已存在。它不走 Nest Sender：
-// 首登时 Entity 还不存在，Nest 冷加载只会回 errcode.CodeEntityNotFound（DESIGN-TODO D7）。
+// 首登时 Entity 还不存在，Nest 冷加载只会回 errcode.CodeEntityNotFound。
 // 业务失败与 Sender 型 endpoint 一样变成 (Code, Reason) 响应，只给 CodeInternal 记日志。
 func planLifecycleEndpoint(root string, manifest Manifest, options AddOptions, group string) ([]syncChange, error) {
 	protocolName := firstNonEmpty(options.Protocol, options.Name)

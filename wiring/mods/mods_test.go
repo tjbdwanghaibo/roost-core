@@ -183,7 +183,7 @@ func TestPersistenceConfigRejectsOtherOrDisabledEngines(t *testing.T) {
 	}
 }
 
-// R11 的取值规则（EnvValues，四个连接 Mod 共用）：`_env` 为空取配置值；写了变量名时变量的值（去两端空白）取代配置值；
+// 环境变量的取值规则（EnvValues，四个连接 Mod 共用）：`_env` 为空取配置值；写了变量名时变量的值（去两端空白）取代配置值；
 // 变量没设置、为空或只有空白时报错，点名两个键与变量名、不带值，同一次读取的缺失一次报全；变量名不合法时只点名键、
 // 不回显写进去的内容；只查形状的模式（配置检查）不读环境变量。
 func TestEnvValuesRule(t *testing.T) {

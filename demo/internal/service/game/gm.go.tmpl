@@ -300,7 +300,7 @@ func registerGMCommands(registry *app.Registry, spawn *spawner, activity *Activi
 				"A timed root (seconds > 0) wears off on the monster's buff heartbeat. " +
 				"Payload: {\"monster_id\": <entity id from gm.scene.population>, \"rooted\": true|false, \"seconds\": <0 = until freed>}.",
 			Handler: func(ctx context.Context, command admin.Command) (admin.Result, error) {
-				// A partitioned scene's monster runs no buffs (D5 = A): there is
+				// A partitioned scene's monster runs no buffs: there is
 				// nothing for a root to stop.
 				if partitioned != nil {
 					return admin.Result{}, apperrors.ErrScenePartitioned

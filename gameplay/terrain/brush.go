@@ -292,7 +292,7 @@ func (b Brush) Apply(meta Meta, limits Limits, chunks map[ChunkKey]Chunk) ([]Chu
 
 // Footprint 返回每块被覆盖的采样点数（d² ≤ R²，每个采样点只算在它所属的块里：共享边归右 / 上块），只看几何、不读
 // 块数据。一次笔刷只改一个字段（抬高 / 降低 / 整平改高度，改材质改材质），所以一块的 Footprint 是 View.BrushChanges
-// 在这块上（高度点数 + 材质点数）的上限：没有装入这些块的进程（分区场景转发编辑的 Base，P5）按它预扣配额，执行的格
+// 在这块上（高度点数 + 材质点数）的上限：没有装入这些块的进程（分区场景转发编辑的 Base）按它预扣配额，执行的格
 // 答回实际改动的点数后多退。参数先经 Validate。
 func (b Brush) Footprint(meta Meta) map[ChunkKey]int {
 	out := map[ChunkKey]int{}

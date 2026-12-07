@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 生成工程的心跳 / 行为 / 时间域端到端（DESIGN-TODO D20～D22 生成器接入）：当前 checkout 的 roost 生成工程
+# 生成工程的心跳 / 行为 / 时间域端到端：当前 checkout 的 roost 生成工程
 # （--skip-deps，replace 指回本仓），roost add behavior --ai --state、roost add heartbeat、roost add timedomain，
 # roost generate 之后 go build / vet / test（-race）全部通过，并跑一条端到端用例：生成的示例动作由心跳推进到结束、
 # 示例 AI 策略经 AI 心跳反复发起动作、场景的示例心跳执行、时间域改倍率后发布。

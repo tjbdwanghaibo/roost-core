@@ -248,7 +248,7 @@ func TestManifestRejectsAnInconsistentTimerEntry(t *testing.T) {
 	}
 }
 
-// 真实生成工程：roost add timer --entity Player，新手第四轮的“限时 Buff 到期”加一个周期收益，经正式 Nest 引擎、
+// 真实生成工程：roost add timer --entity Player，模拟“限时 Buff 到期”加一个周期收益，经正式 Nest 引擎、
 // wiring/entitytimer 装配与生成的 Tick handler 跑一遍（DataEngine 用不落库 committer + 内存权威 loader：卸载时
 // 记下 DAO 的持久字节，冷加载时按 RestorePersisted 水合，与 DataEngine 仓库同一发布路径）。时钟是可控业务时钟，
 // 驱动循环只在第一段运行，之后由用例显式 DeliverDue，事件顺序由用例决定。

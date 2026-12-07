@@ -16,7 +16,7 @@ import (
 	kitmanager "github.com/tjbdwanghaibo/roost-core/wiring/manager"
 )
 
-// 区服入口上报（D23）的场景。account 是真实的 svcaccount.Service（内存存储，登记表的过期用测试时钟拨），
+// 区服入口上报的场景。account 是真实的 svcaccount.Service（内存存储，登记表的过期用测试时钟拨），
 // 上报经它的 ReportServerPresence；玩家接入层是一个只报在线连接数的替身。需求里的数在这里写死。
 
 // loginPresenceAccounts 包着真实的 account：能让上报或撤销答“问不到”，数上报了几次。

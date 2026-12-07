@@ -411,7 +411,7 @@ type TableDef[K comparable, V any] struct {
 	//
 	// Rules are the declared column rules (required / unique / min / enum /
 	// ref), enforced on every Load and Reload — the one place they are
-	// enforced; generators only check the same rules early (B10). required /
+	// enforced; generators only check the same rules early. required /
 	// unique / min / enum are checked on the raw JSON rows, so a deleted
 	// column is told apart from a zero; ref is checked after every table is
 	// loaded, against the target's keys. A violation rejects the whole load
@@ -993,7 +993,7 @@ func (s *Store) OnReloadOutcome(fn func(ReloadOutcome)) func() {
 }
 
 // report logs one outcome and hands it to the observers. Called with s.mu
-// held, once per Load / Reload / Rollback (C2: a failed or reverted reload
+// held, once per Load / Reload / Rollback (a failed or reverted reload
 // used to leave no trace outside the caller's error).
 func (s *Store) report(outcome ReloadOutcome, err error, started time.Time) {
 	if err == nil {

@@ -84,7 +84,7 @@ func (s *MongoCommitter) readAuthority(ctx context.Context, id int64) (mongoAuth
 }
 
 // RemoteEntityDeleted 报告实体在 Remote 元数据里是否为墓碑（最近一次提交是删除）。删档物理删除数据文档，
-// 这是“删过档”唯一留下的记录；DataEngine 聚合仓库据此区分删过档与从未创建（D10）。没有元数据返回 false。
+// 这是“删过档”唯一留下的记录；DataEngine 聚合仓库据此区分删过档与从未创建。没有元数据返回 false。
 func (s *MongoCommitter) RemoteEntityDeleted(ctx context.Context, id int64) (bool, error) {
 	if s == nil || s.mongo == nil || s.database == "" {
 		return false, entity.ErrRemoteWriteCapabilityDisabled
@@ -233,7 +233,7 @@ type OwnedEntityLister interface {
 
 var _ OwnedEntityLister = (*MongoCommitter)(nil)
 
-// EmptyClaimStore 是“删空认领”（D17）的存储能力：按 owner 枚举空认领的候选、带所有权代际守护地删除一条空认领。
+// EmptyClaimStore 是“删空认领”的存储能力：按 owner 枚举空认领的候选、带所有权代际守护地删除一条空认领。
 // 空认领是“所有权记录在、这条记录下从没有提交落进权威”的实体（首写认领之后事务被拒绝回滚、只读请求没有修改、或提交
 // 之前崩溃留下的；内存与权威里都不存在的实体，写准入不认领，见 confirmExistsBeforeClaim），契约见 Manager.DeleteEmptyClaim。MongoCommitter 实现它。
 type EmptyClaimStore interface {
@@ -264,7 +264,7 @@ func emptyClaimFilter() bson.M {
 	return bson.M{"_ver": int64(0), "_deleted": bson.M{"$ne": true}}
 }
 
-// DeleteEmptyClaimExpected 是“删空认领”（D17）的比较删除：只有记录仍是 expected 这一代（owner、非共享、_owner_epoch、
+// DeleteEmptyClaimExpected 是“删空认领”的比较删除：只有记录仍是 expected 这一代（owner、非共享、_owner_epoch、
 // _owner_route 都相同，authorityFilter）而且仍满足 emptyClaimFilter 时才删，一条 DeleteOne，不先读后删。
 //
 // 返回 deleted=false、err=nil 表示条件不再成立（这一代之后有提交落进来、所有权变了、记录已经不在），什么也没删；

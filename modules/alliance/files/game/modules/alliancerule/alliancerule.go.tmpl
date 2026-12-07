@@ -6,7 +6,7 @@
 // (internal/rpc/alliance wiring.go); it says nothing about which instance
 // holds the alliance. A player's AllianceMember has the player's id. Which
 // instance owns an entity is only the Remote ownership record, found through
-// the route registration (plan §2.7).
+// the route registration.
 //
 // The service owns two remote-managed kinds (game/entities/alliance,
 // game/entities/alliance_member); its RPC is internal/rpc/alliance. No

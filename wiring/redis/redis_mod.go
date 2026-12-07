@@ -50,8 +50,8 @@ type ClusterConfig struct {
 // Config 是 redis.* 的声明。redis.addr 缺省时 Redis Mod 兜底 localhost:6379。
 // 单实例锁不用 Redis（2026-11-16 起改存 etcd，见 wiring/etcd 的 SingletonStore）。
 //
-// 地址与凭据可以从环境变量读（R11）：redis.addr / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
-// （docs/services/wiring.md §2.1）。redis.cluster_addrs 没有 `_env`：服务 Mod 按它判断是否 Cluster、检查 hash tag
+// 地址与凭据可以从环境变量读：redis.addr / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
+// （docs/services/wiring.md §3）。redis.cluster_addrs 没有 `_env`：服务 Mod 按它判断是否 Cluster、检查 hash tag
 // （ClusterConfig），从环境变量读就得让每个服务 Mod 都解析一遍，下游也没有这种写法。
 type Config struct {
 	Addr         string `config:"redis.addr" example:"127.0.0.1:6379" help:"单机 Redis 地址"`
@@ -66,7 +66,7 @@ type Config struct {
 	ClusterConfig
 }
 
-// endpoint 是地址与凭据的取值（R11）：读取经 mods.ReadEnv，配置检查经 mods.CheckEnvNames 只查变量名。
+// endpoint 是地址与凭据的取值：读取经 mods.ReadEnv，配置检查经 mods.CheckEnvNames 只查变量名。
 func (c *Config) endpoint(env *mods.EnvValues) (addr, username, password string) {
 	return env.String("redis.addr", c.Addr, c.AddrEnv),
 		env.String("redis.username", c.Username, c.UsernameEnv),
@@ -126,7 +126,7 @@ func (m *RedisMod) Init(cfg *viper.Viper) error {
 	return nil
 }
 
-// redisConfig 按声明读 redis.*：写错类型或超出范围的值点名报错；`_env` 指向的环境变量没设置或为空时报错（R11）。
+// redisConfig 按声明读 redis.*：写错类型或超出范围的值点名报错；`_env` 指向的环境变量没设置或为空时报错。
 func redisConfig(cfg *viper.Viper) (*fredis.Config, error) {
 	var settings Config
 	if err := app.LoadConfig(cfg, &settings); err != nil {

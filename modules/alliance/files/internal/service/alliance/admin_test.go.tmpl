@@ -129,7 +129,7 @@ func (b queueBus) CallTo(ctx context.Context, _ string, sid int32, method string
 	return queueCodec.Unmarshal(encoded, resp)
 }
 
-// Scale-in, step 1 (plan §2.7), with the generated handlers and client:
+// Scale-in, step 1, with the generated handlers and client:
 // after alliance.stop_founding on instance 3000, every founding request goes
 // to 3001 — new alliances are no longer created on the instance being
 // drained — while a route RPC for an alliance 3000 owns still reaches 3000 on

@@ -158,7 +158,7 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 }
 
 // readFrame 读一帧。快照与转交帧的载荷上限是 snapshot_max_bytes（快照另加 8 字节 seq）：超过它但不到两倍时，
-// 丢掉载荷、回 Rejected{too_big}、返回 nil 帧，连接保留（§4.6.3“超限拒收并告诉房主”）；再大的按超大帧断开。
+// 丢掉载荷、回 Rejected{too_big}、返回 nil 帧，连接保留（超限拒收并告诉房主）；再大的按超大帧断开。
 // 其余帧的上限是 MaxPayloadBytes。上限在申请载荷内存之前按帧头检查。
 func (c *conn) readFrame() (*wire.Packet, error) {
 	cfg := c.server.config

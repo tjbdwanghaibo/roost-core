@@ -398,7 +398,7 @@ func TestBuildingsReachAnotherClientOverRealTCP(t *testing.T) {
 	t.Logf("building full: component %d bytes (payload %d); parameter delta: component %d bytes (payload %d)",
 		full.componentBytes, full.payloadBytes, delta.componentBytes, delta.payloadBytes)
 	if full.componentBytes > 160 || delta.componentBytes > 112 {
-		t.Fatalf("building updates are bigger than the §27 budget assumed: full %d, delta %d bytes", full.componentBytes, delta.componentBytes)
+		t.Fatalf("building updates are bigger than the budget assumed: full %d, delta %d bytes", full.componentBytes, delta.componentBytes)
 	}
 }
 
@@ -569,7 +569,7 @@ func TestBuildingsTakeMainViewPlacesLikeAnyoneElse(t *testing.T) {
 	}
 }
 
-// 会话超额（D17）时建筑与玩家、怪一起降级：主视野不设上限，161 只怪（3～10m）加 4 座 tower（12.0m，开地形场景的缺省视野
+// 会话超额降级时建筑与玩家、怪一起降级：主视野不设上限，161 只怪（3～10m）加 4 座 tower（12.0m，开地形场景的缺省视野
 // 32m 以内）加自身是 166 个对象，超过开地形的普通场景的会话上限 164（名额 128 + 自身 / 场景 / 队友 3 + 33）。
 // 会话不断开，收敛到 164 个：自身、161 只怪与 2 座 tower（建筑与怪同在缺省一类，按距离丢最远的，4 座等距）。拆掉留着的
 // 两座，暂缓的两座随即进来。

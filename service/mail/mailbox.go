@@ -317,7 +317,7 @@ func (m *Mailbox) evict(nowUnix int64) {
 // was recorded) is never guessed away by count: it stays, and a mailbox it
 // keeps over the bound refuses delivery with ErrClaimHistoryFull
 // (settledClaimsOverflow) until an operator repairs it. There is no
-// compatibility for such records (maintainer 2026-10-13).
+// compatibility for such records.
 func (m *Mailbox) evictSettledClaims(nowUnix int64) {
 	for mailID, settled := range m.SettledClaims {
 		if settled.EnvelopeExpiresAtUnix > 0 && nowUnix >= settled.EnvelopeExpiresAtUnix {

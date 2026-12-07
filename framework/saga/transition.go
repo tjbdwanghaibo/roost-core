@@ -57,10 +57,10 @@ type transition struct {
 // planTransition 把 before → after 定成一次记录转移，返回实际写入的 after 与要关闭的操作（空串表示不关闭）：
 //
 //  1. 关闭：before 开着的操作（openOperation）在 after 里不再开着，就关闭它；接收了成功结果时关闭结果所属的操作
-//     （Resume 之后还没派发、记录停在该操作上时 before 没有开着的操作，B1；放弃后迟到的正向成功，它的操作早已放弃关闭，
+//     （Resume 之后还没派发、记录停在该操作上时 before 没有开着的操作；放弃后迟到的正向成功，它的操作早已放弃关闭，
 //     这里改为带结果关闭，saga 方向 ④）。
 //  2. 代际：after.Incarnation 只由 before 与原因决定，调用方在 after 上写的值不起作用。Resume 总是开新一生；
-//     人工 Compensate 只在补偿方向停下的记录上开（B1：要重新执行的补偿步骤在这一生里已经派发过，不换代会复用
+//     人工 Compensate 只在补偿方向停下的记录上开（要重新执行的补偿步骤在这一生里已经派发过，不换代会复用
 //     上一轮的 CommandID，收件箱只会回放旧的拒绝或报身份冲突）。
 //
 // 分区写记录都先经过它，再把结果写进事件。
@@ -321,7 +321,7 @@ const (
 	// verdictHistory：记录不在这个操作上（或没在等这个结论），按回执与 tombstone 判断（judgeHistory）：
 	// 已带结果关闭 → 重复；放弃关闭后迟到的成功 → 补偿这一步（方向 ④）或告警；从没开过 → ErrNotWaiting。
 	verdictHistory
-	// verdictStaleIncarnation：上一生的拒绝 / 失败（B1），或协调器不可能产生的更新代际；只计数。
+	// verdictStaleIncarnation：上一生的拒绝 / 失败，或协调器不可能产生的更新代际；只计数。
 	verdictStaleIncarnation
 	// verdictStaleAttempt：较早一次尝试的可重试失败（方向 ③）；只计数。
 	verdictStaleAttempt
@@ -685,7 +685,7 @@ func commandID(operationKey string, incarnation, attempt uint32) string {
 }
 
 // commandIDIncarnation 是 commandID 的逆：从 operationKey:attempt / operationKey:rN:attempt 取出代际 N。
-// 不是这个格式的 CommandID（测试或手工命令）按第 0 代处理。协调器核对 completion 的代际（B1）与原生收件箱
+// 不是这个格式的 CommandID（测试或手工命令）按第 0 代处理。协调器核对 completion 的代际与原生收件箱
 // 判断拒绝是否同一生都用它，两边对同一个 ID 必须得出同一个代际。
 func commandIDIncarnation(operationKey, commandID string) uint32 {
 	rest, ok := strings.CutPrefix(commandID, operationKey+":r")

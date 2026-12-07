@@ -1,16 +1,16 @@
 package remoteflow
 
-// OPEN-ITEMS C34 / REMAINING-2026-09-28 B27 第 1 批：生成链路上的 Remote 持久拒绝 + 订阅者。
+// 生成链路上的 Remote 持久拒绝 + 订阅者。
 //
-// TestGeneratedRemoteNestFlow 的 vaultLoader 按 map 查实例、不支持卸载，拒绝收尾只能走 ErrRemoteUnloadUnsupported 的兼容分支
-// （C19）。这里换成正式装配：ManagerAccess 同时是 Nest getter 与 Remote loader（Runtime.Start 给它装上 EntityRepository，
+// TestGeneratedRemoteNestFlow 的 vaultLoader 按 map 查实例、不支持卸载，拒绝收尾只能走 ErrRemoteUnloadUnsupported 的兼容分支。
+// 这里换成正式装配：ManagerAccess 同时是 Nest getter 与 Remote loader（Runtime.Start 给它装上 EntityRepository，
 // 冷加载从真实 Mongo 读 Remote 信封文档），entitysync.Manager 接进 Nest，ConfigureUnloadResync 与 OnEntityLoaded → Rebind
 // 按 kit nest Mod 的顺序接线。实体是生成的 SyncedVault（Remote 托管、sync=true）。
 //
 // 拒绝只有一个写失败注入点，其余全部是正式链路与真实 Mongo / Redis / NATS：Remote 存储适配器替身 unreachableCommitter 让
-// Durability 0 的提交“没到达 Mongo”（直接返回 context.DeadlineExceeded，不发任何写），与 RR-28 单测的 switchableStorage
-// 同一形状。之后 finalizer 回源真实 Mongo 得 Unknown，写真实 Rejected 记录（RejectUnresolvedRemoteCommits），这是正式链路上
-// 新写入唯一能到达的持久拒绝（RR-59 更正节）。async / strict / pipelined（Durability 1/2/3）在正式投影器上得不到持久拒绝：
+// Durability 0 的提交“没到达 Mongo”（直接返回 context.DeadlineExceeded，不发任何写）。
+// 之后 finalizer 回源真实 Mongo 得 Unknown，写真实 Rejected 记录（RejectUnresolvedRemoteCommits），这是正式链路上
+// 新写入唯一能到达的持久拒绝。async / strict / pipelined（Durability 1/2/3）在正式投影器上得不到持久拒绝：
 // 写权威冲突是 ErrProjectionConflict fatal。原先用投影存储替身经
 // Backend.RejectRemoteCommitsInTransaction / Manager.RejectRemoteTransaction 注入的 WAL 级拒绝用例已随这两个注入点删除
 // （WAL 级 Rejected 处理已精简）；投影存储替身 holdingProjection 只保留“拖住一条记录”。
@@ -777,7 +777,7 @@ func TestGeneratedRemotePipelinedRemoteRecordIsFsyncedBeforeProjection(t *testin
 	}
 }
 
-// C34 remove 分支：事务内新建、权威里从未有过的实体被持久拒绝，卸载后重载得到“权威没有”，订阅者收到 remove（RR-59 §4）。
+// remove 分支：事务内新建、权威里从未有过的实体被持久拒绝，卸载后重载得到“权威没有”，订阅者收到 remove。
 func TestGeneratedRemoteDurableRejectionOfUnpersistedEntityRemovesIt(t *testing.T) {
 	ctx, mongo, redis, database := rejectTestEnv(t)
 	rig := newRejectRig(t, ctx, mongo, redis, database, nest.DurabilityMemory, nil, nil)

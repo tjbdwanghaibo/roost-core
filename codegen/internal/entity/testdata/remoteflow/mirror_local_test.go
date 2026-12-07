@@ -525,7 +525,7 @@ func localToxiproxyFaults(t *testing.T, env *localEnv) {
 // S4：Redis 切主。owner 与只读方共用 L2。复制追平后切主（单机：副本提升 + 代理改指；Cluster：SIGKILL 负责
 // 该键的主节点），之后提交与删除；删除之后再切一次主，另起一个全新的只读方（L1 为空）读：墓碑不回退、不复活。
 // 单机另做一次“未复制即切主”（副本暂停并断开复制连接，墓碑只写在旧主上）：这是 Redis 异步复制的已知丢写，
-// 记录只读方的实际表现作为边界，不作为通过条件（见文档 §3.4）。
+// 记录只读方的实际表现作为边界，不作为通过条件。
 func localRedisFailover(t *testing.T, env *localEnv, cluster bool) {
 	raw := int64(96041)
 	if cluster {
@@ -1196,7 +1196,7 @@ type localReaderState struct {
 	deleteAt      time.Time // owner 确认删除的时刻（0 = 未删除）
 	deletePending bool      // 编排已宣布要删除（推送可能先于确认到达）
 	sawAbsent     bool      // 删除之后本进程读到过“不存在”
-	boundary      bool      // 边界记录模式：只计数，不判违例（未复制即切主，文档 §3.4）
+	boundary      bool      // 边界记录模式：只计数，不判违例（未复制即切主）
 	bound         uint64    // 最近一次确认的版本
 	boundAt       time.Time
 	staleness     time.Duration

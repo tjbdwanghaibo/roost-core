@@ -168,7 +168,7 @@ func TestToxicJetStreamRPCCallHonoursItsDeadlineWhileHalfOpen(t *testing.T) {
 	requestStream, responseStream := "ROOST_IT_RPC_REQ_"+suffix, "ROOST_IT_RPC_RESP_"+suffix
 	cfg.Set("nats.rpc.request_stream", requestStream)
 	cfg.Set("nats.rpc.response_stream", responseStream)
-	// OPEN-ITEMS B45：两条流按轮次唯一命名，之前每跑一次就在共享 NATS 上留下两条。
+	// 两条流按本次测试唯一命名，结束时删掉以免在共享 NATS 上留下残留。
 	// 这条 Cleanup 先于 Mod 的 Stop 注册，所以在 Mod 停下、代理复位之后才执行。
 	t.Cleanup(func() { deleteRPCStreams(t, natsURL, requestStream, responseStream) })
 	cfg.Set("nats.rpc.call_timeout", 500*time.Millisecond)

@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
 )
 
-// 断线订阅（维护者 D24）：房间自己知道成员的连接断了，不用业务在连接关闭回调里调 Disconnect。
+// 断线订阅：房间自己知道成员的连接断了，不用业务在连接关闭回调里调 Disconnect。
 //
 // Presence 记着本进程里“哪名玩家的哪条连接坐在哪间房、代际是多少”。它订阅玩家接入层的连接关闭事件：登记过的连接
 // 关了，就在自己的后台协程里对每间房调一次 Disconnect（带登记时的代际，迟到的旧事件伤不到新连接——同一个 CAS）。

@@ -3,7 +3,7 @@
 //
 // The lifecycle itself — dependency-ordered start, reverse stop, rollback of
 // only the managers that started, a shutdown that aborts a start still in
-// progress — is roost-core/manager.Engine (M-09). This Mod is the assembly
+// progress — is roost-core/manager.Engine. This Mod is the assembly
 // around it: the Mod name, the capability registration under mods.ModManager,
 // and the Mod-shaped Stop / StopWithContext.
 //
@@ -62,7 +62,7 @@ func (m *ManagerMod) Manager(name string) (app.IManager, bool) { return m.engine
 func (m *ManagerMod) Name() app.ModName         { return mods.ModManager }
 func (m *ManagerMod) Init(_ *viper.Viper) error { return nil }
 
-// managerInfrastructure 是 manager 的后台工作会调用、因而要比 manager 先启动后停止的 Mod（D22）：模块的后台循环
+// managerInfrastructure 是 manager 的后台工作会调用、因而要比 manager 先启动后停止的 Mod：模块的后台循环
 // （恢复扫描、CellWorld 的 Node、换服的后台步骤）经 Nest、Remote、DataEngine、Redis、NATS、Saga 与心跳工作，停机时
 // manager 取消并在期限内排空它们，那时这些依赖必须都还在；排空超期时 ManagerMod 返回期限错误，App 不再停排在它之前
 // 启动的 Mod（见 framework/app 的 stopModsReverseBefore），依赖与单实例锁照样保留。

@@ -70,7 +70,7 @@ func TestNestWALCrashChildProcess(t *testing.T) {
 	select {}
 }
 
-// TestNestWALCrashKeepsDurablePrefix is the design-doc §8.3 crash test: the
+// TestNestWALCrashKeepsDurablePrefix verifies the crash durability prefix: the
 // child process is killed with SIGKILL between enqueue and fsync of later
 // records, and a reopened WAL must replay a contiguous prefix that covers
 // every ticket the child reported durable. A resolved ticket is a durability

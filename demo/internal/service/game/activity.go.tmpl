@@ -211,7 +211,7 @@ func startWorldTimers(registry *app.Registry) (func(context.Context) error, erro
 }
 
 // activityGroup is the group this server takes part in, read from the
-// activity groups file the coordinator reads too (decision C4).
+// activity groups file the coordinator reads too.
 //
 // svcactivity.LoadGroupsFile refuses a file no window could open with — a
 // group larger than one window's expected set (svcactivity.MaxExpectedGames),
@@ -548,7 +548,7 @@ func (runner *ActivityRunner) settle(ctx context.Context, activityID string, dis
 		}); sendErr != nil {
 			return fmt.Errorf("mail rank %d: %w", rank+1, sendErr)
 		}
-		// The rank's coins (D26), a second mail with its own key: paid into the
+		// The rank's coins, a second mail with its own key: paid into the
 		// wallet by the mailbox when claimed, so an offline player is paid too.
 		if _, sendErr := gamemailbox.SendTo(ctx, runner.mailer, gamemailbox.Letter{
 			To:      playerID,

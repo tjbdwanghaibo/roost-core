@@ -132,7 +132,7 @@ func rewardChild(t *testing.T, mode string) {
 	if raw != string(expected) {
 		t.Fatal("cold wallet differs BEFORE retry", raw, string(expected))
 	}
-	// 金币在 wallet 模块（R9）：冷加载后余额 10；Player 上的永久到账回执恰好一条、就是这次活动（金额 10）。
+	// 金币在 wallet 模块：冷加载后余额 10；Player 上的永久到账回执恰好一条、就是这次活动（金额 10）。
 	var wallet struct {
 		Home     int32
 		Coins    int64

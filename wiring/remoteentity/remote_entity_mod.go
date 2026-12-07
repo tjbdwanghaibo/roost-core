@@ -241,7 +241,7 @@ func (m *RemoteEntityMod) Provide(r *app.Registry) error {
 		return fmt.Errorf("remote_entity mod: required capability %q not found", mods.ModHealth)
 	}
 	healthRegistry.Register("remote_entity", health.CheckerFunc(m.checkHealth))
-	// remote_entity.empty_claims（D17 删空认领）是运维动作，与 entity.unload 一样挂到 App 的 admin 注册表，经 ops 的
+	// remote_entity.empty_claims（删空认领）是运维动作，与 entity.unload 一样挂到 App 的 admin 注册表，经 ops 的
 	// /admin/execute 调用。
 	commands, ok := app.Lookup[*admin.Registry](r, mods.ModAdmin)
 	if !ok || commands == nil {

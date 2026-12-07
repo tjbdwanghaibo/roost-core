@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 卡牌 RPG 业务接入纵切：正式生成器 + 业务模块（R9 批 1）+ 只手写模块没覆盖的部分。
-# 模块：enter（建档；初始卡组写在 event.EnterFirst 监听，Q6 只装 enter）、wallet（金币）、bag（钻石、尘与英雄道具，Q2 B）、
-# stamina（体力与开局扣体力）、gacha（抽卡、保底、十连、请求回执；扣金币，Q1 A 语义跟 gacha）、task（首胜任务，奖励 10 钻石）。
+# 卡牌 RPG 业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
+# 模块：enter（建档；初始卡组写在 event.EnterFirst 监听）、wallet（金币）、bag（钻石、尘与英雄道具）、
+# stamina（体力与开局扣体力）、gacha（抽卡、保底、十连、请求回执；扣金币，语义跟 gacha）、task（首胜任务，奖励 10 钻石）。
 # 手写（scripts/testdata/card-rpg）：配置校验、卡牌实例（gacha 道具在同一笔事务里转成卡牌，重复卡转碎片）、养成 / 编队、
 # HeroStats 属性、CardRun 三人编队回合制 PvE 与回合定时器（借鉴 turn）、首通 / 扫荡（借鉴 dungeon 的有界领奖账本）。
 # 这些不是框架默认玩法，生成器也不生成这些文件。
@@ -38,7 +38,7 @@ cd "$project_root"
 # 先指向本检出：后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
 export ROOST_CARD_RPG_DB="roost_card_rpg_it_${PPID}_$$"
-# 模块清单写在脚本里（Q8：不建配方）；依赖由安装器连带装上（stamina 带上 rules），Player 主 DAO、玩家 TCP 接入由 plan 代办。
+# 模块清单写在脚本里（不建配方）；依赖由安装器连带装上（stamina 带上 rules），Player 主 DAO、玩家 TCP 接入由 plan 代办。
 genre_modules=(enter wallet bag stamina gacha task)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1

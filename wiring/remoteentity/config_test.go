@@ -10,7 +10,7 @@ import (
 	coreremote "github.com/tjbdwanghaibo/roost-core/framework/remoteentity"
 )
 
-// B2：remote_entity.cached_max_staleness 严格读取。不配置时为 0（core 取 snapshot_cache_ttl）；
+// remote_entity.cached_max_staleness 严格读取。不配置时为 0（core 取 snapshot_cache_ttl）；
 // 带单位的时长原样交给 core；不带单位的数字、0、负数与解析不了的值在 Init 拒绝，错误点名配置项。
 func TestCachedMaxStalenessConfiguration(t *testing.T) {
 	for _, tc := range []struct {

@@ -1,6 +1,6 @@
 // Package configdata 持有业务配置的不可变快照，并负责加载、校验与热更。
 //
-// # 规则在加载层强制（B10）
+// # 规则在加载层强制
 //
 // 表与单例配置声明的列规则（TableDef.Rules / ObjectDef.Rules，类型 FieldRule）
 // 在每次 Load / Reload 时检查：required / unique / min / enum 查原始 JSON 行（缺列
@@ -13,7 +13,7 @@
 // 对象同样；只差大小写的键在解码之后被拒绝（Rule "case"），不交给 encoding/json
 // 的大小写不敏感匹配。未声明的键维持原样（宽松忽略，严格模式由解码拒绝）。
 //
-// # 热更的可见性契约（C2）
+// # 热更的可见性契约
 //
 // 一次 Reload 依次是：build（读文件、规则、表 / 对象 / custom 的校验）→ 监听者
 // ValidateReload → BeforeApplyReload → **发布**（Current、DefaultStore、fctx 运行时

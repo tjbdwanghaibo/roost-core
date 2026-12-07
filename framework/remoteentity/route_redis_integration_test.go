@@ -278,7 +278,7 @@ func TestRealListOwnedRemoteEntitiesFiltersByOwnerAndKind(t *testing.T) {
 	}
 }
 
-// 删空认领（D17）的存储一步在真实 Mongo 上：按 owner 枚举只列 _ver 0、不是墓碑的记录；比较删除只删仍是判定时那一代
+// 删空认领的存储一步在真实 Mongo 上：按 owner 枚举只列 _ver 0、不是墓碑的记录；比较删除只删仍是判定时那一代
 // 的空认领——有提交落进来、转走、同 owner 更新的代际、删掉后别的 sid 用同样的代际值重新认领，都不删。
 func TestRealDeleteEmptyClaimIsGuardedByTheOwnershipGeneration(t *testing.T) {
 	uri := os.Getenv("ROOST_DATAENGINE_IT_MONGO_URI")

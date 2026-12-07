@@ -17,7 +17,7 @@ var (
 	ErrLoadCallback       = errors.New("dataengine loader: callback failed")
 )
 
-// ErrEntityUnloading 表示该实体正在被运维卸载（admin 命令 entity.unload，D16）：从卸载屏障登记到卸载完成（或失败
+// ErrEntityUnloading 表示该实体正在被运维卸载（admin 命令 entity.unload）：从卸载屏障登记到卸载完成（或失败
 // 撤销屏障）之间，写到它的事务在 WAL 准入处被拒绝。没有写 WAL，Nest 在 Guard 内整体回滚，调用方拿到的错误同时满足
 // errors.Is(err, nest.ErrCommitRejected)。
 //
@@ -46,7 +46,7 @@ type LoadSpec struct {
 	Filter    map[string]any
 	BatchSize int
 	// IncludeDeleted 为 true 时墓碑（Deleted）也交给调用方；默认只读活文档。只有聚合仓库的单实体一致性读需要它：
-	// 区分“从未创建”与“删过档”，以及新建前确认这个 ID 没有任何文档（D10）。
+	// 区分“从未创建”与“删过档”，以及新建前确认这个 ID 没有任何文档。
 	IncludeDeleted bool
 }
 

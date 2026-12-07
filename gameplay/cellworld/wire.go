@@ -13,7 +13,7 @@ import (
 // 线上格式：消息是 msgpack 编码的 wireMsg，Kind 决定哪个字段有值。收件主题按收件进程与来源分（v13，见 SubjectFromCell）。
 // wireMsg.V 是格式版本（WireVersion）：不是当前版本的消息按坏消息丢弃（未上线，不做跨版本兼容）。字段用短键控制体积。
 
-// WireVersion 是当前线上格式版本。v2：加版本号、witness 带每个对象的版本、写回消息。v3：EntityState 带心跳档位（Idle，D1）。
+// WireVersion 是当前线上格式版本。v2：加版本号、witness 带每个对象的版本、写回消息。v3：EntityState 带心跳档位（Idle）。
 // v4：EntityState 带战斗面板（Panel）；面板命令与结论（kindPanel / kindPanelResult）；伤害结论带实际伤害值；owner 通知带
 // Real 上的面板序号。v5：队伍面板的队员快照与成员表通知（kindGroupSnap / kindGroupNotice，group.go）。未上线，旧版本的
 // 消息按坏消息丢弃（升级须先停旧进程）。v6：入场序号（Entry）随 Enter、Leave 与交接 Offer 传递，Leave
@@ -25,7 +25,7 @@ import (
 // v11：内部状态差值、Witness 成员增删、按 Base 合批及基线重置。
 // v12：基线重置只列出解不出的对象与观察者（replicaReset），不再整个 peer 退回全量。
 // v13：收件主题按来源分（托管格的进程发件走 SubjectFromCell，只托管玩家的走 SubjectFromBase），接收方按来源 Cell 分订阅、
-// 并行解码（D13 C）；消息体不变，升版本让新旧进程混跑时明确拒收而不是靠主题对不上静默失联。
+// 并行解码；消息体不变，升版本让新旧进程混跑时明确拒收而不是靠主题对不上静默失联。
 const WireVersion uint8 = 13
 
 // EntityKind 区分玩家（有 BaseApp，接收视野）与 NPC（只在 Cell 里模拟）。
@@ -51,7 +51,7 @@ type EntityState struct {
 	VY  int64   `msgpack:"vy,omitempty"`
 	HP  int32   `msgpack:"hp"`
 	Ver Version `msgpack:"v"`
-	// Idle：NPC 在慢档（附近没有玩家，心跳降到 NodeConfig.IdlePeriod，D1）。随 Ghost 与交接传出：邻格按它放宽 Ghost 的
+	// Idle：NPC 在慢档（附近没有玩家，心跳降到 NodeConfig.IdlePeriod）。随 Ghost 与交接传出：邻格按它放宽 Ghost 的
 	// 过期时间（慢档的 Ghost 每个慢拍才更新一次），新格按它以慢档装入。玩家恒为 false。
 	Idle bool `msgpack:"il,omitempty"`
 	// Panel 是战斗面板（最大 HP、攻击、战力）。权威在 Real：随 Ghost、交接、witness、回写传出，交接时整份带走。
@@ -469,7 +469,7 @@ func decodeMsg(data []byte) (*wireMsg, error) {
 	return &m, nil
 }
 
-// 收件主题（v13，D13 C）：
+// 收件主题（v13）：
 //
 //	roost.cellworld.<world>.<to>.c.<from>   发件进程托管格 from（Cell 进程，含它同进程的 Base 发出的消息）
 //	roost.cellworld.<world>.<to>.b          发件进程只托管玩家（Base-only）

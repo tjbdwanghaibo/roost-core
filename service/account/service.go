@@ -38,7 +38,7 @@ type Config struct {
 	// creation excludes different plans; same-name retries resume the same ID.
 	// Stores used here must preserve ConditionalDeleter for safe pre-role cleanup.
 	Slots versionstore.Store[string, Slot]
-	// Presence 是区服入口的登记表（presence.go，维护者 D23）：game 定期上报的地址与负载，带过期。
+	// Presence 是区服入口的登记表（presence.go）：game 定期上报的地址与负载，带过期。
 	// nil 取进程内的 MemoryPresenceStore（单个 account 进程、测试）；多个 account 副本共用一张表要传
 	// Redis 的那一种——wiring/account 的 Mod 传 RedisStores.Presence。它是易失的登记，不是区服记录，
 	// 所以有安全的缺省，不像上面几项那样必填。

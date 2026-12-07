@@ -492,7 +492,7 @@ func TestTurnReloadKeepsSequenceAndFiresOverdueOnce(t *testing.T) {
 	f.getter.value = value
 	f.tick(t)
 	before := f.document(t)
-	// 重新装载之后没有任何席位在线（在线状态不落库，D24）：旧连接的回合操作与查看都被拒，什么都不改。
+	// 重新装载之后没有任何席位在线（在线状态不落库）：旧连接的回合操作与查看都被拒，什么都不改。
 	if _, err := f.ends.Sync_TurnEnd(context.Background(), f.id, 101, 1, "c101", 1, 1); !errors.Is(err, apperrors.ErrRoomStaleEpoch) {
 		t.Fatalf("end from a connection of the previous process: %v, want room_stale_epoch", err)
 	}

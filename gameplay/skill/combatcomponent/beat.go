@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/fctx"
 )
 
-// Buff 的心跳驱动（心跳只是驱动方式之一，实现说明见 impl/10-time §2G）：推进规则在 buff_stepper.go
+// Buff 的心跳驱动（心跳只是驱动方式之一，实现说明见 docs/internals/10-time.md）：推进规则在 buff_stepper.go
 // （DriveBuffs，与驱动无关），这里只做心跳的接线——Wake / Sleep 换成心跳登记的 Start / Stop（heartbeatDriver，与
 // 技能 Runtime 共用），每拍调一步（TickBuffs 到本拍时刻对应的 tick，再 OnBeat）。空闲的战斗单位不占调度。
 //

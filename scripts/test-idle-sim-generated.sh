@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 放置模拟业务接入纵切：正式生成器 + 业务模块（R9 批 1）+ 只手写模块没覆盖的部分。
-# 模块：enter（建档；初始金币在 event.EnterFirst 的 Player 监听里发，初始宝石随放置存档一笔发）、wallet（金币）、bag（宝石是道具，Q2 B）、
+# 放置模拟业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
+# 模块：enter（建档；初始金币在 event.EnterFirst 的 Player 监听里发，初始宝石随放置存档一笔发）、wallet（金币）、bag（宝石是道具）、
 # checkin（每日奖励：业务日、连续天数加成与“今天领过没有”）。
 # 手写（scripts/testdata/idle-sim，样板 idle 模块“游标只前移整周期 + 单调序号 + 回拨拒绝”）：三工坊生产队列、
 # 原料预扣与取消退款、收益窗口与倍率积分、产出缓冲与仓库容量、出售 / 订单、配置冻结写进存档、Player 上的唤醒定时器。
@@ -38,13 +38,13 @@ cd "$project_root"
 # 先指向本检出：后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
 export ROOST_IDLE_SIM_DB="roost_idle_sim_it_${PPID}_$$"
-# 模块清单写在脚本里（Q8：不建配方）；依赖由安装器连带装上，Player 的主 DAO、玩家 TCP 接入由 plan 代办。
+# 模块清单写在脚本里（不建配方）；依赖由安装器连带装上，Player 的主 DAO、玩家 TCP 接入由 plan 代办。
 genre_modules=(enter wallet bag checkin)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1
 # 生产与收益的唤醒是 Player 上的实体定时器（这几个模块都没有定时器）。
 "$review_root/roost" add timer --entity Player >> "$review_root/generate.log" 2>&1
-# 放置存档是 Player 主 DAO 自己的字段（追加在模块字段之后，字段名带玩法前缀）；宝石是道具表的一行（Q2 B）。
+# 放置存档是 Player 主 DAO 自己的字段（追加在模块字段之后，字段名带玩法前缀）；宝石是道具表的一行。
 # DAO 定义与道具表是业务文件；生成组件、访问器、Sender 与 configs/data 由 CLI 生成。
 python3 - "$project_root" <<'DEFS'
 from pathlib import Path

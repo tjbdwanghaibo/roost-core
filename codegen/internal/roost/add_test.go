@@ -102,8 +102,8 @@ func TestAddModAppendsItsConfigSectionToExistingServiceConfigs(t *testing.T) {
 }
 
 // add access 给服务补上 nest，nest 又带入 dataengine / mongo / nats；add rpc 让服务挂上总线（nats）。
-// 这些依赖带进来的 Mod 与 add mod 显式加的一样要在服务配置里有配置段，否则进程按看不见的默认地址连接
-// （新用户试用第三轮：连到本机任意一个 27017）。
+// 这些依赖带进来的 Mod 与 add mod 显式加的一样要在服务配置里有配置段，否则进程会按隐式默认地址
+// （如本机 27017）连接。
 func TestModsBroughtInByAddAccessAndAddRPCGetTheirConfigSections(t *testing.T) {
 	t.Parallel()
 	root := copyOfNewProject(t, "configdata")

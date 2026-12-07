@@ -302,7 +302,7 @@ type channelStore struct {
 	metrics servicemetrics.Sink
 	// writers 让本进程对同一频道的写（store、Prune）排队。频道状态是一个键，写是一次 compare-and-set：
 	// 不排队时同一进程里同时写一个频道的请求在存储上互相抢，抢输的白读白算一整份状态再重来，人越多输得越多，
-	// 输满 versionstore.DefaultMaxAttempts 次的以 conflict 失败（M-15 千人登录潮：世界频道 281 条写成、
+	// 输满 versionstore.DefaultMaxAttempts 次的以 conflict 失败（千人登录潮：世界频道 281 条写成、
 	// 6391 次抢输）。排队只管本进程；多个 chat 进程之间仍由 compare-and-set 保证正确。
 	writers channelWriters
 }
@@ -561,7 +561,7 @@ func (s *channelStore) store(ctx context.Context, ref ChannelRef, rule ChannelRu
 	})
 	if err != nil {
 		// versionstore.ErrConflict 不在这里计数：compare-and-set 冲突由 versionstore 统一计
-		// （versionstore.cas.total / versionstore.conflict.total，维护者第十二轮决定）。
+		// （versionstore.cas.total / versionstore.conflict.total）。
 		if errors.Is(err, ErrNotPermitted) {
 			s.metrics.Refused(publishOp(ref.Kind), "policy")
 		}
@@ -785,8 +785,8 @@ func (s *channelStore) Prune(ctx context.Context, ref ChannelRef, limit int) (in
 		return next, true, nil
 	})
 	if err != nil {
-		// A compare-and-set conflict is counted once, by versionstore
-		// (maintainers' round-12 decision); anything else is a failed prune.
+		// A compare-and-set conflict is counted once, by versionstore;
+		// anything else is a failed prune.
 		if !errors.Is(err, versionstore.ErrConflict) {
 			// Counted as well as returned: the retention loop only logs this,
 			// and a prune that fails on every tick must be distinguishable, in

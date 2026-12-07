@@ -123,7 +123,7 @@ func (m *Mod) Init(cfg *viper.Viper) error {
 	if err := app.LoadConfig(cfg, &settings); err != nil {
 		return fmt.Errorf("platform mod: %w", err)
 	}
-	// service_metrics.enabled: false turns the collaborator's reporter off (C6).
+	// service_metrics.enabled: false turns the collaborator's reporter off.
 	settings.ApplyServiceMetrics(&m.metrics)
 	c := settings.Platform
 	if err := mods.CheckKeyPrefix("platform", c.KeyPrefix); err != nil {

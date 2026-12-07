@@ -361,7 +361,7 @@ func (repository *EntityRepository) readAggregate(ctx context.Context, builder *
 				}
 			}
 			scope := coredata.ResolveDatabaseScope(dao)
-			// 墓碑也要读到：全部墓碑是“删过档”而不是“不存在”（D10），活文档与墓碑混在一起是损坏。
+			// 墓碑也要读到：全部墓碑是“删过档”而不是“不存在”，活文档与墓碑混在一起是损坏。
 			docs, err := repository.store.Load(readCtx, coredata.LoadSpec{
 				Database: dao.DbName(), Scope: scope, Resource: dao.CollName(), Filter: map[string]any{"_id": fullID}, BatchSize: 1,
 				IncludeDeleted: true,
@@ -400,7 +400,7 @@ func (repository *EntityRepository) readAggregate(ctx context.Context, builder *
 		remoteDeleted := false
 		if remoteManaged && tombstones == 0 && len(missing) > 0 {
 			// Remote 托管实体删档时数据文档被物理删除，墓碑只在 Remote 元数据里（_remote_entity_meta._deleted）；
-			// 同一次一致性读里查它，删过档与从未创建才能区分（D10），删过档的部分聚合也不能补空复活。
+			// 同一次一致性读里查它，删过档与从未创建才能区分，删过档的部分聚合也不能补空复活。
 			if reader, ok := repository.store.(remoteTombstoneReader); ok {
 				deleted, err := reader.RemoteEntityDeleted(readCtx, fullID)
 				if err != nil {

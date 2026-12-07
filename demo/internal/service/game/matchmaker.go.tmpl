@@ -57,9 +57,8 @@ func startMatchmaker(ctx context.Context, registry *app.Registry, battles *battl
 	// Every game process runs this loop against the SAME queue in the match
 	// service, so any of them can commit a match — and whoever commits it
 	// builds the battle in its own memory. A battle built where its players
-	// are not gives them `battle not found` for every input they send, which
-	// is what the two-process run showed before this (GAME_DEMO_TEMPLATE
-	// §9.11). Matches are therefore formed only among the players THIS
+	// are not gives them `battle not found` for every input they send.
+	// Matches are therefore formed only among the players THIS
 	// process serves, so the battle is always born where its players live.
 	owners, ok := app.Lookup[*PlayerOwners](registry, PlayerOwnerCapability)
 	if !ok || owners == nil {
@@ -167,7 +166,7 @@ func formMatches(ctx context.Context, matcher svcmatch.Matchmaker, queue svcmatc
 				// a race is exactly the group that gets re-formed.
 				//
 				// This became reachable the moment every game process started
-				// running this loop against one shared queue (§9.11): two
+				// running this loop against one shared queue: two
 				// matchmakers reading the same window is a race whose normal
 				// outcome is that one of them loses the commit.
 				slog.Debug("matchmaker: group not committed, skipping it", "queue", queue.Key(), "tickets", len(ids), "err", err)

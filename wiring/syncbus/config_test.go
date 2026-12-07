@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// A4 ①：syncbus 只读 syncbus 段（room / sync 同名回退删除，线上未部署不做旧格式兼容）；写在旧段里的键
+// syncbus 只读 syncbus 段（room / sync 同名回退已删除，不做旧格式兼容）；写在旧段里的键
 // syncbus 不再读取，App 启动时作为没有声明的键告警、doctor 报出。
 func TestSyncBusReadsTheSyncbusSection(t *testing.T) {
 	cfg := viper.New()

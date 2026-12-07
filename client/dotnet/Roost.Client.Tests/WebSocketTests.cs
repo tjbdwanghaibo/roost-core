@@ -104,7 +104,7 @@ internal static partial class Program
         finally { listener.Stop(); }
     }
 
-    /// <summary>读一条完整的消息，要求它恰好是一帧（SDK 一帧一条消息，GATEWAY §6）。</summary>
+    /// <summary>读一条完整的消息，要求它恰好是一帧（SDK 一帧一条消息，docs/networking/gateway.md §6）。</summary>
     private static async Task<Packet> ReadOneFrameMessage(WebSocket socket)
     {
         var message = new MemoryStream();

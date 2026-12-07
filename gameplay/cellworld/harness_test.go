@@ -247,7 +247,7 @@ type procSpec struct {
 	transport Transport
 	mod       func(*NodeConfig)
 	// strict：getter 是装了加载器的 ManagerAccess（正式进程的形状）；加载器像 DataEngine 的 Repository 一样对不持久的
-	// 种类答“聚合不存在”的错误。框架约定 ManagerAccess 对不持久种类不问加载器（E1），所以加载器一次都不该被调用。
+	// 种类答“聚合不存在”的错误。框架约定 ManagerAccess 对不持久种类不问加载器，所以加载器一次都不该被调用。
 	strict bool
 }
 
@@ -311,7 +311,7 @@ func startProc(t testing.TB, spec procSpec) *testProc {
 	if spec.mod != nil {
 		spec.mod(&cfg)
 	}
-	// 正式进程的顺序（E3）：handler 名单在引擎启动前注册到引擎实例，Node 在引擎启动之后才建、经 NodeConfig.Handlers 接上。
+	// 正式进程的顺序：handler 名单在引擎启动前注册到引擎实例，Node 在引擎启动之后才建、经 NodeConfig.Handlers 接上。
 	handlers := NewHandlers()
 	if err := handlers.Register(p.engine); err != nil {
 		t.Fatal(err)

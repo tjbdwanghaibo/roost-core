@@ -18,7 +18,7 @@ import (
 
 // The coordination group a game server belongs to is not a constant here: it
 // is the group configs/activity_groups.yaml puts this server's sid in
-// (svcactivity.LoadGroupsFile, decision C4), the same file the coordinator
+// (svcactivity.LoadGroupsFile), the same file the coordinator
 // reads. A group's pending window is one versioned entry, so every activity in
 // a group commits through the same compare-and-set — which is why the service
 // routes a group's traffic to one instance, and why a deployment that wants
@@ -107,7 +107,7 @@ func ProgressRequestID(runID string) string { return "clear:" + runID }
 type Reward struct {
 	ItemID int64
 	Count  int32
-	// Coins is the gold the rank is paid (D26: gameplay is a coin source, not
+	// Coins is the gold the rank is paid (gameplay is a coin source, not
 	// only GM mail). Always positive: a coins attachment of 0 cannot be sent.
 	Coins int64
 }

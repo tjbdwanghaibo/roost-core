@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 合成休闲业务接入纵切：正式生成器 + 业务模块（R9 批 1）+ 只手写模块没覆盖的部分。
-# 模块：enter（建档；初始金币在 event.EnterFirst 的 Player 监听里发）、wallet（金币）、stamina（体力：Q1 A，
+# 合成休闲业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
+# 模块：enter（建档；初始金币在 event.EnterFirst 的 Player 监听里发）、wallet（金币）、stamina（体力：
 # 跟 stamina 的规则惰性恢复，不再随棋盘冻结；连带装上 rules）。
 # 手写（scripts/testdata/merge-casual）：4×4 棋盘与仓库、合成 / 生产 / 出售撤销 / 订单、生产器充能、离线命令批次与
 # 设备代际接管、限时挑战与 Player 上的期限定时器、模拟广告回调（每日次数借鉴 checkin 的业务日、到账键借鉴 wallet）；
@@ -38,7 +38,7 @@ cd "$project_root"
 # 先指向本检出：后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
 export ROOST_MERGE_CASUAL_DB="roost_merge_casual_it_${PPID}_$$"
-# 模块清单写在脚本里（Q8：不建配方）；依赖由安装器连带装上，Player 的主 DAO、玩家 TCP 接入由 plan 代办。
+# 模块清单写在脚本里（不建配方）；依赖由安装器连带装上，Player 的主 DAO、玩家 TCP 接入由 plan 代办。
 genre_modules=(enter wallet stamina)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1

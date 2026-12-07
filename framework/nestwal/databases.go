@@ -12,7 +12,7 @@ import (
 	corenest "github.com/tjbdwanghaibo/roost-core/framework/nest"
 )
 
-// DatabaseMappingFile 记录写下本目录记录的进程把哪些逻辑库映射到哪些物理库（DESIGN-TODO D9 修订版 A）。
+// DatabaseMappingFile 记录写下本目录记录的进程把哪些逻辑库映射到哪些物理库。
 //
 // WAL 记录里的库名是 DAO 的逻辑库名，投影时才按映射换成物理库。映射在 WAL 还有未投影记录时改变，
 // 这些记录就会投到新的物理库，而它们的前序版本在旧库——所以 DataEngine 启动时比较这里记下的映射与本次的映射，

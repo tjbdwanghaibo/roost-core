@@ -377,7 +377,7 @@ func generateFixtureRoutes(t *testing.T) []byte {
 }
 
 // errors= 指定本包的 ErrorMapper（生成 WriteResultWithMapper / WriteCompressedResultWithMapper），status= 覆盖成功状态：
-// 2xx 整数是固定状态，response 表示由响应的 HTTPSuccessStatus() 决定。不写时生成物不变（下游迁移保持旧客户端契约，D6）。
+// 2xx 整数是固定状态，response 表示由响应的 HTTPSuccessStatus() 决定。不写时生成物不变（下游迁移可保持旧客户端契约）。
 func TestParseReadsErrorMapperAndSuccessStatus(t *testing.T) {
 	source := strings.Replace(headerRouteSource, "compress=gzip", "compress=gzip errors=legacyErrors status=response", 1)
 	routes, _, err := ParseFile("handler.go", []byte(source))

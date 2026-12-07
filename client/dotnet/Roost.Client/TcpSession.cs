@@ -171,7 +171,7 @@ namespace Roost.Client
                         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(8, 4), sequence);
                         // 写期间取消可能留下半包，保守关闭整个连接；等待应答期间取消不关连接。
                         writing = true;
-                        // 一帧一次 SendAsync：WebSocket 上恰好一条二进制消息（GATEWAY §6）。
+                        // 一帧一次 SendAsync：WebSocket 上恰好一条二进制消息（docs/networking/gateway.md §6）。
                         using (budget.Token.Register(() => Close(new OperationCanceledException(budget.Token))))
                             await transport.SendAsync(data, budget.Token).ConfigureAwait(context);
                     }

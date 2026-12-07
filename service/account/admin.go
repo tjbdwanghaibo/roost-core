@@ -82,7 +82,7 @@ type Admin interface {
 	CommitRoleTransferWithNote(ctx context.Context, playerID int64, transferID, note string) (RoleBinding, error)
 
 	// SetIdentityBanned bans or unbans the person an account belongs to
-	// (identity_accounts.go, maintainer 2026-11-18): the ban is identity-level,
+	// (identity_accounts.go): the ban is identity-level,
 	// so every game account of that person is refused at once. It returns the
 	// identity record — the person's account in every game — which is why it is
 	// an operator method and not on the bus. The note is required.

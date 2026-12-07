@@ -79,8 +79,8 @@ func foreignKindsOption(service string) string {
 	return fmt.Sprintf("kitremoteentity.WithForeignKinds(registry.ForeignKinds(%q)...)", service)
 }
 
-// routeKindsOption / preloadKindsOption 是归属服务的 remote_entity 构造里交给 RemoteEntityMod 的两份列表（联盟服务方案
-// §2.7）：本服务拥有的 Remote 托管 kind 在加载后登记 Redis 路由，其中 preload=startup 的起服预加载。
+// routeKindsOption / preloadKindsOption 是归属服务的 remote_entity 构造里交给 RemoteEntityMod 的两份列表：
+// 本服务拥有的 Remote 托管 kind 在加载后登记 Redis 路由，其中 preload=startup 的起服预加载。
 func routeKindsOption(service string) string {
 	return fmt.Sprintf("kitremoteentity.WithRouteKinds(registry.RouteKinds(%q)...)", service)
 }
@@ -254,12 +254,12 @@ func checkEntityOwnersBeforeGenerate(root string, m Manifest) error {
 // 只查标了 route 的方法，不标 route 的 rpc（例如 mail）不受影响：
 //
 //   - 拥有者必须托管 Remote 实体 kind（//roost:entity remote=managed service=<owner>）：路由客户端按实体的 Redis 路由
-//     登记、再按持久所有权记录找 owner（§2.7），只有这类 kind 有；没有时每次调用都只会得到“实体不存在”。
+//     登记、再按持久所有权记录找 owner，只有这类 kind 有；没有时每次调用都只会得到“实体不存在”。
 //     add rpc -entity-service 只是骨架形状、不进 roost.yaml，规则按拥有者的实体判断。
 //   - 调用方（uses_rpcs）要有发布路由查找的 Mod：remote_entity（自己也写 Remote 实体）或 remote_mirror（只读，带 Mongo）。
 //     生成的 ClientMod 在 Provide 时从注册表取它（kitremoteentity.RouteSource）。
 //   - 拥有者有 preload=startup kind 时，owner Mod（mod.go，业务文件）要把 mods.ModRemoteEntityPreload 写进
-//     OptionalDependsOn：预加载完成前不在总线上注册 handler（§2.7“时机”）。按源码文本查。
+//     OptionalDependsOn：预加载完成前不在总线上注册 handler。按源码文本查。
 //
 // 解析失败的 rpc 包跳过：同一个错误由随后的 servicerpc 生成报出，带文件与行。
 func checkRouteRPCOwners(root string, m Manifest, owned []entityowner.Owned) error {

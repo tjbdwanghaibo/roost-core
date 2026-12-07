@@ -172,15 +172,13 @@ var driverPackages = []string{
 
 // TestCoreContractsDoNotLinkDrivers walks every non-test Go file outside the
 // driver packages and refuses an import of a driver package. Keeping the
-// contracts light is the reason the drivers live in subpackages at all
-// (B-26): a binary that only wants IMongo must not pull in TLS and SCRAM.
+// contracts light is the reason the drivers live in subpackages at all:
+// a binary that only wants IMongo must not pull in TLS and SCRAM.
 //
-// The kit layer is exempt, and always was in intent — the sentence above says
-// "assembly happens in kit's Mods", and linking a driver is exactly what
-// assembly means. While kit is a separate module that exemption is free; once
-// it moves into `kit/` this walker would reach it, and every Mod would fail a
-// test whose own comment blesses them. Written now, before the move
-// (ARCHITECTURE_V3_SINGLE_MODULE_PLAN P1).
+// The wiring layer is exempt, and always was in intent — the sentence above says
+// "assembly happens in wiring's Mods", and linking a driver is exactly what
+// assembly means. This exemption is written explicitly so Mods do not fail a
+// test whose own comment blesses them.
 func TestCoreContractsDoNotLinkDrivers(t *testing.T) {
 	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if hiddenDir(path, entry) {
@@ -229,7 +227,7 @@ func TestCoreContractsDoNotLinkDrivers(t *testing.T) {
 	}
 }
 
-// --- 合仓后的层次规则（ARCHITECTURE_V3_SINGLE_MODULE_PLAN §1）---
+// --- 合仓后的层次规则 ---
 //
 // kit、codegen、demo 会各自作为 roost-core 根目录下的一个顶层目录搬进来。
 // 今天"core 不得依赖 kit / codegen"是 Go 模块边界免费保证的；合仓之后没有任何
@@ -265,8 +263,8 @@ func moduleLayer(rel string) string {
 //	kit      装配层，可以用 core；不碰生成器
 //	codegen  生成器，独立于它生成的那个运行时（这也是 demo 用 .tmpl 的原因之一）；
 //	         可以读 demo 的模板；例外只有两个只依赖标准库的叶子包：configdata/rules
-//	         （配置表规则的声明与检查只有一份，加载层与 tablegen 共用，B10）与
-//	         internal/configschema（服务配置的声明，App、生成器与 doctor 共用，A4 ①），
+//	         （配置表规则的声明与检查只有一份，加载层与 tablegen 共用）与
+//	         internal/configschema（服务配置的声明，App、生成器与 doctor 共用），
 //	         见 TestSharedConfigRulesStayALeaf
 //	demo     模板目录，除 embed 声明外没有可编译代码
 //	modules  业务模块的模板目录（roost module add 安装的源码），与 demo 同样只有 embed 声明；
@@ -306,16 +304,16 @@ func layerViolation(layer, name string) string {
 
 // sharedConfigRules is the one core package the generators may import: the
 // config rule declaration and check that configdata enforces on every load
-// and tablegen runs early (B10). The exception holds only while it is a leaf.
+// and tablegen runs early. The exception holds only while it is a leaf.
 const sharedConfigRules = modulePath + "/framework/configdata/rules"
 
 // sharedConfigSchema is the other one: the service-config declarations every
 // Mod writes, which the App checks, the generator renders config sections from
-// and doctor checks project configs with (A4 ①). Leaf for the same reason.
+// and doctor checks project configs with. Leaf for the same reason.
 const sharedConfigSchema = modulePath + "/internal/configschema"
 
 // sharedConfigFile is the third: reading a service config file and layering
-// its config.includes (R5, maintainer 2026-10-30). The App, the tools and
+// its config.includes. The App, the tools and
 // roost config check / doctor must read the same layered result, so the rule
 // lives in one package the generator imports too. It parses with viper and
 // yaml.v3 — config libraries, not the runtime — and imports nothing of this
@@ -463,10 +461,10 @@ func TestForbiddenCoreImport(t *testing.T) {
 	}
 }
 
-// --- core 内三大块之间的依赖方向（F00，REFACTOR-2026-10-07-structural-guards §2）---
+// --- core 内三大块之间的依赖方向 ---
 //
-// nest 调度、dataengine、sync 是 core 的三块基础（docs/internals/00-overview.md §1.1 的三个子图）。
-// 块内随意；块与块之间只允许下表登记的这些边，表即 00-overview §1.1 依赖图里跨块的那几条（非测试 import）：
+// nest 调度、dataengine、sync 是 core 的三块基础（见 docs/internals/00-overview.md 第 1 节）。
+// 块内随意；块与块之间只允许下表登记的这些边，表即 docs/internals/00-overview.md 依赖图里跨块的那几条（非测试 import）：
 //
 //	nest 块 → dataengine 块：nest 只认契约根包 dataengine（CommitRecord / Durability），entity 用 cache；
 //	                         不碰 engine、nestwal、versionstore 这些实现。
@@ -476,7 +474,7 @@ func TestForbiddenCoreImport(t *testing.T) {
 //	sync 块 → dataengine 块：无。
 //	nest 块 → sync 块：无。
 //
-// 新增一条跨块 import 时这里变红：确实需要就在 allowedCrossPillarImports 加一行并写明理由，同时改 00-overview §1；
+// 新增一条跨块 import 时这里变红：确实需要就在 allowedCrossPillarImports 加一行并写明理由，同时更新 docs/internals/00-overview.md；
 // 表里某行不再被任何文件用到时也变红，表与现状保持一致。测试文件不受约束——测试本来就跨块装配
 // （nest 的测试用 nestwal，nestwal 的测试用 dataengine/engine）。
 
@@ -606,7 +604,7 @@ func TestCorePillarDependencyDirection(t *testing.T) {
 	}
 	for i, edge := range allowedCrossPillarImports {
 		if !used[i] {
-			t.Errorf("allowedCrossPillarImports 的 %s → %s 已没有任何非测试文件用到；删掉这一行并同步 00-overview §1，表只记现状", edge.from, edge.to)
+			t.Errorf("allowedCrossPillarImports 的 %s → %s 已没有任何非测试文件用到；删掉这一行并同步 docs/internals/00-overview.md，表只记现状", edge.from, edge.to)
 		}
 	}
 }

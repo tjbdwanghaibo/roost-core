@@ -20,7 +20,7 @@ import (
 //   - 每拍调 Stepper.StepTo(Beat.Now, 域倍率)；挂了时间域时 Beat.Now 是域时间，时停时 tick 不动、2 倍速时走两倍；
 //   - 输入侧的“现在”是本条消息冻结的 fctx.Now 或 Domain.Now（StepperConfig.Now / Rate）。
 //
-// 与事务：Runtime 不在 Nest 的回滚域里（guide/08-skill §4）。拍里推进出的错误交给 OnError、不让本拍事务回滚
+// 与事务：Runtime 不在 Nest 的回滚域里（见 docs/internals/08-skill.md）。拍里推进出的错误交给 OnError、不让本拍事务回滚
 // （Host 效果对战斗 DAO 的修改已随这一拍发生，回滚它们而 Runtime 不回滚只会更不一致）；下一拍从 Runtime 实际到达的
 // tick 继续。handler 里的 Start / Input 同理：放在 handler 的最后一步（与 actionflow 的 runner 同一规则），之后还可能
 // 失败、回滚了心跳的启动时，Runtime 里的施法留着、心跳没挂上——调一次 Sync（或下一次输入）补上：Stepper 的通知是

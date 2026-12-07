@@ -1015,7 +1015,7 @@ func TestACrowdedSpawnPointKeepsEveryReplicationSessionOpen(t *testing.T) {
 		// scene view in this harness): exactly the cap, since more than that
 		// stand in range.
 		// 64 as a literal: the scene without terrain keeps the demo's cap
-		// (editable terrain plan §29 raises it on terrain scenes only).
+		// (only terrain scenes raise it to the game-scale view cap).
 		if seen := len(held) - 1; seen != 64 {
 			t.Fatalf("player %d holds %d other subjects, want the main view's cap 64", playerID, seen)
 		}

@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/errcode"
 )
 
-// Found implements Alliance (plan §2.3, "create on random routing"). Any
+// Found implements Alliance ("create on random routing"). Any
 // instance may take it — the request carries no route — so the request id
 // cannot be anchored on the new alliance: a retry of the same request id may
 // reach another instance before or after the first delivery created
@@ -242,7 +242,7 @@ func (s *Service) Join(ctx context.Context, requestID string, callerID int64, ca
 	return reply, err
 }
 
-// admit seats playerID in the alliance target under requestID (plan §2.5).
+// admit seats playerID in the alliance target under requestID.
 //
 // Guard owned here, or not created yet (then this instance creates it and
 // the transaction's admission claims it): one transaction over the alliance

@@ -160,7 +160,7 @@ func registerAll(t testing.TB, d *heartbeat.Driver, list []*driverEntity, period
 // （delivery=dispatch / batch）各一组。驱动按真实时间每 10ms 推进一格，所以 ns/op 只是 1 / 目标速率，看的是附加指标：
 //
 //	cpu-ns/beat   进程 CPU / 拍（≈ 驱动 goroutine：环推进、核对、一次 handler 调用；含 GC）
-//	driver-cores  进程 CPU / 墙钟（§7：超过约 0.25 核才考虑 heartbeat.shards）
+//	driver-cores  进程 CPU / 墙钟（超过约 0.25 核才考虑 heartbeat.shards）
 //	beats/s       实际执行速率（低于目标说明单个驱动追不上）
 //
 // 命令：go test -run '^$' -bench BenchmarkDriverDispatch -benchtime 2000000x -count 10 ./gameplay/heartbeat/internal/bench
@@ -170,7 +170,7 @@ func BenchmarkDriverDispatch(b *testing.B) {
 			regs   int
 			period time.Duration
 		}{
-			{50_000, 100 * time.Millisecond},  // 50 万拍/s（§7 的 5 万实体 10Hz）
+			{50_000, 100 * time.Millisecond},  // 50 万拍/s（5 万实体 10Hz）
 			{100_000, 100 * time.Millisecond}, // 100 万拍/s
 			{50_000, time.Second},             // 5 万拍/s
 		} {
@@ -317,7 +317,7 @@ func runOpenLoop(t testing.TB, label string, rate int, period time.Duration, wor
 	return r
 }
 
-// TestDriverOpenLoop：真实 Nest + 空回调的开环投递（§7：10 / 25 / 50 万拍每秒，记录完成数、跳拍、快池等待峰值、
+// TestDriverOpenLoop：真实 Nest + 空回调的开环投递（10 / 25 / 50 万拍每秒，记录完成数、跳拍、快池等待峰值、
 // 间隔 P99）。HB_OPENLOOP=1 时按环境变量跑一档并把结果追加到 HB_OUT（JSON 行），一个进程一档、由调用方循环并交替：
 //
 //	HB_OPENLOOP=1 HB_RATE=100000 HB_PERIOD=100ms HB_WORKERS=8 HB_QUEUE=65536 HB_SECONDS=20 HB_OUT=<jsonl> \

@@ -487,7 +487,7 @@ import (
 // concurrent, three-node JetStream R3) on one macOS machine; Linux and
 // cross-machine runs are not measured:
 // %[5]s
-// Guide: %[6]s §2.1
+// Guide: %[6]s
 
 // StepsGroup names the step consumers: each step's JetStream durable is
 // <group>-<step name>, shared by every replica of the service (a routed step's

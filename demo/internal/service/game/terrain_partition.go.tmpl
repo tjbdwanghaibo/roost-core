@@ -15,7 +15,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 分区场景的可编辑地形（可编辑地形方案 P3，D14）：块只归包含它的格的进程写，别的进程要看它的两种场合都由这里接上：
+// 分区场景的可编辑地形（跨格副本同步）：块只归包含它的格的进程写，别的进程要看它的两种场合都由这里接上：
 //
 //   - Ghost 带：格进程的地形视图装着本格外扩 ghost_band 的块（terrainmap.Region.Load），其中邻格写的块启动时按库里的
 //     记录装入，之后由写它的格进程推送（terrainmap.Map.ApplyReplica），跨格的高度查询、移动、交接判断读到的是邻格
@@ -32,7 +32,7 @@ import (
 // 传输是本进程的 cellworld Node 的扩展消息（命名空间 terrainReplicaSpace）：发件排进 Node 的出站队列，所以拥有者在改块
 // 事务的提交后回调里登记推送（Replicator.Changed）也不 Dispatch、不做 I/O。可靠性是 gameplay/terrain 的 Replicator 的
 // 协议：订阅每秒续期兼补齐，乱序 / 重复 / 迟到按版本丢弃，任一边重启后至多一个续期周期对齐，换版前后的消息按
-// BaseRevision 丢弃（D13 的重置不会被旧推送撤销）。
+// BaseRevision 丢弃（换版重置不会被旧推送撤销）。
 //
 // 并发：Replicator 的 Run 与本文件的 loop 各一个 goroutine。mu 保护副本表与“客户端想要的块”，Replicator 调 store
 // 的三个方法（Held / Apply / Forget）都在它自己的 goroutine 上；视点的变化来自 cellworld 的 witness 观察点（Nest 提交后
@@ -64,14 +64,14 @@ type partitionTerrain struct {
 	clients  map[terrain.ChunkKey]struct{}                     // 本进程玩家附近、别的进程写的块
 	replicas map[terrain.ChunkKey]*terrain_chunk.Replica // clients 里改过的块的副本（已登记为 subject）
 	// clientLots 是只给客户端看的块（不在 Ghost 带）最后收到的占位修订号：只为了订阅时报给拥有者、不让它每次续期都重发；
-	// 占位本身不用（客户端看建筑走建筑实体，P5 未覆盖跨 Base 的建筑可见）。
+	// 占位本身不用（客户端看建筑走建筑实体，此处不负责跨 Base 的建筑可见）。
 	clientLots map[terrain.ChunkKey]int64
 
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-// partitionSurface 是托管格的进程给 cellworld 积分用的地面（NodeConfig.Surface，可编辑地形 P3 跨格移动）：本进程地形
+// partitionSurface 是托管格的进程给 cellworld 积分用的地面（NodeConfig.Surface，跨格移动地形判定）：本进程地形
 // 视图上的行走规则（terrainmap.Map.Walker：缺省规则与建筑占位钩子），限在分区世界里。视图装着本格外扩 Ghost 带的块，
 // 邻格写的块由 partitionTerrain 的副本推送更新，所以角色交接之前走出本格的那一段按邻格最新已提交的地形判定；块没装入
 // （副本装不进来、地图外）时 Walker 答不能走，角色停下，不猜平地。查询只读视图的原子槽位，在 Nest short 池上调用。
@@ -115,7 +115,7 @@ func newPartitionTerrain(m *terrainmap.Map, sync *terrainSync, grid *cellworld.G
 		},
 	}
 	if !m.Region().Own.Empty() {
-		// 本格写的块的建筑占地随块一起推给邻格的 Ghost 带（P5）：邻格的行走判定看得见站在 Ghost 带里的建筑。
+		// 本格写的块的建筑占地随块一起推给邻格的 Ghost 带：邻格的行走判定看得见站在 Ghost 带里的建筑。
 		cfg.Source, cfg.Owns, cfg.Lots = m.View(), m.Owns, m.ReplicaLots
 	}
 	rep, err := terrain.NewReplicator(cfg)
@@ -144,7 +144,7 @@ func (p *partitionTerrain) start() {
 		p.sync.show(chunk)
 		p.rep.Changed(chunk.Key())
 	})
-	// 块上的占地提交之后（放置 / 拆除 / 对账，P5）：推给订阅了它的副本（推送带当前的占位记录）。
+	// 块上的占地提交之后（放置 / 拆除 / 对账）：推给订阅了它的副本（推送带当前的占位记录）。
 	p.m.SetLotsCommitted(p.rep.Changed)
 	p.sync.setFollow(p.follow)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -285,7 +285,7 @@ func (p *partitionTerrain) recompute() []terrain.ChunkKey {
 		}
 		chunk, version, loaded := p.m.View().Chunk(key)
 		if !loaded {
-			// 本进程装不进的块：拥有者已经答过“原始块”（它也装不进，N4）就按原始地形包给客户端就绪标记，否则等它答复
+			// 本进程装不进的块：拥有者已经答过“原始块”（它也装不进）就按原始地形包给客户端就绪标记，否则等它答复
 			// （Held 报 -1）。
 			if p.m.ReplicaHeld(key) == 0 {
 				if err := p.sync.showBase(key, meta.BaseRevision); err != nil {

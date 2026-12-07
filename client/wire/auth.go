@@ -11,7 +11,7 @@ import (
 //   - 代号信封：0x00、'G'、8 字节大端连接代号（非 0）、票据原文。
 //
 // 连接代号是客户端给这条连接的单调编号，同一客户端越晚发起的连接代号越大；服务端只在同一 SessionID 的两条连接
-// 落在不同 Gate 实例、无法比较接受先后时用它判新旧（GATEWAY §3）。服务端在交给 Authenticator 之前剥掉信封，
+// 落在不同 Gate 实例、无法比较接受先后时用它判新旧（docs/networking/gateway.md §3）。服务端在交给 Authenticator 之前剥掉信封，
 // 业务鉴权只看到票据原文。票据原文因此不能以 0x00 开头。
 const (
 	authEnvelopeMarker   byte = 0x00

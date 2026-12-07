@@ -146,7 +146,7 @@ func TestKitModsRefuseOutOfRangeValuesAtLoadAndAtStartup(t *testing.T) {
 	}
 }
 
-// 以下几条原来在 app 的 ValidateServiceConfig 里按服务类型写死；A4 ① 起跟着键的主人走，在 App 启动检查
+// 以下几条原来在 app 的 ValidateServiceConfig 里按服务类型写死；现在跟着键的主人走，在 App 启动检查
 // （app.CheckConfig 合并注册的 Mod）里得到同样的拒绝。
 
 func serviceConfig(t *testing.T, serverType, body string) *viper.Viper {
@@ -274,7 +274,7 @@ func TestKitModsRefuseConfigValuesOfTheWrongType(t *testing.T) {
 	}
 }
 
-// R11：连接 Mod 的地址与凭据可以写成 `<键>_env: 变量名`（规则见 docs/services/wiring.md §2.1）。下面按下游部署配置的
+// 连接 Mod 的地址与凭据可以写成 `<键>_env: 变量名`（规则见 docs/services/wiring.md §3）。下面按下游部署配置的
 // 写法（地址键与 `_env` 同时写、凭据只写 `_env`、无鉴权的依赖用 `username_env: ""` 显式清掉）：四个连接 Mod 都声明了这些键
 // （doctor 的 config-schema 不再当成没声明的键）；配置检查（App 启动前、--check-config）只检查变量名的形状、不要求变量已设置；
 // Init 时点名拒绝没设置的变量，设置之后通过。

@@ -8,8 +8,8 @@ import (
 )
 
 // AllianceMirror is what a game server reads of an alliance: the snapshot the
-// owning alliance instance publishes after every commit (Remote mirror, plan
-// §2.4), decoded into the fields declared here — the owner DAO's persisted
+// owning alliance instance publishes after every commit (Remote mirror),
+// decoded into the fields declared here — the owner DAO's persisted
 // keys (db/def/alliance.go); receipts are not read; join request ids isolate membership generations.
 //
 // It is read-only and eventually consistent. Cached reads may be up to

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 实时派对房间业务接入纵切：正式生成器 + 业务模块（R9 批 2）+ 只手写模块没覆盖的部分。
-# 模块：wallet（玩家金币，状态本来就标 sync，经自身视图下发）、enter（建档；Q6 只装 enter；它的 plan 代办玩家 TCP 接入
+# 实时派对房间业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
+# 模块：wallet（玩家金币，状态本来就标 sync，经自身视图下发）、enter（建档；它的 plan 代办玩家 TCP 接入
 # 与 access.player.self_sync，脚本只追加 sync_groups: [party_room]）。
-# 手写（scripts/testdata/party-room，Q3 B：PartyRoom 不并入 room 的 Room，借鉴 room 的代际围栏）：PartyRoom DAO、
+# 手写（scripts/testdata/party-room；PartyRoom 不并入 room 的 Room，借鉴 room 的代际围栏）：PartyRoom DAO、
 # 实体心跳（100ms 档）与持久定时器、多实体 Sender 与 Nest，房间内同步（wiring/selfsync.Groups：房间组与玩家自身视图共用
 # 同一个 Manager 与玩家连接）、service/match 成局与 service/session 进房；业务规则（“抢星”小游戏、回合 / 加时 / 硬期限、
 # 房间码、人满、房主转移、断线宽限、输入去重、结算发奖与座位归还、业务层补位：房间票 + 玩家票弹性成局、进房 handler
-# 拒绝超员）。room 不广播、不装 EntitySync（D24 A 暂缓），matchmaking 模块不做弹性人数与补位，所以这些留手写。
+# 拒绝超员）。room 不广播、不装 EntitySync，matchmaking 模块不做弹性人数与补位，所以这些留手写。
 # 这些不是框架默认玩法，生成器也不生成这些文件。
 # 缺省不连接外部存储：提交器是替身，心跳驱动跑真实循环、业务时间用 clock.SetSource 拨。
 # ROOST_PARTY_ROOM_REAL=1（并提供隔离 Mongo 副本集 ROOST_DATAENGINE_IT_MONGO_URI）时追加：子进程在局内（输入
@@ -42,7 +42,7 @@ cd "$project_root"
 # 先指向本检出：后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
 export ROOST_PARTY_ROOM_DB="roost_party_room_it_${PPID}_$$"
-# 模块清单写在脚本里（Q8：不建配方）；Player 主 DAO、玩家 TCP 接入与 self_sync 由 enter 的 plan 代办。
+# 模块清单写在脚本里（不建配方）；Player 主 DAO、玩家 TCP 接入与 self_sync 由 enter 的 plan 代办。
 genre_modules=(wallet enter)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1

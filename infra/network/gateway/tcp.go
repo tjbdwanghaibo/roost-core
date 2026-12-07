@@ -31,7 +31,7 @@ type TCPDispatch func(context.Context, Session, uint32, uint32, wire.PayloadKind
 // Admission 是连接被接受时取得的序号（本进程内严格递增、从 1 开始），同一 SessionID 的新旧以它为准：
 // 嵌入 TCP 在 registerSession 比较，独立 Gate 把它带进 Bind，由 Game 的绑定表在同一 Gate 实例内比较。
 // Generation 是客户端在认证帧里带来的连接代号（wire.EncodeAuth，没带为 0）；独立 Gate 把它带进 Bind，Game 只在
-// 同一 SessionID 的两条连接来自不同 Gate 实例、接受序号不可比较时用它判新旧（GATEWAY §3）。
+// 同一 SessionID 的两条连接来自不同 Gate 实例、接受序号不可比较时用它判新旧（docs/networking/gateway.md §3）。
 type ConnectionSession interface {
 	Session
 	ConnectionID() string
@@ -523,7 +523,7 @@ func (server *TCPServer) authenticateConnection(handshakeCtx context.Context, co
 // closeConnectionSession 在连接返回时关闭会话、等它的 writeLoop 退出（关闭 socket 会打断正在进行的写），
 // 已注册的会话随后发布关闭事件，最后通知 handshake.Closed；连接槽与 Stop 的排空因此也覆盖出站写协程。
 // 关闭事件必须在写协程退出之后：writeLoop 退出时才把这条连接排队与在途的字节还给全进程驻留预算
-// （releaseOutbound），订阅方收到关闭时预算已归还，不会紧接着因为一条已经关闭的连接被拒（GATEWAY §4）。
+// （releaseOutbound），订阅方收到关闭时预算已归还，不会紧接着因为一条已经关闭的连接被拒（docs/networking/gateway.md §4）。
 func (server *TCPServer) closeConnectionSession(session *tcpSession, registered bool) {
 	_ = session.Close(ErrSessionClosed)
 	if session.writerDone != nil {

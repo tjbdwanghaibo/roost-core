@@ -38,7 +38,7 @@ const (
 	participantKeyPrefix = "part."
 )
 
-// AdmissionOptions 是准入参数。零值字段在 NewEngine 里取缺省（原型第五轮推荐值换算成记录数）。
+// AdmissionOptions 是准入参数。零值字段在 NewEngine 里取缺省。
 type AdmissionOptions struct {
 	// Enabled 关闭时新启动一律准入（不建 watch、不发布提示）。
 	Enabled bool

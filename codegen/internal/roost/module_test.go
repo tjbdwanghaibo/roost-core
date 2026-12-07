@@ -500,7 +500,7 @@ func TestModuleSpecValidationNamesWhatIsWrong(t *testing.T) {
 		"long hint":      {moduleFixtureYAML + "next: [\"" + strings.Repeat("长", 241) + "\"]\n", good, "next[0] is 241 characters; at most 240"},
 		"too many hints": {moduleFixtureYAML + "next: [a, b, c, d, e, f, g, h, i]\n", good, "next lists 9 hints; at most 8"},
 		"misspelt next":  {moduleFixtureYAML + "nexts: [a]\n", good, "field nexts not found"},
-		// managers（D22）：构造函数名导出且不重复；模块带了 game/managers 下的模板；needs.mods 写了 manager。
+		// managers：构造函数名导出且不重复；模块带了 game/managers 下的模板；needs.mods 写了 manager。
 		"manager name":         {strings.Replace(moduleFixtureYAML, "needs: {mods: [nest]}", "needs: {mods: [nest, manager]}", 1) + "managers: [newDemo]\n", withManagerFile(good), `managers: "newDemo" must be a unique exported constructor name`},
 		"duplicate manager":    {strings.Replace(moduleFixtureYAML, "needs: {mods: [nest]}", "needs: {mods: [nest, manager]}", 1) + "managers: [NewDemo, NewDemo]\n", withManagerFile(good), `managers: "NewDemo" must be a unique`},
 		"manager without file": {strings.Replace(moduleFixtureYAML, "needs: {mods: [nest]}", "needs: {mods: [nest, manager]}", 1) + "managers: [NewDemo]\n", good, "files/game/managers/ has no .go template defining NewDemo"},
@@ -757,7 +757,7 @@ func TestAppendDaoFieldsAppendsAtTheEndAndIsIdempotent(t *testing.T) {
 	}
 }
 
-// 模块的 manager 登记（D22）：安装器只往 game/managers/managers.go 的 Managers() 列表末尾加 "<构造函数>()," ——
+// 模块的 manager 登记：安装器只往 game/managers/managers.go 的 Managers() 列表末尾加 "<构造函数>()," ——
 // 生成的那份（带注释的空列表）、业务已经加过几行的、写成一行的空列表都认；已经有的不再加（重装、两个模块先后装）；
 // 业务把 Managers 改成别的写法时拒绝，并说清要加哪一行。
 func TestModuleManagersAreAppendedToTheManagerList(t *testing.T) {
@@ -1671,7 +1671,7 @@ func TestModuleLoginReplacesTheAuthenticatorAndAccountStubs(t *testing.T) {
 	if bytes.Contains(collaborators, []byte(collaboratorUnconfiguredMarker)) || !bytes.Contains(collaborators, []byte("identityVerifier")) {
 		t.Fatalf("account's collaborators stub was not replaced by the module's:\n%s", collaborators)
 	}
-	// 会话激活后的告知在 login 的 manager 里执行（D22）：安装器把它登记进 game 服务的 manager 列表。
+	// 会话激活后的告知在 login 的 manager 里执行：安装器把它登记进 game 服务的 manager 列表。
 	if managers, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(gameManagersPath))); err != nil || !bytes.Contains(managers, []byte("\t\tNewLoginNotices(),\n")) {
 		t.Fatalf("login's manager is not registered in %s (err %v):\n%s", gameManagersPath, err, managers)
 	}

@@ -18,8 +18,8 @@
 #   ROOST_DATAENGINE_IT_MONGO_URI=… ROOST_DATAENGINE_IT_NATS_URL=… ROOST_DATAENGINE_IT_REDIS_ADDR=… \
 #   ROOST_SEAMLESS_ETCD_PORT=58379 ROOST_SEAMLESS_OUT=/abs/dir scripts/test-seamless-demo.sh
 #
-# ROOST_SEAMLESS_TERRAIN=1：开地形的分区演练（可编辑地形 T05 / T06 / T08 的真实多进程验收，客户端步骤在
-# scripts/testdata/seamless/terrain.go.txt）。分区换成 2 × 1 个 12800（两块地形）见方的格；主视野是游戏尺度（P5：Base 用
+# ROOST_SEAMLESS_TERRAIN=1：开地形的分区演练（可编辑地形的真实多进程验收，客户端步骤在
+# scripts/testdata/seamless/terrain.go.txt）。分区换成 2 × 1 个 12800（两块地形）见方的格；主视野是游戏尺度（Base 用
 # TerrainView，离开上限 67.2m），所以 view_radius 6800、hysteresis 200、ghost_band 7000 = view_radius + hysteresis；所有
 # game 进程配同一个 4 × 2 块的平地地形包（演练程序写出，70m 的带让每个格装下整张图）；起 sid 1001（格 A）、
 # 1002（格 B）、1004（只做 Base），不起普通场景 sid 1003、不跑它的机器人。最后一步 terrain_building_view：连在 1004 上的
@@ -37,8 +37,8 @@
 # ROOST_SEAMLESS_ROBOT_ONLY=1 skips the fault drill; useful for isolated capacity measurements.
 # ROOST_SEAMLESS_CAPACITY=1 installs 9000 NPCs and enables a 30s Robot spread warmup; requires ROBOT_ONLY=1.
 # ROOST_SEAMLESS_SPAWN_SPREAD=N（只在 CAPACITY=1 时生效，缺省 0）：没有快照的玩家进入点分散在出生点周围半边长 N 的
-# 正方形里（scene.partition.spawn_spread，按玩家号固定）；0 = 千人都从出生点进入。M-15 自 2026-11-15 起用 1400
-# （维护者接受改变测试条件），之前的 M-15 数字是同一出生点，不能直接对比。
+# 正方形里（scene.partition.spawn_spread，按玩家号固定）；0 = 千人都从出生点进入。容量测量默认取 1400
+# （同一出生点与分散出生点的测量条件不同，不能直接对比）。
 set -euo pipefail
 # Portable in-place sed: macOS and Linux use different -i spellings.
 edit_file() {
@@ -172,7 +172,7 @@ grep -q 'game_sids: \[1000, 1001, 1002, 1003, 1004\]' configs/activity_groups.ya
 cp configs/service/config.game.yaml "$work_dir/config.game.ordinary.yaml"
 if [[ "$terrain" == 1 ]]; then
 	# 开地形的分区场景：4 × 2 块（256m × 128m）的平地包，2 × 1 个 12800 的格（每格 2 × 2 块，块不跨格），世界正好是地图。
-	# 游戏尺度的主视野（P5）：view_radius 6800 ≥ 离开上限 6720，ghost_band 7000 = view_radius 6800 + hysteresis 200（越过
+	# 游戏尺度的主视野：view_radius 6800 ≥ 离开上限 6720，ghost_band 7000 = view_radius 6800 + hysteresis 200（越过
 	# 分界线 200 才交接，演练在这 200 里放邻格的坎）；idle_period 0：
 	# 怪一直 50ms 一拍（演练按 GM 观察它的折回点）。格 A 里一只沿 y = 9000 往返的怪；玩家进场点 (11800, 3000) 在格 A。
 	mkdir -p configs/terrain

@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
 )
 
-// 真实鉴权 NATS 上的 R11 验收：账号只从环境变量来（nats.username_env / password_env），经正式的 Init → Provide（建连接）→
+// 真实鉴权 NATS 上的环境变量凭据验收：账号只从环境变量来（nats.username_env / password_env），经正式的 Init → Provide（建连接）→
 // Start 连通；同一实例不带账号时 Provide 失败（环境确实开了鉴权）；运维工具的 Connect 走同一规则。失败的错误不带口令。
 //
 //	ROOST_IT_AUTH_NATS_URL=nats://127.0.0.1:<端口>  ROOST_IT_AUTH_NATS_USERNAME=<用户>  ROOST_IT_AUTH_NATS_PASSWORD=<口令>

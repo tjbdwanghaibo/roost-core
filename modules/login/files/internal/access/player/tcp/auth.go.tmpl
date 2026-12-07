@@ -27,7 +27,7 @@ import (
 // 监听开始之前调 BindRegistry。绑定之前到达的握手一律拒绝。
 //
 // 它还实现 SessionObserver：会话激活之后把它交给 game/modules/login 登记的告知（gamelogin.OnSessionActive，
-// 例如 enter 模块装着时推给客户端的 EnterStatus）。告知在 game/managers 的 login manager 的后台执行（D22），
+// 例如 enter 模块装着时推给客户端的 EnterStatus）。告知在 game/managers 的 login manager 的后台执行，
 // 认证器不持有任何协程。没有登记任何告知时这一步什么都不做。
 type applicationAuthenticator struct {
 	bound atomic.Pointer[gamelogin.Authenticator]

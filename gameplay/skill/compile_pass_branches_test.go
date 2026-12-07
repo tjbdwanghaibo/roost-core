@@ -118,7 +118,7 @@ func TestRandomPassBranches(t *testing.T) {
 }
 
 // temporal：profile 必须在 catalog 里、on_blocked 必须是合法策略；合法但与 profile 不同的
-// on_blocked 能编译，MemoryHost 以 policy_rejected 预期失败返回，走 failure 分支（O27）。
+// on_blocked 能编译，MemoryHost 以 policy_rejected 预期失败返回，走 failure 分支。
 func TestTemporalPassBranches(t *testing.T) {
 	capture := func(profile, onBlocked string) string {
 		return `{"flow":"effect","effect":{"type":"capture_snapshot","target":"$caster","profile":"` + profile + `"},"result":{"as":"snap","success":{"flow":"effect","effect":{"type":"restore_snapshot","target":"$caster","snapshot":"$local.snap.token","on_blocked":"` + onBlocked + `"},"result":{"as":"r","success":{"flow":"effect","effect":{"type":"damage","target":"$caster","amount":5,"damage_type":"physical"}},"failure":{"flow":"effect","effect":{"type":"heal","target":"$caster","amount":5}}}},"failure":{"flow":"finish"}}}`
@@ -161,7 +161,7 @@ func TestGraphPassBranchesRunEveryReachablePhase(t *testing.T) {
 }
 
 // effect_result：没有即时结果的效果、带回调的衍生物效果、会挂起的分支都不能声明 result；
-// 结果槽位受预算限制。summon + 无回调衍生物写在 result 分支里能编译并执行（O28）。
+// 结果槽位受预算限制。summon + 无回调衍生物写在 result 分支里能编译并执行。
 func TestEffectResultPassBranches(t *testing.T) {
 	wait := `{"flow":"wait","ticks":1,"then":{"flow":"finish"}}`
 	repeat := `{"flow":"repeat","times":2,"interval_ticks":1,"index_as":"i","do":{"flow":"finish"}}`
@@ -227,7 +227,7 @@ func TestProcPassResultFilterBranches(t *testing.T) {
 }
 
 // quantity：add 的两边量纲必须一致（Runtime 的 CheckedAddRuntimeValues 也逐值比较）；字面量
-// 取期望量纲。Inspect 的量纲“证明”是全 int64 区间、proved=true（O29）。
+// 取期望量纲。Inspect 的量纲“证明”是全 int64 区间、proved=true。
 func TestQuantityPassBranches(t *testing.T) {
 	ticksPlusCount := `{"flow":"effect","effect":{"type":"damage","target":"$input.target","amount":{"op":"add","args":["$cast.elapsed_ticks","$cast.pulse_index"]},"damage_type":"physical"}}`
 	requireAgreementRejected(t, []agreementCase{

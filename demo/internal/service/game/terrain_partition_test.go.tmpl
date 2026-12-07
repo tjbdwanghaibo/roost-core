@@ -27,7 +27,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 )
 
-// 分区场景的地形副本（terrain_partition.go，可编辑地形方案 P3）：两个格进程与一个只做 Base 的进程，各自有正式的
+// 分区场景的地形副本（terrain_partition.go）：两个格进程与一个只做 Base 的进程，各自有正式的
 // Map + Nest + 实体、开了地形同步的场景（真实玩家 TCP，生产的混合同步：TerrainChunk periodic 1s）与 partitionTerrain；
 // 进程之间是一张进程内的网（代替 cellworld Node 的扩展消息，可以丢消息、录下重放）。地图 8 × 2 块，格边长 4 块：
 // 块 x 0～3 归 sid 101（格 (0,0)），4～7 归 sid 102（格 (1,0)），Ghost 带 1 块；sid 103 不托管格。
@@ -488,7 +488,7 @@ func TestTerrainPartitionGhostAndNeighbourClients(t *testing.T) {
 	if err := b.process.m.ApplyReplica(ownB, terrain.Overlay{BaseRevision: 1}); !errors.Is(err, terrainmap.ErrNotOwned) {
 		t.Fatalf("a replica of the process's own chunk: %v", err)
 	}
-	// 跨格编辑仍然拒绝（P5 / T08）：Ghost 带里的块有了实时副本，也只归写它的格；B 的玩家改它整笔拒绝、什么都不写。
+	// 跨格直写仍然拒绝：Ghost 带里的块有了实时副本，也只归写它的格；B 的玩家直接改它整笔拒绝、什么都不写。
 	terrainmap.Install(b.process.m)
 	_, beforeVersion, _ := b.process.m.View().Chunk(border)
 	if _, err := b.process.m.Brush(context.Background(), terrainBuilder, 1, raiseAt(border, 300, 10)); !errors.Is(err, terrainmap.ErrNotOwned) {
@@ -589,7 +589,7 @@ func TestTerrainPartitionDiscardWithdrawsTheOverlay(t *testing.T) {
 	}
 }
 
-// ---- 跨格移动按地形判定（partitionSurface 接进 cellworld 的地面钩子，可编辑地形 P3 / T06）----
+// ---- 跨格移动按地形判定（partitionSurface 接进 cellworld 的地面钩子）----
 //
 // 每个格进程除了上面的地形部分（Map、改块事务、partitionTerrain 的副本），再起一个 cellworld Node 积分 NPC，地面钩子就是
 // 生产接线用的 partitionSurface(Map, grid)。Node 用自己的 Nest 引擎、心跳驱动与替身 Scene / NPC 实体：demo 的 CellPlayer /

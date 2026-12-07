@@ -88,7 +88,7 @@ type NonEntityParam struct {
 	BusinessTime string
 }
 
-// businessTimeParams 是按约定名识别的业务时间参数与分发包装填入它的表达式（见 impl/10-time §2E）：
+// businessTimeParams 是按约定名识别的业务时间参数与分发包装填入它的表达式：
 // 业务时间是执行时刻，不是调用方读的时间——排队、冷加载、重试的耽搁不能算进“之前”；也不从请求或调用方取。
 var businessTimeParams = map[string]string{
 	"nowUnix":      "fctx.Now().Unix()",
@@ -201,7 +201,7 @@ func parseFile(path string) ([]*FuncInfo, string, error) {
 // sagaImportPath 是 saga 包的导入路径：参数类型是它的 NativeStep 的 handler 是原生步骤。
 const sagaImportPath = "github.com/tjbdwanghaibo/roost-core/framework/saga"
 
-// bindNativeStep 认出原生步骤 handler（参数里有 saga.NativeStep，设计 2026-10-28 §5.1 选项 N-A）：生成的分发包装在调用业务函数
+// bindNativeStep 认出原生步骤 handler（参数里有 saga.NativeStep）：生成的分发包装在调用业务函数
 // 之前调用 step.Begin(第一个锁目标)，已有结论或命令已过期就不执行业务、以零值成功返回。规则在这里一次核对：只能有一个
 // NativeStep 参数，第一个锁目标不能是实体组（回执放在一个实体里），durability 必须是 strict 或 pipelined（结果在 Nest 返回后
 // 直接外发，必须已经落盘；async 不满足）。

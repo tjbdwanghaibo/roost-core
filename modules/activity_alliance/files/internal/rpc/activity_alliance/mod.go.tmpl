@@ -16,7 +16,7 @@ import (
 )
 
 // Mod 是 activity_alliance RPC 的属主装配：Start 里先注册 RPC，最后把恢复扫描交给
-// manager 发布的 activity.ScanHost（维护者 D22：后台循环做成 manager，由 manager Mod 统一启停）。扫描的协程归 manager，
+// manager 发布的 activity.ScanHost（后台循环做成 manager，由 manager Mod 统一启停）。扫描的协程归 manager，
 // 本 Mod 不再自己起停它；它依赖 manager Mod，因而在 manager 之后启动、之前停止。
 type Mod struct {
 	service  *Service

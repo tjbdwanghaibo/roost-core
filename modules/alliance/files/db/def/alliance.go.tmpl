@@ -29,7 +29,7 @@ type AllianceDao struct {
 	// A declaration between two alliances on one service instance writes both
 	// sides in one transaction; across instances the declaring side records
 	// first, with a WarAcks entry, and the enemy's side follows from the
-	// service's AcknowledgeWar call (plan §2.9).
+	// service's AcknowledgeWar call.
 	Wars map[int64]int64 `dao:"nosync,map=fast" store:"wars"`
 	// WarAcks is the cross-instance declarations the enemy has not
 	// acknowledged yet: request id -> enemy alliance id. Written in the

@@ -341,7 +341,7 @@ func newPartyFixture(t *testing.T) *partyFixture {
 			t.Fatal(err)
 		}
 		f.players[i], f.ids[i] = v.(*playerentity.Player), v.ID()
-		// 建档走 enter（Q6）：首次初始化做过，领奖 handler 查 Enter().Built()。
+		// 建档走 enter：首次初始化做过，领奖 handler 查 Enter().Built()。
 		if _, err := sender.NewEnterInitSender(f.engine).Sync_EnterInit(f.ctx, f.ids[i]); err != nil {
 			t.Fatal(err)
 		}

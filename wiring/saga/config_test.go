@@ -35,8 +35,8 @@ func TestSagaDeclaredDefaultsMatchCoreDefaults(t *testing.T) {
 	}
 }
 
-// saga.max_payload_bytes 由协调器（本 Mod）与发起方（wiring/nest）共用一份声明：同一服务里两个 Mod 都在时声明必须完全相同
-// （A4 ① Merge），超过线上硬上限 4 MiB 在配置检查时就拒绝。
+// saga.max_payload_bytes 由协调器（本 Mod）与发起方（wiring/nest）共用一份声明：同一服务里两个 Mod 都在时声明必须完全相同，
+// 超过线上硬上限 4 MiB 在配置检查时就拒绝。
 func TestSagaPayloadLimitIsOneDeclarationSharedWithNest(t *testing.T) {
 	cfg := sagaTestConfig()
 	cfg.Set("sid", 1)
@@ -213,7 +213,7 @@ func TestStepTimeoutMustBeShorterThanTheStepConsumersAckWait(t *testing.T) {
 			}
 		})
 	}
-	// 配置部分在任何 Mod Init 之前就被 CheckConfig 拒绝（A4 ① 的跨键规则）。
+	// 配置部分在任何 Mod Init 之前就被 CheckConfig 拒绝（跨键规则）。
 	if err := app.CheckConfig(yamlConfig(t, "server_type: game\nsid: 1\nsaga:\n  step_defaults:\n    timeout: 45s\n"), NewMod(giftDefinition())); err == nil || !strings.Contains(err.Error(), "saga.step_defaults.timeout") {
 		t.Fatalf("CheckConfig = %v, want the step timeout refused before Init", err)
 	}

@@ -149,7 +149,7 @@ func TestRealSnapshotL2KeyPrefixOnRedis(t *testing.T) {
 	if err := store.Set(ctx, l2Envelope(key, 5, "b")); !errors.Is(err, entity.ErrRemoteVersionConflict) {
 		t.Fatalf("same version different content: err=%v", err)
 	}
-	// DeleteAtVersion 的 Lua 只看前缀键：更低版本不删（B2：报 cache.ErrStaleWrite）、相等版本删。
+	// DeleteAtVersion 的 Lua 只看前缀键：更低版本不删（报 cache.ErrStaleWrite）、相等版本删。
 	if err := store.DeleteAtVersion(ctx, key, 4); !errors.Is(err, cache.ErrStaleWrite) {
 		t.Fatalf("DeleteAtVersion(4) below version 5 = %v, want cache.ErrStaleWrite", err)
 	}

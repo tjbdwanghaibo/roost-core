@@ -192,9 +192,9 @@ func targetLoadError(err error) error {
 // entityStateError 把权威给出的实体状态包装成稳定的客户端码，原错误保留在链上（errors.Is 照旧判别），
 // 链上已有业务码时不改写：
 //   - “不存在”（AggregateLoader 报告的 entity.ErrAuthorityEntityNotFound，DataEngine 的 ErrEntityAggregateNotFound
-//     满足它）→ errcode.CodeEntityNotFound：首登前的业务请求是可预期的客户端状态（D7）。
+//     满足它）→ errcode.CodeEntityNotFound：首登前的业务请求是可预期的客户端状态。
 //   - “删过档”（entity.ErrAuthorityEntityDeleted，DataEngine 的 ErrEntityAggregateDeleted 满足它）→
-//     errcode.CodeEntityDeleted：这个 ID 不可再用，重新登录也不会恢复（D10 方案 B）。
+//     errcode.CodeEntityDeleted：这个 ID 不可再用，重新登录也不会恢复。
 //
 // 生成 endpoint 经 errcode.ClientError 给客户端该码、不按 CodeInternal 记 ERROR。调用位置：声明目标的加载
 // （singleDispatch / dispatchMany / I/O 准备的 GetMany / Remote 声明目标的写准入 prepareRemoteWriteBatch）。

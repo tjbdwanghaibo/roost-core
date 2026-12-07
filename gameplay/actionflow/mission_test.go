@@ -474,7 +474,7 @@ func TestMissionRunnerStaysUsableAfterCallbacksPanic(t *testing.T) {
 	}
 }
 
-// EndAll 清场（维护者第五轮决定：保持现状，文档写清）：EndAll 先结束全部动作，回调随之发起的
+// EndAll 清场（有意保持此行为）：EndAll 先结束全部动作，回调随之发起的
 // 动作在它返回后启动——PlanMission 的 OnFail 指向下一步时，EndAll 返回时下一步的动作已在运行。
 // 要清场，先 EndCurMission（任务结束后 OnActionEnd 被忽略，不再推进），再 EndAll。
 // 本用例钉住这两种顺序的结果，现状即为绿。
@@ -628,7 +628,7 @@ func TestPlanMissionRefusesAStepIndexOutsideThePlan(t *testing.T) {
 	}
 }
 
-// 第五轮决定（MissionRunner 改为延后队列）之后：钩子在启动途中发起的结束延后到启动做完
+// MissionRunner 使用延后队列：钩子在启动途中发起的结束延后到启动做完
 // 之后执行，StartMission 返回 nil，任务完整启动一次、结束一次。原承诺“不把一个已结束的任务
 // 当作当前任务”不变：返回后没有当前任务。
 func TestMissionRunnerHookThatEndsTheMissionDuringStartEndsItAfterTheStart(t *testing.T) {

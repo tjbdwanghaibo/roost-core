@@ -21,7 +21,7 @@ package terrainmap
 // Load 时按记录建好，放置 / 拆除提交之后（nest.AfterCommit，WAL 落盘之后、锁已放开）按块的 LotRevision 换新。只做
 // 无锁读，不能用于放置的重叠检查（提交与发布之间有几毫秒）。
 //
-// 身份与判重：放置 / 拆除与地形编辑共用（玩家 ID, 序号）与同一份编辑账本（D18），规则相同：同一（玩家, 序号）至多
+// 身份与判重：放置 / 拆除与地形编辑共用（玩家 ID, 序号）与同一份编辑账本，规则相同：同一（玩家, 序号）至多
 // 执行一次，重放答 Duplicate，窗口外答 ErrStale。账本还记玩家现有的建筑数，按 Policy.MaxBuildings 限制。
 //
 // 分区场景：玩家的 Base 校验、扣配额、发号之后把放置 / 拆除 / 改参数转发给写占地的格（relay.go），格在
@@ -176,7 +176,7 @@ func (t *occupancyTable) lots(key terrain.ChunkKey) []terrainsurface.Lot {
 	return nil
 }
 
-// EnableBuildings 让本进程接建筑：buildings 是 Building 的 lifecycle，sender 是建筑事务的 Sender。分区场景同样调用（P5：
+// EnableBuildings 让本进程接建筑：buildings 是 Building 的 lifecycle，sender 是建筑事务的 Sender。分区场景同样调用（
 // 本进程托管的格执行转发来的建筑操作）；Install 之前调用。
 func (m *Map) EnableBuildings(buildings Buildings, sender BuildingSender) {
 	m.buildings, m.buildingSender = buildings, sender
@@ -250,7 +250,7 @@ func (m *Map) publishLots(surfaces []*terrainsurface.Component) error {
 	return nil
 }
 
-// SetLotsCommitted 登记“块上的占地提交并发布之后”的通知（分区场景：地形副本把这块的占位推给邻格的 Ghost 带，P5）：在
+// SetLotsCommitted 登记“块上的占地提交并发布之后”的通知（分区场景：地形副本把这块的占位推给邻格的 Ghost 带）：在
 // 提交后回调里、占位表换新之后调用，不得阻塞。nil 撤销。Install 之前调用。
 func (m *Map) SetLotsCommitted(notify func(terrain.ChunkKey)) {
 	if notify == nil {
@@ -260,7 +260,7 @@ func (m *Map) SetLotsCommitted(notify func(terrain.ChunkKey)) {
 	m.lotsCommitted.Store(&notify)
 }
 
-// ReplicaLots 是本进程写的一块当前发布的占地（地形副本推给邻格的占位，P5：修订号 + 打包的占地，见 terrainsurface.Lot.Pack）。
+// ReplicaLots 是本进程写的一块当前发布的占地（地形副本推给邻格的占位：修订号 + 打包的占地，见 terrainsurface.Lot.Pack）。
 // 只读占位表，不取锁。
 func (m *Map) ReplicaLots(key terrain.ChunkKey) (int64, []int64) {
 	if slot := m.occupancy.slot(key); slot != nil {
@@ -475,7 +475,7 @@ func (m *Map) checkPlacement(playerID int64, seq uint64, p buildingsite.Placemen
 	return lot, keys, nil
 }
 
-// checkPlacementParams 是不看块归属的那部分校验（分区场景的 Base 转发之前也查它，P5）：（玩家, 序号）、配置、参数、
+// checkPlacementParams 是不看块归属的那部分校验（分区场景的 Base 转发之前也查它）：（玩家, 序号）、配置、参数、
 // 整平要求、朝向与占地在图里，返回占地。
 func (m *Map) checkPlacementParams(playerID int64, seq uint64, p buildingsite.Placement) (terrainsurface.Lot, error) {
 	if err := checkIdentity(playerID, seq); err != nil {
@@ -755,7 +755,7 @@ func (m *Map) ApplyPlace(targets []view.ITerrainSurfaceEntity, site view.IBuildi
 	return m.applyPlace(targets, site, editor.TerrainLedger(), seq, p)
 }
 
-// ApplyPlacePart 是 handler BuildingPlacePart 的业务（分区场景的格执行 Base 转发来的放置，P5）：同 ApplyPlace，账本是玩家在
+// ApplyPlacePart 是 handler BuildingPlacePart 的业务（分区场景的格执行 Base 转发来的放置）：同 ApplyPlace，账本是玩家在
 // 本格的 TerrainCellEditor（建筑数也只数本格的）。占地必须整个在本格里（Base 已拒绝跨格的占地，这里 buildingSurfaces 再查一次）。
 func (m *Map) ApplyPlacePart(targets []view.ITerrainSurfaceEntity, site view.IBuildingSiteEntity, editor view.ITerrainCellLedgerEntity, seq int64, p buildingsite.Placement) (buildingsite.Result, error) {
 	return m.applyPlace(targets, site, editor.TerrainCellLedger(), seq, p)
@@ -852,7 +852,7 @@ func (m *Map) ApplyRemove(targets []view.ITerrainSurfaceEntity, site view.IBuild
 	return m.applyRemove(targets, site, editor.TerrainLedger(), seq)
 }
 
-// ApplyRemovePart 是 handler BuildingRemovePart 的业务（分区场景，P5）：同 ApplyRemove，账本是玩家在本格的 TerrainCellEditor。
+// ApplyRemovePart 是 handler BuildingRemovePart 的业务（分区场景转发拆除）：同 ApplyRemove，账本是玩家在本格的 TerrainCellEditor。
 func (m *Map) ApplyRemovePart(targets []view.ITerrainSurfaceEntity, site view.IBuildingSiteEntity, editor view.ITerrainCellLedgerEntity, seq int64) (buildingsite.Result, error) {
 	return m.applyRemove(targets, site, editor.TerrainCellLedger(), seq)
 }
@@ -907,7 +907,7 @@ func (m *Map) ApplyParams(site view.IBuildingSiteEntity, editor view.ITerrainLed
 	return m.applyParams(site, editor.TerrainLedger(), seq, params)
 }
 
-// ApplyParamsPart 是 handler BuildingParamsPart 的业务（分区场景，P5）：同 ApplyParams，账本是玩家在本格的 TerrainCellEditor。
+// ApplyParamsPart 是 handler BuildingParamsPart 的业务（分区场景转发改参数）：同 ApplyParams，账本是玩家在本格的 TerrainCellEditor。
 func (m *Map) ApplyParamsPart(site view.IBuildingSiteEntity, editor view.ITerrainCellLedgerEntity, seq int64, params []int32) (buildingsite.Result, error) {
 	return m.applyParams(site, editor.TerrainCellLedger(), seq, params)
 }

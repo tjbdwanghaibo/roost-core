@@ -206,7 +206,7 @@ func TestPreloadLocalEntitiesRunsBatchesInLoadPriorityOrder(t *testing.T) {
 	}
 }
 
-// 准入检查（D7）：本服库里的档不一定还归本服。检查拒绝的不加载（不进内存、不跑定时逻辑）、计入 Skipped，其余照常；
+// 准入检查：本服库里的档不一定还归本服。检查拒绝的不加载（不进内存、不跑定时逻辑）、计入 Skipped，其余照常；
 // 检查出错时预加载失败、起服失败——判断不了就不加载，不能当作“都可以”。
 func TestPreloadLocalEntitiesSkipsWhatTheAdmitterRefuses(t *testing.T) {
 	client := mongotest.NewClient()

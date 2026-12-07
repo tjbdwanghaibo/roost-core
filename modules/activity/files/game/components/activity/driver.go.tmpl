@@ -95,14 +95,14 @@ func (d *Driver) Stop(ctx context.Context) error {
 	}
 }
 
-// ScanCapability 是 scope 那种 Remote 宿主的恢复扫描宿主（*ScanHost）在 Registry 里的能力名（D22）。
+// ScanCapability 是 scope 那种 Remote 宿主的恢复扫描宿主（*ScanHost）在 Registry 里的能力名。
 // 宿主模块的 manager 在 Start 里以它发布 ScanHost，同一服务里宿主模块的 RPC Mod 在建档、注册 handler 之后按它取用。
 func ScanCapability(scope string) app.ModName { return app.ModName("activity.scan." + scope) }
 
 // ErrScanHostClosed 是 ScanHost 已经停了（进程在停机）之后再交扫描时的错误。
 var ErrScanHostClosed = errors.New("activity: the scan host is stopped")
 
-// ScanHost 是 Remote 宿主恢复扫描的宿主（维护者 D22：不在模块 runtime: 里的后台循环做成 manager）。
+// ScanHost 是 Remote 宿主恢复扫描的宿主（不在模块 runtime: 里的后台循环做成 manager）。
 //
 // 扫描的协程归它、因而归 manager Mod 启停：宿主模块的 manager 在 Start 里建好它并以 ScanCapability 发布；
 // 宿主模块的 RPC Mod 建完档、注册完 handler 之后（这一刻才可以扫）调 Start 把扫描交给它——manager 自己不知道

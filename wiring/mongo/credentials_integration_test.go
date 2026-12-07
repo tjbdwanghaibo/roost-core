@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// 真实鉴权 Mongo 上的 R11 验收：账号只从环境变量来（mongo.username_env / password_env + auth_source），经正式的
+// 真实鉴权 Mongo 上的环境变量凭据验收：账号只从环境变量来（mongo.username_env / password_env + auth_source），经正式的
 // Init → Provide → Start 连上后能写（Mongo 的 ping / hello 不要求鉴权，所以用写入证明账号确实生效）；同一实例不带账号时
 // 写入被拒（环境确实开了鉴权，不是空过）；变量里的口令错时 Start 失败。
 //

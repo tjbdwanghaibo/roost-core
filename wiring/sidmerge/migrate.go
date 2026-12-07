@@ -24,7 +24,7 @@ import (
 )
 
 // 迁移按 sid 独占的数据：每个有 dbscope=sid DAO 的逻辑库，把 A 的 <物理名A>_<A> 里的每个集合
-// 原样拷进 B 的 <物理名B>_<B>（两侧各按自己的 D9 映射换算），文档连同 _version / _schema / _last_tx 与墓碑
+// 原样拷进 B 的 <物理名B>_<B>（两侧各按自己的库名映射换算），文档连同 _version / _schema / _last_tx 与墓碑
 // 字段一字不改，B 冷加载时从这些元数据继续。不拷贝 DataEngine 自己的控制集合（_dataengine_*，在
 // dataengine.database 里，outbox 另查）、不拷贝索引（B 启动时按 DAO 建）。
 //

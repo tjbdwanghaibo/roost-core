@@ -17,7 +17,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// Steps 是 D12 方向 A 的步骤运行时：业务登记“名字 → 步骤体”，Start 按 saga Mod 与 DataEngine Mod 的声明组装并订阅。
+// Steps 是事务性步骤运行时：业务登记“名字 → 步骤体”，Start 按 saga Mod 与 DataEngine Mod 的声明组装并订阅。
 // 这里的 JetStream 是记录订阅、能手动投递的替身；Mongo 是 mongotest，收件箱与事务是真实实现。
 
 type stepsSubscription struct {

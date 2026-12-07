@@ -250,7 +250,7 @@ func TestCheckpointCarriesTheQueueBound(t *testing.T) {
 }
 
 // 根事件表的结构性保证：RootEventLimit 必须大于同时被引用的根数上界 MaxActiveCasts + MaxOwnedSpawns +
-// MaxStopPendingSpawns + MaxQueuedTasks（rootEventReferenceBound），违反时 NewRuntime 直接 panic（维护者 F08-H+2 ③ 决定保持）、
+// MaxStopPendingSpawns + MaxQueuedTasks（rootEventReferenceBound），违反时 NewRuntime 有意直接 panic、
 // RestoreRuntime 返回错误，并点出全部选项与当前值。兜底分支只作防御，见 runtime_dispatch_test.go 的
 // TestCollectHostEventsSkipsEventWhenEveryRootIsPinned；合法配置下不触发见本文件的排队任务上限用例。
 

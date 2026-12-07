@@ -1,7 +1,7 @@
-// @roost/client/protobuf：按 protobuf-es v2 生成的 Schema 收发（对应 C# Roost.Client.Codecs 的 ProtobufExtensions；维护者
-// 2026-11-18 D3）。peer 依赖 @bufbuild/protobuf，版本要与生成 *_pb.ts 的 protoc-gen-es 相同（导出目录 manifest.json 的
+// @roost/client/protobuf：按 protobuf-es v2 生成的 Schema 收发（对应 C# Roost.Client.Codecs 的 ProtobufExtensions）。
+// peer 依赖 @bufbuild/protobuf，版本要与生成 *_pb.ts 的 protoc-gen-es 相同（导出目录 manifest.json 的
 // protobuf_es，client/ts/package.json 锁定同一版本）；游戏工程自己装这一版，SDK 与 *_pb.ts 共用同一份运行库。
-// 64 位整数是 bigint（D5）：精确，业务算术写 BigInt(…) 或 n 后缀。registerDao（自身视图同步）在第 2 轮。
+// 64 位整数是 bigint：精确，业务算术写 BigInt(…) 或 n 后缀。本入口暂不包含 registerDao（自身视图同步）。
 
 import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
 import type { Connection } from "../gate/connection.js";

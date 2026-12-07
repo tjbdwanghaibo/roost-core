@@ -831,7 +831,7 @@ func TestMongoStoreLoadExcludesTombstonesAndHonoursCallerFilter(t *testing.T) {
 			t.Fatalf("tombstone leaked into load: %+v", doc)
 		}
 	}
-	// 聚合仓库的单实体读显式要墓碑（IncludeDeleted）：删过档与从未创建由此区分（D10）。
+	// 聚合仓库的单实体读显式要墓碑（IncludeDeleted）：删过档与从未创建由此区分。
 	docs, err = store.Load(context.Background(), coredata.LoadSpec{
 		Database: testDatabase, Resource: "heroes", Filter: map[string]any{"_id": int64(2)}, IncludeDeleted: true,
 	})

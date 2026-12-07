@@ -13,7 +13,7 @@ package relay
 //	HostResumed{epoch} → 房主槽位是 Seq（宽限期内原房主回来了）
 //	HostChanging{epoch}→ 角色不变；只通知游戏“发给房主的游戏帧被丢了”，SDK 不缓存、不重发，要不要重发由游戏决定
 //
-// 前台上报（RELAY.md §2.3）：SetForeground 记下自己在前台还是后台并经 relay 告诉当前房主（MemberPresence）；收到
+// 前台上报（docs/networking/relay.md §2.3）：SetForeground 记下自己在前台还是后台并经 relay 告诉当前房主（MemberPresence）；收到
 // HostChanged、以及每次连上（含自动重连、Rejoin）后，设过状态的 SDK 自动再发一次，新房主不用问。房主一侧只经
 // OnMemberPresence 交给游戏，Go SDK 不自动排候选顺序（游戏自己 SetSuccessors）。
 

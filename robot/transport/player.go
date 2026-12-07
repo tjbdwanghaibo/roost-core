@@ -21,7 +21,7 @@ const AuthMessageID uint32 = 0
 // AuthPacket 是 AuthProvider 返回的握手首包：票据外面套一层连接代号信封（wire.EncodeAuth），代号取
 // NextConnectionGeneration，所以每次连接（包括重连）都要重新调用一次，不能缓存复用同一个包。服务端在鉴权前剥掉
 // 信封，业务 authenticator 只看到票据原文；同一 SessionID 的两条连接落在不同 Gate 实例时，Game 按代号认出迟到
-// 完成的旧握手（GATEWAY §3）。序列号在写出时分配。票据为空或以 0x00 开头时原样发出，由服务端拒绝。
+// 完成的旧握手（docs/networking/gateway.md §3）。序列号在写出时分配。票据为空或以 0x00 开头时原样发出，由服务端拒绝。
 func AuthPacket(token string) *Packet {
 	payload, err := wire.EncodeAuth(token, NextConnectionGeneration())
 	if err != nil {

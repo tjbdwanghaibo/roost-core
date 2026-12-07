@@ -119,7 +119,7 @@ func TestModuleNeedsWebIsAPrerequisiteTheInstallerRuns(t *testing.T) {
 	if got := moduleMissingMods(manifest, "game", other); len(got) != 0 {
 		t.Fatalf("the installer would add %v on its own", got)
 	}
-	// manager（D22）：带后台 manager 的模块要它，接线固定、没有配置，安装器代办。
+	// manager：带后台 manager 的模块要它，接线固定、没有配置，安装器代办。
 	for _, name := range []string{"configdata", "heartbeat", "directory", "remote_entity", "remote_mirror", "saga", "web", "manager"} {
 		if !moduleCanAddMod(name) {
 			t.Fatalf("the installer no longer adds the %s mod", name)

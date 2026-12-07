@@ -42,8 +42,8 @@ type NatsMod struct {
 
 // config 是 nats.* 的声明。nats.rpc.* 只在 transport 为 jetstream / js 时生效，写了就检查。
 //
-// 地址与账号可以从环境变量读（R11）：nats.url / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
-// （docs/services/wiring.md §2.1）。账号也可以写在 nats.url 的 userinfo 里，二选一，见 connection。
+// 地址与账号可以从环境变量读：nats.url / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
+// （docs/services/wiring.md §3）。账号也可以写在 nats.url 的 userinfo 里，二选一，见 connection。
 type config struct {
 	app.ServiceIdentity
 	URL                     string `config:"nats.url" default:"nats://localhost:4222" example:"nats://127.0.0.1:4222"`
@@ -79,7 +79,7 @@ type config struct {
 	} `config:"nats.rpc"`
 }
 
-// endpoint 是地址与账号的取值（R11）：读取经 mods.ReadEnv，配置检查经 mods.CheckEnvNames 只查变量名。
+// endpoint 是地址与账号的取值：读取经 mods.ReadEnv，配置检查经 mods.CheckEnvNames 只查变量名。
 func (c *config) endpoint(env *mods.EnvValues) (url, username, password string) {
 	return env.String("nats.url", c.URL, c.URLEnv),
 		env.String("nats.username", c.Username, c.UsernameEnv),

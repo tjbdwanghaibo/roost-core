@@ -206,7 +206,7 @@ export class GateSession {
       }
     }
     try {
-      // 一帧一次 send：WebSocket 上恰好一条二进制消息（GATEWAY §6）。
+      // 一帧一次 send：WebSocket 上恰好一条二进制消息（docs/networking/gateway.md §6）。
       this.transport.send(data);
     } catch (error) {
       // 写失败：连接不可用，整条关掉（在途请求包括这一个都失败）。

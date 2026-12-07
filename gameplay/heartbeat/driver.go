@@ -1,5 +1,5 @@
 // Package heartbeat 是按实体的心跳：所有跑在 Nest 业务池上的实体周期逻辑（移动、actionflow / AI、周期效果、
-// 实体自己的逻辑帧）的底层。设计与实现说明见 docs/internals/10-time.md §2B。
+// 实体自己的逻辑帧）的底层。设计与实现说明见 docs/internals/10-time.md。
 //
 // 职责按文件分：
 //
@@ -41,7 +41,7 @@ const (
 	//
 	// 拍没丢、只是排得久（worker 跟不上）时重投会多压一份消息：同一登记连续卡住时阈值逐次翻倍（10s、20s、40s，
 	// 上限 maxStallBackoff 次），一拍执行后复位，所以积压时每个登记多出的消息是对数级的；阈值不翻倍时重投与积压会
-	// 互相放大（测量见 impl/10-time §2B 第 5 条）。
+	// 互相放大（见 docs/internals/10-time.md）。
 	DefaultStallAfter = 10 * time.Second
 	// maxStallBackoff 是阈值翻倍的次数上限（10s × 2^3 = 80s）。
 	maxStallBackoff = 3

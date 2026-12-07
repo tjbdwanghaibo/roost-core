@@ -3,11 +3,11 @@
 //
 //   - 地形包：4 × 2 块的平地（-write-flat-pack 写出：原始高度 1000 = 世界高度 0、没有水），256m × 128m；
 //   - 分区：2 × 1 个 12800（两块）见方的格，格 (0,0) 归 sid 1001（A）、格 (1,0) 归 sid 1002（B），分界线 x = 12800；
-//     游戏尺度的主视野（P5）：view_radius 6800、hysteresis 200、ghost_band 7000，越过分界线 200 才交接（x ≥ 13000）。
+//     游戏尺度的主视野：view_radius 6800、hysteresis 200、ghost_band 7000，越过分界线 200 才交接（x ≥ 13000）。
 //     70m 的 Ghost 带比一块宽：A、B 的地形视图都装着整张图（邻格的块只读）；sid 1000、1004 只做 Base，不装块；
 //   - 刷怪：格 A 里一只沿 X 往返的怪（y = 9000，600 单位 / 秒）；玩家进场点 (11800, 3000)，也在格 A。
 //
-// 玩家：pA 连 A（改 A 的块）、pB 与 pB2 连 B（改 B 的块；(a) 里 pB 有一笔被拒绝的跨格笔刷与一笔转发给 A 的笔刷，P5）、pW 连只做 Base 的 sid 1004（跨格走的玩家，也是“别的进程上
+// 玩家：pA 连 A（改 A 的块）、pB 与 pB2 连 B（改 B 的块；(a) 里 pB 有一笔被拒绝的跨格笔刷与一笔转发给 A 的笔刷）、pW 连只做 Base 的 sid 1004（跨格走的玩家，也是“别的进程上
 // 的客户端”）。每一步打印 “STEP <名字> ok …”，失败以非零退出；evidence.json 记下各步的数字。
 package main
 
@@ -49,7 +49,7 @@ const (
 	// 业务码（internal/errors/terrain.go）：terrain_rate；terrain_cross_cell（笔刷覆盖两个格的块，有意直接拒绝）。
 	codeTerrainRate      = 100056
 	codeTerrainCrossCell = 100070
-	// 转发编辑（P5）每块的结论（TerrainChunkVersion.Outcome）：1 = 这次执行了。
+	// 转发编辑每块的结论（TerrainChunkVersion.Outcome）：1 = 这次执行了。
 	outcomeApplied = 1
 )
 
@@ -504,7 +504,7 @@ func runTerrain(ctx context.Context) error {
 	// (a) 格 A 在边界块 (1,0)（B 的 Ghost 带里）编辑：B 的视图（Ghost 带）与 B 上、只做 Base 的 1004 上的客户端都看到；A 的
 	//     块 (0,0) 同样在 B 的 Ghost 带里（70m 的带盖住了 A 的两列块），B 的视图与客户端都跟上。B 上的玩家在分界线上的一笔
 	//     跨格笔刷（覆盖块 (1,0) 与 (2,0)）：有意直接拒绝（terrain_cross_cell），两块都不变、LastSeq 不前进；
-	//     再在 A 的块 (1,0)（B 的 Ghost 带里）上一笔整份落在 A 格的笔刷：B 转发给 A、执行，再用反向的笔刷改回（P5）。
+	//     再在 A 的块 (1,0)（B 的 Ghost 带里）上一笔整份落在 A 格的笔刷：B 转发给 A、执行，再用反向的笔刷改回。
 	boundaryKey, farKey := terrain.ChunkKey{X: 1}, terrain.ChunkKey{}
 	sent := time.Now()
 	v, err := pA.mustEdit(ctx, nextA(), raise(12000, 1000, 200, 10), boundaryKey)
@@ -982,7 +982,7 @@ func runTerrain(ctx context.Context) error {
 	step("terrain_consistent", map[string]any{"chunks": table, "replicas_a": replicaStats(ctx, 1001), "replicas_b": replicaStats(ctx, 1002),
 		"replicas_1004": replicaStats(ctx, 1004)})
 
-	// (d) 分区场景的建筑进主视野（P5）：pW 的连接在只做 Base 的 1004 上，在格 A 的块 (1,0) 里、pA 附近放一座
+	// (d) 分区场景的建筑进主视野：pW 的连接在只做 Base 的 1004 上，在格 A 的块 (1,0) 里、pA 附近放一座
 	//     小屋——1004 转发给写这块地的 A（RelayPlace → Exec → BuildingPlacePart），A 提交后经 announceBuilding 把建筑
 	//     放进 A 进程的场景主视野（attachBuildings，与怪同一个 ShowSubject）。断言：连在 A 上的 pA（与放置者不在同一个
 	//     Base 上）收到这座建筑的 create，位置是占地中心；再由 pW 拆除，pA 收到 remove。连在 1004（pW）与 1002（pB）上的

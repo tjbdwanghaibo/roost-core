@@ -534,7 +534,7 @@ func (l *absentLoader) LoadEntity(_ context.Context, id int64, _ entity.EntityKi
 
 // 首登前就发业务请求：声明目标在权威里不存在。回复必须带稳定码 errcode.CodeEntityNotFound（客户端据此
 // 先登录 / 创角），不能坍缩成 CodeInternal；原错误仍可 errors.Is 判别（生成 lifecycle 的 GetOrCreate 依赖它）。
-// 单目标、多目标、分组多目标三种准入形态都经 I/O 准备冷加载，各自覆盖。DESIGN-TODO D7。
+// 单目标、多目标、分组多目标三种准入形态都经 I/O 准备冷加载，各自覆盖。
 func TestColdTargetMissingInAuthorityAnswersEntityNotFoundCode(t *testing.T) {
 	manager := entity.NewEntityManager()
 	access := entity.NewManagerAccess(manager)

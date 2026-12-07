@@ -117,7 +117,7 @@ func TestSLGAllianceRPCReceiverBudget(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond) // 给“误传了期限”的实现留出结束回调的时间，再观察它仍在运行。
 	if unboundedReturned.Load() {
-		t.Fatal("receiver stopped with the caller: plain RPC now propagates the caller deadline, update receiverBudget and SLG-INTEGRATION §7.7")
+		t.Fatal("receiver stopped with the caller: plain RPC now propagates the caller deadline, update receiverBudget and its documented contract")
 	}
 	if callerDeadlineSeen.Load() {
 		t.Fatal("plain RPC handler context carries the caller deadline; the documented contract changed")

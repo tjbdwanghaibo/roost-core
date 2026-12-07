@@ -153,7 +153,7 @@ func TestMetricKeyRetainsCanonicalEscapingAndOrder(t *testing.T) {
 	}
 }
 
-// 维护者第十二轮决定（metrics 按标签删除，N12 方向判断“gauge 生命周期”）：带动态标签的序列由对象的
+// metrics 按标签删除（gauge 生命周期）：带动态标签的序列由对象的
 // 拥有者在销毁时删除。删除后序列不再导出，名额还给该指标；空 match 不删任何东西。
 func TestDeleteSeriesRemovesEveryKindByLabelAndReturnsTheQuota(t *testing.T) {
 	reg := NewRegistry(WithMaxSeriesPerMetric(2))

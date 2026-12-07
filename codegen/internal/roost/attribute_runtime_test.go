@@ -53,8 +53,7 @@ func min(a, b int) int {
 	return b
 }
 
-// roost add attribute 是属性生成器的上手入口（新用户第七轮：修前 `unsupported artifact kind "attribute"`，只能手改
-// roost.yaml 的 features 再 project sync）：开启 feature（写 runtime.go）、写带 dirtyMask 的 profile 骨架并立即生成，
+// roost add attribute 是属性生成器的上手入口：自动开启 feature（写 runtime.go）、写带 dirtyMask 的 profile 骨架并立即生成，
 // 生成的包对当前 roost-core 能编译；同名 profile 再 add 拒绝且不改文件。
 func TestAddAttributeEnablesFeatureWritesProfileAndGenerates(t *testing.T) {
 	if testing.Short() {

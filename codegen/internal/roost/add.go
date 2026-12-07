@@ -347,7 +347,7 @@ func restoreFilesIfCurrent(root string, backups, expected map[string]fileBackup,
 
 // addPlayerWebSocket 是 roost add transport websocket：在已有的玩家 TCP 上声明 WebSocket 接入（transports 加 websocket），
 // 生成的嵌入 TCP Mod 与独立 Gate 多读 player_access.tcp.websocket.* / player_access.gate.websocket.*，透传进
-// gateway.TCPConfig.WebSocket。配置文件不改：websocket.addr 不写就不开，要开时写上地址（GATEWAY.md“WebSocket 接入”）。
+// gateway.TCPConfig.WebSocket。配置文件不改：websocket.addr 不写就不开，要开时写上地址（docs/networking/gateway.md §6）。
 func addPlayerWebSocket(root string, m Manifest, access AccessSpec) ([]string, error) {
 	if !contains(access.Transports, "tcp") {
 		return nil, errors.New("the websocket transport is a second listener of player TCP; run: roost add transport tcp first")

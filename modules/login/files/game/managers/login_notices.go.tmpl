@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
 )
 
-// 这个文件是 login 模块的 manager（维护者 D22：不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
+// 这个文件是 login 模块的 manager（不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
 // 安装 login 时，安装器在本目录 managers.go 的 Managers() 列表里加了一行 NewLoginNotices()。
 //
 // 它管的是“会话激活后的告知”（game/modules/login 的 OnSessionActive，例如 enter 模块装着时推给客户端的 EnterStatus）的后台执行：

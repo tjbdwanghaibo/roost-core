@@ -15,7 +15,7 @@ import (
 	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
 )
 
-// 这个文件是 login 模块的第二个 manager：**区服入口上报**（维护者 D23）。安装 login 时，安装器在本目录 managers.go 的
+// 这个文件是 login 模块的第二个 manager：**区服入口上报**。安装 login 时，安装器在本目录 managers.go 的
 // Managers() 列表里加了一行 NewLoginPresence()。
 //
 // 它定期经总线告诉 account：“本服（sid）现在连这个地址（TCP，以及有的话 WebSocket）、有这么多在线连接”。account 把它放进带过期的登记表
@@ -85,7 +85,7 @@ type loginPresenceConfig struct {
 	} `config:"player_access"`
 }
 
-// loginPresenceDefaultWebSocketPath 是玩家 WebSocket 接入的缺省路径（player_access.tcp.websocket.path 不写时，GATEWAY.md §6）。
+// loginPresenceDefaultWebSocketPath 是玩家 WebSocket 接入的缺省路径（player_access.tcp.websocket.path 不写时，见 docs/networking/gateway-dual-transport.md）。
 const loginPresenceDefaultWebSocketPath = "/ws"
 
 // webSocketAddr 是要上报的 WebSocket 地址：写了 login.presence.ws_addr 用它；否则本进程开着嵌入的 WebSocket 监听时

@@ -59,7 +59,7 @@ func (controller *Controller) HandleBuilding(context *playeraccess.Context, requ
 	return response, nil
 }
 
-// relayBuilding 是分区场景的建筑操作（P5）：玩家的 Base 转发给写占地的格（占地跨格的放置答 building_cross_cell），
+// relayBuilding 是分区场景的建筑转发操作：玩家的 Base 转发给写占地的格（占地跨格的放置答 building_cross_cell），
 // 答复的建筑状态与块版本来自那个格的结论。
 func (controller *Controller) relayBuilding(context *playeraccess.Context, request *pb.BuildingRequest, m *terrainmap.Map, fw terrainmap.Forwarder) *pb.BuildingResponse {
 	var (

@@ -22,7 +22,7 @@ const HostCapability app.ModName = "cellworld.host"
 // ErrHostClosed 是 Host 已经停了（进程在停机）之后再启动 Node 时的错误。
 var ErrHostClosed = errors.New("cellworldhost: the host is stopped")
 
-// Host 是本进程 CellWorld Node 的宿主（维护者 D22：不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
+// Host 是本进程 CellWorld Node 的宿主（不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
 //
 // 装配顺序的契约：Node 什么时候能启动只有服务知道——它要在 Service.Init 里建好场景、装好实体心跳（Scene 的
 // HostCell、业务的 Install）之后才能跑，而 manager 的 Start 在 Service.Init 之前。所以 manager 不启动 Node，只发布

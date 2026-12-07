@@ -55,7 +55,7 @@ func TestModRefusesWithoutItsRequiredCollaborators(t *testing.T) {
 
 // The session secret is refused when empty, at Init. A secret checked at call
 // time turns an unset value into a silent outage.
-// 角色记录与在途换服的索引同一个脚本写（D8），Redis Cluster 上两个键要在同一个 slot：key_prefix 不带 hash tag 的
+// 角色记录与在途换服的索引同一个脚本写，Redis Cluster 上两个键要在同一个 slot：key_prefix 不带 hash tag 的
 // 配置在 Init 就被拒绝，不拖到第一次换服才在服务端报 CROSSSLOT；单机 Redis 照旧接受普通前缀。
 func TestModRefusesAClusterPrefixWithoutAHashTag(t *testing.T) {
 	mod := NewMod(acceptingVerifier(), &durableAllocator{}, simpleNameRules(), nil)
@@ -198,7 +198,7 @@ func TestGeneratedClientModRefusesANegativeCallTimeout(t *testing.T) {
 	}
 }
 
-// account.games、account.default_game 与 account.services（方案 2026-11-16 §4.1，2026-11-18 改定）：配置里的 map 原样交给
+// account.games、account.default_game 与 account.services：配置里的 map 原样交给
 // 领域层；写错的名字、类型、寿命与缺省游戏在 Init 就拒绝，点名是哪一项。account.games 至少一个（登录必须落到一个游戏）；
 // 不写 services 时为空，行为与只有 game 区服的工程相同。
 func TestModReadsGamesAndServices(t *testing.T) {

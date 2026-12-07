@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// ---- 超额降级的政策一侧（D17） ----
+// ---- 超额降级的政策一侧 ----
 
 // decodingClient 是按会话解帧的接收端：维护每个会话的对象表（ref → 实体 ID），Full 清空旧对象。
 type decodingClient struct {

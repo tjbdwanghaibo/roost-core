@@ -378,7 +378,7 @@ func TestGeneratedDataEngineRecreateAfterDeleteSameID(t *testing.T) {
 	}
 }
 
-// storedTombstone 是墓碑保留的元数据（D10 审计结论见 DESIGN-TODO）。
+// storedTombstone 是墓碑保留的元数据。
 type storedTombstone struct {
 	Deleted   bool      `bson:"_deleted"`
 	DeletedAt time.Time `bson:"_deleted_at"`

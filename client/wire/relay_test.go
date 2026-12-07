@@ -170,7 +170,7 @@ func TestRelayProtocolGolden(t *testing.T) {
 		{"relay_mute", &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpMute, Seq: 3, Payload: []byte{1}}},
 		{"relay_ping", &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpPing, Payload: []byte{0, 0, 0, 42}}},
 		{"relay_pong", &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpPong, Payload: []byte{0, 0, 0, 42}}},
-		// 换 host（§4.6）：只追加，不改上面的条目。
+		// 换 host（docs/networking/relay.md §2.3）：只追加，不改上面的条目。
 		{"relay_you_are_member", &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpYouAreMember, Seq: 1, Payload: wire.EncodeRelayEpoch(2)}},
 		{"relay_you_are_host_snapshot", &wire.Packet{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpYouAreHost, Seq: 3, Payload: wire.EncodeRelayYouAreHost(wire.RelayYouAreHost{
 			Epoch: 2, Source: wire.RelayStateSnapshot, SnapshotSeq: 7, SnapshotAgeMillis: 1500,

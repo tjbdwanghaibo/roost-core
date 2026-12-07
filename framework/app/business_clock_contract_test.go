@@ -316,8 +316,8 @@ func TestProductionDoesNotRunTheBusinessTimeGuard(t *testing.T) {
 	}
 }
 
-// 维护者第十二轮决定（低优先“业务时间高水位推进失败加计数”）：运行中推进失败只记 Warn、下一拍再试，
-// 之前没有任何指标，一直推不上去在面板上看不出来（方案文档“未验证 / 余项”）。现在每次失败计
+// 业务时间高水位推进失败计数：运行中推进失败只记 Warn、下一拍再试，
+// 为避免一直推不上去在面板上不可见，每次失败计
 // app.business_time.advance_failed.total，存储恢复后不再增长。
 func TestAFailedHighWaterMarkAdvanceIsCounted(t *testing.T) {
 	h := newSingletonHarness(t, nil, nil)
@@ -370,7 +370,7 @@ func TestAFailedHighWaterMarkAdvanceIsCounted(t *testing.T) {
 	}
 }
 
-// 业务时区与每日重置时刻（DESIGN-TODO D18）：time.business_timezone / time.business_day_start 在 App 的声明里，
+// 业务时区与每日重置时刻：time.business_timezone / time.business_day_start 在 App 的声明里，
 // 缺省 UTC 00:00，生成器把它们写进每个服务的配置（Starter），同一工程各服务必须相同（shared）；非法 IANA 名、
 // 依赖机器环境的 Local、不是 HH:MM 的重置时刻在加载时拒绝（ValidateServiceConfig 与 --check-config 同一处）；
 // Registry 的业务时钟带着这份日历。

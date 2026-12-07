@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// 多个服务（方案 2026-11-16 §4.1.2）：一套 account 同时服务工程里的几个服务——传统区服的 game、开房间的
+// 多个服务：一套 account 同时服务工程里的几个服务——传统区服的 game、开房间的
 // lobby 与 relay。account.services 列出它们与各自的类型：
 //
 //	lobby  无区服；客户端凭游戏账号 token（game_token.go）进入。

@@ -20,7 +20,7 @@ import (
 //
 // 它是手写 DAO：每次写都经 undoMap 向当前 Nest 事务登记逆操作（同一事务里同一个键只登记一次，回滚还原到事务开始时
 // 的值），所以 Scene handler 回滚时区域表一起还原——“交接提交成功才算移交”里 seen 的接受记录就靠它。值都是值类型，
-// 写入后不原地修改。空间索引不常驻：每拍从 locals / ghosts 现建（A1：组件需要的索引在一次调用内构建）。
+// 写入后不原地修改。空间索引不常驻：每拍从 locals / ghosts 现建（组件需要的索引在一次调用内构建）。
 type Region struct {
 	locals  undoMap[int64, localRec]
 	ghosts  undoMap[int64, ghostRec]
@@ -378,7 +378,7 @@ func (n *Node) regionBeat(r *Region, now time.Time, fx *txEffects) {
 }
 
 // beatView 是一次区域心跳里现建的空间索引：本格记录与 Ghost（本格边界带以内的），witness 与 NPC 档位判断共用，
-// 第一次用到时才建、心跳结束即弃（A1：索引不常驻）。
+// 第一次用到时才建、心跳结束即弃（索引不常驻）。
 type beatView struct {
 	built  bool
 	index  *spatial.BlockIndex

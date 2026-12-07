@@ -532,7 +532,7 @@ const exampleNameNote = "  # example name, use your own"
 
 // workflowNames 是 first-business 修复命令里的名字。按工程现状取：已有的 Entity、Component、controller 域、
 // 缺协议的 Nest handler、缺 endpoint 的协议；工程里还没有时才用示例名（Player / Profile / RenamePlayer / player），
-// 示例名后面带 exampleNameNote。照抄示例会多出与业务无关的协议或 controller 域（新用户试用第三轮）。
+// 示例名后面带 exampleNameNote。照抄示例会多出与业务无关的协议或 controller 域。
 type workflowNames struct {
 	entity, component, group, domain, lifecycle string
 	protocol, protocolNote                      string

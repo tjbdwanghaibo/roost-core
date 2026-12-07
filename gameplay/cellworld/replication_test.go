@@ -515,7 +515,7 @@ func TestWitnessesGroupObserversByArea(t *testing.T) {
 	}
 }
 
-// ---- Base 按来源 Cell 分订阅、并行解码（D13 C）----
+// ---- Base 按来源 Cell 分订阅、并行解码 ----
 
 // witnessNest 是 Base 接收测试的 Nest 替身：只记下投给 Base 的 witness（来源、观察者、Tick），不执行 handler。
 // hold 非 nil 时，来自 hold 来源的投递在 Dispatch 里等 release 关闭（模拟这个来源的解码 / 投递很慢）。

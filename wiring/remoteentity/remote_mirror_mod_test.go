@@ -34,7 +34,7 @@ func mirrorModKey(t *testing.T, raw int64) entity.RemoteSnapshotKey {
 	return entity.RemoteSnapshotKey{EntityID: id, Kind: mirrorModKind, Scope: entity.RemoteSnapshotScope("guild")}
 }
 
-// emptyRedis 是没有任何键的 Redis：L2 读是未命中（ErrNil），写失败（缓存按 L2 不可用降级，B2）。
+// emptyRedis 是没有任何键的 Redis：L2 读是未命中（ErrNil），写失败（缓存按 L2 不可用降级）。
 type emptyRedis struct{ fredis.IRedis }
 
 func (emptyRedis) HGet(context.Context, string, string) ([]byte, error) { return nil, fredis.ErrNil }

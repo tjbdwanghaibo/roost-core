@@ -28,7 +28,7 @@ const (
 	// (or a plan without its player id), with or without a published role.
 	// It is refused, never inferred; reconcile it offline. Slots written
 	// before creation plans existed land here: there is no
-	// compatibility for them (maintainer 2026-10-13).
+	// compatibility for them.
 	slotMalformed
 	// slotPendingUnadmitted: a plan whose name reservation is not admitted
 	// on the slot yet. Nothing after admission has happened, so releasing it

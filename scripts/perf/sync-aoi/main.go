@@ -105,7 +105,7 @@ func parseConfig() config {
 	// 缺省仍是 loop：已有报告的复跑命令保持原负载；heartbeat 的正式对比放在 v1.31 发版前的压测，之后再定缺省。
 	flag.StringVar(&c.MoveDriver, "move-driver", moveDriverLoop, "who moves entities in Nest mode: loop (harness loop sends one change request per moved entity, the original load) or heartbeat (each entity's own heartbeat drives a movement patrol along the same band; requires -nest)")
 	// 缺省跟 movement.DefaultMovePeriod（2026-10-22 起 200ms，MMO / SLG 一般 2～5Hz）；与 2026-10-22 之前的心跳模式
-	// 结果对照时显式加 -move-period=100ms（docs/performance/README.md §4）。
+	// 结果对照时显式加 -move-period=100ms（见 docs/performance/README.md）。
 	flag.DurationVar(&c.MovePeriod, "move-period", movement.DefaultMovePeriod, "heartbeat mode: movement heartbeat tier (one of gameplay/heartbeat.Periods); default movement.DefaultMovePeriod (200ms); add -move-period=100ms to compare with runs before 2026-10-22")
 	flag.Float64Var(&c.MoveSpeed, "move-speed", 30, "heartbeat mode: patrol speed in cells per second (keep at least one cell per beat so every beat is a change)")
 	flag.StringVar(&c.HeartbeatDelivery, "heartbeat-delivery", "", "heartbeat mode: how due beats reach Nest, batch (Nest batch jobs, the default) or dispatch (one single-target Nest message per beat); same values as the heartbeat.delivery config")
@@ -932,7 +932,7 @@ func (l *serverTransport) metadata() (int, int64) {
 	return l.tick, time.Now().UnixNano()
 }
 
-// defineLoadViews 按 -views-per-player 与 -alliance-size 给模拟玩家加视野（D19）：每个额外空间视野跟随一个确定挑选的
+// defineLoadViews 按 -views-per-player 与 -alliance-size 给模拟玩家加视野：每个额外空间视野跟随一个确定挑选的
 // 其他实体（召唤物、眼位），随它的事务移动一起移动；联盟是一个共享关系视野，成员是同组玩家的实体，挂给同组每个玩家。
 // 两项都为 0 时什么也不加，负载与只有主视野时相同。
 func defineLoadViews(interest *policy.Interest, states []*subject, c config) error {

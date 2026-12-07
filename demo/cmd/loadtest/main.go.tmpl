@@ -579,9 +579,9 @@ func (ops gameOpsClient) execute(ctx context.Context, name string, payload any) 
 	return decoded.Data, nil
 }
 
-// registerOfflineJoin is the alliance_offline_join scenario's half (alliance
-// plan §2.5B, decision D): a player made a alliance member while offline sees
-// the alliance at the next login. Nobody tells the game process about it at the
+// registerOfflineJoin is the alliance_offline_join scenario's half: a player
+// made a alliance member while offline sees the alliance at the next login.
+// Nobody tells the game process about it at the
 // time — the membership notice finds nobody online — so the login asks the
 // alliance service (refreshAlliance → Membership) and writes the answer into the
 // player's copy. Without that question "my alliance" stays empty until the next

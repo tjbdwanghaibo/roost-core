@@ -33,9 +33,9 @@ import (
 //
 // 另有两个只读的批量问法，给起服与之后的恢复用（rehome_recover.go）：
 //
-//   - Transfers：从 from 服发起、此刻在途的换服（account 的在途索引，D8）。源服据此把自己受理过、重启之后没人来
+//   - Transfers：从 from 服发起、此刻在途的换服（account 的在途索引）。源服据此把自己受理过、重启之后没人来
 //     登录的换服接着做完，不再只靠玩家登录触发。
-//   - BindingsAway：playerIDs 里此刻不由 self 承载的角色的绑定（D7）。源服起服时据此认出库里的旧档——换服提交之后、
+//   - BindingsAway：playerIDs 里此刻不由 self 承载的角色的绑定。源服起服时据此认出库里的旧档——换服提交之后、
 //     删掉源库那份之前崩溃留下的——不加载它们，并带版本条件删掉。
 type Directory interface {
 	Binding(ctx context.Context, playerID int64) (svcaccount.RoleBinding, error)

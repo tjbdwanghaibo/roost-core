@@ -173,7 +173,7 @@ func TestRealGateTCPForwardAndUnifiedPush(t *testing.T) {
 	}
 }
 
-// entity.kick（D16）在独立 Gate 部署下：Game Ingress 关闭玩家的绑定，Gate 随即断开对应的客户端连接；回答 closed=1。
+// entity.kick 在独立 Gate 部署下：Game Ingress 关闭玩家的绑定，Gate 随即断开对应的客户端连接；回答 closed=1。
 // 命令经 RegisterPlayerAdminCommands 挂到 App 的 admin 注册表（GameIngressMod.Provide 的同一调用）。
 func TestRealGateAdminKickClosesTheClientConnection(t *testing.T) {
 	h := realGateHarness(t, nil)

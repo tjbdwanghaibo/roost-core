@@ -1,5 +1,5 @@
 // 玩家接入 SDK 测试的替身：
-//   - FakeGate：node 里用 ws 包起的假玩家接入。逐条核对“客户端每条二进制消息恰好一帧”（GATEWAY §6），按用例脚本回帧，
+//   - FakeGate：node 里用 ws 包起的假玩家接入。逐条核对“客户端每条二进制消息恰好一帧”（docs/networking/gateway.md §6），按用例脚本回帧，
 //     可以把一帧拆成几条消息、几帧合成一条消息、发文本消息；
 //   - FakeClock：注入 ConnectionOptions.timers 的假时钟，advance 推进并依次触发到期的计时；
 //   - ScriptedTransport：不走网络的 GateTransport，用例脚本决定连不连得上、怎么回帧（计时用例用它配 FakeClock）。

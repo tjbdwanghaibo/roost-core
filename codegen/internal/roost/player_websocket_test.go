@@ -134,7 +134,7 @@ func TestPlayerWebSocketPortIsDeployed(t *testing.T) {
 		if guide := renderPlayerWebSocketGuide(tc.m); !strings.Contains(guide, playerWebSocketAddrKey(tc.m)+": 0.0.0.0:"+port) {
 			t.Errorf("%s: the WebSocket guide does not name %s:\n%s", tc.name, playerWebSocketAddrKey(tc.m), guide)
 		}
-		// 七层负载均衡后取真实 IP 的配置（GATEWAY.md §6“部署注意”）写进生成工程的接入说明。
+		// 七层负载均衡后取真实 IP 的配置（docs/networking/gateway.md §6）写进生成工程的接入说明。
 		if guide, key := renderPlayerWebSocketGuide(tc.m), strings.TrimSuffix(playerWebSocketAddrKey(tc.m), "addr")+"trusted_proxies"; !strings.Contains(guide, key+" 写上负载均衡自己的地址") || !strings.Contains(guide, "0.0.0.0/0、::/0") {
 			t.Errorf("%s: the WebSocket guide does not explain %s:\n%s", tc.name, key, guide)
 		}
@@ -249,7 +249,7 @@ func TestWebSocketKeysWithoutTheTransportAreRefused(t *testing.T) {
 	}
 }
 
-// 七层负载均衡后取真实 IP（GATEWAY.md §6“部署注意”）：可信代理列表写成 0.0.0.0/0 等于让任何客户端伪造地址。生成工程
+// 七层负载均衡后取真实 IP（docs/networking/gateway.md §6）：可信代理列表写成 0.0.0.0/0 等于让任何客户端伪造地址。生成工程
 // （独立 Gate + websocket）编译出的进程按运行时同一条规则检查：doctor 的 config-check 与 roost config check 在启动前
 // 拒绝 Gate 的 player_access.gate.websocket.trusted_proxies 与玩家服务的 player_access.tcp.websocket.trusted_proxies，
 // 并点名键；写成负载均衡自己的网段时通过。规则只在 wsconn 一处，生成器不 import 运行时，经生成的 ValidateConfig 交给进程。

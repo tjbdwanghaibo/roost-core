@@ -10,7 +10,7 @@ import (
 )
 
 // pipeline 实现 fredis.IPipeline。读命令照常入队；写命令带 NoRetry 入队，于是整条 pipeline
-// 不经驱动重放（回复丢失时前面的写可能已经执行）。Exec 只在每条命令的错误都证明没执行时整条重发（A2）。
+// 不经驱动重放（回复丢失时前面的写可能已经执行）。Exec 只在每条命令的错误都证明没执行时整条重发。
 type pipeline struct {
 	rdb       goredis.UniversalClient
 	pipe      goredis.Pipeliner

@@ -15,7 +15,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// pipelined 提交第二阶段（见 NEST_PIPELINED_COMMIT.md §10）：派发 worker 不在提交票据上等待，事务的完成
+// pipelined 提交第二阶段（见 docs/core/nest-pipelined-commit.md）：派发 worker 不在提交票据上等待，事务的完成
 // （AfterCommit 回调、释放通知、回复）交给完成泵，worker 继续处理下一条消息。
 //
 // 顺序契约：完成在仍持实体锁时提交，泵按 FIFO 转发，执行按主实体哈希到 worker 池——所以同一实体的完成按提交

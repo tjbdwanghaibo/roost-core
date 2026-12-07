@@ -204,7 +204,7 @@ func (s *RedisStore) Submit(ctx context.Context, board Board, score Score, mode 
 	// reported rather than left as an opaque internal error the caller cannot
 	// distinguish from a Redis outage. It is counted where every
 	// compare-and-set loop is counted — versionstore's CAS counters, one
-	// measure for the whole repository (maintainers' round-12 decision) —
+	// measure for the whole repository —
 	// instead of a rank-only servicemetrics Conflict.
 	versionstore.CountConflict(s.casStoreLabel())
 	return Entry{}, fmt.Errorf("%w: submit lost %d compare-and-swaps for owner %d", ErrConflict, maxSubmitAttempts, score.OwnerID)
@@ -217,7 +217,7 @@ func (s *RedisStore) casStoreLabel() string { return s.cfg.Prefix + ":o:" }
 // readOwner returns the owner's stored member and its JSON request ring ("" when
 // none). The comma-separated ":applied" ledger an older build wrote is not read:
 // its presence is refused, so a replay it would have caught is never applied
-// twice silently (no compatibility, maintainer 2026-10-13).
+// twice silently (no legacy compatibility).
 func (s *RedisStore) readOwner(ctx context.Context, okey string, ownerID int64) (member string, ring string, err error) {
 	ret, err := s.client.Eval(ctx, `
 local m = redis.call("HGET", KEYS[1], ARGV[1])

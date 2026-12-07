@@ -291,7 +291,7 @@ func TestRealLogAtomicBatchSemantics(t *testing.T) {
 	}
 }
 
-// 原子批量的上限（设计稿 §16 要核实的项）：1000 条一批成功；1001 条驱动发送前拒绝，绕过驱动直接发给服务端得到
+// 原子批量的上限：1000 条一批成功；1001 条驱动发送前拒绝，绕过驱动直接发给服务端得到
 // 10199 "atomic publish batch is too large: 1000"；没有总字节上限（64 MiB 的批照常提交），单条受 max_payload 约束；
 // 一条流同时打开的批数到 50 个时，新批被丢弃（10176），等打开的批超时（10s）清掉后恢复。
 func TestRealLogAtomicBatchLimits(t *testing.T) {

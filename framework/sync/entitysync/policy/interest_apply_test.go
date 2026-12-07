@@ -784,7 +784,7 @@ func checkFirstCut(t *testing.T, what, b, e string) {
 // 之后全部留下（纯前缀）。日志 [move a (X), move d, Hide b, Show b, move b (X), move e] 在第一条之后就到了上限，
 // X 还没结束，所以 move d、Hide b、Show b、move b 都在这一步里按序执行，切点落在 move e 之前。
 // 历史：旧规则在 move d 处切开、却仍取用同一提交的 move b（“同一提交不切开”），它越过留下的 Hide / Show，按代际
-// 作废，b 停在 Show 的位置（单写者重构 eed9c870 引入；§12 的预算让同步模式的切点更多）。
+// 作废，b 停在 Show 的位置（单写者重构 eed9c870 引入；时间预算让同步模式的切点更多）。
 func TestACutStepKeepsLaterFactsOfATakenCommitBehindCommands(t *testing.T) {
 	// BatchSize 1：先单走一步（切点规则与模式无关），再按模式排空。
 	t.Run("batch_size", func(t *testing.T) {

@@ -599,7 +599,7 @@ func TestMatchSnapshotFailureSemantics(t *testing.T) {
 		}
 	})
 	t.Run("send failures never switch to a snapshot", func(t *testing.T) {
-		// §3.5：追帧页连续发不出去说明链路有问题，快照只会更大；auto 不因此换路，达到上限放弃且不通知。
+		// 追帧页连续发不出去说明链路有问题，快照只会更大；auto 不因此换路，达到上限放弃且不通知。
 		match, lanes, provider := setup(t, unavailable, nil)
 		if err := match.StartCatchup(1, 160); err != nil {
 			t.Fatal(err)

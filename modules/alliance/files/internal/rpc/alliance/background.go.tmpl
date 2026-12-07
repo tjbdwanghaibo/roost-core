@@ -18,7 +18,7 @@ func realAfterFunc(d time.Duration, f func()) func() bool { return time.AfterFun
 // instance made (heal the guard from its alliance once it passes), asking an
 // enemy alliance again to record a war, the scan for wars still waiting for
 // their enemy (at start, then periodically for the alliances this instance
-// comes to own). No alliance write records an effect (plan §2.5B); this is
+// comes to own). No alliance write records an effect; this is
 // where the work an effect consumer did now runs.
 //
 // Nothing here is persistent, by design, and nothing here is needed for

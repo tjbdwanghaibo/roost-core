@@ -80,7 +80,7 @@ jobs:
             # The add sequence (access, transport, component, dao, handler,
             # protocol, endpoint, skill, saga, rpc, then project sync) is
             # defined once, shared with the local mirror
-            # codegen/scripts/source-head-check.sh (A11).
+            # codegen/scripts/source-head-check.sh.
             bash "$GITHUB_WORKSPACE/codegen/scripts/full-scenario-adds.sh" "${RUNNER_TEMP}/roost" "${skip_args[@]}"
             # Pure-version scenarios exercise the transactional generate+tidy
             # path here. Source-head is compiled through go.work below because

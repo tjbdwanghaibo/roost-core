@@ -11,7 +11,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// emptyClaimMetric 是空认领的累积计数（D17）：event="left" 是本进程的写准入新插入了第一代所有权记录、而这个实体最终没有
+// emptyClaimMetric 是空认领的累积计数：event="left" 是本进程的写准入新插入了第一代所有权记录、而这个实体最终没有
 // 提交落进权威的次数（留下一条空认领）；event="deleted" 是运维“删空认领”删掉的条数。两者之差不是现存数：留下的空认领
 // 之后可能被同 ID 的首写填上，进程崩溃在提交前留下的不计入 left。现存数用 remote_entity.empty_claims 命令列出。
 const emptyClaimMetric = "remote_entity.empty_claim_total"

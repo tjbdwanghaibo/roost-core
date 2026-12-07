@@ -426,7 +426,7 @@ func TestPipelinedAllowlistGatesHandlers(t *testing.T) {
 
 func TestPipelinedCascadedReadGatesBothRepliesInOrder(t *testing.T) {
 	t.Cleanup(ResetHandlersForTest) // 清掉本用例注册的包级 handler，-count>1 重跑不重复注册
-	// Design doc §8.4: T1 enqueues and releases its locks before durability;
+	// T1 enqueues and releases its locks before durability;
 	// T2 (a multi-entity handler on another worker) reads the state T1 wrote
 	// and enqueues on top of it. Neither reply may escape before its own
 	// ticket resolves, LSN order matches observation order, and resolving T1

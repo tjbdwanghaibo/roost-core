@@ -47,7 +47,7 @@ var (
 	// 经 RuntimeFailure fail-stop 并告警。
 	ErrPartitionRejected = errors.New("saga: partition publish rejected by the server")
 
-	// 以下是参与方（回执在实体里）的错误，设计见同一文档 §5。
+	// 以下是参与方（回执在实体里）的错误。
 
 	// ErrNoStepReceipts：原生步骤 handler 的第一个锁目标没有实现 StepReceiptHost（实体 DAO 没有回执字段与适配，
 	// roost add saga -native 生成它们）。错误文本点名目标类型。

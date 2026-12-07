@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/network/bus"
 )
 
-// 区服入口登记（presence.go，D23）。存储缺省是 Memory（用测试时钟推进）；ROOST_REVIEW3_BACKEND=redis（或
+// 区服入口登记（presence.go）。存储缺省是 Memory（用测试时钟推进）；ROOST_REVIEW3_BACKEND=redis（或
 // ROOST_REVIEW_CLUSTER）时走隔离的真实 Redis（RedisPresenceStore，到期由 Redis 自己的 TIME 判断），这时“过期”
 // 要真的等过去，所以期限取 1 秒。
 

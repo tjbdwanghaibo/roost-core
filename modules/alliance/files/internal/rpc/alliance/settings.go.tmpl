@@ -11,7 +11,7 @@ import (
 // service declares it (internal/service/alliance ConfigSchema), the App checks
 // it at start and doctor knows it. There is no routing setting: which
 // instance serves an alliance is its Remote ownership record, found through
-// the route registration (plan §2.7).
+// the route registration.
 type Settings struct {
 	MaxMembers       int           `config:"max_members" default:"100" min:"1" max:"500" example:"100" help:"roster limit per alliance. The roster is one document written as a whole, so its size is a real cost; 500 is the hard limit"`
 	ReservationTTL   time.Duration `config:"reservation_ttl" default:"30s" min:"1s" example:"30s" help:"how long a cross-instance join holds the player's guard before the guard asks the alliance what became of it (never released on the clock alone). The deadline is armed in the reserving instance's process; after a restart the next request that finds the guard held asks instead"`

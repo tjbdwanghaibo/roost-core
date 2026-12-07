@@ -155,7 +155,7 @@ func TestTheServerRefusesAMissingCapability(t *testing.T) {
 
 // The transport tests (Methods drift, RegisterHandlers, both implementations,
 // error codes, identity) moved to roost-core/service/mail with the transport
-// half (M-11). What stays is the Mod / Server shape.
+// half. What stays is the Mod / Server shape.
 
 func newFakeBus() *fakeBus { return &fakeBus{handlers: map[string]bus.RpcHandlerFunc{}} }
 
@@ -331,7 +331,7 @@ func TestGeneratedWiringRefusesEachMisassembledProcess(t *testing.T) {
 		cfg.Set("mail.call_timeout", -time.Second)
 		expectWiringErr(t, NewClientMod().Init(cfg), "mail.call_timeout must not be negative")
 	})
-	// A4：生成的客户端 Mod 严格读取 call_timeout。不带单位的数字以前被读成纳秒（5 → 5ns，
+	// 生成的客户端 Mod 严格读取 call_timeout。不带单位的数字以前被读成纳秒（5 → 5ns，
 	// 每次调用都超时），写错的词被读成 0（取默认）；现在 Init 点名拒绝。
 	for _, value := range []string{"5", "soon"} {
 		t.Run("client mod with call_timeout "+value, func(t *testing.T) {

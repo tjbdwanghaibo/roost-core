@@ -20,7 +20,7 @@ const ValueLimit int64 = 1000000
 const MaxActions = 120
 const TurnMillis int64 = 5000
 
-// 模块化之后（R9）的资产映射：金币是 wallet；钻石与尘是 bag 道具（Q2 B）；抽卡是 gacha 的卡池 DrawPool，
+// 资产映射：金币是 wallet；钻石与尘是 bag 道具；抽卡是 gacha 的卡池 DrawPool，
 // 每一抽得到一个英雄道具 HeroItemBase+模板号，卡牌 handler 在同一笔事务里把它转成卡牌实例或碎片。
 // 道具行在 configs/table/item.csv，卡池与掉落在 gacha_pool.csv / gacha_drop.csv（由生成脚本追加）。
 const (
@@ -50,7 +50,7 @@ type StageRule struct {
 	HP, Attack              int64
 	Energy, Gold, FirstGold int64
 }
-// 抽卡价格与保底在 gacha 的卡池表里，不在这里（R9：抽卡交给 gacha 模块）。
+// 抽卡价格与保底在 gacha 的卡池表里，不在这里（抽卡交给 gacha 模块）。
 type Rules struct {
 	Version string
 	Heroes  [6]HeroRule

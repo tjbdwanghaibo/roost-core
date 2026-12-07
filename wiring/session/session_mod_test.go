@@ -76,7 +76,7 @@ func TestModInitAndProvideContract(t *testing.T) {
 	}
 }
 
-// The Admin domain tests moved to roost-core/service/session (M-08). This one
+// The Admin domain tests moved to roost-core/service/session. This one
 // stays: it asserts about the generated Capability wrapper, which is transport.
 // Admin is deliberately not on the bus.
 func TestTheOperatorSurfaceIsNotOnTheSessionInterface(t *testing.T) {

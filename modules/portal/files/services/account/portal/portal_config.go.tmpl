@@ -29,7 +29,7 @@ import (
 // 入口没有自己的密钥，也没有票据的有效期：票据由 account 签发与校验（account.session_secret、
 // account.ticket_ttl、account.session_ttl）。
 //
-// 它是模块清单的 config:（D19 B）：生成的 bootstrap 把它接进 account 进程的配置声明（wiring/modulehost），所以
+// 它是模块清单的 config:：生成的 bootstrap 把它接进 account 进程的配置声明（wiring/modulehost），所以
 // `--print-config` 打印这一段，`go run ./cmd/account --check-config` 与 `roost config check --service account` 按它检查
 // （键的写法与 ValidateConfig 的规则），写错的值在检查时就报、进程不启动，不等到入口这一步。入口仍在 Start 里用
 // app.LoadConfig 读它（清单没有 use），读到的与检查的是同一份声明。

@@ -106,7 +106,7 @@ type ClientExportSpec struct {
 type ClientExportCSharp struct {
 	// Namespace 缺省为空：协议用 proto package 推出的 Roost.Protocol，DAO 同步 Roost.Dao.Sync，消息号与错误码 Roost.Generated。
 	Namespace string `yaml:"namespace,omitempty"`
-	// RetiredProtoc 只为认出旧写法 csharp.protoc：写了就报错，提示挪到 client_export.protoc（D4，项目未上线，不做兼容）。
+	// RetiredProtoc 只为认出旧写法 csharp.protoc：写了就报错，提示挪到 client_export.protoc（不做兼容）。
 	RetiredProtoc string `yaml:"protoc,omitempty"`
 }
 

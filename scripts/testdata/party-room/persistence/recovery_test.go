@@ -230,7 +230,7 @@ func TestPartyGameRealCrashRecovery(t *testing.T) {
 			if _, err := h.access.Create(&entity.EntityCreateParam{IsCreate: true, Id: id, Kind: playerentity.EntityKindPlayer}); err != nil {
 				t.Fatal(err)
 			}
-			// 建档走 enter（Q6）。
+			// 建档走 enter。
 			if _, err := sender.NewEnterInitSender(h.scheduler).Sync_EnterInit(ctx, id); err != nil {
 				t.Fatal(err)
 			}

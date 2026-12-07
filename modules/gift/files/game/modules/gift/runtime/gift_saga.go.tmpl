@@ -211,8 +211,8 @@ type giftSteps struct {
 //
 // Why it still exists: loading a player bound to another sid here is the
 // corruption (two entity runtimes, two version counters, one document, and the
-// loser is a `fatal projection version conflict` that takes a process down —
-// GAME_DEMO_TEMPLATE §9.11). It is wired as saga.StepConsumerConfig.Admit rather
+// loser is a `fatal projection version conflict` that takes a process down).
+// It is wired as saga.StepConsumerConfig.Admit rather
 // than as the first line of the handler because a handler-level refusal would
 // already have loaded the sender's Player (Nest loads a declared cold target
 // before the handler runs); ahead of the Nest call a refusal writes nothing.

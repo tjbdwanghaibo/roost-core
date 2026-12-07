@@ -21,7 +21,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// SubscribeEffects 是事务性 effect 消费者的框架入口（D12 方向 A）：流、主题前缀与回执库取 DataEngine Mod 的声明，
+// SubscribeEffects 是事务性 effect 消费者的框架入口：流、主题前缀与回执库取 DataEngine Mod 的声明，
 // 业务只给处理函数。JetStream 是记录订阅、能手动投递的替身；回执是 mongotest 上真实的 nestwal.MongoEffectInbox。
 
 type effectsJetStream struct {

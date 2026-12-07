@@ -8,7 +8,7 @@ import (
 )
 
 // IMergePlayerEntity 是合成休闲的 handler 参数：view.PlayerEntity 带着同一个 Player 上装的模块组件——
-// Enter()（建档做过没有）、Wallet()（金币）、Stamina()（体力，Q1 A：跟 stamina 的规则）；Dao() 末尾的
+// Enter()（建档做过没有）、Wallet()（金币）、Stamina()（体力，跟 stamina 的规则）；Dao() 末尾的
 // MergeState / MergeWakeTimer 是合成自己的字段；TimerComp() 是 Player 上的实体定时器（挑战期限）。
 type IMergePlayerEntity interface {
 	view.PlayerEntity

@@ -11,10 +11,10 @@ package dbdef
 // 同步视图的字段资格在这里一次定下：四个字段都可同步（客户端按 BaseRevision 核对本地原始资源、按 Version 重建 mesh）。
 //
 // store 键按仓库规则写数字短键，改动须按 codegen/docs/TAGS.zh-CN.md 处理。schema 2：Materials 从 []byte（BSON
-// binary）改为 []uint16（BSON int32 数组），store 键 4 不变（可编辑地形方案 D11）。schema 3：删掉 store 键 5 的
-// Applied（最近 32 个编辑 ID 的有界列表；被挤出后旧请求的重放会再执行一次，T01）——玩家编辑的判重改由玩家的编辑账本
-// TerrainEditorDao 负责（D18）。键 5 弃用，不得复用。项目未上线，不迁移旧文档，旧 schema 的记录按
-// ErrSchemaMismatch 拒绝（升级须清空 terrain_chunks）。schema 4（可编辑地形 P4）：加 Lots / LotRevision（store 键 6、7），
+// binary）改为 []uint16（BSON int32 数组），store 键 4 不变。schema 3：删掉 store 键 5 的
+// Applied（最近 32 个编辑 ID 的有界列表；被挤出后旧请求的重放会再执行一次）——玩家编辑的判重改由玩家的编辑账本
+// TerrainEditorDao 负责。键 5 弃用，不得复用。项目未上线，不迁移旧文档，旧 schema 的记录按
+// ErrSchemaMismatch 拒绝（升级须清空 terrain_chunks）。schema 4：加 Lots / LotRevision（store 键 6、7），
 // 本块上站着的建筑的占地；同样不迁移，旧 schema 的记录拒绝（升级须清空 terrain_chunks 与新集合 buildings）。
 //
 // 库范围按地图归属（dbscope=boot）：不分区的普通场景是本服自己的图，按服分库（缺省，物理库

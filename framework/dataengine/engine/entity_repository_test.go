@@ -1133,7 +1133,7 @@ func (store *remoteTombstoneStore) RemoteEntityDeleted(_ context.Context, id int
 	return store.deleted[id], nil
 }
 
-// Remote 托管实体删档时数据文档被物理删除，墓碑只在 Remote 元数据里：全部缺失时还要查它，才能区分删过档与从未创建（D10）。
+// Remote 托管实体删档时数据文档被物理删除，墓碑只在 Remote 元数据里：全部缺失时还要查它，才能区分删过档与从未创建。
 // 本地实体不查（它的墓碑就在 DAO 文档里）。
 func TestEntityRepositoryReadsRemoteTombstoneForAbsentRemoteAggregate(t *testing.T) {
 	ensureDataEngineRemoteRepositoryEntity()

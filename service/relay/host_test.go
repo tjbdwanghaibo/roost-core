@@ -91,7 +91,7 @@ func seatsOf(offer wire.RelayYouAreHost) string {
 
 // 主动转交：不等；旧房主降为成员（you_are_member），交接数据原样到目标；迁移期间成员发给房主的帧丢弃并收到一次
 // host_changing，旧房主的“房主帧”不再转出；新房主回 host_ready 后全体收到 host_changed、转发恢复，lobby 收到
-// host_changed。之后旧房主拿没过期的 host 令牌重连只能当成员（§4.6.5）。
+// host_changed。之后旧房主拿没过期的 host 令牌重连只能当成员。
 func TestTransferHandsTheRoomToTheTarget(t *testing.T) {
 	h := newHarness(t, false, nil)
 	host, a, b := h.room3("room-transfer")
@@ -366,7 +366,7 @@ func TestHostReadyTimeoutMovesOnAndAllFailingCloses(t *testing.T) {
 	}
 	_ = b.conn.Close() // 候选断开：换下一个
 	offer = c.expectYouAreHost(1)
-	// 选人阶段报给 lobby 的仍是旧房主与旧 epoch：新房主回 host_ready 之前 lobby 不改房主（§4.6.4 第 7 步）。
+	// 选人阶段报给 lobby 的仍是旧房主与旧 epoch：新房主回 host_ready 之前 lobby 不改房主。
 	left := h.reports.wait(t, func(r relay.Report) bool { return r.Type == relay.EventMemberLeft && r.Account == "acc-b" })
 	if left.Host != "host" || left.Epoch != 0 {
 		t.Fatalf("report during the migration names host %q epoch %d", left.Host, left.Epoch)
@@ -385,7 +385,7 @@ func TestHostReadyTimeoutMovesOnAndAllFailingCloses(t *testing.T) {
 	}
 }
 
-// 房主连接单独的心跳超时（HostIdleTimeout，§4.6.3 推荐 2s）：房主不发帧就当断线进宽限期；成员仍按 IdleTimeout。
+// 房主连接单独的心跳超时（HostIdleTimeout，缺省 2s）：房主不发帧就当断线进宽限期；成员仍按 IdleTimeout。
 func TestHostHeartbeatTimeoutStartsTheGrace(t *testing.T) {
 	h := newHarness(t, false, func(c *relay.Config) { c.HostIdleTimeout = 500 * time.Millisecond; c.HostGrace = time.Hour })
 	host, a, _ := h.room3("room-host-idle")

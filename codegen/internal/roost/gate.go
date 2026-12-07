@@ -32,7 +32,7 @@ import (
 //
 // Gate 的 TCP 资源上限与内部接入限额取 gatewiring.DefaultOptions()（与 scripts/testdata/demo-drill 的演练接法相同），
 // 配置开放地址、命名空间与可选 player_access.gate.dual（KCP Hybrid 与备用 TCP 同会话续传）；含 websocket 时另有
-// player_access.gate.websocket 段（GATEWAY.md §6）。原 TCP 上限需要手工接线（docs/networking/gateway.md §2）。
+// player_access.gate.websocket 段（docs/networking/gateway.md §6）。原 TCP 上限需要手工接线（docs/networking/gateway.md §2）。
 
 // playerGateDeclaration 是生成的 Gate Mod（accessplayertcp.NewGateMod）读的键。
 type playerGateDeclaration struct {

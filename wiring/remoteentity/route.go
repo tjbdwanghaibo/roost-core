@@ -110,7 +110,7 @@ func RPCRouteCheck(ctx context.Context, owners entity.RemoteOwnershipManager, lo
 		// 这个 kind 归别的服务：调用方把请求发错了服务，不是可重试的状态。
 		return err
 	case errors.Is(err, entity.ErrAuthorityEntityDeleted):
-		// 删过档（D10）：确定的状态，重试也不会变。
+		// 删过档：确定的状态，重试也不会变。
 		return errcode.Wrap(errcode.ErrEntityDeleted, err)
 	case err != nil:
 		return servicerpc.Retryable(err)

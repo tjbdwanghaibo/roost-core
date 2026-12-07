@@ -352,7 +352,7 @@ func (s *Service) releaseCreationSlot(ctx context.Context, key string, slot vers
 
 // Pending roles are not playable, and neither is a role without a creation
 // identity: every role this version writes carries one, and roles written
-// before creation plans existed are not supported (maintainer 2026-10-13).
+// before creation plans existed are not supported.
 func (s *Service) roleReady(ctx context.Context, role Role) error {
 	_, err := s.readySlot(ctx, role)
 	return err

@@ -66,7 +66,7 @@ export function decodePacket(data: Uint8Array, maxPayload = DEFAULT_MAX_PAYLOAD)
   return packets[0];
 }
 
-/** 字节流 → 包：一条 WebSocket 消息里几帧、一帧拆在几条消息里都能拼（GATEWAY §6 只保证服务端写出的每帧恰好一条消息）。 */
+/** 字节流 → 包：一条 WebSocket 消息里几帧、一帧拆在几条消息里都能拼（docs/networking/gateway.md §6 只保证服务端写出的每帧恰好一条消息）。 */
 export class GateFrameReader {
   private readonly reader: RawFrameReader;
 

@@ -45,7 +45,7 @@ const (
 	// businessTimeKeySuffix 接在 singleton.key_prefix 后面。单实例锁的键是 <prefix>:<type>:<sid>，
 	// 段数不同，不会撞上。
 	businessTimeKeySuffix = ":business_time"
-	// businessTimeAdvanceFailedMetric 是运行中推进高水位失败的次数（维护者第十二轮决定）。推进失败不
+	// businessTimeAdvanceFailedMetric 是运行中推进高水位失败的次数。推进失败不
 	// fail-stop，只靠这个计数和 Warn 日志发现；一直在涨说明协调存储不可用，下一次启动的检查会失败。
 	// 导出名 app_business_time_advance_failed_total。
 	businessTimeAdvanceFailedMetric = "app.business_time.advance_failed.total"

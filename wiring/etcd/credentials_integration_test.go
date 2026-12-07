@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
 )
 
-// 真实鉴权 etcd 上的 R11 验收：用户名与口令只从环境变量来（etcd.username_env / password_env），经正式的
+// 真实鉴权 etcd 上的环境变量凭据验收：用户名与口令只从环境变量来（etcd.username_env / password_env），经正式的
 // Init → Provide → Start（建租约、写服务注册，需要鉴权）成功；同一实例不带账号时 Start 失败（环境确实开了鉴权）。
 //
 //	ROOST_IT_AUTH_ETCD_ENDPOINTS=127.0.0.1:<端口>  ROOST_IT_AUTH_ETCD_USERNAME=root  ROOST_IT_AUTH_ETCD_PASSWORD=<口令>

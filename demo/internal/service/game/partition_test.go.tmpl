@@ -145,8 +145,8 @@ func TestPartitionIsOffByDefault(t *testing.T) {
 	}
 }
 
-// The verdict the attacker's client gets (AttackResultPush, maintainer 2026-11-03 item 2): applied with the damage the
-// target's cell actually dealt (the attacker's panel attack, item 3 = A) and the target's HP after it, a retry the target's cell had already applied as a duplicate (no damage this
+// The verdict the attacker's client gets (AttackResultPush): applied with the damage the
+// target's cell actually dealt (the attacker's panel attack) and the target's HP after it, a retry the target's cell had already applied as a duplicate (no damage this
 // time), a refusal with its reason, and "unknown" — the target's cell did not answer, so no HP is claimed.
 func TestAttackResultPushNamesTheVerdict(t *testing.T) {
 	hit := cellworld.HitID{Attacker: 1, Seq: 9, ID: "attack-identity"}

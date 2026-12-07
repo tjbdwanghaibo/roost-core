@@ -39,7 +39,7 @@ import (
 // 必须带上当前值（TransferRequest.ExpectSeq）。一次换服被中止之后，那个 Begin 的原样重放带的是旧序号，
 // 无论后来又有多少次发起与中止把 LastTransfer 换掉，它都发起不了。
 //
-// 期限（RoleTransfer.DeadlineUnix，D8 A）由 account 执行：过了期限的提交被拒绝并当场记为已中止，没有人提交的
+// 期限（RoleTransfer.DeadlineUnix）由 account 执行：过了期限的提交被拒绝并当场记为已中止，没有人提交的
 // 由清扫中止；在途的换服有索引、能列举（transfer_index.go）。
 //
 // 边界：不涉及已并入另一服的服（角色的绑定服已并入别处、或目标服已并入别处都拒绝）；MergeServer 不检查

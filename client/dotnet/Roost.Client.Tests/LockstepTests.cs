@@ -344,7 +344,7 @@ internal static partial class Program
     }
 
     // LockstepClient的快照恢复路径：缺口→追帧请求→快照分块（期间不模拟、不重发追帧）→restore→核对hash→从快照帧+1续帧；
-    // 以及§7.3的各终止情形。真实回环TCP，peer核对客户端只发了一次追帧请求。
+    // 以及各校验失败终止情形。真实回环TCP，peer核对客户端只发了一次追帧请求。
     private static async Task LockstepSnapshotClient()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
@@ -385,7 +385,7 @@ internal static partial class Program
             await client.HandlePushAsync(Push(EmptyFrames(29, 30, 31, 32)), simulate);
             Check(applied.Count == 3 && applied[1] == 31 && applied[2] == 32, "frames continue from snapshot frame + 1");
 
-            // §7.3：状态hash不符、restore抛错、没有restore、摘要不符、分块坏包——都记为Failure并终止，不再消费。
+            // 校验失败终止：状态hash不符、restore抛错、没有restore、摘要不符、分块坏包——都记为Failure并终止，不再消费。
             async Task Terminal(LockstepClient broken, IEnumerable<byte[]> packets, Type expected, string why)
             {
                 try

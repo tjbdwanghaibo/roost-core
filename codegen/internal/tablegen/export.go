@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/configdata/rules"
 )
 
-// ExportModel 是导出给客户端的配置表模型（配置表导出给客户端 §8 第 1 组交给第 2 组）：只含客户端
+// ExportModel 是导出给客户端的配置表模型：只含客户端
 // 投影——side=s 的表与 side:"s" 的字段不在里面。表按 Name 排序；同样的输入（schema 与 CSV）
 // 得到逐字节相同的模型。
 type ExportModel struct {
@@ -21,7 +21,7 @@ type ExportModel struct {
 	// 供导出步骤打印 "omitted N tables / M fields"。
 	OmittedTables int
 	OmittedFields int
-	// DataVersion 是客户端数据版本（决定 4：记录、可查看，登录时不核对）：表按表名排序，每张表写成
+	// DataVersion 是客户端数据版本（记录、可查看，登录时不核对）：表按表名排序，每张表写成
 	// name + "\x00" + DataHash + "\n" 依次拼接，再取 sha256 的十六进制。表名算在里面，所以只改表名
 	// 版本号也变；只改只给服务端的字段不会改变它。
 	DataVersion string

@@ -12,7 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore"
 )
 
-// StoredKeySet 是一个生成 DAO 的持久文档结构体（<dao>PersistDoc，见 DESIGN-TODO D13）声明的全部键，包括嵌套类型
+// StoredKeySet 是一个生成 DAO 的持久文档结构体（<dao>PersistDoc）声明的全部键，包括嵌套类型
 // 的 wire 文档里的键。生成的 RestorePersisted 在解码前用它检查库里的文档：文档里有、结构体里没有的键——字段改了名、
 // 删了、改成 nopersist——业务字段读不到它的值，这里把它报出来。
 //

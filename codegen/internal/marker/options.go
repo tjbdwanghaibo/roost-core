@@ -55,7 +55,7 @@ var (
 	// flag (the key is the parameter named target) and a key (route=<param>).
 	RPC = Spec{
 		Kind: "rpc", Keys: []string{"service_type", "capability", "affinity", "route"}, Flags: []string{"reliable", "route"},
-		// 槽位表按 2026-11-04 路由决定移除（联盟服务方案决定 2、§2.7）：shard= 的参数是编码槽位的业务号，route 的键是
+		// 槽位表已移除：shard= 的参数是编码槽位的业务号，route 的键是
 		// 完整 Entity ID，不是同一个值，所以不按 Renamed 自动指过去。
 		Removed: map[string]string{"shard": "slot tables were removed; a method on an existing entity carries //roost:rpc route " +
 			"(the key is its int64 parameter target, a full entity id) or route=<param>, and a create method carries no route"},

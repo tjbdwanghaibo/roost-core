@@ -59,7 +59,7 @@ func (p RollbackPolicy) String() string {
 type HandlerMeta struct {
 	Rollback   RollbackPolicy
 	Durability DurabilityPolicy
-	// AsyncCompletion 让这个 pipelined handler 使用提交第二阶段（异步完成，NEST_PIPELINED_COMMIT.md §11）：Enqueue 之后
+	// AsyncCompletion 让这个 pipelined handler 使用提交第二阶段（异步完成，见 docs/core/nest-pipelined-commit.md）：Enqueue 之后
 	// 派发 worker 不在票据上等，作业立即结束，同一实体的下一条消息随即开始；记录持久后 AfterCommit 与回复在完成池上按
 	// 同实体 LSN 序执行。回复仍在持久之后，持久性不变；变的是 AfterCommit 的执行环境——不带请求上下文、不持实体锁，
 	// 也不能同步等待同一实体上的 Nest 请求。只能和 DurabilityPipelined 一起声明（注册时校验，//roost:nest 写
@@ -715,8 +715,8 @@ func (tx *RollbackTx) durableCommit(ctx context.Context, committer TransactionCo
 	if tx.durability == DurabilityMemory && len(tx.effects) == 0 {
 		if tx.dispatch != nil && tx.dispatch.RemoteWriteBatch != nil {
 			// 带 Remote 批次、没有 effect 的 memory handler：没有记录交给 committer，但返回 nil 会让 commitDurable 置
-			// remoteCommitted，finishRemoteWriteBatch 随即以 Durability 0 直写权威。引擎已 fence 时这条写同样要拒绝
-			// （维护者收紧）：返回 ErrNestFenced 后 commitDurable 按明确拒绝 Abort 批次并加 ErrCommitRejected；
+			// remoteCommitted，finishRemoteWriteBatch 随即以 Durability 0 直写权威。引擎已 fence 时这条写同样要拒绝：
+			// 返回 ErrNestFenced 后 commitDurable 按明确拒绝 Abort 批次并加 ErrCommitRejected；
 			// RollbackNone 不撤销内存修改。
 			if err := tx.refuseCommitAfterFence(); err != nil {
 				return err

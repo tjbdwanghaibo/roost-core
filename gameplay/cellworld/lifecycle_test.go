@@ -578,7 +578,7 @@ func (f *failingSubscribe) Subscribe(subject string, handler func([]byte)) (func
 	return f.loopback.Subscribe(subject, handler)
 }
 
-// 收件订阅跟着来源格（D13 C）：Run 给 Grid 里每个格订一个来源主题、再加 Base-only 共用的一个；CloseIngress 与 Run
+// 收件订阅跟着来源格：Run 给 Grid 里每个格订一个来源主题、再加 Base-only 共用的一个；CloseIngress 与 Run
 // 结束都把它们全部退掉，不留订阅与投递 goroutine。订到一半失败时 Run 报错，已经订上的也退掉。
 func TestNodeSubscribesPerSourceCellAndUnsubscribesAll(t *testing.T) {
 	grid := worldGrid(t, 3, 1)

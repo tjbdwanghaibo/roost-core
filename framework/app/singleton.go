@@ -119,7 +119,7 @@ func (a *App) Singleton(open SingletonOpener) *App {
 	return a
 }
 
-// singletonConfig 是 singleton.* 的配置声明；缺省时间参数经维护者同意，startup_wait 不写取 2 × ttl。
+// singletonConfig 是 singleton.* 的配置声明；startup_wait 不写取 2 × ttl。
 // 写错类型（`enabled: on`、不带单位的时长）由声明检查报出，不管 enabled 读成了什么——宽松读取会把 `on` 读成 false，
 // 锁静默关闭。
 type singletonConfig struct {

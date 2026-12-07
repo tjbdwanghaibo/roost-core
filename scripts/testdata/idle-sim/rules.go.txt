@@ -20,7 +20,7 @@ const ValueLimit int64 = 1000000
 const DayMillis int64 = 86400000
 const MaxTime int64 = 4000000000000
 
-// GemItem 是宝石在 bag 道具表里的道具号（脚本往工程的 configs/table/item.csv 追加这一行；Q2 B：次要货币做 bag 道具）。
+// GemItem 是宝石在 bag 道具表里的道具号（脚本往工程的 configs/table/item.csv 追加这一行；次要货币做 bag 道具）。
 const GemItem int64 = 1101
 
 // StartGold 是新玩家的初始金币：在 enter 的首次初始化事务里（event.EnterFirst 的 Player 监听，

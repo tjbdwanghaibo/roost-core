@@ -145,7 +145,7 @@ func persistedPayload(doc coredata.RawDocument) ([]byte, uint32, error) {
 }
 
 // RemoteEntityDeleted 报告 Remote 托管实体是否删过档：Remote 删档物理删除数据文档，墓碑只在 Remote 元数据里，
-// 由绑定的 Remote 原子存储回答（D10）。没有绑定 Remote 投影、或存储不提供该查询时返回 false。
+// 由绑定的 Remote 原子存储回答。没有绑定 Remote 投影、或存储不提供该查询时返回 false。
 // 可在 ReadConsistent 的回调里用同一个会话 ctx 调用（Remote 投影同样在本 Store 的事务里写元数据）。
 func (store *MongoStore) RemoteEntityDeleted(ctx context.Context, id int64) (bool, error) {
 	if store == nil {

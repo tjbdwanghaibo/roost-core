@@ -71,7 +71,7 @@ func TestEventsReachTheTreeOnTheNextTickAndAreDroppedWhileFrozen(t *testing.T) {
 	}
 }
 
-// 分阶段（C2）：树里的 SetStage 在本拍求值结束后生效；策略外的 SetStage 立即生效并 Reset 旧树（运行中的
+// 分阶段：树里的 SetStage 在本拍求值结束后生效；策略外的 SetStage 立即生效并 Reset 旧树（运行中的
 // TaskflowAction 经 OnInterrupt 收尾）；不存在的阶段报 ErrStageUnknown；OnStage 报告每次切换。
 func TestStagedStrategySwitchesAfterTheTickAndInterruptsTheOldTree(t *testing.T) {
 	var log []string
@@ -193,7 +193,7 @@ func TestParseStagesBuildsStagedTreesWithEventAndSetStageLeaves(t *testing.T) {
 	}
 }
 
-// 决策轨迹（C5）：注册表开了 TraceNodes，解析出的每个节点都把 (JSON 路径, 结果) 报给策略的 Trace；不开时没有轨迹。
+// 决策轨迹：注册表开了 TraceNodes，解析出的每个节点都把 (JSON 路径, 结果) 报给策略的 Trace；不开时没有轨迹。
 func TestTraceReportsEveryNodeWhenTheRegistryTracesNodes(t *testing.T) {
 	var log, trace []string
 	registry := markRegistry(t, &log)

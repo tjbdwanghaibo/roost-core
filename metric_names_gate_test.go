@@ -1,19 +1,19 @@
 package roostcore_test
 
-// 指标名一致性门禁（F11 N3，REFACTOR-2026-10-07-structural-guards §1）。
+// 指标名一致性门禁。
 //
 // 从源码收集进程会写进 metrics 注册表的全部指标名、类型与标签键，再核对引用它们的四处：
 //
-//	OBSERVABILITY.md                                        指标清单表格与告警基线里写到的名字与标签都存在；
-//	                                                        源码收集到的全部指标都在清单里（F11 N9）
+//	docs/operations/observability.md                        指标清单表格与告警基线里写到的名字与标签都存在；
+//	                                                        源码收集到的全部指标都在清单里
 //	observability/grafana-roost-overview.json              每条查询的指标存在、by / 选择器里的标签存在
 //	demo/deploy/dev/observability/grafana/.../*.json.tmpl  同上（生成工程的 demo 仪表盘）
 //	demo/deploy/dev/observability/README.md.tmpl           表格里写到的名字与标签都存在
 //
-// 旧缺口：这四处没有任何测试引用（生成仪表盘只核对两个名字），F04-5、总览仪表盘查不存在的
-// entitysync_flush_gate_deferred_total（F11 N1）、demo 仪表盘按不存在的 subject 标签聚合（F11 N2）都由此漏入。
+// 旧缺口：这四处没有任何测试引用（生成仪表盘只核对两个名字），文档遗漏、总览仪表盘查不存在的
+// entitysync_flush_gate_deferred_total、demo 仪表盘按不存在的 subject 标签聚合都由此漏入。
 //
-// 收集口径（与 docs/operations/observability-guide.md §6.3 的扫描相同）：
+// 收集口径（与 docs/operations/observability.md 的指标清单范围一致）：
 //   - Go 源码（非测试、非 testdata）里对 IncCounter / SetGauge / AddGauge / ObserveDuration / ObserveHistogram 的调用，
 //     名字参数是字面量、包级常量（本包或别的包）、函数内的字符串局部变量，或一层包装函数的形参
 //     （kit/statslog 的 publishCounts）——包装函数的调用方传进来的字面量照样收；

@@ -6,7 +6,7 @@
 // 本包负责 account 之外、跟着 sid 走的数据。它只在停服窗口里运行：A、B 两个 game 进程都已正常停机。
 //
 // 每一侧的事实都从那一侧部署用的服务配置读（Server.Config），与 game 进程同一份声明、同一条规则：逻辑库 → 物理库
-// 经 kitdataengine.LoadDatabaseMap（D9 映射，一次只换算一个 sid，所以两侧各算各的），WAL 目录经
+// 经 kitdataengine.LoadDatabaseMap（一次只换算一个 sid，所以两侧各算各的），WAL 目录经
 // kitdataengine.WALDir，控制库经 kitdataengine.EffectSettings，saga 分区布局经 kitsaga.ParticipantSettings（NATS 连接经 kitnats.Connect），总线经
 // kitnats.LoadBusPersistence。逻辑库清单是本进程链接的 DAO 包在 init 里登记的（dataengine.DeclaredDatabases），
 // 所以命令行要在工程里编译、导入工程的 db 包。
@@ -44,7 +44,7 @@ type Server struct {
 	Config *viper.Viper
 	// Resolver 与 game 进程注册的 kitdataengine.WithDatabaseResolver 是同一个回调；进程没有注册就是 nil。
 	Resolver coredata.DatabaseResolver
-	// MongoURI 为空时按 Mongo Mod 的规则取配置的 mongo.uri（mongo.uri_env 写了变量名就是变量的值，R11）与账号
+	// MongoURI 为空时按 Mongo Mod 的规则取配置的 mongo.uri（mongo.uri_env 写了变量名就是变量的值）与账号
 	// （mongo.username / password / auth_source，含 `_env`）。命令行允许单独给，它取代 mongo.uri 与 mongo.uri_env，账号键照旧生效。
 	MongoURI string
 	// WALDir 为空时取 kitdataengine.WALDir（dataengine.wal.dir，不写为 data/wal/<server_type>/<sid>，相对工作目录）；

@@ -78,7 +78,7 @@ func TestIgnoreDiscoveredServersIsAnOptInThatReachesTheConnection(t *testing.T) 
 	}
 }
 
-// nats.url 可以由部署从环境变量注入（R11），连接串可能带 userinfo（nats://user:pass@host、nats://token@host）。
+// nats.url 可以由部署从环境变量注入，连接串可能带 userinfo（nats://user:pass@host、nats://token@host）。
 // 连接失败的错误与 “connected” 日志只带脱敏后的地址：口令与 token 不进错误、不进日志。
 func TestConnectErrorDoesNotCarryURLCredentials(t *testing.T) {
 	for _, url := range []string{
@@ -114,7 +114,7 @@ func TestRedactedURLsHidesTheWholeUserinfo(t *testing.T) {
 	}
 }
 
-// 写在 URL 之外的账号（nats.username / password，R11）经 nats.go 的 UserInfo 选项交给连接。
+// 写在 URL 之外的账号（nats.username / password）经 nats.go 的 UserInfo 选项交给连接。
 func TestBuildNatsOptionsCarriesTheSeparateAccount(t *testing.T) {
 	apply := func(cfg *fnats.Config) gonats.Options {
 		options := gonats.GetDefaultOptions()

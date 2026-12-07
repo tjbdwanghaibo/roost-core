@@ -87,7 +87,7 @@ type ActorState struct {
 // Actor 是 game 的 CellPlayer / Monster 实体为格内模拟提供的能力。三个方法都只在实体自己的 Nest 锁内调用：
 //
 //   - CellState / SetCellState：读写 ActorState。SetCellState 必须经 DAO setter 写（登记逆操作与同步脏标），
-//     这样心跳或 handler 的事务回滚时状态一起还原（A1：事务内会改的状态放在 DAO）。
+//     这样心跳或 handler 的事务回滚时状态一起还原（事务内会改的状态放在 DAO）。
 //   - StartCell：启动实体的格内心跳（Node.ActorBeat 作回调）。在事务里调用时按心跳的规则在提交后生效。
 //   - SetCellPeriod：给格内心跳换档（heartbeat.Reg.SetPeriod）。Node 在角色的档位（beatPeriod）变化的那笔事务里调用：
 //     提交后生效、回滚作废；未启动时只记下档位，StartCell 用它。

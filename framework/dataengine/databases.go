@@ -11,7 +11,7 @@ import (
 	"sync"
 )
 
-// 逻辑库名与物理库名（DESIGN-TODO D9 修订版 A）。
+// 逻辑库名与物理库名。
 //
 // DAO 标记的 db= 是代码里的逻辑库名（缺省骨架写 main），DocumentKey.Database、WAL 记录与 Remote 提交
 // 里的库名都是它；Mongo 里的物理库名只由部署决定：配置 dataengine.databases（逻辑名 → 物理名）或启动装配时

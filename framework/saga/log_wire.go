@@ -37,7 +37,7 @@ type sagaState struct {
 }
 
 // opTombstone 是一个已关闭操作的记录：关闭方式（带结果 / 放弃，见 OperationClosure）与已告警的代际（放弃后迟到的成功按
-// （操作，代际）只告警一次，B1）。
+// （操作，代际）只告警一次）。
 type opTombstone struct {
 	Closure    OperationClosure `json:"closure"`
 	LateAlarms []uint32         `json:"late_alarms,omitempty"`

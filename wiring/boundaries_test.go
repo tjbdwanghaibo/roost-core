@@ -247,7 +247,7 @@ func TestEveryModDependencyNamesAKitMod(t *testing.T) {
 		syncbus.NewSyncBusMod(0),
 		saga.NewMod(),
 		statslog.NewStatsLogMod(),
-		// 起服预加载与心跳驱动（ManagerMod 以可选依赖排在它们之后，D22）。
+		// 起服预加载与心跳驱动（ManagerMod 以可选依赖排在它们之后）。
 		dataengine.NewLocalPreloadMod(),
 		remoteentity.NewRemotePreloadMod(),
 		heartbeat.NewMod(access, nil),

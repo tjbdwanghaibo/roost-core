@@ -320,7 +320,7 @@ func (journal *FileHistoryJournal) flushBatch(batch []byte) error {
 			// handle exists: Windows refuses SetEndOfFile on a handle opened
 			// for FILE_APPEND_DATA only ("Access is denied"), which is what
 			// O_APPEND|O_WRONLY maps to there — the CI windows-compatibility
-			// job caught it (review 09-16 第四轮). os.Truncate opens its own
+			// job caught it. os.Truncate opens its own
 			// write handle and works on every platform.
 			if err := os.Truncate(path, journal.truncateTo); err != nil {
 				return err

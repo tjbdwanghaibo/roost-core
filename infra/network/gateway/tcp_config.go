@@ -46,7 +46,7 @@ type TCPConfig struct {
 	// 一帧入队会超过它时被拒（ErrResidentBudgetExhausted），不关闭连接；读循环自己的回包与心跳 ACK 计入但不被拒。
 	// 0 表示取缺省值（NewTCPServer 补上，与 DispatchTimeout 相同）。
 	OutboundResidentBytes int64
-	// WebSocket 在同一个 TCPServer 上另开一个 WebSocket 监听（infra/network/wsconn，GATEWAY.md“WebSocket 接入”）。
+	// WebSocket 在同一个 TCPServer 上另开一个 WebSocket 监听（infra/network/wsconn，docs/networking/gateway.md §6）。
 	// 升级后的连接包成 net.Conn，走与 TCP 连接完全相同的会话路径：同一个 accept 循环、连接与按 IP 上限、握手、票据
 	// 与连接代号、路由、出站预算、空闲与写超时。Addr 为空不开。
 	WebSocket WebSocketConfig
@@ -134,7 +134,7 @@ func DefaultTCPConfig() TCPConfig {
 // on an accepted connection and one IP's connections are the server's, so
 // max_handshakes and max_connections_per_ip cannot exceed max_connections, and
 // the login runs inside one dispatch. One sentence for every limit used to
-// leave the operator guessing which line to change (A9).
+// leave the operator guessing which line to change.
 func ValidateTCPConfig(result TCPConfig) error {
 	return ValidateTCPConfigSection(result, "player_access.tcp.")
 }

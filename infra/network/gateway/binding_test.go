@@ -670,7 +670,7 @@ func TestAcrossGatesALateBindWithAnOlderConnectionGenerationDoesNotRetireTheNewe
 // C# 运行库（client/dotnet，Unity 托管适配同用）跨 Gate 放弃握手：客户端在 Gate A 上发出认证帧，它的 Bind 停在
 // Game 的鉴权里；客户端放弃这次握手（取消 ConnectAsync，关掉连接），立即连到 Gate B 走完握手并答完一个请求；
 // 之后才放行 Gate A 上的旧 Bind。运行库在认证帧里带连接代号（越晚发起的连接代号越大），Game 认出迟到的旧 Bind
-// 并拒掉它，Gate B 上的新连接不被断开（GATEWAY §3、client/README“鉴权首包的连接代号”）。认证帧不带代号时 Game
+// 并拒掉它，Gate B 上的新连接不被断开（docs/networking/gateway.md §3、client/README“鉴权首包的连接代号”）。认证帧不带代号时 Game
 // 让后完成的旧 Bind 胜出、退役新绑定（修前行为，本用例对它变红）。
 //
 // 客户端是真实进程：ROOST_CLIENT_TEST_DLL 指向构建好的 Roost.Client.Tests.dll（scripts/test-client-dotnet.sh 构建后

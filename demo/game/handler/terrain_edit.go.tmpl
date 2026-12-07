@@ -13,7 +13,7 @@ import (
 // 玩家账本由调用方先经 lifecycle 的 GetOrCreate 建出空实体（handler 只能锁已存在的实体）。handler 是包级函数，前两个
 // 经 terrainmap.Active() 拿到本进程的 Map。
 
-// handlerTerrainEdit 在一块地形上应用一组采样点改动（P1 的内部写入口，Map.Edit 发起）：用原始块填满第一次改的块、
+// handlerTerrainEdit 在一块地形上应用一组采样点改动（内部写入口，Map.Edit 发起）：用原始块填满第一次改的块、
 // 写入改动、Version + 1，返回新 Version。
 //
 //roost:nest rollback=undo durability=strict
@@ -25,8 +25,8 @@ func handlerTerrainEdit(target view.ITerrainSurfaceEntity, edits []terrainsurfac
 	return m.ApplyEdit(target, edits)
 }
 
-// handlerTerrainBrush 是玩家的一次笔刷编辑（P2，Map.Brush 发起）：targets 是笔刷覆盖到的全部块（至多 4 块），editor 是
-// 这个玩家的编辑账本（T01/T02），Nest 按锁序（块 World 在前、账本 PlayerScoped 在后）一起锁住；一笔事务里按（玩家, seq）
+// handlerTerrainBrush 是玩家的一次笔刷编辑（Map.Brush 发起）：targets 是笔刷覆盖到的全部块（至多 4 块），editor 是
+// 这个玩家的编辑账本，Nest 按锁序（块 World 在前、账本 PlayerScoped 在后）一起锁住；一笔事务里按（玩家, seq）
 // 判重、算笔刷、逐块写、序号记进账本（terrainmap.Map.ApplyBrush）。
 //
 //roost:nest rollback=undo durability=strict
@@ -52,7 +52,7 @@ func handlerTerrainBrushPart(targets []view.ITerrainSurfaceEntity, editor view.I
 	return m.ApplyBrushPart(targets, editor, seq, brush)
 }
 
-// handlerTerrainEditIssue 是分区场景里玩家的 Base 给一次编辑发号（P5，转发之前，terrainmap.ApplyIssue）：在玩家面向客户端的
+// handlerTerrainEditIssue 是分区场景里玩家的 Base 给一次编辑发号（转发编辑前，terrainmap.ApplyIssue）：在玩家面向客户端的
 // 账本（TerrainEditor）里判这个序号——过期 / 超前拒绝，新的记下，发过的答 Again（客户端的重试，照样再转发）。strict：
 // 记下之后才转发，所以 LastSeq 查询答的序号覆盖每一个可能已在某个格执行了的编辑。
 //

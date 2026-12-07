@@ -44,10 +44,10 @@ import (
 // 相同：开地形的普通场景是游戏尺度的 128 → 164，分区场景仍是 demo 原尺度的 64 → 100。会话的对象引用表合起来
 // 可持有 164 + 64 = 228（普通场景）或 100 + 64 = 164（分区场景）个（sceneTerrainMaxObjects），每帧对象数按前一类的上限切。
 // 可编辑地形里只有地形块是这样单独的一类、单独的订阅来源。地形块超过 64（视野上限配错）与玩家 / 怪超过会话上限一样不断开
-// （超额降级，D17）：Manager 暂缓放不下的块并通知地形的 Interest，视野收紧到放得下、从最远的块开始退订，有空位时逐步放宽；
+// （超额降级）：Manager 暂缓放不下的块并通知地形的 Interest，视野收紧到放得下、从最远的块开始退订，有空位时逐步放宽；
 // 计 entitysync_over_limit_deferred_total{namespace="terrain"}。
 //
-// 分区场景（P3，terrain_partition.go）用同一套：玩家的视点不来自本进程的移动，而是格进程发来的 witness 里玩家自己的
+// 分区场景（terrain_partition.go）用同一套：玩家的视点不来自本进程的移动，而是格进程发来的 witness 里玩家自己的
 // 位置（cellworld 的 Hooks.Witness → moved）；subject 除了本进程写的改过的块（实体），还有玩家附近别的格写的改过的块
 // （terrain_chunk.Replica，拥有者推来的只读副本，showReplica / hideReplica）。follow 把视点的变化告诉分区一侧，
 // 它据此决定要订阅哪些块的副本。
@@ -407,8 +407,8 @@ func (s *terrainSync) attach(m *terrainmap.Map) {
 // loadEdited 把本进程写的、改过的块装成实体并登记为 subject（启动阶段，Map.Load 之后、玩家进来之前）。Map.Load 只把
 // 记录读进了视图，没有装成实体；同步要的是实体的 SubjectSyncState，所以这里经 lifecycle 的 GetOrCreate 冷加载
 // （每块一次按 _id 的读，8 路并行）。代价按块数线性：内存每块约多一份 DAO（高度 8KB + 材质 4KB + 变化树，与视图里的
-// 副本分开），启动多 N 次读；1w 地图一个格全改过（2304 块）约多 30MB、按实测的单块读耗时估几百毫秒（方案 P2 实施结果）。
-// 邻格 Ghost 带里的块不装（不能在本进程持有别的格的可写实体，P3 推送）。
+// 副本分开），启动多 N 次读；1w 地图一个格全改过（2304 块）约多 30MB、按实测的单块读耗时估几百毫秒。
+// 邻格 Ghost 带里的块不装（不能在本进程持有别的格的可写实体，由地形副本推送）。
 func (s *terrainSync) loadEdited(ctx context.Context, m *terrainmap.Map, chunks terrainmap.Chunks) (int, error) {
 	if s == nil || m == nil {
 		return 0, nil
@@ -476,8 +476,7 @@ func (moves terrainMoves) QueueMove(e coreentity.IThreadSafeEntity, at spatial.P
 }
 
 // terrainNamespaceLimits 是开了地形的场景 Manager 的按命名空间配置：只有 "terrain" 单独计上限与快照预算。玩家、怪、
-// 场景、建筑都不在其中，同在 Limits.MaxObjects（sceneSessionObjects：普通场景 164、分区场景 100）那一类、不限快照
-// （方案 D15、§27.10、§29）。
+// 场景、建筑都不在其中，同在 Limits.MaxObjects（sceneSessionObjects：普通场景 164、分区场景 100）那一类、不限快照。
 func terrainNamespaceLimits() map[string]entitysync.NamespaceLimits {
 	return map[string]entitysync.NamespaceLimits{
 		terrainNamespace: {MaxObjects: terrainMaxVisible, SnapshotBudget: entitysync.SnapshotBudget{PerSessionObjects: terrainSnapshotsPerFlush}},

@@ -10,7 +10,7 @@ import (
 	"text/template"
 )
 
-// databasesFileName 是 DAO 包里的逻辑库常量文件（DESIGN-TODO D9 修订版 A）：工程全部 DAO 的 db= 去重后
+// databasesFileName 是 DAO 包里的逻辑库常量文件：工程全部 DAO 的 db= 去重后
 // 每个逻辑库一个常量，各 DAO 的 <Dao>DBName 引用它；init 里把它们登记给 DataEngine（dataengine.DeclareDatabases），
 // 运行时的映射表只认登记过的逻辑库，配置里拼错的名字在启动时被点名拒绝。
 const databasesFileName = "gen_databases.go"

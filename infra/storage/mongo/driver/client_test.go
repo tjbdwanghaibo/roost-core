@@ -111,7 +111,7 @@ func TestClientCloseRetriesAfterAFailedDisconnect(t *testing.T) {
 	}
 }
 
-// O-M6-5（维护者第十二轮决定）：启动期建索引遇到副本集选举，做有界重试。次数与间隔都有上限，
+// 启动期建索引遇到副本集选举，做有界重试。次数与间隔都有上限，
 // 用完失败并点名是选举没有结束；不是选举的错误不重试。
 func TestIndexCreationRetriesThroughAnElectionWithinBounds(t *testing.T) {
 	stepDown := mongo.CommandError{Code: 11602, Name: "InterruptedDueToReplStateChange", Message: "operation was interrupted"}
@@ -249,7 +249,7 @@ func TestWithTransactionFailuresBeforeTheCommitAreNotResultUnknown(t *testing.T)
 	}
 }
 
-// 写在 URI 之外的账号（R11：mongo.username / password / auth_source，可来自环境变量）并进 URI 解析出的认证选项：
+// 写在 URI 之外的账号（mongo.username / password / auth_source，可来自环境变量）并进 URI 解析出的认证选项：
 // 保留 URI 里的 authMechanism；auth_source 不写时保留 URI 的 authSource；没有单独的账号时不碰 URI 的认证选项。
 func TestApplyCredentialMergesIntoTheURIAuthOptions(t *testing.T) {
 	mechanism := fmongo.DefaultConfig("mongodb://db1:27017/?authMechanism=MONGODB-AWS")

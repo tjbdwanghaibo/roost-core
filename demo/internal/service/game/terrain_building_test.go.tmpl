@@ -28,7 +28,7 @@ import (
 	mongodriver "github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/driver"
 )
 
-// 建筑（可编辑地形 P4，普通场景）端到端：真实 Nest 引擎与生成的 handler / Sender / lifecycle、真实地形包与视图；持久
+// 建筑（普通场景）端到端：真实 Nest 引擎与生成的 handler / Sender / lifecycle、真实地形包与视图；持久
 // 层与重启用 terrain_test.go 的替身（memoryChunkStore、persist / restoreEntities）。真实 Mongo 上的同一条重启流程见
 // TestBuildingRestartRealMongo。
 //

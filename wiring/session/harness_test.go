@@ -8,7 +8,7 @@ import (
 )
 
 // The domain tests moved to roost-core/service/session with the
-// implementation (M-08); the Mod test here only needs a Releaser.
+// implementation; the Mod test here only needs a Releaser.
 type recordingReleaser struct {
 	mu       sync.Mutex
 	releases map[string]int

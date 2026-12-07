@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 回合 PvP / 合作 Roguelike / 社交经营三类玩法的公共生成机制（R9：玩法 = 装模块 + 只写模块没覆盖的部分）。
+# 回合 PvP / 合作 Roguelike / 社交经营三类玩法的公共生成机制（玩法由模块加上未覆盖的业务手写部分组成）。
 # 玩法规则与专属断言在各玩法目录；这里只做：生成工程 → 装模块 → 追加玩法字段 → 拷夹具 → generate → 场景 → 门禁 →
 # module verify →（显式开关时）真实档。
 #
@@ -46,7 +46,7 @@ common, own = fixtures / 'genre-common', fixtures / genre
 rooms = genre in ('turn-pvp', 'coop-roguelike')
 
 # 玩法自己的状态追加在模块的主 DAO 末尾（DAO 定义是业务文件，访问器由 generate 生成）：
-# 房间玩法并入 room 模块的 Room（Q3 A），经营挂在主人的 Player 上。
+# 房间玩法并入 room 模块的 Room，经营挂在主人的 Player 上。
 fields = {
     'turn-pvp': ('room.go', 'RoomDao', '// PvpState 是回合 PvP 的生命、胜负与每人最后一条攻击回执（严格 JSON）；轮到谁、期限、序号归 turn。\n'
                  'PvpState string `store:"pvp_state" dao:"nosync"`'),

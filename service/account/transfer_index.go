@@ -143,7 +143,7 @@ func (s *Service) scanTransfers(ctx context.Context, keep func(RoleTransfer) boo
 // RoleBindingsAway 回答 playerIDs 里哪些角色此刻**不由** serverID 承载：返回这些角色的绑定（ServingServerID 不是
 // serverID），其余的（由它承载、不存在的、建角还没发布的）不返回。至多 MaxBindingBatch 个玩家号。只读。
 //
-// 给 game 进程起服时核对本服库里的玩家（D7 A）：库里有他的档、account 却把他绑在别的服，那份档是换服提交之后、
+// 给 game 进程起服时核对本服库里的玩家：库里有他的档、account 却把他绑在别的服，那份档是换服提交之后、
 // 删源库之前崩溃留下的旧档，不能再加载（rehome 模块据此跳过并带版本条件删掉）。在途的换服照常由源服承载，
 // 不在返回之列。
 func (s *Service) RoleBindingsAway(ctx context.Context, serverID int32, playerIDs []int64) ([]RoleBinding, error) {

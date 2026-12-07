@@ -498,7 +498,7 @@ func TestAccountRoleTransferRunsOnRedis(t *testing.T) {
 	}
 }
 
-// 在途换服的索引、列举与按期限了结（D8 A）在真实 Redis 上：索引是角色存储自带的有序集合
+// 在途换服的索引、列举与按期限了结在真实 Redis 上：索引是角色存储自带的有序集合
 // （<前缀>:transfers，分数是期限），与角色记录同一个脚本写——发起把角色放进去，提交、中止、清扫把它拿出来，
 // 不需要另一次写。两个 account 实例共用一套存储：一个发起，另一个列得出、按期限拒绝迟到的提交、清扫过期的。
 func TestAccountTransferDeadlinesAndIndexOnRedis(t *testing.T) {
@@ -627,7 +627,7 @@ func TestAccountTransferDeadlinesAndIndexOnRedis(t *testing.T) {
 	if listed, err := second.ListRoleTransfers(ctx, 0); err != nil || len(listed) != 0 {
 		t.Fatalf("transfers in flight after everything settled = %+v, %v", listed, err)
 	}
-	// 起服核对（D7）：done 已经从 2 服换去 3 服，2 服库里若还有他的档就是旧档；late、stuck 的中止没有动绑定，仍在 1 服。
+	// 起服核对：done 已经从 2 服换去 3 服，2 服库里若还有他的档就是旧档；late、stuck 的中止没有动绑定，仍在 1 服。
 	away, err := second.RoleBindingsAway(ctx, 1, []int64{late.PlayerID, stuck.PlayerID})
 	if err != nil || len(away) != 0 {
 		t.Fatalf("roles away from server 1 = %+v, %v; want none", away, err)
@@ -993,7 +993,7 @@ func TestMatchFlexibleGroupingOnRedis(t *testing.T) {
 	}
 }
 
-// 补位的业务层写法（PARTY-ROOM-INTEGRATION §6A）在真实 Redis 上、两个匹配器实例并发时的存储保证：
+// 补位的业务层写法在真实 Redis 上、两个匹配器实例并发时的存储保证：
 // 补位队列里一张房间票（Score = 空位数）+ 若干玩家票弹性成局，房间按剩余空位一轮轮挂票；两个匹配器各用自己的连接与 Store 实例
 // （与两个匹配器进程对存储的访问相同：只经 Redis 上的比较并设置相遇），按相反的票序取人、提交互相重叠
 // 的票集合，玩家票在匹配期间陆续排进来。断言：每张房间票、每张玩家票至多进一局；每局恰好一张房间票、
@@ -1543,7 +1543,7 @@ var everyNamespace = []string{
 	// enumerate what it is still owed; keep it covered by this guard.
 	":activity:owed:",
 	":mail:env:", ":mail:box:", ":mail:send:",
-	// D17：LazyBroadcast 的账本与版本提示。
+	// LazyBroadcast 的账本与版本提示。
 	":mail:bcast:",
 	":match:queue:",
 	":platform:order:", ":platform:pending",
@@ -1730,7 +1730,7 @@ func driveEveryPackage(t *testing.T, c fredis.IRedis, root string) {
 		t.Fatal(err)
 	}
 
-	// mail: envelopes, mailboxes, send ledger, and the lazy broadcast ledger (D17).
+	// mail: envelopes, mailboxes, send ledger, and the lazy broadcast ledger.
 	mailStores, err := mail.NewRedisStores(c, mail.RedisConfig{
 		Prefix: root + ":mail", SendTTL: time.Hour,
 	})

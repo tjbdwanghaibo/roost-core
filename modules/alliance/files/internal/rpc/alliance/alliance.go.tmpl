@@ -41,7 +41,7 @@ func Error(err error) (int32, string) { return errcode.ClientError(err) }
 // key; every other id is a unique id: a player id, or an alliance id as View
 // answers it (the number the service minted).
 //
-// Routing (plan §2.3, §2.7): a method marked //roost:rpc route acts on an
+// Routing: a method marked //roost:rpc route acts on an
 // existing entity and goes to the instance that owns target — the generated
 // client finds it through the route registration (Redis) or the Remote
 // ownership record, and follows one redirect; the generated handler runs the
@@ -124,7 +124,7 @@ type Alliance interface {
 	//roost:rpc route
 	Result(ctx context.Context, target int64, requestID string) (reply ResultReply, err error)
 	// ClaimReward takes this period's alliance reward for the caller — the
-	// first step of the game's reward saga (plan §2.6). target is the
+	// first step of the game's reward saga. target is the
 	// caller's guard (GuardTarget(callerID)): only a member claims, once per
 	// alliance.reward_period. The reply names the reward the game hands over
 	// in the saga's next step.
@@ -136,8 +136,8 @@ type Alliance interface {
 	//roost:rpc route
 	ReleaseReward(ctx context.Context, target int64, claimRequestID string) (reply GuardReply, err error)
 
-	// The calls below are between alliance service instances (the two-step
-	// join and founding of plan §2.3 / §2.5, cross-instance wars of §2.9); a
+	// The calls below are between alliance service instances (two-step join and
+	// founding, and cross-instance wars); a
 	// game process has no reason to make them.
 
 	// Establish founds the alliance target under requestID, after the

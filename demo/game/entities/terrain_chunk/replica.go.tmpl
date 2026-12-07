@@ -14,7 +14,7 @@ import (
 // SyncNamespaceTerrain 是地形块的同步命名空间（实体标记 syncNamespace="terrain"），客户端按它分流。
 const SyncNamespaceTerrain = "terrain"
 
-// Replica 是别的进程写的一块在本进程的只读副本，给本进程的客户端看（分区场景，可编辑地形方案 P3）：块的实体只在写它
+// Replica 是别的进程写的一块在本进程的只读副本，给本进程的客户端看（分区场景跨格同步）：块的实体只在写它
 // 的格进程里，玩家却连在自己的 Base 进程上、可能站在任何一个格里，所以 Base 进程把玩家附近的、别的格写的改过的块
 // 按拥有者推来的状态（gameplay/terrain 的 Replicator）放在这里，作为同一个 entitysync Manager 的 subject 下发——与
 // 实体同一个 ID、命名空间、kind 与同步编码（TerrainChunkDao 的同步 PB），客户端看不出区别。

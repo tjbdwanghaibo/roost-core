@@ -19,7 +19,7 @@ namespace Roost.Client
     /// 约定（SDK 按这些调用，实现要做到）：
     /// - 一个实例只连一次：<see cref="ConnectAsync"/> 一次，之后 <see cref="SendAsync"/> / <see cref="ReceiveAsync"/>，最后 Dispose；
     ///   重连时 SDK 向工厂要一个新实例。
-    /// - SendAsync 发一整帧（RS v2 帧的全部字节）。WebSocket 上一帧一条二进制消息（GATEWAY §6）。SDK 保证 SendAsync 不并发
+    /// - SendAsync 发一整帧（RS v2 帧的全部字节）。WebSocket 上一帧一条二进制消息（docs/networking/gateway.md §6）。SDK 保证 SendAsync 不并发
     ///   （上一次完成之后才调下一次）；cancellation 取消时 SDK 随即 Dispose 这条连接（写到一半的帧不能续上）。
     ///   ConnectionOptions.PumpDriven（WebGL）下应同步完成（浏览器的 send 不阻塞）：Unity 的 Mono 运行库里，发送锁的异步等待
     ///   要线程池才能完成，而 WebGL 上线程池不运行。
@@ -85,7 +85,7 @@ namespace Roost.Client
     /// WebSocket 连接，用 System.Net.WebSockets.ClientWebSocket：给编辑器、桌面与纯 C#（WebGL 上没有 ClientWebSocket，见
     /// <see cref="IGateTransport"/>）。address 是 ws:// / wss:// URL，路径要与服务端 websocket.path 一致（缺省 /ws）。
     /// 每帧一条二进制消息；收到的二进制消息按字节流交出；文本消息当协议错误（服务端以 1003 关闭的也是它）。
-    /// 不发 Origin 头：服务端对不带 Origin 的请求总是放行，身份仍由首帧票据认证（GATEWAY §6）。
+    /// 不发 Origin 头：服务端对不带 Origin 的请求总是放行，身份仍由首帧票据认证（docs/networking/gateway.md §6）。
     /// </summary>
     public sealed class WebSocketGateTransport : IGateTransport
     {

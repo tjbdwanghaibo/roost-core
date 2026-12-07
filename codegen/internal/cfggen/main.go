@@ -451,7 +451,7 @@ func validateMeta(meta *Meta) error {
 			if field.Ref != "" {
 				return fmt.Errorf("global %s field %s: singleton configs do not support ref", global.Name, field.Name)
 			}
-			// required / min / enum 走 ObjectDef.Rules（维护者第十二轮决定）；unique 比较的是
+			// required / min / enum 走 ObjectDef.Rules；unique 比较的是
 			// 行与行，单个对象没有可比的。
 			if field.Unique {
 				return fmt.Errorf("global %s field %s: singleton configs do not support unique (a single object has no rows to compare)", global.Name, field.Name)

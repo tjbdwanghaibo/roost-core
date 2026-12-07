@@ -360,8 +360,8 @@ func (m *Manager) finishRejectedRemoteClose(state *remoteState, item deferredRem
 // 调用后收尾项不再入队。经 ctx 的本地执行入口（Nest 业务池）执行；fn 自己隔离每个回调的 panic，
 // 这里只兜底记录执行入口的错误。
 //
-// NestMgr.RunLocal 拒绝投递（Nest 未启动、停机中或已 fence）时 fn 不执行（维护者批准：不离池执行，
-// 计数告警）：提交后工作里有业务 AfterCommit，不能在 finalizer goroutine 上就地运行——那会与已 fence 的业务池里仍在
+// NestMgr.RunLocal 拒绝投递（Nest 未启动、停机中或已 fence）时 fn 有意不离池执行，只计数告警：
+// 提交后工作里有业务 AfterCommit，不能在 finalizer goroutine 上就地运行——那会与已 fence 的业务池里仍在
 // 执行的 handler 并发，或在 Nest Shutdown 返回之后才执行；框架的 Sync Confirm / Reject 与业务回调同在 fn 里，
 // 也不单独执行，Sync 门保持冻结（进程正在退出或已被隔离，重启后从权威重载）。持久结论本身不受影响。
 // 未执行的次数按结论计入 remote_entity.deferred_outcome_not_run_total{outcome}，并记一条告警日志。

@@ -52,8 +52,8 @@ func (m *EtcdMod) Name() app.ModName { return mods.ModEtcd }
 
 // config 是 etcd.* 的声明。
 //
-// 地址与凭据可以从环境变量读（R11）：etcd.endpoints / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
-// （docs/services/wiring.md §2.1）；endpoints 的变量值按逗号分隔。
+// 地址与凭据可以从环境变量读：etcd.endpoints / username / password 各有 `_env` 伴随键，规则见 wiring/mods 的 EnvValues
+// （docs/services/wiring.md §3）；endpoints 的变量值按逗号分隔。
 type config struct {
 	app.ServiceIdentity
 	Endpoints     []string `config:"etcd.endpoints" default:"localhost:2379" example:"127.0.0.1:2379" help:"etcd 地址（逗号分隔或 YAML 列表）"`
@@ -70,7 +70,7 @@ type config struct {
 	RegisterRetryMax time.Duration `config:"etcd.register_retry_max_interval" min:"0" help:"注册失败重试的最长间隔，0 取 etcd 包的缺省"`
 }
 
-// endpoint 是地址与凭据的取值（R11）：Init 经 mods.ReadEnv 读环境变量，ValidateConfig 经 mods.CheckEnvNames 只查变量名。
+// endpoint 是地址与凭据的取值：Init 经 mods.ReadEnv 读环境变量，ValidateConfig 经 mods.CheckEnvNames 只查变量名。
 func (c *config) endpoint(env *mods.EnvValues) (endpoints []string, username, password string) {
 	return env.Strings("etcd.endpoints", c.Endpoints, c.EndpointsEnv),
 		env.String("etcd.username", c.Username, c.UsernameEnv),

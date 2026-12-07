@@ -222,7 +222,7 @@ func TestRealTwoGatesTwoGamesRouteBroadcastAndFence(t *testing.T) {
 
 // 真实 NATS 上的跨 Gate 迟到旧 Bind：同一 SessionID 的旧连接在 Gate 11 上发出认证帧（连接代号 100），它的 Bind
 // 停在 Game 的鉴权里；新连接在 Gate 12 上（代号 200）走完握手并答完一个请求，再放行旧 Bind。Game 按连接代号拒掉
-// 迟到的旧 Bind：Gate 11 不发 ack、关掉旧连接，Gate 12 上的新连接继续服务（GATEWAY §3）。包内回环版本见
+// 迟到的旧 Bind：Gate 11 不发 ack、关掉旧连接，Gate 12 上的新连接继续服务（docs/networking/gateway.md §3）。包内回环版本见
 // infra/network/gateway 的 TestAcrossGatesALateBindWithAnOlderConnectionGenerationDoesNotRetireTheNewerBinding。
 func TestRealAcrossGatesALateOlderBindDoesNotDisplaceTheNewerConnection(t *testing.T) {
 	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")

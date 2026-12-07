@@ -54,7 +54,7 @@ type BaseState struct {
 	LostEpoch   uint64 `msgpack:"lo"`
 	LostAt      int64  `msgpack:"la"`
 	// Shown：玩家已经以自己的 CellPlayer mirror 进入 Base 的 Interest（第一份 witness 之后）。自己的 mirror 过期删除
-	// （Hide + 注销）后再出现时，Interest 自己恢复“玩家看自己”（self 跟着目标的 Hide / Show 走，E2），这里不用再管。
+	// （Hide + 注销）后再出现时，Interest 自己恢复“玩家看自己”（self 跟着目标的 Hide / Show 走），这里不用再管。
 	Shown bool `msgpack:"sh"`
 	// Panel 是 Base 从养成输入推出的最新面板（Ver 单调，只在数值变化时 +1）：Enter 带它建 CellPlayer，变化时发给 owner。
 	// game 把它映射到持久字段：序号跨 Base 重启单调，Real 才不会把重启后的新面板当成旧的。

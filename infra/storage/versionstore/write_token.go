@@ -227,8 +227,8 @@ const (
 )
 
 // judge decides what became of write from what the key holds now (nil when
-// absent). It concludes only what the bytes prove; see the table in the
-// design doc §3.
+// absent). It concludes only what the bytes prove and never guesses when a key
+// is missing or overwritten by an unrelated write.
 func judge(write *pendingWrite, current []byte) verdict {
 	if current == nil {
 		// Absence has no identity: "never ran" and "ran, then deleted by

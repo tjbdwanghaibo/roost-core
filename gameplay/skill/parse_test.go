@@ -340,7 +340,7 @@ func TestSourceDocumentDigestSeesEveryDifference(t *testing.T) {
 	}
 }
 
-// 维护者报告的现象，端到端：同一份 JSON 只把 set_memory 改成 add_memory，编译后 gameplay digest 变了，源文档 digest 也要变。
+// 端到端回归：同一份 JSON 只把 set_memory 改成 add_memory，编译后 gameplay digest 变了，源文档 digest 也要变。
 func TestSourceDocumentDigestSeesTheEffectType(t *testing.T) {
 	base := strings.Replace(minimalSkillJSON, `"memory":{}`, `"memory":{"x":{"type":"int","default":0}}`, 1)
 	base = strings.Replace(base, `{"flow":"finish","reason":"done"}`, `{"flow":"sequence","steps":[{"flow":"effect","effect":{"type":"set_memory","name":"x","value":1}},{"flow":"finish"}]}`, 1)

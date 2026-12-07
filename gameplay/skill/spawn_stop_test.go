@@ -666,9 +666,8 @@ func captureDefaultLog(t *testing.T) *bytes.Buffer {
 
 // 宿主一直停不下：重试按退避进行、到 SpawnStopRetryLimit 告警（指标 + 一条日志）后不再打宿主，记录保留；
 // 待停止条目数受 MaxStopPendingSpawns 约束，超限时最早的已告警条目挪进已放弃分区并告警。
-// 2026-10-07 按维护者第十三轮“待停止上限”选 B 改断言：之前要求超限的记录被删掉（skill.spawn.stop_pending_dropped.total、
-// cast 1 名下不剩记录、日志 “stop-pending spawn dropped”）；现在记录留下、status abandoned，计 skill.spawn.abandoned.total，
-// 日志 “stop-pending spawn abandoned”。retained casts 的上界不变（已放弃的记录不钉住 cast）。
+// 超限记录有意保留在已放弃分区（status abandoned）而非删除：计 skill.spawn.abandoned.total，
+// 日志为 “stop-pending spawn abandoned”。retained casts 的上界不变（已放弃的记录不钉住 cast）。
 func TestStopRetriesAreBoundedAndAlertWhenExhausted(t *testing.T) {
 	program, environment := chargeSummonThatCannotPay(t)
 	base := runtimeTestHost(environment)

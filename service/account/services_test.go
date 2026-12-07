@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 多个服务（services.go，方案 2026-11-16 §4.1.2）：account.services 列出服务与类型，区服归属到 kind=game 的服务；
+// 多个服务（services.go）：account.services 列出服务与类型，区服归属到 kind=game 的服务；
 // 没有配置时行为与以前相同。
 
 // 没有配置 account.services：ListServices 为空；区服记录不带服务名，也写不进服务名；清单与以前一样。

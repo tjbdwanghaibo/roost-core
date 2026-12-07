@@ -27,7 +27,7 @@ package terrainmap
 //   - 格重启：块、格账本都是 strict 持久，重启后的重发得到 Duplicate 或执行；Base 重启：面向客户端的账本是 strict 持久，
 //     客户端重发同上。Base 不持久“没完成的编辑”——客户端不再重发时，结果未知的编辑停在它实际的状态（执行了或没有）。
 //
-// 配额（D16，Base 扣）：Base 没有装这些块，按 Footprint（覆盖的采样点数，几何上限）预扣；格答回实际改动的点数，按结论
+// 配额（Base 扣）：Base 没有装这些块，按 Footprint（覆盖的采样点数，几何上限）预扣；格答回实际改动的点数，按结论
 // 多退：Applied 计实际点数、Unknown 计 Footprint（可能已生效，不退）、Refused / Duplicate 计 0；至少 MinEditPoints。建筑：
 // 放置预扣 MinEditPoints + 占地面积（整平时），Applied 计 MinEditPoints + 实际整平点数；拆除、改参数计 MinEditPoints。
 // 跨格的拒绝在预扣之前，不扣。配额只在 Base 的进程内存（重启从满桶开始，与普通场景相同）。
@@ -407,11 +407,11 @@ func (c quotaCharge) refundUnlessUnknown(_ error, floor int) { c.settle(floor) }
 
 // ---- 格一侧 ----
 
-// EnableCell 让本进程执行 Base 转发来的子请求（分区场景里托管格的进程，P5）：cellEditors 是玩家在本格的账本的 lifecycle。
+// EnableCell 让本进程执行 Base 转发来的子请求（分区场景里托管格的进程）：cellEditors 是玩家在本格的账本的 lifecycle。
 // Install 之前调用。不托管格的进程不调用，Exec 一律答 ErrNotOwned。
 func (m *Map) EnableCell(cellEditors CellEditors) { m.cellEditors = cellEditors }
 
-// Exec 执行 Base 转发来的一份子请求（分区场景托管格的进程，P5）：不扣配额、不调权限钩子（Base 做过），账本是玩家在本格的
+// Exec 执行 Base 转发来的一份子请求（分区场景托管格的进程）：不扣配额、不调权限钩子（Base 做过），账本是玩家在本格的
 // TerrainCellEditor。拒绝（确定什么都没写）答 OutcomeRefused；事务出错而结果未知答 OutcomeUnknown。会等数据库与 WAL：
 // 只能在 Nest 业务 worker 之外调用（接线在自己的 goroutine 上调用它）。
 func (m *Map) Exec(ctx context.Context, req PartRequest) PartAnswer {

@@ -18,7 +18,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// WebSocket 接入（§4.7.1）：TCP 房主与 WebSocket 成员在同一个房间里双向转发；relay 写给浏览器的每条二进制消息恰好是一帧；
+// WebSocket 接入：TCP 房主与 WebSocket 成员在同一个房间里双向转发；relay 写给浏览器的每条二进制消息恰好是一帧；
 // Origin 不在白名单的升级被拒；etcd 广播带上 ws_addr。
 func TestWebSocketMembersShareRoomsWithTCP(t *testing.T) {
 	t.Setenv(testKeyEnv, testKey)
@@ -266,7 +266,7 @@ func (c *wsClient) expectControl(op uint32) []byte {
 	}
 }
 
-// 换 host 在 WebSocket 上与 TCP 相同（§4.7.4 刷新页面 = 普通换 host）：浏览器房主推一份比普通帧上限大的快照
+// 换 host 在 WebSocket 上与 TCP 相同（刷新页面等同普通换 host）：浏览器房主推一份比普通帧上限大的快照
 // （单条消息上限按 MaxFrameBytes），刷新页面（断开）后在宽限期内回来仍是房主、TCP 成员收到 host_resumed；
 // 再断开不回来，宽限期满 TCP 成员拿到那份快照当新房主。之后 TCP 新房主主动转交回浏览器，交接数据经 WebSocket 送达。
 func TestWebSocketHostChange(t *testing.T) {

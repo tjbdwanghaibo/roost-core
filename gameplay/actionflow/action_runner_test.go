@@ -334,7 +334,7 @@ func TestReplacedActionWhoseCancelPanicsStillLetsTheNewActionStart(t *testing.T)
 			t.Fatalf("deferred Start = (%d, %v), want an ID and nil", outer.id, outer.err)
 		}
 		if next.starts != 1 || runner.Current(1) != next {
-			t.Fatalf("the action whose ID was handed out never started: starts=%d ended=%d (B7: an ID always reaches a conclusion)",
+			t.Fatalf("the action whose ID was handed out never started: starts=%d ended=%d (an ID always reaches a conclusion)",
 				next.starts, ended[outer.id])
 		}
 		if !reportedContains(reported, "cancel exploded") {
@@ -576,7 +576,7 @@ func newGroupsRunner(t *testing.T, log *groupLog, conflict func(running, incomin
 	return runner
 }
 
-// 启动即完成（A7）：Start 报告 done 的动作不进入运行、不被 Cancel，立即以它的结果结束（结果为空算成功），本组队列
+// 启动即完成：Start 报告 done 的动作不进入运行、不被 Cancel，立即以它的结果结束（结果为空算成功），本组队列
 // 随即推进；回调里延后启动的瞬时动作同样以自己的 ID 结束一次。
 func TestAnActionThatCompletesInStartEndsAtOnceAndTheQueueMoves(t *testing.T) {
 	var log groupLog
@@ -638,7 +638,7 @@ func (a *keepingAction) ReplaceBy(_ *ActionContext, next ActionSnapshot) Replace
 	return a.decide(next)
 }
 
-// 取代否决（A2）：Keep 保留当前动作，新动作拿到 ID、不 Start、以取消结束一次，Start 返回 nil；Reject 保留当前动作，
+// 取代否决：Keep 保留当前动作，新动作拿到 ID、不 Start、以取消结束一次，Start 返回 nil；Reject 保留当前动作，
 // 直接调用返回 ErrReplaceRejected，回调里延后的以失败结束；强制结束（End / EndAction）不问。
 func TestTheCurrentActionCanKeepItselfOrRejectAReplacement(t *testing.T) {
 	var log groupLog
@@ -682,7 +682,7 @@ func TestTheCurrentActionCanKeepItselfOrRejectAReplacement(t *testing.T) {
 	}
 }
 
-// 跨组冲突（A3）：BlockIncoming 拒绝新动作、什么都不改（直接调用返回 ErrBlockedByGroup，排队项以失败结束）；
+// 跨组冲突：BlockIncoming 拒绝新动作、什么都不改（直接调用返回 ErrBlockedByGroup，排队项以失败结束）；
 // PreemptRunning 先取消对方组的当前动作（取消状态）、不推进对方的队列，再启动新动作；nil 规则下互不影响。
 func TestConflictRulesBlockOrPreemptOtherGroups(t *testing.T) {
 	var log groupLog
@@ -743,7 +743,7 @@ func TestConflictRulesBlockOrPreemptOtherGroups(t *testing.T) {
 	}
 }
 
-// 按 ID 结束（A4）：当前动作按 force 结束并推进队列；排队项移出队列、以取消结束；找不到时直接调用返回
+// 按 ID 结束：当前动作按 force 结束并推进队列；排队项移出队列、以取消结束；找不到时直接调用返回
 // ErrActionNotFound，回调里延后的找不到不报告。
 func TestEndActionEndsTheCurrentOrAQueuedActionByID(t *testing.T) {
 	var log groupLog
@@ -781,7 +781,7 @@ func TestEndActionEndsTheCurrentOrAQueuedActionByID(t *testing.T) {
 	}
 }
 
-// 计数冻结（A5）：两个来源各冻结一次，撤销一次仍冻结，全部撤销才解冻并推进队列；多撤销一次返回
+// 计数冻结：两个来源各冻结一次，撤销一次仍冻结，全部撤销才解冻并推进队列；多撤销一次返回
 // ErrActionGroupNotFrozen、计数不变负；暂停模式不打断当前动作，冻结期间 Tick 不推进它；打断模式取消当前动作、
 // 保留排队项。OnFreeze 只在 0↔1 时调用。
 func TestFreezingIsCountedAndCancelModeInterruptsTheCurrentAction(t *testing.T) {

@@ -152,7 +152,7 @@ func Run(args []string, stdout io.Writer) error {
 	for _, dao := range defs.Daos {
 		outFile := filepath.Join(absOutDir, daoFileName(dao.Name))
 		expected[filepath.Base(outFile)] = true
-		// 先于写入读上一次的生成物：它是改字段告警的基线（DESIGN-TODO D13）。
+		// 先于写入读上一次的生成物：它是改字段告警的基线。
 		for _, warning := range daoStoredKeyWarnings(dao, defs, outFile) {
 			_, _ = fmt.Fprintln(stdout, warning)
 		}

@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/network/httpserver"
 )
 
-// 区服入口登记（维护者 D23，2026-11-14）：game 进程经总线定期向 account 上报“本服现在连这个地址、这么忙”，
+// 区服入口登记：game 进程经总线定期向 account 上报“本服现在连这个地址、这么忙”，
 // account 把它放进一张**带过期**的登记表；登录入口（portal 模块，manifest 那一层）给客户端的区服清单从这里取地址。
 // 超过期限没有再报的条目不再给出——进程死了、网络断了，它的地址自己从清单里消失，不用谁去删。
 //

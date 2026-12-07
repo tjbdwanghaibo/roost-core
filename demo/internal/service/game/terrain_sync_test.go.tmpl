@@ -1059,7 +1059,7 @@ func TestTerrainDoesNotWidenThePlayerObjectLimit(t *testing.T) {
 	}
 }
 
-// 地形块超过它自己的上限（视野上限配成 80 > 64）：与玩家 / 怪超过 100 相同——不断开、不截断（超额降级，D17）。Manager
+// 地形块超过它自己的上限（视野上限配成 80 > 64）：与玩家 / 怪超过 100 相同——不断开、不截断（超额降级）。Manager
 // 暂缓放不下的块并通知地形的 Interest，视野收紧到 64、从最远的块开始退订；真实 TCP 下客户端最终恰好持有离它最近的
 // 64 块，与地形 Interest 要它持有的集合一致。之后玩家走到改过的块稀少的角落：视野里的块少于上限，不再有暂缓。
 func TestTerrainChunksOverTheirLimitShrinkTheView(t *testing.T) {
@@ -1450,7 +1450,7 @@ func TestTerrainMeasureBrushCost(t *testing.T) {
 			}
 		}
 	}
-	var seq uint64 // 玩家 2 的编辑序号：按玩家单调递增（D18）
+	var seq uint64 // 玩家 2 的编辑序号：按玩家单调递增
 	measure := func(name string, n int, brushOf func(i int) terrain.Brush) {
 		durations := make([]time.Duration, n)
 		for i := range n {

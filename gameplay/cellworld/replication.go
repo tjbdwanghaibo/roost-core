@@ -129,7 +129,7 @@ type replicaCache struct {
 	resetAfter map[resetKey]time.Time // 接收方：每个对象 / 观察者上一次请求重置后的静默期
 }
 
-// receivedReplicas 是接收端的内部复制缓存，按来源 Cell（发件格的 sid）分片（D13 C）。
+// receivedReplicas 是接收端的内部复制缓存，按来源 Cell（发件格的 sid）分片。
 //
 // 并发契约：Node 对每个来源格各订一个收件主题（SubjectFromCell），传输对同一个订阅按到达顺序串行回调，不同订阅的
 // 回调并发。解码与按观察者展开（decodeReplica）读写的共享状态只有这里，保护方式：

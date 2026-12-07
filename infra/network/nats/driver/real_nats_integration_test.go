@@ -411,8 +411,8 @@ func TestRealNatsRPCHonoursTheCallerDeadlineBeyondFiveSeconds(t *testing.T) {
 	}
 }
 
-// 已存在的 durable 在新版本启动时怎样变（DESIGN-TODO D12 验证项 4）：D12 把升级邮件消费者 game-level-up-mail 的
-// MaxDeliver 20 → 25000、MaxAckPending 不写（服务器缺省 1000）→ 256。Subscribe 用 CreateOrUpdateConsumer：
+// 已存在的 durable 在新版本启动时怎样变（例如把升级邮件消费者 game-level-up-mail 的
+// MaxDeliver 20 → 25000、MaxAckPending 不写（服务器缺省 1000）→ 256）。Subscribe 用 CreateOrUpdateConsumer：
 //
 //   - 可变字段（MaxDeliver、MaxAckPending、AckWait）原地改成新值，投递进度保留——旧版本已 ack 的消息不重投；
 //   - 不可变字段（这里用 DeliverPolicy）与已存在的 durable 不同时服务器拒绝，Subscribe 返回的错误点名流、durable

@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
 )
 
-// 玩家在本格的账本（P5）：规则同 terrainledger.SeqWindow，只是不答 Ahead——玩家在别的格编辑了很久之后第一次来到本格，
+// 玩家在本格的账本（转发编辑）：规则同 terrainledger.SeqWindow，只是不答 Ahead——玩家在别的格编辑了很久之后第一次来到本格，
 // 序号比本格的 LastSeq 大很多是正常的（超前由 Base 的账本判过）。窗口内的重复照样答 Duplicate，窗口外答 Stale。
 func TestCellLedgerNeverRefusesAFarAheadSequence(t *testing.T) {
 	e := newTestCellEditor(t, 7)

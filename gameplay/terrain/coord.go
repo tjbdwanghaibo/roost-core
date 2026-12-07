@@ -132,7 +132,7 @@ type Meta struct {
 	// WaterLevel 是全局水位线（世界高度，厘米）：不在任何 WaterRegions 里的块，地面高度低于它的位置是水。
 	// 不要水时设 math.MinInt32。
 	WaterLevel int32
-	// WaterRegions 是按区域配置的水位线（方案 D3“全局 / 区域水位线”，P4）：区域里的块用区域的 Level 代替 WaterLevel。
+	// WaterRegions 是按区域配置的水位线：区域里的块用区域的 Level 代替 WaterLevel。
 	// 区域按块对齐、互不重叠（Validate 检查），所以每一块恰好有一条水位线（WaterLevelOf）。至多 MaxWaterRegions 个。
 	// 记在原始地形包里（格式版本 2），服务端与客户端读同一份，不另外同步。
 	WaterRegions []WaterRegion

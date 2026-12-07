@@ -505,7 +505,7 @@ func TestResumedUpdateCountsItsResolvedCAS(t *testing.T) {
 	t.Fatalf("resolved resumed CAS not counted: %v", reg.Snapshot())
 }
 
-// 维护者第十二轮决定（CAS 冲突率口径，N06 观察 2）：compare-and-set 冲突率在 versionstore 层统一
+// CAS 冲突率口径：compare-and-set 冲突率在 versionstore 层统一
 // 计数，不再由各服务各报一份。之前只有 chat 在拿到 ErrConflict 时报 Conflict，其他服务、account /
 // activity 一处都没有，kit/service/README 第 6 条要求的“冲突率”没有统一口径。
 //

@@ -170,7 +170,7 @@ func measureLevel(t *testing.T, scale measureScale, npcsPerCell, players int, wi
 		}
 	}
 	steer()
-	time.Sleep(6 * time.Second) // 预热（D1：降档滞后 IdleAfter 缺省 2s，预热要盖过它）
+	time.Sleep(6 * time.Second) // 预热（降档滞后 IdleAfter 缺省 2s，预热要盖过它）
 	viewLat.reset()
 	visible.reset()
 	for _, p := range mp.procs {

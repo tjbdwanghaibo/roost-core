@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# B-1：account + 两个 game 的真实 TCP / Redis / Mongo / NATS / 文件 WAL 换服演练。
+# account + 两个 game 的真实 TCP / Redis / Mongo / NATS / 文件 WAL 换服演练。
 # 六个精确文件栅栏：accepted、quiesced、leaving、handed-off、committed、dropped；脚本收到栅栏事实后
 # SIGKILL 源服，保留原 WAL 重启，之后不登录任何一方：前四点（account 上换服在途）由重启后的恢复循环按 account 的
-# 在途索引接着做完（D8 A）；committed 点（已提交、源库未删）由起服核对认出旧档并删掉（D7 A）。两者都以 account
+# 在途索引接着做完；committed 点（已提交、源库未删）由起服核对认出旧档并删掉。两者都以 account
 # 绑定与 Mongo 为准等到结果，然后才登录核对。每点一个新角色，核对 account 唯一绑定、旧服拒绝、背包与钱包去重、源库无档。
 # 第七场景压住真实投影之后的 WAL Ack，验证 HandOffEntity 等 checkpoint；DEMO_REHOME_MUTATION=skip-checkpoint
 # 只在临时 go overlay 中删除等待，脚本必须非零退出（CHECKPOINT_BYPASS）。不修改生产源文件。
@@ -165,7 +165,7 @@ for case_name in ${DEMO_REHOME_STAGES:-accepted quiesced leaving handed-off comm
 	source_kill
 	wait "$apply_pid" || drill_fail "accepted connection did not disconnect"
 	source_start
-	# 不登录：只读 account 绑定与两个库。在途的由恢复循环接着做完（D8），已提交的旧档由起服核对删掉（D7）。
+	# 不登录：只读 account 绑定与两个库。在途的由恢复循环接着做完，已提交的旧档由起服核对删掉。
 	for i in $(seq 1 240); do
 		snapshot no-login
 		if jq -e '.serving_server_id == 1001 and .transfer == null' "$out/$case_name/no-login-binding.json" >/dev/null &&

@@ -187,7 +187,7 @@ func TestTerrainPackRejectsArgumentsBeforeWriting(t *testing.T) {
 	}
 }
 
-// -shape generated -chunks-x 2 -chunks-y 1 是原来的缺省包：同一 seed 逐块与 terrain.Generated 相同，缺省 BaseRevision 仍是 1（D13：同一个
+// -shape generated -chunks-x 2 -chunks-y 1 是原来的缺省包：同一 seed 逐块与 terrain.Generated 相同，缺省 BaseRevision 仍是 1（同一个
 // 版本号只对应一份原始地形；平地是新的一份，取 2）。显式 -base-revision 照用。
 func TestTerrainPackGeneratedShapeIsTheOldDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "generated.pack")

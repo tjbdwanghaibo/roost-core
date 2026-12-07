@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// ISLGEntity 是 SLG 玩家 handler 的参数：view.PlayerEntity 带着 Player 上装的 wallet 组件（Wallet()，金币，R9），
+// ISLGEntity 是 SLG 玩家 handler 的参数：view.PlayerEntity 带着 Player 上装的 wallet 组件（Wallet()，金币），
 // Dao() 末尾是 SLG 自己的队列字段，TimerComp() 是 Player 上的实体定时器（建造、研究、行军、离线收益）。
 type ISLGEntity interface {
 	view.PlayerEntity

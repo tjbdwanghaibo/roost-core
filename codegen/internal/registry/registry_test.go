@@ -156,7 +156,7 @@ func TestScanIgnoresTestdataVendorAndTestFiles(t *testing.T) {
 //
 // fmt and the entity package are now unconditional: the aggregate always ends
 // with an entity.ValidateEntityRegistry() call whose error it wraps, so there
-// is no longer a shape of project that needs neither (M-05).
+// is no longer a shape of project that needs neither.
 func TestGeneratedAggregateParsesAndImportsWhatItUses(t *testing.T) {
 	for _, testCase := range []struct {
 		label         string

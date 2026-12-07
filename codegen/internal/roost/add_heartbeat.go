@@ -554,7 +554,7 @@ func hostMainDao(entityName string, host entity.TimerHost, why string) (string, 
 }
 
 // timeDomainFields 是时间域在 DAO 里的三个字段（名字 / 类型 / bson 键）。nopersist,sync：随同步下发给客户端、不落库
-// （随进程结束的副本场景；要持久的场景把 nopersist 改成 persist，见 guide §4D）。
+// （随进程结束的副本场景；要持久的场景把 nopersist 改成 persist）。
 var timeDomainFields = []struct{ name, typ, key string }{
 	{"TimeAnchorBusiness", "int64", "time_anchor_business"},
 	{"TimeAnchorDomain", "int64", "time_anchor_domain"},

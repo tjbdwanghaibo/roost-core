@@ -1614,7 +1614,7 @@ func (connection *stallingConn) Close() error {
 	return connection.Conn.Close()
 }
 
-// 关闭事件（OnSessionClosed）晚于连接的出站驻留归还（GATEWAY §4“连接返回时先关闭会话、等写协程退出，再……发布关闭事件”）：
+// 关闭事件（OnSessionClosed）晚于连接的出站驻留归还（docs/networking/gateway.md §4“连接返回时的顺序”）：
 // 订阅方收到一条停读连接的关闭时，它排队与卡在写协程里的字节已经还给全进程预算，紧接着的推送不会再因为这条已关闭的连接被拒。
 // 写协程卡在写上直到 socket 被关闭，所以“Close 那一刻关闭事件是否已发布”确定地区分两种顺序；事件队列不开分发协程，
 // publishClosed 同步入队，Close 时看得见。
@@ -1875,7 +1875,7 @@ func TestCloseSessionsCountsTheSessionsItClosed(t *testing.T) {
 	}
 }
 
-// entity.kick（D16）经 admin 注册表执行 CloseSessions：玩家的两条连接都被关闭（客户端读到连接结束），回答 closed=2；
+// entity.kick 经 admin 注册表执行 CloseSessions：玩家的两条连接都被关闭（客户端读到连接结束），回答 closed=2；
 // 再踢一次 closed=0；参数缺 player_id 或不是 JSON 按 ErrCommandInvalid 拒绝（ops 回 400）。
 func TestAdminEntityKickClosesThePlayersSessions(t *testing.T) {
 	server, runtime, closed := pushServer(t)

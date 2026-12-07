@@ -976,7 +976,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	if makefile := read("Makefile"); !strings.Contains(makefile, "-scenario alliance_offline_join") {
 		t.Errorf("make dev-smoke does not run the alliance_offline_join scenario")
 	}
-	// 步骤消费者只有 wiring/saga Steps 一种写法（D12 方向 B 去掉了 definition.go 的 Subscribe* 辅助）；demo 的登记
+	// 步骤消费者只有 wiring/saga Steps 一种写法（definition.go 不再生成 Subscribe* 辅助）；demo 的登记
 	// 在 gift_saga.go，生成的单进程 steps.go 被换成指向它的说明（送礼的扣款 / 退款要按 sid 准入与转交）。
 	if definition := read("saga/gift_item/definition.go"); strings.Contains(definition, "func Subscribe") || !strings.Contains(definition, "TopicDebitCompensation") {
 		t.Errorf("generated saga definition must carry the step topics and no Subscribe* helpers:\n%s", definition)
@@ -1164,7 +1164,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	if board := read("game/modules/leaderboard/leaderboard_board.go"); !strings.Contains(board, "board_id: clears") || !strings.Contains(board, "func CurrentSeason() int64") {
 		t.Errorf("the leaderboard module's board file is not the demo's clears board:\n%s", board)
 	}
-	// 榜的数是模块声明的配置（R5）：demo 写在 game 服务三份配置的 leaderboard: 段。
+	// 榜的数是模块声明的配置：demo 写在 game 服务三份配置的 leaderboard: 段。
 	for _, rel := range []string{"configs/service/config.game.yaml", "configs/service/config.game.prod.example.yaml", "deploy/k8s/base/secret.game.example.yaml"} {
 		config := read(rel)
 		for _, want := range []string{"board_id: clears\n", "max_score: 1000000000\n", "default_top: 10\n", "max_top: 10\n"} {
@@ -1622,7 +1622,7 @@ func checkDemoGameInitConfig(body string) error {
 		return fmt.Errorf("activity: activity.groups_file is empty")
 	}
 	if cfg.IsSet("activity.game_sids") {
-		return fmt.Errorf("activity: activity.game_sids is the removed per-service list; the group comes from activity.groups_file (C4)")
+		return fmt.Errorf("activity: activity.game_sids is the removed per-service list; the group comes from activity.groups_file")
 	}
 	return nil
 }

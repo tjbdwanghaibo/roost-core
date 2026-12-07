@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-// TimerHost 是 roost add timer 需要知道的实体事实（D11）：能不能装持久定时器、节点放进哪个 DAO。
+// TimerHost 是 roost add timer 需要知道的实体事实：能不能装持久定时器、节点放进哪个 DAO。
 type TimerHost struct {
 	// Daos 是实体的 DAO 字段（类型名不带包名，如 PlayerDao；TypePkg 为外部包路径，本包 / db 别名时为空或别名路径）。
 	Daos []DaoField

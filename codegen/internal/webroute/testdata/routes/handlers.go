@@ -65,7 +65,7 @@ func handleEcho(ctx context.Context, svc *Service, request EchoRequest) (EchoRes
 	return EchoResponse{Text: request.Text}, nil
 }
 
-// statusError 与 legacyErrors 模拟下游自带的错误契约（D6）：错误链上有 HTTPStatus() 时用它，否则 400；
+// statusError 与 legacyErrors 模拟下游自带的错误契约：错误链上有 HTTPStatus() 时用它，否则 400；
 // 错误体是 {"ok":false,"error":<文本>}。errors=legacyErrors 让生成代码改用这个映射。
 type statusError struct {
 	status int

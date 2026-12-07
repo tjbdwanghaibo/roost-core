@@ -86,7 +86,7 @@ var (
 	// PipelinedTransactionCommitter。这是部署配置错误，直接报告，不静默降级为 strict 提交。
 	ErrPipelinedCommitterRequired = errors.New("nest: pipelined durability requires a PipelinedTransactionCommitter")
 	// ErrPipelinedNotAllowed 表示 handler 声明了 DurabilityPipelined，但不在引擎的 pipelined 白名单内。提前放锁会改变提交
-	// 语义，所以生产环境按 handler 逐个放开；见 NEST_PIPELINED_COMMIT.md。
+	// 语义，所以生产环境按 handler 逐个放开；见 docs/core/nest-pipelined-commit.md。
 	ErrPipelinedNotAllowed = errors.New("nest: handler is not on the pipelined durability allowlist")
 	// ErrAsyncCompletionRequiresPipelined 是注册期错误：HandlerMeta.AsyncCompletion 只改 pipelined 提交的完成路径，
 	// 和其他持久级别一起声明没有意义，多半是写错了持久级别。
@@ -393,7 +393,7 @@ var (
 	}
 	// NestOptionWithPipelinedAsyncCompletion 让 handlers 点名的 pipelined handler 使用提交第二阶段（异步完成）：派发 worker
 	// 不再在提交票据上等待，记录持久后 AfterCommit 与回复在完成池执行（按实体哈希，同实体的完成保持提交顺序）。因此
-	// 这些回调不带请求上下文、也不持实体锁；启用前先读 NEST_PIPELINED_COMMIT.md §11。
+	// 这些回调不带请求上下文、也不持实体锁；启用前先读 docs/core/nest-pipelined-commit.md。
 	//
 	// 按 handler 生效：没点名的 pipelined handler 保持第一阶段，worker 在票据上等、AfterCommit
 	// 在派发 goroutine 上回复之前执行；有意不提供“全部”通配。handler 也可以自己在 HandlerMeta 声明 AsyncCompletion

@@ -1,4 +1,4 @@
-// Package movement 是实体在地图上的位置与移动（实现说明见 impl/10-time §2C）：
+// Package movement 是实体在地图上的位置与移动（实现说明见 docs/internals/10-time.md）：
 //
 //   - MapBasic：所在场景、位置、朝向，以及与 AOI 的接线——进场景 Enter，位置变化 QueueMove（事务内入队、走提交门，
 //     回滚的移动不生效），离开 Leave；落库由业务选（周期 / 离开场景时，经 MapConfig.Save）。

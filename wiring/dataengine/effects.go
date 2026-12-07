@@ -19,7 +19,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
-// EffectConsumer 是一个事务性 effect 消费者（outbox 的消费端，DESIGN-TODO D12 方向 A）的参数。流、主题前缀与回执库
+// EffectConsumer 是一个事务性 effect 消费者（outbox 的消费端）的参数。流、主题前缀与回执库
 // 不在这里：SubscribeEffects 按 DataEngine Mod 的声明（dataengine.effects.*、dataengine.database）取，生产方与消费方
 // 不会对“effect 发到哪里”各写一份。
 type EffectConsumer struct {

@@ -24,7 +24,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// SubscribeEffects 在真实依赖上（D12 方向 A）：DataEngine 提交带 effect 的记录 → outbox 发布到本次独有的效果流（三副本）
+// SubscribeEffects 在真实依赖上：DataEngine 提交带 effect 的记录 → outbox 发布到本次独有的效果流（三副本）
 // → SubscribeEffects 的 durable 收到 → handler 在 Mongo 事务里写业务文档，与回执原子提交。核对：
 //   - 每个 effect 的业务写恰好一份（handler 经事务 ctx 写 mails，回执与它同一事务）；
 //   - 同一 EffectID 不同 MsgID 再发布一次（模拟 outbox 重发越过 JetStream 去重窗口）：读到回执跳过，handler 不再执行；

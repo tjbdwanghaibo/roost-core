@@ -241,7 +241,7 @@ func TestSweepFailureIsCountedNotJustReturned(t *testing.T) {
 }
 
 // newSweepStore builds the in-process store the sweep tests drive. The domain and
-// its own tests live in roost-core/service/match (M-06); what this package
+// its own tests live in roost-core/service/match; what this package
 // tests is the loop around it.
 func newSweepStore(t *testing.T, options ...func(*Config)) (Store, struct{}) {
 	t.Helper()

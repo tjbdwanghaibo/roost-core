@@ -30,7 +30,7 @@ var releaseVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`
 // v1.62.0：DAO 声明的伴生（entity:"companion"）生成的注册代码调用 entity.RegisterDeclaredCompanion，v1.61.1 没有这个接口。
 // v1.51.0：roost add gate 生成的独立 Gate（access.player.gate、accessplayertcp.NewGateMod、Game Ingress 接线）；随发版后提高。
 // v1.53.0：生成的 Gate 装配传 wiring/gate.Options 的 GateService / GameService；随发版后提高。
-// v1.54.0：生成的 bootstrap 把模块配置声明交给 wiring/modulehost（R5），声明了 websocket 的 server_gen 读 trusted_proxies，
+// v1.54.0：生成的 bootstrap 把模块配置声明交给 wiring/modulehost，声明了 websocket 的 server_gen 读 trusted_proxies，
 // lobby / relay 工程装配 wiring/lobby、wiring/relay；随发版后提高。
 // v1.55.0：生成的 Remote 登记对 ownership=shared 的 kind 调 entity.DeclareRemoteSharedKind（facebook、team），game-demo 机器人场景写 group，
 // mailbox+rehome 读 mail Summary 的 BroadcastsBehind；随发版后提高。
@@ -89,7 +89,7 @@ type Manifest struct {
 	Access     map[string]AccessSpec  `yaml:"access,omitempty"`
 	Features   []string               `yaml:"features,omitempty"`
 	Sagas      []string               `yaml:"sagas,omitempty"`
-	// Timers 是按实体的持久定时器（roost add timer --entity <Entity>，D11），键为实体名（snake）。
+	// Timers 是按实体的持久定时器（roost add timer --entity <Entity>），键为实体名（snake）。
 	Timers map[string]TimerSpec `yaml:"timers,omitempty"`
 	// Heartbeats 是按实体的心跳宿主与行为组件（roost add heartbeat / roost add behavior --entity <Entity>），
 	// 键为实体名（snake）。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 连接 Mod 从环境变量读凭据（R11，`<键>_env`）的真实依赖验收：起一套只给这组用例用的、开了鉴权的私有
+# 连接 Mod 从环境变量读凭据（`<键>_env`）的真实依赖验收：起一套只给这组用例用的、开了鉴权的私有
 # mongod / redis-server / nats-server / etcd（本机 brew 二进制，不用 docker），建账号，跑
 # `*ReadsCredentialsFromTheEnvironment` 用例，结束时停掉并删除根目录。用例以 ROOST_IT_AUTH_* 为准入，没有这些变量时 skip；
 # 这里是它们唯一的执行入口（共享隔离环境与 CI 都不开鉴权）。包清单由根包 integration_coverage_test.go 钉住：每个含

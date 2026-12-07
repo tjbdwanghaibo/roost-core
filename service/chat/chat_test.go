@@ -1242,7 +1242,7 @@ func TestConcurrentPublishesLoseNothingAndDoNotReuseASequence(t *testing.T) {
 
 // 一个进程里同时发到同一个频道的消息（登录潮里每名玩家的登录公告都发到世界频道）在本进程排队写，不在存储上
 // 互相抢 compare-and-set：抢输的每一次都是白读白算（Redis 上是一次往返加整份频道状态的编解码），同时写的越多
-// 输得越多，输满 versionstore.DefaultMaxAttempts 次的那条以 conflict 失败。M-15 千人登录潮实测世界频道 281 条
+// 输得越多，输满 versionstore.DefaultMaxAttempts 次的那条以 conflict 失败。千人登录潮实测世界频道 281 条
 // 写成、6391 次 compare-and-set 抢输（docs/performance/benchmarks/login-burst-20261115）。
 //
 // optimisticState 像 Redis 一样在锁外算、写回时比版本，并用一道屏障让第一轮的 publishers 次读全部发生在任何
@@ -1561,7 +1561,7 @@ func TestBackendFailuresAreReportedAsStoreFailuresAndConflictsAreCounted(t *test
 
 	// Compare-and-set exhaustion is distinguishable from a dead backend. It is
 	// counted once, by versionstore (versionstore.cas.total /
-	// versionstore.conflict.total, maintainers' round-12 decision), so chat no
+	// versionstore.conflict.total), so chat no
 	// longer reports a Conflict of its own for it.
 	contended := newHarness(t, withState(brokenState{inner: inner, updateErr: versionstore.ErrConflict}))
 	_, err = contended.service.Publish(ctx, role(1), text("hello", "k1", world()))

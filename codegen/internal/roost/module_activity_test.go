@@ -36,7 +36,7 @@ func TestModuleActivityGenerated(t *testing.T) {
 			t.Fatalf("%s config: %v %s", name, err, raw)
 		}
 	}
-	// 恢复扫描是跑在属主服务里的 manager（D22）：登记进那个服务自己的列表，服务带上 manager Mod。
+	// 恢复扫描是跑在属主服务里的 manager：登记进那个服务自己的列表，服务带上 manager Mod。
 	for service, call := range map[string]string{"activity_world": "gamemanagers.NewWorldActivityScan()", "alliance": "gamemanagers.NewAllianceActivityScan()"} {
 		raw, err := os.ReadFile(filepath.Join(root, "internal", "service", service, "managers.go"))
 		if err != nil || !bytes.Contains(raw, []byte(call)) {

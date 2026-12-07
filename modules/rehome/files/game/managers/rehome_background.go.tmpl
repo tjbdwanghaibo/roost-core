@@ -12,7 +12,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/lifecycle"
 )
 
-// 这个文件是 rehome 模块的 manager（维护者 D22：不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
+// 这个文件是 rehome 模块的 manager（不在模块 runtime: 里的后台循环做成 manager，由 manager Mod 统一启停）。
 // 安装 rehome 时，安装器在本目录 managers.go 的 Managers() 列表里加了一行 NewRehomeBackground()。
 //
 // 它管的是换服受理之后的后台部分（game/modules/rehome 的 Driver 交出的步骤：安静下来——断开会话后按间隔查看会话收尾、
@@ -20,7 +20,7 @@ import (
 //
 //   - Start：建一个 gamerehome.Background，以 gamerehome.BackgroundCapability 发布。Driver 交出步骤时按能力名取它；
 //     取不到（这一行被删了、manager 已经停了）时不受理新的换服（答可重试）。并登记一个 service.started 的生命周期钩子：
-//     Service.Init 做完之后在 Background 里起恢复循环（gamerehome.RunRecovery，D7 / D8）——起服核对本服库里的旧档，
+//     Service.Init 做完之后在 Background 里起恢复循环（gamerehome.RunRecovery）——起服核对本服库里的旧档，
 //     之后定期接着做本服受理过、还在途的换服。不在 Start 里直接起：恢复循环要用迁出表，工程自己的 Residency
 //     （game-demo 的驻留表）在 Service.Init 里才发布；更早用到会建出缺省的 LocalResidency 并抢先发布写闸门，
 //     工程随后发布自己的写闸门时起服失败（2026-11-17 的真实进程演练里出现过）。

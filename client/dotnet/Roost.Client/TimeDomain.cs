@@ -2,7 +2,7 @@ using System;
 
 namespace Roost.Client
 {
-    // SceneTimeDomain 是服务端场景时间域（gameplay/timedomain，DESIGN-TODO D22）在客户端的外推：
+    // SceneTimeDomain 是服务端场景时间域（gameplay/timedomain）在客户端的外推：
     // 域时间 D(B) = AnchorDomain + (B − AnchorBusiness) × Rate，B 是服务端业务时间（纳秒）。
     //
     // 三个参数随场景的同步状态下发（game-demo 的 SceneDao：time_anchor_business / time_anchor_domain /

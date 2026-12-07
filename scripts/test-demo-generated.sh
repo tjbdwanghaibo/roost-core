@@ -11,10 +11,10 @@
 #   - internal/service/game 的 TestTerrainRestartRealMongo（ROOST_TERRAIN_IT_MONGO_URI：可编辑地形改块重启后一致——真实
 #     DataEngine（文件 WAL、投影、冷加载、新建准入门）上改块、正常停机、同一 WAL 目录重启后按 _id 读回覆盖块，整张图逐点
 #     与重启前一致；唯一库名、结束删库）与 TestTerrainEditLedgerRealMongo（同一门变量：玩家编辑账本落库，重启冷加载后
-#     窗口外的旧请求重放答过期、窗口内答重复、都不写，新序号照常生效；T01/T02）与 terrain_building_test 的
-#     TestBuildingRestartRealMongo（同一门变量：建筑与块上的占地落库，重启后对账找回、原始地形换版后地基重新整平；P4）；
+#     窗口外的旧请求重放答过期、窗口内答重复、都不写，新序号照常生效）与 terrain_building_test 的
+#     TestBuildingRestartRealMongo（同一门变量：建筑与块上的占地落库，重启后对账找回、原始地形换版后地基重新整平）；
 #   - internal/service/game 的 TestTerrainWALCrashRealMongo（同一门变量：子进程仅 WAL 确认后 SIGKILL，真实 Mongo 仍空；
-#     同目录恢复跨四块的笔刷与跨两块的整平建筑，核对版本/全部块摘要、建筑/占地、账本和重放去重；B-11）；
+#     同目录恢复跨四块的笔刷与跨两块的整平建筑，核对版本/全部块摘要、建筑/占地、账本和重放去重）；
 #   - db/migrations 的 TestPlayerMigrationRealMongo（ROOST_MIGRATION_IT_MONGO_URI：Player schema 离线迁移的
 #     plan / apply / verify / rollback 在真实副本集上跑一遍，唯一库名、结束删库）；
 #   - game/modules/purchase 的 TestPurchaseRedis*（ROOST_PURCHASE_REDIS_ADDR：实际执行序号分配、并发去重、分批清理 Lua；

@@ -41,7 +41,7 @@ import (
 //
 // key / index / skipempty shape the table; required / unique / min / enum /
 // ref become TableDef.Rules — the same FieldRule the generators emit — and
-// are enforced on every load and reload by the shared rule check (B10).
+// are enforced on every load and reload by the shared rule check.
 //
 // Fields promoted from embedded (non-pointer) structs participate exactly
 // like encoding/json promotes them; a cfg tag on the embedded field itself

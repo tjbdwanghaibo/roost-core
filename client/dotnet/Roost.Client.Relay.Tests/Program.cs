@@ -437,7 +437,7 @@ internal static partial class Program
         Check(Encoding.ASCII.GetString(RelayCompressors.Deflate.Decompress(Convert.FromHexString("ca48cdc9c95718258921010300"), 1000)) ==
               string.Concat(Enumerable.Repeat("hello ", 50)), "inflates Go deflate output");
 
-        // 压缩方式标识（RELAY.md §2.3）：[Id][压缩后的字节]，空状态不带标识；内置的两种谁都解得开；不认识的标识是
+        // 压缩方式标识（docs/networking/relay.md §2.3）：[Id][压缩后的字节]，空状态不带标识；内置的两种谁都解得开；不认识的标识是
         // RelayUnknownCompressionException，标识对、内容坏是解压错误（InvalidDataException，但不是“不认识”）。
         var custom = new MarkerCompressor(9);
         Check(RelayCompressors.Pack(RelayCompressors.Deflate, state)[0] == 1 && RelayCompressors.Pack(RelayCompressors.None, state)[0] == 0 &&

@@ -190,11 +190,11 @@ func TestReplacedChildStopsMarkingTheOldParent(t *testing.T) {
 	}
 }
 
-// 改字段告警（加载期，DESIGN-TODO D13）：库里的文档有、生成的持久文档结构体没有的键——字段改了名、删了、改成
+// 改字段告警（加载期）：库里的文档有、生成的持久文档结构体没有的键——字段改了名、删了、改成
 // nopersist——在 RestorePersisted 时打印一次 WARN（同一进程同一 DAO 同一键只打一次，不按实体刷屏），照常加载、
 // 不拒绝；嵌套子文档按解码层级检查，map 的值、切片的元素用 * / [] 代替真实键，保持低基数。以 _ 开头的顶层键是框架
-// 元数据（_version、_last_tx 等），定义里缺失的键给零值（加字段的正常情况），都不告警。旧键的值不读入（维护者
-// 2026-10-19 调整：撤销方案 A），DAO 交出的整文档里没有它们，下一次整文档写回即去掉。
+// 元数据（_version、_last_tx 等），定义里缺失的键给零值（加字段的正常情况），都不告警。旧键的值不读入，
+// DAO 交出的整文档里没有它们，下一次整文档写回即去掉。
 func TestUnknownStoredKeysWarnOncePerKeyAndAreNotLoaded(t *testing.T) {
 	var logs bytes.Buffer
 	previous := slog.Default()

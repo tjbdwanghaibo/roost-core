@@ -804,7 +804,7 @@ func (s *Service) AdvanceExpired(ctx context.Context, groupID string, limit int)
 		// Admission never lets a window past the limit, so this window was
 		// written by something else (an older build had no such bound). It is
 		// refused before any read rather than scanned in rotation: there is
-		// no compatibility for it (maintainer 2026-10-13); repair it offline.
+		// no compatibility for it; repair it offline.
 		return nil, fmt.Errorf("%w: group %q window holds %d pending entries, above the limit %d; repair it offline",
 			ErrConflict, groupID, pending, MaxPendingActivities)
 	}

@@ -1,4 +1,4 @@
-// Package terrainmap 是格进程内的可编辑地形（可编辑地形方案 P1 的实体接入、P2 的编辑与同步）：原始地形包（gameplay/terrain
+// Package terrainmap 是格进程内的可编辑地形（实体接入、编辑与同步）：原始地形包（gameplay/terrain
 // 的 Pack）、本进程装入的块（terrain.View）与被改过的块的持久记录（TerrainChunk 实体，game/entities/terrain_chunk）之间的接线。
 //
 // 一个进程一张 Map，由 game 服务在 Init 里按 scene.terrain 打开、装入、发布（internal/service/<game>/terrain.go）；
@@ -9,13 +9,13 @@
 // Store 按 `_id ∈ 本区域候选块的实体 ID` 分批查（ID 由块坐标确定，候选集有界），不全表扫描。记录基于另一版原始
 // 地形的块（原始地形换了版本）：本进程写的块丢弃改动（见 Map.Load），邻格的块不装入。
 //
-// 玩家编辑（Brush，P2）：校验（笔刷参数、半径 / 块数 / 增量上限、频率、领地 / 权限钩子）→ 玩家的编辑账本与覆盖到的块
+// 玩家编辑（Brush）：校验（笔刷参数、半径 / 块数 / 增量上限、频率、领地 / 权限钩子）→ 玩家的编辑账本与覆盖到的块
 // （至多 4 块）第一次用的先 GetOrCreate → 一笔多实体 Nest 事务（handler TerrainBrush，目标 = 这些块 + 账本）：按
 // （玩家, 编辑序号）判重（账本，game/entities/terrain_editor）、在锁内从当前数据算笔刷（gameplay/terrain 的
 // Brush.Apply）、建筑占位钩子、逐块写（整字段守卫）、序号记进账本；提交被接受后才逐块装进视图并通知同步
 // （afterCommit），回滚的事务不改变视图，也不留下序号。
 //
-// 内部写入口（Edit，P1）：一块一笔事务写一组采样点，运维命令与测试用。
+// 内部写入口（Edit）：一块一笔事务写一组采样点，运维命令与测试用。
 //
 // 查询（Height / Material / IsWater / Probe）委托视图：不取锁、只读内存，任何 goroutine（含 Nest short 池）可调。
 package terrainmap
@@ -139,7 +139,7 @@ type Editors interface {
 	GetOrCreate(ctx context.Context, uniqueID int64) (*terrain_editor.TerrainEditor, bool, error)
 }
 
-// CellEditors 是分区场景里玩家在本格的编辑账本的 lifecycle（生成的 *lifecycle.TerrainCellEditorLifecycle，P5）。
+// CellEditors 是分区场景里玩家在本格的编辑账本的 lifecycle（生成的 *lifecycle.TerrainCellEditorLifecycle）。
 type CellEditors interface {
 	GetOrCreate(ctx context.Context, uniqueID int64) (*terrain_cell_editor.TerrainCellEditor, bool, error)
 }
@@ -155,7 +155,7 @@ type Editor interface {
 }
 
 // seqLedger 是事务里判重的编辑账本：不分区时是玩家的 TerrainEditor（判重与面向客户端的序号是同一份），分区场景的格上是
-// 玩家在本格的 TerrainCellEditor（P5：判 Base 转发来的编辑，不判超前）。只在账本实体的 Nest 锁内调用。
+// 玩家在本格的 TerrainCellEditor（判 Base 转发来的编辑，不判超前）。只在账本实体的 Nest 锁内调用。
 type seqLedger interface {
 	Check(seq int64) terrainledger.Verdict
 	Record(seq int64)
@@ -187,7 +187,7 @@ type Policy struct {
 	// 事务、记序号；不设下限时它们不占配额，一个玩家每秒可以发任意多次。20 约等于一次块更新在线上的固定开销
 	// （帧头、组件头与包头约 110～144 字节 ÷ 每点约 7.5 字节），稳态平均配额相当于每秒 13.5 次此类请求（初始桶另有突发额度）。
 	MinEditPoints int
-	// MaxBuildings 是每个玩家同时站着的建筑数上限（可编辑地形 P4）：16。按玩家编辑账本的建筑数在放置事务里判断；0 表示
+	// MaxBuildings 是每个玩家同时站着的建筑数上限：16。按玩家编辑账本的建筑数在放置事务里判断；0 表示
 	// 不限（测试与运维入口）。demo 取值，没有玩法实测。
 	MaxBuildings int
 }
@@ -204,7 +204,7 @@ type Rules interface {
 	// 非 nil 即拒绝，Brush 把它包成 ErrDenied。
 	AllowEdit(ctx context.Context, playerID int64, brush terrain.Brush, chunks []terrain.ChunkKey) error
 	// Occupied 是业务另外的占位（地形块上的建筑占地之外：例如任务道具、临时禁区），返回 true 的点不能改、不能放建筑、
-	// 不能走。建筑本身的占位不经这里（块的 Lots，P4，见 building.go）。在改块事务里、块的锁内调用（Nest short 池），也被
+	// 不能走。建筑本身的占位不经这里（块的 Lots，见 building.go）。在改块事务里、块的锁内调用（Nest short 池），也被
 	// 行走判定调用：只能读内存，不能阻塞、不能 I/O。
 	Occupied(key terrain.ChunkKey, index int32) bool
 }
@@ -234,7 +234,7 @@ type LoadStats struct {
 // Map 是本进程的地形。
 //
 // 锁与所有权：pack、view、meta、region、chunks、editors、editor 在 Open 之后不变；view 自己保证并发（查询无锁）。unloadable
-// 由 mu 保护：Load 里写（启动阶段，发布之前），之后只有邻格的副本（ApplyReplica，P3）改 Ghost 带里的块：装入成功的移出，
+// 由 mu 保护：Load 里写（启动阶段，发布之前），之后只有邻格的副本（ApplyReplica）改 Ghost 带里的块：装入成功的移出，
 // 按原始块也装不进的记入（连同 ownerBase）。
 // Map 拥有 pack：Close 关闭它。
 type Map struct {
@@ -251,7 +251,7 @@ type Map struct {
 	// 记录：这些块查询返回 ErrNotLoaded、改块返回 ErrUnloadable，换版后的旧编辑怎么处理由维护者 / 产品决定。
 	unloadable map[terrain.ChunkKey]error
 	// ownerBase 是 Ghost 带里本进程装不进、拥有者答了“原始块”的块（ApplyReplica）：拥有者自己也装不进它
-	// （同一个坏包、同一份坏记录），按原始块答（N4）。视图仍不装它（查询 ErrNotLoaded、行走不可走），只记下“有了说法”，
+	// （同一个坏包、同一份坏记录），按原始块答。视图仍不装它（查询 ErrNotLoaded、行走不可走），只记下“有了说法”，
 	// ReplicaHeld 报 0，订阅续期不再要。由 mu 保护。
 	ownerBase map[terrain.ChunkKey]struct{}
 	// commitFailures 是提交后装入视图失败的次数（正常不会发生：Apply 已校验形状与版本；发生即视图落后于数据库，
@@ -277,10 +277,10 @@ type Map struct {
 	// reconciled 是启动对账核对通过的站着的建筑（ReconcileBuildings 写一次，之后只读）：建筑同步启动时按它登记 subject。
 	reconciled []BuildingCommit
 
-	// cellEditors 在 EnableCell 之后非 nil（分区场景里托管格的进程，P5）：本格执行 Base 转发来的编辑时用的账本。Install 之前
+	// cellEditors 在 EnableCell 之后非 nil（分区场景里托管格的进程）：本格执行 Base 转发来的编辑时用的账本。Install 之前
 	// 设定，之后只读。
 	cellEditors CellEditors
-	// lotsCommitted 是块上的占地（Lots）提交并发布之后的通知（分区场景：把占位推给邻格的 Ghost 带，P5）；nil 时不通知。
+	// lotsCommitted 是块上的占地（Lots）提交并发布之后的通知（分区场景：把占位推给邻格的 Ghost 带）；nil 时不通知。
 	lotsCommitted atomic.Pointer[func(terrain.ChunkKey)]
 }
 
@@ -381,7 +381,7 @@ func (m *Map) markUnloadable(key terrain.ChunkKey, cause error) {
 	m.mu.Unlock()
 }
 
-// ---- Ghost 带副本（可编辑地形方案 P3，D14）----
+// ---- Ghost 带副本 ----
 //
 // 分区场景里 Region.Load 比 Region.Own 多出的一圈（Ghost 带）是邻格写的块：启动时按库里的记录装入（快照），之后由
 // 写它的格进程推送（gameplay/terrain 的 Replicator，demo 的接线在 internal/service/<game>/terrain_partition.go）。这里
@@ -400,7 +400,7 @@ func (m *Map) GhostKeys() []terrain.ChunkKey {
 
 // ReplicaHeld 是 Ghost 带里一块在本进程视图里的版本（副本订阅时报给拥有者）：0 是原始块，≥ 1 是覆盖块，-1 是装不进
 // 视图（启动时记录基于另一版原始地形、损坏）或没装着——拥有者据此把当前状态（含“原始块”）发来。装不进、而拥有者已经
-// 答了“原始块”的块（ownerBase，N4）报 0：有了说法，续期不再要。
+// 答了“原始块”的块（ownerBase）报 0：有了说法，续期不再要。
 func (m *Map) ReplicaHeld(key terrain.ChunkKey) int64 {
 	m.mu.Lock()
 	_, unloadable := m.unloadable[key]
@@ -420,12 +420,12 @@ func (m *Map) ReplicaHeld(key terrain.ChunkKey) int64 {
 }
 
 // ApplyReplica 把拥有者推来的一块的当前状态装进视图（只接受 Ghost 带里、不归本进程写的块）：o.Version ≥ 1 是覆盖块，
-// 比视图里旧的答 terrain.ErrStaleOverlay；o.Version == 0 表示拥有者那里是原始块（从没改过，或原始地形换版后丢弃了改动，
-// D13），视图里已有覆盖块时同样答 ErrStaleOverlay（同一原始地形版本内拥有者的版本不回退；换版前后的消息由
+// 比视图里旧的答 terrain.ErrStaleOverlay；o.Version == 0 表示拥有者那里是原始块（从没改过，或原始地形换版后丢弃了改动），
+// 视图里已有覆盖块时同样答 ErrStaleOverlay（同一原始地形版本内拥有者的版本不回退；换版前后的消息由
 // Replicator 按 BaseRevision 丢弃），否则按原始块装入。装入成功后这块不再是 unloadable（例如启动时读到邻格还没丢弃的
 // 旧记录，拥有者丢弃之后这里撤回到原始块）。调用方是 Replicator 的 goroutine：读包、解压在那里做。
 //
-// 拥有者自己装不进的块也答“原始块”（N4，gameplay/terrain 的 Replicator）。本进程同样装不进、且原因不是“基于另一版原始
+// 拥有者自己装不进的块也答“原始块”（gameplay/terrain 的 Replicator）。本进程同样装不进、且原因不是“基于另一版原始
 // 地形”的块（损坏的记录、坏了的原始块——拥有者读的是同一个库、同一个包，它答的“原始块”只能是“它也装不进”），以及按
 // 原始块也装不进的块（原始块坏了），不装进视图：行走与查询照旧当它不在（ErrNotLoaded），只记下拥有者给了说法
 // （ownerBase，ReplicaHeld 报 0），答 nil——调用方据此给客户端登记就绪标记。之后拥有者推来覆盖块（运维修好、拥有者重启
@@ -482,7 +482,7 @@ func (m *Map) CommitFailures() int64 { return m.commitFailures.Load() }
 //     删档见 terrainsurface.Component.Discard。丢弃失败时不装入、计入 StaleBase、记 Error：不用原始块盖住还在
 //     库里的旧记录（否则查询与库不一致，下一次改动还会被 BaseRevision 校验拒绝）。
 //   - 邻格 Ghost 带里的块（不归本进程写）：不越权丢弃，不装入、计入 StaleBase；它的格进程启动时会丢弃，本进程重启后
-//     读到的是 Version 0 的记录、按原始块装入（P3 之前 Ghost 带只在启动时读一次快照）。
+//     读到的是 Version 0 的记录、按原始块装入（未接地形副本推送时 Ghost 带只在启动时读一次快照）。
 //
 // 记录或原始块损坏的块不装入、计入 Corrupt。不装入的块之后查询返回 ErrNotLoaded、改块返回 ErrUnloadable。其余
 // 错误（读库失败、读包 I/O 失败）返回错误，调用方不应发布这张 Map。
@@ -497,9 +497,9 @@ func (m *Map) Load(ctx context.Context, store coredata.Store) (LoadStats, error)
 	for _, key := range keys {
 		record, ok := records[key]
 		if ok && record.err == nil && len(record.lots) > 0 {
-			// 建筑占地（P4）：不论这块有没有地形改动（Version 0 的记录也可以有占地），也不论下面是否丢弃地形改动（丢弃不动
+			// 建筑占地：不论这块有没有地形改动（Version 0 的记录也可以有占地），也不论下面是否丢弃地形改动（丢弃不动
 			// 占地，换版后的建筑由 ReconcileBuildings 处置），按记录发布给行走判定。Ghost 带里邻格的块同样按库里已提交的
-			// 记录装入（P5），之后由地形副本跟上（修订号只进不退）。
+			// 记录装入，之后由地形副本跟上（修订号只进不退）。
 			m.occupancy.publish(key, record.lotRevision, record.lots)
 		}
 		switch {
@@ -596,7 +596,7 @@ type Record struct {
 	overlay terrain.Overlay
 	edited  bool  // Version ≥ 1
 	err     error // 记录解不开（schema 不符、损坏）
-	// lots、lotRevision 是站在这块上的建筑占地（P4）。
+	// lots、lotRevision 是站在这块上的建筑占地。
 	lots        []terrainsurface.Lot
 	lotRevision int64
 }
@@ -616,7 +616,7 @@ func (r Record) Err() error { return r.err }
 // 读库本身失败返回错误。
 //
 // 调用时机：启动阶段 DataEngine 已排空历史 WAL（Runtime.Start 的恢复屏障），且一个 sid 只有一个进程、块只归本格
-// 的进程写，所以库里就是这些块的最新已提交状态；邻格 Ghost 带的块读到的是读那一刻的快照（之后的变化由 P3 推送）。
+// 的进程写，所以库里就是这些块的最新已提交状态；邻格 Ghost 带的块读到的是读那一刻的快照（之后的变化由地形副本推送）。
 func ReadRecords(ctx context.Context, store coredata.Store, keys []terrain.ChunkKey) (map[terrain.ChunkKey]Record, error) {
 	if store == nil {
 		return nil, coredata.ErrStoreRequired
@@ -685,7 +685,7 @@ func decodeRecord(doc coredata.RawDocument) Record {
 	return Record{overlay: overlay, edited: edited, lots: lots, lotRevision: dao.GetLotRevision()}
 }
 
-// Edit 是 P1 的内部写入口：把 edits 按块分组，每块一笔改块事务（块坐标升序），返回每块提交后的 Version。
+// Edit 是内部写入口：把 edits 按块分组，每块一笔改块事务（块坐标升序），返回每块提交后的 Version。
 //
 // 每一块：检查归本进程写、记录可用 → lifecycle 的 GetOrCreate（第一次改这块时建出空实体：DataEngine 补一笔 strict
 // 事务落库）→ 改块事务（handler TerrainEdit）。块之间不是原子的：中途失败时前面的块已经提交，返回已提交的部分与
@@ -781,7 +781,7 @@ func (m *Map) baseFor(surface *terrainsurface.Component) (data terrain.Chunk, fr
 	return chunk, false, nil
 }
 
-// afterCommit 是改块事务“提交后装视图”的一步（P1 的 ApplyEdit 与 P2 的 ApplyBrush 共用）：在 handler 里、DAO 写完
+// afterCommit 是改块事务“提交后装视图”的一步（ApplyEdit 与 ApplyBrush 共用）：在 handler 里、DAO 写完
 // 之后调用，取这块新数据的副本，登记为提交后回调——提交被接受才 SetOverlay 给视图并通知同步（SetCommitted），事务
 // 回滚（handler 之后的步骤失败、提交被拒）时回调不执行，视图与同步都不变。不在事务里时立即执行。
 func (m *Map) afterCommit(chunk *terrain_chunk.TerrainChunk) {
@@ -876,7 +876,7 @@ func (m *Map) discard(ctx context.Context, key terrain.ChunkKey, staleRevision i
 // 第一次用的先建实体 → 一笔多实体事务。返回本次锁住的每一块提交后的版本与账本的 LastSeq；已经应用过的（玩家, 序号）
 // 返回 Duplicate，不再改一次。会等数据库与 WAL：只能在 Nest 业务 worker 之外调用（玩家端点、运维命令、测试）。
 //
-// 编辑身份与判重（T01/T02，方案 D18）：
+// 编辑身份与判重：
 //   - 一次编辑的身份是（玩家 ID, 编辑序号 seq），两者原样比较，不混合、不截断。seq 由客户端按玩家单调递增地取：新编辑
 //     用上一次的序号 + 1（跳号可以），结果未知（超时、断线）时用同一个 seq 重发。客户端不知道上一次用到哪里时（会话开始、
 //     重装、换设备）先用 LastSeq 查询，从 LastSeq + 1 开始。
@@ -891,7 +891,7 @@ func (m *Map) discard(ctx context.Context, key terrain.ChunkKey, staleRevision i
 //   - ErrDisabled：本进程没有地形；
 //   - ErrBrush：玩家 ID 或序号不在范围内（序号 1～MaxInt64）、笔刷参数不合法（terrain.ErrInvalidBrush）、中心在地图外
 //     （terrain.ErrOutOfMap）、超出 Policy（半径、增量、块数）；
-//   - ErrNotOwned / ErrUnloadable：覆盖到的块不归本进程写（P2 单格；跨格转发是 P3）或装不进来；
+//   - ErrNotOwned / ErrUnloadable：覆盖到的块不归本进程写（单格直写入口；跨格转发见 RelayBrush）或装不进来；
 //   - ErrRateLimited：改动点数配额不够（见下）；
 //   - ErrDenied：Rules.AllowEdit 拒绝；
 //   - ErrOccupied：改到建筑占位（事务里判断，整笔回滚）；
@@ -909,7 +909,7 @@ func (m *Map) discard(ctx context.Context, key terrain.ChunkKey, staleRevision i
 //     两遍）。提交失败、结果未知（WAL 超时等）不退：可能已经生效。
 //   - 拒绝发生在扣之前的（参数、归属、配额本身）不计。
 //
-// 失败语义：GetOrCreate 成功、事务失败时，第一次改的块留下 Version 0 的空实体（P1 同样），装入时按原始块看待；第一次
+// 失败语义：GetOrCreate 成功、事务失败时，第一次改的块留下 Version 0 的空实体（Edit 同样），装入时按原始块看待；第一次
 // 编辑的玩家留下 LastSeq 0 的空账本。事务结果未知（WAL 超时等）时调用方用同一序号重试：已提交则得到 Duplicate，没提交
 // 则这次生效（重试须在之后的新编辑把它挤出窗口之前，否则答 ErrStale——不会执行第二次，但也确认不了第一次）；刚做完
 // 一次透支的大编辑时，重试要等配额补满（ErrRateLimited 之后退避再试）。
@@ -1040,7 +1040,7 @@ func (m *Map) checkBrush(playerID int64, seq uint64, brush terrain.Brush) ([]ter
 	return keys, nil
 }
 
-// checkBrushParams 是不看块归属的那部分校验（分区场景的 Base 转发之前也查它，P5）：（玩家, 序号）的范围、笔刷参数、
+// checkBrushParams 是不看块归属的那部分校验（分区场景的 Base 转发之前也查它）：（玩家, 序号）的范围、笔刷参数、
 // Policy 的半径 / 增量 / 块数，返回覆盖到的块。
 func (m *Map) checkBrushParams(playerID int64, seq uint64, brush terrain.Brush) ([]terrain.ChunkKey, error) {
 	p := m.policy
@@ -1070,7 +1070,7 @@ func (m *Map) checkBrushParams(playerID int64, seq uint64, brush terrain.Brush) 
 }
 
 // ApplyBrush 是 handler TerrainBrush 的业务：在目标组（笔刷覆盖到的块）与玩家编辑账本一起锁住（Nest 已排序全部取锁）
-// 的 rollback=undo 事务里运行，只读内存、整数运算，可以在 short 池里执行（r=16m 四块约十几微秒，见方案 P2 实施结果）。
+// 的 rollback=undo 事务里运行，只读内存、整数运算，可以在 short 池里执行（r=16m 四块约十几微秒）。
 //
 //  1. 判重：账本对 seq 答 Duplicate → 返回 Duplicate，什么都不写；答 Stale / Ahead → *SeqError（整笔回滚，什么都不写）。
 //  2. 校验：每块归本进程写、可用；目标组正是笔刷覆盖到的块（防止调用方给错目标）。
@@ -1083,8 +1083,8 @@ func (m *Map) ApplyBrush(targets []view.ITerrainSurfaceEntity, editor view.ITerr
 	return m.applyBrush(targets, editor.TerrainLedger(), seq, brush)
 }
 
-// ApplyBrushPart 是 handler TerrainBrushPart 的业务（分区场景的格执行 Base 转发来的笔刷，P5；名字沿用拆分设计，维护者
-// 2026-11-10 撤回跨格笔刷之后格执行整笔）：同 ApplyBrush，账本是玩家在本格的 TerrainCellEditor，目标组同样是笔刷覆盖到的
+// ApplyBrushPart 是 handler TerrainBrushPart 的业务（分区场景的格执行 Base 转发来的笔刷；名字沿用早期拆分思路，跨格笔刷
+// 有意直接拒绝，格始终执行整笔）：同 ApplyBrush，账本是玩家在本格的 TerrainCellEditor，目标组同样是笔刷覆盖到的
 // 全部块、都归本进程写。
 func (m *Map) ApplyBrushPart(targets []view.ITerrainSurfaceEntity, editor view.ITerrainCellLedgerEntity, seq int64, brush terrain.Brush) (terrainsurface.BrushResult, error) {
 	return m.applyBrush(targets, editor.TerrainCellLedger(), seq, brush)
@@ -1265,7 +1265,7 @@ func (q *pointQuota) refund(playerID int64, points, rate int) {
 func (m *Map) SetClock(now func() time.Time) { m.quota.now = now }
 
 // Walker 是本进程地形上的行走规则（移动与寻路）：视图、首版规则 terrain.DefaultWalkRules，
-// 占位钩子 = 建筑占位表（P4，提交后发布，见 building.go）或 Rules.Occupied（业务另外的占位）。Bounds 留空，由场景按
+// 占位钩子 = 建筑占位表（提交后发布，见 building.go）或 Rules.Occupied（业务另外的占位）。Bounds 留空，由场景按
 // 自己的世界范围填。查询只读视图与占位表、不取锁，可以在 Nest short 池里调用；SetRules 之后再取。
 //
 // 建筑放下之后，行走与寻路在占位表发布（提交后回调）之后才绕开它：WAL 落盘到回调执行之间的几毫秒里，已经在走的角色

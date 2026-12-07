@@ -76,7 +76,7 @@ var playerTCPSchemaOnce = sync.OnceValue(func() configschema.Schema { return pla
 // when the player access has no websocket transport.
 func playerTCPSchema() configschema.Schema { return playerTCPSchemaOnce() }
 
-// playerWebSocketDeclaration 是 access.player.transports 含 websocket 时玩家接入另外读的键（GATEWAY.md
+// playerWebSocketDeclaration 是 access.player.transports 含 websocket 时玩家接入另外读的键（docs/networking/gateway.md §6
 // “WebSocket 接入”）：嵌入 TCP 在 player_access.tcp.websocket 下，独立 Gate 在 player_access.gate.websocket 下。
 // 生成器只把它们透传进 gateway.TCPConfig.WebSocket，规则（地址、路径、来源写法）由 gateway.ValidateTCPConfig 检查。
 // 只有声明 websocket 传输时才生成 WebSocket 配置。addr 的 listen 标签按所在的段加（withPlayerTransportSection）：

@@ -630,7 +630,7 @@ func TestExplicitFirstBusinessWorkflowGeneratesAccessLifecycleAndEndpoint(t *tes
 		t.Fatalf("add lifecycle after its removal: %v", err)
 	}
 	// 首次真实请求前玩家必须先有 Entity：没有“登录时 lifecycle.GetOrCreate”这一步，Nest 冷加载会回
-	// entity_not_found。first-business 必须把这一步列为未完成，并给出可执行的命令（DESIGN-TODO D7）。
+	// entity_not_found。first-business 必须把这一步列为未完成，并给出可执行的命令。
 	manifest, err := LoadManifest(root)
 	if err != nil {
 		t.Fatal(err)
@@ -718,8 +718,8 @@ func TestExplicitFirstBusinessWorkflowGeneratesAccessLifecycleAndEndpoint(t *tes
 }
 
 // add protocol 之后跑过 roost generate，协议生成器为 handler 写了“未实现”占位（HandleXxx 返回 not implemented），
-// 同一分组的占位都在 game/controllers/<分组>.go 里。add endpoint 就地接管仍未改动的那个占位方法，同文件别的方法不动
-// （新用户第七轮：修前报 already exists，不说怎么办）；占位被业务改过就不覆盖，报错写明怎么处置，文件不变。
+// 同一分组的占位都在 game/controllers/<分组>.go 里。add endpoint 就地接管仍未改动的那个占位方法，同文件别的方法不动；
+// 占位被业务改过就不覆盖，报错写明怎么处置，文件不变。
 func TestAddEndpointTakesOverTheUntouchedProtocolPlaceholder(t *testing.T) {
 	t.Parallel()
 	target := filepath.Join(t.TempDir(), "planet")
@@ -952,8 +952,7 @@ func TestDoctorFirstBusinessReportsActionableMissingSteps(t *testing.T) {
 }
 
 // first-business 的修复命令按工程现状填名字：已有 Nest handler 而缺协议时用那个 handler，已有 controller 域时沿用它；
-// 什么都没有时才给示例名并标明是示例。修前固定提示 RenamePlayer 与 --handler player，照抄会生成与业务无关的协议、
-// 多出一个 player 域（新用户试用第三轮）。
+// 什么都没有时才给示例名并标明是示例，避免照抄固定示例生成与业务无关的协议或多余的 player 域。
 func TestFirstBusinessFixesNameWhatTheProjectAlreadyHas(t *testing.T) {
 	t.Parallel()
 	root := copyOfNewProject(t, "configdata")

@@ -119,12 +119,12 @@ func reportClockHints(fileSet *token.FileSet, file *ast.File) int {
 				return true
 			}
 			if machineZoneReads[selector.Sel.Name] {
-				fmt.Printf("%s: hint: business package reads a machine time zone (time.%s); business days and daily resets follow the deployment's time.business_timezone — use app.BusinessCalendar(registry) or clock.BusinessDay / NextDayStart; a log or tool output in local time is not business time: mark it //%s <reason> (D18)\n",
+				fmt.Printf("%s: hint: business package reads a machine time zone (time.%s); business days and daily resets follow the deployment's time.business_timezone — use app.BusinessCalendar(registry) or clock.BusinessDay / NextDayStart; a log or tool output in local time is not business time: mark it //%s <reason>\n",
 					position, selector.Sel.Name, systemClockDirective)
 				hints++
 				return true
 			}
-			fmt.Printf("%s: hint: business package reads the system clock (time.%s); business time — windows, timers, cooldowns, expiry, seasons — comes from the business clock (app.BusinessClock(registry) or an injected clock.Business); a lease, timeout, retry or storage TTL is system time: mark it //%s <reason> (D-L3)\n",
+			fmt.Printf("%s: hint: business package reads the system clock (time.%s); business time — windows, timers, cooldowns, expiry, seasons — comes from the business clock (app.BusinessClock(registry) or an injected clock.Business); a lease, timeout, retry or storage TTL is system time: mark it //%s <reason>\n",
 				position, selector.Sel.Name, systemClockDirective)
 			hints++
 			return true

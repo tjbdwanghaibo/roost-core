@@ -28,7 +28,7 @@ type Owner interface {
 	EntityVersion() int64
 }
 
-// Component is "one player, one alliance" (plan §2.5).
+// Component enforces "one player, one alliance".
 //
 // The guard is a cache of the rosters (AllianceDao.Members, the authority).
 // It may be stale-occupied — naming an alliance or a reservation the roster

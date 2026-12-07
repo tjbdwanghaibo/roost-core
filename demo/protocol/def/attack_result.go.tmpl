@@ -3,8 +3,8 @@
 package protocoldef
 
 // AttackResultPush is the verdict of one AttackTarget in a partitioned scene,
-// sent to the attacker once its Base hears it (maintainer 2026-11-03, item 2:
-// the result reaches the attacker's client, not only the Base's log). Seq is
+// sent to the attacker once its Base hears it (the result reaches the
+// attacker's client, not only the Base's log). Seq is
 // the sequence AttackTargetResponse named. Outcome is "applied", "duplicate"
 // (the target's cell had already applied this attack: a retry), "rejected"
 // (Reason says why: not_owner, not_visible, out_of_range, dead, busy) or

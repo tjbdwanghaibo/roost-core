@@ -20,14 +20,14 @@ import (
 // 他不再来，换服就一直停在在途；提交之后、删源库之前崩溃留下的旧档一直留在源库，起服预加载还会把它载进内存，
 // 它的定时逻辑接着写这份过期的档。
 //
-//   - 起服核对本服库里的玩家（D7）：account 把他绑在别的服、本服库里却还有他的档，那份档就是上面说的旧档。
+//   - 起服核对本服库里的玩家：account 把他绑在别的服、本服库里却还有他的档，那份档就是上面说的旧档。
 //     Player 起服预加载时，预加载的准入检查（AdmitPreload，登记为 DataEngine 的 PreloadAdmitter）在加载之前问 account，
 //     这样的不加载；Player 不预加载时，Background 起来后把本服库里的玩家列一遍（不加载），同样问 account。认出来的
 //     都按“已迁走”落定（settleGone）：立交出屏障（本进程从此不写他），把本服的档补搬到他现在的服——那里已有同一版本
 //     （正常的提交之后都是这样）就只是确认——再按版本条件删掉本服的。那边已有**别的**版本（目标服在源服重启之前已经
 //     写过他，或者运维在模块之外提交、目标服新建了他）时不覆盖、不删，记 Error 留给运维：哪一份才是他的数据，只看
 //     版本号判断不了。
-//   - 接着做在途的换服（D8）：account 有了在途换服的索引（ListRoleTransfers）。Background 起来时与之后每
+//   - 接着做在途的换服：account 有了在途换服的索引（ListRoleTransfers）。Background 起来时与之后每
 //     recoverEvery，把从本服发起、此刻在途、迁出表里没有的换服交给 Resume——与玩家登录时 Admit 做的相同，只是
 //     不再等他登录。期限（account 记的 DeadlineUnix）之内做完的照常提交；过了期限的提交被 account 拒绝并记为中止，
 //     驱动器按“没换成”收尾；源服一直没起来的，account 的清扫到期中止它。
@@ -219,7 +219,7 @@ func (d *Driver) settleDeparted(ctx context.Context) {
 	}
 }
 
-// resumeInFlight 把从本服发起、此刻在途、本进程没在做的换服交给 Resume（D8）。先看迁出表、再问 account：
+// resumeInFlight 把从本服发起、此刻在途、本进程没在做的换服交给 Resume。先看迁出表、再问 account：
 // 申请的顺序是先打标记再向 account 发起，所以“表里没有、account 说在途”只能是本进程之前受理过（重启之前）或者
 // 运维在别处发起的；正在本进程里了结的那一次，表里的记录要等 account 有了结论才撤，不会被当成没人做。
 func (d *Driver) resumeInFlight(ctx context.Context) error {

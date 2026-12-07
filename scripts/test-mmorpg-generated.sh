@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# MMORPG 业务接入纵切：正式生成器 + 业务模块（R9 批 2B）+ 只手写模块没覆盖的部分。
-# 模块（Q5 A）：wallet（金币：交易、托管、任务奖励）、bag（交易与掉落的材料道具 3001）、task（击杀任务：击杀时 Report，
+# MMORPG 业务接入纵切：正式生成器 + 业务模块 + 只手写模块没覆盖的部分。
+# 模块：wallet（金币：交易、托管、任务奖励）、bag（交易与掉落的材料道具 3001）、task（击杀任务：击杀时 Report，
 # 领奖 Claim 经 wallet 发 5 金币）。手写（scripts/testdata/mmorpg）：两人队伍、Scene（人数、切图版本）、Monster（血量、
 # 掉落归属）、多人战斗与冷却、Buff / 复活定时器、InstanceComplete、Trade 托管（借鉴 friends 的两 Player 同事务写法）。
-# 这些留到 CellWorld 进模块那一轮再定（team / scene / monster / combat / dungeon 模块与夹具撞名或语义不同，见 MMORPG-INTEGRATION §4.5）。
+# team / scene / monster / combat / dungeon 模块与本夹具命名或语义不同，暂保留手写实现。
 # 生成器部分：Player / Scene / Trade / Monster DAO、Player 持久定时器、多实体 Sender 与 Nest。
 # 缺省不连接外部存储：提交器是替身，验证内存事务组合。ROOST_MMORPG_REAL=1（并提供隔离 Mongo 副本集
 # ROOST_DATAENGINE_IT_MONGO_URI）时追加两个真实文件 WAL / Mongo 用例，定时器到期都由 Player 驱动的投递循环投递：
@@ -39,7 +39,7 @@ cd "$project_root"
 # 先指向本检出：后面 generate 里的 go mod tidy 不去解析可能尚未发布的最低 core 版本，生成物也按本检出编译。
 go mod edit -replace "github.com/tjbdwanghaibo/roost-core=$repo_root"
 export ROOST_MMORPG_DB="roost_mmo_it_${PPID}_$$"
-# 模块清单写在脚本里（Q8：不建配方）；Player 主 DAO 由 game 模板给出，模块状态是它的嵌套字段。
+# 模块清单写在脚本里（不建配方）；Player 主 DAO 由 game 模板给出，模块状态是它的嵌套字段。
 genre_modules=(wallet bag task)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1

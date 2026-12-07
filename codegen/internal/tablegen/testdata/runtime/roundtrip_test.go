@@ -123,7 +123,7 @@ func TestDeclaredRulesAreEnforcedOnReload(t *testing.T) {
 	}
 }
 
-// configdata case-sensitivity (maintainer, 2026-10-06): the generated CSV
+// configdata case-sensitivity: the generated CSV
 // converter reads columns by their exact csv names, like the JSON keys
 // configdata loads. A header that differs only in case used to be skipped as
 // an unknown column, its values silently left at zero.

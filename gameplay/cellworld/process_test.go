@@ -66,7 +66,7 @@ type childSpec struct {
 	// Writeback / Lease 覆盖 CellPlayer 的回写间隔与租约（毫秒；0 取缺省）。
 	WritebackMS int `json:"wb"`
 	LeaseMS     int `json:"lease"`
-	// IdleMS > 0 时 NPC 无人在附近降到这个档位（D1，NodeConfig.IdlePeriod）。
+	// IdleMS > 0 时 NPC 无人在附近降到这个档位（NodeConfig.IdlePeriod）。
 	IdleMS int `json:"idle"`
 	// BasePlayer 非零时子进程不是 Cell，而是 Base：让这个玩家在 BaseAt 进入并保持，收到第一份 witness 输出 "witness"。
 	BasePlayer int64         `json:"bp"`

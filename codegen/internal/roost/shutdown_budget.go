@@ -51,9 +51,9 @@ const (
 	// generatedDataEngineStartupTimeout is dataengine.startup_timeout as the
 	// generated config writes it (catalog.go): how long the WAL replay may take
 	// before the service is ready. The deployment's start-up allowance counts it.
-	// 60s since saga batch 5 (maintainer 2026-10-29): a killed process's leftover
-	// Mongo transaction is reclaimed at worst at 1.5 × transactionLifetimeLimitSeconds
-	// (20s required → 30s), and 30s left no margin.
+	// 60s: a killed process's leftover Mongo transaction is reclaimed at worst
+	// at 1.5 × transactionLifetimeLimitSeconds (20s required → 30s), and 30s
+	// left no margin.
 	generatedDataEngineStartupTimeout = 60 * time.Second
 	// generatedPlayerTCPShutdownTimeout is player_access.tcp.shutdown_timeout
 	// as the generated config writes it (player_tcp_config.go): the stop
@@ -67,9 +67,8 @@ const (
 	// clock before them). Closing the inputs waits for the requests already in a
 	// handler — normally milliseconds, at most a request's own budget.
 	// Generated services only close in-process loops there — a hosted framework
-	// Server returns at once — so 5s is an allowance, the same one the
-	// REPRO-2026-09-26-06 §2 probe spends. The Mods themselves need no extra
-	// slack: the App replans from time.Until(deadline) before every Mod, and
+	// Server returns at once — so 5s is an allowance. The Mods themselves need
+	// no extra slack: the App replans from time.Until(deadline) before every Mod, and
 	// while the service's own Mods stop it does not reserve the later shared
 	// Mods' floors, so the first Mods get more than their floor (3.47s in the
 	// game service even when Service.Shutdown used the whole margin).

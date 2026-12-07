@@ -96,7 +96,7 @@ func TestNATSOutageDoesNotBlockProjectionAndBacklogRecoversByEffectID(t *testing
 	}
 }
 
-// 设计 T-A（saga JetStream 权威，DESIGN-2026-10-28 §10）：被 kill -9 的进程留下的投影事务在服务端持锁到
+// 被 kill -9 的进程留下的投影事务在服务端持锁到
 // transactionLifetimeLimitSeconds 才回收。重启的启动排空对同一文档的写一直 WriteConflict，在启动期限内重试（驱动在一次
 // WithTransaction 里重跑，超过 mongo.transaction_timeout 后由 Runtime 退避再 Flush），遗留事务回收后完成、记录恰好投影一次。
 //

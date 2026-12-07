@@ -12,7 +12,7 @@ import { GateProtocolError } from "./packet.js";
 export interface GateTransport {
   /** 连到 url（ws:// 或 wss://）。失败、或在连上之前被 close 打断时 reject。 */
   connect(url: string): Promise<void>;
-  /** 发一整帧（恰好一条二进制消息，GATEWAY §6），同步返回；连接已断时抛错。SDK 保证不并发调用（单线程）。 */
+  /** 发一整帧（恰好一条二进制消息，docs/networking/gateway.md §6），同步返回；连接已断时抛错。SDK 保证不并发调用（单线程）。 */
   send(frame: Uint8Array): void;
   /** 立即关闭，可重复调用；之后不再回调 onData / onClose。 */
   close(): void;
@@ -37,7 +37,7 @@ export function isWebSocketUrl(url: string): boolean {
 /**
  * 浏览器 WebSocket（binaryType = "arraybuffer"）。缺省实现；node 的 ws 包也满足 WebSocketLike，测试与浏览器共用这一份。
  * 文本消息不是 RS 帧（服务端也以 1003 拒收文本），当协议错误关闭。浏览器不让页面设 WebSocket 的请求头，会带 Origin，
- * 所以服务端的 allowed_origins 要放行页面来源（GATEWAY §6）。
+ * 所以服务端的 allowed_origins 要放行页面来源（docs/networking/gateway.md §6）。
  */
 export class BrowserWebSocketTransport implements GateTransport {
   onData: ((chunk: Uint8Array) => void) | null = null;

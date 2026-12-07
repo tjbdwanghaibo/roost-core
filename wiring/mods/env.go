@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// 连接与凭据从环境变量读（R11，与下游 cube fork 的 resolveSecret 对齐；说明见 docs/services/wiring.md §2.1）。
+// 连接与凭据从环境变量读（与下游 cube fork 的 resolveSecret 对齐；说明见 docs/services/wiring.md §3）。
 //
 // 连接 Mod（mongo / redis / etcd / nats）的地址与凭据键各有一个伴随键 `<键>_env`，值是环境变量名。规则只在这里实现一次：
 //

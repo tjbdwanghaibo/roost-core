@@ -693,8 +693,8 @@ func TestActionRunnerCallbackStartReplacesTheOuterActionExactlyOnce(t *testing.T
 	}
 }
 
-// reentrantMission 在自己的 Start 里再调 StartMission。MissionRunner 改为延后队列（第五轮
-// 决定）之后，这次调用返回 nil、回调返回前不构建也不替换，外层启动做完后再按序执行。
+// reentrantMission 在自己的 Start 里再调 StartMission。MissionRunner 使用延后队列，
+// 这次调用返回 nil、回调返回前不构建也不替换，外层启动做完后再按序执行。
 type reentrantMission struct {
 	runnerTestMission
 	runner       *MissionRunner
