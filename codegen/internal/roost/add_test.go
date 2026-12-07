@@ -1083,6 +1083,8 @@ func TestGeneratedComponentFollowsTheComponentPackageRule(t *testing.T) {
 	} {
 		roost(append(args, "--root", root)...)
 	}
+	// generate 内的 go mod tidy 要解析 go.mod 里的最低 core（可能是尚未发布的 tag），先指向本检出。
+	useLocalRoostCore(t, root)
 	roost("generate", "--root", root)
 
 	component := read("game/components/roster/roster.go")

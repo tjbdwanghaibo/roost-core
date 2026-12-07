@@ -116,10 +116,13 @@ func allianceCommand(t *testing.T, key string, attempt uint32, phase saga.Phase,
 		t.Fatal(err)
 	}
 	now := time.Now()
+	// The coordinator signs a receipt window with every command it dispatches; a step refuses to
+	// execute a command whose window cannot cover its deadline, so a hand-built command carries one too.
 	return saga.Command{
 		ID: key + "/" + string(rune('0'+attempt)), IdempotencyKey: key, SagaID: "alliance-saga", SagaType: alliancefound.Type,
 		DefinitionVersion: alliancefound.Version, BusinessKey: "alliance-found:4343", StepName: "debit", Phase: phase,
-		Attempt: attempt, Topic: topic, Payload: payload, DeadlineAt: now.Add(time.Hour), CreatedAt: now,
+		Attempt: attempt, Topic: topic, Payload: payload, DeadlineAt: now.Add(time.Minute), CreatedAt: now,
+		ReceiptWindow: saga.DispatchWindow{First: now, Until: now.Add(time.Hour)},
 	}
 }
 
