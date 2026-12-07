@@ -146,7 +146,7 @@ func TestRoostIDEntityLayoutMatchesTheFramework(t *testing.T) {
 	}
 }
 
-// DAO 骨架写固定的逻辑库名 db=main（D9 修订版 A），物理库名在生成配置的 dataengine.databases 里按工程名派生：
+// DAO 骨架写固定的逻辑库名 db=main，物理库名在生成配置的 dataengine.databases 里按工程名派生：
 // 同一 Mongo 上的两个工程开箱不写同一个库，代码里也不出现部署相关的名字。
 func TestDAOSkeletonDatabaseFollowsTheProjectName(t *testing.T) {
 	t.Parallel()

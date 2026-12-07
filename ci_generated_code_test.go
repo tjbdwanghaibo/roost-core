@@ -236,7 +236,7 @@ func TestPretagRegeneratesAndChecksTheTree(t *testing.T) {
 	}
 	switch {
 	case generateAt < 0:
-		t.Fatal("scripts/pretag.sh never runs `go generate ./...`; a stale *_gen.go builds, vets and tests green and would be tagged (F12 G7)")
+		t.Fatal("scripts/pretag.sh never runs `go generate ./...`; a stale *_gen.go builds, vets and tests green and would be tagged")
 	case checkedAt < 0:
 		t.Fatal("scripts/pretag.sh runs `go generate ./...` but never checks `git status --porcelain` afterwards; the step passes whatever generate changed")
 	case readyAt < 0 || readyAt < checkedAt:

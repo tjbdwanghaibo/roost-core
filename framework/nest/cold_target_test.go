@@ -458,7 +458,7 @@ func TestIOPreparationLeaderTimeoutDoesNotCutTheSharedLoad(t *testing.T) {
 	startColdTargetEngine(t, mgr)
 	cold := mustBuildCastID(t, 8501, entity.EntityCategory(1), nestLocalKind)
 
-	// 领头方：Nest 请求，预算很短（代表 RR-36 的登录预算）。
+	// 领头方：Nest 请求，预算很短（代表登录预算）。
 	leaderCtx, cancelLeader := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancelLeader()
 	leader := make(chan error, 1)
@@ -594,7 +594,7 @@ func (l *deletedLoader) LoadEntity(_ context.Context, id int64, _ entity.EntityK
 	return nil, fmt.Errorf("%w: entity=%d", entity.ErrAuthorityEntityDeleted, id)
 }
 
-// 删过档的声明目标（D10 方案 B）：回复带稳定码 errcode.CodeEntityDeleted（不是 entity_not_found：重新 EnterGame 不会恢复），
+// 删过档的声明目标：回复带稳定码 errcode.CodeEntityDeleted（不是 entity_not_found：重新 EnterGame 不会恢复），
 // 原错误仍可 errors.Is 判别、且不满足 not found；handler 不执行。
 func TestColdTargetDeletedInAuthorityAnswersEntityDeletedCode(t *testing.T) {
 	manager := entity.NewEntityManager()
@@ -635,7 +635,7 @@ func TestColdTargetDeletedInAuthorityAnswersEntityDeletedCode(t *testing.T) {
 	}
 }
 
-// nestEphemeralKind 是不持久的本地种类（kind 245：nest 包测试未用），给 E1 的用例。
+// nestEphemeralKind 是不持久的本地种类（kind 245：nest 包测试未用）。
 const nestEphemeralKind entity.EntityKind = 245
 
 func init() {

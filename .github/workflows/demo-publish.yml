@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           # One module: the generator, the templates and the runtime are all in
           # this checkout, so nothing is cloned and the workspace has one member
-          # besides the project (三仓合一仓 P5).
+          # besides the project.
           go build -o "${RUNNER_TEMP}/roost" ./codegen/cmd/roost
           "${RUNNER_TEMP}/roost" project new planet -skip-deps -module example.com/planet -out "${RUNNER_TEMP}/planet" \
             -mods configdata,mongo,nats,dataengine,nest -template game-demo

@@ -17,7 +17,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// ARCH-10 · M-13：实体同步是一个机制。subject 持有自己的订阅者；一个 Manager 拥有
+// 实体同步是一个机制。subject 持有自己的订阅者；一个 Manager 拥有
 // 全部 subject 与会话，每 tick 给每个会话**一帧**；room / AOI 只是决定谁订谁的政策。
 // 下面每条都是一个会话层面的承诺：它自己收到了什么、别人的失败与它无关、订阅撤掉
 // 不以"通知到它"为前提。

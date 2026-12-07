@@ -395,7 +395,7 @@ func TestDoctorReadsBusinessDeclarationsFromTheProcess(t *testing.T) {
 // doctor 的 config-check 项把每个服务的开发配置交给编译后的进程 --check-config：跨键与跨 Mod 规则（例如 saga 的效果流
 // 必须就是同进程 DataEngine 的那条）只在进程里，键快照查不到。新生成的 game-demo 全部通过；把 saga 的效果流写成与
 // dataengine.effects 不同之后，game 一项 FAIL 并点名两个键（修前 doctor 全部通过，启动才报 "stream not found"）；把效果流的
-// 保留期写得比 saga 完成回执长，同样 FAIL（D12 顺带项，修前这条在 saga Init 里，doctor 放过）。
+// 保留期写得比 saga 完成回执长，同样 FAIL（修前这条在 saga Init 里，doctor 放过）。
 func TestDoctorChecksCrossModConfigRulesThroughTheProcess(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles the generated game-demo")

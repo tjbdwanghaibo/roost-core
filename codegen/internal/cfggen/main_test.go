@@ -222,7 +222,7 @@ func TestCfggenRequiredAndSkipEmptyOptions(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, source)
 		}
 	}
-	// B10: required stands on its own (presence), and unique / min / enum
+	// required stands on its own (presence), and unique / min / enum
 	// become cfg directives for configdata's shared rule check.
 	rules, err := runCfggen(t, "tables:\n  - name: t\n    key: id\n    fields:\n      - { name: id, type: int32 }\n      - { name: x, type: int32, required: true, unique: true, min: 1 }\n      - { name: kind, type: string, enum: [melee, ranged] }\n")
 	if err != nil {

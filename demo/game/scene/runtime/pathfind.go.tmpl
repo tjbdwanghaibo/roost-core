@@ -70,7 +70,7 @@ func (p *PathFindSystem) Path(from, to spatial.Point) ([]spatial.Point, error) {
 	return path, err
 }
 
-// pathOn is Path over the height field (editable terrain, P3): an
+// pathOn is Path over the height field (editable terrain): an
 // eight-direction A* over the 1m ground nodes with the same slope / step /
 // drop / water rules a walk is checked by, distance plus climb as the cost,
 // within the same maxPathVisited (terrain.Walker.FindPath). The route goes

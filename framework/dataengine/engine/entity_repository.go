@@ -410,7 +410,7 @@ func (repository *EntityRepository) readAggregate(ctx context.Context, builder *
 			}
 		}
 		switch {
-		// 从未创建与删过档是两个哨兵（D10 方案 B）：前者可以创建（客户端码 entity_not_found），
+		// 从未创建与删过档是两个哨兵：前者可以创建（客户端码 entity_not_found），
 		// 后者这个 ID 不可再用（entity_deleted）。错误文本仍带 state，便于运维直接看出是哪一种。
 		case len(missing) == total && remoteDeleted:
 			return fmt.Errorf("%w: entity=%d state=deleted remote=true", ErrEntityAggregateDeleted, fullID)

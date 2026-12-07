@@ -465,7 +465,7 @@ func TestReleasedHookReportsWhatTheFrameworkDropped(t *testing.T) {
 		t.Fatal("Holds does not follow the source's own subscriptions")
 	}
 
-	// RR-59 撤销不是释放。
+	// 撤销不是释放。
 	retracted.Close()
 	if !manager.RetractUnloadedSubject(3505) {
 		t.Fatal("premise: retract refused")
@@ -491,9 +491,9 @@ func TestReleasedHookReportsWhatTheFrameworkDropped(t *testing.T) {
 	if got := recorder.take(); !slices.Equal(got, []ReleasedSubscription{{Session: 1, Subject: 3501}, {Session: 1, Subject: 3505}}) {
 		t.Fatalf("released after closing session 1 = %v, want its live subscription and its retracted record", got)
 	}
-	// RR-70 的撤销记录不因会话关闭而删除（政策决定是否释放）。
+	// 撤销记录不因会话关闭而删除（政策决定是否释放）。
 	if manager.resubmitEntries.Load() != 1 {
-		t.Fatalf("closing the session changed the RR-70 records: %d", manager.resubmitEntries.Load())
+		t.Fatalf("closing the session changed the resubmit records: %d", manager.resubmitEntries.Load())
 	}
 
 	// 业务 Unregister。

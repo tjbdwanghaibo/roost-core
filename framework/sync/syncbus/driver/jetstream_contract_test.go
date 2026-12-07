@@ -43,7 +43,7 @@ func TestDurableSyncNamePromiseDistinguishesPrefixes(t *testing.T) {
 }
 
 func TestDurableSyncNamePromiseKeepsTheDefaultPrefixNameStable(t *testing.T) {
-	// 审查记录的、升级前的名字:默认 Prefix 下必须逐字不变,否则已部署消费者的 ACK 游标被抛弃。
+	// 升级前的名字:默认 Prefix 下必须逐字不变,否则已部署消费者的 ACK 游标被抛弃。
 	const legacy = "sync_state_7_aeabf91c58d07db1"
 	cfg := normalizeJetStreamSyncConfig(JetStreamSyncConfig{LocalSid: 7})
 	if got := durableSyncName(cfg.Prefix, "state", 7); got != legacy {
@@ -192,7 +192,7 @@ func TestJetStreamSyncBusPromiseConcurrentFirstSubscribersShareOneConsumer(t *te
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// RR-25：创建中的同 topic 返回 Busy；重试仍必须复用唯一 consumer。
+			// 创建中的同 topic 返回 Busy；重试仍必须复用唯一 consumer。
 			deadline := time.Now().Add(5 * time.Second)
 			for {
 				_, err := bus.Subscribe("state", func(context.Context, *fsyncbus.SyncMsg) error { return nil })

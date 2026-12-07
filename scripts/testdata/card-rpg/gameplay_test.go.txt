@@ -764,7 +764,7 @@ func TestCardRPGUndoRestoresAdmissionTurnAndTimerAsOneFact(t *testing.T) {
 		t.Fatal("battle and timer did not roll back together")
 	}
 }
-// 两本账都有界（R9 后抽卡那本是 gacha 的）：gacha 只留最近 64 次成功回执，第 65 次成功并淘汰最旧的，窗口内的旧键
+// 两本账都有界（抽卡那本是 gacha 的）：gacha 只留最近 64 次成功回执，第 65 次成功并淘汰最旧的，窗口内的旧键
 // 重放零写入，窗口外的旧键当新请求；养成账本满了明确拒绝、不淘汰。体力是 stamina 的惰性恢复：保留零头、到上限
 // 停止，时钟回拨不恢复也不倒扣；视图不带私有密钥。
 func TestCardRPGLedgerBoundsAndOfflineEnergyKeepReplayEvidence(t *testing.T) {

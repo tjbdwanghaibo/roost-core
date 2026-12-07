@@ -75,7 +75,7 @@ func integrationTestPackages(t *testing.T) (redisOnly, fullEnv, cluster []string
 		// alone belongs to no other runner.
 		kind := "full"
 		switch {
-		// 以 ROOST_IT_AUTH_ 准入的文件（R11 的鉴权实例用例，变量名里含 REDIS_ADDR 等字样）只属于
+		// 以 ROOST_IT_AUTH_ 准入的文件（鉴权实例用例，变量名里含 REDIS_ADDR 等字样）只属于
 		// auth-credentials.sh，见 TestAuthCredentialsScriptNamesEverySuite。
 		case strings.Contains(text, "ROOST_IT_AUTH_"):
 			kind = ""
@@ -655,7 +655,7 @@ var generatedRealDependencyElsewhere = []struct {
 	{"TestGeneratedRemoteMirrorLocal", "scripts/mirror-local.sh", "^TestGeneratedRemoteMirrorLocal$", "私有环境两进程故障，自起依赖"},
 	{"TestNestGameLoad", "scripts/perf/nest-game.sh", "^TestNestGameLoad$", "性能入口"},
 	{"TestSpatialComponentNestCommitAndRollback", "scripts/perf/nest-game.sh", "^TestSpatialComponentNestCommitAndRollback$", "nest-game.sh --check-spatial，与负载同一份生成流程"},
-	{"TestHeartbeatDriverTicksGeneratedUnits", "scripts/perf/nest-game.sh", "^TestHeartbeatDriverTicksGeneratedUnits$", "nest-game.sh --check-heartbeat（D20 第 4 期心跳驱动接线短测），与负载同一份生成流程"},
+	{"TestHeartbeatDriverTicksGeneratedUnits", "scripts/perf/nest-game.sh", "^TestHeartbeatDriverTicksGeneratedUnits$", "nest-game.sh --check-heartbeat（心跳驱动接线短测），与负载同一份生成流程"},
 	{"TestBeatIntervalGateBucketEdges", "scripts/perf/nest-game.sh", "TestBeatIntervalGateBucketEdges", "nest-game.sh --check-fixture：压测夹具纯逻辑（预热窗口、抽样、终验与时延门槛），与负载同一份生成流程"},
 	{"TestBeatIntervalRequiresAdjacentMeasuredBeats", "scripts/perf/nest-game.sh", "TestBeatIntervalRequiresAdjacentMeasuredBeats", "nest-game.sh --check-fixture：压测夹具纯逻辑（预热窗口、抽样、终验与时延门槛），与负载同一份生成流程"},
 	{"TestBeatWindowAndSamples", "scripts/perf/nest-game.sh", "TestBeatWindowAndSamples", "nest-game.sh --check-fixture：压测夹具纯逻辑（预热窗口、抽样、终验与时延门槛），与负载同一份生成流程"},
@@ -675,7 +675,7 @@ var generatedRealDependencyElsewhere = []struct {
 	{"TestGeneratedGateNestDAOAndWAL", "codegen/internal/roost/demo_test.go", "^TestGeneratedGate(NestDAOAndWAL|TransportSelection|ProjectionCapabilities)$", "TestGateGeneratedBusinessConsumer 把它写进新生成的 game-demo 后运行"},
 	{"TestGeneratedGateProjectionCapabilities", "codegen/internal/roost/demo_test.go", "^TestGeneratedGate(NestDAOAndWAL|TransportSelection|ProjectionCapabilities)$", "同一生成工程入口验证投影包装保留目标能力与失败批次语义"},
 	{"TestSagaNativeStepsAndEffectRealDependencies", "codegen/internal/roost/add_saga_test.go", "^TestSagaNativeStepsAndEffectRealDependencies$", "TestGeneratedSagaNativeStepsAndEffectConsumer 把 testdata/saga_native 复制进新生成的工程后运行"},
-	{"TestTurnPVPRealTimerRecovery", "scripts/test-turn-pvp-generated.sh", "TestTurnPVPRealTimerRecovery", "ROOST_TURN_PVP_REAL=1：Room 上 turn 的 TurnDeadline（R9 起与正式配方同一模型）在两个 OS 进程用真实 Mongo / 文件 WAL 验证持久节点冷加载、离线超时一次与回执重试；默认档只编译与 vet"},
+	{"TestTurnPVPRealTimerRecovery", "scripts/test-turn-pvp-generated.sh", "TestTurnPVPRealTimerRecovery", "ROOST_TURN_PVP_REAL=1：Room 上 turn 的 TurnDeadline（与正式配方同一模型）在两个 OS 进程用真实 Mongo / 文件 WAL 验证持久节点冷加载、离线超时一次与回执重试；默认档只编译与 vet"},
 	{"TestTurnRecipeRealLifecycle", "scripts/test-turn-pvp-real.sh", "TestTurnRecipeRealLifecycle", "ROOST_TURN_PVP_REAL=1 经 generated 入口调用：正式配方真实 account / match / Game Ingress / 独立 Gate、Mongo / Redis / NATS / etcd、SIGKILL 重启与回合终态；私有依赖手动档，不进 pretag"},
 	{"TestCoopRoguelikeRealCrashRecovery", "scripts/test-coop-roguelike-generated.sh", "TestCoopRoguelikeRealCrashRecovery", "ROOST_COOP_ROGUELIKE_REAL=1：第二关半票与首人已领奖两个 WAL-only SIGKILL 窗口，真实 Mongo/Nest/生成 DAO；恢复保留种子、投票、回执与两人各10金币，第三进程再冷加载重试；默认只编译/vet恢复夹具"},
 	{"TestSocialSimRealCrashRecovery", "scripts/test-social-sim-generated.sh", "TestSocialSimRealCrashRecovery", "ROOST_SOCIAL_SIM_REAL=1：帮助后生长与收获确认两个 WAL-only SIGKILL 窗口，真实 Mongo/Nest/生成 DAO；恢复期限不重算、主人收获一次5金币、访客不能领，第三进程冷加载重试；默认只编译/vet恢复夹具"},
@@ -978,7 +978,7 @@ func TestPhysicsServiceRunnerCoversNativeIntegration(t *testing.T) {
 	}
 }
 
-// 生成器签名变了而玩法纵切夹具没人跑：v1.33.0 上 card-rpg / mmorpg / merge-casual 三个夹具因 D22-1 改掉 Tick 的
+// 生成器签名变了而玩法纵切夹具没人跑：v1.33.0 上 card-rpg / mmorpg / merge-casual 三个夹具因改掉 Tick 的
 // 业务时间参数编译失败，九个 scripts/test-<玩法>-generated.sh 当时不在任何门禁里，没人发现。现在它们由 pretag
 // 每次发版在缺省模式（离线、替身提交器）跑一遍；三个离线生成器专项（heartbeat / level / sync-modes）同批纳入。
 // pretagExemptGeneratedScripts 是不进 pretag 的生成工程脚本（目前都要外部依赖），

@@ -776,7 +776,7 @@ func (*captureTransport) Subscribe(string, func([]byte)) (func() error, error) {
 	return func() error { return nil }, nil
 }
 
-// Base 接收吞吐（D13 C 前后对照）：sources 个格各给 Base 发一批 16 名观察者 × 64 个对象的 witness，每条都是全量
+// Base 接收吞吐：sources 个格各给 Base 发一批 16 名观察者 × 64 个对象的 witness，每条都是全量
 // （成员表全量 + 成员状态全量：千人档全量条目约占 80%，这里取上限），一轮等 Base 把全部 16 × sources 份视野解码、展开、
 // 投给 Nest（替身只计数）才算完。消息预先编码，计时只含 Base 的收件路径（传输回调 → decodeMsg → decodeReplica →
 // 派发）。分订阅之前各来源在同一个回调里串行，一轮的时间随来源数线性增长；分订阅之后各来源并行，随可用核数摊开。

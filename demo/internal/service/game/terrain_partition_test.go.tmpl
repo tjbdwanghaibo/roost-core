@@ -539,7 +539,7 @@ func TestTerrainPartitionReplicasCatchUpAfterRestarts(t *testing.T) {
 	})
 }
 
-// D13：原始地形换版（BaseRevision 1 → 2）。B 先在新包上起来，邻格 A 写的块 (3,0) 的记录还基于旧版本：不装入、查询
+// 原始地形换版（BaseRevision 1 → 2）。B 先在新包上起来，邻格 A 写的块 (3,0) 的记录还基于旧版本：不装入、查询
 // ErrNotLoaded（启动快照）。A 在新包上起来时把这块重置为 Version 0（丢弃），B 的订阅得到“原始块”、撤回到新包的原始块，
 // 查询与 A 一致、不再是 unloadable；换版前录下的旧推送（BaseRevision 1、版本更大）重放给 B 一律丢弃，不会把丢弃掉的
 // 覆盖块装回来；A 在新包上改出版本 1 后照常推到。

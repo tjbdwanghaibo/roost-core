@@ -668,7 +668,7 @@ func (nopSpace) Enter(entity.IThreadSafeEntity, spatial.Point) error     { retur
 func (nopSpace) Leave(entity.IThreadSafeEntity) error                    { return nil }
 func (nopSpace) QueueMove(entity.IThreadSafeEntity, spatial.Point) error { return nil }
 
-// BenchmarkMoveAdvance 是一拍移动（5Hz、60 单位 / 秒，一拍 12 单位）的耗时。grid 是 P3 之前 demo 的接法（二维格子
+// BenchmarkMoveAdvance 是一拍移动（5Hz、60 单位 / 秒，一拍 12 单位）的耗时。grid 是只开二维格子时 demo 的接法（二维格子
 // Terrain，每 0.5 单位采样、每进一格问一次；Surface 返回 nil），grid+walker 是开了地形之后（另外每进一个 1m 节点问一次
 // Walker.Step）；none / walker 是不带格子的对照。
 func BenchmarkMoveAdvance(b *testing.B) {

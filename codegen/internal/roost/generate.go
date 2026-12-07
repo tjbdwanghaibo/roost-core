@@ -428,7 +428,7 @@ func verifyProjectInputs(root string, manifest Manifest, expected map[string][sh
 }
 
 // inProjectPaths reports err with the staging tree's paths replaced by the
-// project's (N08 O3): a generator or go command fails on a file it read in the
+// project's: a generator or go command fails on a file it read in the
 // stage, and by the time the message is read the stage no longer exists. It
 // keeps err for errors.Is / As.
 func inProjectPaths(err error, stage, root string) error {

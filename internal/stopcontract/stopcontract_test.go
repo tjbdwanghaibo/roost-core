@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/operation"
 )
 
-// A3：骨架本身要能抓住已知错法。每个故意写错的停机对象都必须让 Check 变红，并且红在对应的承诺上；
+// 骨架本身要能抓住已知错法。每个故意写错的停机对象都必须让 Check 变红，并且红在对应的承诺上；
 // 按共用 operation.Lifetime 写的正确对象必须是绿的。
 
 // recorder 代替 *testing.T 收集 Check 的失败；Fatalf 结束当前 goroutine，与 testing 的语义一致。

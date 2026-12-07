@@ -975,7 +975,7 @@ func TestSingletonUnknownRenewalTimeoutLosesNoLaterThanTheWindowEnd(t *testing.T
 	}
 }
 
-// 后端短暂不可用时能扛多久（guide/01“单实例锁在后端短暂不可用时”）：节拍点是上一次 Applied 的 asked（T0）+ k × renew_interval，
+// 后端短暂不可用时能扛多久（docs/core/app-config-lifecycle.md“单实例锁在后端短暂不可用时”）：节拍点是上一次 Applied 的 asked（T0）+ k × renew_interval，
 // 回复不早于 T0+ttl−guard 的失败判 Lost，所以“最后一次能挽回的节拍”是失败回复第一次落到 T0+ttl−guard 之后的那一拍：
 // 立即失败（连接被拒）时是 T0 之后第一个不早于 T0+ttl−guard 的节拍（缺省 T0+12s），请求挂到单次超时才失败时早一拍
 // （T0+9s：它的超时结论落在 T0+12s，已过 T0+10s）。不可用在这一拍之前结束就继续持有，晚于它就失锁。
@@ -1254,7 +1254,7 @@ func TestSingletonIsNotReleasedWhenShutdownIsIncomplete(t *testing.T) {
 			if h.clock.pendingTimers() != 0 {
 				t.Fatal("renewal still scheduled after run returned")
 			}
-			// 还在跑的组件可能继续查 Live：store 留到进程退出，不在 run 返回时关闭（收尾审查 6）。
+			// 还在跑的组件可能继续查 Live：store 留到进程退出，不在 run 返回时关闭。
 			if h.store.isClosed() {
 				t.Fatal("store closed while a component that may still call Live is running")
 			}
@@ -1284,7 +1284,7 @@ func (m *erroringStopSingletonMod) Start() error                          { retu
 func (m *erroringStopSingletonMod) Stop()                                 {}
 func (m *erroringStopSingletonMod) StopWithContext(context.Context) error { return m.err }
 
-// 第 5 笔演练偏差 3 的影响核实：Mod 停机返回普通错误（如 etcd 注销时的 “requested lease not found”）
+// Mod 停机返回普通错误（如 etcd 注销时的 “requested lease not found”）
 // 算已停完——错误并入 run 的返回值（退出码非零），但单实例锁照常 Release，下一个进程不用等 TTL。
 // 只有 ctx 取消 / 超时（stopIncomplete）才不 Release，见上一个用例。
 func TestSingletonIsReleasedWhenAModStopReturnsAnOrdinaryError(t *testing.T) {
@@ -1440,7 +1440,7 @@ func (m *deadlineSingletonMod) StopWithContext(ctx context.Context) error {
 }
 
 // 停机时 Mod 的截止时间只为 Release 提前 singletonReleaseBudget；已 Lost 不会 Release，
-// 这段预算还给 Mod 停机（收尾审查 3）。
+// 这段预算还给 Mod 停机。
 func TestSingletonLostLockLeavesTheReleaseBudgetToModStop(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

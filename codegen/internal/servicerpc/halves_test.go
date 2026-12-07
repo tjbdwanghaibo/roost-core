@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// M-11 · ARCH-01/04：接口住在 core 领域包、装配住在 kit 时，两半要能分开生成。
+// 接口住在 core 领域包、装配住在 kit 时，两半要能分开生成。
 // `-emit transport` 只写传输半（core 包用），`-emit assembly -dir <core 包> -out .`
 // 只把装配半写进另一个目录（kit 包用），文件头记录实际用的命令。
 func TestEitherHalfCanBeEmittedAloneIntoAnotherDirectory(t *testing.T) {
@@ -94,7 +94,7 @@ func TestDirAcceptsAnImportPathResolvedInTheOutModule(t *testing.T) {
 	}
 }
 
-// M-10 · ARCH-04：生成的传输拆成两半。传输半（wire 类型、handler 表、BusClient、capability 包装与名字）
+// 生成的传输拆成两半。传输半（wire 类型、handler 表、BusClient、capability 包装与名字）
 // 只 import roost-core，装配半（Server、OwnerCapabilities、ClientMod）才 import roost-kit/mods。
 // 拆分前是一个文件，整个传输都拖着 kit 依赖，接口进不了 core 的领域包。
 func TestTransportHalfImportsCoreOnlyAndAssemblyHalfOwnsTheMods(t *testing.T) {

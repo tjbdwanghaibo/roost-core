@@ -15,7 +15,7 @@ import (
 // viper 的 GetBool / GetDuration / GetInt 经 spf13/cast 宽松转换：转换失败返回零值而不报错，cast.ToDuration
 // 还会给不带单位的数字补 "ns"。于是 YAML 里的 `enabled: on`（yaml.v3 按 YAML 1.2 读成字符串）读成 false，
 // `ttl: 15` 读成 15ns，`workers: 8k` 读成 0 取默认。这里对“写了但不是合法值”报错并点名键；错误文本与
-// A4 ② 的 app.ConfigBool / ConfigDuration / ConfigInt 相同（它们现在调用这里）。
+// app.ConfigBool / ConfigDuration / ConfigInt 相同（它们现在调用这里）。
 
 // ParseBool 接受 YAML 布尔、strconv.ParseBool 认的字符串（true / false / True / FALSE / t / f / 1 / 0 等）与整数 0 / 1；
 // `on` / `yes` / `off` / `no` 与拼写错误报错。nil 返回 false。
@@ -217,7 +217,7 @@ func isEmpty(value any) bool {
 }
 
 // checkValue 检查范围与枚举。min 是最小正数（1、1ns）时报 “must be positive”，min 为 0 时报 “must not be negative”，
-// 与 A4 ② 之前各 Mod 手写的文本一致。
+// 与各 Mod 原先手写的校验文本一致。
 func (k Key) checkValue(value any) error {
 	if len(k.Enum) > 0 {
 		text, _ := value.(string)

@@ -59,7 +59,7 @@ type config struct {
 	EnterRadius        int64  `json:"enter_radius"`
 	LeaveRadius        int64  `json:"leave_radius"`
 	MoveAmplitude      int64  `json:"move_amplitude"`
-	// MoveDriver 是 Nest 模式下谁驱动移动（D20 第 4 期）：loop 压测端全局循环每 tick 挑实体发改值请求（原负载）；
+	// MoveDriver 是 Nest 模式下谁驱动移动：loop 压测端全局循环每 tick 挑实体发改值请求（原负载）；
 	// heartbeat 每个实体自己的心跳 + movement 巡逻（见 heartbeat.go）。直接模式（-nest=false）只有 loop。
 	MoveDriver string        `json:"move_driver"`
 	MovePeriod time.Duration `json:"move_period"`
@@ -95,8 +95,8 @@ func parseConfig() config {
 	flag.IntVar(&c.Padding, "padding", 64, "additional representative component bytes")
 	flag.IntVar(&c.Batches, "batches", 10, "spread state changes across the interval")
 	flag.IntVar(&c.Visible, "visible", 50, "spatial cap plus self")
-	flag.IntVar(&c.ViewsPerPlayer, "views-per-player", 0, "extra spatial views per player, each following another entity (D19 multi-view); 0 keeps the single main view")
-	flag.IntVar(&c.AllianceSize, "alliance-size", 0, "group players into shared relation views of this many members, attached to every member (D19 shared view fan-out); 0 disabled")
+	flag.IntVar(&c.ViewsPerPlayer, "views-per-player", 0, "extra spatial views per player, each following another entity (multi-view); 0 keeps the single main view")
+	flag.IntVar(&c.AllianceSize, "alliance-size", 0, "group players into shared relation views of this many members, attached to every member (shared view fan-out); 0 disabled")
 	flag.Int64Var(&c.World, "world", 0, "square map side; 0 keeps the dense grid (spacing 30) sized from -entities, >0 spreads entities pseudo-uniformly over world×world")
 	flag.Int64Var(&c.Block, "block", 150, "AOI block size")
 	flag.Int64Var(&c.EnterRadius, "enter-radius", 150, "AOI enter radius (default view radius)")

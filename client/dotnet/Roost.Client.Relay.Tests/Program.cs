@@ -18,16 +18,16 @@ using Roost.Client.Relay;
 //   2. 真实对端：起 client/relay 的测试二进制当对端（peer_test.go，Go 写的真实 relay 与 lobby，Redis 用 ~/.roost-it 的），
 //      跑建房、加入、游戏通道往返、房间通道直达、禁言、踢人（记在 lobby）、离开、断线重连、lobby 错误映射，以及换 host：
 //      主动转交、房主断线后候选拿快照接手、宽限期内房主回来、候选顺序、快照节奏与 Rejected、定时快照、房主心跳、
-//      重连遇到 lobby_unavailable 退避重试 / lobby_rejected 停止。全部真实对端用例对 TCP 与 WebSocket 各跑一遍（交接 C1），
+//      重连遇到 lobby_unavailable 退避重试 / lobby_rejected 停止。全部真实对端用例对 TCP 与 WebSocket 各跑一遍，
 //      WebSocket 一轮另加“向 lobby 要 ws 再连上”与“令牌与 Ping 拼在一条消息里 relay 照样读”；
-//   3. 单线程调度（WebGL A1，SingleThread.cs）：另起一个 relay idle_timeout 改成 2s 的对端，在像 WebGL 主线程的单线程环境里
+//   3. 单线程调度（WebGL，SingleThread.cs）：另起一个 relay idle_timeout 改成 2s 的对端，在像 WebGL 主线程的单线程环境里
 //      跑 RelayClientOptions.PumpDriven 的关键子集，凡是用到线程池或计时器都记违规。
 // 用法：dotnet run --project client/dotnet/Roost.Client.Relay.Tests [-- <仓库根目录>]
 internal static partial class Program
 {
     private const string Game = "party";
     private static int checks;
-    /// <summary>真实对端用例这一轮用的传输：全部用例对 TCP 与 WebSocket 各跑一遍（交接 C1）。</summary>
+    /// <summary>真实对端用例这一轮用的传输：全部用例对 TCP 与 WebSocket 各跑一遍。</summary>
     private static RelayTransport Transport = RelayTransport.Tcp;
 
     private static async Task<int> Main(string[] args)
@@ -86,7 +86,7 @@ internal static partial class Program
             await NoWebSocketRelay(tcpOnly);
             Console.WriteLine("lobby without a ws relay: ok");
         }
-        // 单线程调度（WebGL A1）：对端的 relay idle_timeout 改成 2s，几秒内就能核对心跳保活与“不 Pump 就被断开”。
+        // 单线程调度（WebGL）：对端的 relay idle_timeout 改成 2s，几秒内就能核对心跳保活与“不 Pump 就被断开”。
         await using (var shortIdle = await Peer.StartAsync(root, binary, webSocket: false, idleMs: SingleThreadIdleMs))
         {
             foreach (var (name, run) in new (string, Func<Peer, Task>)[]
@@ -274,7 +274,7 @@ internal static partial class Program
 
     private static string Hex(byte[] data) => Convert.ToHexString(data).ToLowerInvariant();
 
-    // 收的一侧按字节流拼帧，不假设一条消息一帧（交接 C1，与 TS 一样）：用假的消息型连接（像 WebSocket：一次收不跨消息边界）
+    // 收的一侧按字节流拼帧，不假设一条消息一帧（与 TS 一样）：用假的消息型连接（像 WebSocket：一次收不跨消息边界）
     // 经 TransportFactory 交给 SDK，relay 一侧把 Welcome 与一帧游戏帧放进一条消息，再把一帧拆成两条（包头也被切开）、
     // 与下一帧拼在一条里。发的一侧：每次 Send 恰好一整帧（一条消息一帧）。
     private static async Task MessageBoundaries()

@@ -52,7 +52,7 @@ func terrainCrashBrush() terrain.Brush {
 		Falloff: terrain.FalloffConstant, Strength: 20}
 }
 
-// B-11：不是正常 Shutdown 后重读 Mongo。子进程只运行 WAL 准入，禁用后台投影，答复一笔跨块编辑或放建筑后经专用
+// 不是正常 Shutdown 后重读 Mongo。子进程只运行 WAL 准入，禁用后台投影，答复一笔跨块编辑或放建筑后经专用
 // 管道报告快照；父进程检查三个业务集合仍为空，再 SIGKILL。新进程的启动恢复屏障必须从同一目录的真实 WAL 投影、冷加载，
 // 还原全部块内容/版本、建筑/占地与账本。管道确认是杀进程的唯一时序，不用延时猜测投影窗口。
 func TestTerrainWALCrashRealMongo(t *testing.T) {

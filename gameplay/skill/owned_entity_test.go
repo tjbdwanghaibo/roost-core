@@ -487,7 +487,7 @@ func TestOwnedSpawnSignalsUseCanonicalOrderAndTargetContext(t *testing.T) {
 
 // 没有召唤物契约（不实现 OwnedEntityRuntimeHost）的 Host 上，summon 必须 fail closed，召唤物不能到达 Host。
 //
-// B3 ③ 收尾改写：原用例的 Host 不声明能力表，Runtime 的准入核对因此被跳过，Program 一路执行到
+// 原用例的 Host 不声明能力表，Runtime 的准入核对因此被跳过，Program 一路执行到
 // summon 才由施法中途的类型断言拒绝（ErrHostContractViolation，已扣费）。能力表并入 Host 接口后
 // 每个 Host 都要声明，这条承诺分成两层：
 //   - 如实声明（表里没有 summon）的 Host：在 Activate 准入处就被拒绝（ErrHostCapabilityMissing，

@@ -232,7 +232,7 @@ func TestReceiptRetentionMustCoverEveryStepsRetryWindow(t *testing.T) {
 		yaml string
 		want string
 	}{
-		// 评审的复现：保留 60s，10s × 10 次 + 10s × 9 次退避 = 190s。
+		// 保留期 60s，而重试窗口为 10s × 10 次 + 10s × 9 次退避 = 190s。
 		"step_defaults": {yaml: "saga:\n  terminal_retention: 1m\n  receipt_retention: 1m\n  step_defaults:\n    timeout: 10s\n    max_attempts: 10\n    backoff_min: 10s\n    backoff_max: 10s\n",
 			want: `step "debit": receipt retention 1m0s must be at least 2 × the step's retry window 3m10s`},
 		// 只有一个步骤的覆盖超出：deliver 改为 20 次，窗口 5s × 20 + 5s × 19 = 195s，留 2m 不够；debit 用缺省预算（窗口 45s，2 倍 90s）够。

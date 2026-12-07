@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// D16 · project next 的进阶引导：必做链完成后，列出框架有、工程还没用的能力（rpc / saga / attribute /
+// project next 的进阶引导：必做链完成后，列出框架有、工程还没用的能力（rpc / saga / attribute /
 // skill / webroute / cfggen），每条一个命令一个理由；用了的不再提示。
 func TestOptionalHintsNameWhatTheProjectHasNotUsedYet(t *testing.T) {
 	t.Parallel()
@@ -46,7 +46,7 @@ func TestOptionalHintsNameWhatTheProjectHasNotUsedYet(t *testing.T) {
 	}
 }
 
-// C14 · 换行不是内容：Windows 检出把生成文件存成 CRLF，generate --check 不能因此报 stale；
+// 换行不是内容：Windows 检出把生成文件存成 CRLF，generate --check 不能因此报 stale；
 // 生成工程还带一份 .gitattributes 把生成的文本文件钉成 LF。
 func TestGenerateCheckToleratesCRLFCheckouts(t *testing.T) {
 	t.Parallel()

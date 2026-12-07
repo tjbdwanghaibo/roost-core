@@ -276,7 +276,7 @@ func TestAuthoritativeLoadThatLosesTheL2RaceReturnsTheNewerSnapshot(t *testing.T
 	}
 }
 
-// 对照：L2 不可达仍是“降级到只写 L1”，迟到的复制消息照常装进 L1、复制不失败；B2 之后这份条目是未确认的，
+// 对照：L2 不可达仍是“降级到只写 L1”，迟到的复制消息照常装进 L1、复制不失败；这份条目是未确认的，
 // Cached 读要先确认（L2 没有值、读节点没有权威时就是未找到）。同一份快照的重复发布仍被接受。
 func TestStaleBackfillControls(t *testing.T) {
 	ctx := context.Background()

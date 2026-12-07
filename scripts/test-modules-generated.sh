@@ -146,7 +146,7 @@ commit_all batch2
 [[ -f game/entities/room/entity.go && -f db/def/room.go && -f game/entities/room/lifecycle_gen.go ]]
 expect_verify wallet=17 checkin=8 chat=10 enter=29 chat+enter=2 enter+profile=3 profile=21 bag=20 leaderboard=21 mailbox=35 mailbox+enter=5 mailbox+bag=9 mailbox+profile=10 room=34 profile+enter=4
 
-# A3: reuse the room installed above, and wire its persistent deadline atomically.
+# Reuse the room installed above, and wire its persistent deadline atomically.
 commit_all room
 "$roost" module add turn > "$review_root/add-turn.log"
 expect_verify wallet=17 checkin=8 chat=10 enter=29 chat+enter=2 enter+profile=3 profile=21 bag=20 leaderboard=21 mailbox=35 mailbox+enter=5 mailbox+bag=9 mailbox+profile=10 room=34 turn=25 profile+enter=4

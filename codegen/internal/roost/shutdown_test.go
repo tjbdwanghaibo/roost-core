@@ -125,7 +125,7 @@ func assertGeneratedShutdown(t *testing.T, root string, service string, total, g
 		t.Errorf("compose service %s: stop_grace_period is not %ds:\n%s", service, grace, block)
 	}
 	assertContains(t, root, "deploy/shell/install.sh", fmt.Sprintf("  %s) STOP_TIMEOUT=%ds ;;\n", service, grace))
-	// audit8 D3: the shell README names the same per-service value, not a fixed 45s.
+	// The shell README names the same per-service value, not a fixed 45s.
 	readme, err := os.ReadFile(filepath.Join(root, "deploy", "shell", "README.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -830,7 +830,7 @@ func TestDoctorJudgesANonPositiveTotalAsTheAppsFallback(t *testing.T) {
 			for _, rel := range accountConfigs {
 				setShutdownTotal(t, root, rel, total)
 			}
-			// The templates follow the App's 30s + 5s (RR-66 复核); without the
+			// The templates follow the App's 30s + 5s; without the
 			// sync the FAIL for the old 34s grace period would come first.
 			syncProject(t, root)
 			item := shutdownStatus(t, root)["shutdown:account"]
@@ -1099,7 +1099,7 @@ func TestDoctorCountsTheConfiguredPlayerTCPStopBudget(t *testing.T) {
 	}
 	item := shutdownStatus(t, root)["shutdown:game"]
 	// Pin 60s + 28*3s + 3s release = 147s, plus 5s margin, independently of the plan.
-	// (28 counted Mods since R5 2026-11-17: the game service also hosts the config-only modulehost Mod.)
+	// (28 counted Mods: the game service also hosts the config-only modulehost Mod.)
 	want := 152 * time.Second
 	if item.Status != StatusWarn || !strings.Contains(item.Detail, "(60s declared + 3s x 28 + 3s singleton release = 147s)") || !strings.Contains(item.Detail, "Set it to "+seconds(want)) {
 		t.Fatalf("player_access.tcp.shutdown_timeout 30s with total_timeout %s: %s %s, want a WARN with 60s declared and advice %s",

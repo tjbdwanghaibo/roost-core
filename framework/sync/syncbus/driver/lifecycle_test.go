@@ -260,7 +260,7 @@ type capturingNatsSub struct {
 func (s capturingNatsSub) Unsubscribe() error { return nil }
 func (s capturingNatsSub) IsValid() bool      { return true }
 
-// N05：正式 JetStreamSyncBus 适配器上的 Stop 只退订，不排空已进入的 Store。
+// 正式 JetStreamSyncBus 适配器上的 Stop 只退订，不排空已进入的 Store。
 // 允许旧在途完成；重订阅、同 topic 其他订阅和最后一次退订的资源责任须保持正确。
 type lifecycleMirrorStore struct {
 	entered chan struct{}
@@ -330,7 +330,7 @@ func TestMirrorStopAndRestartWithOldDeliveryInFlight(t *testing.T) {
 	if js.subs[0].stops.Load() != 1 {
 		t.Fatal("last subscriber did not release underlying consumer")
 	}
-	// RR-25：退役代还在执行时重订必须明确失败，不能把新 consumer 开在旧回调旁边。
+	// 退役代还在执行时重订必须明确失败，不能把新 consumer 开在旧回调旁边。
 	if err := r.Start(); !errors.Is(err, fsyncbus.ErrSubscriptionBusy) {
 		t.Fatalf("restart during retirement = %v", err)
 	}

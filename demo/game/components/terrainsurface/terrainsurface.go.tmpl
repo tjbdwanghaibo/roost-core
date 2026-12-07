@@ -179,7 +179,7 @@ func (component *Component) Apply(baseRevision int64, base terrain.Chunk, edits 
 }
 
 // lastEdits 是 edits 去重后的结果：同一下标只留最后一个，按下标升序（写入顺序确定）。下标须已校验在块内。
-// 笔刷给的点本来就不重复、升序；P1 的 Edit 可能给同一下标多次。
+// 笔刷给的点本来就不重复、升序；直接调用 Edit 可能给同一下标多次。
 func lastEdits(edits []PointEdit) []PointEdit {
 	var seen [terrain.ChunkPoints / 64]uint64
 	out := make([]PointEdit, 0, len(edits))
@@ -314,7 +314,7 @@ func OverlayOf(dao *db.TerrainChunkDao) (overlay terrain.Overlay, ok bool, err e
 	}, true, nil
 }
 
-// ---- 建筑占地（可编辑地形 P4）----
+// ---- 建筑占地 ----
 
 // Lots 是站在本块上的建筑的占地（DAO 的 Lots 解包）。记录里有不是本程序写出的值时返回 terrain.ErrInvalidChunk。
 // 只在本块的锁内调用。

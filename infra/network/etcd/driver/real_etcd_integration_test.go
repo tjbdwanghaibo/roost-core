@@ -81,7 +81,7 @@ func TestRealEtcdGetOfAMissingKeyIsNotFound(t *testing.T) {
 	}
 }
 
-// 第 5 笔演练偏差 3 的真机复现：租约在 etcd 一侧已不存在（进程暂停超过 lease_ttl 后恢复，这里用带外
+// 租约在 etcd 一侧已不存在（进程暂停超过 lease_ttl 后恢复，这里用带外
 // Revoke 代替等待过期，效果相同：租约与挂在上面的键都没了），停机时 Assembly.Close（kit EtcdMod
 // 停机的唯一错误来源）对已不存在的租约 Revoke 得到 “requested lease not found”，必须视为注销已达成。
 func TestRealEtcdCloseAfterLeaseVanishedIsClean(t *testing.T) {

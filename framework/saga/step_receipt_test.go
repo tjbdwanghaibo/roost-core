@@ -337,7 +337,7 @@ func TestNativeStepReceiptPrunesExpiredReceiptsBoundedly(t *testing.T) {
 // 回执保留期满足 Register 的要求（≥ ReceiptRetentionFactor × 步骤重试窗口，CheckReceiptRetention）时，同一操作在窗口内的
 // 每一次尝试都读得到第一次生效留下的回执、只回放：同一实体上别的操作 Complete 时会剪掉过了保留期
 // 的回执，窗口之内剪不到它；过了保留期才剪（剪枝本身照常工作）。保留期不够的配置由 Register 与配置检查拒绝
-// （TestRegisterRefusesStepsWhoseRetryWindowOutlivesTheReceipts）。评审的复现：保留期 60s、窗口 190s，第 61s 别的操作剪掉
+// （TestRegisterRefusesStepsWhoseRetryWindowOutlivesTheReceipts）。例如：保留期 60s、窗口 190s，第 61s 别的操作剪掉
 // 回执，第 62s 的第四次尝试再执行一次业务。
 func TestNativeStepReceiptOutlivesEveryAttemptOfTheRetryWindow(t *testing.T) {
 	step := Step{Name: "reserve", ForwardTopic: "rally.reserve", Timeout: 10 * time.Second, MaxAttempts: 10, BackoffMin: 10 * time.Second, BackoffMax: 10 * time.Second}

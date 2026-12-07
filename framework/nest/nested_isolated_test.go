@@ -196,7 +196,7 @@ func TestNestedIsolatedIndeterminateFencesBeforeReturning(t *testing.T) {
 	for i, tc := range []struct {
 		name      string
 		meta      HandlerMeta
-		castInner bool // 外层可回滚时独立事务写自己 Cast 的实体（RR-74 不允许写外层已快照的声明实体）
+		castInner bool // 外层可回滚时独立事务写自己 Cast 的实体（不允许写外层已快照的声明实体）
 	}{
 		{"undo_strict", HandlerMeta{Rollback: RollbackUndo, Durability: DurabilityStrict}, true},
 		{"memory", HandlerMeta{}, false},
@@ -410,7 +410,7 @@ func TestNestedIsolatedWriteUnderMemoryOuterStillCommits(t *testing.T) {
 		t.Fatalf("memory outer: value=%d version=%d, want 100/1", p.dao.Value, p.dao.Tracker.Version())
 	}
 	if !errors.Is(reply.err, ErrNestedTransactionCommitted) {
-		t.Fatalf("reply=%v, want ErrNestedTransactionCommitted (RR-65)", reply.err)
+		t.Fatalf("reply=%v, want ErrNestedTransactionCommitted", reply.err)
 	}
 }
 
@@ -428,7 +428,7 @@ func TestNestedIsolatedWriteToUncapturedEntityCommits(t *testing.T) {
 			t.Fatalf("%s outer: casted value=%d version=%d declared=%d, want 100/1/1", meta.Rollback, z.dao.Value, z.dao.Tracker.Version(), p.dao.Value)
 		}
 		if !errors.Is(reply.err, ErrNestedTransactionCommitted) {
-			t.Fatalf("reply=%v, want ErrNestedTransactionCommitted (RR-65)", reply.err)
+			t.Fatalf("reply=%v, want ErrNestedTransactionCommitted", reply.err)
 		}
 	}
 }
@@ -537,7 +537,7 @@ func TestNestedIsolatedRawMutationUnderMemoryOuterStillCommits(t *testing.T) {
 		t.Fatalf("memory outer: isolated commits=%d err=%v value=%d, want 1/nil/100", iso.count(), obs.isoErr, p.dao.Value)
 	}
 	if !errors.Is(reply.err, ErrNestedTransactionCommitted) {
-		t.Fatalf("reply=%v, want ErrNestedTransactionCommitted (RR-65)", reply.err)
+		t.Fatalf("reply=%v, want ErrNestedTransactionCommitted", reply.err)
 	}
 }
 
@@ -555,7 +555,7 @@ func TestNestedIsolatedRawMutationToUncapturedEntityCommits(t *testing.T) {
 			t.Fatalf("%s outer: casted value=%d declared=%d, want 100/1", meta.Rollback, z.dao.Value, p.dao.Value)
 		}
 		if !errors.Is(reply.err, ErrNestedTransactionCommitted) {
-			t.Fatalf("reply=%v, want ErrNestedTransactionCommitted (RR-65)", reply.err)
+			t.Fatalf("reply=%v, want ErrNestedTransactionCommitted", reply.err)
 		}
 	}
 }
@@ -705,7 +705,7 @@ func TestIsolatedInIOPrepareOfLocalMessageDoesNotClaimIt(t *testing.T) {
 		t.Fatalf("reply=%v: the isolated transaction in prepare claimed the message (reply reports the message's own commit)", err)
 	}
 	if !errors.Is(err, ErrNestedTransactionCommitted) || !errors.Is(err, ErrLockTimeout) || attempts.Load() != 1 {
-		t.Fatalf("reply=%v attempts=%d: want ErrNestedTransactionCommitted around the outer error and no requeue (RR-65)", err, attempts.Load())
+		t.Fatalf("reply=%v attempts=%d: want ErrNestedTransactionCommitted around the outer error and no requeue", err, attempts.Load())
 	}
 	if outer.count() != 0 {
 		t.Fatalf("outer committer got %d record(s) although the handler failed", outer.count())
@@ -923,7 +923,7 @@ func TestIsolatedInClosingPhaseOfLocalMessageDoesNotClaimIt(t *testing.T) {
 			case tc.indeterminate:
 				fenced := mgr.FenceError()
 				if !errors.Is(hookErr, ErrCommitIndeterminate) || !errors.Is(fenced, ErrNestFenced) || !errors.Is(fenced, ErrCommitIndeterminate) {
-					t.Fatalf("closing-phase isolated transaction outcome unknown: hookErr=%v FenceError=%v reply=%v/%v, want the engine fenced like any nested isolated transaction (RR-76)", hookErr, fenced, r.ret, r.err)
+					t.Fatalf("closing-phase isolated transaction outcome unknown: hookErr=%v FenceError=%v reply=%v/%v, want the engine fenced like any nested isolated transaction", hookErr, fenced, r.ret, r.err)
 				}
 				if r.err != nil || r.ret != "ok" {
 					t.Fatalf("reply=%v/%v, want ok: the message's own transaction committed before the closing phase", r.ret, r.err)
@@ -937,7 +937,7 @@ func TestIsolatedInClosingPhaseOfLocalMessageDoesNotClaimIt(t *testing.T) {
 					t.Fatalf("premise: hookErr=%v hookCommits=%d value=%d, want the closing-phase isolated transaction committed once", hookErr, hookCommits.count(), p.dao.Value)
 				}
 				if !errors.Is(r.err, ErrNestedTransactionCommitted) || !errors.Is(r.err, tc.outerErr) {
-					t.Fatalf("reply=%v, want ErrNestedTransactionCommitted wrapping the outer error (RR-65)", r.err)
+					t.Fatalf("reply=%v, want ErrNestedTransactionCommitted wrapping the outer error", r.err)
 				}
 				if outer.count() != 0 {
 					t.Fatalf("outer commits=%d, want 0: the outer transaction failed", outer.count())

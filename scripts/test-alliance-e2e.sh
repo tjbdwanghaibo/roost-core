@@ -16,7 +16,7 @@
 #   - TestAllianceE2ESocialTeam               两 game 共享队伍，toxiproxy 丢接受回包 / 80±20ms 下行延迟、重试不重复入队；
 #   - TestAllianceE2ESocialTeamInvite         邀请的跨 game 投递（facebook）：game 1000 的 A 邀请 game 1001 的 B，B 收到推送、查得到并接受；离线的 C 登录后查到；
 #   - TestAllianceE2ESocialMatchmaking        单排意图经 game SIGKILL 恢复，同一 RoomID；队伍 / 换服屏障；
-#   - TestAllianceE2ESocialRehome             联盟成员跨 sid 换服 handed-off / committed 两点 SIGKILL，目标服成员展示与捐献；Q4 保留。
+#   - TestAllianceE2ESocialRehome             联盟成员跨 sid 换服 handed-off / committed 两点 SIGKILL，目标服成员展示与捐献。
 #   - TestAllianceE2EShortPerf                 只在 ALLIANCE_E2E_PERF=1 时跑：续期量、预加载 1k / 10k、路由 RPC 延迟；
 #   - TestAllianceE2EMirrorRevalidation        只在 ALLIANCE_E2E_PERF=1 时跑：cached_max_staleness 30s / 5s 的 Mirror 回源量。
 #   - TestAllianceE2ERPCConcurrency            只在 ALLIANCE_E2E_PERF=1 时跑：一个实例上 Found / Info / Join 的吞吐随并发与顺序键的变化（约 2 分钟）。
@@ -26,7 +26,7 @@
 #                                              ALLIANCE_E2E_WARSCAN_COUNTS（缺省 1000,10000）、ALLIANCE_E2E_WARSCAN_PENDING（千分比，缺省 10）。
 # RPC probe: ALLIANCE_E2E_RPC_CONCURRENCY=16 (1..256), max_concurrent_writes=512.
 # Spread reads/joins keep 16 target alliances; hotspot joins stay below 500 members.
-# M-19: ALLIANCE_E2E_BACKGROUND_CHECKPOINT=0|1 sets dataengine.projection.background_checkpoint (default 0);
+# ALLIANCE_E2E_BACKGROUND_CHECKPOINT=0|1 sets dataengine.projection.background_checkpoint (default 0);
 # ALLIANCE_E2E_STACKS=1 copies the SIGUSR2 stack capturer into the throwaway project only (never the templates).
 # Retry probe controls: ALLIANCE_E2E_EFFECT_WORKERS=16, ALLIANCE_E2E_RETRY=0|1,
 # ALLIANCE_E2E_RETRY_CONCURRENCY=256 (use 8 for a functional smoke run).

@@ -36,7 +36,7 @@ import (
 //   - 只认拥有者：一块的状态只接受 OwnerOf(块) 发来的（计 WrongOwner）；拥有者只答自己 Owns 的块。本进程自己写的块
 //     不订阅（视图里就是权威数据）。
 //
-//   - 占位记录（可编辑地形 P5，可选）：拥有者可以给每块附一份不透明的占位记录（ReplicatorConfig.Lots：修订号 + 若干
+//   - 占位记录（可选）：拥有者可以给每块附一份不透明的占位记录（ReplicatorConfig.Lots：修订号 + 若干
 //     int64，game-demo 是块上的建筑占地——服务端的串行化索引，不同步给客户端），想要它的那一路（存放处实现
 //     ReplicaLotStore）订阅时附上本地持有的占位修订号，拥有者答复、推送时带上当前记录。它与块数据各有各的版本：占位变了
 //     块的 Version 不变，只差占位时答复不带块数据。邻格的 Ghost 带用它让行走判定看见邻格的建筑。占位记录的修订号同样
@@ -748,7 +748,7 @@ func (r *Replicator) handle(d replicaDelivery) {
 //	                         时再跟 uvarint 长度与整块数据（原始地形包的块编码：平面预测 + DEFLATE，见 codec.go），带占位
 //	                         记录时再跟 uvarint 修订号、uvarint 个数与每个 zigzag varint。
 //
-// 版本不同的消息按坏消息丢弃（未上线，不做跨版本兼容）。v2（可编辑地形 P5）：订阅与块状态加占位记录。
+// 版本不同的消息按坏消息丢弃（未上线，不做跨版本兼容）。v2：订阅与块状态加占位记录。
 
 const (
 	replicaWireVersion = 2

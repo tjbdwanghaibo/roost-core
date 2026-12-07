@@ -991,7 +991,7 @@ func TestAFailedCreateLeavesNoPersistentWrite(t *testing.T) {
 		assertNoMutationFor(t, committer, id)
 	})
 
-	// 对照：同一 kind 构建成功时，新实体照 R15 由创建它的事务写齐（0→1 整文档）。
+	// 对照：同一 kind 构建成功时，新实体由创建它的事务写齐（0→1 整文档）。
 	t.Run("a successful create is still stored by its transaction", func(t *testing.T) {
 		manager := entity.NewEntityManager()
 		pilot := addPilots(t, manager, 39390, 1)[0]

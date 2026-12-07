@@ -227,7 +227,7 @@ func startPartition(registry *app.Registry, config settings.ScenePartition, area
 		}
 		cfg.Ext[terrainEditSpace] = rt.relay.deliver
 	}
-	// 跨格移动按地形判定（P3 / T06）：托管格的进程积分时问本进程地形视图上的行走规则，交接之前走出本格的那一段读
+	// 跨格移动按地形判定：托管格的进程积分时问本进程地形视图上的行走规则，交接之前走出本格的那一段读
 	// Ghost 带里邻格块的副本。不开地形、只做 Base 的进程不装，积分与之前相同。
 	if m := terrainmap.Active(); m != nil && rt.cell != nil {
 		cfg.Surface = partitionSurface(m, grid)
@@ -267,7 +267,7 @@ func startPartition(registry *app.Registry, config settings.ScenePartition, area
 	return rt, nil
 }
 
-// InstallNestHandlers is the service's hook before the Nest engine starts (wiring/nest NestHandlerInstaller, E3):
+// InstallNestHandlers is the service's hook before the Nest engine starts (wiring/nest NestHandlerInstaller):
 // the cellworld.Node handlers go onto this engine instance. The Node itself is only built in Init (it needs the scene
 // entity and the scene bridge), and NewNode binds it to these handlers through NodeConfig.Handlers.
 func (s *Service) InstallNestHandlers(engine corenest.HandlerRegistrar) error {

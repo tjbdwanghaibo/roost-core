@@ -103,7 +103,7 @@ func TestBlackboardConcurrentAccessKeepsEveryWorkersWrite(t *testing.T) {
 	}
 }
 
-// B7 兼容：actionflow.ActionRunner 把回调里的变更延后执行。TaskflowAction 的 Launch 若在
+// actionflow.ActionRunner 把回调里的变更延后执行。TaskflowAction 的 Launch 若在
 // runner 回调里被调用（这里：业务在 OnEnded 里立刻把结束交给 AI 并再 Tick 一次），Start
 // 返回已分配的 ID 与 nil，叶子照常进入 Running 等这个 ID；延后的动作随后真正启动，结束时
 // 同一个 ID 送达，树照常完成。叶子不需要知道自己是否被延后。

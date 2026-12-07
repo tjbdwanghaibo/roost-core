@@ -450,7 +450,7 @@ func TestRealJetStreamSubscribeUpdatesAnExistingDurableInPlace(t *testing.T) {
 		received <- msg.StreamSeq
 		return nil
 	}
-	// 旧版本：D12 之前 nestwal.SubscribeJetStreamEffects 的参数。消费一条并 ack。
+	// 旧版本：早先 nestwal.SubscribeJetStreamEffects 的参数。消费一条并 ack。
 	old := fnats.JetStreamConsumerConfig{Stream: stream, Name: durable, Durable: durable, FilterSubject: subject,
 		DeliverPolicy: fnats.JetStreamDeliverAll, AckWait: 30 * time.Second, MaxDeliver: 20}
 	sub, err := js.Subscribe(ctx, old, handler)

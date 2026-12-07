@@ -1104,7 +1104,7 @@ func TestACrowdOverflowingASessionShrinksTheViewInsteadOfDisconnecting(t *testin
 // this scene's). Waiting for them is counted in flushes, not time: a slow
 // machine needs more of them, not a longer sleep.
 //
-// The third is the over-limit contract itself (D17, policy/interest_over_limit.go):
+// The third is the over-limit contract itself (policy/interest_over_limit.go):
 // every deferral notice lowers the view's limit by one, and on a loaded machine
 // the same pairs are deferred again in the flushes before the tightened view has
 // been settled, so the limit can end a few below the session's room (seen

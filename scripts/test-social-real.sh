@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B-7 定向入口：复用 alliance-e2e 的真实进程与 scripts/testdata/alliance-e2e/social_test.go.txt。
+# 社交真实依赖定向入口：复用 alliance-e2e 的真实进程与 scripts/testdata/alliance-e2e/social_test.go.txt。
 # 依赖必须是自有 mirror-local 环境（会新建并删除一个 toxiproxy TCP 代理）；日志用 ALLIANCE_E2E_LOGS 保留。
 # SOCIAL_REAL_MUTATION=drop-team-reference 只变异临时生成工程；SOCIAL_REAL_MODULE_MATRIX=1 另跑模块矩阵。
 set -euo pipefail

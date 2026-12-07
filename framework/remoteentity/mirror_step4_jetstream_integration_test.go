@@ -207,7 +207,7 @@ func TestRealJetStreamLiveSubscriptionConfirmsAndResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	publish(3) // 退订期间
-	// RR-25：退订关闭本地准入，传输 Closed 可能稍晚；不得把 Busy 当订阅成功。
+	// 退订关闭本地准入，传输 Closed 可能稍晚；不得把 Busy 当订阅成功。
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		unsub, err = live.SubscribeLive(topic, handler)

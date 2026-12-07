@@ -179,7 +179,7 @@ func (s *Service) Init(registry *app.Registry) error {
 			return fmt.Errorf("{{GAME_SERVICE}}: %w", err)
 		}
 		// Walks, routes and placements on this map follow the height field
-		// (slopes, steps, drops, swimming; P3) — on the ordinary scene here;
+		// (slopes, steps, drops, swimming) — on the ordinary scene here;
 		// a partitioned scene's positions are integrated by the cells
 		// (gameplay/cellworld), whose ground hook startPartition installs
 		// (partitionSurface). Before any player can join, so no walk starts flat.
@@ -240,7 +240,7 @@ func (s *Service) Init(registry *app.Registry) error {
 		evictor.ordinarySceneID = area.ID()
 	}
 	// 只交出 Player：开了地形时玩家的编辑账本与他的建筑归地图（普通场景按服分库），换服时留在本服，不交出、不搬
-	// （terrainmap.DatabaseScope，D11 N3 A）。
+	// （terrainmap.DatabaseScope）。
 	// 离开本进程之前先存一次位置（LeaveScene，playerEvictor.leaveMap）用的 Nest。
 	if nestClient, ok := app.Lookup[corenest.Client](registry, mods.ModNest); ok && nestClient != nil {
 		evictor.nest = nestClient

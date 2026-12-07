@@ -69,7 +69,7 @@ func TestPreCommitRejectionsCarryErrCommitRejected(t *testing.T) {
 	for i, tc := range []struct {
 		name string
 		meta HandlerMeta
-		// fence：handler 内 fence 引擎（别的原因），提交点按 RR-06 拒绝；否则 Remote 批次在 FinalizeLocked 拒绝。
+		// fence：handler 内 fence 引擎（别的原因），提交点拒绝；否则 Remote 批次在 FinalizeLocked 拒绝。
 		fence bool
 		cause error
 		// wantValue：声明实体（初值 10，handler 改成 77）在回复之后的值。
@@ -78,7 +78,7 @@ func TestPreCommitRejectionsCarryErrCommitRejected(t *testing.T) {
 		{name: "finalize_refused/state_strict", meta: stateStrict, cause: errFinalizeRefused, wantValue: 10},
 		{name: "finalize_refused/memory_remote", meta: memoryRemote, cause: errFinalizeRefused, wantValue: 77},
 		{name: "fenced/state_strict", meta: stateStrict, fence: true, cause: ErrNestFenced, wantValue: 10},
-		// memory handler 带 Remote 批次、emit 了 effect（升级为 strict，记录要交给 committer）：RR-06 的拒绝不撤销内存修改。
+		// memory handler 带 Remote 批次、emit 了 effect（升级为 strict，记录要交给 committer）：提交前拒绝不撤销内存修改。
 		{name: "fenced/memory_remote_with_effect", meta: memoryRemote, fence: true, cause: ErrNestFenced, wantValue: 77},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

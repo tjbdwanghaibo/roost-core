@@ -605,7 +605,7 @@ func TestEntityManagerDestroyPreservesReentrantLockOwnership(t *testing.T) {
 
 // 遍历回调契约——回调里可以读写同一个容器，返回 false 立即停止。
 // 实体管理器的“读写”是 Get / Add / Destroy；键是实体 ID，值由 ID 决定（KeysOnly）。交出的实体
-// ID 为 0（已被 doClear 清零）会被辅助判为“交出不存在的键”——这正是 NC-180 复审补修的承诺。
+// ID 为 0（已被 doClear 清零）会被辅助判为“交出不存在的键”——回调期间不清理实体的承诺。
 // 没有 Clear，清空用例跳过。
 
 const contractGroupID = 7001

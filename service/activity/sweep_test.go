@@ -697,7 +697,7 @@ func TestRetireDeliveredReportsOnlyWhatItRemoved(t *testing.T) {
 	}
 }
 
-// The operator side of B9: the malformed entries the sweep skips can be
+// The malformed entries the sweep skips can be
 // listed and removed by the owning process, one at a time, with a note — and
 // only malformed ones.
 func TestOperatorRemovesOnlyMalformedWindowEntries(t *testing.T) {

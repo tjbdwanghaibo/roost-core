@@ -389,7 +389,7 @@ func TestManagerRangeCallbackMayDestroyAndStopsAtFalse(t *testing.T) {
 	})
 }
 
-// NC-180 的快照语义在 EntityManager 上的后果：Range 先复制桶、锁外回调之后，
+// 快照遍历在 EntityManager 上的后果：Range 先复制桶、锁外回调之后，
 // 回调期间 / 之前被 Destroy 的实体照样交给 fn，而 Destroy 收尾的 doClear 已把
 // ID / 分类 / 种类写回零值（use-after-destroy；kit/statslog 因此按分类 0 计数，
 // RangeByCategory / CountByCategory 的分类读取与 doClear 数据竞争）。修复前

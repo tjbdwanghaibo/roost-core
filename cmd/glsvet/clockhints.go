@@ -218,7 +218,7 @@ func reportHandlerClockHints(fileSet *token.FileSet, file *ast.File) int {
 			if exempt[position.Line] {
 				return true
 			}
-			fmt.Printf("%s: hint: Nest handler %s reads the business clock (%s); business time in a Nest message is fctx.Now() — frozen once per message, the same instant as Beat.Now, Fire.Now and the nowUnix / nowUnixMilli parameters the generated dispatch fills; a deliberate live read: mark it //%s <reason> (D22-1)\n",
+			fmt.Printf("%s: hint: Nest handler %s reads the business clock (%s); business time in a Nest message is fctx.Now() — frozen once per message, the same instant as Beat.Now, Fire.Now and the nowUnix / nowUnixMilli parameters the generated dispatch fills; a deliberate live read: mark it //%s <reason>\n",
 				position, function.Name.Name, read, liveBusinessClockDirective)
 			hints++
 			return true

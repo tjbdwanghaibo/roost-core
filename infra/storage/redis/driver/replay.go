@@ -10,8 +10,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// 本文件是驱动的“重放策略”：哪些命令交给 go-redis 自动重试，哪些只发一次（A2 决定，
-// 行为契约表见 redis/driver/README.md）。
+// 本文件是驱动的“重放策略”：哪些命令交给 go-redis 自动重试，哪些只发一次（行为契约表见 redis/driver/README.md）。
 //
 // go-redis 的 MaxRetries 在连接 EOF / 读超时之后会把同一条命令换连接再发：对读命令无害；
 // 对写命令，“发出去了、回复丢了”时服务端可能已经执行，再发就是第二次执行——INCR 加两次、

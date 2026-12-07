@@ -493,7 +493,7 @@ func blockKeyPrefix(serviceConfig, service string) string {
 // twice: the game keeps its contributor board BESIDE the coordinator's keys,
 // and two files that can disagree about where that is means a settlement
 // reading an empty board. The group comes from the activity groups file the
-// coordinator reads too (decision C4); it replaced a per-service
+// coordinator reads too; it replaced a per-service
 // activity.game_sids list, so the game servers of one activity are written
 // down once.
 func demoActivityKeys(root, gameService string) error {
@@ -577,7 +577,7 @@ func demoScaffoldSteps(gameService string) []demoScaffoldStep {
 		{add: &AddOptions{Kind: "dao", Name: "Scene", Entity: "Scene"}, why: "the scene's replicated state: its time domain, //roost:dao nocoll, all nopersist,sync"},
 		{add: &AddOptions{Kind: "entity", Name: "Monster"}, why: "the scene spawns things that are seen but do not see; the pipeline must not have a special case for them"},
 		{add: &AddOptions{Kind: "dao", Name: "Monster", Entity: "Monster"}, why: "a DAO with no collection (//roost:dao nocoll) whose every field is nopersist,sync: nothing to store, everything to replicate"},
-		// cellworld 模块单独先装（D21 后半，2026-11-17）：它带来分区状态的嵌套类型（db/def/cellworld.go：CellHit、CellRecovery……）
+		// cellworld 模块单独先装：它带来分区状态的嵌套类型（db/def/cellworld.go：CellHit、CellRecovery……）
 		// 与玩家在格上的 CellPlayer 实体；demo 的 MonsterDao（下一步）与 PlayerDao 都用这些类型，所以排在写 MonsterDao 之前。它没有协议号与错误码，提前装
 		// 不影响模块步骤的分号；CellPlayer 的实体号是这时的最小空号（Player 1、World 2、Scene 3、Monster 4 之后的 5）。
 		{modules: []string{"cellworld"}, why: "the cellworld module first: the partitioned scene's nested state types (db/def/cellworld.go) that MonsterDao and PlayerDao use, the CellPlayer entity a player has on a cell, and the module's state mapping and node install point (game/modules/cellworldhost)"},

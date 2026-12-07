@@ -621,7 +621,7 @@ func hasFieldRules(field FieldMeta) bool {
 // fieldRule is the one translation of a field's options into the shared
 // configdata/rules.Rule: generation validates it with Rule.Validate and a
 // global's Rules literal is written from it, so the generator and the runtime
-// check the very same rule (round 12, the B10 unification for globals).
+// check the very same rule.
 func fieldRule(field FieldMeta) rules.Rule {
 	return rules.Rule{Field: field.Name, Required: field.Required, Unique: field.Unique, Min: field.Min, Ref: field.Ref, Enum: field.Enum}
 }

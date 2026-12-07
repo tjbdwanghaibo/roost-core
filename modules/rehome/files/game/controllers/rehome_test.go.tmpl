@@ -274,7 +274,7 @@ func (w *rehomeWorld) server(sid int32) *rehomeServer {
 }
 
 // restart 像生成的工程那样起这个服的进程：rehome manager（managers.NewRehomeBackground）发布 Background，
-// Service.Init 之后（service.started）在里面跑恢复循环（D7 / D8）。engine 是这个进程的 DataEngine 替身（本服库里存着哪些 Player）。
+// Service.Init 之后（service.started）在里面跑恢复循环。engine 是这个进程的 DataEngine 替身（本服库里存着哪些 Player）。
 func (w *rehomeWorld) restart(sid int32, engine *rehomeEngine) *rehomeServer {
 	w.t.Helper()
 	server := w.boot(sid, engine)
@@ -563,7 +563,7 @@ func (w *rehomeWorld) crashedWhile(step string) int64 {
 	return entityID
 }
 
-// D7：提交之后、删源库之前源服崩溃（account 已改绑到 1001，源库里还有他的档）。源服重启，没有人登录：恢复循环
+// 提交之后、删源库之前源服崩溃（account 已改绑到 1001，源库里还有他的档）。源服重启，没有人登录：恢复循环
 // 起服核对本服库里的玩家，认出他绑在别的服，立屏障、确认 1001 已有（不覆盖）、删掉本服的那份；迁出表答已迁走。
 func TestRehomeSourceRestartDropsTheCopyLeftByACrashAfterTheCommit(t *testing.T) {
 	w := newRehomeWorld(t, rehomeSourceSID, rehomeTargetSID)
@@ -588,7 +588,7 @@ func TestRehomeSourceRestartDropsTheCopyLeftByACrashAfterTheCommit(t *testing.T)
 	}
 }
 
-// D8：搬档时源服崩溃（account 上换服仍在途）。源服重启，没有人登录：恢复循环按 account 的在途索引把它接着做完，
+// 搬档时源服崩溃（account 上换服仍在途）。源服重启，没有人登录：恢复循环按 account 的在途索引把它接着做完，
 // 在期限之内提交；源库里那份随后删掉。
 func TestRehomeSourceRestartFinishesATransferInFlightWithoutALogin(t *testing.T) {
 	w := newRehomeWorld(t, rehomeSourceSID, rehomeTargetSID)
@@ -608,7 +608,7 @@ func TestRehomeSourceRestartFinishesATransferInFlightWithoutALogin(t *testing.T)
 	}
 }
 
-// D8：源服重启时已经过了期限：接着做到提交时 account 拒绝迟到的提交并记为中止，源服按“没换成”收尾——删掉 1001 库里
+// 源服重启时已经过了期限：接着做到提交时 account 拒绝迟到的提交并记为中止，源服按“没换成”收尾——删掉 1001 库里
 // 刚复制的那份、撤屏障、清意图，他留在 1000。
 func TestRehomeSourceRestartAfterTheDeadlineEndsTheTransferWithoutALogin(t *testing.T) {
 	w := newRehomeWorld(t, rehomeSourceSID, rehomeTargetSID)

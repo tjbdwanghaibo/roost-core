@@ -63,7 +63,7 @@ func RehomeDriverFromRegistry(registry *app.Registry) (*gamerehome.Driver, error
 	if err != nil {
 		return nil, err
 	}
-	// 发布给两个用到时才找它的地方（D7 / D8）：rehome manager 的恢复循环（DriverCapability），以及 Player 起服预加载
+	// 发布给两个用到时才找它的地方：rehome manager 的恢复循环（DriverCapability），以及 Player 起服预加载
 	// 的准入检查（wiringde.PreloadAdmitCapability）。驱动器在接入层装配协议时（Provide 阶段）建，早于预加载的 Start。
 	if err := registry.RegisterBatch(
 		app.Capability{Name: gamerehome.DriverCapability, Value: driver},

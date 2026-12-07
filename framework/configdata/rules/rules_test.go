@@ -180,7 +180,7 @@ func TestLookupIsExact(t *testing.T) {
 	}
 }
 
-// 数字的规范写法有一份两端共用的样例表（交接 C5 (b)）：testdata/canonical_numbers.json 也由导出给客户端的
+// 数字的规范写法有一份两端共用的样例表：testdata/canonical_numbers.json 也由导出给客户端的
 // C# 运行时逐条比较（codegen/internal/roost 的 TestClientConfigCSharpRuntime），改规则要两端一起改。
 func TestCanonicalNumbersMatchTheSharedTable(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "canonical_numbers.json"))

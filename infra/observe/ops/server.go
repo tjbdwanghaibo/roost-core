@@ -119,7 +119,7 @@ func (m *Server) Start() error {
 		return errors.New("ops: server already started or awaiting shutdown")
 	}
 	engine := m.Handler()
-	// 写超时比命令期限多出 adminWriteMargin：配合 ctx 的命令到期返回后，504 回复还写得出去（N02 O1）。
+	// 写超时比命令期限多出 adminWriteMargin：配合 ctx 的命令到期返回后，504 回复还写得出去。
 	writeTimeout := max(defaultWriteTimeout, m.commandTimeout()+adminWriteMargin)
 	server := httpserver.NewServer(m.addr, engine,
 		httpserver.WithMaxBodyBytes(opsMaxJSONBodyBytes),
@@ -341,7 +341,7 @@ func (m *Server) handleAdminExecute(w http.ResponseWriter, r *http.Request) {
 		cmd.TraceID = rand.Text()
 	}
 	slog.Info("admin execute accepted", "remote_addr", r.RemoteAddr, "command", cmd.Name, "trace_id", cmd.TraceID)
-	// 命令在 ops.admin_timeout 内执行（N02 O1）。到期时命令可能已经做了一部分：回 504 并写明结果未知，
+	// 命令在 ops.admin_timeout 内执行。到期时命令可能已经做了一部分：回 504 并写明结果未知，
 	// 运维按 trace_id 核对后再决定是否重试。不配合 ctx 的命令 Ops 杀不掉，它跑过写超时后回复写不出去，
 	// 客户端看到传输错误——同样是结果未知，不等于没执行。
 	ctx, cancel := context.WithTimeout(r.Context(), m.commandTimeout())

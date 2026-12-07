@@ -13,7 +13,7 @@ import (
 // demo 的新玩家从世界场景的出生点开始：落库的位置（SavedPosX / SavedPosY）在这里写成出生点。进场景
 // （handler EnterScene）从落库的位置放回地图，所以之后走到哪里、下线时记在哪里，再进入就回到哪里——这个钩子
 // 不再执行，不会把老玩家拉回出生点。等级、属性等初始值是 profile、attribute 等模块监听实体事件 event.EnterFirst
-// 写的，不在这里；demo 不发初始道具或金币（D26 之后金币来自副本与活动）。
+// 写的，不在这里；demo 不发初始道具或金币（金币来自副本与活动）。
 //
 // 分区场景（配置段 cellworld）不读这里写的位置：分区快照只认记在本分区场景之下的位置（SavedSceneID，见
 // game/modules/cellworldhost 的 ReadBase），新玩家的 SavedSceneID 是 0，照旧从格的出生点进入。

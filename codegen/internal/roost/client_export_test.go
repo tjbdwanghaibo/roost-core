@@ -51,7 +51,7 @@ func TestClientExportSpecValidation(t *testing.T) {
 		{ClientExportSpec{Languages: []string{"typescript"}}, "unsupported language \"typescript\"; supported: csharp, ts"},
 		{ClientExportSpec{Languages: []string{"ts", "ts"}}, "repeats"},
 		{ClientExportSpec{Languages: []string{"csharp"}, TS: &ClientExportTS{ProtocGenEs: "x"}}, "client_export.ts is set but client_export.languages does not list ts"},
-		// D4：csharp.protoc 挪到顶层，旧写法报错并写明新写法。
+		// csharp.protoc 挪到顶层，旧写法报错并写明新写法。
 		{ClientExportSpec{Languages: []string{"csharp"}, CSharp: &ClientExportCSharp{RetiredProtoc: "tools/protoc"}}, "client_export.csharp.protoc moved to client_export.protoc"},
 		{ClientExportSpec{Languages: []string{"csharp", "csharp"}}, "repeats"},
 		{ClientExportSpec{CSharp: &ClientExportCSharp{Namespace: "Game"}}, "does not list csharp"},

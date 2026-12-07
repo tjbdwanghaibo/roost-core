@@ -184,7 +184,7 @@ func TestCoordinatorChecksTheIncarnationOfACompletion(t *testing.T) {
 	})
 }
 
-// B1 在协调器上：放弃后迟到的成功按（操作，代际）只告警一次（tombstone 的 LateAlarms 记已告警的代际）；同一代际之后的送达
+// 协调器上：放弃后迟到的成功按（操作，代际）只告警一次（tombstone 的 LateAlarms 记已告警的代际）；同一代际之后的送达
 // 计重复；另一代际照常告警。旧一生的拒绝不接收、计 StaleIncarnation；旧一生的成功在记录正等这个操作时接收为结果。
 // 历史：TestRedisStoreMarksALateSuccessAlarmOncePerLife（标记在 RedisStore 的 tombstone 上，这里在分区状态的 tombstone 上）。
 func TestCoordinatorMarksALateSuccessAlarmOncePerLife(t *testing.T) {

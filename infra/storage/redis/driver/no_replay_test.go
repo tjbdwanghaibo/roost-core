@@ -570,7 +570,7 @@ func TestAScriptWhoseReplyIsLostIsNotReplayedByTheDriver(t *testing.T) {
 }
 
 // 不可重放标记（noReplay）克隆后仍在，没加标记的命令保留驱动的自动重试。原名 TestOnlyScriptCommandsOptOutOfTheDriverRetry：
-// A2 之后写命令同样加标记（见本文件前面的写命令用例），“只有脚本”不再成立，按实际断言改名。
+// 写命令同样加标记（见本文件前面的写命令用例），“只有脚本”不再成立，按实际断言改名。
 func TestNoReplayMarkSurvivesCloneAndUnmarkedCommandsKeepTheDriverRetry(t *testing.T) {
 	server := newDropFirstScriptReply(t)
 	cfg := fredis.DefaultConfig(server.listener.Addr().String())

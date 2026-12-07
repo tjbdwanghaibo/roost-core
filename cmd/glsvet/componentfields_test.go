@@ -61,7 +61,7 @@ func TestSkillPackagesGetNoComponentFieldHint(t *testing.T) {
 		}
 		for _, pkg := range packages {
 			if hints := componentFieldHints(fileSet, pkg); len(hints) != 0 {
-				t.Fatalf("%s: unexpected A1 field-write hints %q", directory, hints)
+				t.Fatalf("%s: unexpected component field-write hints %q", directory, hints)
 			}
 		}
 	}

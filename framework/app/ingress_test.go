@@ -415,7 +415,7 @@ func TestSignalDuringServiceInitStopsInOrderAndAnswersInFlightRequests(t *testin
 	}
 }
 
-// 启动超时（不是信号，待决定 D2 = A）：已启动部分的输入照样先关（在途答完、之后的答“没执行”），但不等那个已经超时的步骤，
+// 启动超时（不是信号）：已启动部分的输入照样先关（在途答完、之后的答“没执行”），但不等那个已经超时的步骤，
 // 保留依赖与锁返回。修前直接返回，输入一直开着到进程退出。
 func TestStartupTimeoutClosesTheInputsWithoutWaitingForTheStep(t *testing.T) {
 	bus := &fakeIngressBus{}

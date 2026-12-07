@@ -16,7 +16,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 )
 
-// ARCH-10 · M-14：组织方式只决定"谁订谁"，全部落到 Manager 的 Subscribe / Unsubscribe 上。
+// 组织方式只决定"谁订谁"，全部落到 Manager 的 Subscribe / Unsubscribe 上。
 // 这里的承诺原来在 demo 的 InterestSystem 测试里（self 经关系源、滞回不抖、关系比距离活得久、
 // 被拒重发），搬进 core 后改为对 Manager 的订阅表断言；Group / Direct 是新增的两种组织方式。
 
@@ -707,7 +707,7 @@ func TestDirectDropsTheBindingOfARetractedSubjectWhenItsSessionCloses(t *testing
 	flushTimes(manager, 1)
 	retractUnloaded(t, manager, state8)
 	if bound := directBindings(direct); bound != 1 {
-		t.Fatalf("the RR-59 retraction dropped the binding (bound=%d); RR-70 needs it to resubmit", bound)
+		t.Fatalf("the retraction dropped the binding (bound=%d); resubmission needs it", bound)
 	}
 	manager.CloseSession(7)
 	flushTimes(manager, 1)
@@ -757,7 +757,7 @@ func rebindThenRetract(t *testing.T, deliverFirstBinding bool, drop func(*testin
 }
 
 func TestAStaleReleaseKeepsARebindingThatIsThenRetracted(t *testing.T) {
-	// 对照：没有释放通知时，RR-59 撤销后 Direct 按绑定恢复订阅（RR-70）。
+	// 对照：没有释放通知时，撤销后 Direct 按绑定恢复订阅。
 	if bound, restored := rebindThenRetract(t, true, nil); bound != 1 || !restored {
 		t.Fatalf("premise: the retraction alone is not restored: bound=%d holds(7,8)=%v", bound, restored)
 	}

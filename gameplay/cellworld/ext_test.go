@@ -414,7 +414,7 @@ func TestTerrainReplicaOverNodes(t *testing.T) {
 	}
 }
 
-// ---- 跨格移动按高度判定（NodeConfig.Surface 接 gameplay/terrain 的 Walker，可编辑地形 P3 / T06）----
+// ---- 跨格移动按高度判定（NodeConfig.Surface 接 gameplay/terrain 的 Walker）----
 
 // flatPack 写一张平地（高度原始值 1000 = 100 米、没有水）的 chunksX × 1 块地图。
 func flatPack(t testing.TB, chunksX int32) *terrain.Pack {

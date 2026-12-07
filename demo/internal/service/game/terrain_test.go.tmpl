@@ -1067,7 +1067,7 @@ func TestTerrainRestartRealMongo(t *testing.T) {
 	fourth.stop(t)
 }
 
-// 真实 Mongo 上的编辑账本（T01/T02）：序号 1～70 在块 (0,0) 上各执行一次（strict 事务 → WAL → 投影），正常停机后库里
+// 真实 Mongo 上的编辑账本：序号 1～70 在块 (0,0) 上各执行一次（strict 事务 → WAL → 投影），正常停机后库里
 // 恰有这个玩家的一份账本（LastSeq 70、下面 64 位全为 1）；重启后（账本冷加载）重放 1 与 5 答 ErrStale、6 与 70 答
 // Duplicate，块的版本不变、库里的账本不变；新序号 71 照常生效。门变量同 TestTerrainRestartRealMongo。
 func TestTerrainEditLedgerRealMongo(t *testing.T) {
@@ -1307,7 +1307,7 @@ func TestTerrainMapOwnershipRealMongo(t *testing.T) {
 		}
 	})
 
-	// 分区场景的图跨服共享（Region.Shared），三种地形文档在共用库里（D11 Q17 A）：sid 3 的进程改的块与账本落在 <物理库>，
+	// 分区场景的图跨服共享（Region.Shared），三种地形文档在共用库里：sid 3 的进程改的块与账本落在 <物理库>，
 	// 不在 <物理库>_3。
 	t.Run("a partitioned map keeps its documents in the shared database", func(t *testing.T) {
 		physical := fmt.Sprintf("terrain_shared_it_%d", time.Now().UnixNano())
@@ -1529,7 +1529,7 @@ func TestTerrainBrushRepeatsAndReordersApplyOnce(t *testing.T) {
 	viewMatches(t, restarted.m, expectBrushes(t, restarted.m, pack, corner, paint, lower, corner))
 }
 
-// T01：窗口之外的旧请求重放不再执行。序号 1 抬高之后同一块上又做了 100 次编辑（2～101），重放 1：账本只记得
+// 窗口之外的旧请求重放不再执行。序号 1 抬高之后同一块上又做了 100 次编辑（2～101），重放 1：账本只记得
 // [37, 101]，1 低于窗口，答 ErrStale（带 LastSeq 101），块、视图、账本、提交数都不变；窗口两端（37 在内、36 在外）按
 // 规则答 Duplicate / ErrStale。重启后（账本从库里读回）同样：重放 1 与 36 是 ErrStale、37 与 101 是 Duplicate，什么都
 // 不写；新序号 102 照常生效。修复前（块上 32 个编辑 ID 的环）重放 1 会被再执行一次（Version 41 → 42）。
@@ -1590,7 +1590,7 @@ func TestTerrainBrushReplayBelowTheWindowIsStale(t *testing.T) {
 	}
 }
 
-// legacyEditID 是修复前的编辑 ID（T02）：splitmix64(playerID ⊕ splitmix64(requestID)) 截成 63 位。只用来构造当时会碰撞
+// legacyEditID 是修复前的编辑 ID：splitmix64(playerID ⊕ splitmix64(requestID)) 截成 63 位。只用来构造当时会碰撞
 // 的两个请求。
 func legacyEditID(playerID int64, requestID uint64) uint64 {
 	return legacyMix(uint64(playerID)^legacyMix(requestID)) &^ (1 << 63)
@@ -1647,7 +1647,7 @@ func collidingPlayers(t *testing.T) (int64, int64) {
 	return 0, 0
 }
 
-// T02：修复前截成 63 位的编辑 ID 会碰撞，后到的那个合法请求被当成重复、不执行。构造两个合法玩家，他们的序号 1 在
+// 修复前截成 63 位的编辑 ID 会碰撞，后到的那个合法请求被当成重复、不执行。构造两个合法玩家，他们的序号 1 在
 // 旧算法下编辑 ID 相同、编辑同一块：现在身份是（玩家, 序号）原样比较，两次都执行（各自 Version + 1），各自的重试只得到
 // Duplicate、不再写；两人的账本各记各的。
 func TestTerrainBrushRequestsThatSharedATruncatedIDBothApply(t *testing.T) {

@@ -81,7 +81,7 @@ func runGeneratedGo(t *testing.T, root string, args ...string) string {
 	return string(output)
 }
 
-// add saga -native（D12 方向 B）：生成物、归属与登记顺序。原生步骤各有正向与补偿两个 Nest handler（参数带
+// add saga -native：生成物、归属与登记顺序。原生步骤各有正向与补偿两个 Nest handler（参数带
 // saga.NativeStep、事务里 step.Complete），sync 为它们生成 Sender；steps.go 按 -steps 顺序、按主题常量登记，
 // 原生步骤用 Steps.Native、其余 Steps.Mongo；definition.go 不再有第二套 Subscribe* 写法。
 func TestAddSagaNativeGeneratesStepsHandlersAndSenders(t *testing.T) {
@@ -584,7 +584,7 @@ func fillSagaNativeBusiness(t *testing.T, root string) {
 	writeProjectFile(t, root, consumerRel, consumer)
 }
 
-// 新手流程从零走一遍并在真实依赖上验收（D12 方向 B）：add access / entity / component / dao / handler → add saga -native
+// 新手流程从零走一遍并在真实依赖上验收：add access / entity / component / dao / handler → add saga -native
 // （送礼两步原生 + 一步 Mongo）→ add effect（升级通知）→ 填业务 → generate / build / vet / doctor → 生成工程里的
 // TestSagaNativeStepsAndEffectRealDependencies 在真实 Mongo / NATS / DataEngine / Nest 上跑一笔正向、一笔补偿与一条
 // effect 消费，核对恰好一次。DAO 写逻辑库 db=main，用例经 dataengine.databases 映射到本次唯一的物理库，结束删库删流。

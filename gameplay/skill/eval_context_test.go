@@ -614,7 +614,7 @@ var evalO33SnapshotCells = map[snapshotPoint][]evalContext{
 	snapshotPhaseStart: {evalMemoryDefault, evalSpawnStep, evalStateDefault},
 }
 
-// O33 的每个格子：表里不可用，说明里有替代写法（“改用 …”），有位点的格子编译被拒绝且诊断点名
+// 漂移集合里的每个格子：表里不可用，说明里有替代写法（“改用 …”），有位点的格子编译被拒绝且诊断点名
 // 上下文、表项与替代写法。
 func TestEvalContextTableRejectsTheO33DriftCellsWithAnAlternative(t *testing.T) {
 	for row, contexts := range evalO33ReferenceCells {
@@ -622,7 +622,7 @@ func TestEvalContextTableRejectsTheO33DriftCellsWithAnAlternative(t *testing.T) 
 		for _, context := range contexts {
 			cell := entry.cells[context]
 			if cell.usable() || !strings.Contains(cell.semantics, "改用") {
-				t.Errorf("row %s context %s: usable=%v semantics %q; O33 cells are rejected and name an alternative", entry.name, context, cell.usable(), cell.semantics)
+				t.Errorf("row %s context %s: usable=%v semantics %q; drift cells are rejected and name an alternative", entry.name, context, cell.usable(), cell.semantics)
 				continue
 			}
 			definition, noSite := evalCellCase(t, row, context)
@@ -640,7 +640,7 @@ func TestEvalContextTableRejectsTheO33DriftCellsWithAnAlternative(t *testing.T) 
 		for _, context := range contexts {
 			cell := evalSnapshotTable[point][context]
 			if cell.usable() || !strings.Contains(cell.semantics, "改用") {
-				t.Errorf("snapshot %s context %s: usable=%v semantics %q; O33 cells are rejected and name an alternative", point, context, cell.usable(), cell.semantics)
+				t.Errorf("snapshot %s context %s: usable=%v semantics %q; drift cells are rejected and name an alternative", point, context, cell.usable(), cell.semantics)
 				continue
 			}
 			environment, definition := evalSnapshotCellCase(t, point, context)
@@ -764,7 +764,7 @@ func TestEvalSnapshotTableCellsAgreeWithCompilerAndRuntime(t *testing.T) {
 	}
 }
 
-// O33 诊断里给出的替代写法确实能编译、执行（不能让作者照着改了还是编不过）：
+// 诊断里给出的替代写法确实能编译、执行（不能让作者照着改了还是编不过）：
 //   - `$primary_target` 衍生物字段 → 召唤效果的 position 在施法流程里用施法目标的位置，回调里以
 //     `$lifecycle_entity` 为中心 select（远处的目标被打到、施法者没有）；
 //   - `$cast.*` / cast_start 衍生物字段 → numeric track 的初值（启动时用施法求一次）；
@@ -836,7 +836,7 @@ func TestO33AlternativesCompileAndRun(t *testing.T) {
 	})
 }
 
-// 表格的说明会原样进诊断，给技能作者看：写原因与替代写法，不带过程编号（RR-…、O33 之类），作者查不到它们。
+// 表格的说明会原样进诊断，给技能作者看：写原因与替代写法，不带过程编号，作者查不到它们。
 func TestEvalContextSemanticsCarryNoProcessCodes(t *testing.T) {
 	code := regexp.MustCompile(`RR-\d|NC-\d|\bO\d{2}\b`)
 	check := func(where, semantics string) {

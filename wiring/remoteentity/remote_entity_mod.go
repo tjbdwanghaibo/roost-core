@@ -279,7 +279,7 @@ func (m *RemoteEntityMod) checkHealth(context.Context) health.Result {
 	if stats.WriteLimit > 0 && stats.WritesInFlight >= stats.WriteLimit {
 		return health.Result{Status: health.StatusDegraded, Message: fmt.Sprintf("write capacity exhausted writes_in_flight=%d write_limit=%d write_rejected=%d", stats.WritesInFlight, stats.WriteLimit, stats.WriteRejected)}
 	}
-	// snapshot_push=false 是显式退化（总线不能确认订阅，读取按需回源），interest_refused 是 O4 配额 / 表满
+	// snapshot_push=false 是显式退化（总线不能确认订阅，读取按需回源），interest_refused 是配额 / 表满
 	// 拒绝的累计数（这些 key 按需读取）；两者都不影响健康状态。
 	return health.Result{Status: health.StatusOK, Message: fmt.Sprintf("wrappers=%d capacity=%d local_interests=%d transactions=%d active_transactions=%d writes_in_flight=%d write_limit=%d write_rejected=%d snapshot_push=%v interest_refused=%d", stats.Wrappers, m.cfg.WrapperCapacity, localInterests, transactions, activeTransactions, stats.WritesInFlight, stats.WriteLimit, stats.WriteRejected, stats.SnapshotPush, stats.InterestRefused)}
 }

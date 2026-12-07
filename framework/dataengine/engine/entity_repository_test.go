@@ -266,7 +266,7 @@ func TestEntityRepositoryRejectsTombstone(t *testing.T) {
 	}
 }
 
-// 全部缺失与全部墓碑是两个哨兵（D10 方案 B）：从未创建可以创建（not found），删过档这个 ID 不可再用（deleted）。
+// 全部缺失与全部墓碑是两个哨兵：从未创建可以创建（not found），删过档这个 ID 不可再用（deleted）。
 // 删过档刻意不满足 not found：“不存在就创建”的代码（生成 GetOrCreate）不能把它当成可创建。
 func TestEntityRepositorySeparatesAbsentFromDeleted(t *testing.T) {
 	ensureDataEngineRepositoryEntity()

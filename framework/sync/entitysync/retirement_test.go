@@ -544,7 +544,7 @@ func TestUnregisterOfAForgottenSubjectDoesNotReleaseTheNextRegistration(t *testi
 	bind(7, id)
 	mustFlush(t, manager)
 	transport.take(7)
-	// RR-59：卸载后重载不了，退回 remove；remove 还没发出，旧 subject 仍在表里（退役中）。
+	// 卸载后重载不了，退回 remove；remove 还没发出，旧 subject 仍在表里（退役中）。
 	first.Close()
 	if !manager.RetractUnloadedSubject(id) {
 		t.Fatal("premise: retract refused")

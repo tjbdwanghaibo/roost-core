@@ -661,7 +661,7 @@ func (s *loginScenario) savedPos(playerID int64) spatial.Point {
 	return spatial.Point{X: subject.Dao().GetSavedPosX(), Y: subject.Dao().GetSavedPosY()}
 }
 
-// D25：demo 的新玩家初始化——新玩家从世界场景的出生点开始——写在 enter 模块的首次初始化钩子里
+// demo 的新玩家初始化——新玩家从世界场景的出生点开始——写在 enter 模块的首次初始化钩子里
 // （game/modules/login/enter_first.go 的 firstEnter），与“建成了”的标记同一笔事务，两条路（EnterGame 的加载或创建、
 // EnterCreate 的新建）都经过它，且只执行一次：老玩家再进入时记住的位置不被重置回出生点。
 // 修前 demo 用模块缺省的 enter_first.go（什么都不写），新玩家的落库位置停在零，靠进场景时的“零就取出生点”兜底。

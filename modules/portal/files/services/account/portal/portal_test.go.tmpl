@@ -1307,7 +1307,7 @@ func TestPortalLoginCanEnterInTheSameRequest(t *testing.T) {
 	}
 }
 
-// D23：入口的动态目录是 account 持有的带过期登记表，不是入口进程自己的表。用 Start（缺省的 newDirectory）起两个
+// 入口的动态目录是 account 持有的带过期登记表，不是入口进程自己的表。用 Start（缺省的 newDirectory）起两个
 // 入口副本，共用一个 account：game 只向 account 报一次，两个副本给出的地址一样（以前每个副本各有一张进程内的表，
 // 上报只到一个副本时两次请求看到的清单不一样）；上报盖住 portal.servers；停报到期后两个副本都回到配置；
 // 再报就回来；account 的登记表问不到时清单与进服答 500，不给一份缺了地址的清单。

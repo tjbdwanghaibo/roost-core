@@ -135,7 +135,7 @@ func TestRequiredFieldIsEnforcedByTheRuntime(t *testing.T) {
 	}
 }
 
-// B10: required no longer needs a ref (the key must be present and not
+// required no longer needs a ref (the key must be present and not
 // null), and min is enforced on reload — by the same configdata rule check
 // tablegen's tags get.
 func TestFieldRulesAreEnforcedOnReload(t *testing.T) {
@@ -156,7 +156,7 @@ func TestFieldRulesAreEnforcedOnReload(t *testing.T) {
 	}
 }
 
-// Round 12: a global's required / min / enum are enforced like a table's — a
+// A global's required / min / enum are enforced like a table's — a
 // server refuses to start on them and a reload refuses them without moving
 // the live snapshot. Before, cfggen rejected rules on globals and a world of
 // width 0 loaded fine.

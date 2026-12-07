@@ -167,7 +167,7 @@ func (s *Scheduler) Seed() int64 {
 
 // SetClock replaces the time source used to stamp new timers' End. Game
 // timers run on the business clock, so the default is fctx.Now: inside a
-// Nest message the business time that message froze (D22-1), elsewhere the
+// Nest message the business time that message froze, elsewhere the
 // process business clock (real time + time.logic_offset). A host that drives
 // Tick with its own time must inject the same source here — the World's
 // TimerComponent pins both to the tick's / transaction's time — otherwise

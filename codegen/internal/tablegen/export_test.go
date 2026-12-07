@@ -158,7 +158,7 @@ func main() {
 	check(err == nil && len(rows) == 2 && rows[0].ID == 10 && rows[1].ID == 11 && rows[1].DropSeed == 888, "ConvertMonsterCSV(# comments) = %+v, %v", rows, err)
 	scenes, err := generated.ConvertSceneCSV(strings.NewReader("id,name\n# 注释\n1,forest\n"))
 	check(err == nil && len(scenes) == 1 && scenes[0].Name == "forest", "ConvertSceneCSV(# comment) = %+v, %v", scenes, err)
-	// 运行时横排转换的报错行号是文件里的行号（交接 C5 (c)）：前面两行注释，坏值在文件第 5 行。
+	// 运行时横排转换的报错行号是文件里的行号：前面两行注释，坏值在文件第 5 行。
 	_, err = generated.ConvertSceneCSV(strings.NewReader("# 场景\n# 第二行注释\nid,name\n1,forest\nx,cave\n"))
 	check(err != nil && strings.Contains(err.Error(), "row=5 field=ID"), "ConvertSceneCSV(bad id after comments) = %v, want row=5", err)
 	// 带引号的多行单元格：一条记录占第 3、4 两行，坏值在第 4 行，报的是记录开始的第 3 行。

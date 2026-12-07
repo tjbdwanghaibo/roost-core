@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// A3 ③：停止入口的复审提示只看“带 ctx 的停止类函数里不受 ctx 约束的通道接收”，并且不计入违例。
+// 停止入口的复审提示只看“带 ctx 的停止类函数里不受 ctx 约束的通道接收”，并且不计入违例。
 func stopHintsIn(t *testing.T, source string) int {
 	t.Helper()
 	fileSet := token.NewFileSet()

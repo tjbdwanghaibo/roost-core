@@ -898,7 +898,7 @@ func (c *RemoteSnapshotCache) publishLocked(ctx context.Context, snapshot Remote
 			}
 		case current.confirmedAt != 0 && remoteSnapshotEntryStale(current, next):
 			// L1 已确认持有更新的快照或不旧于它的删除：这份是过去。不写 L2——L2 若已过期，写进去就是
-			// 让旧值复活（N05 O5）。
+			// 让旧值复活。
 			return nil
 		}
 	}

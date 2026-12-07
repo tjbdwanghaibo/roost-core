@@ -222,7 +222,7 @@ func hasEffect(a, b coredata.CommitRecord) bool {
 }
 
 // 打开全局 effect 顺序（effect_order=wal，2026-11-05 前的唯一行为）时：带 effect 的记录之间（即使写的是不同实体）仍按
-// WAL 顺序投影，不带 effect 的记录与它们并行。去掉 effect 顺序类（变异 M5）时这里变红。
+// WAL 顺序投影，不带 effect 的记录与它们并行。去掉 effect 顺序类时这里变红。
 func TestEntityParallelEffectRecordsKeepWALOrderAcrossEntities(t *testing.T) {
 	records := []coredata.CommitRecord{entityRecord(1, 401), entityRecord(2, 402), entityRecord(3, 403), entityRecord(4, 404), entityRecord(5, 405)}
 	for _, i := range []int{0, 2, 3} {

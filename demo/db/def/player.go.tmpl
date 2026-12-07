@@ -102,7 +102,7 @@ type PlayerDao struct {
 	// the CellPlayer from, and a restarted Base must still refuse an older
 	// write-back. CellHP is also synced: the Base's mirror of the player's
 	// CellPlayer is packed with this DAO's encoding (the client's `player`
-	// namespace, D2 = A), and HP is one of the fields it carries. The live
+	// namespace), and HP is one of the fields it carries. The live
 	// position is PosX / PosY; the snapshot position is SavedPosX / SavedPosY
 	// with SavedSceneID = the partitioned scene, written with each accepted
 	// write-back (the fixed moment, not every witness).

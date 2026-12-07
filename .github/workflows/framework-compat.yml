@@ -106,7 +106,7 @@ jobs:
         working-directory: ${{ runner.temp }}/planet
         run: |
           # One module: the workspace points at this checkout, and there is no
-          # second repository to clone (三仓合一仓 P4).
+          # second repository to clone.
           cd "${RUNNER_TEMP}"
           go work init ./planet "$GITHUB_WORKSPACE"
           # The generated go.mod pins the generator's floor, which during a

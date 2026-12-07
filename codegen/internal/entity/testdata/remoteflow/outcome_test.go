@@ -38,7 +38,7 @@ func TestGeneratedRemoteStrictConfirmDeadlineDefersPostCommit(t *testing.T) {
 	err := rig.request(requestCtx, id)
 	cancel()
 	// Request 的调用方与 Remote 确认等待用同一个 ctx：截止时调用方可能先拿到 ErrNestCanceled，也可能拿到批次的回复
-	// （ErrRemoteCommitTimeout + ErrRemotePersistenceIndeterminate + DeadlineExceeded，RR-24）。两种都带 DeadlineExceeded，都不带已提交哨兵。
+	// （ErrRemoteCommitTimeout + ErrRemotePersistenceIndeterminate + DeadlineExceeded）。两种都带 DeadlineExceeded，都不带已提交哨兵。
 	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, nest.ErrAfterCommitFailed) {
 		t.Fatalf("strict write whose Remote confirmation hit the deadline replied %v, want a deadline without the committed sentinel", err)
 	}

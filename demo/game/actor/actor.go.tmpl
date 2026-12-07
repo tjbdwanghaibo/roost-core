@@ -216,7 +216,7 @@ func (Ground) Blocked(p spatial.Point) bool {
 }
 
 // Surface is the height field every Move is built with
-// (movement.MoveConfig.Surface; editable terrain, P3): called at the start of
+// (movement.MoveConfig.Surface; editable terrain): called at the start of
 // each beat, it answers the published map's walker, or nil when the map has
 // none — then the walk is exactly the flat one. Each ground node the walk
 // enters is checked against the live terrain (slope, step, drop, water,

@@ -346,7 +346,7 @@ func (s *Service) newScene(registry *app.Registry) (*Scene, error) {
 	// a bigger object limit and the snapshot budget (terrain_sync.go). In a
 	// partitioned scene the same: the players' viewpoints come from the cells'
 	// witnesses and the chunks other cells write arrive as replicas
-	// (terrain_partition.go, P3).
+	// (terrain_partition.go).
 	var terrainConfig *terrainSyncConfig
 	if terrainMap != nil {
 		terrainConfig = defaultTerrainSync(terrainMap.Meta().Bounds())

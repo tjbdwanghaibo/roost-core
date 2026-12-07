@@ -14,13 +14,13 @@ import (
 	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 )
 
-// B2 的性能代价（真实 Redis，单机）。每次 L1 写的 L2 往返数在 B2 前后不变（一次 CAS）；B2 去掉了 L1 冷时的
+// 快照水位与重新确认的性能代价（真实 Redis，单机）。每次 L1 写的 L2 往返数不变（一次 CAS）；去掉了 L1 冷时的
 // HGET 预查，只在冷路径（CAS 被拒、重新确认、修复）多一次 HGET。四个基准：
 //
 //   - PublishWarm：owner 连续发布同一个 key 的新版本（L1 热）。
 //   - ReplicaCold：读节点收到一个 L1 里没有的 key 的复制消息。
 //   - CachedHit：已确认、在陈旧上限内的 Cached 读（不碰 Redis）。
-//   - CachedReconfirm：陈旧上限 1ns，每次 Cached 读都重新确认（一次 HGET）。B2 之前没有对应路径。
+//   - CachedReconfirm：陈旧上限 1ns，每次 Cached 读都重新确认（一次 HGET）。
 //
 // 运行（前后各一次，benchstat 对比）：
 //

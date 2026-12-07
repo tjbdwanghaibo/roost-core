@@ -93,13 +93,13 @@ jobs:
         run: sh codegen/scripts/awaitflow-runtime.sh
 
   # The test suite runs in shards because the single job that used to run it
-  # will not hold the merged module: kit and codegen are about to move in
-  # (ARCHITECTURE_V3_SINGLE_MODULE_PLAN P1) and Core's test time roughly
+  # will not hold the merged module: wiring and codegen live in the same module
+  # and Core's test time roughly
   # doubles.
   #
   # The shards are computed from `go list`, not written down. A hand-kept list
   # of package groups is a second place to remember every new package, and it
-  # drifts silently the first time somebody forgets — the C4 shape this
+  # drifts silently the first time somebody forgets — a drift pattern this
   # repository has been bitten by often enough. Modulo over the listing gives a
   # disjoint cover of every package by construction.
   linux-test:

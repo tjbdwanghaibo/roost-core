@@ -112,7 +112,7 @@ func TestModuleConfigSpecValidationNamesWhatIsWrong(t *testing.T) {
 	}
 }
 
-// R5 迁移的五个模块：清单声明的配置结构就是它们读的键（缺省值与原来的常量相同，模块场景的数因此不变）。
+// 迁移的五个模块：清单声明的配置结构就是它们读的键（缺省值与原来的常量相同，模块场景的数因此不变）。
 func TestModuleConfigCatalogDeclaresTheMigratedRules(t *testing.T) {
 	catalog, err := loadModuleCatalog()
 	if err != nil {

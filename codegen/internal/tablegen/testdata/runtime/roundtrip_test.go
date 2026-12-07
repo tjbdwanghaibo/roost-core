@@ -91,7 +91,7 @@ func TestDanglingRefIsRejectedOnLoadAndReload(t *testing.T) {
 // are enforced by the runtime on every load and reload, not only when the CSV
 // is converted. An operator who edits configs/data directly and reloads used
 // to get every one of these accepted: configdata only saw typed rows, so a
-// deleted required column read as zero (N07 H2e: spawn without template
+// deleted required column read as zero (spawn without template
 // reloaded fine and spawned template 0).
 func TestDeclaredRulesAreEnforcedOnReload(t *testing.T) {
 	for name, testCase := range map[string]struct {

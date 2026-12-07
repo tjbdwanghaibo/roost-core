@@ -661,7 +661,7 @@ func TestHostAdapterApplyInMemoryHandlerFencesOnIndeterminateOutcome(t *testing.
 		t.Fatalf("premise: memory handler had RollbackTx=%v, detached commits=%d, Apply err=%v; want no tx, one indeterminate detached commit", hadTx, committer.calls.Load(), applyErr)
 	}
 	if !errors.Is(fencedInHandler, nest.ErrNestFenced) || !errors.Is(fencedInHandler, nest.ErrCommitIndeterminate) {
-		t.Fatalf("FenceError=%v when HostAdapter.Apply returned an indeterminate outcome inside a memory handler: want ErrNestFenced + ErrCommitIndeterminate (RR-76)", fencedInHandler)
+		t.Fatalf("FenceError=%v when HostAdapter.Apply returned an indeterminate outcome inside a memory handler: want ErrNestFenced + ErrCommitIndeterminate", fencedInHandler)
 	}
 	if _, err := engine.RequestMulti(ctx, name, []int64{defenderID, attackerID}, nil); !errors.Is(err, nest.ErrNestFenced) || attempts.Load() != 1 {
 		t.Fatalf("second request err=%v attempts=%d: a fenced engine must refuse new work", err, attempts.Load())

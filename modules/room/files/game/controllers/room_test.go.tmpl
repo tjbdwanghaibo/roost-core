@@ -257,7 +257,7 @@ func (c *roomConns) OnSessionClosed(fn func(gateway.TCPSessionClosed)) func() {
 	return func() {}
 }
 
-// D24 断线订阅，经真实的控制器、生成的 Sender 与 Nest：连接关了，房间自己把那个席位标成断线（座位与房主不变），
+// 断线订阅，经真实的控制器、生成的 Sender 与 Nest：连接关了，房间自己把那个席位标成断线（座位与房主不变），
 // 不用业务调 Disconnect。连接在 Join 提交之前就关了的，登记时补上；丢掉的关闭事件由补扫补上；换连接重连之后，
 // 旧连接迟到的关闭不影响新连接；离开之后不再登记。定时补扫的间隔给到一小时，补扫只在用例显式调 Sweep 时发生，
 // 前面几步不靠它兜底。

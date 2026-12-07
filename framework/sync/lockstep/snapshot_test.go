@@ -1805,7 +1805,7 @@ func TestFrameAssemblerRecoversFromAMatchSnapshot(t *testing.T) {
 
 // 快照之前已有 frame+1、frame+2 进了乱序缓冲（恢复开始前的实时帧）：ResumeAfterSnapshot 清空整个缓冲，
 // 服务端从 frame+1 重发的历史页按序续到头部，不会因为缓冲里的 frame+1 被当重复帧跳过而永久卡住。
-// （P3 C# 实施时发现的同一问题；只清 <= frame 的写法在这里卡在 frame+1。）
+// （C# 客户端实施时发现的同一问题；只清 <= frame 的写法在这里卡在 frame+1。）
 func TestFrameAssemblerResumeDropsBufferedFramesPastTheSnapshot(t *testing.T) {
 	assembler := NewFrameAssembler(0)
 	if _, _, err := receiveAll(assembler, framePackets(1, 2, 21, 22)...); err != nil || assembler.Next() != 3 || !assembler.Gap() {

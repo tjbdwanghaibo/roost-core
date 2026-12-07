@@ -453,7 +453,7 @@ func TestWALRemoteAuthorityConflictNeverProducesRejected(t *testing.T) {
 }
 
 // 新建实体与冷加载补空的 DAO 以整文档登记，掩码是 dataengine.AllFields（最高位为 1）。BSON 只有有符号 64 位整数，
-// Remote 事务记录照原样存 uint64 掩码会在投影时 “overflows int64”、记录已持久而投影永远失败（R15 之后每个新建 Remote
+// Remote 事务记录照原样存 uint64 掩码会在投影时 “overflows int64”、记录已持久而投影永远失败（每个新建 Remote
 // 实体的第一笔写都这样）。记录按位存掩码，读回与写入相同。
 func TestMongoCommitterStoresEveryMutationMaskBitForBit(t *testing.T) {
 	f := newMemoryUnresolvedFixture(t, 1790, func(store *MongoCommitter) StorageBackend { return store })

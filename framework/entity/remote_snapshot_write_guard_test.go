@@ -11,9 +11,9 @@ import (
 	"testing"
 )
 
-// B2 结构守卫（v1.23.0 发版文档 REM-1 疑点 1 闭环）：RemoteSnapshotCache 的 L1 / L2 写入点是一张封闭的表。
+// 结构守卫：RemoteSnapshotCache 的 L1 / L2 写入点是一张封闭的表。
 //
-// B2 的不变量是“写进 L1 的值要么被 L2 接受过（admitLocked），要么是刚从 L2 / 权威读到的值，要么是删除；
+// 不变量是“写进 L1 的值要么被 L2 接受过（admitLocked），要么是刚从 L2 / 权威读到的值，要么是删除；
 // 一个 key 的全部写入都在它的 publish 分片锁下”。行为用例（TestB2*、首载缓冲矩阵）只覆盖现有路径，挡不住
 // 以后新加一处直接写 L1 的绕行。这里按源码 AST 检查：
 //

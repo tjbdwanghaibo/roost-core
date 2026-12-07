@@ -937,7 +937,7 @@ const (
 
 // ReloadOutcome is how one Load / Reload / Rollback ended. The Store reports
 // it exactly once per attempt — including the attempts that fail before any
-// ReloadListener runs, which listeners never see (N07 C-O5). DryRun is not
+// ReloadListener runs, which listeners never see. DryRun is not
 // reported: it publishes nothing.
 type ReloadOutcome struct {
 	// Rollback is true for Store.Rollback, false for Load / Reload.

@@ -73,7 +73,7 @@ func TestTerrainMainViewFitsTheBlockBudget(t *testing.T) {
 
 // 游戏尺度的名额与会话上限（同步实体名额 128）：开地形的普通场景里，
 // 32m 以内站着 139 个别的玩家，每个玩家的主视野恰好持有最近的 128 个（不被截到 demo 的 64），会话不关；把名额拿掉（超额
-// 降级 D17 的前提），170 个人挤在一起时每个会话收敛到恰好 164 个（128 + 自身 / 场景 / 队友 3 + 33）、没有人断开，丢掉的
+// 降级的前提），170 个人挤在一起时每个会话收敛到恰好 164 个（128 + 自身 / 场景 / 队友 3 + 33）、没有人断开，丢掉的
 // 都不比留着的近。数字写成字面量，不引用实现的常量。
 func TestTheGameScaleMainViewHoldsTheNearest128(t *testing.T) {
 	meta := terrain.Meta{BaseRevision: 1, ChunksX: 2, ChunksY: 2}

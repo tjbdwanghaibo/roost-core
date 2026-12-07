@@ -196,4 +196,4 @@ drill_stop rehome-source
 drill_stop rehome-target
 bin/sidmove wal-drained -dir data/wal/game/1000 >"$out/source-wal-drained.json"
 bin/sidmove wal-drained -dir data/wal/game/1001 >"$out/target-wal-drained.json"
-drill_log "PASS demo rehome drill; every point recovered without a login (D7 / D8)"
+drill_log "PASS demo rehome drill; every point recovered without a login"

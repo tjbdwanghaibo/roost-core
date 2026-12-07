@@ -126,7 +126,7 @@ type GhostDao struct {
 	}
 }
 
-// R1 / R2：nocoll 与描述存储的键冲突，带值的 nocoll 不是裸标志。R5：两样都没有时，
+// nocoll 与描述存储的键冲突，带值的 nocoll 不是裸标志；两样都没有时，
 // 原有错误保留并提示 nocoll。
 func TestTheNoCollectionMarkerRefusesContradictions(t *testing.T) {
 	cases := []struct {

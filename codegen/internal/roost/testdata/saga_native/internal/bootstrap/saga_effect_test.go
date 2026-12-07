@@ -33,7 +33,7 @@ import (
 	kitsaga "github.com/tjbdwanghaibo/roost-core/wiring/saga"
 )
 
-// 生成器产物在真实依赖上端到端（D12 方向 B）：roost add saga -native 与 roost add effect 的骨架填上最小业务后，
+// 生成器产物在真实依赖上端到端：roost add saga -native 与 roost add effect 的骨架填上最小业务后，
 // 经正式的 Mongo / NATS / DataEngine / Nest / saga Mod 与本工程的 game 服务 Init（StartSteps + effect 消费者）：
 //
 //   - 正向：A 送 B 30 金币，debit、credit（原生步骤）与 audit（Mongo 步骤）都完成；

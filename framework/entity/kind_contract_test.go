@@ -184,8 +184,8 @@ func TestRegisterEntityKindCategoryRefusesEachInvalidPair(t *testing.T) {
 	const kind EntityKind = 201
 	expectErrContains(t, RegisterEntityKindCategory(EntityKindNone, 1), "entity kind must not be none")
 	expectErrContains(t, RegisterEntityKindCategory(kind, EntityCategoryNone), "entity category must not be none for kind 201")
-	// A category above the ID's two-bit field used to be refused. M-02 made the
-	// registry the authority on a kind's category and demoted that field to
+	// A category above the ID's two-bit field used to be refused. Making the
+	// registry the authority on a kind's category demoted that field to
 	// legacy padding, so the bound is gone: the target taxonomy needs five
 	// categories and the field can express three. Checked on its own kind so
 	// the pair rules below still run against a fresh one. 239 rather than the
@@ -529,7 +529,7 @@ func TestEntityCategoriesBeyondTheIDMaskAreAllowed(t *testing.T) {
 	}
 }
 
-// M-04 · 锁档就是 kind 的 category,不再经过任何应用层钩子。
+// 锁档就是 kind 的 category,不再经过任何应用层钩子。
 //
 // 这条测试**不声明 category**:声明与否不该改变锁档的来源。GetEntityGroupFunc 那个
 // 包级可写变量删除后,唯一的来源是注册表里这个 kind 的 category;managed 恒定排在

@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// D1：附近没有玩家的 NPC 心跳降到慢档（IdlePeriod），玩家靠近（W 内有本格玩家 Real 或邻格玩家 Ghost）就回到 Period。
+// 附近没有玩家的 NPC 心跳降到慢档（IdlePeriod），玩家靠近（W 内有本格玩家 Real 或邻格玩家 Ghost）就回到 Period。
 // 用例的慢档取 1s，降档滞后 300ms 以缩短用例。
 
 const (
@@ -422,7 +422,7 @@ func TestActorIntegratesTheElapsedTimeNotTheBeatCount(t *testing.T) {
 	}
 }
 
-// ---- 地面钩子（NodeConfig.Surface，可编辑地形 P3 的跨格移动）----
+// ---- 地面钩子（NodeConfig.Surface，跨格移动）----
 
 // stripeGround 是测试用的带高度地面：地面格 100 单位一格（四舍五入归格，与 terrain.Walker 的 1m 节点同形），
 // blocked 里的格不可进入，speed 里的格是减速格（千分比），undefined 里的格没有定义（块没装入）。Step 不相邻时答 false，

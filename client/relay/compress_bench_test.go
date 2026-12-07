@@ -10,7 +10,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/client/relay"
 )
 
-// BenchmarkSnapshotCompression 量缺省 deflate 对房主快照的压缩率与耗时（交接 C4 “先量一次”，2026-11-18）。
+// BenchmarkSnapshotCompression 量缺省 deflate 对房主快照的压缩率与耗时。
 // 三种载荷、四档大小（上限 256KiB 是 relay 的快照上限）：
 //   - json：房间状态的 JSON（成员数组：号、名字、坐标、血量、背包），字段名重复，最贴近“游戏直接 json.Marshal”；
 //   - packed：同样的状态按定长小端整数排成二进制（坐标是随机游走，相邻值接近）；

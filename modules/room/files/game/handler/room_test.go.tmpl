@@ -539,7 +539,7 @@ func TestRoomRejectedCloseRestoresAllSeatsAndHost(t *testing.T) {
 	}
 }
 
-// D24 重启后的在线状态：在线不落库（RoomDao.Online 是 nopersist），房间从持久字节重新装载之后每个席位都是断线——
+// 重启后的在线状态：在线不落库（RoomDao.Online 是 nopersist），房间从持久字节重新装载之后每个席位都是断线——
 // 上一个进程的连接不可能还在。座位、房主、代际与连接围栏照旧；迟到的旧断线不改任何东西；成员重连之后才在线，
 // 没重连的仍是断线。
 func TestRoomOnlineStateIsNotCarriedAcrossAReload(t *testing.T) {

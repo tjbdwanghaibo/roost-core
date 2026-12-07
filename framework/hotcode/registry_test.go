@@ -186,7 +186,7 @@ func (panickingBundle) Apply(r *Registry) error {
 }
 func (panickingBundle) Revert(*Registry) error { return nil }
 
-// NC-245 的进程内补充（不需要 .so）：Apply 中途 panic 同样恢复成应用前那一代，并返回错误。
+// 进程内补充（不需要 .so）：Apply 中途 panic 同样恢复成应用前那一代，并返回错误。
 func TestApplyBundleRollsBackWhenApplyPanics(t *testing.T) {
 	r := NewRegistry()
 	if err := r.Register("panic.target", func(v int) int { return v + 1 }); err != nil {

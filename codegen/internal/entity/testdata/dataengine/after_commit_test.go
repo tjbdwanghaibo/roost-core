@@ -98,7 +98,7 @@ func TestGeneratedDataEngineReleaseHookPanicAfterCommitCarriesSentinel(t *testin
 }
 
 // 未提交路径上 release hook panic 时，回复仍应带业务错误（调用方要能分辨“业务拒绝”与“释放失败”）。
-// 2026-09-30 实跑（B27 第 2 批）：async / strict / pipelined 三种策略下回复都只有 hook 错误
+// 2026-09-30 实跑：async / strict / pipelined 三种策略下回复都只有 hook 错误
 // （`persistflow: release hook failed after commit`），业务错误 errTradeRejected 丢失；remoteflow 的 strict Remote 消息同样
 // （见 remoteflow/after_commit_test.go）。链路：handler 返回业务错误 → dispatchLoadedEntities 的 `defer release()`
 // （nest/nest_dispatch.go:404-406）→ releaseDispatchEntities → Guard.ReleaseEntity → runOnEntityRelease 不 recover，hook 的 panic

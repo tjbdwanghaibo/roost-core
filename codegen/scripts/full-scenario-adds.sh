@@ -2,7 +2,7 @@
 # The add sequence of the framework-compat "full" scenario, defined once: the
 # workflow (.github/workflows/framework-compat.yml) and its local mirror
 # (codegen/scripts/source-head-check.sh) both run this file, so the two cannot
-# drift apart (A11; ci_full_scenario_test.go in the module root pins it).
+# drift apart (ci_full_scenario_test.go in the module root pins it).
 #
 #   full-scenario-adds.sh <roost binary> [project sync arguments...]
 #

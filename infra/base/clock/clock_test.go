@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// N11 C1～C3 的控制用例：逻辑时钟的偏移读写、注入实例的隔离与并发安全。
+// 逻辑时钟的控制用例：偏移读写、注入实例的隔离与并发安全。
 // 偏移保存完整 Duration，与 Registry 一致；Set(t) 的观测误差仍包含调用间真实经过时间。
 
 func TestLogicClockOffsetRoundTripsAtDurationResolution(t *testing.T) {

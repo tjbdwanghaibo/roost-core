@@ -44,7 +44,7 @@ func panicCounter() int64 {
 	return 0
 }
 
-// M8 item 1: a subscription with no handler is refused before anything is
+// A subscription with no handler is refused before anything is
 // registered with the server. Reverting the check made no test red before
 // this one existed — the nil-boundary test above covers a nil client, not a
 // nil callback.

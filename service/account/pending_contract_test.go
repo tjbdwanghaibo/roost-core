@@ -258,7 +258,7 @@ func TestAFailedReleaseOfADeadPlanIsCountedAndRetriedByTheNextName(t *testing.T)
 	}
 }
 
-// NC-50：同名重试路径的补偿失败同样要计数（Config.Metrics 的“failed rollback”信号）。
+// 同名重试路径的补偿失败同样要计数（Config.Metrics 的“failed rollback”信号）。
 func TestAFailedReleaseOnTheSameNamePathIsCounted(t *testing.T) {
 	sink := servicemetrics.NewRecorder()
 	var slots *slotsFailingDeleteOnce

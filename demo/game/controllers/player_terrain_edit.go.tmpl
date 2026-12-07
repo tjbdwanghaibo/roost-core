@@ -14,7 +14,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/errcode"
 )
 
-// HandleTerrainEdit 是玩家的一次笔刷编辑（可编辑地形 P2；分区场景转发给写这些块的格见 P5 / terrainmap.Map.RelayBrush）。校验、频率、领地钩子、建块与一笔多实体事务都在
+// HandleTerrainEdit 是玩家的一次笔刷编辑（分区场景转发给写这些块的格见 terrainmap.Map.RelayBrush）。校验、频率、领地钩子、建块与一笔多实体事务都在
 // terrainmap.Map.Brush 里（这里只把线上的整数换成笔刷参数、把拒绝换成业务码）；它会等数据库与 WAL，端点本来就在
 // Nest 业务 worker 之外。改动经同步流下发（改过的块是 terrain 命名空间的同步对象），答复只带各块的新版本与 LastSeq。
 // Seq = 0 是查询：只答 LastSeq（Map.LastSeq），不看其余字段、不编辑。

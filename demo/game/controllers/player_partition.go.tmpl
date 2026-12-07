@@ -23,7 +23,7 @@ type scenePartition interface {
 	// AttackTarget admits one attack or returns the receipt for an already admitted request.
 	AttackConnection(ctx context.Context, playerID int64, session gateway.Session, target, requestID int64) (cellworld.HitID, error)
 	// TerrainForwarder is how the player's terrain edits and building operations
-	// reach the cells that write their chunks (editable terrain P5); nil
+	// reach the cells that write their chunks; nil
 	// without terrain.
 	TerrainForwarder() terrainmap.Forwarder
 }

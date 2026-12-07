@@ -167,7 +167,7 @@ func TestServiceWatcherCloseCancelsUnderlyingWatchAndWaitsForLoop(t *testing.T) 
 
 // leaseLostDiscovery 注册一次后让 keepalive 结束（模拟进程暂停超过 lease_ttl 后恢复：etcd 已让
 // 租约过期），等注册循环记下 lease lost 并开始重注册才返回；重注册一直失败，于是停机时
-// Deregister 拿到的仍是那个已过期的租约——第 5 笔演练里 P1 恢复后 156ms 内就停机，正是这个状态。
+// Deregister 拿到的仍是那个已过期的租约（恢复后尚未完成重注册就立刻停机时的状态）。
 func leaseLostDiscovery(t *testing.T, revoke func(context.Context, clientv3.LeaseID) error) *Discovery {
 	t.Helper()
 	d := NewDiscovery(nil, "/roost/", 10)
@@ -197,7 +197,7 @@ func leaseLostDiscovery(t *testing.T, revoke func(context.Context, clientv3.Leas
 	return d
 }
 
-// 第 5 笔演练偏差 3：租约已过期时 Revoke 返回 “requested lease not found”。租约不存在，挂在它上面的
+// 租约已过期时 Revoke 返回 “requested lease not found”。租约不存在，挂在它上面的
 // 键也已被 etcd 删除，注销的目标已经达成，Deregister 必须返回 nil，不能记成 Mod 停机失败。
 // clientv3 返回的是 rpctypes.ErrLeaseNotFound；也覆盖未经转换的 gRPC 状态与被包裹的形式。
 func TestDiscoveryDeregisterTreatsLeaseNotFoundAsDeregistered(t *testing.T) {

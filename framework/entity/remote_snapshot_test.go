@@ -349,7 +349,7 @@ func TestRemoteSnapshotPublishDoesNotPinShardOnUnresponsiveL2(t *testing.T) {
 		t.Fatalf("L2 sets=%d, want 1", l2.sets.Load())
 	}
 	// L1 must still hold the snapshot: degrading means skipping L2, not
-	// losing the publish. B2: it is held unconfirmed, so a Cached read does
+	// losing the publish. It is held unconfirmed, so a Cached read does
 	// not serve it until L2 or the authority confirms it.
 	if got, ok, err := cache.l1Snapshot(context.Background(), key); err != nil || !ok || got.StateVersion != 1 {
 		t.Fatalf("degraded publish did not populate L1: snapshot=%+v ok=%v err=%v", got, ok, err)
@@ -572,7 +572,7 @@ func TestColdL1DeletePreservesNewerL2(t *testing.T) {
 	}
 }
 
-// B2：L1 冷时的 L2 预查已删除（它只为提前发现同版本冲突），同版本异值由 L2 CAS 的裁决
+// L1 冷时的 L2 预查已删除（它只为提前发现同版本冲突），同版本异值由 L2 CAS 的裁决
 // （ErrRemoteVersionConflict）直接返回，不再有“预查之后、写入之前”的窗口。
 func TestPublishConflictAfterPreflight(t *testing.T) {
 	ctx := context.Background()
@@ -662,7 +662,7 @@ func TestRemoteSnapshotDeleteAtVersionPromiseFencesOlderSnapshot(t *testing.T) {
 	if err != nil || !ok || got.StateVersion != 3 {
 		t.Fatalf("newer snapshot did not revive the key: found=%v version=%d err=%v", ok, got.StateVersion, err)
 	}
-	// B2：删除标记是 L1 里的一个条目，更新的快照取代它。
+	// 删除标记是 L1 里的一个条目，更新的快照取代它。
 	if entry, ok := c.l1Entry(context.Background(), key); !ok || entry.deleted {
 		t.Fatal("tombstone survived a newer snapshot")
 	}

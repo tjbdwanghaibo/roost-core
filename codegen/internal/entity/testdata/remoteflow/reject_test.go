@@ -512,7 +512,7 @@ func (rig *rejectRig) request(ctx context.Context, id int64) error {
 	return err
 }
 
-// writeAfterReload 在卸载 / 重载窗口里只重试 RR-62 的可重试哨兵，其他错误直接失败。
+// writeAfterReload 在卸载 / 重载窗口里只重试可重试哨兵，其他错误直接失败。
 func (rig *rejectRig) writeAfterReload(t *testing.T, id int64) {
 	t.Helper()
 	for attempt := 0; ; attempt++ {
@@ -650,8 +650,8 @@ func rejectTestEnv(t *testing.T) (context.Context, fmongo.IMongo, fredis.IRedis,
 	return ctx, mongo, redis, database
 }
 
-// C34：持久拒绝后实例被仅内存卸载，订阅者收到重载后的权威全量，重载后可写且被拒绝的修改没有写出。
-// memory 是正式链路上新写入唯一能到达的持久拒绝（Durability 0 结果未知 → finalizer 写 Rejected，RR-28 / 39 / 59）。
+// 持久拒绝后实例被仅内存卸载，订阅者收到重载后的权威全量，重载后可写且被拒绝的修改没有写出。
+// memory 是正式链路上新写入唯一能到达的持久拒绝（Durability 0 结果未知 → finalizer 写 Rejected）。
 func TestGeneratedRemoteDurableRejectionReloadsSubscribers(t *testing.T) {
 	ctx, mongo, redis, database := rejectTestEnv(t)
 	rig := newRejectRig(t, ctx, mongo, redis, database, nest.DurabilityMemory, nil, nil)
@@ -716,7 +716,7 @@ func TestGeneratedRemoteDurableRejectionReloadsSubscribers(t *testing.T) {
 	if balance, items := rig.memory(t, id); balance != 1 || items != 1 {
 		t.Fatalf("reloaded memory balance=%d items=%d, want the authority value 1", balance, items)
 	}
-	// RR-37：结论为拒绝时 AfterCommit 不执行。
+	// 结论为拒绝时 AfterCommit 不执行。
 	if ran := rig.afterCommit.Load() - afterCommitBefore; ran != 0 {
 		t.Fatalf("AfterCommit ran %d time(s) for the rejected write", ran)
 	}

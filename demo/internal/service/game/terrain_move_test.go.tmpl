@@ -446,7 +446,7 @@ func TestTerrainALakeDugAcrossTheWayIsSwum(t *testing.T) {
 	}
 }
 
-// 1 秒同步窗口里的纠偏（TERRAIN-STATUS T06 完成判据）：TerrainChunk 每秒同步一次、玩家位置变化即发，所以地形改动后
+// 1 秒同步窗口里的纠偏：TerrainChunk 每秒同步一次、玩家位置变化即发，所以地形改动后
 // 客户端最多晚 1 秒看到；服务端移动永远按最新地形判定。
 //
 //  1. 挖在前方：玩家朝东走的同时，别人在前方挖出 5 米深的坑（落差超过 MaxDrop）。服务端这一拍停在坑边（549）；

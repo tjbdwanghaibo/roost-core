@@ -162,7 +162,7 @@ func handlerMove() { AfterCommit(func(){}) }
 	}
 }
 
-// A1：组件方法里直接登记 undo 只给提示（不计入 findings、不改退出码）；DAO 自己的方法登记 undo 是生成 setter 的正常形状，不提示。
+// 组件方法里直接登记 undo 只给提示（不计入 findings、不改退出码）；DAO 自己的方法登记 undo 是生成 setter 的正常形状，不提示。
 func TestComponentRecordingItsOwnUndoIsHinted(t *testing.T) {
 	dir := t.TempDir()
 	source := `package player
@@ -217,7 +217,7 @@ func (d *PlayerDao) SetLevel(v int32) {
 }
 
 // 组件方法经同包 helper 函数登记 undo，与直接登记是同一个违例，也要提示（跟进一层，与停止类函数的提示同样做法）。
-// 组件调 DAO 的 setter（DAO 方法自己登记 undo）是 A1 要求的正确写法，不能因为跟进而误报；helper 只跟一层。
+// 组件调 DAO 的 setter（DAO 方法自己登记 undo）是推荐的正确写法，不能因为跟进而误报；helper 只跟一层。
 func TestComponentRecordingUndoThroughHelperIsHinted(t *testing.T) {
 	source := `package player
 import (
@@ -281,7 +281,7 @@ func TestSkillPackagesGetNoComponentUndoHint(t *testing.T) {
 		}
 		for _, pkg := range packages {
 			if hints := componentUndoHints(fileSet, pkg); len(hints) != 0 {
-				t.Fatalf("%s: unexpected A1 hints %q", directory, hints)
+				t.Fatalf("%s: unexpected component undo hints %q", directory, hints)
 			}
 		}
 	}

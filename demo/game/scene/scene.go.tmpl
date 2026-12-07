@@ -167,7 +167,7 @@ type Terrain interface {
 	// move cannot lose the object's own point.
 	MoveOccupied(from, to spatial.Point) error
 
-	// Surface is the map's height field (editable terrain, P3 movement and
+	// Surface is the map's height field (editable terrain movement and
 	// pathfinding: slopes, steps, drops and swimming by gameplay/terrain's
 	// Walker), nil when there is none — no scene.terrain.pack, or a
 	// partitioned scene whose positions belong to the cells. Without it every

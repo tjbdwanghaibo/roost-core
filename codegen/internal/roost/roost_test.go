@@ -1690,7 +1690,7 @@ func TestAddSagaGeneratesValidatedDefinition(t *testing.T) {
 			t.Fatalf("generated Saga missing %q:\n%s", want, raw)
 		}
 	}
-	// 步骤消费者只有一种写法：steps.go 经 wiring/saga Steps 登记（D12 方向 B 去掉了 Subscribe* 辅助）。
+	// 步骤消费者只有一种写法：steps.go 经 wiring/saga Steps 登记（去掉了 Subscribe* 辅助）。
 	if strings.Contains(string(raw), "func Subscribe") {
 		t.Fatalf("definition.go still generates Subscribe* helpers next to steps.go:\n%s", raw)
 	}
@@ -2006,7 +2006,7 @@ func TestRenderGoModUsesPublishedModulesWithoutReplace(t *testing.T) {
 	}
 	// And exactly one framework module: kit is a package path inside
 	// roost-core since the consolidation, so a require for it would name a
-	// module that does not exist (三仓合一仓 P3).
+	// module that does not exist.
 	if strings.Contains(goMod, "roost-core/kit v") || strings.Contains(goMod, "roost-kit ") {
 		t.Errorf("go.mod requires kit as a module of its own:\n%s", goMod)
 	}

@@ -51,8 +51,8 @@ type RedisConfig[K comparable, T any] struct {
 	RetryBackoff time.Duration
 	// Sleep is the delay function; nil means time.Sleep. Test seam.
 	Sleep func(time.Duration)
-	// WriteTokenHistory is how many write tokens each stored value keeps (A2
-	// ③); zero means DefaultWriteTokenHistory. A write whose reply was lost
+	// WriteTokenHistory is how many write tokens each stored value keeps;
+	// zero means DefaultWriteTokenHistory. A write whose reply was lost
 	// is recognised by its token while the key keeps it; after that many later
 	// writes the store answers ErrOutcomeUnknown instead. Each token costs 12
 	// bytes per key.

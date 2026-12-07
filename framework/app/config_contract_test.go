@@ -160,7 +160,7 @@ func TestLoadConfigFillsDefaultsAndRefusesOutOfRangeValues(t *testing.T) {
 	}
 }
 
-// --- 业务服务的声明（A4 ① 收尾，2026-10-07） ---
+// --- 业务服务的声明 ---
 
 // 业务服务（RegisterServer 注册的 Service）与 Mod 一样实现 ConfigSchema：App 启动检查、CheckServiceConfig、
 // ServiceConfigSchema（--print-config）与 --print-config-schema 都带上它。

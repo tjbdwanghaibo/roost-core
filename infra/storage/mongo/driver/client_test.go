@@ -213,7 +213,7 @@ func TestWithTransactionKeepsTheLastCallbackErrorWhenTheWindowClosesInBackoff(t 
 	}
 }
 
-// A2：确定未提交的失败不带 fmongo.ErrCommitResultUnknown——回调失败、截止在提交前到期时不发提交，
+// 确定未提交的失败不带 fmongo.ErrCommitResultUnknown——回调失败、截止在提交前到期时不发提交，
 // 调用方可以把它们当作“没提交”。哨兵只属于提交发出之后的失败（真实副本集用例见
 // TestRealMongoCommitIsBoundedByTransactionTimeout）。不需要服务端：回调不做 I/O，Starting 状态的
 // abort 不发命令。

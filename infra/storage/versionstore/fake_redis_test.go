@@ -38,7 +38,7 @@ type fakeRedis struct {
 
 	// loseReplies makes the next N write scripts (compare-and-set or delete)
 	// RUN and then fail with errLostReply: what a reply cut after the server
-	// executed the script looks like to the caller (A2 ③). dropWrites makes the
+	// executed the script looks like to the caller. dropWrites makes the
 	// next N write scripts fail the same way WITHOUT running — the caller cannot
 	// tell the two apart, which is the whole problem.
 	loseReplies int

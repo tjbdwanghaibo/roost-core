@@ -48,7 +48,7 @@ namespace Roost.Client.Relay
         /// </summary>
         public bool PumpDriven { get; set; }
 
-        // ---------- 传输（交接 C1） ----------
+        // ---------- 传输 ----------
 
         /// <summary>
         /// 连 relay 的方式。断线重连向 lobby 要令牌时按它要地址（重连沿用同一种）；ConnectAsync 的票据也要是按它向 lobby 要的

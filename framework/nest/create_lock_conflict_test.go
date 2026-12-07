@@ -261,7 +261,7 @@ func TestSameIDCreateDoesNotOccupyShortPool(t *testing.T) {
 				return "created", MarkPersist(value.(*rollbackTestEntity).dao, 1)
 			}, HandlerMeta{Rollback: RollbackState, Durability: DurabilityStrict})
 			var attempts atomic.Int64
-			// decidedBy 按 follower（声明的 pilot）记“第一次 Create 已返回”（audit6 疑点 N32）：之前只数 Create 返回总次数，
+			// decidedBy 按 follower（声明的 pilot）记“第一次 Create 已返回”：之前只数 Create 返回总次数，
 			// state_strict 的 follower 锁冲突回滚后会重排再 Create，一个 follower 重试几次就凑够 workers，“每个 follower 都已进入
 			// Create 并做出判定、占满业务池”的前提因此变弱。现在要求每个 follower 至少各一次。
 			var decidedBy sync.Map

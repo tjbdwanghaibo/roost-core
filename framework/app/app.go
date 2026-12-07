@@ -441,7 +441,7 @@ func (run *appRun) stopProvidedMods() bool {
 // stopInterruptedStartup 是启动阶段没在等待中结束（pending 仍在跑）时的收尾，与停机同一套顺序，只停已经开始的部分：
 //
 //  1. 停机预算（shutdown.total_timeout）开始计时，关已启动部分的输入并排空：在途请求答完，之后的答“没执行”。
-//  2. startup.timeout 到期（不是信号）：那一步已经超过自己的预算、多半卡住，不再等它，保留依赖与锁返回（待决定 D2）。
+//  2. startup.timeout 到期（不是信号）：那一步已经超过自己的预算、多半卡住，不再等它，保留依赖与锁返回。
 //  3. 收到信号：在停机预算内等那一步返回，onDone 按它是什么补登记（Provide / Start 返回了算已 Provide / 已 Start，
 //     Service.Init 返回了算 Service 已初始化）；再关一次输入（这一步期间新启动、新登记的）。
 //  4. Service 已初始化 → Service.Shutdown；然后按停机预算逆序停已 Provide 的服务专属 Mod、共享 Mod，全部停完才释放锁。

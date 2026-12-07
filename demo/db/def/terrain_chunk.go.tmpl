@@ -29,12 +29,12 @@ type TerrainChunkDao struct {
 	// Version 是块的提交版本：0 表示实体已建、还没提交过改动（数据为空，按原始块看待）；每次改块的提交加一。
 	Version int64 `dao:"persist,sync" store:"2"`
 	// Heights 是 4096 个高度原始值（1 = 10cm，世界高度 = 包头 HeightBase + 原始值 × 10）。小改动按下标写，同步与持久化
-	// 都按下标增量；P2 的整字段守卫在单块改动超过 1000 点时用 SetHeightsAll。
+	// 都按下标增量；整字段守卫在单块改动超过 1000 点时用 SetHeightsAll。
 	Heights []uint16 `dao:"persist,sync" store:"3"`
 	// Materials 是 4096 个材质编号（0～255）。与 Heights 相同，小改动按下标写，同步与持久化都按下标增量；单块改动
 	// 超过 1000 点时用 SetMaterialsAll（客户端下行预算低于 50KB/s，整字段每次约 4.1KB 会超出预算）。
 	Materials []uint16 `dao:"persist,sync" store:"4"`
-	// Lots 是站在本块上的建筑的占地（可编辑地形 P4）：每项是一座建筑的整个占地矩形（terrainsurface.Lot 的打包值：锚点
+	// Lots 是站在本块上的建筑的占地：每项是一座建筑的整个占地矩形（terrainsurface.Lot 的打包值：锚点
 	// 节点与宽高），占地跨几块就在每一块上各记一份。建筑实体（BuildingDao）是建筑本身，这里是“这块地上哪些节点被占着”的
 	// 权威记录：放置 / 拆除与建筑实体在同一笔 Nest 事务里写，所以两边一致；它在块的锁里，放置、拆除与笔刷编辑都锁这一块，
 	// 占位检查就在锁里读它（并发放置不会重叠，笔刷不会改到建筑脚下）。Version 0 的块（没改过地形）也可以有 Lots：只记占地，

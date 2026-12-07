@@ -179,7 +179,7 @@ func TestDemoTemplateStepsAndShippedFilesAgree(t *testing.T) {
 //     handler 文件直接由 write 步骤写出、留在原处，模块那一步跑生成器时全部 handler 都在盘上；
 //   - 覆盖模块文件的 write 排在安装之后，否则安装器会因为落点被占用而拒绝。
 //
-// 唯一的例外是 cellworld（D21 后半，2026-11-17）：它带来 demo 的 MonsterDao / PlayerDao 用到的分区状态嵌套类型，GiftItem
+// 唯一的例外是 cellworld：它带来 demo 的 MonsterDao / PlayerDao 用到的分区状态嵌套类型，GiftItem
 // saga 那一步重刷全部生成物时这些类型必须已经在盘上，所以它单独一步、排在那之前；那时工程还没有引用任何别的模块，它也
 // 没有协议号与错误码，只分一个实体号（CellPlayer）。
 func TestDemoStepsLeaveModuleComponentsToTheModules(t *testing.T) {
@@ -902,7 +902,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 		t.Errorf("the robot scenario never replays a finished dungeon, so a double reward would pass unnoticed")
 	}
 	// The one nested DAO field: a struct inside the DAO holding a map of
-	// pointers to another struct. Two P1 defects lived in exactly that path
+	// pointers to another struct. Two defects lived in exactly that path
 	// and no generated project could see them, because nothing in the demo
 	// had one.
 	if def := read("db/def/player.go"); !strings.Contains(def, "Equipment EquipmentState") || !strings.Contains(read("db/def/equipment.go"), "Slots map[int32]*GearPiece") {
@@ -992,7 +992,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	// native path), the mail step keeps the Mongo inbox and the mail
 	// service's own RequestID dedupe.
 	// The glue (inboxes, publisher, durables, drain) is the framework's step
-	// runtime (D12 方向 A); the demo registers step bodies by name.
+	// runtime; the demo registers step bodies by name.
 	if steps := read("game/modules/gift/runtime/gift_saga.go"); !strings.Contains(steps, `runtime.Native("debit", giftitem.TopicDebit, steps.debit, kitsaga.WithSidRoute()`) || !strings.Contains(steps, "runtime.Mongo(\"deliver\", giftitem.TopicDeliver") || !strings.Contains(steps, "RequestID: \"gift:\" + command.IdempotencyKey") {
 		t.Errorf("gift saga does not run the Nest steps natively while keeping the mail step on the Mongo inbox")
 	}
@@ -1331,7 +1331,7 @@ func TestDemoTemplateGeneratesABuildableWritePath(t *testing.T) {
 	if scene := read("internal/service/game/scene.go"); !strings.Contains(scene, `sceneOpenFailedMetric = "scene_session_open_failed_total"`) {
 		t.Errorf("scene.go no longer counts on scene_session_open_failed_total; update the dashboard panel with it")
 	}
-	// Round 12 (A17 follow-up): the observability README lists
+	// The observability README lists
 	// configdata_rollback_total{trigger}; the dashboard must chart it by
 	// trigger, and kit/configdata must still count under that name and label
 	// (configdata.rollback.total exports as configdata_rollback_total).

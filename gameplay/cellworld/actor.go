@@ -247,7 +247,7 @@ func (n *Node) leave(st *ActorState, fx *actorEffects, nowNano int64) {
 	fx.report = &ActorReport{State: st.EntityState, Role: RoleGone, Removed: true, Tomb: true}
 }
 
-// Surface 是带高度的地面（可编辑地形方案 P3 的跨格移动；gameplay/terrain 的 Walker 实现它，与 movement.Surface 同形）。
+// Surface 是带高度的地面（可编辑地形的跨格移动；gameplay/terrain 的 Walker 实现它，与 movement.Surface 同形）。
 // 积分时把位置按 Cell 归到地面格，每进入一个新的地面格问一次 Step(上一格, 新格)：不放行就停在上一个点；放行时 speed
 // 是新格里的速度千分比（游泳 < 1000），这一格里每走 1 单位消耗 1000 / speed 单位的路程。方法在角色的 Nest 锁内、
 // short 池上调用：只能读内存、不取锁、不阻塞。

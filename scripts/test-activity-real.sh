@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P8 活动：精简 casual 配方 + gm/rehome/alliance/activity_world/activity_alliance。
+# 活动真实依赖测试：精简 casual 配方 + gm/rehome/alliance/activity_world/activity_alliance。
 # 与完整 demo 的 GM/purchase 验收分开；不绕 Player DAO 的 64 顶层字段上限。
 # source <private mirror-local>/roost-dataengine-it/env.sh
 # ACTIVITY_REAL_OUT=/abs/evidence bash scripts/test-activity-real.sh

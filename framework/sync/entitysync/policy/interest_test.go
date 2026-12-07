@@ -923,7 +923,7 @@ func TestPureRemoteRejectDiscardsItsInterestFacts(t *testing.T) {
 	})
 }
 
-// D3：Drain 超时时，Interest 报出仍让它等待的条目——未确认提交的排队事实、尚未判定停滞的被拒订阅（带最后一次错误）。
+// Drain 超时时，Interest 报出仍让它等待的条目——未确认提交的排队事实、尚未判定停滞的被拒订阅（带最后一次错误）。
 func TestDrainTimeoutListsInterestStalls(t *testing.T) {
 	forEachApplyMode(t, func(t *testing.T, mode ApplyMode) {
 		// 周期远长于 ctx：每个被拒 pair 只被重说一次，仍计入 queuedPending。

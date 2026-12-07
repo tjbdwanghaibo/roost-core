@@ -960,7 +960,7 @@ func TestObservabilityDocNamesExistingMetrics(t *testing.T) {
 		t.Fatalf("found only %d alert lines in %s; the section moved, update this test", alerts, observabilityDoc)
 	}
 
-	// F11 N9：全部可解析的指标必须收录，防止新增观测又落在文档之外。
+	// 全部可解析的指标必须收录，防止新增观测又落在文档之外。
 	var undocumented []string
 	for name, info := range inv.byName {
 		if !documented[info] {

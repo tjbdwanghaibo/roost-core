@@ -18,7 +18,7 @@ import (
 	natsdriver "github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
 )
 
-// RR-25：使用真实 broker 的 durable、NumDelivered、NAK 延迟和终止通知；
+// 使用真实 broker 的 durable、NumDelivered、NAK 延迟和终止通知；
 // 只在 transport 已收包、尚未进入 SyncBus 准入的边界暂停，制造真实退订窗口。
 type retirementDelivery struct {
 	msg     *fnats.JetStreamMsg

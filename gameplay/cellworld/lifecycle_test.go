@@ -439,7 +439,7 @@ func TestHandoffRollbackDoesNotHandOver(t *testing.T) {
 	w.assertSingleReal(actorID(1), b) // 等到结论成立（有期限）
 }
 
-// E3：handler 名单先于 Node 注册（服务在引擎启动前经 NestHandlerInstaller 注册），同一引擎上不能注册两遍；
+// handler 名单先于 Node 注册（服务在引擎启动前经 NestHandlerInstaller 注册），同一引擎上不能注册两遍；
 // 一份名单只接一个 Node。harness 的每个进程都按这个顺序起（先注册、引擎 Start、再 NewNode）。
 func TestHandlersBindToExactlyOneNode(t *testing.T) {
 	h := NewHandlers()

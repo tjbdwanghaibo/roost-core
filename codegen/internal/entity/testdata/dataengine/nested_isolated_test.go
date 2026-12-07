@@ -119,7 +119,7 @@ func TestGeneratedDataEngineNestedIsolatedWriteToOuterSnapshotIsRefused(t *testi
 	}
 }
 
-// RR-74 保持性 + RR-65：memory 外层没有快照，嵌套独立事务照常持久提交（WAL 多一条、投影进 Mongo）；外层随后失败时回复带
+// memory 外层没有快照，嵌套独立事务照常持久提交（WAL 多一条、投影进 Mongo）；外层随后失败时回复带
 // ErrNestedTransactionCommitted，且不重排（handler 只执行一次）。
 func TestGeneratedDataEngineNestedIsolatedWriteUnderMemoryOuterCommits(t *testing.T) {
 	ctx, client := reloadTestClient(t)

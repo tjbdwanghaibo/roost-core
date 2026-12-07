@@ -66,7 +66,7 @@ func newMirrorLocalBenchEnv(b *testing.B) *mirrorLocalBenchEnv {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = redis.Close() })
-	// 直连地址必须是主：故障场景切过主之后它可能是副本，L2 写会全部失败（B2 按未确认降级），结果不可比。
+	// 直连地址必须是主：故障场景切过主之后它可能是副本，L2 写会全部失败（按未确认降级），结果不可比。
 	if _, err := redis.Eval(context.Background(), "return redis.call('SET', KEYS[1], '1', 'PX', 1000)", []string{"m6bench:write-probe"}); err != nil {
 		b.Fatalf("ROOST_DATAENGINE_IT_REDIS_ADDR does not accept writes (%v); run the benchmark on a fresh environment", err)
 	}

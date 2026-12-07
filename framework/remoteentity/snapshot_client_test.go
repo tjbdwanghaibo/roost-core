@@ -33,7 +33,7 @@ import (
 //   - Linearizable 只在 loader 声明线性化能力时开放；
 //   - 启动失败逐步回收、重试不重复订阅；停止遵循三步停机契约（internal/stopcontract）。
 //
-// kind 253 与 B2 用例共用（同一注册定义），EntityID 用 97xx 段。
+// kind 253 与同目录快照水位用例共用（同一注册定义），EntityID 用 97xx 段。
 
 // loopbackBus 把 Publish 同步投递给同一主题的全部订阅者（同一进程里的 owner 与只读方共用一条总线）。
 type loopbackBus struct {
@@ -358,7 +358,7 @@ func TestSnapshotClientStopCancelsLoads(t *testing.T) {
 //   - 兴趣代际：owner 的兴趣表里，release 之后迟到的更旧 renew 不能把租约复活（renew / release 全交错）。
 //   - 单 consumer 配额：兴趣容量按 consumer 计，一个 consumer 占满不会让别的 consumer 的兴趣被拒。
 //
-// kind 253 与 B2 用例共用（同一注册定义），EntityID 用 98xx 段。
+// kind 253 与同目录快照水位用例共用（同一注册定义），EntityID 用 98xx 段。
 
 // step4DeltaSchema 是本文件增量用例的 schema。增量解码表是进程级的，只登记一次（-count>1 安全）；
 // 本包其他用例不用这个 schema。

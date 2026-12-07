@@ -16,7 +16,7 @@ import (
 	wiringde "github.com/tjbdwanghaibo/roost-core/wiring/dataengine"
 )
 
-// 源服重启之后的两件恢复（rehome_recover.go，D7 A / D8 A）：都不等玩家登录。
+// 源服重启之后的两件恢复（rehome_recover.go）：都不等玩家登录。
 
 // departedBinding 是“提交之后、删源库之前源服崩溃”留下的局面：account 已把他改绑到 1001（代数 4），
 // 最近一次了结的是从本服提交的 t-7；本服库里还有他的档。
@@ -27,7 +27,7 @@ func departedBinding() svcaccount.RoleBinding {
 	}
 }
 
-// D7：起服预加载问 account，绑在别的服的不加载；恢复循环把这份旧档按“已迁走”落定——立屏障、确认目标服已有
+// 起服预加载问 account，绑在别的服的不加载；恢复循环把这份旧档按“已迁走”落定——立屏障、确认目标服已有
 // （不覆盖）、按版本删本服的。之后迁出表答“已迁走，去了 1001”，再落定一次什么都不做。
 func TestRehomeStartupCheckDropsTheCopyLeftByACrashAfterTheCommit(t *testing.T) {
 	f := newRehomeFixture(t)
@@ -55,7 +55,7 @@ func TestRehomeStartupCheckDropsTheCopyLeftByACrashAfterTheCommit(t *testing.T) 
 	f.expectEvents(t)
 }
 
-// D7：目标服的库里已有他的另一个版本（目标服在源服重启之前已经写过他）：不覆盖、不删本服的，屏障照样立着
+// 目标服的库里已有他的另一个版本（目标服在源服重启之前已经写过他）：不覆盖、不删本服的，屏障照样立着
 // （本进程不加载、不写他），留给运维。
 func TestRehomeStartupCheckKeepsTheCopyWhenTheNewServerHoldsAnotherVersion(t *testing.T) {
 	f := newRehomeFixture(t)
@@ -74,7 +74,7 @@ func TestRehomeStartupCheckKeepsTheCopyWhenTheNewServerHoldsAnotherVersion(t *te
 	}
 }
 
-// D7：正在换回本服的（在途的目标是本服）也不加载，但不落定——那次换服会用新的档覆盖本服的这一份；
+// 正在换回本服的（在途的目标是本服）也不加载，但不落定——那次换服会用新的档覆盖本服的这一份；
 // 不是本模块的 kind 原样放行，不问 account。
 func TestRehomeStartupCheckLeavesAPlayerMovingBackHereToThatTransfer(t *testing.T) {
 	f := newRehomeFixture(t)
@@ -95,7 +95,7 @@ func TestRehomeStartupCheckLeavesAPlayerMovingBackHereToThatTransfer(t *testing.
 	f.expectEvents(t)
 }
 
-// D7：account 问不到时预加载失败（起服失败），判断不了就不加载、不落定。
+// account 问不到时预加载失败（起服失败），判断不了就不加载、不落定。
 func TestRehomeStartupCheckFailsThePreloadWhenTheAccountCannotAnswer(t *testing.T) {
 	f := newRehomeFixture(t)
 	f.directory.awayErr = errRehomeLost
@@ -133,7 +133,7 @@ func (l *rehomeLister) ListLocalEntityIDs(_ context.Context, kind entity.EntityK
 	return page, next, nil
 }
 
-// D7：Player 不预加载时，恢复循环把本服库里的 Player 一页一页列出来（不加载）问 account，认出来的同样落定。
+// Player 不预加载时，恢复循环把本服库里的 Player 一页一页列出来（不加载）问 account，认出来的同样落定。
 func TestRehomeStartupCheckListsTheStoredPlayersWhenPlayerIsNotPreloaded(t *testing.T) {
 	f := newRehomeFixture(t)
 	f.documentEvents = true
@@ -153,7 +153,7 @@ func TestRehomeStartupCheckListsTheStoredPlayersWhenPlayerIsNotPreloaded(t *test
 		"copy 7094301 to 1001 overwrite=false", "drop 7094301 copied to 1001 at 1000")
 }
 
-// D8：account 上从本服发起、仍在途、本进程没在做的换服，不等他登录就接着做完；正在做的不再交一次。
+// account 上从本服发起、仍在途、本进程没在做的换服，不等他登录就接着做完；正在做的不再交一次。
 func TestRehomeRecoveryResumesATransferInFlightWithoutALogin(t *testing.T) {
 	f := newRehomeFixture(t)
 	f.documentEvents = true
@@ -176,7 +176,7 @@ func TestRehomeRecoveryResumesATransferInFlightWithoutALogin(t *testing.T) {
 	}
 }
 
-// D8：接着做的时候已过期限，account 拒绝迟到的提交并记为中止：驱动器按“没换成”收尾——删掉目标库的副本、撤屏障，
+// 接着做的时候已过期限，account 拒绝迟到的提交并记为中止：驱动器按“没换成”收尾——删掉目标库的副本、撤屏障，
 // 他留在本服。从别的服发起的、已经不绑在本服的在途换服不归本服做。
 func TestRehomeRecoveryEndsATransferWhoseLateCommitIsRefused(t *testing.T) {
 	f := newRehomeFixture(t)

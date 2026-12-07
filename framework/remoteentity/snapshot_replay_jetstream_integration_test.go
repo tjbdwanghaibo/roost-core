@@ -21,7 +21,7 @@ import (
 	natsdriver "github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
 )
 
-// B2 · N05 O5 在真实 JetStream + 真实 Redis 上的复现：同步总线给每个 sid 一个 DeliverAll 的 durable，
+// 真实 JetStream + 真实 Redis 上的历史重放：同步总线给每个 sid 一个 DeliverAll 的 durable，
 // 新 sid（扩容、换 sid 重启）启动时重放保留期内的全部快照消息。owner 发布 v1（有兴趣，进流），之后提交
 // v2（兴趣已过期，不进流），键在 snapshot_l2_ttl 内没有写入、L2 过期。新节点加入时重放 v1：修前 CAS
 // 面对空键接受了它，v1 同时写进共享 L2 与新节点 L1，所有冷节点的 Cached 读都看到被取代的 v1。

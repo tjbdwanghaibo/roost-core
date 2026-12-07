@@ -182,7 +182,7 @@ func TestOuterCommitAfterNestedAcceptFailureIsRefusedBeforeWAL(t *testing.T) {
 				t.Fatalf("premise: nested isolated err=%v WAL admitted=%d, want the WAL append to succeed and AcceptMutation to fail (indeterminate)", isoErr, appendedAfterNested)
 			}
 			if !errors.Is(fencedInHandler, nest.ErrNestFenced) {
-				t.Fatalf("premise (RR-76): FenceError=%v inside the handler, want ErrNestFenced", fencedInHandler)
+				t.Fatalf("premise: FenceError=%v inside the handler, want ErrNestFenced", fencedInHandler)
 			}
 			if terminal := wal.Stats().TerminalError; terminal != "" {
 				t.Fatalf("premise: the WAL went terminal (%s); this item is about the non-terminal acceptPersistence source", terminal)

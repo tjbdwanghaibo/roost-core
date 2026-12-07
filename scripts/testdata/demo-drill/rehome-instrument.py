@@ -15,7 +15,7 @@ def replace_once(text, old, new):
 driver = generated / "game/modules/rehome/rehome_driver.go"
 text = driver.read_text()
 for anchor, stage in [
-    # 锚点带前导换行：D22 之后 copying 在异地清理分支里还有一处更深缩进的同形语句，只认函数体第一层那一处。
+    # 锚点带前导换行：copying 在异地清理分支里还有一处更深缩进的同形语句，只认函数体第一层那一处。
     ("\n\tquiescing, cancel := context.WithTimeout(ctx, departBudget)", "accepted"),
     ("\n\trechecking, cancel := context.WithTimeout(ctx, callBudget)", "quiesced"),
     ("\n\tdeparting, cancel := context.WithTimeout(ctx, departBudget)", "leaving"),

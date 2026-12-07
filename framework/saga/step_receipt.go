@@ -67,7 +67,7 @@ func decodeStepReceipt(raw []byte) (StepReceipt, error) {
 }
 
 // StepReceipts 是实体 DAO 上的回执存储（键是操作实例 Command.IdempotencyKey，值是框架编码的 StepReceipt）。只在实体的 Nest
-// 锁内、事务里调用；写入经 DAO 生成的 mutator，随事务提交 / 回滚（A1“回滚统一走 DAO”）。
+// 锁内、事务里调用；写入经 DAO 生成的 mutator，随事务提交 / 回滚。
 //
 // 值是不透明字节：编码与校验归框架（坏回执报错而不是当作没有），生成的适配只把 DAO 的 map[string][]byte 字段原样转过来。
 // 返回的切片不得修改。

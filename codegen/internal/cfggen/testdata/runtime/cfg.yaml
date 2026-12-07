@@ -44,7 +44,7 @@ tables:
       - { name: rare,  type: bool,  index: rarity }
       - { name: level, type: int64, index: true }
 globals:
-  # Globals carry required / min / enum too (round 12): the generator writes
+  # Globals carry required / min / enum too: the generator writes
   # them as ObjectDef.Rules and configdata checks them on Load and Reload.
   - name: world
     fields:

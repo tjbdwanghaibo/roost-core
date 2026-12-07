@@ -85,7 +85,7 @@ type MoveConfig struct {
 	Locate Locator
 }
 
-// Surface 是带高度的地面（可编辑地形方案 P3，gameplay/terrain 的 Walker 实现它）。Move 把位置按 Cell 归到地面格，
+// Surface 是带高度的地面（gameplay/terrain 的 Walker 实现它）。Move 把位置按 Cell 归到地面格，
 // 每进入一个新的地面格问一次 Step(上一格, 新格)：不放行就以 Blocked 停在上一个采样点；放行时 speed 是新格里的速度
 // 千分比（游泳 < 1000），这一格里每走 1 单位消耗 1000 / speed 单位的路程预算。方法在实体锁内调用，只能读内存、
 // 不能阻塞（Nest short 池）。

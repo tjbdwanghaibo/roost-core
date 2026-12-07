@@ -3,7 +3,7 @@
 // 遍历回调契约：回调里可以读写同一个容器，返回 false 立即停止。
 // 生成 DAO 的 RangeX 直接委托给字段的 map，三种 map 选项（默认 small、map=fast、map=sharded）
 // 各跑一遍共用辅助 internal/rangecontract；回调里的读写走生成的 GetX / SetX / DelX（含标脏、
-// undo 登记），而不是底层 map。N13 观察 O7：同一个 RangeX 在 small / sharded 下是快照遍历、
+// undo 登记），而不是底层 map。同一个 RangeX 在 small / sharded 下是快照遍历、
 // 在 fast 下是活遍历——两者都满足契约，差别只在“回调里删掉的未到达键是否仍交出”。
 //
 // 和 roundtrip_test.go 一样，这个文件不由 `go test ./...` 编译：scripts/dao-golden-runtime.sh 把它、

@@ -120,7 +120,7 @@ func (c Config) Normalize() Config {
 // (Success+Failure) is honest. For pool and arrival-rate runs, where each
 // robot runs its scenario once, Started == Success+Failure+Canceled once the
 // run drains. Looping robots repeat their scenario: Success and Failure count
-// scenario runs, Started counts robots, so the sum exceeds Started (N12 O9).
+// scenario runs, Started counts robots, so the sum exceeds Started.
 type Stats struct {
 	Scheduled       int64
 	DroppedCapacity int64
@@ -241,7 +241,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	// 只建一个 ctx：旧实现先 WithCancel 再在 Duration > 0 时覆盖成 WithTimeout，第一个 cancel 丢失，
-	// 那个 ctx 直到父 ctx 结束才释放（N12 观察 O9）。
+	// 那个 ctx 直到父 ctx 结束才释放。
 	var runCtx context.Context
 	var cancel context.CancelFunc
 	if r.cfg.Duration > 0 {

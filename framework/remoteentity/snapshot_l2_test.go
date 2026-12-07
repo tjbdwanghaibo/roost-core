@@ -306,7 +306,7 @@ func TestRemoteSnapshotL2DeleteAtVersionKeepsNewerSnapshot(t *testing.T) {
 		}
 	}
 	put(3)
-	// B2：被更新快照拒绝的删除报 cache.ErrStaleWrite（之前把脚本的 0 当成功），缓存据此改取 L2 的快照。
+	// 被更新快照拒绝的删除报 cache.ErrStaleWrite（之前把脚本的 0 当成功），缓存据此改取 L2 的快照。
 	if err := store.DeleteAtVersion(ctx, key, 2); !errors.Is(err, cache.ErrStaleWrite) {
 		t.Fatalf("delete older than the stored snapshot = %v, want cache.ErrStaleWrite", err)
 	}

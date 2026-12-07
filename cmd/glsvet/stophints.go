@@ -73,7 +73,7 @@ func collectFunctions(files []*ast.File) map[string][]*ast.FuncDecl {
 }
 
 // reportStopHints 打印 file 里停止类函数的复审提示，返回提示条数（不计入违例）。functions 是同包的
-// 函数表：停止函数调用同包里不带 ctx 的函数、而那个函数做裸通道接收时（NC-173 修前 Deregister 调用
+// 函数表：停止函数调用同包里不带 ctx 的函数、而那个函数做裸通道接收时（例如 Deregister 调用
 // waitLoopDone 的形状），在调用处提示。只跟一层。
 func reportStopHints(fileSet *token.FileSet, file *ast.File, functions map[string][]*ast.FuncDecl) int {
 	hints := 0
@@ -88,7 +88,7 @@ func reportStopHints(fileSet *token.FileSet, file *ast.File, functions map[strin
 		}
 		for _, node := range unboundedWaitsIn(function.Body, ctxName) {
 			position := fileSet.Position(node.Pos())
-			fmt.Printf("%s: hint: %s(%s) receives from a channel without its ctx; confirm it is closed within the stop budget, or select on %s.Done() / use operation.Lifetime.Wait (A3 stop contract)\n",
+			fmt.Printf("%s: hint: %s(%s) receives from a channel without its ctx; confirm it is closed within the stop budget, or select on %s.Done() / use operation.Lifetime.Wait (stop contract)\n",
 				position, function.Name.Name, ctxName, ctxName)
 			hints++
 		}
@@ -103,7 +103,7 @@ func reportStopHints(fileSet *token.FileSet, file *ast.File, functions map[strin
 					continue
 				}
 				position := fileSet.Position(call.Pos())
-				fmt.Printf("%s: hint: %s(%s) calls %s, which receives from a channel and cannot see the ctx; pass the ctx and select on it, or use operation.Lifetime.Wait (A3 stop contract)\n",
+				fmt.Printf("%s: hint: %s(%s) calls %s, which receives from a channel and cannot see the ctx; pass the ctx and select on it, or use operation.Lifetime.Wait (stop contract)\n",
 					position, function.Name.Name, ctxName, name)
 				hints++
 				break

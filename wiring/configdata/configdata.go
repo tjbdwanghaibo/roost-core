@@ -66,10 +66,10 @@ func (m *Mod) Provide(r *app.Registry) error {
 	m.store.SetLifecycleRegistry(m.lifecycle)
 	// Metrics come from the store's outcome report, not from a ReloadHook: a
 	// reload that fails while building or validating never reaches a
-	// listener (N07 C-O5), and a listener's AfterApply counted "ok" for a
+	// listener, and a listener's AfterApply counted "ok" for a
 	// reload a later listener then reverted. Each Load / Reload / Rollback is
 	// reported exactly once. Labels are low-cardinality only; the operator's
-	// free-text reason goes to the store's log line (C-O6).
+	// free-text reason goes to the store's log line.
 	m.unregisters = append(m.unregisters, m.store.OnReloadOutcome(func(outcome fconfigdata.ReloadOutcome) {
 		switch {
 		case outcome.Rollback && outcome.Err == nil:

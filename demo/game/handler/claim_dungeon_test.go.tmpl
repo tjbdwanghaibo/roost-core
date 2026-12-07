@@ -121,7 +121,7 @@ func TestDungeonClearIsPaidOnce(t *testing.T) {
 	}
 }
 
-// D26：副本通关除经验外还发金币，经 wallet 模块到账（PlayerDao.Wallet，玩家本人可见）；与经验同一个准入——
+// 副本通关除经验外还发金币，经 wallet 模块到账（PlayerDao.Wallet，玩家本人可见）；与经验同一个准入——
 // 只有真正付款的那一笔加金币，同一局的重放不再加。修前通关只发经验，钱包一直是 0。
 func TestDungeonClearPaysCoinsIntoTheWalletOnce(t *testing.T) {
 	subject, counters, client := newDungeonClaimHarness(t)

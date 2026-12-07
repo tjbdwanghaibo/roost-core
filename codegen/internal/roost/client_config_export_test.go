@@ -24,7 +24,7 @@ import (
 
 const configExportTestSchema = `package schema
 
-// Rank 是底层为内建标量的具名类型：导出与 index 按底层类型（int32）处理（交接 C5 (a)）。
+// Rank 是底层为内建标量的具名类型：导出与 index 按底层类型（int32）处理。
 type Rank int32
 
 //roost:table name=scene key=ID
@@ -678,7 +678,7 @@ func TestConfigCSharpTypes(t *testing.T) {
 	}
 	for goType, want := range map[string]string{
 		"time.Duration": "time.Duration is defined in another package", "Reward": "not supported", "[]byte": "base64", "map[int32]string": "only map[string]T", "*[]int32": "only pointers",
-		// 具名类型（交接 C5 (a)）：schema 包里底层是内建标量的已由 tablegen 换成底层类型；剩下的报错说明原因。
+		// 具名类型：schema 包里底层是内建标量的已由 tablegen 换成底层类型；剩下的报错说明原因。
 		"[]Reward": "Reward is a named type whose underlying type is not a built-in scalar", "map[string]foo.Kind": "foo.Kind is defined in another package",
 	} {
 		if _, err := csharpType(goType, false); err == nil || !strings.Contains(err.Error(), want) {
@@ -819,7 +819,7 @@ func TestClientConfigCSharpRuntime(t *testing.T) {
 	}
 	writeProjectFile(t, filepath.Join(work, "data", "types"), "extra.json", string(types.Data))
 
-	// 数字的规范写法（交接 C5 (b)）：运行部分直接编进控制台程序（Canon.Config，internal 的 ConfigJson.Canonical 可以调用），
+	// 数字的规范写法：运行部分直接编进控制台程序（Canon.Config，internal 的 ConfigJson.Canonical 可以调用），
 	// 对 framework/configdata/rules 的共用样例表逐条比较。
 	canonical := sharedCanonicalNumbers(t)
 	canonSources, err := renderConfigCSharp([]tablegen.ExportTable{types}, "Canon.Config", "v")

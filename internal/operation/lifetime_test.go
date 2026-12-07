@@ -34,7 +34,7 @@ func TestLifetimeStopDrainsOnlyAdmittedCalls(t *testing.T) {
 	}
 }
 
-// A3：Wait 是“三步停机”第二步——关闭准入、在 ctx 内等排空、超时保留计数可重试、排空后任何 ctx 都返回 nil。
+// Wait 是“三步停机”第二步——关闭准入、在 ctx 内等排空、超时保留计数可重试、排空后任何 ctx 都返回 nil。
 func TestLifetimeWaitIsBoundedRetryableAndReportsTheRealDrain(t *testing.T) {
 	var lifetime Lifetime
 	if !lifetime.Begin() {

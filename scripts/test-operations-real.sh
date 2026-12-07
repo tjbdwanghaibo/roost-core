@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P8 GM/purchase：正式 demo、真实 ops HTTP / NATS / 玩家 TCP / Mongo / 文件 WAL。
+# GM/purchase 真实依赖测试：正式 demo、真实 ops HTTP / NATS / 玩家 TCP / Mongo / 文件 WAL。
 # Redis 由用例自己启动（AOF always、独占端口与目录），SIGKILL 后沿用原目录；不重启调用方的 Redis。
 # source <private mirror-local>/roost-dataengine-it/env.sh
 # OPERATIONS_REAL_OUT=/abs/evidence bash scripts/test-operations-real.sh

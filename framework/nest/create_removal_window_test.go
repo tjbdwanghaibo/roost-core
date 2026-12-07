@@ -25,7 +25,7 @@ func assertRollbackableCreateConflict(t *testing.T, where string, err error) {
 func assertNonRollbackCreateConflict(t *testing.T, where string, err error) {
 	t.Helper()
 	if !errors.Is(err, ErrCreatedEntityLockConflict) || errors.Is(err, ErrLockTimeout) || errors.Is(err, entity.ErrEntityRemoved) {
-		t.Fatalf("%s: err = %v; want ErrCreatedEntityLockConflict without ErrLockTimeout / ErrEntityRemoved (RR-64 shape)", where, err)
+		t.Fatalf("%s: err = %v; want ErrCreatedEntityLockConflict without ErrLockTimeout / ErrEntityRemoved", where, err)
 	}
 }
 
@@ -344,7 +344,7 @@ func TestHandlerCreateInsideRevokeWindowIsTreatedAsLockConflict(t *testing.T) {
 		}
 		errs := attempts.snapshot()
 		if errors.Is(b.err, entity.ErrEntityRemoved) || !errors.Is(b.err, ErrCreatedEntityLockConflict) || errors.Is(b.err, ErrLockTimeout) {
-			t.Fatalf("memory B inside the revoke window: reply err=%v (ErrEntityRemoved=%v); want ErrCreatedEntityLockConflict without ErrLockTimeout (RR-64 shape)",
+			t.Fatalf("memory B inside the revoke window: reply err=%v (ErrEntityRemoved=%v); want ErrCreatedEntityLockConflict without ErrLockTimeout",
 				b.err, errors.Is(b.err, entity.ErrEntityRemoved))
 		}
 		if len(errs) != 1 {
@@ -474,7 +474,7 @@ func TestCreateInOtherManagerAfterSameIDRevokeKeepsRemovalWindowConflict(t *test
 				t.Fatalf("memory handler ran %d times", runs)
 			}
 			if !errors.Is(crossErr, ErrCreatedEntityLockConflict) || errors.Is(crossErr, entity.ErrEntityRemoved) {
-				t.Fatalf("creating X in manager B inside another holder's destroy window returned %v; want the RR-81 conflict (ErrCreatedEntityLockConflict, no ErrEntityRemoved) — a revoke of the same id in manager A must not count", crossErr)
+				t.Fatalf("creating X in manager B inside another holder's destroy window returned %v; want ErrCreatedEntityLockConflict without ErrEntityRemoved — a revoke of the same id in manager A must not count", crossErr)
 			}
 			if strings.Contains(crossErr.Error(), "revoked earlier in this handler") {
 				t.Fatalf("B.Create text %q blames a revoke that happened in another manager", crossErr)

@@ -117,7 +117,7 @@ func TestGeneratedDataEngineCreateInHandlerIsTransactional(t *testing.T) {
 	}
 }
 
-// RR-35 “断电恢复”的可做部分：新建实体的记录已在 WAL、ack 丢失，进程重启后启动恢复把它投影进 Mongo，重载得到新建时的值。
+// “断电恢复”的可做部分：新建实体的记录已在 WAL、ack 丢失，进程重启后启动恢复把它投影进 Mongo，重载得到新建时的值。
 func TestGeneratedDataEngineCreatedEntityRecoversAfterLostAckRestart(t *testing.T) {
 	ctx, client := reloadTestClient(t)
 	for _, policy := range []nest.DurabilityPolicy{nest.DurabilityStrict, nest.DurabilityPipelined} {
@@ -292,7 +292,7 @@ func TestGeneratedDataEngineCrossCreateResolvesOnRealWAL(t *testing.T) {
 //     Runtime 注册的持久新建准入门为它起一笔 strict 事务。
 //
 // 提交后两个集合都有版本 1 的文档；“重启”（同一 WAL 目录、新的 Runtime / Nest / EntityManager）后冷加载成功，没改的 DAO 为初值。
-// R15 修复前只改 wallet 时只有 wallet 有文档（冷加载报 live=1 missing=1）；R15 之后、本次修复前，后两种没有任何文档
+// 早先只改 wallet 时只有 wallet 有文档（冷加载报 live=1 missing=1）；本次修复前，后两种没有任何文档
 // （冷加载 entity aggregate not found: state=absent）。
 func TestGeneratedDataEngineCreatedEntityWritesEveryDAOAndReloads(t *testing.T) {
 	ctx, client := reloadTestClient(t)

@@ -6,9 +6,9 @@ package terrainmap
 // （跨两个地图进程的编辑有意直接拒绝：笔刷 ErrBrushCrossCell、建筑 ErrBuildCrossCell，
 // 在预扣配额与发号之前拒绝，什么都不写）。玩法层靠地形设计避开跨格的编辑，没有拆分、也没有跨格的部分成功。Base 把整份
 // 请求转发给写这些块的那个格（Forwarder：本进程托管的那个格直接执行，别的经 cellworld 扩展消息，接线在
-// internal/service/<game>/terrain_relay.go），格一笔 strict 事务。接缝由各格的副本推送最终一致（T05）。
+// internal/service/<game>/terrain_relay.go），格一笔 strict 事务。接缝由各格的副本推送最终一致。
 //
-// 身份与判重（D18 的延伸）：
+// 身份与判重：
 //   - 客户端的身份仍是（玩家, 序号）。Base 先在玩家面向客户端的账本（TerrainEditor，全局库，只有玩家的 Base 写）里“发号”
 //     （handler TerrainEditIssue，strict）：过期 / 超前照旧拒绝（terrain_seq）；新的记下；发过的（客户端的重试）答 Again、
 //     照样再转发。记下在转发之前落盘，所以 LastSeq 查询答的数覆盖每一个可能已在格里执行了的序号，客户端从 LastSeq + 1

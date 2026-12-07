@@ -325,7 +325,7 @@ func composeClientSettings(m Manifest, service string) string {
 	}
 	ports := serviceClientPorts(m, service)
 	if playerTCPEnabled(m) && servicePlayerListener(m, service) {
-		// 玩家 TCP 7000（交接 A2，2026-11-17）：与 k8s 的 player-tcp、docker run 示例的 -p 7000:7000 同一个服务。
+		// 玩家 TCP 7000：与 k8s 的 player-tcp、docker run 示例的 -p 7000:7000 同一个服务。
 		ports = append([]clientPort{{Name: "player-tcp", Port: 7000}}, ports...)
 	}
 	b.WriteString("    ports:\n")

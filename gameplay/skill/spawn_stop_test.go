@@ -171,7 +171,7 @@ var spawnStopEntries = []spawnStopEntry{
 			runtime := NewRuntime(host, RuntimeOptions{})
 			id, err := runtime.Start(program, CastInput{Caster: 1, Target: 2})
 			if id == 0 {
-				t.Fatalf("start = (0, %v): the cast whose minion spawn the host refused to stop must be kept (RR-21)", err)
+				t.Fatalf("start = (0, %v): the cast whose minion spawn the host refused to stop must be kept", err)
 			}
 			return stopEntryRun{runtime: runtime, host: host, spawnID: onlySpawnOfCast(t, runtime, id).ID, err: err}
 		},
@@ -188,7 +188,7 @@ var spawnStopEntries = []spawnStopEntry{
 			runtime := NewRuntime(host, RuntimeOptions{})
 			id, err := runtime.Start(program, CastInput{Caster: 1, Target: 2})
 			if id == 0 {
-				t.Fatalf("start = (0, %v): the cast whose minion spawn the host refused to stop must be kept (RR-21)", err)
+				t.Fatalf("start = (0, %v): the cast whose minion spawn the host refused to stop must be kept", err)
 			}
 			return stopEntryRun{runtime: runtime, host: host, spawnID: onlySpawnOfCast(t, runtime, id).ID, err: err}
 		},
@@ -544,7 +544,7 @@ func TestFailedStartRetriesTheStopItCouldNotFinish(t *testing.T) {
 	runtime := NewRuntime(host, RuntimeOptions{CompletedCastLimit: 1})
 	id, err := runtime.Start(program, CastInput{Caster: 1, Target: 2})
 	if !errors.Is(err, ErrInsufficientResource) || id != 1 {
-		t.Fatalf("failed start = %d, %v; want cast 1 kept with ErrInsufficientResource (RR-21)", id, err)
+		t.Fatalf("failed start = %d, %v; want cast 1 kept with ErrInsufficientResource", id, err)
 	}
 	if active := activeHostSpawns(base); active != 1 {
 		t.Fatalf("host spawns after the refused stop = %d, want 1", active)
@@ -568,7 +568,7 @@ func TestFailedStartRetriesTheStopItCouldNotFinish(t *testing.T) {
 		t.Errorf("cancel callbacks = %d, want exactly one: a retry only re-issues the host stop", callbacks)
 	}
 
-	// 记录与 cast 按 RR-23 回收：再完成一个施法，完成队列超过上限 1，已不再被引用的 cast 1 连同记录一起回收。
+	// 记录与 cast 一起回收：再完成一个施法，完成队列超过上限 1，已不再被引用的 cast 1 连同记录一起回收。
 	setTerminalMana(base, 100)
 	next, err := runtime.Start(tap, CastInput{Caster: 1, Target: 2})
 	if err != nil || next != 2 {

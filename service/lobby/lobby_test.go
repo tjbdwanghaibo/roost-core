@@ -1265,7 +1265,7 @@ func TestNewRefusesIncompleteConfig(t *testing.T) {
 	}
 }
 
-// 离开之后迟到的在线名单不能把人加回来（交接 A1，evidence/client-relay-flake-20261117；2026-11-17 修复前两种目录都红）。
+// 离开之后迟到的在线名单不能把人加回来。
 //
 // 顺序：成员经 lobby 离开之后，才处理到 relay 在他离开之前发出的一条在线名单（序号更大、名单里还有他）。
 // 期望（LeaveRoom 的文档与现有用例“bob after leaving”）：离开的人席位让出，之后再 join 是新人；房间已开始时
@@ -1353,7 +1353,7 @@ func TestAStaleOnlineReportAfterALeaveDoesNotBringTheLeaverBack(t *testing.T) {
 	})
 }
 
-// “正在离开”的记录怎么清（交接 A1 修法 A）：更新的报告仍说他在线时，lobby 再发一次 leave 命令（leave 命令丢了也能自愈）；
+// “正在离开”的记录怎么清：更新的报告仍说他在线时，lobby 再发一次 leave 命令（leave 命令丢了也能自愈）；
 // relay 报告他 member_left 后清掉；他重新 join 成功也清掉，之后 relay 的在线名单照常把他记成连上过。
 func TestLeavingRecordIsResentAndCleared(t *testing.T) {
 	backends(t, time.Hour, func(t *testing.T, h *harness) {

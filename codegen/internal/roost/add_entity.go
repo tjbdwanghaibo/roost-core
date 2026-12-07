@@ -575,7 +575,7 @@ type %[1]sHolder interface{ %[1]s() %[1]s }
 `, componentType, pkg)
 }
 
-// defaultDAODatabase 是 DAO 骨架 db= 的逻辑库名（D9 修订版 A）：代码里写固定的逻辑名，物理库名交给部署配置
+// defaultDAODatabase 是 DAO 骨架 db= 的逻辑库名：代码里写固定的逻辑名，物理库名交给部署配置
 // dataengine.databases（生成配置写 main: game，Mongo 里再加 mongo.database_prefix，即 <工程名>_game）。
 const defaultDAODatabase = "main"
 

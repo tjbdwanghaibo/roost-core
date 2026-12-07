@@ -13,7 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/spatial"
 )
 
-// 区域水位（可编辑地形 P4，方案 D3“全局 / 区域水位线”）：记在原始地形包里，查询（IsWater / WaterDepth / Probe）与
+// 区域水位（全局 / 区域水位线）：记在原始地形包里，查询（IsWater / WaterDepth / Probe）与
 // 行走（Walker 的游泳与站立高度）按节点所属块的水位线判定，同一个来源。
 
 // waterMeta 是 3 × 2 块的平地图：全局水位 400m；块 (1,0) 是高处的湖（水位 450m），块 (2,1) 没有水。
@@ -287,7 +287,7 @@ func TestWaterDepthCoversTheWholeLevelRange(t *testing.T) {
 		globalDepth, lakeDepth int64 // 两处的水深
 	}{
 		{"ordinary levels", -10000, 0, 500, true, true, 10000, 10500},
-		{"审查的复现：负基准、全局水位取 int32 最大值", -10000, math.MaxInt32, none, true, false, math.MaxInt32 + 10000, 0},
+		{"负基准、全局水位取 int32 最大值", -10000, math.MaxInt32, none, true, false, math.MaxInt32 + 10000, 0},
 		{"区域水位取 int32 最大值、全局无水", -10000, none, math.MaxInt32, false, true, 0, math.MaxInt32 + 10000},
 		{"基准取 int32 最小值：差值到 2³² − 1", math.MinInt32, math.MaxInt32, math.MinInt32 + 1, true, true, math.MaxUint32, 1},
 		{"基准取 int32 最小值、两处都无水", math.MinInt32, none, none, false, false, 0, 0},

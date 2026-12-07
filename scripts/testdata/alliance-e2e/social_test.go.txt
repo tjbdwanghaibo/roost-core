@@ -1,7 +1,7 @@
 package e2e
 
 // 社交模块真实验收：只经 PB / account RPC 驱动，毒性代理和文件栅栏仅改变时序。
-// Team 仍归 game 的 Remote 共享实体；Q4 的旧驻留副本写隔离不在本用例结论内。
+// Team 仍归 game 的 Remote 共享实体；旧驻留副本写隔离不在本用例结论内。
 import (
 	"bytes"
 	"encoding/json"
@@ -394,6 +394,6 @@ func TestAllianceE2ESocialRehome(t *testing.T) {
 		if info := leader.guildInfo(0, 0); info.Code != 0 || info.Members != int32(i+2) {
 			t.Fatalf("leader membership: %+v", info)
 		}
-		t.Logf("SOCIAL_REHOME stage=%s killed_pid=%d player=%d transfer=%s target=1000 members=%d donate exactly once; Q4 old-source timers/writes not certified", stage, marker.PID, member.id, move.TransferID, i+2)
+		t.Logf("SOCIAL_REHOME stage=%s killed_pid=%d player=%d transfer=%s target=1000 members=%d donate exactly once; old-source timers/writes not certified", stage, marker.PID, member.id, move.TransferID, i+2)
 	}
 }

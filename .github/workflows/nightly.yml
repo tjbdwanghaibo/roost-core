@@ -25,8 +25,8 @@ jobs:
       - run: go mod download
       - run: go mod verify
       - run: go test -race -coverprofile=coverage.out ./...
-      # 合仓之后生成器在 codegen/ 下；P5 只改了 ./cmd/roost，漏了这三条
-      # （整体检查时发现，见 ci_paths_test.go 只守 ci.yml 这一个文件）。
+      # 合仓之后生成器在 codegen/ 下，这里需要显式覆盖这三条 fuzz 与 bench
+      # （ci_paths_test.go 只守 ci.yml 这一个文件）。
       - run: go test ./codegen/internal/roost -run '^$' -fuzz '^FuzzValidModulePath$' -fuzztime=30s
       - run: go test ./codegen/internal/roost -run '^$' -fuzz '^FuzzManifestDecode$' -fuzztime=30s
       - run: go test ./codegen/internal/roost -run '^$' -bench '^BenchmarkRenderProject$' -benchmem -count=5 > benchmark.txt

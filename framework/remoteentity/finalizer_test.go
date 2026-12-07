@@ -204,7 +204,7 @@ func (l *statusSignalLoader) CommitStatus(ctx context.Context, id entity.RemoteT
 	return l.remoteTestLoader.CommitStatus(ctx, id)
 }
 
-// B14：原两个发布者在解冻中途相遇的路径已收敛。唯一 outbox 发布者停在
+// 原两个发布者在解冻中途相遇的路径已收敛。唯一 outbox 发布者停在
 // Recovering 时，投影器重放只报告持久结论，不抢着解冻或重新发布；放行后资源完整收尾。
 func TestOutboxMidThawDoesNotAdmitASecondPublisher(t *testing.T) {
 	f, live := newMidThawFixture(t, 1894)

@@ -261,7 +261,7 @@ func assertSpawnDamageChain(t *testing.T, damages []recordedSpawnDamage, root Ev
 	}
 }
 
-// R2：运动衍生物启动步里 Frame 之后的步骤被 Host 拒绝。Activate 报错、召唤回滚，Host 侧不能留着一个
+// 运动衍生物启动步里 Frame 之后的步骤被 Host 拒绝。Activate 报错、召唤回滚，Host 侧不能留着一个
 // Runtime 不记得、谁都不会停的衍生物。
 func TestRefusedMotionStartStepLeavesNoHostSpawn(t *testing.T) {
 	steps := map[string]func(SpawnStepCommand) bool{

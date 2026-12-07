@@ -33,7 +33,7 @@ type MongoCommitter struct {
 	serverID       int32
 	transactionTTL time.Duration
 
-	// databases 是 DataEngine 冻结的逻辑库 → 物理库表（D9 修订版 A），由 BindDatabaseMap 绑定一次。
+	// databases 是 DataEngine 冻结的逻辑库 → 物理库表，由 BindDatabaseMap 绑定一次。
 	// RemoteDataMutation.Database 是 DAO 的逻辑库名，写 DAO 文档前经它换成物理库名；控制库 database
 	// 是配置给出的物理名，不经映射。无论 wiring 装配还是直接构造（测试、自建装配），没绑定映射表就写带库名的
 	// DAO 文档一律返回 coredata.ErrDatabaseMapNotBound，不按逻辑名写进错误的库。已绑定、但表里

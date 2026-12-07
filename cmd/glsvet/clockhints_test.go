@@ -148,7 +148,7 @@ func clockHintsForDirectory(fileSet *token.FileSet, directory string) int {
 	return hintCount - before
 }
 
-// D18：业务包读机器时区（time.Local、time.LoadLocation）同样提示，豁免指令相同；框架包不提示。
+// 业务包读机器时区（time.Local、time.LoadLocation）同样提示，豁免指令相同；框架包不提示。
 func TestClockHintsFlagMachineTimeZoneReads(t *testing.T) {
 	root := newModule(t)
 	dir := writeModuleFile(t, root, "game/daily/reset.go", `package daily
@@ -170,7 +170,7 @@ func Load(name string) (*time.Location, error) { return time.LoadLocation(name) 
 	}
 }
 
-// D22-1：Nest handler 里现读业务时钟（app.BusinessClock、进程业务时钟 clock.Now / UnixMilli）打印提示，改读 fctx.Now；
+// Nest handler 里现读业务时钟（app.BusinessClock、进程业务时钟 clock.Now / UnixMilli）打印提示，改读 fctx.Now；
 // 豁免指令、非 handler 函数、非业务目录不提示。
 func TestClockHintsFlagBusinessClockReadsInNestHandlers(t *testing.T) {
 	root := newModule(t)

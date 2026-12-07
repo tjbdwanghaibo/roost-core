@@ -58,7 +58,7 @@ func TestLateRunLocalAfterNonNestLeaderLoadCompletedDoesNotBlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			y := mustBuildTestEntityID(t, 5592, testEntityCategoryPlayer, EntityKindNone)
-			// 领头方持有 X 的锁，所以 flight 带 leaderSteps / leaderAway（RR-27 的交回领头方路径）。
+			// 领头方持有 X 的锁，所以 flight 带 leaderSteps / leaderAway（交回领头方路径）。
 			err := WithGuardScope(entitypermit.System(), "late_local_step_leader", func(scope *GuardScope) error {
 				if !scope.Guard().RequireEntity(entitypermit.System(), x) {
 					return errors.New("lock x")

@@ -32,7 +32,7 @@ type TerrainSurfaceHolder interface{ TerrainSurface() TerrainSurface }
 // 只有 LastSeq 有意义。判重见 game/entities/terrain_editor。
 //
 // Points 是这次实际改动的点数（高度、材质各算一次，口径同配额；Duplicate 时为 0）：分区场景里转发编辑的 Base 按事前的
-// 几何上限预扣配额，格答回这个数后多退（可编辑地形 P5）。
+// 几何上限预扣配额，格答回这个数后多退。
 type TerrainBrushResult struct {
 	Duplicate bool
 	Chunks    []TerrainChunkVersion

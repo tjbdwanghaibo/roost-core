@@ -469,7 +469,7 @@ func composeServiceBlock(compose, service string) string {
 	return rest[:len("  "+service+":\n")-1+next[0]+1]
 }
 
-// 交接 A2（2026-11-17）：生产 compose 自 2026-08-30 引入起没有给玩家 TCP 写 ports，按 compose 部署时玩家从宿主机外
+// 生产 compose 自 2026-08-30 引入起没有给玩家 TCP 写 ports，按 compose 部署时玩家从宿主机外
 // 连不上 7000（docker run 示例与 k8s 模板都发布了它）。监听玩家 TCP 的那个服务——有独立 Gate 时是 Gate，嵌入 TCP 时
 // 是拥有玩家接入的服务——发布 "7000:7000"，别的服务不发布；没有玩家接入的工程仍然没有 ports。
 func TestProductionComposePublishesPlayerTCPOnTheListener(t *testing.T) {

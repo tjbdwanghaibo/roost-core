@@ -36,7 +36,7 @@ type Reporter interface {
 
 // KeyedReporter is implemented by a Reporter that keeps one depth per object
 // under a fixed name — the queue length of each match queue, the size of each
-// rank board — instead of a name per object (decision C6, N12 O1). It is a
+// rank board — instead of a name per object. It is a
 // separate interface so a project's own Reporter keeps compiling; one that does
 // not implement it receives Depth(name+"."+key) exactly as before.
 //

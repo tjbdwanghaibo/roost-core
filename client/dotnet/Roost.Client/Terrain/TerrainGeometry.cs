@@ -103,7 +103,7 @@ namespace Roost.Client.Terrain
         public int HeightBase { get; }
         // 全局水位线（世界高度，厘米）：不在任何区域里的块，地面高度低于它的位置是水。
         public int WaterLevel { get; }
-        // 区域水位（包格式版本 2，可编辑地形 P4 / D3）：区域里的块用区域的 Level 代替 WaterLevel。只读视图：区域配置只随
+        // 区域水位（包格式版本 2）：区域里的块用区域的 Level 代替 WaterLevel。只读视图：区域配置只随
         // 原始地形包换版，不能把它转回数组或 IList 改写（内部数组不外露；TerrainView 的水位表在构造时按它算好）。
         public IReadOnlyList<TerrainWaterRegion> WaterRegions { get; }
         private readonly TerrainWaterRegion[] regions;

@@ -11,7 +11,7 @@
 //  5. 遍历期间被删除的、还没走到的键：快照实现可能仍交出（带删除前的值），活遍历实现不交出；
 //     回调里新增的键是否交出不承诺（与 Go map 相同）。
 //
-// NC-180 / 181 / 182 / 185 是同一契约在 BucketHolder、FastMap、KeyMap 上各自被打破；Check 用同一组
+// 回调内并发读、扩容或删改曾在 BucketHolder、FastMap、KeyMap 上各自打破同一契约；Check 用同一组
 // 用例覆盖每种容器，新增容器按这一条审。
 //
 // 本包只给测试用（导入 testing），放在 internal 下不成为公开 API。生成 DAO（golden 在另一个一次性
@@ -167,7 +167,7 @@ func checkRead(t *testing.T, subject Subject) {
 		if v, ok := ops.Get(key); !ok || (!subject.KeysOnly && v != value) {
 			t.Errorf("Get(%d) inside the callback = (%d, %v), want (%d, true)", key, v, ok, value)
 		}
-		ops.Get(-key) // 未命中的读（BucketHolder 曾在此升级写锁自锁，NC-180）
+		ops.Get(-key) // 未命中的读（BucketHolder 曾在此升级写锁自锁）
 		inner := 0
 		ops.Range(func(int64, int64) bool { inner++; return inner < 3 })
 		return true
@@ -182,7 +182,7 @@ func checkSet(t *testing.T, subject Subject) {
 			return true
 		}
 		ops.Set(key, Value(key)+1) // 改刚交出的键
-		ops.Set(addedBase+key, 1)  // 新增键（FastMap 在这里扩容重排，NC-182）
+		ops.Set(addedBase+key, 1)  // 新增键（FastMap 在这里扩容重排）
 		return true
 	})
 	requireAll(t, subject, checkDelivered(t, subject, seen, true), "keys were only overwritten or added")

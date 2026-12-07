@@ -434,10 +434,10 @@ func diffDigests(before, after map[string][sha256.Size]byte) []string {
 
 // 暂存升级与依赖解析失败时的提示行为：
 //
-// O2：普通 sync 是两阶段，解析失败提示用 project deps 收敛；主动 upgrade 在暂存树内解析，
+// 普通 sync 是两阶段，解析失败提示用 project deps 收敛；主动 upgrade 在暂存树内解析，
 // 失败不提交清单、模板或依赖，应该重试 upgrade 而非让 deps 修复不存在的半升级。
 //
-// O3：generate / sync 在工程旁的暂存树里跑生成器，生成器报错时带的是暂存树里的路径
+// generate / sync 在工程旁的暂存树里跑生成器，生成器报错时带的是暂存树里的路径
 // （…/.roost-generate-*/…、…/.roost-sync-*/…），命令返回时那棵树已经删掉，用户照着路径找不到文件。
 // 承诺：错误里的文件路径指向工程本身；errors.Is 链不受影响。
 

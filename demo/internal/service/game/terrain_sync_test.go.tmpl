@@ -826,7 +826,7 @@ func TestTerrainABadBaseChunkIsConfirmedAsTheBasePack(t *testing.T) {
 
 // 视野上限与快照预算：视野里改过的块多于 MaxVisible（64）时，会话持有恰好 64 块、没有对象被暂缓（OverLimitWaiting 0）——即使主视野里
 // 还有 40 个怪（40 + 自己 + 64 = 105，超过缺省上限 100；地形的 64 单独计，玩家 / 怪仍是 100）。地形的全量受地形自己的
-// 快照预算（每会话每 Flush 4 个）分摊；玩家与怪不占它，第一次 Flush 就全部到达（决策 D15）。不起复制循环，Flush 只由
+// 快照预算（每会话每 Flush 4 个）分摊；玩家与怪不占它，第一次 Flush 就全部到达。不起复制循环，Flush 只由
 // 测试跑，次数可数。
 func TestATerrainViewAtItsCapKeepsTheSession(t *testing.T) {
 	// 视野 500m：12 × 12 块（768m）的中心看得见约 190 块的中心，改其中 100 块。
@@ -903,7 +903,7 @@ func TestATerrainViewAtItsCapKeepsTheSession(t *testing.T) {
 	t.Logf("edited chunks %d, chunks held %d, other objects %d, flushes to the full view %d (%v)", edited, terrainHeld, others, flushes, took)
 }
 
-// 决策 D15：地形的对象上限与快照预算不影响玩家和怪。开了地形（视野里一块改过的块都没有）时，玩家与怪收到的每一帧
+// 地形的对象上限与快照预算不影响玩家和怪。开了地形（视野里一块改过的块都没有）时，玩家与怪收到的每一帧
 // 与不开地形时逐字节相同：进入视野不按地形的每会话 4 个延后，离开视野照常 remove，Hold / Ready 后的全量也一样。
 func TestTerrainLeavesPlayerAndMonsterReplicationByteIdentical(t *testing.T) {
 	run := func(withTerrain bool) [][]byte {
@@ -1011,9 +1011,9 @@ func TestTerrainLeavesPlayerAndMonsterReplicationByteIdentical(t *testing.T) {
 	t.Logf("%d frames byte-identical; first flush created %d objects", len(plain), created)
 }
 
-// 决策 D15 的另一半：地形的 64 不放宽玩家 / 怪的上限。开了地形，101 个玩家挤在一起（每人要持有自己与另外 100 人，
-// 101 > 100）：与 TestACrowdOverflowingASessionShrinksTheViewInsteadOfDisconnecting 不开地形时相同——不断开（超额降级，
-// D17），每人在玩家 / 怪这一类里恰好持有 100 个（自己 + 最近的 99 人），引用表合起来是 164 也不让玩家占地形的名额。
+// 地形的 64 不放宽玩家 / 怪的上限。开了地形，101 个玩家挤在一起（每人要持有自己与另外 100 人，
+// 101 > 100）：与 TestACrowdOverflowingASessionShrinksTheViewInsteadOfDisconnecting 不开地形时相同——不断开（超额降级），
+// 每人在玩家 / 怪这一类里恰好持有 100 个（自己 + 最近的 99 人），引用表合起来是 164 也不让玩家占地形的名额。
 func TestTerrainDoesNotWidenThePlayerObjectLimit(t *testing.T) {
 	recorder := newSceneRecorder()
 	config := gamescene.DefaultConfig()

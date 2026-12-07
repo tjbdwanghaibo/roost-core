@@ -162,7 +162,7 @@ func TestRefHMapPatchKeepsTheWholeRecordAliveRealRedis(t *testing.T) {
 	}
 	otherKey := func(plan *refHMapPlan) string { return plan.base + ":other" }
 
-	// 复审 D3 原样：TTL 600ms，400ms 后 Patch，再 400ms 后 Get。
+	// TTL 600ms，400ms 后 Patch，再 400ms 后 Get。
 	for _, patch := range []struct {
 		path  string
 		value any
@@ -388,7 +388,7 @@ func TestRefHMapRegistryGuardAcceptsSameLayoutConcurrencyRealRedis(t *testing.T)
 				return
 			case "schema_race_first_create_refused":
 				// 对照：旧布局写者按 fallback 清单清理，新布局创建者在它读完注册表后
-				// 登记了 child。旧写者的清单不含 child，NC-30 的拒绝必须保留。
+				// 登记了 child。旧写者的清单不含 child，拒绝必须保留。
 				hook := &refSchemaHookRedis{IRedis: client, afterRegistry: func() error { return other.Set(ctx, value(1)) }}
 				opErr = NewRedisRefHMapStore(hook, oldCfg).Set(ctx, refSchemaOld{ID: 1, Version: 2})
 				if !errors.Is(opErr, ErrRefHMapRegistryChanged) {

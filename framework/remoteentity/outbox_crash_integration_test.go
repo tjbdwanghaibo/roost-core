@@ -18,7 +18,7 @@ import (
 	mongodriver "github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/driver"
 )
 
-// E14：在真实 Mongo 返回持久回执后卡住子进程，再 SIGKILL。测试包装器只阻止
+// 在真实 Mongo 返回持久回执后卡住子进程，再 SIGKILL。测试包装器只阻止
 // CommitRemote 返回给 Manager，不修改生产代码；父进程从 Mongo 独立确认 Applied。
 // 同 sid 新 Assembly 启动恢复 outbox，真实 Redis L2 与 JetStream 只读端必须收敛。
 type crashAfterPersistence struct {
@@ -193,7 +193,7 @@ func TestRealRemoteOutboxRecoversAfterCommitBeforePublicationCrash(t *testing.T)
 	}
 
 	if elapsed := time.Since(started); elapsed > cfg.CachedMaxStaleness+1500*time.Millisecond {
-		t.Fatalf("restart convergence exceeded the E14 budget: %v", elapsed)
+		t.Fatalf("restart convergence exceeded the budget: %v", elapsed)
 	} else {
 		t.Logf("Applied before SIGKILL; Committed and reader version=%d after same-sid restart in %s", commit.NextVersion, elapsed)
 	}

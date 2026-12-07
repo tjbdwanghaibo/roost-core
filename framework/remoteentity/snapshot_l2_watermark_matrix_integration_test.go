@@ -14,14 +14,14 @@ import (
 	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 )
 
-// B2 组合矩阵：快照水位修复链里每一类旧缺陷，在真实 Redis（单机）与自建 Redis Cluster（3 主 3 从）上，
+// 组合矩阵：快照水位修复链里每一类旧缺陷，在真实 Redis（单机）与自建 Redis Cluster（3 主 3 从）上，
 // 对每个写入来源、L1 冷 / 热各跑一遍。L2 脚本由真实 Redis 执行。
 //
-//	场景（缺陷链）                      | 更新的事实（owner 写在 L2）     | 迟到的旧输入
-//	old-over-new（RR-05/06、NC-130）     | v2                             | v1
-//	delete-resurrect（RR-01 及两轮残余） | 删除 @2（L2 墓碑）              | v1
-//	migration-old-epoch（NC-130 子例）   | route epoch 2 / v6             | route epoch 1 / v7
-//	deliverall-replay（N05 O5）          | 权威 v2，L2 已过期（键被清掉）   | 10 分钟前发布的 v1 复制消息
+//	场景                                | 更新的事实（owner 写在 L2）     | 迟到的旧输入
+//	old-over-new                        | v2                             | v1
+//	delete-resurrect                    | 删除 @2（L2 墓碑）              | v1
+//	migration-old-epoch                 | route epoch 2 / v6             | route epoch 1 / v7
+//	deliverall-replay                   | 权威 v2，L2 已过期（键被清掉）   | 10 分钟前发布的 v1 复制消息
 //
 // 来源：publish（本机 Publish）、replica（SnapshotReplicaStore.ApplyReplica）、load（权威加载返回旧值，
 // Linearizable 触发）。L2 回填与删除交错（在途读取）需要暂停 HGET，只在单元测试里覆盖

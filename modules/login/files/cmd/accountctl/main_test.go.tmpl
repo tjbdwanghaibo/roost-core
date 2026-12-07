@@ -369,7 +369,7 @@ func TestLoginAccountctlWritesTheServerService(t *testing.T) {
 	}
 }
 
-// revoke-game-tokens（交接 C6）：经 account 的 RevokeGameTokens 把账号上的 token 代数加一，打印账号与新代数。
+// revoke-game-tokens：经 account 的 RevokeGameTokens 把账号上的 token 代数加一，打印账号与新代数。
 // 之前签发的游戏账号 token 校验被拒，之后签发的照常可用，别的账号不受影响；再执行一次再加一。
 func TestLoginAccountctlRevokesAnAccountsGameTokens(t *testing.T) {
 	service := loginCtlAccountOn(t, versionstore.NewMemoryStore[int32, svcaccount.GameServer](), nil, func(c *svcaccount.Config) {

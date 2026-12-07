@@ -335,7 +335,7 @@ const interruptChildEnv = "ROOST_TEST_COMMAND_TREE_INTERRUPT"
 // still kill roost (by the signal, as before) and now take go's tree with it,
 // or an interrupted `roost project deps` would leave `go get` running alone.
 // The signal is fatal by design, so roost is played by a re-exec of this test.
-// Since B6 the signal belongs to the CLI entry (runInterruptible, what Main
+// The signal belongs to the CLI entry (runInterruptible, what Main
 // runs), which cancels the command's ctx and re-raises after it returns.
 func TestDependencyCommandInterruptKillsTheGoTreeAndStillKillsRoost(t *testing.T) {
 	if binary := os.Getenv(interruptChildEnv); binary != "" {

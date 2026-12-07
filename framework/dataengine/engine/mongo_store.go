@@ -40,7 +40,7 @@ var (
 // MongoStoreConfig 配置投影存储：默认库、逻辑库映射、服务器分库 ID 与两类回执的保留期。
 type MongoStoreConfig struct {
 	DefaultDatabase string
-	// Databases 是启动时冻结的逻辑库 → 物理库表（D9 修订版 A）。DocumentKey.Database 是 DAO 的逻辑库名，
+	// Databases 是启动时冻结的逻辑库 → 物理库表。DocumentKey.Database 是 DAO 的逻辑库名，
 	// 投影、冷加载与墓碑都经它换成物理库名；表里没有的逻辑库物理名就是逻辑名本身（identity）。
 	// nil 不等于 identity：带库名的 DAO 文档一律返回 coredata.ErrDatabaseMapNotBound（与 Remote 存储同一条规则），
 	// 进程里有声明的逻辑库时 NewMongoStore 直接拒绝。wiring 传 DataEngine Mod 冻结的表；自建装配用

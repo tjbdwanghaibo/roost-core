@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// roost add effect（D12 方向 B）：载荷类型、topic 常量与 Emit 辅助在 game/modules/effects，消费服务里一个 SubscribeEffects
+// roost add effect：载荷类型、topic 常量与 Emit 辅助在 game/modules/effects，消费服务里一个 SubscribeEffects
 // 骨架（毒消息 PoisonEffect）。都是业务文件；第二个消费服务只建自己的消费者，沿用已有的 effect 文件。
 func TestAddEffectGeneratesPayloadEmitAndConsumer(t *testing.T) {
 	t.Parallel()

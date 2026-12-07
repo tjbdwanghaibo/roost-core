@@ -3,7 +3,7 @@
 readonly ROOST_IT_MONGO_REPLICA_SET="roost-it"
 # 三个副本跑在同一台机器上。mongod 缺省把 WiredTiger 缓存设成 (物理内存 - 1GB) / 2，
 # 32GB 的开发机上三个节点合计会要到约 46GB：长跑里缓存逐步填满，宿主机开始换页，
-# 被测进程整体停顿数秒（C01 第 3、4 次的写许可拒绝都来自这种停顿）。每个节点给一个
+# 被测进程整体停顿数秒（历史上限时压测的写许可拒绝曾来自这种换页停顿）。每个节点给一个
 # 固定上限，集成测试的数据集远小于它。改大请写进 ROOST_IT_MONGO_CACHE_GB。
 readonly ROOST_IT_MONGO_CACHE_GB="${ROOST_IT_MONGO_CACHE_GB:-1}"
 [[ "$ROOST_IT_MONGO_CACHE_GB" =~ ^[0-9]+(\.[0-9]+)?$ ]] || {

@@ -537,7 +537,7 @@ func TestARetractedSubjectRebindBeforeTheRemovesComesBackToInterestObservers(t *
 		log.take(session)
 	}
 
-	// RR-59 的退回 remove：卸载关闭了状态，重载不了，框架撤销；remove 还没发出去。
+	// 退回 remove：卸载关闭了状态，重载不了，框架撤销；remove 还没发出去。
 	state2.Close()
 	if !manager.RetractUnloadedSubject(2) {
 		t.Fatal("setup: retract refused")

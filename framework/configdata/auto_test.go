@@ -314,7 +314,7 @@ func TestAutoTableRegistrationRejectsBadRefAndIndexShapes(t *testing.T) {
 	if err := RegisterAutoTable[int32, emptyIndexName](reg); err == nil {
 		t.Fatal("empty index name accepted")
 	}
-	// B10: required stands on its own now (the JSON key must be present and
+	// required stands on its own now (the JSON key must be present and
 	// not null); it used to be accepted only next to ref.
 	if err := RegisterAutoTable[int32, orphanRequired](reg); err != nil {
 		t.Fatalf("required without ref rejected: %v", err)
@@ -337,7 +337,7 @@ func TestAutoTableRequiredRefRejectsZero(t *testing.T) {
 	MustRegisterAutoTable[int32, autoDropCfg](reg, WithAutoName("drop"))
 	MustRegisterAutoTable[int32, strictRef](reg, WithAutoName("monster"), WithAutoFile("monster.json"))
 	store := NewStore(reg, dir)
-	// B10: the renamed column is now seen as missing on the raw row.
+	// The renamed column is now seen as missing on the raw row.
 	if _, err := store.Load(context.Background()); err == nil || !strings.Contains(err.Error(), "field drop_id: required: missing or null") {
 		t.Fatalf("renamed required ref column accepted: %v", err)
 	}

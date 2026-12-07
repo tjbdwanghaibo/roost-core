@@ -60,8 +60,8 @@ if [[ -n "$(git status --porcelain)" ]]; then
   fail "working tree is not clean"
 fi
 
-# 3b. The committed generated code must be what the generators produce now
-#     (F12 G7). A hand-edited or stale *_gen.go builds, vets and tests green;
+# 3b. The committed generated code must be what the generators produce now.
+#     A hand-edited or stale *_gen.go builds, vets and tests green;
 #     only regenerating shows it. ci.yml runs the same check, but CI runs after
 #     the tag is pushed (see the top of this file) and nobody waits for it.
 #     The changed files are left in place so the diff can be read.

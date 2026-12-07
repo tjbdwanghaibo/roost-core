@@ -799,7 +799,7 @@ func (l *progressReconcileLedger) Update(ctx context.Context, key RequestKey, mu
 	return l.Store.Update(ctx, key, mutate)
 }
 
-// N06 admin 增量控制：读完 pending 后另一个请求成功写入，新证明不能被旧对账清掉。
+// admin 增量对账：读完 pending 后另一个请求成功写入，新证明不能被旧对账清掉。
 func TestProgressReconcileRetainsAConcurrentNewProof(t *testing.T) {
 	s, _ := newActivityService(t)
 	ctx := context.Background()

@@ -158,7 +158,7 @@ func markRegistry(t *testing.T, log *[]string) *Registry[treeCtx] {
 	return registry
 }
 
-// JSON（C2 / C1）：stages 顶层、set_stage 与 event 内置叶子；起始阶段与 set_stage 的目标都要存在，ParseTree 不接受
+// JSON：stages 顶层、set_stage 与 event 内置叶子；起始阶段与 set_stage 的目标都要存在，ParseTree 不接受
 // set_stage，取走事件的 event 不能做守卫谓词。
 func TestParseStagesBuildsStagedTreesWithEventAndSetStageLeaves(t *testing.T) {
 	var log []string

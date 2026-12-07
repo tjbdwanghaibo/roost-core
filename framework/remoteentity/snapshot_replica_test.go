@@ -97,7 +97,7 @@ func TestApplyReplicaRefusesPayloadIdentityThatContradictsTheEnvelope(t *testing
 
 // 一个读出口、一次回源：快照缓存的 Get 已在陈旧上限内确认、Monotonic 不足时合并回源，Manager.ReadRemoteSnapshot 不再保留
 // 外层回退（结果不满足就再直接加载一次，不经合并、不受等待名额约束）。Monotonic 未命中只回源一次；并发读者合并成一次。
-// kind 253 与 B2 用例共用（同一注册定义），EntityID 用 96xx 段，与 B2 的 95xx 不重叠。
+// kind 253 与同目录快照水位用例共用（同一注册定义），EntityID 用 96xx 段，与 95xx 段不重叠。
 
 type countingSnapshotBackend struct {
 	plainStorageBackend

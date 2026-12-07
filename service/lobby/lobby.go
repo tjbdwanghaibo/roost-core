@@ -233,7 +233,7 @@ type Room struct {
 	// Kicked 是被房主踢出过的账号（relay 报告 member_left、原因 kicked 时记下）：之后 join 与 relay 的验权都拒绝它，
 	// 名单随房间记录一起过期。
 	Kicked []string `json:"kicked,omitempty"`
-	// Leaving 是经 lobby 离开、relay 还没确认的账号（2026-11-17，交接 A1）。relay 的在线名单是带延迟的快照：
+	// Leaving 是经 lobby 离开、relay 还没确认的账号。relay 的在线名单是带延迟的快照：
 	// 离开之前发出、离开之后才处理到的报告里还有他。名单里的人不会被这种报告补回席位，也不会被重新记成 Connected；
 	// 普通房在 member_left 或重新 join 后清掉。DL1 只能按下面 LeaveSeq 的已提交水位释放。
 	Leaving []string `json:"leaving,omitempty"`

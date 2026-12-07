@@ -593,7 +593,7 @@ func TestDrainIncludesPolicyFactsWithoutDirtySubjects(t *testing.T) {
 	}
 }
 
-// D3：Drain 在 ctx 超时时仍保留 errors.Is 语义，同时列出卡住的条目与原因。持久水位永远不到的 subject
+// Drain 在 ctx 超时时仍保留 errors.Is 语义，同时列出卡住的条目与原因。持久水位永远不到的 subject
 // 就是“永久暂缓”：Drain 不放弃它，只把它和等待时长报出来，并计数。
 func TestDrainTimeoutNamesStuckEntries(t *testing.T) {
 	previous := metrics.DefaultRegistry()

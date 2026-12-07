@@ -65,7 +65,7 @@ func mailboxRehomeService(t *testing.T) *svcmail.Service {
 	return service
 }
 
-// 换服 A → B 前后的全服邮件归属（D11 N3 A），用真实的 mail 服务：玩家在 A 进入时按 A 的范围拉过一次；之后发给 A 的
+// 换服 A → B 前后的全服邮件归属，用真实的 mail 服务：玩家在 A 进入时按 A 的范围拉过一次；之后发给 A 的
 // 一封在离开时由离开钩子合并进来；离开之后才发给 A 的不属于他；离开之前就发给 B 的也不属于他（那时他还不是 B 的人）；
 // 到了 B 按 B 的范围拉，之后发给 B 的照常收到。没有离开钩子时，离开前发给 A 的那封会丢，离开前发给 B 的会多出来。
 func TestWithMailboxRehomeMergesTheOldServersMailBeforeLeaving(t *testing.T) {

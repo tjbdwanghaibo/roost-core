@@ -488,7 +488,7 @@ func TestRenderChecksTheErrorOfErrorReturningRegistrations(t *testing.T) {
 	}
 }
 
-// M-05 · 生成的聚合注册在跑完所有阶段之后校验 entity 注册表。
+// 生成的聚合注册在跑完所有阶段之后校验 entity 注册表。
 //
 // RegisterAll 是整个工程里唯一知道"注册结束了"的时点:bootstrap 在 app.New 之前调它一次,
 // 所有 //roost:register 函数按阶段跑完。校验挂在这里,才能一次列出所有不一致 —— 远程托管的

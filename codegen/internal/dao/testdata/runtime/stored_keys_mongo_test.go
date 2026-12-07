@@ -171,7 +171,7 @@ func subValue(doc bson.M, path ...string) any {
 
 // 改 Go 字段名（没保留 bson 名）、删字段之后：加载 WARN 一次、照常加载但不读入旧键的值，DAO 内存与它交出的任何
 // 文档（整文档写入、回滚快照）里都没有旧键。单字段补丁（$set）不碰别的键，旧键留在库里但不再被读取；下一次整文档
-// 写回把旧键去掉（与 D13 之前的写入语义一致），重放同一条记录幂等。要保留数据，业务给字段写原 bson 名或先离线迁移。
+// 写回把旧键去掉，重放同一条记录幂等。要保留数据，业务给字段写原 bson 名或先离线迁移。
 func TestOldStoredKeysAreNotLoadedAndTheNextFullWriteDropsThemRealMongo(t *testing.T) {
 	env := newStoredKeysEnv(t)
 	var logs bytes.Buffer

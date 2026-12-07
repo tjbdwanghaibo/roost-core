@@ -158,7 +158,7 @@ func TestRealMongoCommitIsBoundedByTransactionTimeout(t *testing.T) {
 			if committed > 0 && !resultUnknown(err) {
 				t.Fatalf("the transaction committed but the error does not read as an unknown result: %v", err)
 			}
-			// A2：提交已经发出（两种黑洞都在回调之后才加），调用方要能用专用哨兵可靠识别结果未知，
+			// 提交已经发出（两种黑洞都在回调之后才加），调用方要能用专用哨兵可靠识别结果未知，
 			// 不靠时有时无的 UnknownTransactionCommitResult 标签；截止语义保留。
 			if !errors.Is(err, fmongo.ErrCommitResultUnknown) || !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("commit was sent and cut by the deadline (committed=%d) but err=%v: errors.Is ErrCommitResultUnknown=%v DeadlineExceeded=%v",
@@ -185,8 +185,8 @@ type driverSession = session
 // 调用方看到的事务以 EndSession 结束：DataEngine 投影 / 加载、Remote committer、saga、effect inbox
 // 都是 `defer session.EndSession(ctx)`，ctx 是调用方自己的（投影器是常驻 ctx，没有截止）。
 // 提交因截止失败时驱动不更新事务状态（mongo.Session.CommitTransaction 的 IsTimeout 分支），
-// EndSession 于是对“仍在进行”的事务补发 abortTransaction，用的正是这个 ctx——网络黑洞时它与
-// NC-101 修前的提交一样阻塞到网络恢复。承诺：transaction_timeout 加上 abort 的上限之内，调用方
+// EndSession 于是对“仍在进行”的事务补发 abortTransaction，用的正是这个 ctx——若不加独立超时，网络黑洞时它会像
+// 未设上限的提交一样阻塞到网络恢复。承诺：transaction_timeout 加上 abort 的上限之内，调用方
 // 从 WithTransaction + EndSession 返回。网络只由看门狗在 30s 后恢复，不在测量窗口内恢复。
 func TestRealMongoEndSessionAfterCommitTimeoutIsBounded(t *testing.T) {
 	const transactionTimeout = 2 * time.Second

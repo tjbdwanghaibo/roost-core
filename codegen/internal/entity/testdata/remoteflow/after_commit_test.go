@@ -140,7 +140,7 @@ func TestGeneratedRemoteReleaseHookPanicAfterDurableCommitStillCommits(t *testin
 	}
 }
 
-// 未提交路径上 release hook panic 时，回复仍应带业务错误。2026-09-30 实跑（B27 第 2 批）：strict Remote 消息业务失败后 hook panic，
+// 未提交路径上 release hook panic 时，回复仍应带业务错误。2026-09-30 实跑：strict Remote 消息业务失败后 hook panic，
 // 回复只有 `remoteflow: release hook failed after the Remote commit`，业务错误丢失（dataengine fixture 的本地消息 async / strict /
 // pipelined 同样）。hook 的 panic 从 dispatchLoadedEntities 的 `defer release()`（nest/nest_dispatch.go:404-406）经 Guard.ReleaseEntity
 // 传到 runNestLogic 的 recover（nest/nest_dispatch.go:203-209 `err = recoveredErr`），在途的 handler 错误被整个替换。

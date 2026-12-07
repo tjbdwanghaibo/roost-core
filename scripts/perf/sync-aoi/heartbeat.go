@@ -276,7 +276,7 @@ var loadStartMoving = nest.NewHandlerName("sync_aoi_start_moving")
 func init() {
 	nest.MustRegisterMemoryHandler(loadStartMoving, func(es []entity.IThreadSafeEntity, _ []any, _ ...nest.HandlerOption) (any, error) {
 		s := es[0].(*subject)
-		// 最后一步才调 runner（D20 决定 3：runner 不随事务回滚）。
+		// 最后一步才调 runner（runner 不随事务回滚）。
 		return nil, s.mover.startLeg(s)
 	})
 }

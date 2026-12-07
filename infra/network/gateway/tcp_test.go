@@ -659,7 +659,7 @@ func TestALoginThatFinishesLateDoesNotDisplaceANewerConnectionOfTheSameSession(t
 	waitRegistered(t, runtime, 7, 1)
 }
 
-// A15 (closing batch 2): a handler that does not honor its context. The
+// A handler that does not honor its context. The
 // dispatch budget bounds the wait, not the work: at the deadline the
 // handler's context ends, but the read loop is synchronous (per-connection
 // order, no goroutine per request), so the handler keeps running until it

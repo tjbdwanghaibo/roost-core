@@ -72,7 +72,7 @@ func TestA4GeneratedConfigsPassValidation(t *testing.T) {
 		cfg.Set("server_type", c.service) // App.run 按命令设置
 		return cfg
 	}
-	// A4 ①：每个服务按它在生成 bootstrap 里注册的全部 Mod 的声明检查（与 App 启动前、--check-config 相同）。
+	// 每个服务按它在生成 bootstrap 里注册的全部 Mod 的声明检查（与 App 启动前、--check-config 相同）。
 	process, err := bootstrap.New()
 	if err != nil {
 		t.Fatal(err)
