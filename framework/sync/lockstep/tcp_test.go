@@ -263,7 +263,7 @@ func (s *tcpLockstepServer) sessionClosed(sessionID string, seen map[string]bool
 // tcpLockstepSender 是被测的接线：实时通道只入队，追帧页入队并等写出。
 func tcpLockstepSender(t *testing.T, runtime *gateway.TCPRuntime, sessions map[nettransport.SessionID]string) *lockstep.TCPSender {
 	t.Helper()
-	sender, err := lockstep.NewTCPSender(tcpLockstepMessageID, 0, func(id nettransport.SessionID) (string, bool) {
+	sender, err := lockstep.NewTCPSenderWithFlush(tcpLockstepMessageID, 0, func(id nettransport.SessionID) (string, bool) {
 		session, ok := sessions[id]
 		return session, ok
 	}, runtime.PushLockstepSession, runtime.PushLockstepSessionWritten, runtime.FlushLockstepSessionWritten)
@@ -902,7 +902,7 @@ func snapshotOverEmbeddedTCP(t *testing.T, link snapshotLink, written bool) bool
 	var calls atomic.Int64
 	reliable := tcpLockstepSender(t, tcp.runtime, sessions)
 	if !written {
-		admission, err := lockstep.NewTCPSender(tcpLockstepMessageID, 0, func(id nettransport.SessionID) (string, bool) {
+		admission, err := lockstep.NewTCPSenderWithFlush(tcpLockstepMessageID, 0, func(id nettransport.SessionID) (string, bool) {
 			session, ok := sessions[id]
 			return session, ok
 		}, tcp.runtime.PushLockstepSession, tcp.runtime.PushLockstepSession, tcp.runtime.FlushLockstepSessionWritten)

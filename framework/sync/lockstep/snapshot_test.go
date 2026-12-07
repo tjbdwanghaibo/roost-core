@@ -89,16 +89,6 @@ func (l *laneLog) setFail(session nettransport.SessionID, n int) {
 	l.failReliable[session] = n
 }
 
-// separateLaneLog 模拟可靠与实时不共用一条有序流的承载（Gate Dual 的恢复 lane / 实时 lane）。
-type separateLaneLog struct{ pacedLog }
-
-func (l separateLaneLog) FlushReliable(_ context.Context, session nettransport.SessionID) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.packets[session] = append(l.packets[session], lanePacket{flush: true})
-	return nil
-}
-
 // pacedLog / unpacedLog 让同一个 laneLog 声明或不声明“随链路放慢”与单条上限。
 type pacedLog struct{ *laneLog }
 
@@ -1846,9 +1836,27 @@ func TestFrameAssemblerResumeDropsBufferedFramesPastTheSnapshot(t *testing.T) {
 // 丢弃实时帧，于是恢复后卡在缺口上。快照传完必须先等可靠路径被对端收下，再让实时广播接上。
 func TestSnapshotTailIsDeliveredBeforeLiveFramesOnSeparateLanes(t *testing.T) {
 	const size, chunk, lag = 512, 32, 5
+	const session nettransport.SessionID = 101
 	lanes := newLaneLog()
+	sender, err := NewTCPSenderWithFlush(50002, 0,
+		func(id nettransport.SessionID) (string, bool) { return "test", id == session },
+		func(ctx context.Context, _ string, _ uint32, p []byte) error {
+			return lanes.SendDatagram(ctx, session, p)
+		},
+		func(ctx context.Context, _ string, _ uint32, p []byte) error {
+			return lanes.SendReliable(ctx, session, p)
+		},
+		func(context.Context, string) error {
+			lanes.mu.Lock()
+			defer lanes.mu.Unlock()
+			lanes.packets[session] = append(lanes.packets[session], lanePacket{flush: true})
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
 	m := newSnapshotMatch(t, lanes, &referenceProvider{size: size}, func(c *MatchConfig) {
-		c.Reliable = separateLaneLog{pacedLog{lanes}}
+		c.Datagrams, c.Reliable = sender, sender
 		c.Snapshots.ChunkBytes, c.Snapshots.BytesPerTick = chunk, 64
 	})
 	if err := m.Attach(1, 101); err != nil {
@@ -1870,7 +1878,7 @@ func TestSnapshotTailIsDeliveredBeforeLiveFramesOnSeparateLanes(t *testing.T) {
 		until int
 	}
 	var bulk []held
-	tick := 0
+	tick, barriers := 0, 0
 	step := func() {
 		tick++
 		if err := tickInputs(t, m); err != nil {
@@ -1879,6 +1887,7 @@ func TestSnapshotTailIsDeliveredBeforeLiveFramesOnSeparateLanes(t *testing.T) {
 		for _, packet := range lanes.take(101) {
 			switch {
 			case packet.flush:
+				barriers++
 				for _, h := range bulk {
 					deliver(h.data)
 				}
@@ -1912,8 +1921,8 @@ func TestSnapshotTailIsDeliveredBeforeLiveFramesOnSeparateLanes(t *testing.T) {
 	for range 40 {
 		step()
 	}
-	if len(bulk) != 0 || m.CatchingUp(1) {
-		t.Fatalf("recovery did not settle: held=%d catching=%v", len(bulk), m.CatchingUp(1))
+	if barriers != 1 || len(bulk) != 0 || m.CatchingUp(1) {
+		t.Fatalf("recovery did not settle through its tail barrier: barriers=%d held=%d catching=%v", barriers, len(bulk), m.CatchingUp(1))
 	}
 	if client.Next() != m.History().Latest()+1 || client.Gap() {
 		t.Fatalf("live frames overtook the snapshot tail: next=%d latest=%d gap=%v duplicates=%d", client.Next(), m.History().Latest(), client.Gap(), client.Duplicates())

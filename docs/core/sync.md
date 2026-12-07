@@ -369,10 +369,10 @@ room, err := lockstep.NewMatch(cfg)
 
 | 部署方式 | 实时通道（`SendDatagram`） | 可靠通道（`SendReliable`） | 关键特性 |
 | --- | --- | --- | --- |
-| **嵌入 TCP / Gate Dual**（`lockstep.NewTCPSender`） | `PushLockstepSession`（仅准入，不拖累其他玩家） | `PushLockstepSessionWritten`（入队并等写出，实现 `ReliablePacer` 随链路降速）+ 尾块屏障 `FlushLockstepSessionWritten` | 等写出仅在后台 `launchSend` goroutine 进行，`Tick` 至多共等 `CatchupSendWait`（5ms）；Dual 下实时与恢复分走独立 lane，快照尾块经 `FlushReliable` 确认后再切回实时帧，避免乱序丢帧（详见 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)） |
+| **嵌入 TCP / Gate Dual**（`lockstep.NewTCPSenderWithFlush`） | `PushLockstepSession`（仅准入，不拖累其他玩家） | `PushLockstepSessionWritten`（入队并等写出，实现 `ReliablePacer` 随链路降速）+ 尾块屏障 `FlushLockstepSessionWritten` | 等写出仅在后台 `launchSend` goroutine 进行，`Tick` 至多共等 `CatchupSendWait`（5ms）；Dual 下实时与恢复分走独立 lane，快照尾块经 `FlushReliable` 确认后再切回实时帧，避免乱序丢帧（详见 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)） |
 | **独立 Gate**（`wiring/gate.Transport`） | `GameIngress.PushBound`（仅准入） | `GameIngress.PushBound`（仅准入，**不实现 `ReliablePacer`**） | 靠 `UnpacedBytesPerTick` 固定节流；弱网大快照场景优先选嵌入 TCP、Dual、KCP 或 QUIC |
 
-> 接线 `NewTCPSender(messageID, maxPayload, resolve, push, pushWritten, flushWritten)` 时切勿颠倒 `push` 与 `pushWritten`，否则要么实时广播被停读连接卡死，要么追帧失去链路背压。
+> 接线 `NewTCPSenderWithFlush(messageID, maxPayload, resolve, push, pushWritten, flushWritten)` 时切勿颠倒 `push` 与 `pushWritten`，否则要么实时广播被停读连接卡死，要么追帧失去链路背压。
 
 ## 7. 公共客户端协议（RS v2）
 

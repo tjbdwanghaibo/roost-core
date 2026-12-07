@@ -226,7 +226,7 @@ func (lane battleLiveLane) MaxDatagramPayload() int { return lane.sender.MaxData
 // waiting for a slow link, a connection that is gone) reach the Match, which
 // counts them toward CatchupMaxFailures.
 func (manager *battleManager) battleLanes(battleID string, connections *battleConnections) (nettransport.DatagramSender, nettransport.ReliableSender, error) {
-	sender, err := lockstep.NewTCPSender(msgid.MsgBattleFrame, 0, connections.resolve, manager.push, manager.pushWritten, manager.flush)
+	sender, err := lockstep.NewTCPSenderWithFlush(msgid.MsgBattleFrame, 0, connections.resolve, manager.push, manager.pushWritten, manager.flush)
 	if err != nil {
 		return nil, nil, fmt.Errorf("battle: lanes for %s: %w", battleID, err)
 	}

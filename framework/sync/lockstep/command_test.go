@@ -44,7 +44,7 @@ func TestCommandCodecAndOwnership(t *testing.T) {
 func TestTCPSenderRejectsShortWorkerBeforeResolverOrSocket(t *testing.T) {
 	calls := 0
 	push := func(context.Context, string, uint32, []byte) error { calls++; return nil }
-	sender, err := NewTCPSender(50002, 0, func(nettransport.SessionID) (string, bool) { calls++; return "s", true }, push, push, func(context.Context, string) error { calls++; return nil })
+	sender, err := NewTCPSenderWithFlush(50002, 0, func(nettransport.SessionID) (string, bool) { calls++; return "s", true }, push, push, func(context.Context, string) error { calls++; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestTCPSenderBothLanesUseSameRouteAndBudget(t *testing.T) {
 			return fail
 		}
 	}
-	s, err := NewTCPSender(50002, 8, func(id nettransport.SessionID) (string, bool) { return "s", id == 7 }, route(&admitted), route(&written), func(context.Context, string) error { return nil })
+	s, err := NewTCPSenderWithFlush(50002, 8, func(id nettransport.SessionID) (string, bool) { return "s", id == 7 }, route(&admitted), route(&written), func(context.Context, string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,11 +160,11 @@ func TestTCPSenderBothLanesUseSameRouteAndBudget(t *testing.T) {
 	resolve := func(nettransport.SessionID) (string, bool) { return "s", true }
 	flush := func(context.Context, string) error { return nil }
 	for _, pushes := range [][2]func(context.Context, string, uint32, []byte) error{{nil, push}, {push, nil}} {
-		if _, err := NewTCPSender(50002, 0, resolve, pushes[0], pushes[1], flush); !errors.Is(err, ErrMatchConfigInvalid) {
+		if _, err := NewTCPSenderWithFlush(50002, 0, resolve, pushes[0], pushes[1], flush); !errors.Is(err, ErrMatchConfigInvalid) {
 			t.Fatalf("a TCP sender missing one of its pushes was built: %v", err)
 		}
 	}
-	if _, err := NewTCPSender(50002, 0, resolve, push, push, nil); !errors.Is(err, ErrMatchConfigInvalid) {
+	if _, err := NewTCPSenderWithFlush(50002, 0, resolve, push, push, nil); !errors.Is(err, ErrMatchConfigInvalid) {
 		t.Fatalf("a TCP sender without the reliable flush was built: %v", err)
 	}
 }

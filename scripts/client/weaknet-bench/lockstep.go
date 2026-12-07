@@ -74,11 +74,11 @@ func newLockstepScenario(cfg scenarioConfig) (scenario, error) {
 		return value.(lockstepBinding).session, true
 	}
 	// 实时帧只准入；可靠帧/快照必须用正式 Written 路径等待链路写出。
-	live, err := lockstep.NewTCPSender(stateMessage, 0, resolve, s.push, s.pushWritten, s.cfg.Runtime.FlushLockstepSessionWritten)
+	live, err := lockstep.NewTCPSenderWithFlush(stateMessage, 0, resolve, s.push, s.pushWritten, s.cfg.Runtime.FlushLockstepSessionWritten)
 	if err != nil {
 		return nil, err
 	}
-	reliable, err := lockstep.NewTCPSender(snapshotDataMessage, 0, resolve, s.push, s.pushWritten, s.cfg.Runtime.FlushLockstepSessionWritten)
+	reliable, err := lockstep.NewTCPSenderWithFlush(snapshotDataMessage, 0, resolve, s.push, s.pushWritten, s.cfg.Runtime.FlushLockstepSessionWritten)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func newLockstepScenario(cfg scenarioConfig) (scenario, error) {
 		_, _ = rand.New(rand.NewSource(571930)).Read(s.bulk)
 		config.Snapshots.Provider = lockstep.SnapshotProviderFunc(s.snapshot)
 		if cfg.SnapshotDownload {
-			config.Snapshots.DownloadSender, err = lockstep.NewTCPSender(snapshotDownloadMessage, 0, resolve, s.push, s.pushWritten, s.cfg.Runtime.FlushLockstepSessionWritten)
+			config.Snapshots.DownloadSender, err = lockstep.NewTCPSenderWithFlush(snapshotDownloadMessage, 0, resolve, s.push, s.pushWritten, s.cfg.Runtime.FlushLockstepSessionWritten)
 			if err != nil {
 				return nil, err
 			}

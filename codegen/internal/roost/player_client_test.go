@@ -320,7 +320,7 @@ func TestClientSDKRealGeneratedTCP(t *testing.T) {
    return push(ctx,id,msg,data)
   }
  }
- sender,err:=lockstep.NewTCPSender(50002,wire.DefaultMaxPayload,func(id nettransport.SessionID)(string,bool){return "sdk",id==7},hideLive(transport.PushLockstepSession),hideLive(transport.TCPRuntime.PushLockstepSessionWritten),transport.TCPRuntime.FlushLockstepSessionWritten)
+ sender,err:=lockstep.NewTCPSenderWithFlush(50002,wire.DefaultMaxPayload,func(id nettransport.SessionID)(string,bool){return "sdk",id==7},hideLive(transport.PushLockstepSession),hideLive(transport.TCPRuntime.PushLockstepSessionWritten),transport.TCPRuntime.FlushLockstepSessionWritten)
  if err!=nil{t.Fatal(err)}
  // 服务器参考模拟：输入链hash（与C# LockstepInputHasher、robot.FrameHasher同一算法），每8帧发布一份40 KiB的不可变检查点
  // （前16字节为帧号与链值，其余是可推导的填充，让快照经真实TCP分成多块）；Provider只读已发布的检查点。

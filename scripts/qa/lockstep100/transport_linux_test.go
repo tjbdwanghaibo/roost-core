@@ -402,7 +402,7 @@ func (g *fixtureGate) start(mode, privateDir string, b *bootMessage) error {
 		return b, nil
 	}, cfg.LoginTimeout)
 	newSender := func(id uint32) (*lockstep.TCPSender, error) {
-		return lockstep.NewTCPSender(id, wire.DefaultMaxPayload, func(id nettransport.SessionID) (string, bool) {
+		return lockstep.NewTCPSenderWithFlush(id, wire.DefaultMaxPayload, func(id nettransport.SessionID) (string, bool) {
 			s, ok := g.names.Load(id)
 			if !ok {
 				return "", false

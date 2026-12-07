@@ -168,7 +168,7 @@ func TestSnapshotDownloadRejectsSharedMessageRoute(t *testing.T) {
 	push := func(context.Context, string, uint32, []byte) error { return nil }
 	flush := func(context.Context, string) error { return nil }
 	sender := func(id uint32) *TCPSender {
-		s, err := NewTCPSender(id, 0, resolve, push, push, flush)
+		s, err := NewTCPSenderWithFlush(id, 0, resolve, push, push, flush)
 		if err != nil {
 			t.Fatal(err)
 		}
