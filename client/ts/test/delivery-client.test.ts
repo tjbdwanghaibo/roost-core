@@ -4,6 +4,7 @@ import {DeliveryKind as K, decodeDelivery, encodeDelivery, encodeDeliveryChunks,
   encodeEpoch, encodeHostChanged, encodeYouAreHost, StateSource, LobbyClient, LocalRunner, WebHost, RelayProtocolError,
   type DeliveryOptions, type DeliveryMeta, type Disconnect, type RelayConnectTicket, type RelayClientOptions} from "../src/index.js";
 import {DeliveryConnection} from "../src/relay/delivery.js";
+import {DeliveryOutbox} from "../src/relay/delivery-outbox.js";
 import {control,FakeRelay,sleep} from "./fake.js";
 
 const high = 9007199254740993n;
@@ -213,7 +214,7 @@ test("all application sends and delivery callbacks use actual relay control fram
   assert.deepEqual(uplinks(ws,K.Event)[0].meta,{request:"e",stream:"play",ref:"i",from:2,msg:1,group:"g",generation:high});
   for(const k of [K.Intent,K.Transient,K.NeedFull,K.Receipt])down(ws,k,{request:"i",code:k===K.Receipt?"admitted":undefined});await drain();assert.deepEqual(seen,[K.Intent,K.Transient,K.NeedFull,K.Receipt]);
   const m=await setup(t);const md=m.client.delivery!;assert.equal(md.submitIntent("id",1,empty),true);md.submitIntent("id",1,empty);assert.deepEqual(uplinks(m.ws,K.Intent).map(v=>v.meta.request),["id","id"]);
-  assert.equal(md.commitEvent({request:"x",msg:1},empty),false);
+  assert.equal(md.commitEvent({request:"x",msg:1,stream:"play"},empty),false);
 });
 
 test("WebHost never starts legacy runner nor sends HostReady during DL1 recovery; wait for applied checkpoint, tail and caught_up",async t=>{
@@ -244,7 +245,7 @@ test("large Latest/Checkpoint automatic chunk transport: hash before subsequent 
   for(const f of chain.slice(0,-2))rx.ws.push(control(72,0,f.payload));await drain();assert.equal(calls.length,0);
   rx.ws.push(control(72,0,chain.at(-2)!.payload));down(rx.ws,K.Event,{stream:"s",cursor:1n});await started.promise;assert.deepEqual(calls,["baseline"]);assert.equal(uplinks(rx.ws,K.Applied).length,0);
   gate.resolve();await drain();assert.deepEqual(calls,["baseline","event"]);assert.equal(uplinks(rx.ws,K.Applied).length,1);
-  assert.throws(()=>tx.commitEvent({request:"too-big",msg:1},body));
+  assert.throws(()=>tx.commitEvent({request:"too-big",msg:1,stream:"s"},body),/exceeds limit/);
   const r=await setup(t,{restoreCheckpoint:()=>void calls.push("bad")},false,{maxPayloadBytes:120});candidate(r.ws,1n);
   const pieces=Array.from(await encodeDeliveryChunks(encodeDelivery({kind:K.Checkpoint,meta:{generation:high,epoch:1n,stream:"a",cursor:1n},body}),120));
   pieces.at(-1)![43]^=1;for(const p of pieces)r.ws.push(control(72,0,p));await r.client.done;assert.ok(!calls.includes("bad"));
@@ -641,4 +642,42 @@ test("sender-owned fields are checked before anything is written; an oversized u
   rx.client.onDisconnected(x=>void reasons.push(RelayReason[x.reason]));
   down(rx.ws,K.Latest,{key:"k",msg:1,version:1n},new Uint8Array(400));await drain();
   assert.deepEqual(reasons,["Protocol"]);assert.deepEqual(states,[]);
+});
+
+test("publications the relay would reject are refused locally, directly and when queued: nothing is written", async t => {
+  const h=await setup(t,{},true), d=h.client.delivery!, before=h.ws.frames.length;
+  const q=new DeliveryOutbox(d); t.after(()=>q.close());
+  const ball={key:"ball",stream:"play",msg:203,version:2n}, event={request:"e-1",stream:"play",msg:201};
+  const noStream={...event,stream:undefined}, longKey={...ball,key:"\u7403".repeat(43)}; // 43 个字符，UTF-8 是 129 字节
+  const bad:Record<string,()=>unknown>={
+    "delta without a base": ()=>d.publishDelta({...ball,base:0n},empty),
+    "latest without a message type": ()=>d.publishLatest({...ball,msg:0},empty),
+    "latest for a seat and a group": ()=>d.publishLatest({...ball,target:2,group:"g"},empty),
+    "latest with a 129-byte key": ()=>d.publishLatest(longKey,empty),
+    "event without a stream": ()=>d.commitEvent(noStream,empty),
+    "event on the reserved stream": ()=>d.commitEvent({...event,stream:"authority"},empty),
+    "event with a control character": ()=>d.commitEvent({...event,request:"e\n1"},empty),
+    "transient above the TTL cap": ()=>d.emitTransient({msg:204,ttl:60001},empty),
+    "checkpoint without a body": ()=>d.checkpoint(8n,empty),
+    "checkpoint on a seat stream": ()=>d.checkpoint(8n,Uint8Array.of(1),"play"),
+    "full-value request without a message type": ()=>d.needFull({key:"ball",version:2n}),
+    "queued delta without a base": ()=>q.publishDelta({...ball,base:0n},empty),
+    "queued latest without a message type": ()=>q.publishLatest({...ball,msg:0},empty),
+    "queued latest for a seat and a group": ()=>q.publishLatest({...ball,target:2,group:"g"},empty),
+    "queued latest with a 129-byte key": ()=>q.publishLatest(longKey,empty),
+    "queued event without a stream": ()=>q.commitEvent(noStream,empty),
+    "queued event on the reserved stream": ()=>q.commitEvent({...event,stream:"authority"},empty),
+  };
+  const passed=Object.entries(bad).filter(([,send])=>{
+    try{send();return true;}catch(e){assert.ok(e instanceof RelayProtocolError,String(e));return false;}
+  }).map(([what])=>what);
+  assert.deepEqual(passed,[]);
+  assert.deepEqual([q.pendingFrames,q.pendingBytes,q.unsettledRequests],[0,0,0]);assert.equal(q.flush(),true);
+  assert.equal(h.ws.frames.length,before);
+  // 同样的发布写对了就照常写出：128 字节的键和正好到上限的 TTL 都在规则之内。
+  assert.equal(d.publishLatest({...ball,key:"\u7403".repeat(42)+"ab"},empty),true);
+  assert.equal(d.emitTransient({msg:204,ttl:60000},empty),true);
+  assert.equal(d.setGroup("g",[2,3]),true);
+  assert.ok(q.commitEvent(event,empty));assert.ok(q.publishDelta({...ball,version:3n,base:2n},empty));assert.ok(q.flush());
+  assert.deepEqual(h.ws.controls(RelayOp.DeliveryUp).slice(1).map(f=>decodeDelivery(f.payload).kind),[K.Latest,K.Transient,K.Group,K.Event,K.Delta]);
 });

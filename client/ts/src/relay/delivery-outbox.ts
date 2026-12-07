@@ -1,5 +1,5 @@
 import { decodeDelivery, encodeDelivery, DeliveryKind as K, type DeliveryMessage, type DeliveryMeta } from "./delivery-codec.js";
-import { admissible, validAfter, type EventRequest, type RelayDelivery, type StateRequest } from "./delivery.js";
+import { admissible, checkPublication, type EventRequest, type RelayDelivery, type StateRequest } from "./delivery.js";
 
 export interface DeliveryOutboxOptions {
   /** Defaults: 128 queued frames, 4 MiB of DL1 data and 128 unsettled business IDs. */
@@ -14,7 +14,6 @@ export interface DeliveryOutboxOptions {
 type Writer = Pick<RelayDelivery, "publishLatest"|"publishDelta"|"commitEvent"|"submitIntent"|"setGroup">;
 interface Entry { message: DeliveryMessage; size: number }
 const empty = new Uint8Array(0);
-const afterScope = "a DL1 state with a prerequisite cursor (after) needs a named stream and a single target";
 
 /** Optional, bounded publisher for ONE captured connection/term. Construct with `const d = client.delivery;
  * if (!d) throw Error('DL1 required'); const q = new DeliveryOutbox(d, {intervalMs: 16});`.
@@ -23,9 +22,10 @@ const afterScope = "a DL1 state with a prerequisite cursor (after) needs a named
  * flush private samples under a fresh grant. An accepted enqueue isn't a write, and a write isn't a commit.
  * Keep original IDs/commands in a game ledger for reconciliation across reconnect/process loss.
  *
- * 入队时先问句柄：它在本地必定拒绝的发布（超过帧上限又不能分片、超过基线上限、带上任期后元数据超长、角色不允许、
- * 句柄已过期）不进队列，不占字节和请求 ID。所以 flush 的失败只剩连接层的：socket 写不进去、等待哈希的写太多、
- * 连接或任期已经换了。
+ * 入队时先按 relay 的准入规则判发送方字段（与句柄直接发送用的是同一份，见 deliveryAdmissible），不合规则的抛
+ * RelayProtocolError；再问句柄：它在本地必定拒绝的发布（超过帧上限又不能分片、超过基线上限、带上任期后元数据超长、
+ * 角色不允许、句柄已过期）不进队列，不占字节和请求 ID。所以 flush 的失败只剩连接层的：socket 写不进去、
+ * 等待哈希的写太多、连接或任期已经换了。
  *
  * 写出是同步的。写的过程中再进来的调用（写回调里重入，或写失败当场报告断开、业务在断开回调里调用）结果是确定的：
  * 入队、flush、retry、settle 返回 false，close 放弃整个队列。 */
@@ -66,6 +66,8 @@ export class DeliveryOutbox {
 
   private push(kind: K, meta: DeliveryMeta, body: Uint8Array): boolean {
     if (this.stopped || this.writing || this.fault) return false;
+    // relay 不会受理的发布不进队列，写法错误当场报给调用方。句柄是测试替身时也查：规则只看消息本身。
+    checkPublication(kind, meta, body.byteLength);
     // 发不出去的发布不能进队列：它多半没有请求 ID，settle 丢不掉，会把后面的发布永久挡住。
     if (!admissible(this.handle, kind, meta, body.byteLength)) return false;
     if (body.byteLength > this.maxBytes) return false;
@@ -92,29 +94,19 @@ export class DeliveryOutbox {
     this.arm(); return true;
   }
   /** false: not admitted (full, paused, duplicate request, role not allowed, handle expired, etc.).
-   * Bad metadata throws; so does a publication too large for the handle to ever send (its own error). */
+   * A publication the relay would reject throws RelayProtocolError, the error a direct send on the handle throws;
+   * so does a publication too large for the handle to ever send. */
   publishLatest({msg,key,stream,target,group,version,after}: StateRequest, body: Uint8Array) {
-    if (!key || !version) throw new RangeError("DL1 latest requires key/version");
-    if (!validAfter({after,stream,target})) throw new RangeError(afterScope);
     return this.push(K.Latest,{msg,key,stream,target,group,version,after},body);
   }
   publishDelta({msg,key,stream,target,group,version,after,base}: StateRequest & {base: bigint}, body: Uint8Array) {
-    if (!key || !version || base >= version) throw new RangeError("invalid DL1 delta key/version/base");
-    if (!validAfter({after,stream,target})) throw new RangeError(afterScope);
     return this.push(K.Delta,{msg,key,stream,target,group,version,after,base},body);
   }
   commitEvent({request,msg,stream,target,group,ref,from}: EventRequest, body: Uint8Array) {
-    if (!request || !!from !== !!ref) throw new RangeError("invalid DL1 event identity");
     return this.push(K.Event,{request,msg,stream,target,group,ref,from},body);
   }
-  submitIntent(request: string, msg: number, body: Uint8Array) {
-    if (!request) throw new RangeError("DL1 intent requires request ID");
-    return this.push(K.Intent,{request,msg},body);
-  }
-  setGroup(group: string, slots: number[]) {
-    if (!group) throw new RangeError("DL1 group requires name");
-    return this.push(K.Group,{group,slots},empty);
-  }
+  submitIntent(request: string, msg: number, body: Uint8Array) { return this.push(K.Intent,{request,msg},body); }
+  setGroup(group: string, slots: number[]) { return this.push(K.Group,{group,slots},empty); }
   private send({kind,meta:m,body}: DeliveryMessage): boolean {
     // Do not look up client.delivery here. The captured handle fences reconnect, epoch and role.
     switch(kind) {

@@ -6,6 +6,7 @@ export * from "./delivery-outbox.js";
 export { DeliveryKind, encodeDelivery, decodeDelivery } from "./delivery-codec.js";
 export { DELIVERY_CHUNK_HEADER, DELIVERY_BASELINE_MAX, DeliveryChunkReader, encodeDeliveryChunks } from "./delivery-chunks.js";
 export type { DeliveryMessage, DeliveryMeta } from "./delivery-codec.js";
+export { DELIVERY_AUTHORITY_STREAM, DELIVERY_MAX_SLOTS, DELIVERY_MAX_TEXT, DELIVERY_MAX_TTL, deliveryAdmissible } from "./delivery-admission.js";
 export { DeliveryBacklogError } from "./delivery.js";
 export type { DeliveryAudience, DeliveryHandler, DeliveryOptions, DeliverySeat, EventRequest, RelayDelivery, StateRequest } from "./delivery.js";
 export * from "./compress.js";

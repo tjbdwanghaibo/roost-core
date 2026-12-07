@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {DeliveryKind as K, decodeDelivery, encodeDelivery, RelayProtocolError, type DeliveryMeta} from "../src/relay/index.js";
+import {DeliveryKind as K, decodeDelivery, deliveryAdmissible, encodeDelivery, RelayProtocolError, type DeliveryMeta} from "../src/relay/index.js";
 import {REPO_ROOT} from "./peer.js";
 
 const hi = 9007199254740993n, max = 0xffffffffffffffffn;
@@ -45,4 +45,29 @@ test("DL1 rejects malformed envelope, duplicate/unrecognized members, non-scalar
   const maxKey = 'x'.repeat(4096-10); assert.equal(decodeDelivery(env(JSON.stringify({key:maxKey}))).meta.key,maxKey);
   for (const meta of [{version:1},{base:-1n},{epoch:max+1n},{request:"\ud800"},{from:1.5},{tag:1},{key:maxKey+"x"},{slots:[null]},{group:"blue",target:2}])
     assert.throws(()=>encodeDelivery({kind:K.Event,meta:meta as DeliveryMeta,body:new Uint8Array()}),RelayProtocolError);
+});
+
+// --- 上行准入 ---
+
+test("local admission agrees with the relay on every shared vector", () => {
+  type Row = {name:string; kind:number; meta:Record<string,unknown>; body:number; ok:boolean};
+  const rows = JSON.parse(readFileSync(join(REPO_ROOT,"client/spec/relay-delivery-admission.json"),"utf8")) as Row[];
+  assert.ok(rows.some(r=>r.ok) && rows.some(r=>!r.ok));
+  const wide = ["epoch","cursor","version","base","after","generation"]; // 样例里 64 位整数写成十进制字符串
+  const wrong:string[] = [];
+  for (const {name,kind,meta,body,ok} of rows) {
+    const m:Record<string,unknown> = {...meta};
+    for (const k of wide) if (k in m) m[k] = BigInt(m[k] as string);
+    if (deliveryAdmissible(kind,m as DeliveryMeta,body) !== ok) wrong.push(`${name}: relay admits=${ok}`);
+  }
+  assert.deepEqual(wrong,[]);
+});
+test("admission treats an unpaired surrogate as invalid text and every spelling of zero as an absent field", () => {
+  const intent = {request:"i-1",msg:101};
+  assert.equal(deliveryAdmissible(K.Intent,intent,3),true);
+  for (const request of ["\ud83d","\udc00","i\udc00\ud83d","\ud83dx"]) assert.equal(deliveryAdmissible(K.Intent,{...intent,request},3),false,JSON.stringify(request));
+  assert.equal(deliveryAdmissible(K.Intent,{...intent,request:"\ud83d\udc00"},3),true); // 成对的代理项是一个字符
+  const absent:DeliveryMeta = {stream:"",key:undefined,group:"",ref:"",code:"",target:0,from:0,slots:[],ttl:0,cursor:0n,version:0n,base:0n,after:0n};
+  assert.equal(deliveryAdmissible(K.Intent,{...intent,...absent},3),true);
+  assert.equal(deliveryAdmissible(K.Intent,{...intent,...absent,request:""},3),false);
 });

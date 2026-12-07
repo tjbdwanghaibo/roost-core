@@ -1,6 +1,7 @@
 import { RelayProtocolError, type Welcome } from "./codec.js";
+import { deliveryAdmissible } from "./delivery-admission.js";
 import { DeliveryKind as K, encodeDelivery, type DeliveryMessage, type DeliveryMeta } from "./delivery-codec.js";
-import type { CompletedChunks } from "./delivery-chunks.js";
+import { DELIVERY_BASELINE_MAX, type CompletedChunks } from "./delivery-chunks.js";
 import type { DeliveryIdentity, DeliveryPolicy } from "./lobby.js";
 
 export interface DeliverySeat extends DeliveryIdentity { readonly room: string; readonly slot: number }
@@ -35,8 +36,9 @@ export interface DeliveryOptions {
   onError?: (error: Error, message?: DeliveryMessage) => void;
 }
 export interface DeliveryAudience { target?: number; group?: string }
+/** stream 必须给：事件记在一条具名的流上，relay 不受理不带流名的事件。类型上保持可选，缺了在发送时抛错。 */
 export interface EventRequest extends DeliveryAudience { request: string; msg: number; stream?: string; ref?: string; from?: number }
-/** after：收到的席位先在 stream 上应用到这个游标才应用这份状态。只能配具名的 stream 和单席 target，见 validAfter。 */
+/** after：收到的席位先在 stream 上应用到这个游标才应用这份状态。只能配具名的 stream 和单席 target，见 deliveryAdmissible。 */
 export interface StateRequest extends DeliveryAudience { key: string; msg: number; version: bigint; after?: bigint; stream?: string }
 
 interface Baseline { version: bigint; stream: string; group?: string; key: string }
@@ -110,25 +112,13 @@ function checkDownlink(m: DeliveryMessage) {
       if (m.meta.code === "resume_required" && !m.meta.stream) throw new RelayProtocolError("resume_required missing stream");
   }
 }
-// 状态的 after 是“这个席位在该流上先应用到第几条”。各席的流序号从自己获得读权时起算，互不相同，所以它只能配
-// 一条具名的流和单席 target：广播或组发布带上它，序号较小的席位永远等不到。relay 准入时同样拒收。
-export function validAfter(m: Pick<DeliveryMeta,"after"|"stream"|"target">): boolean {
-  return !m.after || (!!m.stream && !!m.target);
-}
-// 发送方自己负责的字段在写出之前先查（与 Go 客户端相同）：请求 ID、裁决引用成对、状态的键与版本、增量基线、
-// 前置游标的受众、提示的寿命、组名。这些写法 relay 一律拒收，回执里还可能没有能对上的请求 ID。角色与消息策略仍由 relay 裁定。
-function checkPublication(kind: K, m: DeliveryMeta) {
-  let ok = true;
-  switch (kind) {
-    case K.Intent: case K.Query: ok = !!m.request; break;
-    case K.Event: ok = !!m.request && !m.from === !m.ref; break;
-    case K.Latest: ok = !!m.key && !!m.version && validAfter(m); break;
-    case K.Delta: ok = !!m.key && !!m.version && (m.base ?? 0n) < m.version && validAfter(m); break;
-    case K.Transient: ok = !!m.ttl && validAfter(m); break;
-    case K.Group: ok = !!m.group; break;
-    case K.RejectIntent: ok = !!m.ref && !!m.from; break;
-  }
-  if (!ok) throw new RelayProtocolError(`invalid DL1 ${K[kind]} publication`);
+// 发送方填的字段在写出或入队之前按 relay 的准入规则判一遍（与 Go 客户端相同）：必填项、取值关系、文本上限、
+// 保留流、每类消息之外的字段必须为零；body 是正文字节数。规则本身在 deliveryAdmissible，与 relay 逐条一致。
+// 这些写法 relay 一律拒收，回执里还可能没有能对上的请求 ID。角色、任期和房间状态仍由 relay 裁定。
+export function checkPublication(kind: K, m: DeliveryMeta, body: number) {
+  // 正文超过协议硬上限也在规则里；单独报，文案与连接层按大小拒绝时相同。
+  if (body > DELIVERY_BASELINE_MAX) throw new RelayProtocolError("DL1 body exceeds limit");
+  if (!deliveryAdmissible(kind, m, body)) throw new RelayProtocolError(`invalid DL1 ${K[kind]} publication`);
 }
 // 句柄 → 它对一条发布的本地结论（DeliveryConnection.admits）。不放进 RelayDelivery：那是给玩法的接口，
 // 这个问题只有 DeliveryOutbox 在入队前问。
@@ -233,7 +223,7 @@ export class DeliveryConnection implements RelayDelivery {
   private send(kind: K, meta: DeliveryMeta, body: Uint8Array = empty): boolean {
     const c = this.current;
     if (!c || !this.permits(kind)) return false;
-    checkPublication(kind, meta);
+    checkPublication(kind, meta, body.length);
     return this.write({kind, meta: this.stamp(c, meta), body});
   }
   // 不写出、不需要正文内容，给出 send 对同一条发布的本地结论：角色、发送方字段、带上任期后的元数据能否编码、
@@ -241,7 +231,7 @@ export class DeliveryConnection implements RelayDelivery {
   // 等待哈希的写太多）不在这里判断，那不是这条发布本身的问题。
   private admits(c: Connection, kind: K, meta: DeliveryMeta, body: number): boolean {
     if (!this.permits(kind)) return false;
-    checkPublication(kind, meta);
+    checkPublication(kind, meta, body);
     const header = encodeDelivery({kind, meta: this.stamp(c, meta), body: empty});
     this.fits(kind, body, header.length + body);
     return true;

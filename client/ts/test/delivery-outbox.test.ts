@@ -40,12 +40,12 @@ test("scope, prerequisite changes (even switching back), group grants, Delta and
   add(1n,{group:"blue"});add(3n,{group:"blue"});add(2n,{group:"blue"});add(4n,{target:3});add(5n,{target:3,after:1n});
   add(6n,{target:3});add(7n,{group:"blue"});const slots=[2];assert.ok(q.setGroup("blue",slots));slots[0]=99;
   add(8n,{group:"blue"});assert.ok(q.publishDelta({...pose(9n),group:"blue",base:8n},empty));add(10n,{group:"blue"});
-  assert.ok(q.commitEvent({msg:202,request:"e"},empty));add(11n,{group:"blue"});add(12n,{group:"blue"});assert.ok(q.flush());
+  assert.ok(q.commitEvent({msg:202,request:"e",stream:"play"},empty));add(11n,{group:"blue"});add(12n,{group:"blue"});assert.ok(q.flush());
   assert.deepEqual(sent.map(m=>m.meta.version??m.kind),[3n,4n,5n,6n,7n,K.Group,8n,9n,10n,K.Event,12n]);
   assert.deepEqual(sent[5].meta.slots,[2]);assert.equal(sent[1].meta.target,3);assert.equal(sent[2].meta.after,1n);assert.equal(sent[3].meta.after,undefined);assert.equal(sent[7].meta.base,8n);
   // A broadcast or group value with a prerequisite would wait forever at seats whose count is lower: never queued.
-  for(const x of [{group:"blue"},{},{target:3,stream:""}]) assert.throws(()=>q.publishLatest({...pose(20n),...x,after:1n},empty),RangeError);
-  assert.throws(()=>q.publishDelta({...pose(20n),group:"blue",after:1n,base:19n},empty),RangeError);assert.equal(q.pendingFrames,0);
+  for(const x of [{group:"blue"},{},{target:3,stream:""}]) assert.throws(()=>q.publishLatest({...pose(20n),...x,after:1n},empty),RelayProtocolError);
+  assert.throws(()=>q.publishDelta({...pose(20n),group:"blue",after:1n,base:19n},empty),RelayProtocolError);assert.equal(q.pendingFrames,0);
   // Distinct streams/messages/object incarnations never replace; surviving full values retain sample order.
   add(13n);add(1n,{stream:"private"});add(1n,{msg:204});add(1n,{key:"ball:7:2/pose"});add(14n);assert.ok(q.flush());
   assert.deepEqual(sent.slice(-4).map(m=>[m.meta.stream,m.meta.msg,m.meta.key,m.meta.version]),[["private",203,"ball:7:1/pose",1n],["play",204,"ball:7:1/pose",1n],["play",203,"ball:7:2/pose",1n],["play",203,"ball:7:1/pose",14n]]);
@@ -101,10 +101,11 @@ test("a publication the handle can never send is refused when queued, with the h
   assert.throws(()=>q.commitEvent({request:"big",msg:202,stream:"play"},new Uint8Array(70_000)),RelayProtocolError);idle();
   // A full value may be chunked, but not past the baseline cap.
   assert.throws(()=>q.publishLatest(pose(1n),new Uint8Array(300_000)),RelayProtocolError);idle();
-  // Metadata that fits on its own but not once the handle adds its term and generation.
-  const header=(key:string)=>encodeDelivery({kind:K.Latest,meta:{...pose(1n),key},body:empty}).length;
-  const key="k".repeat(1+4096+4-header("k"));assert.equal(header(key),4100);
-  assert.throws(()=>q.publishLatest({...pose(1n),key},empty),RelayProtocolError);idle();
+  // Metadata that fits on its own but not once the handle adds its term and generation: a group of 800 seats.
+  const slots=Array.from({length:800},(_,i)=>1000+i);
+  const header=(group:string)=>encodeDelivery({kind:K.Group,meta:{group,slots},body:empty}).length;
+  const group="g".repeat(1+4096+4-header("g"));assert.equal(header(group),4100);
+  assert.throws(()=>q.setGroup(group,slots),/metadata exceeds 4096 bytes/);idle();
   // The host's role cannot submit an intent: not admitted, and the request ID stays free.
   assert.equal(q.submitIntent("mine",1,empty),false);idle();
   // What the handle can send is queued behind none of them and written in order.
