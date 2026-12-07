@@ -11,7 +11,7 @@ roost project doctor
 
 本机性能数据见[性能报告](../performance/gate-aoi.md)。
 
-客户端承载可选原 TCP、WebSocket，或 [Dual 监听](gateway-dual-transport.md)。Dual 支持 TCP-only、KCP/UDP-only 与 Hybrid；Hybrid 在同一传输 Session 中让小消息优先 UDP、≥16KiB 的写入优先 TCP，UDP 故障后由既有 TCP 续传全部未确认数据，业务登录与 Binding 不变。生成的独立 Gate 配置段为 `player_access.gate.dual`；地址、公钥由部署配置交给客户端，内部 NATS 不变。
+除原 TCP 和 WebSocket 外，生成的独立 Gate 还能增开 [Dual 监听](gateway-dual-transport.md)。它支持 TCP-only、KCP/UDP-only 与 Hybrid。Hybrid 在同一 Session 中让小消息优先 UDP、大块和 ≥16 KiB 的写入优先 TCP；UDP 失效时可由尚可用的 TCP 续传。两端协商 RM01 后，客户端换网也可用新路径接回原 Session，保留登录与 Binding。前提是新路径及时到达仍持有会话的同一 Gate 进程；不跨进程重启。Game 与内部 NATS 接线不变。
 
 ### 拓扑与传输选型
 
@@ -20,11 +20,11 @@ flowchart LR
     subgraph Clients["客户端承载"]
         C1["原生客户端<br/>TCP (RS v2)"]
         C2["浏览器 / Unity WebGL<br/>WebSocket (wsconn)"]
-        C3["弱网原生 / C# 客户端<br/>Dual (TCP + KCP 或 QUIC)"]
+        C3["弱网原生 / C# 客户端<br/>Gate Dual (TCP + KCP)"]
     end
 
     subgraph ModeA["模式 A：嵌入式接入（单进程起步）"]
-        EmbGame["Game 进程<br/>TCPServer (TCP / WS / Dual)<br/>→ ProtocolRegistry → Nest"]
+        EmbGame["Game 进程<br/>生成配置：TCP / WS<br/>→ ProtocolRegistry → Nest"]
     end
 
     subgraph ModeB["模式 B：独立 Gate（连接隔离与扩展）"]
@@ -36,7 +36,6 @@ flowchart LR
 
     C1 -. "直连" .-> EmbGame
     C2 -. "直连 / L7 LB" .-> EmbGame
-    C3 -. "直连" .-> EmbGame
 
     C1 --> Gate
     C2 --> Gate
@@ -101,6 +100,8 @@ Gate 服务装上：
 | `player_access.gate.namespace` | `roost.access`（命令写成 `<工程>.access`） | Gate 与 Game Ingress 之间内部主题的命名空间，两端必须相同 |
 | `player_access.gate.addr` | `0.0.0.0:7000` | Gate 的客户端监听地址。只有 Gate 读这个键 |
 | `player_access.gate.advertise_addr` | 无（命令写成 `127.0.0.1:7000`） | 客户端连 Gate 的地址 `host:port`。Gate 把它登记进发现，Game Ingress 把它写进自己的发现候选 |
+
+需要玩家 Dual 时，在独立 Gate 的 `player_access.gate.dual` 设置 `addr` 与部署私钥；`addr` 留空则关闭。客户端显式配置 Dual 地址与对应固定公钥，不从 `advertise_addr` 推导。负载均衡须将这个端口的 TCP、UDP 和换源后的恢复流量路由到原 Gate；详情见[部署说明](gateway-dual-transport.md)。
 
 一个工程生成一个 Gate 服务。多个 Gate 进程是同一个服务的不同 sid。
 
@@ -392,7 +393,7 @@ ROOST_TCP_BUDGET_DRILL=1 go test -run TestOutboundBudgetDrill -v ./infra/network
 - 业务可见的 `Session.Reply` 与推送一样只入队。
 - 独立 Gate 不走这条队列。它的 AsyncTransport 已按绑定排队，`WritePacket` 同步直写，并把结果交回那条队列。
 
-以上是本地提交与普通 TCP 的流顺序。嵌入接入选 Dual 时，Written 快照/追帧进入恢复 lane，普通回复和实时帧进入默认 lane；跨 lane 到达顺序不再等于写出顺序，不能用下行 RS Seq 表达跨 lane 的状态依赖。具体契约见 [Dual 顺序与恢复](gateway-dual-transport.md#42-hybrid-的大块与小消息分流)。客户端上行的递增请求序号规则不变。
+以上是本地提交与普通 TCP 的流顺序。若手工给公共 `TCPServer` 接入 Dual，`PushLockstepSessionWritten` 写快照/追帧时使用恢复 lane，普通回复和实时帧使用默认 lane。跨 lane 到达顺序不保证与写出顺序一致，不能用下行 RS Seq 表达跨 lane 状态依赖。这不是生成的嵌入 TCP 配置项，独立 Gate 的 `GameIngress.PushBound` 也不提供 Written 回执。具体契约见 [Dual 顺序与恢复](gateway-dual-transport.md#42-hybrid-的大块与小消息分流)。客户端上行的递增请求序号规则不变。
 
 #### 协程与资源
 
@@ -749,7 +750,7 @@ ROOST_GATE_REAL=1 ROOST_GATE_CPP=1 ROOST_PROTOBUF_PREFIX=<本机 protobuf 安装
 
 ### 部署与绑定
 
-- 生成的 Gate 配置只开放地址、命名空间与可选 WebSocket/Dual 段，资源上限默认取 `DefaultOptions()`；需自定义资源上限或多套 Gate 配置时改用手工接线。
+- 生成的 Gate 配置开放地址、命名空间与可选 WebSocket/Dual 段；Dual 会话数与缓存预算可在 `player_access.gate.dual` 配置。原 TCP 和内部接入限额取 `DefaultOptions()`，要改这些限额或提供多套 Gate 接线需手工装配。
 - 手工接线时若两端 `GateService` / `GameService` 不一致，启动不会报错，握手将被拒绝且客户端仅看到 EOF；不开 NATS ACL 时，内网链路防误投不防内网进程冒充。
 - 跨 Gate 场景下，若旧连接的 Bind 在新绑定确认之后才到达 Game，或任一端握手未携带连接代号，仍按 Bind 完成先后替换（客户端重连一次即恢复）；转发结果返回 `Unknown` 时，扣款、发奖等写请求不可自动重放。
 

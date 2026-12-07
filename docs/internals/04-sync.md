@@ -19,7 +19,7 @@ flowchart TB
     SelfW["wiring/selfsync\nPushPlayerFrame / DisconnectLostPlayer"]
     GW["infra/network/gateway\n嵌入 TCP / 独立 Gate / Game Ingress"]
     NT["framework/sync/nettransport\nAsyncTransport / UDP / KCP / QUIC / AEAD"]
-    DC["infra/network/dualconn\nTCP + KCP/QUIC 双通融合单一 Session"]
+    DC["infra/network/dualconn\n玩家 Gate Dual：TCP + KCP 单一 Session"]
     WS["infra/network/wsconn\nWebSocket 升级 → net.Conn"]
     Wire["client/wire\nRS v2 帧头校验"]
   end
@@ -80,9 +80,9 @@ flowchart TB
 ### 传输层（`dualconn` / `wsconn`）与线格式不变量
 
 - **线格式（帧 v2 / 信封 v3）**：[codec.go](../../framework/sync/frame/codec.go) 要求最短 uvarint，解码前不按声明计数分配；增量帧 `BaseTick < Tick`；增量信封 [wire.go](../../framework/sync/entitysync/wire.go) 省略身份元数据，基线 Codec 仅随 Full 更新，Codec 切换时服务端自动转 Full 重同步。
-- **双通会话 `infra/network/dualconn`**：把 TCP 与可靠 UDP（KCP 或独立 TLS 1.3 QUIC）封装为单一可靠逻辑 Session（Gate 身份、Binding、关闭回调绑定到逻辑会话而非单 socket）。
+- **双通会话 `infra/network/dualconn`**：把 TCP 与可靠 UDP（KCP）封装为单一可靠逻辑 Session（Gate 身份、Binding、关闭回调绑定到逻辑会话而非单 socket）。
   - 实时通道（`Write`/`WriteMessage`）与大块通道（`WriteBulkMessage`）各自有序、累计确认和重放，**跨通道无序**；Hybrid 下小消息走 UDP，大块及 `>= 16KiB` 写入优先 TCP；UDP-only 或 TCP 失效时两通道使用独立 KCP 并共用原驻留预算。
-  - TCP bulk 软停滞仅对已排队前沿经 KCP 补发一次，TCP 硬关闭才永久禁用 bulk TCP；UDP 失效切入 `epoch2` 在原 TCP 上重放未确认数据，不重鉴权也不自动切回；**所有恢复均不延长原交付期限**。
+  - TCP bulk 软停滞仅对已排队前沿经 KCP 补发一次，TCP 硬关闭会停用该物理链路。UDP 失效而原 TCP 仍可用时，切入 `epoch2` 经它重放未确认数据。双方协商 RM01 的 Hybrid 客户端还可在系统通知换网或旧双链失效时验证新路径：在原 Gate 进程仍持有 Session 且未超时时续传；否则需要重连，不是跨进程恢复。
   - **原生 KCP 确认与 RD05 紧凑编码**：KCP 固定采用原生参数（`NoDelay(1,10,2,0)`、收发窗口 128/128、KCP MTU 1152B、认证封装后 UDP ≤ 1200B），收包经 `Input(..., false)` 交由原生 KCP 处理 ACK/UNA、快速重传与超时重传；不主动发送保护副本、不触发每包/每批快 ACK，也不暴露运行时 KCP 调参接口。两端在 RH04 握手中经签名覆盖的 `RC01` 协商 RD05 紧凑消息与记录格式（最短 ULEB128 序号/ACK/计数器，向后兼容 RD04）；会话层双 lane 累计确认独立于 KCP ACK，紧凑模式下优先由反向 DATA 捎带，累计推进 4 块或达 `min(20ms, failover_timeout/8)` 时发独立控制 ACK。
 - **WebSocket 接入 `infra/network/wsconn`**：将 `coder/websocket` 升级连接包装为 `net.Conn`（`Listen` 独立监听或 `NewListener` 挂入现有 HTTP 路由），供嵌入 TCP、独立 Gate 与 relay 共用，握手/票据/限额完全复用原有 TCP 路径；`WriteMessage` 把每个 RS v2 帧写成单条二进制消息，TLS 由前置负载均衡终结。
   - **Origin 与代理安全边界**：空 `AllowedOrigins` 默认拒绝一切带 `Origin` 头的跨站请求（不信任 `Host` 同源判定）；`TrustedProxies` 为空时完全忽略转发头，非空时仅认 `X-Forwarded-For` 并**从右向左剥离可信网段**取首个不可信 IP（取不出时按 `FallbackMissing`/`FallbackInvalid`/`FallbackAllTrusted` 回落并上报），启动校验拒绝 `0.0.0.0/0`、`::/0` 与 IPv4 映射 IPv6 前缀。
@@ -96,7 +96,7 @@ flowchart TB
 | **帧编码与流同步** | [framework/sync/frame/codec.go](../../framework/sync/frame/codec.go)、[receiver.go](../../framework/sync/frame/receiver.go)、[framework/sync/chunksync/stream.go](../../framework/sync/chunksync/stream.go)、[framework/sync/syncbus/sync.go](../../framework/sync/syncbus/sync.go)、[framework/sync/syncstream/syncstream.go](../../framework/sync/syncstream/syncstream.go) | 帧 v2 编解码、块流同步、跨服 SyncBus 与有界历史日志流 |
 | **Lockstep 帧同步** | [framework/sync/lockstep/match.go](../../framework/sync/lockstep/match.go)、[command.go](../../framework/sync/lockstep/command.go)、[snapshot.go](../../framework/sync/lockstep/snapshot.go)、[snapshot_wire.go](../../framework/sync/lockstep/snapshot_wire.go)、[assembler.go](../../framework/sync/lockstep/assembler.go)、[desync.go](../../framework/sync/lockstep/desync.go) | Tick 六步循环、席位命令、异步快照拉取与分块重组、哈希裁决 |
 | **接入网关与 SelfSync 接线** | [wiring/selfsync/selfsync.go](../../wiring/selfsync/selfsync.go)、[groups.go](../../wiring/selfsync/groups.go)、[infra/network/gateway/tcp.go](../../infra/network/gateway/tcp.go)、[gate.go](../../infra/network/gateway/gate.go)、[ingress.go](../../infra/network/gateway/ingress.go)、[player_runtime.go](../../infra/network/gateway/player_runtime.go)、[client/wire/packet.go](../../client/wire/packet.go) | 推送拒收分类/断连、帧上限对齐、TCP/Gate/Ingress 路由、RS v2 包头校验 |
-| **双通与 WebSocket 传输层** | [infra/network/dualconn/conn.go](../../infra/network/dualconn/conn.go)、[dial.go](../../infra/network/dualconn/dial.go)、[listener.go](../../infra/network/dualconn/listener.go)、[wire.go](../../infra/network/dualconn/wire.go)、[compact.go](../../infra/network/dualconn/compact.go)、[compact_record.go](../../infra/network/dualconn/compact_record.go)、[infra/network/wsconn/wsconn.go](../../infra/network/wsconn/wsconn.go)、[framework/sync/nettransport/channel.go](../../framework/sync/nettransport/channel.go) | TCP+KCP/QUIC 双通融合、原生 KCP 确认与双 lane 流控、RH04（`RC01`）协商与 RD05 紧凑消息/记录编码、RM01 换网、软停滞与 `epoch2` 回退、WS 升级与 Origin/代理校验、底层 UDP/KCP/QUIC 传输 |
+| **双通与 WebSocket 传输层** | [infra/network/dualconn/conn.go](../../infra/network/dualconn/conn.go)、[dial.go](../../infra/network/dualconn/dial.go)、[listener.go](../../infra/network/dualconn/listener.go)、[wire.go](../../infra/network/dualconn/wire.go)、[compact.go](../../infra/network/dualconn/compact.go)、[compact_record.go](../../infra/network/dualconn/compact_record.go)、[kcp_path.go](../../infra/network/dualconn/kcp_path.go)、[session_recovery.go](../../infra/network/dualconn/session_recovery.go)、[infra/network/wsconn/wsconn.go](../../infra/network/wsconn/wsconn.go)、[framework/sync/nettransport/channel.go](../../framework/sync/nettransport/channel.go) | 玩家 Gate TCP+KCP 双通、原生 KCP 确认与双 lane 流控、RH04（`RC01`）协商与 RD05 紧凑消息/记录编码、RM01 换网、软停滞与 `epoch2` 回退、WS 升级与 Origin/代理校验、底层 UDP/KCP/QUIC 传输 |
 
 ## 4. 验证与回归测试入口
 
@@ -113,9 +113,11 @@ GOWORK=off go test -race -count=1 -run 'Test(Compact|KCPReady|KCPRecordFormats|K
 # 真实 Gate + Game Ingress + NATS 集成验收（需先起本地 NATS）
 ROOST_DATAENGINE_IT_NATS_URL=nats://127.0.0.1:4222 GOWORK=off go test -tags integration -race -count=1 -run 'TestSelfSyncOverGate' ./wiring/selfsync/
 
-# 双通弱网 / Gate 端到端脚本
+# RM01：保留双 lane 状态、旧链路消失后的恢复及新路径修复
+GOWORK=off go test -race -count=1 -run 'TestKCP(MovePreserves|AutomaticResume|Roam)' ./infra/network/dualconn
+
+# 玩家 Gate Dual 跨客户端端到端（需 CMake、C++ 编译器与 .NET SDK）
 bash scripts/test-gate-dual.sh
-bash scripts/test-gate-quic.sh
 ```
 
 > 修改线格式或指标名后，同步核对 [观测指标契约](../operations/observability.md) 及 C#/C++ 客户端金样（`client/spec/packets.json`）。

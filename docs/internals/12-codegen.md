@@ -94,7 +94,7 @@ flowchart TB
 
 - 在 `roost.yaml` 声明 `access.player.gate: <gate_svc>` 后，[gate.go](../../codegen/internal/roost/gate.go) 在 `validatePlayerGate` 强制核验：Gate 必须是独立业务服务（不能是玩家服务自身或框架托管服务）、工程已启用 `tcp` 传输与托管 `account` 服务、Gate 必须装 `etcd`/`nats` 且**禁止**装 `nest`/`dataengine`、并在 `uses` 中列出 `account`。
 - **双向生成**：
-  - **Gate 服务**：装配 `etcd.WithoutServiceRegistration`（避免与 Gate 自身候选登记冲突）、开启 App 单实例锁、装入生成的 `accessplayertcp.NewGateMod()`，配置段生成 `player_access.gate.{namespace,addr,advertise_addr,dual,quic,websocket}`；部署模板将客户端 7000 端口迁移至 Gate。
+  - **Gate 服务**：装配 `etcd.WithoutServiceRegistration`（避免与 Gate 自身候选登记冲突）、开启 App 单实例锁、装入生成的 `accessplayertcp.NewGateMod()`，生成 `player_access.gate.{namespace,addr,advertise_addr,dual}`，声明 WebSocket 传输时另有 `websocket` 段。`dual.addr` 非空才增开玩家 TCP/KCP 监听；它不是嵌入 TCP 或 MOBA 房间 KCP 的配置。部署模板将原客户端 7000 端口迁移至 Gate。
   - **玩家服务**：bootstrap 切为 Game Ingress（复用 `NewAuthenticator()` 与 `player_access.gate.{namespace,advertise_addr}`），并强制关闭嵌入 TCP（`player_access.tcp.enabled`）。
 
 ### 业务模块安装与校验（`codegen/internal/roost/module_*.go`）

@@ -8,7 +8,7 @@
 | --- | --- |
 | 原生 KCP 参数 | Go 与 Native 均为 `NoDelay(1,10,2,0)`：快速模式、协议更新间隔 10 ms、原生快速重传阈值 2、**保留拥塞控制**；收发窗口各 128 段；KCP MTU 1152 B，算上 Dual 认证封装后 UDP 载荷不超过 1200 B。固定的 Go 与 C 核心都会把 1–9 ms 钳位到 10 ms；10 ms 也并非线程调度或单包送达承诺。 |
 | 收包确认 | Go 使用本地固定版本的 `Input(..., false)`，Native 使用原生 `ikcp_input`；正常发送刷新、原生确认与定时更新照常推进，无“每包/每批立即刷 ACK”的自定义策略。`NoDelay` 与 `ACKNoDelay` 不是同一个概念。 |
-| 会话与线协议 | 经 RH04 握手签名协商 `RC01` 启用 RD05 紧凑消息与记录格式，向后兼容 RD04。实时与大块两条 lane 各自按序去重、累计确认并受对端未读窗口流控；累计前沿优先捎带在反向数据中，稀疏流量按阈值或超时独立反馈。RM01 换网、TCP 接管与可选 QUIC 入口语义不变。 |
+| 会话与线协议 | 经 RH04 握手签名协商 `RC01` 启用 RD05 紧凑消息与记录格式，向后兼容 RD04。实时与大块两条 lane 各自按序去重、累计确认并受对端未读窗口流控；累计前沿优先捎带在反向数据中，稀疏流量按阈值或超时独立反馈。已协商 RM01 的 Gate KCP Hybrid 支持同一存活会话换网；不提供玩家 Gate QUIC 入口。MOBA 房间层的传输不经这个入口。 |
 | 应用层 | Lockstep 的三帧回带、顺序释放与历史追帧保留；Room 的输入序号及每成员基线/增量协议不变，不为 Room 全部消息附加盲目重发。 |
 
 **旧开发版调参接口已彻底移除，不保留兼容壳。**
@@ -66,9 +66,10 @@ go test -race -count=1 ./infra/network/dualconn ./infra/network/gateway
 # 2. 代码生成与配置校验（含拒绝已移除的 kcp_tuning 等未知传输键）
 go test -count=1 ./codegen/internal/roost -run 'Test(PlayerDual|GeneratedPlayerDual|GeneratedPlayerRejectsUnknownTransportKeys|RejectUnknownTransportKeys)'
 
-# 3. 跨端与 Gate 集成验收（含 C/C++ 插件构建、RD04/RD05 互通、换网与 QUIC 路径）
+# 3. 跨端与 Gate KCP 集成验收（含原生插件构建与已协商会话换网）
 scripts/test-gate-dual.sh
-scripts/test-gate-quic.sh
+# 5v5 的房间 KCP 单独验收，不由上述 Gate 联调代替。
+scripts/test-moba-generated.sh
 
 # 4. C/C++ 公共头文件与动态库符号检查（确保旧 KCP 调参/统计符号不再暴露）
 python3 client/cpp/tests/public_api.py headers client/cpp/include

@@ -27,18 +27,19 @@ await client.Connection.ConnectAsync(ticketProvider);    // 在主线程上
 | | 托管路线（缺省） | 原生路线（可选） |
 |---|---|---|
 | 入口 | `GameClient` + `RoostClientDriver` | `NativeGameClient` + `RoostNativeDriver` |
-| 网络内核 | C#（`Roost.Client`），包括心跳、重连与 EntitySync | `client/cpp`（原 TCP、KCP Dual 与可选 QUIC） |
-| 构建要求 | .NET SDK | CMake、C++17 编译器、.NET SDK、protoc，按平台构建原生插件 |
-| WebSocket / WebGL | 支持 | 不支持 |
+| 玩家到 Gate 的默认连接 | 纯 C# TCP；也支持 WebSocket | `client/cpp` 原 TCP |
+| 可选 Gate KCP Dual | 非 WebGL，可经同版本原生插件使用 `DualGateTransport`；纯托管包不含插件 | 非 WebGL，`NativeGameClient.ConnectDual`；插件默认包含 KCP |
+| 构建要求 | TCP / WebSocket 只需 .NET SDK；使用 Dual 还需目标平台的原生插件 | CMake、C++17 编译器、.NET SDK、protoc，按平台构建原生插件 |
+| WebSocket / WebGL | 支持；WebGL 只能用浏览器 WebSocket | 不支持 |
 | 适合 | 大多数项目 | 要原生网络内核的项目，例如网络线程与 Unity 主线程隔离、移动端原生 socket 行为，或要与 C++ 客户端行为一致 |
 
-两条路线的业务 PB 与 EntitySync 都复用 `Roost.Client` 和同一份导出的 C#。
+两条路线的业务 PB 与 EntitySync 都复用 `Roost.Client` 和同一份导出的 C#。玩家到 Gate 不支持 QUIC。表中的 KCP Dual 不对接 [5v5 房间示例](../../docs/genres/moba.md)的 `nettransport.KCPTransport`；房间传输与 Gate 传输不能互拨。
 
 同一个连接只选一条路线，不要让两个 Driver 同时消费。
 
 ## 托管路线接入
 
-托管路线下，网络、心跳、重连与 EntitySync 都在 C# 里。业务工程不需要原生插件，也不需要 C++ 构建环境。
+缺省的 TCP / WebSocket 路线不需要原生插件或 C++ 构建环境。若要保留 `GameClient` 的业务 API 但改用 Gate KCP Hybrid，在非 WebGL 平台安装包含同版本 `roost_client` 插件的包，将 `ConnectionOptions.Host` / `Port` 指向 Dual 监听，设置 `DualMode = DualMode.Hybrid`、`DualServerPublicKey = publicKey`（部署提供的 32 字节 X25519 公钥，编码为 64 个十六进制字符）。不要同时设置 `WebSocketUrl`、`TransportFactory` 或启用 `PumpDriven`；连接和 Pump 仍按下面的步骤执行。
 
 1. 把服务端导出目录的 `csharp/` 用 `roost client sync` 同步进 Unity 工程，直接编译。导出目录由 `roost.yaml` 的 `client_export` 配置，见[客户端手册](../README.md)的“前后端公共协议目录（client_export）”一节。
 2. 引用 `Roost.Client`、`Roost.Client.Codecs` 与 Google.Protobuf 3.31.1。
@@ -135,7 +136,7 @@ python3 scripts/client/build-unity.py --target macos --output /tmp/roost-unity-s
 
 ## 原生路线接线
 
-原生路线的网络内核来自 `client/cpp`，支持原 TCP、KCP Dual 与可选 QUIC（不支持 WebSocket）。Unity 主线程通过 `RoostNativeDriver` 消费事件，不会再开第二条 C# TCP 连接。业务 PB 和 EntitySync 复用 `Roost.Client` 与项目生成的 DAO codec。
+原生路线的网络内核来自 `client/cpp`，支持原 TCP 和独立端口上的 KCP Dual，不支持 WebSocket。Unity 主线程通过 `RoostNativeDriver` 消费事件，不会再开第二条 C# TCP 连接。业务 PB 和 EntitySync 复用 `Roost.Client` 与项目生成的 DAO codec。
 
 网络 ABI 版本是 2。插件、绑定和 DLL 必须一起更新。
 
@@ -147,9 +148,9 @@ python3 scripts/client/build-unity.py --target macos --output /tmp/roost-unity-s
 
 ### 移动端前台切网
 
-默认 KCP 端口使用 `game.ConnectDual(address, port, ticket, serverPublicKey)`。客户端与 Gate 协商路径恢复后，Hybrid 会尝试把原会话迁到新 UDP，必要时通过新 TCP 续传。可选 QUIC 端口使用 `game.ConnectQuic(...)`，要求启用了 QUIC 的插件和有效的 Gate 证书。
+原生路线显式连接 Dual 监听：`game.ConnectDual(address, port, ticket, serverPublicKey)`，默认模式为 Hybrid。只有与 Gate 协商了 RM01，客户端才可验证新 UDP 路径、必要时通过新 TCP 续传；两种新链路都必须回到仍持有原 Session 的同一个 Gate。普通 TCP、WebSocket 与 Dual 单承载模式不提供这项恢复。
 
-Android/iOS 的 `RoostNativeDriver` 和 `RoostClientDriver` 默认在 Update 中读取 `Application.internetReachability`。第一次上线建立基线，随后 Wi-Fi 与蜂窝网络互换，或离线后重新上线时，各通知一次。普通 TCP 连接继续使用自身的断线处理。SDK 收到切网通知后会在传输层认证新路径，业务继续按原频率 Pump。
+Android/iOS 播放器（不含 Editor）的 `RoostNativeDriver` 和 `RoostClientDriver` 默认在 Update 中读取 `Application.internetReachability`。第一次上线建立基线，随后 Wi-Fi 与蜂窝网络互换，或离线后重新上线时，各通知一次。普通 TCP 连接继续使用自身的断线处理。SDK 收到切网通知后会在传输层认证新路径，业务继续按原频率 Pump。
 
 Unity 的这个属性只能区分网络类别。两个 Wi-Fi 间的无缝切换可能呈现同一类别。需要识别这类切换时，关闭 Driver 的 `Watch Network Changes`，将平台默认路由的变化事件投回 Unity 主线程，原生客户端调用 `game.NotifyNetworkChanged()`，托管客户端调用 `game.Connection.NotifyNetworkChanged()`。前台 Session 的失联探测也可在旧路径失效时触发恢复。原生 Driver 进入后台后仍沿用第 5 步的生命周期。
 

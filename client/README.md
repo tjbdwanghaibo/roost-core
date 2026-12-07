@@ -18,10 +18,11 @@ Roost 客户端和服务端之间用一套自定义协议。协议负责分帧�
 | `client/unity` | Unity UPM 包源码、主线程 Driver 与 WebGL 桥接（见 [unity/README](unity/README.md)） |
 | `client/ts` | 浏览器 TS SDK `@roost/client`（gate / protobuf / relay / web，见 [ts/README](ts/README.md)） |
 | `client/relay` | Go 开房间 SDK（见 [relay/README](relay/README.md)） |
-| `client/cpp` | C++17 / C ABI 共享网络核心，支持原 TCP、KCP Dual 与可选 QUIC，含 `unreal/` UE External Module 接线（见 [cpp/README](cpp/README.md)） |
+| `client/cpp` | C++17 / C ABI 共享网络核心，支持原 TCP 和 Gate Dual（TCP / KCP / Hybrid），含 `unreal/` UE External Module 接线（见 [cpp/README](cpp/README.md)） |
 | `client/physics-viewer` | Unity 6 物理房间观察客户端（见 [physics-viewer/README](physics-viewer/README.md)） |
 
-- 可选 [Gate Dual 传输](../docs/networking/gateway-dual-transport.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。Hybrid 换 Link 不触发断线，也不重置请求和视图。紧凑 KCP 只靠原生 ACK 与重传；旧参数迁移、Room 双向与 Lockstep 下行的验收见[原生 KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
+- 可选 [Gate Dual 传输](../docs/networking/gateway-dual-transport.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。这个入口不拨 [MOBA 的原房间 KCP](../docs/genres/moba.md) 端口。原生 KCP 的确认、重传与分玩法验收见 [KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
+- **玩家换网**：Hybrid 可在 UDP 失效时沿仍可用的 TCP 续传；协商了 RM01 时，换网后也可通过新路径接回原 Gate。恢复成功沿用原请求与视图；原 Gate 重启或会话过期则须重连。C# 宿主可用 `Connection.NotifyNetworkChanged()` 通知路由变化；返回 `true` 表示已受理，不是恢复成功。
 - 浏览器网页经 WebSocket 连玩家接入和开房间，见[TS 经 WebSocket 连玩家接入](#ts-经-websocket-连玩家接入网页)。
 
 Lockstep 已经接好：输入、Hash 和 Catchup 命令，C7 v1 广播和 C# 的有序消费，C9 v2 恢复失败通知，CA 01 快照恢复。
@@ -500,7 +501,7 @@ SDK 自测命令见下文“本地验证与金样”。
 
 ## C# 经 WebSocket 连玩家接入（含 Unity WebGL）
 
-C# `Roost.Client` 可以经 WebSocket 连玩家接入，Unity WebGL 游戏靠它联机。浏览器网页用 TS 的 `@roost/client/gate`，见[下一节](#ts-经-websocket-连玩家接入网页)。C++ 客户端不支持 WebSocket（支持原 TCP、KCP Dual 与可选 QUIC）。
+C# `Roost.Client` 可以经 WebSocket 连玩家接入，Unity WebGL 游戏靠它联机。浏览器网页用 TS 的 `@roost/client/gate`，见[下一节](#ts-经-websocket-连玩家接入网页)。C++ 客户端支持原 TCP 和 Gate Dual，不支持 WebSocket。
 
 WebSocket 只是接入层。握手首包、连接代号、路由、请求关联、推送和心跳都和 TCP 共用同一套代码。心跳仍是 MsgID=0 的帧，不用 WebSocket ping。
 
@@ -1352,7 +1353,7 @@ bash scripts/test-gate-client.sh
 
 ### 平台与引擎
 
-- C++ 客户端不支持 WebSocket（支持原 TCP、KCP Dual 与可选 QUIC）。
+- C++ 客户端不支持 WebSocket；连接玩家 Gate 可用原 TCP 或 Dual（TCP / KCP / Hybrid）。
 - C++ 客户端没有地形实现，Unreal 和 GDExtension 接可编辑地形要自己写。
 - `RoostSceneTime`、`RoostConnection` 的缺口关闭和 `GameClient` 的销毁边界只在 .NET 测试里跑过，没在 Unity Editor 或 Player（含 IL2CPP）里实跑。上线前在目标平台上自己验一遍。
 - `RoostClientDriver` 只在 Unity WebGL 构建里经 WebSocket 跑过。经 TCP 连服、桌面和移动 Player 没有跑过，用这些路线时要自己验证。

@@ -21,7 +21,7 @@
 
 ### 3. 客户端接入与网络调优
 - **多语言 SDK 与协议**：[客户端协议与 SDK 手册](../client/README.md)（Go wire、C#/.NET、Unity 与 WebGL、TypeScript、C++ & Unreal）
-- **网关与接入方式**：[网络与接入](networking/README.md)（嵌入 TCP、独立 Gate、WebSocket、Gate Dual 原生 KCP / RD05 与可选 QUIC 混合传输、Lobby / Relay、玩家协议与弱网体验优化）
+- **网关与接入方式**：[网络与接入](networking/README.md)（嵌入 TCP、独立 Gate、WebSocket、可选的玩家 Gate Dual（TCP + KCP，Hybrid 可协商 RM01 换网续传）、Lobby / Relay、玩家协议与弱网体验优化）
 - **状态同步契约**：[Sync、Lockstep 与客户端](core/sync.md) · [DAO 同步使用 Protobuf](core/dao-sync-protobuf.md)
 
 ### 4. 上线部署、压测与运维
@@ -45,7 +45,7 @@
 | --- | --- | --- |
 | `docs/getting-started/` | 快速入门、架构全景图、顶层目录职责与高频术语表 | [快速入门](getting-started/quickstart.md) · [架构全景](getting-started/architecture.md) · [术语表](getting-started/glossary.md) |
 | `docs/core/` | 运行时内核：App、Nest、Entity、DataEngine、Sync、Remote/Mirror、Saga、配置与时间 | [核心机制](core/README.md) |
-| `docs/networking/` | 接入层：玩家协议、Gate 与独立部署、WebSocket、Dual（原生 KCP / RD05 与可选 QUIC）、Lobby/Relay 与弱网调优 | [网络与接入](networking/README.md) |
+| `docs/networking/` | 接入层：玩家协议、Gate 与独立部署、WebSocket、Dual（TCP + KCP）、Lobby/Relay 与弱网调优 | [网络与接入](networking/README.md) |
 | `docs/services/` | 13 个领域服务、Wiring 装配层、Codegen 契约与物理房间服务 | [领域服务与工具链](services/README.md) |
 | `docs/gameplay/` | 可选玩法引擎：技能战斗、AI 决策、关卡组件、PhysX/Chunk、区域层、WorldTBS | [玩法能力](gameplay/README.md) |
 | `docs/skill/` | 游戏内技能系统专项文档（DSL、施法与战斗、实现、测试、表现同步） | [技能系统手册](skill/README.md) |

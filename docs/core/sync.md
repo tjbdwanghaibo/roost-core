@@ -15,7 +15,7 @@ flowchart LR
     subgraph 帧同步 Lockstep
         I[客户端 Input / Hash / Catchup] --> L[lockstep.Match<br/>切帧 · 3600帧窗口 · SnapshotProvider]
     end
-    M --> T[传输层：嵌入 TCP / 独立 Gate / Gate Dual]
+    M --> T[传输层：嵌入 TCP / 独立 Gate（玩家侧可选 Dual）]
     L --> T
     T --> C[客户端 Decoder / Assembler]
 ```
@@ -252,7 +252,7 @@ sync:
 
 - **嵌入 TCP**：`PushSync*` / `PushLockstep*` 写入单连接有界出站队列；读太慢的连接直接关闭，不会拖慢同 tick 其他玩家。
 - **独立 Gate**：经 Game 有序出站口与 NATS 转发到 Gate；Game 侧仅做本地准入，不随客户端物理链路放慢（见[网关设计](../networking/gateway.md)）。
-- **Gate Dual 传输**：同一逻辑 Session 同时承载 TCP 与 KCP/UDP，小消息优先 UDP、大块优先 TCP，UDP 失效时无缝切回 TCP 续传且不触发业务断线；同时在单 Session 内划分独立的**实时 lane** 与**恢复 lane**（`WriteBulkMessage` / `PushLockstepSessionWritten`），隔离快照追帧与常规心跳/同步消息。若你的游戏面向移动弱网、需要大快照与实时消息隔离，请优先参阅 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)。
+- **独立 Gate 的玩家 Dual 入口**：客户端与 Gate 之间可选 TCP、KCP/UDP 或 Hybrid。Hybrid 可在可用的 TCP 上接管；双方协商 RM01 后，新路径及时到达原 Gate 也可保留原 Session、Binding 和在途请求。这只改变玩家连接，**不会**让 Game 经 NATS 获得客户端写出回执，也不替换 MOBA 房间直连的 KCP。见 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)。
 
 全进程出站驻留预算（嵌入 TCP 与独立 Gate 各有一份）耗尽时推送被拒但不关连接，Sync 下轮从被拒会话继续重试。若 Manager 编码失败（如单实体超帧上限），框架会通过 `selfsync.DisconnectLostPlayer` 主动断开该玩家（计 `player.sync.session_lost_disconnect.total{reason}`），客户端重连后从新 epoch 全量恢复。遇到基线缺口或 epoch 切换，客户端必须等待全量恢复，禁止在错基线上继续 apply delta。
 
@@ -353,15 +353,15 @@ Lockstep 客户端上行命令为 `Input`、`Hash`、`Catchup`。`Match` 按当�
 设逻辑帧率为 `R`、断线时长为 `D`、快照大小为 `S`、玩家可用下行带宽为 `B`（扣除 Sync/PB）：
 
 - **只追帧（窗口需 ≥ `D × R` + 10s 余量）**：30Hz 下默认 3600 帧覆盖 120s，60s 断线绰绰有余；**60Hz 下默认 3600 帧刚好 60s 无余量**，若需支持 60s 断线，请设 `HistoryRetainFrames ≥ 4200`（约 1.8 MB/局）或配置 `SnapshotProvider`。
-- **随链路限速通道（嵌入 TCP / KCP / QUIC / Dual）**：速率为 `min(BytesPerTick × R, B)`。256 KB/s 下 1 MiB / 4 MiB 快照约 4s / 16s 完成；16 MiB 快照约 66s（60Hz 下超过默认 60s 钉住窗口，需调大 `PinFrames ≥ 4800` 或压缩快照）。64 KB/s 下 4 MiB 快照约 66s（30Hz 实测恢复，60Hz 同样会超默认 `PinFrames`）。
+- **随链路限速通道（嵌入 TCP 或底层 `nettransport` KCP / QUIC）**：速率为 `min(BytesPerTick × R, B)`。256 KB/s 下 1 MiB / 4 MiB 快照约 4s / 16s 完成；16 MiB 快照约 66s（60Hz 下超过默认 60s 钉住窗口，需调大 `PinFrames ≥ 4800` 或压缩快照）。64 KB/s 下 4 MiB 快照约 66s（30Hz 实测恢复，60Hz 同样会超默认 `PinFrames`）。
 - **独立 Gate（不随链路放慢）**：固定按 `UnpacedBytesPerTick × R` 发送（默认 16 KiB × 30Hz ≈ 480 KiB/s）。超出链路带宽过多会撑爆缓冲并触发 Gate 写期限断开（日志 `i/o timeout`，指标 `player_tcp_write_deadline_total`），陷入“断开—重连—从头重传”循环。独立 Gate 必须满足：`UnpacedBytesPerTick × R ≤ B / 2`（预算 < 16 KiB 时同步调小 `ChunkBytes`），且 `S / (UnpacedBytesPerTick × R) < PinFrames / R`。
 
-### 嵌入 TCP、Gate Dual 与独立 Gate 的通道接线
+### 嵌入 TCP 与独立 Gate 的通道接线
 
 | 部署方式 | 实时通道（`SendDatagram`） | 可靠通道（`SendReliable`） | 关键特性 |
 | --- | --- | --- | --- |
-| **嵌入 TCP / Gate Dual**（`lockstep.NewTCPSender`） | `PushLockstepSession`（仅准入，不拖累其他玩家） | `PushLockstepSessionWritten`（入队并等写出，实现 `ReliablePacer` 随链路降速）+ 尾块屏障 `FlushLockstepSessionWritten` | 等写出仅在后台 `launchSend` goroutine 进行，`Tick` 至多共等 `CatchupSendWait`（5ms）；Dual 下实时与恢复分走独立 lane，快照尾块经 `FlushReliable` 确认后再切回实时帧，避免乱序丢帧（详见 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)） |
-| **独立 Gate**（`wiring/gate.Transport`） | `GameIngress.PushBound`（仅准入） | `GameIngress.PushBound`（仅准入，**不实现 `ReliablePacer`**） | 靠 `UnpacedBytesPerTick` 固定节流；弱网大快照场景优先选嵌入 TCP、Dual、KCP 或 QUIC |
+| **嵌入 TCP**（`lockstep.NewTCPSender`） | `PushLockstepSession`（仅准入，不拖累其他玩家） | `PushLockstepSessionWritten`（入队并等写出，实现 `ReliablePacer` 随链路降速）+ 尾块屏障 `FlushLockstepSessionWritten` | 等写出仅在后台 `launchSend` goroutine 进行，`Tick` 至多共等 `CatchupSendWait`（5ms）；若手工给同进程的 `TCPServer` 接入 Dual，实时与恢复分走独立 lane，快照末块经 `FlushReliable` 屏障后再切回实时帧 |
+| **独立 Gate**（`wiring/gate.Transport`） | `GameIngress.PushBound`（仅准入） | `GameIngress.PushBound`（仅准入，**不实现 `ReliablePacer`**） | 即使玩家侧启用 Dual，Game 侧仍靠 `UnpacedBytesPerTick` 固定节流。需要按链路背压发送大快照时，选择嵌入 TCP 或直接接线的底层传输 |
 
 > 接线 `NewTCPSender(messageID, maxPayload, resolve, push, pushWritten, flushWritten)` 时切勿颠倒 `push` 与 `pushWritten`，否则要么实时广播被停读连接卡死，要么追帧失去链路背压。
 

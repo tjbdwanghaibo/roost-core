@@ -10,7 +10,7 @@ Roost 是用 Go 编写的游戏服务器框架。业务代码只需用 Entity、
 | 持久化与事务 | **DataEngine & WAL** | 生成的 DAO 自动追踪脏路径，提交时写本地 WAL 并异步落库至 MongoDB，支持递归 `$set/$unset` 增量更新与 Transactional Outbox |
 | 同步与实时对局 | **Sync & Lockstep** | 实体状态按 Protobuf 字段补丁增量下发，支持 Interest / Block AOI 视野裁剪、帧同步 Lockstep 与 PhysX Chunk 多刚体复制 |
 | 跨服与分布协作 | **Remote / Mirror / Saga** | 共享实体的跨进程权威写入与只读镜像，以及基于持久化状态机与倒序补偿的跨服务长事务 |
-| 接入与领域服务 | **Gate & Services** | 嵌入 TCP / 独立 Gate、WebSocket、TCP + KCP/QUIC Dual 混合传输，内置账号、邮件、聊天、排行、匹配、物理房间、大厅与转发等 13 个领域服务 |
+| 接入与领域服务 | **Gate & Services** | 嵌入 TCP / 独立 Gate、WebSocket；独立 Gate 可选 [TCP + KCP 双链路与换网续传](docs/networking/gateway-dual-transport.md)，内置账号、邮件、聊天、排行、匹配、物理房间、大厅与转发等 13 个领域服务 |
 | 业务复用与工程化 | **Codegen & Modules** | `roost` CLI 生成实体、DAO、协议与配置表代码；内置 56 个可按需安装的业务模块与 3 套玩法配方 |
 
 ```mermaid

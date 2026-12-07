@@ -350,6 +350,8 @@ Docker 和 Kubernetes 模板会为 player TCP 所属的 Service 声明 7000 端�
 
 改监听端口时，要同步更新 Service、LB、NetworkPolicy 和防火墙。
 
+**独立 Gate 的可选玩家 KCP**：`roost add gate` 后，如需在玩家换网时保留原会话，可在 `player_access.gate.dual` 设置独立的 `addr` 与 `private_key`（`addr` 为空则关闭）。客户端显式配置该地址并固定对应公钥；同一端口的 TCP、UDP 及换网恢复流量必须到达原 Gate 进程。Hybrid 双方协商 RM01 后可在原 Session 仍有效时换源续传；不跨进程重启。这不改变嵌入 TCP，也不替换 MOBA 的原房间 KCP。见 [Gate Dual 部署与接入](../../docs/networking/gateway-dual-transport.md)。
+
 Linux 上还要配置 `nofile`、listen backlog、conntrack 和 LB idle timeout。LB idle timeout 应略大于应用的 `idle_timeout`。
 
 ## 9. 上线检查

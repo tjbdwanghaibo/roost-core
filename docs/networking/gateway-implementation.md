@@ -1,6 +1,6 @@
 # 独立 Gate：实现契约
 
-独立 Gate 把客户端的 TCP、WebSocket 和 Dual（KCP 或 QUIC）连接放在单独进程里，经 Core NATS 定向送到固定 Game。这篇说明它的内部架构与边界：多传输接入、绑定、内部通道、出站、广播、资源上限和停机规则。修改 `infra/network/gateway`、`infra/network/wsconn`、`infra/network/dualconn`、`wiring/gate`，调整资源上限或配置 NATS ACL 时读它。
+独立 Gate 把客户端的 TCP、WebSocket 和可选 Dual（TCP + KCP/UDP）连接放在单独进程里，经 Core NATS 定向送到固定 Game。这篇说明它的内部架构与边界：多传输接入、绑定、内部通道、出站、广播、资源上限和停机规则。修改 `infra/network/gateway`、`infra/network/wsconn`、`infra/network/dualconn`、`wiring/gate`，调整资源上限或配置 NATS ACL 时读它。
 
 只需把工程接成独立 Gate 部署时，读 [Gate 手册](gateway.md) 即可：
 
@@ -18,7 +18,6 @@ flowchart LR
         L1["TCP Listener<br/>net.Listen"]
         L2["WebSocket Listener<br/>wsconn.Listen"]
         L3["Dual/KCP Listener<br/>dualconn.Listen"]
-        L4["Dual/QUIC Listener<br/>dualconn.ListenQUIC"]
     end
 
     subgraph GateProc["Gate 进程 (infra/network/gateway + wiring/gate)"]
@@ -46,7 +45,6 @@ flowchart LR
     L1 --> Accept
     L2 --> Accept
     L3 --> Accept
-    L4 --> Accept
 
     GSession <--> C1 <--> GIng
     GSession --> C2 --> GIng
@@ -66,8 +64,7 @@ Gate 不注册游戏 controller，不持有 Entity，不运行业务 Nest。Game
 | --- | --- | --- | --- |
 | 原生 TCP | `infra/network/gateway` | 标准 `net.Listen` | `writeFrameBytes` 用 `net.Buffers` writev 写出 16 字节 RS 头 + 载荷 |
 | WebSocket | `infra/network/wsconn` | `wsconn.Listen`（`coder/websocket`），校验 `Path`、`AllowedOrigins` 与 `TrustedProxies`（`X-Forwarded-For`）后将连接包成 `*wsconn.Conn`（`net.Conn`） | `writeFrameBytes` 调用 `(*wsconn.Conn).WriteMessage` 把帧头和载荷合并为**单条二进制消息**，避免 `net.Buffers` 拆成多条 WS 消息；单条消息上限为 `max_payload_bytes + 16`；读写期限仅在单次 I/O 期间挂接底层库，`Close` 立即关闭底层 socket |
-| Dual/KCP（TCP-only、UDP-only、Hybrid） | `infra/network/dualconn` | `dualconn.Listen` 在同一端口同时监听 TCP 与 UDP，通过 RH04 协商 RD05/RD04 并完成 X25519/BLAKE2b/XChaCha20-Poly1305 认证加密后交付 `*dualconn.Conn`（`net.Conn`） | 底层维护实时（Realtime）与恢复（Bulk）两条独立有序 lane：普通 RS 帧走 `WriteMessage`（实时 lane），嵌入模式的 `PushLockstepSessionWritten` 走 `WriteBulkMessage`（恢复 lane）及 `PaceBulkWrites` / `FlushBulkWrites`。Hybrid 模式下 UDP 故障时由既有 TCP 接管续传，不中断上层 Gate Binding。独立 Gate 侧的 `wiring/gate.GateMod` 通过 `TCP.Dual` 透传配置并暴露 `DualAddr()`，Gate ↔ Game 的内部 NATS 通道保持不变 |
-| Dual/QUIC | `infra/network/dualconn` | `ListenQUIC` 在独立端口监听 QUIC/UDP 和 TLS/TCP，使用证书与 ALPN 认证 | 与 KCP 共用逻辑 Session、lane 和 Gate 鉴权。配置字段为 `TCP.QUIC`，`QUICAddr()` 返回入口地址。详见[传输设计](gateway-dual-transport.md)。 |
+| Dual/KCP（TCP-only、UDP-only、Hybrid） | `infra/network/dualconn` | `dualconn.Listen` 在同一端口同时监听 TCP 与 UDP，通过 RH04 协商 RD05/RD04 并完成 X25519/BLAKE2b/XChaCha20-Poly1305 认证加密后交付 `*dualconn.Conn`（`net.Conn`） | 实时与大块两条 lane 各自有序；Hybrid 的 UDP 失效后，仍可用的原 TCP 可接管续传。若双方协商 RM01，换网后也可通过认证的新路径接回同一进程内仍存活的 Session，不另建 Binding。`wiring/gate.GateMod` 通过 `TCP.Dual` 透传配置并暴露 `DualAddr()`；Game 的 `PushBound` 仍只做队列准入，不因客户端换成 Dual 而增加写出回执 |
 
 Dual 协议状态机与配置校验详见[Gate Dual 传输设计与接入](gateway-dual-transport.md)，WebSocket 来源限制与代理配置详见[Gate 手册第 6 节](gateway.md#6-websocket-接入)。
 
@@ -77,7 +74,7 @@ Dual 协议状态机与配置校验详见[Gate Dual 传输设计与接入](gatew
 | --- | --- | --- |
 | `infra/network/gateway/` | TCP/会话宿主（`tcp.go`、`tcp_session.go`）、binding、packet、ingress、outbound、NATS adapter 与内部信封 | 基础设施核心，含绑定、续期、收发、广播和排空；不依赖业务生成物、Nest、Entity 或 Wiring |
 | `infra/network/wsconn/` | WebSocket 监听与 `net.Conn` 适配（`wsconn.go`） | Gate、嵌入 TCP 与 relay 共用，负责 Origin 校验、可信代理地址解析、帧边界与读写期限适配 |
-| `infra/network/dualconn/` | Dual/KCP 与 Dual/QUIC 传输（`listener.go`、`conn.go`、`dial.go`、`wire.go`、`config.go`、`internal/kcp/`） | 可靠 UDP 与 TCP 共用一条 Session、双 lane 确认与背压、认证加密与故障接管 |
+| `infra/network/dualconn/` | 玩家 Gate Dual（TCP + KCP）传输（`listener.go`、`conn.go`、`dial.go`、`wire.go`、`config.go`、`internal/kcp/`） | 可靠 UDP 与 TCP 共用一条 Session、双 lane 确认与背压、认证加密与故障接管 |
 | `wiring/gate/` | Gate Mod（`NewGateMod`）、Game Ingress Mod（`NewGameIngressMod`）、`AccountAuthenticator`（`auth.go`）、发现（`discovery.go`）、`AsyncQueueFactory`（`queue.go`）与 Sync/Lockstep 传输（`transport.go`） | 只做配置解析、依赖注入与生命周期委托，不持有运行队列，不实现收发与续期循环 |
 | `infra/network/nats/`、`driver/`、`wiring/nats/` | 带 context 的原始请求、实际载荷上限、接收缓冲上限与 `ForInbox` 共享回信订阅 | driver 与 runtime 实现底层能力，Wiring 接上现有连接并管启停 |
 | `infra/network/bus/`、`infra/network/servicerpc/` | MessagePack Codec、默认装配、请求和响应信封 | 普通结构体直接编解码；RPC 路由、业务错误和持久传输契约不变 |
@@ -88,7 +85,7 @@ Dual 协议状态机与配置校验详见[Gate Dual 传输设计与接入](gatew
 
 ### 1.4 两种部署
 
-嵌入 Game 和独立 Gate 共用同一个 `TCPServer` 核心（均支持 TCP、WebSocket 与 Dual）：嵌入时接本地 dispatcher，独立时接远端 forwarder。
+嵌入 Game 和独立 Gate 共用 `TCPServer`：嵌入时接本地 dispatcher，独立时接远端 forwarder。生成的 TCP / WebSocket 监听两者均可用；可选 Dual 配置只在独立 Gate 的 `player_access.gate.dual` 开放。
 
 | 部署 | Gate 进程 | Game 进程 |
 | --- | --- | --- |
@@ -557,7 +554,7 @@ ROOST_DATAENGINE_IT_NATS_URL=<私有 NATS 地址> go test -tags integration -cou
 ### 广播、Lockstep 与传输边界
 
 - 广播无集群级原子快照、去重记录不持久化（Gate 重启后丢失），结果未知时不自动重试，统计口径按连接计而非精确全局在线玩家数；不同来源的广播之间无全局顺序。
-- 独立 Gate 的 NATS 内部出站不回传客户端写出回执，Lockstep 追帧在独立 Gate 模式下只做本地队列准入，没有嵌入 TCP/Dual 路径的端到端分页写出背压。
+- 独立 Gate 的 NATS 内部出站不回传客户端写出回执，Lockstep 追帧在独立 Gate 模式下只做本地队列准入，即使客户端连 Dual，也没有嵌入 TCP 路径的端到端分页写出背压。
 - 原生 TCP/WebSocket 监听只走 TCP 字节流；需要同会话 UDP/KCP 承载与故障接管时，须启用 Dual 监听（见 [Dual 传输设计与接入](gateway-dual-transport.md)）。
 
 ### 升级与安全

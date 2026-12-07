@@ -655,7 +655,7 @@ addr 为空时关闭，不需要私钥；不修改 access.player.transports，�
 
 这个新端口同时监听 TCP 与 UDP，客户端可选择 TCP、UDP 或 Hybrid。Hybrid 同时保持两条链路，小消息优先 UDP、≥16KiB 的写入优先 TCP；
 UDP 失效后沿原 TCP 续传，复用玩家鉴权、请求关联和订阅。业务帧仍为 RS v2，Game 与内部 NATS 不变。
-只在同一 Gate 进程存活的会话内续传，不跨进程重启，不自动恢复到 UDP。
+Hybrid 双方协商 RM01 后，客户端可在换网通知或旧双链失效时验证新路径，接回同一 Gate 进程内仍存活的 Session；过期或进程重启后须重新登录。此入口与 MOBA 的原房间 KCP 无关。
 
 账号发现和 advertise_addr 继续公布原 TCP 地址；Dual 地址与服务端公钥由客户端部署配置显式提供。
 新端口的 TCP、UDP 必须转发到同一个 Gate 进程。部署模板不会自动开放 7400，需同时配置 Service、LB、
@@ -664,7 +664,7 @@ NetworkPolicy、防火墙或容器的 7400/tcp 与 7400/udp；不能与原 TCP�
 Robot 使用 transport.Config{Type: transport.PlayerDualType, Endpoint: "127.0.0.1:7400",
 Dual: transport.PlayerDualConfig{ServerPublicKey: publicHex, Mode: dualconn.Hybrid}}。
 Mode 省略也选 Hybrid，显式 dualconn.TCP / dualconn.UDP 选择单链路；鉴权首包继续用 transport.AuthPacket(token)。
-具体协议、资源预算与客户端边界见 roost-core/docs/framework/GATE-DUAL-TRANSPORT.md。
+具体协议、资源预算与客户端边界见 roost-core/docs/networking/gateway-dual-transport.md。
 `
 }
 

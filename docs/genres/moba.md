@@ -20,10 +20,12 @@ flowchart LR
     D --> R[权威 BattleRound\n选角 / 宿主 Epoch / 已提交帧日志]
     P1[原服 Player SID 1000..N] -->|校验成员与静态 SID| H[Battle Host Room\n单 goroutine + lockstep.Match]
     H -->|先提交再广播| R
-    H <-->|KCP / 嵌入 TCP\n实时帧 + 可靠追帧 / 快照| C[10 名客户端\nFrameAssembler + 确定性模拟]
+    H <-->|房间 KCP\n三帧广播 / 可靠输入与恢复| C[10 名客户端\nFrameAssembler + 确定性模拟]
     R -->|终态 Award 清单| P1
     P1 -->|pipelined 写钱包与回执| W[(WAL / Mongo)]
 ```
+
+**5v5 局内走房间 KCP，不经 Gate Dual。** [5v5 网络夹具](../../scripts/testdata/moba/arena_network_test.go.txt)用 `nettransport.ListenKCP` / `DialKCP` 建连，再把连接绑定到 `KCPTransport` 的房间 Session。输入走可靠通道，实时广播走不可靠数据报；启用恢复时，追帧页和快照也走可靠通道。[房间宿主](../../scripts/testdata/moba/room.go.txt)设置 `RedundancyDepth: 3`：一次广播最多包含当前帧和前两帧，不是给同一网络包发三个副本。独立可选的 [Gate KCP Hybrid / RM01](../networking/gateway-dual-transport.md) 只用于玩家到 Gate，不替换此处的房间监听，也不为 5v5 提供换网续传。
 
 ### 实体与状态归属
 
@@ -41,7 +43,8 @@ flowchart LR
 标准起盘命令：复用 `wallet` 承载局外金币，核心 Lockstep 房间、确定性参考模拟、对局目录与跨分区匹配由业务层组装：
 
 ```bash
-roost project new moba-practice -module example.com/moba-practice -template game
+roost project new moba-practice -module example.com/moba-practice -out moba-practice -template game
+cd moba-practice
 roost module add wallet
 roost add entity MatchResult     && roost add dao MatchResult     --entity MatchResult
 # 5v5 持久对局与跨宿主路由再添加目录与对局实体
@@ -190,7 +193,7 @@ func deliverAward(ctx context.Context, origin nest.Client, seat int, award moba.
 
 | 断线恢复策略 | 适用场景 | 行为与约束 |
 | --- | --- | --- |
-| 冗余广播（`RedundancyDepth=N`） | 短暂丢包（至多 `N-1` 帧） | 客户端 `FrameAssembler` 自动去重补齐，无需请求追帧 |
+| 5v5 三帧广播（`RedundancyDepth: 3`） | 最多连续漏收前两帧，又收到覆盖缺口的后续广播 | 客户端 `FrameAssembler` 按帧号去重、按序模拟；缺口超出广播窗口再追帧 |
 | 可靠追帧页（`OpCatchup`） | 断线仍在 `HistoryRetainFrames` 窗口内 | 经可靠通道分页下发（每页最多 64 帧），受 `CommittedFrame` 上界约束 |
 | 检查点快照（`SnapshotProvider`） | 断线超窗或客户端丢失本地状态 | `Recovery` 零值即 auto，越界自动发快照，多会话共用一次取快照，从检查点帧 +1 续帧 |
 | 业务持久日志分页（`replay`） | 审计回放、延迟观战或无快照能力客户端 | 从权威日志每页至多 64 帧重算，长局客户端重算成本高 |
@@ -205,9 +208,8 @@ func deliverAward(ctx context.Context, origin nest.Client, seat int, award moba.
    - 若 Room 实行“先提交再广播”，必须配置 `MatchConfig.CommittedFrame`（**已提交门**），把追帧页与快照上界卡在权威已提交帧，避免后台追帧 goroutine 把刚切出尚未提交的帧提前发出；宿主应每 Tick 同步提交，确保落后切帧不超过 `RedundancyDepth - 1`。
 3. **整机掉电丢 WAL 尾部处理**：`BattleRound` 帧提交用 `async` 时，进程崩溃不丢已广播帧，但整机掉电可能丢最后一个组提交间隔内已广播的帧，导致客户端领先权威 1 帧。恢复后宿主 `resume` 换代，客户端通过 `FrameAssembler.ResumeAfterSnapshot` 按新权威快照重置帧号即可无缝接回。
 4. **传输背压选型（KCP / 嵌入 TCP / 独立 Gate）**：
-   - **KCP / QUIC** 与 **嵌入 TCP（`lockstep.TCPSender`）**：可靠通道会随链路放慢，限速链路上大体积快照也能稳定传完（详见 [同步指南](../core/sync.md)）。
-   - **独立 Gate**：两条通道仅做准入、不随链路背压，快照按 `UnpacedBytesPerTick` 固定节流；快照较大或弱网时易被 Gate 断连并反复重传，建议按需调参或改用 KCP / 嵌入 TCP。
-   - **KCP 接入责任**：玩家接入层仅提供 TCP；`nettransport` 提供 KCP 传输原语，监听、握手鉴权、密钥管理与 Session 绑定需由宿主自行实现。
+   - **房间传输**：5v5 选择旧 `nettransport.KCPTransport`。框架另保留房间 `nettransport.QUICTransport`；它不是玩家 QUIC 入口，5v5 不使用它。KCP / QUIC 房间可靠通道都能随链路施加背压；示例固定密钥和回环绑定仅供测试，生产鉴权、分发密钥与绑定 Session 由房间宿主负责。
+   - **其他 Lockstep 接线**：嵌入 TCP 的 `lockstep.TCPSender` 可按写入进展发送恢复数据；独立 Gate 经 NATS 的通道只做准入，快照按 `UnpacedBytesPerTick` 固定节流，不提供端到端写回执。两者都不是本例的房间链路，详见[同步指南](../core/sync.md)。
 5. **反作弊与战争迷雾边界**：`ReportHash` 的多数一致与 `NoMajority` 仅用于发现状态分歧，不能当作反作弊证明。全输入帧同步会把所有输入下发给客户端，客户端修改内存即可透视迷雾；强信息隐藏需求必须改用服务端权威状态同步。
 
 ## 4. 框架边界（业务需自补项）
@@ -219,7 +221,7 @@ func deliverAward(ctx context.Context, origin nest.Client, seat int, award moba.
 
 ## 5. 运行端到端示例
 
-默认离线模式（无外部依赖，使用 loopback KCP 跑通双英雄与 5v5 共 29 个场景，覆盖匹配、追帧、超窗快照、已提交门、宿主交接、回滚、`pipelined` 奖励语义及 `wallet` 模块自检）：
+默认模式不连接 Mongo/NATS，也不需要 Gate Dual 配置。在仓库根目录运行；脚本生成工程，在回环房间 KCP 上验证 5v5 联网，并检查双英雄与 5v5 共 29 个 MOBA 场景通过，另做 `wallet` 模块自检：
 
 ```bash
 bash scripts/test-moba-generated.sh
