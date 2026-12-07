@@ -2,6 +2,8 @@
 
 relay 是开房间玩法的转发服。房主的客户端就是 host，玩法逻辑跑在它上面；relay 只在房主和成员之间转发帧，并在房主离开时把房主身份交给另一个成员。写客户端 SDK、部署 relay、或者排查进房和换房主的问题时读这篇。大厅一侧（建房、join、发令牌）见 [LOBBY](lobby.md)。
 
+FPS、派对、竞速等客户端房主制玩法，如果要用房主快照重连和换主、但不要求每条状态不丢，见[尽力恢复接入方案](relay-hosted-recovery.md)。
+
 ## 最短接法
 
 新工程用 `roost project new <name> -module <go-module> -template lobby`，生成的工程托管 account、lobby、relay 和独立的 rank 四个服务。只有 lobby 调用 rank；对玩法载荷，relay 仍然只做透明转发。已有工程用 `roost add relay`，工程里还没有托管 account 时会一并声明。
@@ -340,7 +342,7 @@ relay 只按 seq 判断新旧，分不出“新任期里发来的旧状态”。
 断线的情况，按缺省值：
 
 - 停顿：发现断线约 2s（`host_idle_timeout`）+ 宽限期 5s + 新房主回 `HostReady` 的时间。
-- 丢失：最后一份快照之后的变化，最多一个 SDK 推送间隔（3s）。
+- 丢失：只能以 Relay 实际收到的最近快照为准。按 3s 间隔且每份都及时收到时，回退通常在一个间隔左右；快照未发、被拒、延迟或根本没有时，不存在 3s 的硬上限。
 
 ## 4B. 游戏层发送准则
 
