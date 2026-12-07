@@ -81,6 +81,8 @@ Player 每次入场，先在一笔独立的 strict 事务里把入场计数加�
 
 格只接受与当前 Base 和 Entry 相符的 Input、Attack、Leave。移动和续租不走 strict，不增加 fsync。
 
+当玩家在节点保留会话准入水位（`BaseState.Session.Admission != 0`，包括仍在场且化身相同以及正式离场后保留高水位）时，不带连接身份的 `Node.Enter` / `Node.EnsureEntered` 均返回 `cellworld.ErrSessionRequired`。带连接进场、重入或重试须调用 `Node.AdmitSession` 携带连接身份（`BaseSession`），仅查询路由状态使用 `Node.BaseStateOf`。配合 `entitysync.EpochTransport` / `PushEpoch` 按 epoch 校验当前连接归属，新场景同步帧只投递给当前进场的连接，保留旧连接上的其他业务不受影响。
+
 ## 心跳、移动和视野
 
 `Period` 缺省 50ms（20Hz）。心跳迟到时不会集中补跑。Actor 按这一拍实际经过的时间 `Beat.Elapsed`（受驱动上限约束）积分，并按 Period 分步检查地面和交接。

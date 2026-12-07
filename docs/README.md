@@ -25,13 +25,14 @@
 - **状态同步契约**：[Sync、Lockstep 与客户端](core/sync.md) · [DAO 同步使用 Protobuf](core/dao-sync-protobuf.md)
 
 ### 4. 上线部署、压测与运维
+- **上线前核对边界**：[已知限制与验证边界](reference/known-limits.md)（版本兼容、接入层与 Relay DL1、Lockstep、Saga、WorldTBS 与验证范围）
 - **可观测与排障**：[运维与上线](operations/README.md)（ops 端点、Prometheus 指标清单、日志、健康检查与 GM 命令）
 - **数据与区服运维**：[玩家跨服迁移、合服与换服](operations/player-migration.md) · [业务 Schema 离线迁移](operations/schema-migration.md)
 - **性能与压测**：[性能基准与复跑方法](performance/README.md) · [Robot 功能验收与压测](genres/robot.md)
 
 ### 5. 框架维护与源码贡献
 - **内部架构与源码导读**：[内部实现导读](internals/README.md)（`00-overview` 至 `14-foundation`，聚焦模块分层、设计不变量、关键入口文件与回归命令）
-- **按包查找归属**：[全包源码索引](reference/packages.md) · [能力清单](reference/capabilities.md)
+- **按包查找归属与边界**：[全包源码索引](reference/packages.md) · [能力清单](reference/capabilities.md) · [已知限制与验证边界](reference/known-limits.md)
 
 ### 6. AI 辅助建服
 - [Claude Code 一键安装入口](../claude-skill/README.md) — 在自己的业务项目里直接引入 `roost-genre`，无需本地克隆 `roost-core`。
@@ -52,7 +53,7 @@
 | `docs/genres/` | 12 篇分玩法建模与架构指南 + Robot 压测手册 | [玩法实战指南](genres/README.md) |
 | `docs/operations/` | 观测与运维、Prometheus 指标清单、合服/搬机/换服、Schema 迁移 | [运维与上线](operations/README.md) |
 | `docs/performance/` | 各类链路性能基准报告、弱网测试数据与复跑脚本说明 | [性能文档](performance/README.md) |
-| `docs/reference/` | 框架能力支持矩阵与全仓库 Go 包源码索引 | [能力清单](reference/capabilities.md) · [全包源码索引](reference/packages.md) |
+| `docs/reference/` | 框架能力支持矩阵、已知限制与验证边界、全仓库 Go 包源码索引 | [能力清单](reference/capabilities.md) · [已知限制与验证边界](reference/known-limits.md) · [全包源码索引](reference/packages.md) |
 | `docs/internals/` | 给框架贡献者看的 15 篇架构与源码导读、设计不变量与回归测试命令 | [内部实现导读](internals/README.md) |
 | `docs/agent-skills/` | 面向 AI 助手的玩法建服 Skill 规范 | [roost-genre](agent-skills/roost-genre/SKILL.md) |
 

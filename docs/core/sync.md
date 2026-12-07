@@ -311,7 +311,7 @@ room, err := lockstep.NewMatch(cfg)
 | 正数（≥ 64） | 按“目标断线容忍秒数 × 逻辑帧率 + 余量”配置。不得小于 `MinHistoryRetainFrames`（`64`），否则 `NewMatch` 返回 `ErrMatchConfigInvalid`。 |
 | `lockstep.RetainFullHistory`（`-1`） | 关闭自动裁剪，由宿主自行调用 `TrimHistory` / `TrimHashReports`；仅用于整局回放且不另行落盘的场景。 |
 
-> `History.ReadRange` 与 `Replay` 返回只读视图，在下一次 Append 或裁剪后失效；需要长期保存回放请自行拷贝持久化。
+> `History.ReadRange` 与 `Replay` 返回只读视图，在下一次 Append 或裁剪后失效；需要长期保存回放请自行拷贝持久化。若在恢复取快照期间手动调用 `TrimHistory` 越过钉住点，导致已取回的恢复快照之后的帧已不在窗口内，受影响会话会记录失败次数与 `Tick` 错误，并按该次共享取回计一次 `lockstep.snapshot.failed.total{reason="invalid",transfer="recovery"}`（不按会话数重复计；后台下载不需要续帧，不受此影响）。
 
 ### 落后会话的恢复策略（追帧、`SnapshotProvider` 与自动模式）
 
@@ -355,7 +355,7 @@ room, err := lockstep.NewMatch(cfg)
 - **客户端接入**：Go 使用 `FrameAssembler.Receive(packet)`，收到校验通过的 `Snapshot` 后恢复模拟并校验 hash，再调 `ResumeAfterSnapshot(snapshot.Frame)`（在此之前再投包返回 `ErrSnapshotNotApplied`）；C# 使用 `LockstepClient(..., restore, maxSnapshotBytes)`（详见 [client README](../../client/README.md)）。任一校验失败一律终止本场。
 - **正常运行时后台下载检查点**：录像基线或预取状态切勿调用会暂停模拟的 `StartSnapshot`，改用 `StartSnapshotDownload(player)` / `SpectatorSnapshotDownload(session)` 并配置独立的 `SnapshotConfig.DownloadSender`（必须使用与实时/恢复不同的消息号，且实现 `ReliablePacer`）。客户端用独立的 `SnapshotReceiver`（C#/native 用第二个 assembler）接收，不触碰正在运行的模拟状态。真实 `StartCatchup`/`StartSnapshot` 会优先取消后台下载。
 
-指标观察：`lockstep.snapshot.total{reason}`、`lockstep.snapshot.bytes.total{transfer}`、`lockstep.snapshot.failed.total{reason,transfer}`（`transfer` 区分 `recovery` 与 `download`）以及 `lockstep.catchup.unservable.total`。
+指标观察：`lockstep.snapshot.total{reason}`、`lockstep.snapshot.bytes.total{transfer}`、`lockstep.snapshot.failed.total{reason,transfer}`（`transfer` 区分 `recovery` 与 `download`；宿主手动 `TrimHistory` 越过钉住点使已取回的恢复快照失效时，按该次共享取回计一次 `reason="invalid",transfer="recovery"`，不按会话数重复计，后台下载不受影响）以及 `lockstep.catchup.unservable.total`。
 
 ### 按帧率与带宽核对窗口和预算
 

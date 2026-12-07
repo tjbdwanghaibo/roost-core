@@ -10,7 +10,7 @@ Roost 是用 Go 编写的游戏服务器框架。业务代码只需用 Entity、
 | 持久化与事务 | **DataEngine & WAL** | 生成的 DAO 自动追踪脏路径，提交时写本地 WAL 并异步落库至 MongoDB，支持递归 `$set/$unset` 增量更新与 Transactional Outbox |
 | 同步与实时对局 | **Sync & Lockstep** | 实体状态按 Protobuf 字段补丁增量下发，支持 Interest / Block AOI 视野裁剪、帧同步 Lockstep 与 PhysX Chunk 多刚体复制 |
 | 跨服与分布协作 | **Remote / Mirror / Saga** | 共享实体的跨进程权威写入与只读镜像，以及基于持久化状态机与倒序补偿的跨服务长事务 |
-| 接入与领域服务 | **Gate & Services** | 嵌入 TCP / 独立 Gate、WebSocket；独立 Gate 可选 [KCP Hybrid](docs/networking/gateway-dual-transport.md)：备用 TCP 可接管，协商 RM01 后可换网续传，内置账号、邮件、聊天、排行、匹配、物理房间、大厅与转发等 13 个领域服务 |
+| 接入与领域服务 | **Gate & Services** | 嵌入 TCP / 独立 Gate、WebSocket；独立 Gate 可选 [KCP Hybrid](docs/networking/gateway-dual-transport.md)（备用 TCP 可接管、协商 RM01 后可换网续传，不提供玩家 Gate QUIC，房间 `nettransport.QUICTransport` 独立保留）；内置账号、邮件、聊天、排行、匹配、物理房间、大厅与转发等 13 个领域服务，Relay 支持普通房主制[尽力恢复](docs/networking/relay-hosted-recovery.md)与可选 [DL1 可靠交付](docs/networking/relay-delivery.md) |
 | 业务复用与工程化 | **Codegen & Modules** | `roost` CLI 生成实体、DAO、协议与配置表代码；内置 56 个可按需安装的业务模块与 3 套玩法配方 |
 
 ```mermaid
@@ -77,7 +77,7 @@ make dev-run
 | 接入客户端协议与多语言 SDK | [客户端手册](client/README.md) · [网络与接入](docs/networking/README.md) |
 | 编写技能、战斗、物理或大世界逻辑 | [玩法能力](docs/gameplay/README.md) · [技能系统手册](docs/skill/README.md) |
 | 查阅性能基线与复跑压测 | [性能文档](docs/performance/README.md) |
-| 查找源码包职责与能力支持 | [全包源码索引](docs/reference/packages.md) · [能力清单](docs/reference/capabilities.md) |
+| 查找源码包职责、能力与已知限制 | [全包源码索引](docs/reference/packages.md) · [能力清单](docs/reference/capabilities.md) · [已知限制与验证边界](docs/reference/known-limits.md) |
 | 使用 AI 助手按玩法生成整套服务端 | [Claude Code 安装入口](claude-skill/README.md) · [roost-genre 工作流](docs/agent-skills/roost-genre/SKILL.md) |
 | 查看版本基线、近期变动与升级注意 | [Changelog](CHANGELOG.md) |
 

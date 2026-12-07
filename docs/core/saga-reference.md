@@ -89,7 +89,7 @@
 | --- | --- |
 | `StartSaga(ctx, StartRequest)` | 追加到 `in.start` 并等所有者判定：接受/同意图已存在返回记录；同键不同意图返回 `ErrIdentityConflict`；准入关闭返回 `ErrBackpressure`；缺定义返回 `ErrDefinitionMissing`；超时未决返回 `ErrStartUnconfirmed`（意图已持久，**同请求重试安全**）。 |
 | `Get` / `GetByBusinessKey` | 所有者直接从内存回答；内存无记录时若开启冷副本则回落查冷副本，否则返回 `ErrNotFound`。所有者不可达返回 `ErrPartitionUnavailable`（不拿冷副本顶替以防读旧）。 |
-| `List(Query)` | 向全部分区所有者散播合并（覆盖非终态、保留期内终态与全部 `ManualRequired`），单次上限 1000 条；任一分区无响应返回 `ErrPartitionUnavailable`。开启冷副本时自动去重补齐更早终态（冷副本页被内存 ID 占满时最多再翻 3 页，不足 `Limit` 可用 `UpdatedBefore` 续查）。 |
+| `List(Query)` | 向全部分区所有者散播合并（覆盖非终态、保留期内终态与全部 `ManualRequired`），单次上限 1000 条；任一分区无响应返回 `ErrPartitionUnavailable`。开启冷副本时自动去重补齐更早终态（最多翻 4 页，即冷副本页被内存 ID 占满时最多再翻 3 页，不足 `Limit` 可用 `UpdatedBefore` 续查）：① 各页不是同一时刻的跨页快照（并发更新下按偏移翻页可能漏项，仅数据稳定时为按 `(UpdatedAt, ID)` 排序的精确前缀）；② 按 ID 只选一次（第 1 页选入的内存记录即使后续翻页期间被剪除也按 ID 排除冷副本，冷副本后续页重复读到已选 ID 时保留首次记录、不重复占位）。 |
 | `Resume` / `Compensate` | 将运维意图写入 `in.op` 并等待裁决。若会重做一笔已无法证明有回执保护的操作，返回 `ErrReceiptsExpired`。换代、推迟整笔截止或切方向不能解除未结的回执对账状态。 |
 | `Complete(ctx, Completion)` | 追加结果到 `in.res`（`MsgID = res.<CommandID>`），供自定义参与方使用。 |
 | `WaitTerminal(ctx, id)` | 等待首次查到的该 `Lifecycle` 到达终态（仅进程内等待；框架无跨进程终态推送默认实现）。 |

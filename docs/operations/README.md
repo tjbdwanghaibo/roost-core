@@ -4,9 +4,10 @@
 
 ## 上线前运维检查清单
 
-1. **开启可观测端点**：在服务配置中启用 `ops`，接通 `/metrics`（Prometheus 抓取）、`/healthz`、`/readyz` 与受控 `/admin` 运维命令，详见 [观测、安全与运维](observability-guide.md)。
-2. **配置核心告警基线**：对照框架内置指标清单，重点监控 Nest 队列积压、WAL 刷盘延迟与 Fence 事件、EntitySync 丢弃/等待空位以及 Lockstep 恢复失败（注意按 `transfer="recovery"` 区分强制恢复与后台下载），详见 [可观测性规范与指标清单](observability.md)。
-3. **演练数据与区服变更 SOP**：在发布涉及 DAO 结构调整的版本前，先在预发环境演练离线 Schema 迁移与回滚；规划合服、搬机或修改 Mongo 库名前缀时，务必先停写并确认本地 WAL 全部排空。
+1. **核对版本已知限制与验证边界**：上线前逐项确认当前版本在升级兼容、Gate Dual、Relay DL1、Lockstep、Saga 回执窗口、WorldTBS 与物理房间上的明确约束及未实测项，详见 [已知限制与验证边界](../reference/known-limits.md)。
+2. **开启可观测端点**：在服务配置中启用 `ops`，接通 `/metrics`（Prometheus 抓取）、`/healthz`、`/readyz` 与受控 `/admin` 运维命令，详见 [观测、安全与运维](observability-guide.md)。
+3. **配置核心告警基线**：对照框架内置指标清单，重点监控 Nest 队列积压、WAL 刷盘延迟与 Fence 事件、EntitySync 丢弃/等待空位以及 Lockstep 恢复失败（注意按 `transfer="recovery"` 区分强制恢复与后台下载），详见 [可观测性规范与指标清单](observability.md)。
+4. **演练数据与区服变更 SOP**：在发布涉及 DAO 结构调整的版本前，先在预发环境演练离线 Schema 迁移与回滚；规划合服、搬机或修改 Mongo 库名前缀时，务必先停写并确认本地 WAL 全部排空。
 
 ## 文档目录
 
@@ -33,6 +34,7 @@
 
 ## 配套工具与延伸参考
 
+- **上线前必核限制与边界**：各子系统兼容性约束、运行时边界与当前版本未实测项见 [已知限制与验证边界](../reference/known-limits.md)。
 - **内置运维命令行模板**：`game-demo` 提供了可直接参考的 `cmd/schemamigrate`、`cmd/sidmove`、`cmd/sidmerge` 与 `cmd/accountctl` 工具源码，详见 [game-demo 目录说明](../../demo/README.md)。
 - **性能基线与容量摸底**：上线前压测基线与弱网对比数据见 [性能文档](../performance/README.md)。
 - **MongoDB 库名前缀规则**：多工程共库隔离配置（`mongo.database_prefix`）与变更注意点见 [Wiring 装配](../services/wiring.md)。

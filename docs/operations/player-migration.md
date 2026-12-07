@@ -48,7 +48,7 @@ flowchart LR
 | 3 确认投影排空 | DataEngine 停机自动执行 `Projector.Flush`（WAL fsync 并回放至无待处理记录）后关闭 | `Runtime.Shutdown` → `Projector.Flush`（[runtime.go](../../framework/dataengine/engine/runtime.go)、[projector.go](../../framework/dataengine/engine/projector.go)） | `sidmove wal-drained -dir <旧 WAL 目录>` 返回 `drained: true` 且退出码 0；核对报告中的 `databases` 映射与新机一致 |
 | 4 确认锁释放 | 全部 Mod 停止后 App 删除锁键 `<singleton.key_prefix>:<服务名>:<sid>`。新进程若提前启动会等待锁（超 `singleton.startup_wait` 则以 `ErrSingletonHeld` 退出） | App 单实例锁（[singleton.go](../../framework/app/singleton.go)） | `sidmove singleton` 返回 `held: false`（或已由新进程 PID 持有） |
 | 5 切流并起新机 | 启动新进程；玩家侧通过 LB / DNS / 独立 Gate 切换接入地址，客户端重连认证（`server_id` 不变）。服务侧 NATS 总线、etcd 注册（`<etcd.service_prefix><服务>/<sid>`）、JetStream durable 与 Mongo outbox 自动接续 | etcd `Discovery`（[discovery.go](../../infra/network/etcd/driver/discovery.go)）；durable 消费者 | 新进程 `/readyz` 返回 200；etcd 注册地址为新机器 |
-| 6 验收加载 | 旧机停后记快照：`sidmove players -ids ... -out before.json`；新机就绪且业务写入前比对：`-compare before.json` | `EntityRepository` 冷加载；`Runtime.WaitEntityProjection`（只等本机投影） | 比对无差异（证明空窗期无第三方写者）；抽样写入成功且 `_version` 连续递增 |
+| 6 验收加载 | 旧机停后记快照：`sidmove players -ids ... -out before.json`；新机就绪且业务写入前比对：`-compare before.json`（如需同时落盘本次快照，`-out` 须与 `-compare` 指向不同文件，工具用 `os.SameFile` 拒绝同文件含符号/硬链接覆盖基线） | `EntityRepository` 冷加载；`Runtime.WaitEntityProjection`（只等本机投影） | `-compare` 按归一化 `_id` 核对前后完整玩家集合无差异（任一侧多出、缺失、字段变更或同侧存在自相矛盾重复行均报 `ErrChanged`）；抽样写入成功且 `_version` 连续递增 |
 
 ### 2.3 异常退出恢复与回滚预案
 
@@ -71,6 +71,10 @@ go run ./cmd/sidmove singleton -etcd 127.0.0.1:2379 -key /<project>/singleton:ga
 go run ./cmd/sidmove players -mongo "$URI" -config configs/service/config.game.yaml -ids 2001,2002 -out before.json
 go run ./cmd/sidmove players -mongo "$URI" -config configs/service/config.game.yaml -ids 2001,2002 -compare before.json
 ```
+
+`sidmove players` 核对规则：
+- `-compare` 按归一化后的文档 `_id` 核对前后完整玩家集合（不比较行顺序，完全相同的重复行归并为同一样本）：任一侧多出或缺失玩家、内容不一致，或同一侧出现同一 `_id` 的自相矛盾重复行，均返回 `ErrChanged` 并以非零退出。
+- 同时指定 `-out` 与 `-compare` 时，工具先打开但不截断目标文件，再对两份已打开句柄执行 `os.SameFile` 校验，拒绝指向同一文件（含符号链接与硬链接），防止覆盖基线快照。
 
 ## 4. 同机演练与故障模拟
 

@@ -1,0 +1,103 @@
+# Roost v1.63.0 已知限制与验证边界
+
+本文面向使用和运维 Roost `v1.63.0` 的服务端、客户端与运维工程师，集中说明当前源码明确生效的兼容性约束、运行时边界、能力限制及版本验证范围。能力全貌见 [能力清单](capabilities.md)，版本变动摘要见 [CHANGELOG](../../CHANGELOG.md)。
+
+## 1. 版本兼容性与升级边界
+
+- **最低 core 版本与整套对齐**：`v1.63.0` CLI 生成工程要求的最低 core 为 `v1.63.0`，不承诺新旧 CLI、core、多语言 SDK、原生插件与存储格式混搭。若旧工程暂不升级，需同时将 `roost.yaml` 的 `versions.core`、生成 Makefile 的 `CORE_VERSION`、CI 中使用的 `roost` CLI 及各端 SDK / Native 插件固定在 `v1.62.0`。新旧服务端应隔离存储与消息命名空间，新版开始写入后不保证可无损回读或倒灌回旧版。
+- **旧标签与旧目录布局拒绝**：早期工程若仍在 DAO 声明中使用旧 `bson` 标签（须改写为 `store:`），或沿用早期 `game/controllers/player/` 分层子目录布局（现行生成器要求单包 `game/controllers`），生成器会直接拒绝而不提供自动迁移。
+- **事务升级与非验证路径**：`roost project upgrade` 会在暂存副本中核验 Go 实际解析到的 core 版本，确认满足要求后才提交改动；代理尚未同步目标版本时会退出并保持原工程不变。普通 `roost project sync` 不是事务升级（依赖解析失败前模板文件可能已写入），`--skip-deps` 跳过依赖解析，两者均不构成已发布版本验证。
+- **Go 公开结构体与可比较性**：
+  - `gateway.TCPConfig`、`client/relay.Options` 等公开结构体应始终使用具名字段字面量构造，避免依赖字段位置。
+  - `lobby.GameRule`、`lobby.RedisRooms`、`lobby.Relay` 与 `wiring/relay.Advertisement` 包含不可比较字段，不能直接使用 `==` 比较或作为 Go `map` 键；业务侧应使用稳定的实体或实例 ID 作键，并按业务字段比较。
+- **配置文件发现顺序**：间接依赖 `locafero` 升级至 `v0.12.0`。框架默认按显式配置路径顺序读取；若业务自定义 Viper Finder 依赖多路径查找行为，需注意新版按顺序查找并在遇到首个失败时直接返回。
+
+## 2. 玩家接入、Gate Dual 与传输层
+
+- **不提供玩家 Gate QUIC 入口**：本版没有玩家侧 Gate QUIC 监听或拨号实现（不存在 `player-quic`、`player_access.tcp.quic` 配置项或 `ROOST_WITH_QUIC` 构建开关）。
+- **Dual 仅限独立 Gate**：嵌入式 TCP 接入模板中的 `player_access.tcp.dual` 是封闭（`closed`）保留空段，配置其下任意键都会被拒绝；只有独立 Gate 进程支持 `player_access.gate.dual`。详见 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)。
+- **Gate KCP Hybrid 与换网续传边界**：
+  - Hybrid 采用原生 KCP 确认机制（ACK/UNA、快重传、超时重传）与 RD05 紧凑编码（兼容 RD04），**不提供运行时 KCP 调参 ABI 或 `kcp_tuning` 配置**，也不做主动小包保护冗余副本或额外提前快 ACK。
+  - 双方协商 RM01 后，客户端切网或更换源地址可在恢复期限内接回**同一 Gate 进程内仍存活的原会话**，保留玩家鉴权与 Binding；不支持跨 Gate 实例迁移、Gate 进程重启恢复或会话过期后续传。
+- **底层房间传输与 Gate 隔离**：`framework/sync/nettransport.QUICTransport` 与 `nettransport.KCPTransport` 仍作为底层/房间传输独立保留，但与玩家 Gate 协议族不互通、不可互拨。MOBA 5v5 仍沿用房间 `nettransport.KCPTransport` 与三帧冗余广播，不经由玩家 Gate。
+- **原生库 ABI 与 WebGL 路线**：C++ / Native 客户端 C ABI 仍为 `2`，但新增符号要求同步更新原生动态库、头文件以及 .NET / Unity / Unreal 绑定，禁止旧库配新绑定或反之。Unity WebGL 继续走托管浏览器 WebSocket 路线，不依赖原生 Dual 插件；C++ 客户端不支持 WebSocket 与 TLS。
+- **有界出站队列与慢消费者语义**：
+  - 嵌入 TCP 与独立 Gate 均采用单连接有界异步出站队列。单连接队列满、写超时、帧超龄（独立 Gate `outbound.max_age`）或序号不连续时，接入层会直接关闭该慢消费者连接，由客户端重连后重新获取全量同步或执行追帧。
+  - 嵌入 TCP 另有全进程驻留预算 `player_access.tcp.outbound.resident_bytes`；该全局预算耗尽时返回 `gateway.ErrResidentBudgetExhausted` 而非立即断开单连接，由调用方按背压重试（`self_sync` 视作可重试退避）。详见 [Gate 与 Game 接入](../networking/gateway.md)。
+
+## 3. 开房间（Lobby / Relay）与 DL1 可靠交付
+
+- **普通房主制 Relay 为尽力恢复**：普通房（含 Go 侧可选辅助包 `client/relay/besteffort`）不保证零丢失，也不跨 Relay 进程持久化（Relay 进程崩溃即丢失房间）。成员重连由房主单发当前可见玩法快照；房主断线换主时，候选加载 Relay 留存的最近快照，并仅能补放自己本地收到、且属于同一玩法历史与来源任期的连续关键结果，遇缺号即停。详见 [普通房主制尽力恢复](../networking/relay-hosted-recovery.md)。
+- **DL1 扩展房升级与镜像格式**：
+  - DL1 可靠交付扩展房（`service/relay/delivery`）要求 Relay、Lobby 以及 Go / TypeScript / C# 三端 SDK 同步升级。
+  - 可接管房的 JetStream 账本镜像格式标记为 `DLJ2`，**不再读取早期开发版镜像**；升级前已存在的可接管房不能在新版 Relay 上恢复。
+- **DL1 帧分片、基线预算与超时**：
+  - 上行默认按 64 KiB 单帧上限分片（Go `Options.DeliveryFrameBytes`、TS `delivery.maxFrameBytes`），修改 Relay `max_payload_bytes` 时三端客户端须同步对齐。
+  - 分片上行重组限时 5 秒，超时仅作废该笔上行并返回 `timeout` 回执，不断开连接。
+  - 完整 `Latest` / `Checkpoint` 基线信封受协议上限 **384 KiB** 约束（客户端缺省值对齐 Relay 重组预算 `SnapshotMaxBytes + 8192`），超限在本地直接返回 `wire.ErrPacketTooBig`。
+- **DL1 语义与流控约束**：
+  - 状态发布的 `After` 因果依赖仅限具名流与单席 `Target`；广播或组发布携带 `After` 在 Relay 与三端 SDK 本地均会被拒绝。
+  - 成员来源的账本额度按账号分份；单成员耗尽自身份额时返回带阻塞席位信息的 `capacity` 回执而不拖垮全房；单次发布超过一秒流量额度直接返回 `too_big`。
+  - 扩展房在尚未提交任何检查点前拒绝主动转交房主，房主收到 `need_checkpoint` 回执并保留原房主身份。详见 [Relay 消息交付设计](../networking/relay-delivery.md) 与 [线协议](../networking/relay-delivery-wire.md)。
+- **Lobby 调度倾斜与 Rank 边界**：
+  - Lobby 选 Relay 依赖 Relay 经 etcd 周期上报当前房间数（每秒至多一次、且仅计入房主已连接的房间），高并发连续建房可能短时集中倾斜到同一 Relay；Relay 异常退出后需等待租约过期（`relay.registry_ttl` 缺省 10s）才会从候选池摘除。
+  - 独立部署的 Rank 服务在大厅工程中仅供 Lobby 业务经内部 NATS RPC 调用，不向玩家暴露 HTTP 榜单接口。详见 [大厅服 Lobby](../networking/lobby.md)。
+
+## 4. Sync、Lockstep 与分区场景
+
+- **Lockstep 单流与分通道 Sender 区分**：五参 `lockstep.NewTCPSender` 仅适用于单一有序流（普通 TCP 或 WebSocket）。接入分离的实时/恢复双通道或 Gate Dual 时，必须改用六参 `lockstep.NewTCPSenderWithFlush` 并提供真实可靠的写屏障，保证恢复尾帧可靠送达后再接入实时帧；切到双通道却沿用单流假设会导致状态衔接错乱。
+- **慢链路追帧与历史裁剪**：
+  - 慢速嵌入式 TCP 客户端若持续落后并超出 `HistoryRetainFrames` 历史保留窗口，不保证能够追齐；`catchup` 模式下直接计数 `lockstep.catchup.unservable.total` 并通知客户端结束本场，`auto` / `snapshot` 模式转入快照恢复。
+  - 宿主手动调用 `Match.TrimHistory` 越过已取回快照的衔接帧导致恢复快照失效时，按单次快照取回计入 `lockstep.snapshot.failed.total{reason="invalid",transfer="recovery"}`（不按等待会话数重复计数）。详见 [Sync 与 Lockstep 指南](../core/sync.md)。
+- **分区场景 `cellworld` 连接接替边界**：
+  - 玩家一旦绑定过连接准入水位，后续无连接的 `Enter` / `EnsureEntered` 一律返回 `cellworld.ErrSessionRequired`；业务须调用 `AdmitSession` 携带当前连接重入，仅查询状态应使用 `BaseStateOf`。
+  - 新生成的场景接线仅向当前进场连接下发新场景帧，接替前已经入队的帧无法撤回；原有 Gate 对同一登录 `SessionID` 的顶号替换规则保持不变。
+  - `cellworld` 为固定网格一进程一 Cell 拓扑，不支持动态拆格、单进程多 Cell 或跨格原子战斗结算。详见 [CellWorld README](../../gameplay/cellworld/README.md)。
+- **Sync 订阅上限与同屏聚集敏感性**：`self_sync` 与 Interest / AOI 受单 subject 最大订阅者数（`ManagerConfig.MaxSubscribersPerSubject`，默认 `1024`）及单会话对象配额限制；超额新对象按优先级暂缓并等待自然空位，无距离策略（如 `Group`、`Direct`、`AOICluster`）不会自动收紧视野。在极端高密度同屏聚集布局下，帧打包与出站存在明显延迟敏感性，需结合业务压测设置配额与节奏。详见 [Entity Sync 机制](../core/entity-sync.md)。
+
+## 5. Core 运行时：App、Nest、DataEngine、Remote 与 Saga
+
+- **App 停机排空不完整（`app.ErrDrainIncomplete`）**：当任意 `IngressCloser` 在停机排空阶段返回包装 `app.ErrDrainIncomplete` 的错误、发生 panic 或等待超时，表示入口虽已停止接收新请求但无法证实已接受的在途处理已全部结束。此时 App 会判定停机不完整并跳过下游 `Service.Shutdown`，**保留 Nest、DataEngine 与单实例锁不被强停或提前释放**，避免残余回调访问已停依赖或引发脑裂。详见 [App 生命周期](../core/app-lifecycle.md)。
+- **Nest、定时器与行为调度边界**：
+  - `short` 池严禁执行阻塞 I/O 或同步远程调用；慢操作必须放入 `io` 池或经 `nest.Await` 释放实体锁后执行。
+  - 业务逻辑时间应始终从 handler `ctx` / 注入的业务时钟获取，不得直接读取系统本地时间；生产环境 `time.logic_offset` 须保持 `0`。
+  - 实体持久定时器在实体离线时不主动唤醒（下次上线补触一次），且不支持 Remote 托管实体与 `nopersist` 实体；实体心跳仅提供 50ms～60s 十档，不持久化、不追帧，Remote 共享模式不可挂载；`actionflow` 与 `Skill` Runtime 不在 Nest 事务回滚域内；局部场景时间域不影响全局业务时间。详见 [时间与定时器](../core/time-and-timers.md)。
+- **DataEngine 与存储运维边界**：
+  - `durability=async` 仅保证本地 WAL 追加确认，**不等同 WAL `fsync` 完成，也不等同 Mongo 投影可见**；`durability=pipelined` 在实体锁外等待 WAL `fsync` 确认后才放行回复、`AfterCommit` 与 Sync（同样不等同 Mongo 投影完成）。
+  - 实体删档后同 ID 不可随意重建；运行期禁止手工修改 MongoDB 权威集合，Schema 调整与批量改档必须先停写并通过离线迁移工具执行。
+  - `mongo.database_prefix` 不记录在 WAL `databases.json` 中，不可在存量数据库上原地切换；修改库名映射或前缀必须严格执行“停写 → 确认 WAL 排空 → 离线迁库 → 修改配置重启”。详见 [DataEngine 持久化](../core/dataengine.md) 与 [玩家迁移与合服](../operations/player-migration.md)。
+- **Remote Entity 与 Mirror**：跨进程 Remote 写调用返回超时或结果未知错误时，禁止盲目重试，业务须结合幂等键回查权威实体状态。Mirror 仅提供最终一致的只读快照，不保证线性一致，也不充当权限过滤机制。详见 [Remote 与 Mirror](../core/remote-mirror.md)。
+- **Saga 回执保护、升级与查询**：
+  - 若一笔操作可能已生效，但现有记录无法证明它仍处于去重回执保护窗口内，协调器会停止派发并转入 `ManualRequired` 等待人工对账；此时 `Resume` 与 `Compensate` 均会拒绝执行并返回 `saga.ErrReceiptsExpired`，无法通过换代或延长截止时间绕过。
+  - 升级 Saga 协调器或步骤消费者前，必须先停止旧派发、排清在途并核对 TTL 索引后再启用新版本，**禁止新旧执行者在同一个流上混跑**。
+  - 冷副本 `List` 已保证翻页期间记录变动不会导致同一 ID 重复占位，但仍不提供跨页一致性快照。详见 [Saga 契约参考](../core/saga-reference.md)。
+
+## 6. WorldTBS 与物理房间
+
+- **WorldTBS 不跨重启续战**：
+  - `v1.63.0` 已移除 `FileStore`、`OpenFileStore`、`PendingPlans()` 与旧文件账本恢复机制，新版 `SnapshotStore` 契约要求实现 `Finish`。
+  - 进程中断即放弃未结交战，**不提供从旧账本恢复战局或自动迁移器**；新交战须通过 `worldtbs.FreshBattleUnits` 从业务权威实体的已确认状态重新起盘。详见 [WorldTBS 手册](../gameplay/world-tbs.md)。
+- **`worldtbs_owner` 持久化与排空边界**：
+  - 仅持久化已确认的单位结果与最近提交回执，不保存也不恢复中断中的战局状态。
+  - `worldtbs charge` 是模块自有的作战资源字段，**不自动映射到 `wallet` 或 `Player`**。
+  - 多 owner 提交过程中，任一单 owner 提交失败、版本/代际冲突、超时结果不明或返回快照不符，都会立即封锁整场交战并返回 `skillbattle.ErrFenced`；此前已成功提交的 owner 变更保持为已确认事实，**绝不回滚**。
+  - 停机排空阶段若任意 `closer` 返回错误或发生 panic，`Session.Close` 会保留该会话的占用登记不清除、不重试部分执行的 `closer`，并向 App 返回 `app.ErrDrainIncomplete`。详见 [worldtbs_owner 模块说明](../../modules/worldtbs_owner/README.md)。
+- **PhysX 物理房间（RP4 / Level schema 3 / ABI 4）**：
+  - 帧协议 RP4、关卡格式 Level schema 3 与 Native ABI 4 均不向后兼容；任一项升级都必须同步重建原生 PhysX 动态库、Go 服务、关卡文件与客户端代码。
+  - UGC 关卡仅支持受限的基础几何体、固定轨迹与多刚体分组描述；**不包含实时网格碰撞烘焙、Raycast、碰撞业务事件、运行期增删刚体、整场物理回滚或跨机物理接管**。物理房间仅驻留内存，owner 重启后旧房间实例与保留记录全部失效。详见 [物理房间手册](../services/physics-room.md)。
+
+## 7. v1.63.0 验证边界与未实测项
+
+### 已验证范围
+
+- **核心框架与并发回归**：`go build` / `go vet` / `go test`（含受影响核心包 `-race`），覆盖 App、Nest、DataEngine、EntitySync、Lockstep、Remote、Saga、CellWorld、WorldTBS 与 13 个领域服务。
+- **代码生成器与业务模块**：`roost` CLI 脚手架、全量模块安装校验（56 个业务模块与 3 套配方）、`game-demo` 模板以及 13 类玩法端到端生成工程回归。
+- **本机隔离集群演练**：本机私有三节点 NATS JetStream、MongoDB 副本集、Redis 与 etcd 环境下的 WAL 恢复、Saga 故障、合服/换服、DL1 真实回环 TCP 与杀死 Relay 进程后的同房接管演练。
+- **接入层与多语言 SDK**：玩家 Gate（TCP / WebSocket / Dual）本机链路回归（覆盖 Go、C++、带原生插件的 .NET 与 Unity 绑定），以及 Go / C# / TypeScript / C++ SDK 单元测试。
+
+### 未实测项（上线前须按目标环境补测）
+
+- **Unity Editor 与移动真机切网**：未在 Unity Editor 交互环境及真实移动设备（iOS / Android 蜂窝网与 Wi-Fi 切换）上实测 Gate Dual 切网续传、客户端配置表加载与各引擎目标版本矩阵。
+- **百席弱网 Lockstep 正式成绩**：Linux 百席 Lockstep 夹具（`scripts/qa/lockstep100`）仅完成单元测试、离线逐席裁定回归与交叉编译验证，**未产出新一轮百席弱网实测成绩**。
+- **真实公开消费端解析**：当前处于发版准备阶段；正式打 tag 并同步至 Go 模块代理后，须在外部工程以 `GOWORK=off` 且无本地 `replace` 单独复验拉取、生成与构建。
+- **Windows 与跨平台发布工件**：Windows 仅作为 CLI / 客户端构建验证目标而非服务端运行平台；Windows 与跨平台原生发布工件由正式发布工作流覆盖，未在当前开发机全矩阵实测。

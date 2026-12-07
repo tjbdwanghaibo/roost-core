@@ -1,6 +1,6 @@
 # Roost 能力清单
 
-本文汇总本版 `roost-core` 源码提供的服务端、客户端与工具链能力，方便业务工程师和 Agent 快速查型与接入。发行状态及升级边界见 [CHANGELOG](../../CHANGELOG.md)。性能基准见[性能报告](../performance/README.md)，入门引导见[快速上手](../getting-started/quickstart.md)与[文档索引](../README.md)。
+本文汇总本版 `roost-core` 源码提供的服务端、客户端与工具链能力，方便业务工程师和 Agent 快速查型与接入。发行状态及升级边界见 [CHANGELOG](../../CHANGELOG.md)，运行时约束与未实测项见 [已知限制与验证边界](known-limits.md)。性能基准见[性能报告](../performance/README.md)，入门引导见[快速上手](../getting-started/quickstart.md)与[文档索引](../README.md)。
 
 ## 阅读说明
 
@@ -63,7 +63,7 @@
 | Interest 视野与 AOI / Block AOI | 空间距离视野、关系视野（联盟/队伍）、多档 LOD 与按块并行 AOI | `framework/sync/entitysync/policy`（`Interest`、`AOI`） | 同步应用模式默认单玩家最多 9 个视野，更多视野切异步应用 | [Sync 指南](../core/sync.md)、[Block AOI](../core/interest-block-aoi.md) |
 | 同步视图、调度与线格式 | 按观察者裁剪字段集，支持 `on_change`/`periodic` 与按类型节奏，PB 增量编码 | `dataengine.NewSyncViewSet`、`sync.entity.mode`、客户端 `EntityViews.RegisterDao`/`register_dao` | 帧协议 v2 / 信封 v3，服务端与客户端需同步升级 | [DAO 同步](../core/dao-sync-protobuf.md)、[Entity Sync](../core/entity-sync.md) |
 | 命名空间配额与超额降级 | 按对象类别独立限额；会话超额时暂缓远端对象而不踢线 | `ManagerConfig.Namespaces`、`Limits.MaxObjects` | 无距离策略（Group/Direct）不会自动收紧视野 | [Entity Sync](../core/entity-sync.md) |
-| Lockstep 帧同步 | 输入收集、冗余广播、历史追帧、分块快照恢复/后台下载与哈希失步裁决 | `framework/sync/lockstep.Match`；走嵌入 TCP/Dual 或独立 Gate | 跨引擎确定性由业务负责；独立 Gate 下慢链路需调低 `UnpacedBytesPerTick` | [Sync 指南](../core/sync.md)、[MOBA 手册](../genres/moba.md) |
+| Lockstep 帧同步 | 输入收集、冗余广播、历史追帧、分块快照恢复/后台下载与哈希失步裁决 | `framework/sync/lockstep.Match`；单流用五参 `NewTCPSender`，分离实时/恢复通道或 Dual 用六参 `NewTCPSenderWithFlush` | 跨引擎确定性由业务负责；双通道/Dual 须通过 `NewTCPSenderWithFlush` 接真实可靠写屏障；独立 Gate 下慢链路需调低 `UnpacedBytesPerTick` | [Sync 指南](../core/sync.md)、[MOBA 手册](../genres/moba.md) |
 | SyncBus 与在线 PB 广播 | 服务间带版本状态广播，及按玩家/服/全服推 PB 消息 | Mod `syncbus`；`gateway.BroadcastSender` / `PushPlayer` | SyncBus 允许丢包，最终一致需业务对账；推送成功仅代表本地准入 | [Sync 指南](../core/sync.md)、[Gate 接入](../networking/gateway.md) |
 | Chunk 同步 | 按区域聚合的版本化基线与增量同步，适配高频物理对象 | `framework/sync/chunksync` | 随可选 PhysX 物理后端配套使用 | [Chunk 与物理](../gameplay/chunk-physics.md) |
 
@@ -74,7 +74,7 @@
 | Remote 托管实体 | 多进程共享实体（公会、队伍）的唯一写负责机制与版本控制 | `category=entity.EntityCategoryRemote remote=managed`；Mod `remote_entity` | 独占模式无锁直写，共享模式每次写取分布式锁 | [Remote 与 Mirror](../core/remote-mirror.md)、[Remote 协议](../core/remote-entity.md) |
 | Mirror 与 DAO `remoteview` | 非属主进程只读访问跨服快照；支持按 DAO 字段自动生成视图 | `//roost:mirror`、DAO 字段 `remoteview:"public,member"`；Mod `remote_mirror` | 快照不保证线性一致；`snapshots=none` 不可读；视图名不是权限系统 | [Remote 与 Mirror](../core/remote-mirror.md)、[tag 手册](../../codegen/docs/TAGS.zh-CN.md) |
 | 路由 RPC 与普通 Bus RPC | 按实体 owner 自动寻址改投的路由 RPC，及通用跨进程 Bus RPC | `roost add rpc <name> -service <svc> [-entity-service]`；`//roost:rpc route` | 路由登记随已加载实体线性增长；属主进程永久下线时需拉起同 sid 恢复 | [领域服务](../services/domain-services.md)、[Remote 协议](../core/remote-entity.md) |
-| Saga 长事务与按 sid 路由 | 跨实体/跨服务多步状态机与倒序补偿，支持按业务键查询及按 sid 精准投递 | `roost add saga <name> -service <svc> -steps a,b [-routed a]`；Mod `saga` | 依赖 JetStream；非跨服 ACID；单笔 Saga 仅支持一个路由 sid；业务键在保留期内唯一 | [Saga 指南](../core/saga.md)、[Saga 契约](../core/saga-reference.md) |
+| Saga 长事务与按 sid 路由 | 跨实体/跨服务多步状态机与倒序补偿，支持按业务键查询及按 sid 精准投递 | `roost add saga <name> -service <svc> -steps a,b [-routed a]`；Mod `saga` | 依赖 JetStream；非跨服 ACID；单笔 Saga 仅支持一个路由 sid；业务键在保留期内唯一；无法证实仍在回执保护期内时停派进入 `ManualRequired` 等待人工对账（`Resume`/`Compensate` 返回 `ErrReceiptsExpired`） | [Saga 指南](../core/saga.md)、[Saga 契约](../core/saga-reference.md) |
 | 服务发现 | 进程注册与节点候选发现，支撑 Gate、Relay 与托管服务 | Mod `etcd`（`wiring/etcd`） | 发现结果仅为候选地址，写权威仍由单实例锁仲裁 | [Gate 接入](../networking/gateway.md) |
 
 ## 6. 时间与行为调度
@@ -89,16 +89,16 @@
 
 ## 7. 接入层、传输与客户端 SDK
 
-> 玩家可通过原生 TCP、WebSocket 或独立 Gate 的可选 Dual 入口接入；Dual 客户端可选 TCP-only、KCP/UDP-only 或 Hybrid。浏览器与 Unity WebGL 使用 WebSocket。MOBA 原房间直连 KCP 属于底层 Lockstep 传输，不需要启用玩家 Gate。
+> 玩家可通过原生 TCP、WebSocket 或独立 Gate 的可选 Dual 入口接入；Dual 客户端可选 TCP-only、KCP/UDP-only 或 Hybrid，**本版不提供玩家 Gate QUIC**。浏览器与 Unity WebGL 使用 WebSocket。MOBA 原房间直连 KCP 与底层 `nettransport.QUICTransport` 独立保留，与玩家 Gate 不互通。
 
 | 能力 | 作用 | 接入方式 | 关键边界 | 文档 |
 | --- | --- | --- | --- | --- |
 | 玩家协议与端点映射 | 与传输无关的协议注册表、Proto/PB 生成，以及协议到 Nest Sender 映射 | `roost add access player`、`add protocol`、`add endpoint` | 玩家身份仅取自已认证连接，业务时间不采信客户端入参 | [玩家接入](../networking/player-access.md)、[命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) |
 | 嵌入 TCP 与独立 Gate | Game 进程内嵌有界 TCP，或独立 Gate 经 NATS 转发 PB/Sync/Lockstep/广播 | `roost add transport tcp`、`roost add gate`；包 `wiring/gate` | 默认鉴权桩全拒绝；独立 Gate 信任边界为内网 + Gate 客户端鉴权 | [player TCP](../../codegen/docs/PLAYER_ACCESS_TCP.zh-CN.md)、[Gate 接入](../networking/gateway.md) |
 | WebSocket 接入 | 在嵌入 TCP 或独立 Gate 上增开 WebSocket 监听，复用 RS v2 帧协议 | `roost add transport websocket`（需配置 `websocket.addr`）；支持 C#、Unity WebGL 与 TS `@roost/client/gate` | Origin 白名单为空时全拒；TLS 由前置 LB 终结；经代理透传源 IP 需配 `websocket.trusted_proxies`；C++ 客户端不支持 WebSocket | [Gate 接入](../networking/gateway.md)、[客户端手册](../../client/README.md) |
-| Gate Dual（双链路传输） | 客户端固定 Gate 公钥；原生 KCP 确认与 RD05 紧凑编码（兼容 RD04）。Hybrid 可由可用的 TCP 接管；协商 RM01 后可换源续传，保留玩家登录与 Binding | 独立 Gate 配置 `player_access.gate.dual`。Go Robot、C++/C ABI 及使用同版本原生插件的 .NET、Unity 均可接入 | 新路径须在恢复期限内回到仍持有 Session 的原 Gate 进程；不跨 Gate、重启或会话过期。无运行时 KCP 调参接口；真机切网需单独验证 | [设计、接入与实测](../networking/gateway-dual-transport.md)、[原生 KCP 与验收](../networking/kcp-native-room-lockstep.md) |
-| 底层 KCP / UDP / QUIC 装配 | 生成 `framework/sync/nettransport` 低层传输装配函数 | `roost.yaml` 的 `features` 添加 `nettransport-kcp`/`udp`/`quic` 后 `project sync` | 仅提供低层通道装配，监听、握手鉴权与 Session 绑定需自写；需要现成玩家弱网通道请用 Gate Dual | [项目生成器](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md)、[MOBA 手册](../genres/moba.md) |
-| 开房间 SDK（Lobby + Relay） | 大厅建房/列房/入房、Relay 转发、心跳重连与换房主快照转交 | Go `client/relay`（TCP）；C# `Roost.Client.Relay`（TCP/WS）；TS `@roost/client/relay` 与 `@roost/client/web`（WS） | Relay 进程崩溃时房间丢失，不解析业务载荷 | [客户端手册](../../client/README.md)、[Lobby](../networking/lobby.md)、[Relay](../networking/relay.md) |
+| Gate Dual（双链路传输） | 客户端固定 Gate 公钥；原生 KCP 确认与 RD05 紧凑编码（兼容 RD04）。Hybrid 可由可用的 TCP 接管；协商 RM01 后可换源续传，保留玩家登录与 Binding | 独立 Gate 配置 `player_access.gate.dual`。Go Robot、C++/C ABI 及使用同版本原生插件的 .NET、Unity 均可接入 | 无玩家 Gate QUIC 入口（房间 `nettransport.QUICTransport` 不与 Gate 互拨）；嵌入式模板 `player_access.tcp.dual` 为封闭保留空段；新路径须在恢复期限内回到仍持有 Session 的原 Gate 进程，不跨 Gate、重启或会话过期；无运行时 KCP 调参接口；真机切网需单独验证 | [设计、接入与实测](../networking/gateway-dual-transport.md)、[原生 KCP 与验收](../networking/kcp-native-room-lockstep.md) |
+| 底层 KCP / UDP / QUIC 装配 | 生成 `framework/sync/nettransport` 低层传输装配函数 | `roost.yaml` 的 `features` 添加 `nettransport-kcp`/`udp`/`quic` 后 `project sync` | 仅提供低层通道装配，监听、握手鉴权与 Session 绑定需自写；`nettransport.QUICTransport` 仅用于底层/房间直连，不可与玩家 Gate 互拨；需要现成玩家弱网通道请用 Gate Dual | [项目生成器](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md)、[MOBA 手册](../genres/moba.md) |
+| 开房间 SDK（Lobby + Relay） | 大厅建房/列房/入房、Relay 转发、心跳重连、普通房主制尽力恢复（可选 `client/relay/besteffort`）与可选 DL1 可靠交付（`service/relay/delivery`） | Go `client/relay`（TCP，含 `besteffort`）；C# `Roost.Client.Relay`（TCP/WS）；TS `@roost/client/relay` 与 `@roost/client/web`（WS） | 普通房进程崩溃即丢失、尽力恢复遇缺号即停；DL1 扩展房须 Relay/Lobby 与三端 SDK 同步升级，不解析业务载荷 | [客户端手册](../../client/README.md)、[Lobby](../networking/lobby.md)、[Relay](../networking/relay.md)、[尽力恢复](../networking/relay-hosted-recovery.md)、[DL1 交付](../networking/relay-delivery.md) |
 | C# SDK 与 Unity 适配 | 请求关联、EntitySync、Lockstep、地形 SDK 与 Unity 主线程适配 | `client/dotnet/Roost.Client`、`client/unity` | 默认托管路线（TCP/WS，支持 WebGL `PumpDriven`）；开启 Dual 须搭配同版本原生插件 | [客户端手册](../../client/README.md)、[网络体验](../networking/network-experience.md) |
 | C++17 客户端与 C ABI 2 | 原生网络核心与 C ABI，覆盖原生 TCP 与 Dual（TCP/UDP/Hybrid）、PB、EntitySync、Lockstep 与时间域 | `client/cpp`（支持 CMake 安装，附 Unity PInvoke 与 UE `RoostClient.Build.cs` 绑定） | 不支持 TLS 与 WebSocket；Dual 带 XChaCha20-Poly1305 认证加密；ABI 2 需库与绑定同步升级 | [Native 客户端手册](../../client/cpp/README.md) |
 | TypeScript 客户端 SDK | 浏览器 WebSocket 接入：连接代号握手、重连、请求/推送、校时与 protobuf-es | `client/ts`（`@roost/client/gate`、`@roost/client/protobuf`）；`roost client sync --lang ts` | 暂不含自身视图同步、配置表读取、Lockstep 与小游戏传输；需 `protoc` 31.1、`protoc-gen-es` 2.17.0 与 Node 22+ | [client/ts](../../client/ts/README.md) |
@@ -119,7 +119,7 @@
 | `gameplay/actionflow`、`movement`、`heartbeat`、`state`、`timedomain` | 实体动作编排、地图移动、周期心跳、按来源计数状态位与局部时间域 | `roost add heartbeat`/`behavior`/`timedomain`；`movement` 手写接线 | `state` 为状态位而非完整状态机；心跳最低 50ms 档 | [时间与定时器](../core/time-and-timers.md) |
 | `gameplay/level` | 配置驱动多阶段关卡组件：事件/条件/动作、变量作用域与结算回执 | 手写装配；示例见 `scripts/testdata/level` | 有执行预算上限；示例动作为轻量占位，不含完整掉落规则 | [LevelComponent](../gameplay/level-component.md) |
 | `gameplay/regionsummary` | 普通地图远景缩放区域层：发布公开地标明细或按区域计数聚合 | 挂接在普通地图 `scene.Config.RegionSummary` 上 | 默认关闭；复用已有 Interest 与同步管理器，不另建 AOI | [普通地图的区域层](../gameplay/region-summary.md) |
-| `gameplay/cellworld` | **固定拓扑分区大世界（核心可用）**：Cell/Ghost 权威分工、跨格交接、共享写授权与故障恢复 | 包 `gameplay/cellworld`、`roost module add cellworld` 或配方 `-recipe cellworld` | 一进程一 Cell，要求可信内网；无动态拆格、单进程多 Cell 或跨格原子战斗结算；千人/50ms 与跨机/Linux/Redis HA 待达标验证 | [CellWorld README](../../gameplay/cellworld/README.md)、[性能报告](../performance/cellworld.md) |
+| `gameplay/cellworld` | **固定拓扑分区大世界（核心可用）**：Cell/Ghost 权威分工、跨格交接、共享写授权、连接接替（`AdmitSession` / `BaseStateOf`）与故障恢复 | 包 `gameplay/cellworld`、`roost module add cellworld` 或配方 `-recipe cellworld` | 一进程一 Cell，要求可信内网；已绑定过连接水位的玩家无连接 `Enter`/`EnsureEntered` 返回 `cellworld.ErrSessionRequired`，新场景帧仅投当前进场连接；无动态拆格、单进程多 Cell 或跨格原子战斗结算；千人/50ms 与跨机/Linux/Redis HA 待达标验证 | [CellWorld README](../../gameplay/cellworld/README.md)、[性能报告](../performance/cellworld.md) |
 | `gameplay/worldtbs` | 大世界跨区域并行回合战斗结算引擎，支持野战、增援、撤退与 `SkillCombatV1` / `SkillCombatV2` 结算；不跨重启续战，由 `worldtbs.FreshBattleUnits` 从权威状态新建交战 | `roost module add worldtbs`（或 `worldtbs_owner`）或直接导入 `gameplay/worldtbs`；回放命令 `cmd/worldtbs-replay` | 纯结算引擎，不启动地图、不注册时钟、不落盘战斗恢复账本，独立于 `cellworld` 与房间 `turn` | [WorldTBS 手册](../gameplay/world-tbs.md)、[参考回放](../gameplay/world-tbs-replay.md) |
 | `gameplay/worldtbs/skillbattle` | 进程内技能战役编排：衔接 `skillcast` 与 WorldTBS 结算，支持冻结齐射、v2 状态/连锁与显式 C3 内存候选入口 | 安装 `worldtbs` + `skillbook`（或 `worldtbs_owner` + `skillbook`）联动，或直接导入 | 中断交战即放弃、不从战斗日志恢复，由宿主按当前权威状态重新开战 | [WorldTBS 手册](../gameplay/world-tbs.md) |
 | `gameplay/worldtbs/skillcast` | 确定性技能施法控制器与同步 charge 宿主，按逻辑回合推进技能 Runtime 并冻结待结算施法绑定 | 配合 `gameplay/worldtbs/skillbattle` 或直接导入 | 每逻辑回合推进一拍 Runtime，不内置重复定时器、退款或取消状态机 | [WorldTBS 手册](../gameplay/world-tbs.md) |
@@ -142,8 +142,8 @@
 | `rank` | 幂等榜单提交与分页排名查询 | `uses: [rank]` | 看板 ID 须为有界枚举 | [通用服务](../../wiring/SERVICES.md) |
 | `session` | 副本/试炼单次运行记录，确保单活与资源恰好释放一次 | `uses: [session]`、实现 `Releaser` | 不模拟战斗逻辑，独立于网络连接与登录会话 | [领域服务](../services/domain-services.md) |
 | `directory` | 全局两阶段唯一名字占名目录（预留 → 提交 → 释放） | 嵌入能力 `wiring/directory.NewMod` | 同 owner 重入幂等，不可当作互斥锁 | [领域服务](../services/domain-services.md) |
-| `lobby` | 开房间大厅服：HTTP 建房/列房/入房、选 Relay、签房间令牌 | `roost add lobby` 或 `project new -template lobby` | 玩家 HTTP 只管房间；大厅业务通过内部 RPC 调独立 Rank，无玩家榜单接口，无需 `game` 服务 | [Lobby 手册](../networking/lobby.md) |
-| `relay` | 房主作 Host 的透明帧转发服：双通道限额、换房主与快照转存 | `roost add relay` 或 `project new -template lobby` | 不解析业务载荷；进程崩溃房间丢失；无按 IP 限流 | [Relay 手册](../networking/relay.md) |
+| `lobby` | 开房间大厅服：HTTP 建房/列房/入房、交付策略房（`session` / `recoverable`）配置与调度、选 Relay、签房间令牌 | `roost add lobby` 或 `project new -template lobby` | 玩家 HTTP 只管房间；大厅业务通过内部 RPC 调独立 Rank，无玩家榜单接口，无需 `game` 服务；选 Relay 依赖 etcd 秒级上报 | [Lobby 手册](../networking/lobby.md) |
+| `relay` | 房主作 Host 的透明帧转发服：普通房主制尽力恢复（`client/relay/besteffort`）与可选 DL1 可靠交付扩展房（`service/relay/delivery`、JetStream `DLJ2` 账本镜像跨 Relay 接管） | `roost add relay` 或 `project new -template lobby` | 不解析业务载荷；普通房进程崩溃即丢失；DL1 扩展房须服务端与三端 SDK 同版升级；无按 IP 限流 | [Relay 手册](../networking/relay.md)、[尽力恢复](../networking/relay-hosted-recovery.md)、[DL1 交付](../networking/relay-delivery.md) |
 | `physicsroom` | 固定 owner 瞬态物理房间，支持多刚体角色关节增量同步 | `wiring/physicsroom.NewMod`/`NewClientMod`（`-tags physx`） | 非托管列表服务；不支持跨机接管 | [物理房间手册](../services/physics-room.md) |
 
 ## 10. 生成器与 CLI 命令（`codegen/cmd/roost`）
@@ -155,7 +155,7 @@
 | `roost project new` | 创建完整工程（支持 `game`、`game-demo`、`lobby` 模板及 3 个配方） | `roost project new <name> -module <mod> [-template game\|game-demo\|lobby] [-framework all\|…] [-recipe casual\|turn-pvp\|cellworld]` | `-module` 必填；`-template lobby` 托管 `account`/`lobby`/`relay`/`rank`（无 game 服务） | [项目生成器](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md) |
 | `roost project sync` / `diff` / `upgrade` / `deps` | 同步受控文件、预览差异、升级模板与核对 core 依赖 | `roost project sync`、`diff`、`upgrade [--dry-run]`、`deps` | `sync` 失败自动回滚已写文件 | [命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) |
 | `roost project doctor` / `next` | 诊断配置/协作者/合服就绪度，或按真实文件推进下一步指引 | `roost project doctor [--workflow …]`、`roost project next` | 只读诊断，不自动修改业务代码 | [项目生成器](../../codegen/docs/PROJECT_GENERATOR.zh-CN.md) |
-| `roost generate` | 按依赖顺序运行全部代码生成器 | `roost generate [--check\|--changed\|--dry-run\|--force]` | `--check` 用于 CI 生成漂移检查 | [命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) |
+| `roost generate` | 按依赖顺序运行全部代码生成器，并在 `internal/registry/generated.go` 生成编译期 `switch` 拦截实体 Kind 重复 | `roost generate [--check\|--changed\|--dry-run\|--force]` | `--check` 用于 CI 生成漂移检查；两个实体 Kind 取值相同时在编译期即报错（不再延后到启动注册 panic） | [命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) |
 | `roost add …` | 生成各类骨架：`service`、`mod`、`access`、`transport`（`tcp`/`websocket`）、`gate`、`lobby`、`relay`、`protocol`、`entity`、`component`、`dao`、`handler`、`endpoint`、`skill`、`table`、`webroute`、`errcode`、`saga`、`effect`、`rpc`、`timer`、`attribute`、`heartbeat`、`behavior`、`timedomain` | `roost add <kind> <name> [flags]` | 实体生命周期（`lifecycle_gen.go`）由 `roost generate` 自动产出，无独立 `add lifecycle` | [命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) |
 | `roost module …` | 列出、预览、安装并验证内置业务模块及模块间联动 | `roost module list\|plan\|add\|verify [name…] [--json]` | 无卸载命令，已分配号与存储键不回收；冲突落点拒绝覆盖 | [模块目录](../../modules/README.md) |
 | `roost client sync` | 从服务端工程同步多语言协议代码（C#/TS）与客户端配置表数据/读取代码 | `roost client sync --from <server> [--lang csharp\|ts] [--to <dir>] [--config-code-to <dir> --config-data-to <dir>] [--dry-run]` | 声明多语言时须显式指定 `--lang` | [命令参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md) |
@@ -322,6 +322,8 @@
 | 运行期手改 Mongo 权威集合 | 禁止 | 已加载实体以内存为准；在线修改须写 GM handler，整档恢复走离线流程 |
 
 ## 15. 环境支持与边界
+
+> 完整运行时约束、升级兼容边界与 v1.63.0 未实测项见 [已知限制与验证边界](known-limits.md)。
 
 | 维度 | 当前已验证范围 | 生产上线前须自行验证的边界 |
 | --- | --- | --- |

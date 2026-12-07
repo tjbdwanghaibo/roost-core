@@ -258,7 +258,8 @@ const { roomGone } = await client.leave(); // 经 lobby 离开、close；房间�
 | 房间关闭 | 不重连 |
 | 被顶号 | 不重连 |
 | 离开 | 不重连 |
-| relay 停机 | 不重连 |
+| relay 停机（`Closed{shutdown}`） | 普通房与 DL1 `session` 房不重连；DL1 `recoverable` 可接管房按退避重试 |
+| DL1 重连票据与原房间身份不符（`DeliveryTicketError`） | 不重连 |
 
 被踢的人再 join，lobby 答 403 `kicked`。拿没过期的旧令牌直连 relay 时：
 

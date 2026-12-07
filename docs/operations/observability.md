@@ -247,7 +247,7 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 - `unavailable`：Provider 返回 `ErrSnapshotUnavailable` 或其他错误、超过 `FetchTimeout`、panic。auto 超阈值后回退追帧的那次也计，虽然客户端不受影响
 - `too_large`：快照超过 `MaxBytes`。这是确定失败，客户端收到 C9 v2 失败通知后终止。非零说明业务快照超过了上限
-- `invalid`：帧号越界或数据为空
+- `invalid`：帧号越界、数据为空，或宿主手动调用 `TrimHistory` 越过钉住点导致已取回的恢复快照失效（见下文）
 
 按会话计的一类：
 
@@ -255,7 +255,7 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 - `expired`：钉住超过 `PinFrames`，客户端收到 `recovery_expired` 后终止。持续增长说明链路慢于窗口推进
 - `detached`：正在等快照、传快照或续帧的会话被 `Detach` / `DetachSession` / `DetachSpectator`，或同一席位 Attach 到新会话。`Match.Close`、普通追帧、已在发失败通知的会话不计。持续增长说明恢复中的玩家掉线，独立 Gate 下多半是快照被 Gate 断开后反复重传
 
-宿主手动调用 `TrimHistory`、越过钉住点让快照过旧时，会计入会话的失败次数和 `Tick` 错误，但不计入 `lockstep.snapshot.failed.total`。
+宿主手动调用 `TrimHistory`、越过钉住点导致已取回的恢复快照失效（快照之后的帧已不在历史窗口内）时，除计入受影响会话的失败次数和 `Tick` 错误外，**会**按该次共享取回计一次 `lockstep.snapshot.failed.total{reason="invalid",transfer="recovery"}`（不按等待会话数重复计；后台下载不需要续帧，不受此影响）。
 
 后台下载复用取图、分块与失败计数，但没有历史钉住或后续追帧，因此不会因下载触发 `expired`；下载路由的 C9 只结束该次下载，不终止正在运行的模拟。真正恢复主动取消下载不计失败。下载的失败只出现在 `transfer="download"` 下，`expired` 只会是 `transfer="recovery"`。
 

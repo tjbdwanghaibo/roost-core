@@ -29,6 +29,7 @@
 | `check-doc-anchors.py` | 核对 Markdown 相对链接和锚点 |
 | `client/` | Unity 包构建、客户端容量和弱网测量 |
 | `physics/` | 原生物理服务和查看器的验收 |
+| `qa/` | 专项质量验收夹具（含 [`qa/lockstep100/`](qa/lockstep100/README.md)：固定百席 Lockstep 玩家 Gate KCP Hybrid 验收夹具与离线逐席裁定器） |
 
 另外两处 `scripts/` 属于各自的层，不和这里重复：
 
@@ -290,13 +291,15 @@ scripts/nats-cluster.sh test
 | `status` | 查看节点状态 |
 | `env` | 打印用例需要的环境变量，用 `eval "$(scripts/nats-cluster.sh env)"` |
 | `clean` | stop 之后删除数据目录 |
-| `test` | 起集群，跑下面三组 `-race` 用例，成功后删除目录，失败时保留现场 |
+| `test` | 起集群，跑下面五组 `-race` 用例，成功后删除目录，失败时保留现场 |
 
 `test` 依次跑：
 
 - `infra/network/nats/driver` 的 `TestRealLog*`：JetStream 日志原语的语义和 leader kill -9。
 - `framework/saga` 的 `TestReal*`：协调器和参与方，含两种 kill -9。设 `ROOST_SAGA_JS_RESTART_DELAY=60s` 模拟长停机。
-- `wiring/sidmerge` 的 `TestSidMerge*`。
+- `wiring/relay` 的 `TestRealRelayDeliveryDeployment`：DL1 扩展房在真实三节点 JetStream 集群上的部署与装配验收。
+- `service/relay` 的 `TestDeliveryRoomTakeoverOnJetStream`：可接管房换一台 Relay 接管，从 JetStream 房间镜像恢复检查点、权威尾部与席位。
+- `wiring/sidmerge` 的 `TestSidMerge*`：合服检查读 Saga 分区日志（需要 Mongo 的部分在没有 `ROOST_DATAENGINE_IT_MONGO_URI` 时跳过）。
 
 需要 Mongo 的用例在没有 `ROOST_DATAENGINE_IT_MONGO_URI` 时跳过。
 

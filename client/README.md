@@ -1087,6 +1087,8 @@ dotnet run --project client/dotnet/Roost.Client.Terrain.Tests -- client/spec
 
 开房间场景里，房主的客户端就是 host，服务器只转发。Roost 为它提供三份客户端 SDK。服务端契约见 [LOBBY](../docs/networking/lobby.md) 和 [RELAY](../docs/networking/relay.md)。
 
+普通房主制玩法若希望基于房主快照与候选本地关键结果尽量续局（含 Go 可选包 `client/relay/besteffort`），见 [普通房主制 Relay 尽力恢复](../docs/networking/relay-hosted-recovery.md)；需要显式事件/状态交付、慢席追赶或跨 Relay 进程接管时，见 [Relay DL1 可靠交付](../docs/networking/relay-delivery.md)。
+
 | SDK | 位置 | 接入 relay | 通知线程 |
 |---|---|---|---|
 | Go | [client/relay](relay/README.md) | TCP | 连接的读 goroutine 上依次调用 |
@@ -1136,9 +1138,10 @@ Pong 用来测 RTT。客户端 30s 内一帧都没收到就当断线。
 
 自动重连缺省关闭。打开后：
 
-- 只在连接自己断掉，或 relay 判 `idle_timeout` 时重连。
-- 被踢、房间关闭、被顶号、经 lobby 离开、relay 停机，都不重连。
-- 重连过程中 relay 答 `lobby_rejected` 就停止，答 `lobby_unavailable` 就按退避再试。
+- 连接自己断掉，或 relay 判 `idle_timeout` 时，按退避重连。
+- relay 停机（`Closed{shutdown}`）按房间类型区分：**普通房与 DL1 `session` 房**随该 relay 结束，不重连；**DL1 `recoverable` 可接管房**收到 `shutdown` 会按退避重连，经 lobby 重新取票连到接管的 relay 续局（Go、C#、TS 三端一致）。
+- 被踢、房间关闭、被顶号、经 lobby 离开，都不重连。
+- 重连过程中 lobby 答 4xx、relay 答 `lobby_rejected`，或 DL1 重连票据与原房间身份不符时停止重连；relay 答 `lobby_unavailable` 或 `token_rejected` 时按退避再试。
 
 ### 被踢
 

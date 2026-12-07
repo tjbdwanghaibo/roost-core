@@ -16,6 +16,7 @@ stateDiagram-v2
     Running --> Running: 正向步骤成功，进入下一步
     Running --> Completed: 全部正向步骤完成
     Running --> Compensating: 不可重试拒绝 / 重试耗尽 / 超时 / 人工 Compensate
+    Running --> ManualRequired: 回执保护期无法证实 (停派对账)
     Compensating --> Compensating: 倒序补偿上一步
     Compensating --> Compensated: 已生效步骤全部补偿完成
     Compensating --> Failed: 尚无已生效步骤即失败结束
@@ -120,7 +121,9 @@ Nest 的异步完成池（由 `nest.pipelined.async_workers` 与 `nest.pipelined
 | `saga.receipt_retention` | `168h` | 参与方回执保留期，必须 ≥ `2 × 单步重试窗口`（配置检查强制校验） |
 | `saga.cold_copy.enabled` | `false` | 开启后由协调器将终态批量投影到 `<saga.database>.sagas`，供 `Get`/`GetByBusinessKey`/`List` 在保留期外回落查询 |
 
-使用冷副本需注意：**冷副本只读且不参与业务键唯一性**（保留期后再开同业务键的新 Saga 会覆盖冷副本里的旧记录），且其 `-cold-copy` durable 会作为分区日志清理守卫——开启期间必须保证 MongoDB 可写，关闭后需手动删除各流上的 `-cold-copy` durable（详见 [Saga 契约参考](saga-reference.md#冷副本)）。
+使用冷副本需注意：**冷副本只读且不参与业务键唯一性**（保留期后再开同业务键的新 Saga 会覆盖冷副本里的旧记录），且其 `-cold-copy` durable 会作为分区日志清理守卫——开启期间必须保证 MongoDB 可写，关闭后需手动删除各流上的 `-cold-copy` durable。`List` 合并内存与冷副本时，各页并非同一时刻的跨页快照（并发更新下按偏移翻页可能漏项），且按 ID 只选一次（第 1 页选入的内存记录即使后续被剪除也按 ID 排除冷副本，重复读到已选 ID 时保留首次记录）；详见 [Saga 契约参考](saga-reference.md#3-api-契约)与[冷副本](saga-reference.md#冷副本)。
+
+**回执保护期与停派对账**：若某一步可能已生效、但协调器无法证实重派仍落在该操作的回执保护期内，协调器会停派并置为 `ManualRequired`（既不重签同一步，也不自动冲正，保留步骤、方向、尝试次数与原因供人工核对）；人工调用 `Resume` / `Compensate` 遇到未结的过窗回执保护时会返回 `ErrReceiptsExpired` 拒绝绕开（详见 [Saga 契约参考](saga-reference.md#失败人工处理重开与强杀恢复)）。
 
 | 常见启动返回错误 | 含义与处理方式 |
 | --- | --- |

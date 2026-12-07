@@ -223,6 +223,16 @@ SDK 会记下这个状态，在收到 `HostChanged` 和每次连上时自动重�
 
 Go SDK 不自动排候选顺序。房主收到上报后要不要调 `SetSuccessors`，比如把前台的排前面，由游戏决定。
 
+### 普通房主制尽力恢复（`client/relay/besteffort`）
+
+对于不启用 DL1 的普通房主制玩法，可选子包 `client/relay/besteffort` 提供并发安全的有界内存缓存 `besteffort.Tail`：
+
+- `NewTail(scope, maxCount, maxBytes)` 按 `(Timeline, Epoch)` 绑定产生检查点的房主任期与玩法历史，并对条数与正文字节设双重上限；
+- 成员仅在确认来自当前房主且属于本流时调用 `Observe(scope, revision, body)` 记下关键结果；
+- 成为候选加载房主快照后，调用 `After(saved.Scope, saved.LastResult)` 取出检查点之后**本地连续可用**的前缀重放，遇缺号或异 `Scope` 即停，不跨洞补齐也不等待未知结果。
+
+它不定义新线协议、不发包、不订阅 SDK 回调，也不替代 DL1 强交付或跨 Relay 进程恢复。完整接入约定见 [普通房主制 Relay 尽力恢复](../../docs/networking/relay-hosted-recovery.md)。
+
 ## 设置项
 
 `Options` 的零值字段取缺省值。
@@ -262,16 +272,18 @@ Ping 的载荷是 8 字节单调时钟纳秒，Pong 原样带回，SDK 据此算
 
 `Rejoin(ctx)` 和自动重连都先调 lobby 的 join 拿新令牌，再连 relay。join 是幂等的。开局后掉线的成员席位还在，join 照样放行，回到原槽位。
 
-自动重连只在两种情况下触发：
+自动重连在以下情况下触发：
 
 - `Disconnected`：读写出错或超时，没收到 Closed。
 - relay 以 `idle_timeout` 断开。
+- **仅 DL1 可接管房（`DeliveryRecoverable`）**：收到 `RelayReasonShutdown`（relay 停机）时也会按退避重连，经 lobby 重新取票连到接管该房间的 relay；普通房与 DL1 会话房（`DeliverySession`）收到 `RelayReasonShutdown` 不重连。
 
 每次尝试的结果这样处理：
 
 | 尝试中遇到 | 处理 |
 | --- | --- |
 | lobby 答 4xx，包括被踢 `ErrKicked` | 停止重连 |
+| DL1 重连票据与原房间身份不符（`ErrDeliveryTicket`） | 停止重连 |
 | relay 答终止性的 Closed，包括 `lobby_rejected` | 停止重连 |
 | relay 答 `token_rejected` | 换新令牌再试 |
 | relay 答 `lobby_unavailable`，即 relay 向 lobby 验权失败 | 按退避再试 |

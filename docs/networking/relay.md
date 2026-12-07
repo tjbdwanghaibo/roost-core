@@ -40,7 +40,7 @@ relay:
 
 - relay 只转发，不做逻辑。它只读 `client/wire` 的帧头（通道、槽位），不解析数据帧的载荷。
 - relay 不做帧同步、状态校验、反作弊和断线托管。
-- 房间只活在分配到的那个 relay 实例的内存里，不迁移。relay 进程崩溃时房间丢失，客户端看到连接断开，lobby 的房间记录随 TTL 消失。
+- 普通房与 DL1 会话房（`session`）只活在分配到的那个 relay 实例的内存里，不迁移；relay 进程崩溃或停机时房间丢失，客户端看到连接断开，lobby 的房间记录随 TTL 消失。需跨 Relay 进程接管与停机重连的 DL1 可接管房（`recoverable`）见 [Relay DL1 交付](relay-delivery.md)。
 - 房主走了会换 host（第 4A 节）。relay 只管“谁是房主”，存房主推来的最新快照，换 host 时原样交出去。它不解析快照，也不保证玩法状态连续。
 - 每条连接进房前都向 lobby 验权（第 3 节第 2 步）。被踢的名单以 lobby 为准。
 
@@ -490,4 +490,4 @@ WebSocket 的几项规则：
 - 语音与游戏帧均走 TCP / WebSocket，暂无 UDP 通道，单个丢包会阻塞同连接后续帧。
 - 换 host 不保证玩法状态完全连续（断线会丢失最后一份快照之后的变更），不支持投票选主、按延迟选主或多 host；relay 选人时不自动感知前后台状态，前台优先须由房主通过 `Successors` 显式声明。
 - lobby 不可用时采取失败即关闭策略，新连接与重连均返回 `Closed{lobby_unavailable}`，已连接会话不受影响。
-- 房间内的账号→槽位映射在存续期间只增不减（被踢除外）；relay 进程重启会丢失全部已报告过的房间（旧令牌重连将收到 `lobby_rejected` 或 `room_not_found`，SDK 不再重连，仅尚未被报告过的刚建房间不受影响）。
+- 房间内的账号→槽位映射在存续期间只增不减（被踢除外）；普通房与 DL1 会话房（`session`）在 relay 进程重启或停机时会丢失全部已报告过的房间（停机 `Closed{shutdown}` 不触发自动重连，旧令牌重连将收到 `lobby_rejected` 或 `room_not_found`，SDK 不再重连，仅尚未被报告过的刚建房间不受影响）。需跨 Relay 进程接管与停机重连的 DL1 可接管房（`recoverable`）见 [Relay DL1 交付](relay-delivery.md)。

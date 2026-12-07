@@ -1,6 +1,6 @@
 # 通用房主制 Relay：成员重连与换主的尽力恢复
 
-**目标是尽量续局，不是零丢失。** 房主客户端跑玩法；Relay 负责路由、选房主、移交状态，不解析比分、碰撞或派对规则。FPS、派对、竞速等使用同一套接法。无需为每次输入申请裁决，不引入新线协议，不改变旧房间默认值。这份方案讲客户端房主掉线；整台 Relay 消失后仍要原房续局，是不同要求。
+**目标是尽量续局，不是零丢失。** 房主客户端跑玩法；Relay 负责路由、选房主、移交状态，不解析比分、碰撞或派对规则。FPS、派对、竞速等使用同一套接法。无需为每次输入申请裁决，不引入新线协议，不改变旧房间默认值。本方案适用于普通房主制 [转发服 relay](relay.md)，只处理成员重连与客户端房主掉线；它不替代 [Relay DL1 交付](relay-delivery.md) 的强交付语义或跨 Relay 进程恢复。
 
 ## 选哪条现有路径
 
@@ -48,4 +48,4 @@ for _, result := range tail.After(saved.Scope, saved.LastResult) {
 
 - [房间路由、加入通知、候选和快照](../../service/relay/room.go)，[Go SDK 的换主与快照入口](../../client/relay/host.go)，[游戏帧入口](../../client/relay/client.go)。普通房已有接管，定向成员视图的生成和应用仍由游戏提供。
 - [可选关键结果缓存的边界测试](../../client/relay/besteffort/tail_test.go)，[普通房实连回归](../../service/relay/hosted_best_effort_test.go)。实连接通普通房的流程不等于验证任意游戏序列化正确，也不等于所有语言/平台已验证。
-- 需要更严格的房间另见 [DL1 验收边界](relay-delivery-acceptance.md)；成员重连和换客户端房主不要求启用跨 Relay 进程的持久接管。
+- 协议基础与换主帧格式见 [转发服 relay](relay.md)；需要更严格的交付保证、或整台 Relay 退出后仍要原房续局（`recoverable`），应改用 [Relay DL1 交付](relay-delivery.md)（另见 [DL1 验收边界](relay-delivery-acceptance.md)），本方案不替代 DL1；成员重连和换客户端房主不要求启用跨 Relay 进程的持久接管。

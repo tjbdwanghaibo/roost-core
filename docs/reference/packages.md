@@ -1,6 +1,6 @@
 # 全包源码索引
 
-本文索引 `roost-core` 中全部包含 Go 源码的包目录（共 237 个，排除 `testdata/`、`docs/` 与隐藏目录），用于快速定位包职责和对应设计/实现文档。
+本文索引 `roost-core` 中全部包含 Go 源码的包目录（共 242 个，排除 `testdata/`、`docs/` 与隐藏目录），用于快速定位包职责和对应设计/实现文档。能力矩阵与运行时边界分别见 [能力清单](capabilities.md) 与 [已知限制与验证边界](known-limits.md)。
 
 ## 目录分工
 
@@ -157,7 +157,8 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [service/physicsroom](../../service/physicsroom) | 固定 owner 的瞬态物理房间服务与多刚体增量帧同步 | [物理房间手册](../services/physics-room.md) |
 | [service/platform](../../service/platform) | 渠道凭证换会话与支付回调恰好一次订单落库 | [Service 领域能力](../internals/09-services.md) |
 | [service/rank](../../service/rank) | 幂等排行榜分数提交、分页与个人排名查询 | [Service 领域能力](../internals/09-services.md) |
-| [service/relay](../../service/relay) | 房主作 Host 的透明帧转发服：限额保护、换房主与快照转存 | [转发服 Relay](../networking/relay.md) |
+| [service/relay](../../service/relay) | 房主作 Host 的透明帧转发服：普通房限额与换主快照转存，及可选 DL1 交付扩展房与 JetStream 跨 Relay 接管 | [转发服 Relay](../networking/relay.md) |
+| [service/relay/delivery](../../service/relay/delivery) | DL1 可靠交付扩展房账本状态机、成员份额流控、`After` 校验与 `DLJ2` 镜像编解码 | [Relay 消息交付设计](../networking/relay-delivery.md) |
 | [service/relay/token](../../service/relay/token) | Lobby 签发、Relay 校验的短期房间连接凭证编解码 | [转发服 Relay](../networking/relay.md) |
 | [service/session](../../service/session) | 副本/对局运行实例管理：单活约束与资源恰好释放一次 | [Service 领域能力](../internals/09-services.md) |
 
@@ -180,6 +181,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [wiring/global](../../wiring/global) | Global 托管服务与客户端 Wiring Mod | [Service 领域能力](../internals/09-services.md) |
 | [wiring/heartbeat](../../wiring/heartbeat) | 实体心跳驱动接入 App Mod | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/integration](../../wiring/integration) | 基于真实依赖的跨服务 Wiring 集成测试 | [Service 领域能力](../internals/09-services.md) |
+| [wiring/integration/relaydeliveryrecovery](../../wiring/integration/relaydeliveryrecovery) | DL1 可接管房在隔离 JetStream/Redis/etcd 环境下杀死 Relay 进程后的跨进程同房接管演练 | [DL1 接管演练 README](../../wiring/integration/relaydeliveryrecovery/README.md) |
 | [wiring/internal/configschemagen](../../wiring/internal/configschemagen) | 将 App 与各 Mod 的配置声明导出为生成器校验元数据 | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/lobby](../../wiring/lobby) | Lobby 大厅服接入 App Mod | [大厅服 Lobby](../networking/lobby.md) |
 | [wiring/lock](../../wiring/lock) | 分布式锁服务 Mod | [Wiring 装配](../internals/13-wiring.md) |
@@ -250,7 +252,8 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | 包路径 | 职责说明 | 相关文档 |
 | --- | --- | --- |
 | [client/dotnet/Roost.Client.Terrain.Tests/Fixtures](../../client/dotnet/Roost.Client.Terrain.Tests/Fixtures) | 生成供 C# 地形单元测试校验的交叉比对测试样本 | [可编辑地形底座](../../gameplay/terrain/README.md) |
-| [client/relay](../../client/relay) | 开房间场景 Go 客户端 SDK（Lobby HTTP 与 Relay TCP） | [开房间 Go SDK](../../client/relay/README.md) |
+| [client/relay](../../client/relay) | 开房间场景 Go 客户端 SDK（Lobby HTTP 与 Relay TCP，支持普通房与可选 DL1 可靠交付） | [开房间 Go SDK](../../client/relay/README.md) |
+| [client/relay/besteffort](../../client/relay/besteffort) | 普通房主制 Relay 可选客户端辅助：按玩法历史与来源任期缓存连续关键结果以支撑换主尽力恢复 | [普通房主制尽力恢复](../networking/relay-hosted-recovery.md) |
 | [client/wire](../../client/wire) | 客户端 RS v2 线协议帧与连接代号信封 Go 实现 | [Sync、Lockstep 与客户端](../internals/04-sync.md) |
 | [robot](../../robot) | 机器人验收与压测框架顶层装配与拨号注册 | [Robot 指南](../genres/robot.md) |
 | [robot/action](../../robot/action) | 机器人可组合阻塞动作原语 | [Robot 指南](../genres/robot.md) |
@@ -273,6 +276,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [internal/operation](../../internal/operation) | 可取消且支持停机排空等待的在途调用追踪 | [其他包与公共基础设施](../internals/14-foundation.md) |
 | [internal/peergroupcontract](../../internal/peergroupcontract) | 对等实体组事务与并发契约测试套件 | [对等实体组](../core/entity-peer-groups.md) |
 | [internal/rangecontract](../../internal/rangecontract) | 容器遍历回调语义的通用契约测试辅助 | [其他包与公共基础设施](../internals/14-foundation.md) |
+| [internal/relaydeliverytest](../../internal/relaydeliverytest) | DL1 会话房真实回环 TCP 交付回归、逐席时间线审计与本机基准测试套件 | [DL1 真实 TCP 回归 README](../../internal/relaydeliverytest/README.md) |
 | [internal/stopcontract](../../internal/stopcontract) | 可停机组件（Ingress/Mod）通用停机契约测试骨架 | [App 与生命周期](../internals/01-app-lifecycle.md) |
 
 ## demo、modules、examples 与 scripts
@@ -305,6 +309,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [scripts/perf/worldtbs/sweep](../../scripts/perf/worldtbs/sweep) | WorldTBS 并发度与战线规模参数扫描工具 | [WorldTBS 性能工具](../../scripts/perf/worldtbs/README.md) |
 | [scripts/physics/comparison-host](../../scripts/physics/comparison-host) | 原生 PhysX 与 Unity PhysicsScene 数值对照验收服务端 | [物理房间手册](../services/physics-room.md) |
 | [scripts/physics/level-drill](../../scripts/physics/level-drill) | 经真实 Gate 登录物理房间的三进程联机演练客户端 | [物理房间手册](../services/physics-room.md) |
+| [scripts/qa/lockstep100](../../scripts/qa/lockstep100) | 固定百席 Lockstep 玩家 Gate KCP Hybrid 验收夹具与离线逐席裁定回归 | [百席 Lockstep 夹具 README](../../scripts/qa/lockstep100/README.md) |
 
 ## 说明
 

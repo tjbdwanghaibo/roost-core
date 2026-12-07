@@ -7,7 +7,7 @@
 ```mermaid
 flowchart TB
   subgraph S1["阶段 1：CLI、工程清单与暂存提交"]
-    CLI["codegen/cmd/roost → internal/roost/cli.go"] --> Manifest["manifest.go (roost.yaml)\nminimumVersions.Core = v1.62.0 · versions.core: latest"]
+    CLI["codegen/cmd/roost → internal/roost/cli.go"] --> Manifest["manifest.go (roost.yaml)\nminimumVersions.Core = v1.63.0 · versions.core: latest"]
     Manifest --> Stage["generate.go / project.go\n暂存树执行 · 输入快照校验 · 原子批次提交"]
   end
 
@@ -43,12 +43,12 @@ flowchart TB
 
 ### `minimumVersions.Core` 与 `versions.core: latest` 策略
 
-- **当前最低框架版本**：[manifest.go](../../codegen/internal/roost/manifest.go) 中 `minimumVersions.Core` 当前为 **`v1.62.0`**（引入 DAO 声明伴生 `entity.RegisterDeclaredCompanion`，旧版 `v1.61.1` 无此接口）。
+- **当前最低框架版本**：[manifest.go](../../codegen/internal/roost/manifest.go) 中 `minimumVersions.Core` 当前为 **`v1.63.0`**（独立 Gate 可选 `player_access.gate.dual`、锁步双通道显式 `NewTCPSenderWithFlush` 接线、WorldTBS 模块验证使用 `FreshBattleUnits`；`v1.62.0` 项目留版时继续使用同版 CLI）。
 - **默认版本策略 `versions.core: latest`**：新建工程默认跟随最新稳定版 `roost-core`。若下限低于已发布的最新版，安装模块后再执行 `roost project sync` 会把 `go.mod` 中的 core 升到最新版，导致安装结果与 sync 结果不一致；因此发版后需同步抬高下限。
 - **已退役版本键**：合仓后 `versions` 下的 `kit`、`codegen`、`skill`、`service` 均由 `rejectRetiredVersionKeys` 提前显式拒绝，所有子系统统一跟随 `versions.core`。
 - **发版抬高最低版本的唯一正确操作顺序**（严格遵循 `manifest.go` 注释）：
   1. **发版打 tag 之前（pretag）**：**不得提前抬高** `minimumVersions.Core`（`project sync` 类测试会联网拉取最低版本，tag 未推送时 pretag 必然失败）；此时验收统一使用本地 `source-head replace`。
-  2. **推送新版 tag 之后**：在确认目标版本 tag（例如 `v1.62.0`）已推送到远端仓库后，再发起**单独提交**抬高 `minimumVersions.Core` 并运行真正的远端 minimum 下载验证。
+  2. **推送新版 tag 之后**：在确认目标版本 tag（例如 `v1.63.0`）已推送到远端仓库后，再发起**单独提交**抬高 `minimumVersions.Core` 并运行真正的远端 minimum 下载验证。
 
 ### 幂等写入、暂存树提交与 `--check`
 
