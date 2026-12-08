@@ -42,7 +42,7 @@ import { ErrorCodes } from "./protocol/error_codes.js";
 import { PingRequestSchema, PingResponseSchema, ScoreNoticeSchema } from "./protocol/protocol_pb.js";
 
 const client = new GameClient({
-  webSocketUrl: entry.gate,                 // 完整的 ws:// / wss:// 地址，由调用方给（portal 的 enter 结果，"transport":"ws"）
+  webSocketUrl: entry.addr,                 // 完整的 ws:// / wss:// 地址，来自 portal 进服响应（"transport":"ws"）
   autoReconnect: true,                      // 缺省 false
 });
 client.on("stateChanged", (state) => show(ConnectionState[state]));
