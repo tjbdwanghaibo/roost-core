@@ -333,6 +333,10 @@ type GameServer struct {
 	// Region groups servers for display; opaque here.
 	Region        string `json:"region"`
 	UpdatedAtUnix int64  `json:"updated_at_unix"`
+	// FirstOpenedAtUnix 是本逻辑 SID 首次正式开放当天在业务时区的 00:00:00（Unix 秒）。
+	// UpsertServer 接受实际开放时刻并按当地自然日归零；0 表示未记录，不代表纪元时间。
+	// 它保存在持久区服卡上，与当前承载服、端点租约、活动范围的创建时间无关。
+	FirstOpenedAtUnix int64 `json:"first_opened_at_unix,omitempty"`
 	// Service 是区服归属的 game 服务（account.services，services.go）。没有配置 account.services 的工程里总是空；
 	// 配置了的，存储里可以是空（归到唯一的 game 服务），ListServers / GetServer 交出去的记录上已经填好。
 	Service string `json:"service,omitempty"`

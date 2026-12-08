@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // 区服清单：account 能回答“现在有哪些区服”。
@@ -29,6 +30,41 @@ import (
 // 区服比这多的部署该换成分页的目录，而不是把这个数调大。上限为 1024，以覆盖多个 game
 // 服务的区服共用同一全局号段与索引的场景。
 const MaxServers = 1024
+
+// serverOpenMidnight 将实际开放时刻归到业务时区的自然日。先检查原始时刻，不能用归零掩盖当天尚未发生的开服。
+func serverOpenMidnight(actual, now int64, loc *time.Location) (int64, error) {
+	if actual == 0 {
+		return 0, nil // 未提供，不能用当前时间补值。
+	}
+	if actual < 0 || actual > now {
+		return 0, fmt.Errorf("%w: first_opened_at_unix must be a positive Unix second no later than now", ErrServerInvalid)
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	y, m, d := time.Unix(actual, 0).In(loc).Date()
+	midnight := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	isMidnight := func(t time.Time) bool {
+		yy, mm, dd := t.Date()
+		return yy == y && mm == m && dd == d && t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0
+	}
+	if !isMidnight(midnight) {
+		// 个别地区历史上曾在午夜跳表。这天没有 00:00，不能把前一天 23 点或当天 1 点写成零点。
+		return 0, fmt.Errorf("%w: no midnight on %04d-%02d-%02d in %s", ErrServerInvalid, y, m, d, loc)
+	}
+	// 回拨产生两个 00:00 时取第一个，确保整天始终使用同一个起点。
+	if begin, _ := midnight.ZoneBounds(); !begin.IsZero() {
+		_, prev := begin.Add(-time.Second).Zone()
+		_, offset := midnight.Zone()
+		if earlier := midnight.Add(time.Duration(offset-prev) * time.Second); earlier.Before(midnight) && isMidnight(earlier) {
+			midnight = earlier
+		}
+	}
+	if midnight.Unix() <= 0 {
+		return 0, fmt.Errorf("%w: opening midnight must be a positive Unix second", ErrServerInvalid)
+	}
+	return midnight.Unix(), nil
+}
 
 // serverIndexKey 是索引记录在 Servers 存储里的键。
 const serverIndexKey int32 = 0

@@ -277,6 +277,7 @@ func (m *Mod) Provide(r *app.Registry) error {
 	cfg.Metrics = m.metrics
 	// Creation and login times are business time; session tokens and operator stamps are system time.
 	cfg.Now, cfg.SystemNow = app.BusinessClock(r).Now, time.Now
+	cfg.ServerOpenLocation = app.BusinessCalendar(r).Location()
 	service, err := domain.New(cfg)
 	if err != nil {
 		return fmt.Errorf("account mod: %w", err)

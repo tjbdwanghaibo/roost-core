@@ -93,6 +93,8 @@ type Config struct {
 	// the account Mod injects time.Now. Name claims during role creation run
 	// on the name directory's own clock, which the Mod leaves on time.Now.
 	SystemNow func() time.Time
+	// ServerOpenLocation 是区服首次开服日期的业务时区；nil 为 UTC。始终按当地零点而非每日玩法重置时刻。
+	ServerOpenLocation *time.Location
 	// Metrics receives reports. A nil reporter means no reporting and never
 	// fails an operation.
 	//
@@ -195,6 +197,9 @@ func New(cfg Config) (*Service, error) {
 	}
 	if cfg.Now == nil {
 		cfg.Now = businessclock.Now
+	}
+	if _, err := businessclock.NewCalendar(cfg.ServerOpenLocation, 0); err != nil {
+		return nil, fmt.Errorf("account: server opening time zone: %w", err)
 	}
 	if cfg.SystemNow == nil {
 		cfg.SystemNow = time.Now
@@ -492,6 +497,7 @@ func (s *Service) MarkLogout(ctx context.Context, accountID string, playerID int
 // 它同时把服号登记进区服索引（ListServers 读的那一条，servers.go）：先索引、后记录。索引已满
 // （MaxServers）而这是一个新服号时答 ErrRangeInvalid，什么也不写；已登记的服照常更新。
 //
+// FirstOpenedAtUnix 接受运营显式提供的实际开放时刻，保存业务时区当天 00:00；省略不改，同日可重放，已知后不能跨日覆盖。
 // 服务名（GameServer.Service，services.go）：没写时沿用记录里已有的，再没有就归到唯一的 game 服务；
 // 没有配置 account.services 时不能写，配置了时必须是一个 kind=game 的服务，否则 ErrServerInvalid。
 func (s *Service) UpsertServer(ctx context.Context, server GameServer) (GameServer, error) {
@@ -509,6 +515,12 @@ func (s *Service) UpsertServer(ctx context.Context, server GameServer) (GameServ
 	if err := validateOperatorTags(server.OperatorTags); err != nil {
 		return GameServer{}, err
 	}
+	now := s.cfg.SystemNow().Unix() // 首次开放与运营更新都用系统时钟，不受玩法时间偏移影响。
+	opened, err := serverOpenMidnight(server.FirstOpenedAtUnix, now, s.cfg.ServerOpenLocation)
+	if err != nil {
+		return GameServer{}, err
+	}
+	server.FirstOpenedAtUnix = opened
 	// 服务名不对在动索引之前拒绝（索引里不留一个写不进记录的服号）；记录里的服务名在下面的版本比较里再核对一次。
 	existing, _, err := s.cfg.Servers.Get(ctx, server.ID)
 	if err != nil {
@@ -520,7 +532,6 @@ func (s *Service) UpsertServer(ctx context.Context, server GameServer) (GameServ
 	if err := s.ensureServerListed(ctx, server.ID); err != nil {
 		return GameServer{}, err
 	}
-	now := s.cfg.SystemNow() // an operator record, not game time
 	var result GameServer
 	_, _, err = s.cfg.Servers.Update(ctx, server.ID, func(current GameServer, _ bool) (GameServer, bool, error) {
 		next := server
@@ -529,6 +540,13 @@ func (s *Service) UpsertServer(ctx context.Context, server GameServer) (GameServ
 			return current, false, err
 		}
 		next.Service = service
+		// 在卡片本身的版本比较内认领首次值；两个运营端同时补不同时间，后一个不能覆盖前一个。
+		if current.FirstOpenedAtUnix != 0 {
+			if server.FirstOpenedAtUnix != 0 && server.FirstOpenedAtUnix != current.FirstOpenedAtUnix {
+				return current, false, fmt.Errorf("%w: server %d already has first_opened_at_unix=%d", ErrServerInvalid, server.ID, current.FirstOpenedAtUnix)
+			}
+			next.FirstOpenedAtUnix = current.FirstOpenedAtUnix
+		}
 		if server.OperatorTags == nil {
 			next.OperatorTags = append([]string(nil), current.OperatorTags...)
 		} else {
@@ -538,7 +556,7 @@ func (s *Service) UpsertServer(ctx context.Context, server GameServer) (GameServ
 		// 合服字段只由 MergeServer / UnmergeServer 写：改名、改状态不能把别名抹掉。
 		next.MergedInto, next.MergedFrom = current.MergedInto, append([]int32(nil), current.MergedFrom...)
 		next.MergedAtUnix, next.MergeNote = current.MergedAtUnix, current.MergeNote
-		next.UpdatedAtUnix = now.Unix()
+		next.UpdatedAtUnix = now
 		result = next.clone()
 		result.Service = s.serviceOf(result)
 		return next, true, nil
