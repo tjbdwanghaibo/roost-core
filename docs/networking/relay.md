@@ -10,13 +10,13 @@ FPS、派对、竞速等客户端房主制玩法，如果要用房主快照重�
 
 新工程用 `roost project new <name> -module <go-module> -template lobby`，生成的工程托管 account、lobby、relay 和独立的 rank 四个服务。只有 lobby 调用 rank；对玩法载荷，relay 仍然只做透明转发。已有工程用 `roost add relay`，工程里还没有托管 account 时会一并声明。
 
-手写装配时只需要一行，NATS、etcd 的 Mod 照常作为共享 Mod：
+手写装配时只需要一行，NATS、etcd 和 Redis 的 Mod 照常作为共享 Mod：
 
 ```go
 a.RegisterServer(relay.ServiceName, relay.NewServer(), relay.NewMod())
 ```
 
-必填的配置只有五项，其余都有缺省值：
+`relay` 段的基本接入配置如下；Redis 配置需与 Lobby 指向同一数据库或 Cluster：
 
 ```yaml
 relay:
@@ -411,7 +411,8 @@ export function cursorOutput(host: RelayClient, target = ALL) {
 |---|---|---|
 | relay → lobby | NATS `<subject>.events` | 房间报告（JSON）。`service/relay.Report` 的字段名与 `service/lobby.RoomEvent` 一致 |
 | lobby → relay | NATS `<subject>.relay.<instance>` | 命令 `{"type":"leave","room","account"}`：把账号移出房间；活跃房的房主离开时按第 4A 节换主，不等于房主主动解散 |
-| relay → lobby | etcd `<registry_prefix><instance>` | `{"instance","tcp_addr","ws_addr","rooms"}`；开启普通房短头时另有 `short_header: true` 和 `boot_id`，仅作能力提示。挂在 relay 自己的租约上（`relay.registry_ttl`） |
+| relay → lobby | etcd `<registry_prefix><instance>` | `{"instance","tcp_addr","ws_addr"}`；开启普通房短头时另有 `short_header: true` 和 `boot_id`，仅作能力提示。挂在 relay 自己的租约上（`relay.registry_ttl`） |
+| relay → lobby | Redis 房间数样本 | 定期刷新当前实例 `Stats().Rooms`；只匹配 etcd 当前实例名与租约，过期或旧代的样本不参与负载排名 |
 | relay → lobby | NATS request `<subject>.verify` | 验权（第 3 节第 2 步）：请求 `{"room","account","relay","create"}`，答复 `{"ok":true}` 或 `{"ok":false,"reason":...}`；lobby 用队列组 `lobby` 订阅，一个实例答复 |
 
 ### 房间报告
@@ -438,7 +439,7 @@ export function cursorOutput(host: RelayClient, target = ALL) {
 
 ### etcd 广播
 
-Serve 开始后申请租约、写键。房间数变了就重写，每秒最多一次。租约丢了重新申请。停机时撤销租约，键随之删除。
+Serve 开始后申请租约并登记地址和能力，租约丢了重新申请，正常停机时撤销。房间数另按秒采样，写入带 TTL 的 Redis 键；即使房间数不变也刷新有效期。房间增减不重写 etcd。租约消失后，残留的 Redis 样本不能让下线实例重新成为候选。若 Redis 在运行中不可用，负载变为未知，并不撤销 Relay 的 etcd 广告。但标准装配冷启动时 Redis Mod 会先检查连接；这不是对 Redis 整体停机时仍可启动或建房的承诺。选址与缺测规则见 [Lobby 手册 §5.1](lobby.md)。
 
 ### 实例名
 
@@ -448,11 +449,11 @@ Serve 开始后申请租约、写键。房间数变了就重写，每秒最多�
 
 装配就是“最短接法”里的那一行 `a.RegisterServer(relay.ServiceName, relay.NewServer(), relay.NewMod())`。各部分的职责：
 
-- `relay.NewMod()` 依赖 NATS（`nats.raw`）与 etcd（`etcd`）。Init 读 `relay.*` 与令牌密钥；密钥放在 `relay.token_key_env` 指向的环境变量里，由 `token.KeyFromEnv` 读取。Provide 建好 relay，登记能力 `relay`（`*service/relay.Server`）。Mod 不起 goroutine。
+- `relay.NewMod()` 依赖 NATS（`nats.raw`）、etcd（实例发现）和 Redis（房间数样本）。Init 读 `relay.*` 与令牌密钥；密钥放在 `relay.token_key_env` 指向的环境变量里，由 `token.KeyFromEnv` 读取。Provide 建好 relay，登记能力 `relay`（`*service/relay.Server`）。Mod 不起 goroutine。
 - `service/relay.NewServer(config, reporter, admission)`：`admission`（`service/relay.Admission`）必填。wiring 接的是 NATS request（`<subject>.verify`），单测接模拟实现。
 - `relay.NewServer()` 是 app.Service：
   - Init 开 TCP 监听；配了 `relay.ws_listen` 再开 WebSocket 监听，共用接入层 `infra/network/wsconn`。然后订阅命令主题，失败就起不来。
-  - Serve 接受连接、定时心跳、维护 etcd 广播。
+  - Serve 接受连接、定时心跳、维护 etcd 广播并刷新 Redis 房间数样本。
   - Shutdown 先停命令订阅，再关监听与全部房间（每条连接收到 `Closed{shutdown}`），最后撤销 etcd 租约。
 - etcd Mod 的自动登记（`etcd.advertise_addr`）与 relay 的广播是两个键，互不影响。
 - `service/relay.Server.Serve` 接受任意 `net.Listener`，可以对多个 listener 各调用一次。同一个房间里的连接可以来自不同的 listener，TCP 与 WebSocket 混在一起也行。

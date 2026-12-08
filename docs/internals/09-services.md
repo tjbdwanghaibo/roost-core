@@ -57,7 +57,7 @@ flowchart LR
 
 - **状态存储与续命不变量**：房间目录存 Redis（`RoomStore`），房间 TTL **仅由 relay 周期报告续命**（`Room.AliveUntilUnixMilli`），客户端反复 join 绝不续命；同一房间的并发加入、relay 事件汇报、房主状态变更全部走 `RoomStore.Update` CAS，消除读-判-写竞争。
 - **房间状态机**：`open`（房主已连上 relay 且未满员时出现在列房中）→ `started`（对新人关闭、从列表移除，已入房成员可幂等重连；连上过 relay 的成员掉线保留席位直至主动离开、被踢或关房）。
-- **鉴权与调度**：校验 `gt2` 令牌委托给 account RPC（`GameTokenValidator`），lobby 不持 account 密钥；通过 etcd `RelayDirectory` 挑选房间数最少的 relay 实例（房间建好后固定实例，不迁移）；向 relay 签发 `service/relay/token` 令牌并通过 NATS 收发房间事件与 `leave` 命令。
+- **鉴权与调度**：校验 `gt2` 令牌委托给 account RPC（`GameTokenValidator`），lobby 不持 account 密钥；通过 etcd `RelayDirectory` 发现可用实例，再依 Redis 房间数样本选较空的 relay（房间建好后固定实例，不迁移）；向 relay 签发 `service/relay/token` 令牌并通过 NATS 收发房间事件与 `leave` 命令。
 
 ### `service/relay`（无逻辑转发服与换 Host 状态机）
 

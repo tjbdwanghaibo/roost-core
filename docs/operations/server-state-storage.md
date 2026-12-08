@@ -2,7 +2,7 @@
 
 **先登记区服，再发布入口，最后看人数。** 在新版标准装配中，etcd 的**持久区服卡**回答“有哪些服、能否建角、由谁承载”；etcd 的**租约端点**回答“现在去哪里连”；在线人数、注册数、角色数只辅助选服，不能开关一个服。只挂了端点但未登记的服不会被列出；已登记的服即使暂时没有地址或人数，卡片仍在。
 
-本文前半是 **01–11 的实现与新部署步骤**，后半保留替换前的历史盘点供对照；12–18 不在本次范围。只适用于相同新版框架、生成器、login/Portal 模板的新工程与独立存储命名空间（fresh）。不导入旧 Redis `:srv:*` 或 `:presence`，无双写、自动迁移或读取旧目录的后备路径。不要让新旧写者共用前缀。沿用旧工程的自定义接线/生成文件不会自动获得这些语义。
+本文前半是 **01–11 的实现与新部署步骤**，后半保留替换前的历史盘点供对照，并记录独立的 17 项 Relay 发现与房间负载分存。只适用于相同新版框架、生成器、login/Portal 模板的新工程与独立存储命名空间（fresh）。不导入旧 Redis `:srv:*` 或 `:presence`，无双写、自动迁移或读取旧目录的后备路径。不要让新旧写者共用前缀。沿用旧工程的自定义接线/生成文件不会自动获得这些语义。
 
 ## 从空工程到可选服
 
@@ -150,8 +150,10 @@ go run ./cmd/accountctl -config configs/service/config.account.yaml rebuild-popu
 | 14 Gate/Game 就绪实例与路由 | 使用接入专用发现登记时，关闭 13 的自动写者；[Gate/Game 装配](../../wiring/gate/mod.go)监听/订阅就绪、总线 flush 后，[注册与解析](../../wiring/gate/discovery.go)在同族键写实际服务名、地址、`access.incarnation/access.ingress_ready`，解析指定 game sid 或广播 Gate 候选。 | **保留 etcd 租约**，不再启动第二个同键所有者。候选要过当前进程代次与就绪检查；不要因有发现键就认定该 sid 可向玩家开放。 |
 | 15 单实例持有者及启动保护 | 配置启用时，[App 单实例锁](../../framework/app/singleton.go) 用 [etcd 后端](../../wiring/etcd/singleton.go) 写 `<singleton.key_prefix>:<server_type>:<sid>`；持有值含本次启动 token、主机、pid、启动毫秒。独立于发现：默认 TTL 15 秒、3 秒续租，比对持有者才更新/释放。`SingletonLiveness.Live` 与 [IdentityChecker](../../framework/app/singleton_identity.go) 查持锁/代次。 | **保留 etcd 租约**。`Live` 是进程持权的答案，不等于业务开服。另有非生产的[部署业务时间高水位](../../framework/app/business_time.go) `:business_time`，持久、防时钟回退，不是按服开服时间；[运维 `/readyz`](../../infra/observe/ops/server.go) 是进程就绪位和依赖检查，也不是持久开服开关。 |
 | 16 game → global 跨服绑定 | [global Redis 存储](../../service/global/redis_store.go) `<global.key_prefix>:route:<gameSID>`，无 TTL；记录组、当前/目标 global SID、迁移状态和 epoch。[Routing](../../service/global/global_rpc.go) 由 `Bind/BeginMigration/CompleteMigration/AbortMigration` 写、`Resolve` 读；原 `:lease:` 路径已退役。 | **待单选**：若统一管理持久路由，可纳入无租约 etcd，但必须保留首次插入、期望 epoch 比较与迁移重试语义。不是客户端入口，不能拿 13 或过期锁代替。 |
-| 17 Relay 实例广告 | **已经混存于 etcd 租约**，不是 game 的 `A:presence`。[Relay](../../wiring/relay/relay_mod.go) 把 TCP/WS、instance、适用的 boot/交付能力与 `rooms` 写入 `<relay.registry_prefix><instance>`；[advertiser](../../wiring/relay/server.go) 从 `Stats().Rooms` 取数，每秒检查变化才重写，租约默认 10 秒。 [Lobby](../../service/lobby/relays.go) 用同前缀选指定传输与交付能力、房间最少的实例。 | 地址/实例能力**保留 etcd 租约**；是否把 `rooms` 这个选址样本独立转 Redis **另议**。它是实例房间数，不是人数；拆时要决定样本缺失如何选实例，不能只搬走字段。 |
+| 17 Relay 实例广告与负载 | [Relay](../../wiring/relay/server.go) 用 etcd 租约发布实例及 TCP/WS 地址、适用的 boot/交付能力。`Stats().Rooms` 定期覆盖到 [Redis 样本](../../service/relayload/store.go)，按发现前缀、instance 和当前租约隔离，有 TTL；房间数变化不改 etcd 广告。 | [Lobby](../../service/lobby/relays.go) 只在传输与能力合格的活实例中比较：已知优先、房间少优先、同数或全未知按实例名。旧实例残留样本不是新实例的负载；etcd 读错不能改从 Redis 枚举。它是运行时房间数，不是玩家数，也不替代 Lobby 的房间记录。 |
 | 18 活动的真实开服时间和成员服 | 可选 `activity_world` 的[逻辑范围表](../../modules/activity_world/files/configs/schema/activity_scope.go.tmpl)有稳定 ID、`bootstrap_sid`、`created_at`（Unix 毫秒）。[指定宿主建档](../../modules/activity_world/files/internal/rpc/activity_world/bootstrap.go.tmpl)，[初始化](../../modules/activity_world/files/game/handler/world_activity_init.go.tmpl)写持久 `ActivityWorldDao.CreatedAt`，已存值不一致或未来时间拒绝。这是活动逻辑范围，并非每条 account 区服卡片。另一路[活动组](../../service/activity/groups.go)是 `activity.groups_file` 配置的 game SID 集合，demo [按单例 Live 取活动窗口成员](../../demo/internal/service/game/activity.go.tmpl)。 | **先保留配置/活动 DAO**。如确需统一“逻辑区服首次开放时间”，先定义 scope 与 sid 映射、谁权威、是否可更正；新增区服级时间才考虑持久 etcd。不要从更新时间、进程启动、高水位或人数回推，活动窗口/进度也不随之迁移。 |
+
+**17 复验：** [双 Relay 与 Lobby 的真实回环演练](../../wiring/integration/relayloadinterop/README.md)覆盖负载变化但广告不变、同名换租约、已知零与未知，以及两个存储分别失效。Redis 房间负载不用于决定已有玩家的准入。
 
 **排除项。** [玩家绑定/换服](../../service/account/transfer.go) 的账号资格、玩家角色、slot 和在途索引 `A:transfers` 是业务状态，不是区服注册；Redis Cluster 下角色与在途索引由同槽脚本维护。[名字目录](../../service/directory/redis_store.go) 的 `A:names:name:<规范名>` 是占名/确权；[Lobby 房间目录](../../service/lobby/redis_store.go) 的 `:room:<房号>`、`:rooms:<game>:<mode>` 是房间记录与可加入索引；[排行榜](../../service/rank/redis_store.go)的 `:z:`/`:o:` 是榜与成员凭据；[session 的 run/claim](../../service/session/redis_store.go)是玩法运行与名额。都不是“有哪些区服/有多少注册玩家”。合服牵涉的按 sid 数据、WAL/outbox、活动/排行等另见[运维手册](player-migration.md)和[合服核对清单](../../wiring/sidmerge/checklist.go)，改别名不执行这些数据操作。
 

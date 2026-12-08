@@ -346,19 +346,19 @@ relay 不再报告时（崩溃或房间关闭），房间在最后一条报告�
 
 ## 5. 与 relay 的契约
 
-### 5.1 relay 实例发现（etcd）
+### 5.1 Relay 实例发现（etcd）与房间负载（Redis）
 
 | 项 | 约定 |
 |---|---|
 | 键 | `<lobby.relay_registry_prefix><instance>`，例如 `/party/relays/relay-1` |
-| 值 | JSON，例如 `{"instance":"relay-1","tcp_addr":"10.0.0.5:7100","ws_addr":"wss://relay1.example.com/relay","rooms":12}` |
+| 值 | JSON，例如 `{"instance":"relay-1","tcp_addr":"10.0.0.5:7100","ws_addr":"wss://relay1.example.com/relay"}` |
 
 relay 写这个键时要遵守：
 
 - 键挂在 relay 进程的租约上，进程没了，键随之消失。
 - `instance` 等于键的最后一段，只许字母、数字、`_`、`-`，1～64 个字符。它也是 relay 令牌里的实例名和命令主题的最后一段。
 - 没开哪种接入，就不写对应的地址字段。
-- `rooms` 是当前房间数，变化时更新。relay 侧合并成每秒最多一次即可。
+- 不在 etcd 写 `rooms`；即使旧广告带有这个字段，Lobby 也不会用它选址。
 
 登记了交付策略的 relay 还会写三个字段：
 
@@ -368,7 +368,9 @@ relay 写这个键时要遵守：
 | `delivery_profiles` | 这个实例支持的交付能力：`session`，配了持久存储的还有 `recoverable` |
 | `delivery_policies` | 策略名到规则摘要的表。摘要是这条策略实际生效的消息规则表的 SHA-256，64 个小写十六进制字符 |
 
-lobby 每次建房读一次前缀，选有所要接入方式、`rooms` 最少的实例；房间数相同时取实例名最小的。交付策略房间只在三个字段齐全、支持所要的能力、登记了这条策略的实例里选。
+建房从持有 etcd 租约、符合所请求传输与交付能力的实例中选择：优先有 Redis 样本的，取房间数最少者；同数或全未知时按实例名字典序。缺样本不撤销地址，也不降低协议要求。etcd 读错不能用 Redis 反查实例。如果 Redis 房间目录本身无法写入，建房仍会失败。
+
+Relay 和 Lobby 须使用同一 Redis 数据库或 Cluster，以及同一 Relay 发现前缀。样本键为 `roost:relay-load:v1:{<发现前缀的无填充 URL-safe Base64>}:<instance>:<etcd lease ID（十进制）>`。Relay 每秒写一次绝对房间数并刷新 3 秒的样本 TTL；它与 etcd 的 `relay.registry_ttl` 独立。同名实例换租约就换键；旧样本未到期也不计入新实例。它与 Lobby 按房号存的房间记录不是同一份数据。
 
 坏条目会被跳过并记日志：解不开的、实例名与键不符的、实例名不合写法的。
 
@@ -628,7 +630,7 @@ func (m *SeasonBoard) recordBest(ctx context.Context, season, ownerID, points in
 
 ## 7. 限制
 
-- 建房调度依赖 relay 经 etcd 定时上报（每秒至多一次、仅计入房主已连上的房间）的房间数，并发或短时间连续建房可能落到同一个 relay；relay 宕机后需等租约（`relay.registry_ttl`，缺省 10s）过期才会从候选列表消失。
+- 建房调度使用 Relay 在 Redis 定期刷新的运行时已建房间数，而非 Lobby 的建房请求数，并发或短时间连续建房可能落到同一个 relay；relay 宕机后需等租约（`relay.registry_ttl`，缺省 10s）过期才会从候选列表消失。
 - 过期房间的列表索引项仅在拉取列表时惰性清理，长期无人查询的 `game`/`mode` 索引会残留房间号条目。
 - relay 重启后其已报告过的房间不会在新进程重建（目录在 `room_ttl` 后自然消失）；多个 lobby 实例之间的系统时钟偏差会直接影响寿命判定。
 - 吊销 gt2 仅拦截后续大厅请求，不影响已签发的 relay 令牌或已建立的 relay 连接；已开始房间内掉线不归的玩家会持续占座，须由房主踢出。

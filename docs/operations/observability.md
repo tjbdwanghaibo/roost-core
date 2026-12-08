@@ -205,7 +205,7 @@ RefHMap 的 Eval 失败时，原始错误会交给调用方，不会降级成非
 
 ### Relay 实例规模（不经指标注册表）
 
-[`relay.Server.Stats()`](../../service/relay/relay.go) 返回本实例已建成的房间数 `Rooms` 和已接受的连接数 `Connections`（含等待令牌的连接）。[Relay 服务发现](../../wiring/relay/server.go) 将其中的房间数写入 etcd 实例公告；这两个数不是 `/metrics` 导出的序列，也不能用来判断消息是否已送达玩家。
+[`relay.Server.Stats()`](../../service/relay/relay.go) 返回本实例已建成的房间数 `Rooms` 和已接受的连接数 `Connections`（含等待令牌的连接）。[Relay 服务发现](../../wiring/relay/server.go) 将其中的房间数写入带 TTL 的 Redis 实例样本；etcd 公告保留带租约的地址和能力；这两个数不是 `/metrics` 导出的序列，也不能用来判断消息是否已送达玩家。
 
 ### Relay DL1 房间交付
 

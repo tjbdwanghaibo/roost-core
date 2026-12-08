@@ -40,7 +40,7 @@
   - 成员来源的账本额度按账号分份；单成员耗尽自身份额时返回带阻塞席位信息的 `capacity` 回执而不拖垮全房；单次发布超过一秒流量额度直接返回 `too_big`。
   - 扩展房在尚未提交任何检查点前拒绝主动转交房主，房主收到 `need_checkpoint` 回执并保留原房主身份。详见 [Relay 消息交付设计](../networking/relay-delivery.md) 与 [线协议](../networking/relay-delivery-wire.md)。
 - **Lobby 调度倾斜与 Rank 边界**：
-  - Lobby 选 Relay 依赖 Relay 经 etcd 周期上报当前房间数（每秒至多一次、且仅计入房主已连接的房间），高并发连续建房可能短时集中倾斜到同一 Relay；Relay 异常退出后需等待租约过期（`relay.registry_ttl` 缺省 10s）才会从候选池摘除。
+  - Lobby 从 etcd 租约发现 Relay，按 Redis 的周期房间数样本调度（只计 Relay 已建房间，不预占名额），高并发连续建房可能短时集中倾斜到同一 Relay；Relay 异常退出后需等待租约过期（`relay.registry_ttl` 缺省 10s）才会从候选池摘除。
   - 独立部署的 Rank 服务在大厅工程中仅供 Lobby 业务经内部 NATS RPC 调用，不向玩家暴露 HTTP 榜单接口。详见 [大厅服 Lobby](../networking/lobby.md)。
 
 ## 4. Sync、Lockstep 与分区场景
