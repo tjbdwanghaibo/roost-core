@@ -29,7 +29,7 @@ POST 使用 `Content-Type: application/json`。成功状态均为 HTTP 200。坐
 | `GET /v1/frame?token=…` | — | `{tick,clipTime,bossHP,players:[{id,hp,p}],parts:[{id,p,q}],contact}` |
 | `POST /v1/leave` | `{token}` | `{"ok":true}` |
 
-`p`、`center`、`halfExtents` 为三元素数组，`q` 为四元素数组。过期令牌 401；满席、结算后加入或重复/落后序号 409；坏输入 400；不支持的内容类型 415。服务端不记录 URL 或令牌。轮询较快时可多次读到同一帧；同一房间运行中 `tick` 不回退。
+`p`、`center`、`halfExtents` 为三元素数组，`q` 为四元素数组。席位 `id` 是场景里写的角色 ID，正的 64 位整数，按 JSON 整数原样收发；客户端要用 64 位整数类型接。过期令牌 401；满席、结算后加入或重复/落后序号 409；坏输入 400；不支持的内容类型 415。服务端不记录 URL 或令牌。轮询较快时可多次读到同一帧；同一房间运行中 `tick` 不回退。
 
 ## 操作和结算
 

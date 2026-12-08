@@ -23,7 +23,7 @@ namespace Roost.DungeonViewer
 
         readonly List<Seat> seats = new List<Seat>();
         readonly Dictionary<string, Transform> balls = new Dictionary<string, Transform>();
-        readonly Dictionary<int, Transform> players = new Dictionary<int, Transform>();
+        readonly Dictionary<long, Transform> players = new Dictionary<long, Transform>();
         DragonRig rig;
         Info info;
         Snapshot shown;
@@ -167,7 +167,7 @@ namespace Roost.DungeonViewer
             status = "Connected";
         }
 
-        void Show(Snapshot f, int ownID)
+        void Show(Snapshot f, long ownID)
         {
             shown = f;
             rig?.Apply(f, correct);
@@ -302,7 +302,7 @@ namespace Roost.DungeonViewer
                 {
                     var f = s.net.Poll.GetAwaiter().GetResult();
                     SetProcessed(s);
-                    int id = s.net.Ticket.id;
+                    long id = s.net.Ticket.id;
                     var me = Array.Find(f.players, p => p.id == id);
                     if (s.polls == 0)
                     {
@@ -384,7 +384,7 @@ namespace Roost.DungeonViewer
         }
 
         // Both PNGs are direct renders of the same live authoritative tick; no model preview or author screenshot.
-        void Capture(Snapshot f, int mine)
+        void Capture(Snapshot f, long mine)
         {
             Wire.Need(SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null, "No GPU device; use smoke for headless only");
             const int w = 1280, h = 720;
@@ -449,7 +449,7 @@ namespace Roost.DungeonViewer
             consumed[s] = s.net.Poll;
         }
 
-        string Stats() => "one Editor process; sessions=" + seats.Count + " ids=" + string.Join(",", seats.Select(s => s.net.Ticket?.id ?? 0)) + " polls=" + string.Join(",", seats.Select(s => s.polls)) + " moved=" + seats.Count(s => s.moved) + " saw5=" + seats.Count(s => s.sawFive) + " attackIssued=" + seats.Count(s => s.sentAttack) + " boss=" + string.Join(",", seats.Select(s => s.hp0 + ">" + s.lastBossHP)) + " contact=" + sawContact + " toggle=" + toggleTest + " tick=" + (shown?.tick ?? -1) + " maxClipToActualM=" + maxDelta.ToString("F4") + " skinVertexDeltaM=" + skinDelta.ToString("F4") + " finalAnchorErrorM=" + (rig?.LastEndpointError.ToString("F6") ?? "NA") + " maxLocalLengthChange=" + (rig?.MaxLocalLengthChange.ToString("F3") ?? "NA") + " asset=" + assetStatus;
+        string Stats() => "one Editor process; sessions=" + seats.Count + " ids=" + string.Join(",", seats.Select(s => s.net.Ticket?.id ?? 0L)) + " polls=" + string.Join(",", seats.Select(s => s.polls)) + " moved=" + seats.Count(s => s.moved) + " saw5=" + seats.Count(s => s.sawFive) + " attackIssued=" + seats.Count(s => s.sentAttack) + " boss=" + string.Join(",", seats.Select(s => s.hp0 + ">" + s.lastBossHP)) + " contact=" + sawContact + " toggle=" + toggleTest + " tick=" + (shown?.tick ?? -1) + " maxClipToActualM=" + maxDelta.ToString("F4") + " skinVertexDeltaM=" + skinDelta.ToString("F4") + " finalAnchorErrorM=" + (rig?.LastEndpointError.ToString("F6") ?? "NA") + " maxLocalLengthChange=" + (rig?.MaxLocalLengthChange.ToString("F3") ?? "NA") + " asset=" + assetStatus;
         void Finish(int code, string reason)
         {
             if (ending >= 0)

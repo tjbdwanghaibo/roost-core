@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -49,5 +53,60 @@ func TestProxyCannotPassThroughThinPillar(t *testing.T) {
 	}
 	if !visible(encounter.Vec{-2, 0, 0}, encounter.Vec{-2, 0, 1}, b) {
 		t.Fatal("unobstructed player blocked")
+	}
+}
+
+// 席位 ID 是角色 ID，宿主按 int64 收、按 int64 发；查看器的回执、帧成员和校验要用同样宽的类型，
+// 否则超过 32 位的合法 ID 在查看器里读不出来。宿主一半实跑；查看器在 Unity 里编译，这里核对它的线上类型声明。
+func TestSeatIDsWiderThan32BitsReachTheViewerIntact(t *testing.T) {
+	raw, err := os.ReadFile("../testdata/dragon/encounter.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{math.MaxInt32, math.MaxInt32 + 1, math.MaxInt64} {
+		var input encounter.Scene
+		if err := json.Unmarshal(raw, &input); err != nil {
+			t.Fatal(err)
+		}
+		input.Players[0].ID, input.Protected = id, id
+		body, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scene, err := encounter.LoadScene(bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("scene with seat id %d: %v", id, err)
+		}
+		// join 和 frame 只读已建好的席位，不需要物理世界。
+		a := &arena{world: &encounter.World{}, bossHP: initialHP}
+		for i, p := range scene.Players {
+			a.slots[i] = slot{playerDTO: playerDTO{p.ID, initialHP, *p.Center}, radius: p.Radius}
+		}
+		ticket, status := a.join()
+		if status != 200 || ticket.ID != id {
+			t.Fatalf("join answered status %d id %d, want id %d", status, ticket.ID, id)
+		}
+		frame, status := a.frame(ticket.Token)
+		if status != 200 || len(frame.Players) != 1 || frame.Players[0].ID != id {
+			t.Fatalf("frame for seat id %d: status %d players %+v", id, status, frame.Players)
+		}
+		sent, err := json.Marshal(frame.Players[0])
+		if err != nil || !strings.Contains(string(sent), fmt.Sprintf(`"id":%d,`, id)) {
+			t.Fatalf("seat id %d is not sent as an exact JSON integer: %s %v", id, sent, err)
+		}
+	}
+	wire, err := os.ReadFile("../../../client/dungeon-viewer/DungeonWire.cs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, need := range []struct{ what, pattern string }{
+		{"Ticket.id", `class Ticket \{[^}]*\bpublic long id\b`},
+		{"Member.id", `class Member \{[^}]*\bpublic long id\b`},
+		{"the seat id Wire.Validate compares members with", `Validate\(Snapshot f,\s*Info i,\s*long id\)`},
+		{"the member set in Wire.Validate", `var members\s*=\s*new HashSet<long>\(\)`},
+	} {
+		if !regexp.MustCompile(need.pattern).Match(wire) {
+			t.Errorf("client/dungeon-viewer/DungeonWire.cs: %s must be a C# long, the host sends an int64", need.what)
+		}
 	}
 }
