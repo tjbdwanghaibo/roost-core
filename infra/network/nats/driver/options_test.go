@@ -86,7 +86,8 @@ func TestConnectErrorDoesNotCarryURLCredentials(t *testing.T) {
 		"nats://s3cret-pw@127.0.0.1:1",
 		"nats://127.0.0.1:2, nats://roost:s3cret-pw@127.0.0.1:1",
 	} {
-		_, err := NewClient(fnats.DefaultConfig(url), ClientOptions{})
+		// 此处只核对真实拨号错误的脱敏，不为每个凭据样例等满首连重试窗口。
+		_, err := newClient(fnats.DefaultConfig(url), ClientOptions{}, 0, gonats.Connect)
 		if err == nil {
 			t.Fatalf("%s: connected to a closed port", url)
 		}

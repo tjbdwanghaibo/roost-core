@@ -25,6 +25,8 @@ if err := asm.Client.Publish("demo.hello", []byte("hi")); err != nil {
 err = asm.Close(ctx)
 ```
 
+启动时，`NewClient` / `Assemble` 只有在真正连上 NATS 后才成功返回。如果首次拨号或握手遇到网络错误，或所有配置地址都暂不可用，驱动每次失败后等 500 ms 再试。重试窗口从首次尝试算起为 30 秒，窗口结束不再发起新尝试；已开始的拨号仍有自己的超时。鉴权和协议错误立即返回，不等待这个窗口。`MaxReconnects` 和 `ReconnectWait` 仍只控制**连上后**的断线重连。
+
 `Assemble` 连上之后在同一条连接上建好 JetStream 和 RPC。JetStream 初始化失败时，它会把连接关掉再返回错误。
 
 返回的 `Assembly` 有四个字段：

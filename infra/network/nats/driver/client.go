@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"log/slog"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"github.com/tjbdwanghaibo/roost-core/infra/observe/metrics"
 
 	gonats "github.com/nats-io/nats.go"
@@ -19,6 +20,9 @@ import (
 const (
 	publishRetries   = 3
 	publishRetryWait = 20 * time.Millisecond
+
+	initialConnectWindow = 30 * time.Second
+	initialConnectWait   = 500 * time.Millisecond
 )
 
 // Client implements fnats.IClient by wrapping nats-io/nats.go.
@@ -75,18 +79,35 @@ func (s *natsLifecycleState) expectedDisconnect() bool {
 	return s != nil && (s.draining.Load() || s.closed.Load())
 }
 
+// NewClient 在真正连上 NATS 之后才返回客户端。首次连接遇到网络错误时在有限窗口内重试；
+// 这与 nats.go 在已连接后断线重连是两件事。鉴权、协议等非网络错误直接返回。
 func NewClient(cfg *fnats.Config, extra ClientOptions) (*Client, error) {
+	return newClient(cfg, extra, initialConnectWindow, gonats.Connect)
+}
+
+func newClient(cfg *fnats.Config, extra ClientOptions, window time.Duration, dial func(string, ...gonats.Option) (*gonats.Conn, error)) (*Client, error) {
 	if cfg == nil || strings.TrimSpace(cfg.URL) == "" {
 		return nil, fmt.Errorf("nats: configuration and URL are required")
 	}
 	state := &natsLifecycleState{}
 	opts := buildNatsOptions(cfg, state, extra)
-	conn, err := gonats.Connect(cfg.URL, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("nats: connect %s: %w", RedactedURLs(cfg.URL), err)
+	deadline := time.Now().Add(window)
+	for {
+		conn, err := dial(cfg.URL, opts...)
+		if err == nil {
+			slog.Info("nats: connected", "url", RedactedURLs(cfg.URL))
+			return &Client{conn: conn, cfg: cfg, state: state}, nil
+		}
+		var netErr net.Error
+		if (!errors.As(err, &netErr) && !errors.Is(err, gonats.ErrNoServers)) || time.Until(deadline) <= initialConnectWait {
+			return nil, fmt.Errorf("nats: connect %s: %w", RedactedURLs(cfg.URL), err)
+		}
+		slog.Warn("nats: initial connect failed, retrying", "url", RedactedURLs(cfg.URL), "wait", initialConnectWait)
+		time.Sleep(initialConnectWait)
+		if !time.Now().Before(deadline) { // 调度延迟可能让本次等待跨过窗口。
+			return nil, fmt.Errorf("nats: connect %s: %w", RedactedURLs(cfg.URL), err)
+		}
 	}
-	slog.Info("nats: connected", "url", RedactedURLs(cfg.URL))
-	return &Client{conn: conn, cfg: cfg, state: state}, nil
 }
 
 // closed 是驱动的已关闭判据：Close 已开始或排空已完成；nil Client 与没有连接的 Client 同样算已关闭。
