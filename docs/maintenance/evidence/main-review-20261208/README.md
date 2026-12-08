@@ -1,0 +1,11 @@
+# 2026-12-08 复验记录
+
+被测源码为 `b41254aaacd872614beea975157435ea1738a561`。以下命令在该检出运行。Go 1.27.2、Linux amd64、Node 24.22.1、.NET SDK 10.0.402。编译生成工程时关闭 go.work，使用该检出构建的 roost，并将工程 go.mod 的 core 要求置为 v1.63.0，replace 指向该检出。
+
+- 提交范围见 [commits.log](commits.log)。运行 `git rev-parse '6083e4463^{tree}' '076363ac6^{tree}'` 可核对文件树相同。`git diff --name-status v1.63.0..b41254aaa` 只有 TS README。
+- Kind 原始声明与伴生定义沿用[上次步骤](../main-review-20261203/README.md)。每个工程分别运行 `roost generate`、`roost id check`、`go test -count=1 -run '^TestReviewStartup$' ./internal/registry`。另在主体标记追加 `id=1`，重新生成并跑同一注册测试，再对按平台声明的工程执行 `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c ./internal/registry`。[三组及对照](kind.log)
+- 在 client/cpp 下配置 Release CMake 构建，启用 ROOST_BUILD_TESTS 和 BUILD_SHARED_LIBS，运行 `ctest --output-on-failure`。对照沿用[上次仅修改等待条件的补丁](../main-review-20261203/observe-close.patch)，只调用本次源码中的 `test_peer_close_delivers_received_data`，与本次 CMake 对象链接。独立进程运行 5 + 35 轮，每轮检查正常关闭通知与 TCP EOF。[原版](cpp-suite.log) · [对照](close-control.log)
+- 在 main 根目录执行 `go test -race -count=145 -run '^TestFullAcceptQueueDoesNotStallUDPSessions$' ./infra/network/dualconn`。[原始失败输出](queue145.log)
+- 席位 ID 探针使用仓内龙场景，仅替换首席与 protectedPlayer 的 ID；调用 LoadScene、已建席位上的 join 和 frame，不推进物理。将 [Go 探针](seat_id_test.go.txt) 通过 `go test -overlay` 映射为 `scripts/jolt/dungeon-host/review_width_test.go`；设置 `REVIEW_ID_DIR` 为临时目录，运行 `go test -v -count=1 -run '^TestReviewSeatIDWidth$' ./scripts/jolt/dungeon-host`。在该临时目录的下一层建 .NET 10 控制台工程，使用 [C# 读取程序](seat_id.cs.txt)，把 DungeonWire.cs 中的 Ticket 和 Member 两条原始类声明连同 `using System;` 放入同工程，再运行 `dotnet run`。JSON 中已清空 token。[运行结果](seat-width.log)
+- Blender 启动对照在临时目录中建 `./blender/bin` 指向同一系统 Blender，分别将相对、绝对路径传给 `python3 <main>/tools/battleasset/cli.py --blender <路径> list <main>/scripts/jolt/testdata/dragon/Dragon.glb`。Viewer 对照使用 `DUNGEON_UNITY_PROJECT=<临时工程> bash client/dungeon-viewer/viewer.sh stage`；分别在全新目录和已有一次默认 stage 的目录设置 `DUNGEON_NO_ASSET=1` 再 stage。[两项工具对照](tools.log)
+- [定向套件](suite.log)记录包名和退出结果。Go 套件使用 `go test -count=1`，TS 使用被测检出的 `client/ts` 执行 `npm ci && npm test`，发布脚本使用 `bash scripts/release_test.sh`，Python 使用 `python3 -m unittest discover -s tools/battleasset/tests -k ContractTests`。C++ 未开启高层 Protobuf 客户端。Go dungeon 相关包使用默认构建标签。

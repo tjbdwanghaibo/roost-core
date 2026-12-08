@@ -1,0 +1,133 @@
+c1ae517c2 feat(worldtbs): integrate runtime, opt-in owners and tests
+666d59e6c feat(dualconn): 使用原生 KCP 确认与 RD05 紧凑传输
+90f1b8d8c feat(lobby): 独立部署 Rank 并记录 Relay 游戏发送准则
+07fd2b18f docs: 重组文档目录、清理过程日志并同步 WorldTBS 与 DualConn 最新变更
+9ea824d68 fix(codegen)：实体 Kind 重复在编译期报出，不等启动注册 panic
+292bca8e4 fix(ci): 恢复 main 的文档、生成快照与 WorldTBS 验收门禁
+d391d92f3 fix(ci): 让主模块 tidy 只解析属于本模块的 WorldTBS 包
+74b3d6472 feat(relay): 接入按序操作、可覆盖状态与同房故障接管
+b56c7e717 test(weaknet): 记录 Lockstep 权威帧与各席实际应用的逐帧账本
+ca089f1de fix(configschema)：config-reads 不再把保留段当成没人读的声明
+9da915452 test(relay)：TestDL1WarmResumeHintsAndPages 等 caught_up 处理完再显式重试
+65627ef2f chore：更新历史整理后变化的提交号引用，同步夹具清单里的脚本哈希
+ef2486ea8 fix(lobby)：会话房的 relay 一次没查到不再关房，先核对调用者再判断进程是否退出
+0d972b915 docs(lobby)：补齐交付策略房间的配置、错误码、票据字段和与 relay 的附加契约
+486a3e231 fix(lobby)：玩法规则不分大小写匹配，策略名与 relay 同一写法并在加载时检查
+34e18a6ea fix(client/relay)：换主后成员重新发现并续读各条流，补发未确认的 Applied
+69091f0fc fix(client/relay)：DL1 上行按 relay 的单帧上限决定分片，新增 Options.DeliveryFrameBytes
+d67504a9f fix(client/relay)：Outbox 入队时拒绝句柄发不出去的发布，写 socket 不再持有队列锁
+871d65e51 fix(client/relay)：候选对恢复流的 Resume 一律从已应用的权威游标续读
+9a6051ba1 fix(client/relay)：回调期间 Close 不再丢掉刚应用的事件游标
+627e09f0c fix(client/relay)：DL1 基线上限的缺省值改为 relay 重组基线的预算
+ec76d3a1f fix(client/ts)：DL1 接收队列合并同键 Latest，放不下时按断线重连而不是协议错误
+bff487dea fix(client/ts)：DL1 成员确认新任期后重新发现并从本地游标续读
+b48ce705a fix(client/ts)：DL1 换主前已收到的帧按到达顺序交付，回执不再丢
+a811207b4 fix(client/ts)：DL1 按 relay 的帧上限分片，基线上限与 relay 的组装上限对齐
+d0669a2f4 fix(client/ts)：DL1 候选按恢复游标续读分页下发的权威尾部
+c1cf71f0e fix(client/ts)：DL1 下行帧的协议违例按 Protocol 断开，不只报 onError
+4d49c7ce0 fix(client/ts)：重连拿到的票据与房间身份不符时不再重试
+e639de7a0 fix(client/ts)：补上 Go 客户端已有的 DL1 本地校验
+964f39f88 fix(client/ts)：DeliveryOutbox 入队时拒绝句柄发不出去的发布
+8e930797b fix(client/ts)：DeliveryOutbox 写的中途可以 close
+0b04a3fcf fix(client/ts)：DL1 断线前已收到的帧按到达顺序交付完，再报告断开
+a2f45081c fix(client/dotnet)：DL1 已收到的帧按到达顺序交付，新任期重新发现并补发确认
+117192e0a fix(client/dotnet)：可接管房收到 relay 停机后按重连策略回去
+6a0f11ca4 fix(client/dotnet)：DeliveryOutbox 入队时拒绝句柄发不出去的大小
+1e7c924df fix(client/dotnet)：DL1 身份不符不再重试，补齐与 Go SDK 相同的本地校验
+d7027d87b test(entitysync)：AOI 对照测试覆盖三种空间索引、多组种子和横跨原点的坐标
+b345f0e96 fix(perf)：demo-robot 的私有 mirror 缺省端口偏移按平台避开临时端口段
+18dc880a4 fix(relay)：候选恢复的权威尾部按连接发送进度分页，接受候选在恢复流上的 Resume
+3cecde8ff fix(relay)：状态的 After 只接受单席 Target，广播和组发布带 After 在准入处拒绝
+65e20ccfc fix(relay)：扩展房没有检查点时在入口拒绝主动转交
+bd6110911 fix(relay)：分片上传期间房间变化不再把上传方按协议错误断开
+4fe7be1e7 fix(relay)：可接管房没有候选时等后来的席位，超时才结束
+b1356d8c0 fix(relay)：超过一秒额度的发布回 too_big 而不是永久 busy，DL1 实例启动时核对发送队列的分类额度
+18d8a11cb fix(relay)：成员来源的账本额度按账号分份，踢人释放去重表份额，capacity 回执指明卡住的席位
+c448ac855 fix(relay)：成员升为房主时结束它旧的席位流欠账
+419a58336 docs(relay)：写明检查点没有正向回执时如何判断已被接受
+d3852b5f2 test(relay)：检查点的结果排在同一连接后续帧的应答之前
+ccac1718e test(relay)：可接管房的分页恢复和等候选在真实 JetStream 上各跑一遍
+a8e09790f docs(relay)：验收记录补上长尾部候选恢复实际跑过的规模
+761bf331f test(relaydeliverytest)：换主用例里的新房主按就任时结清席位流欠账的契约读取 reset
+8f859745a fix(client/relay)：状态的 after 只配单席 Target，广播或组发布带 after 本地拒绝
+c8ba6595f fix(client/relay)：恢复流上的 gap 不再丢掉已证实的边界，边界重新给出后能再 Ready
+1c7b7ccee test(relaydeliverytest)：真实服务端加 Go SDK 的候选恢复用例
+2629bfb73 docs(relay)：Outbox 写失败后的出口改成实际行为
+598ce79fa fix(client/ts)：DL1 状态的 after 只能配具名的流和单席 target，本地拒绝其余组合
+98450deb5 fix(client/ts)：DL1 候选恢复用的帧单独计数，长尾部不再触发接收队列溢出
+98f3e0230 test(client/ts)：relay 新增的几种回执都交到回执回调，不断开也不卡进度
+8b3707f38 fix(client/dotnet)：状态的 after 只配单席 target，本地和发件箱入队时拒绝
+bfd23c00d test(client/dotnet)：relay 的拒绝类回执只通知玩法，长权威尾段不 Pump 也不断开候选
+669f3ac07 fix(client/dotnet)：候选恢复不再丢掉已证实的追平边界，每个证实的边界都能再 Ready
+5af06cc2c fix(client/ts)：DL1 恢复流上的 gap 不再清掉已证实的追平边界
+20beabedd fix(client/ts)：DL1 候选在 relay 重新给出的追平边界上再发一次 Ready
+d6ba4578f refactor(client/ts)：删掉恢复流上走不到的 resume_page 分支
+abbe93651 fix(client/ts)：DL1 候选在恢复流上的 Resume 一律从恢复游标续读
+5127d4075 fix(lobby)：验权时 relay 的广播只是这一次没读到，答可重试的 unavailable 而不是 wrong_relay
+2f632240e fix(relay)：重复的 Applied 按累计确认回答，读权已收回的流回 reset 边界而不是 rejected
+bc0148b81 fix(relay)：分片上行超过组装期限只作废这一笔并回 timeout，不再按协议错误断开
+7dd5ad090 fix(relay)：候选 Resume 的重放第一页也按连接的发送队列分页，写明恢复流上 Resume 的三种答复
+4533856ea docs：CHANGELOG 记录 DL1 交付这一批修复，TS README 同步帧上限与恢复说明
+8ff9ff51f test(relay)：可接管房的 JetStream 接管用例接到 nats-cluster.sh test，有固定入口
+216cbe461 fix(scripts)：DL1 离线验收按文件取用例名时跳过 integration 标签的文件
+d173f8bbb test(lobby)：验权遇到广播缺席的用例按后端分别跑，会话房和可接管房各一条
+cc9a171d3 test(relay)：实连验证三端跨页换主与新房主提交
+fc009b198 test(relay)：验证离席重入并明确分片与慢席契约
+52d11512e fix(weaknet)：分开验收逐帧应用与连接状态，让失败或缺证据不能过门禁
+a5b37c95e fix(sidmove)：比较完整玩家样本并防止覆盖对比基线
+2f84f04d1 fix(saga)：冷副本分页与内存结果按 ID 只选一次
+3a40cccca fix(entity)：构造失败的实体不再持续投递定时器
+755a968cf fix(account)：预检与宿主启动共用配置和协作者声明
+7c9fe3a5b fix(movement)：斜向移动也检查真正经过的中间格
+307bb1936 test(cellworld)：跨区跟踪同一实体的首伤与升档
+b41794abb fix(lockstep)：按次记录裁剪后失效的恢复快照
+9be963b37 docs：记录配置、移动与账本验收的未发布变更
+4622d385b fix(cellworld)：绑定过连接的玩家必须带连接进场
+6c431dec2 docs(gateway)：区分通用 WebSocket 与玩家接入能力
+b540d5093 test(entitysync)：按客户端实际应用核对重载前后的视图
+12fe967cc test(heartbeat)：区分永久共享声明与实例首拍准入
+bd32a51e6 fix(scene)：分区帧只投当前进场连接，保留旧连接其他业务
+fc2bfd72f docs：说明分区重入变更并标清双栈产品版本
+7fea2655e feat(gate)：冻结同源 KCP 与 QUIC 玩家接入及正式客户端
+a23a7c10f test(lockstep)：增加独立百席同轨迹双栈验收与逐席复核
+955a05633 fix(saga)：回执保护无法证实时停派，保留人工对账及迟到结果
+c1410b9b2 docs(gate)：对齐双栈接入、客户端插件与 Saga 停派迁移说明
+2f2351cb5 fix(qa)：回退判定排除主动收尾，分列拨号、认证与入房证据
+026128b71 fix(native)：紧凑 KCP 的纯收包轮不额外刷确认
+c6a328bf6 docs(lockstep)：说明单帧复用建房参数，保留示例默认三帧
+5a0b1bae0 fix(release)：按原标签核对升级基线，统一验收与打包的提交并说明留版方式
+2b36067d0 合并：在已提交 main 与收敛候选上统一发版来源和留版说明
+386ac74c1 修复：保留原生 C++ 三参 TCP 接入签名与成员指针
+d0d13dd00 发行：固定历史工程验收基线，明确留版、自维护和主动升级边界
+d67616de9 发行：在打标签前执行与发布工作流相同的根模块依赖检查
+0c261d56e 依赖：更新配置查找库，移除根模块不再使用的间接伪版本
+69a1a9c81 修复：核验实际选中的 core，主动升级与依赖变更一起提交或一起拒绝
+738c1a98e 修复：恢复已发布五参锁步 TCP 构造器，双通道显式等待快照尾部
+7574916fe 文档：列出定制代码、依赖解析、原生和锁步接线的升级边界
+6f22eb8a5 测试：将正式 Unity 网络变化监视器接入 .NET 客户端发版门禁
+5b565385e 发行：准备 v1.63.0 清单并对齐新生成器的最低 core
+9f061c17c feat(gate)：将 KCP Hybrid 换网作为独立可选的玩家接入能力
+c0f8cf3ff docs(gate)：分开说明 MOBA 房间 KCP 与可选玩家换网接入
+3dffc11f6 test(gate): 备用 TCP 接管夹具识别与 ACK 合并的小请求
+7e239eeee feat(relay): 用房主快照与本地可用的连续结果尽力恢复玩法
+ad4f192c1 merge(release): 合入 main，玩家 Gate 只保留 KCP Hybrid，保留独立房间 QUIC 与发行修复
+216ef542e docs(release): 对齐 v1.63.0 候选最新逻辑并整理已知限制与验证边界
+268cff74e refactor(lockstep)：移除 Match.Tick 里的研究探针，账本改由压测程序在 Tick 前取时刻
+4bd01561b feat(relay)：Go SDK 的本地校验改用与 relay 准入逐条一致的规则
+c88c029b1 feat(relay)：TS SDK 的本地校验改用与 relay 准入逐条一致的规则
+2b321bad7 feat(relay)：C# SDK 的本地校验改用与 relay 准入逐条一致的规则
+3d32dd767 docs(relay)：写明 DL1 上行准入规则和三端本地校验，CHANGELOG 去掉发版准备状态
+86458d711 test(codegen)：联盟步骤用例的命令带上回执窗口，组件用例生成前指向本检出
+f53b1b8bd chore(docs)：清理公开代码与测试注释中的失效文档引用
+d26166bb7 chore(docs)：清理公开代码、模板与工作流中的悬空章节号、内部编号与决策记录
+1e321939a Add optional Jolt dungeons and offline rigged combat-clip extraction
+615124085 Verify live five-seat Unity clients against a Jolt dragon encounter
+f48c5aaca chore(docs)：清理公开代码、模板与脚本中剩余的悬空章节号与短编号引用
+97d9b4046 feat(client/ts)：EventRequest.stream 改为必填
+3d384d2db fix(configschema)：封闭段拒绝未知键的报错写明段接受什么并带上段的说明
+846eec967 refactor(demo)：分区场景的配置键从 scene.partition 改为顶层 cellworld
+aabc8abd9 fix(etcd)：单实例锁客户端断线后约每秒重拨一次
+e0486d854 fix(scripts)：单实例锁的 etcd 演练从发出停止信号起计中断时长
+fcd53ca99 docs(changelog)：v1.63.0 之后合入的条目归入 v1.63.0 段
+ac2cba14d chore(docs)：清理公开代码、测试与工作流中剩余的无上下文短编号与来源标记
+b41254aaa docs(client/ts)：README 写明 commitEvent 的 stream 必填

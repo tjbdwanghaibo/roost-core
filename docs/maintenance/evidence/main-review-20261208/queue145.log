@@ -1,0 +1,41 @@
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (0.50s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.38s)
+    conn_test.go:390: read udp4 0.0.0.0:34351: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.38s)
+    conn_test.go:390: write udp4 0.0.0.0:42102->127.0.0.1:37625: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.39s)
+    conn_test.go:390: read udp4 0.0.0.0:57435: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.36s)
+    conn_test.go:390: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.35s)
+    conn_test.go:390: read udp4 0.0.0.0:44434: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (0.42s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.35s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.37s)
+    conn_test.go:390: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (0.38s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.36s)
+    conn_test.go:390: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.38s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (0.37s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.38s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.37s)
+    conn_test.go:390: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.40s)
+    conn_test.go:390: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (0.37s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.39s)
+    conn_test.go:390: read udp4 0.0.0.0:59182: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.36s)
+    conn_test.go:395: the TCP handshake did not take the last slot: 127 of 128
+FAIL
+FAIL	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	85.011s
+FAIL

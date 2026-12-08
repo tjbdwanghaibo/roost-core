@@ -1,0 +1,47 @@
+ok  	github.com/tjbdwanghaibo/roost-core/service/dungeon	0.054s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/battleasset	0.050s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/physics/jolt	0.008s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/registry	0.105s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/etcd	6.029s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/lockstep	16.997s
+ok  	github.com/tjbdwanghaibo/roost-core/service/relay	20.330s
+ok  	github.com/tjbdwanghaibo/roost-core/client/relay	9.166s
+ok  	github.com/tjbdwanghaibo/roost-core/internal/configschema	0.006s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/saga	1.925s
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/jolt/dungeon-host	0.031s
+?   	github.com/tjbdwanghaibo/roost-core/scripts/jolt/dungeon-host/encounter	[no test files]
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/jolt/dragon-drill	0.006s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	0.046s
+dualconn -race -count=12
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	4.726s
+release_test: ok
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.081s
+
+OK
+TS SDK · v24.22.1
+ℹ tests 160
+ℹ suites 0
+ℹ pass 160
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44674.989558
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs	1.993s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/examples/fieldbattle	0.024s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillbattle	1.053s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/worldtbs/skillcast	4.094s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/cellworld	119.599s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/heartbeat	6.836s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/heartbeat/internal/bench	6.603s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync	0.619s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/entitysync/policy	12.173s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/gate	0.030s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/gateway	9.129s
+ok  	github.com/tjbdwanghaibo/roost-core/service/lobby	0.516s
+ok  	github.com/tjbdwanghaibo/roost-core/service/relay/delivery	1.449s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/syncbus	0.219s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/syncbus/driver	0.410s
+ok  	github.com/tjbdwanghaibo/roost-core/framework/sync/syncbus/mirror	0.103s

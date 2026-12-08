@@ -1,0 +1,64 @@
+
+earlier — 原声明
+IDs are valid
+ok  	example.com/review/internal/registry	0.007s
+
+forward — 原声明
+IDs are valid
+# example.com/review/internal/registry
+internal/registry/generated.go:85:7: duplicate case player.EntityKindPlayer (constant 1 of uint8 type entity.EntityKind) in expression switch
+	internal/registry/generated.go:84:10: previous case
+FAIL	example.com/review/internal/registry [build failed]
+FAIL
+显式 id=1 后在 Linux 重新生成
+//roost:entity entityKind=EntityKindPlayer category=entity.EntityCategoryOther id=1
+==> dao-entities
+NOTE: companion BagDao kind 1 is also the kind of its principal Player; that registration panics at startup, so nothing can be stored under it. Reassigning a free kind in db/companion_manifest.json.
+==> module-service
+==> dao
+unchanged: <scratch>/forward/db/gen_databases.go
+unchanged: <scratch>/forward/db/gen_player_dao.go
+unchanged: <scratch>/forward/db/gen_bag_dao.go
+==> entity
+unchanged: <scratch>/forward/game/entities/bag/bag_gen_wire.go
+unchanged: <scratch>/forward/game/entities/bag/lifecycle_gen.go
+unchanged: <scratch>/forward/game/entities/player/player_gen_wire.go
+unchanged: <scratch>/forward/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source <main>; published core compatibility not verified
+ok  	example.com/review/internal/registry	0.004s
+
+os-kind — 原声明
+IDs are valid
+# example.com/review/internal/registry
+internal/registry/generated.go:85:7: duplicate case player.EntityKindPlayer (constant 1 of uint8 type entity.EntityKind) in expression switch
+	internal/registry/generated.go:84:10: previous case
+FAIL	example.com/review/internal/registry [build failed]
+FAIL
+显式 id=1 后在 Linux 重新生成
+//roost:entity entityKind=EntityKindPlayer category=entity.EntityCategoryOther id=1
+==> dao-entities
+NOTE: companion BagDao kind 1 is also the kind of its principal Player; that registration panics at startup, so nothing can be stored under it. Reassigning a free kind in db/companion_manifest.json.
+==> module-service
+==> dao
+unchanged: <scratch>/os-kind/db/gen_databases.go
+unchanged: <scratch>/os-kind/db/gen_player_dao.go
+unchanged: <scratch>/os-kind/db/gen_bag_dao.go
+==> entity
+unchanged: <scratch>/os-kind/game/entities/bag/bag_gen_wire.go
+unchanged: <scratch>/os-kind/game/entities/bag/lifecycle_gen.go
+unchanged: <scratch>/os-kind/game/entities/player/player_gen_wire.go
+unchanged: <scratch>/os-kind/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source <main>; published core compatibility not verified
+ok  	example.com/review/internal/registry	0.007s
+Windows amd64 交叉编译，沿用 os-kind 的同一份清单
+# example.com/review/internal/registry
+internal/registry/generated.go:85:7: duplicate case player.EntityKindPlayer (constant 2 of uint8 type entity.EntityKind) in expression switch
+	internal/registry/generated.go:84:10: previous case

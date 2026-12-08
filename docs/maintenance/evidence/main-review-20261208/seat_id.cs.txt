@@ -1,0 +1,16 @@
+using System;
+using System.IO;
+using System.Text.Json;
+var options = new JsonSerializerOptions { IncludeFields = true };
+foreach (var id in new long[]{2147483647,2147483648}) {
+    foreach (var type in new Type[]{typeof(Ticket),typeof(Member)}) {
+        var field = type.GetField("id");
+        var json = File.ReadAllText($"../{type.Name}-{id}.json");
+        try {
+            var dto = JsonSerializer.Deserialize(json,type,options);
+            Console.WriteLine($"{type.Name}.id {field.FieldType.Name} input={id} read={field.GetValue(dto)}");
+        } catch (JsonException ex) {
+            Console.WriteLine($"{type.Name}.id {field.FieldType.Name} input={id} rejected at {ex.Path}");
+        }
+    }
+}

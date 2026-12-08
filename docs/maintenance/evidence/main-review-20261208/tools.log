@@ -1,0 +1,29 @@
+相对 Blender 路径
+battleasset: [Errno 2] No such file or directory: './blender/bin'
+exit=1
+同一可执行文件的绝对路径
+Traceback (most recent call last):
+  File "<main>/tools/battleasset/blender_extract.py", line 246, in <module>
+    main()
+    ~~~~^^
+  File "<main>/tools/battleasset/blender_extract.py", line 208, in main
+    need(bpy.app.version[:2] == (5, 2), '需要 Blender 5.2.x；其他 importer 版本未验证')
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main>/tools/battleasset/contract.py", line 7, in need
+    raise ValueError(message)
+ValueError: 需要 Blender 5.2.x；其他 importer 版本未验证
+
+Error: script failed, file: '<main>/tools/battleasset/blender_extract.py', exiting.
+Blender 4.3.2
+
+Blender quit
+battleasset: 导入或提取失败（原因见上方 Blender 日志）；未写出包
+exit=1
+Unity 工程资源 stage 对照
+<scratch>/viewer-new
+fresh no-asset: Dragon absent
+<scratch>/viewer-used
+<scratch>/viewer-used
+-rw------- 1 agent agent  201725 Dec  8 00:13 BattleClip.json
+-rw------- 1 agent agent 1448124 Dec  8 00:13 Dragon.fbx
+-rw------- 1 agent agent     221 Dec  8 00:13 SourceHashes.json

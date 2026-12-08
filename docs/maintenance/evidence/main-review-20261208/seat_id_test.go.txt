@@ -1,0 +1,57 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"github.com/tjbdwanghaibo/roost-core/scripts/jolt/dungeon-host/encounter"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestReviewSeatIDWidth(t *testing.T) {
+	fixture, err := os.ReadFile("../testdata/dragon/encounter.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{2147483647, 2147483648} {
+		var input encounter.Scene
+		if err := json.Unmarshal(fixture, &input); err != nil {
+			t.Fatal(err)
+		}
+		input.Players[0].ID, input.Protected = id, id
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scene, err := encounter.LoadScene(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// join/frame operate on already initialized seats. No physics call is needed here.
+		a := &arena{world: &encounter.World{}, bossHP: initialHP}
+		for i, p := range scene.Players {
+			a.slots[i] = slot{playerDTO: playerDTO{p.ID, initialHP, *p.Center}, radius: p.Radius}
+		}
+		ticket, st := a.join()
+		if st != 200 || ticket.ID != id {
+			t.Fatalf("join status %d, id %d", st, ticket.ID)
+		}
+		f, st := a.frame(ticket.Token)
+		if st != 200 || len(f.Players) != 1 || f.Players[0].ID != id {
+			t.Fatalf("bad frame for %d", id)
+		}
+		ticket.Token = "" // Only the ID is relevant to this cross-language check.
+		for name, dto := range map[string]any{"Ticket": ticket, "Member": f.Players[0]} {
+			data, err := json.Marshal(dto)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(os.Getenv("REVIEW_ID_DIR"), fmt.Sprintf("%s-%d.json", name, id)), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("LoadScene, join and frame accepted id=%d", id)
+	}
+}
