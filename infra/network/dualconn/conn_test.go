@@ -370,6 +370,7 @@ func TestFullAcceptQueueDoesNotStallUDPSessions(t *testing.T) {
 	var armed atomic.Bool
 	armed.Store(true)
 	tcpErr := make(chan error, 1)
+	handOffChecked := make(chan int, 1)
 	l.mu.Lock()
 	l.testBeforeHandOff = func() {
 		if !armed.CompareAndSwap(true, false) {
@@ -385,14 +386,22 @@ func TestFullAcceptQueueDoesNotStallUDPSessions(t *testing.T) {
 		for deadline := time.Now().Add(2 * time.Second); len(l.accepts) < cap(l.accepts) && time.Now().Before(deadline); {
 			time.Sleep(time.Millisecond)
 		}
+		handOffChecked <- len(l.accepts)
 	}
 	l.mu.Unlock()
 	dial(UDP)
 	if err := <-tcpErr; err != nil {
 		t.Fatal(err)
 	}
-	if len(l.accepts) != cap(l.accepts) {
-		t.Fatalf("the TCP handshake did not take the last slot: %d of %d", len(l.accepts), cap(l.accepts))
+	// 两次拨号都是拿到握手回复就返回，服务端写完回复才启动连接并入队，钩子也还在读循环里等。
+	// 所以要等钩子看完队列再断言，不能在拨号返回时直接读队列长度。
+	select {
+	case queued := <-handOffChecked:
+		if queued != cap(l.accepts) {
+			t.Fatalf("the TCP handshake did not take the last slot: %d of %d", queued, cap(l.accepts))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the UDP handshake never reached the Accept queue hand-off")
 	}
 	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
 	_ = server.SetDeadline(time.Now().Add(2 * time.Second))

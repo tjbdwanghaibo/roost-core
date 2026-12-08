@@ -1380,16 +1380,26 @@ void test_peer_close_delivers_received_data() {
       server.finish_tcp();
     } else
       server.send_message(1, 6, 1);
-    for (int i = 0; i < 20; ++i)
-      tick(server, client);
+    // 到达时间由调度决定，固定推进几轮再读会在慢机器上误报丢数据；边推进边读，收齐或超时为止。
+    // 读完之前 step 不能报关闭，否则 until 里的 tick 会直接抛出，这条约束也由这里覆盖。
     bytes got;
-    drain(client, got);
+    until(server, client, [&] {
+      drain(client, got);
+      return got.size() >= payload.size();
+    });
     require(got == payload, "data received before the peer closed was lost");
+    // 关闭通知或 EOF 可能比数据晚一轮才被处理，同样限时等待；报出的必须是关闭，别的错误都算失败。
     bool closed = false;
-    try {
-      client.step(0);
-    } catch (const std::runtime_error &error) {
-      closed = std::strcmp(error.what(), "transport session closed") == 0;
+    for (const auto deadline = clock_type::now() + std::chrono::seconds(2);
+         clock_type::now() < deadline;) {
+      server.poll();
+      try {
+        client.step(0);
+      } catch (const std::runtime_error &error) {
+        closed = std::strcmp(error.what(), "transport session closed") == 0;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     require(closed, "peer close not reported after the data was read");
   }
