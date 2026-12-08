@@ -362,7 +362,7 @@ func (p *testPeer) serveAdmission(w http.ResponseWriter, r *http.Request) {
 type peerRelays struct{ p *testPeer }
 
 func (r peerRelays) Relays(context.Context) ([]lobby.Relay, error) {
-	ad := lobby.Relay{Instance: instance, TCPAddr: r.p.RelayTCP, WSAddr: r.p.RelayWS, Rooms: r.p.relay.Stats().Rooms}
+	ad := lobby.Relay{Instance: instance, TCPAddr: r.p.RelayTCP, WSAddr: r.p.RelayWS, Rooms: r.p.relay.Stats().Rooms, RoomsKnown: true}
 	if cfg := r.p.relay.Config(); cfg.ShortHeader {
 		ad.ShortHeader, ad.BootID = true, cfg.DeliveryBootID // 与真实 registry 的普通房能力广告一致
 	}

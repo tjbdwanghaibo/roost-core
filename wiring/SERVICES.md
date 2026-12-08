@@ -56,8 +56,8 @@ svc, ok := app.Lookup[maildomain.Mail](registry, maildomain.CapabilityName)
 | `mail` | 邮件：信封、邮箱状态机、三段式领取、Redis 存储、错误码段和 `Mail` RPC。领取令牌由服务端生成，同一封邮件始终是同一个 |
 | `platform` | 渠道边缘：凭证换会话，支付回调换恰好一次发货。订单是仅插入的持久记录。验签通过只是发货的前提之一 |
 | `session` | 有界 run 原语：幂等的 `Enter`、每个 owner 一个活 run、资源恰好释放一次、运维操作面、Redis 存储和 `Session` RPC |
-| `lobby` | 开房间大厅服：提供 HTTP 建房/列房/加入/离开/改状态接口，依赖 `account` 校验游戏账号令牌，通过 etcd 发现负载最低的 `relay` 实例并签发 relay 令牌，通过 Redis（CAS + ZSET 索引）维护房间目录，并与 `relay` 经 NATS 交换房间事件和离房命令 |
-| `relay` | 开房间转发服：只读帧头（通道、槽位）转发而不解析玩法载荷，承载游戏通道、房间通道与控制帧；本地验签令牌并向 `lobby` 做进房准入核验，支持房主断线宽限期、最新快照缓存与自动换 host，向 etcd 广播实例负载并经 NATS 上报房间心跳 |
+| `lobby` | 开房间大厅服：提供 HTTP 建房/列房/加入/离开/改状态接口，依赖 `account` 校验游戏账号令牌，通过 etcd 租约发现可用的 `relay`，在符合传输与能力要求的实例中按 Redis 房间数样本选址，再签发 relay 令牌，通过 Redis（CAS + ZSET 索引）维护房间目录，并与 `relay` 经 NATS 交换房间事件和离房命令 |
+| `relay` | 开房间转发服：只读帧头（通道、槽位）转发而不解析玩法载荷，承载游戏通道、房间通道与控制帧；本地验签令牌并向 `lobby` 做进房准入核验，支持房主断线宽限期、最新快照缓存与自动换 host，用 etcd 租约广播地址与能力，把本实例已建房间数定期写入 Redis，并经 NATS 上报房间心跳 |
 | `physicsroom` | 进程内权威的瞬态物理房间，见下面的“物理房间”一节 |
 
 共享件：
