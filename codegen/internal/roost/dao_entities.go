@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/tjbdwanghaibo/roost-core/codegen/internal/dao"
@@ -25,10 +27,13 @@ type companionAllocation struct {
 	File      string `json:"file"`
 }
 
-// Kind 是存储身份的一部分。保留已移除声明的号，防止后加类型读取旧类型的实体。
+// Kind 是存储身份的一部分：已经建出的完整 EntityID 带着它。清单里的号由 generate 在类型第一次出现时分配，
+// 之后 generate 只沿用、不改写；要改只能走 roost id reassign。保留已移除声明的号和 Retired 里让出的号，
+// 防止后加类型读取旧类型的实体。
 type companionManifest struct {
 	Version int                            `json:"version"`
 	Kinds   map[string]companionAllocation `json:"kinds"`
+	Retired []int64                        `json:"retired,omitempty"`
 }
 
 func readCompanionManifest(root string) (companionManifest, error) {
@@ -180,16 +185,10 @@ func generateDAOEntities(root string, m Manifest, w io.Writer) error {
 	expected := map[string]bool{}
 	for i := range plans {
 		plan := &plans[i]
-		// generatedKind 是已生成定义里应有的号：沿用的分配就是 manifest 的号，改号时是改之前的号。
-		generatedKind := plan.allocation.Kind
+		// 清单里已有的号只沿用。它与当前别的声明撞了就停下说明，不改：改了，已经建出的 EntityID 会指到别的类型上。
 		if plan.allocation.Kind != 0 {
-			renumber, err := companionKindClashesWithPrincipal(root, uses, *plan)
-			if err != nil {
+			if err := storedCompanionKindClash(root, uses, *plan); err != nil {
 				return err
-			}
-			if renumber {
-				fmt.Fprintf(w, "NOTE: companion %s kind %d is also the kind of its principal %s; that registration panics at startup, so nothing can be stored under it. Reassigning a free kind in %s.\n", plan.dao.Name, plan.allocation.Kind, plan.parent.Name, companionManifestPath)
-				plan.allocation.Kind = 0
 			}
 		}
 		if plan.allocation.Kind == 0 {
@@ -223,7 +222,7 @@ func generateDAOEntities(root string, m Manifest, w io.Writer) error {
 			// 两份身份事实应一致：manifest 负责稳定分号，生成定义承载当前类型。
 			// 手改任一边不能在下一次 generate 时悄悄改掉已使用的持久 Kind。
 			matches := markerIDPattern.FindAllSubmatch(previous, -1)
-			if len(matches) != 1 || string(matches[0][1]) != "entity" || (string(matches[0][3]) != fmt.Sprint(plan.allocation.Kind) && string(matches[0][3]) != fmt.Sprint(generatedKind)) {
+			if len(matches) != 1 || string(matches[0][1]) != "entity" || string(matches[0][3]) != fmt.Sprint(plan.allocation.Kind) {
 				return fmt.Errorf("%s: generated kind disagrees with %s; stored identity cannot be renumbered", plan.allocation.File, companionManifestPath)
 			}
 		} else if err != nil && !os.IsNotExist(err) {
@@ -303,25 +302,20 @@ type %s struct {
 	return body, nil
 }
 
-// companionKindClashesWithPrincipal 检查沿用的伴生 Kind 是否也被别的实体标记占着。旧版 ID 扫描看不见
-// 只写 entityKind=<常量> 的主实体，伴生可能分到主实体的号。
-//
-// 只有一种情况返回 true、由调用方重新分号：撞的是它自己的主实体，并且主实体的号在每个构建目标上都读得出、
-// 都等于这个号。这份分配从写下那一刻起在哪个目标上都启动不了（duplicate entity builder），号下不可能有伴生存档。
-// 其余情况一律停下说明，不改已经落盘的号：
-//   - 撞的是别的实体：分不清哪一边已经存过数据。
-//   - 撞的是主实体在部分构建目标上的取值：别的目标上两者不同号、进程跑得起来，号下可能有存档。
-//   - 撞的是主实体标记上的 id=，或常量只在部分目标上读出的值，而别的目标读不出：没法确认每个目标上都撞。
-func companionKindClashesWithPrincipal(root string, uses []IDUse, plan declaredCompanion) (bool, error) {
+// storedCompanionKindClash 检查清单里沿用的伴生 Kind 是否也被当前别的实体标记占着，占着就返回说明。
+// 无论撞得多确定都不改号：就算主实体的号在每个构建目标上都读得出、都等于它，也只说明当前声明冲突，
+// 说明不了历史上没跑过。主实体可能是后来才改到这个号上的，此前伴生用这个号存过数据、发过 EntityID。
+// 改回声明，或用 roost id reassign 明确地给伴生换号，由人决定。
+func storedCompanionKindClash(root string, uses []IDUse, plan declaredCompanion) error {
 	principalFile := ""
 	if plan.parent.SourceFile != "" {
 		absRoot, err := filepath.Abs(root)
 		if err != nil {
-			return false, err
+			return err
 		}
 		absFile, err := filepath.Abs(plan.parent.SourceFile)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if rel, err := filepath.Rel(absRoot, absFile); err == nil {
 			principalFile = filepath.ToSlash(rel)
@@ -345,25 +339,116 @@ func companionKindClashesWithPrincipal(root string, uses []IDUse, plan declaredC
 			exact = true
 		}
 	}
-	// 清单和生成定义各记着一份号，两边要一起删，只删一边会被“生成定义与清单不一致”拦下。
-	remedy := fmt.Sprintf("delete the %s entry from %s together with %s so the companion gets a new kind (data stored under the old kind is not migrated)", plan.dao.Name, companionManifestPath, plan.allocation.File)
-	if len(others) > 0 {
-		return false, fmt.Errorf("companion %s kind %d in %s is also declared by %s; renumber that entity, or %s",
-			plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), remedy)
-	}
-	if len(targets) > 0 {
-		return false, fmt.Errorf("companion %s kind %d in %s is the value the kind constant of its principal %s (%s) takes on %s; that target fails to compile with a duplicate case, while other build targets use a different value and may hold data under this kind. Change the constant there, or %s",
-			plan.dao.Name, plan.allocation.Kind, companionManifestPath, plan.parent.Name, principalFile, listTargets(targets), remedy)
-	}
-	if unverified {
+	stored := fmt.Sprintf("companion %s kind %d in %s", plan.dao.Name, plan.allocation.Kind, companionManifestPath)
+	remedy := fmt.Sprintf("EntityIDs already built for %s carry kind %d, so generate does not change it. Give the other declaration a different kind, or move the companion explicitly with `roost id reassign %s` (IDs built with the old kind then stop resolving to it and stored data is not migrated)",
+		plan.dao.Name, plan.allocation.Kind, plan.dao.Name)
+	principal := fmt.Sprintf("its principal %s (%s)", plan.parent.Name, principalFile)
+	switch {
+	case len(others) > 0:
+		return fmt.Errorf("%s is also declared by %s. %s", stored, strings.Join(others, ", "), remedy)
+	case exact:
+		return fmt.Errorf("%s is also the kind of %s on every build target, so the two cannot be registered together. %s", stored, principal, remedy)
+	case len(targets) > 0:
+		return fmt.Errorf("%s is the value the kind constant of %s takes on %s; that target fails to compile with a duplicate case, while other build targets use a different value. %s", stored, principal, listTargets(targets), remedy)
+	case unverified:
 		source := "the id= written on its marker"
 		if len(readOn) > 0 {
 			source = "its kind constant as read on " + listTargets(readOn)
 		}
-		return false, fmt.Errorf("companion %s kind %d in %s equals the kind of its principal %s (%s) according to %s, but the constant could not be read as that value on every build target, so the clash is not confirmed. If the registry fails to compile with a duplicate case, change the constant, or %s",
-			plan.dao.Name, plan.allocation.Kind, companionManifestPath, plan.parent.Name, principalFile, source, remedy)
+		return fmt.Errorf("%s equals the kind of %s according to %s, but the constant could not be read as that value on every build target, so the clash is not confirmed. If the registry fails to compile with a duplicate case: %s", stored, principal, source, remedy)
 	}
-	return exact, nil
+	return nil
+}
+
+// ReassignCompanionKind 给一个已在清单里的伴生换号，是改已落盘 Kind 的唯一入口（roost id reassign）。
+// want 为 0 时取 ids.entity 范围里第一个空闲的号。让出的旧号记进清单的 retired，不再分给别的类型；
+// 生成定义里的号一并改写，清单和定义保持一致。已经用旧号建出的 EntityID 不再指向这个伴生，旧号下的数据不迁移。
+func ReassignCompanionKind(root string, m Manifest, daoName string, want int64) (previous, assigned int64, err error) {
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
+		return 0, 0, err
+	}
+	allocation, ok := allocations.Kinds[daoName]
+	if !ok {
+		var known []string
+		for name := range allocations.Kinds {
+			known = append(known, name)
+		}
+		sort.Strings(known)
+		return 0, 0, fmt.Errorf("%s has no companion %s (it lists: %s)", companionManifestPath, daoName, strings.Join(known, ", "))
+	}
+	uses, err := ScanIDs(root)
+	if err != nil {
+		return 0, 0, err
+	}
+	used := map[int64]bool{allocation.Kind: true}
+	for _, use := range uses {
+		if use.Kind == "entity" {
+			used[use.ID] = true
+		}
+	}
+	space := m.IDs["entity"]
+	assigned = want
+	if assigned == 0 {
+		for id := space.Min; id <= space.Max && id > 0; id++ {
+			if !used[id] {
+				assigned = id
+				break
+			}
+		}
+		if assigned == 0 {
+			return 0, 0, fmt.Errorf("entity id space is exhausted or has no default range")
+		}
+	} else if used[assigned] {
+		return 0, 0, fmt.Errorf("entity kind %d is taken, retired, or the kind %s already has", assigned, daoName)
+	}
+	if !idInConfiguredSpace(space, assigned) {
+		return 0, 0, fmt.Errorf("entity kind %d is outside configured entity ranges", assigned)
+	}
+
+	definition := filepath.Join(root, filepath.FromSlash(allocation.File))
+	body, readErr := os.ReadFile(definition)
+	switch {
+	case os.IsNotExist(readErr):
+		body = nil
+	case readErr != nil:
+		return 0, 0, readErr
+	case !strings.HasPrefix(string(body), "// Code generated by roost-codegen."):
+		return 0, 0, fmt.Errorf("%s is not a generated companion definition", allocation.File)
+	default:
+		marker := regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`)
+		constant := regexp.MustCompile(`(const EntityKind\w+ entity\.EntityKind = )[0-9]+`)
+		if len(marker.FindAll(body, -1)) != 1 || len(constant.FindAll(body, -1)) != 1 {
+			return 0, 0, fmt.Errorf("%s does not look like a generated companion definition; run roost generate first", allocation.File)
+		}
+		body = marker.ReplaceAll(body, []byte("${1}"+strconv.FormatInt(assigned, 10)))
+		body = constant.ReplaceAll(body, []byte("${1}"+strconv.FormatInt(assigned, 10)))
+	}
+
+	previous = allocation.Kind
+	allocation.Kind = assigned
+	allocations.Kinds[daoName] = allocation
+	retired := false
+	for _, kind := range allocations.Retired {
+		retired = retired || kind == previous
+	}
+	if !retired {
+		allocations.Retired = append(allocations.Retired, previous)
+		sort.Slice(allocations.Retired, func(i, j int) bool { return allocations.Retired[i] < allocations.Retired[j] })
+	}
+	raw, err := json.MarshalIndent(allocations, "", "  ")
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := os.WriteFile(filepath.Join(root, companionManifestPath), append(raw, '\n'), 0644); err != nil {
+		return 0, 0, err
+	}
+	if body != nil {
+		if err := os.WriteFile(definition, body, 0644); err != nil {
+			return 0, 0, err
+		}
+	}
+	return previous, assigned, nil
 }
 
 // listTargets 把构建目标列成一句话里放得下的长度。

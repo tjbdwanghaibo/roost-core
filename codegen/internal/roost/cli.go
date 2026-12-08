@@ -471,12 +471,55 @@ func configFileService(m Manifest, path string) string {
 	return name
 }
 
+// runIDReassign 实现 `roost id reassign <伴生 DAO> [--kind <n>]`：给清单里已有的伴生换 Kind。
+// generate 从不改清单里的号，这是唯一的入口；命令把后果说清楚，由人决定要不要做。
+func runIDReassign(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("id reassign", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	rootFlag := fs.String("root", ".", "project directory")
+	kind := fs.Int64("kind", 0, "kind to move the companion to (default: the first free kind in ids.entity)")
+	var names []string
+	for rest := args; ; {
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		names = append(names, fs.Arg(0))
+		rest = fs.Args()[1:]
+	}
+	if len(names) != 1 {
+		return errors.New("usage: roost id reassign <CompanionDao> [--kind <n>]")
+	}
+	root, err := projectRoot(*rootFlag)
+	if err != nil {
+		return err
+	}
+	m, err := LoadManifest(root)
+	if err != nil {
+		return err
+	}
+	previous, assigned, err := ReassignCompanionKind(root, m, names[0], *kind)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "%s: kind %d -> %d (%s and its generated definition)\n", names[0], previous, assigned, companionManifestPath)
+	fmt.Fprintf(stdout, "EntityIDs built with kind %d no longer resolve to %s, and data stored under them is not migrated.\n", previous, names[0])
+	fmt.Fprintf(stdout, "Kind %d stays retired in %s: it is not handed to another type.\n", previous, companionManifestPath)
+	fmt.Fprintln(stdout, "Run roost generate.")
+	return nil
+}
+
 func runID(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: roost id <next|check|entity>")
+		return errors.New("usage: roost id <next|check|entity|reassign>")
 	}
 	if args[0] == "entity" {
 		return runIDEntity(args[1:], stdout, stderr)
+	}
+	if args[0] == "reassign" {
+		return runIDReassign(args[1:], stdout, stderr)
 	}
 	fs := flag.NewFlagSet("id "+args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)

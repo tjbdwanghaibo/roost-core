@@ -75,8 +75,10 @@ func (t constTarget) label() string {
 // 再交给 go/types 求值，所以一个目标上的值只由这个目标上的声明算出，不会把两个目标的操作数拼在一起。
 // 表达式的写法以编译器为准（字面量、类型转换、iota、同包常量、算术与移位等）。
 //
-// 别的包不加载：import 进来的名字一律当作整数类型，entity.EntityKind(3) 这样的转换算得出，
-// 引用别的包的常量或函数则读不出，记进 Unread。用到 unsafe 的目录整体记成读不全，因为伪造的类型大小不可信。
+// 别的包不加载。roost-core 的 entity.EntityKind 是已知的无符号 8 位，按真实类型算。
+// 其余 import 进来的类型不知道底层是什么：它可以是转换的目标、常量的类型，值可以整个传给别的常量，
+// 但拿这种类型的值做任何运算（取反、除法的结果都取决于符号、宽度、是不是整数），结果一律记进 Unread，
+// 不当成确定的数。引用别的包的常量或函数同样读不出。用到 unsafe 的目录整体记成读不全。
 // 这类标记请在 //roost:entity 上写 id=。读文件失败只当作没有常量。
 func integerConsts(dir string) map[string]constReading {
 	entries, err := os.ReadDir(dir)
@@ -206,18 +208,20 @@ func integerConsts(dir string) map[string]constReading {
 				}
 			}
 		}
-		pkg := checkConstDecls(dir, fset, selected, importer, sizes)
+		info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+		pkg := checkConstDecls(dir, fset, selected, importer, sizes, info)
+		guessed := constsComputedOnOpaqueTypes(selected, info, importer.opaque)
 		results := map[string]outcome{}
 		for name, count := range declared {
 			results[name] = outcome{}
-			if count != 1 || pkg == nil {
+			if count != 1 || pkg == nil || guessed[name] {
 				continue
 			}
 			c, ok := pkg.Scope().Lookup(name).(*types.Const)
 			if !ok {
 				continue
 			}
-			// 伪造的导入类型是有符号 64 位，真实类型若是无符号，取反这类写法会算出负数；负数一律当作读不出。
+			// Kind 没有负数，负数当作读不出。
 			if v, exact := constant.Int64Val(constant.ToInt(c.Val())); exact && v >= 0 {
 				results[name] = outcome{value: v, known: true}
 			}
@@ -261,15 +265,118 @@ func integerConsts(dir string) map[string]constReading {
 
 // checkConstDecls 对一种构建配置选中的声明做类型检查。别的包是伪造的，报错在意料之中，一律忽略；
 // 检查器若在残缺的输入上崩溃，当作这个配置读不出，不让分号把整次生成带崩。
-func checkConstDecls(dir string, fset *token.FileSet, files []*ast.File, importer types.Importer, sizes types.Sizes) (pkg *types.Package) {
+func checkConstDecls(dir string, fset *token.FileSet, files []*ast.File, importer types.Importer, sizes types.Sizes, info *types.Info) (pkg *types.Package) {
 	defer func() {
 		if recover() != nil {
 			pkg = nil
 		}
 	}()
 	conf := types.Config{Importer: importer, Sizes: sizes, FakeImportC: true, Error: func(error) {}}
-	pkg, _ = conf.Check(dir, fset, files, nil)
+	pkg, _ = conf.Check(dir, fset, files, info)
 	return pkg
+}
+
+// constsComputedOnOpaqueTypes 找出取值不能当真的常量：表达式里有运算符作用在不透明类型的值上，
+// 或引用了这样的常量。不透明类型是别的包里底层未知的类型，以及本包建立在它们之上的类型（type local other.T）。
+func constsComputedOnOpaqueTypes(files []*ast.File, info *types.Info, imported map[*types.TypeName]bool) map[string]bool {
+	opaque := map[*types.TypeName]bool{}
+	for name := range imported {
+		opaque[name] = true
+	}
+	mentionsOpaque := func(expr ast.Expr) bool {
+		found := false
+		ast.Inspect(expr, func(n ast.Node) bool {
+			if ident, ok := n.(*ast.Ident); ok {
+				if name, ok := info.Uses[ident].(*types.TypeName); ok && opaque[name] {
+					found = true
+				}
+			}
+			return !found
+		})
+		return found
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, file := range files {
+			for _, decl := range file.Decls {
+				gen := decl.(*ast.GenDecl)
+				if gen.Tok != token.TYPE {
+					continue
+				}
+				for _, spec := range gen.Specs {
+					spec := spec.(*ast.TypeSpec)
+					name, ok := info.Defs[spec.Name].(*types.TypeName)
+					if ok && !opaque[name] && mentionsOpaque(spec.Type) {
+						opaque[name] = true
+						grew = true
+					}
+				}
+			}
+		}
+	}
+	isOpaque := func(expr ast.Expr) bool {
+		named, ok := types.Unalias(info.TypeOf(expr)).(*types.Named)
+		return ok && opaque[named.Obj()]
+	}
+
+	guessed := map[string]bool{}
+	uses := map[string][]string{}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			gen := decl.(*ast.GenDecl)
+			if gen.Tok != token.CONST {
+				continue
+			}
+			var previous []ast.Expr
+			for _, spec := range gen.Specs {
+				spec := spec.(*ast.ValueSpec)
+				exprs := spec.Values
+				if len(exprs) == 0 {
+					exprs = previous
+				} else {
+					previous = exprs
+				}
+				for i, ident := range spec.Names {
+					if i >= len(exprs) {
+						break
+					}
+					ast.Inspect(exprs[i], func(n ast.Node) bool {
+						switch n := n.(type) {
+						case *ast.UnaryExpr:
+							if isOpaque(n.X) {
+								guessed[ident.Name] = true
+							}
+						case *ast.BinaryExpr:
+							if isOpaque(n.X) || isOpaque(n.Y) {
+								guessed[ident.Name] = true
+							}
+						case *ast.Ident:
+							if used, ok := info.Uses[n].(*types.Const); ok && used.Pkg() != nil && used.Parent() == used.Pkg().Scope() {
+								uses[ident.Name] = append(uses[ident.Name], used.Name())
+							}
+						}
+						return true
+					})
+				}
+			}
+		}
+	}
+	for grew := true; grew; {
+		grew = false
+		for name, used := range uses {
+			if guessed[name] {
+				continue
+			}
+			for _, other := range used {
+				if guessed[other] {
+					guessed[name] = true
+					grew = true
+					break
+				}
+			}
+		}
+	}
+	return guessed
 }
 
 // collectBuildTags 把文件名后缀和构建约束里出现的系统、架构、自定义标签记下来。
@@ -407,8 +514,13 @@ func keepConstDecls(file *ast.File) (usesUnsafe bool) {
 	return usesUnsafe
 }
 
-// constImporter 不加载真实的包：常量声明里用到的每个导入名字都给一个整数类型。
-type constImporter map[string]*types.Package
+// constImporter 不加载真实的包：常量声明里用到的每个导入名字都登记成一个类型。
+// roost-core 的 entity.EntityKind 用它真实的底层类型（TestKindTypeMatchesTheFramework 对着框架源码核对）；
+// 其余的底层类型未知，记进 opaque，先用 int64 占位让转换和赋值通得过，对它们做运算得到的值不采用。
+type constImporter struct {
+	packages map[string]*types.Package
+	opaque   map[*types.TypeName]bool
+}
 
 func newConstImporter(files []constFile) constImporter {
 	names := map[string]map[string]bool{}
@@ -439,22 +551,27 @@ func newConstImporter(files []constFile) constImporter {
 			return true
 		})
 	}
-	importer := constImporter{}
+	importer := constImporter{packages: map[string]*types.Package{}, opaque: map[*types.TypeName]bool{}}
 	for p, selected := range names {
 		pkg := types.NewPackage(p, importedPackageName(p))
 		for name := range selected {
 			obj := types.NewTypeName(token.NoPos, pkg, name, nil)
-			types.NewNamed(obj, types.Typ[types.Int64], nil)
+			if p == coreEntityImport && name == "EntityKind" {
+				types.NewNamed(obj, types.Typ[types.Uint8], nil)
+			} else {
+				types.NewNamed(obj, types.Typ[types.Int64], nil)
+				importer.opaque[obj] = true
+			}
 			pkg.Scope().Insert(obj)
 		}
 		pkg.MarkComplete()
-		importer[p] = pkg
+		importer.packages[p] = pkg
 	}
 	return importer
 }
 
 func (i constImporter) Import(p string) (*types.Package, error) {
-	if pkg, ok := i[p]; ok {
+	if pkg, ok := i.packages[p]; ok {
 		return pkg, nil
 	}
 	pkg := types.NewPackage(p, importedPackageName(p))

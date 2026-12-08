@@ -28,11 +28,14 @@ const (
 	// EvidenceExact：号直接写在标记上，或 entityKind= 的常量在每个构建目标上都读出这同一个值。
 	EvidenceExact IDEvidence = iota
 	// EvidenceUnverified：号有依据，但不是每个构建目标都核对得了：实体标记上的 id= 而常量没有读出这个值，
-	// 或常量只在 Targets 列出的目标上读出它、别的目标读不出。它照样占号、照样查重，但不能据此改别人已落盘的号。
+	// 或常量只在 Targets 列出的目标上读出它、别的目标读不出。它照样占号、照样查重。
 	EvidenceUnverified
 	// EvidencePerTarget：常量在不同构建目标上读出了不同的值，这是其中一个，Targets 列出取它的目标。
 	// 它照样占号；两个这样的号相同不算重复，因为它们未必出现在同一个构建目标上，那种重复由生成的 registry 在编译期报出。
 	EvidencePerTarget
+	// EvidenceRetired：伴生用过、后来经 roost id reassign 让出的号。已经建出的 EntityID 还带着它，
+	// 所以不再分给新的类型；现在别的实体声明了这个号不算重复。
+	EvidenceRetired
 )
 
 type IDUse struct {
@@ -64,61 +67,28 @@ func ScanIDs(root string) ([]IDUse, error) {
 		if err != nil {
 			return err
 		}
-		// 注册用的是 entityKind= 常量的值，id= 只是把这个值写给扫描看。带 entityKind= 的实体标记在这里登记：
-		// 常量在每个构建目标上的取值都占着 Kind，否则伴生分号会分到它，那个目标上 registry 编译失败。
-		// 每个号带着依据的确定程度，改已落盘的伴生号时要看它，见 IDEvidence。
-		var handled [][2]int
-		for _, span := range entityMarkerLinePattern.FindAllIndex(raw, -1) {
-			line := raw[span[0]:span[1]]
-			ref := entityKindRefPattern.FindSubmatch(line)
-			if ref == nil {
-				continue
-			}
-			handled = append(handled, [2]int{span[0], span[1]})
-			declared, hasID := int64(0), false
-			if match := markerIDPattern.FindSubmatch(line); match != nil {
-				declared, _ = strconv.ParseInt(string(match[3]), 10, 64)
-				hasID = true
-			}
-			dir := filepath.Dir(path)
-			consts, ok := constsByDir[dir]
-			if !ok {
-				consts = integerConsts(dir)
-				constsByDir[dir] = consts
-			}
-			reading := consts[string(ref[1])]
+		// 实体标记占的号由 entityMarkerKinds 给出：注册用的是 entityKind= 常量的值，id= 只是把这个值写给扫描看。
+		for _, line := range entityMarkerLinePattern.FindAll(raw, -1) {
 			rel, _ := filepath.Rel(root, path)
-			file := filepath.ToSlash(rel)
-			evidence := EvidencePerTarget
-			if _, exact := reading.exact(); exact {
-				evidence = EvidenceExact
-			} else if len(reading.Values) == 1 {
-				evidence = EvidenceUnverified
-			}
-			for _, value := range reading.Values {
-				use := IDUse{Kind: "entity", ID: value.Value, File: file, Evidence: evidence}
-				if evidence != EvidenceExact {
-					use.Targets = value.Targets
+			for _, use := range entityMarkerKinds(line, func() map[string]constReading {
+				dir := filepath.Dir(path)
+				consts, ok := constsByDir[dir]
+				if !ok {
+					consts = integerConsts(dir)
+					constsByDir[dir] = consts
 				}
+				return consts
+			}) {
+				use.File = filepath.ToSlash(rel)
 				uses = append(uses, use)
-				hasID = hasID && declared != value.Value
-			}
-			if hasID {
-				uses = append(uses, IDUse{Kind: "entity", ID: declared, File: file, Evidence: EvidenceUnverified})
 			}
 		}
-		for _, match := range markerIDPattern.FindAllSubmatchIndex(raw, -1) {
-			inEntityMarker := false
-			for _, span := range handled {
-				if match[0] >= span[0] && match[0] < span[1] {
-					inEntityMarker = true
-				}
-			}
-			if inEntityMarker {
+		for _, match := range markerIDPattern.FindAllSubmatch(raw, -1) {
+			id, _ := strconv.ParseInt(string(match[3]), 10, 64)
+			kind := string(match[1])
+			if kind == "entity" {
 				continue
 			}
-			id, _ := strconv.ParseInt(string(raw[match[6]:match[7]]), 10, 64)
-			kind := string(raw[match[2]:match[3]])
 			if kind == "msg" || kind == "push" {
 				kind = "protocol"
 			}
@@ -160,6 +130,9 @@ func ScanIDs(root string) ([]IDUse, error) {
 			uses = append(uses, IDUse{Kind: "entity", ID: allocation.Kind, File: companionManifestPath})
 		}
 	}
+	for _, kind := range companions.Retired {
+		uses = append(uses, IDUse{Kind: "entity", ID: kind, File: companionManifestPath, Evidence: EvidenceRetired})
+	}
 	sort.Slice(uses, func(i, j int) bool {
 		if uses[i].Kind == uses[j].Kind {
 			return uses[i].ID < uses[j].ID
@@ -167,6 +140,45 @@ func ScanIDs(root string) ([]IDUse, error) {
 		return uses[i].Kind < uses[j].Kind
 	})
 	return uses, err
+}
+
+// entityMarkerKinds 给出一行 //roost:entity 标记占的 Kind，每个号带着依据的确定程度（File 由调用方填）。
+// 标记只写 id= 时就是那个数。写了 entityKind=<本包常量> 时以常量为准，consts 给出它在各构建目标上读到的值：
+// 每个目标都读出同一个值，就是这个值；各目标不同，每个取值各算一个；有目标读不出，读到的那个值只算未核对。
+// id= 与常量读到的值对不上时另算一个未核对的号：它占着号、参与查重，但运行时注册的不是它。
+func entityMarkerKinds(line []byte, consts func() map[string]constReading) []IDUse {
+	declared, hasID := int64(0), false
+	if match := markerIDPattern.FindSubmatch(line); match != nil && string(match[1]) == "entity" {
+		declared, _ = strconv.ParseInt(string(match[3]), 10, 64)
+		hasID = true
+	}
+	ref := entityKindRefPattern.FindSubmatch(line)
+	if ref == nil {
+		if !hasID {
+			return nil
+		}
+		return []IDUse{{Kind: "entity", ID: declared}}
+	}
+	reading := consts()[string(ref[1])]
+	evidence := EvidencePerTarget
+	if _, exact := reading.exact(); exact {
+		evidence = EvidenceExact
+	} else if len(reading.Values) == 1 {
+		evidence = EvidenceUnverified
+	}
+	var uses []IDUse
+	for _, value := range reading.Values {
+		use := IDUse{Kind: "entity", ID: value.Value, Evidence: evidence}
+		if evidence != EvidenceExact {
+			use.Targets = value.Targets
+		}
+		uses = append(uses, use)
+		hasID = hasID && declared != value.Value
+	}
+	if hasID {
+		uses = append(uses, IDUse{Kind: "entity", ID: declared, Evidence: EvidenceUnverified})
+	}
+	return uses
 }
 
 func CheckIDs(root string, m Manifest) error {
@@ -177,6 +189,9 @@ func CheckIDs(root string, m Manifest) error {
 	seen := map[string]IDUse{}
 	var joined error
 	for _, use := range uses {
+		if use.Evidence == EvidenceRetired {
+			continue
+		}
 		key := fmt.Sprintf("%s:%d", use.Kind, use.ID)
 		if previous, ok := seen[key]; !ok {
 			seen[key] = use

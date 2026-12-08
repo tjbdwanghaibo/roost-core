@@ -293,7 +293,7 @@ type PlayerActivity struct {
 ID 和 Kind：
 
 - 两种伴生都沿用主 Entity 的 UniqueID，靠各自的 Kind 得到不同的完整 EntityID。用 `entity.CompanionID(principalID, childKind)` 算地址，Mirror 直接用这个完整地址。
-- Kind 从工程的 `ids.entity` 范围里分配，保存在 `db/companion_manifest.json`。删掉声明也保留占号，`roost id next/check` 和新增类型共用这份占号。这个文件必须提交，不能删掉重新分号。
+- Kind 从工程的 `ids.entity` 范围里分配，保存在 `db/companion_manifest.json`。删掉声明也保留占号，`roost id next/check` 和新增类型共用这份占号。这个文件必须提交，不能删掉重新分号。清单里已有的号 `roost generate` 不改，撞号时停下说明；确实要换号用 `roost id reassign <伴生 DAO 名>`，让出的旧号留在清单的 `retired` 里不再分配。
 
 `remoteview` 写在主 DAO 或目标 DAO 的真实数据字段上，就会生成对应的 Mirror 能力。生成器按所属服务推导 Remote / Mirror 的运行时和接线，但服务依赖仍要自己配好并启动。它不产生新的权威 Entity，也不会把普通本地 Entity 变成 managed。
 

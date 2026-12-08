@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -337,5 +338,109 @@ func TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates(t *testing.T) {
 	write("c/c.go", "package c\n\n//roost:entity id=2\ntype C struct{}\n")
 	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "duplicate entity id 2") {
 		t.Fatalf("a fixed kind equal to a per-target value must be reported: %v", err)
+	}
+}
+
+// 生成器不加载别的包。roost-core 的 entity.EntityKind 是已知的无符号 8 位，按真实类型算；
+// 其余导入的类型不知道底层是什么，只能当转换的目标或常量的类型，拿它的值做运算的结果一律读不出。
+func TestIntegerConstsDoNotGuessImportedTypes(t *testing.T) {
+	dir := t.TempDir()
+	body := "package p\n\nimport (\n\t\"example.com/other\"\n\t\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n)\n\n" +
+		"const complement entity.EntityKind = 2 + (^entity.EntityKind(0) >> 8)\n" +
+		"const next = complement + 1\n" +
+		"const held other.T = 5\n" +
+		"const copied = held\n" +
+		"const divided = other.T(4) / 8 * 8\n" +
+		"const added = held + 1\n" +
+		"const viaLocal = ^local(0)\n\ntype local other.T\n"
+	if err := os.WriteFile(filepath.Join(dir, "k.go"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	got := integerConsts(dir)
+	for name, want := range map[string]int64{"complement": 2, "next": 3, "held": 5, "copied": 5} {
+		if value, exact := got[name].exact(); !exact || value != want {
+			t.Errorf("%s = %+v, want %d on every target", name, got[name], want)
+		}
+	}
+	for _, name := range []string{"divided", "added", "viaLocal"} {
+		if reading := got[name]; len(reading.Values) > 0 || len(reading.Unread) == 0 {
+			t.Errorf("%s = %+v, but an operation on a type from another package cannot be evaluated without loading it", name, reading)
+		}
+	}
+}
+
+// 生成器把 entity.EntityKind 当无符号 8 位求值，框架改了底层类型这里就红。
+func TestKindTypeMatchesTheFramework(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", "..", "framework", "entity", "entity_kind.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			typ := spec.(*ast.TypeSpec)
+			if typ.Name.Name != "EntityKind" {
+				continue
+			}
+			if ident, ok := typ.Type.(*ast.Ident); !ok || ident.Name != "uint8" {
+				t.Fatalf("framework declares EntityKind as %v; the ID scan evaluates it as uint8", typ.Type)
+			}
+			return
+		}
+	}
+	t.Fatal("framework/entity/entity_kind.go no longer declares EntityKind")
+}
+
+// 按实体名换算完整 EntityID 用的 Kind 要和运行时注册的一致：读的是 entityKind= 常量，不是标记上的 id=。
+// 常量在每个构建目标上都是同一个值时用它（没写 id= 也一样）；各目标不同就说明各是多少并要求 --kind，不能挑一个算出来。
+func TestRoostIDEntityByNameUsesTheKindTheRuntimeRegisters(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "planet")
+	if _, _, err := NewProject(NewOptions{Name: "planet", Module: "example.com/planet", Out: target, Features: []string{"entity", "dao"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(target, AddOptions{Kind: "entity", Name: "Player"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(target, "game/entities/player/entity.go")
+	rewrite := func(marker, decl string) {
+		t.Helper()
+		source := readProjectFile(t, target, "game/entities/player/entity.go")
+		source = regexp.MustCompile(`//roost:entity (id=[0-9]+ )?`).ReplaceAllString(source, marker)
+		source = regexp.MustCompile(`(?m)^const EntityKindPlayer entity\.EntityKind = [^\n]+\n`).ReplaceAllString(source, decl)
+		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	encode := func() (string, error) {
+		var stdout, stderr bytes.Buffer
+		err := runID([]string{"entity", "--unique", "9001", "--entity", "Player", "--root", target}, &stdout, &stderr)
+		return stdout.String(), err
+	}
+
+	rewrite("//roost:entity ", "const EntityKindPlayer entity.EntityKind = 2\n")
+	if got, err := encode(); err != nil || !strings.Contains(got, "kind: 2\n") || !strings.Contains(got, "entity_id: 9217033") {
+		t.Fatalf("kind read from the constant alone: %v\n%s", err, got)
+	}
+	// 标记上的 id= 过时了：运行时注册的是常量的 2。
+	rewrite("//roost:entity id=1 ", "const EntityKindPlayer entity.EntityKind = 2\n")
+	if got, err := encode(); err != nil || !strings.Contains(got, "entity_id: 9217033") {
+		t.Fatalf("a stale id= must not win over the constant: %v\n%s", err, got)
+	}
+	rewrite("//roost:entity id=1 ", "")
+	for name, value := range map[string]string{"kind_linux.go": "2", "kind_windows.go": "1", "kind_other.go": "2"} {
+		body := "package player\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindPlayer entity.EntityKind = " + value + "\n"
+		if name == "kind_other.go" {
+			body = "//go:build !linux && !windows\n\n" + body
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(path), name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := encode()
+	if err == nil || !strings.Contains(err.Error(), "--kind") || !strings.Contains(err.Error(), "windows/") || !strings.Contains(err.Error(), "linux/") {
+		t.Fatalf("a kind that differs across build targets must be reported, not picked: %v\n%s", err, got)
 	}
 }
