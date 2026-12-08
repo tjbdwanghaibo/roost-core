@@ -40,6 +40,8 @@ def main():
             exe = shutil.which(args.blender)
             if not exe:
                 raise ValueError('找不到 Blender 5.2；请安装后设置 BLENDER_BIN 或 --blender')
+            # 子进程在临时目录里启动，相对路径要先按调用目录定成绝对路径。
+            exe = os.path.abspath(exe)
             result_code = subprocess.run([exe, '--background', '--factory-startup', '--disable-autoexec',
                                           '--python-exit-code', '1', '--python', str(script), '--',
                                           *params, str(result)], stdout=sys.stderr, cwd=tmp).returncode

@@ -265,5 +265,27 @@ class ContractTests(unittest.TestCase):
                     check_size(p)
 
 
+    def test_relative_blender_path(self):
+        # 子进程在临时目录里启动；--blender 给的相对路径要按调用目录解析，BLENDER_BIN 同理。
+        # 用一个把固定结果写到最后一个参数的替身，不需要真 Blender。
+        with tempfile.TemporaryDirectory(prefix='battleasset-rel-') as tmp:
+            tmp = Path(tmp)
+            (tmp / 'bin').mkdir()
+            fake = tmp / 'bin' / 'blender'
+            fake.write_text('#!/bin/sh\nfor last; do :; done\nprintf listed > "$last"\n')
+            fake.chmod(0o755)
+            source = tmp / 'model.glb'
+            source.write_bytes(b'glTF')
+            for env in (None, './bin/blender'):
+                args = ['list', 'model.glb'] if env else ['--blender', './bin/blender', 'list', 'model.glb']
+                environ = dict(os.environ)
+                environ.pop('BLENDER_BIN', None)
+                if env:
+                    environ['BLENDER_BIN'] = env
+                with self.subTest(env=env):
+                    run = subprocess.run(CLI + args, cwd=tmp, env=environ, capture_output=True, text=True)
+                    self.assertEqual((run.returncode, run.stdout), (0, 'listed'), run.stderr)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

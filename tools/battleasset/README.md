@@ -4,7 +4,7 @@
 
 ## 使用
 
-本机安装 Python 3.9+ 和 **Blender 5.2.x**（实测 5.2.1，使用随 Blender 安装的 glTF/FBX 导入器）。不需要联网或 pip。让 `blender` 在 PATH 中，或设置 `BLENDER_BIN` 为本机可执行文件；也可在子命令**之前**传 `--blender <可执行文件>`。从仓库根目录运行：
+本机安装 Python 3.9+ 和 **Blender 5.2.x**（实测 5.2.1，使用随 Blender 安装的 glTF/FBX 导入器）。不需要联网或 pip。让 `blender` 在 PATH 中，或设置 `BLENDER_BIN` 为本机可执行文件；也可在子命令**之前**传 `--blender <可执行文件>`；两处都可以写相对路径，按运行命令时所在的目录解析。从仓库根目录运行：
 
 ```sh
 python3 tools/battleasset/cli.py list art/rig.glb
