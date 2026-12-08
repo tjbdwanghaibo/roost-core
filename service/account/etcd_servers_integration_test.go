@@ -21,7 +21,7 @@ import (
 
 // Isolated node: ephemeral loopback ports, small backend quota, no external cluster or credentials.
 // Launch twice with the same endpoint and data directory to test an actual process restart.
-func directoryEtcdNode(t *testing.T) func() (fetcd.IEtcd, func()) {
+func directoryEtcdNode(t *testing.T) func() (*driver.Client, func()) {
 	t.Helper()
 	binary, err := exec.LookPath("etcd")
 	if err != nil {
@@ -41,7 +41,7 @@ func directoryEtcdNode(t *testing.T) func() (fetcd.IEtcd, func()) {
 		_ = l.Close()
 	}
 	dir := t.TempDir()
-	return func() (fetcd.IEtcd, func()) {
+	return func() (*driver.Client, func()) {
 		t.Helper()
 		cmd := exec.Command(binary, "--name", "directory", "--data-dir", dir,
 			"--listen-client-urls", urls[0], "--advertise-client-urls", urls[0],
@@ -51,8 +51,18 @@ func directoryEtcdNode(t *testing.T) func() (fetcd.IEtcd, func()) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		stop := sync.OnceFunc(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-		t.Cleanup(stop)
+		// A restart explicitly simulates process loss. Ordinary cleanup gives this
+		// test's child time to stop gracefully; both paths wait for its exit.
+		var once sync.Once
+		stop := func(signal os.Signal) {
+			once.Do(func() {
+				fallback := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+				defer fallback.Stop()
+				_ = cmd.Process.Signal(signal)
+				_ = cmd.Wait()
+			})
+		}
+		t.Cleanup(func() { stop(os.Interrupt) })
 		client, err := driver.NewClient(fetcd.DefaultConfig(urls[:1]))
 		if err != nil {
 			t.Fatal(err)
@@ -63,7 +73,7 @@ func directoryEtcdNode(t *testing.T) func() (fetcd.IEtcd, func()) {
 		if _, err := client.Get(ctx, "/ready-probe"); !errors.Is(err, fetcd.ErrKeyNotFound) {
 			t.Fatalf("isolated etcd did not become readable: %v", err)
 		}
-		return client, func() { _ = client.Close(); stop() }
+		return client, func() { _ = client.Close(); stop(os.Kill) }
 	}
 }
 
