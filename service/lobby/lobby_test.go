@@ -99,9 +99,9 @@ var testTokens = fakeTokens{
 }
 
 var testRelays = fakeRelays{
-	{Instance: "relay-a", TCPAddr: "10.0.0.1:7100", Rooms: 5},
-	{Instance: "relay-b", TCPAddr: "10.0.0.2:7100", Rooms: 2},
-	{Instance: "relay-c", TCPAddr: "10.0.0.3:7100", WSAddr: "wss://relay-c.example.com/relay", Rooms: 2},
+	{Instance: "relay-a", TCPAddr: "10.0.0.1:7100", Rooms: 5, RoomsKnown: true},
+	{Instance: "relay-b", TCPAddr: "10.0.0.2:7100", Rooms: 2, RoomsKnown: true},
+	{Instance: "relay-c", TCPAddr: "10.0.0.3:7100", WSAddr: "wss://relay-c.example.com/relay", Rooms: 2, RoomsKnown: true},
 }
 
 // backends 是每条用例要跑的存储：内存总是跑；设了 ROOST_REDIS_TEST_ADDR（~/.roost-it 的 Redis，CI 的 service-redis job）

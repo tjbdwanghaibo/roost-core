@@ -100,11 +100,11 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 	if err := checkAttrs(req.Attrs); err != nil {
 		return Ticket{}, err
 	}
-	relays, err := s.cfg.Relays.Relays(ctx)
+	snapshot, err := s.relaySnapshot(ctx)
 	if err != nil {
 		return Ticket{}, err
 	}
-	relay, ok := pickDeliveryRelay(relays, transport, delivery.Delivery, delivery.Policy, "")
+	relay, ok := snapshot.pick(ctx, transport, delivery.Delivery, delivery.Policy, "", nil)
 	if !ok {
 		return Ticket{}, fmt.Errorf("%w for transport %s", ErrNoRelay, transport)
 	}
@@ -112,7 +112,7 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 	now := s.cfg.Now()
 	room := Room{
 		Game: req.Game, Mode: req.Mode, Name: req.Name, MaxMembers: req.MaxMembers, State: StateOpen,
-		Attrs: req.Attrs, Host: account, Relay: relay, CreatedAtUnix: now.Unix(),
+		Attrs: req.Attrs, Host: account, Relay: relay.roomRoute(), CreatedAtUnix: now.Unix(),
 		Members: []Member{{Account: account, ReservedUntilUnix: s.reservedUntil(now)}},
 	}
 	if delivery.Delivery != "" {

@@ -25,19 +25,20 @@ import (
 	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	fredis "github.com/tjbdwanghaibo/roost-core/infra/storage/redis"
-	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/redis/redistest"
 	"github.com/tjbdwanghaibo/roost-core/service/lobby"
 	domain "github.com/tjbdwanghaibo/roost-core/service/relay"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
+	"github.com/tjbdwanghaibo/roost-core/service/relayload"
 	kitetcd "github.com/tjbdwanghaibo/roost-core/wiring/etcd"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 	kitnats "github.com/tjbdwanghaibo/roost-core/wiring/nats"
+	kitredis "github.com/tjbdwanghaibo/roost-core/wiring/redis"
 )
 
-// 真实依赖：私有环境的 NATS（ROOST_DATAENGINE_IT_NATS_URL，scripts/mirror-local.sh）与用例自己起的单节点 etcd（PATH 上的 etcd）。
-// 正式的 NATS Mod、etcd Mod、relay Mod 与 Server：报告经真实 NATS 到 <subject>.events，lobby 的 leave 命令经真实 NATS 送达，
-// etcd 广播键随房间数更新、停机后消失。
+// 正式的 Redis、NATS、etcd、Relay Mod：地址与能力只写一次，计数按租约写 Redis；
+// TCP 上实际进房后检查 etcd ModRevision、Redis 刷新，停机后检查撤租与样本过期。
+// ROOST_DATAENGINE_IT_REDIS_ADDR 传单机地址或逗号分隔的多个 Cluster 种子；两条路径跑同一组断言。
 //
 //	source ~/.roost-it/roost-dataengine-it/env.sh && go test -tags integration -run TestRealRelay ./wiring/relay/
 func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
@@ -63,24 +64,9 @@ func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
 	cfg.Set("relay.registry_prefix", prefix)
 	cfg.Set("relay.registry_ttl", "3s")
 	cfg.Set("relay.heartbeat_interval", "200ms")
+	cfg.Set("relay.host_idle_timeout", "30s")
 
-	registry := app.NewRegistry(cfg)
-	natsMod, etcdMod, relayMod := kitnats.NewNatsMod(nil), kitetcd.NewEtcdMod(), NewMod()
-	for _, mod := range []app.Mod{natsMod, etcdMod, relayMod} {
-		if err := mod.Init(cfg); err != nil {
-			t.Fatalf("%s init: %v", mod.Name(), err)
-		}
-		if err := mod.Provide(registry); err != nil {
-			t.Fatalf("%s provide: %v", mod.Name(), err)
-		}
-		if err := mod.Start(); err != nil {
-			t.Fatalf("%s start: %v", mod.Name(), err)
-		}
-	}
-	t.Cleanup(func() {
-		_ = etcdMod.StopWithContext(context.Background())
-		_ = natsMod.StopWithContext(context.Background())
-	})
+	registry := startRealMods(t, cfg)
 
 	// lobby 一侧：订阅报告主题。
 	raw, _ := app.Lookup[fnats.RawClient](registry, mods.ModNatsRaw)
@@ -115,7 +101,7 @@ func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
 		t.Fatalf("no matching report among %+v", reports)
 	}
 	client, _ := app.Lookup[fetcd.IEtcd](registry, mods.ModEtcd)
-	waitAdvert := func(want Advertisement) {
+	waitAdvert := func(want Advertisement) *fetcd.KV {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		var last string
@@ -124,13 +110,14 @@ func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
 			if err == nil && kv != nil {
 				last = kv.Value
 				var got Advertisement
-				if json.Unmarshal([]byte(kv.Value), &got) == nil && reflect.DeepEqual(got, want) {
-					return
+				if json.Unmarshal([]byte(kv.Value), &got) == nil && reflect.DeepEqual(got, want) && !strings.Contains(kv.Value, `"rooms":`) && kv.Lease != 0 {
+					return kv
 				}
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
 		t.Fatalf("etcd advertisement %q, want %+v", last, want)
+		return nil
 	}
 
 	// lobby 一侧的验权：这条用例只看报告、命令与广播，一律放行（真正的 lobby 验权见 TestRealRelayHostChangeKickAndVerification）。
@@ -149,7 +136,33 @@ func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(ctx) }()
-	waitAdvert(Advertisement{Instance: "relay-9", TCPAddr: "relay.it:7100", Rooms: 0})
+	advert := Advertisement{Instance: "relay-9", TCPAddr: "relay.it:7100"}
+	initial := waitAdvert(advert)
+	store, err := relayload.New(app.MustLookup[fredis.IRedis](registry, mods.ModRedis), prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := relayload.Ref{Instance: advert.Instance, Lease: initial.Lease}
+	waitLoad := func(want int, known bool) {
+		t.Helper()
+		ctx, stop := context.WithTimeout(t.Context(), loadTTL+3*time.Second)
+		defer stop()
+		for {
+			m, err := store.Read(ctx, []relayload.Ref{ref})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, ok := m[ref]; n == want && ok == known {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("Redis %v = %v, want %d (known %t)", ref, m, want, known)
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}
+	waitLoad(0, true)
 
 	signer := func(account string, role token.Role) string {
 		signed, err := token.Sign([]byte(testKey), token.Claims{Relay: "relay-9", Room: "room-it", Account: account, Role: role, MaxMembers: 4, ExpiresAt: time.Now().Add(time.Minute)})
@@ -163,7 +176,12 @@ func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
 	member := dialWithToken(t, server.Addr().String(), signer("acc-a", token.RoleMember))
 	member.expectControl(t, wire.RelayOpWelcome, nil)
 	host.expectControl(t, wire.RelayOpMemberJoined, nil)
-	waitAdvert(Advertisement{Instance: "relay-9", TCPAddr: "relay.it:7100", Rooms: 1})
+	waitLoad(1, true)
+	time.Sleep(loadTTL + 100*time.Millisecond) // 等过首个样本寿命；无房间变更也应继续可读。
+	waitLoad(1, true)
+	if after := waitAdvert(advert); after.Lease != initial.Lease || after.ModRevision != initial.ModRevision {
+		t.Fatalf("load updates rewrote advertisement: before=%+v after=%+v", initial, after)
+	}
 	waitReport(func(r domain.Report) bool {
 		return r.Type == domain.EventMemberJoined && r.Relay == "relay-9" && r.Account == "acc-a" && slices.Equal(r.Online, []string{"host", "acc-a"})
 	})
@@ -199,9 +217,10 @@ func TestRealRelayReportsCommandsAndAdvertisement(t *testing.T) {
 	if kv, err := client.Get(context.Background(), prefix+"relay-9"); !errors.Is(err, fetcd.ErrKeyNotFound) {
 		t.Fatalf("advertisement after shutdown: %+v %v", kv, err)
 	}
+	waitLoad(0, false) // 撤租后不再刷新；旧键自行到期。
 }
 
-// 真实 NATS（+ 私有 etcd，有 ROOST_DATAENGINE_IT_REDIS_ADDR 时房间目录放真实 Redis）上的 relay 与 lobby（service/lobby
+// 真实 NATS（+ 私有 etcd，房间目录放真实 Redis）上的 relay 与 lobby（service/lobby
 // 的验权与报告处理，经 NATS 订阅）：每条连接经 <subject>.verify 验权；主动转交换 host 后 lobby 收到 room.host_changed、
 // 改写房主；新房主踢掉旧房主后 lobby 记进被踢名单，join 被拒，旧令牌也连不上；lobby 不应答时新连接被拒。
 //
@@ -229,23 +248,7 @@ func TestRealRelayHostChangeKickAndVerification(t *testing.T) {
 	cfg.Set("relay.registry_prefix", "/relay-host-it-"+suffix+"/relays/")
 	cfg.Set("relay.admit_timeout", "500ms")
 
-	registry := app.NewRegistry(cfg)
-	natsMod, etcdMod, relayMod := kitnats.NewNatsMod(nil), kitetcd.NewEtcdMod(), NewMod()
-	for _, mod := range []app.Mod{natsMod, etcdMod, relayMod} {
-		if err := mod.Init(cfg); err != nil {
-			t.Fatalf("%s init: %v", mod.Name(), err)
-		}
-		if err := mod.Provide(registry); err != nil {
-			t.Fatalf("%s provide: %v", mod.Name(), err)
-		}
-		if err := mod.Start(); err != nil {
-			t.Fatalf("%s start: %v", mod.Name(), err)
-		}
-	}
-	t.Cleanup(func() {
-		_ = etcdMod.StopWithContext(context.Background())
-		_ = natsMod.StopWithContext(context.Background())
-	})
+	registry := startRealMods(t, cfg)
 	raw, _ := app.Lookup[fnats.RawClient](registry, mods.ModNatsRaw)
 
 	server := NewServer()
@@ -263,22 +266,7 @@ func TestRealRelayHostChangeKickAndVerification(t *testing.T) {
 		_ = server.Shutdown(stopCtx)
 	})
 
-	// lobby：房间目录（真实 Redis 或内存）、报告与验权都经真实 NATS。
-	var rooms lobby.RoomStore
-	var err error
-	if addr := os.Getenv("ROOST_DATAENGINE_IT_REDIS_ADDR"); addr != "" {
-		prefix := redistest.Prefix(t, addr, "roost:relayit:{lobby}")
-		client, err := redisdriver.NewClient(fredis.DefaultConfig(addr))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = client.Close() })
-		if rooms, err = lobby.NewRedisRooms(client, prefix, time.Hour); err != nil {
-			t.Fatal(err)
-		}
-	} else if rooms, err = lobby.NewMemoryRooms(time.Hour, time.Now); err != nil {
-		t.Fatal(err)
-	}
+	rooms := realRooms(t, registry, "roost:relayit:{lobby}")
 	service, err := lobby.New(lobby.Config{
 		Games: map[string]lobby.GameRule{"party": {MaxMembers: 4}}, Rooms: rooms,
 		Tokens:   bridgeTokens{"gt-host": "host", "gt-alice": "acc-alice"},
@@ -378,7 +366,7 @@ func TestRealRelayHostChangeKickAndVerification(t *testing.T) {
 	alice.expectControl(t, wire.RelayOpPong, []byte("ok"))
 }
 
-// 开局后掉线的席位在真实 NATS（+ 私有 etcd，有 ROOST_DATAENGINE_IT_REDIS_ADDR 时目录放真实 Redis）上：
+// 开局后掉线的席位在真实 NATS（+ 私有 etcd，目录放真实 Redis）上：
 // 房间已开始，alice 断开连接，relay 报 member_left；lobby 的时钟拨过预留期后她仍占着席位——新人 join 被拒（room_started），
 // 她再 join 回到原座、拿新令牌，relay 向 lobby 验权通过，她重新连上，房主收到 member_joined。之后她又掉线不回来，
 // 房主踢她的离线座位：lobby 收到 kicked，join 答 kicked，席位空出来。
@@ -407,23 +395,7 @@ func TestRealRelayStartedRoomKeepsADroppedMembersSeat(t *testing.T) {
 	cfg.Set("relay.registry_prefix", "/relay-seat-it-"+suffix+"/relays/")
 	cfg.Set("relay.host_idle_timeout", "30s") // 房主不发心跳，别让它在用例里被当成断线
 
-	registry := app.NewRegistry(cfg)
-	natsMod, etcdMod, relayMod := kitnats.NewNatsMod(nil), kitetcd.NewEtcdMod(), NewMod()
-	for _, mod := range []app.Mod{natsMod, etcdMod, relayMod} {
-		if err := mod.Init(cfg); err != nil {
-			t.Fatalf("%s init: %v", mod.Name(), err)
-		}
-		if err := mod.Provide(registry); err != nil {
-			t.Fatalf("%s provide: %v", mod.Name(), err)
-		}
-		if err := mod.Start(); err != nil {
-			t.Fatalf("%s start: %v", mod.Name(), err)
-		}
-	}
-	t.Cleanup(func() {
-		_ = etcdMod.StopWithContext(context.Background())
-		_ = natsMod.StopWithContext(context.Background())
-	})
+	registry := startRealMods(t, cfg)
 	raw, _ := app.Lookup[fnats.RawClient](registry, mods.ModNatsRaw)
 
 	server := NewServer()
@@ -441,21 +413,7 @@ func TestRealRelayStartedRoomKeepsADroppedMembersSeat(t *testing.T) {
 		_ = server.Shutdown(stopCtx)
 	})
 
-	var rooms lobby.RoomStore
-	var err error
-	if addr := os.Getenv("ROOST_DATAENGINE_IT_REDIS_ADDR"); addr != "" {
-		prefix := redistest.Prefix(t, addr, "roost:relayseat:{lobby}")
-		client, err := redisdriver.NewClient(fredis.DefaultConfig(addr))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = client.Close() })
-		if rooms, err = lobby.NewRedisRooms(client, prefix, time.Hour); err != nil {
-			t.Fatal(err)
-		}
-	} else if rooms, err = lobby.NewMemoryRooms(time.Hour, time.Now); err != nil {
-		t.Fatal(err)
-	}
+	rooms := realRooms(t, registry, "roost:relayseat:{lobby}")
 	// lobby 的时钟可以往前拨（越过席位预留期）；往前拨只让它签的令牌更晚过期，relay 按真实时间验签不受影响。
 	var skew atomic.Int64
 	service, err := lobby.New(lobby.Config{
@@ -582,6 +540,43 @@ type rawPublisher struct{ client fnats.RawClient }
 
 func (p rawPublisher) Publish(subject string, data []byte) error {
 	return p.client.PublishOnce(subject, data)
+}
+
+func realRooms(t *testing.T, r *app.Registry, name string) lobby.RoomStore {
+	t.Helper()
+	prefix := redistest.Prefix(t, os.Getenv("ROOST_DATAENGINE_IT_REDIS_ADDR"), name)
+	rooms, err := lobby.NewRedisRooms(app.MustLookup[fredis.IRedis](r, mods.ModRedis), prefix, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rooms
+}
+
+func startRealMods(t *testing.T, cfg *viper.Viper) *app.Registry {
+	t.Helper()
+	addr := os.Getenv("ROOST_DATAENGINE_IT_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("requires private Redis: ROOST_DATAENGINE_IT_REDIS_ADDR")
+	}
+	if seeds := strings.Split(addr, ","); len(seeds) > 1 {
+		cfg.Set("redis.cluster_addrs", seeds)
+	} else {
+		cfg.Set("redis.addr", addr)
+	}
+	r := app.NewRegistry(cfg)
+	for _, mod := range []app.Mod{kitredis.NewRedisMod(), kitnats.NewNatsMod(nil), kitetcd.NewEtcdMod(), NewMod()} {
+		if err := mod.Init(cfg); err != nil {
+			t.Fatalf("%s init: %v", mod.Name(), err)
+		}
+		t.Cleanup(mod.Stop)
+		if err := mod.Provide(r); err != nil {
+			t.Fatalf("%s provide: %v", mod.Name(), err)
+		}
+		if err := mod.Start(); err != nil {
+			t.Fatalf("%s start: %v", mod.Name(), err)
+		}
+	}
+	return r
 }
 
 // startPrivateEtcd 在空闲端口上起一个单节点 etcd（与 wiring/etcd 的 singleton 用例同一写法），不碰共享环境。

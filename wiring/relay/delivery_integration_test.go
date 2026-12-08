@@ -65,6 +65,7 @@ func TestRealRelayDeliveryDeployment(t *testing.T) {
 			cfg.Set("nats.url", url)
 			cfg.Set("nats.prefix", "roost_"+bucket)
 			r := app.NewRegistry(cfg)
+			registerTestRedis(t, r) // 此用例只检查部署；不启动 advertiser。
 			if err := r.Register(mods.ModEtcd, newFakeEtcd()); err != nil {
 				t.Fatal(err)
 			}

@@ -5,6 +5,7 @@ import domain "github.com/tjbdwanghaibo/roost-core/service/lobby"
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/service/account"
 	"github.com/tjbdwanghaibo/roost-core/service/directory"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
+	"github.com/tjbdwanghaibo/roost-core/service/relayload"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
@@ -291,7 +293,7 @@ func (f fakeEtcd) GetWithPrefix(_ context.Context, prefix string) ([]*fetcd.KV, 
 }
 
 // 真实 Redis 上的整条接线：Mod.Init / Provide（Redis 房间目录、etcd relay 发现、account 校验、NATS 命令）→ Server
-// 订阅事件、监听 HTTP → 建房选中 etcd 里房间数最少的 relay → relay 报告经 NATS 到达后房间出现在列表里 → Shutdown 退订。
+// 订阅事件、监听 HTTP → 建房按租约匹配 Redis 样本选中 relay → relay 报告经 NATS 到达后房间出现在列表里 → Shutdown 退订。
 func TestModAndServerOnRealRedis(t *testing.T) {
 	addr := os.Getenv("ROOST_REDIS_TEST_ADDR")
 	if addr == "" {
@@ -305,14 +307,27 @@ func TestModAndServerOnRealRedis(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = redisClient.Close() })
 
+	// 1 的旧租约虽为零，也不能压过 2 当前租约的有效样本；旧 etcd rooms 故意写反。
+	registryPrefix := "/" + prefix + "/relays/"
+	redistest.Cleanup(t, addr, "{"+base64.RawURLEncoding.EncodeToString([]byte(registryPrefix))+"}")
+	loads, err := relayload.New(redisClient, registryPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loads.Write(t.Context(), relayload.Ref{Instance: "relay-1", Lease: 9}, 0, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := loads.Write(t.Context(), relayload.Ref{Instance: "relay-2", Lease: 11}, 7, time.Minute); err != nil {
+		t.Fatal(err)
+	}
 	nats := &fakeNATS{}
 	registry := app.NewRegistry(nil)
 	for name, value := range map[app.ModName]any{
 		mods.ModRedis: redisClient,
 		mods.ModNats:  fnats.IClient(nats),
 		mods.ModEtcd: fetcd.IEtcd(fakeEtcd{kvs: []*fetcd.KV{
-			{Key: "/test/relays/relay-1", Value: `{"instance":"relay-1","tcp_addr":"10.0.0.1:7100","rooms":4,"boot_id":"boot-1","delivery_profiles":["session"],"delivery_policies":{"football_v2":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}`},
-			{Key: "/test/relays/relay-2", Value: `{"instance":"relay-2","tcp_addr":"10.0.0.2:7100","rooms":1}`},
+			{Key: registryPrefix + "relay-1", Lease: 10, Value: `{"instance":"relay-1","tcp_addr":"10.0.0.1:7100","rooms":0,"boot_id":"boot-1","delivery_profiles":["session"],"delivery_policies":{"football_v2":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}`},
+			{Key: registryPrefix + "relay-2", Lease: 11, Value: `{"instance":"relay-2","tcp_addr":"10.0.0.2:7100","rooms":999}`},
 		}}),
 		account.CapabilityName: account.Accounts(fakeAccounts{tokens: map[string]account.GameAccount{
 			"gt-host": {AccountID: "acc-host", Game: "party"}, "gt-guest": {AccountID: "acc-guest", Game: "party"},
@@ -324,6 +339,7 @@ func TestModAndServerOnRealRedis(t *testing.T) {
 	}
 	mod := NewMod(nil)
 	cfg := validConfig(prefix)
+	cfg.Set("lobby.relay_registry_prefix", registryPrefix)
 	cfg.Set("lobby.games.party.modes.football.delivery", "session")
 	cfg.Set("lobby.games.party.modes.football.policy", "football_v2")
 	if err := mod.Init(cfg); err != nil {
@@ -367,7 +383,7 @@ func TestModAndServerOnRealRedis(t *testing.T) {
 	}
 	created := post("/rooms", "gt-host", map[string]any{"game": "party", "mode": "duel"})
 	if created["relay_addr"] != "10.0.0.2:7100" {
-		t.Fatalf("relay_addr = %v, want the least loaded relay-2", created["relay_addr"])
+		t.Fatalf("relay_addr = %v, want relay-2 with the only current sample", created["relay_addr"])
 	}
 	claims, err := token.Verify([]byte(testKey), created["token"].(string), "relay-2", time.Now())
 	if err != nil || claims.Role != token.RoleHost || claims.MaxMembers != 4 {

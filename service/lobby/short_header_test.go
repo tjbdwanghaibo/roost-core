@@ -33,8 +33,8 @@ func (d *unavailableShortDirectory) Relays(context.Context) ([]Relay, error) {
 
 func TestShortHeaderOrdinaryTicketFollowsSelectedLiveProcess(t *testing.T) {
 	backends(t, time.Minute, func(t *testing.T, h *harness) {
-		picked := Relay{Instance: "relay-1", BootID: "boot-1", ShortHeader: true, TCPAddr: "one:7100", WSAddr: "wss://one/relay", Rooms: 2}
-		other := Relay{Instance: "relay-2", BootID: "boot-2", ShortHeader: true, TCPAddr: "two:7100", WSAddr: "wss://two/relay", Rooms: 9}
+		picked := Relay{Instance: "relay-1", BootID: "boot-1", ShortHeader: true, TCPAddr: "one:7100", WSAddr: "wss://one/relay", Rooms: 2, RoomsKnown: true}
+		other := Relay{Instance: "relay-2", BootID: "boot-2", ShortHeader: true, TCPAddr: "two:7100", WSAddr: "wss://two/relay", Rooms: 9, RoomsKnown: true}
 		h.svc.cfg.Relays = fakeRelays{other, picked}
 		host := h.create(t, "gt-host", CreateRequest{Password: "room-password"})
 		checkShortTicket(t, host, true)
@@ -86,7 +86,7 @@ func TestShortHeaderNoRetroactiveUpgrade(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"relay":{"instance":"legacy","tcp_addr":"old:7100","rooms":0}}`), &legacy); err != nil {
 			t.Fatal(err)
 		}
-		capable := Relay{Instance: "new", TCPAddr: "new:7100", ShortHeader: true, BootID: "new-boot", Rooms: 1}
+		capable := Relay{Instance: "new", TCPAddr: "new:7100", ShortHeader: true, BootID: "new-boot"}
 		h.svc.cfg.Relays = fakeRelays{capable, legacy.Relay}
 		host := h.create(t, "gt-host", CreateRequest{})
 		checkShortTicket(t, host, false)

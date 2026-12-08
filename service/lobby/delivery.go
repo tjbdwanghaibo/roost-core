@@ -104,9 +104,17 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 		if req.Delivery != base.Delivery {
 			return Ticket{}, ErrDeliveryMismatch
 		}
-		ads, err := s.cfg.Relays.Relays(ctx)
+		snapshot, err := s.relaySnapshot(ctx)
 		if err != nil {
 			return Ticket{}, err
+		}
+		ads := snapshot.ads
+		_, baseLive := base.liveRoute(ads)
+		var replacement Relay
+		var hasReplacement bool
+		if !baseLive && base.Delivery == DeliveryRecoverable {
+			// 仅重选时读负载，不在可重试的房间 CAS 中做 Redis I/O。
+			replacement, hasReplacement = snapshot.pick(ctx, transport, base.Delivery, base.Policy, base.PolicyDigest, &base.Relay)
 		}
 		now := s.cfg.Now()
 		room, err := s.cfg.Rooms.Update(ctx, id, func(r *Room) (bool, error) {
@@ -142,15 +150,11 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 				}
 			}
 			if !live {
-				candidates := make([]Relay, 0, len(ads))
-				for _, v := range ads {
-					if v.Instance != r.Relay.Instance || v.BootID != r.Relay.BootID {
-						candidates = append(candidates, v)
-					}
+				if baseLive { // 发现期间同一代次刚报告 RouteLost；重新读取快照再选址。
+					return false, errRouteChanged
 				}
-				var ok bool
-				ad, ok = pickDeliveryRelay(candidates, transport, r.Delivery, r.Policy, r.PolicyDigest)
-				if !ok {
+				ad = replacement
+				if !hasReplacement {
 					return false, ErrNoRelay
 				}
 				if r.Generation == math.MaxUint64 {
@@ -165,7 +169,7 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 			if ad.Addr(transport) == "" {
 				return false, ErrTransportUnavailable
 			}
-			r.Relay = ad
+			r.Relay = ad.roomRoute()
 			return s.reserve(r, account, req.Password, now)
 		})
 		if errors.Is(err, errRouteChanged) {

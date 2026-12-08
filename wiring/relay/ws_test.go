@@ -113,6 +113,7 @@ func startRelay(t *testing.T, cfg *viper.Viper) (*Server, *fakeEtcd, context.Con
 	t.Helper()
 	registry := app.NewRegistry(cfg)
 	etcd := newFakeEtcd()
+	registerTestRedis(t, registry)
 	if err := registry.Register(mods.ModNatsRaw, fnats.RawClient(newFakeNats())); err != nil {
 		t.Fatal(err)
 	}

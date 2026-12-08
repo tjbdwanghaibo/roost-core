@@ -161,7 +161,7 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 	var ads []Relay
 	if event.Generation != 0 && !lostWriter {
 		var err error
-		ads, err = s.cfg.Relays.Relays(ctx)
+		ads, err = s.relayAds(ctx)
 		if err != nil {
 			return err
 		}
@@ -370,7 +370,7 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 	var ads []Relay
 	if req.Generation != 0 {
 		var err error
-		ads, err = s.cfg.Relays.Relays(ctx)
+		ads, err = s.relayAds(ctx)
 		if err != nil {
 			return RelayVerifyReply{Reason: VerifyUnavailable}
 		}

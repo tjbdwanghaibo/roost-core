@@ -1,7 +1,5 @@
 package relay
 
-import domain "github.com/tjbdwanghaibo/roost-core/service/relay"
-
 import (
 	"context"
 	"encoding/json"
@@ -16,6 +14,8 @@ import (
 	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
+	domain "github.com/tjbdwanghaibo/roost-core/service/relay"
+	"github.com/tjbdwanghaibo/roost-core/service/relayload"
 )
 
 // runtime 是 Mod 装配好、交给 Server 的东西。
@@ -269,52 +269,75 @@ type Advertisement struct {
 	Instance         string            `json:"instance"`
 	TCPAddr          string            `json:"tcp_addr,omitempty"`
 	WSAddr           string            `json:"ws_addr,omitempty"`
-	Rooms            int               `json:"rooms"`
 	DeliveryProfiles []string          `json:"delivery_profiles,omitempty"`
 	DeliveryPolicies map[string]string `json:"delivery_policies,omitempty"` // 策略名 → 实际生效的规则摘要
 	BootID           string            `json:"boot_id,omitempty"`
 }
 
-// advertiseInterval 是检查房间数变化的间隔：房间数变了才重写键，合并成每秒最多一次（与 lobby 的约定）。
-const advertiseInterval = time.Second
+// 每秒写一次绝对数；连续错过三次刷新后，读端应将负载看作未知，而不是零。
+const (
+	advertiseInterval = time.Second
+	loadTTL           = 3 * advertiseInterval
+)
 
-// advertiser 维护 etcd 键 <prefix><instance>：挂在自己的租约上，房间数变了就重写；租约丢了（etcd 断开太久）重新申请。
+type loadWriter interface {
+	Write(context.Context, relayload.Ref, int, time.Duration) error
+}
+
+// advertiser 在每代 etcd 租约上发布一次地址与能力；成功之后才为该租约刷新 Redis 负载。
 type advertiser struct {
 	client fetcd.IEtcd
 	key    string
 	ttl    time.Duration
 	base   Advertisement
 	stats  interface{ Stats() domain.Stats }
+	loads  loadWriter
 
 	mu    sync.Mutex
 	lease int64
 }
 
-func newAdvertiser(client fetcd.IEtcd, prefix string, ttl time.Duration, base Advertisement, stats interface{ Stats() domain.Stats }) *advertiser {
-	return &advertiser{client: client, key: prefix + base.Instance, ttl: ttl, base: base, stats: stats}
+func newAdvertiser(client fetcd.IEtcd, prefix string, ttl time.Duration, base Advertisement, stats interface{ Stats() domain.Stats }, loads loadWriter) *advertiser {
+	return &advertiser{client: client, key: prefix + base.Instance, ttl: ttl, base: base, stats: stats, loads: loads}
 }
 
 func (a *advertiser) run(ctx context.Context) {
 	ticker := time.NewTicker(advertiseInterval)
 	defer ticker.Stop()
 	var lost <-chan struct{}
-	written := ""
-	for {
+	var lease int64
+	committed := false
+	value := a.value()
+	// 至多一个在途写；驱动即使慢于超时也不积压样本，不阻塞重新登记或停机撤租。
+	inFlight := make(chan struct{}, 1)
+	for ctx.Err() == nil {
 		if lost == nil {
 			var err error
-			if lost, err = a.grant(ctx); err != nil {
+			if lease, lost, err = a.grant(ctx); err != nil {
 				slog.Warn("relay: etcd advertisement lease", "key", a.key, "err", err)
 			}
-			written = ""
+			committed = false
 		}
-		if lost != nil {
-			value := a.value()
-			if value != written {
-				if err := a.client.PutWithLease(ctx, a.key, value, a.currentLease()); err != nil {
-					slog.Warn("relay: etcd advertisement", "key", a.key, "err", err)
-				} else {
-					written = value
-				}
+		if lost != nil && !committed {
+			if err := a.client.PutWithLease(ctx, a.key, value, lease); err != nil {
+				slog.Warn("relay: etcd advertisement", "key", a.key, "err", err)
+			} else {
+				committed = true
+			}
+		}
+		if committed {
+			select {
+			case inFlight <- struct{}{}:
+				// 固定此次写入的身份；即使网络延迟跨过重注册，也只能碰旧代自己的 TTL 键。
+				go func(ref relayload.Ref) {
+					defer func() { <-inFlight }()
+					writeCtx, cancel := context.WithTimeout(ctx, advertiseInterval/2)
+					defer cancel()
+					if err := a.loads.Write(writeCtx, ref, a.stats.Stats().Rooms, loadTTL); err != nil && ctx.Err() == nil {
+						slog.Warn("relay: Redis room count", "instance", ref.Instance, "lease", ref.Lease, "err", err)
+					}
+				}(relayload.Ref{Instance: a.base.Instance, Lease: lease})
+			default:
 			}
 		}
 		select {
@@ -329,33 +352,27 @@ func (a *advertiser) run(ctx context.Context) {
 }
 
 // grant 申请租约并开始续约，返回租约丢失的信号。
-func (a *advertiser) grant(ctx context.Context) (<-chan struct{}, error) {
+func (a *advertiser) grant(ctx context.Context) (int64, <-chan struct{}, error) {
 	seconds := max(int64(a.ttl/time.Second), 1)
 	lease, err := a.client.Grant(ctx, seconds)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	lost, err := a.client.KeepAlive(ctx, lease)
 	if err != nil {
-		_ = a.client.Revoke(context.WithoutCancel(ctx), lease)
-		return nil, err
+		revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		_ = a.client.Revoke(revokeCtx, lease)
+		return 0, nil, err
 	}
 	a.mu.Lock()
 	a.lease = lease
 	a.mu.Unlock()
-	return lost, nil
-}
-
-func (a *advertiser) currentLease() int64 {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.lease
+	return lease, lost, nil
 }
 
 func (a *advertiser) value() string {
-	advert := a.base
-	advert.Rooms = a.stats.Stats().Rooms
-	data, _ := json.Marshal(advert)
+	data, _ := json.Marshal(a.base)
 	return string(data)
 }
 

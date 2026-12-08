@@ -19,7 +19,7 @@ import (
 const testDigest = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 
 func capable(name, boot, policy, digest string, load int) Relay {
-	return Relay{Instance: name, BootID: boot, TCPAddr: name + ":7100", Rooms: load, DeliveryProfiles: []string{DeliverySession, DeliveryRecoverable}, DeliveryPolicies: map[string]string{policy: digest}}
+	return Relay{Instance: name, BootID: boot, TCPAddr: name + ":7100", Rooms: load, RoomsKnown: true, DeliveryProfiles: []string{DeliverySession, DeliveryRecoverable}, DeliveryPolicies: map[string]string{policy: digest}}
 }
 
 func deliveryHarness(h *harness, window time.Duration) {

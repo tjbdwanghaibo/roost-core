@@ -1,11 +1,12 @@
-// Package relay 把 relay 转发服（service/relay）接进 App：Mod 读 relay.* 配置、拿 NATS 与 etcd、建好 relay；
+// Package relay 把 relay 转发服（service/relay）接进 App：Mod 读 relay.* 配置、拿 NATS、etcd 与 Redis、建好 relay；
 // Server（app.Service）打开监听、订阅 lobby 的命令、定时心跳与 etcd 广播，停机时按相反顺序收掉。
 //
 // 与 lobby 的契约（service/lobby 的 events.go、relays.go；两边写同一个 subject 与 registry 前缀）：
 //
 //	relay → lobby  NATS  <relay.subject>.events                 房间报告（service/relay.Report，JSON）
 //	lobby → relay  NATS  <relay.subject>.relay.<instance>       命令 {"type":"leave","room":..,"account":..}
-//	relay → lobby  etcd  <relay.registry_prefix><instance>       {"instance","tcp_addr","ws_addr","rooms"}；启用普通房短头加 short_header；DL1 加 delivery_profiles、delivery_policies；任一扩展启用时带 boot_id。挂在本进程的租约上
+//	relay → lobby  etcd  <relay.registry_prefix><instance>       {"instance","tcp_addr","ws_addr"}；启用普通房短头加 short_header；DL1 加 delivery_profiles、delivery_policies；任一扩展启用时带 boot_id。挂在本进程的租约上
+//	relay → lobby  Redis relayload.Ref{Instance, Lease}           当前租约的房间数，定期续 TTL；不是实例目录
 //	relay → lobby  NATS  <relay.subject>.verify (request)        每条连接进房前验权 {"room","account","relay","create"} → {"ok","reason"}
 package relay
 
@@ -23,6 +24,7 @@ import (
 	domain "github.com/tjbdwanghaibo/roost-core/service/relay"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
+	"github.com/tjbdwanghaibo/roost-core/service/relayload"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
@@ -94,8 +96,10 @@ func NewMod() *Mod { return &Mod{} }
 // Name 实现 app.Mod。
 func (m *Mod) Name() app.ModName { return CapabilityName }
 
-// DependsOn：报告与命令走 NATS，实例广播走 etcd。
-func (m *Mod) DependsOn() []app.ModName { return []app.ModName{mods.ModNats, mods.ModEtcd} }
+// DependsOn：报告与命令走 NATS，实例广播走 etcd，负载采样走 Redis。
+func (m *Mod) DependsOn() []app.ModName {
+	return []app.ModName{mods.ModNats, mods.ModEtcd, mods.ModRedis}
+}
 
 // ConfigSchema 声明 relay.*。
 func (m *Mod) ConfigSchema() app.ConfigSchema { return app.SchemaOf(config{}) }
@@ -156,7 +160,15 @@ func (m *Mod) Provide(r *app.Registry) error {
 	if !ok || etcdClient == nil {
 		return fmt.Errorf("relay mod: capability %q not found", mods.ModEtcd)
 	}
+	redis, err := mods.Redis(r)
+	if err != nil {
+		return err
+	}
 	c := m.settings.Relay
+	loads, err := relayload.New(redis, c.RegistryPrefix)
+	if err != nil {
+		return fmt.Errorf("relay mod: load store: %w", err)
+	}
 	config := m.domain
 	if c.DeliveryBucket != "" {
 		log, ok := app.Lookup[fnats.JetStreamLog](r, mods.ModNatsLog)
@@ -205,7 +217,7 @@ func (m *Mod) Provide(r *app.Registry) error {
 		rt.ws = wsconn.Config{Path: c.WSPath, AllowedOrigins: c.WSAllowedOrigins,
 			MaxMessageBytes: int64(active.MaxFrameBytes()), HandshakeTimeout: active.AuthTimeout}
 	}
-	rt.advertiser = newAdvertiser(etcdClient, c.RegistryPrefix, c.RegistryTTL, advert, server)
+	rt.advertiser = newAdvertiser(etcdClient, c.RegistryPrefix, c.RegistryTTL, advert, server, loads)
 	return mods.RegisterAll(r, mods.Capability{Name: CapabilityName, Value: server}, mods.Capability{Name: runtimeName, Value: rt})
 }
 

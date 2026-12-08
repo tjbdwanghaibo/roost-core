@@ -40,6 +40,7 @@ func deliveryConfig(t *testing.T, block string) *viper.Viper {
 func deliveryRegistry(t *testing.T, cfg *viper.Viper, log fnats.JetStreamLog) *app.Registry {
 	t.Helper()
 	r := app.NewRegistry(cfg)
+	registerTestRedis(t, r)
 	if err := r.RegisterBatch(app.Capability{Name: mods.ModNatsRaw, Value: newFakeNats()}, app.Capability{Name: mods.ModEtcd, Value: newFakeEtcd()}); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +95,7 @@ func TestDeliveryConfigAndLegacyAdvertisement(t *testing.T) {
 			}
 			value := rt.advertiser.value()
 			if !tc.dl1 {
-				if len(active.DeliveryPolicies) != 0 || value != `{"instance":"relay-3","tcp_addr":"relay.test:7100","rooms":0}` {
+				if len(active.DeliveryPolicies) != 0 || value != `{"instance":"relay-3","tcp_addr":"relay.test:7100"}` {
 					t.Fatalf("legacy DL1 state or changed advertisement: policies=%v advert=%s", active.DeliveryPolicies, value)
 				}
 				return

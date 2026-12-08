@@ -89,16 +89,20 @@ func TestRelayMatchesTheLobbyContract(t *testing.T) {
 		t.Fatalf("lobby reads %+v, want %+v", event, want)
 	}
 
-	advert := Advertisement{Instance: "relay-1", TCPAddr: "10.0.0.5:7100", WSAddr: "wss://relay.example.com/relay", Rooms: 12}
+	advert := Advertisement{Instance: "relay-1", TCPAddr: "10.0.0.5:7100", WSAddr: "wss://relay.example.com/relay", ShortHeader: true, BootID: "boot", DeliveryProfiles: []string{"session"}, DeliveryPolicies: map[string]string{"party": "digest"}}
 	data, err = json.Marshal(advert)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil || fields["rooms"] != nil {
+		t.Fatalf("not a static advertisement: %s (%v)", data, err)
 	}
 	var registered lobby.Relay
 	if err := json.Unmarshal(data, &registered); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(registered, lobby.Relay{Instance: advert.Instance, TCPAddr: advert.TCPAddr, WSAddr: advert.WSAddr, Rooms: advert.Rooms}) {
+	if !reflect.DeepEqual(registered, lobby.Relay{Instance: advert.Instance, TCPAddr: advert.TCPAddr, WSAddr: advert.WSAddr, ShortHeader: true, BootID: "boot", DeliveryProfiles: advert.DeliveryProfiles, DeliveryPolicies: advert.DeliveryPolicies}) {
 		t.Fatalf("lobby reads the advertisement as %+v", registered)
 	}
 

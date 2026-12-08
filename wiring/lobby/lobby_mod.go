@@ -24,6 +24,7 @@ import (
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"github.com/tjbdwanghaibo/roost-core/service/account"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
+	"github.com/tjbdwanghaibo/roost-core/service/relayload"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
@@ -188,9 +189,13 @@ func (m *Mod) Provide(r *app.Registry) error {
 	for name, game := range c.Games {
 		games[name] = game.rule()
 	}
+	loads, err := relayload.New(client, c.RelayRegistryPrefix)
+	if err != nil {
+		return fmt.Errorf("lobby mod: %w", err)
+	}
 	service, err := domain.New(domain.Config{
 		Games: games, Rooms: rooms, Tokens: tokens,
-		Relays:   domain.EtcdRelays{Client: etcdClient, Prefix: c.RelayRegistryPrefix},
+		Relays:   domain.EtcdRelays{Client: etcdClient, Prefix: c.RelayRegistryPrefix, Loads: loads},
 		Commands: natsClient, Subject: c.Subject,
 		RelayTokenKey: m.key, RelayTokenTTL: c.TokenTTL,
 		// 令牌与席位预留都是凭证寿命，按系统时间，不跟业务时间偏移走。

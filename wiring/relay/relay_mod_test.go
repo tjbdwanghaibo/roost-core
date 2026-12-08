@@ -21,6 +21,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/internal/configschema"
 	domain "github.com/tjbdwanghaibo/roost-core/service/relay"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
+	"github.com/tjbdwanghaibo/roost-core/service/relayload"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
@@ -100,7 +101,7 @@ func TestModLoadsWhatItDeclares(t *testing.T) {
 }
 
 // 正式链路：Mod.Init → Provide → Server.Init → Serve。客户端经 TCP 进房，报告发到 <subject>.events，
-// lobby 的 leave 命令从 <subject>.relay.<instance> 收，etcd 广播随房间数更新、租约丢了重新登记，停机撤销。
+// lobby 的 leave 命令从 <subject>.relay.<instance> 收，房间数写到 Redis、不重写 etcd；租约丢了重新登记，停机撤销。
 func TestServerReportsAdvertisesAndTakesLobbyCommands(t *testing.T) {
 	t.Setenv(testKeyEnv, testKey)
 	nats := newFakeNats()
@@ -114,9 +115,16 @@ func TestServerReportsAdvertisesAndTakesLobbyCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	mod := NewMod()
+	if !slices.Contains(mod.DependsOn(), mods.ModRedis) {
+		t.Fatal("Redis missing from relay dependencies")
+	}
 	if err := mod.Init(cfg); err != nil {
 		t.Fatal(err)
 	}
+	if err := mod.Provide(registry); err == nil || !strings.Contains(err.Error(), string(mods.ModRedis)) {
+		t.Fatalf("missing Redis: %v", err)
+	}
+	registerTestRedis(t, registry)
 	if err := mod.Provide(registry); err != nil {
 		t.Fatal(err)
 	}
@@ -127,18 +135,28 @@ func TestServerReportsAdvertisesAndTakesLobbyCommands(t *testing.T) {
 	if err := server.Init(registry); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	samples := make(sampleWriter, 16)
+	server.rt.advertiser.loads = samples
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(ctx) }()
 
 	const key = "/t/relays/relay-3"
-	etcd.waitValue(t, key, Advertisement{Instance: "relay-3", TCPAddr: "relay.test:7100", Rooms: 0})
+	advert := Advertisement{Instance: "relay-3", TCPAddr: "relay.test:7100"}
+	lease := etcd.waitValue(t, key, advert)
+	ref := relayload.Ref{Instance: advert.Instance, Lease: lease}
+	samples.wait(t, ref, 0)
+	samples.wait(t, ref, 0) // 房间数不变也要续 TTL，不能依赖入退房事件。
 
 	host := dialRelay(t, server.Addr().String(), "room-1", "host", token.RoleHost)
 	nats.waitReport(t, "t.lobby.events", func(r domain.Report) bool {
 		return r.Type == domain.EventHeartbeat && r.Seq == 1 && r.Relay == "relay-3" && r.Room == "room-1" && slices.Equal(r.Online, []string{"host"})
 	})
-	etcd.waitValue(t, key, Advertisement{Instance: "relay-3", TCPAddr: "relay.test:7100", Rooms: 1})
+	samples.wait(t, ref, 1)
+	if _, puts := etcd.counts(); puts != 1 {
+		t.Fatalf("room creation rewrote static advertisement: %d writes", puts)
+	}
 	member := dialRelay(t, server.Addr().String(), "room-1", "acc-a", token.RoleMember)
 	nats.waitReport(t, "t.lobby.events", func(r domain.Report) bool {
 		return r.Type == domain.EventMemberJoined && r.Account == "acc-a" && slices.Equal(r.Online, []string{"host", "acc-a"})
@@ -177,10 +195,11 @@ func TestServerReportsAdvertisesAndTakesLobbyCommands(t *testing.T) {
 
 	// 租约丢了：重新申请并重写键。
 	etcd.loseLease()
-	etcd.waitValue(t, key, Advertisement{Instance: "relay-3", TCPAddr: "relay.test:7100", Rooms: 1})
-	if grants := etcd.grantCount(); grants < 2 {
-		t.Fatalf("lease was not re-granted: %d grants", grants)
+	nextLease := etcd.waitValue(t, key, advert)
+	if grants, puts := etcd.counts(); grants != 2 || puts != 2 || nextLease == lease {
+		t.Fatalf("want one advertisement per lease: grants=%d puts=%d leases=%d,%d", grants, puts, lease, nextLease)
 	}
+	samples.wait(t, relayload.Ref{Instance: advert.Instance, Lease: nextLease}, 1)
 
 	cancel()
 	if err := <-served; err != nil {
@@ -379,6 +398,7 @@ type fakeEtcd struct {
 	mu     sync.Mutex
 	next   int64
 	grants int
+	puts   int
 	lost   map[int64]chan struct{}
 	keys   map[string]leasedValue
 }
@@ -413,6 +433,7 @@ func (f *fakeEtcd) PutWithLease(_ context.Context, key, value string, lease int6
 	if _, live := f.lost[lease]; !live {
 		return errors.New("lease not found")
 	}
+	f.puts++
 	f.keys[key] = leasedValue{value, lease}
 	return nil
 }
@@ -445,10 +466,10 @@ func (f *fakeEtcd) loseLease() {
 	}
 }
 
-func (f *fakeEtcd) grantCount() int {
+func (f *fakeEtcd) counts() (int, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.grants
+	return f.grants, f.puts
 }
 
 func (f *fakeEtcd) value(key string) (string, bool) {
@@ -458,18 +479,22 @@ func (f *fakeEtcd) value(key string) (string, bool) {
 	return v.value, ok
 }
 
-func (f *fakeEtcd) waitValue(t *testing.T, key string, want Advertisement) {
+func (f *fakeEtcd) waitValue(t *testing.T, key string, want Advertisement) int64 {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if value, ok := f.value(key); ok {
+		f.mu.Lock()
+		v, ok := f.keys[key]
+		f.mu.Unlock()
+		if ok {
 			var got Advertisement
-			if json.Unmarshal([]byte(value), &got) == nil && reflect.DeepEqual(got, want) {
-				return
+			if json.Unmarshal([]byte(v.value), &got) == nil && reflect.DeepEqual(got, want) && !strings.Contains(v.value, `"rooms":`) {
+				return v.lease
 			}
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	value, _ := f.value(key)
 	t.Fatalf("etcd %s = %q, want %+v", key, value, want)
+	return 0
 }
