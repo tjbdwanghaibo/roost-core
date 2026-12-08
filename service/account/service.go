@@ -44,6 +44,12 @@ type Config struct {
 	// 所以有安全的缺省，不像上面几项那样必填。
 	Presence PresenceStore
 
+	// Population maintains Redis registration/role aggregates. LiveOnline asks the current
+	// Game incarnation for its active PlayerID count; neither may manufacture a known zero.
+	Population                PopulationStore
+	LiveOnline                LiveOnlineReader
+	PopulationRefreshInterval time.Duration
+
 	// Verifier, Allocator and NameRules are required. See their interfaces
 	// for why none of them has a default.
 	Verifier  IdentityVerifier
@@ -112,9 +118,10 @@ const (
 
 // Service is the account directory.
 type Service struct {
-	cfg      Config
-	presence PresenceStore
-	report   servicemetrics.Sink
+	cfg       Config
+	presence  PresenceStore
+	report    servicemetrics.Sink
+	liveSlots chan struct{} // cap outstanding runtime reads across concurrent selection requests
 	// games 是 游戏名 -> token 寿命（Config.Games 检查过的）；defaultGame 是登录没写游戏时落到的游戏（可以为空）。
 	games       map[string]time.Duration
 	defaultGame string
@@ -204,12 +211,18 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.PopulationRefreshInterval == 0 {
+		cfg.PopulationRefreshInterval = 30 * time.Second
+	}
+	if cfg.PopulationRefreshInterval < time.Second || cfg.PopulationRefreshInterval > time.Hour {
+		return nil, fmt.Errorf("account: population refresh interval must be between 1s and 1h")
+	}
 	presence := cfg.Presence
 	if presence == nil {
 		presence = NewMemoryPresenceStore(cfg.SystemNow)
 	}
 	return &Service{
-		cfg: cfg, presence: presence, report: servicemetrics.Wrap(cfg.Metrics),
+		cfg: cfg, presence: presence, report: servicemetrics.Wrap(cfg.Metrics), liveSlots: make(chan struct{}, 32),
 		games: games, defaultGame: defaultGame, services: services, defaultGameService: defaultGameService,
 	}, nil
 }
@@ -493,6 +506,9 @@ func (s *Service) UpsertServer(ctx context.Context, server GameServer) (GameServ
 	default:
 		return GameServer{}, fmt.Errorf("%w: unsupported status %q", ErrServerInvalid, server.Status)
 	}
+	if err := validateOperatorTags(server.OperatorTags); err != nil {
+		return GameServer{}, err
+	}
 	// 服务名不对在动索引之前拒绝（索引里不留一个写不进记录的服号）；记录里的服务名在下面的版本比较里再核对一次。
 	existing, _, err := s.cfg.Servers.Get(ctx, server.ID)
 	if err != nil {
@@ -513,6 +529,11 @@ func (s *Service) UpsertServer(ctx context.Context, server GameServer) (GameServ
 			return current, false, err
 		}
 		next.Service = service
+		if server.OperatorTags == nil {
+			next.OperatorTags = append([]string(nil), current.OperatorTags...)
+		} else {
+			next.OperatorTags = append([]string(nil), server.OperatorTags...)
+		}
 		next.Listed = nil // 索引只在保留键上，调用方带进来的不算
 		// 合服字段只由 MergeServer / UnmergeServer 写：改名、改状态不能把别名抹掉。
 		next.MergedInto, next.MergedFrom = current.MergedInto, append([]int32(nil), current.MergedFrom...)

@@ -1,0 +1,76 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
+	svc "github.com/tjbdwanghaibo/roost-core/service/account"
+)
+
+func TestPopulationCommandReadsEffectiveHostConfigWithoutOpeningNATS(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, s string) {
+		t.Helper()
+		if e := os.WriteFile(filepath.Join(dir, name), []byte(s), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write("infra.yaml", "etcd:\n  endpoints: [127.0.0.1:32123]\nredis:\n  addr: 127.0.0.1:32124\n  db: 13\nnats:\n  url: nats://127.0.0.1:32125\naccount:\n  key_prefix: 'roost:{cli}:account'\n  population_refresh_interval: 2m\n  services:\n    play: {kind: game}\n    lobby: {kind: lobby}\n")
+	write("account.yaml", "config:\n  includes: [infra.yaml]\n")
+	entry := filepath.Join(dir, "account.yaml")
+	cfg, _, e := parseConnection([]string{"-config", entry, "population", "-game", "main", "-mode", "live"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !cfg.fromFile || len(cfg.services) != 2 || cfg.prefix != "roost:{cli}:account" || cfg.redis.DB != 13 || cfg.redis.Addr != "127.0.0.1:32124" || len(cfg.etcd.Endpoints) != 1 || cfg.etcd.Endpoints[0] != "127.0.0.1:32123" || cfg.populationConfig == nil || cfg.refreshInterval != 2*time.Minute {
+		t.Fatal("CLI and host resolution differ")
+	}
+	for _, x := range []struct {
+		name    string
+		timeout time.Duration
+	}{{"upsert-server", 10 * time.Second}, {"refresh-population", 10 * time.Minute}, {"rebuild-population", time.Hour}} {
+		c, _, e := parseConnection([]string{"-config", entry, x.name})
+		if e != nil || c.populationConfig != nil || c.timeout != x.timeout {
+			t.Fatalf("%s budget or dependency: %v", x.name, e)
+		}
+	}
+}
+
+func TestPopulationCommandSeparatesAliasAndHostAndNeverRebuildsImplicitly(t *testing.T) {
+	ctx := context.Background()
+	s := loginCtlAccountOn(t, versionstore.NewMemoryStore[int32, svc.GameServer](), nil, func(c *svc.Config) { c.Roles = svc.NewMemoryRoles() })
+	for _, id := range []int32{1, 2} {
+		if _, e := s.UpsertServer(ctx, svc.GameServer{ID: id}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e := s.MergeServer(ctx, svc.MergeRequest{From: 1, Into: 2, Note: "cli test"}); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.ReportServerPresence(ctx, svc.ServerPresence{ServerID: 2, Addr: "h:42", Load: 4, LoadKnown: true}, 30); e != nil {
+		t.Fatal(e)
+	}
+	var out bytes.Buffer
+	if e := dispatch(ctx, s, []string{"population", "-game", "main", "-sids", "2,1,1"}, &out); e != nil {
+		t.Fatal(e)
+	}
+	var view svc.PopulationView
+	if e := json.Unmarshal(out.Bytes(), &view); e != nil {
+		t.Fatal(e)
+	}
+	if view.RegisteredKnown || len(view.BoundRoles) != 2 || len(view.Online) != 1 || view.Online[0].ServerID != 2 || !view.Online[0].Known || view.Online[0].Count != 4 {
+		t.Fatalf("alias counts: %+v", view)
+	}
+	for _, args := range [][]string{{"population", "-game", "main", "-sids", "42"}, {"population", "-mode", "periodic"}, {"rebuild-population"}} {
+		out.Reset()
+		if e := dispatch(ctx, s, args, &out); e == nil || out.Len() != 0 {
+			t.Fatalf("bad arguments %q: %v", args, e)
+		}
+	}
+}

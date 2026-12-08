@@ -138,6 +138,8 @@ type pendingWrite struct {
 	// version is next's version, or base's version for a delete.
 	version uint64
 
+	joinFence    string
+	join         []joinChange
 	index        *fredis.CompareAndSetIndex
 	deleteKeys   []string
 	deleteMember string
@@ -369,6 +371,9 @@ func (s *RedisStore[K, T]) settleWithBudget(ctx context.Context, write *pendingW
 
 // send issues write once.
 func (s *RedisStore[K, T]) send(ctx context.Context, write *pendingWrite) (bool, error) {
+	if len(write.join) != 0 {
+		return s.sendJoined(ctx, write)
+	}
 	if write.kind == writeDelete {
 		result, err := s.client.Eval(ctx, deleteIfScript, write.deleteKeys, write.base, write.deleteMember)
 		if err != nil {
@@ -400,7 +405,7 @@ func (s *RedisStore[K, T]) rawOrNil(ctx context.Context, redisKey string) ([]byt
 
 // prepareWrite builds the create / update command that writes value as the
 // version-th write on top of base (nil: the key must be absent).
-func (s *RedisStore[K, T]) prepareWrite(kind writeKind, key K, redisKey string, base []byte, value T, version uint64) (*pendingWrite, error) {
+func (s *RedisStore[K, T]) prepareWrite(kind writeKind, key K, redisKey string, base []byte, value T, version uint64, oldEntries []RedisJoinEntry) (*pendingWrite, error) {
 	payload, err := s.cfg.Codec.Encode(value)
 	if err != nil {
 		return nil, err
@@ -413,8 +418,15 @@ func (s *RedisStore[K, T]) prepareWrite(kind writeKind, key K, redisKey string, 
 		}
 		prior = header.tokens
 	}
+	var changes []joinChange
+	var fence string
+	if j := s.cfg.Join; j != nil {
+		fence = j.FenceKey
+		changes = joinChanges(oldEntries, j.Entries(key, value))
+	}
 	token := newWriteToken()
 	return &pendingWrite{
+		join: changes, joinFence: fence,
 		kind: kind, key: redisKey, base: base, token: token, version: version,
 		next:  buildEnvelope(payload, version, token, prior, s.cfg.WriteTokenHistory),
 		index: s.indexEntry(key, value),

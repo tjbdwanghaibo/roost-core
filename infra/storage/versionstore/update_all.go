@@ -29,7 +29,7 @@ type MultiUpdater[K comparable, T any] interface {
 	//
 	// 与 Update 的差别：
 	//   - Redis 实现要求全部键在同一个 hash slot（Redis Cluster 下用同一个 hash tag），否则服务端拒绝脚本。
-	//   - 不支持 RedisConfig.Index；配置了索引的 store 调用会报错。
+	//   - 不支持 RedisConfig.Index 或 Join；配置了索引的 store 调用会报错。
 	//   - 回复丢失时同样用每个键信封里的写令牌判断这次写是否已生效；判断不出时返回 *UnknownOutcomeError，
 	//     但它不能交给 Resume——重试会对当时的值重新调用 mutate，所以 mutate 需要自己幂等（典型做法是
 	//     值里记着这次请求的结果，service/match 的跨分区成局就是同一票集合返回原比赛）。
@@ -91,7 +91,7 @@ func (s *RedisStore[K, T]) UpdateAll(ctx context.Context, keys []K, mutate Mutat
 	if err := checkUpdateAll(keys, mutate); err != nil {
 		return nil, false, err
 	}
-	if s.cfg.Index != nil {
+	if s.cfg.Index != nil || s.cfg.Join != nil {
 		return nil, false, fmt.Errorf("versionstore: UpdateAll does not maintain an index; this store has one")
 	}
 	redisKeys := make([]string, len(keys))
@@ -142,7 +142,7 @@ func (s *RedisStore[K, T]) UpdateAll(ctx context.Context, keys []K, mutate Mutat
 			if found[i] {
 				base = raws[i]
 			}
-			if writes[i], err = s.prepareWrite(writeUpdate, key, redisKeys[i], base, next[i], current[i].Version+1); err != nil {
+			if writes[i], err = s.prepareWrite(writeUpdate, key, redisKeys[i], base, next[i], current[i].Version+1, nil); err != nil {
 				return nil, false, err
 			}
 		}

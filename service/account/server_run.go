@@ -34,6 +34,12 @@ func (s *Server) run(ctx context.Context) error {
 		// Server 只在本地实现上启动；真遇到了，悄悄不清扫就是期限不再生效而没有任何东西失败。
 		return fmt.Errorf("account server: the local capability is not a *Service, so no transfer deadline is being enforced")
 	}
+	if service.cfg.Population != nil && len(service.games) != 0 {
+		refreshCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); service.refreshPopulationLoop(refreshCtx) }()
+		defer func() { cancel(); <-done }()
+	}
 	if service.transferIndex() == nil {
 		slog.Warn("account server: the role store keeps no index of transfers in flight; expired transfers are refused on commit but not swept")
 		<-ctx.Done()

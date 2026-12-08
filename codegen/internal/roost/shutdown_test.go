@@ -173,8 +173,8 @@ func TestGeneratedShutdownTimeoutFollowsEachServicesMods(t *testing.T) {
 	if counts["game"] != 30 || !declares["game"].dataengine || !declares["game"].playerTCP || declares["game"].mirror {
 		t.Fatalf("game registers %d Mods (declaring: %+v), want 30 with dataengine and the player TCP Mod, without the read-only mirror", counts["game"], declares["game"])
 	}
-	// 30s + 10s + 3s x 28 + 5s + 3s singleton release; a framework service (redis, nats, its owner Mod + 3 shared): 3s x 6 + 5s; account also hosts the login entry (web + the module host Mod): 3s x 8 + 5s.
-	pinned := map[string][2]int{"game": {132, 137}, "account": {29, 34}}
+	// 30s + 10s + 3s x 28 + 5s + 3s singleton release; a framework service (redis, nats, its owner Mod + 3 shared): 3s x 6 + 5s; account also has etcd for the persistent directory and hosts the login entry (web + the module host Mod): 3s x 9 + 5s.
+	pinned := map[string][2]int{"game": {132, 137}, "account": {32, 37}}
 	for service, mods := range counts {
 		total, grace := expectedShutdown(mods, declares[service])
 		if want, ok := pinned[service]; ok && (want[0] != total || want[1] != grace) {
@@ -363,7 +363,7 @@ func TestSyncNeverLowersTheGracePeriodBelowTheConfiguredTotal(t *testing.T) {
 
 // roost doctor reports a config the generator no longer maintains when its
 // window no longer fits: one the platform would cut short (a framework
-// service still on the old 60s default, now generated with a 34s grace
+// service still on the old 60s default, now generated with a 37s grace
 // period), and one too short for its Mods (the game service on 60s).
 func TestDoctorChecksEachServicesShutdownWindow(t *testing.T) {
 	t.Parallel()
@@ -389,10 +389,10 @@ func TestDoctorChecksEachServicesShutdownWindow(t *testing.T) {
 		body := regexp.MustCompile(`total_timeout: \d+s\n`).ReplaceAllString(readProjectFile(t, target, rel), "total_timeout: 60s\n")
 		writeProjectFile(t, target, rel, body)
 	}
-	// Before a sync the deployment templates still carry 34s for account:
+	// Before a sync the deployment templates still carry 37s for account:
 	// a process the platform would SIGKILL while the App is still stopping it.
 	items := status()
-	if item := items["shutdown:account"]; item.Status != StatusFail || !strings.Contains(item.Detail, "deploy/k8s/base/account.yaml grace period 34s < total_timeout 60s + 5s") {
+	if item := items["shutdown:account"]; item.Status != StatusFail || !strings.Contains(item.Detail, "deploy/k8s/base/account.yaml grace period 37s < total_timeout 60s + 5s") {
 		t.Errorf("account on 60s before sync: %s %s", item.Status, item.Detail)
 	}
 	if item := items["shutdown:game"]; item.Status != StatusWarn || !strings.Contains(item.Detail, "cannot cover 30 Mods (40s declared + 3s x 28 + 3s singleton release = 127s)") || !strings.Contains(item.Detail, "Set it to 132s") {
@@ -820,7 +820,7 @@ var accountConfigs = []string{
 	"deploy/k8s/base/secret.account.example.yaml",
 }
 
-// A framework service needs 3s x 6 = 18s; a total_timeout of 0s or below runs
+// The demo account service needs 3s x 9 = 27s; a total_timeout of 0s or below runs
 // on the App's 30s, which covers it.
 func TestDoctorJudgesANonPositiveTotalAsTheAppsFallback(t *testing.T) {
 	t.Parallel()
@@ -830,12 +830,11 @@ func TestDoctorJudgesANonPositiveTotalAsTheAppsFallback(t *testing.T) {
 			for _, rel := range accountConfigs {
 				setShutdownTotal(t, root, rel, total)
 			}
-			// The templates follow the App's 30s + 5s; without the
-			// sync the FAIL for the old 34s grace period would come first.
+			// Reconcile all three deployment targets with the App's fallback before diagnosing it.
 			syncProject(t, root)
 			item := shutdownStatus(t, root)["shutdown:account"]
 			if item.Status != StatusOK {
-				t.Fatalf("account with total_timeout %s (the App uses 30s, the Mods need 18s): %s %s, want OK", total, item.Status, item.Detail)
+				t.Fatalf("account with total_timeout %s (the App uses 30s, the Mods need 27s): %s %s, want OK", total, item.Status, item.Detail)
 			}
 			if !strings.Contains(item.Detail, "the App uses 30s") {
 				t.Errorf("OK line does not say the App's fallback is what runs: %s", item.Detail)

@@ -94,18 +94,11 @@ func (m *EtcdMod) Init(cfg *viper.Viper) error {
 	if err := app.LoadConfig(cfg, &settings); err != nil {
 		return fmt.Errorf("etcd mod: %w", err)
 	}
-	env := mods.ReadEnv()
-	endpoints, username, password := settings.endpoint(env)
-	if err := env.Err(); err != nil {
-		return fmt.Errorf("etcd mod: %w", err)
+	conn, err := settings.clientConfig()
+	if err != nil {
+		return err
 	}
-	// 与 cube 相同：用户名与口令同时写或都不写（etcd 的鉴权要两者）。错误不带值。
-	if (username == "") != (password == "") {
-		return errors.New("etcd mod: config: etcd.username and etcd.password must be set together (directly or through their _env keys)")
-	}
-	m.cfg = fetcd.DefaultConfig(endpoints)
-	m.cfg.Username = username
-	m.cfg.Password = password
+	m.cfg = conn
 	if settings.ServicePrefix != "" {
 		m.cfg.ServicePrefix = settings.ServicePrefix
 	}
@@ -130,6 +123,32 @@ func (m *EtcdMod) Init(cfg *viper.Viper) error {
 		m.serviceInfo = nil
 	}
 	return nil
+}
+
+// ClientConfig 供直连工具读取与 EtcdMod 相同的地址和鉴权（含 _env）；不注册进程、不开连接。
+func ClientConfig(cfg *viper.Viper) (*fetcd.Config, error) {
+	var settings config
+	if err := app.LoadConfig(cfg, &settings); err != nil {
+		return nil, fmt.Errorf("etcd mod: %w", err)
+	}
+	return settings.clientConfig()
+}
+
+func (c *config) clientConfig() (*fetcd.Config, error) {
+	env := mods.ReadEnv()
+	endpoints, username, password := c.endpoint(env)
+	if err := env.Err(); err != nil {
+		return nil, fmt.Errorf("etcd mod: %w", err)
+	}
+	if len(endpoints) == 0 {
+		return nil, errors.New("etcd mod: config: etcd.endpoints is empty")
+	}
+	if (username == "") != (password == "") {
+		return nil, errors.New("etcd mod: config: etcd.username and etcd.password must be set together (directly or through their _env keys)")
+	}
+	out := fetcd.DefaultConfig(endpoints)
+	out.Username, out.Password = username, password
+	return out, nil
 }
 
 func (m *EtcdMod) Provide(r *app.Registry) error {

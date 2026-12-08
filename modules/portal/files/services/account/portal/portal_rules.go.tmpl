@@ -39,10 +39,12 @@ type ServerChoice struct {
 	// 请求 ws 时入口只把有 WebSocket 地址的服交给 recommend，所以那时 Addr 总是非空。
 	Addr string
 	// Transports 是这个服在目录里有地址的连接方式（"tcp"、"ws"），给想按方式导量的规则看。
-	Transports []string
-	Load       int
-	LoadKnown  bool // false 是没有这次人数样本；不能因此优先推荐“空服”。
-	Tags       []string
+	Transports           []string
+	Load                 int64
+	RegisteredRoles      int64 // 绑定在本行区服的角色数（一个账号每绑定服至多一角）。
+	RegisteredRolesKnown bool
+	LoadKnown            bool // false 是没有这次人数样本；不能因此优先推荐“空服”。
+	Tags                 []string
 	// HasRole 表示本账号在这个服上有角色；RoleLastLoginAt 是那个角色最近一次选角的时间（Unix 秒，没登录过是 0）。
 	HasRole         bool
 	RoleLastLoginAt int64
@@ -60,12 +62,15 @@ type ServerChoice struct {
 //     有地址的服优先于没有地址的：目录里一个地址都没有时（零配置）照样推荐最新的开放服，
 //     只有一部分服有地址时不把玩家导向一个连不上的服。
 //
-// 想按人数分流（只比较 LoadKnown 为真的 Load）、按标签（Tags）或按渠道导量，改这个函数；规则数据（阈值、白名单）也放在这个文件里。
-func recommend(servers []ServerChoice) int32 {
+// 这是缺省 newest 策略；也可以直接配置两种按人数分流的策略，无须改代码。
+func recommend(servers []ServerChoice) int32 { return recommendBy("newest", servers) }
+
+func recommendBy(policy string, servers []ServerChoice) int32 {
+	byCount := policy == "least_online" || policy == "fewest_registered_roles"
 	var home *ServerChoice
 	for i := range servers {
 		server := &servers[i]
-		if !server.HasRole {
+		if !server.HasRole || (byCount && server.Addr == "") {
 			continue
 		}
 		if home == nil || server.RoleLastLoginAt > home.RoleLastLoginAt ||
@@ -76,19 +81,42 @@ func recommend(servers []ServerChoice) int32 {
 	if home != nil {
 		return home.ServerID
 	}
-	var newest *ServerChoice
+	var best *ServerChoice
 	for i := range servers {
 		server := &servers[i]
-		if server.Status != "open" || server.MergedInto != 0 {
+		if server.Status != "open" || server.MergedInto != 0 || (byCount && server.Addr == "") {
 			continue
 		}
-		reachable, best := server.Addr != "", newest != nil && newest.Addr != ""
-		if newest == nil || (reachable && !best) || (reachable == best && server.ServerID > newest.ServerID) {
-			newest = server
+		if best == nil || preferServer(policy, server, best) {
+			best = server
 		}
 	}
-	if newest != nil {
-		return newest.ServerID
+	if best != nil {
+		return best.ServerID
 	}
 	return 0
+}
+
+// 可达优先；人数规则只在两个已知样本之间比较数值。都未知或相等时仍选最新的服。
+func preferServer(policy string, candidate, current *ServerChoice) bool {
+	if (candidate.Addr == "") != (current.Addr == "") {
+		return candidate.Addr != ""
+	}
+	count, best := candidate.Load, current.Load
+	known, bestKnown := candidate.LoadKnown, current.LoadKnown
+	switch policy {
+	case "fewest_registered_roles":
+		count, best = candidate.RegisteredRoles, current.RegisteredRoles
+		known, bestKnown = candidate.RegisteredRolesKnown, current.RegisteredRolesKnown
+	case "least_online":
+	default:
+		return candidate.ServerID > current.ServerID
+	}
+	if known != bestKnown {
+		return known
+	}
+	if known && count != best {
+		return count < best
+	}
+	return candidate.ServerID > current.ServerID
 }

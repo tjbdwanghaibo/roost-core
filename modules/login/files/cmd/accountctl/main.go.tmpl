@@ -5,7 +5,7 @@
 //	go run ./cmd/accountctl upsert-server -sid 1000 -status maintenance   # 停止在这个服建角（已有角色照常登录）
 //	go run ./cmd/accountctl show-server -sid 1000
 //	go run ./cmd/accountctl list-servers                                  # 登记过的全部区服，按服号升序
-//	go run ./cmd/accountctl -redis 10.0.0.5:6379 -redis-password ... -prefix roost:{{PROJECT}}:account upsert-server -sid 1001 -name 二服
+//	go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid 1001 -name 二服 -tags 推荐,新服
 //	go run ./cmd/accountctl upsert-server -sid 2000 -service brawl         # 区服归属的 game 服务（account.services 有几个 game 时）
 //	go run ./cmd/accountctl revoke-game-tokens -account 17                 # 让账号号 17 所属的人此前签发的游戏账号 token（gt2）全部失效（所有游戏）
 //	go run ./cmd/accountctl ban -account 17 -note "外挂，工单 123"           # 封这个人：他在所有游戏的账号都登录不了
@@ -14,19 +14,19 @@
 // 为什么要有它：account 里没有状态是 open 的服，新号进不了任何服（握手时建不出账号与玩家号的映射，
 // CreateRole 也一律拒绝），登录入口的区服清单也是空的；而登记区服（UpsertServer）改的是
 // “所有玩家能登录到哪里”，account 不让任何一个连得上总线的进程做这件事（roost-core 的
-// service/account/account_rpc.go）。所以这个工具做运维会做的事：用 account 自己的 Redis 配置直接打开它的
-// 存储，把区服记录写进去。服号就是 game 进程的 sid（configs/service/config.{{GAME_SERVICE}}.yaml 的 sid，
+// service/account/account_rpc.go）。所以这个工具做运维会做的事：直接打开 account 自己的存储，
+// 把区服记录持久写进 etcd（不是 Redis、也不挂在进程发现租约上）。服号就是 game 进程的 sid（configs/service/config.{{GAME_SERVICE}}.yaml 的 sid，
 // 或启动时的 --sid）。
 //
-// 连接参数取自 account 进程的配置（configs/service/config.account.yaml）：-redis / -redis-password /
-// -redis-db / -redis-cluster 对应 redis.*，-prefix 对应 account.key_prefix。缺省值就是生成的开发配置里的值，
-// 所以本机开发不用带任何参数；别的环境照那个环境的配置填。前缀填错不会报错——只是写进了另一套部署
+// 推荐 -config 指定 account 进程使用的 YAML：读同一套 etcd/Redis 连接参数（含 _env 鉴权）与 account.key_prefix，
+// 不用把口令写进命令行。也可改用单独的连接旗标；什么都不带使用本机开发默认值。
+// etcd 或前缀填错可能不会报错——只是写进了另一套部署
 // （或谁也不读）的键里，登记之后用 show-server 与一次真实的建角确认。
 //
 // 区服归属的服务（-service）：account.services 列了几个 kind 为 game 的服务时，区服记录要写明归属哪一个
 // （roost-core 的 service/account/services.go）；只有一个 game 服务、或没有配置 account.services 时不用写，account 自己归位。
-// accountctl 不读 account.services：-service 的名字原样交给 account 写进记录，要与 account 配置里 kind: game 的服务名一致
-// （写错了，那个服务的区服清单里就没有它，用 show-server 核对）。记录写了服务名之后，再改这个服也要带同一个 -service。
+// 使用 -config 时按文件里的 account.services 校验，lobby、relay 或拼错的名字不能写入区服卡。
+// 仅使用手工连接旗标时没有服务表；-service 要由运维核对，更新具名记录须再次写明。
 //
 // 旗标的名字与 roost-core demo 的同名命令相同：生成的 deploy/dev/run.sh 发现工程里有 cmd/accountctl 时，
 // 在全部服务起来之后用它们登记本机的服（upsert-server -sid $SID）。改旗标名字会让那一步失败。
@@ -55,17 +55,28 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	accountcollaborators "{{MODULE}}/services/account"
 
+	"github.com/spf13/viper"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
+	etcddriver "github.com/tjbdwanghaibo/roost-core/infra/network/etcd/driver"
+	natsdriver "github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
 	fredis "github.com/tjbdwanghaibo/roost-core/infra/storage/redis"
 	redisdriver "github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
+	kitaccount "github.com/tjbdwanghaibo/roost-core/wiring/account"
+	kitetcd "github.com/tjbdwanghaibo/roost-core/wiring/etcd"
+	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
+	kitnats "github.com/tjbdwanghaibo/roost-core/wiring/nats"
+	kitredis "github.com/tjbdwanghaibo/roost-core/wiring/redis"
 )
 
-const usage = "usage: accountctl [-redis addr | -redis-cluster addr,addr,...] [-redis-password P] [-redis-db N] [-prefix key_prefix] " +
-	"upsert-server -sid N [-name NAME] [-status open|maintenance|full|closed] [-region R] [-service GAME_SERVICE] | show-server -sid N | list-servers | " +
+const usage = "usage: accountctl [-timeout 10s] [-config account.yaml | -etcd-endpoints addr,... -etcd-username U -etcd-password P -redis addr -redis-cluster addr,... -redis-username U -redis-password P -redis-db N -prefix key_prefix] " +
+	"upsert-server -sid N [-name NAME] [-status open|maintenance|full|closed] [-region R] [-service GAME_SERVICE] [-tags a,b] | show-server -sid N | list-servers | " +
 	"revoke-game-tokens -account ACCOUNT_ID | ban -account ACCOUNT_ID -note TEXT | unban -account ACCOUNT_ID -note TEXT"
 
 func main() {
@@ -76,11 +87,11 @@ func main() {
 	if len(command) == 0 {
 		fail(errors.New(usageText()))
 	}
-	service, closeStore, err := openService(target.redis, target.prefix, recordService(command))
+	service, closeStore, err := openService(target, recordService(command))
 	if err != nil {
 		fail(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), target.timeout)
 	err = dispatch(ctx, service, command, os.Stdout)
 	cancel()
 	closeStore()
@@ -89,10 +100,16 @@ func main() {
 	}
 }
 
-// connection 是命令行开头那几个旗标说的事：account 的 Redis 在哪里、它的键前缀是什么。
+// connection 是 account 使用的 etcd、Redis 和部署前缀。
 type connection struct {
-	redis  *fredis.Config
-	prefix string
+	redis            *fredis.Config
+	etcd             *fetcd.Config
+	prefix           string
+	timeout          time.Duration
+	refreshInterval  time.Duration
+	fromFile         bool
+	services         []svcaccount.ServiceSpec
+	populationConfig *viper.Viper // 只有 population 且显式 -config 时可能直连 NATS
 }
 
 // parseConnection 读子命令之前的连接旗标，返回连接参数与剩下的参数（子命令和它自己的旗标）。
@@ -101,6 +118,12 @@ func parseConnection(args []string) (connection, []string, error) {
 	flags := flag.NewFlagSet("accountctl", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	redisAddr := flags.String("redis", "127.0.0.1:6379", "account 服务的 Redis（config.account.yaml 的 redis.addr）")
+	budget := flags.Duration("timeout", 0, "命令时限（一般命令默认 10s，refresh-population 默认 10m，rebuild-population 默认 1h）")
+	file := flags.String("config", "", "account 服务配置文件；不能与其他连接旗标混用")
+	endpoints := flags.String("etcd-endpoints", "127.0.0.1:2379", "account 服务的 etcd.endpoints，逗号分隔")
+	username := flags.String("etcd-username", "", "etcd.username")
+	password := flags.String("etcd-password", "", "etcd.password（建议改用 -config 和 password_env）")
+	redisUser := flags.String("redis-username", "", "Redis ACL 用户名")
 	redisPassword := flags.String("redis-password", "", "Redis 口令（redis.password）")
 	redisDB := flags.Int("redis-db", 0, "Redis 库号（redis.db）")
 	// 单机客户端连 Cluster 只够得着那个节点负责的槽，别的键会得到 MOVED。
@@ -109,15 +132,83 @@ func parseConnection(args []string) (connection, []string, error) {
 	if err := flags.Parse(args); err != nil {
 		return connection{}, nil, fmt.Errorf("%w\n%s", err, usageText())
 	}
-	cfg := fredis.DefaultConfig(*redisAddr)
-	cfg.Password = *redisPassword
-	cfg.DB = *redisDB
-	for _, addr := range strings.Split(*redisCluster, ",") {
-		if addr = strings.TrimSpace(addr); addr != "" {
-			cfg.ClusterAddrs = append(cfg.ClusterAddrs, addr)
+	command := flags.Args()
+	var timeoutSet, connectionFlags bool
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "timeout":
+			timeoutSet = true
+		case "config":
+		default:
+			connectionFlags = true
+		}
+	})
+	if timeoutSet && *budget <= 0 {
+		return connection{}, nil, errors.New("-timeout must be positive")
+	}
+	if !timeoutSet {
+		*budget = 10 * time.Second
+		if len(command) > 0 {
+			switch command[0] {
+			case "refresh-population":
+				*budget = 10 * time.Minute
+			case "rebuild-population":
+				*budget = time.Hour
+			}
 		}
 	}
-	return connection{redis: cfg, prefix: *prefix}, flags.Args(), nil
+	cfg := viper.New()
+	if *file != "" {
+		if connectionFlags {
+			return connection{}, nil, errors.New("-config cannot be combined with connection flags")
+		}
+		var err error
+		cfg, _, err = app.LoadConfigFile(*file)
+		if err != nil {
+			return connection{}, nil, fmt.Errorf("read account config: %w", err)
+		}
+	} else {
+		cfg.Set("etcd.endpoints", *endpoints)
+		cfg.Set("etcd.username", *username)
+		cfg.Set("etcd.password", *password)
+		cfg.Set("redis.addr", *redisAddr)
+		cfg.Set("redis.username", *redisUser)
+		cfg.Set("redis.password", *redisPassword)
+		cfg.Set("redis.db", *redisDB)
+		cfg.Set("redis.cluster_addrs", *redisCluster)
+		cfg.Set("account.key_prefix", *prefix)
+	}
+	rc, err := kitredis.ClientConfig(cfg)
+	if err != nil {
+		return connection{}, nil, err
+	}
+	ec, err := kitetcd.ClientConfig(cfg)
+	if err != nil {
+		return connection{}, nil, err
+	}
+	keyPrefix, err := kitaccount.KeyPrefix(cfg)
+	if err != nil {
+		return connection{}, nil, err
+	}
+	if err := mods.ValidateClusterKeyPrefix(rc.ClusterAddrs, "account", keyPrefix); err != nil {
+		return connection{}, nil, err
+	}
+	interval, err := kitaccount.PopulationRefreshInterval(cfg)
+	if err != nil {
+		return connection{}, nil, err
+	}
+	target := connection{redis: rc, etcd: ec, prefix: keyPrefix, timeout: *budget, refreshInterval: interval}
+	if *file != "" {
+		target.fromFile = true
+		target.services, err = kitaccount.ConfiguredServices(cfg)
+		if err != nil {
+			return connection{}, nil, err
+		}
+		if len(command) > 0 && command[0] == "population" {
+			target.populationConfig = cfg
+		}
+	}
+	return target, command, nil
 }
 
 // accountRecords 是自带子命令用到的 account 接口；*svcaccount.Service 满足它。UpsertServer 不在总线接口
@@ -226,6 +317,14 @@ func parseUpsertServer(args []string) (svcaccount.GameServer, error) {
 	name := flags.String("name", "", "显示名（缺省 {{GAME_SERVICE}}-<sid>）")
 	status := flags.String("status", string(svcaccount.ServerOpen), "open | maintenance | full | closed；只有 open 的服能建角")
 	region := flags.String("region", "", "区域标签，account 不解释它")
+	var operatorTags []string // nil 保留；显式 -tags '' 清空。
+	flags.Func("tags", "运营标签，以逗号分隔；空串清除，不写保留", func(raw string) error {
+		operatorTags = []string{}
+		if raw != "" {
+			operatorTags = strings.Split(raw, ",")
+		}
+		return nil
+	})
 	service := flags.String("service", "", "区服归属的 game 服务（account.services 里 kind: game 的服务名）；只有一个 game 服务时不用写")
 	if err := flags.Parse(args); err != nil {
 		return svcaccount.GameServer{}, fmt.Errorf("upsert-server: %w", err)
@@ -242,11 +341,11 @@ func parseUpsertServer(args []string) (svcaccount.GameServer, error) {
 	default:
 		return svcaccount.GameServer{}, fmt.Errorf("upsert-server: invalid -status %q (open, maintenance, full or closed)", *status)
 	}
-	return svcaccount.GameServer{ID: int32(*sid), Name: *name, Status: serverStatus, Region: *region, Service: strings.TrimSpace(*service)}, nil
+	return svcaccount.GameServer{ID: int32(*sid), Name: *name, Status: serverStatus, Region: *region, Service: strings.TrimSpace(*service), OperatorTags: operatorTags}, nil
 }
 
 // recordService 是命令要写进区服记录的服务名（upsert-server -service），其余命令与旗标写错时为空。openService 据它把这个
-// 服务当作 account.services 里的 game 服务交给 account（accountctl 不读 account 的配置，见文件头）。
+// 服务作为无 -config 模式下的显式归属；-config 模式只使用配置里的服务表。
 func recordService(command []string) string {
 	if len(command) == 0 || command[0] != "upsert-server" {
 		return ""
@@ -268,8 +367,7 @@ func upsertServer(ctx context.Context, records accountRecords, args []string, ou
 	}
 	server, err := records.UpsertServer(ctx, request)
 	if err != nil {
-		// 记录已经写了服务名、这次没带 -service：account 沿用记录里的服务名，而 accountctl 没有把它交给 account
-		// （不读 account.services），于是被拒。点名该带的 -service，而不是只转述 account 的拒绝。
+		// 手工连接且没有服务表时，更新具名记录要显式指定归属。
 		if request.Service == "" {
 			if current, getErr := records.GetServer(ctx, request.ID); getErr == nil && current.Service != "" {
 				return fmt.Errorf("upsert-server: server %d belongs to service %q; pass -service %s: %w", request.ID, current.Service, current.Service, err)
@@ -299,8 +397,7 @@ func showServer(ctx context.Context, records accountRecords, args []string, out 
 }
 
 // listServers 打印登记过的全部区服（account 的 ListServers：登录入口给客户端的清单就是从它来的），
-// 一个 JSON 数组，按服号升序；一个都没有时是 []。区服索引是随 upsert-server 维护的：
-// 这个命令之前登记的服不在清单里，对它再执行一次 upsert-server 即补上。
+// 从永久区服目录读取，按服号升序；一个都没有时是 []。
 func listServers(ctx context.Context, records accountRecords, args []string, out io.Writer) error {
 	if len(args) != 0 {
 		return fmt.Errorf("list-servers: takes no arguments, got %q", strings.Join(args, " "))
@@ -379,41 +476,89 @@ func printJSON(out io.Writer, value any) error {
 	return err
 }
 
-// openService 在运行中的 account 进程用的同一份 Redis 存储上建一个 account 服务。协作者用工程自己的那一套
+// openService 在运行中的 account 进程用的同一份 etcd 与 Redis 存储上建一个 account 服务。协作者用工程自己的那一套
 // （bootstrap 交给 account Mod 的同一份），名字规则因此一致；子命令不登录也不建角，所以身份校验与
 // 玩家号分配器不会被调用，它们要的 Registry 绑定这里不需要。
 //
-// gameService 非空时（upsert-server -service），它作为 account.services 里唯一的 game 服务交给 account：account 据此检查名字的
-// 写法并把它写进区服记录。accountctl 不读 account 的配置，名字要与 account.services 一致由运维保证（文件头）。
-func openService(cfg *fredis.Config, prefix, gameService string) (*svcaccount.Service, func(), error) {
-	assembly, err := redisdriver.Assemble(cfg)
+// -config 保留宿主的服务类型和缺省归属；只有手工指定连接又没有服务表时才沿用 -service 的显式声明。
+func openService(target connection, gameService string) (*svcaccount.Service, func(), error) {
+	assembly, err := redisdriver.Assemble(target.redis)
 	if err != nil {
 		return nil, nil, fmt.Errorf("redis: %w", err)
 	}
-	closeStore := func() { _ = assembly.Close() }
-	var services []svcaccount.ServiceSpec
-	if gameService != "" {
+	// 不做集群 Status 探测，也不登记进程。只操作账号/角色的命令不应额外需要成员状态或服务发现权限。
+	ec, err := etcddriver.NewClient(target.etcd)
+	if err != nil {
+		_ = assembly.Close()
+		return nil, nil, err
+	}
+	var live *cliLiveReader
+	closeStore := func() {
+		if live != nil && live.asm != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = live.asm.Close(ctx)
+			cancel()
+		}
+		_ = ec.Close()
+		_ = assembly.Close()
+	}
+	services := target.services
+	if !target.fromFile && gameService != "" {
 		services = []svcaccount.ServiceSpec{{Name: gameService, Kind: svcaccount.ServiceKindGame}}
 	}
-	stores, err := svcaccount.NewRedisStores(assembly.Client, prefix, svcaccount.DefaultClaimTTL)
+	cfg, err := kitaccount.StorageConfig(ec, assembly.Client, target.prefix, svcaccount.DefaultClaimTTL)
 	if err != nil {
 		closeStore()
 		return nil, nil, fmt.Errorf("account stores: %w", err)
 	}
-	service, err := svcaccount.New(svcaccount.Config{
-		Accounts: stores.Accounts, Identities: stores.Identities, AccountIDs: stores.AccountIDs,
-		Roles: stores.Roles, Servers: stores.Servers, Slots: stores.Slots, Names: stores.Names,
-		Verifier: accountcollaborators.Verifier(), Allocator: accountcollaborators.Allocator(), NameRules: accountcollaborators.NameRules(),
-		// 构造服务必须给一把会话密钥；这个工具从不签发也不校验会话与票据（吊销与封号只改身份记录），值无所谓，
-		// 而且不能是真的那一把。不给 account.games：这个工具不登录。
-		SessionSecret: "accountctl-does-not-mint-sessions",
-		Services:      services,
-	})
+	cfg.PopulationRefreshInterval = target.refreshInterval
+	if target.populationConfig != nil {
+		live = &cliLiveReader{cfg: target.populationConfig}
+		cfg.LiveOnline = live
+	}
+	cfg.Verifier, cfg.Allocator, cfg.NameRules = accountcollaborators.Verifier(), accountcollaborators.Allocator(), accountcollaborators.NameRules()
+	// 不使用真的签发密钥，也不加 account.games：这个工具不登录。
+	cfg.SessionSecret, cfg.Services = "accountctl-does-not-mint-sessions", services
+	service, err := svcaccount.New(cfg)
 	if err != nil {
 		closeStore()
 		return nil, nil, fmt.Errorf("account service: %w", err)
 	}
 	return service, closeStore, nil
+}
+
+// 领域层只在 live 查询且实例持有租约时调用 ReadOnline；periodic 和所有写命令不拨 NATS。
+// 一个查询可能并行读多个 SID，它们共用一个连接。缺少本部署的地址时保持未知，绝不猜集群。
+type cliLiveReader struct {
+	cfg    *viper.Viper
+	once   sync.Once
+	asm    *natsdriver.Assembly
+	reader svcaccount.LiveOnlineReader
+	err    error
+}
+
+func (r *cliLiveReader) ReadOnline(ctx context.Context, sid int32, owner string) (int, bool, error) {
+	r.once.Do(func() {
+		var explicit struct {
+			URL    string `config:"nats.url"`
+			URLEnv string `config:"nats.url_env"`
+		}
+		if r.err = app.LoadConfig(r.cfg, &explicit); r.err != nil {
+			return
+		}
+		if strings.TrimSpace(explicit.URL) == "" && strings.TrimSpace(explicit.URLEnv) == "" {
+			r.err = errors.New("live online: -config must specify nats.url or nats.url_env")
+			return
+		}
+		r.asm, r.err = kitnats.Connect(r.cfg)
+		if r.err == nil {
+			r.reader = kitaccount.NewLiveOnlineReader(r.asm.Client)
+		}
+	})
+	if r.err != nil {
+		return 0, false, r.err
+	}
+	return r.reader.ReadOnline(ctx, sid, owner)
 }
 
 func fail(err error) {

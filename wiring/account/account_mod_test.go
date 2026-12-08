@@ -2,6 +2,7 @@ package account
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,9 +23,7 @@ func modConfig() *viper.Viper {
 }
 
 // Each of these three was ABSENT in the implementation this replaces, and the
-// absence looked like a default. A Mod that supplied one would put the
-// vulnerability back — so the Mod must refuse to start without them, and that
-// refusal is the only load-bearing thing in the file.
+// absence looked like a default. The Mod must refuse to start without them.
 func TestModRefusesWithoutItsRequiredCollaborators(t *testing.T) {
 	verifier := acceptingVerifier()
 	allocator := &durableAllocator{}
@@ -53,8 +52,6 @@ func TestModRefusesWithoutItsRequiredCollaborators(t *testing.T) {
 	}
 }
 
-// The session secret is refused when empty, at Init. A secret checked at call
-// time turns an unset value into a silent outage.
 // 角色记录与在途换服的索引同一个脚本写，Redis Cluster 上两个键要在同一个 slot：key_prefix 不带 hash tag 的
 // 配置在 Init 就被拒绝，不拖到第一次换服才在服务端报 CROSSSLOT；单机 Redis 照旧接受普通前缀。
 func TestModRefusesAClusterPrefixWithoutAHashTag(t *testing.T) {
@@ -99,8 +96,11 @@ func TestModInitAndProvideContract(t *testing.T) {
 	if !ok {
 		t.Fatal("the Mod does not declare its dependencies")
 	}
-	if len(provider.DependsOn()) == 0 || provider.DependsOn()[0] != mods.ModRedis {
-		t.Fatalf("DependsOn = %v, want redis", provider.DependsOn())
+	deps := provider.DependsOn()
+	for _, want := range []app.ModName{mods.ModRedis, mods.ModEtcd, mods.ModNats} {
+		if !slices.Contains(deps, want) {
+			t.Fatalf("DependsOn = %v, missing provider %q", deps, want)
+		}
 	}
 	err := mod.Provide(app.NewRegistry(viper.New()))
 	if err == nil {

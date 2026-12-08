@@ -324,9 +324,12 @@ func (s ServerStatus) acceptsNewRoles() bool { return s == ServerOpen }
 // server record and a service process are about as different as two things in
 // one package get — so this one carries the longer name.
 type GameServer struct {
-	ID     int32        `json:"id"`
-	Name   string       `json:"name"`
-	Status ServerStatus `json:"status"`
+	// OperatorTags are durable logical-server labels, not the instance's expiring tags.
+	// Upsert: nil preserves; a non-nil empty slice explicitly clears.
+	OperatorTags []string     `json:"operator_tags,omitempty"`
+	ID           int32        `json:"id"`
+	Name         string       `json:"name"`
+	Status       ServerStatus `json:"status"`
 	// Region groups servers for display; opaque here.
 	Region        string `json:"region"`
 	UpdatedAtUnix int64  `json:"updated_at_unix"`
@@ -356,6 +359,7 @@ type GameServer struct {
 
 // clone 复制 MergedFrom，调用方拿到的记录不与存储共享切片；Listed 不随区服记录交出去。
 func (g GameServer) clone() GameServer {
+	g.OperatorTags = append([]string(nil), g.OperatorTags...)
 	g.MergedFrom = append([]int32(nil), g.MergedFrom...)
 	g.Listed = nil
 	return g

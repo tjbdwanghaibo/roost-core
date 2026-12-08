@@ -115,19 +115,16 @@ func (c Config) connection() (*fredis.Config, error) {
 func (m *RedisMod) ConfigSchema() app.ConfigSchema { return app.SchemaOf(Config{}) }
 
 func (m *RedisMod) Init(cfg *viper.Viper) error {
-	conn, err := redisConfig(cfg)
+	conn, err := ClientConfig(cfg)
 	if err != nil {
 		return err
 	}
 	m.cfg = conn
-	if m.cfg.Addr == "" {
-		m.cfg.Addr = "localhost:6379"
-	}
 	return nil
 }
 
-// redisConfig 按声明读 redis.*：写错类型或超出范围的值点名报错；`_env` 指向的环境变量没设置或为空时报错。
-func redisConfig(cfg *viper.Viper) (*fredis.Config, error) {
+// ClientConfig 按 RedisMod 的声明读 redis.*，包括 Cluster、库号和 _env 凭据，供直连运维工具复用。不拨号。
+func ClientConfig(cfg *viper.Viper) (*fredis.Config, error) {
 	var settings Config
 	if err := app.LoadConfig(cfg, &settings); err != nil {
 		return nil, fmt.Errorf("redis mod: %w", err)
@@ -135,6 +132,9 @@ func redisConfig(cfg *viper.Viper) (*fredis.Config, error) {
 	conn, err := settings.connection()
 	if err != nil {
 		return nil, fmt.Errorf("redis mod: %w", err)
+	}
+	if conn.Addr == "" {
+		conn.Addr = "localhost:6379"
 	}
 	return conn, nil
 }

@@ -1,0 +1,124 @@
+package portal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
+)
+
+// PopulationProvider 一次回答本次清单需要的统计，不按行打 RPC。game 只取自 account 验证的票据，
+// mode 只取自进程配置。人数仅供展示和导量，不参与签票授权、角色归属或运营状态判断。
+type PopulationProvider interface {
+	QueryPopulation(ctx context.Context, game string, boundSIDs, servingSIDs []int32, mode string) (svcaccount.PopulationView, error)
+}
+
+func validateSelection(mode, policy string, crowded int64) error {
+	switch mode {
+	case "", "periodic", "live":
+	default:
+		return fmt.Errorf("config: portal.population_mode must be periodic or live, got %q", mode)
+	}
+	switch policy {
+	case "", "newest", "least_online", "fewest_registered_roles":
+	default:
+		return fmt.Errorf("config: portal.recommendation must be newest, least_online or fewest_registered_roles, got %q", policy)
+	}
+	if crowded < 0 {
+		return errors.New("config: portal.crowded_online_threshold must be nonnegative (0 disables the label)")
+	}
+	return nil
+}
+
+// 每行按绑定服归属；别名与承载服共享一次在线查询。没有请求的服务不进入任一集合。
+// transport 只过滤推荐候选，不删清单行；没有这种地址的行也显示正确的人数。
+func populationScope(listed []svcaccount.GameServer, service string) (rows []svcaccount.GameServer, bound, serving []int32, err error) {
+	boundSeen, servingSeen := map[int32]bool{}, map[int32]bool{}
+	for _, server := range listed {
+		if service != "" && server.Service != service {
+			continue
+		}
+		if server.ID <= 0 {
+			return nil, nil, nil, errors.New("portal: account listed a server without an id")
+		}
+		if boundSeen[server.ID] {
+			continue
+		}
+		if len(bound) >= svcaccount.MaxServers {
+			return nil, nil, nil, errors.New("portal: account listed too many servers")
+		}
+		boundSeen[server.ID] = true
+		rows = append(rows, server)
+		bound = append(bound, server.ID)
+		host := server.ID
+		if server.MergedInto > 0 {
+			host = server.MergedInto
+		}
+		if !servingSeen[host] {
+			servingSeen[host] = true
+			serving = append(serving, host)
+		}
+	}
+	slices.Sort(serving)
+	return rows, bound, serving, nil
+}
+
+type populationData struct {
+	registered      int64
+	registeredKnown bool
+	asOf            int64
+	roles, online   map[int32]svcaccount.SIDCount
+}
+
+func (portal *Portal) queryPopulation(ctx context.Context, game string, bound, serving []int32) populationData {
+	var data populationData
+	if portal.population == nil || game == "" {
+		return data
+	}
+	view, err := portal.population.QueryPopulation(ctx, game, bound, serving, portal.populationMode)
+	// 包括模式答非所问：不能用周期值冒充 live，也不能因人数不可用而丢掉有效的地址与角色。
+	if err != nil || view.Mode != portal.populationMode {
+		return data
+	}
+	data.asOf = view.AsOfUnixMilli
+	if view.RegisteredKnown && view.Registered >= 0 {
+		data.registered, data.registeredKnown = view.Registered, true
+	}
+	data.roles, data.online = countsBySID(view.BoundRoles), countsBySID(view.Online)
+	return data
+}
+
+func countsBySID(samples []svcaccount.SIDCount) map[int32]svcaccount.SIDCount {
+	if len(samples) > svcaccount.MaxServers {
+		return nil
+	}
+	counts := make(map[int32]svcaccount.SIDCount, len(samples))
+	for _, sample := range samples {
+		_, duplicate := counts[sample.ServerID]
+		if duplicate || !sample.Known || sample.Count < 0 {
+			counts[sample.ServerID] = svcaccount.SIDCount{}
+			continue
+		}
+		counts[sample.ServerID] = sample
+	}
+	return counts
+}
+
+// 标签按绑定服持久运营标签、承载服临时上报标签、本次人数派生标签的次序稳定去重。
+// 运营标签不随心跳过期；上报标签随条目到期/撤销；派生标签每次重算，不写回 status。
+func selectionTags(operator, reported []string, online svcaccount.SIDCount, crowded int64) []string {
+	var tags []string
+	for _, source := range [][]string{operator, reported} {
+		for _, tag := range source {
+			if !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	if crowded > 0 && online.Known && online.Count >= crowded && !slices.Contains(tags, "crowded") {
+		tags = append(tags, "crowded")
+	}
+	return tags
+}

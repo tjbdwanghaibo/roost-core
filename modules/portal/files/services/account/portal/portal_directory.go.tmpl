@@ -53,6 +53,8 @@ type Entry struct {
 	// LoadKnown 为真时，Load 是此承载服的去重在线玩家数；为假是未知，地址与标签仍有效。
 	Load      int
 	LoadKnown bool
+	// SampledAtUnixMilli 为 0 表示目录未提供采样时间，不能用请求时间代替。
+	SampledAtUnixMilli int64
 	// Tags 是给客户端与推荐规则看的标签（“new”“recommended”“crowded”……），入口不解释。
 	Tags []string
 }
@@ -221,7 +223,7 @@ func NewPresenceDirectory(accounts svcaccount.Accounts) Directory {
 		}
 		entries := make([]Entry, 0, len(presences))
 		for _, presence := range presences {
-			entry := Entry{ServerID: presence.ServerID, Addr: presence.Addr, WSAddr: presence.WSAddr, Load: presence.Load, LoadKnown: presence.LoadKnown, Tags: append([]string(nil), presence.Tags...)}
+			entry := Entry{ServerID: presence.ServerID, Addr: presence.Addr, WSAddr: presence.WSAddr, Load: presence.Load, LoadKnown: presence.LoadKnown, SampledAtUnixMilli: presence.SampledAtUnixMilli, Tags: append([]string(nil), presence.Tags...)}
 			entries = append(entries, entry.normalizedLoad())
 		}
 		return entries, nil

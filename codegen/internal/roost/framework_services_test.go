@@ -155,6 +155,11 @@ func TestNewProjectAccountConfigListsTheProjectGame(t *testing.T) {
 	}
 	for _, rel := range []string{"configs/service/config.account.yaml", "configs/service/config.account.prod.example.yaml"} {
 		body := readProjectFile(t, target, rel)
+		for _, dep := range []string{"etcd", "redis", "nats"} {
+			if !strings.Contains(body, "\n"+dep+":\n") {
+				t.Errorf("%s missing %s configuration", rel, dep)
+			}
+		}
 		if !strings.Contains(body, "\n  games:\n    planet:\n      token_ttl: 2h\n") {
 			t.Fatalf("%s does not list the project's game under account.games:\n%s", rel, body)
 		}
@@ -190,7 +195,7 @@ func TestFrameworkServiceManifestValidation(t *testing.T) {
 
 // What the generator emits for a hosted service and for a service that calls
 // it: the Server as the process, the owner Mod from the collaborators file,
-// Redis and NATS assembled, the ClientMod and typed accessor on the caller,
+// Redis and NATS assembled (also etcd on the account owner), the ClientMod and typed accessor on the caller,
 // roost-service in go.mod and retained by frameworkdeps, and the service's
 // configuration keys in its config file.
 func TestGameTemplateRendersHostingAndClientWiring(t *testing.T) {
@@ -213,6 +218,22 @@ func TestGameTemplateRendersHostingAndClientWiring(t *testing.T) {
 		if !strings.Contains(bootstrap, want) {
 			t.Errorf("bootstrap missing %q:\n%s", want, bootstrap)
 		}
+	}
+	// Check the *account* registration, not an etcd Mod incidentally rendered on another service.
+	_, rest, ok := strings.Cut(bootstrap, "a.RegisterServer(app.ServiceName(domainaccount.ServiceType),")
+	owner, _, _ := strings.Cut(rest, "a.RegisterServer(")
+	if !ok {
+		t.Fatal("missing account service registration")
+	}
+	for _, want := range []string{"svcaccount.NewMod(", "kitetcd.NewEtcdMod()", "kitredis.NewRedisMod()", "kitnats.NewNatsMod(nil)"} {
+		if !strings.Contains(owner, want) {
+			t.Errorf("account registration missing %s:\n%s", want, owner)
+		}
+	}
+	// A named volume alone does not preserve the directory: etcd has to actually use it.
+	etcd := composeServiceBlock(string(plan["deploy/dev/docker-compose.yaml"].Body), "etcd")
+	if !strings.Contains(etcd, `"--data-dir=/etcd-data"`) || !strings.Contains(etcd, `"etcd-data:/etcd-data"`) {
+		t.Errorf("etcd data dir and volume mount differ:\n%s", etcd)
 	}
 	for _, path := range []string{
 		"services/mail/collaborators.go", "services/account/collaborators.go",

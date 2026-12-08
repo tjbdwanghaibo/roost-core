@@ -19,7 +19,8 @@ next:
   - "区服地址：game 配置写 login.presence.addr（客户端连得到的 host:port，通常是 Gate），game 定期报给 account、停报 30 秒后消失；或在 config.account.yaml 写静态的 portal.servers（服号 -> host:port），两者都有时上报的优先。都不写时清单照常列出、没有地址；别的来源改 services/account/portal/portal_rules.go 的 newDirectory"
   - "浏览器客户端：请求写 transport: ws，入口只给 WebSocket 地址（ws:// / wss:// 的 URL），没有时答 portal_transport_unavailable、不回落 TCP"
   - "WebSocket 地址：game 配置 login.presence.ws_addr（开着嵌入的 WebSocket 监听时可不写，由 addr 的主机与监听端口得出），或 config.account.yaml 的 portal.websocket_servers（服号 -> URL）；有终结 TLS 的负载均衡或独立 Gate 时要写"
-  - "推荐规则（导量）在 services/account/portal/portal_rules.go 的 recommend：缺省老号推荐最近登录的有角色的服，新号推荐最新开的开放服"
+  - "导量写在 account 进程配置：portal.recommendation 可取 newest（缺省）、least_online、fewest_registered_roles。老号优先回本角；人数规则只在可达且开放、未合服的服间引导新号，不把未知当成空服"
+  - "portal.population_mode 可取 periodic（缺省快照）或 live（即时查询）；客户端不能覆盖。portal.crowded_online_threshold 正值才会根据已知人数追加 crowded 标签，不改运营状态"
   - "上线前：入口没有限流，凭据与票据明文在请求体里——对外要放在终止 TLS、带限流的反向代理后面，并在生产配置里显式写 web.allow_public_addr"
 verify:
   packages: [./services/account/portal]

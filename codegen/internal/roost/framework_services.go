@@ -75,7 +75,7 @@ const frameworkServiceModule = "github.com/tjbdwanghaibo/roost-core/wiring"
 
 var frameworkCatalog = map[string]frameworkServiceSpec{
 	"account": {
-		Package: "account", Interface: "Accounts", Depends: []string{"redis", "nats"},
+		Package: "account", Interface: "Accounts", Depends: []string{"redis", "nats", "etcd"},
 		ModArgs: []string{"Verifier()", "Allocator()", "NameRules()", "Metrics()"},
 		Collabs: `// Verifier confirms a login identity with its channel (platform SDK,
 // device attestation, …). The default refuses every login: an account

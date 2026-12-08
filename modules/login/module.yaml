@@ -14,7 +14,7 @@ replaces:
   - internal/access/player/tcp/auth.go
 next:
   - "打开玩家 TCP 监听：roost config enable player-tcp（鉴权已经不是拒绝桩；生产示例配置仍是关的）"
-  - "登记区服：没有状态是 open 的服，新号进不了任何服、入口的清单也是空的。make dev-run 起完全部服务后会自动登记本机的服；别的环境在 account 与它的 Redis 起来之后执行 go run ./cmd/accountctl upsert-server -sid <{{GAME_SERVICE}} 进程的 sid>（list-servers 看已登记的）"
+  - "登记区服：没有状态是 open 的服，新号进不了任何服、入口的清单也是空的。make dev-run 起完全部服务后会自动登记本机的服；别的环境在 account、etcd 和 Redis 就绪后执行 go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid <{{GAME_SERVICE}} 进程的 sid>（list-servers 看已登记的）"
   - "客户端的登录入口：没装 portal 模块的话 roost module add portal（HTTP 的登录 / 清单与推荐 / 进服，握手用 enter:<进服票据>），或者由工程自己的入口代客户端调 account"
   - "装了 enter 模块时，用进服票据握手的会话要先发 EnterCreate（带角色名）再发 EnterGame；握手之后服务器会推 EnterStatus 告诉客户端要不要新建（只是告知，以两个请求的应答为准）"
   - "区服入口上报（给 portal 的清单配地址）：在 game 服务配置写 login.presence.addr（客户端连得到的 host:port，通常是 Gate；可选 login.presence.interval 缺省 10s、login.presence.tags），game 定期报给 account，停报三个间隔后自动消失；不写不报"

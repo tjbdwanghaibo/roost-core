@@ -14,14 +14,10 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/service/directory"
 )
 
-// RedisStores are the four stores this package needs, over Redis, plus the
-// name directory.
-//
-// There is no storage logic here. Accounts, roles, servers and slots are all
-// versioned state, and versionstore.RedisStore already implements that
-// contract. What this contributes is the part that must not be each caller's
-// to invent: four key namespaces under one prefix that must not collide, and
-// the TTL decisions below, each of which has a wrong answer that looks fine.
+// RedisStores assembles the persistent identity, account, role and slot stores, names, and
+// their population projections. The Servers and Presence fields are legacy collaborators for
+// standalone callers/tests; standard new deployments use wiring/account.StorageConfig instead.
+// They never mirror, bootstrap or serve as a fallback for the new etcd directory.
 type RedisStores struct {
 	Accounts versionstore.Store[string, Account]
 	// Identities 是身份级记录（<前缀>:ident:<身份键>，identity_accounts.go）：与账号记录一样是持久的，不带 TTL。
@@ -32,8 +28,10 @@ type RedisStores struct {
 	Servers    versionstore.Store[int32, GameServer]
 	Slots      versionstore.Store[string, Slot]
 	Names      directory.Directory
-	// Presence 是区服入口的登记表（redis_presence.go）：易失、带过期，与上面四份不同，过期正是它的用途。
+	// Presence 是独立旧式 Redis 心跳表。标准部署使用 etcd 端点 + Redis TTL 样本，不读取该表。
 	Presence PresenceStore
+	// Population derives game registrations and published binding-SID roles from the same durable writes.
+	Population PopulationStore
 }
 
 // NewRedisStores builds them.
@@ -58,10 +56,12 @@ func NewRedisStores(client versionstore.RedisClient, prefix string, claimTTL tim
 		claimTTL = DefaultClaimTTL
 	}
 
+	population := &redisPopulation{client: client, prefix: prefix}
 	accounts, err := versionstore.NewRedisStore(client, versionstore.RedisConfig[string, Account]{
 		Prefix: prefix + ":acct:",
 		KeyOf:  func(id string) string { return id },
 		Codec:  versionstore.JSONCodec[Account]{},
+		Join:   populationJoin(population, population.accountEntries),
 	})
 	if err != nil {
 		return RedisStores{}, fmt.Errorf("account: account store: %w", err)
@@ -70,6 +70,7 @@ func NewRedisStores(client versionstore.RedisClient, prefix string, claimTTL tim
 		Prefix: prefix + ":ident:",
 		KeyOf:  func(key string) string { return key },
 		Codec:  versionstore.JSONCodec[IdentityRecord]{},
+		Join:   populationJoin(population, population.identityEntries),
 	})
 	if err != nil {
 		return RedisStores{}, fmt.Errorf("account: identity store: %w", err)
@@ -85,6 +86,7 @@ func NewRedisStores(client versionstore.RedisClient, prefix string, claimTTL tim
 		Prefix: prefix + ":role:",
 		KeyOf:  func(playerID int64) string { return strconv.FormatInt(playerID, 10) },
 		Codec:  versionstore.JSONCodec[Role]{},
+		Join:   populationJoin(population, population.roleEntries),
 		Index:  &versionstore.RedisIndex[Role]{Key: prefix + ":transfers", Entry: transferIndexEntry},
 	})
 	if err != nil {
@@ -103,6 +105,7 @@ func NewRedisStores(client versionstore.RedisClient, prefix string, claimTTL tim
 		Prefix: prefix + ":slot:",
 		KeyOf:  func(key string) string { return key },
 		Codec:  versionstore.JSONCodec[Slot]{},
+		Join:   populationJoin(population, population.slotEntries),
 	})
 	if err != nil {
 		return RedisStores{}, fmt.Errorf("account: slot store: %w", err)
@@ -126,7 +129,7 @@ func NewRedisStores(client versionstore.RedisClient, prefix string, claimTTL tim
 	}
 
 	return RedisStores{
-		Accounts: accounts, Identities: identities, AccountIDs: accountIDs,
+		Accounts: accounts, Identities: identities, AccountIDs: accountIDs, Population: population,
 		Roles: roles, Servers: servers, Slots: slots, Names: names, Presence: presence,
 	}, nil
 }

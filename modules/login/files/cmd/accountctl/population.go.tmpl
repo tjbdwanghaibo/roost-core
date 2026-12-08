@@ -1,0 +1,111 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
+)
+
+func init() {
+	registerCommand("population", "population -game GAME [-mode periodic|live] [-sids 1000,1001]", populationCommand)
+	registerCommand("refresh-population", "refresh-population -game GAME", refreshPopulationCommand)
+	registerCommand("rebuild-population", "rebuild-population -writers-stopped", rebuildPopulationCommand)
+}
+
+func rebuildPopulationCommand(ctx context.Context, service *svcaccount.Service, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("rebuild-population", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	stopped := flags.Bool("writers-stopped", false, "confirm account and role writers are quiescent")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if !*stopped || flags.NArg() != 0 {
+		return fmt.Errorf("rebuild-population requires -writers-stopped and a maintenance window")
+	}
+	if err := service.RebuildPopulation(ctx); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(out, `{"rebuilt":true}`)
+	return err
+}
+
+// Resolve logical bindings from the same directory as Portal. An alias shares the host's online
+// observation but retains its own role count. For a live runtime request use the host's -config.
+func populationCommand(ctx context.Context, service *svcaccount.Service, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("population", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	game := flags.String("game", "", "registered game name")
+	mode := flags.String("mode", "periodic", "periodic or live")
+	csv := flags.String("sids", "", "binding SIDs (comma separated); default: the registered directory")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *game == "" {
+		return fmt.Errorf("population: -game is required and no positional arguments are accepted")
+	}
+	if *mode != "periodic" && *mode != "live" {
+		return fmt.Errorf("population: -mode must be periodic or live")
+	}
+	var ids, hosts []int32
+	want := map[int32]bool{}
+	if *csv != "" {
+		for _, part := range strings.Split(*csv, ",") {
+			n, err := strconv.ParseInt(strings.TrimSpace(part), 10, 32)
+			if err != nil || n <= 0 {
+				return fmt.Errorf("population: invalid sid %q", part)
+			}
+			want[int32(n)] = true
+		}
+	}
+	listed, err := service.ListServers(ctx)
+	if err != nil {
+		return err
+	}
+	seen := map[int32]bool{}
+	for _, v := range listed {
+		if *csv != "" && !want[v.ID] {
+			continue
+		}
+		delete(want, v.ID)
+		ids = append(ids, v.ID)
+		h := v.ID
+		if v.MergedInto > 0 {
+			h = v.MergedInto
+		}
+		if !seen[h] {
+			hosts = append(hosts, h)
+			seen[h] = true
+		}
+	}
+	if len(want) > 0 {
+		return fmt.Errorf("population: requested sid is not in the registered directory")
+	}
+	view, err := service.QueryPopulation(ctx, *game, ids, hosts, *mode)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(view)
+}
+
+func refreshPopulationCommand(ctx context.Context, service *svcaccount.Service, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("refresh-population", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	game := flags.String("game", "", "registered game name")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *game == "" || flags.NArg() != 0 {
+		return fmt.Errorf("refresh-population: -game is required and no positional arguments are accepted")
+	}
+	result, err := service.RefreshPopulationSnapshot(ctx, *game)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(result)
+}

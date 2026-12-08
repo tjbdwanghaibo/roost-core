@@ -1,0 +1,109 @@
+//go:build integration
+
+package managers
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
+	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
+	kitaccount "github.com/tjbdwanghaibo/roost-core/wiring/account"
+)
+
+// 私有回环 NATS：正式 manager 的首次心跳是 5 人，下一轮要等 2 分钟。在此之前改本机
+// runtime，让两个独立 account 连接问到新值；断开 responder 后不能回用最近一次心跳。
+func TestLiveOnlineBeforeNextHeartbeat(t *testing.T) {
+	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")
+	if url == "" {
+		t.Skip("private NATS URL not configured")
+	}
+	gameURL := os.Getenv("ROOST_LIVE_IT_GAME_NATS_URL") // 可用独立、只有本 sid 订阅与单次回信权的 Game 凭据。
+	if gameURL == "" {
+		gameURL = url
+	}
+	connect := func(url string) fnats.RawClient {
+		t.Helper()
+		raw, err := driver.NewClient(fnats.DefaultConfig(url), driver.ClientOptions{ReconnectBufferBytes: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(raw.Close)
+		return raw
+	}
+	a := kitaccount.NewLiveOnlineReader(connect(url))
+	b := kitaccount.NewLiveOnlineReader(connect(url))
+	game := connect(gameURL)
+	w := newLoginPresenceWorldWithReader(t, a)
+	const addr = "gate.example.test:7000"
+	settings := map[string]any{"login.presence.addr": addr, "login.presence.interval": "2m"}
+	if _, err := w.startManager(settings, w.players, nil, NewLoginPresence()); err == nil {
+		t.Fatal("production manager with a configured address silently omitted the live responder")
+	}
+	w.players.online.Store(5)
+	mod, err := w.startManager(settings, w.players, game, NewLoginPresence())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loginPresenceStop(t, mod)
+	w.eventually("first heartbeat", func(listed map[int32]svcaccount.ServerPresence) bool {
+		v := listed[1000]
+		return v.Addr == addr && v.LoadKnown && v.Load == 5 && loginPresenceTestOwner(v.Owner)
+	})
+	owner := w.listed()[1000].Owner
+	query := func(mode string, n int, known bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		view, err := w.accounts.QueryPopulation(ctx, "main", nil, []int32{1000}, mode)
+		if err != nil || len(view.Online) != 1 || view.Online[0].ServerID != 1000 || view.Online[0].Known != known || view.Online[0].Count != int64(n) {
+			t.Fatalf("%s: online %+v, err %v; want (%d, %t)", mode, view.Online, err, n, known)
+		}
+	}
+	w.players.online.Store(7)
+	query("live", 7, true)
+	if n, k, e := b.ReadOnline(context.Background(), 1000, owner); e != nil || !k || n != 7 {
+		t.Fatalf("second replica: got (%d, %t, %v), want (7, true, nil)", n, k, e)
+	}
+	w.players.online.Store(0)
+	query("live", 0, true)
+	w.players.unknown.Store(true)
+	query("live", 0, false)
+	query("periodic", 5, true)
+	if w.accounts.reports.Load() != 1 {
+		t.Fatal("runtime was changed across, rather than before, the second heartbeat")
+	}
+	// 测试时钟使端点到期，旧进程仍在线但不再是权威实例。第二个 Game 取得同一 sid：
+	// 直问旧 subject 仍能得到 9，但查询目录的人数必须是新实例的 13；旧 Stop 也不能摘掉新入口。
+	w.now.Add((6*time.Minute + time.Second).Milliseconds())
+	w.players.unknown.Store(false)
+	w.players.online.Store(9)
+	nextPlayers := &loginPresencePlayers{}
+	nextPlayers.online.Store(13)
+	next, err := w.startManager(settings, nextPlayers, connect(gameURL), NewLoginPresence())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loginPresenceStop(t, next)
+	w.eventually("replacement", func(listed map[int32]svcaccount.ServerPresence) bool {
+		v := listed[1000]
+		return v.LoadKnown && v.Load == 13 && v.Owner != owner && loginPresenceTestOwner(v.Owner)
+	})
+	nextOwner := w.listed()[1000].Owner
+	if n, k, e := b.ReadOnline(context.Background(), 1000, owner); e != nil || !k || n != 9 {
+		t.Fatalf("old generation unexpectedly gone before stop: (%d, %t, %v)", n, k, e)
+	}
+	query("live", 13, true)
+	loginPresenceStop(t, mod)
+	query("live", 13, true)
+	// 模拟新实例撤销消息失败：地址仍在有效期内，但已关掉的 Game 不再响应 live。
+	w.accounts.failWithdraw.Store(true)
+	loginPresenceStop(t, next)
+	query("live", 0, false)
+	if got := w.listed()[1000]; got.Addr != addr || got.Owner != nextOwner {
+		t.Fatalf("an unreachable responder erased the still-advertised address: %+v", got)
+	}
+}

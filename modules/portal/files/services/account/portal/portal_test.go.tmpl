@@ -1113,7 +1113,7 @@ func TestPortalListsWhatAccountAndTheDirectoryKnow(t *testing.T) {
 		for _, sid := range []int{1000, 1001} {
 			row, choice := servers[sid], choices[int32(sid)]
 			if row["addr"] != "host:7000" || row["load"] != float64(sample.want) || row["load_known"] != sample.known || !reflect.DeepEqual(row["tags"], []any{"host"}) ||
-				choice.Addr != "host:7000" || choice.Load != sample.want || choice.LoadKnown != sample.known || !reflect.DeepEqual(choice.Tags, []string{"host"}) {
+				choice.Addr != "host:7000" || choice.Load != int64(sample.want) || choice.LoadKnown != sample.known || !reflect.DeepEqual(choice.Tags, []string{"host"}) {
 				t.Fatalf("server %d: host sample %+v, HTTP %v, rule %+v", sid, sample, row, choice)
 			}
 		}
@@ -1131,6 +1131,7 @@ func portalKeys(servers map[int]map[string]any) []int {
 
 // 推荐规则（portal_rules.go 的 recommend）的每一支，以及入口怎样对待规则的回答。
 func TestPortalRecommendsByRoleThenByTheNewestOpenServer(t *testing.T) {
+	t.Run("RawHTTP", checkPortalPopulationRawHTTP)
 	open := func(sid int32, addr string) ServerChoice {
 		return ServerChoice{ServerID: sid, Status: "open", Addr: addr}
 	}

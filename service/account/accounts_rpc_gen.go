@@ -36,32 +36,34 @@ const ServiceType = "account"
 // The RPC method names, prefixed with the service type so a bus subject is
 // unambiguous when several services register handlers on one connection.
 const (
-	MethodLogin                  = "account.Login"
-	MethodCreateRole             = "account.CreateRole"
-	MethodSelectRole             = "account.SelectRole"
-	MethodValidateSession        = "account.ValidateSession"
-	MethodUpdateProfile          = "account.UpdateProfile"
-	MethodMarkLogout             = "account.MarkLogout"
-	MethodGetServer              = "account.GetServer"
-	MethodListServers            = "account.ListServers"
-	MethodRoleOnServer           = "account.RoleOnServer"
-	MethodReportServerPresence   = "account.ReportServerPresence"
-	MethodWithdrawServerPresence = "account.WithdrawServerPresence"
-	MethodListServerPresence     = "account.ListServerPresence"
-	MethodIssueAccountTicket     = "account.IssueAccountTicket"
-	MethodValidateAccountTicket  = "account.ValidateAccountTicket"
-	MethodIssueEnterTicket       = "account.IssueEnterTicket"
-	MethodEnterServer            = "account.EnterServer"
-	MethodIssueGameToken         = "account.IssueGameToken"
-	MethodValidateGameToken      = "account.ValidateGameToken"
-	MethodRevokeGameTokens       = "account.RevokeGameTokens"
-	MethodListServices           = "account.ListServices"
-	MethodRoleBinding            = "account.RoleBinding"
-	MethodBeginRoleTransfer      = "account.BeginRoleTransfer"
-	MethodCommitRoleTransfer     = "account.CommitRoleTransfer"
-	MethodAbortRoleTransfer      = "account.AbortRoleTransfer"
-	MethodListRoleTransfers      = "account.ListRoleTransfers"
-	MethodRoleBindingsAway       = "account.RoleBindingsAway"
+	MethodLogin                       = "account.Login"
+	MethodCreateRole                  = "account.CreateRole"
+	MethodSelectRole                  = "account.SelectRole"
+	MethodValidateSession             = "account.ValidateSession"
+	MethodUpdateProfile               = "account.UpdateProfile"
+	MethodMarkLogout                  = "account.MarkLogout"
+	MethodGetServer                   = "account.GetServer"
+	MethodListServers                 = "account.ListServers"
+	MethodRoleOnServer                = "account.RoleOnServer"
+	MethodReportServerPresence        = "account.ReportServerPresence"
+	MethodWithdrawServerPresence      = "account.WithdrawServerPresence"
+	MethodWithdrawOwnedServerPresence = "account.WithdrawOwnedServerPresence"
+	MethodQueryPopulation             = "account.QueryPopulation"
+	MethodListServerPresence          = "account.ListServerPresence"
+	MethodIssueAccountTicket          = "account.IssueAccountTicket"
+	MethodValidateAccountTicket       = "account.ValidateAccountTicket"
+	MethodIssueEnterTicket            = "account.IssueEnterTicket"
+	MethodEnterServer                 = "account.EnterServer"
+	MethodIssueGameToken              = "account.IssueGameToken"
+	MethodValidateGameToken           = "account.ValidateGameToken"
+	MethodRevokeGameTokens            = "account.RevokeGameTokens"
+	MethodListServices                = "account.ListServices"
+	MethodRoleBinding                 = "account.RoleBinding"
+	MethodBeginRoleTransfer           = "account.BeginRoleTransfer"
+	MethodCommitRoleTransfer          = "account.CommitRoleTransfer"
+	MethodAbortRoleTransfer           = "account.AbortRoleTransfer"
+	MethodListRoleTransfers           = "account.ListRoleTransfers"
+	MethodRoleBindingsAway            = "account.RoleBindingsAway"
 )
 
 // Methods is every method on Accounts, in interface order.
@@ -80,6 +82,8 @@ var Methods = []string{
 	MethodRoleOnServer,
 	MethodReportServerPresence,
 	MethodWithdrawServerPresence,
+	MethodWithdrawOwnedServerPresence,
+	MethodQueryPopulation,
 	MethodListServerPresence,
 	MethodIssueAccountTicket,
 	MethodValidateAccountTicket,
@@ -304,6 +308,41 @@ type rpcWithdrawServerPresenceRequest struct {
 // rpcWithdrawServerPresenceResponse is the WithdrawServerPresence response on the wire.
 type rpcWithdrawServerPresenceResponse struct {
 	rpcStatus
+}
+
+// rpcWithdrawOwnedServerPresenceRequest is the WithdrawOwnedServerPresence request on the wire.
+//
+// Its fields are named after the interface method's PARAMETERS, so a payload
+// says what the method says. The client takes those parameters as arguments,
+// which is what keeps a caller's identity something the compiler asks for
+// rather than a struct field whose zero value looks valid.
+type rpcWithdrawOwnedServerPresenceRequest struct {
+	ServerID int32  `json:"server_id"`
+	Owner    string `json:"owner"`
+}
+
+// rpcWithdrawOwnedServerPresenceResponse is the WithdrawOwnedServerPresence response on the wire.
+type rpcWithdrawOwnedServerPresenceResponse struct {
+	rpcStatus
+}
+
+// rpcQueryPopulationRequest is the QueryPopulation request on the wire.
+//
+// Its fields are named after the interface method's PARAMETERS, so a payload
+// says what the method says. The client takes those parameters as arguments,
+// which is what keeps a caller's identity something the compiler asks for
+// rather than a struct field whose zero value looks valid.
+type rpcQueryPopulationRequest struct {
+	Game        string  `json:"game"`
+	BoundSIDs   []int32 `json:"bound_sids"`
+	ServingSIDs []int32 `json:"serving_sids"`
+	Mode        string  `json:"mode"`
+}
+
+// rpcQueryPopulationResponse is the QueryPopulation response on the wire.
+type rpcQueryPopulationResponse struct {
+	rpcStatus
+	View PopulationView `json:"view"`
 }
 
 // rpcListServerPresenceRequest is the ListServerPresence request on the wire.
@@ -655,6 +694,22 @@ func RegisterHandlers(b bus.IBus, service Accounts) error {
 			err := service.WithdrawServerPresence(ctx.Context(), wire.ServerID)
 			return rpcWithdrawServerPresenceResponse{rpcStatus: statusOf(err)}, nil
 		},
+		MethodWithdrawOwnedServerPresence: func(ctx *bus.RpcContext) (any, error) {
+			var wire rpcWithdrawOwnedServerPresenceRequest
+			if err := ctx.Decode(&wire); err != nil {
+				return rpcWithdrawOwnedServerPresenceResponse{rpcStatus: statusOf(fmt.Errorf("%w: %s", ErrRequestInvalid, err))}, nil
+			}
+			err := service.WithdrawOwnedServerPresence(ctx.Context(), wire.ServerID, wire.Owner)
+			return rpcWithdrawOwnedServerPresenceResponse{rpcStatus: statusOf(err)}, nil
+		},
+		MethodQueryPopulation: func(ctx *bus.RpcContext) (any, error) {
+			var wire rpcQueryPopulationRequest
+			if err := ctx.Decode(&wire); err != nil {
+				return rpcQueryPopulationResponse{rpcStatus: statusOf(fmt.Errorf("%w: %s", ErrRequestInvalid, err))}, nil
+			}
+			view, err := service.QueryPopulation(ctx.Context(), wire.Game, wire.BoundSIDs, wire.ServingSIDs, wire.Mode)
+			return rpcQueryPopulationResponse{rpcStatus: statusOf(err), View: view}, nil
+		},
 		MethodListServerPresence: func(ctx *bus.RpcContext) (any, error) {
 			var wire rpcListServerPresenceRequest
 			if err := ctx.Decode(&wire); err != nil {
@@ -966,7 +1021,7 @@ func (c *BusClient) ReportServerPresence(ctx context.Context, presence ServerPre
 	return err
 }
 
-// WithdrawServerPresence 立刻撤掉一个服的入口条目（game 正常停机时）。没有登记过不是错误。
+// WithdrawServerPresence 保留给旧式登记表。标准部署拒绝无主撤销；Game 停机要用 WithdrawOwnedServerPresence。
 // WithdrawServerPresence implements Accounts.
 func (c *BusClient) WithdrawServerPresence(ctx context.Context, serverID int32) error {
 	var resp rpcWithdrawServerPresenceResponse
@@ -974,6 +1029,31 @@ func (c *BusClient) WithdrawServerPresence(ctx context.Context, serverID int32) 
 		ServerID: serverID,
 	}, &resp)
 	return err
+}
+
+// WithdrawOwnedServerPresence 只撤销本进程拥有的登记，旧实例迟到的 Stop 不能摘除新入口。
+// WithdrawOwnedServerPresence implements Accounts.
+func (c *BusClient) WithdrawOwnedServerPresence(ctx context.Context, serverID int32, owner string) error {
+	var resp rpcWithdrawOwnedServerPresenceResponse
+	err := c.call(ctx, MethodWithdrawOwnedServerPresence, rpcWithdrawOwnedServerPresenceRequest{
+		ServerID: serverID,
+		Owner:    owner,
+	}, &resp)
+	return err
+}
+
+// QueryPopulation 供可信入口按配置选择周期样本或实时读数。游戏从已验证的账号票据取得；
+// boundSIDs 按角色绑定服查，servingSIDs 按实际承载服查，对端未返回的实时样本不是零。
+// QueryPopulation implements Accounts.
+func (c *BusClient) QueryPopulation(ctx context.Context, game string, boundSIDs []int32, servingSIDs []int32, mode string) (PopulationView, error) {
+	var resp rpcQueryPopulationResponse
+	err := c.call(ctx, MethodQueryPopulation, rpcQueryPopulationRequest{
+		Game:        game,
+		BoundSIDs:   boundSIDs,
+		ServingSIDs: servingSIDs,
+		Mode:        mode,
+	}, &resp)
+	return resp.View, err
 }
 
 // ListServerPresence 返回没过期的入口条目，按服号升序，至多 MaxServers 条。只读、不需要调用方身份。
@@ -1230,6 +1310,14 @@ func (c capability) ReportServerPresence(ctx context.Context, presence ServerPre
 
 func (c capability) WithdrawServerPresence(ctx context.Context, serverID int32) error {
 	return c.inner.WithdrawServerPresence(ctx, serverID)
+}
+
+func (c capability) WithdrawOwnedServerPresence(ctx context.Context, serverID int32, owner string) error {
+	return c.inner.WithdrawOwnedServerPresence(ctx, serverID, owner)
+}
+
+func (c capability) QueryPopulation(ctx context.Context, game string, boundSIDs []int32, servingSIDs []int32, mode string) (PopulationView, error) {
+	return c.inner.QueryPopulation(ctx, game, boundSIDs, servingSIDs, mode)
 }
 
 func (c capability) ListServerPresence(ctx context.Context) ([]ServerPresence, error) {

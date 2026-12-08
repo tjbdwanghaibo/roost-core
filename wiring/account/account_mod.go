@@ -3,12 +3,15 @@ package account
 import domain "github.com/tjbdwanghaibo/roost-core/service/account"
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/spf13/viper"
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
+	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 	kitredis "github.com/tjbdwanghaibo/roost-core/wiring/redis"
 
@@ -35,15 +38,16 @@ type Mod struct {
 	nameRules domain.NameValidator
 	metrics   servicemetrics.Reporter
 
-	prefix        string
-	sessionSecret string
-	sessionTTL    time.Duration
-	ticketTTL     time.Duration
-	claimTTL      time.Duration
-	games         []domain.GameSpec
-	defaultGame   string
-	services      []domain.ServiceSpec
-	service       *domain.Service
+	prefix                    string
+	sessionSecret             string
+	sessionTTL                time.Duration
+	ticketTTL                 time.Duration
+	claimTTL                  time.Duration
+	populationRefreshInterval time.Duration
+	games                     []domain.GameSpec
+	defaultGame               string
+	services                  []domain.ServiceSpec
+	service                   *domain.Service
 }
 
 // NewMod returns an account Mod. All three collaborators are required.
@@ -60,7 +64,9 @@ func NewMod(
 func (m *Mod) Name() app.ModName { return domain.CapabilityName }
 
 // DependsOn implements app.ModDependencyProvider.
-func (m *Mod) DependsOn() []app.ModName { return []app.ModName{mods.ModRedis} }
+func (m *Mod) DependsOn() []app.ModName {
+	return []app.ModName{mods.ModRedis, mods.ModEtcd, mods.ModNats}
+}
 
 // keyPrefixConfig 是 account.key_prefix 的声明：Mod 与 KeyPrefix 共用。
 type keyPrefixConfig struct {
@@ -82,6 +88,32 @@ func KeyPrefix(cfg *viper.Viper) (string, error) {
 	return settings.Account.KeyPrefix, nil
 }
 
+// populationConfig 是服务刷新频率和读取方新鲜度判断共用的配置；CLI 不需要加载登录密钥或游戏目录。
+type populationConfig struct {
+	PopulationRefreshInterval time.Duration `config:"population_refresh_interval" default:"30s" min:"0" max:"1h" help:"人口统计刷新间隔；0 取 30s，否则 1s 到 1h"`
+}
+
+func (p populationConfig) validate() error {
+	if d := p.PopulationRefreshInterval; d != 0 && d < time.Second {
+		return errors.New("config: account.population_refresh_interval must be 0 or between 1s and 1h")
+	}
+	return nil
+}
+
+// PopulationRefreshInterval 读取运维工具所需的窄配置；显式 0 与宿主一样交由领域层取默认周期。
+func PopulationRefreshInterval(cfg *viper.Viper) (time.Duration, error) {
+	var decl struct {
+		Account populationConfig `config:"account"`
+	}
+	if err := app.LoadConfig(cfg, &decl); err != nil {
+		return 0, err
+	}
+	if err := decl.Account.validate(); err != nil {
+		return 0, err
+	}
+	return decl.Account.PopulationRefreshInterval, nil
+}
+
 // config 是 account.* 的声明。
 type config struct {
 	mods.ServiceMetricsConfig
@@ -94,12 +126,12 @@ type config struct {
 		// 不带 example：缺省值够用，不写进生成的配置文件；要改时在 account: 段里加 ticket_ttl。
 		TicketTTL time.Duration `config:"ticket_ttl" default:"10m" min:"10s" max:"24h" help:"账号票据的有效期（登录之后多久之内可以拿区服清单、要进服票据）；进服票据与角色会话令牌用 session_ttl"`
 		ClaimTTL  time.Duration `config:"claim_ttl" default:"30s" min:"1ns" example:"5m"`
+		populationConfig
 		// games 是 map，声明里写不出 example：生成器另写一个以工程名命名的游戏（codegen 的 accountServiceConfigSection）。
 		// 至少一个：登录必须落到一个游戏，宿主的 ValidateConfig 检查。
 		Games       map[string]gameConfig `config:"games" help:"这套 account 服务的游戏：games.<游戏名>.token_ttl（必填，至多 24h）。至少一个；登录要落到其中一个，同一个人在每个游戏里是不同的账号号"`
 		DefaultGame string                `config:"default_game" help:"登录没写游戏时落到的游戏（必须在 account.games 里）；只有一个游戏时不用写，就是它"`
-		// services 不带 example：没有它的工程（只有 game 区服）行为不变，生成的配置文件里也不写。
-		Services map[string]serviceConfig `config:"services" help:"接受本账号体系的服务：services.<服务名>.kind（game | lobby | relay）。不写时按单一 game 服务处理"`
+		servicesConfig
 	} `config:"account"`
 }
 
@@ -107,6 +139,26 @@ type config struct {
 type gameConfig struct {
 	// 必填：一个游戏的条目里至少要有一个键，配置加载器才看得见它（空的 `party: {}` 读不出来）。
 	TokenTTL time.Duration `config:"token_ttl" required:"true" min:"1s" max:"24h" help:"这个游戏的游戏账号 token 寿命（例如 2h，至多 24h）"`
+}
+
+// servicesConfig 由宿主和直连运维工具共用，不需要为读取区服归属而加载签票密钥。
+type servicesConfig struct {
+	Services map[string]serviceConfig `config:"services" help:"接受本账号体系的服务：services.<服务名>.kind（game | lobby | relay）。不写时按单一 game 服务处理"`
+}
+
+// ConfiguredServices 读取并校验宿主的服务目录。未配置时返回空，不根据运维命令的 -service 推测目录。
+func ConfiguredServices(cfg *viper.Viper) ([]domain.ServiceSpec, error) {
+	var settings struct {
+		Account servicesConfig `config:"account"`
+	}
+	if err := app.LoadConfig(cfg, &settings); err != nil {
+		return nil, fmt.Errorf("account: %w", err)
+	}
+	specs := serviceSpecs(settings.Account.Services)
+	if err := domain.CheckGamesAndServices(nil, "", specs); err != nil {
+		return nil, err
+	}
+	return specs, nil
 }
 
 // serviceConfig 是 account.services.<服务名>。
@@ -131,9 +183,12 @@ func serviceSpecs(services map[string]serviceConfig) []domain.ServiceSpec {
 	return specs
 }
 
-// ValidateConfig is the hosted account's directory contract. Offline accountctl constructs
-// a domain.Service without a game directory; it does not load this host configuration.
+// ValidateConfig enforces the complete directory on the login host. Offline tools can
+// load just ConfiguredServices, without loading the game table or signing secret.
 func (c *config) ValidateConfig(bool) error {
+	if err := c.Account.populationConfig.validate(); err != nil {
+		return err
+	}
 	if len(c.Account.Games) == 0 {
 		return errors.New("config: account.games lists no game; every login lands in one game " +
 			"(account.games.<name>.token_ttl, for example the project's own game with token_ttl: 2h)")
@@ -185,6 +240,7 @@ func (m *Mod) Init(cfg *viper.Viper) error {
 			"was absent in the implementation this replaces, and the absence looked like a default", missing)
 	}
 	m.prefix, m.sessionSecret, m.sessionTTL, m.ticketTTL, m.claimTTL = c.KeyPrefix, c.SessionSecret, c.SessionTTL, c.TicketTTL, c.ClaimTTL
+	m.populationRefreshInterval = c.PopulationRefreshInterval
 	m.games, m.defaultGame, m.services = gameSpecs(c.Games), c.DefaultGame, serviceSpecs(c.Services)
 	return nil
 }
@@ -201,24 +257,36 @@ func (m *Mod) Provide(r *app.Registry) error {
 	if err != nil {
 		return err
 	}
-	stores, err := domain.NewRedisStores(client, m.prefix, m.claimTTL)
+	ec, ok := app.Lookup[fetcd.IEtcd](r, mods.ModEtcd)
+	if !ok || ec == nil {
+		return fmt.Errorf("account mod: capability %q not found; add wiring/etcd.NewEtcdMod()", mods.ModEtcd)
+	}
+	raw, ok := app.Lookup[fnats.RawClient](r, mods.ModNatsRaw)
+	if !ok || raw == nil {
+		return fmt.Errorf("account mod: capability %q not found; add wiring/nats.NewNatsMod(nil)", mods.ModNatsRaw)
+	}
+	cfg, err := StorageConfig(ec, client, m.prefix, m.claimTTL)
 	if err != nil {
 		return fmt.Errorf("account mod: %w", err)
 	}
-	service, err := domain.New(domain.Config{
-		Accounts: stores.Accounts, Identities: stores.Identities, AccountIDs: stores.AccountIDs,
-		Roles: stores.Roles, Servers: stores.Servers,
-		Slots: stores.Slots, Names: stores.Names, Presence: stores.Presence,
-		Verifier: m.verifier, Allocator: m.allocator, NameRules: m.nameRules,
-		SessionSecret: m.sessionSecret, SessionTTL: m.sessionTTL, AccountTicketTTL: m.ticketTTL, ClaimTTL: m.claimTTL,
-		Games: m.games, DefaultGame: m.defaultGame, Services: m.services,
-		Metrics: m.metrics,
-		// Creation and login times are business time; session tokens and
-		// operator stamps are system time.
-		Now: app.BusinessClock(r).Now, SystemNow: time.Now,
-	})
+	cfg.LiveOnline = NewLiveOnlineReader(raw)
+	cfg.PopulationRefreshInterval = m.populationRefreshInterval
+	cfg.Verifier, cfg.Allocator, cfg.NameRules = m.verifier, m.allocator, m.nameRules
+	cfg.SessionSecret, cfg.SessionTTL, cfg.AccountTicketTTL = m.sessionSecret, m.sessionTTL, m.ticketTTL
+	cfg.Games, cfg.DefaultGame, cfg.Services = m.games, m.defaultGame, m.services
+	cfg.Metrics = m.metrics
+	// Creation and login times are business time; session tokens and operator stamps are system time.
+	cfg.Now, cfg.SystemNow = app.BusinessClock(r).Now, time.Now
+	service, err := domain.New(cfg)
 	if err != nil {
 		return fmt.Errorf("account mod: %w", err)
+	}
+	// 首次写账号之前认证统计基线；拒绝把已含权威记录却没有基线的库当作空库。
+	// 放在发布本地能力之前，连同进程的 Portal 和 RPC 都拿不到尚未就绪的 writer。
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := service.EnsurePopulationReady(ctx); err != nil {
+		return fmt.Errorf("account mod: population baseline: %w", err)
 	}
 	m.service = service
 	// Two capabilities, from one generated call so they cannot be published

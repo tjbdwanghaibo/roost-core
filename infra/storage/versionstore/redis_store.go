@@ -66,6 +66,8 @@ type RedisConfig[K comparable, T any] struct {
 	// loop can ever find. Inside the store it is one script:
 	// the entry moves if and only if the compare-and-set applies.
 	Index *RedisIndex[T]
+	// Join 维护两个持久集合投影的交集；只允许无 TTL 的权威记录。
+	Join *RedisJoin[K, T]
 }
 
 // RedisIndex describes the sorted-set index a store maintains beside its
@@ -136,6 +138,9 @@ func NewRedisStore[K comparable, T any](client RedisClient, cfg RedisConfig[K, T
 	}
 	if cfg.WriteTokenHistory == 0 {
 		cfg.WriteTokenHistory = DefaultWriteTokenHistory
+	}
+	if cfg.Join != nil && (cfg.Join.Entries == nil || cfg.Join.FenceKey == "" || cfg.TTL != 0) {
+		return nil, fmt.Errorf("versionstore: a join requires durable records, an entry function and a rebuild fence key")
 	}
 	if cfg.Index != nil {
 		fixed := strings.TrimSpace(cfg.Index.Key) != ""
@@ -382,6 +387,12 @@ func (s *RedisStore[K, T]) Update(ctx context.Context, key K, mutate Mutate[T]) 
 		return Versioned[T]{}, false, err
 	}
 	for attempt := 0; remaining > 0; attempt++ {
+		// Snapshot the projection before mutate (T may contain a map or pointer).
+		// Re-decoding the old envelope would copy an entire role profile on every write.
+		var oldEntries []RedisJoinEntry
+		if found && s.cfg.Join != nil {
+			oldEntries = s.cfg.Join.Entries(key, current.Value)
+		}
 		next, save, err := mutate(current.Value, found)
 		if err != nil {
 			return Versioned[T]{}, false, err
@@ -396,7 +407,7 @@ func (s *RedisStore[K, T]) Update(ctx context.Context, key K, mutate Mutate[T]) 
 		if found {
 			base = raw
 		}
-		write, err := s.prepareWrite(writeUpdate, key, redisKey, base, next, current.Version+1)
+		write, err := s.prepareWrite(writeUpdate, key, redisKey, base, next, current.Version+1, oldEntries)
 		if err != nil {
 			return Versioned[T]{}, false, err
 		}
@@ -494,7 +505,7 @@ func (s *RedisStore[K, T]) Create(ctx context.Context, key K, value T) (Versione
 		if !same {
 			return Versioned[T]{}, false, tokenMismatch(write, "Create retried with a different value")
 		}
-	} else if write, err = s.prepareWrite(writeCreate, key, redisKey, nil, value, 1); err != nil {
+	} else if write, err = s.prepareWrite(writeCreate, key, redisKey, nil, value, 1, nil); err != nil {
 		return Versioned[T]{}, false, err
 	}
 	// A lost reply is settled by the token: a Create that landed is reported
@@ -552,6 +563,10 @@ func (s *RedisStore[K, T]) DeleteIf(ctx context.Context, key K, expect Versioned
 			write.deleteMember = s.cfg.KeyOf(key)
 			write.deleteKeys = append(write.deleteKeys, indexKey)
 		}
+	}
+	if s.cfg.Join != nil {
+		write.joinFence = s.cfg.Join.FenceKey
+		write.join = joinChanges(s.cfg.Join.Entries(key, current.Value), nil)
 	}
 	return s.finishDelete(ctx, write, false)
 }

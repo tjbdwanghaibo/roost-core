@@ -21,16 +21,15 @@ import (
 // 超过期限没有再报的条目不再给出——进程死了、网络断了，它的地址自己从清单里消失，不用谁去删。
 //
 // 为什么放在 account：入口（manifest）可以有多个副本，每个副本各存一张进程内的表时上报要广播到每个副本，否则
-// 两次请求打到两个副本看到的清单不一样。account 的状态本来就在共享存储（Redis）里，登记表也放在那里：上报经
-// 总线投给任意一个 account 副本，任何副本读到的都是同一张表。
+// 两次请求打到两个副本看到的清单不一样。标准装配将临时端点放在 etcd 租约下、人数样本放在 Redis：上报经
+// 总线投给任意一个 account 副本，任何副本都按同一端点版本读取样本。
 //
 // 契约：
 //
 //   - 登记是**易失**的事实，不是区服记录：区服有没有、叫什么、开没开、并没并仍是 UpsertServer / MergeServer 的
 //     控制面数据（ListServers）。登记表里有、account 没登记的服，入口不列出；account 登记了而登记表里没有的服，
 //     入口照常列出，只是没有动态地址（回落到入口自己的静态配置）。
-//   - 过期由存储判断（Redis 用服务器自己的时钟，见 redis_presence.go），所以多个 account 副本之间不比较各自的时钟。
-//     到期那一刻起不再给出。
+//   - 过期由存储判断（etcd 的端点租约、Redis 的样本 TTL），多个 account 副本之间不比较各自的时钟。
 //   - 至多 MaxServers 个没过期的服；满了之后新的服号被拒绝（ErrRangeInvalid），已登记的照常续期，过期的不占名额。
 //   - 信任模型与本接口其余方法相同：总线只在内网，调用方可信（NATS 内部信任）。上报者自报服号，account 不核对
 //     “这个进程真的是那个服”。
@@ -62,12 +61,18 @@ type ServerPresence struct {
 	LoadKnown bool `json:"load_known"`
 	// Tags 是给客户端与推荐规则看的标签，至多 MaxPresenceTags 个、每个至多 MaxPresenceTagBytes 字节。
 	Tags []string `json:"tags,omitempty"`
+	// Owner 是上报进程每次启动独有的 32 位小写十六进制标识；旧条目可能为空。
+	Owner string `json:"owner,omitempty"`
+	// SampledAtUnixMilli 是本条已知样本的时间（Unix 毫秒）；分离后端取 Redis 的写入时刻。
+	// 未测得、旧版未提供时间均为 0，不用读取清单的时刻冒充采样时间。
+	SampledAtUnixMilli int64 `json:"sampled_at_unix_ms,omitempty"`
 }
 
 // normalizedLoad 保留旧上报的端点和标签，但未标记的旧负载并不是人数。
 func (presence ServerPresence) normalizedLoad() ServerPresence {
 	if !presence.LoadKnown {
 		presence.Load = 0
+		presence.SampledAtUnixMilli = 0
 	}
 	return presence
 }
@@ -81,6 +86,9 @@ func (presence ServerPresence) clone() ServerPresence {
 func (presence ServerPresence) validate() (ServerPresence, error) {
 	if presence.ServerID <= 0 {
 		return ServerPresence{}, fmt.Errorf("%w: server presence has server id %d; it must be positive", ErrRangeInvalid, presence.ServerID)
+	}
+	if presence.Owner != "" && !validPresenceOwner(presence.Owner) {
+		return ServerPresence{}, fmt.Errorf("%w: invalid presence owner for server %d", ErrRangeInvalid, presence.ServerID)
 	}
 	addr := strings.TrimSpace(presence.Addr)
 	if addr == "" || len(addr) > MaxPresenceAddrBytes {
@@ -191,6 +199,20 @@ func (s *Service) WithdrawServerPresence(ctx context.Context, serverID int32) er
 	return s.presence.Delete(ctx, serverID)
 }
 
+// WithdrawOwnedServerPresence 只撤销当前 SID 下属于指定进程的端点，不降级到不检查 Owner 的 Delete。
+func (s *Service) WithdrawOwnedServerPresence(ctx context.Context, serverID int32, owner string) error {
+	if serverID <= 0 || !validPresenceOwner(owner) {
+		return fmt.Errorf("%w: withdraw requires a positive server id and a 32-digit lowercase hexadecimal owner", ErrRangeInvalid)
+	}
+	store, ok := s.presence.(interface {
+		DeleteOwned(context.Context, int32, string) error
+	})
+	if !ok {
+		return errors.New("account: presence store does not implement owner-checked withdrawal")
+	}
+	return store.DeleteOwned(ctx, serverID, owner)
+}
+
 // ListServerPresence 返回没过期的入口条目，按服号升序，至多 MaxServers 条。只读；与 ListServers 一样是
 // 登录前公开的列表信息，不需要调用方身份。存储里坏掉的条目（解不开、不成样子）跳过，不让整张清单失败。
 func (s *Service) ListServerPresence(ctx context.Context) ([]ServerPresence, error) {
@@ -216,7 +238,7 @@ func (s *Service) ListServerPresence(ctx context.Context) ([]ServerPresence, err
 }
 
 // MemoryPresenceStore 是进程内的登记表：单个 account 进程、测试用。多个 account 副本时每个副本各有一张，
-// 上报只投给其中一个，所以生产装配（wiring/account 的 Mod）用 Redis 的那一种（RedisStores.Presence）。
+// 上报只投给其中一个，所以多副本部署需要共享后端。
 type MemoryPresenceStore struct {
 	now func() time.Time
 
@@ -259,6 +281,21 @@ func (store *MemoryPresenceStore) Put(_ context.Context, presence ServerPresence
 func (store *MemoryPresenceStore) Delete(_ context.Context, serverID int32) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	delete(store.entries, serverID)
+	return nil
+}
+
+// DeleteOwned 将属主比较与删除放在同一把锁下；无主旧记录不被误认成本进程。
+func (store *MemoryPresenceStore) DeleteOwned(_ context.Context, serverID int32, owner string) error {
+	if serverID <= 0 || !validPresenceOwner(owner) {
+		return ErrRangeInvalid
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	record, ok := store.entries[serverID]
+	if ok && store.now().Before(record.expiresAt) && record.presence.Owner != owner {
+		return presenceOwnerConflict(serverID)
+	}
 	delete(store.entries, serverID)
 	return nil
 }

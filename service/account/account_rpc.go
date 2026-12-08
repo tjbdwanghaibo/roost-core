@@ -96,8 +96,15 @@ type Accounts interface {
 	// 条目、超范围的期限、表满时的新服号以 ErrRangeInvalid 拒绝。调用方是 game 进程（login 模块的 manager）。
 	ReportServerPresence(ctx context.Context, presence ServerPresence, ttlSeconds int64) (err error)
 
-	// WithdrawServerPresence 立刻撤掉一个服的入口条目（game 正常停机时）。没有登记过不是错误。
+	// WithdrawServerPresence 保留给旧式登记表。标准部署拒绝无主撤销；Game 停机要用 WithdrawOwnedServerPresence。
 	WithdrawServerPresence(ctx context.Context, serverID int32) (err error)
+
+	// WithdrawOwnedServerPresence 只撤销本进程拥有的登记，旧实例迟到的 Stop 不能摘除新入口。
+	WithdrawOwnedServerPresence(ctx context.Context, serverID int32, owner string) (err error)
+
+	// QueryPopulation 供可信入口按配置选择周期样本或实时读数。游戏从已验证的账号票据取得；
+	// boundSIDs 按角色绑定服查，servingSIDs 按实际承载服查，对端未返回的实时样本不是零。
+	QueryPopulation(ctx context.Context, game string, boundSIDs []int32, servingSIDs []int32, mode string) (view PopulationView, err error)
 
 	// ListServerPresence 返回没过期的入口条目，按服号升序，至多 MaxServers 条。只读、不需要调用方身份。
 	ListServerPresence(ctx context.Context) (presences []ServerPresence, err error)

@@ -2,6 +2,7 @@ package managers
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"reflect"
 	"strings"
@@ -11,10 +12,12 @@ import (
 
 	"github.com/spf13/viper"
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
 	"github.com/tjbdwanghaibo/roost-core/service/directory"
 	kitmanager "github.com/tjbdwanghaibo/roost-core/wiring/manager"
+	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 )
 
 // 区服入口上报的场景。account 是真实的 svcaccount.Service（内存存储，登记表的过期用测试时钟拨），
@@ -48,11 +51,11 @@ func (accounts *loginPresenceAccounts) ReportServerPresence(ctx context.Context,
 	return err
 }
 
-func (accounts *loginPresenceAccounts) WithdrawServerPresence(ctx context.Context, serverID int32) error {
+func (accounts *loginPresenceAccounts) WithdrawOwnedServerPresence(ctx context.Context, serverID int32, owner string) error {
 	if accounts.failWithdraw.Load() {
 		return errLoginPresenceBusDown
 	}
-	return accounts.Accounts.WithdrawServerPresence(ctx, serverID)
+	return accounts.Accounts.WithdrawOwnedServerPresence(ctx, serverID, owner)
 }
 
 type loginLegacySessions struct{}
@@ -78,6 +81,11 @@ type loginPresenceWorld struct {
 
 func newLoginPresenceWorld(t *testing.T) *loginPresenceWorld {
 	t.Helper()
+	return newLoginPresenceWorldWithReader(t, nil)
+}
+
+func newLoginPresenceWorldWithReader(t *testing.T, reader svcaccount.LiveOnlineReader) *loginPresenceWorld {
+	t.Helper()
 	w := &loginPresenceWorld{t: t, players: &loginPresencePlayers{}}
 	w.now.Store(time.Unix(1_800_000_000, 0).UnixMilli())
 	clock := func() time.Time { return time.UnixMilli(w.now.Load()) }
@@ -94,7 +102,7 @@ func newLoginPresenceWorld(t *testing.T) *loginPresenceWorld {
 		}),
 		Allocator:     svcaccount.AllocatorFunc(func(context.Context, int32) (int64, error) { return 0, errors.New("no roles here") }),
 		NameRules:     svcaccount.NameValidatorFunc(func(string) error { return nil }),
-		SessionSecret: "login-presence-scenarios", Now: clock, SystemNow: clock,
+		SessionSecret: "login-presence-scenarios", Now: clock, SystemNow: clock, LiveOnline: reader,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +119,11 @@ func (w *loginPresenceWorld) start(settings map[string]any) (*kitmanager.Manager
 
 func (w *loginPresenceWorld) startWithAccess(settings map[string]any, access any) (*kitmanager.ManagerMod, error) {
 	w.t.Helper()
+	return w.startManager(settings, access, nil, &loginPresence{interval: 20 * time.Millisecond, heartbeatOnly: true})
+}
+
+func (w *loginPresenceWorld) startManager(settings map[string]any, access any, raw fnats.RawClient, presence app.IManager) (*kitmanager.ManagerMod, error) {
+	w.t.Helper()
 	cfg := viper.New()
 	cfg.Set("sid", 1000)
 	for key, value := range settings {
@@ -125,7 +138,12 @@ func (w *loginPresenceWorld) startWithAccess(settings map[string]any, access any
 			w.t.Fatal(err)
 		}
 	}
-	mod := kitmanager.NewManagerMod(&loginPresence{interval: 20 * time.Millisecond})
+	if raw != nil {
+		if err := registry.Register(mods.ModNatsRaw, raw); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	mod := kitmanager.NewManagerMod(presence)
 	if err := mod.Provide(registry); err != nil {
 		w.t.Fatal(err)
 	}
@@ -240,7 +258,11 @@ func checkLoginPresenceDoesNotReportUnknownAsZero(t *testing.T) {
 		entry.LoadKnown, entry.Load = known, count
 		w.eventually(label, func(listed map[int32]svcaccount.ServerPresence) bool {
 			report := w.accounts.lastReport.Load()
-			return report != nil && report.ttl == 1 && reflect.DeepEqual(report.presence, entry) && reflect.DeepEqual(listed[1000], entry)
+			if report == nil || !loginPresenceTestOwner(report.presence.Owner) {
+				return false
+			}
+			entry.Owner = report.presence.Owner
+			return report.ttl == 1 && reflect.DeepEqual(report.presence, entry) && reflect.DeepEqual(listed[1000], entry)
 		})
 	}
 	for _, access := range []any{nil, loginLegacySessions{}} {
@@ -256,8 +278,10 @@ func checkLoginPresenceDoesNotReportUnknownAsZero(t *testing.T) {
 		reports := w.accounts.reports.Load()
 		w.eventually("renewal without count capability", func(_ map[int32]svcaccount.ServerPresence) bool { return w.accounts.reports.Load() >= reports+2 })
 		w.now.Add(250)
-		if got := w.listed()[1000]; !reflect.DeepEqual(got, want) {
-			t.Fatalf("renewed entry = %+v, want %+v", got, want)
+		entry := want
+		entry.Owner = w.accounts.lastReport.Load().presence.Owner
+		if got := w.listed()[1000]; !reflect.DeepEqual(got, entry) {
+			t.Fatalf("renewed entry = %+v, want %+v", got, entry)
 		}
 		loginPresenceStop(t, mod)
 		if len(w.listed()) != 0 {
@@ -278,6 +302,11 @@ func checkLoginPresenceDoesNotReportUnknownAsZero(t *testing.T) {
 	await(w, "known nonempty", true, 7)
 	w.players.unknown.Store(true) // 即使不可用的源返回 (7, false)，也不能再报 7 人。
 	await(w, "unavailable again, no stale sample", false, 0)
+}
+
+func loginPresenceTestOwner(owner string) bool {
+	decoded, err := hex.DecodeString(owner)
+	return err == nil && len(decoded) == 16 && hex.EncodeToString(decoded) == owner
 }
 
 // WebSocket 地址：写了 login.presence.ws_addr 就连同 TCP 地址一起报；没写而本进程开着嵌入的

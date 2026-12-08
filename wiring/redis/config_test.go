@@ -16,7 +16,7 @@ func TestClusterAddrsAcceptAYAMLListAndTrimEntries(t *testing.T) {
 		if err := cfg.ReadConfig(strings.NewReader("redis:\n  cluster_addrs: " + text + "\n")); err != nil {
 			t.Fatal(err)
 		}
-		conn, err := redisConfig(cfg)
+		conn, err := ClientConfig(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

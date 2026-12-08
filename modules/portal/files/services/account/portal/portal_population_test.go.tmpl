@@ -1,0 +1,208 @@
+package portal
+
+import (
+	"context"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
+)
+
+// 只替换统计存储和 game 实例；HTTP 路由、配置、票据、角色、合服、上报和 account 统计查询都用真实实现。
+type selectionCounts struct{ at int64 }
+
+func (s selectionCounts) ReadPopulation(_ context.Context, _ string, _ []int32, mode string) (svcaccount.PopulationCounts, error) {
+	r := svcaccount.PopulationCounts{Registered: 90, RegisteredKnown: true, Roles: map[int32]int64{1000: 3, 1001: 1, 1003: 8, 1004: 0, 1006: 0}, AsOfUnixMilli: s.at}
+	if mode == "live" {
+		r.AsOfUnixMilli = s.at + 500
+		r.Registered = 94
+		r.Roles[1000] = 0
+		r.Roles[1001] = 2
+	}
+	return r, nil
+}
+func (s selectionCounts) RefreshPopulation(context.Context, string, []int32) (svcaccount.PopulationCounts, error) {
+	panic("a portal request must not refresh a snapshot")
+}
+
+type selectionOnline struct{}
+
+func (selectionOnline) ReadOnline(_ context.Context, sid int32, _ string) (int, bool, error) {
+	switch sid {
+	case 1000:
+		return 9, true, nil
+	case 1001:
+		return 0, true, nil
+	}
+	return 0, false, nil
+}
+
+type selectionQuery struct {
+	svcaccount.Accounts
+	calls          int
+	mode, game     string
+	bound, serving []int32
+	fail           bool
+}
+
+func (q *selectionQuery) QueryPopulation(ctx context.Context, game string, bound, serving []int32, mode string) (svcaccount.PopulationView, error) {
+	q.calls++
+	q.game, q.mode = game, mode
+	q.bound, q.serving = slices.Clone(bound), slices.Clone(serving)
+	if q.fail {
+		return svcaccount.PopulationView{}, errPortalBusDown
+	}
+	return q.Accounts.QueryPopulation(ctx, game, bound, serving, mode)
+}
+
+func checkPortalPopulationRawHTTP(t *testing.T) {
+	ctx := context.Background()
+	const at = int64(1800000000000)
+	w := newPortalWorldWith(t, func(c *svcaccount.Config) {
+		c.Services = []svcaccount.ServiceSpec{{Name: "slg", Kind: svcaccount.ServiceKindGame}, {Name: "mmo", Kind: svcaccount.ServiceKindGame}, {Name: "lobby", Kind: svcaccount.ServiceKindLobby}, {Name: "relay", Kind: svcaccount.ServiceKindRelay}}
+		c.Population = selectionCounts{at - 500}
+		c.LiveOnline = selectionOnline{}
+	})
+	q := &selectionQuery{Accounts: w.accounts}
+	for _, s := range []svcaccount.GameServer{
+		{ID: 1000, Name: "home", Service: "slg", Status: svcaccount.ServerOpen, OperatorTags: []string{"featured", "home"}},
+		{ID: 1003, Name: "old", Service: "slg", Status: svcaccount.ServerOpen, OperatorTags: []string{"legacy"}},
+		{ID: 1004, Name: "full", Service: "slg", Status: svcaccount.ServerFull},
+		{ID: 1005, Name: "unknown", Service: "slg", Status: svcaccount.ServerOpen},
+		{ID: 1006, Name: "no address", Service: "slg", Status: svcaccount.ServerOpen},
+		{ID: 2000, Name: "other service", Service: "mmo", Status: svcaccount.ServerOpen},
+	} {
+		if _, err := w.service.UpsertServer(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := w.login("veteran")
+	w.handshake(w.enter(old, 1003).text("ticket"))
+	if _, err := w.service.MergeServer(ctx, svcaccount.MergeRequest{From: 1003, Into: 1000, Note: "population alias"}); err != nil {
+		t.Fatal(err)
+	}
+	const owner = "aabbccddeeff00112233445566778899"
+	for _, p := range []svcaccount.ServerPresence{
+		{ServerID: 1000, Owner: owner, Addr: "host:7000", Load: 5, LoadKnown: true, SampledAtUnixMilli: at - 100, Tags: []string{"featured", "event"}},
+		{ServerID: 1001, Owner: owner, Addr: "other:7000", Load: 7, LoadKnown: true, SampledAtUnixMilli: at - 100},
+		{ServerID: 1003, Owner: owner, Addr: "alias:7000", Load: 99, LoadKnown: true, Tags: []string{"wrong-host"}},
+	} {
+		if err := w.service.ReportServerPresence(ctx, p, 30); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(mode, rule string, threshold int64) http.Handler {
+		t.Helper()
+		h, err := portalProcess(t, q, map[string]any{"portal.population_mode": mode, "portal.recommendation": rule, "portal.crowded_online_threshold": threshold,
+			"portal.servers":           map[string]any{"1000": "static:7000", "1004": "full:7000", "1005": "unknown:7000", "2000": "excluded:7000"},
+			"portal.websocket_servers": map[string]any{"1000": "wss://static.example.test/ws", "1005": "wss://unknown.example.test/ws"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	newTicket := w.login("newcomer")
+	list := func(h http.Handler, ticket, transport, expectedMode string) (portalReply, map[int]map[string]any, int) {
+		t.Helper()
+		before := q.calls
+		r := portalPost(t, h, PathServers, map[string]any{"account_ticket": ticket, "service": "slg", "transport": transport, "game": "forged", "population_mode": "live", "recommendation": "newest"})
+		rows, rec := portalServerList(t, "selection", r)
+		if q.calls != before+1 || q.game != "main" || q.mode != expectedMode || !slices.Equal(q.bound, []int32{1000, 1001, 1003, 1004, 1005, 1006}) || !slices.Equal(q.serving, []int32{1000, 1001, 1004, 1005, 1006}) || rows[2000] != nil || len(rows) != 6 || r.text("population_mode") != expectedMode {
+			t.Fatalf("scope: calls %d -> %d, %s/%s %v/%v; %s", before, q.calls, q.game, q.mode, q.bound, q.serving, r.raw)
+		}
+		return r, rows, rec
+	}
+	periodic := start("", "least_online", 5)
+	r, rows, rec := list(periodic, newTicket, "tcp", "periodic")
+	if rec != 1000 || r.body["registered"] != float64(90) || r.body["registered_known"] != true || r.body["registered_as_of_unix_ms"] != float64(at-500) || rows[1000]["registered"] != nil || rows[1000]["registered_roles"] != float64(3) || rows[1000]["registered_roles_known"] != true || rows[1000]["registered_roles_as_of_unix_ms"] != float64(at-500) || rows[1003]["registered_roles"] != float64(8) || rows[1000]["load"] != float64(5) || rows[1003]["load"] != float64(5) || rows[1003]["load_as_of_unix_ms"] != float64(at-100) || rows[1003]["status"] != "closed" || rows[1005]["load_known"] != false || rows[1000]["status"] != "open" || !reflect.DeepEqual(rows[1000]["tags"], []any{"featured", "home", "event", "crowded"}) || !reflect.DeepEqual(rows[1003]["tags"], []any{"legacy", "featured", "event", "crowded"}) {
+		t.Fatalf("periodic: %s", r.raw)
+	}
+	t.Logf("Portal.RawHTTP periodic %s", r.raw)
+	cases := []struct {
+		mode, rule, transport string
+		want                  int
+	}{
+		{"periodic", "newest", "tcp", 1005}, {"periodic", "fewest_registered_roles", "tcp", 1001},
+		{"live", "fewest_registered_roles", "tcp", 1000}, {"live", "least_online", "tcp", 1001}, {"live", "least_online", "ws", 1000},
+	}
+	for _, c := range cases {
+		h := start(c.mode, c.rule, 0)
+		r, rows, rec = list(h, newTicket, c.transport, c.mode)
+		if rec != c.want || strings.Contains(r.raw, `"crowded"`) || (c.mode == "live" && (r.number("registered") != 94 || r.number("registered_as_of_unix_ms") != at || rows[1001]["load_known"] != true || rows[1001]["load"] != float64(0) || rows[1000]["load"] != float64(9) || rows[1000]["load_as_of_unix_ms"] != float64(at))) {
+			t.Fatalf("%+v: %s", c, r.raw)
+		}
+		t.Logf("Portal.RawHTTP %s %s %s -> %d", c.mode, c.rule, c.transport, rec)
+		if c.mode == "live" && c.rule == "least_online" && c.transport == "tcp" {
+			t.Logf("Portal.RawHTTP live %s", r.raw)
+		}
+		if _, _, home := list(h, old, c.transport, c.mode); home != 1003 {
+			t.Fatalf("%+v recommended %d to old role on merged 1003", c, home)
+		}
+	}
+	// 登录请求的 enter 走实际推荐，不是仅在清单里展示个数字。
+	live := start("live", "least_online", 5)
+	login := portalPost(t, live, PathLogin, map[string]any{"channel": "dev", "open_id": "direct", "credential": portalDevToken, "enter": map[string]any{"service": "slg"}})
+	entered, _ := login.body["enter"].(map[string]any)
+	if login.status != 200 || entered["server_id"] != float64(1001) || entered["addr"] != "other:7000" {
+		t.Fatalf("login and enter: %s", login.raw)
+	}
+	q.fail = true
+	r, rows, rec = list(live, newTicket, "tcp", "live")
+	if r.body["registered_known"] != false || rows[1000]["registered_roles_known"] != false || rows[1000]["load_known"] != false || rows[1000]["load"] != float64(0) || rows[1000]["addr"] != "host:7000" || strings.Contains(r.raw, `"crowded"`) || rec != 1005 {
+		t.Fatalf("live failure is not a periodic sample: %s", r.raw)
+	}
+	q.fail = false
+	// 手工构造 Portal 的测试/工程没有统计提供方时，只有周期模式兼容旧目录快照。
+	for _, mode := range []string{"periodic", "live"} {
+		p, err := New(Options{Accounts: w.accounts, Directory: NewPresenceDirectory(w.accounts), PopulationMode: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply := portalPost(t, portalEngine(t, p), PathServers, map[string]any{"account_ticket": newTicket})
+		rows, _ := portalServerList(t, mode, reply)
+		if rows[1000]["load_known"] != (mode == "periodic") || rows[1000]["addr"] != "host:7000" || reply.body["registered_known"] != false {
+			t.Fatalf("%s without provider: %s", mode, reply.raw)
+		}
+	}
+	before := q.calls
+	for _, service := range []string{"lobby", "relay", "absent"} {
+		bad := portalPost(t, live, PathServers, map[string]any{"account_ticket": newTicket, "service": service})
+		if bad.code() != portalCodeRequestInvalid || bad.status != 400 || q.calls != before {
+			t.Fatalf("%s: %s", service, bad.raw)
+		}
+	}
+	w.accounts.fail("ListServerPresence")
+	bad := portalPost(t, periodic, PathServers, map[string]any{"account_ticket": newTicket})
+	if bad.status != 500 || strings.Contains(bad.raw, "static") || q.calls != before {
+		t.Fatalf("directory down: %s", bad.raw)
+	}
+	w.accounts.fail()
+	w.advance(30 * time.Second)
+	for _, transport := range []string{"tcp", "ws"} {
+		r, rows, _ = list(periodic, newTicket, transport, "periodic")
+		want := map[string]string{"tcp": "static:7000", "ws": "wss://static.example.test/ws"}[transport]
+		if rows[1000]["addr"] != want || rows[1003]["addr"] != want || rows[1000]["load_known"] != false || !reflect.DeepEqual(rows[1000]["tags"], []any{"featured", "home"}) || !reflect.DeepEqual(rows[1003]["tags"], []any{"legacy"}) {
+			t.Fatalf("expired %s: %s", transport, r.raw)
+		}
+	}
+	for k, v := range map[string]any{"portal.population_mode": "fresh", "portal.recommendation": "random", "portal.crowded_online_threshold": -1} {
+		if _, err := portalProcess(t, q, map[string]any{k: v}); err == nil || !strings.Contains(err.Error(), k) {
+			t.Fatalf("accepted %s=%v: %v", k, v, err)
+		}
+	}
+	many := make([]svcaccount.GameServer, svcaccount.MaxServers+1)
+	for i := range many {
+		many[i].ID = int32(i + 1)
+	}
+	if _, _, _, err := populationScope(many, ""); err == nil {
+		t.Fatal("oversize query scope accepted")
+	}
+	many[len(many)-1].ID = 1
+	if _, bound, serving, err := populationScope(many, ""); err != nil || len(bound) != svcaccount.MaxServers || len(serving) != svcaccount.MaxServers {
+		t.Fatalf("deduped scope: %d/%d %v", len(bound), len(serving), err)
+	}
+}
