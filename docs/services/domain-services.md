@@ -465,20 +465,20 @@ versionstore 写入结果未知时，调用方仍要保留这个不确定状态�
 
 `Accounts.ListServers()` 只读地返回登记过的全部区服，按服号升序，至多 `MaxServers` = 1024 个。
 
-存储不能枚举，所以 `UpsertServer` 和 `MergeServer` 在写服务器记录之前，先把服号记进一条索引。索引放在 Servers 存储里保留的键 0 上，内存存储和 Redis 存储走同一段代码。
+新部署的区服卡、状态、运营标签、合服别名和清单索引以 **etcd 持久键**为权威，不随 Game 租约到期。`UpsertServer` 和 `MergeServer` 保留原来的清单契约：在写服务器记录之前先把服号记进 Servers 存储的保留键 0。`ListServers` 先取这个索引，再逐条读取；不是前缀扫描，也不是跨键的一致性快照。
 
 - 先写索引，后写记录。中途停下只会留下一个没有记录的服号，读清单时跳过它。
 - 索引满了之后，登记新的服号答 `ErrRangeInvalid`。已经在索引里的服照常更新。
-- 清单里缺某个早先登记的服时，对它重新 `UpsertServer` 或 `MergeServer` 一次就补上了。
+- etcd 查询出错返回错误，不给空清单或半份结果。标准装配不读旧 Redis 区服键、不导入旧清单。对已有环境不要直接替换写者；新部署的步骤与键名见[区服状态手册](../operations/server-state-storage.md)。
 
 ### 4.4 上报区服的连接地址和负载
 
-客户端该连哪个地址、这个服现在多忙，不写在区服记录里。它们是 game 进程定期上报的**易失**事实，放在 account 的一张带过期的登记表里。实现在 [service/account/presence.go](../../service/account/presence.go)。
+客户端该连哪个地址、这个服现在有多少在线玩家，不写在区服卡里。Game 同次报告两类事实：account 先把地址/实例标签写到 **etcd 租约端点**，再把这一轮的去重人数样本写到 **Redis**。地址成功、人数失败是允许的中间结果，见[拆分存储](../../service/account/presence_split.go)。
 
 | 接口 | 作用 |
 | --- | --- |
-| `Accounts.ReportServerPresence(ServerPresence{ServerID, Addr, WSAddr, Load, LoadKnown, Tags}, ttlSeconds)` | 登记或续期 |
-| `WithdrawServerPresence(serverID)` | 立刻撤销 |
+| `Accounts.ReportServerPresence(ServerPresence{ServerID, Owner, Addr, WSAddr, Load, LoadKnown, Tags, …}, ttlSeconds)` | 登记或由同一实例续报；另一个 owner 不能覆盖活端点 |
+| `WithdrawOwnedServerPresence(serverID, owner)` | 仅撤销本代端点，避免重启前的停机请求误摘新地址。单参数 `WithdrawServerPresence` 不用于新部署 |
 | `ListServerPresence()` | 只读地给出没过期的条目，按服号升序 |
 
 条目的字段规则：
@@ -487,6 +487,7 @@ versionstore 写入结果未知时，调用方仍要保留这个不确定状态�
 | --- | --- |
 | `ttlSeconds` | 1～`MaxPresenceTTLSeconds` = 600 秒 |
 | `ServerID` | 正数 |
+| `Owner` | 实例启动时新生成的 32 个小写十六进制字符，不是 sid 或访问凭证。租约到期/正常撤销后新实例才能接管 |
 | `Addr` | 带主机的 `host:port`，客户端经 TCP 连它 |
 | `WSAddr` | 可选。客户端经 WebSocket 连的完整 URL，规则见下 |
 | `LoadKnown`、`Load` | `LoadKnown=true` 时，`Load` 是本承载服已激活的去重在线 PlayerID 数，不小于 0。无样本时 `LoadKnown=false`，`Load=0` 只作占位，不能当作实测无人；地址、标签仍然有效。 |
@@ -506,12 +507,13 @@ versionstore 写入结果未知时，调用方仍要保留这个不确定状态�
 
 存储和读写方：
 
-- 生产存储是 Redis 里的一个哈希 `<prefix>:presence`（`RedisPresenceStore`）。到期由脚本里的 Redis `TIME` 判断，多个 account 副本读写同一张表，不比较各自的时钟。它只占一个键，Redis Cluster 下也是一个槽。
-- `Config.Presence` 为 nil 时用进程内的 `MemoryPresenceStore`，只适合单进程和测试。`wiring/account` 的 Mod 总是传 Redis 的那一种。
-- 上报方是 login 模块的 manager，配置键是 `login.presence.addr` 和 `login.presence.ws_addr`。
-- 读方是 portal 模块的缺省区服目录。上报的地址叠在静态的 `portal.servers` 和 `portal.websocket_servers` 上，上报的优先，TCP 和 WebSocket 分开叠。客户端在请求里写 `transport` 选要哪种地址。
+- [标准接线](../../wiring/account/storage.go)使用部署 `account.key_prefix` 派生的独立 etcd 目录。每个 sid 只有一个当前租约端点；撤销比对 owner 和修改版本。Redis 只有带 TTL 的在线样本，不是端点后备库。
+- 读取周期样本须匹配端点的 sid、owner 和 etcd 修改版本。样本缺失、过期或 Redis 样本读取失败，保留已查到的地址，人数未知。内存实现供测试/手动接线，不能据此推断生产布局。
+- 上报方是 login 模块的 manager，配置键是 `login.presence.addr` 和 `login.presence.ws_addr`。读方是 Portal 缺省目录：按需用上报 TCP、WS 分别覆盖 `portal.servers`、`portal.websocket_servers` 的非空地址；动态目录查询失败则返回故障，不能当作没有端点。客户端在请求里写 `transport` 选要哪种地址。
 
-登记表里有、`ListServers` 里没有的服，不会出现在任何清单里。account 不核对上报者是不是那个服：总线只在内网，调用方是可信的。
+登记表里有、`ListServers` 里没有的服，不会出现在区服清单里。owner 隔离迟到写入而非验证调用者，部署应限制内部总线与目录的读写权限。
+
+`Accounts.QueryPopulation(game, boundSIDs, servingSIDs, mode)` 给可信选服入口三份数据：票据所属游戏的注册数、每个**绑定服**当前已发布角色数、每个**承载服**在线 PlayerID 去重数。`live` 当次读 Redis 有效关系计数，在线用 NATS 请求租约登记的当前 Game；`periodic` 读 account 周期刷新的注册/角色快照、Game 心跳产生的在线样本。每项独立区分已知/未知。服务端 `portal.population_mode` 选来源，`portal.recommendation` 可设 `newest`、`least_online` 或 `fewest_registered_roles`；不能把未知当 0，不能把多个别名行的在线相加。详见[两种模式、命令与逐项验收](../operations/server-state-storage.md)。
 
 ### 4.5 一套 account 服务多个游戏
 

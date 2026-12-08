@@ -27,7 +27,7 @@
 ### 4. 上线部署、压测与运维
 - **上线前核对边界**：[已知限制与验证边界](reference/known-limits.md)（版本兼容、接入层与 Relay DL1、Lockstep、Saga、WorldTBS 与验证范围）
 - **可观测与排障**：[运维与上线](operations/README.md)（ops 端点、Prometheus 指标清单、日志、健康检查与 GM 命令）
-- **数据与区服运维**：[玩家跨服迁移、合服与换服](operations/player-migration.md) · [业务 Schema 离线迁移](operations/schema-migration.md)
+- **数据与区服运维**：[新部署的开服登记、人数与选服](operations/server-state-storage.md) · [玩家跨服迁移、合服与换服](operations/player-migration.md) · [业务 Schema 离线迁移](operations/schema-migration.md)
 - **性能与压测**：[性能基准与复跑方法](performance/README.md) · [Robot 功能验收与压测](genres/robot.md)
 
 ### 5. 框架维护与源码贡献

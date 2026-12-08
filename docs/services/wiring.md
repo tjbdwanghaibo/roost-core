@@ -56,7 +56,8 @@ Wiring 只做四件事：声明并读取配置（`ConfigSchema`）、查询与�
 | `wiring/lobby` | 大厅服 Mod 与 HTTP `Server` | 依赖 `redis`、`nats`、`etcd`、`account` ClientMod；Mod 不起协程，监听与事件订阅在 `Server.Serve` |
 | `wiring/relay` | 转发服 Mod 与 TCP/WebSocket `Server` | 依赖 `nats`、`etcd`；`Server.Serve` 维护客户端监听、心跳与 etcd 租约广播，停机先撤命令再关房 |
 | `wiring/physicsroom` | 物理房间 `NewMod`、`NewEntityHostMod`、`NewClientMod`、`PlayerIngress` 与 `Server` | 固定 owner SID 路由；提供 `NestCommit` 与瞬态 `EntityHost`，停机先排空房间再关闭 Host / Nest |
-| 其余 10 个领域服务包 | `wiring/{account,activity,chat,directory,global,mail,match,platform,rank,session}` | 分别提供本地 owner Mod、远端 ClientMod 与独立进程 `Server`（`directory` 仅嵌入） |
+| `wiring/account` | 账号 owner Mod、ClientMod 与 `Server` | 新部署 owner 依赖 `redis`、`etcd`、`nats`：身份/角色及统计在 Redis，区服卡和租约端点在 etcd，实时在线经总线问 Game。CLI 与 owner 复用[存储配置](../operations/server-state-storage.md)，不读旧区服键 |
+| 其余 9 个领域服务包 | `wiring/{activity,chat,directory,global,mail,match,platform,rank,session}` | 分别提供本地 owner Mod、远端 ClientMod 与独立进程 `Server`（`directory` 仅嵌入） |
 
 ### 2.4 内部构建工具与公共约定
 

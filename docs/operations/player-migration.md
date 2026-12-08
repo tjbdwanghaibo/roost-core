@@ -13,7 +13,7 @@
 | 把服 A 整体并入服 B（别名合服） | [§6 合服：把服 A 并入服 B](#6-合服把服-a-并入服-b) | 角色身份不变，account 置 `MergedInto = B`，由 game(B) 承载 |
 | 把单个玩家改绑到另一个 sid | [§7 单个玩家换服](#7-单个玩家换服) | `Role.ServerID` 变更、`BindEpoch` 递增，需经 `rehome` 搬档 |
 
-**贯穿所有操作的铁律**：权威数据仅以落入 MongoDB 的版本为准；本机 WAL 只保证单机落库，**不支持跨机热搬 WAL**（见[DataEngine 手册](../core/dataengine.md)）。一切切换都以“旧进程已正常停机、WAL 已全部投影并确认（`wal-drained` 通过）”为硬前提。
+**玩家 DAO 搬档的前提**：以落入 MongoDB 的玩家文档为准；本机 WAL 只保证单机落库，**不支持跨机热搬 WAL**（见[DataEngine 手册](../core/dataengine.md)）。切换前须确认旧进程已正常停机、WAL 已全部投影（`wal-drained` 通过）。这不表示 account 区服卡也在 MongoDB：新部署的区服卡/合服别名在持久 etcd，角色绑定及换服在途索引在 Redis。以下 `accountctl` 简写均应在子命令前加 `-config configs/service/config.account.yaml` 指向正确环境；修改状态时带回要保留的名称、区域及服务名。详见[区服状态与验收](server-state-storage.md)。
 
 ## 2. 跨机搬迁一个 sid
 
@@ -47,7 +47,7 @@ flowchart LR
 | 2 停旧写者 | 向旧进程发 SIGTERM。`Service.Shutdown` 断开本服玩家会话（`PlayerOwners.CloseServedSessions`），后续请求由 Nest 以 `nest: stopped` 拒绝，各 Mod 逆序停止 | App 停机顺序；demo [service.go](../../demo/internal/service/game/service.go.tmpl) | 旧进程 PID 彻底退出（不可仅凭脚本返回判断） |
 | 3 确认投影排空 | DataEngine 停机自动执行 `Projector.Flush`（WAL fsync 并回放至无待处理记录）后关闭 | `Runtime.Shutdown` → `Projector.Flush`（[runtime.go](../../framework/dataengine/engine/runtime.go)、[projector.go](../../framework/dataengine/engine/projector.go)） | `sidmove wal-drained -dir <旧 WAL 目录>` 返回 `drained: true` 且退出码 0；核对报告中的 `databases` 映射与新机一致 |
 | 4 确认锁释放 | 全部 Mod 停止后 App 删除锁键 `<singleton.key_prefix>:<服务名>:<sid>`。新进程若提前启动会等待锁（超 `singleton.startup_wait` 则以 `ErrSingletonHeld` 退出） | App 单实例锁（[singleton.go](../../framework/app/singleton.go)） | `sidmove singleton` 返回 `held: false`（或已由新进程 PID 持有） |
-| 5 切流并起新机 | 启动新进程；玩家侧通过 LB / DNS / 独立 Gate 切换接入地址，客户端重连认证（`server_id` 不变）。服务侧 NATS 总线、etcd 注册（`<etcd.service_prefix><服务>/<sid>`）、JetStream durable 与 Mongo outbox 自动接续 | etcd `Discovery`（[discovery.go](../../infra/network/etcd/driver/discovery.go)）；durable 消费者 | 新进程 `/readyz` 返回 200；etcd 注册地址为新机器 |
+| 5 切流并起新机 | 启动新进程；玩家侧通过 LB / DNS / 独立 Gate 切换接入地址，客户端重连认证（`server_id` 不变）。服务侧 NATS 总线、etcd 注册（`<etcd.service_prefix><服务>/<sid>`）、JetStream durable 与 Mongo outbox 自动接续 | etcd `Discovery`（[discovery.go](../../infra/network/etcd/driver/discovery.go)）；durable 消费者 | 新进程 `/readyz` 返回 200；服务发现指向新实例，并从 Portal 核对玩家实际使用的 TCP/WS 端点（不是 `etcd.advertise_addr`） |
 | 6 验收加载 | 旧机停后记快照：`sidmove players -ids ... -out before.json`；新机就绪且业务写入前比对：`-compare before.json`（如需同时落盘本次快照，`-out` 须与 `-compare` 指向不同文件，工具用 `os.SameFile` 拒绝同文件含符号/硬链接覆盖基线） | `EntityRepository` 冷加载；`Runtime.WaitEntityProjection`（只等本机投影） | `-compare` 按归一化 `_id` 核对前后完整玩家集合无差异（任一侧多出、缺失、字段变更或同侧存在自相矛盾重复行均报 `ErrChanged`）；抽样写入成功且 `_version` 连续递增 |
 
 ### 2.3 异常退出恢复与回滚预案
@@ -131,7 +131,7 @@ flowchart LR
 | 5 搬迁独占库 | `go run ./cmd/sidmerge migrate -from A -into B -manifest merge-A.json` | 报告返回 `copied`/`already_present`；妥善保存 `merge-A.json`（回退必需）；源库先保留为只读归档 |
 | 6 业务合并 | 执行 §6.3 中的业务语义合并脚本（World 单例、榜单、活动组等） | 业务核对通过 |
 | 7 写别名 | 先加 `-dry-run` 预演，再执行 `accountctl merge-server -from A -into B -note "<窗口/工单>"`（自动拍平曾并入 A 的旧服） | `show-server -sid A` 显示 `merged_into: B`；`show-server -sid B` 的 `merged_from` 含 A |
-| 8 切部署 | 区服列表标示“A（已并入 B）”并指向 B 接入地址（独立 Gate 无需额外改动） | — |
+| 8 切部署 | 区服列表标示“A（已并入 B）”；保留 A 的角色绑定数，地址和在线按 B 查 | 核对 B 的动态租约或静态保底地址；别名行的在线不能相加，缺人数不等于零 |
 | 9 启 B 校验 | 启动 game(B)，开放登录前跑 `sidmove players -sid B -ids <同批玩家> -compare before.json` | `/readyz` 返回 200；玩家文档比对无变化 |
 | 10 放开登录 | `accountctl upsert-server -sid B -status open`；彻底下线 game(A) | A 老角色成功登录 B；在 A 上 `CreateRole` 返回 `server … is merged into B` |
 

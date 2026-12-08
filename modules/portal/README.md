@@ -70,7 +70,7 @@ game 推送 EnterStatus                                    -> 本服能不能进
 
 | 角色 | 管什么 | 在这套实现里是谁 |
 | --- | --- | --- |
-| account | 渠道身份到账号；账号 id 和角色 id 的映射（一个账号在一个服上一名玩家）；全部票据的签发与校验；区服记录。全局、无状态、可水平扩展 | 托管的 `service/account`，状态在 Redis |
+| account | 渠道身份到账号；账号 id 和角色 id 的映射（一个账号在一个服上一名玩家）；全部票据的签发与校验；区服记录。全局、无状态、可水平扩展 | 托管的 `service/account`：账号与角色在 Redis；区服卡与入口租约在 etcd |
 | manifest | 登录之后给清单与推荐，选定之后换进服票据与连接地址。无状态的 HTTP | 本模块，缺省与 account 同进程 |
 | gate | 握手：把进服票据交给 account，得到玩家号与归属。握手成不成只看 account，不等 game | login 模块的认证器。嵌入 TCP 时在 game 进程里，独立 Gate 时在 Gate 上 |
 | game | 会话激活之后告诉客户端要不要先新建；新建（建档、角色名、初始发放）与进入各是一个请求 | enter 模块的 `EnterStatus` / `EnterCreate` / `EnterGame`，名字规则来自 profile / naming |
@@ -175,6 +175,10 @@ go run ./cmd/playerprobe -addr 127.0.0.1:7000
 {
   "ok": true,
   "recommended_server_id": 1000,
+  "population_mode": "periodic",
+  "registered": 120,
+  "registered_known": true,
+  "registered_as_of_unix_ms": 1800000000000,
   "transport": "tcp",
   "services": [
     {"name": "lobby", "kind": "lobby", "addr": "https://lobby.example.com"},
@@ -182,9 +186,9 @@ go run ./cmd/playerprobe -addr 127.0.0.1:7000
     {"name": "slg", "kind": "game", "addr": ""}
   ],
   "servers": [
-    {"server_id": 1000, "name": "game-1000", "service": "slg", "status": "open", "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "load_known": true, "tags": ["new"],
+    {"server_id": 1000, "name": "game-1000", "service": "slg", "status": "open", "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "load_known": true, "registered_roles": 50, "registered_roles_known": true, "tags": ["new"],
      "role": {"player_id": 100001, "serving_server_id": 1000, "created_at": 1800000000, "last_login_at": 1800000000}},
-    {"server_id": 1001, "name": "game-1001", "service": "slg", "status": "closed", "merged_into": 1000, "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "load_known": true, "role": null}
+    {"server_id": 1001, "name": "game-1001", "service": "slg", "status": "closed", "merged_into": 1000, "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "load_known": true, "registered_roles": 17, "registered_roles_known": true, "role": null}
   ]
 }
 ```
@@ -195,6 +199,9 @@ go run ./cmd/playerprobe -addr 127.0.0.1:7000
 | --- | --- |
 | `recommended_server_id` | 推荐规则挑的服，0 表示没有推荐。`transport: ws` 时只在有 WebSocket 地址的服里挑，一个都没有时是 0 |
 | `transport` | 回显这份清单的地址是哪种连接方式的 |
+| `population_mode` | 进程选择的统计模式：`periodic` 或 `live`。请求里同名字段不能切换模式 |
+| `registered_known`、`registered` | 票据所属**游戏**的注册账号总数，只在顶层显示一次；不是某服的注册数，也不是把区服行相加。只有 `registered_known: true` 时数值有效 |
+| `registered_as_of_unix_ms` | 注册统计的观测时刻（Unix 毫秒，来源未提供时省略）；判断可用性仍看 `registered_known`，旧快照的时间不是实时观测时间 |
 | `services` | 只在配置了 `account.services` 时有。来自 account 的 `ListServices`，按名字升序 |
 | `servers` | account 登记过的全部区服（`ListServers`），按服号升序，至多 1024 个。写了 `service` 时只有那个 game 服务的，推荐也只在其中挑 |
 
@@ -217,7 +224,9 @@ go run ./cmd/playerprobe -addr 127.0.0.1:7000
 | `addr`、`addr_source` | 进这个服该连的地址，是它的**承载服**在目录里、所请求连接方式下的地址。`transport: ws` 时是 `wss://play.example.org/ws` 这样的 URL。有地址时 `addr_source` 是 `directory`，目录里没有时 `addr` 为空、`addr_source` 是 `none` |
 | `transports` | 承载服在目录里有地址的连接方式，按 `tcp`、`ws` 的顺序。目录里没有时是 `[]`。客户端据此挑能连的服 |
 | `load_known`、`load` | 只有 `load_known: true` 时，`load` 才是该承载服已测得的去重在线 PlayerID 数（可为 0）。`false` 或无此标记时人数未知，不参与人数排序。 |
-| `tags` | 目录给的标签，入口不解释。 |
+| `load_as_of_unix_ms` | 承载服在线观测的 Unix 毫秒时间；未提供时省略。合服别名与承载服显示**同一份**样本，不得相加 |
+| `registered_roles_known`、`registered_roles`、`registered_roles_as_of_unix_ms` | 在本部署中**当前绑定于本行服号**的已发布角色数；sid 是所有 game 服务共用的号段，不再按票据游戏细分。每个游戏账号每绑定服至多一角，因此也是本服已建角账号数。顶层注册数才按票据游戏计。别名仍取自己的绑定数；只有 `known` 为真才能使用零。时间未提供时省略 |
+| `tags` | 原顺序稳定去重：先取本行 `GameServer.OperatorTags`（持久运营标签，直到运营修改），再取承载服目录 `Entry.Tags`（默认上报来源随心跳撤销或过期，期限是上报间隔三倍），最后追加派生的 `crowded`（仅本次响应，不写回）。只在显式 `crowded_online_threshold > 0` 且**已知在线人数**达到阈值时派生，不猜服是否拥挤，也不把 `status` 改成 `full` |
 | `role` | 本账号在这个服上的角色，取 account 的 `RoleOnServer`。没有是 `null`，客户端据此区分新号和老号 |
 
 `role` 的字段：`player_id`、`serving_server_id`（现在承载它的服）、`created_at`、`last_login_at`（Unix 秒，还没进过是 0）。`transferring_to` 只在角色正在换服时有。角色名不在这里，名字是游戏服的数据。
@@ -315,16 +324,16 @@ login:
 
 ```
 game（login 模块的 manager NewLoginPresence）
-  每 login.presence.interval（缺省 10s）：ReportServerPresence({sid, login.presence.addr, ws_addr, load_known, 去重在线 PlayerID 数, login.presence.tags}, 期限 = 三倍间隔)
-  正常停机：WithdrawServerPresence(sid)
+  每 login.presence.interval（缺省 10s）：ReportServerPresence({sid, owner, login.presence.addr, ws_addr, load_known, 去重在线 PlayerID 数, login.presence.tags}, 期限 = 三倍间隔)
+  正常停机：WithdrawOwnedServerPresence(sid, owner)
         │ NATS（account 的总线接口，投给任意一个 account 副本）
         ▼
-account：登记表（Redis 哈希 <prefix>:presence，到期的不给出）
+account：etcd 租约端点 + Redis 独立 TTL 样本（同 sid、owner、心跳版本才匹配）
         ▲ ListServerPresence（每次 /portal/servers、/portal/enter）
 入口（任意副本）：Overlay(portal.servers + portal.websocket_servers, 登记表) → 清单的 addr / transports / load_known / load / tags；进服按 transport 选地址
 ```
 
-- 登记表在 account 的共享存储里，过期用 Redis 自己的时钟判断。入口有多个副本、或者拆成独立服务时，读到的都是同一张表。
+- etcd 决定端点是否仍在。Redis 只给周期人数及采样时刻；Redis 样本不可用不是端点下线。live 查询直接问当前持有租约的 Game。etcd 读错不能按空表回退静态地址。
 - 标准 game 写侧只把**本承载服已激活的不同 PlayerID 数**作为在线人数样本；同一玩家多条连接仍算一人，独立 Gate 的物理连接数不叠加。取不到样本是未知，不是测得零，也不应摘掉仍有效的地址。别名服清单里的同一承载服负载不能重复相加。
 - 期限一到条目就不再给出，那个服回到静态配置的地址，没有配置就没有地址。正常停机时立刻撤销。
 - 没写 `login.presence.addr` 的 game 不上报，那个服只有静态地址。
@@ -336,11 +345,13 @@ account：登记表（Redis 哈希 <prefix>:presence，到期的不给出）
 运维或 Gate 也可以直接登记和撤销一个服的地址，调 account 的总线接口：
 
 ```go
-err := accounts.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: sid, Addr: addr, Load: onlinePlayers, LoadKnown: measured, Tags: tags}, ttlSeconds)
-err = accounts.WithdrawServerPresence(ctx, sid)
+owner := kitaccount.NewPresenceOwner() // wiring/account；每次进程启动只创建一次
+err := accounts.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: sid, Owner: owner, Addr: addr, Load: onlinePlayers, LoadKnown: measured, Tags: tags}, ttlSeconds)
+// 正常停机时，确认上报已停止，再撤销自己的登记。
+err = accounts.WithdrawOwnedServerPresence(ctx, sid, owner)
 ```
 
-它和 game 的上报写同一张表，后到的为准。期限至多 600 秒，要持续有效就写 `portal.servers`。
+同一 sid 的活租约只允许该 owner 续报或撤销；不要同时启用两个写者。期限至多 600 秒。静态地址使用 `portal.servers`，不会因此产生在线人数。自定义上报者要支持 live 模式还须提供当前承载 Game 的实时响应，否则在线数为未知。
 
 ### 换一个地址来源
 
@@ -437,7 +448,7 @@ portal:
 
 ## 改推荐规则
 
-推荐规则是 `services/account/portal/portal_rules.go` 的 `recommend`，每次 `/portal/servers` 调一次：
+不用改代码即可在 `portal.recommendation` 选择 `newest`（缺省）、`least_online` 或 `fewest_registered_roles`。`/portal/servers` 的推荐和 `/portal/login` 不指定服号的 `enter` 用同一套规则。要自定义缺省策略，入口是 `services/account/portal/portal_rules.go` 的 `recommend`：
 
 ```go
 func recommend(servers []ServerChoice) int32
@@ -448,7 +459,7 @@ func recommend(servers []ServerChoice) int32
 - 老号（至少在一个服有角色）：推荐最近登录过的那个角色所在的服。登录时间相同取服号大的。不看那个服现在的状态与负载。
 - 新号：在状态是 `open`、没有并入别的服的服里推荐服号最大的，也就是最新开的。有地址的服优先于没有地址的。
 
-想按负载分流、按标签或按渠道导量，改这个函数。阈值、白名单这类规则数据也放在这个文件里。
+两种人数策略只考虑**所请求 transport 有地址**的服，有可达的已有角色就优先回最近登录的本角（包括合服别名）。新号只比较可达、`open` 且未合服的候选：`least_online` 选承载服在线人数最少的，`fewest_registered_roles` 选本绑定服已建角数最少的。已知优先；已知零是空，未知不是零。数值相同或都未知取服号较大者；没有候选为 0。`newest` 保留零配置兼容：TCP 全无地址时仍可推荐最新开放服。三种规则都不改运营状态。
 
 `ServerChoice` 的字段：
 
@@ -459,7 +470,7 @@ func recommend(servers []ServerChoice) int32
 | `MergedInto` | 非 0 表示这个服已经并入那个服，不能在这里建新角色 |
 | `Addr` | 客户端所请求连接方式下这个服的地址。为空表示目录里没有 |
 | `Transports` | 这个服在目录里有地址的连接方式（`"tcp"`、`"ws"`） |
-| `LoadKnown`、`Load`、`Tags` | 目录给的人数和标签；人数未知时不要按 0 人导量 |
+| `LoadKnown`、`Load`、`RegisteredRolesKnown`、`RegisteredRoles`、`Tags` | 承载服在线、本绑定服已建角数及合并标签；未知不能当成 0 人导量 |
 | `HasRole` | 本账号在这个服上有没有角色 |
 | `RoleLastLoginAt` | 那个角色最近一次登录的时间，Unix 秒，没登录过是 0 |
 
@@ -520,7 +531,9 @@ portal:
 | --- | --- |
 | `Accounts svcaccount.Accounts` | account 服务，必填 |
 | `Directory Directory` | 区服目录。`nil` 表示一个地址都没有 |
-| `Recommend func([]ServerChoice) int32` | 推荐规则。`nil` 取 `portal_rules.go` 的 `recommend` |
+| `Population`、`PopulationMode` | `Start` 注入 Account 的批量统计接口；手工 `New` 不注入时，仅 `periodic` 可以保留目录里标记为已知的在线快照。`live` 不回落 |
+| `Recommendation`、`CrowdedOnlineThreshold` | 同名配置的内置导量规则和拥挤阈值 |
+| `Recommend func([]ServerChoice) int32` | 工程自定义策略。`nil` 使用 `Recommendation` |
 | `ServiceAddrs map[string]string` | 服务名到地址，对应配置 `portal.services` |
 | `CORSOrigins []string` | 允许跨域调用的 Origin，对应配置 `portal.cors_origins` |
 
@@ -564,12 +577,15 @@ portal:
 
 | 键 | 缺省 | 说明 |
 | --- | --- | --- |
+| `portal.population_mode` | `periodic` | `periodic` 读最近有效的周期观测；`live` 读取即时统计（负载更高）。超时、来源不可用或没有样本即未知；不拿旧快照冒充实时值。客户端不能选择模式或指定统计 game |
+| `portal.recommendation` | `newest` | `newest` 最新开放服；`least_online` 最少在线；`fewest_registered_roles` 最少已建角账号。见[改推荐规则](#改推荐规则) |
+| `portal.crowded_online_threshold` | `0`（不派生） | 非负整数；正值才启用 `crowded`，包含阈值本身 |
 | `portal.servers` | 空 | 服号到带主机的 `host:port`，通常是 Gate。写了一个 account 没登记的服不会让它出现在清单里 |
 | `portal.websocket_servers` | 空 | 服号到 `ws://` 或 `wss://` 的完整 URL。客户端请求 `transport: ws` 时给它，没写的服不支持 WebSocket。TLS 由前置负载均衡终结时写 `wss://负载均衡的主机/路径` |
 | `portal.services` | 空 | 服务名到地址，清单的 `services` 里原样带上，例如大厅的 HTTP 地址。写了一个 account 没列出的服务不会让它出现在清单里 |
 | `portal.cors_origins` | 空，不允许跨域 | 允许在浏览器里跨域调用四个端点的网页 Origin。`"*"` 表示任何 Origin，`null` 除外 |
 
-这四个键都没有缺省值，也没有 example，安装器不往配置里写这一段。它们在 account 进程的配置声明里，结构体是 `portal_config.go` 的 `Config`。`--print-config` 会打印它们。`go run ./cmd/account --check-config` 与 `roost config check --service account` 会检查写法。写错了在检查时就报，进程也不启动。
+不要求在配置里写这一段；未配置时使用表中的行为。它们在 account 进程的配置声明里，结构体是 `portal_config.go` 的 `Config`。`--print-config` 会打印它们。`go run ./cmd/account --check-config` 与 `roost config check --service account` 会检查写法。写错了在检查时就报，进程也不启动。
 
 各键的写法规则：
 
@@ -673,7 +689,8 @@ WebSocket 地址的规则在 `svcaccount.CheckWebSocketAddr`，account 收上报
 | `services/account/portal/portal.go` | 启动入口 `Start`、四个端点、请求与响应的形状、“账号只取自票据”的检查 | 不要改 |
 | `services/account/portal/portal_rules.go` | 用哪个区服目录（`newDirectory`）、推荐规则（`recommend`） | 归工程所有，改这里 |
 | `services/account/portal/portal_directory.go` | 区服目录的接口、静态目录、account 登记表的目录、`Overlay` | 不要改 |
-| `services/account/portal/portal_config.go` | `portal.*` 四个键的声明与检查 | 不要改 |
+| `services/account/portal/portal_config.go` | `portal.*` 配置的声明与检查 | 不要改 |
+| `services/account/portal/portal_population.go` | 统计范围、批量查询、按两种服号读数及标签合成 | 不要改 |
 | `internal/errors/portal.go` | 入口自己的业务码 | 不要改 |
 | `services/account/portal/portal_login_test.go` | 只在装了 login 时有：入口的握手票据交给 login 的认证器核对 | |
 | `services/account/portal/portal_enter_test.go` | 只在 enter 与 login 都装着时有：整条链路的场景 | |
@@ -684,7 +701,7 @@ WebSocket 地址的规则在 `svcaccount.CheckWebSocketAddr`，account 收上报
 | --- | --- |
 | 上报的负载刻度、标签 | login 的 `game/managers/login_presence.go` |
 | 区服地址的来源 | `portal_rules.go` 的 `newDirectory` |
-| 导量 | `portal_rules.go` 的 `recommend` |
+| 导量 | 先选择 `portal.recommendation`；要写自定义策略再改 `portal_rules.go` |
 | 登录渠道 | account_auth 留给工程的 `services/account/login_channels.go` |
 | 限流、TLS | 反向代理 |
 | 清单要缓存或分页 | 把入口拆成独立服务，在自己的服务里包一层 |
@@ -724,8 +741,8 @@ roost module verify portal
 
 清单与进服：
 
-- `/portal/servers` 顺序查清单、登记表和每个服的角色，没有缓存和分页，开销随区服数增长；区服多或请求密时把入口拆成独立服务并自行加缓存。
-- 清单要么完整要么整次答 500，不会回落静态配置；单个服角色记录冲突（`560113`）或两跳合服别名也会让整次请求失败，需排查 account 数据。
+- `/portal/servers` 验票并筛选 `service` 后只做一次批量 `QueryPopulation`：绑定服号和承载服号各自去重、各至多 1024 个，只查询要显示的服务；所有行按两种维度分别查表，不逐行打统计 RPC。清单、登记表和每个服的角色仍无入口缓存和分页，开销随区服数增长；区服多或请求密时把入口拆成独立服务并自行加缓存。
+- 权威清单、目录、角色查询答不出来时整次失败，不能用静态目录冒充成功；仅统计不可用时保留地址和角色、对应人数标未知；单个服角色记录冲突（`560113`）或两跳合服别名也会让整次请求失败，需排查 account 数据。
 - `/portal/enter` 不检查区服状态。新号进非 `open` 服会拿到进服票据但握手被拒（且无错误码），客户端要结合清单的 `status` 与 `role` 先判断。
 - 清单里的 `role` 反映的是 account 的映射而非游戏服建档：拿票没握手时为 `null`，握过手没新建时已有 `role` 且会被推荐规则视作玩过的服。同一张账号票据反复 `enter` 不会多建映射。
 - `transport` 为 `tcp` 时允许返回空 `addr`（`addr_source: "none"`）并照发票据；为 `ws` 时不回落 TCP，无地址的服不会推荐且进服答 `portal_transport_unavailable`。每个服只配一个 WebSocket 地址，多入口靠前置负载均衡分流。

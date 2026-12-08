@@ -1,21 +1,113 @@
-# 区服状态存储盘点：开服、入口与人数
+# 区服状态：新部署接入、选服与验收
 
-**结论：不要按 Redis 键整条搬。** 现在 account 用 Redis 的两份不同数据回答“有哪些区服”和“这个服最近报了什么地址、负载”。前者是持久目录，后者却把临时地址、人数样本和标签放在同一条心跳里。盘点时样本是连接数；新版本从 05 起改为去重 PlayerID，键和 TTL 未变。etcd 已有**进程发现与单实例锁**，并不是 Portal 现在的区服目录。建议分别选择：开服配置用**无租约的 etcd**，实例公布的客户端地址用 **etcd 租约**，人数用 **Redis 业务统计**。没有实现的统计不是待搬的键。
+**先登记区服，再发布入口，最后看人数。** 在新版标准装配中，etcd 的**持久区服卡**回答“有哪些服、能否建角、由谁承载”；etcd 的**租约端点**回答“现在去哪里连”；在线人数、注册数、角色数只辅助选服，不能开关一个服。只挂了端点但未登记的服不会被列出；已登记的服即使暂时没有地址或人数，卡片仍在。
 
-依据：`main` 的 `0d37d67c`，包括框架、服务装配、生成器、模块及 demo 模板；模板表示安装相应模块后的默认行为，不代表某套部署已经启用。原始盘点未创建键或迁移数据；随后已确定的选项及 05 的新版本实现单列如下。下文 `A` 指部署自己的 `account.key_prefix`（必填，无通用默认值）；`sid` 指逻辑区服号，除非明确写“实例”。
+本文前半是 **01–11 的实现与新部署步骤**，后半保留替换前的历史盘点供对照；12–18 不在本次范围。只适用于相同新版框架、生成器、login/Portal 模板的新工程与独立存储命名空间（fresh）。不导入旧 Redis `:srv:*` 或 `:presence`，无双写、自动迁移或读取旧目录的后备路径。不要让新旧写者共用前缀。沿用旧工程的自定义接线/生成文件不会自动获得这些语义。
 
-## 已决定的方向（01–11）
+## 从空工程到可选服
 
-下表各项的“现状”均指盘点基线，并非已经切换数据源。01–11 的建议方向已认可；12–18 是供参考的独立议题，没有随本次确认一起批准。
+1. 用与本版 core 对应的 `roost` CLI 创建空 Game 工程（安装步骤见[快速入门](../getting-started/quickstart.md)）。下例 `demo` 同时是工程名；后面的命令都在**生成工程**里执行，不在框架仓库里执行。
 
-- **01–04**：区服卡片、开放状态、索引语义和合服别名属于持久运营目录，目标是**不带租约的 etcd**；动态公网 TCP/WS 地址才随实例租约过期。迁移设计须联审 01–03，不能只改 Portal 读侧。停服不删目录，过期不改运营状态，静态保底与读错语义不变。
-- **05、09**：`Load` 的目标口径确定为**一个承载服内同时在线的不同 PlayerID 数**，在 Redis 保存有时效的样本。一个有效 PlayerID 即使有多个连接只计一次；断掉一个连接、仍有该玩家的其他活连接时不减；尚未完成认证和没有有效 PlayerID 的连接不计。它不是 SessionID 数、游戏账号数，也不是把别名服各行相加。连接数仍可独立用于监控。新 `login` 的动态上报和 `Portal` 区服清单用 `load_known` 区分：`true, load=0` 才是确实无人；无标记或 `false` 是未知，TCP/WS 地址和标签仍可用。不换算旧连接数。已有工程若要新口径，需要同时更新 game 的统计/上报与 account/Portal 的读取和展示；也可以停留旧版。
-- **06–08**：标签按语义区分持久运营、实例临时及负载派生三类；不默认把现存标签改为永久。静态保底、游戏/服务目录及非区服入口先保留配置，没有确认把它们也搬进 etcd。
-- **10–11**：注册和建角是两种不同的 Redis 业务统计。注册以有效身份绑定的游戏账号为依据，不数发号器或登录请求；当前本服建角数以已发布、当前绑定本服的角色为依据，不数占位。是否另做跨游戏身份数、跨服汇总或历史累计，要有单独需求，不能拿一个数字替代另一个。
+   ```sh
+   roost project new demo -module example.com/demo -template game
+   cd demo
+   roost module add login portal
+   roost config enable player-tcp
+   ```
 
-本次确认**不等于批准执行生产数据迁移**。迁移时序、回填/核对、读写权威切换和回退窗口需另行安排。
+   安装器补托管 account，并让 game `uses` 含 `account`。本地走开发登录时，在 account 配置写 `login.dev_token: dev-local`（细节见 [login 安装](../../modules/login/README.md)）。生产换为渠道验签，不放开发 token。
+2. 准备 account 能访问的 **etcd、Redis、NATS** 以及工程其余服务依赖。本地可用工程的 `make dev-up` 启动 compose 依赖。在 `configs/service/config.account.yaml` **合并**下面的配置，而非覆盖生成文件。`account.key_prefix` 必填且每套环境唯一，Redis Cluster 还须含非空 hash tag（花括号中的同槽标记）。`etcd.endpoints`、Redis 连接参数及 `_env` 凭据必须在工具与服务上指向同一部署；不要用 etcd 的通用进程发现前缀代替区服目录。
 
-## 一、逐项选择：传统 game 区服与客户端入口
+   ```yaml
+   etcd:
+     endpoints: ["127.0.0.1:2379"]
+   redis:
+     addr: "127.0.0.1:6379"       # 单机开发示例
+   nats:
+     url: "nats://127.0.0.1:4222" # 生产保留本环境连接/鉴权；CLI live 读取同一配置
+   account:
+     key_prefix: "roost:{demo}:account"
+     population_refresh_interval: 30s
+   portal:
+     population_mode: periodic      # 或 live；服务端决定，客户端不能切换
+     recommendation: least_online   # 或 fewest_registered_roles、newest（默认）
+     crowded_online_threshold: 200  # 达到阈值加 crowded；0/不写则不派生
+   ```
+
+3. 在游戏进程的 `configs/service/config.<game 服务名>.yaml` 设 `login.presence.addr` 为客户端可达的 `host:port`；需 WebSocket 时设 `login.presence.ws_addr` 为实际的 `ws://` 或 `wss://` URL。例：`addr: gate.example.org:7000`、`ws_addr: wss://play.example.org/ws`。默认每 10 秒发布，租约和周期在线样本默认 30 秒。不要填 `0.0.0.0`；独立 Gate/TLS 代理的公网地址不能从 Game 监听推断。只用静态入口可保留 `portal.servers` / `portal.websocket_servers`，但没有对应的动态实例时在线人数未知。
+4. **登记区服。** 本地 `make dev-run` 整套启动时，有 accountctl 和 account 配置才自动登记本机 sid。手工登记与核对示例（示例 sid `1000` 应替换为实际 game sid，多个 game 服务注明 `-service`）：
+
+   ```sh
+   go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid 1000 -name 一服 -status open -tags 新服
+   go run ./cmd/accountctl -config configs/service/config.account.yaml show-server -sid 1000
+   go run ./cmd/accountctl -config configs/service/config.account.yaml list-servers
+   ```
+
+5. 启动服务，用 [Portal](../../modules/portal/README.md) 的 `POST /portal/login` 换取 `account_ticket`，再 `POST /portal/servers`，请求体示例 `{"account_ticket":"<上一步拿到的票据>","transport":"tcp"}`。核对返回的 `recommended_server_id`、每行地址与 `load_known`、`registered_roles_known`，以及票据所属游戏的 `registered_known`；`POST /portal/enter` 取进服票据，按返回的**承载服**地址握手。按人数推荐时，若指定传输有可达的已有角色则优先回角色所在服；否则从可达、开放、未并服的候选中选。已知优先，数量相同或都未知时取较大服号；未知不能被排成“最空”。
+
+## 统计模式与运维命令
+
+| 模式 | 在线（按承载 sid） | 注册（按游戏） / 已建角（按绑定 sid） |
+| --- | --- | --- |
+| `live` | account 读租约上的 `sid + owner`，经内部 NATS 当次询问该 Game 的 `OnlinePlayerCount`，复核代次；超时、换代或无能力均未知。**不取 Redis 心跳样本冒充实时** | 当次读 Redis 中有效关系的计数，不扫描账号或角色全表。注册仅数身份映射和账号归属匹配者；角色仅数当前角色与正式 slot 的玩家、账号、绑定代次及创建身份匹配者 |
+| `periodic`（默认） | 取 Game 最近一次报告、仍在 TTL 内且与当前租约 **owner 和版本**匹配的 Redis 样本 | account 按 `account.population_refresh_interval`（默认 30s，可设 1s–1h）刷新每个配置游戏的快照；过期（超过 3 倍间隔）、缺字段或未就绪即未知。返回的毫秒时间戳是采样时间，不是请求时刻 |
+
+在线、注册及角色是三个不同的分母。**只有 `known=true` 且数值为 0 才是实测零。** 统计源故障只影响相应统计；不据此删除已查到的端点或阻止老角色进服。但如果 Redis 使票据或角色本身无法验证，相关业务请求仍可失败。etcd 的区服清单或动态目录**读失败**是故障：默认 Portal 不给空清单，也不把仅有静态地址当作查询成功。合法空目录与无当前租约是不同的成功结果。
+
+在生成工程根目录运行；把 `demo` 换成 `account.games` 配置的**游戏名**，不是服务名：
+
+```sh
+go run ./cmd/accountctl -config configs/service/config.account.yaml population -game demo -mode live -sids 1000
+go run ./cmd/accountctl -config configs/service/config.account.yaml refresh-population -game demo
+go run ./cmd/accountctl -config configs/service/config.account.yaml population -game demo -mode periodic -sids 1000
+```
+
+`population` 输出游戏注册数、选中绑定服的 `bound_roles` 和解析别名后的承载服 `online`；`-sids` 省略则取登记清单，共用一个承载服只查一次。`live` 在线要用 `-config` 的 `nats.url` / `nats.url_env` 和相应查询权限请求当前 Game；缺少连接、超时或没有应答时在线未知，不拿周期样本顶替。`refresh-population` 刷新注册/角色快照，不造在线心跳。
+
+account owner 在服务就绪前执行 `EnsurePopulationReady`：全新空业务命名空间才可初始化成可信的零；已有权威账号/角色数据但没有可信统计基线、或重建被中断，会阻止 owner 就绪，不会自动认证为零。需要校准时，先在维护窗口停 **所有** 账号、身份、角色与 slot 的写者（含离线工具），Cluster 不做迁槽，再执行：
+
+```sh
+go run ./cmd/accountctl -config configs/service/config.account.yaml rebuild-population -writers-stopped
+```
+
+该确认旗标不负责停服。成功后按游戏刷新快照并核对 `known`、时间戳和受控账号的预期数量，再恢复流量；失败保持未知，排除原因后重新执行。重建只从**当前 Redis 业务事实**计算派生统计，既不是导入旧数据，也不创建区服或恢复端点。
+
+## 键、租期与写者隔离（只读诊断，不手改）
+
+设 `A = roost:{demo}:account`。`D = /roost/account/v1/cm9vc3Q6e2RlbW99OmFjY291bnQ`，末段是完整 `A` 的 URL 安全 Base64（无 `=`），不是 `etcd.service_prefix` 或单例锁前缀。[标准装配](../../wiring/account/storage.go)对 etcd 与 Redis 使用同一部署标识。
+
+| 示例键（代入 A、D） | 权威、生命周期与防止迟到写入的办法 |
+| --- | --- |
+| etcd `D/servers/1000`、`D/servers/0` | 前者是区服卡（含状态、运营标签与合服别名），后者是正 sid 清单；**都无租约**。运维经单记录版本比较修改，不直接改 etcd 值。索引和记录不是同一事务；先写索引、后写记录，中断时重试登记同一服号 |
+| etcd `D/endpoints/1000` | 唯一动态 TCP/WS、实例临时标签、owner；不存人数。每次报告给新租约；owner 是每次 Game 启动新生成的标记，不是身份认证。同 sid 的不同 owner 不能覆盖活租约；旧进程正常停机后由 owner + etcd 修改版本比较撤销，异常中断等租约到期。不会删掉已接管的新端点 |
+| Redis `A:presence:{presence-load}:1000` | 周期在线样本；随心跳写短 TTL。读时须匹配当前 etcd 端点和其修改版本，迟到的旧写不能盖掉新样本。先提交端点、后写样本；写 Redis 失败仍保留地址，不能声称跨库原子 |
+| Redis `A:population:v1:set:g:demo:m`、`A:population:v1:set:s:1000:m` | 有效游戏账号与已发布角色的匹配集合，无业务 TTL；随权威记录的版本化写入更新。`A:population:v1:snapshot:demo` 存注册/角色快照与采样时刻；按时间判断可用性，不把“键还在”当作新鲜。`ready` 与有期限的 `repair`（同前缀）控制统计就绪与重建，不替代业务记录 |
+
+内部 NATS 查询也要隔离：仅可信 account 可发 `roost.internal.online.v1.query.<sid>.<owner>`，Game 只收本 sid 查询，回信使用受限一次性回复；隔离部署的 NATS 命名空间/账号，勿向玩家开放总线。部署的访问控制不会因为换了 owner 自动配好。写入和结果跨区服卡、索引、别名、Redis 业务记录、租约、Game 采样多个时刻，**没有全库线性一致快照**。
+
+## 01–11 验收清单（预发应观察什么，不是测试成绩）
+
+| 编号 | 检查步骤与期望 |
+| --- | --- |
+| 01 卡片/状态 | 登记后重启或停止 Game，`show-server` 的名称和状态仍在；`maintenance/full/closed` 不接受新建角，停止心跳不改状态。更新时间不代表首次开服时间 |
+| 02 清单 | 在同一部署登记两个不同正 sid，`list-servers` 按升序；0 号索引不作为区服出现。索引单调保留、容量 1024；etcd 读失败不得给空表或半张表 |
+| 03 别名 | 按[离线合服手册](player-migration.md)合并 A→B；A 的角色仍绑定 A，地址/在线按 B，别名不产生新角色。解合服不自动开 A，各步骤按维护窗口办理 |
+| 04 入口 | 启动有 TCP/WS 配置的 Game；停止后正常撤销或租约到期才退回静态地址。未撤销旧实例时新 owner 不能抢写；接班后旧 owner 的迟到撤销不得摘掉新入口 |
+| 05 周期样本 | 让人数样本缺失/过期或与当前端点版本不匹配，`load_known=false`，地址和标签仍在；有效空样本才返回已知的 0 |
+| 06 标签 | 写 `upsert-server -tags` 的运营标签在卡片，`login.presence.tags` 随承载服当前租约。阈值 > 0 且已知在线达到阈值才额外派生 `crowded`，不写回状态；三种来源按序去重 |
+| 07 静态入口 | 保留 `portal.servers` / `portal.websocket_servers`；分别测试仅有动态 TCP 时 WS 仍用静态、动态端点确实缺席时回退。etcd 不可用不是缺席 |
+| 08 游戏/服务 | `account.games/default_game` 决定游戏身份域；`account.services` 声明服务名/kind，`portal.services` 配置大厅等入口。服务名、游戏名、sid 不能互换；lobby/relay 没有区服卡也可列服务 |
+| 09 实时在线 | 同一正 PlayerID 在同一承载 Game 建两条已激活连接，应计一人；断一条仍为一，最后一条退出才减少。未激活连接不计；独立 Gate 不重复加总；问不到当代 Game 是未知，别名行不可相加 |
+| 10 注册 | 同游戏、同渠道身份重复或并发首登只算最终有效游戏账号一次；另一个游戏独立计。封禁不等于取消注册。校对 live 和一次刷新后的 periodic；不数发号器、并发输家行、请求次数或跨渠道真人 |
+| 11 已建角 | 首次真正发布角色后绑定服加一，重复进服不加；挂起的目标名额不计，改绑按已发布角色与当前匹配名额计入目标；别名合服不移绑定桶。不是按游戏过滤的角色总数，也不是历史建角数 |
+
+实际容量、延迟、跨主机/集群故障恢复、时钟和 ACL 要在目标拓扑验证；本表不证明生产吞吐、旧版本互通或自动迁移。实现复核：[etcd 区服存储](../../service/account/etcd_servers.go)、[租约与样本](../../service/account/presence_split.go)、[人数查询与刷新](../../service/account/population.go)、[Redis 统计](../../service/account/redis_population.go)、[Game 实时问答](../../wiring/account/live_online.go)、[Portal 选服](../../modules/portal/README.md)。
+
+---
+
+## 历史盘点：替换前的传统 game 区服与客户端入口
+
+**以下两张旧表和“当时”说明取自 `0d37d67c` 的盘点。** 其中“现状”“实际”“建议”“未实施”“没有”等措辞都描述当时的行为/提议；不用于部署新版。12–18 沿用原盘点，没有随 01–11 改造。
 
 | 编号 / 事实 | 盘点基线：存储、期限 | 基线谁写 → 谁读 | 数据归属建议（迁移未实施） |
 |---|---|---|---|
@@ -30,18 +122,18 @@
 
 **复核入口：** [区服类型与别名字段](../../service/account/types.go)、[Redis 键与 TTL](../../service/account/redis_store.go)、[生产装配](../../wiring/account/account_mod.go)、[Upsert/角色准入](../../service/account/service.go)、[索引与读失败语义](../../service/account/servers.go)、[合服写入顺序](../../service/account/merge.go)、[启动自检](../../wiring/account/serving_guard.go)、[accountctl](../../modules/login/files/cmd/accountctl/main.go.tmpl)、[开发启动生成器](../../codegen/internal/roost/render_dev_run.go)、[demo 运维扩展](../../demo/cmd/accountctl/operator.go.tmpl)。游戏与服务分别见 [GameSpec](../../service/account/game_token.go)、[ServiceSpec](../../service/account/services.go)。
 
-### 04–07 为何必须拆开看
+### 当时 04–07 为何必须拆开看
 
 - **实际写侧：** [login 模块清单](../../modules/login/module.yaml) 装入 [心跳 manager](../../modules/login/files/game/managers/login_presence.go.tmpl)。没配 `login.presence.addr` 就不报告；配置后启动立即报，以后默认每 10 秒报，间隔可配 1–200 秒，期限为间隔三倍（向上取整到秒，默认 30 秒）。显式 `ws_addr` 优先；未配时仅在本进程启用嵌入式 WS 监听时从公网主机及 WS 端口、路径推导，独立 Gate 或 TLS 终结地址不能靠猜。报告失败下轮重试，正常停止先停循环再按 sid 尝试撤销，失败靠到期。
 - **实际存储：** [RPC 契约](../../service/account/account_rpc.go)、[服务校验](../../service/account/presence.go) 和 [Redis 脚本](../../service/account/redis_presence.go)。account 接受 1–600 秒，不要求先有区服记录。`A:presence` **键本身不设 TTL**：值是“到期毫秒 + 分隔符 + JSON”。Lua 用 Redis `TIME` 判期限；列表只过滤过期值，不删除；写入未出现过的 field 时才清理过期 field 并检查名额，撤销用 `HDEL`。所以 `HLEN` 既不是活服数，更不是人数。上报以 sid 为键覆盖，没有按实例求和，也没有撤销时的实例代次比对；未注入共享存储的服务还有进程内实现。
 - **实际读侧：** [Portal `servers/enter/addressOf`](../../modules/portal/files/services/account/portal/portal.go.tmpl) 先以 account 清单决定有哪些服。只有心跳没有区服卡片，不列；只有卡片没有地址，仍列。清单角色按**绑定服**调用 `RoleOnServer`；地址、负载、标签按**承载服**找；进服用 `IssueEnterTicket` 回的 `ServingServerID` 找地址。两个别名指到同一承载服时，不能把两行 `Load` 相加。
 - **回退不是容灾吞错：** 默认 [组合目录](../../modules/portal/files/services/account/portal/portal_directory.go.tmpl) 把动态层叠在[静态配置](../../modules/portal/files/services/account/portal/portal_config.go.tmpl)上。TCP/WS 各自取后层非空地址；负载和标签取后层整项。动态记录已过期/不存在，可用静态；有动态 TCP 无 WS，仍可用静态 WS。任一目录**读出错**则请求失败，不把故障当成空表。无地址时，默认 TCP 进服响应可带票据但地址为空；请求 WS 无地址则 `portal_transport_unavailable`。[默认推荐](../../modules/portal/files/services/account/portal/portal_rules.go.tmpl)优先老角色、新玩家选合格新服，并非自动按最小负载分流。
 
-## 二、逐项选择：人数统计。先定分母，再决定是否建键
+## 历史盘点：人数统计（旧口径）
 
-这里的“没有”指在本版本 account 服务、标准接入、login 模块及其 Redis 装配中**未见对应独立汇总或查询接口**，不是说没有原始记录、运行时数值或外部监控。
+这里的“没有”指在盘点基线的 account 服务、标准接入、login 模块及其 Redis 装配中**未见对应独立汇总或查询接口**，不是说没有原始记录、运行时数值或外部监控。
 
-| 编号 / 业务口径 | 盘点基线可复核的来源、读写者 | 基线与建议；新版 05/09 以上方决定为准 |
+| 编号 / 业务口径 | 盘点基线可复核的来源、读写者 | 历史建议；新版以文首 01–11 验收表为准 |
 |---|---|---|
 | 09 当前在线连接 / 去重玩家 | 嵌入 TCP 的 `SessionCount()` 在锁下取 `len(server.sessions)`；按 `SessionID` 登记、同 ID 新连接替换旧连接，**不是**按 PlayerID/账号去重。独立 Gate 的生成装配在 game 发布同名能力，实际 `GameIngress.SessionCount()` 数未关闭且已激活或正在激活的绑定。两种路径是同一统计的不同部署方式，不应相加。 | **已有进程内计数，Redis 只有 05 的样本**；没有独立的全服去重在线玩家数。若要 CCU，选择按同时在线的连接、PlayerID 还是游戏账号及按哪个承载范围。在 Redis 按所选标识与有效连接维护退出/过期，最后一条连接离开才移除该玩家，不用每次登录/断线直接加减人数。 |
 | 10 已注册游戏账号 / 渠道身份 | `Login` 先按验证后的（渠道、OpenID）建 `A:ident:<身份键>`；同一身份在每个游戏最多绑定一个有效游戏账号。`A:acct:<账号号>` 是持久账号行；`A:account_id` 是共享持久发号器。并发首次登录会先分别建候选账号，CAS 胜者才进入 `IdentityRecord.Accounts[game]`，输家行可能保留；重试可跳号。 | **Redis 有原始记录/序号，无独立注册总数**。按游戏计，认身份上绑定的账号并核对账号归属；跨游戏数渠道身份时按身份键去重，不声称跨渠道去重真人。封禁是否算累计注册另定。若需快速统计，建可重算的 Redis 汇总；不读 `account_id`、数 `acct:*` 或累计登录请求。 |
@@ -63,10 +155,10 @@
 
 **排除项。** [玩家绑定/换服](../../service/account/transfer.go) 的账号资格、玩家角色、slot 和在途索引 `A:transfers` 是业务状态，不是区服注册；Redis Cluster 下角色与在途索引由同槽脚本维护。[名字目录](../../service/directory/redis_store.go) 的 `A:names:name:<规范名>` 是占名/确权；[Lobby 房间目录](../../service/lobby/redis_store.go) 的 `:room:<房号>`、`:rooms:<game>:<mode>` 是房间记录与可加入索引；[排行榜](../../service/rank/redis_store.go)的 `:z:`/`:o:` 是榜与成员凭据；[session 的 run/claim](../../service/session/redis_store.go)是玩法运行与名额。都不是“有哪些区服/有多少注册玩家”。合服牵涉的按 sid 数据、WAL/outbox、活动/排行等另见[运维手册](player-migration.md)和[合服核对清单](../../wiring/sidmerge/checklist.go)，改别名不执行这些数据操作。
 
-## 四、拍板前的边界检查
+## 历史盘点附注：拍板前的边界检查
 
 1. **指定一处权威写者。** 选择 01–03 时，应一起点名运维工具、开发启动、account 查询/准入、合服与启动守卫。不只改 Portal：否则可能列表已经开放而握手建角仍拒绝。合服不只是改一行；今天就有多行 CAS、拍平顺序、在途换服检查和停服窗口。etcd 与 Redis 没有跨库原子提交，切勿承诺同时变化。
 2. **列清“未报 / 到期 / 查询失败 / 值为零”。** 选 04 与 05 分存时，两份数据可能分别新旧、只有一边或来自前一代进程；需先定读失败是否阻断、陈旧度、与哪个 sid/实例代次匹配、撤销如何不误删新实例。租约过期只摘动态入口，不关服、不删角色；缺少人数不能解释为无人。静态回退与 WS 选址是客户端可见契约。
 3. **给每个统计标出唯一性。** 10 选游戏账号还是渠道身份；11 选绑定服还是承载服、当前存量还是历史累计；09 选 SessionID、PlayerID 还是游戏账号。若以后建 Redis 汇总，须能从有效身份映射、已发布角色或活会话重算/校正，能防重试、首登竞争、重连和换服双计；不能把统计失效变成拒绝老玩家的依据。
 
-01–11 的已选方向见本文开头。其余可分别记录编号与决定；不要把数据归属决策误作迁移验收。 复核可从现有 [区服索引用例](../../service/account/servers_test.go)、[presence 用例](../../service/account/presence_test.go)、[身份并发用例](../../service/account/identity_accounts_test.go)、[角色可见性用例](../../service/account/role_on_server_test.go)、[Portal 用例](../../modules/portal/files/services/account/portal/portal_test.go.tmpl) 阅读；本盘点未启动服务、运行测试或读取部署数据。
+以上是替换前的边界检查，不是仍需选择 01–11 的待办。原盘点的复核可从 [区服索引用例](../../service/account/servers_test.go)、[presence 用例](../../service/account/presence_test.go)、[身份并发用例](../../service/account/identity_accounts_test.go)、[角色可见性用例](../../service/account/role_on_server_test.go)、[Portal 用例](../../modules/portal/files/services/account/portal/portal_test.go.tmpl) 阅读；本盘点未启动服务、运行测试或读取部署数据。

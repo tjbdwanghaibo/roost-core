@@ -52,7 +52,7 @@
 | 事务性 Outbox（effect） | 事件与状态修改写入同一条 WAL 记录，支持可靠与尽力两种投递 | `roost add effect <topic> -consumer <svc>`；`Emit<Topic>`；`SubscribeEffects` | `reliable` 按 EffectID 至多生效一次；`best_effort` 至多投递一次；同 Key 保序 | [DataEngine](../core/dataengine.md) |
 | 逻辑库名与按服分库 | DAO 声明逻辑库名，部署期映射物理库，支持 `dbscope=sid`/`global` | `//roost:dao db=<名> dbscope=sid`；配置 `dataengine.databases` | 修改映射等同搬库，必须先停写排空 WAL | [DataEngine](../core/dataengine.md)、[Player 迁移](../operations/player-migration.md#5-改-dao-库名映射) |
 | Schema 版本与离线迁移 | 运行时严格校验 `schema=` 与 `store` 键；提供停写离线迁移参考流程 | `//roost:dao schema=<N>`；参考示例 `demo/db/migrations` 与 `cmd/schemamigrate`；`infra/storage/migration` | 无自动迁移、无在线双读；暂无迁移脚手架生成命令 | [Schema 变更手册](../operations/schema-migration.md) |
-| 按 sid 搬机与别名合服 | 支持整服跨机搬迁检查工具、以及离线别名合服迁移与回退 | `wiring/sidmerge`、`service/account.MergeServer`；示例工具 `cmd/sidmove`/`cmd/sidmerge`/`cmd/accountctl` | 均以 Mongo 已落库数据为准；合服要求 Saga 全部到终态，持久总线需人工确认 | [Player 迁移与合服](../operations/player-migration.md) |
+| 按 sid 搬机与别名合服 | 支持整服跨机搬迁检查工具、以及离线别名合服迁移与回退 | `wiring/sidmerge`、`service/account.MergeServer`；示例工具 `cmd/sidmove`/`cmd/sidmerge`/`cmd/accountctl` | 玩家 DAO 搬档以 Mongo 已落库数据为准；别名是 etcd 持久区服卡，不是 DAO。合服要求 Saga 全部到终态，持久总线需人工确认 | [Player 迁移与合服](../operations/player-migration.md) |
 
 ## 4. 状态同步与帧同步
 
@@ -132,7 +132,7 @@
 
 | 服务 | 作用 | 接入方式 | 关键边界 | 文档 |
 | --- | --- | --- | --- | --- |
-| `account` | 渠道鉴权、会话/进服票据、选角建角、别名合服与单玩家换服状态机 | `uses: [account]` | 渠道验签与名字规则无默认实现；单账号每服限一角 | [领域服务](../services/domain-services.md) |
+| `account` | 渠道鉴权、票据、建角、合服与换服；新区服持久目录、租约端点及实时/周期人数 | `uses: [account]` | 渠道验签与名字规则无默认实现；单账号每服限一角。新部署不导入旧区服键，人数未知不当零 | [领域服务](../services/domain-services.md) · [区服状态与验收](../operations/server-state-storage.md) |
 | `activity` | 跨服活动组协调、阶段窗口、进度账本与确认投递 | `uses: [activity]` | 不可恢复投递需人工收口 | [领域服务](../services/domain-services.md)、[SLG 手册](../genres/slg.md) |
 | `chat` | 频道消息发布、历史与系统公告 | `uses: [chat]` | 频道策略由协作者实现；系统消息需服务端签发令牌 | [通用服务](../../wiring/SERVICES.md) |
 | `global` | 区服/角色到全局实例的静态路由绑定 | `uses: [global]` | 不迁移玩家数据；单玩家换服走 account + rehome | [领域服务](../services/domain-services.md) |
@@ -188,7 +188,7 @@
 | `enter` | — | 玩家首次建档与进入游戏、支持“先新建再进入”路径及进入前后钩子，自动开启玩家 TCP 与自身视图 | [README](../../modules/enter/README.md) |
 | `gm` | — | 复用 ops admin 鉴权与审计的运维命令登记点，联动各业务模块注册安全 GM 命令 | [README](../../modules/gm/README.md) |
 | `login` | `account_auth` | 玩家 TCP 握手票据校验（进服票据/会话令牌）、会话激活告知登记点与 `cmd/accountctl` 工具 | [README](../../modules/login/README.md) |
-| `portal` | `account_auth` | 挂在 account 进程上的 HTTP 登录入口：登录、区服清单与推荐（TCP/WS）、换进服票据与游戏账号 token | [README](../../modules/portal/README.md) |
+| `portal` | `account_auth` | 挂在 account 进程上的 HTTP 登录入口：登录、区服清单与推荐（TCP/WS，可按承载服在线或绑定服角色数选服）、换进服票据与游戏账号 token | [README](../../modules/portal/README.md) |
 | `rules` | `enter` | 客户端规则快照统一推送与 `RulesGet` 补取，在单次 Player 读锁内打包各模块规则 | [README](../../modules/rules/README.md) |
 | `servertime` | — | 向客户端提供业务时间、当前/前后业务日及每日重置时刻，并提供 `servertime.At`/`Now` 辅助 | [README](../../modules/servertime/README.md) |
 

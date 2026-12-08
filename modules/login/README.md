@@ -35,10 +35,10 @@ roost module verify
      dev_token: dev-local   # 必须以 dev- 开头，后面随便写
    ```
 
-3. 登记区服。account 里要有状态是 open 的服，新号才进得去，登录入口的区服清单才不是空的。服号就是 game 进程的 `sid`。本机用 `make dev-run`（也就是 `deploy/dev/run.sh start`）起全部服务时，脚本会自动登记。别的环境在 account 和它的 Redis 起来之后执行一次：
+3. 登记区服。account 里要有状态是 open 的服，新号才进得去，登录入口的区服清单才不是空的。服号就是 game 进程的 `sid`。本机用 `make dev-run`（也就是 `deploy/dev/run.sh start`）起全部服务时，脚本用 account 的配置自动登记。新部署先准备好 etcd、Redis 和 NATS，用独立 `account.key_prefix`。手工登记时从生成工程的根目录执行：
 
    ```sh
-   go run ./cmd/accountctl upsert-server -sid <sid>
+   go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid <sid>
    ```
 
 4. 给客户端一个登录入口。account 只在内部总线上，客户端连不到它。装 portal（`roost module add portal`），得到 HTTP 的登录、清单与推荐、进服端点。或者由工程自己的入口代客户端调 account：先 `Login`，再 `IssueEnterTicket`。也可以走 `CreateRole`、`SelectRole` 那条路。
@@ -196,10 +196,10 @@ login:
 
 上报由第二个 manager `NewLoginPresence()` 做，文件是 `game/managers/login_presence.go`：
 
-- 启动时先报一次，之后每个间隔报一次。它经 account 的总线接口 `ReportServerPresence` 写进 account 的带过期登记表，内容是承载服 sid、TCP 地址、可选 WebSocket 地址、标签，以及本轮是否测得在线人数（`load_known`）与人数（`load`）。
-- portal 的清单与进服结果从那张表取地址和负载。上报的地址会盖住 `portal.servers` 里的静态地址，TCP 和 WebSocket 两种连接方式各盖各的。
+- 启动时生成本次实例的 `owner`，建立实时人数的 NATS 应答订阅，再开始周期上报。`ReportServerPresence` 把地址/临时标签发布为 **etcd 租约端点**，本轮是否测得人数（`load_known`）与人数（`load`）是独立的 **Redis 短期样本**，不是 etcd 数据。缺样本不删除端点。
+- Portal 的清单和进服结果按承载服找地址。已上报的 TCP/WS 分别盖住 `portal.servers` / `portal.websocket_servers` 的静态地址；目录读错则是故障，不回静态伪装成功。`portal.population_mode: periodic` 读与当前实例和版本匹配的已知样本；`live` 则当次问这台 Game，不返回上轮样本。
 - 进程崩溃或断网之后，期限一到，这个服的动态地址就从清单里消失，回到静态配置的地址或者没有地址。
-- 正常停机时先停下循环，再调 `WithdrawServerPresence` 立刻撤销。撤销失败只记 Warn，期限到了照样消失。
+- 正常停机时先停报告和实时问答，再用 `WithdrawOwnedServerPresence(sid, owner)` 撤销。旧 owner 的迟到停止不能摘新地址；同 sid 新实例须等原实例撤销或租约到期才能接管。
 - account 不可达时不影响本服，只记日志，下一轮再报。从成功变失败、从失败变成功各记一条。
 
 `load_known: true` 时，`load` 是当前承载服上至少有一条已激活会话的不同正 `PlayerID` 数；同一玩家有多条会话仍算一人，测得无人就是 `load: 0`。manager 经 `access.player.tcp` 的 `OnlinePlayerCount(sid)` 采样：嵌入接入取本机 `TCPRuntime`，独立 Gate 部署只取 Game 端的 `GameIngress`，不加 Gate 的连接数。
@@ -238,7 +238,7 @@ login:
 
 ## 用 accountctl 管理区服和账号
 
-`cmd/accountctl` 做的是 account 不放上总线的运维操作。它用 account 的存储配置直连 Redis，不经过总线。
+`cmd/accountctl` 使用与 account owner 相同的存储装配：区服卡、开关、运营标签、别名和索引直连 **etcd 持久目录**；身份/账号/角色及其人数派生索引在 **Redis**。实时在线另经受限 NATS 请求当前 Game。这是新部署的契约，不导入旧 Redis 区服，也不读取旧心跳兜底。以下省略 `-config` 的例子只适用连接参数匹配的本地开发环境；其他部署一律在子命令前带 `-config configs/service/config.account.yaml`。
 
 ```sh
 go run ./cmd/accountctl upsert-server -sid 1000        # 登记并开放，名字缺省 <业务服务名>-1000
@@ -254,11 +254,14 @@ go run ./cmd/accountctl unban -account 17 -note "申诉通过"
 
 ### 连接旗标
 
-连接旗标写在子命令前面。缺省值就是生成的开发配置里的值，本机开发不用带。别的环境照那个环境的 `configs/service/config.account.yaml` 填。
+旗标写在子命令前。**推荐 `-config configs/service/config.account.yaml`**：与实际运行的 account 共用 etcd/Redis 连接、`_env` 鉴权和前缀，实时在线查询还要相应 NATS 配置和权限；不要把明文口令放到命令行。`-config` 不与手填连接旗标混用。一般命令时限 10s，`refresh-population` 默认 10m、`rebuild-population` 默认 1h；可用 `-timeout` 显式调整。
 
 | 旗标 | 缺省 | 对应的配置键 |
 | --- | --- | --- |
+| `-etcd-endpoints` | `127.0.0.1:2379` | `etcd.endpoints`，逗号分隔 |
+| `-etcd-username`、`-etcd-password` | 空 | `etcd.username`、`etcd.password` |
 | `-redis` | `127.0.0.1:6379` | `redis.addr` |
+| `-redis-username` | 空 | `redis.username` |
 | `-redis-password` | 空 | `redis.password` |
 | `-redis-db` | `0` | `redis.db` |
 | `-redis-cluster` | 空 | `redis.cluster_addrs`，逗号分隔。写了就不用 `-redis` 和 `-redis-db` |
@@ -268,7 +271,7 @@ go run ./cmd/accountctl unban -account 17 -note "申诉通过"
 
 | 命令 | 作用 |
 | --- | --- |
-| `upsert-server -sid N [-name NAME] [-status STATUS] [-region R] [-service GAME_SERVICE]` | 登记或更新一个区服，打印写下的记录 |
+| `upsert-server -sid N [-name NAME] [-status STATUS] [-region R] [-service GAME_SERVICE] [-tags a,b]` | 登记或更新一个区服，打印写下的记录 |
 | `show-server -sid N` | 打印一个区服的记录，含合服字段。没登记过的服是错误 |
 | `list-servers` | 打印已登记的全部区服，按服号升序。一个都没有时是 `[]` |
 
@@ -280,9 +283,20 @@ go run ./cmd/accountctl unban -account 17 -note "申诉通过"
 | `-name` | `<业务服务名>-<sid>` | 显示名 |
 | `-status` | `open` | `open`、`maintenance`、`full`、`closed`。只有 open 的服能建新角色 |
 | `-region` | 空 | 区域标签，account 不解释它 |
+| `-tags` | 省略保留原值 | 逗号分隔的持久运营标签；显式 `-tags ''` 清空。不是随心跳过期的 `login.presence.tags` |
 | `-service` | 空 | 区服归属的 game 服务。`account.services` 里有几个 `kind: game` 的服务时要写，名字要和 account 配置里的一致。只有一个 game 服务时不用写 |
 
-`upsert-server` 整条覆盖名字、状态和区域，合服字段由 account 原样保留。只想改状态时也要带上名字，不带就回到缺省名。记录写了服务名之后，再改这个服也要带同一个 `-service`。
+`upsert-server` 整条覆盖名字、状态和区域，合服字段由 account 原样保留。只想改状态时也要带上名字，不带就回到缺省名。`-config` 会按宿主的 `account.services` 校验服务类型；更新时可沿用记录里的归属。仅手工传连接旗标、不加载宿主配置时，更新具名记录须带同一个 `-service`。
+
+### 查询与校准人数
+
+| 子命令（在 `-config` 之后） | 查什么，谁写入 |
+| --- | --- |
+| `population -game demo [-mode live\|periodic] [-sids 1000,1001]` | `demo` 换为实际游戏名。输出该游戏的注册数、每个**绑定服**角色数及每个**承载服**在线数；省略 sid 时用已登记清单。`live` 的注册/角色数当次读 Redis，在线按租约身份问 Game；`periodic` 是快照/心跳样本（默认） |
+| `refresh-population -game demo` | 立即刷新该游戏注册和绑定服角色的 Redis 周期快照，不代替 Game 的在线报告 |
+| `rebuild-population -writers-stopped` | **维护窗**内停所有相关写者及 Cluster 迁槽后，按现存有效身份/账号和角色/slot 重建统计索引；不会搬运旧区服卡或端点，不是业务在线时的刷新命令 |
+
+`registered_known`、各 `known` 为假表示未观测，不是零。新空部署由 owner 在就绪前认证基线；缺可信基线的已有数据不可默认为空。注册/角色快照逾 3 倍刷新间隔不再标已知。部署配置、ACL、样本的 TTL/代次匹配与逐项验收见[区服状态手册](../../docs/operations/server-state-storage.md)。
 
 ### 吊销游戏账号 token
 
@@ -374,7 +388,7 @@ roost project doctor      # 看 gate:* 检查
 | `internal/errors/login.go` | 错误码 `login_elsewhere` |
 | `game/managers/login_notices.go` | manager `NewLoginNotices()`：告知的后台执行 |
 | `game/managers/login_presence.go` | manager `NewLoginPresence()`：区服入口上报 |
-| `cmd/accountctl/main.go` | 运维命令 |
+| `cmd/accountctl/main.go`、`cmd/accountctl/population.go` | 运维与人数统计命令 |
 
 account 这一侧的文件在 `services/account/` 下，属于 account_auth：开发登录、渠道入口 `login_channels.go`、Redis 玩家号计数器、名字规则、指标。
 
@@ -455,7 +469,7 @@ login 和 enter 都装着时多三个联动文件。它们在玩家 TCP 接入�
 roost module verify login
 ```
 
-模块自带的用例都是离线的：认证器和区服入口上报用真实的 `account.Service` 加内存存储，`accountctl` 的子命令也在内存存储上跑，独立 Gate 下的告知直接调用 `SessionActive`，不经过真实的 TCP、NATS、Redis 和 Gate。
+默认用例是离线的：认证器/区服入口用 `account.Service` 加内存存储，独立 Gate 下的告知直接调用 `SessionActive`；不能把这些用例当作真实 etcd、Redis、NATS 或 Gate 演练。生成工程另有受 `integration` 标签保护的实时人数用例：在专用的测试 NATS 设置 `ROOST_DATAENGINE_IT_NATS_URL` 后，运行 `go test -count=1 -tags=integration -run '^TestLiveOnlineBeforeNextHeartbeat$' -v ./game/managers`。它在下一次心跳之前改变本机计数，用真实 NATS 检查 live/periodic 和换代；不填 URL 会跳过，不是通过该路径。
 
 要跑真实进程的整条登录链路，用 roost-core 仓库的 `scripts/test-demo-login.sh`。
 
@@ -467,7 +481,7 @@ roost module verify login
 - claims 是握手那一刻的快照，握手之后发生的合服或换服要等下次握手才看得见。没装 rehome 时源服不会拒绝换服在途的角色，自己调换服接口的工程要在进入前检查里拦住。
 - 告知是尽力而为的（在途上限 256、总期限 5 秒、停机取消），不能用来做必须生效的业务规则；`EnterStatus` 拒绝后 300 毫秒断开连接，客户端没收到时直接发 `EnterGame` 拿同一结论，且不要假定握手后第一帧一定是 `EnterGame` 应答。
 - 工程自己维护驻留表时（例如 game-demo），告知读档装载的 Player 副本不经驻留表，握手后不进入就断开的已有玩家会留在内存直到进程重启；game-demo 的 `EnterGame` / `EnterCreate` 返 `player_elsewhere` 而告知推 `login_elsewhere`，客户端两个都要认，对外前也要替换它的 `demo` 渠道。
-- `accountctl` 的 `-prefix` 填错不会报错，只是写进没人读的键里，登记后用 `list-servers` 和真实握手确认；自带子命令不含合服和换服的人工兜底，需要时自行登记。没有运行 Nest 的业务服务（例如 `-template lobby`）装不了本模块，也就没有 `accountctl`。
+- `accountctl` 的 etcd/Redis 或 `-prefix` 指错部署可能仍正常返回；优先用同一份 `-config`，登记后用 `list-servers`、Portal 实际清单和握手交叉核对；自带子命令不含合服和换服的人工兜底，需要时自行登记。没有运行 Nest 的业务服务（例如 `-template lobby`）装不了本模块，也就没有 `accountctl`。
 - `internal/access/player/tcp/auth.go` 或 `services/account/collaborators.go` 被改过，或已有 `cmd/accountctl/main.go` 时，安装会被拒绝。
-- 区服入口上报是自报的，account 不核对上报者身份，动态地址的新鲜度以期限为界（缺省 30 秒）。
+- 区服入口是 Game 自报；owner 用于代次隔离而非鉴权，不向玩家开放内部总线。动态地址的新鲜度以租约为界（缺省 30 秒），统计失败不应摘掉这段期限内的地址。
 - 独立 Gate 部署只在单机真实进程验证过，跨机部署和非 `game` 命名的业务服务上线前需要自行演练。
