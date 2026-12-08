@@ -27,8 +27,7 @@ flowchart LR
 | [Wiring 装配](wiring.md) | 通过 `ConfigSchema` 声明配置、编排 Mod 依赖顺序、使用 `mongo.database_prefix` 及编写自定义 Mod |
 | [Codegen 设计与契约](codegen.md) | `roost` 代码生成器的核心契约、生成物边界、最低框架版本校验以及 CI 上线前检查流 |
 | [物理房间服务](physics-room.md) | 50Hz 原生 PhysX 多房间托管、关卡区域触发与重生流程、多刚体角色骨骼复制（RP4）及 Unity 对照 |
-
-Jolt 的 [Dungeon 进程内战斗实例与 Unity 联机验证](jolt-dungeon.md) 是另外的可选入口，不在下表的 owner/client 领域服务中；它不替换现有 PhysX 房间。
+| [Jolt 权威副本与动作提取](jolt-dungeon.md) | 可选进程内 Jolt 固定步战斗实例（`service/dungeon`，`-tags jolt`）、离线骨骼球代理提取工具与 Unity 联机验证（独立于 PhysX 房间与 owner/client 托管服务） |
 
 ## 13 个内置领域服务速览
 

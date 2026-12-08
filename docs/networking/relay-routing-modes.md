@@ -33,7 +33,7 @@ return client.SendGame(relay.All, msgInteract, body)
 
 接收方在 `OnGame` 和 `OnRoom` **分别**注册允许的消息与处理逻辑；不要只按消息号分派而忽略通道和实际发送者。在 .NET 对应 `SendGame` / `SendRoom`，在 TS 是 `sendGame` / `sendRoom`。普通 `SendRoom` 是现有**房间通道**，默认每连接 30 帧/秒、正文 64 KiB/秒，超额丢帧，受禁言影响；槽位 0 表示广播，不是“找不到目标”。它足以接入轻量提示，不是已经上线的独立高频玩法通道，也不提供送达回执。DL1 强交付房不能用它替代已提交结果或确认。[转发实现](../../service/relay/room.go) · [限额](relay.md#4-限额与缺省值)。
 
-**若要把定向中继作为正式玩法选项**，建议由项目/房间开启并登记可直发的消息号，而不是让一个客户端自行降级权威消息。第一版限定同房的单个已加入目标，不开放成员玩法广播；独立设速率和扇出预算，区分游戏和聊天的禁言策略。客户可以按消息选路，但服务端仍决定此房是否允许。现有房主制游戏的默认 `SendGame` 语义不变。这是可选模式的设计，不是现有 SDK 新增了 `SendPeer`。
+**若要在项目内把定向中继作为常规玩法选项**，建议由服务端/房间按规则开启并白名单管理可直发的消息号，限定同房单个已加入目标、不开放成员广播，并独立控制速率与禁言策略；现有房主制 `SendGame` 默认语义保持不变，普通房成员定向轻消息通过既有房间通道 `SendRoom` 发送。
 
 ## 流量：少一次交给房主，并不总是全房流量最小
 
@@ -69,4 +69,4 @@ return client.SendGame(relay.All, msgInteract, body)
 2. 短头依次是 `flags`（1 B）和消息号、非零槽位、正文长（三个最短无符号变长整数），共 **4–14 B**，正文逐字节不变，至多 64 KiB 且受原普通帧上限约束。协商后仍可接收合法 RS。控制、广播、DL1 和超出短头范围的合法较大帧仍用 RS，不影响 Gate。
 3. **每条连接、每个方向分别决定**。A 发往 B，A→Relay 可短而 Relay→B 仍是 RS，反之亦可。房主广播即使只有一个成员也不变成单发。成员 `SendGame(All, …)` 的上行槽位为 0，仍是 RS；Relay 发给当前房主是定向下行，可按房主的连接能力选头。来源槽位、禁言、限额、房主判定、断线恢复均不因短头改变。
 
-同一条消息（消息号 101、槽位 3、正文 64 B）的整帧由 **80 B 变为 68 B**，只对用了短头的那一段省 12 B。每条启用连接的 Offer/Accept 合计另用 34 B 应用层字节。上方 `TestPeerRouteBytes` 保留为 **RS 基线**，不能把 15% 外推到全房、快照或公网延迟。[真实五席互通用例](../../internal/relayshortinterop/README.md)对照 Go/TCP、TS/WS、C#/TCP、C#/WS 和固定旧版 Go/TCP：各段实际读到相应的 68 B 或 80 B 应用帧，旧接收端不需要知道发送端用了短头。另见[跨语言字节样本](../../client/spec/relay-short-v1.json)、[最初的离线对照](../../internal/relayheaderstudy/README.md)。
+同一条消息（消息号 101、槽位 3、正文 64 B）的整帧由 **80 B 变为 68 B**，只对用了短头的那一段省 12 B。每条启用连接的 Offer/Accept 合计另用 34 B 应用层字节。上方 `TestPeerRouteBytes` 保留为 **RS 基线**，不能把 15% 外推到全房、快照或公网延迟。百人房字节与 30/80 ms 延迟实测对照见[Relay 百人房性能对照](../performance/relay-routing-short-header.md)；[真实五席互通用例](../../internal/relayshortinterop/README.md)对照 Go/TCP、TS/WS、C#/TCP、C#/WS 和旧版 Go/TCP 验证逐腿 68 B / 80 B 选帧与混房互通，另见[跨语言字节样本](../../client/spec/relay-short-v1.json)与[离线编码对照](../../internal/relayheaderstudy/README.md)。

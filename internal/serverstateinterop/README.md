@@ -1,4 +1,4 @@
-# 区服状态：生成工程回环验收（01–11）
+# 区服状态：生成工程回环验收
 
 在仓库根执行 `ruby internal/serverstateinterop/run.rb`。需要 Ruby 标准库、Go（本地模块缓存已齐）、`etcd`、`etcdctl`、`redis-server`、`nats-server`（带 JetStream）、`mongod`、`mongosh`。仅在临时目录生成 `game-demo` 并 `roost add lobby`；Go replace 指向**当前检出**。先编译，再启动独占的回环依赖与两个 account/Portal、Lobby、global、activity、match 和两个 game。不要传入现有数据库地址。退出或收到 INT/TERM 时只关闭本次子进程，回收该目录；结果打印到标准输出。
 

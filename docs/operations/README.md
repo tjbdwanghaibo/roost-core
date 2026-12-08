@@ -21,7 +21,7 @@
 ### 数据演进与区服迁移
 | 文档 | 核心内容 |
 | --- | --- |
-| [区服状态：新部署接入、选服与验收](server-state-storage.md) | 01–11 当前实现：etcd 区服卡与租约、静态入口、Game 去重在线、Redis 注册/建角、live/periodic、Portal 与运维 CLI；含逐项验收和替换前的历史盘点，不含旧目录导入 |
+| [区服状态：新部署接入、选服与运维](server-state-storage.md) | 新部署的 etcd 持久区服卡、短租约入口、首次开服日、Game 去重在线、Redis 注册/建角统计（`live` / `periodic`）、Portal 选服与运维 CLI 核对清单 |
 | [静态 Player 迁移](player-migration.md) | 四类运维操作全流程：整服 SID 搬机、修改 DAO 库名映射、别名合服与单个玩家跨服换服 |
 | [业务 Schema 变更](schema-migration.md) | DAO 持久字段改名、拆分或改型时的离线迁移流程（`plan` / `apply` / `verify` / `rollback`） |
 

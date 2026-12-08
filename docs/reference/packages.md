@@ -1,6 +1,6 @@
 # 全包源码索引
 
-本文索引 `roost-core` 中全部包含 Go 源码的包目录（共 242 个，排除 `testdata/`、`docs/` 与隐藏目录），用于快速定位包职责和对应设计/实现文档。能力矩阵与运行时边界分别见 [能力清单](capabilities.md) 与 [已知限制与验证边界](known-limits.md)。
+本文索引 `roost-core` 中全部包含 Go 源码的包目录（共 252 个，排除 `testdata/`、`docs/` 与隐藏目录），用于快速定位包职责和对应设计/实现文档。能力矩阵与运行时边界分别见 [能力清单](capabilities.md) 与 [已知限制与验证边界](known-limits.md)。
 
 ## 目录分工
 
@@ -100,6 +100,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [infra/observe/metrics](../../infra/observe/metrics) | Counter/Gauge/Duration/Histogram 注册表、基数保护与 Prometheus 导出 | [指标清单](../operations/observability.md) |
 | [infra/observe/ops](../../infra/observe/ops) | 运维 HTTP 服务端点（`/healthz`、`/readyz`、`/metrics`、`/statsz`、`/admin/*`） | [观测、安全与运维](../internals/11-observability.md) |
 | [infra/observe/servicemetrics](../../infra/observe/servicemetrics) | 领域服务事件指标上报器默认实现 | [Service 领域能力](../internals/09-services.md) |
+| [infra/physics/jolt](../../infra/physics/jolt) | 原生 Jolt C++/cgo 物理世界封装（需 `-tags jolt`） | [Jolt 权威副本](../services/jolt-dungeon.md) |
 | [infra/physics/physx](../../infra/physics/physx) | 原生 PhysX C++/cgo 封装（需 `-tags physx`） | [Chunk 同步与原生 PhysX](../gameplay/chunk-physics.md) |
 | [infra/storage/migration](../../infra/storage/migration) | 按版本链登记与执行离线数据迁移步骤的通用工具 | [业务 Schema 变更手册](../operations/schema-migration.md) |
 | [infra/storage/mongo](../../infra/storage/mongo) | MongoDB 集合操作、批量写与事务抽象接口 | [DataEngine 持久化](../internals/03-dataengine.md) |
@@ -118,6 +119,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [gameplay/ai](../../gameplay/ai) | 实体 AI 策略接口、行为树节点与黑板 | [时间与定时器](../core/time-and-timers.md) |
 | [gameplay/ai/decision](../../gameplay/ai/decision) | 配置驱动（`roost.ai.decision/v1`）的事件与节拍决策内核 | [配置驱动的实体 AI](../gameplay/ai-decisions.md) |
 | [gameplay/attribute](../../gameplay/attribute) | 整数属性 ID、分层容器、派生公式与快照基座 | [游戏技能、战斗与空间](../internals/08-skill.md) |
+| [gameplay/battleasset](../../gameplay/battleasset) | 离线骨骼动作战斗球代理（v1）加载、校验与相对运动扫掠判定 | [离线骨骼提取工具](../../tools/battleasset/README.md) |
 | [gameplay/cellworld](../../gameplay/cellworld) | 固定网格分区大世界：Cell/Ghost 权威、跨格交接、共享写授权与容错恢复 | [CellWorld](../../gameplay/cellworld/README.md) |
 | [gameplay/heartbeat](../../gameplay/heartbeat) | 按实体 50ms～60s 十档心跳驱动与批处理投递 | [时间与定时器](../internals/10-time.md) |
 | [gameplay/heartbeat/internal/bench](../../gameplay/heartbeat/internal/bench) | 心跳时间轮与最小堆调度性能对照基准 | [时间与定时器](../internals/10-time.md) |
@@ -150,6 +152,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [service/activity](../../service/activity) | 跨服活动组协调、阶段窗口、进度账本与确认投递 | [Service 领域能力](../internals/09-services.md) |
 | [service/chat](../../service/chat) | 世界/私聊等频道消息发布、历史存储与系统公告 | [Service 领域能力](../internals/09-services.md) |
 | [service/directory](../../service/directory) | 两阶段全局唯一名字预留、提交与释放目录 | [Service 领域能力](../internals/09-services.md) |
+| [service/dungeon](../../service/dungeon) | 可选进程内固定步长 Jolt 权威战斗实例管理（`-tags jolt`） | [Jolt 权威副本](../services/jolt-dungeon.md) · [建场契约](../../service/dungeon/README.md) |
 | [service/global](../../service/global) | 区服与全局实例的静态路由绑定与迁移协调 | [Service 领域能力](../internals/09-services.md) |
 | [service/lobby](../../service/lobby) | 开房间大厅服务：HTTP 建房/列房/入房、Relay 分配与房间令牌签发 | [大厅服 Lobby](../networking/lobby.md) |
 | [service/mail](../../service/mail) | 邮箱信封、三段式幂等领取与全服/分服广播邮件 | [Service 领域能力](../internals/09-services.md) |
@@ -160,6 +163,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [service/relay](../../service/relay) | 房主作 Host 的透明帧转发服：普通房限额与换主快照转存，及可选 DL1 交付扩展房与 JetStream 跨 Relay 接管 | [转发服 Relay](../networking/relay.md) |
 | [service/relay/delivery](../../service/relay/delivery) | DL1 可靠交付扩展房账本状态机、成员份额流控、`After` 校验与 `DLJ2` 镜像编解码 | [Relay 消息交付设计](../networking/relay-delivery.md) |
 | [service/relay/token](../../service/relay/token) | Lobby 签发、Relay 校验的短期房间连接凭证编解码 | [转发服 Relay](../networking/relay.md) |
+| [service/relayload](../../service/relayload) | Relay 按租约隔离的 Redis 房间负载样本存储与读取 | [区服状态运维手册](../operations/server-state-storage.md) |
 | [service/session](../../service/session) | 副本/对局运行实例管理：单活约束与资源恰好释放一次 | [Service 领域能力](../internals/09-services.md) |
 
 ## wiring
@@ -182,6 +186,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [wiring/heartbeat](../../wiring/heartbeat) | 实体心跳驱动接入 App Mod | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/integration](../../wiring/integration) | 基于真实依赖的跨服务 Wiring 集成测试 | [Service 领域能力](../internals/09-services.md) |
 | [wiring/integration/relaydeliveryrecovery](../../wiring/integration/relaydeliveryrecovery) | DL1 可接管房在隔离 JetStream/Redis/etcd 环境下杀死 Relay 进程后的跨进程同房接管演练 | [DL1 接管演练 README](../../wiring/integration/relaydeliveryrecovery/README.md) |
+| [wiring/integration/relayloadinterop](../../wiring/integration/relayloadinterop) | 双 Relay 与 Lobby 的真实回环负载样本、租约隔离与故障验收套件 | [Relay 负载验收 README](../../wiring/integration/relayloadinterop/README.md) |
 | [wiring/internal/configschemagen](../../wiring/internal/configschemagen) | 将 App 与各 Mod 的配置声明导出为生成器校验元数据 | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/lobby](../../wiring/lobby) | Lobby 大厅服接入 App Mod | [大厅服 Lobby](../networking/lobby.md) |
 | [wiring/lock](../../wiring/lock) | 分布式锁服务 Mod | [Wiring 装配](../internals/13-wiring.md) |
@@ -277,6 +282,8 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [internal/peergroupcontract](../../internal/peergroupcontract) | 对等实体组事务与并发契约测试套件 | [对等实体组](../core/entity-peer-groups.md) |
 | [internal/rangecontract](../../internal/rangecontract) | 容器遍历回调语义的通用契约测试辅助 | [其他包与公共基础设施](../internals/14-foundation.md) |
 | [internal/relaydeliverytest](../../internal/relaydeliverytest) | DL1 会话房真实回环 TCP 交付回归、逐席时间线审计与本机基准测试套件 | [DL1 真实 TCP 回归 README](../../internal/relaydeliverytest/README.md) |
+| [internal/relayheaderstudy](../../internal/relayheaderstudy) | 普通 Relay SH1 外层短头离线编码对照与单帧编解码微基准 | [离线编码对照 README](../../internal/relayheaderstudy/README.md) |
+| [internal/serverstateinterop](../../internal/serverstateinterop) | 新部署区服状态（etcd 区服卡/端点 + Redis 统计 + Portal）生成工程回环验收 | [回环验收 README](../../internal/serverstateinterop/README.md) |
 | [internal/stopcontract](../../internal/stopcontract) | 可停机组件（Ingress/Mod）通用停机契约测试骨架 | [App 与生命周期](../internals/01-app-lifecycle.md) |
 
 ## demo、modules、examples 与 scripts
@@ -291,6 +298,9 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [examples/robotdemo](../../examples/robotdemo) | 机器人框架回环 TCP 端到端演示程序 | [Robot 指南](../genres/robot.md) |
 | [modules](../../modules) | 嵌入并导出 `roost module add` 全部 56 个业务模块与 3 个配方模板 | [业务模块目录](../../modules/README.md) |
 | [scripts/client/weaknet-bench](../../scripts/client/weaknet-bench) | 经真实 Gate 对照 TCP 与 Dual（Go 及 C ABI native）弱网延迟与恢复的基准程序 | [Gate TCP 与 Dual 弱网对照](../performance/gate-dual-weaknet.md) |
+| [scripts/jolt/dragon-drill](../../scripts/jolt/dragon-drill) | 固定步长 Jolt 龙尾扫尾与挡柱保护双场离线对照宿主 | [龙尾对照 README](../../scripts/jolt/dragon-drill/README.md) |
+| [scripts/jolt/dungeon-host](../../scripts/jolt/dungeon-host) | 供同机 Unity 客户端联机验证的单房五席 Go/Jolt 权威宿主 | [权威宿主 README](../../scripts/jolt/dungeon-host/README.md) |
+| [scripts/jolt/dungeon-host/encounter](../../scripts/jolt/dungeon-host/encounter) | `dungeon-host` 权威战斗房间状态机、席位管理与扫尾/攻击结算核心 | [权威宿主 README](../../scripts/jolt/dungeon-host/README.md) |
 | [scripts/perf/mongo-ceiling](../../scripts/perf/mongo-ceiling) | 测量本机到 Mongo 副本集的往返与单文档事务吞吐上限 | [性能报告](../performance/README.md) |
 | [scripts/perf/nest-msg](../../scripts/perf/nest-msg) | 经生产 Nest API 测量消息吞吐与延迟的性能脚本 | [性能报告](../performance/README.md) |
 | [scripts/perf/sync-aoi](../../scripts/perf/sync-aoi) | Interest / AOI / Block AOI 同步吞吐与延迟压测工具 | [Gate 与 AOI 性能报告](../performance/gate-aoi.md) |

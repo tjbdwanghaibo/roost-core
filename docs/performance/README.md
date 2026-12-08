@@ -17,13 +17,14 @@
 
 ## 分项报告索引
 
-当前 `docs/performance/` 目录共包含 10 篇分项报告：
+当前 `docs/performance/` 目录共包含 11 篇分项报告：
 
 | 主题 | 报告 | 核心结论与适用范围 |
 | --- | --- | --- |
 | Nest 调度与热路径 | [Nest 调度与热路径对照](nest-dispatch.md) | 共享依赖调度 vs 按 ID 分片（4 worker、10～500µs handler），以及热路径与完成泵微基准；单机调度基准，不含业务持久化与网络。 |
 | Gate + Nest + Block AOI | [Gate、Nest 与 Block AOI](gate-aoi.md) | 1,000 玩家 + 10,000 Entity 15–30 分钟长稳；常规 1Hz/1%（short 4）与重档 10Hz/5%（short 8）Sync 提交→客户端 P99 18.7～22.7ms。 |
 | Gate TCP / Dual 弱网 | [Gate TCP 与 Dual 弱网对照](gate-dual-weaknet.md) | Wire v4 实时/恢复 lane 隔离（Linux 内核直连 netem）：4MiB 后台下载最大收帧间隔 122～134ms（TCP 227～447ms），普通丢包与断网接管完整数据。 |
+| Relay 路由与 SH1 短头 | [Relay 百人房性能对照](relay-routing-short-header.md) | 百人普通房 64 B 定向中继较经房主转发在 30/80 ms RTT 下端到端 P95 减半、字节减半；启用 SH1 短头再省 15% 应用层字节（附 DL1 内层短编码实验对照）。 |
 | CellWorld 固定分区 | [CellWorld 容量测量](cellworld.md) | 4 Cell、1,000 玩家 + 9,000 NPC（v13 按来源分订阅）：本机 Witness P50 2.6～4.0ms、P99 48～86ms，单机开发机未达千人 50ms 稳态验收。 |
 | DAO 集合增量同步 | [DAO 递归增量同步微基准](dao-collection-sync.md) | 1,000 项集合各改 1 项时，路径追踪编码 PB 从 9,760B 降至 30B、耗时从 106.7µs 降至 0.55µs；密集全改与整字段基本持平。 |
 | DataEngine 持久化路径 | [DataEngine 递归持久化与落库路径](dataengine-persist-paths.md) | 路径补丁使本机 Mongo 积压追平提速 4.7～31.2×，数字短键缩减完整 BSON 载荷 35.6%；普通小标量 Nest 端到端受持久等待主导。 |

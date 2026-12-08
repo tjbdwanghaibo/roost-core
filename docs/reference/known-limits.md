@@ -28,6 +28,7 @@
 ## 3. 开房间（Lobby / Relay）与 DL1 可靠交付
 
 - **普通房主制 Relay 为尽力恢复**：普通房（含 Go 侧可选辅助包 `client/relay/besteffort`）不保证零丢失，也不跨 Relay 进程持久化（Relay 进程崩溃即丢失房间）。成员重连由房主单发当前可见玩法快照；房主断线换主时，候选加载 Relay 留存的最近快照，并仅能补放自己本地收到、且属于同一玩法历史与来源任期的连续关键结果，遇缺号即停。详见 [普通房主制尽力恢复](../networking/relay-hosted-recovery.md)。
+- **普通房定向短头 SH1 默认关闭**：`relay.short_header` 与三端客户端短头开关均为显式 opt-in，按连接、按方向协商，支持与未开启短头的旧客户端同房混连；短头仅作用于普通房非零槽位的定向数据帧（正文上限 64 KiB），控制帧、广播帧、超出范围的帧以及 DL1 房仍使用标准 RS 帧头。详见 [房主中转与成员定向中继](../networking/relay-routing-modes.md)。
 - **DL1 扩展房升级与镜像格式**：
   - DL1 可靠交付扩展房（`service/relay/delivery`）要求 Relay、Lobby 以及 Go / TypeScript / C# 三端 SDK 同步升级。
   - 可接管房的 JetStream 账本镜像格式标记为 `DLJ2`，**不再读取早期开发版镜像**；升级前已存在的可接管房不能在新版 Relay 上恢复。
@@ -36,7 +37,7 @@
   - 分片上行重组限时 5 秒，超时仅作废该笔上行并返回 `timeout` 回执，不断开连接。
   - 完整 `Latest` / `Checkpoint` 基线信封受协议上限 **384 KiB** 约束（客户端缺省值对齐 Relay 重组预算 `SnapshotMaxBytes + 8192`），超限在本地直接返回 `wire.ErrPacketTooBig`。
 - **DL1 语义与流控约束**：
-  - 状态发布的 `After` 因果依赖仅限具名流与单席 `Target`；广播或组发布携带 `After` 在 Relay 与三端 SDK 本地均会被拒绝。
+  - 状态发布的 `After` 因果依赖仅限具名流与单席 `Target`；广播或组发布携带 `After` 在 Relay 与三端 SDK 本地均会被拒绝。TypeScript SDK 的 `EventRequest.stream` 为必填字段。
   - 成员来源的账本额度按账号分份；单成员耗尽自身份额时返回带阻塞席位信息的 `capacity` 回执而不拖垮全房；单次发布超过一秒流量额度直接返回 `too_big`。
   - 扩展房在尚未提交任何检查点前拒绝主动转交房主，房主收到 `need_checkpoint` 回执并保留原房主身份。详见 [Relay 消息交付设计](../networking/relay-delivery.md) 与 [线协议](../networking/relay-delivery-wire.md)。
 - **Lobby 调度倾斜与 Rank 边界**：
@@ -52,7 +53,7 @@
 - **分区场景 `cellworld` 连接接替边界**：
   - 玩家一旦绑定过连接准入水位，后续无连接的 `Enter` / `EnsureEntered` 一律返回 `cellworld.ErrSessionRequired`；业务须调用 `AdmitSession` 携带当前连接重入，仅查询状态应使用 `BaseStateOf`。
   - 新生成的场景接线仅向当前进场连接下发新场景帧，接替前已经入队的帧无法撤回；原有 Gate 对同一登录 `SessionID` 的顶号替换规则保持不变。
-  - `cellworld` 为固定网格一进程一 Cell 拓扑，不支持动态拆格、单进程多 Cell 或跨格原子战斗结算。详见 [CellWorld README](../../gameplay/cellworld/README.md)。
+  - `cellworld` 为固定网格一进程一 Cell 拓扑，不支持动态拆格、单进程多 Cell 或跨格原子战斗结算。在 `game-demo` 中分区配置已迁至顶层 `cellworld` 段，旧 `scene.partition` 为封闭保留段（写入任意键即拒绝启动且无别名兼容）。详见 [CellWorld README](../../gameplay/cellworld/README.md)。
 - **Sync 订阅上限与同屏聚集敏感性**：`self_sync` 与 Interest / AOI 受单 subject 最大订阅者数（`ManagerConfig.MaxSubscribersPerSubject`，默认 `1024`）及单会话对象配额限制；超额新对象按优先级暂缓并等待自然空位，无距离策略（如 `Group`、`Direct`、`AOICluster`）不会自动收紧视野。在极端高密度同屏聚集布局下，帧打包与出站存在明显延迟敏感性，需结合业务压测设置配额与节奏。详见 [Entity Sync 机制](../core/entity-sync.md)。
 
 ## 5. Core 运行时：App、Nest、DataEngine、Remote 与 Saga
@@ -66,6 +67,7 @@
   - `durability=async` 仅保证本地 WAL 追加确认，**不等同 WAL `fsync` 完成，也不等同 Mongo 投影可见**；`durability=pipelined` 在实体锁外等待 WAL `fsync` 确认后才放行回复、`AfterCommit` 与 Sync（同样不等同 Mongo 投影完成）。
   - 实体删档后同 ID 不可随意重建；运行期禁止手工修改 MongoDB 权威集合，Schema 调整与批量改档必须先停写并通过离线迁移工具执行。
   - `mongo.database_prefix` 不记录在 WAL `databases.json` 中，不可在存量数据库上原地切换；修改库名映射或前缀必须严格执行“停写 → 确认 WAL 排空 → 离线迁库 → 修改配置重启”。详见 [DataEngine 持久化](../core/dataengine.md) 与 [玩家迁移与合服](../operations/player-migration.md)。
+  - **新区服状态存储仅适用于新部署**：标准 `account` 装配将区服卡/首次开服日/租约端点存入 etcd、在线/注册/角色统计存入 Redis，不导入旧版 Redis `:srv:*` / `:presence`，无双写或后备回读，新旧写者严禁共用 `account.key_prefix`。详见 [区服状态运维手册](../operations/server-state-storage.md)。
 - **Remote Entity 与 Mirror**：跨进程 Remote 写调用返回超时或结果未知错误时，禁止盲目重试，业务须结合幂等键回查权威实体状态。Mirror 仅提供最终一致的只读快照，不保证线性一致，也不充当权限过滤机制。详见 [Remote 与 Mirror](../core/remote-mirror.md)。
 - **Saga 回执保护、升级与查询**：
   - 若一笔操作可能已生效，但现有记录无法证明它仍处于去重回执保护窗口内，协调器会停止派发并转入 `ManualRequired` 等待人工对账；此时 `Resume` 与 `Compensate` 均会拒绝执行并返回 `saga.ErrReceiptsExpired`，无法通过换代或延长截止时间绕过。
@@ -85,6 +87,7 @@
 - **PhysX 物理房间（RP4 / Level schema 3 / ABI 4）**：
   - 帧协议 RP4、关卡格式 Level schema 3 与 Native ABI 4 均不向后兼容；任一项升级都必须同步重建原生 PhysX 动态库、Go 服务、关卡文件与客户端代码。
   - UGC 关卡仅支持受限的基础几何体、固定轨迹与多刚体分组描述；**不包含实时网格碰撞烘焙、Raycast、碰撞业务事件、运行期增删刚体、整场物理回滚或跨机物理接管**。物理房间仅驻留内存，owner 重启后旧房间实例与保留记录全部失效。详见 [物理房间手册](../services/physics-room.md)。
+- **可选 Jolt 权威副本（`service/dungeon`，`-tags jolt`）**：独立于 `service/physicsroom` 与 `modules/dungeon`，仅作为进程内、宿主驱动的固定步长物理战斗实例，不内置网络端点、房间发现、持久化、跨服迁移或物理回滚；未编译原生 Jolt 支持时调用 `CreateDungeon` 显式返回 `jolt.ErrUnavailable`。详见 [Jolt 权威副本](../services/jolt-dungeon.md) 与 [service/dungeon README](../../service/dungeon/README.md)。
 
 ## 7. v1.63.0 验证边界与未实测项
 
