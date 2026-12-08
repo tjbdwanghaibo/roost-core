@@ -164,7 +164,7 @@ func openSessionRuntime(t *testing.T, database, root string, manual bool, now in
 		return e
 	}
 	for i := range h.players {
-		h.players[i] = load(int64(83001+i), player.EntityKindPlayer, entity.EntityCategoryOther).(*player.Player)
+		h.players[i] = load(int64(83001+i), player.EntityKindPlayer, entity.EntityCategoryPlayer).(*player.Player)
 	}
 	h.target = h.players[0]
 	if separate {

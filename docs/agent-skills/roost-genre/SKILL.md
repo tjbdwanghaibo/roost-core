@@ -221,7 +221,7 @@ cd "$CORE" && ROOST_<GENRE>_KEEP=1 bash scripts/test-<genre>-generated.sh   # �
 | 派对房间 `project sync` 报 `framework resolution failed ... go mod tidy: exit status 1`（`cannot find module providing package <module>/game/modules/partymatch`） | `game/modules/partymatch/backfill.go` 与 handler 测试要在 `project sync` 之前就位并 `fix_mod`，顺序见 [references/party-room.md](references/party-room.md) 第 2 节 |
 | `roost add handler <name> --entity X` 报 `handler requires --component <name>` | 纯 DAO 的多实体 handler 手写：文件放 `game/handler/`，加 `//roost:nest`，再 `roost generate` |
 | 锁接口类型名不含 `Entity`，又没写 `target=` / `targets=` | `generate` 报 `//roost:nest found no entity parameter`；把接口名改成 `IXxxEntity` |
-| 多实体事务锁序 | 争用对象（Tile、Room、Match…）改 `EntityCategoryWorld`，Player 保持 Other（取值即锁序，`framework/entity/category_order.go`） |
+| 多实体事务锁序 | 争用对象（Tile、Room、Match…）建的时候用 `-category world` 放进 `EntityCategoryWorld`；`game` 模板的 Player 已在 `EntityCategoryPlayer`、World 已在 `EntityCategoryWorld`（取值即锁序，`framework/entity/category_order.go`） |
 | 夹具 import 写死 `example.com/<genre>-practice` | 用 §3.2 的 `fix_mod`，或直接用 `-practice` 原名 |
 | `project doctor` 退出 1 | 见 §3.4：只有用 `-framework` 带上、又没有模块接管的托管服务，报 collaborators 拒绝桩 FAIL 是预期 |
 | 去掉 `timers` 条目后生成部分不自动删除 | 手工删 `game/entities/<entity>/<component>_component_gen.go`、`db/def/<entity>_<component>_node_gen.go`、`game/handler/tick_<entity>_<component>_gen.go`（及其 `_test.go`），再删 DAO 定义里的节点 map 与种子两个字段、`entity.go` 里的组件字段 |

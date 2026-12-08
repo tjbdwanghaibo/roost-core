@@ -184,7 +184,7 @@ func (h *partyRuntime) coins(t *testing.T) [3]int64 {
 	t.Helper()
 	var out [3]int64
 	for i, id := range h.ids {
-		v, err := h.access.Get(context.Background(), id, entity.EntityCategoryOther)
+		v, err := h.access.Get(context.Background(), id, entity.EntityCategoryPlayer)
 		if err != nil {
 			t.Fatal(err)
 		}

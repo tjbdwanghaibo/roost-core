@@ -199,7 +199,7 @@ func towerFacts(t *testing.T, h *towerRuntime) towerBarrier {
 	m, s := towerRuntimeState(t, h)
 	b := towerBarrier{State: s.Encode(), Timer: m.Dao().GetTowerWakeTimer()}
 	for i, id := range h.ids {
-		v, e := h.access.Get(context.Background(), id, entity.EntityCategoryOther)
+		v, e := h.access.Get(context.Background(), id, entity.EntityCategoryPlayer)
 		if e != nil {
 			t.Fatal(e)
 		}

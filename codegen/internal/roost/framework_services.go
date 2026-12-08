@@ -675,9 +675,13 @@ func scaffoldGameTemplate(root string, m Manifest, gameService string) ([]string
 	var created []string
 	// Player 缺省带主 DAO（预加载按主 DAO 枚举，往 Player 加状态的模块也要它），
 	// 业务不用先 roost add dao Player --entity Player；World 的 DAO 仍按需添加。
+	//
+	// 分类在这里就定：它是 EntityID 的低两位，下面的 Generate 一登记就改不了（要改得跑 roost id reassign，
+	// 旧 ID 下的数据不迁移）。World 被许多玩家争用，放 World 档，先于 Player 取锁；Player 放 Player 档，
+	// 伴生实体和其余 Other 档的实体排在它后面。
 	for _, step := range []AddOptions{
-		{Kind: "entity", Name: "Player"},
-		{Kind: "entity", Name: "World"},
+		{Kind: "entity", Name: "Player", Category: "player"},
+		{Kind: "entity", Name: "World", Category: "world"},
 		{Kind: "dao", Name: "Player", Entity: "Player"},
 	} {
 		files, err := Add(root, step)

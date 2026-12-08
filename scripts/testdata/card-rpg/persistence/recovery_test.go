@@ -259,7 +259,7 @@ func TestCardRPGRealCrashRecovery(t *testing.T) {
 		if _, err := s.Sync_CardTurn(ctx, h.runID, h.playerID, cardrpg.TurnCommand{Seq: 1, ActorID: h.playerID, Kind: "guard"}); err != nil {
 			t.Fatal(err)
 		}
-		player, err := h.access.Get(ctx, h.playerID, entity.EntityCategoryOther)
+		player, err := h.access.Get(ctx, h.playerID, entity.EntityCategoryPlayer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -349,7 +349,7 @@ func TestCardRPGRealCrashRecovery(t *testing.T) {
 	h := openCardRuntime(t, false, baseNow+3600000, "catalog-recover")
 	ctx := context.Background()
 	s := sender.NewCardRpgSender(h.scheduler)
-	player, err := h.access.Get(ctx, h.playerID, entity.EntityCategoryOther)
+	player, err := h.access.Get(ctx, h.playerID, entity.EntityCategoryPlayer)
 	if err != nil {
 		t.Fatal(err)
 	}

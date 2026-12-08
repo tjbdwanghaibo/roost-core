@@ -36,7 +36,7 @@ flowchart LR
 | 玩家金币 | `wallet` 模块（`PlayerDao.Wallet`） | 建造、研究、抢地扣费与取消退款走 `Wallet().Add`，由业务事实防重 |
 | 建造 / 研究 / 行军队列与期限 | `Player` + 持久实体定时器（`roost add timer`） | 扣费、待建节点与定时器期限在同一事务提交，无独立内存调度器 |
 | 跨服活动永久到账回执 | `PlayerDao.SLGReceipts`（`dao:"nosync"`） | 长期幂等记录活动身份 → 金额，不依赖 `wallet` 短期 128 条回执窗口 |
-| 大地图地块归属 | 独立 `Tile` Entity（`EntityCategoryWorld`） | 锁档低于 `Player`（`EntityCategoryOther`），多人并发抢同一地块绝不死锁 |
+| 大地图地块归属 | 独立 `Tile` Entity（`EntityCategoryWorld`） | 锁档低于 `Player`（`EntityCategoryPlayer`），多人并发抢同一地块绝不死锁 |
 | 跨服联盟权威 | `AllianceAuthority`（`remote=managed`、`dbscope=global`） | 靠 Remote owner / lease / fence 控制唯一写者；各 game 侧只读 Mirror |
 | 战争迷雾与联盟视野 | `policy.Interest` + Block AOI + Profile 白名单 | 空间与关系来源按对象归并，最后一个来源撤销才退订；AOI 仅作派生索引 |
 | 赛季活动进度与派奖协调 | `service/activity` 协调器 + 原服义务账本 | 协调器管阶段与投递令牌；原服持久化义务清单，再异步安全到账 |

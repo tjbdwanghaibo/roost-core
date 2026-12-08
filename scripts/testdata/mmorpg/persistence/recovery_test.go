@@ -65,7 +65,7 @@ func mmoCrashLoad(t *testing.T, h *mmoRealRuntime, ids mmoCrashIDs) (seller, buy
 		}
 		return e
 	}
-	seller, buyer = get(ids.seller, entity.EntityCategoryOther), get(ids.buyer, entity.EntityCategoryOther)
+	seller, buyer = get(ids.seller, entity.EntityCategoryPlayer), get(ids.buyer, entity.EntityCategoryPlayer)
 	s, b := seller.(*player.Player).Dao(), buyer.(*player.Player).Dao()
 	facts = mmoCrashFacts{
 		Seller:      s.Marshal(),

@@ -200,7 +200,7 @@ WARN: <类型>.<字段>: store tag changed "旧值" -> "新值"
 ## 4. Entity：装配与执行策略
 
 ```go
-//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryOther businessPool=short
+//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryPlayer businessPool=short
 type Player struct {
     *entity.EntityBase
     entity.ComponentManager
@@ -228,7 +228,7 @@ type Player struct {
 
 - 标记上的 `category=` 换成低两位不同的分类，或者加上、去掉 `remote=managed`，生成停下。框架几个分类的低两位：Remote(1) 和 Other(5) 是 1，World(2) 是 2，PlayerScoped(3) 是 3，Player(4) 是 0。低两位不变的改动不影响 EntityID，不拦，例如把 Other(5) 换成业务自己排的锁档 9。
 - 分类必须是生成器读得出的：框架的分类常量（`entity.EntityCategoryWorld` 等），或实体包里自己声明的导出常量（按上面读 Kind 的规则求值，各构建目标必须是同一个数）。标记上不写 `category=`、分类靠手写 `MustRegisterEntityKindCategory` 注册的，或者写的是别的包的常量，生成停下并说明要怎么写。
-- 所以这两样在建实体的时候就定：`roost add entity <Name> -category world|player_scoped|player|other|remote`，托管实体用 `roost add entity <Name> -remote managed`（骨架直接写成 `category=entity.EntityCategoryRemote remote=managed` 和 `*entity.RemoteEntityBase`）。不带参数的骨架是 Other。`roost add mod`、`roost module add` 这些命令内部也会刷新生成物并登记，建完实体再去改标记，多半已经登记过了。
+- 所以这两样在建实体的时候就定：`roost add entity <Name> -category world|player_scoped|player|other|remote`，托管实体用 `roost add entity <Name> -remote managed`（骨架直接写成 `category=entity.EntityCategoryRemote remote=managed` 和 `*entity.RemoteEntityBase`）。不带参数的骨架是 Other。`-template game` 建的 Player 在 `EntityCategoryPlayer`，World 在 `EntityCategoryWorld`，不用再改。`roost add mod`、`roost module add` 这些命令内部也会刷新生成物并登记，建完实体再去改标记，多半已经登记过了。
 - 生成的 `internal/registry/generated.go` 在全部注册完成后，对清单里登记了的每个实体用运行时建一个 EntityID，对照登记的分类位和 Remote 位，不一致时 `RegisterAll` 返回错误，进程不启动。手写注册改了分类、生成之后改了分类常量的值，都在这里拦住。本进程没有注册的 kind 不核对。
 
 确实要改时，先改声明，再运行 `roost id reassign <实体名>`，然后 `roost generate`：
