@@ -1,0 +1,27 @@
+package registry_test
+
+import (
+	"example.com/review/game/entities/bag"
+	"example.com/review/internal/registry"
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"reflect"
+	"runtime"
+	"testing"
+)
+
+func TestReviewSavedKind(t *testing.T) {
+	if err := registry.RegisterAll(); err != nil {
+		t.Fatal(err)
+	}
+	currentBagID, err := entity.BuildEntityID(9001, bag.EntityKindBag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const oldID int64 = 9217029
+	kind := entity.GetEntityKindFromID(oldID)
+	b := entity.GetEntityBuilderParam(kind)
+	if b == nil {
+		t.Fatal("missing builder")
+	}
+	t.Logf("current Bag ID=%d; lookup id=%d kind=%d builder=%s", currentBagID, oldID, kind, runtime.FuncForPC(reflect.ValueOf(b.Builder).Pointer()).Name())
+}

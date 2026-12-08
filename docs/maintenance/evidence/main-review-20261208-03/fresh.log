@@ -1,0 +1,37 @@
+新建工程及 add 后的生成、检查与编译输出（省略文件创建清单）
+==> dao-entities
+==> module-service
+==> dao
+generated: $REVIEW/fresh/db/gen_databases.go
+generated: $REVIEW/fresh/db/gen_player_dao.go
+generated: $REVIEW/fresh/db/gen_bag_dao.go
+==> entity
+generated: $REVIEW/fresh/game/view/entity_bag.go
+generated: $REVIEW/fresh/game/entities/bag/bag_gen_wire.go
+generated: $REVIEW/fresh/game/entities/bag/lifecycle_gen.go
+generated: $REVIEW/fresh/game/view/entity_player.go
+generated: $REVIEW/fresh/game/entities/player/player_gen_wire.go
+generated: $REVIEW/fresh/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source $REVIEW/src; published core compatibility not verified
+IDs are valid
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 2,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+# example.com/review/internal/registry
+internal/registry/generated.go:85:7: duplicate case player.EntityKindPlayer (constant 2 of uint8 type entity.EntityKind) in expression switch
+	internal/registry/generated.go:84:10: previous case
+FAIL	example.com/review/internal/registry [build failed]
+FAIL

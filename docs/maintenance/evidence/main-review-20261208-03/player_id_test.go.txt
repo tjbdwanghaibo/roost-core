@@ -1,0 +1,19 @@
+package registry_test
+
+import (
+	"example.com/review/game/entities/player"
+	"example.com/review/internal/registry"
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"testing"
+)
+
+func TestReviewEntityID(t *testing.T) {
+	if err := registry.RegisterAll(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := entity.BuildEntityID(9001, player.EntityKindPlayer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("runtime Player kind=%d EntityID=%d", entity.GetEntityKindFromID(id), id)
+}

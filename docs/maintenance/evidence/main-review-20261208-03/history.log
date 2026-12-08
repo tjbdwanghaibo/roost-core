@@ -1,0 +1,44 @@
+==> dao-entities
+==> module-service
+==> dao
+unchanged: $REVIEW/history-lookup/db/gen_databases.go
+unchanged: $REVIEW/history-lookup/db/gen_player_dao.go
+unchanged: $REVIEW/history-lookup/db/gen_bag_dao.go
+==> entity
+unchanged: $REVIEW/history-lookup/game/entities/bag/bag_gen_wire.go
+unchanged: $REVIEW/history-lookup/game/entities/bag/lifecycle_gen.go
+unchanged: $REVIEW/history-lookup/game/entities/player/player_gen_wire.go
+unchanged: $REVIEW/history-lookup/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source $REVIEW/src; published core compatibility not verified
+=== RUN   TestReviewSavedKind
+    review_lookup_test.go:18: current Bag ID=9217029; lookup id=9217029 kind=1 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+--- PASS: TestReviewSavedKind (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.008s
+==> dao-entities
+NOTE: companion BagDao kind 1 is also the kind of its principal Player; that registration panics at startup, so nothing can be stored under it. Reassigning a free kind in db/companion_manifest.json.
+==> module-service
+==> dao
+unchanged: $REVIEW/history-lookup/db/gen_databases.go
+unchanged: $REVIEW/history-lookup/db/gen_player_dao.go
+unchanged: $REVIEW/history-lookup/db/gen_bag_dao.go
+==> entity
+unchanged: $REVIEW/history-lookup/game/entities/bag/bag_gen_wire.go
+unchanged: $REVIEW/history-lookup/game/entities/bag/lifecycle_gen.go
+unchanged: $REVIEW/history-lookup/game/entities/player/player_gen_wire.go
+unchanged: $REVIEW/history-lookup/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source $REVIEW/src; published core compatibility not verified
+IDs are valid
+=== RUN   TestReviewSavedKind
+    review_lookup_test.go:18: current Bag ID=9217033; lookup id=9217029 kind=1 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+--- PASS: TestReviewSavedKind (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.008s

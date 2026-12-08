@@ -1,0 +1,45 @@
+=== RUN   TestDeclaredCompanionKindsRemainReserved
+--- PASS: TestDeclaredCompanionKindsRemainReserved (0.20s)
+=== RUN   TestDeclaredCompanionManifestCannotSilentlyRenumberKind
+--- PASS: TestDeclaredCompanionManifestCannotSilentlyRenumberKind (0.15s)
+=== RUN   TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant (0.23s)
+=== RUN   TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference (0.12s)
+=== RUN   TestDeclaredCompanionKindSkipsEveryPerTargetPrincipalKind
+--- PASS: TestDeclaredCompanionKindSkipsEveryPerTargetPrincipalKind (0.42s)
+=== RUN   TestDuplicateEntityKindsFailTheBuild
+--- PASS: TestDuplicateEntityKindsFailTheBuild (7.40s)
+=== RUN   TestStoredCompanionKindSurvivesAPrincipalKindThatDiffersAcrossTargets
+--- PASS: TestStoredCompanionKindSurvivesAPrincipalKindThatDiffersAcrossTargets (0.14s)
+=== RUN   TestStoredCompanionKindSurvivesAnIDMarkerThatHoldsOnOneTargetOnly
+--- PASS: TestStoredCompanionKindSurvivesAnIDMarkerThatHoldsOnOneTargetOnly (0.25s)
+=== RUN   TestStoredCompanionKindSurvivesAPrincipalKindThatCannotBeReadOnEveryTarget
+--- PASS: TestStoredCompanionKindSurvivesAPrincipalKindThatCannotBeReadOnEveryTarget (0.17s)
+=== RUN   TestPrincipalKindOperandsAreNotCombinedAcrossTargets
+--- PASS: TestPrincipalKindOperandsAreNotCombinedAcrossTargets (0.22s)
+=== RUN   TestRoostIDEntityConvertsBothWays
+=== PAUSE TestRoostIDEntityConvertsBothWays
+=== RUN   TestRoostIDEntityLayoutMatchesTheFramework
+--- PASS: TestRoostIDEntityLayoutMatchesTheFramework (0.00s)
+=== RUN   TestIntegerConstsAreReadPerBuildTarget
+--- PASS: TestIntegerConstsAreReadPerBuildTarget (0.00s)
+=== RUN   TestIntegerConstsReportTargetsTheyCannotRead
+--- PASS: TestIntegerConstsReportTargetsTheyCannotRead (0.00s)
+=== RUN   TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates
+--- PASS: TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates (0.00s)
+=== CONT  TestRoostIDEntityConvertsBothWays
+--- PASS: TestRoostIDEntityConvertsBothWays (0.07s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	9.408s
+
+其余定向包
+ok  	github.com/tjbdwanghaibo/roost-core/framework/entity	3.618s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/registry	0.195s
+ok  	github.com/tjbdwanghaibo/roost-core/service/account	0.483s
+ok  	github.com/tjbdwanghaibo/roost-core/service/lobby	0.875s
+ok  	github.com/tjbdwanghaibo/roost-core/service/relayload	0.084s
+ok  	github.com/tjbdwanghaibo/roost-core/service/relay	39.528s
+
+队列用例 -race -count=145
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	116.996s

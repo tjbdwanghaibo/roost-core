@@ -1,0 +1,79 @@
+SCENARIO uint-operand
+BagDao.kind 1 manifestSHA256 8a71677af203dff3cde2dc05f4b8e47fe1b7834fd8914bcb69d5bf18c97d6eaa
+$ go test -count=1 -v -run ^TestReviewEntityID$ ./internal/registry exit 0
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.028s
+$ roost generate exit 0
+NOTE: companion BagDao kind 1 is also the kind of its principal Player; that registration panics at startup, so nothing can be stored under it. Reassigning a free kind in db/companion_manifest.json.
+BagDao.kind 2 manifestSHA256 28c2c5a0b8add90506ad719750ea89d471e1dd6691c2e2e61362ea834159bd98
+$ roost id check exit 0
+IDs are valid
+$ go test -count=1 -v -run ^TestReviewEntityID$ ./internal/registry exit 1
+# example.com/review/internal/registry
+internal/registry/generated.go:85:7: duplicate case player.EntityKindPlayer (constant 2 of uint8 type entity.EntityKind) in expression switch
+	internal/registry/generated.go:84:10: previous case
+FAIL	example.com/review/internal/registry [build failed]
+FAIL
+
+
+同一业务表达式使用上一版生成器和 core
+==> dao-entities
+==> module-service
+==> dao
+unchanged: $REVIEW/unsigned-before/db/gen_databases.go
+unchanged: $REVIEW/unsigned-before/db/gen_player_dao.go
+unchanged: $REVIEW/unsigned-before/db/gen_bag_dao.go
+==> entity
+unchanged: $REVIEW/unsigned-before/game/entities/bag/bag_gen_wire.go
+unchanged: $REVIEW/unsigned-before/game/entities/bag/lifecycle_gen.go
+unchanged: $REVIEW/unsigned-before/game/entities/player/player_gen_wire.go
+unchanged: $REVIEW/unsigned-before/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source $PREVIOUS_SRC; published core compatibility not verified
+IDs are valid
+8a71677af203dff3cde2dc05f4b8e47fe1b7834fd8914bcb69d5bf18c97d6eaa  db/companion_manifest.json
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+
+新版，显式转回 EntityKind 的 uint8 对照
+package player
+import "github.com/tjbdwanghaibo/roost-core/framework/entity"
+const EntityKindPlayer entity.EntityKind = entity.EntityKind(2 + (^uint8(0) >> 8))
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.006s
+8a71677af203dff3cde2dc05f4b8e47fe1b7834fd8914bcb69d5bf18c97d6eaa  db/companion_manifest.json
+==> dao-entities
+==> module-service
+==> dao
+unchanged: $REVIEW/uint-control/db/gen_databases.go
+unchanged: $REVIEW/uint-control/db/gen_player_dao.go
+unchanged: $REVIEW/uint-control/db/gen_bag_dao.go
+==> entity
+unchanged: $REVIEW/uint-control/game/entities/bag/bag_gen_wire.go
+unchanged: $REVIEW/uint-control/game/entities/bag/lifecycle_gen.go
+unchanged: $REVIEW/uint-control/game/entities/player/player_gen_wire.go
+unchanged: $REVIEW/uint-control/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source $REVIEW/src; published core compatibility not verified
+IDs are valid
+8a71677af203dff3cde2dc05f4b8e47fe1b7834fd8914bcb69d5bf18c97d6eaa  db/companion_manifest.json
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s

@@ -1,0 +1,32 @@
+SCENARIO id-marker
+BagDao.kind 3 manifestSHA256 ab6bc866c26cce11c7f9275425518fc8f42976aaee3c0d516239dd6b573a426a
+$ go test -count=1 -v -run ^TestReviewEntityID$ ./internal/registry exit 0
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+$ roost generate exit 0
+BagDao.kind 3 manifestSHA256 ab6bc866c26cce11c7f9275425518fc8f42976aaee3c0d516239dd6b573a426a
+$ roost id check exit 0
+IDs are valid
+$ go test -count=1 -v -run ^TestReviewEntityID$ ./internal/registry exit 0
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+$ roost generate exit 0
+BagDao.kind 3 manifestSHA256 ab6bc866c26cce11c7f9275425518fc8f42976aaee3c0d516239dd6b573a426a
+$ roost id entity --unique 9001 --entity Player exit 0
+entity_id: 9217029
+unique_id: 9001
+kind: 1
+category: 5 (stored bits 1)
+remote: false
+$ roost id entity --unique 9001 --kind 2 --category 5 exit 0
+entity_id: 9217033
+unique_id: 9001
+kind: 2
+category: 5 (stored bits 1)
+remote: false
