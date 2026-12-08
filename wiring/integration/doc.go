@@ -22,6 +22,8 @@
 // A behaviour that a package's own tests can pin belongs there, where it runs
 // on every commit without a Redis.
 //
-//	docker run --rm -p 6379:6379 redis:7
-//	REDIS_ADDR=127.0.0.1:6379 go test -tags integration ./wiring/integration/
+// Run only against dedicated test instances. Account owner scenarios also need etcd and NATS;
+// each test removes its own generated directory. For example, with three private loopback peers:
+//
+//	REDIS_ADDR=127.0.0.1:6379 ROOST_WIRING_IT_ETCD=http://127.0.0.1:2379 ROOST_WIRING_IT_NATS=nats://127.0.0.1:4222 go test -tags integration ./wiring/integration/
 package integration

@@ -26,6 +26,7 @@ func TestOffsetMovesMatchChatAndAccountBusinessTimesButNotRetentionOrSessions(t 
 	cfg.Set("time.logic_offset", "24h")
 	cfg.Set("chat.retention_age", "1h")
 	registry := app.NewRegistry(cfg)
+	accountDependencies(t, registry, cfg)
 	if err := registry.Register(mods.ModRedis, c); err != nil {
 		t.Fatal(err)
 	}

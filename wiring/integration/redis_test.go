@@ -1528,7 +1528,8 @@ func TestMailRunsOnRedis(t *testing.T) {
 // specification, and a constructor that stops writing under its declared
 // namespace should fail here rather than have the test follow it.
 var everyNamespace = []string{
-	":account:acct:", ":account:role:", ":account:srv:", ":account:slot:", ":account:names:name:",
+	":account:acct:", ":account:ident:", ":account:account_id", ":account:role:", ":account:srv:", ":account:slot:", ":account:names:name:",
+	":account:population:v1:set:g:", ":account:population:v1:set:s:",
 	":chat:ch:",
 	":directory:name:",
 	// global's ":global:lease:" went with the lease API (process liveness is

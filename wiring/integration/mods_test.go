@@ -82,6 +82,7 @@ func modConfig(t *testing.T, root string) *viper.Viper {
 		cfg.Set(service+".key_prefix", root+prefix)
 	}
 	cfg.Set("account.session_secret", "itest-account-secret")
+	cfg.Set("account.games.main.token_ttl", "2h")
 	cfg.Set("directory.reservation_ttl", time.Minute)
 	cfg.Set("activity.reservation_ttl", 30*time.Minute)
 	cfg.Set("mail.send_ttl", 24*time.Hour)
@@ -145,8 +146,7 @@ func bootstrap(t *testing.T) (*app.Registry, *viper.Viper) {
 	c := client(t)
 	cfg := modConfig(t, prefix(t, "mods"))
 	registry := app.NewRegistry(cfg)
-	// Stand in for roost-kit's RedisMod, which is what publishes this
-	// capability in a real process.
+	accountDependencies(t, registry, cfg)
 	if err := registry.Register(mods.ModRedis, c); err != nil {
 		t.Fatal(err)
 	}
@@ -354,6 +354,7 @@ func TestEveryModWritesUnderItsConfiguredPrefix(t *testing.T) {
 	root := prefix(t, "confined")
 	cfg := modConfig(t, root)
 	registry := app.NewRegistry(cfg)
+	accountDependencies(t, registry, cfg)
 	if err := registry.Register(mods.ModRedis, c); err != nil {
 		t.Fatal(err)
 	}
@@ -445,19 +446,14 @@ func driveThroughRegistry(t *testing.T, registry *app.Registry, root string) {
 	// One consequence is visible immediately: account's server list cannot be
 	// written through the capability, because UpsertServer is a control-plane
 	// operation and is not on the interface. So the role that needs a server
-	// row is created directly against the store, which is what an operator
-	// tool or a migration would do.
+	// row is registered via the owner-only control plane (the same operation as accountctl).
 	acct := app.MustLookup[accountdomain.Accounts](registry, mods.ModAccount)
-	acctStores, err := accountdomain.NewRedisStores(client(t), root+":account", time.Minute)
-	if err != nil {
-		t.Fatal(err)
+	owner := app.MustLookup[*accountdomain.Service](registry, accountdomain.LocalCapabilityName)
+	if rows, err := owner.ListServers(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("expected a fresh etcd directory, got %v, %v", rows, err)
 	}
-	if _, created, err := acctStores.Servers.Create(ctx, 1, accountdomain.GameServer{
-		ID: 1, Name: "s1", Status: accountdomain.ServerOpen,
-	}); err != nil {
+	if _, err := owner.UpsertServer(ctx, accountdomain.GameServer{ID: 1, Name: "s1", Status: accountdomain.ServerOpen}); err != nil {
 		t.Fatal(err)
-	} else if !created {
-		t.Fatal("the server row already existed; this test's prefix is not unique per run")
 	}
 	account1, err := acct.Login(ctx, accountdomain.Identity{Channel: "store", OpenID: "u1", Credential: "good"})
 	if err != nil {
