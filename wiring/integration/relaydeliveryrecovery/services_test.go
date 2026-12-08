@@ -22,10 +22,12 @@ import (
 	natsdriver "github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
 	"github.com/tjbdwanghaibo/roost-core/service/lobby"
 	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
+	"github.com/tjbdwanghaibo/roost-core/service/relayload"
 	kitetcd "github.com/tjbdwanghaibo/roost-core/wiring/etcd"
 	kitlobby "github.com/tjbdwanghaibo/roost-core/wiring/lobby"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 	kitnats "github.com/tjbdwanghaibo/roost-core/wiring/nats"
+	kitredis "github.com/tjbdwanghaibo/roost-core/wiring/redis"
 	kitrelay "github.com/tjbdwanghaibo/roost-core/wiring/relay"
 )
 
@@ -41,7 +43,7 @@ const (
 
 func digest() string { return delivery.PolicyDigest(map[uint32]uint32{msgID: 1 << wire.DeliveryEvent}) }
 
-type launch struct{ Instance, Addr, NATS, Etcd, Bucket string }
+type launch struct{ Instance, Addr, NATS, Etcd, RedisAddr, RedisPassword, Bucket string }
 
 // Relays are independent OS processes with production modules, not goroutines with two IDs.
 // No other program is invoked with this helper's environment; settings arrive on its stdin.
@@ -61,7 +63,7 @@ func runRelay() error {
 	if err := json.NewDecoder(os.Stdin).Decode(&l); err != nil {
 		return err
 	}
-	if l.NATS == "" || l.Etcd == "" || l.Addr == "" || l.Bucket == "" {
+	if l.NATS == "" || l.Etcd == "" || l.RedisAddr == "" || l.RedisPassword == "" || l.Addr == "" || l.Bucket == "" {
 		return errors.New("empty dependency address or delivery bucket")
 	}
 	v := viper.New()
@@ -70,6 +72,8 @@ func runRelay() error {
 	v.Set("nats.url", l.NATS)
 	v.Set("nats.prefix", "dl1drill")
 	v.Set("etcd.endpoints", []string{l.Etcd})
+	v.Set("redis.addr", l.RedisAddr)
+	v.Set("redis.password", l.RedisPassword)
 	v.Set("relay.listen", l.Addr)
 	v.Set("relay.advertise_addr", l.Addr)
 	v.Set("relay.instance", l.Instance)
@@ -87,7 +91,7 @@ func runRelay() error {
 		return err
 	}
 	r := app.NewRegistry(v)
-	for _, mod := range []app.Mod{kitnats.NewNatsMod(nil), kitetcd.NewEtcdMod(kitetcd.WithoutServiceRegistration()), kitrelay.NewMod()} {
+	for _, mod := range []app.Mod{kitredis.NewRedisMod(), kitnats.NewNatsMod(nil), kitetcd.NewEtcdMod(kitetcd.WithoutServiceRegistration()), kitrelay.NewMod()} {
 		if err := mod.Init(v); err != nil {
 			return fmt.Errorf("%s init: %w", mod.Name(), err)
 		}
@@ -113,7 +117,7 @@ type relayProcess struct {
 func launchRelay(t *testing.T, name string, cl *cluster, db directoryDB, key, bucket string) relayProcess {
 	t.Helper()
 	addr := reserve(t)
-	p := launch{name, addr.Addr().String(), cl.urls, db.etcdEndpoint, bucket}
+	p := launch{Instance: name, Addr: addr.Addr().String(), NATS: cl.urls, Etcd: db.etcdEndpoint, RedisAddr: db.redisAddr, RedisPassword: db.redisPassword, Bucket: bucket}
 	input, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +131,7 @@ func launchRelay(t *testing.T, name string, cl *cluster, db directoryDB, key, bu
 	cmd.Stdin = bytes.NewReader(input)
 	_ = addr.Close()
 	c := spawn(t, name, cmd)
-	directory := lobby.EtcdRelays{Client: db.etcd, Prefix: prefix}
+	directory := lobby.EtcdRelays{Client: db.etcd, Prefix: prefix, Loads: drillLoadStore(t, db)}
 	var advert lobby.Relay
 	until(t, "process-owned advertisement for "+name, func() error {
 		select {
@@ -143,6 +147,10 @@ func launchRelay(t *testing.T, name string, cl *cluster, db directoryDB, key, bu
 			if ad.Instance == name {
 				if ad.TCPAddr != p.Addr || ad.BootID == "" || !slices.Contains(ad.DeliveryProfiles, "recoverable") || ad.DeliveryPolicies[policy] != digest() {
 					t.Fatalf("%s invalid ad: %+v", name, ad)
+				}
+				// Exercise a real initial zero sample, not a tie with an unknown process.
+				if !ad.RoomsKnown || ad.Rooms != 0 {
+					return fmt.Errorf("no initial zero sample for %s", name)
 				}
 				advert = ad
 				return nil
@@ -186,7 +194,7 @@ func newLobby(t *testing.T, cl *cluster, db directoryDB, key string, ids account
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := lobby.New(lobby.Config{Games: map[string]lobby.GameRule{game: {MaxMembers: 2, Delivery: "recoverable", Policy: policy}}, Rooms: rooms, Relays: lobby.EtcdRelays{Client: db.etcd, Prefix: prefix}, Tokens: ids, Commands: asm.Client, Subject: subject, RelayTokenKey: []byte(key), RelayTokenTTL: time.Minute})
+	svc, err := lobby.New(lobby.Config{Games: map[string]lobby.GameRule{game: {MaxMembers: 2, Delivery: "recoverable", Policy: policy}}, Rooms: rooms, Relays: lobby.EtcdRelays{Client: db.etcd, Prefix: prefix, Loads: drillLoadStore(t, db)}, Tokens: ids, Commands: asm.Client, Subject: subject, RelayTokenKey: []byte(key), RelayTokenTTL: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,8 +238,17 @@ func newLobby(t *testing.T, cl *cluster, db directoryDB, key string, ids account
 	return lobbySide{"http://" + s.Addr(), rooms, asm}
 }
 
-// Incapable advertisements deliberately sort before any real candidate; they only live in
-// this test's etcd. They do not replace or edit advertisements, routes or live room records.
+func drillLoadStore(t *testing.T, db directoryDB) *relayload.Store {
+	t.Helper()
+	store, err := relayload.New(db.redis, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+// Decoys have a live lease and a known zero sample so missing/incompatible capabilities,
+// not missing load or a missing lease, are the reason they are skipped. Never edit a real ad.
 func decoy(t *testing.T, db directoryDB, name string, profiles []string, fingerprint string) {
 	t.Helper()
 	l := reserve(t)
@@ -240,7 +257,14 @@ func decoy(t *testing.T, db directoryDB, name string, profiles []string, fingerp
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.etcd.Put(t.Context(), prefix+name, string(b)); err != nil {
+	lease, err := db.etcd.Grant(t.Context(), 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.etcd.PutWithLease(t.Context(), prefix+name, string(b), lease); err != nil {
+		t.Fatal(err)
+	}
+	if err = drillLoadStore(t, db).Write(t.Context(), relayload.Ref{Instance: name, Lease: lease}, 0, 2*time.Minute); err != nil {
 		t.Fatal(err)
 	}
 }

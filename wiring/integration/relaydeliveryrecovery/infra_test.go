@@ -213,9 +213,9 @@ func (c *cluster) requireFileR3(t *testing.T, stream string) {
 }
 
 type directoryDB struct {
-	etcdEndpoint string
-	etcd         *etcd.Client
-	redis        fredis.IRedis
+	etcdEndpoint, redisAddr, redisPassword string
+	etcd                                   *etcd.Client
+	redis                                  fredis.IRedis
 }
 
 func newDirectoryDB(t *testing.T) directoryDB {
@@ -265,5 +265,5 @@ func newDirectoryDB(t *testing.T) directoryDB {
 		defer cancel()
 		return r.Ping(ctx)
 	})
-	return directoryDB{addr, e, r}
+	return directoryDB{etcdEndpoint: addr, redisAddr: raddr, redisPassword: pw, etcd: e, redis: r}
 }
