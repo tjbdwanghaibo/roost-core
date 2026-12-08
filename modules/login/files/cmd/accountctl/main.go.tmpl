@@ -6,6 +6,7 @@
 //	go run ./cmd/accountctl show-server -sid 1000
 //	go run ./cmd/accountctl list-servers                                  # 登记过的全部区服，按服号升序
 //	go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid 1001 -name 二服 -tags 推荐,新服
+//	go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid 1001 -first-opened-at 2025-01-02T09:30:00+08:00
 //	go run ./cmd/accountctl upsert-server -sid 2000 -service brawl         # 区服归属的 game 服务（account.services 有几个 game 时）
 //	go run ./cmd/accountctl revoke-game-tokens -account 17                 # 让账号号 17 所属的人此前签发的游戏账号 token（gt2）全部失效（所有游戏）
 //	go run ./cmd/accountctl ban -account 17 -note "外挂，工单 123"           # 封这个人：他在所有游戏的账号都登录不了
@@ -22,6 +23,11 @@
 // 不用把口令写进命令行。也可改用单独的连接旗标；什么都不带使用本机开发默认值。
 // etcd 或前缀填错可能不会报错——只是写进了另一套部署
 // （或谁也不读）的键里，登记之后用 show-server 与一次真实的建角确认。
+//
+// -first-opened-at 是实际首次开放的时刻，必须带时区且精确到秒；不是登记时间或计划开放时间。
+// account 按 time.business_timezone 把它存为该自然日 00:00 的 Unix 秒，不用每日重置时刻或玩法时钟偏移。
+// 同一运营日可重复确认，不能改为另一日。不传则不设置或覆盖；未知时 JSON 不含 first_opened_at_unix。
+// 无 -config 的手工连接按 UTC 划日；非 UTC 部署请传实际的 account 配置文件。
 //
 // 区服归属的服务（-service）：account.services 列了几个 kind 为 game 的服务时，区服记录要写明归属哪一个
 // （roost-core 的 service/account/services.go）；只有一个 game 服务、或没有配置 account.services 时不用写，account 自己归位。
@@ -53,15 +59,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // 独立的 accountctl 也要能在没有系统 zoneinfo 的镜像里加载业务时区。
 
 	accountcollaborators "{{MODULE}}/services/account"
 
 	"github.com/spf13/viper"
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	"github.com/tjbdwanghaibo/roost-core/infra/base/clock"
 	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
 	etcddriver "github.com/tjbdwanghaibo/roost-core/infra/network/etcd/driver"
 	natsdriver "github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
@@ -76,7 +85,7 @@ import (
 )
 
 const usage = "usage: accountctl [-timeout 10s] [-config account.yaml | -etcd-endpoints addr,... -etcd-username U -etcd-password P -redis addr -redis-cluster addr,... -redis-username U -redis-password P -redis-db N -prefix key_prefix] " +
-	"upsert-server -sid N [-name NAME] [-status open|maintenance|full|closed] [-region R] [-service GAME_SERVICE] [-tags a,b] | show-server -sid N | list-servers | " +
+	"upsert-server -sid N [-name NAME] [-status open|maintenance|full|closed] [-region R] [-service GAME_SERVICE] [-tags a,b] [-first-opened-at RFC3339] | show-server -sid N | list-servers | " +
 	"revoke-game-tokens -account ACCOUNT_ID | ban -account ACCOUNT_ID -note TEXT | unban -account ACCOUNT_ID -note TEXT"
 
 func main() {
@@ -87,7 +96,11 @@ func main() {
 	if len(command) == 0 {
 		fail(errors.New(usageText()))
 	}
-	service, closeStore, err := openService(target, recordService(command))
+	gameService, err := recordService(command)
+	if err != nil {
+		fail(err)
+	}
+	service, closeStore, err := openService(target, gameService)
 	if err != nil {
 		fail(err)
 	}
@@ -102,14 +115,15 @@ func main() {
 
 // connection 是 account 使用的 etcd、Redis 和部署前缀。
 type connection struct {
-	redis            *fredis.Config
-	etcd             *fetcd.Config
-	prefix           string
-	timeout          time.Duration
-	refreshInterval  time.Duration
-	fromFile         bool
-	services         []svcaccount.ServiceSpec
-	populationConfig *viper.Viper // 只有 population 且显式 -config 时可能直连 NATS
+	redis              *fredis.Config
+	etcd               *fetcd.Config
+	prefix             string
+	timeout            time.Duration
+	refreshInterval    time.Duration
+	serverOpenLocation *time.Location
+	fromFile           bool
+	services           []svcaccount.ServiceSpec
+	populationConfig   *viper.Viper // 只有 population 且显式 -config 时可能直连 NATS
 }
 
 // parseConnection 读子命令之前的连接旗标，返回连接参数与剩下的参数（子命令和它自己的旗标）。
@@ -197,8 +211,18 @@ func parseConnection(args []string) (connection, []string, error) {
 	if err != nil {
 		return connection{}, nil, err
 	}
-	target := connection{redis: rc, etcd: ec, prefix: keyPrefix, timeout: *budget, refreshInterval: interval}
+	target := connection{redis: rc, etcd: ec, prefix: keyPrefix, timeout: *budget, refreshInterval: interval, serverOpenLocation: time.UTC}
 	if *file != "" {
+		var settings struct {
+			Timezone string `config:"time.business_timezone" default:"UTC"`
+		}
+		if err := app.LoadConfig(cfg, &settings); err != nil {
+			return connection{}, nil, err
+		}
+		target.serverOpenLocation, err = clock.LoadTimezone(settings.Timezone)
+		if err != nil {
+			return connection{}, nil, fmt.Errorf("time.business_timezone: %w", err)
+		}
 		target.fromFile = true
 		target.services, err = kitaccount.ConfiguredServices(cfg)
 		if err != nil {
@@ -309,6 +333,10 @@ func run(ctx context.Context, records accountRecords, args []string, out io.Writ
 	}
 }
 
+// time.Parse 即使用 RFC3339 布局，也会接收小数秒、单数字小时和越界的时区偏移。
+// 先限定整秒 RFC3339 的形状，再由 time 校验日历日期；绝不截断小数或猜输入时区。
+var wholeSecondRFC3339 = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+
 // parseUpsertServer 读 upsert-server 的旗标，得到要写的记录（Service 为空表示不指定归属的服务）。
 func parseUpsertServer(args []string) (svcaccount.GameServer, error) {
 	flags := flag.NewFlagSet("upsert-server", flag.ContinueOnError)
@@ -317,6 +345,21 @@ func parseUpsertServer(args []string) (svcaccount.GameServer, error) {
 	name := flags.String("name", "", "显示名（缺省 {{GAME_SERVICE}}-<sid>）")
 	status := flags.String("status", string(svcaccount.ServerOpen), "open | maintenance | full | closed；只有 open 的服能建角")
 	region := flags.String("region", "", "区域标签，account 不解释它")
+	var firstOpened int64 // 0 表示运营未指定；归一到运营日期、拒绝未来时刻都由 account 负责。
+	flags.Func("first-opened-at", "实际首次开放时刻（带时区、精确到秒的 RFC3339，如 2025-01-02T09:30:00+08:00）", func(raw string) error {
+		if !wholeSecondRFC3339.MatchString(raw) {
+			return errors.New("expected an RFC3339 timestamp with an explicit time zone and whole seconds")
+		}
+		at, err := time.ParseInLocation(time.RFC3339, raw, time.UTC)
+		if err != nil {
+			return err
+		}
+		if at.Unix() <= 0 {
+			return errors.New("timestamp must be a positive Unix second")
+		}
+		firstOpened = at.Unix()
+		return nil
+	})
 	var operatorTags []string // nil 保留；显式 -tags '' 清空。
 	flags.Func("tags", "运营标签，以逗号分隔；空串清除，不写保留", func(raw string) error {
 		operatorTags = []string{}
@@ -328,6 +371,9 @@ func parseUpsertServer(args []string) (svcaccount.GameServer, error) {
 	service := flags.String("service", "", "区服归属的 game 服务（account.services 里 kind: game 的服务名）；只有一个 game 服务时不用写")
 	if err := flags.Parse(args); err != nil {
 		return svcaccount.GameServer{}, fmt.Errorf("upsert-server: %w", err)
+	}
+	if flags.NArg() != 0 {
+		return svcaccount.GameServer{}, fmt.Errorf("upsert-server: unexpected arguments %q", flags.Args())
 	}
 	if *sid <= 0 {
 		return svcaccount.GameServer{}, errors.New("upsert-server: -sid is required (the game process's sid, a positive number)")
@@ -341,20 +387,16 @@ func parseUpsertServer(args []string) (svcaccount.GameServer, error) {
 	default:
 		return svcaccount.GameServer{}, fmt.Errorf("upsert-server: invalid -status %q (open, maintenance, full or closed)", *status)
 	}
-	return svcaccount.GameServer{ID: int32(*sid), Name: *name, Status: serverStatus, Region: *region, Service: strings.TrimSpace(*service), OperatorTags: operatorTags}, nil
+	return svcaccount.GameServer{ID: int32(*sid), Name: *name, Status: serverStatus, Region: *region, Service: strings.TrimSpace(*service), OperatorTags: operatorTags, FirstOpenedAtUnix: firstOpened}, nil
 }
 
-// recordService 是命令要写进区服记录的服务名（upsert-server -service），其余命令与旗标写错时为空。openService 据它把这个
-// 服务作为无 -config 模式下的显式归属；-config 模式只使用配置里的服务表。
-func recordService(command []string) string {
+// recordService 是无 -config 模式下 upsert-server 显式指定的归属。输入有误时在打开存储前报错。
+func recordService(command []string) (string, error) {
 	if len(command) == 0 || command[0] != "upsert-server" {
-		return ""
+		return "", nil
 	}
 	server, err := parseUpsertServer(command[1:])
-	if err != nil {
-		return ""
-	}
-	return server.Service
+	return server.Service, err
 }
 
 // upsertServer 登记或更新一个区服。它整条覆盖名字、状态与区域（合服字段由 account 原样保留）：
@@ -367,8 +409,9 @@ func upsertServer(ctx context.Context, records accountRecords, args []string, ou
 	}
 	server, err := records.UpsertServer(ctx, request)
 	if err != nil {
-		// 手工连接且没有服务表时，更新具名记录要显式指定归属。
-		if request.Service == "" {
+		// 只有 account 明确拒绝“具名记录 + 未配服务表”时，补充手工连接的 -service 提示。
+		// ErrServerInvalid 也包括未来时刻、开服日冲突等；不能把这些错误误报成缺归属。
+		if request.Service == "" && errors.Is(err, svcaccount.ErrServerInvalid) && strings.HasSuffix(err.Error(), " but account.services is not configured") {
 			if current, getErr := records.GetServer(ctx, request.ID); getErr == nil && current.Service != "" {
 				return fmt.Errorf("upsert-server: server %d belongs to service %q; pass -service %s: %w", request.ID, current.Service, current.Service, err)
 			}
@@ -512,6 +555,7 @@ func openService(target connection, gameService string) (*svcaccount.Service, fu
 		return nil, nil, fmt.Errorf("account stores: %w", err)
 	}
 	cfg.PopulationRefreshInterval = target.refreshInterval
+	cfg.ServerOpenLocation = target.serverOpenLocation
 	if target.populationConfig != nil {
 		live = &cliLiveReader{cfg: target.populationConfig}
 		cfg.LiveOnline = live

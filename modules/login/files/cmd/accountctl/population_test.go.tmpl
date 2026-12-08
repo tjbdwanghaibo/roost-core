@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,14 +22,14 @@ func TestPopulationCommandReadsEffectiveHostConfigWithoutOpeningNATS(t *testing.
 			t.Fatal(e)
 		}
 	}
-	write("infra.yaml", "etcd:\n  endpoints: [127.0.0.1:32123]\nredis:\n  addr: 127.0.0.1:32124\n  db: 13\nnats:\n  url: nats://127.0.0.1:32125\naccount:\n  key_prefix: 'roost:{cli}:account'\n  population_refresh_interval: 2m\n  services:\n    play: {kind: game}\n    lobby: {kind: lobby}\n")
+	write("infra.yaml", "time:\n  business_timezone: Asia/Shanghai\n  business_day_start: '05:00'\n  logic_offset: 24h\netcd:\n  endpoints: [127.0.0.1:32123]\nredis:\n  addr: 127.0.0.1:32124\n  db: 13\nnats:\n  url: nats://127.0.0.1:32125\naccount:\n  key_prefix: 'roost:{cli}:account'\n  population_refresh_interval: 2m\n  services:\n    play: {kind: game}\n    lobby: {kind: lobby}\n")
 	write("account.yaml", "config:\n  includes: [infra.yaml]\n")
 	entry := filepath.Join(dir, "account.yaml")
 	cfg, _, e := parseConnection([]string{"-config", entry, "population", "-game", "main", "-mode", "live"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !cfg.fromFile || len(cfg.services) != 2 || cfg.prefix != "roost:{cli}:account" || cfg.redis.DB != 13 || cfg.redis.Addr != "127.0.0.1:32124" || len(cfg.etcd.Endpoints) != 1 || cfg.etcd.Endpoints[0] != "127.0.0.1:32123" || cfg.populationConfig == nil || cfg.refreshInterval != 2*time.Minute {
+	if !cfg.fromFile || len(cfg.services) != 2 || cfg.prefix != "roost:{cli}:account" || cfg.redis.DB != 13 || cfg.redis.Addr != "127.0.0.1:32124" || len(cfg.etcd.Endpoints) != 1 || cfg.etcd.Endpoints[0] != "127.0.0.1:32123" || cfg.populationConfig == nil || cfg.refreshInterval != 2*time.Minute || cfg.serverOpenLocation.String() != "Asia/Shanghai" {
 		t.Fatal("CLI and host resolution differ")
 	}
 	for _, x := range []struct {
@@ -36,9 +37,13 @@ func TestPopulationCommandReadsEffectiveHostConfigWithoutOpeningNATS(t *testing.
 		timeout time.Duration
 	}{{"upsert-server", 10 * time.Second}, {"refresh-population", 10 * time.Minute}, {"rebuild-population", time.Hour}} {
 		c, _, e := parseConnection([]string{"-config", entry, x.name})
-		if e != nil || c.populationConfig != nil || c.timeout != x.timeout {
+		if e != nil || c.populationConfig != nil || c.timeout != x.timeout || c.serverOpenLocation.String() != "Asia/Shanghai" {
 			t.Fatalf("%s budget or dependency: %v", x.name, e)
 		}
+	}
+	write("account.yaml", "config:\n  includes: [infra.yaml]\ntime:\n  business_timezone: Local\n")
+	if _, _, e := parseConnection([]string{"-config", entry, "upsert-server", "-sid", "1"}); e == nil || !strings.Contains(e.Error(), "time.business_timezone") {
+		t.Fatalf("machine-local business timezone: %v", e)
 	}
 }
 

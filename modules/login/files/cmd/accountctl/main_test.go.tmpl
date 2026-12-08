@@ -96,6 +96,9 @@ func TestLoginAccountctlRegistersAServerSoRolesCanBeCreated(t *testing.T) {
 	if server.ID != 1000 || server.Name != "{{GAME_SERVICE}}-1000" || server.Status != svcaccount.ServerOpen || server.UpdatedAtUnix == 0 {
 		t.Fatalf("upsert-server -sid 1000 wrote %+v, want an open server named {{GAME_SERVICE}}-1000", server)
 	}
+	if strings.Contains(printed, `"first_opened_at_unix"`) {
+		t.Fatalf("upsert without an actual opening instant inferred a date: %s", printed)
+	}
 	if !strings.Contains(printed, `"status": "open"`) {
 		t.Fatalf("upsert-server printed %q, want the record as indented JSON", printed)
 	}
@@ -168,6 +171,26 @@ func TestLoginAccountctlRefusesBadArgumentsWithoutWriting(t *testing.T) {
 			t.Fatalf("%s: a refused command printed %q", label, printed)
 		}
 	}
+	// 不猜时区，不截断小数秒（即使超过纳秒也不能吞掉），不能拿零或负 Unix 秒充当已知。
+	for _, bad := range []string{"", "NaN", "Inf", "1735689601", "2025-01-01", "2025-01-01T00:00:01", "2025-02-30T00:00:01Z",
+		"2025-01-01T1:00:01Z", "2025-01-01T00:00:01+24:00", "2025-01-01T00:00:01+08:60", "2025-01-01T00:00:01.000Z",
+		"2025-01-01T00:00:01.0000000001Z", "2025-01-01T00:00:01,25Z", "1970-01-01T08:00:00+08:00", "1969-12-31T23:59:59Z"} {
+		_, printed, err := loginCtlRun(t, service, "upsert-server", "-sid", "1000", "-first-opened-at", bad)
+		if err == nil || !strings.Contains(err.Error(), "-first-opened-at") || strings.Contains(err.Error(), "pass -service") || printed != "" {
+			t.Fatalf("-first-opened-at %q: %v, stdout %q", bad, err, printed)
+		}
+	}
+	// CLI 只解码原始时刻，既不归零，也不按 CLI 本机的时钟拒绝未来值。
+	for _, raw := range []string{"1970-01-01T00:00:01Z", "2025-01-01T08:15:01+08:00", "9999-12-31T23:59:59-03:30"} {
+		at, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := parseUpsertServer([]string{"-sid", "1000", "-first-opened-at", raw})
+		if err != nil || req.FirstOpenedAtUnix != at.Unix() {
+			t.Fatalf("parse %s = %d, %v; want the supplied instant %d", raw, req.FirstOpenedAtUnix, err, at.Unix())
+		}
+	}
 	for _, sid := range []int32{1000, 1001} {
 		if _, err := service.GetServer(context.Background(), sid); !errors.Is(err, svcaccount.ErrServerInvalid) {
 			t.Fatalf("a refused command registered server %d: %v", sid, err)
@@ -236,7 +259,7 @@ func TestLoginAccountctlListsTheRegisteredServers(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"upsert-server", "-sid", "1001", "-name", "二服"},
-		{"upsert-server", "-sid", "1000"},
+		{"upsert-server", "-sid", "1000", "-first-opened-at", "2025-01-02T07:30:01+08:00"},
 		{"upsert-server", "-sid", "7", "-status", "closed"},
 	} {
 		if _, _, err := loginCtlRun(t, service, args...); err != nil {
@@ -251,7 +274,7 @@ func TestLoginAccountctlListsTheRegisteredServers(t *testing.T) {
 	if _, _, err := loginCtlRun(t, service, "upsert-server", "-sid", "1000", "-status", "maintenance"); err != nil {
 		t.Fatal(err)
 	}
-	if servers := list(); len(servers) != 3 || servers[1].Status != svcaccount.ServerMaintenance {
+	if servers := list(); len(servers) != 3 || servers[1].Status != svcaccount.ServerMaintenance || servers[1].FirstOpenedAtUnix != time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).Unix() {
 		t.Fatalf("after changing server 1000's status: %+v", servers)
 	}
 	// account 给的是 nil 的清单：照样打印 []，脚本按数组读；account 出错：命令失败，什么都不打印。
@@ -309,7 +332,7 @@ func TestLoginAccountctlReadsTheConnectionFlagsTheDevScriptPasses(t *testing.T) 
 	// 不带任何旗标：生成的开发配置里的值。
 	defaults, command, err := parseConnection([]string{"show-server", "-sid", "1000"})
 	if err != nil || defaults.redis.Addr != "127.0.0.1:6379" || defaults.redis.DB != 0 || defaults.redis.Password != "" ||
-		len(defaults.redis.ClusterAddrs) != 0 || defaults.prefix != "roost:{{PROJECT}}:account" || len(command) != 3 {
+		len(defaults.redis.ClusterAddrs) != 0 || defaults.prefix != "roost:{{PROJECT}}:account" || defaults.serverOpenLocation != time.UTC || len(command) != 3 {
 		t.Fatalf("defaults = %+v, prefix %q, command %q, err %v", defaults.redis, defaults.prefix, command, err)
 	}
 	if _, command, err := parseConnection(nil); err != nil || len(command) != 0 {
@@ -331,8 +354,15 @@ func TestLoginAccountctlReadsTheConnectionFlagsTheDevScriptPasses(t *testing.T) 
 // 记录写了服务名之后不带 -service 再改它，accountctl（没有配置 account.services 的那一个）点名该带的 -service。
 func TestLoginAccountctlWritesTheServerService(t *testing.T) {
 	servers := versionstore.NewMemoryStore[int32, svcaccount.GameServer]()
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
 	service := loginCtlAccountOn(t, servers, []svcaccount.ServiceSpec{
 		{Name: "brawl", Kind: svcaccount.ServiceKindGame}, {Name: "party", Kind: svcaccount.ServiceKindGame}, {Name: "lobby", Kind: svcaccount.ServiceKindLobby},
+	}, func(c *svcaccount.Config) {
+		c.ServerOpenLocation = shanghai
+		c.SystemNow = func() time.Time { return time.Date(2025, 1, 2, 15, 0, 0, 0, shanghai) }
 	})
 	if _, _, err := loginCtlRun(t, service, "upsert-server", "-sid", "2000"); err == nil || !strings.Contains(err.Error(), "name the server's service") {
 		t.Fatalf("upsert-server without -service among two game services: %v, want account's refusal", err)
@@ -348,13 +378,35 @@ func TestLoginAccountctlWritesTheServerService(t *testing.T) {
 		t.Fatalf("upsert-server -service lobby: %v, want a refusal (the lobby has no servers)", err)
 	}
 
-	if got := recordService([]string{"upsert-server", "-sid", "2000", "-service", "party"}); got != "party" {
-		t.Fatalf("recordService of upsert-server -service party = %q", got)
-	}
-	for _, command := range [][]string{{"show-server", "-sid", "2000"}, {"upsert-server", "-sid", "2000"}, {"upsert-server", "-bad"}, nil} {
-		if got := recordService(command); got != "" {
-			t.Fatalf("recordService(%q) = %q, want none", command, got)
+	// 北京时间零点过一秒（UTC 仍是前一天），同一时刻换 offset、同日稍晚都可重放。
+	want := time.Date(2025, 1, 2, 0, 0, 0, 0, shanghai).Unix()
+	for _, input := range []string{"2025-01-01T16:00:01Z", "2025-01-01T11:00:01-05:00", "2025-01-02T14:59:59+08:00"} {
+		got, _, err := loginCtlRun(t, service, "upsert-server", "-sid", "2000", "-first-opened-at", input)
+		if err != nil || got.FirstOpenedAtUnix != want {
+			t.Fatalf("-first-opened-at %s = %+v, %v; want Shanghai midnight %d", input, got, err, want)
 		}
+	}
+	// 零点前一秒跨日冲突；当天实际时刻还未到也拒绝。具名服不带 -service 不能误报成缺服务名。
+	for _, input := range []string{"2025-01-01T15:59:59Z", "2025-01-02T15:00:01+08:00"} {
+		_, printed, err := loginCtlRun(t, service, "upsert-server", "-sid", "2000", "-name", "must not write", "-first-opened-at", input)
+		if !errors.Is(err, svcaccount.ErrServerInvalid) || strings.Contains(err.Error(), "pass -service") || printed != "" {
+			t.Fatalf("refused opening time %s: %v, stdout %q", input, err, printed)
+		}
+	}
+	if shown, _, err := loginCtlRun(t, service, "show-server", "-sid", "2000"); err != nil || shown.FirstOpenedAtUnix != want || shown.Name != written.Name {
+		t.Fatalf("after refused opening dates: %+v, %v", shown, err)
+	}
+
+	if got, err := recordService([]string{"upsert-server", "-sid", "2000", "-service", "party"}); err != nil || got != "party" {
+		t.Fatalf("recordService of upsert-server -service party = %q, %v", got, err)
+	}
+	for _, command := range [][]string{{"show-server", "-sid", "2000"}, {"upsert-server", "-sid", "2000"}, nil} {
+		if got, err := recordService(command); err != nil || got != "" {
+			t.Fatalf("recordService(%q) = %q, %v; want none", command, got, err)
+		}
+	}
+	if _, err := recordService([]string{"upsert-server", "-sid", "2000", "-first-opened-at", "garbage"}); err == nil || !strings.Contains(err.Error(), "first-opened-at") {
+		t.Fatalf("recordService discarded a parse error: %v", err)
 	}
 
 	// accountctl 不读 account.services：没带 -service 时它的 account 没有配置服务，改一个已写了服务名的记录被拒，错误点名 -service。
