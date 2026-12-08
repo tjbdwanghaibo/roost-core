@@ -86,7 +86,7 @@ roost project doctor
 在主实体的 DAO 中，可通过 `entity:"companion"` 标记声明归属于该主实体的伴生实体，生成器会将其投影为标准实体定义（`game/entities/<pkg>/entity_declared.go`），复用后续的 entity、nest 与 registry 生成链路：
 
 - **分配持久化（`db/companion_manifest.json`）**：实体 Kind 是存储身份的一部分。伴生实体的 Kind 分配持久记录在 `db/companion_manifest.json` 中；即使后续移除声明，历史占用的 Kind 仍保留在清单里，防止新加类型误读旧数据。
-- **伴生 Kind 自动避让**：`roost id` 与伴生生成器扫描时会同时纳入 `db/companion_manifest.json`。若历史分配的伴生 Kind 与其主实体发生冲突（会导致启动期注册 panic，无法落库），生成器自动重新分配空闲 Kind 并写回清单；若与其他已声明实体冲突，则直接报错并给出明确的重编号指引，不静默覆盖存储身份。
+- **伴生 Kind 自动避让**：`roost id` 与伴生生成器扫描时会同时纳入 `db/companion_manifest.json`。若历史分配的伴生 Kind 与其主实体在每个构建目标上都相同（哪个目标上都会在启动期注册 panic，无法落库），生成器自动重新分配空闲 Kind 并写回清单；主实体的号只在部分构建目标上与它相同、或读不出时，生成器停下说明，不改清单（见 [DAO 声明的伴生](../core/dao-entity-relations.md)）；若与其他已声明实体冲突，则直接报错并给出明确的重编号指引，不静默覆盖存储身份。
 - **约束**：声明伴生实体需要工程启用 `dao`、`entity` 与 `nest` 特性；主实体必须是持久化、非共享且自身非伴生的实体；若主实体为 `managed`（Remote 托管），伴生实体也必须声明 `remote=managed` 以跟随同一所有权。
 
 ### 4.3 `roost generate --check`（含服务 YAML 校验）

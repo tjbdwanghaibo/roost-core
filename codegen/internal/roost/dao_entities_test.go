@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func declaredCompanionProject(t *testing.T, managed bool) string {
@@ -387,8 +388,9 @@ func TestDeclaredCompanionKindSkipsEveryPerTargetPrincipalKind(t *testing.T) {
 	}
 }
 
-// 主实体的 Kind 常量生成器求不出值时（这里用内建函数 len 算出来；引用别的包的常量同理），伴生仍可能分到同一个号。
+// 主实体的 Kind 常量生成器求不出值时（这里引用了别的包的常量；生成器不加载别的包），伴生仍可能分到同一个号。
 // 同号不能留到启动注册才 panic duplicate entity builder：生成的 registry 列着全部 Kind 常量，重复时工程编译失败。
+// 这时在标记上写 id= 只是一个数，常量读不出就核对不了它，generate 不据此改清单里的号；删掉那条记录才重新分号。
 func TestDuplicateEntityKindsFailTheBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the generated project against the local checkout")
@@ -402,11 +404,12 @@ func TestDuplicateEntityKindsFailTheBuild(t *testing.T) {
 	if principal == nil {
 		t.Fatal("fixture has no literal player kind constant")
 	}
-	width, err := strconv.Atoi(principal[1])
+	value, err := strconv.Atoi(principal[1])
 	if err != nil {
 		t.Fatal(err)
 	}
-	source = kind.ReplaceAllString(source, `const EntityKindPlayer entity.EntityKind = entity.EntityKind(len("`+strings.Repeat("x", width)+`"))`)
+	source = kind.ReplaceAllString(source, fmt.Sprintf("const EntityKindPlayer entity.EntityKind = entity.EntityKind(utf8.UTFMax - %d)", utf8.UTFMax-value))
+	source = strings.Replace(source, "import (", "import (\n\"unicode/utf8\"", 1)
 	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -428,18 +431,181 @@ func TestDuplicateEntityKindsFailTheBuild(t *testing.T) {
 	if err == nil || !strings.Contains(string(output), "duplicate case") || !strings.Contains(string(output), "EntityKindPlayerInventory") {
 		t.Fatalf("a companion sharing its principal's kind must fail the build with a duplicate case naming the kind; err=%v\n%s", err, output)
 	}
-	// 给主实体写上 id=：ID 扫描看得见这个号，generate 给撞了自己主实体的伴生改号，工程恢复可编译。
+	// 给主实体写上 id=：ID 扫描看得见这个号，但常量读不出、核对不了，generate 指出撞号并保留清单。
 	source = strings.Replace(source, "//roost:entity ", "//roost:entity id="+principal[1]+" ", 1)
 	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
 		t.Fatal(err)
 	}
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "not confirmed") || !strings.Contains(err.Error(), "delete the PlayerInventory entry") || !strings.Contains(err.Error(), allocations.Kinds["PlayerInventory"].File) {
+		t.Fatalf("generate after writing id= on a principal whose constant cannot be read: %v", err)
+	}
+	if got := companionKind(t, root); strconv.FormatInt(got, 10) != principal[1] {
+		t.Fatalf("generate rewrote the stored companion kind %s to %d on an id= it could not verify", principal[1], got)
+	}
+	// 按提示删掉清单里的记录和生成定义（只删一边会被两份号不一致拦下）：伴生重新分号并避开 id=，工程恢复可编译。
+	if err := os.Remove(filepath.Join(root, companionManifestPath)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(allocations.Kinds["PlayerInventory"].File))); err != nil {
+		t.Fatal(err)
+	}
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatalf("generate after writing id= on the principal: %v", err)
+		t.Fatalf("generate after deleting the companion entry: %v", err)
 	}
 	build = exec.Command("go", "build", "./internal/registry")
 	build.Dir = root
 	build.Env = generatedProjectGoEnv()
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build after the companion was renumbered: %v\n%s", err, output)
+	}
+}
+
+// perTargetPrincipalKind 把主实体的 Kind 常量从 entity.go 挪到按构建目标分开的文件里，并改写标记行的开头。
+func perTargetPrincipalKind(t *testing.T, root, marker string, files map[string]string) {
+	t.Helper()
+	path := filepath.Join(root, "game/entities/player/entity.go")
+	source := readProjectFile(t, root, "game/entities/player/entity.go")
+	source = regexp.MustCompile(`//roost:entity id=[0-9]+ `).ReplaceAllString(source, marker)
+	kind := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = [0-9]+\n`)
+	if !kind.MatchString(source) {
+		t.Fatal("fixture has no literal player kind constant")
+	}
+	if err := os.WriteFile(path, []byte(kind.ReplaceAllString(source, "")), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for name, decls := range files {
+		body := "package player\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n" + decls + "\n"
+		if err := os.WriteFile(filepath.Join(filepath.Dir(path), name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// storedCompanionKind 把清单和生成定义里的伴生号改成 kind，模拟早先已经落盘的分配。
+func storedCompanionKind(t *testing.T, root string, kind int64) {
+	t.Helper()
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := allocations.Kinds["PlayerInventory"]
+	stored.Kind = kind
+	allocations.Kinds["PlayerInventory"] = stored
+	raw, err := json.MarshalIndent(allocations, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, companionManifestPath), raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	body := readProjectFile(t, root, stored.File)
+	body = regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`).ReplaceAllString(body, "${1}"+strconv.FormatInt(kind, 10))
+	body = regexp.MustCompile(`(const EntityKind\w+ entity\.EntityKind = )[0-9]+`).ReplaceAllString(body, "${1}"+strconv.FormatInt(kind, 10))
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(stored.File)), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func companionKind(t *testing.T, root string) int64 {
+	t.Helper()
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return allocations.Kinds["PlayerInventory"].Kind
+}
+
+// 已经写进清单的伴生号，只有在主实体的号在每个构建目标上都读得出、并且都等于它时才自动改。
+// 主实体在一个目标上是 2（移位写法）、另一个目标上是 1：清单里的 1 在前一个目标上启动得起来，号下可能有存档。
+// generate 要停下指出撞号的目标，不能改成 2 去撞另一个目标。
+func TestStoredCompanionKindSurvivesAPrincipalKindThatDiffersAcrossTargets(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	perTargetPrincipalKind(t, root, "//roost:entity ", map[string]string{
+		"kind_linux.go":   "const EntityKindPlayer entity.EntityKind = 1 << 1",
+		"kind_windows.go": "const EntityKindPlayer entity.EntityKind = windowsPlayerKind\n\nconst windowsPlayerKind = 1",
+	})
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	if got := companionKind(t, root); got == 1 || got == 2 {
+		t.Fatalf("new companion got kind %d, the principal's kind on one build target", got)
+	}
+	storedCompanionKind(t, root, 1)
+	err := Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "windows/") || !strings.Contains(err.Error(), "delete the PlayerInventory entry") {
+		t.Fatalf("generate must stop and name the target where the stored kind clashes: %v", err)
+	}
+	if got := companionKind(t, root); got != 1 {
+		t.Fatalf("generate rewrote the stored companion kind 1 to %d", got)
+	}
+}
+
+// 标记上的 id= 只写得下一个数。主实体按目标是 2 和 1、标记写 id=1 时，清单里的伴生 1 在取 2 的目标上能启动，
+// id= 不能当作“所有目标都是 1”的证据去改号。
+func TestStoredCompanionKindSurvivesAnIDMarkerThatHoldsOnOneTargetOnly(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	perTargetPrincipalKind(t, root, "//roost:entity id=1 ", map[string]string{
+		"kind_linux.go":   "const EntityKindPlayer entity.EntityKind = 2",
+		"kind_windows.go": "const EntityKindPlayer entity.EntityKind = 1",
+	})
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	storedCompanionKind(t, root, 1)
+	err := Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "windows/") || !strings.Contains(err.Error(), "delete the PlayerInventory entry") {
+		t.Fatalf("generate must stop and name the target where the stored kind clashes: %v", err)
+	}
+	if got := companionKind(t, root); got != 1 {
+		t.Fatalf("generate rewrote the stored companion kind 1 to %d", got)
+	}
+}
+
+// 主实体在一个目标上读出 1，另一个目标上引用了别的包的常量、读不出。清单里的伴生 1 只确认撞了前一个目标，
+// 后一个目标上是什么不知道：generate 说明读到的依据并保留清单，不当成“哪里都撞”去改号。
+func TestStoredCompanionKindSurvivesAPrincipalKindThatCannotBeReadOnEveryTarget(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	perTargetPrincipalKind(t, root, "//roost:entity ", map[string]string{
+		"kind_linux.go":   "import \"unicode/utf8\"\n\nconst EntityKindPlayer entity.EntityKind = utf8.UTFMax - 2",
+		"kind_windows.go": "const EntityKindPlayer entity.EntityKind = 1",
+	})
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	storedCompanionKind(t, root, 1)
+	err := Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "not confirmed") || !strings.Contains(err.Error(), "windows/") {
+		t.Fatalf("generate must say where the clash was read and that it is not confirmed everywhere: %v", err)
+	}
+	if got := companionKind(t, root); got != 1 {
+		t.Fatalf("generate rewrote the stored companion kind 1 to %d", got)
+	}
+}
+
+// 主实体在两个目标上都写 anchor + bias，一个是 0 + 2，另一个是 1 + 1，两处都是 2。
+// 一个目标的 anchor 不能和另一个目标的 bias 拼出 1：伴生 1 没有撞任何目标，generate 和 id check 都要通过，号保持不变。
+func TestPrincipalKindOperandsAreNotCombinedAcrossTargets(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	perTargetPrincipalKind(t, root, "//roost:entity ", map[string]string{
+		"kind_linux.go":   "const EntityKindPlayer entity.EntityKind = anchor + bias\n\nconst anchor = 0\n\nconst bias = 2",
+		"kind_windows.go": "const EntityKindPlayer entity.EntityKind = anchor + bias\n\nconst anchor = 1\n\nconst bias = 1",
+	})
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate on a project whose principal is 2 on every target: %v", err)
+	}
+	storedCompanionKind(t, root, 1)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate with the companion on 1 and the principal on 2 everywhere: %v", err)
+	}
+	if got := companionKind(t, root); got != 1 {
+		t.Fatalf("generate rewrote the stored companion kind 1 to %d", got)
+	}
+	m, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckIDs(root, m); err != nil {
+		t.Fatalf("roost id check: %v", err)
 	}
 }

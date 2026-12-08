@@ -219,16 +219,19 @@ func TestComponentIDsInComponentPackagesShareTheIDSpace(t *testing.T) {
 	}
 }
 
-// entityKind= 引用的常量怎么声明都要读出取值：声明顺序、iota、跨文件引用不影响结果；
-// 同名常量按构建约束分文件声明时，每个文件里的值都算。求不出值的写法不登记，不猜。
-func TestIntegerConstsReadEveryValueAConstantCanTake(t *testing.T) {
+// 常量按构建目标分别求值：一个目标上的值只由这个目标会编译的文件算出。
+// 两个目标各有自己的 platformBase 时，引用它的常量得到两个值而不是四种组合；
+// anchor + bias 在两个目标上凑出同一个数时，它就是唯一的值。
+func TestIntegerConstsAreReadPerBuildTarget(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"a.go":         "package p\n\nconst KindA K = baseA + 1\nconst baseA = baseB * 2\n\nconst (\n\tfirst K = iota + 10\n\tsecond\n)\n",
-		"b.go":         "package p\n\nconst baseB = 3\nconst KindOther K = K(platformBase) + 1\nconst unknown K = K(len(\"xx\"))\nconst shifted = 1 << 3\n",
-		"k_linux.go":   "package p\n\nconst KindPlatform K = 1\nconst platformBase = 20\n",
-		"k_windows.go": "package p\n\nconst KindPlatform K = 2\nconst platformBase = 30\n",
+		"a.go":         "package p\n\ntype K uint8\n\nconst KindA K = baseA + 1\nconst baseA = baseB * 2\n\nconst (\n\tfirst K = iota + 10\n\tsecond\n)\n",
+		"b.go":         "package p\n\nimport \"example.com/other\"\n\nconst baseB = 3\nconst KindOther K = K(platformBase) + 1\nconst imported K = K(other.Limit)\nconst shifted = 1 << 3\nconst sum = anchor + bias\nconst converted = other.Kind(5)\n",
+		"k_linux.go":   "package p\n\nconst KindPlatform K = 1\nconst platformBase = 20\nconst anchor = 0\nconst bias = 2\n",
+		"k_windows.go": "package p\n\nconst KindPlatform K = 2\nconst platformBase = 30\nconst anchor = 1\nconst bias = 1\n",
+		"k_other.go":   "//go:build !linux && !windows\n\npackage p\n\nconst KindPlatform K = 1\nconst platformBase = 20\nconst anchor = 2\nconst bias = 0\n",
 		"k_test.go":    "package p\n\nconst KindPlatform K = 99\n",
+		"scratch.go":   "//go:build ignore\n\npackage p\n\nconst KindA K = 77\n",
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
@@ -237,18 +240,61 @@ func TestIntegerConstsReadEveryValueAConstantCanTake(t *testing.T) {
 	}
 	got := integerConsts(dir)
 	want := map[string][]int64{
-		"KindA": {7}, "baseA": {6}, "baseB": {3}, "first": {10}, "second": {11},
-		"KindPlatform": {1, 2}, "platformBase": {20, 30}, "KindOther": {21, 31},
+		"KindA": {7}, "baseA": {6}, "baseB": {3}, "first": {10}, "second": {11}, "shifted": {8}, "converted": {5},
+		"KindPlatform": {1, 2}, "platformBase": {20, 30}, "KindOther": {21, 31}, "sum": {2},
 	}
 	for name, values := range want {
-		if sprintInt64s(got[name]) != sprintInt64s(values) {
-			t.Errorf("%s = %v, want %v", name, got[name], values)
+		var read []int64
+		for _, value := range got[name].Values {
+			read = append(read, value.Value)
+		}
+		if sprintInt64s(read) != sprintInt64s(values) || len(got[name].Unread) > 0 {
+			t.Errorf("%s = %v (unread on %v), want %v", name, read, got[name].Unread, values)
 		}
 	}
-	for _, name := range []string{"unknown", "shifted"} {
-		if values, ok := got[name]; ok {
-			t.Errorf("%s = %v, but its value cannot be read without compiling", name, values)
+	if value, exact := got["sum"].exact(); !exact || value != 2 {
+		t.Errorf("sum is 2 on every target, got %+v", got["sum"])
+	}
+	if _, exact := got["KindPlatform"].exact(); exact {
+		t.Errorf("KindPlatform differs across targets, got %+v", got["KindPlatform"])
+	}
+	for _, value := range got["KindPlatform"].Values {
+		on := strings.Join(value.Targets, " ")
+		if (value.Value == 2) != strings.Contains(on, "windows/") || (value.Value == 1) != strings.Contains(on, "linux/") {
+			t.Errorf("KindPlatform = %d is attributed to %v", value.Value, value.Targets)
 		}
+	}
+	// 引用别的包的常量读不出：没有值，并且记下读不出的目标，不能当成“没有这个常量”。
+	if reading := got["imported"]; len(reading.Values) > 0 || len(reading.Unread) == 0 {
+		t.Errorf("imported = %+v, but its value cannot be read without loading the other package", reading)
+	}
+}
+
+// 一个目标上读不出时，别的目标上读到的值不算“每个目标都是它”。
+func TestIntegerConstsReportTargetsTheyCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"k_linux.go":   "package p\n\nimport \"example.com/other\"\n\nconst Kind = other.Base + 1\n",
+		"k_windows.go": "package p\n\nconst Kind = 1\n",
+		"sized.go":     "package p\n\nconst wide = 4 << (^uint(0) >> 63)\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := integerConsts(dir)
+	kind := got["Kind"]
+	if _, exact := kind.exact(); exact || len(kind.Values) != 1 || kind.Values[0].Value != 1 || !strings.Contains(strings.Join(kind.Unread, " "), "linux/") {
+		t.Errorf("Kind = %+v, want 1 on windows and unread on linux", kind)
+	}
+	// 不带任何构建约束的常量也可能随字长变。
+	var wide []int64
+	for _, value := range got["wide"].Values {
+		wide = append(wide, value.Value)
+	}
+	if sprintInt64s(wide) != "4,8" {
+		t.Errorf("wide = %v, want 4 on 32-bit targets and 8 on 64-bit targets", wide)
 	}
 }
 

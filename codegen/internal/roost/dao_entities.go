@@ -304,10 +304,14 @@ type %s struct {
 }
 
 // companionKindClashesWithPrincipal 检查沿用的伴生 Kind 是否也被别的实体标记占着。旧版 ID 扫描看不见
-// 只写 entityKind=<常量> 的主实体，伴生可能分到主实体的号。撞的若只是它自己的主实体，这份分配从写下那一刻起
-// 启动注册就会 duplicate entity builder panic，进程没跑起来过，号下不可能有伴生存档，返回 true 由调用方重新分号。
-// 撞的是别的实体时，分不清哪一边已经存过数据，停下来让人决定，不自动改任何一方的号。
-// 撞的是主实体常量在某个构建目标上的取值时同样停下：别的目标上两者不同号、进程跑得起来，号下可能有存档。
+// 只写 entityKind=<常量> 的主实体，伴生可能分到主实体的号。
+//
+// 只有一种情况返回 true、由调用方重新分号：撞的是它自己的主实体，并且主实体的号在每个构建目标上都读得出、
+// 都等于这个号。这份分配从写下那一刻起在哪个目标上都启动不了（duplicate entity builder），号下不可能有伴生存档。
+// 其余情况一律停下说明，不改已经落盘的号：
+//   - 撞的是别的实体：分不清哪一边已经存过数据。
+//   - 撞的是主实体在部分构建目标上的取值：别的目标上两者不同号、进程跑得起来，号下可能有存档。
+//   - 撞的是主实体标记上的 id=，或常量只在部分目标上读出的值，而别的目标读不出：没法确认每个目标上都撞。
 func companionKindClashesWithPrincipal(root string, uses []IDUse, plan declaredCompanion) (bool, error) {
 	principalFile := ""
 	if plan.parent.SourceFile != "" {
@@ -323,28 +327,49 @@ func companionKindClashesWithPrincipal(root string, uses []IDUse, plan declaredC
 			principalFile = filepath.ToSlash(rel)
 		}
 	}
-	var others []string
-	clash, perTarget := false, false
+	var others, targets, readOn []string
+	exact, unverified := false, false
 	for _, use := range uses {
 		if use.Kind != "entity" || use.ID != plan.allocation.Kind || use.File == plan.allocation.File || use.File == companionManifestPath {
 			continue
 		}
-		if use.File != principalFile {
+		switch {
+		case use.File != principalFile:
 			others = append(others, use.File)
-		} else if use.Alternate {
-			perTarget = true
-		} else {
-			clash = true
+		case use.Evidence == EvidencePerTarget:
+			targets = append(targets, use.Targets...)
+		case use.Evidence == EvidenceUnverified:
+			unverified = true
+			readOn = append(readOn, use.Targets...)
+		default:
+			exact = true
 		}
 	}
+	// 清单和生成定义各记着一份号，两边要一起删，只删一边会被“生成定义与清单不一致”拦下。
+	remedy := fmt.Sprintf("delete the %s entry from %s together with %s so the companion gets a new kind (data stored under the old kind is not migrated)", plan.dao.Name, companionManifestPath, plan.allocation.File)
 	if len(others) > 0 {
-		return false, fmt.Errorf("companion %s kind %d in %s is also declared by %s; renumber that entity, or delete the %s entry from %s so the companion gets a new kind (data stored under the old kind is not migrated)",
-			plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), plan.dao.Name, companionManifestPath)
+		return false, fmt.Errorf("companion %s kind %d in %s is also declared by %s; renumber that entity, or %s",
+			plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), remedy)
 	}
-	// 主实体的常量只在部分构建目标上取这个值：别的目标上这份分配能启动，可能已有存档，不能替人改号。
-	if perTarget && !clash {
-		return false, fmt.Errorf("companion %s kind %d in %s is a value the kind constant of its principal %s takes on some build target (%s); that target fails to compile with a duplicate case. Change the constant there, or delete the %s entry from %s so the companion gets a new kind (data stored under the old kind is not migrated)",
-			plan.dao.Name, plan.allocation.Kind, companionManifestPath, plan.parent.Name, principalFile, plan.dao.Name, companionManifestPath)
+	if len(targets) > 0 {
+		return false, fmt.Errorf("companion %s kind %d in %s is the value the kind constant of its principal %s (%s) takes on %s; that target fails to compile with a duplicate case, while other build targets use a different value and may hold data under this kind. Change the constant there, or %s",
+			plan.dao.Name, plan.allocation.Kind, companionManifestPath, plan.parent.Name, principalFile, listTargets(targets), remedy)
 	}
-	return clash, nil
+	if unverified {
+		source := "the id= written on its marker"
+		if len(readOn) > 0 {
+			source = "its kind constant as read on " + listTargets(readOn)
+		}
+		return false, fmt.Errorf("companion %s kind %d in %s equals the kind of its principal %s (%s) according to %s, but the constant could not be read as that value on every build target, so the clash is not confirmed. If the registry fails to compile with a duplicate case, change the constant, or %s",
+			plan.dao.Name, plan.allocation.Kind, companionManifestPath, plan.parent.Name, principalFile, source, remedy)
+	}
+	return exact, nil
+}
+
+// listTargets 把构建目标列成一句话里放得下的长度。
+func listTargets(targets []string) string {
+	if len(targets) > 4 {
+		targets = append(targets[:4:4], "...")
+	}
+	return strings.Join(targets, ", ")
 }
