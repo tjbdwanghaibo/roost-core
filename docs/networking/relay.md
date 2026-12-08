@@ -4,6 +4,8 @@ relay 是开房间玩法的转发服。房主的客户端就是 host，玩法逻
 
 FPS、派对、竞速等客户端房主制玩法，如果要用房主快照重连和换主、但不要求每条状态不丢，见[尽力恢复接入方案](relay-hosted-recovery.md)。
 
+房主仍管房，但两名成员想交换轻量消息时，见[房主中转与成员定向中继：接法、流量与帧头](relay-routing-modes.md)。
+
 ## 最短接法
 
 新工程用 `roost project new <name> -module <go-module> -template lobby`，生成的工程托管 account、lobby、relay 和独立的 rank 四个服务。只有 lobby 调用 rank；对玩法载荷，relay 仍然只做透明转发。已有工程用 `roost add relay`，工程里还没有托管 account 时会一并声明。
@@ -408,7 +410,7 @@ export function cursorOutput(host: RelayClient, target = ALL) {
 | 方向 | 通道 | 内容 |
 |---|---|---|
 | relay → lobby | NATS `<subject>.events` | 房间报告（JSON）。`service/relay.Report` 的字段名与 `service/lobby.RoomEvent` 一致 |
-| lobby → relay | NATS `<subject>.relay.<instance>` | 命令 `{"type":"leave","room","account"}`：把账号移出房间，是房主时关房 |
+| lobby → relay | NATS `<subject>.relay.<instance>` | 命令 `{"type":"leave","room","account"}`：把账号移出房间；活跃房的房主离开时按第 4A 节换主，不等于房主主动解散 |
 | relay → lobby | etcd `<registry_prefix><instance>` | `{"instance","tcp_addr","ws_addr","rooms"}`，挂在 relay 自己的租约上（`relay.registry_ttl`） |
 | relay → lobby | NATS request `<subject>.verify` | 验权（第 3 节第 2 步）：请求 `{"room","account","relay","create"}`，答复 `{"ok":true}` 或 `{"ok":false,"reason":...}`；lobby 用队列组 `lobby` 订阅，一个实例答复 |
 
