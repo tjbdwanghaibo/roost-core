@@ -256,7 +256,7 @@ func Tokens() lobby.GameTokenValidator { return nil }
 `,
 	},
 	"relay": {
-		Package: "relay", Direct: true, Depends: []string{"nats", "etcd"},
+		Package: "relay", Direct: true, Depends: []string{"redis", "nats", "etcd"},
 	},
 	"chat": {
 		Package: "chat", Interface: "Messaging", Depends: []string{"redis", "nats"},

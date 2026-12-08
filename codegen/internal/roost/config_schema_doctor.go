@@ -454,24 +454,30 @@ func webSocketKeysWithoutTransport(m Manifest, unread []string) (failures, rest 
 	return failures, rest
 }
 
-// checkServiceConfigText 检查一份配置：bad 是失败项（值不合框架或业务声明、框架段或业务段里没有声明的键），unread 是
-// 有框架声明、但本服务的进程里没有任何声明的键。business 是本服务的业务声明（可以为空）。secret 为 true 时 raw 是
-// k8s Secret 示例，检查它 stringData 里的 config.yaml。
-func checkServiceConfigText(raw []byte, secret, production bool, schema, business, all configschema.Schema) (bad, unread []string, err error) {
+// serviceConfigSource 同一规则读取服务 YAML 或 k8s Secret 示例内嵌的 config.yaml。
+func serviceConfigSource(raw []byte, secret bool) (configschema.Source, error) {
 	if secret {
 		var document struct {
 			StringData map[string]string `yaml:"stringData"`
 		}
 		if err := yaml.Unmarshal(raw, &document); err != nil {
-			return nil, nil, fmt.Errorf("does not parse: %w", err)
+			return nil, fmt.Errorf("does not parse: %w", err)
 		}
 		raw = []byte(document.StringData["config.yaml"])
 	}
 	var document map[string]any
 	if err := yaml.Unmarshal(raw, &document); err != nil {
-		return nil, nil, fmt.Errorf("does not parse: %w", err)
+		return nil, fmt.Errorf("does not parse: %w", err)
 	}
-	source := configschema.NewMapSource(document)
+	return configschema.NewMapSource(document), nil
+}
+
+// checkServiceConfigText 检查框架、业务声明及没有实际读取方的配置键。
+func checkServiceConfigText(raw []byte, secret, production bool, schema, business, all configschema.Schema) (bad, unread []string, err error) {
+	source, err := serviceConfigSource(raw, secret)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, problem := range schema.Check(source, production) {
 		bad = append(bad, problem.Error())
 	}

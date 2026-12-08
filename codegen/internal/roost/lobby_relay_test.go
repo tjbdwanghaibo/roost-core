@@ -55,7 +55,7 @@ func TestLobbyTemplateHostsAccountLobbyRelayAndRankWithoutGame(t *testing.T) {
 		"svcaccount.NewClientMod(),\n\t\tsvcrank.NewClientMod(),\n\t\tsvclobby.NewMod(serviceLobby.Tokens()))",
 		"a.RegisterServer(app.ServiceName(domainrank.ServiceType), svcrank.NewServer(),",
 		"svcrank.NewMod(serviceRank.Metrics())",
-		"a.RegisterServer(svcrelay.ServiceName, svcrelay.NewServer(),\n\t\tkitnats.NewNatsMod(nil),\n\t\tkitetcd.NewEtcdMod(),\n\t\tsvcrelay.NewMod())",
+		"a.RegisterServer(svcrelay.ServiceName, svcrelay.NewServer(),\n\t\tkitredis.NewRedisMod(),\n\t\tkitnats.NewNatsMod(nil),\n\t\tkitetcd.NewEtcdMod(),\n\t\tsvcrelay.NewMod())",
 	} {
 		if !strings.Contains(bootstrap, want) {
 			t.Errorf("bootstrap lacks %q:\n%s", want, bootstrap)

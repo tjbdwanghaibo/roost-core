@@ -29,7 +29,7 @@ import (
 //     WebSocket 用 7200+N；lobby.games 写一个以工程名命名的游戏；两边 token_key_env 都是 ROOST_RELAY_TOKEN_KEY，
 //     subject、registry 前缀按工程名派生、两边相同。deploy/dev/run.sh 在变量没设时给一个开发用密钥。
 //   - roost project new -template lobby：只有 account、lobby、relay 和独立的 rank owner，不带 game。
-//   - doctor 的 lobby-relay:* 三项（checkLobbyRelay）。
+//   - doctor 的 lobby-relay:* 检查（checkLobbyRelay）。
 
 // relayTokenKeyEnv 是生成配置里 lobby.token_key_env 与 relay.token_key_env 的值（两边必须是同一个变量）。
 const relayTokenKeyEnv = "ROOST_RELAY_TOKEN_KEY"
@@ -443,6 +443,7 @@ func directServicesGuide(m Manifest) string {
 	b.WriteString("- account 配置的 account.services 列出本工程的 lobby、relay 与玩家服务（kind 分别是 lobby、relay、game），`roost project doctor` 的 lobby-relay:account-services 检查。\n")
 	fmt.Fprintf(&b, "- relay 令牌的 HMAC 密钥放在环境变量 %s（lobby.token_key_env 与 relay.token_key_env 必须是同一个变量，doctor 检查；值至少 16 字节）。`make dev-run` 在它没设时用开发密钥，部署时自己设置。\n", m.relayTokenKeyEnvName())
 	b.WriteString("- relay.advertise_addr 是客户端连 relay 的地址，经 etcd 广播给 lobby；生产配置不能是回环地址（doctor 检查）。\n")
+	b.WriteString("- 同一转发池内，lobby 与 relay 必须访问同一 Redis 数据库或 Cluster，lobby.relay_registry_prefix 与 relay.registry_prefix 必须一致。etcd 租约只广播实例地址和能力；房间数是 Redis 中带有效期的负载样本，按注册前缀派生键，与 lobby.key_prefix 下的房间目录分开。\n")
 	b.WriteString("- lobby.games 的每个游戏在 account.games 里都要有（doctor 的 lobby-relay:account-games 检查），否则 lobby 对这个游戏的每个请求都答 401。\n")
 	fmt.Fprintf(&b, "- 部署模板发布 lobby 的 HTTP 端口、relay 的 TCP 与 WebSocket 端口（k8s 的容器与 Service 端口、NetworkPolicy 只放行带 player-access 标签的命名空间，生产 compose 的 ports），并把 relay 令牌密钥注入 lobby 与 relay：k8s 用 Secret %s（secret.relay-token.example.yaml）的 secretKeyRef，compose 与 shell 用环境变量 %s。负载均衡、TLS（wss）按自己的环境配置。\n", kubernetesRelayTokenSecret(m), m.relayTokenKeyEnvName())
 	b.WriteString("- 接口与契约见 roost-core 的 docs/networking/lobby.md 与 docs/networking/relay.md。\n\n")
@@ -832,6 +833,7 @@ func isLoopbackHost(addr string) bool {
 //     （每个 lobby、relay、玩家服务），kind 对得上；多出的条目（别的工程的服务）不管。
 //   - lobby-relay:token-key-env：全部 lobby、relay 服务的开发配置与生产示例里 token_key_env 非空且是同一个变量
 //     （lobby 签的 relay 令牌 relay 要用同一把密钥验）。
+//   - lobby-relay:load-store：只在同一配置集、同一发现池内比较 Redis 库号。地址/环境变量或种子不同不证明是不同库，仅提示复核。
 //   - lobby-relay:advertise-addr：每个 relay 的生产示例里 relay.advertise_addr 不是回环地址（客户端经 lobby 拿到它去连）。
 //   - lobby-relay:account-games：每个 lobby 的 lobby.games 里的游戏都在 account.games 里（开发配置对开发配置、生产示例对
 //     生产示例）。漏了的游戏 account 不签发也不认它的游戏账号 token，lobby 对这个游戏的每个请求都答 401。
@@ -839,7 +841,7 @@ func checkLobbyRelay(root string, m Manifest) []CheckItem {
 	if !hostsLobbyOrRelay(m) {
 		return nil
 	}
-	return []CheckItem{checkLobbyRelayAccountServices(root, m), checkLobbyRelayTokenKeyEnv(root, m), checkLobbyRelayAdvertise(root, m), checkLobbyRelayAccountGames(root, m)}
+	return []CheckItem{checkLobbyRelayAccountServices(root, m), checkLobbyRelayTokenKeyEnv(root, m), checkLobbyRelayAdvertise(root, m), checkLobbyRelayAccountGames(root, m), checkRelayLoadStore(root, m)}
 }
 
 func checkLobbyRelayAccountGames(root string, m Manifest) CheckItem {
