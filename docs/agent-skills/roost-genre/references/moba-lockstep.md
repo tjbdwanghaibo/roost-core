@@ -22,7 +22,7 @@
 ```bash
 bash "$CORE/scripts/testdata/genre-common/modules.sh" add "$ROOST" wallet
 for e in MatchResult BattleRound BattleDirectory; do
-  "$ROOST" add entity "$e"
+  "$ROOST" add entity "$e" -category world   # 多人共同引用的世界对象，锁序低于 Player
   "$ROOST" add dao "$e" --entity "$e"
 done
 dao_add Player db/def/player.go "Wins int64 wins" "Losses int64 losses" "MobaRewards string mobarewards"
@@ -30,7 +30,6 @@ dao_add BattleDirectory db/def/battle_directory.go "Payload string payload"
 dao_add BattleRound db/def/battle_round.go "Payload string payload"
 dao_add MatchResult db/def/match_result.go "MatchKey string matchkey" "Digest string digest" \
   "WinnerID int64 winnerid" "LoserID int64 loserid" "Status int64 status"
-world game/entities/match_result/entity.go game/entities/battle_round/entity.go game/entities/battle_directory/entity.go
 F="$CORE/scripts/testdata/moba"
 mkdir -p game/modules/moba loadtest protocol/def
 # 公共 Robot：结果协议、LockstepBot 场景与 KCP 网络用例

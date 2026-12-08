@@ -48,6 +48,10 @@ func TestCompanionPairValidation(t *testing.T) {
 // 总装配把每个实体的 Kind 常量列成一个 switch case，重复的取值由编译器拒绝（工程级的先红后绿在
 // codegen/internal/roost 的 TestDuplicateEntityKindsFailTheBuild）。这里只管清单本身：缺省常量名与显式常量名都列入，
 // 总装配包引用不到的（未导出、带包名）不列，没有实体的工程不生成这段。
+// 清单里登记了号的实体另有一行编译期核对：常量减去登记的号作数组下标，不等于 0 就编译不过。
+// 手写实体的号在清单的 entities 下，伴生的在 kinds 下；没登记的不核对。
+// 清单还登记了分类位和 Remote 位的实体，另列进启动核对：全部注册完成后用运行时建一个 EntityID 对照。
+// 只有 Kind 的旧登记（这里的 Bag）不列，等 roost generate 补上。
 func TestAggregateListsEveryReferableEntityKind(t *testing.T) {
 	root := writeProject(t, map[string]string{
 		"game/entities/player/entity.go": "package player\n//roost:entity\ntype Player struct{}\n",
@@ -55,6 +59,7 @@ func TestAggregateListsEveryReferableEntityKind(t *testing.T) {
 		"game/entities/unit/entity.go":   "package unit\n//roost:entity entityKind=kindUnit\ntype Unit struct{}\n",
 		"game/entities/mirror/entity.go": "package mirror\n//roost:entity entityKind=ids.Kind\ntype Mirror struct{}\n",
 		"game/components/x/component.go": "package x\n",
+		KindLedgerPath:                   `{"version":1,"kinds":{"BagDao":{"kind":4,"principal":"Player","entity":"Bag","file":"game/entities/bag/entity_declared.go"}},"entities":{"Player":{"kind":2,"category_bits":0,"remote":false},"Unit":{"kind":7,"category_bits":2,"remote":false}}}`,
 	})
 	kinds, err := entityKinds(root, "example.com/p")
 	if err != nil {
@@ -67,6 +72,20 @@ func TestAggregateListsEveryReferableEntityKind(t *testing.T) {
 	body := string(generated)
 	if !strings.Contains(body, "switch entity.EntityKind(0) {\n\tcase bag.KindOfBag:\n\tcase player.EntityKindPlayer:\n\t}") {
 		t.Fatalf("the aggregate does not list exactly the two referable kinds:\n%s", body)
+	}
+	for _, line := range []string{"_ = recorded[bag.KindOfBag-4]", "_ = recorded[player.EntityKindPlayer-2]"} {
+		if !strings.Contains(body, line) {
+			t.Errorf("the aggregate does not check a recorded kind with %q:\n%s", line, body)
+		}
+	}
+	if strings.Count(body, "_ = recorded[") != 2 {
+		t.Errorf("the aggregate checks kinds it cannot refer to or that are not recorded:\n%s", body)
+	}
+	if !strings.Contains(body, `{"Player", player.EntityKindPlayer, 0, false},`) || !strings.Contains(body, "entity.BuildEntityID(1, recorded.kind)") {
+		t.Errorf("the aggregate does not check the recorded category bits and Remote bit of Player at startup:\n%s", body)
+	}
+	if strings.Contains(body, `{"Bag", `) || strings.Contains(body, `{"Unit", `) {
+		t.Errorf("the aggregate checks identity bits the ledger does not record or of a kind it cannot name:\n%s", body)
 	}
 	for _, imported := range []string{`bag "example.com/p/game/entities/bag"`, `player "example.com/p/game/entities/player"`} {
 		if !strings.Contains(body, imported) {

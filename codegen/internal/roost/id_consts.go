@@ -75,7 +75,8 @@ func (t constTarget) label() string {
 // 再交给 go/types 求值，所以一个目标上的值只由这个目标上的声明算出，不会把两个目标的操作数拼在一起。
 // 表达式的写法以编译器为准（字面量、类型转换、iota、同包常量、算术与移位等）。
 //
-// 别的包不加载。roost-core 的 entity.EntityKind 是已知的无符号 8 位，按真实类型算。
+// 别的包不加载。roost-core 的 entity.EntityKind 与 entity.EntityCategory 是已知的无符号 8 位，按真实类型算，
+// 框架的几个分类常量（entity.EntityCategoryWorld 等）按真实取值算。
 // 其余 import 进来的类型不知道底层是什么：它可以是转换的目标、常量的类型，值可以整个传给别的常量，
 // 但拿这种类型的值做任何运算（取反、除法的结果都取决于符号、宽度、是不是整数），结果一律记进 Unread，
 // 不当成确定的数。引用别的包的常量或函数同样读不出。用到 unsafe 的目录整体记成读不全。
@@ -515,7 +516,8 @@ func keepConstDecls(file *ast.File) (usesUnsafe bool) {
 }
 
 // constImporter 不加载真实的包：常量声明里用到的每个导入名字都登记成一个类型。
-// roost-core 的 entity.EntityKind 用它真实的底层类型（TestKindTypeMatchesTheFramework 对着框架源码核对）；
+// roost-core 的 entity.EntityKind、entity.EntityCategory 用真实的底层类型，框架的分类常量用真实取值
+// （TestKindTypeMatchesTheFramework、TestCategoryConstantsMatchTheFramework 对着框架源码核对）；
 // 其余的底层类型未知，记进 opaque，先用 int64 占位让转换和赋值通得过，对它们做运算得到的值不采用。
 type constImporter struct {
 	packages map[string]*types.Package
@@ -554,7 +556,19 @@ func newConstImporter(files []constFile) constImporter {
 	importer := constImporter{packages: map[string]*types.Package{}, opaque: map[*types.TypeName]bool{}}
 	for p, selected := range names {
 		pkg := types.NewPackage(p, importedPackageName(p))
+		if p == coreEntityImport {
+			// 分类写进 EntityID 的低两位，实体包里的分类常量多半就是照着框架的常量定的，
+			// 所以分类类型和框架那几个分类常量按真实取值给出（TestCategoryConstantsMatchTheFramework 核对）。
+			category := types.NewNamed(types.NewTypeName(token.NoPos, pkg, "EntityCategory", nil), types.Typ[types.Uint8], nil)
+			pkg.Scope().Insert(category.Obj())
+			for name, value := range frameworkCategories {
+				pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, name, category, constant.MakeInt64(value)))
+			}
+		}
 		for name := range selected {
+			if pkg.Scope().Lookup(name) != nil {
+				continue
+			}
 			obj := types.NewTypeName(token.NoPos, pkg, name, nil)
 			if p == coreEntityImport && name == "EntityKind" {
 				types.NewNamed(obj, types.Typ[types.Uint8], nil)

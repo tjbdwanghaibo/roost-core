@@ -46,13 +46,13 @@ flowchart LR
 roost project new moba-practice -module example.com/moba-practice -out moba-practice -template game
 cd moba-practice
 roost module add wallet
-roost add entity MatchResult     && roost add dao MatchResult     --entity MatchResult
+roost add entity MatchResult -category world && roost add dao MatchResult     --entity MatchResult
 # 5v5 持久对局与跨宿主路由再添加目录与对局实体
-roost add entity BattleDirectory && roost add dao BattleDirectory --entity BattleDirectory
-roost add entity BattleRound     && roost add dao BattleRound     --entity BattleRound
+roost add entity BattleDirectory -category world && roost add dao BattleDirectory --entity BattleDirectory
+roost add entity BattleRound -category world && roost add dao BattleRound     --entity BattleRound
 ```
 
-将 `MatchResult`、`BattleDirectory`、`BattleRound` 实体注解均改为 `category=entity.EntityCategoryWorld`，确保其锁档低于 `Player`，多实体结算时无死锁风险。
+`MatchResult`、`BattleDirectory`、`BattleRound` 建的时候都用 `-category world` 放进 `entity.EntityCategoryWorld`，锁档低于 `Player`，多实体结算时无死锁风险。分类写进 EntityID，登记后不能改，所以在 `roost add entity` 时定。
 
 ### 跨分区放宽匹配（`CommitAcross`）
 

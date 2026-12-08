@@ -31,11 +31,12 @@ const (
 	// 或常量只在 Targets 列出的目标上读出它、别的目标读不出。它照样占号、照样查重。
 	EvidenceUnverified
 	// EvidencePerTarget：常量在不同构建目标上读出了不同的值，这是其中一个，Targets 列出取它的目标。
-	// 它照样占号；两个这样的号相同不算重复，因为它们未必出现在同一个构建目标上，那种重复由生成的 registry 在编译期报出。
+	// Kind 不允许这样声明（verifyEntityKinds 拒绝），这里照样登记每个取值，报错时好列出来，分号也避开它们。
 	EvidencePerTarget
-	// EvidenceRetired：伴生用过、后来经 roost id reassign 让出的号。已经建出的 EntityID 还带着它，
-	// 所以不再分给新的类型；现在别的实体声明了这个号不算重复。
-	EvidenceRetired
+	// EvidenceReserved：清单里留着的号，不是当前源码里的一处声明。两种：登记给手写实体的号（声明还在时
+	// 源码里那一处另算，声明删了号也留着），和经 roost id reassign 让出的号。它们占号，不再分给新的类型，
+	// 但不参与查重；谁能用、谁不能用由 verifyEntityKinds 对照清单判断。
+	EvidenceReserved
 )
 
 type IDUse struct {
@@ -130,8 +131,11 @@ func ScanIDs(root string) ([]IDUse, error) {
 			uses = append(uses, IDUse{Kind: "entity", ID: allocation.Kind, File: companionManifestPath})
 		}
 	}
+	for _, record := range companions.Entities {
+		uses = append(uses, IDUse{Kind: "entity", ID: record.Kind, File: companionManifestPath, Evidence: EvidenceReserved})
+	}
 	for _, kind := range companions.Retired {
-		uses = append(uses, IDUse{Kind: "entity", ID: kind, File: companionManifestPath, Evidence: EvidenceRetired})
+		uses = append(uses, IDUse{Kind: "entity", ID: kind, File: companionManifestPath, Evidence: EvidenceReserved})
 	}
 	sort.Slice(uses, func(i, j int) bool {
 		if uses[i].Kind == uses[j].Kind {
@@ -189,22 +193,30 @@ func CheckIDs(root string, m Manifest) error {
 	seen := map[string]IDUse{}
 	var joined error
 	for _, use := range uses {
-		if use.Evidence == EvidenceRetired {
+		if use.Evidence == EvidenceReserved {
 			continue
 		}
 		key := fmt.Sprintf("%s:%d", use.Kind, use.ID)
 		if previous, ok := seen[key]; !ok {
 			seen[key] = use
-		} else if previous.Evidence != EvidencePerTarget || use.Evidence != EvidencePerTarget {
+		} else {
 			joined = errors.Join(joined, fmt.Errorf("duplicate %s id %d: %s and %s", use.Kind, use.ID, previous.File, use.File))
-			if previous.Evidence == EvidencePerTarget {
-				seen[key] = use
-			}
 		}
 		space, ok := m.IDs[use.Kind]
 		if ok && !idInConfiguredSpace(space, use.ID) {
 			joined = errors.Join(joined, fmt.Errorf("%s id %d in %s is outside every configured range", use.Kind, use.ID, use.File))
 		}
+	}
+	// 实体的 Kind、分类位、Remote 位对照清单里登记的核对；还没登记的不算错，登记由 roost generate 做。
+	ledger, err := readCompanionManifest(root)
+	if err != nil {
+		return errors.Join(joined, err)
+	}
+	if _, err := verifyEntityKinds(root, ledger); err != nil {
+		joined = errors.Join(joined, err)
+	}
+	if err := verifyRecordedCompanionIdentities(root, ledger); err != nil {
+		joined = errors.Join(joined, err)
 	}
 	return joined
 }

@@ -468,7 +468,7 @@ func TestAddRPCEntityServiceScaffoldsTheWriteContract(t *testing.T) {
 		}
 	}
 	// 骨架的 Apply / Result 标了 route：拥有者还没托管 Remote 实体 kind 时拒绝并写明怎么声明。
-	if _, err := Add(root, AddOptions{Kind: "rpc", Name: "Alliance", Service: "alliance", EntityService: true}); err == nil || !strings.Contains(err.Error(), "remote=managed service=alliance") {
+	if _, err := Add(root, AddOptions{Kind: "rpc", Name: "Alliance", Service: "alliance", EntityService: true}); err == nil || !strings.Contains(err.Error(), "remote=managed service=alliance") || !strings.Contains(err.Error(), "roost add entity <Name> -remote managed") {
 		t.Fatalf("an entity-service rpc whose owner has no Remote managed kind must be refused with the declaration to write, got %v", err)
 	}
 	declareRemoteGuild(t, root, "service=alliance")

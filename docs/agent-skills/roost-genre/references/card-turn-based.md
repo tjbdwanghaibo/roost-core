@@ -27,13 +27,12 @@
 ```bash
 F="$CORE/scripts/testdata/card-rpg"
 bash "$CORE/scripts/testdata/genre-common/modules.sh" add "$ROOST" enter wallet bag stamina gacha task
-"$ROOST" add entity CardRun
+"$ROOST" add entity CardRun -category world   # 与 Player 同事务，锁序低于 Player
 "$ROOST" add dao CardRun --entity CardRun
 "$ROOST" add timer --entity CardRun
 "$ROOST" add attribute HeroStats
 dao_add Player db/def/player.go "State string state"
 dao_add CardRun db/def/card_run.go "State string state" "TurnTimer int64 turn_timer"
-world game/entities/card_run/entity.go
 # 卡牌的道具、卡池与首胜任务追加在模块自带的表后面（CARD §2）
 printf '%s\n' 2001,钻石,0 2002,尘,0 2101,英雄1,0 2102,英雄2,0 2103,英雄3,0 2104,英雄4,0 2105,英雄5,0 2106,英雄6,0 >> configs/table/item.csv
 printf '%s\n' 2,2,5,2106,false >> configs/table/gacha_pool.csv

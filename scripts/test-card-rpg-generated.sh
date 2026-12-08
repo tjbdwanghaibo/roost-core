@@ -42,7 +42,9 @@ export ROOST_CARD_RPG_DB="roost_card_rpg_it_${PPID}_$$"
 genre_modules=(enter wallet bag stamina gacha task)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1
-"$review_root/roost" add entity CardRun >> "$review_root/generate.log" 2>&1
+# CardRun 与 Player 在同一事务里开局 / 领奖；把 Run 放在 World 锁档（低于 Player），多实体锁序固定。
+# 分类写进 EntityID，登记后不能改，建实体时就定。
+"$review_root/roost" add entity CardRun -category world >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add dao CardRun --entity CardRun >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add timer --entity CardRun >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add attribute HeroStats >> "$review_root/generate.log" 2>&1
@@ -63,9 +65,6 @@ for name, fields in {
     assert marker in text and 'db=main' in text, p  # 骨架写逻辑库 main；本次运行的唯一物理库由测试夹具的映射给出
     end = text.index('\n}', text.index(marker))
     p.write_text(text[:end] + '\n' + ''.join(f'{field} {typ} `store:"{key}" dao:"nosync"`\n' for field, typ, key in fields) + text[end:])
-# CardRun 与 Player 在同一事务里开局 / 领奖；把 Run 放在 World 锁档（低于 Player），多实体锁序固定。
-p = root / 'game/entities/card_run/entity.go'
-p.write_text(p.read_text().replace('category=entity.EntityCategoryOther', 'category=entity.EntityCategoryWorld'))
 # 卡牌的道具、卡池与首胜任务追加在模块自带的表后面（要特定表的模块场景自己装测试表，工程行不影响它们）：
 # 2001 钻石、2002 尘、2101～2106 六个英雄道具；卡池 2 单抽 2 金币、连续 4 抽没出 2106 第 5 抽必出；
 # 任务 101 永久“首胜”（事件 card.won）奖 10 钻石（task 的 item 奖励由 bag 联动登记）。

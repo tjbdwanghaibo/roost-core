@@ -4,6 +4,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -39,7 +41,7 @@ const (
 )
 
 // frameworkCategories 是 framework/entity/category_order.go 推荐分类常量的取值，用于把 //roost:entity
-// 标记里的 category= 换成数字。业务自定义的分类表达式不在这里，换算时需要显式 --category。
+// 标记里的 category= 换成数字。实体包自己声明的分类常量按常量求值读（见 markerCategory）。
 var frameworkCategories = map[string]int64{
 	"EntityCategoryRemote":       1,
 	"EntityCategoryWorld":        2,
@@ -93,9 +95,78 @@ func decodeEntityID(id int64) (entityIDParts, error) {
 // 它在各构建目标上可以不同，也可能读不出，所以这里是带依据的一组号，不是标记上的 id=。
 type projectEntityKind struct {
 	name     string
+	file     string // 标记所在文件，相对工程根
 	kinds    []IDUse
 	category string
-	managed  bool // remote=managed：kind 由 Remote 托管，EntityID 带 Remote 位
+	// categoryRead 是 category 表达式在各构建目标上的取值；标记上没写 category= 或读不出时没有确定的值。
+	categoryRead constReading
+	managed      bool // remote=managed：kind 由 Remote 托管，EntityID 带 Remote 位
+}
+
+// declaredCategory 给出这个标记声明的分类（锁档的完整取值，写进 EntityID 的是它的低两位）。
+// 分类要在每个构建目标上都是同一个数：标记上没写 category=、写的是别的包的常量、
+// 或各目标取值不同，都返回说明原因的错误。
+func (k projectEntityKind) declaredCategory() (int64, error) {
+	if k.category == "" {
+		return 0, fmt.Errorf("entity %s (%s) has no category= on its //roost:entity marker, so the category bits of its EntityIDs cannot be recorded (a category registered by hand is not visible here). Write category=<constant> on the marker, e.g. category=entity.EntityCategoryOther",
+			k.name, k.file)
+	}
+	if value, ok := k.categoryRead.exact(); ok && value > 0 && value < 255 {
+		return value, nil
+	}
+	if len(k.categoryRead.Values) > 1 || (len(k.categoryRead.Values) == 1 && len(k.categoryRead.Unread) > 0) {
+		var described []string
+		for _, value := range k.categoryRead.Values {
+			described = append(described, fmt.Sprintf("%d on %s", value.Value, listTargets(value.Targets)))
+		}
+		if len(k.categoryRead.Unread) > 0 {
+			described = append(described, "not readable on "+listTargets(k.categoryRead.Unread))
+		}
+		return 0, fmt.Errorf("entity %s (%s): category=%s is not the same number on every build target (%s). The category is part of every EntityID and all targets share the stored data; declare one category for all of them",
+			k.name, k.file, k.category, strings.Join(described, "; "))
+	}
+	if value, ok := k.categoryRead.exact(); ok {
+		return 0, fmt.Errorf("entity %s (%s): category=%s is %d, which is not a category a kind can be registered in (1..254)", k.name, k.file, k.category, value)
+	}
+	return 0, fmt.Errorf("entity %s (%s): the value of category=%s cannot be read here, so the category bits of its EntityIDs cannot be recorded. Use a framework category (entity.EntityCategoryWorld, ...) or an exported integer constant declared in the entity's own package; a constant from another package is not loaded",
+		k.name, k.file, k.category)
+}
+
+// identityBits 给出这个标记决定的 EntityID 位：分类的低两位，以及 Remote 位（remote=managed）。
+func (k projectEntityKind) identityBits() (categoryBits int64, remote bool, err error) {
+	category, err := k.declaredCategory()
+	if err != nil {
+		return 0, false, err
+	}
+	return int64(uint64(category) & entityIDCategoryMask), k.managed, nil
+}
+
+// markerCategory 读一个标记上 category= 表达式的取值。表达式是导出的标识符，可带包名（entity 生成器这样校验）：
+// 带包名且那个包是 roost-core 的 framework/entity 时查框架的分类常量；不带包名时是实体包自己的常量，
+// 按构建目标求值。别的包的常量不加载，读不出。
+func markerCategory(expression string, source []byte, consts func() map[string]constReading) constReading {
+	qualifier, name, qualified := strings.Cut(expression, ".")
+	if !qualified {
+		return consts()[expression]
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), "", source, parser.ImportsOnly)
+	if err != nil {
+		return constReading{}
+	}
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil || path != coreEntityImport {
+			continue
+		}
+		local := importedPackageName(path)
+		if spec.Name != nil {
+			local = spec.Name.Name
+		}
+		if value, ok := frameworkCategories[name]; ok && local == qualifier {
+			return constReading{Values: []constValue{{Value: value}}}
+		}
+	}
+	return constReading{}
 }
 
 // registeredKind 给出运行时在每个构建目标上都会注册的那个 kind。各目标不同、或有目标读不出时没有这样的数，
@@ -148,7 +219,10 @@ func projectEntityKinds(root string) ([]projectEntityKind, error) {
 			return nil, err
 		}
 		for _, match := range entityMarkerPattern.FindAllSubmatch(raw, -1) {
-			kind := projectEntityKind{name: string(match[2])}
+			kind := projectEntityKind{name: string(match[2]), file: filepath.ToSlash(path)}
+			if rel, err := filepath.Rel(root, path); err == nil {
+				kind.file = filepath.ToSlash(rel)
+			}
 			for _, param := range markerParamPattern.FindAllSubmatch(match[1], -1) {
 				switch string(param[1]) {
 				case "category":
@@ -157,7 +231,7 @@ func projectEntityKinds(root string) ([]projectEntityKind, error) {
 					kind.managed = string(param[2]) == "managed"
 				}
 			}
-			kind.kinds = entityMarkerKinds(append([]byte("//roost:entity"), match[1]...), func() map[string]constReading {
+			consts := func() map[string]constReading {
 				dir := filepath.Dir(path)
 				consts, ok := constsByDir[dir]
 				if !ok {
@@ -165,26 +239,15 @@ func projectEntityKinds(root string) ([]projectEntityKind, error) {
 					constsByDir[dir] = consts
 				}
 				return consts
-			})
-			if len(kind.kinds) > 0 {
-				kinds = append(kinds, kind)
 			}
+			kind.kinds = entityMarkerKinds(append([]byte("//roost:entity"), match[1]...), consts)
+			if kind.category != "" {
+				kind.categoryRead = markerCategory(kind.category, raw, consts)
+			}
+			kinds = append(kinds, kind)
 		}
 	}
 	return kinds, nil
-}
-
-// categoryValue 把标记里的 category 表达式（entity.EntityCategoryOther、EntityCategoryWorld 或数字）换成数字。
-func categoryValue(expression string) (int64, bool) {
-	if value, err := strconv.ParseInt(expression, 10, 64); err == nil {
-		return value, true
-	}
-	name := expression
-	if index := strings.LastIndex(name, "."); index >= 0 {
-		name = name[index+1:]
-	}
-	value, ok := frameworkCategories[name]
-	return value, ok
 }
 
 // runIDEntity 实现 `roost id entity`：
@@ -284,9 +347,9 @@ func runIDEntity(args []string, stdout, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
-			value, ok := categoryValue(known.category)
-			if !ok {
-				return fmt.Errorf("entity %s declares category=%q, which roost cannot evaluate; pass --kind %d --category <n>", known.name, known.category, registered)
+			value, err := known.declaredCategory()
+			if err != nil {
+				return fmt.Errorf("%w; or pass --kind %d --category <n>", err, registered)
 			}
 			parts.kind, parts.category, matched = registered, value, true
 			// Remote 位随 kind 的 Remote 能力（标记 remote=managed）；只在本进程以外注册 Remote 能力的 kind 用 --remote。

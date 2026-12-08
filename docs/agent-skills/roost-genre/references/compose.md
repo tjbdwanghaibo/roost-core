@@ -682,7 +682,7 @@ client_export:
 
 **随时间恢复的数值**（体力、冷却）：不用定时器逐点加。状态里存“上次结算后的值”和“下一点恢复的时刻”，每次写入前按 `nowUnixMilli` 结算。两个字段都同步给客户端，由客户端推算当前值与倒计时，这条约定写进 CLIENT 文档。
 
-**不挂在玩家身上的状态**（房间、公会、全服对象）用独立实体：`"$ROOST" add entity <Name>` + `add dao <Name> --entity <Name>`。多人争用的对象，把实体标记里的 `category` 改成 `entity.EntityCategoryWorld`。全服一份的东西先看[附录 A3](#a3-进程内的全局逻辑manager还是挂在-world-上)。
+**不挂在玩家身上的状态**（房间、公会、全服对象）用独立实体：`"$ROOST" add entity <Name>` + `add dao <Name> --entity <Name>`。多人争用的对象建的时候加 `-category world`（`entity.EntityCategoryWorld`，锁序低于 Player），Remote 托管实体加 `-remote managed`。分类和托管方式写进这个类型的每个 EntityID，`roost generate` 登记后不能改（`roost add mod`、`roost module add` 内部也会登记），不要建完再改标记；确实要改时改声明后运行 `roost id reassign <Name>`，数据不迁移。全服一份的东西先看[附录 A3](#a3-进程内的全局逻辑manager还是挂在-world-上)。
 
 不要做的事：
 - 不改带 `_gen` 的文件。

@@ -47,8 +47,9 @@ if err != nil {
 - `managed` 主体声明的子实体也必须为 `managed`（随主体跨服漂移的数据不能落在本服私有的 `dbscope=sid` 集合里）。
 - 生来共享的 Remote Kind（`ownership=shared`）不支持可直写的伴生绑定。
 - 声明式伴生属于固定组合，不能在运行期调用业务的 `AttachCompanion` / `DetachCompanion` 修改关系。
-- 新出现的伴生自动分号，分号时避开工程中所有已有 Kind。主实体写 `entityKind=<常量>` 时，生成器按构建目标分别读这个同包常量的值：文件名后缀和 `//go:build` 约束里出现的系统、架构、自定义标签各算一种构建配置，每种配置只看它会编译的文件，表达式按 Go 的常量规则求值（字面量、类型转换、`iota`、算术与移位、对同包其他常量的引用，声明在前在后、在哪个文件都可以）。`entity.EntityKind` 按它的真实类型（无符号 8 位）计算。别的包里的类型生成器不加载：常量的值要拿这种类型做运算（取反、四则、移位、位运算）才能得出时，算读不出。各目标取值不同时，每个取值都算已占用。引用别的包的常量或函数、用到 `unsafe` 的常量也读不出值，这时在标记上写 `id=`，这个号会被计入。读不出又没写 `id=` 的 Kind 不会被计入，伴生可能分到同一个号，由第 3 节的编译期检查拦下。
-- 已经写进 `db/companion_manifest.json` 的伴生 Kind，`roost generate` 只沿用、不改。它与当前别的声明撞号时生成停下说明，换号用 `roost id reassign`，见第 3 节。
+- 新出现的伴生自动分号，分号时避开工程中所有已有 Kind：当前声明的、清单里登记过而声明已经删掉的、换号让出的。手写实体的 Kind 怎样读、怎样登记，见[标签手册第 4 节](../../codegen/docs/TAGS.zh-CN.md#4-entity装配与执行策略)。
+- 已经写进 `db/companion_manifest.json` 的 Kind，`roost generate` 只沿用和核对，不改。伴生与别的声明撞号时生成停下说明，换号用 `roost id reassign`，见第 3 节。
+- 伴生的 EntityID 里还有分类位和 Remote 位：`entity:"companion"` 生成在 `EntityCategoryOther`、不带 Remote 位，`entity:"companion,remote=managed"` 生成在 `EntityCategoryRemote`、带 Remote 位。这两样和 Kind 一起登记在清单里（`category_bits`、`remote`）。登记之后把字段的 tag 在两种写法之间切换，`roost generate` 与 `roost id check` 停下，清单和生成定义都不动：切换之后建出的 EntityID 与已经存下的对不上。确实要切换时运行 `roost id reassign <伴生 DAO 名>`，伴生换一个号，下一次 `roost generate` 按新的 tag 登记；旧号下的数据不迁移。
 
 ## 2. 身份推导与 Mirror 引用
 
@@ -82,16 +83,16 @@ ref := entity.RemoteViewRef{
 执行 `roost generate` 后，框架会维护以下产物：
 - `game/entities/<子实体包>/entity_declared.go` 及对应的工厂、生命周期与视图接线（普通伴生基于 `EntityBase`，`managed` 伴生基于 `RemoteEntityBase`）；手写业务逻辑仍放在同包 `business.go`，接口放 `game/view`。
 - `internal/registry` 中的统一注册代码，以及一段 Kind 唯一性检查：`generated.go` 把 `game/entities` 下每个实体的 Kind 常量列进一个 `switch`，两个常量取值相同时工程编译失败，报 `duplicate case <包>.<常量> (constant N of uint8 type entity.EntityKind)` 并指出另一个常量所在的行。取值由编译器按当前构建目标计算，常量怎么声明都能查到。
-- `db/companion_manifest.json`：记录已分配的伴生 Kind 编号，以及用 `roost id reassign` 换号时让出的旧号（`retired`）。**该文件必须纳入版本控制，切勿手工删除重算**——撤销某个伴生声明后它占过的号、换号让出的旧号都永久保留，不再分给别的类型，避免历史数据串号。手写实体删除后想保留它的号，也可以把号加进 `retired`。
+- `db/companion_manifest.json`：工程里全部实体身份的登记，每个实体记 Kind、分类位（`category_bits`）和 Remote 位（`remote`）。`kinds` 是伴生，`entities` 是手写实体，`retired` 是用 `roost id reassign` 换号时让出的旧号。只记了 Kind 的旧清单，下一次 `roost generate` 按当前声明补上另外两样。**该文件必须纳入版本控制，切勿手工删除重算**——声明撤销后它占过的号、换号让出的旧号都永久保留，不再给别的类型，避免历史数据串号。
 
 如果撤销某个伴生声明，重新生成会自动清理框架托管的生成文件和多余装配，同时保留 manifest 中的历史编号、手写业务代码、连接配置以及数据库中的存量数据。生成校验支持 `--dry-run`（临时副本试跑）与 `--check`（含 `configs/service/*.yaml` 自动补段一致性检查）。
 
-清单里的伴生号是存储身份：用它建出的 EntityID 已经写进数据库和日志。它与当前别的声明撞号时，`roost generate` 一律停下说明，清单和生成定义都不改。即使主实体的号在每个构建目标上都读得出、都等于它，也只说明当前的声明冲突，说明不了这个号以前没用过：主实体可能是后来才改到这个号上的，此前伴生用这个号存过数据。提示会写明依据：与另一个实体标记同号；主实体的常量在每个构建目标上都是这个值；只在部分构建目标上是这个值（列出这些目标）；或者常量在某个目标上读不出，撞号没有确认。处理办法有两种：
+清单里的号是存储身份：用它建出的 EntityID 已经写进数据库和日志。手写实体的号登记之后改不了，主实体改到伴生的号上会在核对登记时被拦下。伴生仍可能与别的声明同号的情形有两种：旧版本留下的清单（只记了伴生，或伴生当初就被分到主实体的号上），以及主实体的常量读不全、只凭标记上的 `id=` 认出同号。这时 `roost generate` 停下说明依据，清单和生成定义都不改；即使主实体的号在每个构建目标上都读得出、都等于它，也说明不了这个号以前没用过。处理办法有两种：
 
-- 把另一个声明的号改掉，通常是刚改过的主实体。伴生和它已有的 EntityID 不受影响。
-- 确认要给伴生换号时，运行 `roost id reassign <伴生 DAO 名> [--kind <n>]`，再运行 `roost generate`。命令把清单和生成定义里的号一起改掉，默认取 `ids.entity` 里第一个空闲的号。让出的旧号记进清单的 `retired`，以后不分给别的类型，也不能再用这条命令挪回去。用旧号建出的 EntityID 不再指向这个伴生，旧号下的数据不迁移。要撤销换号，从版本控制恢复清单和生成定义。
+- 另一个声明还没登记、号下也没有数据时，改它的号。伴生和它已有的 EntityID 不受影响。
+- 确认要给伴生换号时，运行 `roost id reassign <伴生 DAO 名> [--kind <n>]`，再运行 `roost generate`。命令把清单和生成定义里的号一起改掉，默认取 `ids.entity` 里第一个空闲的号。让出的旧号记进清单的 `retired`，以后不给别的类型，也不能再用这条命令挪回去；旧号正被另一个实体声明着时不记，那个号归它。用旧号建出的 EntityID 不再指向这个伴生，旧号下的数据不迁移。要撤销换号，从版本控制恢复清单和生成定义。
 
-编译报 `duplicate case`、撞的是 DAO 声明的伴生，而 `roost generate` 没有报撞号，是因为主实体的常量读不出、标记上又没写 `id=`。伴生是刚分出来的号时，直接对它运行 `roost id reassign`，并给主实体标记写上 `id=`，以后分号会避开它；伴生的号已经在用时，改主实体的号。未导出的常量名、带包名的 `entityKind=` 在 `generated.go` 里引用不到，不在检查范围内，它们的重复仍在启动注册时报 `duplicate entity builder`。
+编译报 `duplicate case`、撞的是 DAO 声明的伴生，而 `roost generate` 没有报撞号，是主实体标记上的 `id=` 与它读不出的常量不是同一个数：伴生避开了 `id=`，却分到了常量真正的值上。把常量和 `id=` 改一致；伴生是刚分出来的号、还没有数据时，也可以对它运行 `roost id reassign`。未导出的常量名、带包名的 `entityKind=` 在 `generated.go` 里引用不到，不在编译期检查范围内，它们的重复仍在启动注册时报 `duplicate entity builder`。
 
 > 兼容性提示：旧版生成器可能把伴生分到与主实体相同的 Kind。这样的工程启动注册会 panic，但生成器不替你判断这个号下有没有数据：`roost generate` 停下说明，确认后用 `roost id reassign` 给伴生换号。
 

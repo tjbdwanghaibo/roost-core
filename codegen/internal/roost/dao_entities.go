@@ -2,6 +2,7 @@ package roost
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/format"
 	"io"
@@ -25,15 +26,29 @@ type companionAllocation struct {
 	Principal string `json:"principal"`
 	Entity    string `json:"entity"`
 	File      string `json:"file"`
+	// CategoryBits 与 Remote 是伴生的 EntityID 里随类型定的另外两样：分类的低两位和 Remote 位。
+	// 早先的清单没有它们，换号之后也清空，都由下一次 generate 按 DAO 上的声明登记。
+	CategoryBits *int64 `json:"category_bits,omitempty"`
+	Remote       *bool  `json:"remote,omitempty"`
 }
 
-// Kind 是存储身份的一部分：已经建出的完整 EntityID 带着它。清单里的号由 generate 在类型第一次出现时分配，
-// 之后 generate 只沿用、不改写；要改只能走 roost id reassign。保留已移除声明的号和 Retired 里让出的号，
-// 防止后加类型读取旧类型的实体。
+// entityRecord 是清单里登记的一个手写实体：Kind，以及它的 EntityID 里的分类位（分类 & 3）和 Remote 位。
+type entityRecord struct {
+	Kind         int64 `json:"kind"`
+	CategoryBits int64 `json:"category_bits"`
+	Remote       bool  `json:"remote"`
+}
+
+// companionManifest 是工程里全部实体的身份登记。一个完整 EntityID 里随类型定的有三样：Kind、分类的低两位、
+// Remote 位；已经建出、存下的 EntityID 带着它们，类型的这三样变了，新建出的 ID 就和存下的对不上。
+// Kinds 是 DAO 声明的伴生，号由 generate 在类型第一次出现时分配；Entities 是手写实体，三样都写在源码里，
+// generate 第一次见到时登记。登记之后 generate 只核对、不改写，要改只能走 roost id reassign。
+// 声明删掉后登记留着，Retired 是换号让出的号，这些号都不再给别的类型，防止后加类型读到旧类型的实体。
 type companionManifest struct {
-	Version int                            `json:"version"`
-	Kinds   map[string]companionAllocation `json:"kinds"`
-	Retired []int64                        `json:"retired,omitempty"`
+	Version  int                            `json:"version"`
+	Kinds    map[string]companionAllocation `json:"kinds"`
+	Entities map[string]entityRecord        `json:"entities,omitempty"`
+	Retired  []int64                        `json:"retired,omitempty"`
 }
 
 func readCompanionManifest(root string) (companionManifest, error) {
@@ -56,12 +71,105 @@ func readCompanionManifest(root string) (companionManifest, error) {
 		if a.Kind <= 0 || a.Kind > 255 || a.Entity == "" || a.Principal == "" || a.File != "game/entities/"+componentPackageName(a.Entity)+"/"+declaredEntityFile {
 			return m, fmt.Errorf("%s: invalid allocation for %s", companionManifestPath, name)
 		}
+		if a.CategoryBits != nil && (*a.CategoryBits < 0 || uint64(*a.CategoryBits) > entityIDCategoryMask) {
+			return m, fmt.Errorf("%s: invalid category bits %d recorded for %s", companionManifestPath, *a.CategoryBits, name)
+		}
 		if previous, ok := used[a.Kind]; ok {
 			return m, fmt.Errorf("%s: kind %d allocated to both %s and %s", companionManifestPath, a.Kind, previous, name)
 		}
 		used[a.Kind] = name
 	}
+	// 手写实体与伴生同号不在这里拒绝：那是 generateDAOEntities 要按依据说明的撞号。
+	recorded := map[int64]string{}
+	for name, record := range m.Entities {
+		kind := record.Kind
+		if kind <= 0 || kind > 255 || name == "" {
+			return m, fmt.Errorf("%s: invalid kind %d recorded for entity %q", companionManifestPath, kind, name)
+		}
+		if record.CategoryBits < 0 || uint64(record.CategoryBits) > entityIDCategoryMask {
+			return m, fmt.Errorf("%s: invalid category bits %d recorded for entity %q", companionManifestPath, record.CategoryBits, name)
+		}
+		if previous, ok := recorded[kind]; ok {
+			if previous > name {
+				previous, name = name, previous
+			}
+			return m, fmt.Errorf("%s: kind %d recorded for both %s and %s", companionManifestPath, kind, previous, name)
+		}
+		recorded[kind] = name
+	}
 	return m, nil
+}
+
+// companionIdentityBits 给出伴生的 EntityID 里的分类位和 Remote 位：普通伴生生成在 EntityCategoryOther，
+// 托管伴生生成在 EntityCategoryRemote 并带 Remote 位。renderDeclaredEntity 按同一条规则写定义。
+func companionIdentityBits(managed bool) (categoryBits int64, remote bool) {
+	category := frameworkCategories["EntityCategoryOther"]
+	if managed {
+		category = frameworkCategories["EntityCategoryRemote"]
+	}
+	return int64(uint64(category) & entityIDCategoryMask), managed
+}
+
+// identityBitsMismatch 说明一个实体当前声明的分类位、Remote 位与清单登记的不一致；一致时返回 nil。
+// what 是报错里对它的称呼（"entity Guild"），source 是当前声明所在处，category 是声明的分类写法，
+// reassign 是 roost id reassign 的参数。
+func identityBitsMismatch(what, source, category, reassign string, recordedBits int64, recordedRemote bool, bits int64, remote bool) error {
+	remedy := fmt.Sprintf("EntityIDs built from now on would differ from the ones already stored, so the declaration does not change: restore it. To change it on purpose, run `roost id reassign %s` (data stored under the old EntityIDs is not migrated)", reassign)
+	var joined error
+	if recordedBits != bits {
+		joined = errors.Join(joined, fmt.Errorf("%s is recorded with category bits %d in %s, but %s now declares %s (category bits %d). The low two bits of an EntityID are its type's category & 3. %s",
+			what, recordedBits, companionManifestPath, source, category, bits, remedy))
+	}
+	switch {
+	case !recordedRemote && remote:
+		joined = errors.Join(joined, fmt.Errorf("%s is recorded without the Remote bit in %s, but %s now declares remote=managed, which sets the Remote bit of every EntityID built for it. %s",
+			what, companionManifestPath, source, remedy))
+	case recordedRemote && !remote:
+		joined = errors.Join(joined, fmt.Errorf("%s is recorded with the Remote bit in %s, but %s no longer declares remote=managed, so EntityIDs built for it lose the Remote bit. %s",
+			what, companionManifestPath, source, remedy))
+	}
+	return joined
+}
+
+// verifyCompanionIdentities 拿 DAO 上声明的伴生（companion 还是 companion,remote=managed）对照清单登记的
+// 分类位和 Remote 位。清单里还没登记这两样的伴生不核对，由 generate 登记。
+func verifyCompanionIdentities(defs *dao.Definitions, ledger companionManifest) error {
+	var joined error
+	for _, d := range defs.Daos {
+		for _, relation := range d.Relations {
+			allocation, ok := ledger.Kinds[relation.Target]
+			if !ok || allocation.CategoryBits == nil || allocation.Remote == nil {
+				continue
+			}
+			bits, remote := companionIdentityBits(relation.Managed)
+			category := "an ordinary companion (entity.EntityCategoryOther)"
+			if relation.Managed {
+				category = "a managed companion (entity.EntityCategoryRemote)"
+			}
+			joined = errors.Join(joined, identityBitsMismatch("companion "+relation.Target, fmt.Sprintf("DAO %s.%s", d.Name, relation.Field), category, relation.Target,
+				*allocation.CategoryBits, *allocation.Remote, bits, remote))
+		}
+	}
+	return joined
+}
+
+// verifyRecordedCompanionIdentities 是 roost id check 用的入口：清单里有登记了这两位的伴生时，读 db/def 核对。
+func verifyRecordedCompanionIdentities(root string, ledger companionManifest) error {
+	recorded := false
+	for _, allocation := range ledger.Kinds {
+		recorded = recorded || (allocation.CategoryBits != nil && allocation.Remote != nil)
+	}
+	defDir := filepath.Join(root, "db", "def")
+	if _, err := os.Stat(defDir); !recorded || os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	defs, err := dao.ReadDeclarations(defDir)
+	if err != nil {
+		return err
+	}
+	return verifyCompanionIdentities(defs, ledger)
 }
 
 type declaredCompanion struct {
@@ -87,6 +195,10 @@ func generateDAOEntities(root string, m Manifest, w io.Writer) error {
 	}
 	allocations, err := readCompanionManifest(root)
 	if err != nil {
+		return err
+	}
+	// 伴生在普通与托管之间切换会改掉它的 EntityID 位，先核对，停在动任何文件之前。
+	if err := verifyCompanionIdentities(defs, allocations); err != nil {
 		return err
 	}
 	// 没有 game 目录的工程没有任何实体，按空集处理，不因目录缺失而失败；
@@ -207,6 +319,12 @@ func generateDAOEntities(root string, m Manifest, w io.Writer) error {
 			allocations.Kinds[plan.dao.Name] = plan.allocation
 			used[kind] = true
 		}
+		// 新分配的、早先清单里只有 Kind 的、换号后清空的，都在这里按当前声明登记分类位和 Remote 位。
+		if plan.allocation.CategoryBits == nil || plan.allocation.Remote == nil {
+			bits, remote := companionIdentityBits(plan.relation.Managed)
+			plan.allocation.CategoryBits, plan.allocation.Remote = &bits, &remote
+			allocations.Kinds[plan.dao.Name] = plan.allocation
+		}
 		if !idInConfiguredSpace(space, plan.allocation.Kind) {
 			return fmt.Errorf("companion %s kind %d is outside configured entity ranges", plan.dao.Name, plan.allocation.Kind)
 		}
@@ -255,11 +373,7 @@ func generateDAOEntities(root string, m Manifest, w io.Writer) error {
 		}
 	}
 	if len(allocations.Kinds) > 0 {
-		body, err := json.MarshalIndent(allocations, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(root, companionManifestPath), append(body, '\n'), 0644); err != nil {
+		if err := writeCompanionManifest(root, allocations); err != nil {
 			return err
 		}
 	}
@@ -304,8 +418,9 @@ type %s struct {
 
 // storedCompanionKindClash 检查清单里沿用的伴生 Kind 是否也被当前别的实体标记占着，占着就返回说明。
 // 无论撞得多确定都不改号：就算主实体的号在每个构建目标上都读得出、都等于它，也只说明当前声明冲突，
-// 说明不了历史上没跑过。主实体可能是后来才改到这个号上的，此前伴生用这个号存过数据、发过 EntityID。
-// 改回声明，或用 roost id reassign 明确地给伴生换号，由人决定。
+// 说明不了历史上没跑过。改回声明，或用 roost id reassign 明确地给伴生换号，由人决定。
+// 主实体的号登记过之后改到伴生的号上，在核对登记那一步就停了；走到这里的是还没登记就同号的工程
+// （旧版生成器留下的清单、手改过的清单），以及常量读不全、只凭 id= 或部分目标认出同号的情形。
 func storedCompanionKindClash(root string, uses []IDUse, plan declaredCompanion) error {
 	principalFile := ""
 	if plan.parent.SourceFile != "" {
@@ -321,7 +436,7 @@ func storedCompanionKindClash(root string, uses []IDUse, plan declaredCompanion)
 			principalFile = filepath.ToSlash(rel)
 		}
 	}
-	var others, targets, readOn []string
+	var others, readOn []string
 	exact, unverified := false, false
 	for _, use := range uses {
 		if use.Kind != "entity" || use.ID != plan.allocation.Kind || use.File == plan.allocation.File || use.File == companionManifestPath {
@@ -330,8 +445,6 @@ func storedCompanionKindClash(root string, uses []IDUse, plan declaredCompanion)
 		switch {
 		case use.File != principalFile:
 			others = append(others, use.File)
-		case use.Evidence == EvidencePerTarget:
-			targets = append(targets, use.Targets...)
 		case use.Evidence == EvidenceUnverified:
 			unverified = true
 			readOn = append(readOn, use.Targets...)
@@ -348,8 +461,6 @@ func storedCompanionKindClash(root string, uses []IDUse, plan declaredCompanion)
 		return fmt.Errorf("%s is also declared by %s. %s", stored, strings.Join(others, ", "), remedy)
 	case exact:
 		return fmt.Errorf("%s is also the kind of %s on every build target, so the two cannot be registered together. %s", stored, principal, remedy)
-	case len(targets) > 0:
-		return fmt.Errorf("%s is the value the kind constant of %s takes on %s; that target fails to compile with a duplicate case, while other build targets use a different value. %s", stored, principal, listTargets(targets), remedy)
 	case unverified:
 		source := "the id= written on its marker"
 		if len(readOn) > 0 {
@@ -360,95 +471,185 @@ func storedCompanionKindClash(root string, uses []IDUse, plan declaredCompanion)
 	return nil
 }
 
-// ReassignCompanionKind 给一个已在清单里的伴生换号，是改已落盘 Kind 的唯一入口（roost id reassign）。
-// want 为 0 时取 ids.entity 范围里第一个空闲的号。让出的旧号记进清单的 retired，不再分给别的类型；
-// 生成定义里的号一并改写，清单和定义保持一致。已经用旧号建出的 EntityID 不再指向这个伴生，旧号下的数据不迁移。
-func ReassignCompanionKind(root string, m Manifest, daoName string, want int64) (previous, assigned int64, err error) {
-	allocations, err := readCompanionManifest(root)
+// KindReassignment 是一次 roost id reassign 的结果。
+type KindReassignment struct {
+	Name               string
+	Previous, Assigned int64
+	// Companion 表示换号的是 DAO 声明的伴生，生成定义里的号已经一并改写。
+	Companion bool
+	// Retired 表示让出的旧号记进了清单的 retired。旧号正被另一个实体声明着时不记：那个号有主。
+	Retired bool
+	// ConstantReads 是手写实体的 Kind 常量现在读到的值，读不出时为 0；与 Assigned 不同时还要去改源码。
+	ConstantReads int64
+	// 手写实体的分类位与 Remote 位：Previous* 是之前登记的，CategoryBits、Remote 是按当前声明登记的。
+	// 伴生的这两样在换号时清空，由下一次 generate 按 DAO 上的声明登记。
+	PreviousCategoryBits, CategoryBits int64
+	PreviousRemote, Remote             bool
+}
+
+// ReassignEntityKind 改清单里登记的一个实体的身份，是改已落盘的 Kind、分类位、Remote 位的唯一入口（roost id reassign）。
+// name 是伴生的 DAO 名或手写实体的结构体名。伴生的 want 为 0 时取 ids.entity 里第一个空闲的号，清单与生成定义一起改；
+// 伴生在普通与托管之间切换也走这里，换一个号，分类位和 Remote 位由下一次 generate 按 DAO 上的声明登记。
+// 手写实体的三样都写在源码里：先改声明，want 为 0 时取常量现在的值，这里把清单改成当前声明；只改了分类或
+// 托管方式时 Kind 不动，不让出号。
+// 让出的旧号记进清单的 retired，不再给别的类型。用旧号建出的 EntityID 不再指向这个类型，旧身份下的数据不迁移。
+func ReassignEntityKind(root string, m Manifest, name string, want int64) (KindReassignment, error) {
+	result := KindReassignment{Name: name}
+	ledger, err := readCompanionManifest(root)
 	if err != nil {
-		return 0, 0, err
+		return result, err
 	}
-	allocation, ok := allocations.Kinds[daoName]
-	if !ok {
+	allocation, companion := ledger.Kinds[name]
+	recorded, handwritten := ledger.Entities[name]
+	if !companion && !handwritten {
 		var known []string
-		for name := range allocations.Kinds {
-			known = append(known, name)
+		for other := range ledger.Kinds {
+			known = append(known, other)
+		}
+		for other := range ledger.Entities {
+			known = append(known, other)
 		}
 		sort.Strings(known)
-		return 0, 0, fmt.Errorf("%s has no companion %s (it lists: %s)", companionManifestPath, daoName, strings.Join(known, ", "))
+		return result, fmt.Errorf("%s records no companion DAO or entity named %s (it lists: %s)", companionManifestPath, name, strings.Join(known, ", "))
 	}
 	uses, err := ScanIDs(root)
 	if err != nil {
-		return 0, 0, err
-	}
-	used := map[int64]bool{allocation.Kind: true}
-	for _, use := range uses {
-		if use.Kind == "entity" {
-			used[use.ID] = true
-		}
+		return result, err
 	}
 	space := m.IDs["entity"]
-	assigned = want
-	if assigned == 0 {
+	result.Companion = companion
+	ownFile := allocation.File
+	if companion {
+		result.Previous = allocation.Kind
+	} else {
+		result.Previous = recorded.Kind
+		declared, err := projectEntityKinds(root)
+		if err != nil {
+			return result, err
+		}
+		var own *projectEntityKind
+		for i := range declared {
+			if declared[i].name == name && filepath.Base(declared[i].file) != declaredEntityFile {
+				own = &declared[i]
+			}
+		}
+		if own == nil {
+			return result, fmt.Errorf("entity %s is recorded in %s but no longer declared under game/entities; its kind %d stays reserved as it is", name, companionManifestPath, recorded.Kind)
+		}
+		ownFile = own.file
+		reads, readErr := own.recordableKind()
+		if readErr == nil {
+			result.ConstantReads = reads
+		}
+		bits, remote, err := own.identityBits()
+		if err != nil {
+			return result, err
+		}
+		result.PreviousCategoryBits, result.PreviousRemote = recorded.CategoryBits, recorded.Remote
+		result.CategoryBits, result.Remote = bits, remote
+		bitsChanged := bits != recorded.CategoryBits || remote != recorded.Remote
+		if want == 0 {
+			if readErr != nil {
+				return result, fmt.Errorf("%w; or pass --kind <n>", readErr)
+			}
+			if reads == recorded.Kind && !bitsChanged {
+				return result, fmt.Errorf("entity %s still declares what %s records for it (kind %d, category bits %d, remote=%t): change its declaration first, or pass --kind <n>",
+					name, companionManifestPath, recorded.Kind, recorded.CategoryBits, recorded.Remote)
+			}
+			want = reads
+		}
+		// 只改了分类或托管方式：Kind 不动，没有号要让出，把登记改成当前声明。
+		if want == recorded.Kind && bitsChanged {
+			result.Assigned = recorded.Kind
+			ledger.Entities[name] = entityRecord{Kind: recorded.Kind, CategoryBits: bits, Remote: remote}
+			return result, writeCompanionManifest(root, ledger)
+		}
+	}
+	// 自己的标记（伴生的生成定义、手写实体的源文件）不算占用；自己登记的旧号算，换到原号上没有意义。
+	used := map[int64]bool{result.Previous: true}
+	previousHasAnotherOwner := false
+	for _, use := range uses {
+		if use.Kind != "entity" || use.File == ownFile {
+			continue
+		}
+		used[use.ID] = true
+		if use.ID == result.Previous && use.File != companionManifestPath {
+			previousHasAnotherOwner = true
+		}
+	}
+	for other, record := range ledger.Entities {
+		if other != name {
+			used[record.Kind] = true
+		}
+	}
+	for other, a := range ledger.Kinds {
+		if other != name {
+			used[a.Kind] = true
+		}
+	}
+	result.Assigned = want
+	if result.Assigned == 0 {
 		for id := space.Min; id <= space.Max && id > 0; id++ {
 			if !used[id] {
-				assigned = id
+				result.Assigned = id
 				break
 			}
 		}
-		if assigned == 0 {
-			return 0, 0, fmt.Errorf("entity id space is exhausted or has no default range")
+		if result.Assigned == 0 {
+			return result, fmt.Errorf("entity id space is exhausted or has no default range")
 		}
-	} else if used[assigned] {
-		return 0, 0, fmt.Errorf("entity kind %d is taken, retired, or the kind %s already has", assigned, daoName)
+	} else if used[result.Assigned] {
+		return result, fmt.Errorf("entity kind %d is taken, retired, or the kind %s already has", result.Assigned, name)
 	}
-	if !idInConfiguredSpace(space, assigned) {
-		return 0, 0, fmt.Errorf("entity kind %d is outside configured entity ranges", assigned)
+	if !idInConfiguredSpace(space, result.Assigned) {
+		return result, fmt.Errorf("entity kind %d is outside configured entity ranges", result.Assigned)
 	}
 
-	definition := filepath.Join(root, filepath.FromSlash(allocation.File))
-	body, readErr := os.ReadFile(definition)
-	switch {
-	case os.IsNotExist(readErr):
-		body = nil
-	case readErr != nil:
-		return 0, 0, readErr
-	case !strings.HasPrefix(string(body), "// Code generated by roost-codegen."):
-		return 0, 0, fmt.Errorf("%s is not a generated companion definition", allocation.File)
-	default:
-		marker := regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`)
-		constant := regexp.MustCompile(`(const EntityKind\w+ entity\.EntityKind = )[0-9]+`)
-		if len(marker.FindAll(body, -1)) != 1 || len(constant.FindAll(body, -1)) != 1 {
-			return 0, 0, fmt.Errorf("%s does not look like a generated companion definition; run roost generate first", allocation.File)
+	var definition string
+	var body []byte
+	if companion {
+		definition = filepath.Join(root, filepath.FromSlash(allocation.File))
+		raw, readErr := os.ReadFile(definition)
+		switch {
+		case os.IsNotExist(readErr):
+		case readErr != nil:
+			return result, readErr
+		case !strings.HasPrefix(string(raw), "// Code generated by roost-codegen."):
+			return result, fmt.Errorf("%s is not a generated companion definition", allocation.File)
+		default:
+			marker := regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`)
+			constant := regexp.MustCompile(`(const EntityKind\w+ entity\.EntityKind = )[0-9]+`)
+			if len(marker.FindAll(raw, -1)) != 1 || len(constant.FindAll(raw, -1)) != 1 {
+				return result, fmt.Errorf("%s does not look like a generated companion definition; run roost generate first", allocation.File)
+			}
+			body = marker.ReplaceAll(raw, []byte("${1}"+strconv.FormatInt(result.Assigned, 10)))
+			body = constant.ReplaceAll(body, []byte("${1}"+strconv.FormatInt(result.Assigned, 10)))
 		}
-		body = marker.ReplaceAll(body, []byte("${1}"+strconv.FormatInt(assigned, 10)))
-		body = constant.ReplaceAll(body, []byte("${1}"+strconv.FormatInt(assigned, 10)))
+		allocation.Kind = result.Assigned
+		allocation.CategoryBits, allocation.Remote = nil, nil
+		ledger.Kinds[name] = allocation
+	} else {
+		ledger.Entities[name] = entityRecord{Kind: result.Assigned, CategoryBits: result.CategoryBits, Remote: result.Remote}
 	}
-
-	previous = allocation.Kind
-	allocation.Kind = assigned
-	allocations.Kinds[daoName] = allocation
-	retired := false
-	for _, kind := range allocations.Retired {
-		retired = retired || kind == previous
+	if !previousHasAnotherOwner {
+		result.Retired = true
+		already := false
+		for _, kind := range ledger.Retired {
+			already = already || kind == result.Previous
+		}
+		if !already {
+			ledger.Retired = append(ledger.Retired, result.Previous)
+		}
 	}
-	if !retired {
-		allocations.Retired = append(allocations.Retired, previous)
-		sort.Slice(allocations.Retired, func(i, j int) bool { return allocations.Retired[i] < allocations.Retired[j] })
-	}
-	raw, err := json.MarshalIndent(allocations, "", "  ")
-	if err != nil {
-		return 0, 0, err
-	}
-	if err := os.WriteFile(filepath.Join(root, companionManifestPath), append(raw, '\n'), 0644); err != nil {
-		return 0, 0, err
+	if err := writeCompanionManifest(root, ledger); err != nil {
+		return result, err
 	}
 	if body != nil {
 		if err := os.WriteFile(definition, body, 0644); err != nil {
-			return 0, 0, err
+			return result, err
 		}
 	}
-	return previous, assigned, nil
+	return result, nil
 }
 
 // listTargets 把构建目标列成一句话里放得下的长度。

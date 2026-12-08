@@ -91,6 +91,7 @@ func forceArg(args []string, force bool) []string {
 func generatorsFor(m Manifest, force bool) []generator {
 	generators := []generator{
 		{Name: "module-service", Always: true, Run: func(root string, w io.Writer) error { return generateModuleServices(root, m) }},
+		{Feature: "entity", Name: "entity-kinds", Always: true, DefinesEntities: true, Run: func(root string, w io.Writer) error { return recordEntityKinds(root) }},
 		{Feature: "entity", Name: "dao-entities", Always: true, DefinesEntities: true, Run: func(root string, w io.Writer) error { return generateDAOEntities(root, m, w) }},
 		{Feature: "dao", Name: "dao", Prefixes: []string{"db/def/"}, Run: func(root string, w io.Writer) error {
 			return dao.Run(forceArg([]string{"-def", under(root, dao.DefaultDefDir), "-out", under(root, dao.DefaultOutDir)}, force), w)

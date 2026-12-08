@@ -309,6 +309,8 @@ func runAdd(args []string, stdout, stderr io.Writer) error {
 	withAI := fs.Bool("ai", false, "behavior: also build an AI heartbeat controller and an example strategy")
 	withState := fs.Bool("state", false, "behavior: also scaffold a gameplay/state Catalog")
 	entityService := fs.Bool("entity-service", false, "rpc: the owner is an entity service (Nest): write methods carry a request id, a Result query, a handling budget, and the owner Mod starts after Nest")
+	entityCategory := fs.String("category", "", "entity: its category, world | player_scoped | player | other (default) | remote; part of every EntityID of the type and locked once roost generate has recorded it")
+	entityRemote := fs.String("remote", "", "entity: managed makes it a Remote-owned kind (category remote, *entity.RemoteEntityBase); sets the Remote bit of every EntityID of the type and is locked once recorded")
 	if err := fs.Parse(args[2:]); err != nil {
 		return err
 	}
@@ -318,7 +320,7 @@ func runAdd(args []string, stdout, stderr io.Writer) error {
 	allowed := map[string][]string{
 		"service": {"root", "mods"}, "mod": {"root", "service"}, "access": {"root", "service"},
 		"transport": {"root", "service"}, "gate": {"root", "service"}, "lobby": {"root"}, "relay": {"root"},
-		"protocol": {"root", "group", "handler", "id"}, "entity": {"root", "id"},
+		"protocol": {"root", "group", "handler", "id"}, "entity": {"root", "id", "category", "remote"},
 		"component": {"root", "entity", "id"}, "handler": {"root", "entity", "component"},
 		"lifecycle": {"root", "entity", "service"}, "endpoint": {"root", "handler", "protocol", "nest-handler", "lifecycle", "target"},
 		"skill": {"root"}, "table": {"root"}, "dao": {"root", "entity"},
@@ -336,7 +338,7 @@ func runAdd(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	paths, err := Add(root, AddOptions{Kind: args[0], Name: args[1], Service: *service, Mods: splitList(*mods), Steps: splitOrderedList(*steps), Native: splitOrderedList(*native), Routed: splitOrderedList(*routed), Consumer: *consumer, Delivery: *delivery, Order: *order, Group: *group, Entity: *entityName, Component: *componentName, Handler: *handlerDomain, Protocol: *protocolName, NestHandler: *nestHandler, Lifecycle: *lifecycleEntity, Target: *endpointTarget, AI: *withAI, State: *withState, EntityService: *entityService, ID: *id, Warnings: stderr})
+	paths, err := Add(root, AddOptions{Kind: args[0], Name: args[1], Category: *entityCategory, Remote: *entityRemote, Service: *service, Mods: splitList(*mods), Steps: splitOrderedList(*steps), Native: splitOrderedList(*native), Routed: splitOrderedList(*routed), Consumer: *consumer, Delivery: *delivery, Order: *order, Group: *group, Entity: *entityName, Component: *componentName, Handler: *handlerDomain, Protocol: *protocolName, NestHandler: *nestHandler, Lifecycle: *lifecycleEntity, Target: *endpointTarget, AI: *withAI, State: *withState, EntityService: *entityService, ID: *id, Warnings: stderr})
 	if err != nil {
 		return err
 	}
@@ -471,13 +473,13 @@ func configFileService(m Manifest, path string) string {
 	return name
 }
 
-// runIDReassign 实现 `roost id reassign <伴生 DAO> [--kind <n>]`：给清单里已有的伴生换 Kind。
+// runIDReassign 实现 `roost id reassign <伴生 DAO 或实体名> [--kind <n>]`：给清单里登记的实体换 Kind。
 // generate 从不改清单里的号，这是唯一的入口；命令把后果说清楚，由人决定要不要做。
 func runIDReassign(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("id reassign", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	rootFlag := fs.String("root", ".", "project directory")
-	kind := fs.Int64("kind", 0, "kind to move the companion to (default: the first free kind in ids.entity)")
+	kind := fs.Int64("kind", 0, "kind to move to (default: the first free kind in ids.entity for a companion, the value its kind constant now has for a hand-written entity)")
 	var names []string
 	for rest := args; ; {
 		if err := fs.Parse(rest); err != nil {
@@ -490,7 +492,7 @@ func runIDReassign(args []string, stdout, stderr io.Writer) error {
 		rest = fs.Args()[1:]
 	}
 	if len(names) != 1 {
-		return errors.New("usage: roost id reassign <CompanionDao> [--kind <n>]")
+		return errors.New("usage: roost id reassign <CompanionDao|Entity> [--kind <n>]")
 	}
 	root, err := projectRoot(*rootFlag)
 	if err != nil {
@@ -500,13 +502,41 @@ func runIDReassign(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	previous, assigned, err := ReassignCompanionKind(root, m, names[0], *kind)
+	moved, err := ReassignEntityKind(root, m, names[0], *kind)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "%s: kind %d -> %d (%s and its generated definition)\n", names[0], previous, assigned, companionManifestPath)
-	fmt.Fprintf(stdout, "EntityIDs built with kind %d no longer resolve to %s, and data stored under them is not migrated.\n", previous, names[0])
-	fmt.Fprintf(stdout, "Kind %d stays retired in %s: it is not handed to another type.\n", previous, companionManifestPath)
+	where := companionManifestPath
+	if moved.Companion {
+		where += " and its generated definition"
+	}
+	if moved.Assigned != moved.Previous {
+		fmt.Fprintf(stdout, "%s: kind %d -> %d (%s)\n", moved.Name, moved.Previous, moved.Assigned, where)
+		fmt.Fprintf(stdout, "EntityIDs built with kind %d no longer resolve to %s, and data stored under them is not migrated.\n", moved.Previous, moved.Name)
+	}
+	if moved.Retired {
+		fmt.Fprintf(stdout, "Kind %d stays retired in %s: it is not handed to another type.\n", moved.Previous, companionManifestPath)
+	}
+	if moved.Companion {
+		fmt.Fprintf(stdout, "The category bits and the Remote bit of %s are recorded from its DAO declaration by the next roost generate.\n", moved.Name)
+	} else {
+		bitsChanged := false
+		if moved.CategoryBits != moved.PreviousCategoryBits {
+			bitsChanged = true
+			fmt.Fprintf(stdout, "%s: category bits %d -> %d (%s)\n", moved.Name, moved.PreviousCategoryBits, moved.CategoryBits, companionManifestPath)
+		}
+		if moved.Remote != moved.PreviousRemote {
+			bitsChanged = true
+			onOff := map[bool]string{false: "off", true: "on"}
+			fmt.Fprintf(stdout, "%s: Remote bit %s -> %s (%s)\n", moved.Name, onOff[moved.PreviousRemote], onOff[moved.Remote], companionManifestPath)
+		}
+		if bitsChanged && moved.Assigned == moved.Previous {
+			fmt.Fprintf(stdout, "EntityIDs built for %s from now on differ from the ones built before, and data stored under those is not migrated.\n", moved.Name)
+		}
+		if moved.ConstantReads != moved.Assigned {
+			fmt.Fprintf(stdout, "Set the kind constant of %s to %d.\n", moved.Name, moved.Assigned)
+		}
+	}
 	fmt.Fprintln(stdout, "Run roost generate.")
 	return nil
 }

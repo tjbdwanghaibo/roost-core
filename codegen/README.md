@@ -167,7 +167,7 @@ type HeroDao struct {
 | `roost config enable\|disable player-tcp [--service <svc>] [--file <path>]` | 安全开关玩家 TCP 监听；开启前会确认 `auth.go` 已替换默认的拒绝骨架 |
 | `roost id next <kind> [--group <g>]` / `roost id check` | 从 `roost.yaml` 的 ID 空间分配下一个空闲编号，或校验编号冲突与越界 |
 | `roost id entity <entity-id>` / `--unique <id> (--entity <Name> \| --kind <n> --category <n> [--remote])` | 在完整 `EntityID`（Mongo 文档 `_id`、日志里的 `entity=`）与原始唯一 ID / kind / category 之间双向换算；按名字换算取 Kind 常量的值，各构建目标取值不同时报错并要求 `--kind` |
-| `roost id reassign <CompanionDao> [--kind <n>]` | 给 `db/companion_manifest.json` 里的伴生换 Kind，清单与生成定义一起改，让出的旧号记进 `retired` 不再分配。用旧号建出的 EntityID 不再指向它，数据不迁移；`roost generate` 自己从不改已有的号 |
+| `roost id reassign <CompanionDao\|Entity> [--kind <n>]` | 改 `db/companion_manifest.json` 里登记的实体身份（Kind、分类位、Remote 位），是改已登记身份的唯一入口：伴生的清单与生成定义一起改；手写实体先改声明（常量、`category=`、`remote=managed`），命令把登记改成当前声明，只改分类或托管方式时 Kind 不动。让出的旧号记进 `retired` 不再分配。用旧号建出的 EntityID 不再指向它，数据不迁移；`roost generate` 自己从不改已登记的号 |
 | `roost framework verify` | 校验框架发布清单 `ci/framework-release.yaml` 并产出 `framework-lock.json` |
 | `roost framework verify-dao-sync --previous <old> --current <new>` | 调用 `protoc` 校验候选 `dao_sync.proto` 相对上一发布版的前向兼容性（拒绝删字段、改号、改类型或破坏 `reserved`） |
 | `roost format check` | 检查工程内 Go 源码是否符合 `gofmt` 格式 |

@@ -47,14 +47,14 @@ flowchart LR
 ```bash
 roost project new party-room-practice -module example.com/party-room-practice -template game
 roost module add wallet enter
-roost add entity PartyRoom    && roost add dao PartyRoom --entity PartyRoom
+roost add entity PartyRoom -category world && roost add dao PartyRoom --entity PartyRoom
 roost add heartbeat --entity PartyRoom
 roost add timer --entity PartyRoom
 ```
 
 关键工程配置：
 - `db/def/player.go` 末尾加 ``Matches int64 `store:"matches" dao:"nosync"` ``；`db/def/party_room.go` 加 ``State string `store:"state" dao:"nosync"` ``、``WakeTimer int64 `store:"wake_timer" dao:"nosync"` `` 与 ``Board string `store:"board" dao:"nopersist,sync"` ``。
-- `game/entities/party_room/entity.go` 将注解调整为 `category=entity.EntityCategoryWorld sync=true syncNamespace=party_room subjectPacker=NewPartyRoomBoardPacker`。
+- `game/entities/party_room/entity.go` 的注解在 `category=entity.EntityCategoryWorld`（建实体时 `-category world` 写下的）后面加上 `sync=true syncNamespace=party_room subjectPacker=NewPartyRoomBoardPacker`。
 - 在 `roost.yaml` 的 `access.player` 下开启 `self_sync: true` 与 `sync_groups: [party_room]`，执行 `roost project sync` 生成 `game/entities/party_room/sync_group.go`，将其视图改为 `RoomSyncProfile` 并设置座位上限。不要额外自建第二个 `EntitySync` Manager，否则启动会报 `ErrEntitySyncObserverConflict`。
 - 业务 handler 锁接口 `IPartyRoomEntity` / `IPartyPlayerEntity` 含 `Entity` 后缀供 Nest 自动识别；`roost add timer --entity PartyRoom` 生成的绑定校验测试为 `TestEntityTimerBindingForPartyRoomTimer`。
 

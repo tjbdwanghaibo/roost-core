@@ -75,7 +75,7 @@ func addRPC(root string, m Manifest, options AddOptions) ([]string, error) {
 		}
 		if route, _ := routeAndPreloadServices(owned); !route[service] {
 			return nil, fmt.Errorf("rpc -entity-service routes its methods to the owner of their entity (//roost:rpc route), but service %s owns no Remote managed entity kind; "+
-				"mark the entity it serves //roost:entity remote=managed service=%s (category=entity.EntityCategoryRemote, *entity.RemoteEntityBase) and run roost project sync first", service, service)
+				"create the entity it serves with roost add entity <Name> -remote managed (category=entity.EntityCategoryRemote, *entity.RemoteEntityBase), make its marker //roost:entity ... remote=managed service=%s and run roost project sync first", service, service)
 		}
 	}
 	dir := rpcDir(snake)

@@ -1305,7 +1305,7 @@ DataEngine Mod 启动时把映射合成一张冻结的表。投影、冷加载�
 
 ### 文档 `_id` 与 EntityID
 
-文档 `_id` 是完整的 EntityID，不是玩家 ID。位布局是 `[remote(1)][unique(52)][kind(8)][category 低 2 位]`。例如 kind 1、category Other(5) 的玩家 9001 存成 `9001<<10 | 1<<2 | 5&3 = 9217029`。
+文档 `_id` 是完整的 EntityID，不是玩家 ID。位布局是 `[remote(1)][unique(52)][kind(8)][category 低 2 位]`。例如 kind 1、category Other(5) 的玩家 9001 存成 `9001<<10 | 1<<2 | 5&3 = 9217029`。Kind、分类的低两位和 Remote 位都是 `_id` 的一部分，登记后不能改，规则见[标签手册第 4 节](TAGS.zh-CN.md#4-entity装配与执行策略)。
 
 用 `roost id entity` 换算：
 
@@ -1646,7 +1646,7 @@ DAO 必须实现 codegen 生成的标准方法，尤其是 `PrepareMutation(nest
 DAO 已经表达了从属关系时，在父 DAO 的字段上写 `entity:"companion"` 或 `entity:"companion,remote=managed"`，字段类型指向另一个有独立集合的 `//roost:dao`。`roost generate` 会：
 
 - 为每个被引用的 DAO 生成一个伴生 Entity：`game/entities/<包>/entity_declared.go` 是生成的骨架，业务方法写在同包的 `business.go` 里。
-- 从工程的 `ids.entity` 范围分配 Kind，记在 `db/companion_manifest.json`。这个文件要提交，删掉声明也保留占号。清单里已有的号生成时不改，撞号时停下说明；换号用 `roost id reassign <伴生 DAO 名> [--kind <n>]`。
+- 从工程的 `ids.entity` 范围分配 Kind，记在 `db/companion_manifest.json`（手写实体的 Kind 也登记在这个文件里）。这个文件要提交，删掉声明也保留占号。清单里已有的号生成时不改，撞号时停下说明；换号用 `roost id reassign <伴生 DAO 名> [--kind <n>]`。
 - 登记关系和生命周期，并按声明给服务推导需要的 Remote / Mirror 模块。
 
 关系字段不写 `store`、`dao`、`bson` 或 `remoteview`。普通伴生随主实体创建、恢复和挂接，managed 伴生在进入 Nest handler 之前由 I/O 阶段准备，业务不调用 Create / Attach。`--dry-run` 在临时副本里检查声明带来的变化，`--check` 检查是否已经收敛。
@@ -2444,7 +2444,7 @@ roost id next errcode
 roost id next -group game protocol
 roost id check
 roost id entity 9217029                          # 完整 EntityID ↔ 唯一号 / kind / category，见 §4
-roost id reassign PlayerInventory                # 给清单里的伴生换 Kind；旧号下的 EntityID 不再指向它，数据不迁移
+roost id reassign PlayerInventory                # 改清单里登记的伴生或手写实体的身份（Kind、分类位、Remote 位）；旧身份下的数据不迁移
 ```
 
 ## 13. servicerpc：接口先行的跨进程服务

@@ -120,8 +120,6 @@ dao_add() {
   for s in "$@"; do read -r n ty k tag <<<"$s"; ins+=$'\t'"$n $ty \`store:\"$k\" dao:\"${tag:-nosync}\"\`"$'\n'; done
   T="$t" INS="$ins" perl -0pi -e 's/(type $ENV{T}Dao struct \{\n)/$1$ENV{INS}/ or die "no $ENV{T}Dao in $ARGV\n"' "$f"
 }
-# world <entity.go...>：多人争用的对象放进 World 锁档（锁序低于 Player）
-world() { perl -pi -e 's/category=entity\.EntityCategoryOther/category=entity.EntityCategoryWorld/' "$@"; }
 # fix_mod <夹具工程名> <文件...>：夹具 import 写死 example.com/<genre>-practice，换成自己的 module
 fix_mod() { local from=$1; shift; FROM="example.com/$from" TO="$MOD" perl -pi -e 's#\Q$ENV{FROM}\E(?=[/"])#$ENV{TO}#g' "$@"; }
 
@@ -130,12 +128,12 @@ cd "$DIR"
 ```
 
 - `-template game` 只有 game 一个业务服务，带 Player 与 World 两个实体，缺省不托管框架服务。模块用到哪个托管服务，就在安装时声明哪个。各纵切夹具不经生成的访问器调托管服务，所以不需要 `-framework`。
-- 三个 helper 只改业务文件。`dao_add` 每项的第四个词是 dao 标签，缺省 `nosync`（只落库，账本、回执、种子用它）；要给客户端看的字段显式写 `persist,sync` 或 `nopersist,sync`。组件、访问器、Sender 由 `roost generate` 生成，不要手改。
+- 两个 helper 只改业务文件。实体的分类和托管方式不用 helper 改：它们写进 EntityID，`roost generate`（`roost add mod`、`modules.sh add` 内部也会跑）登记后不能改，在 `add entity` 时用 `-category world|player_scoped|player` 或 `-remote managed` 定下；多人争用的对象用 `-category world`（锁序低于 Player）。`dao_add` 每项的第四个词是 dao 标签，缺省 `nosync`（只落库，账本、回执、种子用它）；要给客户端看的字段显式写 `persist,sync` 或 `nopersist,sync`。组件、访问器、Sender 由 `roost generate` 生成，不要手改。
 - 用 `-practice` 原名（如 `MOD=example.com/slg-practice`）时 `fix_mod` 是空操作；用自定 module 名时必须做。`$CORE` 只读，夹具只从它拷出。
 
 ### 3.3 公共顺序
 
-`modules.sh add` 装模块 → `add entity <X>` + `add dao <X> --entity <X>` → `add timer --entity <X>`（需要持久期限时）→ `dao_add` 填字段 → `world` 改锁档 → 拷 `$CORE/scripts/testdata/<genre>/*.go.txt` → `fix_mod` → `gofmt -w` → 装公共 Robot（`python3 "$CORE/scripts/testdata/robot-common/install.py" "$CORE" "$DIR" <genre>`）→ `roost generate` → 跑场景 → `modules.sh verify`。
+`modules.sh add` 装模块 → `add entity <X> [-category world | -remote managed]` + `add dao <X> --entity <X>` → `add timer --entity <X>`（需要持久期限时）→ `dao_add` 填字段 → 拷 `$CORE/scripts/testdata/<genre>/*.go.txt` → `fix_mod` → `gofmt -w` → 装公共 Robot（`python3 "$CORE/scripts/testdata/robot-common/install.py" "$CORE" "$DIR" <genre>`）→ `roost generate` → 跑场景 → `modules.sh verify`。
 
 `modules.sh` 指 `$CORE/scripts/testdata/genre-common/modules.sh`，用法见各篇 reference。
 

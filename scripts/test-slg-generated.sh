@@ -46,10 +46,12 @@ genre_modules=(wallet)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add timer --entity Player >> "$review_root/generate.log" 2>&1
-"$review_root/roost" add entity Tile >> "$review_root/generate.log" 2>&1
+# 地块是被许多玩家争用的世界对象，锁序低于 Player；联盟权威是 Remote 托管实体。
+# 分类与托管方式写进 EntityID，登记后不能改，建实体时就定。
+"$review_root/roost" add entity Tile -category world >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add dao Tile --entity Tile >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add mod remote_entity -service game >> "$review_root/generate.log" 2>&1
-"$review_root/roost" add entity AllianceAuthority >> "$review_root/generate.log" 2>&1
+"$review_root/roost" add entity AllianceAuthority -remote managed >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add dao AllianceAuthority --entity AllianceAuthority >> "$review_root/generate.log" 2>&1
 # DAO 定义与实体注解是业务文件；只修改它们，生成组件、访问器与 Sender 由 CLI 生成。
 # SLG 的玩家字段追加在 PlayerDao 末尾（wallet 的 Wallet / WalletLedger 之后）；金币在 wallet 里。
@@ -75,16 +77,12 @@ for name, fields in {
     assert 'db=main' in text, p  # 骨架写逻辑库 main；真实模式的唯一物理库由测试夹具的映射给出
     if name == 'alliance_authority':
         # Remote 托管实体由每个进程从同一个库提交 / 加载，DAO 必须是 dbscope=global；
-        # 骨架缺省写 dbscope=sid（v1.47.0 起），这里替换掉它而不是再追加一个。
-        assert 'dbscope=sid' in text, p
-        text = text.replace('dbscope=sid', 'dbscope=global')
+        # 实体建的时候就是托管的，roost add dao 给它写的骨架不带 dbscope=sid（不写就是各服共用）。
+        assert 'dbscope=sid' not in text, p
     p.write_text(text)
-# 地块是被许多玩家争用的世界对象，锁序低于 Player；联盟权威是 Remote 托管实体。
-p = root / 'game/entities/tile/entity.go'
-p.write_text(p.read_text().replace('category=entity.EntityCategoryOther', 'category=entity.EntityCategoryWorld'))
-p = root / 'game/entities/alliance_authority/entity.go'
-text = p.read_text().replace('category=entity.EntityCategoryOther', 'category=entity.EntityCategoryRemote remote=managed')
-p.write_text(text.replace('*entity.EntityBase', '*entity.RemoteEntityBase'))
+assert 'category=entity.EntityCategoryWorld' in (root / 'game/entities/tile/entity.go').read_text()
+text = (root / 'game/entities/alliance_authority/entity.go').read_text()
+assert 'category=entity.EntityCategoryRemote remote=managed' in text and '*entity.RemoteEntityBase' in text
 DEFS
 cp "$repo_root/scripts/testdata/slg/timer_handlers.go.txt" game/entities/player/timer_handlers.go
 cp "$repo_root/scripts/testdata/slg/tasks.go.txt" game/handler/slg_tasks.go
