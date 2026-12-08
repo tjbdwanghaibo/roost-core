@@ -287,7 +287,107 @@ func TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant(t *testing.T)
 	}
 }
 
-// 主实体的 Kind 常量生成器求不出值时（这里是前向引用，按平台声明的常量同理），伴生仍可能分到同一个号。
+// 主实体的 Kind 常量引用了声明在它后面的同包常量：值照样求得出，伴生不能分到这个号。
+func TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	path := filepath.Join(root, "game/entities/player/entity.go")
+	source := readProjectFile(t, root, "game/entities/player/entity.go")
+	source = regexp.MustCompile(`//roost:entity id=[0-9]+ `).ReplaceAllString(source, "//roost:entity ")
+	kind := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = ([0-9]+)`)
+	principal := kind.FindStringSubmatch(source)
+	if principal == nil {
+		t.Fatal("fixture has no literal player kind constant")
+	}
+	source = kind.ReplaceAllString(source, "const EntityKindPlayer entity.EntityKind = basePlayerKind\n\nconst basePlayerKind = "+principal[1])
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := allocations.Kinds["PlayerInventory"].Kind; strconv.FormatInt(got, 10) == principal[1] {
+		t.Fatalf("companion got kind %d, the value EntityKindPlayer takes through a forward reference", got)
+	}
+}
+
+// 主实体的 Kind 常量按构建目标分文件声明、各目标取值不同：每个取值都占号，伴生要同时避开；
+// 主实体标记写了 id= 也一样，否则伴生会分到另一个目标上的取值，那个目标编译失败。
+// 已有清单里的伴生号等于其中一个取值时，别的目标上可能已有存档，generate 停下说明，不替人改号。
+func TestDeclaredCompanionKindSkipsEveryPerTargetPrincipalKind(t *testing.T) {
+	for _, withID := range []bool{false, true} {
+		root := declaredCompanionProject(t, false)
+		path := filepath.Join(root, "game/entities/player/entity.go")
+		source := readProjectFile(t, root, "game/entities/player/entity.go")
+		marker := "//roost:entity "
+		if withID {
+			marker = "//roost:entity id=1 "
+		}
+		source = regexp.MustCompile(`//roost:entity id=[0-9]+ `).ReplaceAllString(source, marker)
+		kind := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = [0-9]+\n`)
+		if !kind.MatchString(source) {
+			t.Fatal("fixture has no literal player kind constant")
+		}
+		source = kind.ReplaceAllString(source, "")
+		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range map[string]string{"kind_linux.go": "1", "kind_windows.go": "2", "kind_darwin.go": "1"} {
+			body := "package player\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindPlayer entity.EntityKind = " + value + "\n"
+			if err := os.WriteFile(filepath.Join(filepath.Dir(path), name), []byte(body), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+			t.Fatalf("id= on the principal %v: %v", withID, err)
+		}
+		allocations, err := readCompanionManifest(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := allocations.Kinds["PlayerInventory"].Kind
+		if got == 1 || got == 2 {
+			t.Fatalf("id= on the principal %v: companion got kind %d, a value EntityKindPlayer takes on one build target", withID, got)
+		}
+		m, err := LoadManifest(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckIDs(root, m); err != nil {
+			t.Fatalf("id= on the principal %v: roost id check: %v", withID, err)
+		}
+
+		// 旧版生成器留下的清单：伴生号是主实体在另一个目标上的取值。
+		clash := allocations.Kinds["PlayerInventory"]
+		clash.Kind = 2
+		allocations.Kinds["PlayerInventory"] = clash
+		raw, err := json.MarshalIndent(allocations, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, companionManifestPath), raw, 0644); err != nil {
+			t.Fatal(err)
+		}
+		generated := filepath.Join(root, filepath.FromSlash(clash.File))
+		body := readProjectFile(t, root, clash.File)
+		body = regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`).ReplaceAllString(body, "${1}2")
+		if err := os.WriteFile(generated, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		err = Generate(root, GenerateOptions{Stdout: io.Discard})
+		if err == nil || !strings.Contains(err.Error(), "build target") || !strings.Contains(err.Error(), "delete the PlayerInventory entry") {
+			t.Fatalf("id= on the principal %v: generate with the companion on a per-target principal kind: %v", withID, err)
+		}
+		if allocations, err = readCompanionManifest(root); err != nil || allocations.Kinds["PlayerInventory"].Kind != 2 {
+			t.Fatalf("id= on the principal %v: generate renumbered a companion that may hold data on another target: %+v %v", withID, allocations.Kinds["PlayerInventory"], err)
+		}
+	}
+}
+
+// 主实体的 Kind 常量生成器求不出值时（这里用内建函数 len 算出来；引用别的包的常量同理），伴生仍可能分到同一个号。
 // 同号不能留到启动注册才 panic duplicate entity builder：生成的 registry 列着全部 Kind 常量，重复时工程编译失败。
 func TestDuplicateEntityKindsFailTheBuild(t *testing.T) {
 	if testing.Short() {
@@ -302,7 +402,11 @@ func TestDuplicateEntityKindsFailTheBuild(t *testing.T) {
 	if principal == nil {
 		t.Fatal("fixture has no literal player kind constant")
 	}
-	source = kind.ReplaceAllString(source, "const EntityKindPlayer entity.EntityKind = basePlayerKind\n\nconst basePlayerKind = "+principal[1])
+	width, err := strconv.Atoi(principal[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	source = kind.ReplaceAllString(source, `const EntityKindPlayer entity.EntityKind = entity.EntityKind(len("`+strings.Repeat("x", width)+`"))`)
 	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
 		t.Fatal(err)
 	}

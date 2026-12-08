@@ -307,6 +307,7 @@ type %s struct {
 // 只写 entityKind=<常量> 的主实体，伴生可能分到主实体的号。撞的若只是它自己的主实体，这份分配从写下那一刻起
 // 启动注册就会 duplicate entity builder panic，进程没跑起来过，号下不可能有伴生存档，返回 true 由调用方重新分号。
 // 撞的是别的实体时，分不清哪一边已经存过数据，停下来让人决定，不自动改任何一方的号。
+// 撞的是主实体常量在某个构建目标上的取值时同样停下：别的目标上两者不同号、进程跑得起来，号下可能有存档。
 func companionKindClashesWithPrincipal(root string, uses []IDUse, plan declaredCompanion) (bool, error) {
 	principalFile := ""
 	if plan.parent.SourceFile != "" {
@@ -323,19 +324,27 @@ func companionKindClashesWithPrincipal(root string, uses []IDUse, plan declaredC
 		}
 	}
 	var others []string
-	clash := false
+	clash, perTarget := false, false
 	for _, use := range uses {
 		if use.Kind != "entity" || use.ID != plan.allocation.Kind || use.File == plan.allocation.File || use.File == companionManifestPath {
 			continue
 		}
-		clash = true
 		if use.File != principalFile {
 			others = append(others, use.File)
+		} else if use.Alternate {
+			perTarget = true
+		} else {
+			clash = true
 		}
 	}
 	if len(others) > 0 {
 		return false, fmt.Errorf("companion %s kind %d in %s is also declared by %s; renumber that entity, or delete the %s entry from %s so the companion gets a new kind (data stored under the old kind is not migrated)",
 			plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), plan.dao.Name, companionManifestPath)
+	}
+	// 主实体的常量只在部分构建目标上取这个值：别的目标上这份分配能启动，可能已有存档，不能替人改号。
+	if perTarget && !clash {
+		return false, fmt.Errorf("companion %s kind %d in %s is a value the kind constant of its principal %s takes on some build target (%s); that target fails to compile with a duplicate case. Change the constant there, or delete the %s entry from %s so the companion gets a new kind (data stored under the old kind is not migrated)",
+			plan.dao.Name, plan.allocation.Kind, companionManifestPath, plan.parent.Name, principalFile, plan.dao.Name, companionManifestPath)
 	}
 	return clash, nil
 }

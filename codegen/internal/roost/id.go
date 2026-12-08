@@ -28,11 +28,15 @@ type IDUse struct {
 	Kind string
 	ID   int64
 	File string
+	// Alternate 表示这个号只是 entityKind= 常量可能的取值之一：常量按构建目标分文件声明、各处取值不同，
+	// 或与同一行的 id= 不一致。它照样占号，分新号时要避开；两个这样的号相同不算重复，
+	// 因为它们未必出现在同一个构建目标上，那种重复由生成的 registry 在编译期报出。
+	Alternate bool
 }
 
 func ScanIDs(root string) ([]IDUse, error) {
 	var uses []IDUse
-	constsByDir := map[string]map[string]int64{}
+	constsByDir := map[string]map[string][]int64{}
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -51,15 +55,18 @@ func ScanIDs(root string) ([]IDUse, error) {
 		if err != nil {
 			return err
 		}
-		// 实体标记没写 id= 时，注册用的是 entityKind= 常量的值；这个值同样占着 Kind，
-		// 否则伴生分号会分到它，启动注册时才以 duplicate entity builder panic。
+		// 注册用的是 entityKind= 常量的值，id= 只是把这个值写给扫描看。常量的每个取值都占着 Kind，
+		// 否则伴生分号会分到它，那个构建目标上 registry 编译失败（旧工程是启动注册时 panic）。
+		// 写了 id= 也要看常量：常量在别的构建目标上可以是另一个值。与 id= 相同的取值由下面按 id= 登记。
 		for _, line := range entityMarkerLinePattern.FindAll(raw, -1) {
-			if markerIDPattern.Match(line) {
-				continue
-			}
 			ref := entityKindRefPattern.FindSubmatch(line)
 			if ref == nil {
 				continue
+			}
+			declared, hasID := int64(0), false
+			if match := markerIDPattern.FindSubmatch(line); match != nil {
+				declared, _ = strconv.ParseInt(string(match[3]), 10, 64)
+				hasID = true
 			}
 			dir := filepath.Dir(path)
 			consts, ok := constsByDir[dir]
@@ -67,9 +74,13 @@ func ScanIDs(root string) ([]IDUse, error) {
 				consts = integerConsts(dir)
 				constsByDir[dir] = consts
 			}
-			if id, ok := consts[string(ref[1])]; ok {
-				rel, _ := filepath.Rel(root, path)
-				uses = append(uses, IDUse{Kind: "entity", ID: id, File: filepath.ToSlash(rel)})
+			values := consts[string(ref[1])]
+			rel, _ := filepath.Rel(root, path)
+			for _, id := range values {
+				if hasID && id == declared {
+					continue
+				}
+				uses = append(uses, IDUse{Kind: "entity", ID: id, File: filepath.ToSlash(rel), Alternate: hasID || len(values) > 1})
 			}
 		}
 		for _, match := range markerIDPattern.FindAllSubmatch(raw, -1) {
@@ -134,10 +145,13 @@ func CheckIDs(root string, m Manifest) error {
 	var joined error
 	for _, use := range uses {
 		key := fmt.Sprintf("%s:%d", use.Kind, use.ID)
-		if previous, ok := seen[key]; ok {
-			joined = errors.Join(joined, fmt.Errorf("duplicate %s id %d: %s and %s", use.Kind, use.ID, previous.File, use.File))
-		} else {
+		if previous, ok := seen[key]; !ok {
 			seen[key] = use
+		} else if !previous.Alternate || !use.Alternate {
+			joined = errors.Join(joined, fmt.Errorf("duplicate %s id %d: %s and %s", use.Kind, use.ID, previous.File, use.File))
+			if previous.Alternate {
+				seen[key] = use
+			}
 		}
 		space, ok := m.IDs[use.Kind]
 		if ok && !idInConfiguredSpace(space, use.ID) {
@@ -193,16 +207,28 @@ func NextID(root string, m Manifest, kind, group string) (int64, error) {
 	return 0, fmt.Errorf("id space %s is exhausted", kind)
 }
 
+// maxConstValues 限制一个常量登记多少个取值；正常工程每个构建目标一个值，远小于它。
+const maxConstValues = 32
+
+type constSpec struct {
+	expr ast.Expr
+	iota int64
+}
+
 // integerConsts 读出目录里非测试 Go 文件的整数常量：字面量、类型转换包着的字面量（entity.EntityKind(3)）、
-// 同包已求出的常量，以及 const 块里的 iota（含省略表达式的续行）。别的写法求不出值就不登记；
-// 这类标记请在 //roost:entity 上显式写 id=。读文件或解析失败也只当作没有常量，语法错误由编译与生成器报告。
-func integerConsts(dir string) map[string]int64 {
-	values := map[string]int64{}
+// 同包别的常量（声明在前在后都可以）、加减乘，以及 const 块里的 iota（含省略表达式的续行）。
+// 同名常量可以在按构建约束分开的文件里各声明一次，这里不挑构建目标，每个声明的值都登记，按升序返回。
+// 别的写法（引用别的包、函数调用、移位等）求不出值就不登记；这类标记请在 //roost:entity 上显式写 id=。
+// 读文件或解析失败也只当作没有常量，语法错误由编译与生成器报告。
+func integerConsts(dir string) map[string][]int64 {
+	values := map[string][]int64{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return values
 	}
 	fset := token.NewFileSet()
+	specs := map[string][]constSpec{}
+	var names []string
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -230,58 +256,106 @@ func integerConsts(dir string) map[string]int64 {
 					if i >= len(exprs) {
 						break
 					}
-					if v, ok := evalIntConst(exprs[i], int64(iota), values); ok {
-						values[ident.Name] = v
+					if _, seen := specs[ident.Name]; !seen {
+						names = append(names, ident.Name)
 					}
+					specs[ident.Name] = append(specs[ident.Name], constSpec{expr: exprs[i], iota: int64(iota)})
 				}
 			}
 		}
 	}
+	// 引用的常量可能声明在后面或别的文件里：反复求值到不再多出新值。合法的 Go 常量没有环，
+	// 轮数不会超过常量个数；写错成环的声明靠轮数和取值个数的上限停下。
+	for round := 0; round <= len(names); round++ {
+		grew := false
+		for _, name := range names {
+			for _, spec := range specs[name] {
+				found, ok := evalIntConst(spec.expr, spec.iota, values)
+				if !ok {
+					continue
+				}
+				for _, v := range found {
+					if len(values[name]) < maxConstValues && !containsInt64(values[name], v) {
+						values[name] = append(values[name], v)
+						grew = true
+					}
+				}
+			}
+		}
+		if !grew {
+			break
+		}
+	}
+	for name := range values {
+		sort.Slice(values[name], func(i, j int) bool { return values[name][i] < values[name][j] })
+	}
 	return values
 }
 
-func evalIntConst(expr ast.Expr, iota int64, known map[string]int64) (int64, bool) {
+func containsInt64(values []int64, v int64) bool {
+	for _, existing := range values {
+		if existing == v {
+			return true
+		}
+	}
+	return false
+}
+
+// evalIntConst 给出表达式可能的取值：引用的常量有几个取值，结果就按每种组合各算一个。
+func evalIntConst(expr ast.Expr, iota int64, known map[string][]int64) ([]int64, bool) {
 	switch e := expr.(type) {
 	case *ast.BasicLit:
 		if e.Kind != token.INT {
-			return 0, false
+			return nil, false
 		}
 		v, err := strconv.ParseInt(e.Value, 0, 64)
-		return v, err == nil
+		return []int64{v}, err == nil
 	case *ast.ParenExpr:
 		return evalIntConst(e.X, iota, known)
 	case *ast.Ident:
 		if e.Name == "iota" {
-			return iota, true
+			return []int64{iota}, true
 		}
 		v, ok := known[e.Name]
-		return v, ok
+		return v, ok && len(v) > 0
 	case *ast.CallExpr:
 		if len(e.Args) != 1 {
-			return 0, false
+			return nil, false
 		}
 		switch e.Fun.(type) {
 		case *ast.Ident, *ast.SelectorExpr:
 			return evalIntConst(e.Args[0], iota, known)
 		}
-		return 0, false
+		return nil, false
 	case *ast.BinaryExpr:
-		x, ok := evalIntConst(e.X, iota, known)
+		xs, ok := evalIntConst(e.X, iota, known)
 		if !ok {
-			return 0, false
+			return nil, false
 		}
-		y, ok := evalIntConst(e.Y, iota, known)
+		ys, ok := evalIntConst(e.Y, iota, known)
 		if !ok {
-			return 0, false
+			return nil, false
 		}
-		switch e.Op {
-		case token.ADD:
-			return x + y, true
-		case token.SUB:
-			return x - y, true
-		case token.MUL:
-			return x * y, true
+		var out []int64
+		for _, x := range xs {
+			for _, y := range ys {
+				var v int64
+				switch e.Op {
+				case token.ADD:
+					v = x + y
+				case token.SUB:
+					v = x - y
+				case token.MUL:
+					v = x * y
+				default:
+					return nil, false
+				}
+				if len(out) < maxConstValues && !containsInt64(out, v) {
+					out = append(out, v)
+				}
+			}
 		}
+		return out, true
 	}
-	return 0, false
+	return nil, false
 }

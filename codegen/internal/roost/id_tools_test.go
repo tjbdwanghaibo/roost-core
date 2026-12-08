@@ -218,3 +218,78 @@ func TestComponentIDsInComponentPackagesShareTheIDSpace(t *testing.T) {
 		t.Fatalf("CheckIDs with an entity-package id equal to a component-package id = %v", err)
 	}
 }
+
+// entityKind= 引用的常量怎么声明都要读出取值：声明顺序、iota、跨文件引用不影响结果；
+// 同名常量按构建约束分文件声明时，每个文件里的值都算。求不出值的写法不登记，不猜。
+func TestIntegerConstsReadEveryValueAConstantCanTake(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"a.go":         "package p\n\nconst KindA K = baseA + 1\nconst baseA = baseB * 2\n\nconst (\n\tfirst K = iota + 10\n\tsecond\n)\n",
+		"b.go":         "package p\n\nconst baseB = 3\nconst KindOther K = K(platformBase) + 1\nconst unknown K = K(len(\"xx\"))\nconst shifted = 1 << 3\n",
+		"k_linux.go":   "package p\n\nconst KindPlatform K = 1\nconst platformBase = 20\n",
+		"k_windows.go": "package p\n\nconst KindPlatform K = 2\nconst platformBase = 30\n",
+		"k_test.go":    "package p\n\nconst KindPlatform K = 99\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := integerConsts(dir)
+	want := map[string][]int64{
+		"KindA": {7}, "baseA": {6}, "baseB": {3}, "first": {10}, "second": {11},
+		"KindPlatform": {1, 2}, "platformBase": {20, 30}, "KindOther": {21, 31},
+	}
+	for name, values := range want {
+		if sprintInt64s(got[name]) != sprintInt64s(values) {
+			t.Errorf("%s = %v, want %v", name, got[name], values)
+		}
+	}
+	for _, name := range []string{"unknown", "shifted"} {
+		if values, ok := got[name]; ok {
+			t.Errorf("%s = %v, but its value cannot be read without compiling", name, values)
+		}
+	}
+}
+
+func sprintInt64s(values []int64) string {
+	parts := make([]string, len(values))
+	for i, v := range values {
+		parts[i] = strconv.FormatInt(v, 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+// 按构建目标取值不同的两个 Kind 常量可以在不同目标上取到同一个数，这不算重复（是否真重复由各目标的编译检查）；
+// 其中一个取值与写死的号相同才报重复。
+func TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a/a.go", "package a\n\n//roost:entity entityKind=KindA\ntype A struct{}\n")
+	write("a/k_linux.go", "package a\n\nconst KindA = 1\n")
+	write("a/k_windows.go", "package a\n\nconst KindA = 2\n")
+	write("b/b.go", "package b\n\n//roost:entity entityKind=KindB\ntype B struct{}\n")
+	write("b/k_linux.go", "package b\n\nconst KindB = 2\n")
+	write("b/k_windows.go", "package b\n\nconst KindB = 1\n")
+	m := Manifest{IDs: map[string]IDSpace{"entity": {Min: 1, Max: 100}}}
+	if err := CheckIDs(root, m); err != nil {
+		t.Fatalf("kinds that only meet across build targets were reported: %v", err)
+	}
+	next, err := NextID(root, m, "entity", "")
+	if err != nil || next != 3 {
+		t.Fatalf("next entity id = %d, %v; 1 and 2 are both taken on some target", next, err)
+	}
+	write("c/c.go", "package c\n\n//roost:entity id=2\ntype C struct{}\n")
+	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "duplicate entity id 2") {
+		t.Fatalf("a fixed kind equal to a per-target value must be reported: %v", err)
+	}
+}
