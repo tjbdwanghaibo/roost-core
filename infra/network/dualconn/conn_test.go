@@ -362,9 +362,16 @@ func TestFullAcceptQueueDoesNotStallUDPSessions(t *testing.T) {
 	}
 	server := accepted.(*Conn)
 	defer server.Close()
-	// 不 Accept，把队列填到只剩一格。
-	for len(l.accepts) < cap(l.accepts)-1 {
+	// 不 Accept，把队列填到只剩一格。拨号拿到握手回复就返回，服务端写完回复才入队，
+	// 所以每拨一次都等队列长度到位再拨下一次；按当时的长度决定要不要再拨，会多拨一次把最后一格也占掉。
+	for want := 1; want < cap(l.accepts); want++ {
 		dial(UDP)
+		for deadline := time.Now().Add(2 * time.Second); len(l.accepts) < want && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		if got := len(l.accepts); got != want {
+			t.Fatalf("filling the accept queue: %d queued after %d handshakes", got, want)
+		}
 	}
 	// 下一次 UDP 握手已过容量检查、还没入队时，一次 TCP 握手占掉最后一格。
 	var armed atomic.Bool
