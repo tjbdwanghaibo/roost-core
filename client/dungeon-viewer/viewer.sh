@@ -34,11 +34,15 @@ if src.resolve()!=fbx.resolve():
     assert src.suffix.lower()=='.fbx'; (dst/'Motion').mkdir(exist_ok=True); shutil.copyfile(src,dst/'Motion'/src.name); motion='Motion/'+src.stem
 (dst/'SourceHashes.json').write_text(json.dumps({'source':sha(src),'mesh':sha(fbx),'unityClip':sys.argv[6] or p['clip'],'motionPath':motion}))
 PY
+else
+  # A project is staged again and again. With no asset this time, drop what an earlier stage copied (and Unity's .meta
+  # for it), or a no-asset comparison still loads the old dragon.
+  for n in Dragon.fbx BattleClip.json SourceHashes.json Motion; do rm -rf "${r:?}/$n" "${r:?}/$n.meta"; done
 fi
 # Original diffuse maps for DragonBody and DragonWingMembrane.
-if [[ -n ${DUNGEON_TEXTURE_DIR:-} ]]; then
- for n in T_Dragon T_DragonWing T_Dragon_Normal T_DragonWing_Normal; do cp "$DUNGEON_TEXTURE_DIR/$n.png" "$r/$n.png"; done
-fi
+for n in T_Dragon T_DragonWing T_Dragon_Normal T_DragonWing_Normal; do
+ if [[ -n ${DUNGEON_TEXTURE_DIR:-} ]]; then cp "$DUNGEON_TEXTURE_DIR/$n.png" "$r/$n.png"; else rm -f "${r:?}/$n.png" "${r:?}/$n.png.meta"; fi
+done
 if [[ "$cmd" == stage ]]; then echo "$project"; exit; fi
 [[ -x "$unity" ]] || { echo "Missing Unity: $unity" >&2; exit 2; }
 url=${1:-${DUNGEON_URL:-http://127.0.0.1:7777}}

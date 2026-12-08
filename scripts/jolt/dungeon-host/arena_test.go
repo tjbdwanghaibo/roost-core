@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -108,5 +110,49 @@ func TestSeatIDsWiderThan32BitsReachTheViewerIntact(t *testing.T) {
 		if !regexp.MustCompile(need.pattern).Match(wire) {
 			t.Errorf("client/dungeon-viewer/DungeonWire.cs: %s must be a C# long, the host sends an int64", need.what)
 		}
+	}
+}
+
+// 查看器工程可以反复准备。上一次带了龙资产、这一次用 DUNGEON_NO_ASSET=1 做无资产对照时，
+// 工程里不能还留着上次的模型、战斗包和贴图，否则对照读到的仍是旧资产。
+func TestViewerStageWithoutAssetsRemovesEarlierOnes(t *testing.T) {
+	for _, tool := range []string{"bash", "python3"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("viewer.sh needs %s", tool)
+		}
+	}
+	project := filepath.Join(t.TempDir(), "viewer")
+	resources := filepath.Join(project, "Assets", "Dungeon", "Resources")
+	stage := func(env ...string) {
+		t.Helper()
+		cmd := exec.Command("bash", "../../../client/dungeon-viewer/viewer.sh", "stage")
+		cmd.Env = append(append(os.Environ(), "DUNGEON_UNITY_PROJECT="+project), env...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("viewer.sh stage %v: %v\n%s", env, err, out)
+		}
+	}
+	staged := []string{"Dragon.fbx", "BattleClip.json", "SourceHashes.json", "Motion", "T_Dragon.png", "T_DragonWing_Normal.png"}
+	stage()
+	for _, name := range staged {
+		if _, err := os.Stat(filepath.Join(resources, name)); err != nil {
+			t.Fatalf("default stage did not copy %s: %v", name, err)
+		}
+		// Unity 给导入过的资产各配一个 .meta，资产没了它也不能留。
+		if err := os.WriteFile(filepath.Join(resources, name+".meta"), []byte("guid: 0\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stage("DUNGEON_NO_ASSET=1")
+	left, err := os.ReadDir(resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range left {
+		if !strings.HasSuffix(entry.Name(), ".shader") {
+			t.Errorf("a stage without assets left %s from the earlier one", entry.Name())
+		}
+	}
+	if len(left) == 0 {
+		t.Error("the stage without assets also removed the viewer's own shaders")
 	}
 }
