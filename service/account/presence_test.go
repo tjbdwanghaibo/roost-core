@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -54,16 +55,16 @@ func TestServerPresenceExpiresWhenTheReporterStops(t *testing.T) {
 	}
 	ctx := context.Background()
 	const ttl = 1
-	if err := remote.ReportServerPresence(ctx, ServerPresence{ServerID: 1000, Addr: "203.0.113.7:7000", WSAddr: " wss://play.example.test/ws ", Load: 3, Tags: []string{"new"}}, ttl); err != nil {
+	if err := remote.ReportServerPresence(ctx, ServerPresence{ServerID: 1000, Addr: "203.0.113.7:7000", WSAddr: " wss://play.example.test/ws ", Load: 3, LoadKnown: true, Tags: []string{"new"}}, ttl); err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.ReportServerPresence(ctx, ServerPresence{ServerID: 1001, Addr: " 203.0.113.8:7000 ", Load: 1}, 2*ttl); err != nil {
+	if err := remote.ReportServerPresence(ctx, ServerPresence{ServerID: 1001, Addr: " 203.0.113.8:7000 ", Load: 1, LoadKnown: true}, 2*ttl); err != nil {
 		t.Fatal(err)
 	}
 	for _, accounts := range []Accounts{s, remote} {
 		got := presenceIDs(t, accounts)
 		// WebSocket 地址经总线、存储原样带回（去掉两端空白）；没报的服没有 WebSocket 地址。
-		if len(got) != 2 || got[1000].Addr != "203.0.113.7:7000" || got[1000].WSAddr != "wss://play.example.test/ws" || got[1000].Load != 3 ||
+		if len(got) != 2 || got[1000].Addr != "203.0.113.7:7000" || got[1000].WSAddr != "wss://play.example.test/ws" || got[1000].Load != 3 || !got[1000].LoadKnown || !got[1001].LoadKnown || got[1001].Load != 1 ||
 			!slices.Equal(got[1000].Tags, []string{"new"}) || got[1001].Addr != "203.0.113.8:7000" || got[1001].WSAddr != "" {
 			t.Fatalf("presence after two reports = %+v", got)
 		}
@@ -82,11 +83,27 @@ func TestServerPresenceExpiresWhenTheReporterStops(t *testing.T) {
 		t.Fatalf("a server that stopped reporting is still listed after its ttl: %+v", got)
 	}
 	// 再报一次就回来，并且以最后一次为准。
-	if err := remote.ReportServerPresence(ctx, ServerPresence{ServerID: 1000, Addr: "203.0.113.9:7001", Load: 9}, ttl); err != nil {
+	if err := remote.ReportServerPresence(ctx, ServerPresence{ServerID: 1000, Addr: "203.0.113.9:7001", Load: 9, LoadKnown: true}, ttl); err != nil {
 		t.Fatal(err)
 	}
-	if got := presenceIDs(t, s); got[1000].Addr != "203.0.113.9:7001" || got[1000].WSAddr != "" || got[1000].Load != 9 || len(got[1000].Tags) != 0 {
+	if got := presenceIDs(t, s); got[1000].Addr != "203.0.113.9:7001" || got[1000].WSAddr != "" || !got[1000].LoadKnown || got[1000].Load != 9 || len(got[1000].Tags) != 0 {
 		t.Fatalf("a renewed report did not replace the entry: %+v", got[1000])
+	}
+	// 同一服继续续报：实测零、没有样本都不能留下前一次的数，也不影响地址和标签。
+	for _, sample := range []struct {
+		load  int
+		known bool
+	}{{0, true}, {42, false}} {
+		p := ServerPresence{ServerID: 1000, Addr: "next:7001", WSAddr: "ws://next/ws", Load: sample.load, LoadKnown: sample.known, Tags: []string{"live"}}
+		if err := remote.ReportServerPresence(ctx, p, ttl); err != nil {
+			t.Fatal(err)
+		}
+		for _, accounts := range []Accounts{s, remote} {
+			got := presenceIDs(t, accounts)[1000]
+			if got.Load != 0 || got.LoadKnown != sample.known || got.Addr != p.Addr || got.WSAddr != p.WSAddr || !slices.Equal(got.Tags, p.Tags) {
+				t.Fatalf("after reporting %+v: %+v", p, got)
+			}
+		}
 	}
 	// 正常下线：立刻撤掉，不等过期；撤一个没登记的服不是错误。
 	if err := remote.WithdrawServerPresence(ctx, 1000); err != nil {
@@ -97,6 +114,76 @@ func TestServerPresenceExpiresWhenTheReporterStops(t *testing.T) {
 	}
 	if got := presenceIDs(t, s); got[1000].ServerID != 0 {
 		t.Fatalf("a withdrawn server is still listed: %+v", got)
+	}
+}
+
+// Put/List（包括不经 Service 的存储调用）返回规范化的数，并且显式编码两个 JSON 字段，零/false 也不省略。
+func TestServerPresenceStoreLoadJSON(t *testing.T) {
+	s, _, _ := pendingContractService(t)
+	ctx := context.Background()
+	for _, sample := range []struct {
+		load  int
+		known bool
+		want  string
+	}{
+		{42, false, `{"server_id":7,"addr":"h:1234","load":0,"load_known":false,"tags":["new"]}`},
+		{0, true, `{"server_id":7,"addr":"h:1234","load":0,"load_known":true,"tags":["new"]}`},
+		{7, true, `{"server_id":7,"addr":"h:1234","load":7,"load_known":true,"tags":["new"]}`},
+	} {
+		if err := s.presence.Put(ctx, ServerPresence{ServerID: 7, Addr: "h:1234", Load: sample.load, LoadKnown: sample.known, Tags: []string{"new"}}, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		list, err := s.presence.List(ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("store List: %+v, %v", list, err)
+		}
+		data, err := json.Marshal(list[0])
+		if err != nil || string(data) != sample.want {
+			t.Fatalf("store JSON: %s, %v; want %s", data, err, sample.want)
+		}
+	}
+}
+
+// 写入原始旧 JSON（不经新结构体），先直接 List，再经 Service List。读不能改写值或刷新 TTL。
+func TestServerPresenceRedisReadsLegacyJSONWithoutRenewing(t *testing.T) {
+	if !redisBackend() {
+		t.Skip("requires an isolated Redis")
+	}
+	s, clock, _ := pendingContractService(t)
+	store := s.presence.(*RedisPresenceStore)
+	ctx := context.Background()
+	const raw = `{"server_id":7,"addr":"h:1234","ws_addr":"ws://h/ws","load":42,"tags":["new"]}`
+	if _, err := store.client.Eval(ctx, presencePutScript, []string{store.key}, "7", raw, "1000", "1024"); err != nil {
+		t.Fatal(err)
+	}
+	readField := func() string {
+		t.Helper()
+		field, err := store.client.Eval(ctx, `return redis.call('HGET', KEYS[1], '7')`, []string{store.key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, ok := field.(string)
+		if !ok {
+			t.Fatalf("unexpected field: %#v", field)
+		}
+		return text
+	}
+	before := readField()
+	list, err := store.List(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("Redis List: %+v, %v", list, err)
+	}
+	for _, got := range []ServerPresence{list[0], presenceIDs(t, s)[7]} {
+		if got.LoadKnown || got.Load != 0 || got.Addr != "h:1234" || got.WSAddr != "ws://h/ws" || !slices.Equal(got.Tags, []string{"new"}) {
+			t.Fatalf("old Redis entry: %+v", got)
+		}
+	}
+	if after := readField(); before != after || !strings.HasSuffix(before, "|"+raw) {
+		t.Fatalf("reading changed the stored record: before %q after %q", before, after)
+	}
+	lapsePresence(clock, 1)
+	if got := presenceIDs(t, s); len(got) != 0 {
+		t.Fatalf("old entry returned past its deadline: %+v", got)
 	}
 }
 
@@ -121,7 +208,7 @@ func TestServerPresenceRefusesBadReports(t *testing.T) {
 		{"no port", ServerPresence{ServerID: 7, Addr: "host"}, 30},
 		{"bad port", ServerPresence{ServerID: 7, Addr: "host:70000"}, 30},
 		{"long addr", ServerPresence{ServerID: 7, Addr: string(long) + ":1"}, 30},
-		{"negative load", ServerPresence{ServerID: 7, Addr: "h:1", Load: -1}, 30},
+		{"negative load", ServerPresence{ServerID: 7, Addr: "h:1", Load: -1, LoadKnown: true}, 30},
 		{"ws addr over http", ServerPresence{ServerID: 7, Addr: "h:1", WSAddr: "https://h/ws"}, 30},
 		{"ws addr without a scheme", ServerPresence{ServerID: 7, Addr: "h:1", WSAddr: "h:7080"}, 30},
 		{"ws addr without a host", ServerPresence{ServerID: 7, Addr: "h:1", WSAddr: "ws://:7080/ws"}, 30},

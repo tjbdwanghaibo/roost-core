@@ -3,6 +3,7 @@ package managers
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,14 +18,20 @@ import (
 )
 
 // 区服入口上报的场景。account 是真实的 svcaccount.Service（内存存储，登记表的过期用测试时钟拨），
-// 上报经它的 ReportServerPresence；玩家接入层是一个只报在线连接数的替身。需求里的数在这里写死。
+// 上报经它的 ReportServerPresence；玩家接入层替身按承载 sid 给出去重人数。需求里的数在这里写死。
 
 // loginPresenceAccounts 包着真实的 account：能让上报或撤销答“问不到”，数上报了几次。
 type loginPresenceAccounts struct {
 	svcaccount.Accounts
 	reports      atomic.Int64
+	lastReport   atomic.Pointer[loginPresenceReport]
 	failReport   atomic.Bool
 	failWithdraw atomic.Bool
+}
+
+type loginPresenceReport struct {
+	presence svcaccount.ServerPresence
+	ttl      int64
 }
 
 var errLoginPresenceBusDown = errors.New("bus: no responders for account")
@@ -33,8 +40,12 @@ func (accounts *loginPresenceAccounts) ReportServerPresence(ctx context.Context,
 	if accounts.failReport.Load() {
 		return errLoginPresenceBusDown
 	}
-	accounts.reports.Add(1)
-	return accounts.Accounts.ReportServerPresence(ctx, presence, ttlSeconds)
+	err := accounts.Accounts.ReportServerPresence(ctx, presence, ttlSeconds)
+	if err == nil {
+		accounts.lastReport.Store(&loginPresenceReport{presence, ttlSeconds})
+		accounts.reports.Add(1)
+	}
+	return err
 }
 
 func (accounts *loginPresenceAccounts) WithdrawServerPresence(ctx context.Context, serverID int32) error {
@@ -44,9 +55,19 @@ func (accounts *loginPresenceAccounts) WithdrawServerPresence(ctx context.Contex
 	return accounts.Accounts.WithdrawServerPresence(ctx, serverID)
 }
 
-type loginPresencePlayers struct{ online atomic.Int64 }
+type loginLegacySessions struct{}
 
-func (players *loginPresencePlayers) SessionCount() int { return int(players.online.Load()) }
+func (loginLegacySessions) SessionCount() int { return 99 }
+
+type loginPresencePlayers struct {
+	loginLegacySessions // 故意与人数不同，确保 manager 不用旧能力。
+	online              atomic.Int64
+	unknown             atomic.Bool
+}
+
+func (players *loginPresencePlayers) OnlinePlayerCount(sid int32) (int, bool) {
+	return int(players.online.Load()), sid == 1000 && !players.unknown.Load()
+}
 
 type loginPresenceWorld struct {
 	t        *testing.T
@@ -85,6 +106,11 @@ func newLoginPresenceWorld(t *testing.T) *loginPresenceWorld {
 // start 起一个上报 manager（经 ManagerMod，与生成的 bootstrap 相同），间隔缩到 20 毫秒。
 func (w *loginPresenceWorld) start(settings map[string]any) (*kitmanager.ManagerMod, error) {
 	w.t.Helper()
+	return w.startWithAccess(settings, w.players)
+}
+
+func (w *loginPresenceWorld) startWithAccess(settings map[string]any, access any) (*kitmanager.ManagerMod, error) {
+	w.t.Helper()
 	cfg := viper.New()
 	cfg.Set("sid", 1000)
 	for key, value := range settings {
@@ -94,8 +120,10 @@ func (w *loginPresenceWorld) start(settings map[string]any) (*kitmanager.Manager
 	if err := registry.Register(svcaccount.CapabilityName, svcaccount.Accounts(w.accounts)); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := registry.Register(loginPlayerTCPCapability, w.players); err != nil {
-		w.t.Fatal(err)
+	if access != nil {
+		if err := registry.Register(loginPlayerTCPCapability, access); err != nil {
+			w.t.Fatal(err)
+		}
 	}
 	mod := kitmanager.NewManagerMod(&loginPresence{interval: 20 * time.Millisecond})
 	if err := mod.Provide(registry); err != nil {
@@ -127,7 +155,7 @@ func (w *loginPresenceWorld) eventually(label string, ok func(map[int32]svcaccou
 			return
 		}
 		if time.Now().After(deadline) {
-			w.t.Fatalf("%s: account's presence table is %+v", label, listed)
+			w.t.Fatalf("%s: last report = %+v; account's presence table = %+v", label, w.accounts.lastReport.Load(), listed)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -142,10 +170,11 @@ func loginPresenceStop(t *testing.T, mod *kitmanager.ManagerMod) {
 	}
 }
 
-// 写了 login.presence.addr：本服定期把地址、在线连接数与标签报给 account；在线数变了下一次就跟上；account 问不到时
+// 写了 login.presence.addr：本服定期把地址、去重在线玩家数与标签报给 account；在线数变了下一次就跟上；account 问不到时
 // 不影响本服、恢复后接着报；进程停报（这里用撤销失败模拟崩溃：循环停了、登记没撤）后，登记在期限（间隔的三倍，
 // 向上取整到秒）到了就从 account 的表里消失；正常停机立刻撤销，停了之后不再上报。
 func TestLoginPresenceReportsThisServerAndExpiresWhenItStops(t *testing.T) {
+	t.Run("address survives unknown load", checkLoginPresenceDoesNotReportUnknownAsZero)
 	w := newLoginPresenceWorld(t)
 	w.players.online.Store(5)
 	settings := map[string]any{"login.presence.addr": " gate-1000.example.test:7000 ", "login.presence.tags": []string{"new"}}
@@ -155,7 +184,7 @@ func TestLoginPresenceReportsThisServerAndExpiresWhenItStops(t *testing.T) {
 	}
 	w.eventually("first report", func(listed map[int32]svcaccount.ServerPresence) bool {
 		got := listed[1000]
-		return got.Addr == "gate-1000.example.test:7000" && got.Load == 5 && len(got.Tags) == 1 && got.Tags[0] == "new"
+		return got.Addr == "gate-1000.example.test:7000" && got.LoadKnown && got.Load == 5 && len(got.Tags) == 1 && got.Tags[0] == "new"
 	})
 	w.players.online.Store(7)
 	w.eventually("the load follows the online count", func(listed map[int32]svcaccount.ServerPresence) bool { return listed[1000].Load == 7 })
@@ -200,6 +229,57 @@ func TestLoginPresenceReportsThisServerAndExpiresWhenItStops(t *testing.T) {
 	}
 }
 
+// 缺人数只影响样本。核对发给 account 的原始数据（不能靠 account 清掉旧 load 才通过），也核对其登记表。
+func checkLoginPresenceDoesNotReportUnknownAsZero(t *testing.T) {
+	t.Helper()
+	settings := map[string]any{"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "wss://play.example.test/ws", "login.presence.tags": []string{"new"}}
+	want := svcaccount.ServerPresence{ServerID: 1000, Addr: "gate.example.test:7000", WSAddr: "wss://play.example.test/ws", Tags: []string{"new"}}
+	await := func(w *loginPresenceWorld, label string, known bool, count int) {
+		t.Helper()
+		entry := want
+		entry.LoadKnown, entry.Load = known, count
+		w.eventually(label, func(listed map[int32]svcaccount.ServerPresence) bool {
+			report := w.accounts.lastReport.Load()
+			return report != nil && report.ttl == 1 && reflect.DeepEqual(report.presence, entry) && reflect.DeepEqual(listed[1000], entry)
+		})
+	}
+	for _, access := range []any{nil, loginLegacySessions{}} {
+		w := newLoginPresenceWorld(t)
+		mod, err := w.startWithAccess(settings, access)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer loginPresenceStop(t, mod)
+		await(w, "registered without count capability", false, 0)
+		// 首次登记后 750ms，等一次新的成功上报，再拨到原来的 1s 到期点：地址已续期。
+		w.now.Add(750)
+		reports := w.accounts.reports.Load()
+		w.eventually("renewal without count capability", func(_ map[int32]svcaccount.ServerPresence) bool { return w.accounts.reports.Load() >= reports+2 })
+		w.now.Add(250)
+		if got := w.listed()[1000]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("renewed entry = %+v, want %+v", got, want)
+		}
+		loginPresenceStop(t, mod)
+		if len(w.listed()) != 0 {
+			t.Fatal("address not withdrawn with unknown count")
+		}
+	}
+	w := newLoginPresenceWorld(t)
+	w.players.unknown.Store(true)
+	mod, err := w.start(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loginPresenceStop(t, mod)
+	await(w, "registered with unavailable sample", false, 0)
+	w.players.unknown.Store(false)
+	await(w, "known empty", true, 0)
+	w.players.online.Store(7)
+	await(w, "known nonempty", true, 7)
+	w.players.unknown.Store(true) // 即使不可用的源返回 (7, false)，也不能再报 7 人。
+	await(w, "unavailable again, no stale sample", false, 0)
+}
+
 // WebSocket 地址：写了 login.presence.ws_addr 就连同 TCP 地址一起报；没写而本进程开着嵌入的
 // WebSocket 监听时，由 addr 的主机（给客户端的地址，不是监听的 0.0.0.0）加监听端口与路径得出 ws:// 的地址；嵌入的 TCP
 // 关着（独立 Gate 部署，WebSocket 在 Gate 上）或没开 WebSocket 时不报 WebSocket 地址。写了的 ws_addr 优先于得出的。
@@ -233,11 +313,11 @@ func TestLoginPresenceReportsTheWebSocketAddress(t *testing.T) {
 	// 写错了在启动时报错、点名 login.presence.ws_addr；只写 ws_addr 不写 addr 也不行（上报两个都带）。
 	w := newLoginPresenceWorld(t)
 	for label, settings := range map[string]map[string]any{
-		"an http URL":      {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "https://play.example.test/ws"},
-		"host:port":        {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "play.example.test:7080"},
-		"no host":          {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "ws://:7080/ws"},
-		"ws_addr only":     {"login.presence.ws_addr": "wss://play.example.test/ws"},
-		"a user":           {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "wss://u:p@play.example.test/ws"},
+		"an http URL":  {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "https://play.example.test/ws"},
+		"host:port":    {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "play.example.test:7080"},
+		"no host":      {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "ws://:7080/ws"},
+		"ws_addr only": {"login.presence.ws_addr": "wss://play.example.test/ws"},
+		"a user":       {"login.presence.addr": "gate.example.test:7000", "login.presence.ws_addr": "wss://u:p@play.example.test/ws"},
 	} {
 		if _, err := w.start(settings); err == nil || !strings.Contains(err.Error(), "login.presence.ws_addr") {
 			t.Fatalf("%s: Start = %v, want an error naming login.presence.ws_addr", label, err)

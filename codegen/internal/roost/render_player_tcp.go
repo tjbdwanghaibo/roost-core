@@ -495,6 +495,16 @@ func (mod *Mod) StopWithContext(ctx context.Context) error {
 // Runtime 是业务接线 capability：把 ProtocolRegistry 的编码器接到唯一 TCP runtime。
 // 连接表、通知、监听和收发都由 gateway 持有，生成物不复制运行状态机。
 type Runtime struct { gateway.PlayerRuntime; TCPRuntime *gateway.TCPRuntime }
+
+// OnlinePlayerCount 只从当前部署的接入源取样：嵌入为 TCPRuntime，独立 Gate 为本服 GameIngress。
+// 只实现了 PlayerRuntime 的接入仍能工作，但其连接数不能代替去重人数。
+func (runtime *Runtime) OnlinePlayerCount(sid int32) (int, bool) {
+ if runtime == nil { return 0, false }
+ source, ok := runtime.PlayerRuntime.(interface{ OnlinePlayerCount(int32) (int, bool) })
+ if !ok { return 0, false }
+ return source.OnlinePlayerCount(sid)
+}
+
 func NewRuntime(protocols *playeraccess.ProtocolRegistry, loginTimeout time.Duration) *Runtime {
  var encode gateway.TCPEncoder
  if protocols != nil { encode = protocols.Encode }

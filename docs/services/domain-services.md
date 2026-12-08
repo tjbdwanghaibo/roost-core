@@ -477,7 +477,7 @@ versionstore 写入结果未知时，调用方仍要保留这个不确定状态�
 
 | 接口 | 作用 |
 | --- | --- |
-| `Accounts.ReportServerPresence(ServerPresence{ServerID, Addr, WSAddr, Load, Tags}, ttlSeconds)` | 登记或续期 |
+| `Accounts.ReportServerPresence(ServerPresence{ServerID, Addr, WSAddr, Load, LoadKnown, Tags}, ttlSeconds)` | 登记或续期 |
 | `WithdrawServerPresence(serverID)` | 立刻撤销 |
 | `ListServerPresence()` | 只读地给出没过期的条目，按服号升序 |
 
@@ -489,7 +489,7 @@ versionstore 写入结果未知时，调用方仍要保留这个不确定状态�
 | `ServerID` | 正数 |
 | `Addr` | 带主机的 `host:port`，客户端经 TCP 连它 |
 | `WSAddr` | 可选。客户端经 WebSocket 连的完整 URL，规则见下 |
-| `Load` | 不小于 0，account 不解释它 |
+| `LoadKnown`、`Load` | `LoadKnown=true` 时，`Load` 是本承载服已激活的去重在线 PlayerID 数，不小于 0。无样本时 `LoadKnown=false`，`Load=0` 只作占位，不能当作实测无人；地址、标签仍然有效。 |
 | `Tags` | 至多 8 个，每个 1～32 字节 |
 
 `WSAddr` 的规则写在 `CheckWebSocketAddr` 一处：

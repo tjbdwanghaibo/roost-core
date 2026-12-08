@@ -18,7 +18,7 @@ import (
 // 这个文件是 login 模块的第二个 manager：**区服入口上报**。安装 login 时，安装器在本目录 managers.go 的
 // Managers() 列表里加了一行 NewLoginPresence()。
 //
-// 它定期经总线告诉 account：“本服（sid）现在连这个地址（TCP，以及有的话 WebSocket）、有这么多在线连接”。account 把它放进带过期的登记表
+// 它定期经总线告诉 account：“本服（sid）现在连这个地址（TCP，以及有的话 WebSocket）、有这么多在线玩家”。account 把它放进带过期的登记表
 // （service/account 的 ReportServerPresence），登录入口（portal 模块）给客户端的区服清单从那里取地址与负载；
 // 本进程停报（崩溃、断网）之后，期限一到这个服的动态地址自己从清单里消失，入口回到 portal.servers 的静态地址。
 //
@@ -29,7 +29,8 @@ import (
 //     期限到了照样消失。
 //
 // 上报失败不影响本服：只记日志（成功 ↔ 失败的转变记一次 Warn / Info，期间的重复失败记 Debug），下一轮再报。
-// 负载取玩家接入层的在线连接数（access.player.tcp 的 SessionCount）；没有玩家接入时是 0。
+// Load 是已激活、归此承载 sid 的正 PlayerID 去重人数。缺少计数能力或本轮不可测时，LoadKnown 为假；TCP/WS 地址、标签照报，期限不变。
+// 不能代用旧的 SessionCount。只有有效空样本才表示 0 人。
 //
 // 配置写在 game 服务的配置里（configs/service/config.<game 服务>.yaml），可以不写：
 //
@@ -165,10 +166,14 @@ func (c *loginPresenceConfig) ValidateConfig(bool) error {
 // NewLoginPresence 返回区服入口上报的 manager，登记在 Managers() 里。
 func NewLoginPresence() app.IManager { return &loginPresence{} }
 
+// 可选能力；旧接入仍可照常服务玩家，但不能提供去重样本。
+type loginOnlinePlayerCounter interface {
+	OnlinePlayerCount(serverID int32) (int, bool)
+}
+
 type loginPresence struct {
 	accounts svcaccount.Accounts
-	// players 是玩家接入层（在线连接数）；没有玩家接入时为 nil，负载报 0。
-	players  interface{ SessionCount() int }
+	players  loginOnlinePlayerCounter
 	presence svcaccount.ServerPresence
 	interval time.Duration
 
@@ -192,10 +197,11 @@ func (m *loginPresence) Start(registry *app.Registry) error {
 	if !ok || accounts == nil {
 		return fmt.Errorf("login presence: capability %q not found; the game service must list account under uses", svcaccount.CapabilityName)
 	}
-	m.accounts = accounts
-	if players, ok := app.Lookup[interface{ SessionCount() int }](registry, loginPlayerTCPCapability); ok && players != nil {
-		m.players = players
+	players, _ := app.Lookup[loginOnlinePlayerCounter](registry, loginPlayerTCPCapability)
+	if players == nil {
+		slog.Warn("login presence: no OnlinePlayerCount capability; reporting address and tags without an online player sample", "sid", settings.Sid)
 	}
+	m.accounts, m.players = accounts, players
 	m.presence = svcaccount.ServerPresence{ServerID: settings.Sid, Addr: settings.Login.Presence.Addr, WSAddr: settings.webSocketAddr(), Tags: append([]string(nil), settings.Login.Presence.Tags...)}
 	if m.interval == 0 { // 测试可以预先给更短的间隔
 		m.interval = settings.Login.Presence.Interval
@@ -221,10 +227,13 @@ func (m *loginPresence) loop(ctx context.Context) {
 			case <-ticker.C:
 			}
 		}
+		// 每轮从只含地址与标签的登记重新采样，不把上一轮的已知人数带入不可测的一轮。
 		presence := m.presence
 		presence.Tags = append([]string(nil), m.presence.Tags...)
 		if m.players != nil {
-			presence.Load = max(m.players.SessionCount(), 0)
+			if count, known := m.players.OnlinePlayerCount(presence.ServerID); known && count >= 0 {
+				presence.Load, presence.LoadKnown = count, true
+			}
 		}
 		reportCtx, cancel := context.WithTimeout(ctx, m.interval)
 		err := m.accounts.ReportServerPresence(reportCtx, presence, ttl)
@@ -234,9 +243,9 @@ func (m *loginPresence) loop(ctx context.Context) {
 			return
 		case err != nil && !failing:
 			failing = true
-			slog.Warn("login presence: report to account failed; retrying every interval", "sid", presence.ServerID, "addr", presence.Addr, "err", err)
+			slog.Warn("login presence: dynamic entry not reported; retrying every interval", "sid", presence.ServerID, "addr", presence.Addr, "err", err)
 		case err != nil:
-			slog.Debug("login presence: report to account still failing", "sid", presence.ServerID, "err", err)
+			slog.Debug("login presence: dynamic entry still not reported", "sid", presence.ServerID, "err", err)
 		case failing || first:
 			failing = false
 			slog.Info("login presence: reporting this server to account", "sid", presence.ServerID, "addr", presence.Addr, "ws_addr", presence.WSAddr, "interval", m.interval, "ttl_seconds", ttl)

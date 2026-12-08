@@ -421,9 +421,10 @@ type serverView struct {
 	AddrSource string `json:"addr_source"`
 	// Transports 是这个服（它的承载服）在目录里有地址的连接方式，按 tcp、ws 的顺序；目录里没有时是空的。
 	Transports []string `json:"transports"`
-	// Load 与 Tags 是目录给的负载与标签，入口不解释；目录里没有这个服时是 0 与空。
-	Load int      `json:"load"`
-	Tags []string `json:"tags,omitempty"`
+	// 只有 load_known=true 时 load 才是此承载服采样的在线人数。缺人数不影响选址。
+	Load      int      `json:"load"`
+	LoadKnown bool     `json:"load_known"`
+	Tags      []string `json:"tags,omitempty"`
 	// Role 是本账号在这个服上的角色；没有是 null——这就是“新号还是旧号”。
 	Role *roleView `json:"role"`
 }
@@ -507,7 +508,9 @@ func (portal *Portal) servers(ctx context.Context, request serversRequest) (serv
 		if server.MergedInto > 0 {
 			serving = server.MergedInto
 		}
-		view.Addr, view.AddrSource, view.Load, view.Tags = addressOf(entries, serving, transport)
+		entry := entries[serving]
+		view.Load, view.LoadKnown, view.Tags = entry.Load, entry.LoadKnown, entry.Tags
+		view.Addr, view.AddrSource = addressOf(entry, transport)
 		view.Transports = transportsOf(entries, serving)
 		role, err := portal.accounts.RoleOnServer(ctx, account.ID, server.ID)
 		switch {
@@ -530,7 +533,7 @@ func (portal *Portal) servers(ctx context.Context, request serversRequest) (serv
 		}
 		choice := ServerChoice{
 			ServerID: view.ServerID, Name: view.Name, Status: view.Status, MergedInto: view.MergedInto,
-			Addr: view.Addr, Transports: append([]string(nil), view.Transports...), Load: view.Load, Tags: append([]string(nil), view.Tags...),
+			Addr: view.Addr, Transports: append([]string(nil), view.Transports...), Load: view.Load, LoadKnown: view.LoadKnown, Tags: append([]string(nil), view.Tags...),
 		}
 		if view.Role != nil {
 			choice.HasRole, choice.RoleLastLoginAt = true, view.Role.LastLoginAt
@@ -631,7 +634,7 @@ func (portal *Portal) enter(ctx context.Context, request enterRequest) (enterRes
 		Ticket:   EnterTicketPrefix + ticket.Ticket,
 		ServerID: ticket.ServerID, ServingServerID: ticket.ServingServerID, ExpiresAt: ticket.ExpiresAtUnix, Transport: transport,
 	}}
-	response.Addr, response.AddrSource, _, _ = addressOf(entries, ticket.ServingServerID, transport)
+	response.Addr, response.AddrSource = addressOf(entries[ticket.ServingServerID], transport)
 	if transport != TransportTCP && response.Addr == "" {
 		slog.InfoContext(ctx, "portal: the serving server has no address for the requested transport", "server_id", ticket.ServerID, "serving_server_id", ticket.ServingServerID, "transport", transport)
 		return enterResponse{}, errcode.Wrap(apperrors.ErrPortalTransportUnavailable, nil)
@@ -733,21 +736,16 @@ func (portal *Portal) entries(ctx context.Context) (map[int32]Entry, error) {
 	return usable, nil
 }
 
-// addressOf 取 sid 这个服在目录里 transport 那种连接方式的地址，以及负载与标签。目录里有这个服、却没有这种方式的
-// 地址时，地址为空、来源是 none，负载与标签照给（它们说的是这个服，不是某种连接方式）。
-func addressOf(entries map[int32]Entry, sid int32, transport string) (addr, source string, load int, tags []string) {
-	entry, ok := entries[sid]
-	if !ok {
-		return "", AddrNone, 0, nil
-	}
+// addressOf 只选择连接方式，不看人数；目录查无条目时 entry 是零值。
+func addressOf(entry Entry, transport string) (addr, source string) {
 	addr = entry.Addr
 	if transport == TransportWebSocket {
 		addr = entry.WSAddr
 	}
 	if addr == "" {
-		return "", AddrNone, entry.Load, entry.Tags
+		return "", AddrNone
 	}
-	return addr, AddrFromDirectory, entry.Load, entry.Tags
+	return addr, AddrFromDirectory
 }
 
 // transportsOf 是 sid 这个服在目录里有地址的连接方式，按 tcp、ws 的顺序；没有条目时是空的（不是 nil：JSON 里是 []）。

@@ -89,7 +89,7 @@ func (store *RedisPresenceStore) Put(ctx context.Context, presence ServerPresenc
 	if ttl <= 0 {
 		return fmt.Errorf("%w: presence ttl must be positive", ErrRangeInvalid)
 	}
-	body, err := json.Marshal(presence)
+	body, err := json.Marshal(presence.normalizedLoad())
 	if err != nil {
 		return fmt.Errorf("account: encode server presence: %w", err)
 	}
@@ -133,7 +133,8 @@ func (store *RedisPresenceStore) List(ctx context.Context) ([]ServerPresence, er
 		if json.Unmarshal([]byte(raw), &presence) != nil {
 			continue
 		}
-		out = append(out, presence)
+		// 只整理返回值，不回写旧条目：它仍按原来的 Redis 到期时刻失效。
+		out = append(out, presence.normalizedLoad())
 	}
 	return out, nil
 }

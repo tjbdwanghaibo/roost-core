@@ -50,11 +50,18 @@ type Entry struct {
 	// WSAddr 是客户端经 WebSocket 该连的完整 URL（ws:// 或 wss://，规则是 svcaccount.CheckWebSocketAddr），浏览器用它；
 	// 空表示这个服没有 WebSocket 地址。Addr 与 WSAddr 至少有一个。
 	WSAddr string
-	// Load 是这个服现在多忙，刻度由工程自己定（在线人数、百分比……），不小于 0；0 表示没有上报。
-	// 入口原样带给客户端与推荐规则，自己不解释它。
-	Load int
+	// LoadKnown 为真时，Load 是此承载服的去重在线玩家数；为假是未知，地址与标签仍有效。
+	Load      int
+	LoadKnown bool
 	// Tags 是给客户端与推荐规则看的标签（“new”“recommended”“crowded”……），入口不解释。
 	Tags []string
+}
+
+func (entry Entry) normalizedLoad() Entry {
+	if !entry.LoadKnown {
+		entry.Load = 0
+	}
+	return entry
 }
 
 // Directory 给出当前的全部条目。入口每次要地址时都问它（清单、选角），所以实现要快：读内存，或者自己带缓存。
@@ -62,7 +69,7 @@ type Entry struct {
 // 约定：
 //   - 返回错误表示“现在问不到”，入口答 500，不给客户端一份没有地址的清单；
 //   - 一个服至多一个条目。不成样子的条目（服号不是正数、两个地址都没有、TCP 地址不是带主机的 host:port、WebSocket
-//     地址不是 ws / wss 的 URL、字段超长、负的负载）与
+//     地址不是 ws / wss 的 URL、字段超长、标记为已知却为负的人数）与
 //     重复的服号（留第一个）由入口丢掉，那个服在清单里就是“没有地址”——坏数据不会让整个请求失败，也不会被带给客户端；
 //   - account 没登记的服即使目录里有也不会列给客户端；account 登记了而目录里没有的服照常列出，只是没有地址；
 //   - 并发安全：请求是并发的。
@@ -96,6 +103,7 @@ func checkEntry(entry Entry) (Entry, error) {
 			return Entry{}, fmt.Errorf("portal: directory entry of server %d: %w", entry.ServerID, err)
 		}
 	}
+	entry = entry.normalizedLoad()
 	if entry.Load < 0 {
 		return Entry{}, fmt.Errorf("portal: directory entry of server %d has a negative load", entry.ServerID)
 	}
@@ -109,7 +117,8 @@ func checkEntry(entry Entry) (Entry, error) {
 		}
 		tags = append(tags, tag)
 	}
-	return Entry{ServerID: entry.ServerID, Addr: addr, WSAddr: wsAddr, Load: entry.Load, Tags: tags}, nil
+	entry.Addr, entry.WSAddr, entry.Tags = addr, wsAddr, tags
+	return entry, nil
 }
 
 // checkAddr 检查一个给客户端的地址：带主机的 host:port，端口 1～65535，至多 MaxAddrBytes 字节。
@@ -212,7 +221,8 @@ func NewPresenceDirectory(accounts svcaccount.Accounts) Directory {
 		}
 		entries := make([]Entry, 0, len(presences))
 		for _, presence := range presences {
-			entries = append(entries, Entry{ServerID: presence.ServerID, Addr: presence.Addr, WSAddr: presence.WSAddr, Load: presence.Load, Tags: append([]string(nil), presence.Tags...)})
+			entry := Entry{ServerID: presence.ServerID, Addr: presence.Addr, WSAddr: presence.WSAddr, Load: presence.Load, LoadKnown: presence.LoadKnown, Tags: append([]string(nil), presence.Tags...)}
+			entries = append(entries, entry.normalizedLoad())
 		}
 		return entries, nil
 	})
@@ -252,7 +262,7 @@ func Overlay(directories ...Directory) Directory {
 						entry.WSAddr = below.WSAddr
 					}
 				}
-				merged[entry.ServerID] = entry
+				merged[entry.ServerID] = entry.normalizedLoad()
 			}
 		}
 		out := make([]Entry, 0, len(merged))

@@ -41,7 +41,8 @@ type ServerChoice struct {
 	// Transports 是这个服在目录里有地址的连接方式（"tcp"、"ws"），给想按方式导量的规则看。
 	Transports []string
 	Load       int
-	Tags []string
+	LoadKnown  bool // false 是没有这次人数样本；不能因此优先推荐“空服”。
+	Tags       []string
 	// HasRole 表示本账号在这个服上有角色；RoleLastLoginAt 是那个角色最近一次选角的时间（Unix 秒，没登录过是 0）。
 	HasRole         bool
 	RoleLastLoginAt int64
@@ -59,7 +60,7 @@ type ServerChoice struct {
 //     有地址的服优先于没有地址的：目录里一个地址都没有时（零配置）照样推荐最新的开放服，
 //     只有一部分服有地址时不把玩家导向一个连不上的服。
 //
-// 想按负载分流（Load）、按标签（Tags）或按渠道导量，改这个函数；规则数据（阈值、白名单）也放在这个文件里。
+// 想按人数分流（只比较 LoadKnown 为真的 Load）、按标签（Tags）或按渠道导量，改这个函数；规则数据（阈值、白名单）也放在这个文件里。
 func recommend(servers []ServerChoice) int32 {
 	var home *ServerChoice
 	for i := range servers {

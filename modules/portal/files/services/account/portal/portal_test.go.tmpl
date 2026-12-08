@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -987,16 +988,24 @@ func TestPortalDoesNotPassOnAnAccountAnswerThatDoesNotMatchTheQuestion(t *testin
 // 本账号在各服的角色。目录里有而 account 没登记的服不列出；account 登记了而目录里没有的照常列出、没有地址。
 // account 的区服入口登记表（game 上报、带过期）叠在静态配置上：上报的盖住配置的，过期之后回到配置。
 func TestPortalListsWhatAccountAndTheDirectoryKnow(t *testing.T) {
+	var choices map[int32]ServerChoice
 	w := newPortalWorld(t, func(options *Options) {
 		options.Directory = Overlay(portalAddrs(t, map[int32]string{1000: "203.0.113.7:7000", 1001: "203.0.113.8:7001", 4242: "203.0.113.99:7000"}), NewPresenceDirectory(options.Accounts))
+		options.Recommend = func(servers []ServerChoice) int32 {
+			choices = make(map[int32]ServerChoice, len(servers))
+			for _, server := range servers {
+				choices[server.ServerID] = server
+			}
+			return recommend(servers)
+		}
 	})
 	ctx := context.Background()
 	w.upsert(1002, svcaccount.ServerMaintenance)
 	w.upsert(1003, svcaccount.ServerOpen)
-	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1001, Addr: "gate-b.example.test:7443", Load: 87, Tags: []string{"crowded"}}, 30); err != nil {
+	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1001, Addr: "gate-b.example.test:7443", Load: 87, LoadKnown: true, Tags: []string{"crowded"}}, 30); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1003, Addr: "gate-c.example.test:7443", Load: 3, Tags: []string{"new", "recommended"}}, 30); err != nil {
+	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1003, Addr: "gate-c.example.test:7443", Load: 3, LoadKnown: true, Tags: []string{"new", "recommended"}}, 30); err != nil {
 		t.Fatal(err)
 	}
 	ticket := w.login("alice")
@@ -1005,15 +1014,19 @@ func TestPortalListsWhatAccountAndTheDirectoryKnow(t *testing.T) {
 		t.Fatalf("the list has servers %v; want the four account registered and not 4242, which only the directory knows", portalKeys(servers))
 	}
 	for sid, want := range map[int]map[string]any{
-		1000: {"name": "s1000", "status": "open", "addr": "203.0.113.7:7000", "addr_source": "directory", "load": float64(0)},
-		1001: {"name": "s1001", "status": "open", "addr": "gate-b.example.test:7443", "addr_source": "directory", "load": float64(87)},
-		1002: {"name": "s1002", "status": "maintenance", "addr": "", "addr_source": "none", "load": float64(0)},
-		1003: {"name": "s1003", "status": "open", "addr": "gate-c.example.test:7443", "addr_source": "directory", "load": float64(3)},
+		1000: {"name": "s1000", "status": "open", "addr": "203.0.113.7:7000", "addr_source": "directory", "load": float64(0), "load_known": false},
+		1001: {"name": "s1001", "status": "open", "addr": "gate-b.example.test:7443", "addr_source": "directory", "load": float64(87), "load_known": true},
+		1002: {"name": "s1002", "status": "maintenance", "addr": "", "addr_source": "none", "load": float64(0), "load_known": false},
+		1003: {"name": "s1003", "status": "open", "addr": "gate-c.example.test:7443", "addr_source": "directory", "load": float64(3), "load_known": true},
 	} {
 		for key, value := range want {
 			if servers[sid][key] != value {
 				t.Fatalf("server %d: %s = %v, want %v (%v)", sid, key, servers[sid][key], value, servers[sid])
 			}
+		}
+		choice, ok := choices[int32(sid)]
+		if !ok || float64(choice.Load) != want["load"] || choice.LoadKnown != want["load_known"] || choice.Addr != want["addr"] {
+			t.Fatalf("server %d recommendation input: %+v; want %v", sid, choice, want)
 		}
 		if servers[sid]["role"] != nil {
 			t.Fatalf("server %d lists a role before any handshake: %v", sid, servers[sid])
@@ -1032,10 +1045,28 @@ func TestPortalListsWhatAccountAndTheDirectoryKnow(t *testing.T) {
 		t.Fatalf("a new account is recommended %d, want 1003 (the newest open server with an address)", recommended)
 	}
 
+	// 动态地址续报，即使旧进程给了没有标记的连接数也只更新地址和标签，不将旧数当人数。
+	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1001, Addr: "gate-b.example.test:7443", Load: 19, Tags: []string{"new"}}, 30); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1003, Addr: "gate-c.example.test:7443", LoadKnown: true}, 30); err != nil {
+		t.Fatal(err)
+	}
+	servers, _ = w.servers(ticket)
+	if b := servers[1001]; b["addr"] != "gate-b.example.test:7443" || b["load"] != float64(0) || b["load_known"] != false || !reflect.DeepEqual(b["tags"], []any{"new"}) {
+		t.Fatalf("unmeasured announcement: %v", b)
+	}
+	if c := servers[1003]; c["addr"] != "gate-c.example.test:7443" || c["load"] != float64(0) || c["load_known"] != true {
+		t.Fatalf("measured empty server: %v", c)
+	}
+	if b, c := choices[1001], choices[1003]; b.Addr != "gate-b.example.test:7443" || b.Load != 0 || b.LoadKnown || !reflect.DeepEqual(b.Tags, []string{"new"}) || c.Load != 0 || !c.LoadKnown {
+		t.Fatalf("rule cannot distinguish unknown and measured zero: %+v, %+v", b, c)
+	}
+
 	// 登记过期（game 停报）：1001 回到配置的地址，1003 没有配置、地址没了。
 	w.advance(30 * time.Second)
 	servers, _ = w.servers(ticket)
-	if servers[1001]["addr"] != "203.0.113.8:7001" || servers[1001]["load"] != float64(0) || servers[1003]["addr"] != "" || servers[1003]["addr_source"] != "none" {
+	if servers[1001]["addr"] != "203.0.113.8:7001" || servers[1001]["load"] != float64(0) || servers[1001]["load_known"] != false || servers[1003]["addr"] != "" || servers[1003]["addr_source"] != "none" {
 		t.Fatalf("after the announcements expired: 1001 = %v, 1003 = %v", servers[1001], servers[1003])
 	}
 
@@ -1065,6 +1096,27 @@ func TestPortalListsWhatAccountAndTheDirectoryKnow(t *testing.T) {
 	// 换服的占位不是角色：目标服 1003 上仍然没有。老号推荐最近登录的那个角色所在的服。
 	if servers[1003]["role"] != nil || recommended != 1001 {
 		t.Fatalf("recommended %d, server 1003 = %v; want 1001 (the role logged in last) and no role on 1003", recommended, servers[1003])
+	}
+
+	// 别名也可能还有自己的上报；不能按清单服号取它，也不能把两个上报相加。
+	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1001, Addr: "alias:7000", Load: 88, LoadKnown: true, Tags: []string{"alias"}}, 30); err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []struct {
+		raw, want int
+		known     bool
+	}{{7, 7, true}, {0, 0, true}, {91, 0, false}} {
+		if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1000, Addr: "host:7000", Load: sample.raw, LoadKnown: sample.known, Tags: []string{"host"}}, 30); err != nil {
+			t.Fatal(err)
+		}
+		servers, _ = w.servers(ticket)
+		for _, sid := range []int{1000, 1001} {
+			row, choice := servers[sid], choices[int32(sid)]
+			if row["addr"] != "host:7000" || row["load"] != float64(sample.want) || row["load_known"] != sample.known || !reflect.DeepEqual(row["tags"], []any{"host"}) ||
+				choice.Addr != "host:7000" || choice.Load != sample.want || choice.LoadKnown != sample.known || !reflect.DeepEqual(choice.Tags, []string{"host"}) {
+				t.Fatalf("server %d: host sample %+v, HTTP %v, rule %+v", sid, sample, row, choice)
+			}
+		}
 	}
 }
 
@@ -1139,7 +1191,7 @@ func TestPortalRecommendsByRoleThenByTheNewestOpenServer(t *testing.T) {
 	w := newPortalWorld(t, func(options *Options) {
 		options.Directory = DirectoryFunc(func(context.Context) ([]Entry, error) {
 			return []Entry{
-				{ServerID: 1000, Addr: "203.0.113.7:7000", Load: 40, Tags: []string{"old"}},
+				{ServerID: 1000, Addr: "203.0.113.7:7000", Load: 40, LoadKnown: true, Tags: []string{"old"}},
 			}, nil
 		})
 		options.Recommend = func(servers []ServerChoice) int32 {
@@ -1152,7 +1204,7 @@ func TestPortalRecommendsByRoleThenByTheNewestOpenServer(t *testing.T) {
 	if _, recommended := w.servers(ticket); recommended != 1001 {
 		t.Fatalf("the rule picked 1001, the response says %d", recommended)
 	}
-	if len(seen) != 2 || seen[0].ServerID != 1000 || seen[0].Name != "s1000" || seen[0].Status != "open" || seen[0].Addr != "203.0.113.7:7000" || seen[0].Load != 40 ||
+	if len(seen) != 2 || seen[0].ServerID != 1000 || seen[0].Name != "s1000" || seen[0].Status != "open" || seen[0].Addr != "203.0.113.7:7000" || !seen[0].LoadKnown || seen[0].Load != 40 ||
 		len(seen[0].Tags) != 1 || !seen[0].HasRole || seen[0].RoleLastLoginAt != 1_800_000_000 || seen[1].ServerID != 1001 || seen[1].HasRole || seen[1].Addr != "" {
 		t.Fatalf("the rule saw %+v", seen)
 	}
@@ -1358,8 +1410,8 @@ func TestPortalReadsTheServerPresenceAccountHolds(t *testing.T) {
 
 	// game 1000、1001 各报一次（期限 30 秒），只报给 account。
 	for _, presence := range []svcaccount.ServerPresence{
-		{ServerID: 1000, Addr: "gate-a.example.test:7443", Load: 12},
-		{ServerID: 1001, Addr: "gate-b.example.test:7443", Load: 40},
+		{ServerID: 1000, Addr: "gate-a.example.test:7443", Load: 12, LoadKnown: true},
+		{ServerID: 1001, Addr: "gate-b.example.test:7443", Load: 40, LoadKnown: true},
 	} {
 		if err := w.service.ReportServerPresence(ctx, presence, 30); err != nil {
 			t.Fatal(err)
@@ -1372,7 +1424,7 @@ func TestPortalReadsTheServerPresenceAccountHolds(t *testing.T) {
 
 	// 1001 接着报，1000 停报：差一点到期还在，到期起 1000 回到配置的地址，1001 还在。
 	w.advance(20 * time.Second)
-	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1001, Addr: "gate-b.example.test:7443", Load: 41}, 30); err != nil {
+	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1001, Addr: "gate-b.example.test:7443", Load: 41, LoadKnown: true}, 30); err != nil {
 		t.Fatal(err)
 	}
 	w.advance(10*time.Second - time.Millisecond)
@@ -1385,7 +1437,7 @@ func TestPortalReadsTheServerPresenceAccountHolds(t *testing.T) {
 	}
 	want("1001 withdrew", map[int]string{1000: "static-a.example.test:7000/0", 1001: "/0"})
 	// 再报就回来。
-	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1000, Addr: "gate-a2.example.test:7443", Load: 1}, 30); err != nil {
+	if err := w.service.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: 1000, Addr: "gate-a2.example.test:7443", Load: 1, LoadKnown: true}, 30); err != nil {
 		t.Fatal(err)
 	}
 	want("1000 reported again", map[int]string{1000: "gate-a2.example.test:7443/1", 1001: "/0"})
@@ -1409,13 +1461,13 @@ func TestPortalReadsTheServerPresenceAccountHolds(t *testing.T) {
 // 好的条目不受影响，请求照常成功；坏数据不会被带给客户端。静态目录写错了在构造时就报。Overlay 的叠法。
 func TestPortalDropsBadDirectoryEntries(t *testing.T) {
 	bad := []Entry{
-		{ServerID: 1000, Addr: "203.0.113.7:7000", Load: 12},
+		{ServerID: 1000, Addr: "203.0.113.7:7000", Load: 12, LoadKnown: true},
 		{ServerID: 1000, Addr: "duplicate.example.test:7000"},
 		{ServerID: 1001, Addr: ":7000"},
 		{ServerID: 0, Addr: "203.0.113.9:7000"},
 		{ServerID: -5, Addr: "203.0.113.9:7000"},
 		{ServerID: 1002, Addr: "no-port.example.test"},
-		{ServerID: 1003, Addr: "203.0.113.10:7000", Load: -1},
+		{ServerID: 1003, Addr: "203.0.113.10:7000", Load: -1, LoadKnown: true},
 		{ServerID: 1004, Addr: "203.0.113.11:7000", Tags: []string{""}},
 	}
 	w := newPortalWorld(t, func(options *Options) {
@@ -1473,7 +1525,7 @@ func TestPortalDropsBadDirectoryEntries(t *testing.T) {
 	base := portalAddrs(t, map[int32]string{1: "base-1:7000", 2: "base-2:7000"})
 	top := DirectoryFunc(func(context.Context) ([]Entry, error) {
 		return []Entry{
-			{ServerID: 2, Addr: "top-2:7000", Load: 9},
+			{ServerID: 2, Addr: "top-2:7000", Load: 9, LoadKnown: true},
 			{ServerID: 3, Addr: "top-3:7000"},
 			{ServerID: 3, Addr: "top-3-again:7000"},
 		}, nil
@@ -2270,8 +2322,8 @@ func TestPortalReadsWebSocketAddressesFromThePresenceAndTheConfig(t *testing.T) 
 
 	// 1000 上报两种地址，1001 只报 TCP 地址：1000 两种都用上报的；1001 的 TCP 用上报的、WebSocket 仍是配置的。
 	for _, presence := range []svcaccount.ServerPresence{
-		{ServerID: 1000, Addr: "gate-a.example.test:7000", WSAddr: "ws://gate-a.example.test:7080/ws", Load: 3},
-		{ServerID: 1001, Addr: "gate-b.example.test:7000", Load: 4},
+		{ServerID: 1000, Addr: "gate-a.example.test:7000", WSAddr: "ws://gate-a.example.test:7080/ws", Load: 3, LoadKnown: true},
+		{ServerID: 1001, Addr: "gate-b.example.test:7000", Load: 4, LoadKnown: true},
 	} {
 		if err := w.service.ReportServerPresence(ctx, presence, 30); err != nil {
 			t.Fatal(err)
@@ -2313,7 +2365,7 @@ func TestPortalReadsWebSocketAddressesFromThePresenceAndTheConfig(t *testing.T) 
 		return []Entry{{ServerID: 1, Addr: "base-1:7000", WSAddr: "ws://base-1:7080/ws"}, {ServerID: 2, Addr: "base-2:7000", WSAddr: "ws://base-2:7080/ws"}}, nil
 	})
 	top := DirectoryFunc(func(context.Context) ([]Entry, error) {
-		return []Entry{{ServerID: 1, Addr: "top-1:7000", Load: 5}, {ServerID: 2, WSAddr: "wss://top-2/ws", Load: 6}}, nil
+		return []Entry{{ServerID: 1, Addr: "top-1:7000", Load: 5, LoadKnown: true}, {ServerID: 2, WSAddr: "wss://top-2/ws", Load: 6, LoadKnown: true}}, nil
 	})
 	merged, err := Overlay(base, top).Entries(context.Background())
 	if err != nil || len(merged) != 2 || merged[0].Addr != "top-1:7000" || merged[0].WSAddr != "ws://base-1:7080/ws" || merged[0].Load != 5 ||

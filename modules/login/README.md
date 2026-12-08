@@ -176,7 +176,7 @@ handshake = gamelogin.Ticket(playerID, token)    // session:<player_id>:<token>
 
 ## 把区服入口地址报给登录入口
 
-portal 给客户端的区服清单需要每个服的地址和负载。在 game 服务的配置里写上 `login.presence.addr`，game 就会定期把本服的入口地址和在线连接数报给 account。不写就不上报，启动时记一条 Info。
+在 game 服务配置里写上 `login.presence.addr`，game 就会定期把客户端可用的入口地址报给 account，供 portal 列服；能测得人数时一起上报。没写地址就不上报，启动时记一条 Info。
 
 ```yaml
 login:
@@ -196,13 +196,15 @@ login:
 
 上报由第二个 manager `NewLoginPresence()` 做，文件是 `game/managers/login_presence.go`：
 
-- 启动时先报一次，之后每个间隔报一次。它经 account 的总线接口 `ReportServerPresence` 写进 account 的带过期登记表，内容是 sid、TCP 地址、WebSocket 地址、在线连接数和标签。
+- 启动时先报一次，之后每个间隔报一次。它经 account 的总线接口 `ReportServerPresence` 写进 account 的带过期登记表，内容是承载服 sid、TCP 地址、可选 WebSocket 地址、标签，以及本轮是否测得在线人数（`load_known`）与人数（`load`）。
 - portal 的清单与进服结果从那张表取地址和负载。上报的地址会盖住 `portal.servers` 里的静态地址，TCP 和 WebSocket 两种连接方式各盖各的。
 - 进程崩溃或断网之后，期限一到，这个服的动态地址就从清单里消失，回到静态配置的地址或者没有地址。
 - 正常停机时先停下循环，再调 `WithdrawServerPresence` 立刻撤销。撤销失败只记 Warn，期限到了照样消失。
 - account 不可达时不影响本服，只记日志，下一轮再报。从成功变失败、从失败变成功各记一条。
 
-负载是玩家接入层的在线连接数，取自 `access.player.tcp` 的 `SessionCount`。独立 Gate 部署时是经 Gate 进来的会话数。想换一种刻度，改这个文件。
+`load_known: true` 时，`load` 是当前承载服上至少有一条已激活会话的不同正 `PlayerID` 数；同一玩家有多条会话仍算一人，测得无人就是 `load: 0`。manager 经 `access.player.tcp` 的 `OnlinePlayerCount(sid)` 采样：嵌入接入取本机 `TCPRuntime`，独立 Gate 部署只取 Game 端的 `GameIngress`，不加 Gate 的连接数。
+
+接入层没有计数能力，或本轮暂不可测时，上报 `load_known: false`。此时不能把 `load` 当作零人，也不沿用上一轮人数或用 `SessionCount` 补数。TCP 地址、WebSocket 地址、标签仍按原间隔上报，登记期限不变。
 
 ### WebSocket 地址
 

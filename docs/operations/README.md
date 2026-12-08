@@ -20,7 +20,7 @@
 ### 数据演进与区服迁移
 | 文档 | 核心内容 |
 | --- | --- |
-| [开服与入口状态存储盘点](server-state-storage.md) | 区分运营配置、实例存活、入口地址与业务计数；按字段决定哪些留 Redis、哪些迁 etcd（未迁移） |
+| [开服与入口状态存储盘点](server-state-storage.md) | 01–11 的已选归属；05 按承载服去重在线 PlayerID，区分实测零和未知。区服卡片、地址等尚未迁移存储 |
 | [静态 Player 迁移](player-migration.md) | 四类运维操作全流程：整服 SID 搬机、修改 DAO 库名映射、别名合服与单个玩家跨服换服 |
 | [业务 Schema 变更](schema-migration.md) | DAO 持久字段改名、拆分或改型时的离线迁移流程（`plan` / `apply` / `verify` / `rollback`） |
 

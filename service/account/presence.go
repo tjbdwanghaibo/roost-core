@@ -56,10 +56,20 @@ type ServerPresence struct {
 	// 空表示这个服不给 WebSocket 地址。它是 URL 而不是 host:port：前面常有终结 TLS 的负载均衡（wss），路径也由部署决定。
 	// 不带这个字段的旧条目（Redis 里的、旧进程报的）等同只有 TCP。
 	WSAddr string `json:"ws_addr,omitempty"`
-	// Load 是这个服现在多忙（缺省上报在线连接数），不小于 0。account 与入口都不解释它。
-	Load int `json:"load"`
+	// LoadKnown 为真时，Load 是该承载服最近采样的在线正 PlayerID 去重数（可为 0）。
+	// 为假表示未测得；包括没有该标记的旧条目。不能把 0 当作空服，也不因此丢掉地址或标签。
+	Load      int  `json:"load"`
+	LoadKnown bool `json:"load_known"`
 	// Tags 是给客户端与推荐规则看的标签，至多 MaxPresenceTags 个、每个至多 MaxPresenceTagBytes 字节。
 	Tags []string `json:"tags,omitempty"`
+}
+
+// normalizedLoad 保留旧上报的端点和标签，但未标记的旧负载并不是人数。
+func (presence ServerPresence) normalizedLoad() ServerPresence {
+	if !presence.LoadKnown {
+		presence.Load = 0
+	}
+	return presence
 }
 
 func (presence ServerPresence) clone() ServerPresence {
@@ -90,6 +100,7 @@ func (presence ServerPresence) validate() (ServerPresence, error) {
 		}
 		presence.WSAddr = wsAddr
 	}
+	presence = presence.normalizedLoad()
 	if presence.Load < 0 {
 		return ServerPresence{}, fmt.Errorf("%w: server %d presence has a negative load", ErrRangeInvalid, presence.ServerID)
 	}
@@ -240,7 +251,7 @@ func (store *MemoryPresenceStore) Put(_ context.Context, presence ServerPresence
 			return fmt.Errorf("%w: %d servers are present, which is the limit; server %d was not added", ErrRangeInvalid, MaxServers, presence.ServerID)
 		}
 	}
-	store.entries[presence.ServerID] = presenceRecord{presence: presence.clone(), expiresAt: now.Add(ttl)}
+	store.entries[presence.ServerID] = presenceRecord{presence: presence.normalizedLoad().clone(), expiresAt: now.Add(ttl)}
 	return nil
 }
 

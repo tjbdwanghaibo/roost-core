@@ -303,7 +303,7 @@ Gate 先物理写出 AuthACK、准备好接收出站，才发 Activate。所以�
 
 关闭事件可能丢：队列满时丢最旧的。按连接维护在线状态的订阅方要用 `ConnectionActive` 定期补扫，并在登记之后立刻问一次，补上“关闭先于登记”的情形。
 
-`PlayerRuntime.SessionCount()` 是本进程现在可推送的连接数，即在线连接数。login 模块的区服入口上报把它当负载。
+`PlayerRuntime.SessionCount()` 统计连接，不是在线玩家数。同一 PlayerID 的两条连接可以算两条会话；标准 login 模块按承载服调用 `OnlinePlayerCount(sid)` 统计不同的已激活正 PlayerID，两条连接只占一人。未知不是实测零，不能退回连接数代替。
 
 ### 嵌入 TCP 的出站
 

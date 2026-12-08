@@ -439,6 +439,7 @@ func (server *TCPServer) serveConnection(connection net.Conn, admission uint64) 
 			return
 		}
 	}
+	session.activated.Store(true)
 	handshakeCancel()
 	<-server.handshakeSlots
 	handshakeHeld = false

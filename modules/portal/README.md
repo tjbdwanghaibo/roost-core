@@ -92,7 +92,7 @@ curl -s -X POST http://127.0.0.1:8081/portal/login \
 curl -s -X POST http://127.0.0.1:8081/portal/servers \
   -H 'Content-Type: application/json' \
   -d '{"account_ticket":"at2.…"}'
-# {"ok":true,"recommended_server_id":1000,"transport":"tcp","servers":[{"server_id":1000,"name":"game-1000","status":"open","addr":"127.0.0.1:7000","addr_source":"directory","transports":["tcp"],"load":0,"role":null}]}
+# {"ok":true,"recommended_server_id":1000,"transport":"tcp","servers":[{"server_id":1000,"name":"game-1000","status":"open","addr":"127.0.0.1:7000","addr_source":"directory","transports":["tcp"],"load":0,"load_known":false,"role":null}]}
 
 curl -s -X POST http://127.0.0.1:8081/portal/enter \
   -H 'Content-Type: application/json' \
@@ -182,9 +182,9 @@ go run ./cmd/playerprobe -addr 127.0.0.1:7000
     {"name": "slg", "kind": "game", "addr": ""}
   ],
   "servers": [
-    {"server_id": 1000, "name": "game-1000", "service": "slg", "status": "open", "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "tags": ["new"],
+    {"server_id": 1000, "name": "game-1000", "service": "slg", "status": "open", "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "load_known": true, "tags": ["new"],
      "role": {"player_id": 100001, "serving_server_id": 1000, "created_at": 1800000000, "last_login_at": 1800000000}},
-    {"server_id": 1001, "name": "game-1001", "service": "slg", "status": "closed", "merged_into": 1000, "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "role": null}
+    {"server_id": 1001, "name": "game-1001", "service": "slg", "status": "closed", "merged_into": 1000, "addr": "203.0.113.7:7000", "addr_source": "directory", "transports": ["tcp", "ws"], "load": 40, "load_known": true, "role": null}
   ]
 }
 ```
@@ -216,7 +216,8 @@ go run ./cmd/playerprobe -addr 127.0.0.1:7000
 | `merged_into` | 非 0 表示这个服已并入那个服。这里的老角色照常进，由那个服承载 |
 | `addr`、`addr_source` | 进这个服该连的地址，是它的**承载服**在目录里、所请求连接方式下的地址。`transport: ws` 时是 `wss://play.example.org/ws` 这样的 URL。有地址时 `addr_source` 是 `directory`，目录里没有时 `addr` 为空、`addr_source` 是 `none` |
 | `transports` | 承载服在目录里有地址的连接方式，按 `tcp`、`ws` 的顺序。目录里没有时是 `[]`。客户端据此挑能连的服 |
-| `load`、`tags` | 目录给的负载与标签，入口不解释 |
+| `load_known`、`load` | 只有 `load_known: true` 时，`load` 才是该承载服已测得的去重在线 PlayerID 数（可为 0）。`false` 或无此标记时人数未知，不参与人数排序。 |
+| `tags` | 目录给的标签，入口不解释。 |
 | `role` | 本账号在这个服上的角色，取 account 的 `RoleOnServer`。没有是 `null`，客户端据此区分新号和老号 |
 
 `role` 的字段：`player_id`、`serving_server_id`（现在承载它的服）、`created_at`、`last_login_at`（Unix 秒，还没进过是 0）。`transferring_to` 只在角色正在换服时有。角色名不在这里，名字是游戏服的数据。
@@ -314,17 +315,17 @@ login:
 
 ```
 game（login 模块的 manager NewLoginPresence）
-  每 login.presence.interval（缺省 10s）：ReportServerPresence({sid, login.presence.addr, ws_addr, 在线连接数, login.presence.tags}, 期限 = 三倍间隔)
+  每 login.presence.interval（缺省 10s）：ReportServerPresence({sid, login.presence.addr, ws_addr, load_known, 去重在线 PlayerID 数, login.presence.tags}, 期限 = 三倍间隔)
   正常停机：WithdrawServerPresence(sid)
         │ NATS（account 的总线接口，投给任意一个 account 副本）
         ▼
 account：登记表（Redis 哈希 <prefix>:presence，到期的不给出）
         ▲ ListServerPresence（每次 /portal/servers、/portal/enter）
-入口（任意副本）：Overlay(portal.servers + portal.websocket_servers, 登记表) → 清单与进服结果的 addr / transports / load / tags
+入口（任意副本）：Overlay(portal.servers + portal.websocket_servers, 登记表) → 清单的 addr / transports / load_known / load / tags；进服按 transport 选地址
 ```
 
 - 登记表在 account 的共享存储里，过期用 Redis 自己的时钟判断。入口有多个副本、或者拆成独立服务时，读到的都是同一张表。
-- 负载是那个 game 进程的在线连接数。独立 Gate 部署时是经 Gate 进来的会话数。
+- 标准 game 写侧只把**本承载服已激活的不同 PlayerID 数**作为在线人数样本；同一玩家多条连接仍算一人，独立 Gate 的物理连接数不叠加。取不到样本是未知，不是测得零，也不应摘掉仍有效的地址。别名服清单里的同一承载服负载不能重复相加。
 - 期限一到条目就不再给出，那个服回到静态配置的地址，没有配置就没有地址。正常停机时立刻撤销。
 - 没写 `login.presence.addr` 的 game 不上报，那个服只有静态地址。
 
@@ -335,7 +336,7 @@ account：登记表（Redis 哈希 <prefix>:presence，到期的不给出）
 运维或 Gate 也可以直接登记和撤销一个服的地址，调 account 的总线接口：
 
 ```go
-err := accounts.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: sid, Addr: addr, Load: load, Tags: tags}, ttlSeconds)
+err := accounts.ReportServerPresence(ctx, svcaccount.ServerPresence{ServerID: sid, Addr: addr, Load: onlinePlayers, LoadKnown: measured, Tags: tags}, ttlSeconds)
 err = accounts.WithdrawServerPresence(ctx, sid)
 ```
 
@@ -364,7 +365,8 @@ type Entry struct {
 	ServerID int32    // 区服号，正数
 	Addr     string   // 客户端经 TCP 该连的 host:port，主机不能为空。空表示没有 TCP 地址
 	WSAddr   string   // 客户端经 WebSocket 该连的 ws:// 或 wss:// URL。空表示没有 WebSocket 地址
-	Load     int      // 多忙，刻度由工程自己定，不小于 0
+	Load     int      // 已测得时：本承载服不同的在线 PlayerID 数
+	LoadKnown bool    // 未测得时 false；不能拿 Load 推断空服
 	Tags     []string // 标签，至多 8 个，每个至多 32 字节
 }
 
@@ -457,7 +459,7 @@ func recommend(servers []ServerChoice) int32
 | `MergedInto` | 非 0 表示这个服已经并入那个服，不能在这里建新角色 |
 | `Addr` | 客户端所请求连接方式下这个服的地址。为空表示目录里没有 |
 | `Transports` | 这个服在目录里有地址的连接方式（`"tcp"`、`"ws"`） |
-| `Load`、`Tags` | 目录给的负载与标签 |
+| `LoadKnown`、`Load`、`Tags` | 目录给的人数和标签；人数未知时不要按 0 人导量 |
 | `HasRole` | 本账号在这个服上有没有角色 |
 | `RoleLastLoginAt` | 那个角色最近一次登录的时间，Unix 秒，没登录过是 0 |
 

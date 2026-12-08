@@ -58,6 +58,8 @@ type tcpSession struct {
 	writing bool
 	wake    chan struct{}
 	closed  atomic.Bool
+	// activated 只在鉴权 ACK、登记及 AfterACK 全部成功后置真。推送登记早于此边界。
+	activated atomic.Bool
 	// done 是连接 context 的 Done：会话关闭、连接返回或服务器停止时结束，writeLoop 与等待写出的回包随之返回。
 	done       <-chan struct{}
 	writerDone chan struct{}
