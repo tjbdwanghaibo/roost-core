@@ -308,11 +308,10 @@ check_port configs/service/config.account.yaml addr "$(p 8081)"
 grep -Eq "^ +\"1000\": 127\.0\.0\.1:$(p 7000)\$" configs/service/config.account.yaml || { echo "seamless: portal directory of sid 1000 is not on port $(p 7000)" >&2; exit 1; }
 
 READY_TIMEOUT=120 sh deploy/dev/run.sh start >"$out/run-start.log" 2>&1 || { tail -40 "$out/run-start.log"; exit 1; }
-prefix="$(awk '/^account:/{a=1;next} a&&/^  key_prefix:/{print $2;exit} a&&/^[^ ]/{a=0}' configs/service/config.account.yaml | tr -d '"')"
 account_sids="1001 1003 1004"
 [[ "$terrain" == 1 ]] && account_sids="1001 1002 1004" # 开地形的演练有玩家连格 B（改格 B 的块）
 for sid in $account_sids; do
-	go run -mod=mod ./cmd/accountctl -redis "$ROOST_DATAENGINE_IT_REDIS_ADDR" -prefix "${prefix:-roost:account}" upsert-server -sid "$sid" >/dev/null
+	go run -mod=mod ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid "$sid" >/dev/null
 done
 
 start_game() { # sid ops

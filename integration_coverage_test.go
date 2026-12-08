@@ -588,6 +588,7 @@ var generatedRealDependencyEntries = []struct {
 	{"codegen/internal/entity/testdata/remoteflow", "scripts/test-remote-generated.sh", "^TestGeneratedRemote"},
 	{"scripts/testdata/remoteflow", "scripts/test-remote-generated.sh", "^TestGeneratedRemote"},
 	{"scripts/testdata/worldtbs-owner", "scripts/test-worldtbs-owner-generated.sh", "^TestWorldtbsOwnerReal"},
+	{"modules/login/files/game/managers/login_presence_live_test.go.tmpl", "scripts/test-demo-generated.sh", "^TestLiveOnlineBeforeNextHeartbeat$"},
 	{"demo/internal/service/game/partition_session_scene_test.go.tmpl", "scripts/test-demo-generated.sh", "^TestPartitionDeliveryGateTakeover$"},
 	{"modules/alliance/files/internal/service/alliance/admin_test.go.tmpl", "scripts/test-demo-generated.sh", "^TestAllianceStopFoundingSendsNewAlliancesToTheOtherInstances$"},
 	{"modules/purchase/files/game/modules/purchase/queue_integration_test.go.tmpl", "scripts/test-demo-generated.sh", "^TestPurchaseRedis"},

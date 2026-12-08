@@ -1,9 +1,9 @@
 package e2e
 
 import (
+	"ACTIVITY_MODULE/game/components/activity"
 	worldentity "ACTIVITY_MODULE/game/entities/activity_world"
 	playerentity "ACTIVITY_MODULE/game/entities/player"
-	"ACTIVITY_MODULE/game/components/activity"
 	rpcactivityalliance "ACTIVITY_MODULE/internal/rpc/activity_alliance"
 	rpcworld "ACTIVITY_MODULE/internal/rpc/activity_world"
 	"ACTIVITY_MODULE/protocol/msgid"
@@ -115,13 +115,13 @@ func TestOperationsActivityAuthorityMigration(t *testing.T) {
 	}
 	s, _, control := operationsSuite(t)
 	adminKeys := [][3]string{{"ops", "admin_enabled", "true"}, {"ops", "admin_token", "dev-gm-token"}, {"ops", "allow_dev_token", "true"}}
-	s.start("account", "account", 1000, procOptions{})
+	accountHost := s.start("account", "account", 1000, procOptions{})
 	s.start("mail", "mail", 1000, procOptions{})
 	a := s.start("alliance-3000", "alliance", 3000, procOptions{keys: adminKeys})
 	b := s.start("alliance-3001", "alliance", 3001, procOptions{keys: adminKeys})
 	games := [2]*proc{s.start("game-1000", "game", 1000, procOptions{keys: adminKeys}), s.start("game-1001", "game", 1001, procOptions{keys: adminKeys})}
 	for _, sid := range []int{1000, 1001} {
-		out, err := exec.Command(s.accountctl, "-redis", s.redisAddr, "-prefix", "roost:"+s.prefix+":account", "upsert-server", "-sid", fmt.Sprint(sid)).CombinedOutput()
+		out, err := exec.Command(s.accountctl, "-config", accountHost.config, "upsert-server", "-sid", fmt.Sprint(sid)).CombinedOutput()
 		if err != nil {
 			t.Fatalf("server register: %v %s", err, out)
 		}

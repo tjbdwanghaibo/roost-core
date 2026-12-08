@@ -57,7 +57,7 @@ go build -o bin/drillgate ./cmd/drillgate
 go build -o bin/drillingress ./cmd/drillingress
 go build -race -o bin/drilllogin ./cmd/drilllogin-client
 drill_configure
-# 第二个 account 同一服务、不同进程，与 A 共享正式 Redis 前缀及 NATS queue group。
+# 第二个 account 同一服务、不同进程，与 A 共享 etcd 目录、Redis 前缀及 NATS queue group。
 sed -e "s/:$(drill_port 9101)\$/:$(drill_port 9401)/" -e "s/:$(drill_port 8081)\$/:$(drill_port 8082)/" \
 	configs/service/config.account.yaml >configs/service/config.account2.yaml
 drill_start account bin/app account 1000 configs/service/config.account.yaml
@@ -66,13 +66,19 @@ drill_start mail bin/app mail 1000 configs/service/config.mail.yaml
 drill_start game bin/app game 1000 configs/service/config.game.yaml
 drill_second_game_config 1001 >/dev/null
 drill_start game1001 bin/app game 1001 configs/service/config.game1001.yaml
-prefix="$(awk '/^account:/{a=1;next} a&&/^  key_prefix:/{print $2;exit}' configs/service/config.account.yaml)"
 for sid in 1000 1001; do
-	bin/accountctl -redis "$ROOST_DATAENGINE_IT_REDIS_ADDR" -prefix "$prefix" upsert-server -sid "$sid" >>"$out/register.log" 2>&1
+	bin/accountctl -config configs/service/config.account.yaml upsert-server -sid "$sid" >>"$out/register.log" 2>&1
 done
 # 第二服也通过真实 portal 选服；静态地址目录是应用配置，不由夹具替换认证器。
 for f in configs/service/config.account.yaml configs/service/config.account2.yaml; do
-	printf '    "1001": 127.0.0.1:%s\n' "$(drill_port 7001)" >>"$f"
+	# 在真实的 1000 服静态条目之后插入；portal.servers 后面可能还有别的配置，不能追加到文件末尾。
+	awk -v primary="    \"1000\": 127.0.0.1:$(drill_port 7000)" -v secondary="    \"1001\": 127.0.0.1:$(drill_port 7001)" '
+		/^[^ #]/ { portal = ($0 == "portal:"); servers = 0 }
+		/^  [^ #]/ { servers = portal && ($0 == "  servers:") }
+		{ print; if (servers && $0 == primary) { print secondary; added++ } }
+		END { if (added != 1) exit 1 }
+	' "$f" >"$f.edit-tmp" || drill_fail "$f: expected one portal.servers entry for 1000"
+	mv "$f.edit-tmp" "$f"
 done
 drill_stop account; drill_stop account2
 drill_start account bin/app account 1000 configs/service/config.account.yaml

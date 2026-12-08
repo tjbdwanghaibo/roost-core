@@ -59,8 +59,7 @@ go build -o bin/mergedrill ./cmd/mergedrill && go build -o bin/sidmerge ./cmd/si
 nats_url="${ROOST_DATAENGINE_IT_NATS_URL%%,*}"
 game_a=$(drill_second_game_config 1001)
 game_b=configs/service/config.game.yaml
-account_prefix=$(awk '/^account:/{a=1;next} a&&/^  key_prefix:/{print $2;exit} a&&/^[^ ]/{a=0}' configs/service/config.account.yaml | tr -d '"')
-accountctl() { bin/accountctl -redis "$ROOST_DATAENGINE_IT_REDIS_ADDR" -prefix "$account_prefix" "$@"; }
+accountctl() { bin/accountctl -config configs/service/config.account.yaml "$@"; }
 drill() {
 	bin/mergedrill "$1" -state "$out/state.json" -account-nats "$nats_url" -prefix "$project" \
 		-endpoints "1000=127.0.0.1:$(drill_port 7000),1001=127.0.0.1:$(drill_port 7001)" "${@:2}" | tee -a "$out/drill.log"

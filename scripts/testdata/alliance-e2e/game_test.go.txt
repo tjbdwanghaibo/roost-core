@@ -226,6 +226,7 @@ func (s *suite) fullStack(gameOpts procOptions) (games, alliances [2]*proc) {
 	t := s.t
 	var wg sync.WaitGroup
 	var helpers []*proc
+	var accountConfig string
 	for _, service := range []string{"account", "activity", "chat", "global", "mail", "match", "platform", "rank", "session"} {
 		// derive 失败时 t.Fatalf：不能在持锁时调它（停机清理 stopAll 要同一把锁，持锁 Fatal 会让用例挂到超时）。
 		s.mu.Lock()
@@ -233,6 +234,9 @@ func (s *suite) fullStack(gameOpts procOptions) (games, alliances [2]*proc) {
 		s.next++
 		s.mu.Unlock()
 		config, ops, client := s.derive(service, service, 1000, index, procOptions{})
+		if service == "account" {
+			accountConfig = config
+		}
 		p := &proc{name: service, service: service, sid: 1000, config: config, ops: ops, client: client, log: s.logs + "/" + service + ".log"}
 		s.mu.Lock()
 		s.procs[service] = p
@@ -250,7 +254,7 @@ func (s *suite) fullStack(gameOpts procOptions) (games, alliances [2]*proc) {
 	games[0] = s.start("game-1000", "game", 1000, gameOpts)
 	games[1] = s.start("game-1001", "game", 1001, gameOpts)
 	for _, sid := range []int32{1000, 1001} {
-		out, err := exec.Command(s.accountctl, "-redis", s.redisAddr, "-prefix", "roost:"+s.prefix+":account", "upsert-server", "-sid", fmt.Sprint(sid)).CombinedOutput()
+		out, err := exec.Command(s.accountctl, "-config", accountConfig, "upsert-server", "-sid", fmt.Sprint(sid)).CombinedOutput()
 		if err != nil {
 			t.Fatalf("accountctl upsert-server %d: %v %s", sid, err, out)
 		}

@@ -1,5 +1,5 @@
 // seedrehome 是 scripts/test-rehome-preload-cluster.sh 复制进生成工程的演练工具（DRILL_MODULE 换成工程的模块路径），
-// 不是工程代码。它直接打开 account 的 Redis Cluster 存储（与 account 进程同一个 key_prefix），造三种角色并打印它们的
+// 不是工程代码。它直接打开 account 的 etcd 目录与 Redis Cluster 存储（与 account 进程同一个 key_prefix），造三种角色并打印它们的
 // 玩家号、Player 实体号与绑定：
 //
 //	home   建在 -home 服，没有换服；
@@ -15,14 +15,17 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"DRILL_MODULE/game/entities/player"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
-	fredis "github.com/tjbdwanghaibo/roost-core/infra/storage/redis"
+	etcddriver "github.com/tjbdwanghaibo/roost-core/infra/network/etcd/driver"
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/redis/driver"
 	svcaccount "github.com/tjbdwanghaibo/roost-core/service/account"
+	kitaccount "github.com/tjbdwanghaibo/roost-core/wiring/account"
+	kitetcd "github.com/tjbdwanghaibo/roost-core/wiring/etcd"
+	kitredis "github.com/tjbdwanghaibo/roost-core/wiring/redis"
 )
 
 type seeded struct {
@@ -42,43 +45,72 @@ func init() {
 }
 
 func main() {
-	cluster := flag.String("redis-cluster", "", "Redis Cluster seed addresses, comma separated")
-	prefix := flag.String("prefix", "", "account.key_prefix")
+	config := flag.String("config", "", "account host's config file (required)")
+	game := flag.String("game", "", "generated project's game name (required)")
 	home := flag.Int("home", 1000, "server of the home and moved roles")
 	away := flag.Int("away", 1001, "target server of the transfers")
 	never := flag.Int("never", 1002, "server that never starts")
 	ttl := flag.Int64("ttl", 2, "TTL of the never-started transfer, seconds")
 	show := flag.Int64("show", 0, "only print the binding of this player")
 	flag.Parse()
-	if err := run(*cluster, *prefix, int32(*home), int32(*away), int32(*never), *ttl, *show); err != nil {
+	if err := run(*config, *game, int32(*home), int32(*away), int32(*never), *ttl, *show); err != nil {
 		fmt.Fprintln(os.Stderr, "seedrehome:", err)
 		os.Exit(1)
 	}
 }
 
-func run(cluster, prefix string, home, away, never int32, ttl, show int64) error {
-	ctx := context.Background()
-	config := fredis.DefaultConfig("")
-	config.ClusterAddrs = strings.Split(cluster, ",")
-	client, err := driver.NewClient(config)
+func run(file, game string, home, away, never int32, ttl, show int64) error {
+	if file == "" || game == "" {
+		return fmt.Errorf("-config and -game are required")
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
+	defer stop()
+	settings, _, err := app.LoadConfigFile(file)
+	if err != nil {
+		return err
+	}
+	rc, err := kitredis.ClientConfig(settings)
+	if err != nil {
+		return err
+	}
+	if len(rc.ClusterAddrs) == 0 {
+		return fmt.Errorf("seed requires Redis Cluster, check %s", file)
+	}
+	ecConfig, err := kitetcd.ClientConfig(settings)
+	if err != nil {
+		return err
+	}
+	prefix, err := kitaccount.KeyPrefix(settings)
+	if err != nil {
+		return err
+	}
+	client, err := driver.NewClient(rc)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
-	stores, err := svcaccount.NewRedisStores(client, prefix, 30*time.Second)
+	ec, err := etcddriver.NewClient(ecConfig)
+	if err != nil {
+		return err
+	}
+	defer ec.Close()
+	cfg, err := kitaccount.StorageConfig(ec, client, prefix, 30*time.Second)
 	if err != nil {
 		return err
 	}
 	next := time.Now().UnixMilli() % 100_000_000
-	service, err := svcaccount.New(svcaccount.Config{
-		Accounts: stores.Accounts, Identities: stores.Identities, AccountIDs: stores.AccountIDs, Games: []svcaccount.GameSpec{{Name: "main"}}, Roles: stores.Roles, Servers: stores.Servers, Slots: stores.Slots, Names: stores.Names, Presence: stores.Presence,
-		Verifier: svcaccount.VerifierFunc(func(_ context.Context, identity svcaccount.Identity) (svcaccount.Verified, error) {
-			return svcaccount.Verified{Channel: identity.Channel, OpenID: identity.OpenID}, nil
-		}),
-		Allocator:     svcaccount.AllocatorFunc(func(context.Context, int32) (int64, error) { next++; return next, nil }),
-		NameRules:     svcaccount.NameValidatorFunc(func(string) error { return nil }),
-		SessionSecret: "seed-only", Now: time.Now, SystemNow: time.Now,
+	cfg.Games = []svcaccount.GameSpec{{Name: game}}
+	cfg.Services, err = kitaccount.ConfiguredServices(settings)
+	if err != nil {
+		return err
+	}
+	cfg.Verifier = svcaccount.VerifierFunc(func(_ context.Context, identity svcaccount.Identity) (svcaccount.Verified, error) {
+		return svcaccount.Verified{Channel: identity.Channel, OpenID: identity.OpenID}, nil
 	})
+	cfg.Allocator = svcaccount.AllocatorFunc(func(context.Context, int32) (int64, error) { next++; return next, nil })
+	cfg.NameRules = svcaccount.NameValidatorFunc(func(string) error { return nil })
+	cfg.SessionSecret = "seed-only"
+	service, err := svcaccount.New(cfg)
 	if err != nil {
 		return err
 	}
@@ -88,6 +120,10 @@ func run(cluster, prefix string, home, away, never int32, ttl, show int64) error
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(binding)
+	}
+	// 与宿主一样，基线未就绪绝不在其下写账号角色。
+	if err := service.EnsurePopulationReady(ctx); err != nil {
+		return err
 	}
 	for _, sid := range []int32{home, away, never} {
 		if _, err := service.UpsertServer(ctx, svcaccount.GameServer{ID: sid, Name: fmt.Sprint(sid), Status: svcaccount.ServerOpen}); err != nil {

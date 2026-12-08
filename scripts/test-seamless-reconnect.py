@@ -156,7 +156,7 @@ def main():
     groups.write_text(text)
     for i,kind in enumerate(SERVICES):boot(kind,1000,9101+i)
     for sid in (1001,1002,1000):boot('game',sid,9100)
-    run('register-role-server',[out/'accountctl','-redis',addr(6379),'-prefix','roost:cwdemo:account','upsert-server','-sid','1000'],demo)
+    run('register-role-server',[out/'accountctl','-config',out/'account.yaml','upsert-server','-sid','1000'],demo)
     (out/'topology.json').write_text(json.dumps({'world':world,'ports':{str(k):v for k,v in listeners.items()},'pids':{k:p.pid for k,p in processes},'grace_seconds':args.grace_seconds},indent=2)+'\n')
     print('all 13 demo processes ready; starting both TCP players',flush=True)
     trace=run('drill',[out/'probe','-account-nats','nats://'+addr(4222),'-prefix','cwdemo','-endpoints','1000='+addr(7000),'-ops','1000='+addr(9100)+',1001='+addr((9100,1001))+',1002='+addr((9100,1002)),'-redis',addr(6379),'-world',world,'-grace',f'{args.grace_seconds}s','-wire-trace',out/'frames.jsonl','-out',out/'evidence.json'],demo,120)

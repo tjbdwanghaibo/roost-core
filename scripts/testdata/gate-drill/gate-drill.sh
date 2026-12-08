@@ -49,8 +49,7 @@ printf 'login:\n  dev_token: dev-gate-drill\n' >>configs/service/config.account.
 cp configs/service/config.*.yaml "$out/"
 "$out/roost" project doctor >"$out/doctor.log" 2>&1 || { tail -40 "$out/doctor.log"; drill_fail "doctor on the configured project"; }
 grep -E '^(OK|FAIL|WARN) +gate:' "$out/doctor.log"
-prefix="$(awk '/^account:/{a=1;next} a&&/^  key_prefix:/{print $2;exit}' configs/service/config.account.yaml)"
-bin/accountctl -redis "$ROOST_DATAENGINE_IT_REDIS_ADDR" -prefix "$prefix" upsert-server -sid 1000 >"$out/register.log" 2>&1
+bin/accountctl -config configs/service/config.account.yaml upsert-server -sid 1000 >"$out/register.log" 2>&1
 drill_start acct bin/app account 1000 configs/service/config.account.yaml
 drill_start game1000 bin/app "$player" 1000 "configs/service/config.$player.yaml"
 drill_start gate1000 bin/app "$gate_name" 1000 "configs/service/config.$gate_name.yaml"

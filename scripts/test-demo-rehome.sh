@@ -67,8 +67,7 @@ source_db=$(bin/rehomedrill player-db -config "$game_source" -sid 1000)
 target_db=$(bin/rehomedrill player-db -config "$game_target" -sid 1001)
 jq -n --arg source "$source_db" --arg target "$target_db" '{source:$source,target:$target}' >"$out/player-databases.json"
 nats_url="${ROOST_DATAENGINE_IT_NATS_URL%%,*}"
-account_prefix=$(awk '/^account:/{a=1;next} a&&/^  key_prefix:/{print $2;exit}' configs/service/config.account.yaml | tr -d '"')
-accountctl() { bin/accountctl -redis "$ROOST_DATAENGINE_IT_REDIS_ADDR" -prefix "$account_prefix" "$@"; }
+accountctl() { bin/accountctl -config configs/service/config.account.yaml "$@"; }
 drill() {
 	bin/rehomedrill "$1" -state "$out/$case_name/state.json" -account-nats "$nats_url" -prefix "$project" \
 		-endpoints "1000=127.0.0.1:$(drill_port 7000),1001=127.0.0.1:$(drill_port 7001)" "${@:2}"

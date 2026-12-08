@@ -69,7 +69,7 @@ def main():
             if args.grace_seconds!=30:text+=f'  reconnect_grace: {grace}\n'
         cfg=work/f'{kind}{sid}.yaml';cfg.write_text(text);p=start(kind+str(sid),work/'app',kind,'--sid',sid,'--config',cfg,cwd=project);wait(lambda: p.poll() is None and request(url(ops)+'/readyz'),45);return p
     boot('account',1000,False)
-    for s in (1000,1001,1002):run(work/'accountctl','-redis',addr(r),'-prefix','roost:explorer:account','upsert-server','-sid',s,cwd=project)
+    for s in (1000,1001,1002):run(work/'accountctl','-config',work/'account1000.yaml','upsert-server','-sid',s,cwd=project)
     for s in (1001,1002):service[s]=boot('game',s,True)
     service[1000]=boot('game',1000,False)
     def keys():return run('redis-cli','-p',r,'--scan','--pattern','roost:cellworld:overworld:owner:*').strip().splitlines()

@@ -48,6 +48,7 @@ go run ./codegen/cmd/roost project new planet -module example.com/planet -out "$
 printf '\nreplace github.com/tjbdwanghaibo/roost-core => %s\n' "$repo_dir" >> "$work_dir/planet/go.mod"
 (
 	cd "$work_dir/planet"
+	go test -tags=integration -mod=mod -race -count=1 -timeout 2m -v -run '^TestLiveOnlineBeforeNextHeartbeat$' ./game/managers
 	go test -mod=mod -race -count=1 -timeout 5m -v -run '^TestPartitionDeliveryGateTakeover$' ./internal/service/game
 	go test -mod=mod -race -count=1 -timeout 5m -v -run '^TestAllianceStopFoundingSendsNewAlliancesToTheOtherInstances$' ./internal/service/alliance
 	ROOST_PURCHASE_REDIS_ADDR="$ROOST_DATAENGINE_IT_REDIS_ADDR" go test -tags=integration -mod=mod -race -count=1 -timeout 5m -v -run '^TestPurchaseRedis' ./game/modules/purchase

@@ -95,7 +95,7 @@ EOF
 mkdir -p bin cmd/seedrehome .dev
 sed "s|DRILL_MODULE|example.com/$project|g" "$repo_dir/scripts/testdata/rehome-preload/seed.go.txt" >cmd/seedrehome/main.go
 go build -o bin/app . && go build -o bin/seedrehome ./cmd/seedrehome || drill_fail "build"
-seed() { bin/seedrehome -redis-cluster "$cluster" -prefix "$account_prefix" "$@"; }
+seed() { bin/seedrehome -config configs/service/config.account.yaml -game "$project" "$@"; }
 mongo_eval() { mongosh --quiet "$ROOST_DATAENGINE_IT_MONGO_URI" --eval "$1"; }
 
 # ---- 1. 不带 hash tag 的前缀：Mod 初始化失败 ----
