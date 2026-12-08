@@ -1,0 +1,200 @@
+// Built only in the fixture's private work directory.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
+	"github.com/tjbdwanghaibo/roost-core/service/lobby"
+	svc "github.com/tjbdwanghaibo/roost-core/service/relay"
+)
+
+var output sync.Mutex
+
+func emit(v map[string]any) {
+	output.Lock()
+	defer output.Unlock()
+	check(json.NewEncoder(os.Stdout).Encode(v))
+}
+func check(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+
+type identities struct{}
+
+func (identities) ValidateGameToken(_ context.Context, t, game string) (string, error) {
+	if game == "shortinterop" {
+		switch t {
+		case "host", "old", "ts", "cs-tcp", "cs-ws":
+			return t, nil
+		}
+	}
+	return "", lobby.ErrUnauthorized
+}
+
+type directory struct{ ad lobby.Relay }
+
+func (d directory) Relays(context.Context) ([]lobby.Relay, error) { return []lobby.Relay{d.ad}, nil }
+
+type commands struct{}
+
+func (commands) Publish(string, []byte) error { return fmt.Errorf("unexpected lobby command") }
+
+// Observe bytes actually read/written (after WS decapsulation). Never record a bearer token.
+// The sole gated socket is a reconnect: flush its Welcome, then delay (do not alter) subsequent replies.
+type tapConn struct {
+	net.Conn
+	id      string
+	mu      sync.Mutex
+	header  [16]byte
+	in, out int
+	gate    chan struct{}
+}
+
+func (c *tapConn) trace(dir string, b []byte) {
+	if len(b) > 0 {
+		emit(map[string]any{"type": "wire", "socket": c.id, "dir": dir, "hex": hex.EncodeToString(b)})
+	}
+}
+func (c *tapConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b := append([]byte(nil), p[:n]...)
+	for i := range b {
+		off := c.in + i
+		if off < 16 {
+			c.header[off] = b[i]
+		} else if off >= 20 && off < 16+int(binary.BigEndian.Uint32(c.header[12:])) {
+			b[i] = 0
+		}
+	}
+	c.in += n
+	c.trace("up", b)
+	return n, err
+}
+func (c *tapConn) Write(p []byte) (int, error) {
+	// One production writer per socket; the first downstream frame is the 29-byte RS Welcome.
+	if c.gate != nil && c.out >= 29 {
+		select {
+		case <-c.gate:
+		case <-time.After(12 * time.Second):
+			return 0, fmt.Errorf("fixture did not release %s", c.id)
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, err := c.Conn.Write(p)
+	c.out += n
+	c.trace("down", p[:n])
+	return n, err
+}
+
+type tap struct {
+	net.Listener
+	name     string
+	mu       sync.Mutex
+	conns    map[string]*tapConn
+	gateNext bool
+}
+
+func (l *tap) Accept() (net.Conn, error) {
+	c, e := l.Listener.Accept()
+	if e != nil {
+		return nil, e
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id := fmt.Sprintf("%s%d", l.name, len(l.conns)+1)
+	t := &tapConn{Conn: c, id: id}
+	if l.gateNext {
+		t.gate = make(chan struct{})
+		l.gateNext = false
+	}
+	l.conns[id] = t
+	return t, nil
+}
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	key := make([]byte, 32)
+	_, e := rand.Read(key)
+	check(e)
+	tcp, e := net.Listen("tcp", "127.0.0.1:0")
+	check(e)
+	ws, e := wsconn.Listen("127.0.0.1:0", wsconn.Config{Path: "/relay", MaxMessageBytes: 300000, HandshakeTimeout: 4 * time.Second})
+	check(e)
+	taps := map[string]*tap{"tcp": {Listener: tcp, name: "tcp", conns: map[string]*tapConn{}}, "ws": {Listener: ws, name: "ws", conns: map[string]*tapConn{}}}
+	ad := lobby.Relay{Instance: "sh1-interop", BootID: "one-boot", TCPAddr: tcp.Addr().String(), WSAddr: "ws://" + ws.Addr().String() + "/relay", ShortHeader: true}
+	rooms, e := lobby.NewMemoryRooms(3*time.Minute, nil)
+	check(e)
+	ls, e := lobby.New(lobby.Config{Games: map[string]lobby.GameRule{"shortinterop": {MaxMembers: 8}}, Rooms: rooms, Tokens: identities{}, Relays: directory{ad}, Commands: commands{}, Subject: "interop", RelayTokenKey: key})
+	check(e)
+	http := httptest.NewServer(ls.Handler(nil))
+	defer http.Close()
+	reports := make(chan svc.Report, 256)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for r := range reports {
+			b, e := json.Marshal(r)
+			check(e)
+			check(ls.HandleRelayEventData(ctx, b))
+		}
+	}()
+	rs, e := svc.NewServer(svc.Config{Instance: ad.Instance, TokenKey: key, ShortHeader: true, HostIdleTimeout: time.Minute}, svc.ReporterFunc(func(r svc.Report) { reports <- r }), svc.AdmissionFunc(func(ctx context.Context, r svc.AdmitRequest) error {
+		a := ls.VerifyRelayConnection(ctx, lobby.RelayVerifyRequest{Room: r.Room, Account: r.Account, Relay: r.Relay, Create: r.Create})
+		if !a.OK {
+			return fmt.Errorf("%w: %s", svc.ErrAdmissionDenied, a.Reason)
+		}
+		return nil
+	}))
+	check(e)
+	go rs.Serve(taps["tcp"])
+	go rs.Serve(taps["ws"])
+	go rs.Run(ctx)
+	defer func() {
+		stop, finish := context.WithTimeout(context.Background(), 3*time.Second)
+		defer finish()
+		check(rs.Shutdown(stop))
+		close(reports)
+		<-done
+	}()
+	emit(map[string]any{"type": "ready", "url": http.URL, "tcp": ad.TCPAddr})
+	s := bufio.NewScanner(os.Stdin)
+	for s.Scan() {
+		a := strings.Fields(s.Text())
+		if a[0] == "quit" {
+			return
+		}
+		l := taps[a[1]]
+		l.mu.Lock()
+		switch a[0] {
+		case "gate":
+			l.gateNext = true
+		case "drop":
+			check(l.conns[a[2]].Close())
+		case "release":
+			close(l.conns[a[2]].gate)
+		default:
+			panic(s.Text())
+		}
+		l.mu.Unlock()
+		emit(map[string]any{"type": "done", "cmd": s.Text()})
+	}
+	check(s.Err())
+}

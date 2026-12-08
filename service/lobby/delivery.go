@@ -177,7 +177,7 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 		if room.Closed {
 			return Ticket{}, ErrRoomMissing
 		}
-		return s.ticket(room, account, transport, now)
+		return s.ticket(room, account, transport, now, false)
 	}
 	return Ticket{}, errRouteChanged
 }

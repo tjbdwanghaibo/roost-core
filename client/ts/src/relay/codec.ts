@@ -2,29 +2,13 @@
 // flags 的 bits3..4 是通道。
 // 规则与 Go 的 client/wire（Header.ValidateRelay、EncodeRelay）一致，字节由 client/spec/relay-packets.json 核对。
 
-import { DEFAULT_MAX_PAYLOAD, RawFrameReader, encodeRaw as encodeHeader } from "../wire/header.js";
+import { DEFAULT_MAX_PAYLOAD, encodeRaw } from "../wire/header.js";
+import { RelayFrameStream, RelayProtocolError, encodeRelay, type RelayFrame } from "./framing.js";
+export { FLAG_LOCKSTEP, FLAG_PUSH, FLAG_SYNC, RelayChannel, RelayProtocolError, type RelayFrame } from "./framing.js";
 
 export { DEFAULT_MAX_PAYLOAD, HEADER_SIZE, VERSION } from "../wire/header.js";
 /** 目标槽位 0：发给全体（不含自己）。 */
 export const ALL = 0;
-/** 数据帧上归游戏的 flags 位（relay 原样带过）。 */
-export const FLAG_PUSH = 1;
-export const FLAG_SYNC = 2;
-export const FLAG_LOCKSTEP = 4;
-const GAME_BITS = FLAG_PUSH | FLAG_SYNC | FLAG_LOCKSTEP;
-const CHANNEL_SHIFT = 3;
-
-/** 通道：flags 的 bits3..4。 */
-export enum RelayChannel {
-  /** 不是 relay 帧：只有连接上的第一帧（令牌）。 */
-  None = 0,
-  /** 游戏通道：成员的帧只到房主，房主的帧按目标转出。 */
-  Game = 1,
-  /** 房间通道：聊天、表情、语音，按目标直达，房主也是收件人。 */
-  Room = 2,
-  /** 控制帧：msgId 是操作码。 */
-  Control = 3,
-}
 
 /**
  * 控制帧操作码。1～15 由 relay 发出，16～31 由房主发出，32～ 任何一端；64～127 是换 host 与前台上报
@@ -56,6 +40,7 @@ export const RelayOp = {
   MemberPresence: 70,
   DeliveryDown: 71,
   DeliveryChunkDown: 72,
+  ShortHeaderAccept: 73,
   /** 房主 → relay：转交给 seq 上的在线成员，载荷是交接数据。 */
   Transfer: 80,
   /** 任何人 → relay：离开房间，relay 回 Closed{left} 后断开。 */
@@ -73,6 +58,7 @@ export const RelayOp = {
   Presence: 85,
   DeliveryUp: 86,
   DeliveryChunkUp: 87,
+  ShortHeaderOffer: 88,
 } as const;
 
 /** Successors 里槽位个数的上限。 */
@@ -104,18 +90,6 @@ export enum RelayReason {
   LobbyUnavailable = 16,
 }
 
-/**
- * 一帧 relay 帧。slot：收到的数据帧是发送者槽位，要发的数据帧是目标槽位（ALL 为全体；成员的游戏帧只到房主，目标不看）；
- * 控制帧是控制对象的槽位。msgId：数据帧上由游戏自用，控制帧上是操作码。flags：数据帧上归游戏的 bits0..2。
- */
-export interface RelayFrame {
-  channel: RelayChannel;
-  slot: number;
-  msgId: number;
-  flags: number;
-  payload: Uint8Array;
-}
-
 /** Welcome：自己的槽位（帧的 seq）、是不是房主、房主槽位（选人阶段为 0）、房间此刻的 host_epoch。 */
 export interface Welcome {
   slot: number;
@@ -137,56 +111,15 @@ export interface MemberPresence {
   foreground: boolean;
 }
 
-export class RelayProtocolError extends Error {
-  constructor(message: string) {
-    super(`relay protocol: ${message}`);
-    this.name = "RelayProtocolError";
-  }
-}
-
-/** 与 Go 的 ValidateRelay 相同：保留位 5..7 为 0、Sync 与 Lockstep 不同时置位、控制帧只有通道位且操作码非 0、令牌帧 flags 为 0。 */
-function validate(flags: number, msgId: number, size: number, maxPayload: number): void {
-  if ((flags & 0xe0) !== 0 || (flags & (FLAG_SYNC | FLAG_LOCKSTEP)) === (FLAG_SYNC | FLAG_LOCKSTEP)) {
-    throw new RelayProtocolError(`invalid flags ${flags}`);
-  }
-  const channel = (flags >> CHANNEL_SHIFT) & 3;
-  if (channel === RelayChannel.None && msgId === 0 && flags !== 0) {
-    throw new RelayProtocolError("token frame carries flags");
-  }
-  if (channel === RelayChannel.Control && (msgId === 0 || flags !== RelayChannel.Control << CHANNEL_SHIFT)) {
-    throw new RelayProtocolError("invalid control frame");
-  }
-  if (size > (maxPayload > 0 ? maxPayload : DEFAULT_MAX_PAYLOAD)) {
-    throw new RelayProtocolError(`payload ${size} exceeds the limit`);
-  }
-}
-
-function encodeRaw(flags: number, msgId: number, slot: number, payload: Uint8Array, maxPayload: number): Uint8Array {
-  validate(flags, msgId, payload.length, maxPayload);
-  return encodeHeader(flags, msgId, slot, payload);
-}
-
 /** 编一帧：数据帧带 flags 的游戏位，控制帧只带通道位。 */
 export function encodeFrame(frame: Omit<RelayFrame, "flags"> & { flags?: number }, maxPayload = DEFAULT_MAX_PAYLOAD): Uint8Array {
-  let flags: number;
-  switch (frame.channel) {
-    case RelayChannel.Game:
-    case RelayChannel.Room:
-      flags = (frame.channel << CHANNEL_SHIFT) | ((frame.flags ?? 0) & GAME_BITS);
-      break;
-    case RelayChannel.Control:
-      flags = RelayChannel.Control << CHANNEL_SHIFT;
-      break;
-    default:
-      throw new RelayProtocolError("frame channel must be game, room or control");
-  }
-  return encodeRaw(flags, frame.msgId, frame.slot, frame.payload, maxPayload);
+  return encodeRelay(frame, maxPayload, false);
 }
 
 /** 令牌首帧：message_id=0、flags=0，载荷是 lobby 签的 rt1 令牌原文。 */
 export function encodeToken(token: string): Uint8Array {
   const payload = new TextEncoder().encode(token);
-  return encodeRaw(0, 0, 0, payload, Math.max(payload.length, 1));
+  return encodeRaw(0, 0, 0, payload);
 }
 
 /** 解恰好一帧。 */
@@ -204,13 +137,10 @@ export function decodeFrame(data: Uint8Array, maxPayload = DEFAULT_MAX_PAYLOAD):
  * 不依赖消息边界（TCP 与 WebSocket 同一套解码）。
  */
 export class FrameReader {
-  private readonly reader: RawFrameReader;
+  private readonly reader: RelayFrameStream;
 
   constructor(maxPayload = DEFAULT_MAX_PAYLOAD) {
-    this.reader = new RawFrameReader(
-      (flags, msgId, size) => validate(flags, msgId, size, maxPayload),
-      () => new RelayProtocolError("invalid RS magic or version"),
-    );
+    this.reader = new RelayFrameStream(maxPayload);
   }
 
   get buffered(): number {
@@ -218,13 +148,9 @@ export class FrameReader {
   }
 
   push(chunk: Uint8Array): RelayFrame[] {
-    return this.reader.push(chunk).map((raw) => ({
-      channel: (raw.flags >> CHANNEL_SHIFT) & 3,
-      slot: raw.seq,
-      msgId: raw.msgId,
-      flags: raw.flags & GAME_BITS,
-      payload: raw.payload,
-    }));
+    const frames: RelayFrame[] = [];
+    this.reader.pushEach(chunk, f => frames.push(f));
+    return frames;
   }
 }
 

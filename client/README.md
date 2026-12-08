@@ -9,7 +9,7 @@ Roost 客户端和服务端之间用一套自定义协议。协议负责分帧�
 | 路径 | 职责 |
 | --- | --- |
 | `client/wire` | 公共 Go wire 编解码（RS v2、Auth 信封、Relay 帧） |
-| `client/spec` | 跨语言金样（`packets.json`、`relay-packets.json`、地形与岸线金样） |
+| `client/spec` | 跨语言金样（`packets.json`、`relay-packets.json`、`relay-short-v1.json`、地形与岸线金样） |
 | `client/dotnet/Roost.Client` | `netstandard2.1` 运行库，TCP / WebSocket 为托管实现，可选 Gate Dual 调用原生插件；含 `GameClient`、`EntityViews`、Lockstep 与 `Terrain/` 可编辑地形客户端 |
 | `client/dotnet/Roost.Client.Codecs` | Google.Protobuf 3.31.1 便利重载（与 `Roost.Client` 解耦） |
 | `client/dotnet/Roost.Client.Relay` | C# 开房间 SDK（lobby + relay，见 [Roost.Client.Relay/README](dotnet/Roost.Client.Relay/README.md)） |
@@ -23,6 +23,7 @@ Roost 客户端和服务端之间用一套自定义协议。协议负责分帧�
 
 - 可选 [Gate Dual 传输](../docs/networking/gateway-dual-transport.md)：TCP-only、KCP/UDP-only、Hybrid。C# 设 `ConnectionOptions.DualMode` 与 `DualServerPublicKey`，需同版本 native 插件；默认仍是纯托管 TCP。这个入口不拨 [MOBA 的原房间 KCP](../docs/genres/moba.md) 端口。原生 KCP 的确认、重传与分玩法验收见 [KCP 手册](../docs/networking/kcp-native-room-lockstep.md)。
 - **玩家换网**：Hybrid 可在 UDP 失效时沿仍可用的 TCP 续传；协商了 RM01 时，换网后也可通过新路径接回原 Gate。恢复成功沿用原请求与视图；原 Gate 重启或会话过期则须重连。C# 宿主可用 `Connection.NotifyNetworkChanged()` 通知路由变化；返回 `true` 表示已受理，不是恢复成功。
+- 普通 Relay 房可为频繁的定向小消息选用[短头 v1（SH1）](../docs/networking/relay-routing-modes.md)。Go/C#/TS 都需显式开启，并等同一连接收到 Accept。旧连接、控制和广播仍是 RS v2；这不是玩家 Gate 的协议升级。
 - 浏览器网页经 WebSocket 连玩家接入和开房间，见[TS 经 WebSocket 连玩家接入](#ts-经-websocket-连玩家接入网页)。
 
 Lockstep 已经接好：输入、Hash 和 Catchup 命令，C7 v1 广播和 C# 的有序消费，C9 v2 恢复失败通知，CA 01 快照恢复。

@@ -37,6 +37,14 @@ internal static partial class Program
         try
         {
             Golden(Path.Combine(root, "client", "spec", "relay-packets.json"));
+            await ShortHeaderGolden(Path.Combine(root, "client", "spec", "relay-short-v1.json"));
+            await ShortHeaderTimeline(false);
+            await ShortHeaderTimeline(true);
+            await ShortHeaderRefusals();
+            await ShortHeaderRejoin();
+            await ShortHeaderTcp();
+            await ShortHeaderWebSocket();
+            Console.WriteLine("SH1 golden, mixed streams, opt-ins, reconnect, TCP and WebSocket: ok");
             DeliveryGolden(Path.Combine(root, "client", "spec", "relay-delivery.json"));
             await DeliveryTimeline();
             await ReceivedFramesReachGameplayInArrivalOrder();

@@ -1,0 +1,4 @@
+package main
+
+// Linked into the current host only; the legacy build does not even know this field.
+func init() { opts.ShortHeader = true }

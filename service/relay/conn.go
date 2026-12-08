@@ -49,6 +49,9 @@ type conn struct {
 
 	// changingSeen 是这条连接最近一次收到 host_changing 时房间的 changeGen（由 room.mu 保护）：每次换 host 最多一条。
 	changingSeen uint64
+	// 只有本连接读线程能写，且只在 room.mu 内、Accept 成功排队后设为 true。
+	// 读线程分流上行；房间持同一把锁选择下行头。新连接（即使同一槽位）从 false 开始。
+	shortHeader bool
 
 	mu           sync.Mutex
 	queue        [][]byte       // 原协议路径
@@ -76,6 +79,13 @@ const deliveryHello = "DL1\n"
 func (c *conn) readToken() (token.Claims, wire.RelayReason) {
 	cfg := c.server.config
 	c.watchIdle(cfg.AuthTimeout)
+	first, err := c.reader.Peek(1)
+	if err != nil {
+		return token.Claims{}, readFailure(err)
+	}
+	if first[0] != 'R' { // 令牌始终是 RS；不能为一个完整的四字节短帧再等十二字节
+		return token.Claims{}, wire.RelayReasonProtocol
+	}
 	p, err := wire.ReadRelay(c.reader, token.MaxBytes+len(deliveryHello))
 	if err != nil {
 		return token.Claims{}, readFailure(err)
@@ -162,6 +172,16 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 // 其余帧的上限是 MaxPayloadBytes。上限在申请载荷内存之前按帧头检查。
 func (c *conn) readFrame() (*wire.Packet, error) {
 	cfg := c.server.config
+	first, err := c.reader.Peek(1)
+	if err != nil {
+		return nil, err
+	}
+	if first[0] != 'R' {
+		if !c.shortHeader {
+			return nil, wire.ErrInvalidPacket
+		}
+		return wire.ReadRelayShort(c.reader, cfg.MaxPayloadBytes)
+	}
 	head, err := c.reader.Peek(wire.HeaderSize)
 	if err != nil {
 		return nil, err
@@ -215,6 +235,19 @@ func stateFrameHardLimit(cfg Config) int { return 2*cfg.SnapshotMaxBytes + 8 }
 // （都在 room 里核对）；前台上报只检查格式、转给房主；不认识的操作码丢弃，留给以后的协议扩展。
 func (c *conn) control(r *room, p *wire.Packet) wire.RelayReason {
 	switch p.MsgID {
+	case wire.RelayOpShortOffer, wire.RelayOpShortAccept:
+		if !c.server.config.ShortHeader || r.delivery != nil {
+			return wire.RelayReasonNone // 与旧服务一样忽略扩展；DL1 不参与
+		}
+		if p.MsgID != wire.RelayOpShortOffer || p.Seq != 0 || len(p.Payload) != 1 || p.Payload[0] != 1 {
+			return wire.RelayReasonProtocol
+		}
+		// readLoop 始于入房成功（Welcome 已排队）之后。Accept 与所有定向下行共享房锁。
+		r.mu.Lock()
+		if !r.closed && r.members[c.slot] == c && !c.shortHeader {
+			c.shortHeader = c.enqueueControl(wire.RelayOpShortAccept, 0, []byte{1})
+		}
+		r.mu.Unlock()
 	case wire.RelayOpDeliveryDown, wire.RelayOpDeliveryChunkDown: // 下行操作码绝不作为上行解释
 		return wire.RelayReasonProtocol
 	case wire.RelayOpDeliveryChunkUp: // 大基线上行；RS 单片仍由 readFrame 检查正常 MaxPayloadBytes
@@ -401,43 +434,42 @@ func (c *conn) checkIdle() {
 }
 
 // enqueueControl 往发送队列放一个 relay 生成的控制帧。
-func (c *conn) enqueueControl(op, slot uint32, payload []byte) {
+func (c *conn) enqueueControl(op, slot uint32, payload []byte) bool {
 	data, err := wire.EncodeRelay([]*wire.Packet{{Flags: wire.FlagRelayControl, MsgID: op, Seq: slot, Payload: payload}}, max(len(payload), 1))
-	if err == nil {
-		c.enqueueFrame(data, deliveryControl)
-	}
+	return err == nil && c.enqueueFrame(data, deliveryControl)
 }
 
 // enqueue 把一帧编码好的字节放进发送队列，不阻塞。队列（含正在写的一批）放不下时，按慢连接断开这一条：
 // 立即关 socket，不再给它写任何东西。data 可能与别的收件人共用，只读。
 func (c *conn) enqueue(data []byte) { c.enqueueFrame(data, deliveryLossy) }
 
-func (c *conn) enqueueFrame(data []byte, class deliveryClass) {
+func (c *conn) enqueueFrame(data []byte, class deliveryClass) bool {
 	cfg := c.server.config
 	c.mu.Lock()
 	if c.closing {
 		c.mu.Unlock()
-		return
+		return false
 	}
 	if c.deliveryQ != nil {
 		// 普通房间社交帧无保证，不允许占控制、玩法操作或末状态的保留额度。
-		c.pushDeliveryLocked(deliveryFrame{data: data, class: class}, time.Now())
+		ok := c.pushDeliveryLocked(deliveryFrame{data: data, class: class}, time.Now())
 		c.mu.Unlock()
 		c.signal()
-		return
+		return ok
 	}
 	if c.queuedFrames+1 > cfg.SendQueueFrames || c.queuedBytes+len(data) > cfg.SendQueueBytes {
 		c.closing, c.reason = true, wire.RelayReasonSlowConsumer
 		c.mu.Unlock()
 		_ = c.netConn.Close()
 		c.signal()
-		return
+		return false
 	}
 	c.queue = append(c.queue, data)
 	c.queuedFrames++
 	c.queuedBytes += len(data)
 	c.mu.Unlock()
 	c.signal()
+	return true
 }
 
 // finish 只有第一次生效。旧房 notify=true 仍排空队列；DL1 丢掉尚未提交 writer 的积压，防止退权后继续发给旧席位。

@@ -64,6 +64,8 @@ type Room struct {
 
 // Ticket 是建房、加入的答复：房间、relay 地址与 relay 令牌。令牌寿命很短（缺省 30s），只用来建立连接。
 type Ticket struct {
+	// ShortHeader 是该票据的普通房短头能力广告；缺失等同 false，不在重连间继承。
+	ShortHeader bool           `json:"short_header,omitempty"`
 	Delivery    DeliveryPolicy `json:"delivery,omitempty"`
 	Incarnation string         `json:"incarnation,omitempty"`
 	Generation  string         `json:"generation,omitempty"` // canonical decimal, never a floating point number

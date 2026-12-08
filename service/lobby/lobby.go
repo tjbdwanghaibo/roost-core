@@ -289,12 +289,13 @@ type RoomView struct {
 	CreatedAtUnix int64           `json:"created_at_unix"`
 }
 
-// Ticket 是建房、加入、离开、改状态的统一答复 {room, relay_addr, token, expires_at}。离开与改状态不签令牌，
-// 后三个字段为空。
+// Ticket 是建房、加入、离开、改状态的统一答复。离开与改状态只返回房间信息。
 type Ticket struct {
-	Room      RoomView `json:"room"`
-	RelayAddr string   `json:"relay_addr,omitempty"`
-	Token     string   `json:"token,omitempty"`
+	// ShortHeader 只是普通房本次连接可以尝试协商短头的提示，不是授权，也不是协商成功。
+	ShortHeader bool     `json:"short_header,omitempty"`
+	Room        RoomView `json:"room"`
+	RelayAddr   string   `json:"relay_addr,omitempty"`
+	Token       string   `json:"token,omitempty"`
 	// ExpiresAt 是 relay 令牌的过期时刻（Unix 秒）。
 	ExpiresAt   int64  `json:"expires_at,omitempty"`
 	Delivery    string `json:"delivery,omitempty"`

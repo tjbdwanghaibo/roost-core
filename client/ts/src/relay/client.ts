@@ -3,7 +3,6 @@
 
 import {
   DEFAULT_MAX_PAYLOAD,
-  FrameReader,
   MAX_PING_BYTES,
   RelayChannel,
   RelayOp,
@@ -39,6 +38,7 @@ import type { DeliveryIdentity, DeliveryPolicy, LobbyClient } from "./lobby.js";
 import { LobbyError } from "./lobby.js";
 
 import type { WebSocketLike } from "../wire/websocket.js";
+import { encodeRelay, RelayFrameStream } from "./framing.js";
 
 /** 浏览器的 WebSocket 与 node 的 ws 包都满足的最小接口（定义在 src/wire/websocket.ts，gate 同用）。 */
 export type { WebSocketLike } from "../wire/websocket.js";
@@ -51,10 +51,13 @@ export interface ReconnectPolicy {
 }
 
 export interface RelayConnectTicket extends Partial<DeliveryIdentity> {
+  shortHeader?: boolean;
   room: { id: string } & Partial<DeliveryIdentity>;
   relayAddr: string; token: string;
 }
 export interface RelayClientOptions {
+  /** Opt in to directed short headers on advertised ordinary-room sockets; defaults to false. */
+  shortHeader?: boolean;
   /** Explicit opt-in, also required on lobby create/join. No silent fallback to rt1. */
   delivery?: DeliveryOptions;
   /** 房间的游戏，重连调 lobby 的 join 时用。 */
@@ -235,12 +238,41 @@ class Session {
   /** 最近一次发帧的时刻：任何一帧都重置 relay 的空闲计时，房主的心跳只在这么久没发东西时补一个 Ping。 */
   lastSend = now();
 
+  private shortMode: "rs" | "offered" | "active" = "rs";
+  readonly reader: RelayFrameStream;
+
   constructor(
     readonly ws: WebSocketLike,
-    readonly reader: FrameReader,
+    readLimit: number, dataLimit: number,
+    private readonly canOffer: boolean,
     readonly delivery?: DeliveryIdentity,
     readonly chunks?: DeliveryChunkReader,
-  ) {}
+  ) {
+    this.reader = new RelayFrameStream(readLimit, dataLimit, () => this.shortActive);
+  }
+
+  get shortActive(): boolean { return this.shortMode === "active"; }
+
+  offerAfterWelcome(): void {
+    if (!this.canOffer || this.delivery || this.ended || this.shortMode !== "rs") return;
+    this.shortMode = "offered";
+    const sent = this.send(encodeFrame({channel: RelayChannel.Control, msgId: RelayOp.ShortHeaderOffer, slot: 0, payload: Uint8Array.of(1)}));
+    if (!sent) this.shortMode = "rs";
+  }
+
+  receive(frame: RelayFrame): void {
+    if (frame.channel === RelayChannel.Control) {
+      if (frame.msgId === RelayOp.ShortHeaderOffer) throw new RelayProtocolError("unexpected downlink short offer");
+      if (frame.msgId === RelayOp.ShortHeaderAccept) {
+        if (this.shortMode !== "offered" || frame.slot !== 0 || frame.payload.length !== 1 || frame.payload[0] !== 1) {
+          throw new RelayProtocolError("unexpected short accept");
+        }
+        this.shortMode = "active";
+        return;
+      }
+    }
+    this.onFrame(frame);
+  }
 
   send(data: Uint8Array): boolean {
     if (this.ended || this.ws.readyState !== 1) return false;
@@ -256,17 +288,15 @@ class Session {
 
   /** 立即结束（不等 WebSocket 的关闭握手）：断线检测、协议错误、本地 close。 */
   abort(reason: RelayReason, error?: Error): void {
-    try {
-      this.ws.close();
-    } catch {
-      // 已经关了
-    }
-    this.end(reason, error);
+    this.end(reason, error, true);
   }
 
-  end(reason: RelayReason, error?: Error): void {
+  end(reason: RelayReason, error?: Error, closeSocket = false): void {
     if (this.ended) return;
-    this.ended = true;
+    this.ended = true; // invalidate even if a WebSocket adapter fires onclose synchronously
+    if (closeSocket) {
+      try { this.ws.close(); } catch { /* already closed */ }
+    }
     clearTimeout(this.chunkTimer); this.chunks?.clear();
     if (this.timer !== undefined) clearInterval(this.timer);
     this.onEnd(reason, error);
@@ -453,6 +483,7 @@ export class RelayClient {
     if (readTimeoutMs <= pingIntervalMs) readTimeoutMs = 3 * pingIntervalMs;
     this.opts = {
       game: options.game,
+      shortHeader: options.shortHeader === true,
       password: options.password,
       webSocket:
         options.webSocket ??
@@ -831,11 +862,15 @@ export class RelayClient {
 
   /** 发一帧（每帧一条 WebSocket 二进制消息）。没有连接时返回 false。 */
   send(frame: RelayFrame): boolean {
-    if (frame.channel === RelayChannel.Control && [RelayOp.DeliveryUp,RelayOp.DeliveryDown,RelayOp.DeliveryChunkUp,RelayOp.DeliveryChunkDown].some(op => op === frame.msgId)) return false;
+    // Guard the actual uint32 written by RS, including aliases such as 2**32 + 88.
+    const id = frame.msgId >>> 0;
+    if (frame.channel === RelayChannel.Control && [RelayOp.ShortHeaderOffer, RelayOp.ShortHeaderAccept, RelayOp.DeliveryUp,
+      RelayOp.DeliveryDown, RelayOp.DeliveryChunkUp, RelayOp.DeliveryChunkDown].some(op => op === id)) return false;
     if (this.deliveryState && (frame.channel === RelayChannel.Game || (frame.channel === RelayChannel.Control &&
         (frame.msgId === RelayOp.HostReady || frame.msgId === RelayOp.Snapshot || frame.msgId === RelayOp.Transfer)))) return false;
-    const data = encodeFrame(frame, this.opts.maxPayloadBytes);
-    return this.current?.send(data) ?? false;
+    const s = this.current;
+    const data = encodeRelay(frame, this.opts.maxPayloadBytes, s?.shortActive === true);
+    return s?.send(data) ?? false;
   }
 
   /**
@@ -929,6 +964,7 @@ export class RelayClient {
       if (!stillCandidate()) return;
       try {
         await this.hooks.youAreHost?.(takeover);
+        if (!stillCandidate()) return;
         await this.handlers.youAreHost?.(takeover);
       } catch {
         return; // 游戏接不了手：不回 HostReady，relay 超时后换下一个候选
@@ -1036,6 +1072,7 @@ export class RelayClient {
     for (const frame of pending) {
       this.dispatch(session, frame);
     }
+    session.offerAfterWelcome(); // after pre-attach frames: Accept cannot be queued before the Offer
     if (session.earlyEnd) {
       const { reason, error } = session.earlyEnd;
       queueMicrotask(() => void this.ended(session, reason, error));
@@ -1117,13 +1154,12 @@ export class RelayClient {
 
   /** 一条连接结束：通知，按策略自动重连。 */
   private async ended(session: Session, reason: RelayReason, error?: Error): Promise<void> {
-    if (this.current === session) {
-      this.current = undefined;
-      // DL1：正常断线时，这条连接上已经收到的帧先按到达顺序交给玩法（回执不会重发），之后才向应用报告断开、
-      // 重连。接收队列溢出和应用关闭客户端不等，见 DeliveryConnection.detach。
-      const drained = this.deliveryState?.detach(!this.closed && !(error instanceof DeliveryBacklogError));
-      if (drained) await drained;
-    }
+    if (this.current !== session) return;
+    this.current = undefined;
+    // DL1：正常断线时，这条连接上已经收到的帧先按到达顺序交给玩法（回执不会重发），之后才向应用报告断开、
+    // 重连。接收队列溢出和应用关闭客户端不等，见 DeliveryConnection.detach。
+    const drained = this.deliveryState?.detach(!this.closed && !(error instanceof DeliveryBacklogError));
+    if (drained) await drained;
     this.syncSnapshotTimer();
     if (this.closed) {
       this.emitDisconnect({ reason: RelayReason.None, error: new RelayClientClosedError(), reconnecting: false });
@@ -1162,8 +1198,10 @@ export class RelayClient {
     }
     try { this.attach(next); }
     catch (e) { this.emitDisconnect({ reason: RelayReason.Protocol, error: e as Error, reconnecting: false }); this.stop(); return; }
+    const live = () => this.current === next && !next.ended;
+    if (!live()) return;
     this.hooks.reconnected?.(next.welcome);
-    this.handlers.reconnected?.(next.welcome);
+    if (live()) this.handlers.reconnected?.(next.welcome);
   }
 
   private emitDisconnect(disconnect: Disconnect): void {
@@ -1205,7 +1243,7 @@ export class RelayClient {
         (rejoin && t.room.id !== this.roomId)) throw new DeliveryTicketError("DL1 ticket/room policy mismatch");
     if (!t.delivery) {
       if (!/^rt1\.[\x21-\x7e]+$/.test(t.token) || t.incarnation !== undefined || t.generation !== undefined) throw new DeliveryTicketError("invalid legacy ticket");
-      return this.dial(t.relayAddr,t.token);
+      return this.dial(t.relayAddr, t.token, undefined, 0n, this.opts.shortHeader && t.shortHeader === true);
     }
     if (!t.room.id || !/^rt2\.[\x21-\x7e]+$/.test(t.token) || !t.incarnation || typeof t.incarnation !== "string" ||
         typeof t.generation !== "bigint" || t.generation < 1n || t.generation > 0xffffffffffffffffn ||
@@ -1225,7 +1263,7 @@ export class RelayClient {
   }
 
   /** 开 WebSocket、首帧发令牌、等第一帧：Welcome 就进房成功，Closed 就是 relay 拒绝。relay 总是先发 Welcome。 */
-  private dial(url: string, token: string, identity?: DeliveryIdentity, minEpoch = 0n): Promise<Session> {
+  private dial(url: string, token: string, identity?: DeliveryIdentity, minEpoch = 0n, canOffer = false): Promise<Session> {
     if (!/^wss?:\/\//.test(url)) {
       return Promise.reject(new Error(`relay: ${url} is not a ws:// or wss:// URL (ask the lobby for transport ws)`));
     }
@@ -1238,7 +1276,8 @@ export class RelayClient {
         return;
       }
       ws.binaryType = "arraybuffer";
-      const session = new Session(ws, new FrameReader(this.readLimit), identity, identity ? new DeliveryChunkReader(this.baselineLimit) : undefined);
+      const session = new Session(ws, this.readLimit, this.opts.maxPayloadBytes, canOffer, identity,
+        identity ? new DeliveryChunkReader(this.baselineLimit) : undefined);
       let settled = false;
       const fail = (error: Error) => {
         if (settled) return;
@@ -1285,23 +1324,26 @@ export class RelayClient {
         session.send(encodeToken(token));
       };
       ws.onmessage = (event) => {
-        session.lastReceive = now();
-        let frames: RelayFrame[];
+        if (session.ended) return; // late events from a retired socket have no transport or logical effects
         try {
-          frames = session.reader.push(toBytes(event.data));
+          session.reader.pushEach(toBytes(event.data), frame => {
+            session.lastReceive = now(); // a partial header/body does not extend the read timeout
+            session.receive(frame);
+          }, () => !session.ended);
         } catch (error) {
-          session.abort(RelayReason.Protocol, error as Error);
-          return;
-        }
-        for (const frame of frames) {
-          if (session.ended) return;
-          session.onFrame(frame);
+          if (!(error instanceof RelayProtocolError)) throw error;
+          session.abort(RelayReason.Protocol, error);
         }
       };
       ws.onerror = () => {
         // 错误之后总有 onclose
       };
       ws.onclose = () => {
+        if (session.ended) return;
+        if (session.reader.buffered) {
+          session.end(RelayReason.Protocol, new RelayProtocolError("truncated relay frame"));
+          return;
+        }
         session.end(session.closedReason !== RelayReason.None ? session.closedReason : RelayReason.Disconnected, new Error("relay: connection closed"));
       };
     });

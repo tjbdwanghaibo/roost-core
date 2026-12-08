@@ -26,6 +26,8 @@ namespace Roost.Client.Relay
         public TimeSpan WriteTimeout { get; set; } = TimeSpan.FromSeconds(10);
         /// <summary>收帧的载荷上限；要不小于 relay 的 max_payload_bytes。实际的收帧上限还要装得下 YouAreHost（见 SnapshotMaxBytes），取两者的大值。</summary>
         public int MaxPayloadBytes { get; set; } = RelayCodec.DefaultMaxPayload;
+        /// <summary>显式尝试 SH1，缺省关闭。还须普通房票据广告且本连接收到匹配的 RS Accept。</summary>
+        public bool ShortHeader { get; set; }
         /// <summary>DL1 单帧载荷上限，与 Relay 的 max_payload_bytes 对齐（缺省 64 KiB）；同时受 MaxPayloadBytes 限制。</summary>
         public int DeliveryFrameBytes { get; set; } = 64 << 10;
         /// <summary>断线后自动重连的次数，0 不自动重连（缺省，与 Roost.Client 的 AutoReconnect 一致）。</summary>
@@ -210,14 +212,27 @@ namespace Roost.Client.Relay
         /// 前后几条连接共用一张；这条连接上收到的帧只记进这一张，客户端换了席位或恢复了存档之后它就不再是当前进度。
         /// </summary>
         public Dictionary<string, ulong> Progress = new Dictionary<string, ulong>(StringComparer.Ordinal);
+        public readonly RelayFrameReader Reader;
+        private readonly int offeredShortLimit;
+        // Written only by this session's ordered reader; any thread may Send on this session.
+        private volatile int shortLimit;
+        public int ShortLimit => shortLimit;
         private long lastReceive;
         /// <summary>最近一次发 Ping 的时刻（Clock.Elapsed.Ticks）；只由心跳（后台任务，或 PumpDriven 下 Pump 里的 Tick）读写。</summary>
         public long LastPing;
 
-        public RelaySession(IRelayTransport transport, RelayWelcome welcome, long now, long pingClock, RoomTicket ticket)
+        public RelaySession(IRelayTransport transport, RelayFrameReader reader, int offeredShortLimit, RelayWelcome welcome, long now, long pingClock, RoomTicket ticket)
         {
+            Reader = reader; this.offeredShortLimit = offeredShortLimit;
             Transport = transport; Welcome = welcome; lastReceive = now; LastPing = pingClock;
             Delivery = ticket.Delivery; Generation = ticket.Generation; Incarnation = ticket.Incarnation; Room = ticket.Room.Id;
+        }
+
+        public void AcceptShort(RelayFrame frame)
+        {
+            if (offeredShortLimit == 0 || shortLimit != 0 || frame.Slot != 0 || frame.Payload.Length != 1 || frame.Payload.Span[0] != ShortHeader.Version)
+                throw new InvalidDataException("Unexpected or invalid SH1 Accept.");
+            shortLimit = offeredShortLimit;
         }
 
         public void Touch(long now) => Interlocked.Exchange(ref lastReceive, now);
@@ -225,11 +240,20 @@ namespace Roost.Client.Relay
 
         public bool Write(byte[] data)
         {
-            lock (writeLock)
-            {
-                try { Transport.Send(data); return true; }
-                catch (Exception) { Abort(); return false; }
-            }
+            lock (writeLock) return WriteLocked(data);
+        }
+
+        public bool Write(RelayFrame frame, int frameLimit)
+        {
+            // Select the encoding in wire order. A slow concurrent send must not select RS
+            // before Accept and then overtake a newer send that has already selected SH1.
+            lock (writeLock) return WriteLocked(RelayCodec.Encode(frame, frameLimit, ShortLimit));
+        }
+
+        private bool WriteLocked(byte[] data)
+        {
+            try { Transport.Send(data); return true; }
+            catch (Exception) { Abort(); return false; }
         }
 
         // Same serializer as Ping/legacy/control writes; fragments from other calls can never interleave.
@@ -760,7 +784,8 @@ namespace Roost.Client.Relay
         /// <summary>发一帧。没有连接时返回 false；写失败时断开连接（之后按 Disconnected 通知）并返回 false。</summary>
         public bool Send(RelayFrame frame)
         {
-            var data = RelayCodec.Encode(frame, frameLimit);
+            if (frame == null) throw new ArgumentNullException(nameof(frame));
+            if (frame.Channel == RelayChannel.Control && (frame.MessageId == RelayOps.ShortHeaderOffer || frame.MessageId == RelayOps.ShortHeaderAccept)) return false;
             RelaySession? session;
             lock (gate)
             {
@@ -770,7 +795,9 @@ namespace Roost.Client.Relay
                     (session.Delivery != "" && (frame.Channel == RelayChannel.Game || (frame.Channel == RelayChannel.Control &&
                      (frame.MessageId == RelayOps.HostReady || frame.MessageId == RelayOps.Snapshot)))))) return false;
             }
-            return session != null && session.Write(data);
+            if (session != null) return session.Write(frame, frameLimit);
+            RelayCodec.Encode(frame, frameLimit); // preserve validation of caller-supplied fields even when disconnected
+            return false;
         }
 
         /// <summary>
@@ -938,7 +965,7 @@ namespace Roost.Client.Relay
             {
                 while (true)
                 {
-                    var frame = await RelayCodec.ReadAsync(session.Transport, frameLimit, session.Stop.Token, pumpDriven).ConfigureAwait(pumpDriven);
+                    var frame = await session.Reader.ReadAsync(frameLimit, session.ShortLimit, session.Stop.Token).ConfigureAwait(pumpDriven);
                     session.Touch(Clock.ElapsedTicks);
                     var reason = Dispatch(session, frame);
                     if (reason != RelayReason.None) return (reason, new RelayClosedException(reason));
@@ -973,6 +1000,12 @@ namespace Roost.Client.Relay
                     Post(() => RoomFrame?.Invoke(frame));
                     return RelayReason.None;
                 case RelayChannel.Control:
+                    if (frame.MessageId == RelayOps.ShortHeaderOffer) throw new InvalidDataException("Unexpected downlink SH1 Offer.");
+                    if (frame.MessageId == RelayOps.ShortHeaderAccept)
+                    {
+                        session.AcceptShort(frame); // before Pump and before decoding the next frame
+                        return RelayReason.None; // negotiation belongs to this socket, not the application's control stream
+                    }
                     if (frame.MessageId == RelayOps.DeliveryDown || frame.MessageId == RelayOps.DeliveryChunkDown) return QueueDelivery(session, frame);
                     if (frame.MessageId == RelayOps.DeliveryUp || frame.MessageId == RelayOps.DeliveryChunkUp || (session.Delivery != "" && frame.MessageId == RelayOps.Welcome))
                         throw new InvalidDataException("Unexpected relay control frame.");
@@ -1176,7 +1209,8 @@ namespace Roost.Client.Relay
                 {
                     await transport.ConnectAsync(address, timeout.Token).ConfigureAwait(pumpDriven);
                     transport.Send(RelayCodec.EncodeToken(token));
-                    var first = await RelayCodec.ReadAsync(transport, frameLimit, timeout.Token, pumpDriven).ConfigureAwait(pumpDriven);
+                    var reader = new RelayFrameReader(transport.ReceiveAsync, pumpDriven);
+                    var first = await reader.ReadAsync(frameLimit, 0, timeout.Token).ConfigureAwait(pumpDriven);
                     if (first.Channel == RelayChannel.Control && first.MessageId == RelayOps.Closed && first.Payload.Length == 1)
                         throw new RelayClosedException((RelayReason)first.Payload.Span[0]);
                     if (first.Channel != RelayChannel.Control || first.MessageId != RelayOps.Welcome)
@@ -1189,7 +1223,14 @@ namespace Roost.Client.Relay
                         lock (gate) regressed = lastPolicy == ticket.Delivery && roomId == ticket.Room.Id && lastIncarnation == ticket.Incarnation && welcome.Epoch < role.Epoch;
                         if (welcome.Slot == 0 || regressed) throw TicketMismatch.New("DL1 welcome has no seat or an earlier host term.");
                     }
-                    return new RelaySession(transport, welcome, Clock.ElapsedTicks, Clock.Elapsed.Ticks, ticket);
+                    int offeredShortLimit = 0;
+                    if (options.ShortHeader && ticket.ShortHeader && ticket.Delivery == "")
+                    {
+                        // Write (WS: enqueue) before publishing the session to callers, Pump or heartbeat.
+                        transport.Send(RelayCodec.Encode(new RelayFrame(RelayChannel.Control, 0, RelayOps.ShortHeaderOffer, new byte[] { ShortHeader.Version })));
+                        offeredShortLimit = Math.Min(ShortHeader.MaxPayload, options.MaxPayloadBytes > 0 ? options.MaxPayloadBytes : RelayCodec.DefaultMaxPayload);
+                    }
+                    return new RelaySession(transport, reader, offeredShortLimit, welcome, Clock.ElapsedTicks, Clock.Elapsed.Ticks, ticket);
                 }
             }
             catch (Exception error) when (!(error is RelayClosedException) && timeout.IsCancellationRequested)

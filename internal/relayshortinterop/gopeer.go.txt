@@ -1,0 +1,95 @@
+// Same application source for the current Go host and the pinned legacy member.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	sdk "github.com/tjbdwanghaibo/roost-core/client/relay"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+)
+
+var opts = sdk.Options{Game: "shortinterop"}
+var output sync.Mutex
+
+func emit(v map[string]any) {
+	output.Lock()
+	defer output.Unlock()
+	check(json.NewEncoder(os.Stdout).Encode(v))
+}
+func check(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func number(s string) uint32 { n, e := strconv.ParseUint(s, 10, 32); check(e); return uint32(n) }
+func main() {
+	url, who := os.Args[1], os.Args[2]
+	ctx := context.Background()
+	l := sdk.NewLobby(url, sdk.StaticGameToken(who), nil)
+	c := sdk.NewClient(l, opts)
+	defer c.Close()
+	var forward atomic.Uint32
+	data := func(f sdk.Frame) {
+		emit(map[string]any{"type": "data", "ch": f.Channel, "src": f.Slot, "msg": f.MsgID, "flags": f.Flags, "body": hex.EncodeToString(f.Payload)})
+	}
+	c.OnRoom(data)
+	c.OnGame(func(f sdk.Frame) {
+		data(f)
+		if who == "host" && f.MsgID == 111 {
+			to := forward.Load()
+			if to == 0 {
+				panic("no forward destination")
+			}
+			f.Slot = to
+			check(c.Send(f))
+		}
+	})
+	var t sdk.Ticket
+	var e error
+	if who == "host" {
+		t, e = l.CreateRoom(ctx, sdk.CreateRoomRequest{Game: opts.Game, Transport: sdk.TransportTCP, Mode: "ordinary", MaxMembers: 8})
+	} else {
+		t, e = l.JoinRoom(ctx, os.Args[3], sdk.JoinRoomRequest{Game: opts.Game, Transport: sdk.TransportTCP})
+	}
+	check(e)
+	if !strings.HasPrefix(t.Token, "rt1.") || t.Delivery != sdk.DeliveryLegacy {
+		panic("not an ordinary ticket")
+	}
+	w, e := c.Connect(ctx, t)
+	check(e)
+	if w.Host != (who == "host") {
+		panic("wrong role")
+	}
+	emit(map[string]any{"type": "ready", "slot": w.Slot, "room": t.Room.ID, "host": w.HostSlot})
+	s := bufio.NewScanner(os.Stdin)
+	for s.Scan() {
+		a := strings.Fields(s.Text())
+		switch a[0] {
+		case "quit":
+			return
+		case "forward":
+			forward.Store(number(a[1]))
+		case "room", "game":
+			ch := wire.RelayRoom
+			if a[0] == "game" {
+				ch = wire.RelayGame
+			}
+			b, e := hex.DecodeString(a[3])
+			check(e)
+			check(c.Send(sdk.Frame{Channel: ch, Flags: 3, Slot: number(a[1]), MsgID: number(a[2]), Payload: b}))
+		default:
+			panic(fmt.Sprintf("unknown command %q", a[0]))
+		}
+		emit(map[string]any{"type": "done", "cmd": s.Text()})
+	}
+	check(s.Err())
+}

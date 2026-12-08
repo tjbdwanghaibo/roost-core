@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "offer_hex": "5253021800000058000000000000000101",
+  "accept_hex": "5253021800000049000000000000000101",
+  "valid": [
+    {"name":"empty", "flags":8, "msg_id":0, "slot":1, "body_hex":"", "frame_hex":"08000100"},
+    {"name":"game_to_host", "flags":8, "msg_id":101, "slot":3, "body_hex":"0102", "frame_hex":"086503020102"},
+    {"name":"game_host_to_slot", "flags":11, "msg_id":202, "slot":3, "body_hex":"09", "frame_hex":"0bca01030109"},
+    {"name":"room_boundary", "flags":16, "msg_id":128, "slot":16384, "body_hex":"5253", "frame_hex":"108001808001025253"},
+    {"name":"max_unsigned", "flags":21, "msg_id":4294967295, "slot":4294967295, "body_hex":"ff", "frame_hex":"15ffffffff0fffffffff0f01ff"}
+  ],
+  "invalid_hex": ["18010100", "08010000", "0880000100", "0801800000", "0801018000", "08ffffffff100100", "080101818004", "08010102ff"]
+}

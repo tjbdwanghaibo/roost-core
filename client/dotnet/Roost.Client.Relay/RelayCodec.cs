@@ -50,6 +50,7 @@ namespace Roost.Client.Relay
         public const uint MemberPresence = 70;
         public const uint DeliveryDown = 71;
         public const uint DeliveryChunkDown = 72;
+        public const uint ShortHeaderAccept = 73;
         /// <summary>房主 → relay：主动转交给槽位 Slot。载荷是交接数据。</summary>
         public const uint Transfer = 80;
         /// <summary>任何人 → relay：离开房间，relay 回 Closed{left} 后断开。无载荷。</summary>
@@ -67,6 +68,7 @@ namespace Roost.Client.Relay
         public const uint Presence = 85;
         public const uint DeliveryUp = 86;
         public const uint DeliveryChunkUp = 87;
+        public const uint ShortHeaderOffer = 88;
         /// <summary>Ping 载荷的上限；超出的 Ping 被 relay 当协议错误断开。</summary>
         public const int MaxPingBytes = 16;
         /// <summary>Successors 里槽位的个数上限。</summary>
@@ -270,7 +272,10 @@ namespace Roost.Client.Relay
         private const byte ChannelShift = 3;
 
         /// <summary>编一帧。数据帧带 GameFlags 的游戏位；控制帧只带通道位且操作码非 0；None 通道只用于令牌首帧（<see cref="EncodeToken"/>）。</summary>
-        public static byte[] Encode(RelayFrame frame, int maxPayload = DefaultMaxPayload)
+        public static byte[] Encode(RelayFrame frame, int maxPayload = DefaultMaxPayload) => Encode(frame, maxPayload, 0);
+
+        // SDK 上行：slot 是目标。只有实际协商成功的会话才传入正的 shortLimit。
+        internal static byte[] Encode(RelayFrame frame, int maxPayload, int shortLimit)
         {
             if (frame == null) throw new ArgumentNullException(nameof(frame));
             byte flags;
@@ -285,6 +290,11 @@ namespace Roost.Client.Relay
                     break;
                 default:
                     throw new ArgumentException("Frame channel must be game, room or control.", nameof(frame));
+            }
+            if (shortLimit > 0 && frame.Slot != All && ShortHeader.IsData(flags) && frame.Payload.Length <= Math.Min(shortLimit, ShortHeader.MaxPayload))
+            {
+                Validate(flags, frame.MessageId, (uint)frame.Payload.Length, maxPayload);
+                return ShortHeader.Encode(flags, frame.MessageId, frame.Slot, frame.Payload.Span);
             }
             return EncodeRaw(flags, frame.MessageId, frame.Slot, frame.Payload.Span, maxPayload);
         }
@@ -327,31 +337,32 @@ namespace Roost.Client.Relay
         public static RelayFrame Decode(byte[] data, int maxPayload = DefaultMaxPayload)
         {
             if (data == null || data.Length < HeaderSize) throw new InvalidDataException("Truncated relay header.");
-            int size = ParseHeader(data, maxPayload);
+            int size = ParseHeader(data, maxPayload, out var flags, out var id, out var slot);
             if (data.Length - HeaderSize != size) throw new InvalidDataException("Incomplete or trailing relay frame bytes.");
-            return FromHeader(data, data.AsMemory(HeaderSize));
+            return FromFields(flags, id, slot, data.AsMemory(HeaderSize));
         }
 
         /// <summary>检查包头，返回载荷长度（在申请载荷内存之前）。</summary>
-        public static int ParseHeader(byte[] header, int maxPayload)
+        public static int ParseHeader(byte[] header, int maxPayload) => ParseHeader(header, maxPayload, out _, out _, out _);
+
+        internal static int ParseHeader(ReadOnlySpan<byte> header, int maxPayload, out byte flags, out uint id, out uint slot)
         {
-            if (header[0] != 'R' || header[1] != 'S' || header[2] != Version)
+            if (header.Length < HeaderSize || header[0] != 'R' || header[1] != 'S' || header[2] != Version)
                 throw new InvalidDataException("Invalid RS magic or version.");
-            uint size = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(12, 4));
-            Validate(header[3], BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4)), size, maxPayload);
+            flags = header[3];
+            id = BinaryPrimitives.ReadUInt32BigEndian(header.Slice(4));
+            slot = BinaryPrimitives.ReadUInt32BigEndian(header.Slice(8));
+            uint size = BinaryPrimitives.ReadUInt32BigEndian(header.Slice(12));
+            Validate(flags, id, size, maxPayload);
             return (int)size;
         }
 
-        private static RelayFrame FromHeader(byte[] header, ReadOnlyMemory<byte> payload)
-        {
-            byte flags = header[3];
-            return new RelayFrame((RelayChannel)((flags >> ChannelShift) & 3), BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(8, 4)),
-                BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4)), payload, (byte)(flags & GameBits));
-        }
+        internal static RelayFrame FromFields(byte flags, uint id, uint slot, ReadOnlyMemory<byte> payload) =>
+            new RelayFrame((RelayChannel)((flags >> ChannelShift) & 3), slot, id, payload, (byte)(flags & GameBits));
 
         /// <summary>从流里读一帧；流在帧中间结束时抛 EndOfStreamException。</summary>
         public static Task<RelayFrame> ReadAsync(Stream stream, int maxPayload, CancellationToken cancellation = default) =>
-            ReadAsync(stream.ReadAsync, maxPayload, false, cancellation);
+            new RelayFrameReader(stream.ReadAsync, false, false).ReadAsync(maxPayload, 0, cancellation);
 
         /// <summary>
         /// 从连接上读一帧：按包头拼帧，不看字节是怎么到的（WebSocket 上一条消息里有几帧、一帧拆成几条消息都行）。
@@ -360,28 +371,7 @@ namespace Roost.Client.Relay
         /// ConfigureAwait(false) 之后的续行排进不运行的线程池）；缺省 false。
         /// </summary>
         public static Task<RelayFrame> ReadAsync(IRelayTransport transport, int maxPayload, CancellationToken cancellation = default, bool continueOnCapturedContext = false) =>
-            ReadAsync(transport.ReceiveAsync, maxPayload, continueOnCapturedContext, cancellation);
-
-        private static async Task<RelayFrame> ReadAsync(Func<byte[], int, int, CancellationToken, Task<int>> read, int maxPayload, bool context, CancellationToken cancellation)
-        {
-            var header = new byte[HeaderSize];
-            await ReadExactlyAsync(read, header, context, cancellation).ConfigureAwait(context);
-            int size = ParseHeader(header, maxPayload);
-            var payload = new byte[size];
-            await ReadExactlyAsync(read, payload, context, cancellation).ConfigureAwait(context);
-            return FromHeader(header, payload);
-        }
-
-        private static async Task ReadExactlyAsync(Func<byte[], int, int, CancellationToken, Task<int>> read, byte[] buffer, bool context, CancellationToken cancellation)
-        {
-            int offset = 0;
-            while (offset < buffer.Length)
-            {
-                int got = await read(buffer, offset, buffer.Length - offset, cancellation).ConfigureAwait(context);
-                if (got == 0) throw new EndOfStreamException();
-                offset += got;
-            }
-        }
+            new RelayFrameReader(transport.ReceiveAsync, continueOnCapturedContext, false).ReadAsync(maxPayload, 0, cancellation);
 
         /// <summary>
         /// Welcome 载荷：[角色 1 字节：1 房主、2 成员][房主槽位 4 字节大端][epoch 8 字节大端]，固定 13 字节。slot 是帧的 seq。

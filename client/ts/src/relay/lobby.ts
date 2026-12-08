@@ -33,6 +33,8 @@ export interface Room extends Partial<DeliveryIdentity> {
 
 /** 建房、加入的答复：房间、relay 地址与 relay 令牌（寿命很短，缺省 30s，只用来建立连接）。 */
 export interface Ticket extends Partial<DeliveryIdentity> {
+  /** This ordinary-room endpoint advertises the optional short-header handshake. */
+  shortHeader?: boolean;
   room: Room;
   relayAddr: string;
   token: string;
@@ -128,6 +130,7 @@ interface RoomJSON extends DeliveryJSON {
 }
 
 interface TicketJSON extends DeliveryJSON {
+  short_header?: boolean;
   room: RoomJSON;
   relay_addr?: string;
   token?: string;
@@ -174,7 +177,7 @@ function ticket(json: TicketJSON, requested: DeliveryPolicy | undefined): Ticket
     }
     identity = { delivery: requested, generation, incarnation };
   } else if (!json.token?.startsWith("rt1.") || json.generation !== undefined || json.incarnation !== undefined) throw new Error("lobby: invalid legacy ticket");
-  return { room: r, ...identity, relayAddr: json.relay_addr ?? "", token: json.token ?? "", expiresAt: json.expires_at ?? 0 };
+  return { room: r, ...identity, ...(!requested && json.short_header === true ? { shortHeader: true } : {}), relayAddr: json.relay_addr ?? "", token: json.token ?? "", expiresAt: json.expires_at ?? 0 };
 }
 
 export class LobbyClient {

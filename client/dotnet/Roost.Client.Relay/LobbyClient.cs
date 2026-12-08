@@ -65,6 +65,8 @@ namespace Roost.Client.Relay
         /// <summary>tcp 时是 host:port，ws 时是完整的 ws:// / wss:// URL。</summary>
         public string RelayAddr { get; }
         public string Token { get; }
+        /// <summary>普通房票据的 SH1 广告；收到本连接的 Accept 后才能使用短头。</summary>
+        public bool ShortHeader { get; }
         /// <summary>relay 令牌的过期时刻（Unix 秒）。</summary>
         public long ExpiresAt { get; }
         public string Delivery { get; }
@@ -76,8 +78,10 @@ namespace Roost.Client.Relay
             Delivery = room.Delivery; Generation = room.Generation; Incarnation = room.Incarnation;
         }
         public RoomTicket(RoomInfo room, string relayAddr, string token, long expiresAt, string delivery, ulong generation, string incarnation)
+            : this(room, relayAddr, token, expiresAt, delivery, generation, incarnation, false) { }
+        public RoomTicket(RoomInfo room, string relayAddr, string token, long expiresAt, string delivery, ulong generation, string incarnation, bool shortHeader)
             : this(room, relayAddr, token, expiresAt)
-        { Delivery = delivery; Generation = generation; Incarnation = incarnation; }
+        { ShortHeader = shortHeader && delivery == ""; Delivery = delivery; Generation = generation; Incarnation = incarnation; }
 
         internal static string StringField(JsonObject json, string key) => !json.Values.TryGetValue(key, out var v) ? "" : v as string ?? throw new InvalidDataException("Invalid ticket " + key);
         internal static ulong GenerationField(JsonObject json) => json.Values.TryGetValue("generation", out var v) ? DeliveryCodec.Decimal64(v) : 0;
@@ -309,7 +313,7 @@ namespace Roost.Client.Relay
             if (delivery != (requested ?? "") || (room.Delivery != "" && room.Delivery != delivery) ||
                 (room.Generation != 0 && room.Generation != generation) || (room.Incarnation != "" && room.Incarnation != incarnation))
                 throw TicketMismatch.New("Lobby returned a different delivery context.");
-            var ticket = new RoomTicket(room, reply.String("relay_addr") ?? "", reply.String("token") ?? "", reply.Long("expires_at"), delivery, generation, incarnation);
+            var ticket = new RoomTicket(room, reply.String("relay_addr") ?? "", reply.String("token") ?? "", reply.Long("expires_at"), delivery, generation, incarnation, reply.Bool("short_header"));
             try { ticket.HandshakeToken(); }
             catch (ArgumentException e) { throw TicketMismatch.New("Invalid lobby ticket.", e); }
             return ticket;

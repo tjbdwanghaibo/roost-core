@@ -687,10 +687,7 @@ func (r *room) forwardGame(from *conn, p *wire.Packet) {
 	if r.delivery != nil {
 		return
 	}
-	data, ok := encodeDown(p, from.slot)
-	if !ok {
-		return
-	}
+	down := r.prepareDown(p, from.slot)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.members[from.slot] != from {
@@ -698,9 +695,9 @@ func (r *room) forwardGame(from *conn, p *wire.Packet) {
 	}
 	if r.phase == phaseStable {
 		if from == r.host {
-			r.sendLocked(from, p.Seq, data)
+			r.sendLocked(from, p.Seq, &down)
 		} else {
-			r.host.enqueue(data)
+			down.unicastLocked(r.host) // 成员写的目标不参与路由；此处只给当前房主
 		}
 		return
 	}
@@ -713,10 +710,7 @@ func (r *room) forwardGame(from *conn, p *wire.Packet) {
 // forwardRoom 转发房间通道的帧：按 Seq 的目标直达某个槽位或全体（不含发送者），房主也是收件人；换 host 期间
 // 照常转发（不需要房主）。被禁言的账号的房间帧丢弃。限额在连接的读循环里先扣过。
 func (r *room) forwardRoom(from *conn, p *wire.Packet) {
-	data, ok := encodeDown(p, from.slot)
-	if !ok {
-		return
-	}
+	down := r.prepareDown(p, from.slot)
 	if r.delivery != nil {
 		r.delivery.tx.Lock()
 		defer r.delivery.tx.Unlock()
@@ -726,15 +720,19 @@ func (r *room) forwardRoom(from *conn, p *wire.Packet) {
 	if r.closed || r.members[from.slot] != from || r.muted[from.account] {
 		return
 	}
-	r.sendLocked(from, p.Seq, data)
+	r.sendLocked(from, p.Seq, &down)
 }
 
-// sendLocked 把 data 放进目标槽位（RelayAll 为发送者以外的全体）的发送队列。
-func (r *room) sendLocked(from *conn, target uint32, data []byte) {
+// sendLocked 按原目标路由。广播与席位数量无关，即使只有一个收件人也只编码一份 RS。
+func (r *room) sendLocked(from *conn, target uint32, down *downFrame) {
 	if target != wire.RelayAll {
 		if to := r.members[target]; to != nil && to != from {
-			to.enqueue(data)
+			down.unicastLocked(to)
 		}
+		return
+	}
+	data := down.rsBytes()
+	if data == nil {
 		return
 	}
 	for _, to := range r.members {
@@ -866,9 +864,37 @@ func (r *room) emit(reports []Report) {
 	}
 }
 
-// encodeDown 把客户端发来的数据帧编码成转出的帧：通道、推送位、载荷类型、message_id、载荷原样，Seq 改写为发送者槽位。
-// 编码一次，多个收件人共用同一份只读字节。帧头在读入时已按同一规则校验过，编码失败只是防御。
-func encodeDown(p *wire.Packet, fromSlot uint32) ([]byte, bool) {
-	data, err := wire.EncodeRelay([]*wire.Packet{{Flags: p.Flags, MsgID: p.MsgID, Seq: fromSlot, Payload: p.Payload}}, max(len(p.Payload), 1))
-	return data, err == nil
+// downFrame 改写来源槽，不改正文。若必发 RS，仍在拿房锁前编码（含大正文及 DL1）；
+// 否则根据实际路由和收件连接的能力只编码所需的一种，广播共用只读整帧。
+// 唯一不能从上行 slot=0 判定的情形是 Game：成员→房主仍是单播。
+type downFrame struct {
+	p     wire.Packet
+	limit int
+	rs    []byte
+}
+
+func (r *room) prepareDown(p *wire.Packet, fromSlot uint32) downFrame {
+	f := downFrame{p: *p, limit: r.server.config.MaxPayloadBytes}
+	f.p.Seq = fromSlot
+	if !r.server.config.ShortHeader || r.delivery != nil || (p.RelayChannel() == wire.RelayRoom && p.Seq == wire.RelayAll) || !wire.RelayShortEligible(&f.p, f.limit) {
+		f.rsBytes()
+	}
+	return f
+}
+
+func (f *downFrame) rsBytes() []byte {
+	if f.rs == nil {
+		f.rs, _ = wire.EncodeRelay([]*wire.Packet{&f.p}, f.limit)
+	}
+	return f.rs
+}
+
+func (f *downFrame) unicastLocked(to *conn) {
+	if to.shortHeader && f.rs == nil {
+		if data, err := wire.EncodeRelayShort(&f.p, f.limit); err == nil {
+			to.enqueue(data)
+		}
+	} else if data := f.rsBytes(); data != nil {
+		to.enqueue(data)
+	}
 }

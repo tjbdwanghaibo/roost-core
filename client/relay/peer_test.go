@@ -362,7 +362,11 @@ func (p *testPeer) serveAdmission(w http.ResponseWriter, r *http.Request) {
 type peerRelays struct{ p *testPeer }
 
 func (r peerRelays) Relays(context.Context) ([]lobby.Relay, error) {
-	return []lobby.Relay{{Instance: instance, TCPAddr: r.p.RelayTCP, WSAddr: r.p.RelayWS, Rooms: r.p.relay.Stats().Rooms}}, nil
+	ad := lobby.Relay{Instance: instance, TCPAddr: r.p.RelayTCP, WSAddr: r.p.RelayWS, Rooms: r.p.relay.Stats().Rooms}
+	if cfg := r.p.relay.Config(); cfg.ShortHeader {
+		ad.ShortHeader, ad.BootID = true, cfg.DeliveryBootID // 与真实 registry 的普通房能力广告一致
+	}
+	return []lobby.Relay{ad}, nil
 }
 
 // peerCommands 把 lobby 发给 relay 的命令直接交给 relay（生产经 NATS <subject>.relay.<instance>）。

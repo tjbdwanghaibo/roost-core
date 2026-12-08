@@ -18,7 +18,7 @@ namespace Roost.Client.Relay
     /// 约定（SDK 按这些调用，实现要做到）：
     /// - 一个实例只连一次：<see cref="ConnectAsync"/> 一次，之后 <see cref="Send"/> / <see cref="ReceiveAsync"/>，最后 Dispose；
     ///   重连时 SDK 向工厂要一个新实例。
-    /// - Send 发一整帧（RS v2 帧的全部字节）。WebSocket 上一帧一条二进制消息（relay 发来的也是一条一帧，收的一侧它按字节流读）。
+    /// - Send 发一整帧（RS v2，或本连接已协商的 SH1 定向数据）。WebSocket 上一帧一条二进制消息（relay 发来的也是一条一帧，收的一侧它按字节流读）。
     ///   SDK 保证 Send 不并发（串行调用），但可能在任意线程上调用；不要在里面长时间阻塞（WebGL 上它在主线程）。
     ///   写不出去时抛异常，SDK 随之断开这条连接。
     /// - ReceiveAsync 把收到的字节按到达顺序交出，不要求和帧对齐：SDK 自己按包头拼帧，一条消息里有几帧、一帧拆成几条消息都行。

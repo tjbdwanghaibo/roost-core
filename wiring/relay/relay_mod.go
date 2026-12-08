@@ -5,7 +5,7 @@
 //
 //	relay → lobby  NATS  <relay.subject>.events                 房间报告（service/relay.Report，JSON）
 //	lobby → relay  NATS  <relay.subject>.relay.<instance>       命令 {"type":"leave","room":..,"account":..}
-//	relay → lobby  etcd  <relay.registry_prefix><instance>       {"instance","tcp_addr","ws_addr","rooms"}；DL1 加 delivery_profiles、delivery_policies、boot_id。挂在本进程的租约上
+//	relay → lobby  etcd  <relay.registry_prefix><instance>       {"instance","tcp_addr","ws_addr","rooms"}；启用普通房短头加 short_header；DL1 加 delivery_profiles、delivery_policies；任一扩展启用时带 boot_id。挂在本进程的租约上
 //	relay → lobby  NATS  <relay.subject>.verify (request)        每条连接进房前验权 {"room","account","relay","create"} → {"ok","reason"}
 package relay
 
@@ -51,6 +51,8 @@ type config struct {
 		WSPath           string   `config:"ws_path" default:"/relay" example:"/relay" help:"WebSocket 升级的路径（精确匹配）"`
 		WSAdvertiseAddr  string   `config:"ws_advertise_addr" example:"wss://relay1.example.com/relay" help:"客户端连 WebSocket 用的完整 ws:// 或 wss:// URL（含路径），经 etcd 广播给 lobby；开了 ws_listen 就必填。wss 由前置负载均衡终结"`
 		WSAllowedOrigins []string `config:"ws_allowed_origins" example:"https://play.example.com" help:"允许的游戏页面 Origin（不带 Origin 的原生客户端总是放行）；空表示拒绝所有浏览器页面，写法见 infra/network/wsconn"`
+
+		ShortHeader bool `config:"short_header" help:"仅本实例显式设为 true 才向普通房提供可选短头协商；默认关闭，不改变 DL1 或入场验权"`
 
 		DeliveryPolicies           map[string]map[string][]string `config:"delivery_policies" help:"DL1 白名单；不写或空表保持原协议。按策略名、业务消息号列出允许的语义，如 party_v1: {'42': [intent, event]}；可用 intent、event、latest、delta、transient。非空启用 session，策略名须与 lobby 一致"`
 		DeliveryRoomBytesPerSecond int                            `config:"delivery_room_bytes_per_second" default:"8388608" min:"1" example:"8388608" help:"每个 DL1 房每秒允许新发的扇出 RS 字节，突发额度为一秒；严格操作连离线义务一起预留。超额明确 busy，已欠的补发不二次扣费；不影响原协议"`
@@ -133,7 +135,7 @@ func (m *Mod) Init(cfg *viper.Viper) error {
 	if err != nil {
 		return fmt.Errorf("relay mod: relay.token_key_env: %w", err)
 	}
-	m.domain = domain.Config{Instance: instance, TokenKey: key, DeliveryPolicies: m.settings.policies, DeliveryRoomBytesPerSecond: c.DeliveryRoomBytesPerSecond,
+	m.domain = domain.Config{Instance: instance, TokenKey: key, ShortHeader: c.ShortHeader, DeliveryPolicies: m.settings.policies, DeliveryRoomBytesPerSecond: c.DeliveryRoomBytesPerSecond,
 		MaxPayloadBytes: c.MaxPayloadBytes, FramesPerSecond: c.FramesPerSecond,
 		RoomFramesPerSecond: c.RoomFramesPerSecond, RoomBytesPerSecond: c.RoomBytesPerSecond,
 		SendQueueFrames: c.SendQueueFrames, SendQueueBytes: c.SendQueueBytes,
@@ -179,10 +181,12 @@ func (m *Mod) Provide(r *app.Registry) error {
 		return fmt.Errorf("relay mod: %w", err)
 	}
 	active := server.Config()
-	advert := Advertisement{Instance: active.Instance, TCPAddr: c.AdvertiseAddr}
-	if len(active.DeliveryPolicies) != 0 {
+	advert := Advertisement{Instance: active.Instance, TCPAddr: c.AdvertiseAddr, ShortHeader: active.ShortHeader}
+	if active.ShortHeader || len(active.DeliveryPolicies) != 0 {
 		// BootID 由 NewServer 随机产生；绝不能从配置复用，或在租约续订时更换。
 		advert.BootID = active.DeliveryBootID
+	}
+	if len(active.DeliveryPolicies) != 0 {
 		advert.DeliveryProfiles = []string{"session"}
 		advert.DeliveryPolicies = make(map[string]string, len(active.DeliveryPolicies))
 		for name, messages := range active.DeliveryPolicies {

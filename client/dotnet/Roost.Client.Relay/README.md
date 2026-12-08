@@ -24,6 +24,10 @@ client.Kick(3); client.Mute(3, true);            // 只有房主，否则 Invali
 var left = await client.LeaveAsync();            // relay 上发 Leave、再经 lobby 离开、Dispose；left.RoomGone：房间早就不在；只断开用 Dispose
 ```
 
+### 普通房可选的定向短头（SH1）
+
+`RelayClientOptions.ShortHeader` 缺省为 `false`。设为 `true` 且普通房的建房或加入票据带有 `short_header: true` 时，SDK 在 Welcome 后自动发送一次 RS Offer。`ConnectAsync` 不等待 Accept，等待期间仍可正常收发 RS。收到本连接的有效 Accept 后，非零目标的小 Game / Room 帧自动使用短头；广播、控制和超过短头上限（至多 65536 字节）的合法正文仍用 RS。玩法不需要更改 `SendGame` / `SendRoom`，也不要用 `SendControl` 发协商码。重连从 RS 重新开始。DL1 房间（包括它的 Room 社交通道）不协商 SH1。
+
 ## DL1：意图、权威操作与状态
 
 普通房间不设 `Delivery`，沿用 rt1、`SendGame` 及原换主流程。扩展房的 `CreateRoomRequest.Delivery` 与 `JoinRoomRequest.Delivery` 填游戏在 Lobby 注册的 `DeliveryPolicy.Session` 或 `DeliveryPolicy.Recoverable`。不匹配即报错，不回落到旧通道。建房或加入得到的 `RoomTicket` 原样交给 `ConnectAsync`；SDK 发送 `DL1\n` + rt2 票据，继承票据的实例身份与接管代次。`SendRoom` 仍是没有交付保证的社交消息。

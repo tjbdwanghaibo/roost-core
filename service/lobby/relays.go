@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
 )
@@ -24,8 +25,10 @@ import (
 //   - instance 等于键的最后一段，也是 relay 令牌里的实例名（relay 只认写着自己名字的令牌）与命令主题的最后一段，
 //     只许字母数字、下划线、连字符，1～64 个字符；
 //   - tcp_addr 是 host:port，ws_addr 是完整的 ws:// 或 wss:// URL（含路径）；没有开某种接入就不写那个字段；
+//   - short_header 为 true 且带 boot_id 表示本进程显式提供普通房短头协商；缺省不支持，和 DL1 及验权独立；
 //   - rooms 是这个实例当前的房间数，房间数变了就更新（relay 侧合并成每秒最多一次即可）。
 type Relay struct {
+	ShortHeader      bool     `json:"short_header,omitempty"`
 	Instance         string   `json:"instance"`
 	TCPAddr          string   `json:"tcp_addr,omitempty"`
 	WSAddr           string   `json:"ws_addr,omitempty"`
@@ -44,12 +47,30 @@ func (r Relay) Addr(transport Transport) string {
 	return r.TCPAddr
 }
 
+// 普通房不换路由，也不事后升级存量房。可选提示的复核失败只退回原帧，不影响加入或席位。
+func (s *Service) liveShortHeader(ctx context.Context, room Room, transport Transport) bool {
+	if !room.Relay.offersShortHeader() || room.Delivery != "" {
+		return false
+	}
+	// 发现服务不可用时，不能为一个优化提示无限期阻塞一张原本能签出的票。
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	ads, err := s.cfg.Relays.Relays(ctx)
+	if err != nil {
+		return false
+	}
+	ad, ok := room.liveRoute(ads) // 同 instance、同 boot；不能改签给另一个进程或新的接入地址。
+	return ok && ad.ShortHeader && ad.Addr(transport) == room.Relay.Addr(transport)
+}
+
+func (r Relay) offersShortHeader() bool { return r.ShortHeader && r.BootID != "" }
+
 // RelayDirectory 列出当前可用的 relay 实例。
 type RelayDirectory interface {
 	Relays(ctx context.Context) ([]Relay, error)
 }
 
-// EtcdRelays 从 etcd 前缀读 relay 广播。每次建房读一次：建房是低频操作，一次前缀读的代价远小于维护一份 watch 缓存。
+// EtcdRelays 从 etcd 前缀读取当前实例广播，不缓存可能已经过期的能力声明。
 type EtcdRelays struct {
 	Client interface {
 		GetWithPrefix(ctx context.Context, prefix string) ([]*fetcd.KV, error)

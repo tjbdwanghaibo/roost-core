@@ -73,6 +73,7 @@ lobby 不做玩法校验，只看人数、密码和房主身份。玩法逻辑�
 | `relay_addr` | 按 `transport` 返回：tcp 是 `host:port`，ws 是完整的 `ws://` 或 `wss://` URL |
 | `token` | relay 令牌 |
 | `expires_at` | relay 令牌的过期时刻，Unix 秒 |
+| `short_header` | 可选。普通房所选 Relay 实例支持定向短头时为 `true`。它只是发起协商的提示，不是切换命令；旧房或能力无法复核时省略，[客户端仍须等本连接 Accept](relay-routing-modes.md)。 |
 | `delivery` | 请求里：客户端声明自己按哪种交付能力连 relay，不写、`session` 或 `recoverable`，必须和服务端给这个玩法定的一致。答复里：房间的交付能力，普通房没有这个字段 |
 | `incarnation` | 房间实例的随机标识，建房时生成，之后不变。只有交付策略房间有 |
 | `generation` | relay 接管代次，十进制字符串。建房时是 `"1"`，房间每换一次 relay 加 1。只有交付策略房间有 |

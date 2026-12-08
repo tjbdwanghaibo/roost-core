@@ -411,7 +411,7 @@ export function cursorOutput(host: RelayClient, target = ALL) {
 |---|---|---|
 | relay → lobby | NATS `<subject>.events` | 房间报告（JSON）。`service/relay.Report` 的字段名与 `service/lobby.RoomEvent` 一致 |
 | lobby → relay | NATS `<subject>.relay.<instance>` | 命令 `{"type":"leave","room","account"}`：把账号移出房间；活跃房的房主离开时按第 4A 节换主，不等于房主主动解散 |
-| relay → lobby | etcd `<registry_prefix><instance>` | `{"instance","tcp_addr","ws_addr","rooms"}`，挂在 relay 自己的租约上（`relay.registry_ttl`） |
+| relay → lobby | etcd `<registry_prefix><instance>` | `{"instance","tcp_addr","ws_addr","rooms"}`；开启普通房短头时另有 `short_header: true` 和 `boot_id`，仅作能力提示。挂在 relay 自己的租约上（`relay.registry_ttl`） |
 | relay → lobby | NATS request `<subject>.verify` | 验权（第 3 节第 2 步）：请求 `{"room","account","relay","create"}`，答复 `{"ok":true}` 或 `{"ok":false,"reason":...}`；lobby 用队列组 `lobby` 订阅，一个实例答复 |
 
 ### 房间报告
@@ -467,6 +467,7 @@ relay:
   subject: roost.party.lobby             # 与 lobby.subject 相同
   registry_prefix: /party/relays/        # 与 lobby.relay_registry_prefix 相同
   # instance、registry_ttl 与第 4 节的限额都有缺省值
+  # short_header: true                    # 可选：普通房定向短头；客户端也需 opt-in 并在本连接完成协商
   ws_listen: ":7101"                      # 可选：浏览器客户端
   ws_path: /relay                         # 缺省 /relay
   ws_advertise_addr: wss://relay1.example.com/relay   # 开了 ws_listen 就必填，经 etcd 广播为 ws_addr

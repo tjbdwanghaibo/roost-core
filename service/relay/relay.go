@@ -64,6 +64,8 @@ const (
 type Config struct {
 	// Instance 是本实例名：令牌里的 relay 实例必须等于它，etcd 广播与 NATS 报告也带它。
 	Instance string
+	// ShortHeader 允许普通房在 Welcome 后逐连接协商定向短头；默认关闭，DL1 不使用。
+	ShortHeader bool
 	// DL1 is opt-in. Policies are immutable for a running server: policy → business message → (1 << DL1 kind).
 	DeliveryPolicies map[string]map[uint32]uint32
 	// DeliveryRoomBytesPerSecond 是每个 DL1 房间新发玩法的扇出 RS 字节上限；突发量为一秒。

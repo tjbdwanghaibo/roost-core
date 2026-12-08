@@ -144,7 +144,7 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 			return Ticket{}, fmt.Errorf("lobby: could not allocate a room id")
 		}
 	}
-	return s.ticket(room, account, transport, now)
+	return s.ticket(room, account, transport, now, relay.offersShortHeader())
 }
 
 // ListRooms 列出 game/mode 下可加入的房间：未满、未开始、未关闭、relay 已报告房主连上、未过期。
@@ -188,7 +188,7 @@ func (s *Service) JoinRoom(ctx context.Context, gameToken, roomID string, req Jo
 	if err != nil {
 		return Ticket{}, err
 	}
-	// 旧客户端完全不依赖发现服务；非空声明走扩展房路由，不允许降级。
+	// 未启用短头的普通房不读发现服务；非空声明走扩展房路由，不允许降级。
 	if req.Delivery != "" {
 		return s.joinDelivery(ctx, account, roomID, req, transport)
 	}
@@ -208,7 +208,7 @@ func (s *Service) JoinRoom(ctx context.Context, gameToken, roomID string, req Jo
 	if err != nil {
 		return Ticket{}, err
 	}
-	return s.ticket(room, account, transport, now)
+	return s.ticket(room, account, transport, now, s.liveShortHeader(ctx, room, transport))
 }
 
 // reserve 必须在同一次 RoomStore.Update 里执行；任何失败都不提交路由或席位。
@@ -336,7 +336,7 @@ func (s *Service) SetRoomState(ctx context.Context, gameToken, roomID string, re
 }
 
 // ticket 签 relay 令牌：角色按房间记录里的当前房主填。
-func (s *Service) ticket(room Room, account string, transport Transport, now time.Time) (Ticket, error) {
+func (s *Service) ticket(room Room, account string, transport Transport, now time.Time, shortHeader bool) (Ticket, error) {
 	role := token.RoleMember
 	if account == room.Host {
 		role = token.RoleHost
@@ -350,7 +350,7 @@ func (s *Service) ticket(room Room, account string, transport Transport, now tim
 	if err != nil {
 		return Ticket{}, err
 	}
-	return Ticket{Room: room.View(), RelayAddr: room.Relay.Addr(transport), Token: signed, ExpiresAt: expiresAt.Unix(),
+	return Ticket{ShortHeader: room.Delivery == "" && shortHeader, Room: room.View(), RelayAddr: room.Relay.Addr(transport), Token: signed, ExpiresAt: expiresAt.Unix(),
 		Delivery: room.Delivery, Incarnation: room.Incarnation, Generation: room.Generation}, nil
 }
 

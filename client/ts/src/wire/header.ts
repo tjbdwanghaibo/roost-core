@@ -36,49 +36,77 @@ export function encodeRaw(flags: number, msgId: number, seq: number, payload: Ui
   return data;
 }
 
-/**
- * 字节流 → 帧。不依赖消息边界：一条 WebSocket 消息里几帧、一帧拆在几条消息里都能解（TCP 与 WebSocket 同一套解码）。
- * badMagic 造“不是 RS v2 包头”的错误，check 校验 flags / msgId / 长度。push 抛错后读者不再可用（调用方应断开连接）。
- */
+export interface RawHeader {
+  flags: number; msgId: number; seq: number; size: number; headerSize: number;
+}
+
+/** 字节流 → 帧，不依赖消息边界。push 抛错后读者不再可用（调用方应断开连接）。 */
 export class RawFrameReader {
-  private buffer: Uint8Array = new Uint8Array(0);
+  private readonly scratch = new Uint8Array(HEADER_SIZE);
+  private used = 0;
+  private partial?: { frame: RawFrame; headerSize: number; written: number };
 
   constructor(
     private readonly check: HeaderCheck,
     private readonly badMagic: () => Error,
+    // Only called at a frame boundary, for a non-RS prefix. The connection owns mode selection.
+    private readonly otherHeader?: (bytes: Uint8Array) => RawHeader | undefined,
   ) {}
 
-  /** 还没凑成一帧的字节数。 */
   get buffered(): number {
-    return this.buffer.length;
+    return this.partial ? this.partial.headerSize + this.partial.written : this.used;
+  }
+
+  private header(data: Uint8Array): RawHeader | undefined {
+    if (!this.otherHeader && data.length < HEADER_SIZE) return undefined; // fixed-header Gate contract
+    if (data[0] !== 0x52) {
+      if (this.otherHeader) return this.otherHeader(data);
+      throw this.badMagic();
+    }
+    if ((data.length >= 2 && data[1] !== 0x53) || (data.length >= 3 && data[2] !== VERSION)) throw this.badMagic();
+    if (data.length < HEADER_SIZE) return undefined;
+    const view = new DataView(data.buffer, data.byteOffset, HEADER_SIZE);
+    return { flags: data[3], msgId: view.getUint32(4), seq: view.getUint32(8), size: view.getUint32(12), headerSize: HEADER_SIZE };
+  }
+
+  /** Deliver each complete frame before interpreting the next header (including within a single chunk). */
+  pushEach(chunk: Uint8Array, receive: (frame: RawFrame) => void, keepReading?: () => boolean): void {
+    let at = 0;
+    while (at < chunk.length) {
+      if (!this.partial) {
+        let h: RawHeader | undefined;
+        if (this.used) {
+          // Only fragmented headers take this path. Never consume payload or the next frame into scratch.
+          this.scratch[this.used++] = chunk[at++];
+          h = this.header(this.scratch.subarray(0, this.used));
+          if (!h) continue;
+          this.used = 0;
+        } else {
+          const rest = chunk.subarray(at);
+          h = this.header(rest);
+          if (!h) { this.scratch.set(rest); this.used = rest.length; break; }
+          at += h.headerSize;
+        }
+        this.check(h.flags, h.msgId, h.size); // validate before waiting for or allocating the body
+        const payload = new Uint8Array(h.size);
+        this.partial = { frame: { flags: h.flags, msgId: h.msgId, seq: h.seq, payload }, headerSize: h.headerSize, written: 0 };
+      }
+      const p = this.partial;
+      const n = Math.min(chunk.length - at, p.frame.payload.length - p.written);
+      p.frame.payload.set(chunk.subarray(at, at + n), p.written);
+      at += n;
+      p.written += n;
+      if (p.written === p.frame.payload.length) {
+        this.partial = undefined;
+        receive(p.frame);
+        if (keepReading && !keepReading()) return;
+      }
+    }
   }
 
   push(chunk: Uint8Array): RawFrame[] {
-    if (this.buffer.length === 0) {
-      this.buffer = chunk;
-    } else {
-      const joined = new Uint8Array(this.buffer.length + chunk.length);
-      joined.set(this.buffer);
-      joined.set(chunk, this.buffer.length);
-      this.buffer = joined;
-    }
     const frames: RawFrame[] = [];
-    while (this.buffer.length >= HEADER_SIZE) {
-      const data = this.buffer;
-      if (data[0] !== 0x52 || data[1] !== 0x53 || data[2] !== VERSION) {
-        throw this.badMagic();
-      }
-      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-      const flags = data[3];
-      const msgId = view.getUint32(4);
-      const size = view.getUint32(12);
-      this.check(flags, msgId, size); // 在等载荷之前检查
-      if (data.length < HEADER_SIZE + size) {
-        break;
-      }
-      frames.push({ flags, msgId, seq: view.getUint32(8), payload: data.slice(HEADER_SIZE, HEADER_SIZE + size) });
-      this.buffer = data.subarray(HEADER_SIZE + size);
-    }
+    this.pushEach(chunk, f => frames.push(f));
     return frames;
   }
 }

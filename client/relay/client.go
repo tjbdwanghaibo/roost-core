@@ -35,6 +35,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/client/wire"
@@ -118,6 +119,9 @@ type ReconnectPolicy struct {
 
 // Options 是 Client 的设置。零值字段取缺省值。
 type Options struct {
+	// ShortHeader 显式开启普通房 SH1 协商（缺省 false）。还需票据广告及本连接的 Accept；
+	// 不等待 Accept 才允许发送，旧服务不应答时继续用 RS。DL1 不参与。
+	ShortHeader bool
 	// Delivery must match the requested Lobby policy and ticket; no automatic downgrade.
 	Delivery DeliveryPolicy
 	// DeliveryBaselineMaxBytes bounds the entire reassembled Latest/Checkpoint envelope.
@@ -143,8 +147,8 @@ type Options struct {
 	ReadTimeout time.Duration
 	// WriteTimeout 是一次写 socket 的期限，缺省 10s；写不出去就断开。
 	WriteTimeout time.Duration
-	// MaxPayloadBytes 是收帧的载荷上限，缺省 wire.DefaultMaxPayload（1 MiB）；要不小于 relay 的 max_payload_bytes。
-	// 实际的收帧上限还要装得下 YouAreHost（见 SnapshotMaxBytes），取两者的大值。
+	// MaxPayloadBytes 是游戏 / 房间帧的收发载荷上限（RS 和 SH1 共用），缺省 wire.DefaultMaxPayload（1 MiB）。
+	// 控制帧另留装得下 YouAreHost 的预算（见 SnapshotMaxBytes），不抬高业务帧上限。
 	MaxPayloadBytes int
 	// Reconnect 是自动重连，缺省关闭。
 	Reconnect ReconnectPolicy
@@ -234,14 +238,16 @@ type handlers struct {
 
 // session 是一条已进房的 relay 连接。
 type session struct {
-	dl       deliveryContext        // immutable, authenticated by the token handshake
-	assembly wire.DeliveryAssembler // used by this socket's reader only; never carried through reconnect
-	netConn  net.Conn
-	reader   *bufio.Reader
-	welcome  Welcome
-	writeMu  sync.Mutex
-	stop     chan struct{} // 连接结束时关闭，停掉心跳
-	wake     chan struct{} // 角色变了：叫醒心跳 goroutine 按新角色重算间隔（容量 1）
+	shortOffered bool                   // 本 socket 上已写出 Offer；发布 session 后只读
+	shortActive  atomic.Bool            // 仅本 socket 的读循环可在有效 Accept 后置位
+	dl           deliveryContext        // immutable, authenticated by the token handshake
+	assembly     wire.DeliveryAssembler // used by this socket's reader only; never carried through reconnect
+	netConn      net.Conn
+	reader       *bufio.Reader
+	welcome      Welcome
+	writeMu      sync.Mutex
+	stop         chan struct{} // 连接结束时关闭，停掉心跳
+	wake         chan struct{} // 角色变了：叫醒心跳 goroutine 按新角色重算间隔（容量 1）
 }
 
 // Client 是一个玩家在一个房间里的 relay 连接（含断线重连）。用 NewClient 建，Close 之后不能再用。
@@ -508,21 +514,35 @@ func (c *Client) Send(f Frame) error {
 	if sess == nil {
 		return ErrNotConnected
 	}
+	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpShortOffer || f.MsgID == wire.RelayOpShortAccept) {
+		return fmt.Errorf("%w: short-header negotiation is managed by the SDK", wire.ErrInvalidPacket)
+	}
 	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryUp || f.MsgID == wire.RelayOpDeliveryDown || f.MsgID == wire.RelayOpDeliveryChunkUp || f.MsgID == wire.RelayOpDeliveryChunkDown) {
 		return ErrDeliveryMode // use the checked, session-bound API, never a raw ACK/Ready
 	}
 	if sess.dl.policy != DeliveryLegacy && (f.Channel == wire.RelayGame || f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpHostReady || f.MsgID == wire.RelayOpSnapshot)) {
 		return ErrDeliveryMode
 	}
-	data, err := encodeFrame(f, c.frameLimit)
+	// 在本 socket 的写顺序里选编码；并发 Send 不会把一份早先选好 RS 的小帧排到短帧后面。
+	sess.writeMu.Lock()
+	defer sess.writeMu.Unlock()
+	limit := c.opts.MaxPayloadBytes
+	if f.Channel == wire.RelayControl {
+		limit = c.frameLimit
+	}
+	data, err := encodeSessionFrame(f, limit, sess.shortActive.Load())
 	if err != nil {
 		return err
 	}
-	return c.write(sess, data)
+	return c.writeLocked(sess, data)
 }
 
 // encodeFrame 把 Frame 编成 relay 帧：通道位 + （数据帧的）游戏位，seq 是目标槽位。
 func encodeFrame(f Frame, maxPayload int) ([]byte, error) {
+	return encodeSessionFrame(f, maxPayload, false)
+}
+
+func encodeSessionFrame(f Frame, maxPayload int, short bool) ([]byte, error) {
 	var flags byte
 	switch f.Channel {
 	case wire.RelayGame:
@@ -534,7 +554,11 @@ func encodeFrame(f Frame, maxPayload int) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("relay: frame channel %d is not game, room or control", f.Channel)
 	}
-	return wire.EncodeRelay([]*wire.Packet{{Flags: flags, MsgID: f.MsgID, Seq: f.Slot, Payload: f.Payload}}, maxPayload)
+	p := &wire.Packet{Flags: flags, MsgID: f.MsgID, Seq: f.Slot, Payload: f.Payload}
+	if short && wire.RelayShortEligible(p, maxPayload) {
+		return wire.EncodeRelayShort(p, maxPayload)
+	}
+	return wire.EncodeRelay([]*wire.Packet{p}, maxPayload)
 }
 
 // encodeToken 编令牌首帧：message_id=0、flags=0（不是 relay 通道帧），载荷是 rt1 令牌原文。
@@ -548,6 +572,10 @@ const gameFlags = wire.FlagPush | wire.FlagSync | wire.FlagLockstep
 func (c *Client) write(sess *session, data []byte) error {
 	sess.writeMu.Lock()
 	defer sess.writeMu.Unlock()
+	return c.writeLocked(sess, data)
+}
+
+func (c *Client) writeLocked(sess *session, data []byte) error {
 	_ = sess.netConn.SetWriteDeadline(time.Now().Add(c.opts.WriteTimeout))
 	if _, err := sess.netConn.Write(data); err != nil {
 		_ = sess.netConn.Close() // 读 goroutine 随之结束，按断线通知
@@ -593,6 +621,12 @@ func (c *Client) dial(ctx context.Context, ticket Ticket, rejoin bool) (*session
 			sess.dl = dl
 		}
 	}
+	if err == nil && dl.policy == DeliveryLegacy && c.opts.ShortHeader && ticket.ShortHeader {
+		// Welcome 已解码；在任何 Send、心跳、回调可见这条连接之前写一次 RS Offer。
+		// 不在握手里等 Accept：老 relay 可忽略未知控制帧，首条业务帧仍能走 RS。
+		err = wire.WriteRelay(netConn, []*wire.Packet{{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpShortOffer, Payload: []byte{1}}}, c.frameLimit)
+		sess.shortOffered = err == nil
+	}
 	if !stop() || err != nil {
 		_ = netConn.Close()
 		if err == nil || ctx.Err() != nil {
@@ -612,8 +646,8 @@ func (c *Client) handshake(netConn net.Conn, relayToken string) (*session, error
 	if _, err := netConn.Write(data); err != nil {
 		return nil, fmt.Errorf("relay: send token: %w", err)
 	}
-	reader := bufio.NewReader(netConn)
-	p, err := wire.ReadRelay(reader, c.frameLimit)
+	sess := &session{netConn: netConn, reader: bufio.NewReader(netConn), stop: make(chan struct{}), wake: make(chan struct{}, 1)}
+	p, err := sess.readPacket(c.opts.MaxPayloadBytes, c.frameLimit)
 	if err != nil {
 		return nil, fmt.Errorf("relay: read welcome: %w", err)
 	}
@@ -627,8 +661,8 @@ func (c *Client) handshake(netConn net.Conn, relayToken string) (*session, error
 	if err != nil {
 		return nil, err
 	}
-	return &session{netConn: netConn, reader: reader, stop: make(chan struct{}), wake: make(chan struct{}, 1),
-		welcome: Welcome{Slot: p.Seq, Host: welcome.Host, HostSlot: welcome.HostSlot, Epoch: welcome.Epoch}}, nil
+	sess.welcome = Welcome{Slot: p.Seq, Host: welcome.Host, HostSlot: welcome.HostSlot, Epoch: welcome.Epoch}
+	return sess, nil
 }
 
 // run 是一轮连接的读 goroutine：收帧直到连接结束，按策略自动重连，最后关闭 done。
@@ -698,17 +732,49 @@ func (c *Client) serve(sess *session) (wire.RelayReason, error) {
 	defer sess.netConn.Close()
 	for {
 		_ = sess.netConn.SetReadDeadline(time.Now().Add(c.opts.ReadTimeout))
-		p, err := wire.ReadRelay(sess.reader, c.frameLimit)
+		p, err := sess.readPacket(c.opts.MaxPayloadBytes, c.frameLimit)
 		if err != nil {
 			if errors.Is(err, wire.ErrInvalidPacket) || errors.Is(err, wire.ErrPacketTooBig) {
 				return wire.RelayReasonProtocol, err
 			}
 			return wire.RelayReasonDisconnected, err
 		}
+		if p.Flags == wire.FlagRelayControl && (p.MsgID == wire.RelayOpShortOffer || p.MsgID == wire.RelayOpShortAccept) {
+			if p.MsgID != wire.RelayOpShortAccept || !sess.shortOffered || sess.shortActive.Load() || p.Seq != 0 || len(p.Payload) != 1 || p.Payload[0] != 1 {
+				return wire.RelayReasonProtocol, fmt.Errorf("%w: unexpected short-header negotiation", wire.ErrInvalidPacket)
+			}
+			sess.shortActive.Store(true) // 只改读到有效 Accept 的 socket；协商帧永不进入业务回调
+			continue
+		}
 		if reason, err := c.dispatch(p); reason != wire.RelayReasonNone {
 			return reason, err
 		}
 	}
+}
+
+// readPacket 在每个帧边界只等首字节判别，不能为一条短帧（或尚未协商的非法前缀）等 16B。
+// 只有 RS 控制帧可用大快照预算；业务帧按同一 dataLimit 在分配正文之前检查。
+func (sess *session) readPacket(dataLimit, controlLimit int) (*wire.Packet, error) {
+	first, err := sess.reader.Peek(1)
+	if err != nil {
+		return nil, err
+	}
+	if first[0] != 'R' {
+		if !sess.shortActive.Load() {
+			return nil, fmt.Errorf("%w: short header before Accept", wire.ErrInvalidPacket)
+		}
+		return wire.ReadRelayShort(sess.reader, dataLimit)
+	}
+	if controlLimit != dataLimit {
+		prefix, err := sess.reader.Peek(4)
+		if err != nil {
+			return nil, err
+		}
+		if (wire.Header{Flags: prefix[3]}).RelayChannel() == wire.RelayControl {
+			return wire.ReadRelay(sess.reader, controlLimit)
+		}
+	}
+	return wire.ReadRelay(sess.reader, dataLimit)
 }
 
 // heartbeat 按当前角色的间隔发 Ping（成员 PingInterval，房主与候选 HostPingInterval），载荷是发出时刻（相对 base 的

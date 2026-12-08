@@ -265,6 +265,7 @@ func (a natsAdmission) Admit(ctx context.Context, request domain.AdmitRequest) e
 
 // Advertisement 是 relay 实例在 etcd 里的广播（service/lobby.Relay 的 JSON）。
 type Advertisement struct {
+	ShortHeader      bool              `json:"short_header,omitempty"`
 	Instance         string            `json:"instance"`
 	TCPAddr          string            `json:"tcp_addr,omitempty"`
 	WSAddr           string            `json:"ws_addr,omitempty"`
