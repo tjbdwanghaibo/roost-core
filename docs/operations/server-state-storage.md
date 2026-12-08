@@ -2,7 +2,7 @@
 
 **先登记区服，再发布入口，最后看人数。** 在新版标准装配中，etcd 的**持久区服卡**回答“有哪些服、能否建角、由谁承载”；etcd 的**租约端点**回答“现在去哪里连”；在线人数、注册数、角色数只辅助选服，不能开关一个服。只挂了端点但未登记的服不会被列出；已登记的服即使暂时没有地址或人数，卡片仍在。
 
-本文前半是 **01–11 的实现与新部署步骤**，后半保留替换前的历史盘点供对照，并记录独立的 17 项 Relay 发现与房间负载分存。只适用于相同新版框架、生成器、login/Portal 模板的新工程与独立存储命名空间（fresh）。不导入旧 Redis `:srv:*` 或 `:presence`，无双写、自动迁移或读取旧目录的后备路径。不要让新旧写者共用前缀。沿用旧工程的自定义接线/生成文件不会自动获得这些语义。
+本文前半是 **01–11 的实现与新部署步骤**，后半保留替换前的历史盘点供对照，并记录后续的 17 项 Relay 负载分存和 18 项逻辑服首次开服日。只适用于相同新版框架、生成器、login/Portal 模板的新工程与独立存储命名空间（fresh）。不导入旧 Redis `:srv:*` 或 `:presence`，无双写、自动迁移或读取旧目录的后备路径。不要让新旧写者共用前缀。沿用旧工程的自定义接线/生成文件不会自动获得这些语义。
 
 ## 从空工程到可选服
 
@@ -44,6 +44,24 @@
    ```
 
 5. 启动服务，用 [Portal](../../modules/portal/README.md) 的 `POST /portal/login` 换取 `account_ticket`，再 `POST /portal/servers`，请求体示例 `{"account_ticket":"<上一步拿到的票据>","transport":"tcp"}`。核对返回的 `recommended_server_id`、每行地址与 `load_known`、`registered_roles_known`，以及票据所属游戏的 `registered_known`；`POST /portal/enter` 取进服票据，按返回的**承载服**地址握手。按人数推荐时，若指定传输有可达的已有角色则优先回角色所在服；否则从可达、开放、未并服的候选中选。已知优先，数量相同或都未知时取较大服号；未知不能被排成“最空”。
+
+## 首次开服日（18）：按运营开启日的零点入库
+
+`first_opened_at_unix` 是逻辑 SID 的**首次正式运营开启日当天 00:00:00**，以 Unix 秒保存在 etcd 的持久区服卡，不挂租约。它不是实际开门的时分秒，不是 `updated_at_unix`，也不控制准入。日期以部署的 `time.business_timezone` 为准，默认 UTC；与机器时区、`time.logic_offset` 和每日几点重置（`time.business_day_start`）无关。
+
+例如业务时区为 `Asia/Shanghai`，1000 服在 2026-06-03 15:30 正式开放。运营传入**真实开启时刻**，不需要手算零点：
+
+```sh
+go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server \
+  -sid 1000 -name 一服 -status open -first-opened-at '2026-06-03T15:30:00+08:00'
+go run ./cmd/accountctl -config configs/service/config.account.yaml show-server -sid 1000
+```
+
+此时 `show-server` / `list-servers` 返回的秒值对应北京时间 **2026-06-03 00:00:00**（UTC 2026-06-02 16:00:00），即使玩法在早上 05:00 重置也是如此。输入须带时区、精确到秒且不能在未来；不能用归零把尚未发生的时间当成已开服。不带 `-config` 的手工连接按 UTC 划日；非 UTC 部署请始终传 account 的实际配置，不能仅靠输入里的 `+08:00` 选择运营时区。历史时区若跳过了该日零点，写入会被拒绝；若出现两次零点，取较早那个。
+
+不传 `-first-opened-at` 时保留原值。只登记为 `open`、进程就绪或首个玩家登录都不自动设置它；没有可靠历史记录的卡不返回该字段。可以给旧卡显式补一次：同一当地日期可重放，不同日期被拒绝，不能清空。`upsert-server` 仍会写名称、状态及区域，**补录时须带上原有值**，不要误把维护服改成 `open`。维护后重开、合服及解并都保持每个逻辑 SID 自己的日期。已有活动范围的 `created_at`、成员列表和活动窗口不从这里回填。
+
+已有部署应先升级所有能写区服卡的 account 进程和运维工具，再开始登记开服日。旧版写者按旧结构重写整张卡，可能丢掉不认识的新字段；这里只兼容读取缺字段的旧卡，不支持新旧版本混写。
 
 ## 统计模式与运维命令
 
@@ -107,7 +125,7 @@ go run ./cmd/accountctl -config configs/service/config.account.yaml rebuild-popu
 
 ## 历史盘点：替换前的传统 game 区服与客户端入口
 
-**以下两张旧表和“当时”说明取自 `0d37d67c` 的盘点。** 其中“现状”“实际”“建议”“未实施”“没有”等措辞都描述当时的行为/提议；不用于部署新版。12–18 沿用原盘点，没有随 01–11 改造。
+**以下两张旧表和“当时”说明取自 `0d37d67c` 的盘点。** 其中“现状”“实际”“建议”“未实施”“没有”等措辞都描述当时的行为/提议；不用于部署新版。12–18 没有随 01–11 改造；下文第 17、18 行已按后续实现更新。
 
 | 编号 / 事实 | 盘点基线：存储、期限 | 基线谁写 → 谁读 | 数据归属建议（迁移未实施） |
 |---|---|---|---|
@@ -151,7 +169,7 @@ go run ./cmd/accountctl -config configs/service/config.account.yaml rebuild-popu
 | 15 单实例持有者及启动保护 | 配置启用时，[App 单实例锁](../../framework/app/singleton.go) 用 [etcd 后端](../../wiring/etcd/singleton.go) 写 `<singleton.key_prefix>:<server_type>:<sid>`；持有值含本次启动 token、主机、pid、启动毫秒。独立于发现：默认 TTL 15 秒、3 秒续租，比对持有者才更新/释放。`SingletonLiveness.Live` 与 [IdentityChecker](../../framework/app/singleton_identity.go) 查持锁/代次。 | **保留 etcd 租约**。`Live` 是进程持权的答案，不等于业务开服。另有非生产的[部署业务时间高水位](../../framework/app/business_time.go) `:business_time`，持久、防时钟回退，不是按服开服时间；[运维 `/readyz`](../../infra/observe/ops/server.go) 是进程就绪位和依赖检查，也不是持久开服开关。 |
 | 16 game → global 跨服绑定 | [global Redis 存储](../../service/global/redis_store.go) `<global.key_prefix>:route:<gameSID>`，无 TTL；记录组、当前/目标 global SID、迁移状态和 epoch。[Routing](../../service/global/global_rpc.go) 由 `Bind/BeginMigration/CompleteMigration/AbortMigration` 写、`Resolve` 读；原 `:lease:` 路径已退役。 | **待单选**：若统一管理持久路由，可纳入无租约 etcd，但必须保留首次插入、期望 epoch 比较与迁移重试语义。不是客户端入口，不能拿 13 或过期锁代替。 |
 | 17 Relay 实例广告与负载 | [Relay](../../wiring/relay/server.go) 用 etcd 租约发布实例及 TCP/WS 地址、适用的 boot/交付能力。`Stats().Rooms` 定期覆盖到 [Redis 样本](../../service/relayload/store.go)，按发现前缀、instance 和当前租约隔离，有 TTL；房间数变化不改 etcd 广告。 | [Lobby](../../service/lobby/relays.go) 只在传输与能力合格的活实例中比较：已知优先、房间少优先、同数或全未知按实例名。旧实例残留样本不是新实例的负载；etcd 读错不能改从 Redis 枚举。它是运行时房间数，不是玩家数，也不替代 Lobby 的房间记录。 |
-| 18 活动的真实开服时间和成员服 | 可选 `activity_world` 的[逻辑范围表](../../modules/activity_world/files/configs/schema/activity_scope.go.tmpl)有稳定 ID、`bootstrap_sid`、`created_at`（Unix 毫秒）。[指定宿主建档](../../modules/activity_world/files/internal/rpc/activity_world/bootstrap.go.tmpl)，[初始化](../../modules/activity_world/files/game/handler/world_activity_init.go.tmpl)写持久 `ActivityWorldDao.CreatedAt`，已存值不一致或未来时间拒绝。这是活动逻辑范围，并非每条 account 区服卡片。另一路[活动组](../../service/activity/groups.go)是 `activity.groups_file` 配置的 game SID 集合，demo [按单例 Live 取活动窗口成员](../../demo/internal/service/game/activity.go.tmpl)。 | **先保留配置/活动 DAO**。如确需统一“逻辑区服首次开放时间”，先定义 scope 与 sid 映射、谁权威、是否可更正；新增区服级时间才考虑持久 etcd。不要从更新时间、进程启动、高水位或人数回推，活动窗口/进度也不随之迁移。 |
+| 18 活动的真实开服时间和成员服 | 可选 `activity_world` 的[逻辑范围表](../../modules/activity_world/files/configs/schema/activity_scope.go.tmpl)有稳定 ID、`bootstrap_sid`、`created_at`（Unix 毫秒）。[指定宿主建档](../../modules/activity_world/files/internal/rpc/activity_world/bootstrap.go.tmpl)，[初始化](../../modules/activity_world/files/game/handler/world_activity_init.go.tmpl)写持久 `ActivityWorldDao.CreatedAt`，已存值不一致或未来时间拒绝。这是活动逻辑范围，并非每条 account 区服卡片。另一路[活动组](../../service/activity/groups.go)是 `activity.groups_file` 配置的 game SID 集合，demo [按单例 Live 取活动窗口成员](../../demo/internal/service/game/activity.go.tmpl)。 | **区服和活动分开记录。** 逻辑 SID 的 `first_opened_at_unix` 持久保存在 etcd 的 server 基础信息中；运营显式提供实际开启时刻，按业务时区取当天零点。活动范围仍用原配置与 DAO，不迁移活动窗口、成员或进度。 |
 
 **17 复验：** [双 Relay 与 Lobby 的真实回环演练](../../wiring/integration/relayloadinterop/README.md)覆盖负载变化但广告不变、同名换租约、已知零与未知，以及两个存储分别失效。Redis 房间负载不用于决定已有玩家的准入。
 

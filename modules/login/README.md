@@ -271,7 +271,7 @@ go run ./cmd/accountctl unban -account 17 -note "申诉通过"
 
 | 命令 | 作用 |
 | --- | --- |
-| `upsert-server -sid N [-name NAME] [-status STATUS] [-region R] [-service GAME_SERVICE] [-tags a,b]` | 登记或更新一个区服，打印写下的记录 |
+| `upsert-server -sid N [-name NAME] [-status STATUS] [-region R] [-service GAME_SERVICE] [-tags a,b] [-first-opened-at RFC3339]` | 登记或更新一个区服，打印写下的记录 |
 | `show-server -sid N` | 打印一个区服的记录，含合服字段。没登记过的服是错误 |
 | `list-servers` | 打印已登记的全部区服，按服号升序。一个都没有时是 `[]` |
 
@@ -283,8 +283,11 @@ go run ./cmd/accountctl unban -account 17 -note "申诉通过"
 | `-name` | `<业务服务名>-<sid>` | 显示名 |
 | `-status` | `open` | `open`、`maintenance`、`full`、`closed`。只有 open 的服能建新角色 |
 | `-region` | 空 | 区域标签，account 不解释它 |
+| `-first-opened-at` | 省略保留原值 | 显式输入带时区的实际首次运营开启时刻，如 `2026-06-03T15:30:00+08:00`。etcd 区服卡的 `first_opened_at_unix` 固定记业务时区当天 00:00:00 的 Unix 秒，不是输入的时分秒。未知时不返回；同日可重放、跨日不可覆盖。 |
 | `-tags` | 省略保留原值 | 逗号分隔的持久运营标签；显式 `-tags ''` 清空。不是随心跳过期的 `login.presence.tags` |
 | `-service` | 空 | 区服归属的 game 服务。`account.services` 里有几个 `kind: game` 的服务时要写，名字要和 account 配置里的一致。只有一个 game 服务时不用写 |
+
+日期按 `time.business_timezone`（缺省 UTC）；非 UTC 部署请用 `-config` 传 account 实际配置，手工连接不读部署时区。日期不按玩法每日重置点；只登记 `open` 不自动计时。合服、解并、维护和重启均不重置开服日，详见[开服日示例](../../docs/operations/server-state-storage.md)。
 
 `upsert-server` 整条覆盖名字、状态和区域，合服字段由 account 原样保留。只想改状态时也要带上名字，不带就回到缺省名。`-config` 会按宿主的 `account.services` 校验服务类型；更新时可沿用记录里的归属。仅手工传连接旗标、不加载宿主配置时，更新具名记录须带同一个 `-service`。
 
