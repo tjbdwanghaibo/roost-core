@@ -1,0 +1,42 @@
+package player
+import "github.com/tjbdwanghaibo/roost-core/framework/entity"
+const EntityKindPlayer entity.EntityKind = 1 << 1
+package player
+import "github.com/tjbdwanghaibo/roost-core/framework/entity"
+const EntityKindPlayer entity.EntityKind = windowsPlayerKind
+const windowsPlayerKind = 1
+previous CLI generate exit=0
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 1,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+IDs are valid
+ok  	example.com/review/internal/registry	0.008s
+ok  	example.com/review/internal/registry	0.006s
+new CLI generate exit=0
+NOTE: companion BagDao kind 1 is also the kind of its principal Player; that registration panics at startup, so nothing can be stored under it. Reassigning a free kind in db/companion_manifest.json.
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 2,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+IDs are valid
+# example.com/review/internal/registry
+internal/registry/generated.go:85:7: duplicate case player.EntityKindPlayer (constant 2 of uint8 type entity.EntityKind) in expression switch
+	internal/registry/generated.go:84:10: previous case
+FAIL	example.com/review/internal/registry [build failed]
+FAIL
+linux registry exit=1

@@ -1,0 +1,16 @@
+=== RUN   TestDeclaredCompanionManifestCannotSilentlyRenumberKind
+--- PASS: TestDeclaredCompanionManifestCannotSilentlyRenumberKind (1.30s)
+=== RUN   TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant (1.61s)
+=== RUN   TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference (1.40s)
+=== RUN   TestDeclaredCompanionKindSkipsEveryPerTargetPrincipalKind
+--- PASS: TestDeclaredCompanionKindSkipsEveryPerTargetPrincipalKind (2.35s)
+=== RUN   TestDuplicateEntityKindsFailTheBuild
+--- PASS: TestDuplicateEntityKindsFailTheBuild (24.35s)
+=== RUN   TestIntegerConstsReadEveryValueAConstantCanTake
+--- PASS: TestIntegerConstsReadEveryValueAConstantCanTake (0.00s)
+=== RUN   TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates
+--- PASS: TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates (0.06s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	31.186s

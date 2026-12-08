@@ -1,0 +1,10 @@
+=== RUN   TestReviewSeatIDWidth
+    review_width_test.go:55: LoadScene, join and frame accepted id=2147483647
+    review_width_test.go:55: LoadScene, join and frame accepted id=2147483648
+--- PASS: TestReviewSeatIDWidth (0.00s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/jolt/dungeon-host	0.014s
+Ticket.id Int64 input=2147483647 read=2147483647
+Member.id Int64 input=2147483647 read=2147483647
+Ticket.id Int64 input=2147483648 read=2147483648
+Member.id Int64 input=2147483648 read=2147483648

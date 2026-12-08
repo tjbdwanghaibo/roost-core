@@ -1,0 +1,99 @@
+IDs are valid
+ok  	example.com/review/internal/registry	0.005s
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 2,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+done earlier
+IDs are valid
+ok  	example.com/review/internal/registry	0.004s
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 2,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+done forward
+IDs are valid
+ok  	example.com/review/internal/registry	0.012s
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 3,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+Windows amd64 registry compiled
+IDs are valid
+ok  	example.com/review/internal/registry	0.009s
+with explicit id=1: Linux registered, Windows compiled
+done os-kind
+IDs are valid
+ok  	example.com/review/internal/registry	0.005s
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 1,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+Windows amd64 registry compiled
+ok  	example.com/review/internal/registry	0.031s
+both targets build with anchor+bias, BagDao=1
+IDs are valid
+8a71677af203dff3cde2dc05f4b8e47fe1b7834fd8914bcb69d5bf18c97d6eaa  db/companion_manifest.json
+generate exit=1
+2026/12/08 03:02:39 duplicate entity id 1: game/entities/bag/entity_declared.go and game/entities/player/entity.go
+id check exit=1
+8a71677af203dff3cde2dc05f4b8e47fe1b7834fd8914bcb69d5bf18c97d6eaa  db/companion_manifest.json
+done correlated
+IDs are valid
+ok  	example.com/review/internal/registry	0.005s
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 1,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+Windows amd64 registry compiled
+ok  	example.com/review/internal/registry	0.005s
+Linux registered with old BagDao=1; Windows principal changed to 1
+generate exit=0
+{
+  "version": 1,
+  "kinds": {
+    "BagDao": {
+      "kind": 3,
+      "principal": "Player",
+      "entity": "Bag",
+      "file": "game/entities/bag/entity_declared.go"
+    }
+  }
+}
+ok  	example.com/review/internal/registry	0.007s
+done explicit-upgrade

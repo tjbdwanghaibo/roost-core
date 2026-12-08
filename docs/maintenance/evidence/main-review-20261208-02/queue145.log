@@ -1,0 +1,29 @@
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (4.08s)
+    conn_test.go:392: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.66s)
+    conn_test.go:392: write udp4 0.0.0.0:40260->127.0.0.1:45471: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.49s)
+    conn_test.go:392: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.50s)
+    conn_test.go:392: read udp4 0.0.0.0:55430: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.40s)
+    conn_test.go:392: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.64s)
+    conn_test.go:392: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.37s)
+    conn_test.go:392: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.46s)
+    conn_test.go:392: context deadline exceeded
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.37s)
+    conn_test.go:392: read udp4 0.0.0.0:45701: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.37s)
+    conn_test.go:392: read udp4 0.0.0.0:33473: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.41s)
+    conn_test.go:392: read udp4 0.0.0.0:44370: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.37s)
+    conn_test.go:392: read udp4 0.0.0.0:38406: use of closed network connection
+--- FAIL: TestFullAcceptQueueDoesNotStallUDPSessions (2.41s)
+    conn_test.go:392: context deadline exceeded
+FAIL
+FAIL	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	147.393s
+FAIL

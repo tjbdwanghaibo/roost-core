@@ -1,0 +1,7 @@
+test_load_boundaries (test_cli.ContractTests.test_load_boundaries) ... ok
+test_relative_blender_path (test_cli.ContractTests.test_relative_blender_path) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.272s
+
+OK

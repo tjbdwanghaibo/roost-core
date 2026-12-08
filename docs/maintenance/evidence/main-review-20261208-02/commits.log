@@ -1,0 +1,6 @@
+97c4ed144bb0846644bd0c3abddf237415c9cdab fix(codegen)：伴生分号读出前向引用和按构建目标声明的主实体 Kind
+32705c29407a0023e79c7a50e2321fd38ee3dd13 fix(client/dungeon-viewer)：席位 ID 用 64 位整数
+110a94df24ce296d180f12af1334e1adc9edee5a fix(client/dungeon-viewer)：不带资产准备工程时清掉上次拷进去的资产
+7635c7d3144b04dd4294794dad98fce9bac3f2cc fix(tools/battleasset)：相对的 Blender 路径按调用目录解析
+19772668eb4c8b17e84afcc43cbb1c07744ec239 docs(changelog)：记录伴生分号、副本查看器与资产工具的修复
+0d37d67c14f4962662a2396197523f73623564b8 test(dual)：两个传输用例等到可观察的条件再断言

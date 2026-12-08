@@ -1,0 +1,19 @@
+==> dao-entities
+==> module-service
+==> dao
+unchanged: <scratch>/correlated/db/gen_databases.go
+unchanged: <scratch>/correlated/db/gen_player_dao.go
+unchanged: <scratch>/correlated/db/gen_bag_dao.go
+==> entity
+unchanged: <scratch>/correlated/game/entities/bag/bag_gen_wire.go
+unchanged: <scratch>/correlated/game/entities/bag/lifecycle_gen.go
+unchanged: <scratch>/correlated/game/entities/player/player_gen_wire.go
+unchanged: <scratch>/correlated/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source <previous>; published core compatibility not verified
+
+==> dao-entities
+2026/12/08 03:02:39 generator dao-entities: companion BagDao kind 1 in db/companion_manifest.json is a value the kind constant of its principal Player takes on some build target (game/entities/player/entity.go); that target fails to compile with a duplicate case. Change the constant there, or delete the BagDao entry from db/companion_manifest.json so the companion gets a new kind (data stored under the old kind is not migrated)

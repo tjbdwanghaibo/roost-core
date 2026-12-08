@@ -1,0 +1,12 @@
+=== RUN   TestListenScope
+--- PASS: TestListenScope (0.00s)
+=== RUN   TestProxyCannotPassThroughThinPillar
+--- PASS: TestProxyCannotPassThroughThinPillar (0.00s)
+=== RUN   TestSeatIDsWiderThan32BitsReachTheViewerIntact
+--- PASS: TestSeatIDsWiderThan32BitsReachTheViewerIntact (0.00s)
+=== RUN   TestViewerStageWithoutAssetsRemovesEarlierOnes
+--- PASS: TestViewerStageWithoutAssetsRemovesEarlierOnes (0.61s)
+=== RUN   TestNoSDKNoHost
+--- PASS: TestNoSDKNoHost (0.00s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/jolt/dungeon-host	0.617s

@@ -1,0 +1,13 @@
+--- a/infra/network/dualconn/conn_test.go
++++ b/infra/network/dualconn/conn_test.go
+@@ -366 +366 @@ func TestFullAcceptQueueDoesNotStallUDPSessions(t *testing.T) {
+-	for len(l.accepts) < cap(l.accepts)-1 {
++	for want := 1; want < cap(l.accepts); want++ {
+@@ -367,0 +368,7 @@ func TestFullAcceptQueueDoesNotStallUDPSessions(t *testing.T) {
++		deadline := time.Now().Add(2 * time.Second)
++		for len(l.accepts) < want && time.Now().Before(deadline) {
++			time.Sleep(time.Millisecond)
++		}
++		if got := len(l.accepts); got != want {
++			t.Fatalf("setup handshake: queue has %d, want %d", got, want)
++		}
