@@ -1,0 +1,12 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena
+cpu: Apple M5
+BenchmarkIndexedTrace/mesh-3         	  409600	      1195 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIndexedTrace/mesh-3         	  409600	      1148 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIndexedTrace/mesh-3         	  409600	      1170 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIndexedTrace/proxy-3        	  409600	      1143 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIndexedTrace/proxy-3        	  409600	      1209 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIndexedTrace/proxy-3        	  409600	      1205 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena	3.545s

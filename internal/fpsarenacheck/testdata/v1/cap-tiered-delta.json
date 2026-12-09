@@ -1,0 +1,71 @@
+{
+  "Platform": "darwin/arm64",
+  "GoVersion": "go1.27.3",
+  "GOMAXPROCS": 3,
+  "Runs": [
+    {
+      "SeatOneLimitKiBps": 64,
+      "SeatOneTimelySamples": 180,
+      "OtherSeatsMinTimely": 180,
+      "Layout": "spread",
+      "Mode": "tiered-delta",
+      "Players": 80,
+      "Seconds": 6,
+      "WarmupTicks": 60,
+      "WorldSHA256": "c8e17842a1df1423fa2ff5105ef4f78e032c3933931aff91c57dc02ef8a9e508",
+      "SimHz": 60.01037804475312,
+      "SimStepIntervalMs": {
+        "P50": 16.654834,
+        "P95": 17.694042,
+        "P99": 17.855125,
+        "Max": 17.957209
+      },
+      "SamplesPerSeat": 180,
+      "MinSeatAppliedHz": 29.99991180361124,
+      "ActualAppBytes": 2546976,
+      "MeanKBytesPerSeatSec": 5.307117799684484,
+      "MeanObjectsPerSeatSample": 19,
+      "MeanFreshObjectsPerSeatSample": 9.44625,
+      "HotOpportunities": 78438,
+      "HotFresh": 78438,
+      "HotTimely": 78438,
+      "NonSelfHotOpportunities": 64038,
+      "TierVisibleSlots": [
+        90045,
+        126117,
+        57438
+      ],
+      "TierFreshSamples": [
+        90045,
+        42093,
+        3888
+      ],
+      "TierEffectiveHz": [
+        30.00518902237656,
+        10.014577111086503,
+        2.031062622636583
+      ],
+      "WorstSeatHotTimelyPercent": 100,
+      "MinTimelySamplesPerSeat": 180,
+      "ApplyGapMs": {
+        "P50": 33.351667,
+        "P95": 35.189208,
+        "P99": 36.193042,
+        "Max": 39.751041
+      },
+      "SourceAgeMs": {
+        "P50": 1.141,
+        "P95": 2.767,
+        "P99": 3.856,
+        "Max": 8.877
+      },
+      "SlotLatenessMs": {
+        "P50": 1.898084,
+        "P95": 3.501542,
+        "P99": 4.525876,
+        "Max": 9.786792
+      },
+      "MaxSeatGapMs": 39.751041
+    }
+  ]
+}
