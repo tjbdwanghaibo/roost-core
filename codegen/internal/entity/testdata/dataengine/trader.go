@@ -5,11 +5,9 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-const EntityKindTrader entity.EntityKind = 193
-
 func init() { entity.MustRegisterEntityKindCategory(EntityKindTrader, entity.EntityCategory(4)) }
 
-//roost:entity entityKind=EntityKindTrader sync=true syncNamespace="trader" subjectPacker=TraderPacker
+//roost:entity id=193 sync=true syncNamespace="trader" subjectPacker=TraderPacker
 type Trader struct {
 	*entity.EntityBase
 	entity.DaoManager

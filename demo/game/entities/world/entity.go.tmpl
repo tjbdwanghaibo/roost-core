@@ -7,8 +7,6 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindWorld entity.EntityKind = 2
-
 // IWorldEntity is the lock-safe business view used by Nest handlers.
 type IWorldEntity interface{ entity.IThreadSafeEntity }
 
@@ -16,7 +14,7 @@ type IWorldEntity interface{ entity.IThreadSafeEntity }
 // transaction. See game/entities/player/entity.go for why the ranks matter
 // and why they are decided before the first document is persisted.
 //
-//roost:entity id=2 entityKind=EntityKindWorld category=entity.EntityCategoryWorld
+//roost:entity id=2 category=entity.EntityCategoryWorld
 type World struct {
 	*entity.EntityBase
 	entity.ComponentManager

@@ -1310,10 +1310,10 @@ DataEngine Mod 启动时把映射合成一张冻结的表。投影、冷加载�
 用 `roost id entity` 换算：
 
     roost id entity 9217029                          # → unique_id: 9001、kind: 1 (Player)、category_bits: 1、remote
-    roost id entity --unique 9001 --entity Player    # → entity_id: 9217029（kind 取 Kind 常量的值，category / remote 取自 //roost:entity）
+    roost id entity --unique 9001 --entity Player    # → entity_id: 9217029（kind、category、remote 都取自 //roost:entity 标记）
     roost id entity --unique 9001 --kind 1 --category 5 [--remote]
 
-按名字换算用的 kind 与运行时注册的一致：标记写了 `entityKind=<常量>` 时取常量的值，标记上的 `id=` 与它不同时以常量为准。常量在各构建目标上取值不同，或有目标读不出时，命令报错并列出各目标的值，这时用 `--kind` 指明要算哪一个。
+按名字换算用的 kind 就是实体标记上的 `id=`。运行时注册用的常量按标记生成，两者是同一个数。标记上没写 `id=` 时命令报错。
 
 ### 字段级 `dao:"..."` tag
 
@@ -1590,18 +1590,9 @@ package player
 
 import "github.com/tjbdwanghaibo/roost-core/framework/entity"
 
-const (
-    EntityCategoryPlayer entity.EntityCategory = 1
-    EntityKindPlayer     entity.EntityKind = 1
-    CompTypeBag          entity.ComponentType = 2000
-)
+const CompTypeBag entity.ComponentType = 2000
 
-var _ = func() struct{} {
-    entity.MustRegisterEntityKindCategory(EntityKindPlayer, EntityCategoryPlayer)
-    return struct{}{}
-}()
-
-//roost:entity id=1 entityKind=EntityKindPlayer
+//roost:entity id=1 category=entity.EntityCategoryPlayer
 type Player struct {
     *entity.EntityBase
     entity.ComponentManager

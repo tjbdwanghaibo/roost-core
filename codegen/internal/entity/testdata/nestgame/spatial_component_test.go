@@ -26,11 +26,11 @@ func TestSpatialComponentNestCommitAndRollback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	access := entity.NewManagerAccess(entity.NewEntityManager())
-	id, err := entity.BuildEntityID(1, kindUnit)
+	id, err := entity.BuildEntityID(1, EntityKindUnit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: kindUnit, Id: id})
+	value, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: EntityKindUnit, Id: id})
 	if err != nil {
 		t.Fatal(err)
 	}

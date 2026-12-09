@@ -465,13 +465,14 @@ func addArtifact(root string, m Manifest, o AddOptions) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		body = fmt.Sprintf("package %s\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKind%s entity.EntityKind = %d\n\n"+
+		body = fmt.Sprintf("package %s\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n"+
+			"// id is this entity's kind. roost generate declares the constant EntityKind%s\n// from it in the generated wiring; the marker is the only place the number is\n// written.\n//\n"+
 			"// category is this kind's lock rank, acquired lowest first. Other is the safe\n// default: holding it permits acquiring nothing further.\n//\n"+
 			"// The kind, the category and remote=managed are part of every EntityID built\n// for this type (the category as its low two bits, remote=managed as the Remote\n// bit). roost generate records them in db/companion_manifest.json and refuses\n// a later change, so choose them when the entity is added:\n//\n"+
 			"//\troost add entity <Name> -category world|player_scoped|player|other\n//\troost add entity <Name> -remote managed\n//\n"+
-			"// To change them afterwards, edit the declaration and run\n// roost id reassign <Name>; data stored under the old EntityIDs is not migrated.\n//\n"+
+			"// To change them afterwards, run roost id reassign <Name> (--kind <n> for the\n// kind; for the category or remote=managed edit the marker first); data stored\n// under the old EntityIDs is not migrated.\n//\n"+
 			"// A Remote-owned kind (remote=managed, written from several processes) is\n// category=entity.EntityCategoryRemote with remote=managed on this marker, and\n// embeds *entity.RemoteEntityBase. The service running Nest also needs the Remote\n// runtime: roost add mod remote_entity -service <service>.\n"+
-			"//roost:entity id=%d entityKind=EntityKind%s %s\ntype %s struct {\n\t%s\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n", snake, pascal, o.ID, o.ID, pascal, identity, pascal, base)
+			"//roost:entity id=%d %s\ntype %s struct {\n\t%s\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n", snake, pascal, o.ID, identity, pascal, base)
 	case "component":
 		return addEntityComponent(root, m, o)
 	case "handler":

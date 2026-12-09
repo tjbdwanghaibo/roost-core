@@ -5,8 +5,6 @@ import (
 	db "{{MODULE}}/db"
 )
 
-const EntityKindFacebook entity.EntityKind = {{ID:entity:Facebook}}
-
 // Facebook 是每名玩家一个的伴生社交实体：号由玩家号直接推出（entity.BuildEntityID(玩家号, EntityKindFacebook)），
 // 不要发号器，所以只用 GetOrCreate，不用 Create。
 //
@@ -18,7 +16,7 @@ const EntityKindFacebook entity.EntityKind = {{ID:entity:Facebook}}
 // 同时第一次写都成功，没有“先独占认领、再切共享”的中间态，业务不用认领、切共享（game/modules/facebook 的 Ensure
 // 只把它装进内存）。它也不能退出共享模式。
 //
-//roost:entity id={{ID:entity:Facebook}} entityKind=EntityKindFacebook category=entity.EntityCategoryRemote remote=managed service={{GAME_SERVICE}} ownership=shared
+//roost:entity id={{ID:entity:Facebook}} category=entity.EntityCategoryRemote remote=managed service={{GAME_SERVICE}} ownership=shared
 type Facebook struct {
 	*entity.RemoteEntityBase
 	entity.ComponentManager

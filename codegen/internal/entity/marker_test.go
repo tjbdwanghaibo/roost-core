@@ -35,12 +35,12 @@ func expectParseError(t *testing.T, dir string, wants ...string) {
 
 // 后面没有结构体的标记（标记与类型之间隔了文档注释，或标记放在接口上）必须按位置报错，不能静默消失。
 func TestParseDirRejectsMarkerNotAttachedToStruct(t *testing.T) {
-	dir, path := writeEntitySource(t, "package game\n\n//roost:entity entityKind=EntityKindPlayer\n// Player is the aggregate.\n// It has a long doc comment.\n// Long enough to push the struct away.\ntype Player struct{}\n")
+	dir, path := writeEntitySource(t, "package game\n\n//roost:entity id=1\n// Player is the aggregate.\n// It has a long doc comment.\n// Long enough to push the struct away.\ntype Player struct{}\n")
 	expectParseError(t, dir, filepath.Base(path)+":3", "not followed by a struct")
 }
 
 func TestParseDirRejectsMarkerAboveNonStruct(t *testing.T) {
-	dir, path := writeEntitySource(t, "package game\n\n//roost:entity entityKind=EntityKindPlayer\ntype Player interface{}\n")
+	dir, path := writeEntitySource(t, "package game\n\n//roost:entity id=1\ntype Player interface{}\n")
 	expectParseError(t, dir, filepath.Base(path)+":3", "not followed by a struct")
 }
 
@@ -48,10 +48,10 @@ func TestParseDirRejectsMarkerAboveNonStruct(t *testing.T) {
 // produced a local entity, `noPersist` without `=true` produced a persisted
 // one. Unknown keys and bare tokens are errors that list the known keys.
 func TestParseDirRejectsUnknownMarkerParameters(t *testing.T) {
-	dir, _ := writeEntitySource(t, "package game\n\n//roost:entity entityKind=EntityKindPlayer remot=managed\ntype Player struct{}\n")
+	dir, _ := writeEntitySource(t, "package game\n\n//roost:entity id=1 remot=managed\ntype Player struct{}\n")
 	expectParseError(t, dir, "remot", "unknown marker option", "remote")
 
-	dir, _ = writeEntitySource(t, "package game\n\n//roost:entity entityKind=EntityKindPlayer noPersist\ntype Player struct{}\n")
+	dir, _ = writeEntitySource(t, "package game\n\n//roost:entity id=1 noPersist\ntype Player struct{}\n")
 	expectParseError(t, dir, "noPersist", "key=value")
 }
 
@@ -60,10 +60,10 @@ func TestParseDirRejectsUnknownMarkerParameters(t *testing.T) {
 // non-synced one. Each is an error naming the parameter and the value.
 func TestParseDirRejectsInvalidMarkerValues(t *testing.T) {
 	cases := []struct{ marker, want string }{
-		{"//roost:entity entityKind=EntityKindPlayer remote=bogus", `remote="bogus"`},
-		{"//roost:entity entityKind=EntityKindPlayer lifetime=forever", `lifetime="forever"`},
-		{"//roost:entity entityKind=EntityKindPlayer sync=ture", `sync="ture"`},
-		{"//roost:entity entityKind=EntityKindPlayer noPersist=maybe", `noPersist="maybe"`},
+		{"//roost:entity id=1 remote=bogus", `remote="bogus"`},
+		{"//roost:entity id=1 lifetime=forever", `lifetime="forever"`},
+		{"//roost:entity id=1 sync=ture", `sync="ture"`},
+		{"//roost:entity id=1 noPersist=maybe", `noPersist="maybe"`},
 	}
 	for _, tc := range cases {
 		dir, _ := writeEntitySource(t, "package game\n\n"+tc.marker+"\ntype Player struct{}\n")
@@ -75,13 +75,13 @@ func TestParseDirRejectsInvalidMarkerValues(t *testing.T) {
 // parameter written by `roost add entity`.
 func TestParseDirAcceptsEveryDocumentedMarkerForm(t *testing.T) {
 	for _, marker := range []string{
-		"//roost:entity id=1 entityKind=EntityKindPlayer",
-		"//roost:entity entityKind=EntityKindPlayer remote=managed sync=true",
-		"//roost:entity entityKind=EntityKindPlayer noPersist=true lifetime=ephemeral",
+		"//roost:entity id=1",
+		"//roost:entity id=1 remote=managed sync=true",
+		"//roost:entity id=1 noPersist=true lifetime=ephemeral",
 		// subjectPacker 是唯一工厂标记。
-		"//roost:entity entityKind=EntityKindPlayer sync=on syncNamespace=\"player\" subjectPacker=clientsync.PlayerSubjectPacker",
-		"//roost:entity entityKind=EntityKindPlayer sync=on syncNamespace=\"player\" subjectPacker=clientsync.PlayerPacker",
-		"//roost:entity entityKind=EntityKindPlayer remote=no lifetime=hot_cold",
+		"//roost:entity id=1 sync=on syncNamespace=\"player\" subjectPacker=clientsync.PlayerSubjectPacker",
+		"//roost:entity id=1 sync=on syncNamespace=\"player\" subjectPacker=clientsync.PlayerPacker",
+		"//roost:entity id=1 remote=no lifetime=hot_cold",
 	} {
 		dir, _ := writeEntitySource(t, "package game\n\n"+marker+"\ntype Player struct{}\n")
 		entities, _, err := parseDir(dir)
@@ -102,8 +102,8 @@ func TestGenerateRefusesManagedRemoteWithoutRemoteBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Replace(string(source),
-		"//roost:entity entityKind=EntityKindPlayer sync=true",
-		"//roost:entity entityKind=EntityKindPlayer remote=managed sync=true", 1)
+		"//roost:entity id=1 sync=true",
+		"//roost:entity id=1 remote=managed sync=true", 1)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "player.go"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestGenerateRefusesManagedRemoteWithoutRemoteBase(t *testing.T) {
 // 还没有 DAO 的 Remote 托管实体（刚把 add entity 骨架改成 remote=managed）生成的 wire 必须能编译：
 // dataengine 只在逐个 DAO 的远端提交里用到，没有 DAO 时不能 import 它。
 func TestRemoteManagedEntityWithoutDaosGeneratesCompilableWire(t *testing.T) {
-	text := "package guild\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindGuild entity.EntityKind = 5\n\n//roost:entity entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed\ntype Guild struct {\n\t*entity.RemoteEntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n"
+	text := "package guild\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n//roost:entity id=5 category=entity.EntityCategoryRemote remote=managed\ntype Guild struct {\n\t*entity.RemoteEntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n"
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "entity.go"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestRemoteManagedEntityWithoutDaosGeneratesCompilableWire(t *testing.T) {
 
 // A marker key given twice must be refused rather than last-one-wins.
 func TestParseDirRejectsMarkerParameterGivenTwice(t *testing.T) {
-	dir, _ := writeEntitySource(t, "package game\n\n//roost:entity entityKind=EntityKindPlayer sync=true sync=false\ntype Player struct{}\n")
+	dir, _ := writeEntitySource(t, "package game\n\n//roost:entity id=1 sync=true sync=false\ntype Player struct{}\n")
 	expectParseError(t, dir, `duplicate marker option "sync"`)
 }
 
@@ -183,7 +183,7 @@ func TestExplicitOutputRefusesMoreThanOneEntityInAPackage(t *testing.T) {
 	npc := strings.NewReplacer(
 		"Player", "Npc", "player", "npc",
 		"EntityCategory = 1", "EntityCategory = 2",
-		"EntityKind     = 1", "EntityKind     = 2",
+		"//roost:entity id=1", "//roost:entity id=2",
 		"CompTypeBag    entity.ComponentType = 1", "CompTypeBag    entity.ComponentType = 11",
 		"CompTypeBattle entity.ComponentType = 2", "CompTypeBattle entity.ComponentType = 12",
 		"MailDao", "NpcMailDao", `"mails"`, `"npc_mails"`,

@@ -15,10 +15,10 @@ import (
 // 旧形式：remote=mirror（以及它带来的 mirror_cache 生命周期）从生成一个可写 Entity 改为报错，错误指向新标记。
 func TestRemoteMirrorEntityMarkerIsAMigrationError(t *testing.T) {
 	for _, marker := range []string{
-		"//roost:entity entityKind=EntityKindPlayer remote=mirror",
-		"//roost:entity entityKind=EntityKindPlayer remote=mirror lifetime=mirror-cache",
-		"//roost:entity entityKind=EntityKindPlayer remote=MIRROR",
-		"//roost:entity entityKind=EntityKindPlayer lifetime=mirror_cache",
+		"//roost:entity id=1 remote=mirror",
+		"//roost:entity id=1 remote=mirror lifetime=mirror-cache",
+		"//roost:entity id=1 remote=MIRROR",
+		"//roost:entity id=1 lifetime=mirror_cache",
 	} {
 		dir, _ := writeEntitySource(t, "package game\n\n"+marker+"\ntype Player struct{}\n")
 		expectParseError(t, dir, "remote=mirror no longer generates an entity", "//roost:mirror entityKind=")
@@ -174,7 +174,7 @@ func TestMirrorMarkerValidation(t *testing.T) {
 		}
 	}
 	// 实体与 DTO 生成同一个文件名：生成前拒绝，不写任何文件。
-	dir, _ := writeEntitySource(t, "package game\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n//roost:entity entityKind=EntityKindGuild\ntype Guild struct{ *entity.EntityBase }\n\n//roost:mirror entityKind=EntityKindGuild coll=guild\ntype guild struct{}\n")
+	dir, _ := writeEntitySource(t, "package game\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n//roost:entity id=1\ntype Guild struct{ *entity.EntityBase }\n\n//roost:mirror entityKind=EntityKindGuild coll=guild\ntype guild struct{}\n")
 	if err := Run([]string{"-dir", dir}, io.Discard); err == nil || !strings.Contains(err.Error(), "would both generate") {
 		t.Fatalf("entity and mirror with one output name: %v", err)
 	}

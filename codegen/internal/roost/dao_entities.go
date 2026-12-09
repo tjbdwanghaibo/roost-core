@@ -61,7 +61,7 @@ func (r *retiredKind) UnmarshalJSON(raw []byte) error {
 //
 // 号的归属只看这份清单，一个号只有一个主：登记给某个伴生、登记给某个手写实体，或者是某个类型让出的（Retired）。
 // 声明删掉后登记留着，让出的号留在 Retired 里并记着是谁让出的，都不再给别的类型，后加的类型读不到旧类型的实体。
-// 源码里的常量、标记上的 id=、伴生的生成定义都要与它一致，不一致时改的是它们，不是清单。
+// 源码里写着号的只有标记上的 id=（伴生的在生成定义里），它要与清单一致，不一致时改的是它，不是清单。
 type companionManifest struct {
 	Version  int                            `json:"version"`
 	Kinds    map[string]companionAllocation `json:"kinds"`
@@ -379,7 +379,7 @@ func generateDAOEntities(root string, m Manifest, w io.Writer) error {
 		plan := &plans[i]
 		// 清单里已有的号只沿用。它与当前别的声明撞了就停下说明，不改：改了，已经建出的 EntityID 会指到别的类型上。
 		if plan.allocation.Kind != 0 {
-			if err := storedCompanionKindClash(root, uses, *plan); err != nil {
+			if err := storedCompanionKindClash(uses, *plan); err != nil {
 				return err
 			}
 		}
@@ -478,16 +478,14 @@ import (
     "%s/db"
 )
 
-const EntityKind%s entity.EntityKind = %d
-
-//roost:entity id=%d entityKind=EntityKind%s category=%s companionOf=%s%s%s
+//roost:entity id=%d category=%s companionOf=%s%s%s
 type %s struct {
     *entity.%s
     entity.ComponentManager
     entity.DaoManager
     dao *db.%s `+"`dao:\"%s\"`"+`
 }
-`, plan.parent.Name, plan.relation.Field, componentPackageName(a.Entity), module, a.Entity, a.Kind, a.Kind, a.Entity, category, plan.parent.Name, remote, service, a.Entity, base, plan.dao.Name, plan.dao.Coll)
+`, plan.parent.Name, plan.relation.Field, componentPackageName(a.Entity), module, a.Kind, category, plan.parent.Name, remote, service, a.Entity, base, plan.dao.Name, plan.dao.Coll)
 	body, err := format.Source([]byte(source))
 	if err != nil {
 		return nil, fmt.Errorf("format companion %s: %w", a.Entity, err)
@@ -495,88 +493,55 @@ type %s struct {
 	return body, nil
 }
 
-// storedCompanionKindClash 检查清单里沿用的伴生 Kind 是否也被当前别的实体标记占着，占着就返回说明。
-// 无论撞得多确定都不改号：就算主实体的号在每个构建目标上都读得出、都等于它，也只说明当前声明冲突，
-// 说明不了历史上没跑过。号登记在伴生名下，要让的是另一处声明；确实是伴生分错了号，
-// 用 roost id reassign 给伴生换号后旧号仍然退役，把它从 retired 里拿掉是人明确做的一步。
-// 主实体的号登记过之后改到伴生的号上，在核对登记那一步就停了；走到这里的是还没登记就同号的工程
-// （旧版生成器留下的清单、手改过的清单），以及常量读不全、只凭 id= 或部分目标认出同号的情形。
-func storedCompanionKindClash(root string, uses []IDUse, plan declaredCompanion) error {
-	principalFile := ""
-	if plan.parent.SourceFile != "" {
-		absRoot, err := filepath.Abs(root)
-		if err != nil {
-			return err
-		}
-		absFile, err := filepath.Abs(plan.parent.SourceFile)
-		if err != nil {
-			return err
-		}
-		if rel, err := filepath.Rel(absRoot, absFile); err == nil {
-			principalFile = filepath.ToSlash(rel)
-		}
-	}
-	var others, readOn []string
-	exact, unverified := false, false
+// storedCompanionKindClash 检查清单里沿用的伴生 Kind 是否也写在当前别的实体标记上，写着就返回说明。
+// 撞了也不改号：当前声明冲突说明不了哪一边建过 EntityID。号登记在伴生名下，要让的是另一处声明；
+// 确实是伴生分错了号，用 roost id reassign 给伴生换号后旧号仍然退役，把它从 retired 里拿掉是人明确做的一步。
+// 实体的号登记过之后改到伴生的号上，在核对登记那一步就停了；走到这里的是还没登记就同号的工程
+// （旧版生成器留下的清单、手改过的清单）。
+func storedCompanionKindClash(uses []IDUse, plan declaredCompanion) error {
+	var others []string
 	for _, use := range uses {
-		if use.Kind != "entity" || use.ID != plan.allocation.Kind || use.File == plan.allocation.File || use.File == companionManifestPath {
-			continue
-		}
-		switch {
-		case use.File != principalFile:
+		if use.Kind == "entity" && use.ID == plan.allocation.Kind && use.File != plan.allocation.File && use.File != companionManifestPath {
 			others = append(others, use.File)
-		case use.Evidence == EvidenceUnverified:
-			unverified = true
-			readOn = append(readOn, use.Targets...)
-		default:
-			exact = true
 		}
 	}
-	stored := fmt.Sprintf("companion %s kind %d in %s", plan.dao.Name, plan.allocation.Kind, companionManifestPath)
-	remedy := fmt.Sprintf("EntityIDs already built for %s carry kind %d, so generate does not change it, and no command hands the number to another type. Give the other declaration a free kind (roost id next entity). If it is the other declaration that built EntityIDs with kind %d and %s never did, move the companion with `roost id reassign %s` and then remove kind %d from \"retired\" in %s by hand",
-		plan.dao.Name, plan.allocation.Kind, plan.allocation.Kind, plan.dao.Name, plan.dao.Name, plan.allocation.Kind, companionManifestPath)
-	principal := fmt.Sprintf("its principal %s (%s)", plan.parent.Name, principalFile)
-	switch {
-	case len(others) > 0:
-		return fmt.Errorf("%s is also declared by %s. %s", stored, strings.Join(others, ", "), remedy)
-	case exact:
-		return fmt.Errorf("%s is also the kind of %s on every build target, so the two cannot be registered together. %s", stored, principal, remedy)
-	case unverified:
-		source := "the id= written on its marker"
-		if len(readOn) > 0 {
-			source = "its kind constant as read on " + listTargets(readOn)
-		}
-		return fmt.Errorf("%s equals the kind of %s according to %s, but the constant could not be read as that value on every build target, so the clash is not confirmed. If the project then fails to compile on the recorded-kind line of an entity's generated wiring: %s", stored, principal, source, remedy)
+	if len(others) == 0 {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("companion %s kind %d in %s is also declared by %s. EntityIDs already built for %s carry kind %d, so generate does not change it, and no command hands the number to another type. Give the other declaration a free kind (roost id next entity). If it is the other declaration that built EntityIDs with kind %d and %s never did, move the companion with `roost id reassign %s` and then remove kind %d from \"retired\" in %s by hand",
+		plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), plan.dao.Name, plan.allocation.Kind, plan.allocation.Kind, plan.dao.Name, plan.dao.Name, plan.allocation.Kind, companionManifestPath)
 }
 
 // KindReassignment 是一次 roost id reassign 的结果。
 type KindReassignment struct {
 	Name               string
 	Previous, Assigned int64
-	// Companion 表示换号的是 DAO 声明的伴生，生成定义里的号已经一并改写。
+	// Companion 表示换号的是 DAO 声明的伴生。
 	Companion bool
-	// Finished 表示这一次没有换号：清单早已是 Assigned，只是把上一次没写完的生成定义（还停在 Previous 上）补上了。
+	// File 是写着这个类型的 //roost:entity 标记的文件，相对工程根：伴生的生成定义，或手写实体的源文件。
+	// 换号时标记上的 id= 跟着清单改写。
+	File string
+	// Finished 表示这一次没有换号：清单早已是 Assigned，只是把上一次没写完的标记（还停在 Previous 上）补上了。
 	Finished bool
-	// ConstantReads 是手写实体的 Kind 常量现在读到的值，读不出时为 0；与 Assigned 不同时还要去改源码。
-	ConstantReads int64
-	// 手写实体的分类位与 Remote 位：Previous* 是之前登记的，CategoryBits、Remote 是按当前声明登记的。
+	// 手写实体的分类位与 Remote 位：Previous* 是之前登记的，CategoryBits、Remote 是按当前标记登记的。
 	// 伴生的这两样在换号时清空，由下一次 generate 按 DAO 上的声明登记。
 	PreviousCategoryBits, CategoryBits int64
 	PreviousRemote, Remote             bool
 }
 
 // ReassignEntityKind 改清单里登记的一个实体的身份，是改已落盘的 Kind、分类位、Remote 位的唯一入口（roost id reassign）。
-// name 是伴生的 DAO 名或手写实体的结构体名。伴生的 want 为 0 时取 ids.entity 里第一个空闲的号，清单与生成定义一起改；
+// name 是伴生的 DAO 名或手写实体的结构体名。
+//
+// 换 Kind：want 是新号；伴生的 want 为 0 时取 ids.entity 里第一个空闲的号。清单和标记上的 id= 一起改，
+// 实体包里的常量由下一次 generate 按标记重新生成。手写实体也可以先把标记上的 id= 改成新号，再不带 --kind 跑。
 // 伴生在普通与托管之间切换也走这里，换一个号，分类位和 Remote 位由下一次 generate 按 DAO 上的声明登记。
-// 手写实体的三样都写在源码里：先改声明，want 为 0 时取常量现在的值，这里把清单改成当前声明；只改了分类或
-// 托管方式时 Kind 不动，不让出号。
+// 手写实体只改了标记上的分类或托管方式时不带 --kind 跑，Kind 不动，不让出号，登记改成当前标记写的。
+//
 // 让出的旧号一律记进清单的 retired，连同让出它的类型，不再给别的类型：号的归属只看清单，源码里别处写着这个号
 // 不等于它有了新主。用旧号建出的 EntityID 不再指向这个类型，旧身份下的数据不迁移。
 //
-// 清单是提交点，写清单是原子替换。伴生还要改生成定义：定义写不了时停在动清单之前；清单写完而定义没写完时，
-// 定义上留着的是这个伴生自己让出的号，再跑同一条命令或 roost generate 都认得出来并补完。
+// 清单是提交点，写清单是原子替换。标记所在的文件写不了时停在动清单之前；清单写完而标记没写完时，
+// 标记上留着的是这个类型自己让出的号，再跑同一条命令就补完（伴生的定义 roost generate 也会补）。
 func ReassignEntityKind(root string, m Manifest, name string, want int64) (KindReassignment, error) {
 	result := KindReassignment{Name: name}
 	ledger, err := readCompanionManifest(root)
@@ -602,9 +567,10 @@ func ReassignEntityKind(root string, m Manifest, name string, want int64) (KindR
 	}
 	space := m.IDs["entity"]
 	result.Companion = companion
-	ownFile := allocation.File
+	// typeName 是标记下面的结构体名：伴生的实体名，或手写实体自己。
+	typeName, bitsChanged := name, false
 	if companion {
-		result.Previous = allocation.Kind
+		result.Previous, result.File, typeName = allocation.Kind, allocation.File, allocation.Entity
 	} else {
 		result.Previous = recorded.Kind
 		declared, err := projectEntityKinds(root)
@@ -620,71 +586,85 @@ func ReassignEntityKind(root string, m Manifest, name string, want int64) (KindR
 		if own == nil {
 			return result, fmt.Errorf("entity %s is recorded in %s but no longer declared under game; its kind %d stays reserved as it is", name, companionManifestPath, recorded.Kind)
 		}
-		ownFile = own.file
-		reads, readErr := own.recordableKind()
-		if readErr == nil {
-			result.ConstantReads = reads
-		}
+		result.File = own.file
 		bits, remote, err := own.identityBits()
 		if err != nil {
 			return result, err
 		}
 		result.PreviousCategoryBits, result.PreviousRemote = recorded.CategoryBits, recorded.Remote
 		result.CategoryBits, result.Remote = bits, remote
-		bitsChanged := bits != recorded.CategoryBits || remote != recorded.Remote
-		if want == 0 {
-			if readErr != nil {
-				return result, fmt.Errorf("%w; or pass --kind <n>", readErr)
-			}
-			if reads == recorded.Kind && !bitsChanged {
-				return result, fmt.Errorf("entity %s still declares what %s records for it (kind %d, category bits %d, remote=%t): change its declaration first, or pass --kind <n>",
-					name, companionManifestPath, recorded.Kind, recorded.CategoryBits, recorded.Remote)
-			}
-			want = reads
+		bitsChanged = bits != recorded.CategoryBits || remote != recorded.Remote
+	}
+
+	// 标记上现在写的号。伴生的定义还没生成过时没有标记可改，下一次 generate 按清单写。
+	markerPath := filepath.Join(root, filepath.FromSlash(result.File))
+	raw, err := os.ReadFile(markerPath)
+	switch {
+	case companion && os.IsNotExist(err):
+		raw, result.File = nil, ""
+	case err != nil:
+		return result, err
+	case companion && !strings.HasPrefix(string(raw), "// Code generated by roost-codegen."):
+		return result, fmt.Errorf("%s is not a generated companion definition", allocation.File)
+	}
+	marked := result.Previous
+	if raw != nil {
+		if marked, err = markedKind(result.File, raw, typeName); err != nil {
+			return result, err
 		}
-		// 只改了分类或托管方式：Kind 不动，没有号要让出，把登记改成当前声明。
-		if want == recorded.Kind && bitsChanged {
+	}
+	if marked != result.Previous {
+		owner, retired := ledger.retiredBy(marked)
+		unfinished := retired && owner == name
+		switch {
+		case unfinished && (want == 0 || want == result.Previous):
+			// 上一次换号写完了清单、没写完标记：清单不动，把标记补上。
+			body, err := renumberMarker(result.File, raw, typeName, result.Previous)
+			if err != nil {
+				return result, err
+			}
+			result.Previous, result.Assigned, result.Finished = marked, result.Previous, true
+			return result, os.WriteFile(markerPath, body, 0644)
+		case companion && !unfinished:
+			// 伴生的定义是生成的，上面出现别的号只能是手改。
+			_, stepErr := definitionOutOfStep(ledger, name, allocation, raw)
+			return result, stepErr
+		case want == 0:
+			// 手写实体先改了标记：按标记上的号换。
+			want = marked
+		}
+	}
+	if !companion {
+		if want == 0 && !bitsChanged {
+			return result, fmt.Errorf("the marker of entity %s still says what %s records for it (kind %d, category bits %d, remote=%t): pass --kind <n> to move it to another kind, or change category= / remote= on the marker first",
+				name, companionManifestPath, recorded.Kind, recorded.CategoryBits, recorded.Remote)
+		}
+		// 只改了分类或托管方式：Kind 不动，没有号要让出，把登记改成当前标记写的。
+		if (want == 0 || want == recorded.Kind) && marked == recorded.Kind && bitsChanged {
 			result.Assigned = recorded.Kind
-			ledger.Entities[name] = entityRecord{Kind: recorded.Kind, CategoryBits: bits, Remote: remote}
+			ledger.Entities[name] = entityRecord{Kind: recorded.Kind, CategoryBits: result.CategoryBits, Remote: result.Remote}
 			return result, writeCompanionManifest(root, ledger)
 		}
 	}
-	// 伴生的生成定义跟着清单改，先看它现在停在哪一步。
-	var definition string
-	var raw []byte
-	if companion {
-		definition = filepath.Join(root, filepath.FromSlash(allocation.File))
-		read, readErr := os.ReadFile(definition)
-		switch {
-		case os.IsNotExist(readErr): // 还没生成过，下一次 generate 按清单写。
-		case readErr != nil:
-			return result, readErr
-		case !strings.HasPrefix(string(read), "// Code generated by roost-codegen."):
-			return result, fmt.Errorf("%s is not a generated companion definition", allocation.File)
-		default:
-			raw = read
-			unfinished, stepErr := definitionOutOfStep(ledger, name, allocation, raw)
-			if stepErr != nil && !unfinished {
-				return result, stepErr
-			}
-			if unfinished && (want == 0 || want == allocation.Kind) {
-				// 上一次换号写完了清单、没写完定义：清单不动，把定义补上。
-				body, err := renumberDefinition(allocation.File, raw, allocation.Kind)
-				if err != nil {
-					return result, err
-				}
-				result.Previous, _ = generatedDefinitionKind(raw)
-				result.Assigned, result.Finished = allocation.Kind, true
-				return result, os.WriteFile(definition, body, 0644)
-			}
-		}
-	}
+
 	// 占用的号：清单里别的类型登记着的和让出的（uses 里都有），以及源码里别的实体标记写着的。
-	// 自己的标记（伴生的生成定义、手写实体的源文件）不算；自己登记的旧号算，换到原号上没有意义。
+	// 自己的标记不算，同一个文件里别的实体的标记照样算；自己登记的旧号算，换到原号上没有意义。
 	used := map[int64]bool{result.Previous: true}
 	for _, use := range uses {
-		if use.Kind == "entity" && use.File != ownFile {
+		if use.Kind == "entity" && use.File != result.File {
 			used[use.ID] = true
+		}
+	}
+	if raw != nil {
+		for _, match := range entityMarkerPattern.FindAllSubmatch(raw, -1) {
+			if string(match[2]) == typeName {
+				continue
+			}
+			if id := markerIDParam.FindSubmatch(match[1]); id != nil {
+				if n, err := strconv.ParseInt(string(id[1]), 10, 64); err == nil {
+					used[n] = true
+				}
+			}
 		}
 	}
 	for other, record := range ledger.Entities {
@@ -719,20 +699,20 @@ func ReassignEntityKind(root string, m Manifest, name string, want int64) (KindR
 	}
 
 	var body []byte
-	if companion {
-		if raw != nil {
-			if body, err = renumberDefinition(allocation.File, raw, result.Assigned); err != nil {
-				return result, err
-			}
-			// 写了清单就算换了号。定义写不了的话停在这之前，不留下改了一半的身份。
-			probe, err := os.OpenFile(definition, os.O_WRONLY, 0)
-			if err != nil {
-				return result, fmt.Errorf("%s cannot be rewritten, so nothing was changed: %w", allocation.File, err)
-			}
-			if err := probe.Close(); err != nil {
-				return result, err
-			}
+	if raw != nil && marked != result.Assigned {
+		if body, err = renumberMarker(result.File, raw, typeName, result.Assigned); err != nil {
+			return result, err
 		}
+		// 写了清单就算换了号。标记写不了的话停在这之前，不留下改了一半的身份。
+		probe, err := os.OpenFile(markerPath, os.O_WRONLY, 0)
+		if err != nil {
+			return result, fmt.Errorf("%s cannot be rewritten, so nothing was changed: %w", result.File, err)
+		}
+		if err := probe.Close(); err != nil {
+			return result, err
+		}
+	}
+	if companion {
 		allocation.Kind = result.Assigned
 		allocation.CategoryBits, allocation.Remote = nil, nil
 		ledger.Kinds[name] = allocation
@@ -744,33 +724,49 @@ func ReassignEntityKind(root string, m Manifest, name string, want int64) (KindR
 		return result, err
 	}
 	if body != nil {
-		if err := os.WriteFile(definition, body, 0644); err != nil {
-			return result, fmt.Errorf("%s now records kind %d for %s, but %s was not rewritten: %w. Run the same command again, or roost generate, to finish",
-				companionManifestPath, result.Assigned, name, allocation.File, err)
+		if err := os.WriteFile(markerPath, body, 0644); err != nil {
+			return result, fmt.Errorf("%s now records kind %d for %s, but the marker in %s was not rewritten: %w. Run the same command again to finish",
+				companionManifestPath, result.Assigned, name, result.File, err)
 		}
 	}
 	return result, nil
 }
 
-var (
-	definitionMarkerID = regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`)
-	definitionConstant = regexp.MustCompile(`(const EntityKind\w+ entity\.EntityKind = )[0-9]+`)
-)
+var markerIDParam = regexp.MustCompile(`\bid=([0-9]+)`)
 
-// renumberDefinition 把一份伴生生成定义里的 Kind（常量和标记上的 id=）改成 kind。
-func renumberDefinition(file string, raw []byte, kind int64) ([]byte, error) {
-	if len(definitionMarkerID.FindAll(raw, -1)) != 1 || len(definitionConstant.FindAll(raw, -1)) != 1 {
-		return nil, fmt.Errorf("%s does not look like a generated companion definition; run roost generate first", file)
+// entityMarkerOf 找出 raw 里标在结构体 typeName 上的 //roost:entity 标记，返回标记参数在 raw 里的起止位置。
+func entityMarkerOf(raw []byte, typeName string) (start, end int, ok bool) {
+	for _, loc := range entityMarkerPattern.FindAllSubmatchIndex(raw, -1) {
+		if string(raw[loc[4]:loc[5]]) == typeName {
+			return loc[2], loc[3], true
+		}
 	}
-	number := strconv.FormatInt(kind, 10)
-	body := definitionMarkerID.ReplaceAll(raw, []byte("${1}"+number))
-	return definitionConstant.ReplaceAll(body, []byte("${1}"+number)), nil
+	return 0, 0, false
 }
 
-// listTargets 把构建目标列成一句话里放得下的长度。
-func listTargets(targets []string) string {
-	if len(targets) > 4 {
-		targets = append(targets[:4:4], "...")
+// markedKind 读 typeName 的标记上写的 Kind（id=）。
+func markedKind(file string, raw []byte, typeName string) (int64, error) {
+	if start, end, ok := entityMarkerOf(raw, typeName); ok {
+		if match := markerIDParam.FindSubmatch(raw[start:end]); match != nil {
+			if kind, err := strconv.ParseInt(string(match[1]), 10, 64); err == nil {
+				return kind, nil
+			}
+		}
 	}
-	return strings.Join(targets, ", ")
+	return 0, fmt.Errorf("%s has no //roost:entity marker with id=<n> on type %s", file, typeName)
+}
+
+// renumberMarker 把 typeName 的标记上的 id= 改成 kind，文件的其余部分原样保留。
+func renumberMarker(file string, raw []byte, typeName string, kind int64) ([]byte, error) {
+	start, end, ok := entityMarkerOf(raw, typeName)
+	if !ok {
+		return nil, fmt.Errorf("%s has no //roost:entity marker on type %s", file, typeName)
+	}
+	loc := markerIDParam.FindSubmatchIndex(raw[start:end])
+	if loc == nil {
+		return nil, fmt.Errorf("the //roost:entity marker of %s in %s has no id=<n>", typeName, file)
+	}
+	body := append([]byte{}, raw[:start+loc[2]]...)
+	body = strconv.AppendInt(body, kind, 10)
+	return append(body, raw[start+loc[3]:]...), nil
 }

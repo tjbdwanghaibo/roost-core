@@ -479,7 +479,7 @@ func runIDReassign(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("id reassign", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	rootFlag := fs.String("root", ".", "project directory")
-	kind := fs.Int64("kind", 0, "kind to move to (default: the first free kind in ids.entity for a companion, the value its kind constant now has for a hand-written entity)")
+	kind := fs.Int64("kind", 0, "kind to move to (default: the first free kind in ids.entity for a companion, the id= now on its marker for a hand-written entity)")
 	var names []string
 	for rest := args; ; {
 		if err := fs.Parse(rest); err != nil {
@@ -506,13 +506,14 @@ func runIDReassign(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	where := companionManifestPath
-	if moved.Companion {
-		where += " and its generated definition"
+	where := companionManifestPath + " and the id= on its marker in " + moved.File
+	if moved.File == "" {
+		// 伴生的定义还没生成：只改了清单，标记由下一次 roost generate 按清单写。
+		where = companionManifestPath
 	}
 	if moved.Finished {
-		fmt.Fprintf(stdout, "%s: %s already records kind %d; its generated definition was still on kind %d from a roost id reassign that did not finish, and is rewritten now.\nRun roost generate.\n",
-			moved.Name, companionManifestPath, moved.Assigned, moved.Previous)
+		fmt.Fprintf(stdout, "%s: %s already records kind %d; the marker in %s was still on kind %d from a roost id reassign that did not finish, and is rewritten now.\nRun roost generate.\n",
+			moved.Name, companionManifestPath, moved.Assigned, moved.File, moved.Previous)
 		return nil
 	}
 	if moved.Assigned != moved.Previous {
@@ -535,9 +536,6 @@ func runIDReassign(args []string, stdout, stderr io.Writer) error {
 		}
 		if bitsChanged && moved.Assigned == moved.Previous {
 			fmt.Fprintf(stdout, "EntityIDs built for %s from now on differ from the ones built before, and data stored under those is not migrated.\n", moved.Name)
-		}
-		if moved.ConstantReads != moved.Assigned {
-			fmt.Fprintf(stdout, "Set the kind constant of %s to %d.\n", moved.Name, moved.Assigned)
 		}
 	}
 	fmt.Fprintln(stdout, "Run roost generate.")
@@ -583,7 +581,7 @@ func runID(args []string, stdout, stderr io.Writer) error {
 	}
 	switch args[0] {
 	case "check":
-		if err := CheckIDs(root, m); err != nil {
+		if err := checkIDsAndWiring(root, m); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, "IDs are valid")

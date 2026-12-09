@@ -8,8 +8,6 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindAvatar entity.EntityKind = 141
-
 const SyncNamespaceAvatar = "avatar"
 
 func init() {
@@ -32,7 +30,7 @@ func (avatarPacker) PackSubjectDelta(entity.SyncProfile, uint64) (entity.FrozenS
 	return entity.FrozenSyncPayload{}, nil
 }
 
-//roost:entity entityKind=EntityKindAvatar sync=true syncNamespace="avatar" subjectPacker=AvatarPacker
+//roost:entity id=141 sync=true syncNamespace="avatar" subjectPacker=AvatarPacker
 type Avatar struct {
 	*entity.EntityBase
 	entity.ComponentManager
@@ -40,13 +38,11 @@ type Avatar struct {
 }
 
 // Plain is the sync=false control: the same shape with no sync wiring.
-const EntityKindPlain entity.EntityKind = 142
-
 func init() {
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: EntityKindPlain, Category: 4})
 }
 
-//roost:entity entityKind=EntityKindPlain
+//roost:entity id=142
 type Plain struct {
 	*entity.EntityBase
 	entity.ComponentManager

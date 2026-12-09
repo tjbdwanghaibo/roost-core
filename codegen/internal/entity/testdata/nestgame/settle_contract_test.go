@@ -23,11 +23,11 @@ func settleUnits(t *testing.T, n int) []*Unit {
 	access := entity.NewManagerAccess(entity.NewEntityManager())
 	units := make([]*Unit, n)
 	for i := range units {
-		id, err := entity.BuildEntityID(int64(i+1), kindUnit)
+		id, err := entity.BuildEntityID(int64(i+1), EntityKindUnit)
 		if err != nil {
 			t.Fatal(err)
 		}
-		u, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: kindUnit, Id: id})
+		u, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: EntityKindUnit, Id: id})
 		if err != nil {
 			t.Fatal(err)
 		}

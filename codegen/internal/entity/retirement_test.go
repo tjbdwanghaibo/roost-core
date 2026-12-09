@@ -13,11 +13,11 @@ func TestRunRetiresEntityWireAfterLastMarkerRemoved(t *testing.T) {
 	source := filepath.Join(dir, "player.go")
 	write := func(marker string) {
 		t.Helper()
-		if err := os.WriteFile(source, []byte("package game\nconst EntityKindPlayer = 1\n//"+marker+"\ntype Player struct{}\n"), 0o644); err != nil {
+		if err := os.WriteFile(source, []byte("package game\n//"+marker+"\ntype Player struct{}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("roost:entity entityKind=EntityKindPlayer")
+	write("roost:entity id=1")
 	if err := run([]string{"-dir", dir}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestRunRetiresEntityWireAfterLastMarkerRemoved(t *testing.T) {
 	if err := os.WriteFile(manual, []byte("package game\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	write("retired entity entityKind=EntityKindPlayer")
+	write("retired entity id=1")
 	if err := run([]string{"-dir", dir}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -52,16 +52,16 @@ func TestRunMovesRegistrationWhenFirstSiblingIsRetired(t *testing.T) {
 	source := filepath.Join(dir, "entities.go")
 	write := func(alphaMarker string) {
 		t.Helper()
-		body := "package game\nconst (EntityKindAlpha = 1; EntityKindBeta = 2)\n//" + alphaMarker + "\ntype Alpha struct{}\n//roost:entity entityKind=EntityKindBeta\ntype Beta struct{}\n"
+		body := "package game\n//" + alphaMarker + "\ntype Alpha struct{}\n//roost:entity id=2\ntype Beta struct{}\n"
 		if err := os.WriteFile(source, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("roost:entity entityKind=EntityKindAlpha")
+	write("roost:entity id=1")
 	if err := run([]string{"-dir", dir}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	write("retired entity entityKind=EntityKindAlpha")
+	write("retired entity id=1")
 	if err := run([]string{"-dir", dir}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestRunGeneratesEntityLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("player.go", "package player\nconst EntityKindPlayer = 1\n//roost:entity entityKind=EntityKindPlayer\ntype Player struct{}\n")
+	write("player.go", "package player\n//roost:entity id=1\ntype Player struct{}\n")
 	if err := run([]string{"-dir", dir}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRunGeneratesEntityLifecycle(t *testing.T) {
 			t.Errorf("lifecycle lacks %q:\n%s", want, raw)
 		}
 	}
-	write("player.go", "package player\nconst (EntityKindPlayer = 1; EntityKindPlayerShadow = 2)\n//roost:entity entityKind=EntityKindPlayer\ntype Player struct{}\n//roost:entity entityKind=EntityKindPlayerShadow\ntype PlayerShadow struct{}\n")
+	write("player.go", "package player\n//roost:entity id=1\ntype Player struct{}\n//roost:entity id=2\ntype PlayerShadow struct{}\n")
 	if err := run([]string{"-dir", dir}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +146,6 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindPlayer = 1
-
 const (
 	CompTypeBag   entity.ComponentType = 1
 	CompTypeQuest entity.ComponentType = 2
@@ -156,7 +154,7 @@ const (
 type BagComponent struct{ entity.ComponentBase }
 type QuestComponent struct{ entity.ComponentBase }
 
-//roost:entity entityKind=EntityKindPlayer
+//roost:entity id=1
 type Player struct {
 	*entity.EntityBase
 	dao   *db.PlayerDao   `+"`dao:\"player\"`"+`
@@ -227,13 +225,11 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKind` + name + ` = 1
-
 const CompType` + name + `Activity entity.ComponentType = 1
 
 type ` + name + `ActivityComponent struct{ entity.ComponentBase }
 
-//roost:entity entityKind=EntityKind` + name + `
+//roost:entity id=1
 type ` + name + ` struct {
 	*entity.EntityBase
 	dao      *db.` + name + `Dao ` + "`dao:\"x\"`" + `

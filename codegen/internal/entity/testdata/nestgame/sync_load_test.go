@@ -171,7 +171,7 @@ func newSelfSyncGameLoad(t *testing.T, units []*Unit, c gameConfig, access *enti
 	t.Helper()
 	load := &syncGameLoad{units: units, config: c, self: true, sessions: make(map[int64]entitysync.SessionID), clients: make([]syncLoadClient, c.Players)}
 	var err error
-	load.selfSync, err = selfsync.New(selfsync.Config{Entities: access, Kind: kindUnit, MessageID: 502})
+	load.selfSync, err = selfsync.New(selfsync.Config{Entities: access, Kind: EntityKindUnit, MessageID: 502})
 	if err != nil {
 		t.Fatal(err)
 	}

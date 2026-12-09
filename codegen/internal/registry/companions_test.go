@@ -16,7 +16,6 @@ func TestCompanionPairValidation(t *testing.T) {
 		{"cycle", "companionOf=Journal", "companionOf=Archive", "", "itself a companion"},
 		{"chain", "companionOf=Third", "companionOf=Archive", "Third", "itself a companion"},
 		{"different services", "service=auth", "service=game companionOf=Archive", "", "incompatible service owners"},
-		{"foreign kind expr", "entityKind=ids.Kind", "companionOf=Archive", "", "package-local kind"},
 		// 共享 kind 运行期 RegisterCompanionKind 一定拒绝：生成期就要报出是哪一端，不能编译通过后起服才失败。
 		{"shared principal", "remote=managed ownership=shared", "companionOf=Archive", "", "Archive is ownership=shared"},
 		{"shared companion", "", "remote=managed ownership=shared companionOf=Archive", "", "Journal is ownership=shared"},
@@ -46,14 +45,12 @@ func TestCompanionPairValidation(t *testing.T) {
 }
 
 // 清单登记了分类位和 Remote 位的实体列进总装配的启动核对：全部注册完成后用运行时建一个 EntityID 对照。
-// 对照用的是登记的号本身，不引用实体的常量，所以常量未导出的（这里的 Unit）、带包名的也都列入，
-// 总装配不必为此导入实体包；只有 Kind 的旧登记（这里的 Bag）不列，等 roost generate 补上。
-// Kind 等不等于登记的号由实体自己的包在编译期核对（codegen/internal/entity 的 TestWireChecksTheRecordedKindAtCompileTime）。
+// 对照用的是登记的号本身，总装配不必为此导入实体包；只有 Kind 的旧登记（这里的 Bag）不列，等 roost generate 补上。
 func TestAggregateChecksRecordedIdentityBitsByKindNumber(t *testing.T) {
 	root := writeProject(t, map[string]string{
-		"game/entities/player/entity.go": "package player\n//roost:entity\ntype Player struct{}\n",
-		"game/entities/bag/entity.go":    "package bag\n//roost:entity entityKind=KindOfBag\ntype Bag struct{}\n",
-		"game/entities/unit/entity.go":   "package unit\n//roost:entity entityKind=kindUnit\ntype Unit struct{}\n",
+		"game/entities/player/entity.go": "package player\n//roost:entity id=2\ntype Player struct{}\n",
+		"game/entities/bag/entity.go":    "package bag\n//roost:entity id=4\ntype Bag struct{}\n",
+		"game/entities/unit/entity.go":   "package unit\n//roost:entity id=7\ntype Unit struct{}\n",
 		KindLedgerPath:                   `{"version":1,"kinds":{"BagDao":{"kind":4,"principal":"Player","entity":"Bag","file":"game/entities/bag/entity_declared.go"},"MailDao":{"kind":9,"principal":"Player","entity":"Mail","file":"game/entities/mail/entity_declared.go","category_bits":1,"remote":true}},"entities":{"Player":{"kind":2,"category_bits":0,"remote":false},"Unit":{"kind":7,"category_bits":2,"remote":false}}}`,
 	})
 	identities, err := recordedIdentities(root)

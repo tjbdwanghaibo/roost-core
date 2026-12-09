@@ -9,7 +9,6 @@ import (
 )
 
 // EntityKindTerrainEditor 是玩家地形编辑账本的 kind（不复用已删实体的号：5 是旧 Guild、8 是旧 AllianceShard）。
-const EntityKindTerrainEditor entity.EntityKind = 12
 
 // ITerrainEditorEntity is the lock-safe business view used by Nest handlers.
 type ITerrainEditorEntity interface{ entity.IThreadSafeEntity }
@@ -32,7 +31,7 @@ type ITerrainEditorEntity interface{ entity.IThreadSafeEntity }
 //
 // Category：PlayerScoped（玩家的对外表示，排在 World 之后取锁）：一笔笔刷事务先锁块（World）再锁账本。
 //
-//roost:entity id=12 entityKind=EntityKindTerrainEditor category=entity.EntityCategoryPlayerScoped
+//roost:entity id=12 category=entity.EntityCategoryPlayerScoped
 type TerrainEditor struct {
 	*entity.EntityBase
 	entity.ComponentManager

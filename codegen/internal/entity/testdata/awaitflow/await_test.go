@@ -17,10 +17,10 @@ import (
 func TestGeneratedPlayerAwaitsAndResumesOnLongPool(t *testing.T) {
 	flow.RegisterEntity()
 	flow.RegisterPlayerNestHandlers()
-	if entity.EntityBusinessPoolOfKind(flow.PlayerKind) != entity.BusinessPoolLong {
+	if entity.EntityBusinessPoolOfKind(flow.EntityKindPlayer) != entity.BusinessPoolLong {
 		t.Fatal("generated registration lost pool")
 	}
-	id, err := entity.BuildEntityID(50001, flow.PlayerKind)
+	id, err := entity.BuildEntityID(50001, flow.EntityKindPlayer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestGeneratedDispatchFillsTheBusinessTimeAtExecution(t *testing.T) {
 		return tick
 	})
 	t.Cleanup(func() { clock.SetSource(nil) })
-	id, err := entity.BuildEntityID(50002, flow.PlayerKind)
+	id, err := entity.BuildEntityID(50002, flow.EntityKindPlayer)
 	if err != nil {
 		t.Fatal(err)
 	}

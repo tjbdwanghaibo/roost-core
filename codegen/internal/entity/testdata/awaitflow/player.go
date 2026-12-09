@@ -11,11 +11,10 @@ import (
 )
 
 // 此包是独立消费工程，kind 231 只在本包注册。
-const PlayerKind entity.EntityKind = 231
 
-func init() { entity.MustRegisterEntityKindCategory(PlayerKind, 1) }
+func init() { entity.MustRegisterEntityKindCategory(EntityKindPlayer, 1) }
 
-//roost:entity entityKind=PlayerKind businessPool=long noPersist=true
+//roost:entity id=231 businessPool=long noPersist=true
 type Player struct {
 	*entity.EntityBase
 	// 临时内存示例；真实持久字段须放入 DAO 并使用持久事务。
@@ -24,7 +23,7 @@ type Player struct {
 
 // ClaimReward 复制查询输入，work 不捕获 Entity；resume 参数重新受 Guard 保护。
 //
-//roost:nest target=PlayerKind durability=memory
+//roost:nest target=EntityKindPlayer durability=memory
 func ClaimReward(player *Player, rank int) error {
 	playerID := player.GUId()
 	return nest.Await(func(ctx context.Context) (int, error) {
@@ -57,7 +56,7 @@ func ClaimReward(player *Player, rank int) error {
 // StampVisit 记下这次访问的业务时间。nowUnixMilli 是业务时间参数：生成的分发包装在执行时从 fctx 填入这条
 // 消息冻结的业务时间，Sender 的签名里没有它；handler 仍可以在单测里直接传值。
 //
-//roost:nest target=PlayerKind durability=memory
+//roost:nest target=EntityKindPlayer durability=memory
 func StampVisit(player *Player, note string, nowUnixMilli int64) (int64, error) {
 	if note == "" {
 		return 0, errors.New("empty note")

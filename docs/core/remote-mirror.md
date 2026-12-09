@@ -41,7 +41,7 @@ flowchart TB
 3. 在负责写入它的服务中装配 `remote_entity` Mod。
 
 ```go
-//roost:entity id=<id> entityKind=EntityKindAlliance category=entity.EntityCategoryRemote remote=managed
+//roost:entity id=<id> category=entity.EntityCategoryRemote remote=managed
 type Alliance struct {
     *entity.RemoteEntityBase
     entity.ComponentManager

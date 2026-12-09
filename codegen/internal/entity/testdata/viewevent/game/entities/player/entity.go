@@ -13,9 +13,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindPlayer entity.EntityKind = 1
-
-//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryPlayer
+//roost:entity id=1 category=entity.EntityCategoryPlayer
 type Player struct {
 	*entity.EntityBase
 	entity.ComponentManager

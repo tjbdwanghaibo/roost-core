@@ -201,224 +201,32 @@ func TestDeclarationIdentityAndLifecycle(t *testing.T) {
 }
 `
 
-// 主实体标记只写 entityKind=<常量>、不写 id= 时，常量的值也占着这个 Kind：伴生不能再分到它，
-// 已经分重的清单要在 roost id check 里报出来，而不是等启动注册 panic。
-func TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant(t *testing.T) {
-	root := declaredCompanionProject(t, false)
+// principalKind 把主实体 Player 标记上的 id= 改成 kind。实体的 Kind 在源码里只写这一处。
+func principalKind(t *testing.T, root string, kind int64) {
+	t.Helper()
 	path := filepath.Join(root, "game/entities/player/entity.go")
 	source := readProjectFile(t, root, "game/entities/player/entity.go")
 	marker := regexp.MustCompile(`//roost:entity id=[0-9]+ `)
 	if !marker.MatchString(source) {
-		t.Fatal("fixture marker has no id= to remove")
+		t.Fatalf("fixture: the Player marker has no id=:\n%s", source)
 	}
-	source = marker.ReplaceAllString(source, "//roost:entity ")
-	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(marker.ReplaceAllString(source, fmt.Sprintf("//roost:entity id=%d ", kind))), 0644); err != nil {
 		t.Fatal(err)
-	}
-	principal := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = ([0-9]+)`).FindStringSubmatch(source)
-	if principal == nil {
-		t.Fatal("fixture has no literal player kind constant")
-	}
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatal(err)
-	}
-	allocations, err := readCompanionManifest(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := allocations.Kinds["PlayerInventory"].Kind; strconv.FormatInt(got, 10) == principal[1] {
-		t.Fatalf("companion got kind %d, already used by EntityKindPlayer", got)
-	}
-	m, err := LoadManifest(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	clash := allocations.Kinds["PlayerInventory"]
-	clash.Kind, _ = strconv.ParseInt(principal[1], 10, 64)
-	allocations.Kinds["PlayerInventory"] = clash
-	writeLedger := func() {
-		t.Helper()
-		raw, err := json.MarshalIndent(allocations, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, companionManifestPath), raw, 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// 清单里同一个号登记给了两个类型：一个号只有一个主，这样的清单不读，哪条命令都先报它。
-	writeLedger()
-	for name, run := range map[string]func() error{
-		"roost id check": func() error { return CheckIDs(root, m) },
-		"roost generate": func() error { return Generate(root, GenerateOptions{Stdout: io.Discard}) },
-		"roost id reassign": func() error {
-			return runID([]string{"reassign", "PlayerInventory", "--root", root}, io.Discard, io.Discard)
-		},
-	} {
-		if err := run(); err == nil || !strings.Contains(err.Error(), "one owner") || !strings.Contains(err.Error(), "Player") || !strings.Contains(err.Error(), "PlayerInventory") {
-			t.Fatalf("%s on a manifest that records kind %s for Player and for PlayerInventory: %v", name, principal[1], err)
-		}
-	}
-	// 还不登记手写实体的生成器留下的清单只有伴生：伴生的号与主实体的常量相同。
-	allocations.Entities = nil
-	writeLedger()
-	// 旧版生成的工程里，生成定义也带着这个号。
-	generated := filepath.Join(root, filepath.FromSlash(clash.File))
-	body := readProjectFile(t, root, clash.File)
-	body = regexp.MustCompile(`(entity\.EntityKind = |\bid=)[0-9]+`).ReplaceAllString(body, "${1}"+principal[1])
-	if err := os.WriteFile(generated, []byte(body), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "duplicate entity id "+principal[1]) {
-		t.Fatalf("roost id check missed the clash with EntityKindPlayer: %v", err)
-	}
-
-	// 撞的是自己的主实体，而且每个目标上都撞：generate 也只停下说明、清单不动。
-	// 当前声明冲突说明不了这个号历史上没用过，换号要人用 roost id reassign 明确地做。
-	stored := readProjectFile(t, root, companionManifestPath)
-	err = Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "on every build target") || !strings.Contains(err.Error(), "roost id reassign PlayerInventory") {
-		t.Fatalf("generate on the clashing manifest: %v", err)
-	}
-	if got := readProjectFile(t, root, companionManifestPath); got != stored {
-		t.Fatalf("generate rewrote the manifest:\n%s", got)
-	}
-	var out bytes.Buffer
-	if err := runID([]string{"reassign", "PlayerInventory", "--root", root}, &out, io.Discard); err != nil {
-		t.Fatalf("roost id reassign: %v", err)
-	}
-	if !strings.Contains(out.String(), "no longer resolve to PlayerInventory") || !strings.Contains(out.String(), "not migrated") {
-		t.Fatalf("roost id reassign must say what the move costs:\n%s", out.String())
-	}
-	if allocations, err = readCompanionManifest(root); err != nil {
-		t.Fatal(err)
-	}
-	// 让出的号照样退役：号登记在伴生名下，主实体的常量等于它不说明主实体用它建过 EntityID，命令不替人把号转过去。
-	renumbered := allocations.Kinds["PlayerInventory"].Kind
-	if strconv.FormatInt(renumbered, 10) == principal[1] || len(allocations.Retired) != 1 || allocations.Retired[0] != (retiredKind{Kind: clash.Kind, Owner: "PlayerInventory"}) {
-		t.Fatalf("after roost id reassign: kind %d, retired %v", renumbered, allocations.Retired)
-	}
-	err = Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "retired") || !strings.Contains(err.Error(), "PlayerInventory gave it up") || !strings.Contains(err.Error(), "by hand") {
-		t.Fatalf("generate with Player on the kind PlayerInventory gave up: %v", err)
-	}
-	// 确认伴生从没用这个号建过实体的人，自己把它从 retired 里删掉，主实体才登记得上。
-	allocations.Retired = nil
-	writeLedger()
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatalf("generate after the reassignment: %v", err)
-	}
-	if got := recordedEntityKinds(t, root)["Player"]; got != clash.Kind {
-		t.Fatalf("generate recorded kind %d for Player, want %d", got, clash.Kind)
-	}
-	if err := CheckIDs(root, m); err != nil {
-		t.Fatalf("roost id check after the reassignment: %v", err)
-	}
-
-	// 撞的是别的实体：分不清哪边有数据，generate 停下并给出两种改法，不改任何一方。
-	legacy := filepath.Join(root, "internal", "legacy", "legacy.go")
-	if err := os.MkdirAll(filepath.Dir(legacy), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacy, []byte(fmt.Sprintf("package legacy\n\n//roost:entity id=%d\ntype Legacy struct{}\n", renumbered)), 0644); err != nil {
-		t.Fatal(err)
-	}
-	err = Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "internal/legacy/legacy.go") || !strings.Contains(err.Error(), "roost id reassign PlayerInventory") {
-		t.Fatalf("generate with another entity on the companion kind: %v", err)
-	}
-	if allocations, err = readCompanionManifest(root); err != nil || allocations.Kinds["PlayerInventory"].Kind != renumbered {
-		t.Fatalf("generate renumbered the companion although another entity holds its kind: %+v %v", allocations.Kinds["PlayerInventory"], err)
 	}
 }
 
-// 主实体的 Kind 常量引用了声明在它后面的同包常量：值照样求得出，伴生不能分到这个号。
-func TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference(t *testing.T) {
-	root := declaredCompanionProject(t, false)
-	path := filepath.Join(root, "game/entities/player/entity.go")
-	source := readProjectFile(t, root, "game/entities/player/entity.go")
-	source = regexp.MustCompile(`//roost:entity id=[0-9]+ `).ReplaceAllString(source, "//roost:entity ")
-	kind := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = ([0-9]+)`)
-	principal := kind.FindStringSubmatch(source)
-	if principal == nil {
-		t.Fatal("fixture has no literal player kind constant")
-	}
-	source = kind.ReplaceAllString(source, "const EntityKindPlayer entity.EntityKind = basePlayerKind\n\nconst basePlayerKind = "+principal[1])
-	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatal(err)
-	}
-	allocations, err := readCompanionManifest(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := allocations.Kinds["PlayerInventory"].Kind; strconv.FormatInt(got, 10) == principal[1] {
-		t.Fatalf("companion got kind %d, the value EntityKindPlayer takes through a forward reference", got)
-	}
-}
-
-// 读不出的 Kind 常量只能照标记上的 id= 登记。id= 写错了（这里常量其实是 1，标记写成 5），伴生会分到常量真正的值上，
-// 生成器看不出两个类型同号。清单里一个号只有一个主，每个实体的常量又被自己包里的编译期核对钉在登记的号上，
-// 所以同号一定有一个常量离开了登记的号：工程在写错的那个实体包里编译不过，报错的那一行写明登记的是几。
-func TestAKindThatIsNotItsRecordedNumberFailsTheBuildEvenIfAnotherTypeHoldsIt(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the generated project against the local checkout")
-	}
-	root := declaredCompanionProject(t, false)
-	principalKindFromAnotherPackage(t, root, "//roost:entity id=5 ", 3)
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatal(err)
-	}
-	if got := companionKind(t, root); got != 1 {
-		t.Fatalf("fixture no longer clashes (companion kind %d, principal constant 1): the build guard needs another setup", got)
-	}
-	useLocalRoostCore(t, root)
-	build := exec.Command("go", "build", "./internal/registry")
-	build.Dir = root
-	build.Env = generatedProjectGoEnv()
-	output, err := build.CombinedOutput()
-	at := regexp.MustCompile(`game/entities/player/player_gen_wire\.go:([0-9]+):`).FindSubmatch(output)
-	if err == nil || at == nil {
-		t.Fatalf("a companion sharing its principal's kind must fail the build where the principal's constant leaves its recorded number; err=%v\n%s", err, output)
-	}
-	line, _ := strconv.Atoi(string(at[1]))
-	if lines := strings.Split(readProjectFile(t, root, "game/entities/player/player_gen_wire.go"), "\n"); line < 1 || line > len(lines) || !strings.Contains(lines[line-1], "Player is recorded with kind 5") {
-		t.Fatalf("the build failed on a line that does not name the entity and its recorded kind:\n%s", output)
-	}
-	// 把常量改成标记写的那个数，两处一致，工程恢复可编译。
-	principalKindFromAnotherPackage(t, root, "//roost:entity id=5 ", -1)
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatalf("generate with the constant on the number its marker gives: %v", err)
-	}
-	build = exec.Command("go", "build", "./internal/registry")
-	build.Dir = root
-	build.Env = generatedProjectGoEnv()
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build with the constant on the number its marker gives: %v\n%s", err, output)
-	}
-}
-
-// perTargetPrincipalKind 把主实体的 Kind 常量从 entity.go 挪到按构建目标分开的文件里，并改写标记行的开头。
-func perTargetPrincipalKind(t *testing.T, root, marker string, files map[string]string) {
+// markerKind 读 rel 这个文件里 //roost:entity 标记上的 id=。
+func markerKind(t *testing.T, root, rel string) int64 {
 	t.Helper()
-	path := filepath.Join(root, "game/entities/player/entity.go")
-	source := readProjectFile(t, root, "game/entities/player/entity.go")
-	source = regexp.MustCompile(`//roost:entity id=[0-9]+ `).ReplaceAllString(source, marker)
-	kind := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = [0-9]+\n`)
-	if !kind.MatchString(source) {
-		t.Fatal("fixture has no literal player kind constant")
+	match := regexp.MustCompile(`//roost:entity id=([0-9]+) `).FindStringSubmatch(readProjectFile(t, root, rel))
+	if match == nil {
+		t.Fatalf("%s has no //roost:entity marker with id=", rel)
 	}
-	if err := os.WriteFile(path, []byte(kind.ReplaceAllString(source, "")), 0644); err != nil {
+	kind, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for name, decls := range files {
-		body := "package player\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n" + decls + "\n"
-		if err := os.WriteFile(filepath.Join(filepath.Dir(path), name), []byte(body), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	return kind
 }
 
 // storedCompanionKind 把清单和生成定义里的伴生号改成 kind，模拟早先已经落盘的分配。
@@ -445,8 +253,7 @@ func storedCompanionKind(t *testing.T, root string, kind int64) {
 		t.Fatal(err)
 	}
 	body := readProjectFile(t, root, stored.File)
-	body = regexp.MustCompile(`(//roost:entity[^\n]*\bid=)[0-9]+`).ReplaceAllString(body, "${1}"+strconv.FormatInt(kind, 10))
-	body = regexp.MustCompile(`(const EntityKind\w+ entity\.EntityKind = )[0-9]+`).ReplaceAllString(body, "${1}"+strconv.FormatInt(kind, 10))
+	body = regexp.MustCompile(`(//roost:entity id=)[0-9]+`).ReplaceAllString(body, "${1}"+strconv.FormatInt(kind, 10))
 	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(stored.File)), []byte(body), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -461,76 +268,128 @@ func companionKind(t *testing.T, root string) int64 {
 	return allocations.Kinds["PlayerInventory"].Kind
 }
 
-// 主实体在一个目标上读出 1，另一个目标上引用了别的包的常量、读不出。清单里的伴生 1 只确认撞了前一个目标，
-// 后一个目标上是什么不知道：generate 说明读到的依据、写明撞号没有在每个目标上确认，清单不动。
-func TestStoredCompanionKindSurvivesAPrincipalKindThatCannotBeReadOnEveryTarget(t *testing.T) {
+// 主实体标记上的号占着这个 Kind：伴生分号时跳过它。清单里一个号只有一个主，同一个号登记给两个类型的清单
+// 哪条命令都不读。只登记了伴生的旧清单里伴生与主实体同号时，roost id check 报重号，generate 停下、清单不动，
+// 换号由人用 roost id reassign 明确地做，让出的号照样退役。
+func TestDeclaredCompanionKindNeverSharesItsPrincipalsKind(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	perTargetPrincipalKind(t, root, "//roost:entity ", map[string]string{
-		"kind_linux.go":   "import \"unicode/utf8\"\n\nconst EntityKindPlayer entity.EntityKind = utf8.UTFMax - 2",
-		"kind_windows.go": "const EntityKindPlayer entity.EntityKind = 1",
-	})
+	principal := markerKind(t, root, "game/entities/player/entity.go")
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
-	storedCompanionKind(t, root, 1)
-	err := Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "not confirmed") || !strings.Contains(err.Error(), "windows/") {
-		t.Fatalf("generate must say where the clash was read and that it is not confirmed everywhere: %v", err)
-	}
-	if got := companionKind(t, root); got != 1 {
-		t.Fatalf("generate rewrote the stored companion kind 1 to %d", got)
-	}
-}
-
-// 主实体在两个目标上都写 anchor + bias，一个是 0 + 2，另一个是 1 + 1，两处都是 2。
-// 一个目标的 anchor 不能和另一个目标的 bias 拼出 1：伴生 1 没有撞任何目标，generate 和 id check 都要通过，号保持不变。
-func TestPrincipalKindOperandsAreNotCombinedAcrossTargets(t *testing.T) {
-	root := declaredCompanionProject(t, false)
-	perTargetPrincipalKind(t, root, "//roost:entity ", map[string]string{
-		"kind_linux.go":   "const EntityKindPlayer entity.EntityKind = anchor + bias\n\nconst anchor = 0\n\nconst bias = 2",
-		"kind_windows.go": "const EntityKindPlayer entity.EntityKind = anchor + bias\n\nconst anchor = 1\n\nconst bias = 1",
-	})
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatalf("generate on a project whose principal is 2 on every target: %v", err)
-	}
-	storedCompanionKind(t, root, 1)
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatalf("generate with the companion on 1 and the principal on 2 everywhere: %v", err)
-	}
-	if got := companionKind(t, root); got != 1 {
-		t.Fatalf("generate rewrote the stored companion kind 1 to %d", got)
+	if got := companionKind(t, root); got == principal {
+		t.Fatalf("companion got kind %d, the id= on the Player marker", got)
 	}
 	m, err := LoadManifest(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckIDs(root, m); err != nil {
-		t.Fatalf("roost id check: %v", err)
-	}
-}
-
-// principalKindConst 把主实体 Kind 常量的声明换成 expr，并把标记行的开头换成 marker。
-func principalKindConst(t *testing.T, root, marker, expr string) {
-	t.Helper()
-	path := filepath.Join(root, "game/entities/player/entity.go")
-	source := readProjectFile(t, root, "game/entities/player/entity.go")
-	source = regexp.MustCompile(`//roost:entity (id=[0-9]+ )?`).ReplaceAllString(source, marker)
-	kind := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = [^\n]+`)
-	if !kind.MatchString(source) {
-		t.Fatal("fixture has no player kind constant")
-	}
-	source = kind.ReplaceAllString(source, "const EntityKindPlayer entity.EntityKind = "+expr)
-	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+	allocations, err := readCompanionManifest(root)
+	if err != nil {
 		t.Fatal(err)
+	}
+	clash := allocations.Kinds["PlayerInventory"]
+	clash.Kind = principal
+	allocations.Kinds["PlayerInventory"] = clash
+	writeLedger := func() {
+		t.Helper()
+		raw, err := json.MarshalIndent(allocations, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, companionManifestPath), raw, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 清单里同一个号登记给了两个类型：一个号只有一个主，这样的清单不读，哪条命令都先报它。
+	writeLedger()
+	for name, run := range map[string]func() error{
+		"roost id check": func() error { return CheckIDs(root, m) },
+		"roost generate": func() error { return Generate(root, GenerateOptions{Stdout: io.Discard}) },
+		"roost id reassign": func() error {
+			return runID([]string{"reassign", "PlayerInventory", "--root", root}, io.Discard, io.Discard)
+		},
+	} {
+		if err := run(); err == nil || !strings.Contains(err.Error(), "one owner") || !strings.Contains(err.Error(), "Player") || !strings.Contains(err.Error(), "PlayerInventory") {
+			t.Fatalf("%s on a manifest that records kind %d for Player and for PlayerInventory: %v", name, principal, err)
+		}
+	}
+	// 还不登记手写实体的生成器留下的清单只有伴生，伴生的号与主实体标记上的相同，生成定义也带着这个号。
+	allocations.Entities = nil
+	writeLedger()
+	storedCompanionKind(t, root, principal)
+	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("duplicate entity id %d", principal)) {
+		t.Fatalf("roost id check missed the clash with the Player marker: %v", err)
+	}
+
+	// 撞的是自己的主实体：generate 也只停下说明、清单不动。
+	// 当前声明冲突说明不了这个号历史上没用过，换号要人用 roost id reassign 明确地做。
+	stored := readProjectFile(t, root, companionManifestPath)
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "game/entities/player/entity.go") || !strings.Contains(err.Error(), "roost id reassign PlayerInventory") {
+		t.Fatalf("generate on the clashing manifest: %v", err)
+	}
+	if got := readProjectFile(t, root, companionManifestPath); got != stored {
+		t.Fatalf("generate rewrote the manifest:\n%s", got)
+	}
+	var out bytes.Buffer
+	if err := runID([]string{"reassign", "PlayerInventory", "--root", root}, &out, io.Discard); err != nil {
+		t.Fatalf("roost id reassign: %v", err)
+	}
+	if !strings.Contains(out.String(), "no longer resolve to PlayerInventory") || !strings.Contains(out.String(), "not migrated") {
+		t.Fatalf("roost id reassign must say what the move costs:\n%s", out.String())
+	}
+	if allocations, err = readCompanionManifest(root); err != nil {
+		t.Fatal(err)
+	}
+	// 让出的号照样退役：号登记在伴生名下，主实体的标记写着它不说明主实体用它建过 EntityID，命令不替人把号转过去。
+	renumbered := allocations.Kinds["PlayerInventory"].Kind
+	if renumbered == principal || len(allocations.Retired) != 1 || allocations.Retired[0] != (retiredKind{Kind: principal, Owner: "PlayerInventory"}) {
+		t.Fatalf("after roost id reassign: kind %d, retired %v", renumbered, allocations.Retired)
+	}
+	if got := markerKind(t, root, clash.File); got != renumbered {
+		t.Fatalf("after roost id reassign the generated definition says id=%d, the manifest records %d", got, renumbered)
+	}
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "retired") || !strings.Contains(err.Error(), "PlayerInventory gave it up") || !strings.Contains(err.Error(), "by hand") {
+		t.Fatalf("generate with Player on the kind PlayerInventory gave up: %v", err)
+	}
+	// 确认伴生从没用这个号建过实体的人，自己把它从 retired 里删掉，主实体才登记得上。
+	allocations.Retired = nil
+	writeLedger()
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the reassignment: %v", err)
+	}
+	if got := recordedEntityKinds(t, root)["Player"]; got != principal {
+		t.Fatalf("generate recorded kind %d for Player, want %d", got, principal)
+	}
+	if err := CheckIDs(root, m); err != nil {
+		t.Fatalf("roost id check after the reassignment: %v", err)
+	}
+
+	// 撞的是别的实体：分不清哪边有数据，generate 停下并给出两种改法，不改任何一方。
+	legacy := filepath.Join(root, "internal", "legacy", "legacy.go")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte(fmt.Sprintf("package legacy\n\n//roost:entity id=%d\ntype Legacy struct{}\n", renumbered)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "internal/legacy/legacy.go") || !strings.Contains(err.Error(), "roost id reassign PlayerInventory") {
+		t.Fatalf("generate with another entity on the companion kind: %v", err)
+	}
+	if allocations, err = readCompanionManifest(root); err != nil || allocations.Kinds["PlayerInventory"].Kind != renumbered {
+		t.Fatalf("generate renumbered the companion although another entity holds its kind: %+v %v", allocations.Kinds["PlayerInventory"], err)
 	}
 }
 
 // 清单里的号是存储身份：已经用它建过的 EntityID 要一直指向这个伴生。旧版本留下的清单只记了伴生、
-// 没记手写实体，主实体改到伴生的号上时没有登记可对照，当前声明看上去“哪个目标都撞”。
+// 没记手写实体，主实体改到伴生的号上时没有登记可对照。
 // 历史上两者不同号、进程跑过，generate 只能停下，不能替人改号。
 func TestGenerateNeverRewritesAStoredCompanionKind(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +405,8 @@ func TestGenerateNeverRewritesAStoredCompanionKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := readProjectFile(t, root, companionManifestPath)
-	principalKindConst(t, root, "//roost:entity ", "1")
+	definition := readProjectFile(t, root, allocations.Kinds["PlayerInventory"].File)
+	principalKind(t, root, 1)
 	err = Generate(root, GenerateOptions{Stdout: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "roost id reassign PlayerInventory") {
 		t.Fatalf("generate must stop on a stored kind its principal now takes and point at the explicit command: %v", err)
@@ -554,18 +414,8 @@ func TestGenerateNeverRewritesAStoredCompanionKind(t *testing.T) {
 	if got := readProjectFile(t, root, companionManifestPath); got != manifest {
 		t.Fatalf("generate rewrote the manifest:\n%s", got)
 	}
-}
-
-// Kind 的真实类型是无符号 8 位。按位取反这类写法的结果取决于类型的符号和宽度：
-// 2 + (^entity.EntityKind(0) >> 8) 是 2，不是按 64 位有符号算出的 1，伴生不能分到 2。
-func TestCompanionKindSkipsAPrincipalKindThatDependsOnTheKindType(t *testing.T) {
-	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2 + (^entity.EntityKind(0) >> 8)")
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatal(err)
-	}
-	if got := companionKind(t, root); got == 2 {
-		t.Fatal("companion got kind 2, the principal's kind")
+	if got := readProjectFile(t, root, allocations.Kinds["PlayerInventory"].File); got != definition {
+		t.Fatalf("generate rewrote the companion definition:\n%s", got)
 	}
 }
 
@@ -642,7 +492,7 @@ func TestSavedEntityIDKeepsItsBuilderAcrossGenerate(t *testing.T) {
 	// 主实体 Player 的 Kind 是 2、伴生分到 1 的工程为 PlayerInventory/9001 建出的完整 EntityID。
 	const saved int64 = 9217029
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -674,26 +524,25 @@ func TestSavedEntityIDKeepsItsBuilderAcrossGenerate(t *testing.T) {
 		}
 	}
 
-	// 主实体换一种写法，值仍是 2，但要按 Kind 的真实类型（无符号 8 位）才算得对。
-	principalKindConst(t, root, "//roost:entity ", "2 + (^entity.EntityKind(0) >> 8)")
+	// 再 generate 一次，什么都没改：清单和定义不动，旧 ID 仍指向伴生。
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatalf("generate with the principal still on 2: %v", err)
+		t.Fatalf("generate again with nothing changed: %v", err)
 	}
-	unchanged("principal rewritten as an expression on the kind type")
-	resolves("principal rewritten as an expression on the kind type")
+	unchanged("generate again")
+	resolves("generate again")
 
 	// 主实体改号，改到伴生的号上或改到没人用的号上，generate 都停下，什么都不改。
-	for _, moved := range []string{"1", "3"} {
-		principalKindConst(t, root, "//roost:entity ", moved)
+	for _, moved := range []int64{1, 3} {
+		principalKind(t, root, moved)
 		err := Generate(root, GenerateOptions{Stdout: io.Discard})
-		if err == nil || !strings.Contains(err.Error(), "roost id reassign Player --kind "+moved) {
-			t.Fatalf("generate with the principal moved from 2 to %s: %v", moved, err)
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("roost id reassign Player --kind %d", moved)) {
+			t.Fatalf("generate with the principal moved from 2 to %d: %v", moved, err)
 		}
-		unchanged("principal moved to " + moved)
+		unchanged(fmt.Sprintf("principal moved to %d", moved))
 	}
 
 	// 把主实体改回去，工程恢复，旧 ID 仍指向伴生。
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatalf("generate with the principal back on 2: %v", err)
 	}
@@ -730,10 +579,7 @@ func TestRoostIDReassignRetiresTheOldKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := companionKind(t, root)
-	principal := regexp.MustCompile(`const EntityKindPlayer entity\.EntityKind = ([0-9]+)`).FindStringSubmatch(readProjectFile(t, root, "game/entities/player/entity.go"))
-	if principal == nil {
-		t.Fatal("fixture has no literal player kind constant")
-	}
+	principal := markerKind(t, root, "game/entities/player/entity.go")
 	reassign := func(args ...string) (string, error) {
 		var out bytes.Buffer
 		err := runID(append(append([]string{"reassign"}, args...), "--root", root), &out, io.Discard)
@@ -743,7 +589,7 @@ func TestRoostIDReassignRetiresTheOldKind(t *testing.T) {
 	manifest := readProjectFile(t, root, companionManifestPath)
 	for name, args := range map[string][]string{
 		"a DAO the manifest does not list": {"PlayerBag"},
-		"the principal's kind":             {"PlayerInventory", "--kind", principal[1]},
+		"the principal's kind":             {"PlayerInventory", "--kind", strconv.FormatInt(principal, 10)},
 		"the kind it already has":          {"PlayerInventory", "--kind", strconv.FormatInt(before, 10)},
 		"a kind outside ids.entity":        {"PlayerInventory", "--kind", strconv.FormatInt(m.IDs["entity"].Max+1, 10)},
 		"no DAO name":                      {},
@@ -766,15 +612,16 @@ func TestRoostIDReassignRetiresTheOldKind(t *testing.T) {
 	}
 	stored := allocations.Kinds["PlayerInventory"]
 	moved := stored.Kind
-	if moved == before || strconv.FormatInt(moved, 10) == principal[1] || len(allocations.Retired) != 1 || allocations.Retired[0] != (retiredKind{Kind: before, Owner: "PlayerInventory"}) {
+	if moved == before || moved == principal || len(allocations.Retired) != 1 || allocations.Retired[0] != (retiredKind{Kind: before, Owner: "PlayerInventory"}) {
 		t.Fatalf("after roost id reassign: kind %d -> %d, retired %v", before, moved, allocations.Retired)
 	}
 	if !strings.Contains(out, fmt.Sprintf("kind %d -> %d", before, moved)) || !strings.Contains(out, "not migrated") || !strings.Contains(out, "roost generate") {
 		t.Fatalf("roost id reassign must report the move, what it costs and the next step:\n%s", out)
 	}
+	// 生成定义上写着号的只有标记的 id=，常量在接线文件里，由下一次 generate 按标记生成。
 	definition := readProjectFile(t, root, stored.File)
-	if !strings.Contains(definition, fmt.Sprintf("entity.EntityKind = %d\n", moved)) || !strings.Contains(definition, fmt.Sprintf("//roost:entity id=%d ", moved)) {
-		t.Fatalf("the generated definition does not carry kind %d:\n%s", moved, definition)
+	if !strings.Contains(definition, fmt.Sprintf("//roost:entity id=%d ", moved)) || strings.Contains(definition, "entity.EntityKind = ") || strings.Contains(definition, "entityKind=") {
+		t.Fatalf("the generated definition should carry kind %d on its marker and nowhere else:\n%s", moved, definition)
 	}
 	if _, err := reassign("PlayerInventory", "--kind", strconv.FormatInt(before, 10)); err == nil || !strings.Contains(err.Error(), "retired") {
 		t.Fatalf("moving back onto the retired kind must be refused: %v", err)
@@ -807,6 +654,9 @@ func TestRoostIDReassignRetiresTheOldKind(t *testing.T) {
 	if err := CheckIDs(root, m); err != nil {
 		t.Fatalf("roost id check: %v", err)
 	}
+	if wire := readProjectFile(t, root, "game/entities/playerinventory/player_inventory_gen_wire.go"); !strings.Contains(wire, fmt.Sprintf("const EntityKindPlayerInventory entity.EntityKind = %d\n", moved)) {
+		t.Fatalf("the companion wiring does not declare its kind constant as %d:\n%s", moved, wire)
+	}
 }
 
 // recordedEntityKinds 读清单里登记的手写实体 Kind。
@@ -823,25 +673,11 @@ func recordedEntityKinds(t *testing.T, root string) map[string]int64 {
 	return kinds
 }
 
-// principalKindFromAnotherPackage 把主实体的 Kind 写成引用别的包的常量：值是 utf8.UTFMax(4) - minus，生成器读不出。
-func principalKindFromAnotherPackage(t *testing.T, root, marker string, minus int) {
-	t.Helper()
-	principalKindConst(t, root, marker, fmt.Sprintf("entity.EntityKind(utf8.UTFMax - %d)", minus))
-	path := filepath.Join(root, "game/entities/player/entity.go")
-	source := readProjectFile(t, root, "game/entities/player/entity.go")
-	if !strings.Contains(source, "\"unicode/utf8\"") {
-		source = strings.Replace(source, "import (", "import (\n\"unicode/utf8\"", 1)
-		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// 手写实体的 Kind 也是存储身份。generate 第一次见到它时登记进清单，之后常量的值变了就停下。
-// 新值有没有人占都一样：没人占的号最危险，生成、编译、启动都正常，原来的 EntityID 却找不到这个类型了。
+// 手写实体的 Kind 也是存储身份。generate 第一次见到它时登记进清单，之后标记上的号变了就停下。
+// 新号有没有人占都一样：没人占的号最危险，生成、编译、启动都正常，原来的 EntityID 却找不到这个类型了。
 func TestGenerateRefusesAChangedHandwrittenEntityKind(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -853,20 +689,23 @@ func TestGenerateRefusesAChangedHandwrittenEntityKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := readProjectFile(t, root, companionManifestPath)
-	for _, marker := range []string{"//roost:entity ", "//roost:entity id=7 "} {
-		principalKindConst(t, root, marker, "7")
-		err := Generate(root, GenerateOptions{Stdout: io.Discard})
-		if err == nil || !strings.Contains(err.Error(), "Player is recorded with kind 2") || !strings.Contains(err.Error(), "roost id reassign Player --kind 7") {
-			t.Fatalf("marker %q: generate with the Player kind moved from 2 to 7: %v", marker, err)
-		}
-		if got := readProjectFile(t, root, companionManifestPath); got != manifest {
-			t.Fatalf("marker %q: generate rewrote the manifest:\n%s", marker, got)
-		}
-		if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "Player is recorded with kind 2") {
-			t.Fatalf("marker %q: roost id check with the Player kind moved from 2 to 7: %v", marker, err)
-		}
+	wire := readProjectFile(t, root, "game/entities/player/player_gen_wire.go")
+	principalKind(t, root, 7)
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "Player is recorded with kind 2") || !strings.Contains(err.Error(), "now says id=7") || !strings.Contains(err.Error(), "roost id reassign Player --kind 7") {
+		t.Fatalf("generate with the Player kind moved from 2 to 7: %v", err)
 	}
-	principalKindConst(t, root, "//roost:entity ", "2")
+	if got := readProjectFile(t, root, companionManifestPath); got != manifest {
+		t.Fatalf("generate rewrote the manifest:\n%s", got)
+	}
+	// 接线里的常量也没有跟着标记变：它只按登记的号生成。
+	if got := readProjectFile(t, root, "game/entities/player/player_gen_wire.go"); got != wire {
+		t.Fatalf("a refused generate rewrote the Player wiring:\n%s", got)
+	}
+	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "Player is recorded with kind 2") {
+		t.Fatalf("roost id check with the Player kind moved from 2 to 7: %v", err)
+	}
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatalf("generate with the Player kind back on 2: %v", err)
 	}
@@ -908,7 +747,6 @@ func TestRecordedKindOfARemovedEntityIsNotReused(t *testing.T) {
 	path := filepath.Join(root, "game/entities/team/entity.go")
 	source := readProjectFile(t, root, "game/entities/team/entity.go")
 	source = regexp.MustCompile(`//roost:entity id=[0-9]+ `).ReplaceAllString(source, fmt.Sprintf("//roost:entity id=%d ", guild))
-	source = regexp.MustCompile(`const EntityKindTeam entity\.EntityKind = [0-9]+`).ReplaceAllString(source, fmt.Sprintf("const EntityKindTeam entity.EntityKind = %d", guild))
 	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -924,28 +762,43 @@ func TestRecordedKindOfARemovedEntityIsNotReused(t *testing.T) {
 	}
 }
 
-// Kind 在每个构建目标上必须是同一个数：它写进 EntityID，各目标的进程读写同一份数据。
-func TestGenerateRefusesAKindThatDiffersAcrossBuildTargets(t *testing.T) {
+// Kind 只写在标记的 id= 上，没写就没法登记，generate 停下说明要写什么。早先写常量名的 entityKind= 已经移除，
+// 还写着它的标记同样被拒绝，报错说明号现在写在哪。
+func TestGenerateNeedsTheKindOnTheEntityMarker(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	perTargetPrincipalKind(t, root, "//roost:entity ", map[string]string{
-		"kind_linux.go":   "const EntityKindPlayer entity.EntityKind = 2",
-		"kind_windows.go": "const EntityKindPlayer entity.EntityKind = 1",
-	})
-	err := Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "Player") || !strings.Contains(err.Error(), "every build target") || !strings.Contains(err.Error(), "linux/") || !strings.Contains(err.Error(), "windows/") {
-		t.Fatalf("generate with a kind that is 2 on linux and 1 on windows: %v", err)
+	marker := func(prefix string) {
+		t.Helper()
+		path := filepath.Join(root, "game/entities/player/entity.go")
+		source := readProjectFile(t, root, "game/entities/player/entity.go")
+		line := regexp.MustCompile(`//roost:entity [^\n]*category=`)
+		if !line.MatchString(source) {
+			t.Fatalf("fixture: no //roost:entity marker with category=:\n%s", source)
+		}
+		if err := os.WriteFile(path, []byte(line.ReplaceAllString(source, "//roost:entity "+prefix+"category=")), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
-}
-
-// 读不出值、标记上也没写 id= 的 Kind 没法登记，generate 停下要一个 id=，不放它过去。
-func TestGenerateNeedsANumberForAKindItCannotRead(t *testing.T) {
-	root := declaredCompanionProject(t, false)
-	principalKindFromAnotherPackage(t, root, "//roost:entity ", 2)
-	err := Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "Player") || !strings.Contains(err.Error(), "id=") {
-		t.Fatalf("generate with a kind it cannot read and no id=: %v", err)
+	m, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	principalKindFromAnotherPackage(t, root, "//roost:entity id=2 ", 2)
+	marker("")
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "Player") || !strings.Contains(err.Error(), "has no id=") || !strings.Contains(err.Error(), "write id=<n>") {
+		t.Fatalf("generate with no id= on the Player marker: %v", err)
+	}
+	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "entity Player") || !strings.Contains(err.Error(), "has no id= on its //roost:entity marker") {
+		t.Fatalf("roost id check with no id= on the Player marker: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, companionManifestPath)); !os.IsNotExist(err) {
+		t.Fatalf("generate wrote %s although the Player marker has no kind (stat: %v)", companionManifestPath, err)
+	}
+	marker("id=2 entityKind=EntityKindPlayer ")
+	err = Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), `marker option "entityKind" was removed`) || !strings.Contains(err.Error(), "id=") {
+		t.Fatalf("generate with entityKind= on the Player marker: %v", err)
+	}
+	marker("id=2 ")
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatalf("generate with id=2 on the marker: %v", err)
 	}
@@ -954,10 +807,14 @@ func TestGenerateNeedsANumberForAKindItCannotRead(t *testing.T) {
 	}
 }
 
-// 手写实体确实要换号时也走 roost id reassign：先改常量，命令把清单挪到新号上，旧号进 retired。
+// 手写实体确实要换号时也走 roost id reassign，和伴生一样：命令先写清单，再把标记上的 id= 改成新号，旧号进 retired。
+// 也可以先手改标记上的 id=，再不带 --kind 跑，按标记上的号换。
+// 清单是提交点：标记所在的文件写不了时停在动清单之前；清单写完、标记没写完时，标记上是这个类型自己让出的号，
+// generate 与 roost id check 认得出来并说明，再跑同一条命令补完。
 func TestRoostIDReassignMovesAHandwrittenEntityKind(t *testing.T) {
+	const entityFile = "game/entities/player/entity.go"
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -970,26 +827,53 @@ func TestRoostIDReassignMovesAHandwrittenEntityKind(t *testing.T) {
 		err := runID(append(append([]string{"reassign"}, args...), "--root", root), &out, io.Discard)
 		return out.String(), err
 	}
+	retired := func() []retiredKind {
+		t.Helper()
+		ledger, err := readCompanionManifest(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ledger.Retired
+	}
+	unchanged := func(when, manifest, source string) {
+		t.Helper()
+		if got := readProjectFile(t, root, companionManifestPath); got != manifest {
+			t.Fatalf("%s: the manifest was rewritten:\n%s", when, got)
+		}
+		if got := readProjectFile(t, root, entityFile); got != source {
+			t.Fatalf("%s: %s was rewritten:\n%s", when, entityFile, got)
+		}
+	}
+
+	// 拒绝的几种：换到别的类型占着的号上、换到自己现在的号上、什么都没改又不给新号。
+	manifest, source := readProjectFile(t, root, companionManifestPath), readProjectFile(t, root, entityFile)
 	if out, err := reassign("Player", "--kind", strconv.FormatInt(companionKind(t, root), 10)); err == nil {
 		t.Fatalf("roost id reassign onto the companion's kind succeeded:\n%s", out)
 	}
-	principalKindConst(t, root, "//roost:entity ", "7")
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil {
-		t.Fatal("generate accepted the Player kind moved from 2 to 7")
+	if out, err := reassign("Player", "--kind", "2"); err == nil {
+		t.Fatalf("roost id reassign onto the kind Player already has succeeded:\n%s", out)
 	}
-	out, err := reassign("Player")
-	if err != nil || !strings.Contains(out, "kind 2 -> 7") || !strings.Contains(out, "not migrated") {
-		t.Fatalf("roost id reassign Player: %v\n%s", err, out)
+	if out, err := reassign("Player"); err == nil || !strings.Contains(err.Error(), "pass --kind <n>") {
+		t.Fatalf("roost id reassign Player with the marker still on its recorded kind: %v\n%s", err, out)
 	}
-	allocations, err := readCompanionManifest(root)
-	if err != nil {
-		t.Fatal(err)
+	unchanged("after the refused commands", manifest, source)
+
+	// --kind 7：命令自己改清单和标记。
+	out, err := reassign("Player", "--kind", "7")
+	if err != nil || !strings.Contains(out, "kind 2 -> 7") || !strings.Contains(out, "not migrated") || !strings.Contains(out, entityFile) || !strings.Contains(out, "roost generate") {
+		t.Fatalf("roost id reassign Player --kind 7 must report the move, what it costs, the file it rewrote and the next step: %v\n%s", err, out)
 	}
-	if got := recordedEntityKinds(t, root)["Player"]; got != 7 || len(allocations.Retired) != 1 || allocations.Retired[0] != (retiredKind{Kind: 2, Owner: "Player"}) {
-		t.Fatalf("after roost id reassign: Player %d, retired %v", got, allocations.Retired)
+	if got := readProjectFile(t, root, entityFile); !strings.Contains(got, "//roost:entity id=7 ") || got != strings.Replace(source, "//roost:entity id=2 ", "//roost:entity id=7 ", 1) {
+		t.Fatalf("roost id reassign Player --kind 7 should change the id= on the marker and nothing else:\n%s", got)
+	}
+	if got, gaveUp := recordedEntityKinds(t, root)["Player"], retired(); got != 7 || len(gaveUp) != 1 || gaveUp[0] != (retiredKind{Kind: 2, Owner: "Player"}) {
+		t.Fatalf("after roost id reassign: Player %d, retired %v", got, gaveUp)
 	}
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatalf("generate after the reassignment: %v", err)
+	}
+	if wire := readProjectFile(t, root, "game/entities/player/player_gen_wire.go"); !strings.Contains(wire, "const EntityKindPlayer entity.EntityKind = 7\n") {
+		t.Fatalf("the Player wiring does not declare its kind constant as 7:\n%s", wire)
 	}
 	if err := CheckIDs(root, m); err != nil {
 		t.Fatalf("roost id check: %v", err)
@@ -999,6 +883,68 @@ func TestRoostIDReassignMovesAHandwrittenEntityKind(t *testing.T) {
 	}
 	if _, err := reassign("Player", "--kind", "2"); err == nil || !strings.Contains(err.Error(), "retired") {
 		t.Fatalf("moving back onto the retired kind must be refused: %v", err)
+	}
+
+	// 先手改标记，再不带 --kind 跑：按标记上的号换，标记不用再改。
+	principalKind(t, root, 9)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil || !strings.Contains(err.Error(), "roost id reassign Player --kind 9") {
+		t.Fatalf("generate with the Player marker moved from 7 to 9: %v", err)
+	}
+	if out, err = reassign("Player"); err != nil || !strings.Contains(out, "kind 7 -> 9") || !strings.Contains(out, "not migrated") {
+		t.Fatalf("roost id reassign Player after editing the marker to id=9: %v\n%s", err, out)
+	}
+	if got, gaveUp, marked := recordedEntityKinds(t, root)["Player"], retiredKinds(t, root), markerKind(t, root, entityFile); got != 9 || marked != 9 || len(gaveUp) != 2 || gaveUp[2] != "Player" || gaveUp[7] != "Player" {
+		t.Fatalf("after roost id reassign: Player recorded %d, marker id=%d, retired %v", got, marked, gaveUp)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the second reassignment: %v", err)
+	}
+	if wire := readProjectFile(t, root, "game/entities/player/player_gen_wire.go"); !strings.Contains(wire, "const EntityKindPlayer entity.EntityKind = 9\n") {
+		t.Fatalf("the Player wiring does not declare its kind constant as 9:\n%s", wire)
+	}
+
+	// 标记所在的文件写不了：停在动清单之前。
+	manifest, source = readProjectFile(t, root, companionManifestPath), readProjectFile(t, root, entityFile)
+	if os.Geteuid() != 0 {
+		path := filepath.Join(root, filepath.FromSlash(entityFile))
+		if err := os.Chmod(path, 0444); err != nil {
+			t.Fatal(err)
+		}
+		_, err := reassign("Player", "--kind", "11")
+		if chmodErr := os.Chmod(path, 0644); chmodErr != nil {
+			t.Fatal(chmodErr)
+		}
+		if err == nil || !strings.Contains(err.Error(), "cannot be rewritten, so nothing was changed") || !strings.Contains(err.Error(), entityFile) {
+			t.Fatalf("roost id reassign with a read-only %s: %v", entityFile, err)
+		}
+		unchanged("after roost id reassign on a read-only file", manifest, source)
+	}
+
+	// 清单写完、标记没写完：清单已是 9，标记还停在 Player 自己让出的 7 上。
+	interrupt := func() {
+		t.Helper()
+		principalKind(t, root, 7)
+	}
+	for _, again := range [][]string{{"Player"}, {"Player", "--kind", "9"}} {
+		interrupt()
+		err := Generate(root, GenerateOptions{Stdout: io.Discard})
+		if err == nil || !strings.Contains(err.Error(), "a roost id reassign did not finish") || !strings.Contains(err.Error(), "roost id reassign Player") || strings.Contains(err.Error(), "--kind 7") {
+			t.Fatalf("generate with the marker still on the kind Player gave up: %v", err)
+		}
+		if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "a roost id reassign did not finish") || !strings.Contains(err.Error(), entityFile) {
+			t.Fatalf("roost id check with the marker still on the kind Player gave up: %v", err)
+		}
+		out, err := reassign(again...)
+		if err != nil || !strings.Contains(out, "already records kind 9") || !strings.Contains(out, "did not finish") || !strings.Contains(out, entityFile) || strings.Contains(out, "->") {
+			t.Fatalf("roost id reassign %v after an interrupted one must only finish the marker: %v\n%s", again, err, out)
+		}
+		unchanged(fmt.Sprintf("after roost id reassign %v finished the marker", again), manifest, source)
+		if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+			t.Fatalf("generate after roost id reassign %v finished the marker: %v", again, err)
+		}
+	}
+	if err := CheckIDs(root, m); err != nil {
+		t.Fatalf("roost id check: %v", err)
 	}
 }
 
@@ -1170,54 +1116,81 @@ func TestGenerateRefusesAChangedRemoteBit(t *testing.T) {
 	}
 }
 
-// 分类可以写成实体包里自己的常量。生成器按构建目标读它的值；值变了、低两位跟着变，同样停下。
-func TestGenerateReadsACategoryDeclaredInTheEntityPackage(t *testing.T) {
+// 分类的低两位写进 EntityID，登记它要一个确定的数，这个数只在标记上写。category= 认两种写法：带包名的框架分类常量，
+// 或 1..254 的数字（自己定的分类）。没写 category=、写成实体包自己的常量、写成别的包的常量都登记不了，
+// generate 停下并说明要怎么写，不留下登记了一半的清单。
+func TestGenerateTakesACategoryAsAFrameworkConstantOrANumber(t *testing.T) {
 	root := guildProject(t)
-	rewriteProjectFile(t, root, guildEntityFile, "category=entity.EntityCategoryOther", "category=CategoryGuild")
-	declare := func(expr string) {
+	category := func(written string) {
 		t.Helper()
 		source := readProjectFile(t, root, guildEntityFile)
-		source = regexp.MustCompile(`\nconst CategoryGuild[^\n]*\n`).ReplaceAllString(source, "\n")
-		source += "\nconst CategoryGuild " + expr + "\n"
-		if err := os.WriteFile(filepath.Join(root, guildEntityFile), []byte(source), 0644); err != nil {
+		marker := regexp.MustCompile(`(//roost:entity id=[0-9]+)[^\n]*`)
+		if !marker.MatchString(source) {
+			t.Fatalf("fixture: no //roost:entity marker in %s:\n%s", guildEntityFile, source)
+		}
+		if err := os.WriteFile(filepath.Join(root, guildEntityFile), []byte(marker.ReplaceAllString(source, "${1}"+written)), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	declare("= entity.EntityCategoryWorld")
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatal(err)
-	}
-	if _, bits, _, ok := entityIdentity(t, root, "Guild"); !ok || bits != 2 {
-		t.Fatalf("Guild in CategoryGuild = EntityCategoryWorld recorded with category_bits=%d (recorded=%t), want 2", bits, ok)
-	}
-	declare("= entity.EntityCategoryPlayer")
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil || !strings.Contains(err.Error(), "Guild is recorded with category bits 2") {
-		t.Fatalf("generate with CategoryGuild moved from World to Player: %v", err)
-	}
-	// 业务自己排的锁档 6：低两位还是 2。
-	declare("entity.EntityCategory = 6")
-	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-		t.Fatalf("generate with CategoryGuild = 6, whose low bits are still 2: %v", err)
-	}
-}
-
-// 读不出的分类不能登记，也就锁不住：标记上没写 category=（分类靠手写注册），或者写的是别的包的常量。
-// generate 停下并说明要怎么写。
-func TestGenerateNeedsACategoryItCanRead(t *testing.T) {
-	root := guildProject(t)
-	rewriteProjectFile(t, root, guildEntityFile, " category=entity.EntityCategoryOther", "")
+	category("")
 	err := Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "entity Guild") || !strings.Contains(err.Error(), "category=") {
+	if err == nil || !strings.Contains(err.Error(), "entity Guild") || !strings.Contains(err.Error(), "has no category=") {
 		t.Fatalf("generate with no category on the Guild marker: %v", err)
 	}
-	rewriteProjectFile(t, root, guildEntityFile, "//roost:entity ", "//roost:entity category=ranks.Guild ")
-	err = Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "entity Guild") || !strings.Contains(err.Error(), "ranks.Guild") || !strings.Contains(err.Error(), "cannot be read") {
-		t.Fatalf("generate with a category from another package: %v", err)
+	// 实体包里自己声明的分类常量：值在标记之外，改它不经过标记。
+	if err := os.WriteFile(filepath.Join(root, "game/entities/guild/category.go"), []byte("package guild\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityCategoryGuild entity.EntityCategory = 7\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, written := range []string{"EntityCategoryGuild", "ranks.Guild", "player.EntityCategoryWorld"} {
+		category(" category=" + written)
+		err := Generate(root, GenerateOptions{Stdout: io.Discard})
+		if err == nil || !strings.Contains(err.Error(), "entity Guild") || !strings.Contains(err.Error(), "category="+written+" is not a category whose number is known here") || !strings.Contains(err.Error(), "category=7") {
+			t.Fatalf("generate with category=%s on the Guild marker: %v", written, err)
+		}
 	}
 	// 第一步就停了，什么都没登记：这个工程还没有清单。
 	if _, err := os.Stat(filepath.Join(root, companionManifestPath)); !os.IsNotExist(err) {
 		t.Fatalf("generate wrote %s although it could not read the category of Guild (stat: %v)", companionManifestPath, err)
+	}
+
+	// 自己定的分类直接写数字。7 的低两位是 3，登记的、roost id entity 算出的、生成代码注册的都是它。
+	category(" category=7")
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate with category=7 on the Guild marker: %v", err)
+	}
+	kind, bits, remote, ok := entityIdentity(t, root, "Guild")
+	if !ok || bits != 3 || remote {
+		t.Fatalf("Guild in category 7 recorded with category_bits=%d remote=%t (recorded=%t), want 3 false", bits, remote, ok)
+	}
+	var out bytes.Buffer
+	if err := runID([]string{"entity", "--unique", "9001", "--entity", "Guild", "--root", root}, &out, io.Discard); err != nil {
+		t.Fatalf("roost id entity --entity Guild: %v", err)
+	}
+	match := regexp.MustCompile(`entity_id: ([0-9]+)\n`).FindStringSubmatch(out.String())
+	if match == nil {
+		t.Fatalf("roost id entity printed no entity_id:\n%s", out.String())
+	}
+	id, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(9001)<<10 | kind<<2 | 3; id != want || id&3 != 3 {
+		t.Fatalf("roost id entity --unique 9001 --entity Guild = %d, want %d (kind %d, category bits 3):\n%s", id, want, kind, out.String())
+	}
+	if wire := readProjectFile(t, root, "game/entities/guild/guild_gen_wire.go"); !strings.Contains(wire, "entity.EntityCategory(7)") {
+		t.Fatalf("the Guild wiring does not register category 7:\n%s", wire)
+	}
+	// 登记之后数字换成低两位不同的另一个，同样停下。
+	category(" category=6")
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil || !strings.Contains(err.Error(), "Guild is recorded with category bits 3") {
+		t.Fatalf("generate with Guild moved from category 7 to 6: %v", err)
+	}
+	// 0 和 255 不是自己能定的分类。
+	for _, written := range []string{"0", "255"} {
+		category(" category=" + written)
+		if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil || !strings.Contains(err.Error(), guildEntityFile) || !strings.Contains(err.Error(), "1..254") {
+			t.Fatalf("generate with category=%s on the Guild marker: %v", written, err)
+		}
 	}
 }
 
@@ -1339,15 +1312,14 @@ func TestRoostIDReassignRecordsAChangedCategory(t *testing.T) {
 	}
 }
 
-// 生成器核对的是它读到的声明。运行时真正决定 EntityID 的是注册表：分类可能是手写注册的，常量可能在生成之后被改。
-// 生成的 registry 在全部注册完成后，按清单逐个用运行时构造一个 EntityID 对照，不一致就不启动。
+// 生成器核对的是标记上的声明。运行时真正决定 EntityID 的是注册表：分类可能是手写注册的，接线文件可能在生成之后
+// 被换成别的版本。生成的 registry 在全部注册完成后，按清单逐个用运行时构造一个 EntityID 对照，不一致就不启动。
 func TestRegistryRefusesToStartWhenAnEntityIDWouldChange(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the generated project against the local checkout")
 	}
 	root := guildProject(t)
-	rewriteProjectFile(t, root, guildEntityFile, "category=entity.EntityCategoryOther", "category=CategoryGuild")
-	rewriteProjectFile(t, root, guildEntityFile, "\nconst EntityKindGuild", "\nconst CategoryGuild = entity.EntityCategoryWorld\n\nconst EntityKindGuild")
+	rewriteProjectFile(t, root, guildEntityFile, "category=entity.EntityCategoryOther", "category=entity.EntityCategoryWorld")
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -1383,10 +1355,10 @@ func TestRegisterAll(t *testing.T) {
 	if got := registered(); got != "<nil>" {
 		t.Fatalf("RegisterAll with the recorded identities: %s", got)
 	}
-	// 常量换了值，没有重新 generate：生成的注册代码引用的还是这个常量，运行时建出的 ID 低两位从 2 变成 0。
-	rewriteProjectFile(t, root, guildEntityFile, "const CategoryGuild = entity.EntityCategoryWorld", "const CategoryGuild = entity.EntityCategoryPlayer")
+	// 接线文件注册的分类变了，清单和 registry 没有跟着重新生成：运行时建出的 ID 低两位从 2 变成 0。
+	rewriteProjectFile(t, root, "game/entities/guild/guild_gen_wire.go", "Category: entity.EntityCategoryWorld,", "Category: entity.EntityCategoryPlayer,")
 	if got := registered(); !strings.Contains(got, "Guild") || !strings.Contains(got, "category bits 2") {
-		t.Fatalf("RegisterAll after CategoryGuild moved from World to Player must refuse, naming the entity and its recorded bits: %s", got)
+		t.Fatalf("RegisterAll with the Guild wiring moved from World to Player must refuse, naming the entity and its recorded bits: %s", got)
 	}
 }
 
@@ -1416,6 +1388,10 @@ func TestAddEntityTakesItsCategoryAndRemotePolicy(t *testing.T) {
 			if !strings.Contains(source, part) {
 				t.Errorf("%s does not contain %q:\n%s", rel, part, source)
 			}
+		}
+		// 骨架里写着号的只有标记上的 id=，常量由 generate 生成。
+		if !regexp.MustCompile(`\n//roost:entity id=[0-9]+ category=`).MatchString(source) || strings.Contains(source, "entity.EntityKind") || strings.Contains(source, "entityKind=") {
+			t.Errorf("%s should carry its kind as id= on the marker and declare no kind constant:\n%s", rel, source)
 		}
 	}
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
@@ -1469,11 +1445,11 @@ func retiredKinds(t *testing.T, root string) map[int64]string {
 }
 
 // 让出的号一律记进 retired，并记下是谁让出的；别处的标记写着什么不影响这一点。
-// 标记上的 id= 只是把常量的值再写一遍，可能是过时的。拿它当“旧号还有别的类型在用”的依据，旧号就不退役，
+// 号的归属只看清单。别的实体的标记上写着这个号，不等于它有了新主：拿它当“旧号还有别的类型在用”的依据，旧号就不退役，
 // 下一个新类型会拿到它，换号前存下的 EntityID 就指到新类型上。
 func TestRoostIDReassignRetiresTheOldKindWhateverOtherMarkersSay(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -1485,23 +1461,30 @@ func TestRoostIDReassignRetiresTheOldKindWhateverOtherMarkersSay(t *testing.T) {
 	if before == 2 || recordedEntityKinds(t, root)["Player"] != 2 {
 		t.Fatalf("fixture: companion kind %d, Player recorded %d", before, recordedEntityKinds(t, root)["Player"])
 	}
-	// Player 的常量和登记都是 2，标记上多出一个等于伴生号的 id=。
-	principalKindConst(t, root, fmt.Sprintf("//roost:entity id=%d ", before), "2")
+	// Player 登记的是 2，标记被改成了伴生的号。
+	principalKind(t, root, before)
 	if err := runID([]string{"reassign", "PlayerInventory", "--kind", "3", "--root", root}, io.Discard, io.Discard); err != nil {
 		t.Fatalf("roost id reassign: %v", err)
 	}
 	if retired := retiredKinds(t, root); len(retired) != 1 || retired[before] != "PlayerInventory" {
-		t.Fatalf("after roost id reassign with a stale id=%d on the Player marker: retired %v, want kind %d given up by PlayerInventory", before, retired, before)
+		t.Fatalf("after roost id reassign with id=%d on the Player marker: retired %v, want kind %d given up by PlayerInventory", before, retired, before)
 	}
-	// 对不上的标记本身过不了核对：它写的不是运行时注册的那个号。
+	// 标记上的号与登记的不同，本身过不了核对；伴生让出的号也没有因此落到 Player 名下。
 	err = Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "Player") || !strings.Contains(err.Error(), "id=") {
-		t.Fatalf("generate with id=%d on a marker whose constant is 2: %v", before, err)
+	if err == nil || !strings.Contains(err.Error(), "Player is recorded with kind 2") || !strings.Contains(err.Error(), fmt.Sprintf("id=%d", before)) {
+		t.Fatalf("generate with id=%d on the marker of Player, recorded with kind 2: %v", before, err)
 	}
-	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "id=") {
-		t.Fatalf("roost id check with id=%d on a marker whose constant is 2: %v", before, err)
+	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "Player is recorded with kind 2") {
+		t.Fatalf("roost id check with id=%d on the marker of Player, recorded with kind 2: %v", before, err)
 	}
-	principalKindConst(t, root, "//roost:entity ", "2")
+	if got := recordedEntityKinds(t, root)["Player"]; got != 2 {
+		t.Fatalf("Player is now recorded with kind %d", got)
+	}
+	// 不带 --kind 的换号按标记上的号走，走到让出的号上同样被拒绝。
+	if err := runID([]string{"reassign", "Player", "--root", root}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "retired") {
+		t.Fatalf("roost id reassign Player onto the kind PlayerInventory gave up: %v", err)
+	}
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatalf("generate with the marker back in step: %v", err)
 	}
@@ -1513,7 +1496,7 @@ func TestRoostIDReassignRetiresTheOldKindWhateverOtherMarkersSay(t *testing.T) {
 		t.Fatal(err)
 	}
 	pet := readProjectFile(t, root, "game/entities/pet/entity.go")
-	pet = regexp.MustCompile(`(entity\.EntityKind = |\bid=)[0-9]+`).ReplaceAllString(pet, "${1}"+strconv.FormatInt(before, 10))
+	pet = regexp.MustCompile(`(//roost:entity id=)[0-9]+`).ReplaceAllString(pet, "${1}"+strconv.FormatInt(before, 10))
 	if err := os.WriteFile(filepath.Join(root, "game/entities/pet/entity.go"), []byte(pet), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -1528,7 +1511,7 @@ func TestRoostIDReassignRetiresTheOldKindWhateverOtherMarkersSay(t *testing.T) {
 // 定义上的号既不是登记的、也不是它让出的，那是手改，照旧拒绝。
 func TestRoostIDReassignKeepsTheLedgerAndTheDefinitionInStep(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -1550,7 +1533,7 @@ func TestRoostIDReassignKeepsTheLedgerAndTheDefinitionInStep(t *testing.T) {
 	carries := func(when string, kind int64) {
 		t.Helper()
 		got := readProjectFile(t, root, file)
-		if !strings.Contains(got, fmt.Sprintf("entity.EntityKind = %d\n", kind)) || !strings.Contains(got, fmt.Sprintf("//roost:entity id=%d ", kind)) || companionKind(t, root) != 3 {
+		if !strings.Contains(got, fmt.Sprintf("//roost:entity id=%d ", kind)) || companionKind(t, root) != 3 {
 			t.Fatalf("%s: the manifest records kind %d and the generated definition should carry %d:\n%s", when, companionKind(t, root), kind, got)
 		}
 	}
@@ -1615,7 +1598,7 @@ func TestRoostIDReassignKeepsTheLedgerAndTheDefinitionInStep(t *testing.T) {
 	}
 
 	// 定义上是一个与这个伴生无关的号。
-	foreign := regexp.MustCompile(`(entity\.EntityKind = |\bid=)[0-9]+`).ReplaceAllString(definition, "${1}9")
+	foreign := regexp.MustCompile(`(//roost:entity id=)[0-9]+`).ReplaceAllString(definition, "${1}9")
 	if err := os.WriteFile(path, []byte(foreign), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -1630,90 +1613,51 @@ func TestRoostIDReassignKeepsTheLedgerAndTheDefinitionInStep(t *testing.T) {
 	}
 }
 
-// 清单登记的 Kind 由编译器在实体自己的包里核对：生成的接线文件里有一行，只在 entityKind= 是常量、
-// 而且等于登记的号时才编译得过。放在实体包里，常量怎么写都看得见：导出的、未导出的、引用别的包的。
-// 生成器读不出这些常量，只能照标记上的 id= 登记；常量后来变了值，生成器看不见，工程编译不过。
-func TestBuildFailsWhenAKindLeavesItsRecordedNumber(t *testing.T) {
+// 实体的 Kind 常量 EntityKind<类型> 由生成器按标记上的 id= 声明在接线文件里，手写代码引用它、不声明它。
+// 号在源码里只有标记这一处，常量与标记不会各说各的；手写了同名常量的工程编译不过，不会留下两个取值。
+func TestGeneratedWiringDeclaresTheEntityKindConstant(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the generated project against the local checkout")
 	}
-	for name, c := range map[string]struct {
-		entity, wire string
-		recorded     int64
-		// declare 把实体的 Kind 常量写成取 value 的那种写法，标记上的 id= 保持登记的号。
-		declare func(t *testing.T, root string, value int64)
+	root := declaredCompanionProject(t, false)
+	principalKind(t, root, 4)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	companion := companionKind(t, root)
+	for _, c := range []struct {
+		source, wire, name string
+		kind               int64
 	}{
-		"an exported constant computed from another module": {
-			entity: "Player", wire: "game/entities/player/player_gen_wire.go", recorded: 2,
-			declare: func(t *testing.T, root string, value int64) {
-				principalKindFromAnotherPackage(t, root, "//roost:entity id=2 ", int(4-value))
-			},
-		},
-		"an unexported constant that takes its value from a package of the project": {
-			entity: "Pet", wire: "game/entities/pet/pet_gen_wire.go", recorded: 7,
-			declare: func(t *testing.T, root string, value int64) {
-				number := filepath.Join(root, "internal/number/number.go")
-				if err := os.MkdirAll(filepath.Dir(number), 0755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(number, []byte(fmt.Sprintf("package number\n\nconst Value = %d\n", value)), 0644); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := os.Stat(filepath.Join(root, "game/entities/pet/entity.go")); err == nil {
-					return
-				}
-				if _, err := Add(root, AddOptions{Kind: "entity", Name: "Pet"}); err != nil {
-					t.Fatal(err)
-				}
-				source := readProjectFile(t, root, "game/entities/pet/entity.go")
-				source = strings.Replace(source, `import "github.com/tjbdwanghaibo/roost-core/framework/entity"`, "import (\n\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\"example.com/declared/internal/number\"\n)", 1)
-				source = regexp.MustCompile(`const EntityKindPet entity\.EntityKind = [^\n]+`).ReplaceAllString(source, "const petKind entity.EntityKind = number.Value")
-				source = regexp.MustCompile(`//roost:entity id=[0-9]+ entityKind=EntityKindPet`).ReplaceAllString(source, "//roost:entity id=7 entityKind=petKind")
-				if !strings.Contains(source, "id=7 entityKind=petKind") || !strings.Contains(source, "petKind entity.EntityKind = number.Value") || !strings.Contains(source, "internal/number") {
-					t.Fatalf("fixture entity not rewritten:\n%s", source)
-				}
-				if err := os.WriteFile(filepath.Join(root, "game/entities/pet/entity.go"), []byte(source), 0644); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
+		{"game/entities/player/entity.go", "game/entities/player/player_gen_wire.go", "EntityKindPlayer", 4},
+		{"game/entities/playerinventory/entity_declared.go", "game/entities/playerinventory/player_inventory_gen_wire.go", "EntityKindPlayerInventory", companion},
 	} {
-		t.Run(name, func(t *testing.T) {
-			root := declaredCompanionProject(t, false)
-			c.declare(t, root, c.recorded)
-			if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-				t.Fatal(err)
-			}
-			if got := recordedEntityKinds(t, root)[c.entity]; got != c.recorded {
-				t.Fatalf("generate recorded kind %d for %s, want the %d written as id=", got, c.entity, c.recorded)
-			}
-			useLocalRoostCore(t, root)
-			build := func() ([]byte, error) {
-				cmd := exec.Command("go", "build", "./internal/registry")
-				cmd.Dir = root
-				cmd.Env = generatedProjectGoEnv()
-				return cmd.CombinedOutput()
-			}
-			if output, err := build(); err != nil {
-				t.Fatalf("build with the %s kind on its recorded %d: %v\n%s", c.entity, c.recorded, err, output)
-			}
-			// 常量换成一个没人占的号，标记上的 id= 没跟着改，不会报重号。
-			c.declare(t, root, c.recorded+1)
-			if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
-				t.Fatalf("generate cannot see the constant, it should pass: %v", err)
-			}
-			output, err := build()
-			at := regexp.MustCompile(regexp.QuoteMeta(c.wire) + `:([0-9]+):`).FindSubmatch(output)
-			if err == nil || at == nil {
-				t.Fatalf("a kind constant that left its recorded number must fail the build in the entity's own package; err=%v\n%s", err, output)
-			}
-			// 编译器只报行号和常量溢出，报错的那一行要写明是哪个实体、登记的是几。
-			line, _ := strconv.Atoi(string(at[1]))
-			lines := strings.Split(readProjectFile(t, root, c.wire), "\n")
-			if want := fmt.Sprintf("%s is recorded with kind %d", c.entity, c.recorded); line < 1 || line > len(lines) || !strings.Contains(lines[line-1], want) {
-				t.Fatalf("the build failed on a line that does not say %q:\n%s", want, output)
-			}
-		})
+		source := readProjectFile(t, root, c.source)
+		if strings.Contains(source, "entity.EntityKind") || strings.Contains(source, "entityKind=") || !strings.Contains(source, fmt.Sprintf("//roost:entity id=%d ", c.kind)) {
+			t.Fatalf("%s should carry kind %d as id= on its marker and declare no kind constant:\n%s", c.source, c.kind, source)
+		}
+		wire := readProjectFile(t, root, c.wire)
+		if strings.Count(wire, "entity.EntityKind = ") != 1 || !strings.Contains(wire, fmt.Sprintf("\nconst %s entity.EntityKind = %d\n", c.name, c.kind)) {
+			t.Fatalf("%s should declare %s = %d exactly once:\n%s", c.wire, c.name, c.kind, wire)
+		}
+	}
+	useLocalRoostCore(t, root)
+	build := func() ([]byte, error) {
+		cmd := exec.Command("go", "build", "./internal/registry", "./game/entities/...")
+		cmd.Dir = root
+		cmd.Env = generatedProjectGoEnv()
+		return cmd.CombinedOutput()
+	}
+	if output, err := build(); err != nil {
+		t.Fatalf("build of the generated project: %v\n%s", err, output)
+	}
+	// 手写一个同名常量，哪怕取值相同：同一个包里声明了两次。
+	source := readProjectFile(t, root, "game/entities/player/entity.go")
+	if err := os.WriteFile(filepath.Join(root, "game/entities/player/entity.go"), []byte(source+"\nconst EntityKindPlayer entity.EntityKind = 4\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := build(); err == nil || !strings.Contains(string(output), "EntityKindPlayer redeclared") {
+		t.Fatalf("a hand-written EntityKindPlayer beside the generated one must fail the build as a redeclaration; err=%v\n%s", err, output)
 	}
 }
 
@@ -1723,7 +1667,7 @@ func TestBuildFailsWhenAKindLeavesItsRecordedNumber(t *testing.T) {
 // generate 要指着这两处声明说清楚，而不是登记其中一个、让另一个到编译时才撞上。
 func TestGenerateNamesBothDeclarationsThatShareAKindOrAName(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -1733,9 +1677,9 @@ func TestGenerateNamesBothDeclarationsThatShareAKindOrAName(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
 		}
-		source := fmt.Sprintf("package %s\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKind%s entity.EntityKind = %d\n\n"+
-			"//roost:entity entityKind=EntityKind%s category=entity.EntityCategoryOther\ntype %s struct {\n\t*entity.EntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n",
-			filepath.Base(dir), name, kind, name, name)
+		source := fmt.Sprintf("package %s\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n"+
+			"//roost:entity id=%d category=entity.EntityCategoryOther\ntype %s struct {\n\t*entity.EntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n",
+			filepath.Base(dir), kind, name)
 		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -1776,7 +1720,7 @@ func TestGenerateNamesBothDeclarationsThatShareAKindOrAName(t *testing.T) {
 
 func TestEntitiesAnywhereUnderGameAreRecorded(t *testing.T) {
 	root := declaredCompanionProject(t, false)
-	principalKindConst(t, root, "//roost:entity ", "2")
+	principalKind(t, root, 2)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
@@ -1787,8 +1731,8 @@ func TestEntitiesAnywhereUnderGameAreRecorded(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
 		}
-		source := fmt.Sprintf("package boss\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindBoss entity.EntityKind = %d\n\n"+
-			"//roost:entity entityKind=EntityKindBoss category=entity.EntityCategoryOther\ntype Boss struct {\n\t*entity.EntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n", kind)
+		source := fmt.Sprintf("package boss\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n"+
+			"//roost:entity id=%d category=entity.EntityCategoryOther\ntype Boss struct {\n\t*entity.EntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n", kind)
 		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -1800,8 +1744,8 @@ func TestEntitiesAnywhereUnderGameAreRecorded(t *testing.T) {
 	if got := recordedEntityKinds(t, root)["Boss"]; got != 6 {
 		t.Fatalf("generate recorded kind %d for Boss, want 6", got)
 	}
-	if wire := readProjectFile(t, root, "game/world/boss/boss_gen_wire.go"); !strings.Contains(wire, "// Boss is recorded with kind 6") {
-		t.Fatalf("the Boss wiring does not check its recorded kind:\n%s", wire)
+	if wire := readProjectFile(t, root, "game/world/boss/boss_gen_wire.go"); !strings.Contains(wire, "const EntityKindBoss entity.EntityKind = 6\n") {
+		t.Fatalf("the Boss wiring does not declare its kind constant as the recorded 6:\n%s", wire)
 	}
 	boss(7)
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil || !strings.Contains(err.Error(), "Boss is recorded with kind 6") {
@@ -1813,5 +1757,172 @@ func TestEntitiesAnywhereUnderGameAreRecorded(t *testing.T) {
 	}
 	if err := runID([]string{"reassign", "Boss", "--kind", strconv.FormatInt(before, 10), "--root", root}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "retired") {
 		t.Fatalf("roost id reassign Boss onto the kind PlayerInventory gave up: %v", err)
+	}
+}
+
+// 接线文件里的 Kind 常量是 roost generate 按标记写的。换了号还没重新生成时，常量还是让出的旧号，
+// 这时编译出的进程按旧号注册：roost id check 要指出来，手写实体和伴生都一样；重新生成后恢复。
+// generate 自己用的那一步核对（CheckIDs）不看接线文件，否则换号之后永远生成不了。
+func TestRoostIDCheckReportsWiringGeneratedBeforeAReassign(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	principalKind(t, root, 4)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func() error { return runID([]string{"check", "--root", root}, io.Discard, io.Discard) }
+	if err := check(); err != nil {
+		t.Fatalf("roost id check on a freshly generated project: %v", err)
+	}
+	companion := companionKind(t, root)
+	for _, args := range [][]string{{"Player", "--kind", "9"}, {"PlayerInventory", "--kind", "10"}} {
+		if err := runID(append(append([]string{"reassign"}, args...), "--root", root), io.Discard, io.Discard); err != nil {
+			t.Fatalf("roost id reassign %v: %v", args, err)
+		}
+	}
+	err = check()
+	for _, want := range []string{
+		"entity Player: its marker in game/entities/player/entity.go says id=9, but the generated player_gen_wire.go still declares EntityKindPlayer = 4",
+		fmt.Sprintf("entity PlayerInventory: its marker in game/entities/playerinventory/entity_declared.go says id=10, but the generated player_inventory_gen_wire.go still declares EntityKindPlayerInventory = %d", companion),
+		"roost generate",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("roost id check after a reassign and before roost generate must say %q: %v", want, err)
+		}
+	}
+	if err := CheckIDs(root, m); err != nil {
+		t.Fatalf("the check roost generate runs before it rewrites the wiring: %v", err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the reassignments: %v", err)
+	}
+	if err := check(); err != nil {
+		t.Fatalf("roost id check after roost generate: %v", err)
+	}
+}
+
+// 换号时“被占用”按实体算，不按文件算：同一个文件里另一个实体的标记写着的号不能拿，哪怕它还没登记。
+// 拿了的话清单把这个号记给换号的类型，下一次 generate 反过来说另一个实体占了别人的号。
+func TestRoostIDReassignRefusesAKindHeldByAnotherEntityInTheSameFile(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	pair := func(extra string) {
+		t.Helper()
+		path := filepath.Join(root, "game/world/pair/entity.go")
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		source := "package pair\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n"
+		for _, e := range strings.Fields("Boss:9 Npc:10 " + extra) {
+			name, id, _ := strings.Cut(e, ":")
+			source += fmt.Sprintf("//roost:entity id=%s category=entity.EntityCategoryOther\ntype %s struct {\n\t*entity.EntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n\n", id, name)
+		}
+		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pair("")
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	pair("Elite:13") // 还没登记
+	manifest := readProjectFile(t, root, companionManifestPath)
+	for _, taken := range []string{"13", "10"} {
+		err := runID([]string{"reassign", "Boss", "--kind", taken, "--root", root}, io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "entity kind "+taken+" is taken") {
+			t.Fatalf("roost id reassign Boss --kind %s, a kind another entity in the same file holds: %v", taken, err)
+		}
+		if got := readProjectFile(t, root, companionManifestPath); got != manifest {
+			t.Fatalf("the refused reassign rewrote %s:\n%s", companionManifestPath, got)
+		}
+	}
+	if err := runID([]string{"reassign", "Boss", "--kind", "14", "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("roost id reassign Boss --kind 14: %v", err)
+	}
+	source := readProjectFile(t, root, "game/world/pair/entity.go")
+	for _, marker := range []string{"//roost:entity id=14 category=entity.EntityCategoryOther\ntype Boss ", "//roost:entity id=10 category=entity.EntityCategoryOther\ntype Npc ", "//roost:entity id=13 category=entity.EntityCategoryOther\ntype Elite "} {
+		if !strings.Contains(source, marker) {
+			t.Fatalf("after moving Boss to 14 the file should contain %q:\n%s", marker, source)
+		}
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the reassignment: %v", err)
+	}
+}
+
+// 伴生的定义还没生成（或被删了）时换号只改清单：没有标记可改，输出不能说改了哪个文件的标记。
+// 下一次 generate 按清单把定义写出来。
+func TestRoostIDReassignOfACompanionWithoutADefinitionChangesOnlyTheLedger(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	before := companionKind(t, root)
+	const definition = "game/entities/playerinventory/entity_declared.go"
+	if err := os.Remove(filepath.Join(root, definition)); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runID([]string{"reassign", "PlayerInventory", "--kind", "12", "--root", root}, &out, io.Discard); err != nil {
+		t.Fatalf("roost id reassign: %v", err)
+	}
+	if !strings.Contains(out.String(), fmt.Sprintf("kind %d -> 12 (%s)\n", before, companionManifestPath)) || strings.Contains(out.String(), "marker") {
+		t.Fatalf("with no definition on disk the command changed only the ledger and must say so:\n%s", out.String())
+	}
+	if got := companionKind(t, root); got != 12 {
+		t.Fatalf("the ledger records kind %d for PlayerInventory, want 12", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, definition)); !os.IsNotExist(err) {
+		t.Fatalf("roost id reassign created %s (stat: %v)", definition, err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the reassignment: %v", err)
+	}
+	if got := markerKind(t, root, definition); got != 12 {
+		t.Fatalf("generate wrote the definition with id=%d, want the recorded 12", got)
+	}
+}
+
+// 实体源文件用别名导入 framework/entity 时，框架分类常量跟着别名写（category=ent.EntityCategoryWorld）。
+// 接线文件里这个包固定叫 entity，生成的注册代码要换成 entity.<常量>，否则引用一个没导入的名字、编译不过。
+// 同一个文件里写 entity.<常量> 认不出：entity 在这个文件里不是框架包的名字。
+func TestFrameworkCategoryUnderAnImportAliasBuilds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the generated project against the local checkout")
+	}
+	root := guildProject(t)
+	source := readProjectFile(t, root, guildEntityFile)
+	if !strings.Contains(source, "category=entity.EntityCategoryOther") || !strings.Contains(source, "\"github.com/tjbdwanghaibo/roost-core/framework/entity\"") {
+		t.Fatalf("fixture: the Guild scaffold no longer imports framework/entity unaliased:\n%s", source)
+	}
+	aliased := strings.ReplaceAll(source, "entity.", "ent.")
+	aliased = strings.Replace(aliased, "\"github.com/tjbdwanghaibo/roost-core/framework/entity\"", "ent \"github.com/tjbdwanghaibo/roost-core/framework/entity\"", 1)
+	aliased = strings.Replace(aliased, "category=ent.EntityCategoryOther", "category=entity.EntityCategoryWorld", 1)
+	if err := os.WriteFile(filepath.Join(root, guildEntityFile), []byte(aliased), 0644); err != nil {
+		t.Fatal(err)
+	}
+	err := Generate(root, GenerateOptions{Stdout: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "category=entity.EntityCategoryWorld is not a category whose number is known here") || !strings.Contains(err.Error(), "under the name this file imports") {
+		t.Fatalf("generate with category=entity.EntityCategoryWorld in a file that imports the package as ent: %v", err)
+	}
+	rewriteProjectFile(t, root, guildEntityFile, "category=entity.EntityCategoryWorld", "category=ent.EntityCategoryWorld")
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate with category=ent.EntityCategoryWorld: %v", err)
+	}
+	if _, bits, _, ok := entityIdentity(t, root, "Guild"); !ok || bits != 2 {
+		t.Fatalf("Guild in the World category recorded with category_bits=%d (recorded=%t), want 2", bits, ok)
+	}
+	wire := readProjectFile(t, root, "game/entities/guild/guild_gen_wire.go")
+	if !regexp.MustCompile(`Category:\s+entity\.EntityCategoryWorld,`).MatchString(wire) || strings.Contains(wire, "ent.EntityCategoryWorld") {
+		t.Fatalf("the Guild wiring must register entity.EntityCategoryWorld under the name it imports the package as:\n%s", wire)
+	}
+	useLocalRoostCore(t, root)
+	build := exec.Command("go", "build", "./internal/registry", "./game/entities/...")
+	build.Dir = root
+	build.Env = generatedProjectGoEnv()
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build of the generated project: %v\n%s", err, output)
 	}
 }

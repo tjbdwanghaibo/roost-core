@@ -11,9 +11,7 @@ import (
 	gamescene "{{MODULE}}/game/modules/scene"
 )
 
-const EntityKindTerrainBuilding entity.EntityKind = {{ID:entity:TerrainBuilding}}
-
-//roost:entity id={{ID:entity:TerrainBuilding}} entityKind=EntityKindTerrainBuilding category=entity.EntityCategoryWorld sync=true syncNamespace="terrain-building" subjectPacker=NewTerrainBuildingSyncPacker service={{GAME_SERVICE}}
+//roost:entity id={{ID:entity:TerrainBuilding}} category=entity.EntityCategoryWorld sync=true syncNamespace="terrain-building" subjectPacker=NewTerrainBuildingSyncPacker service={{GAME_SERVICE}}
 type TerrainBuilding struct {
 	*entity.EntityBase
 	entity.ComponentManager

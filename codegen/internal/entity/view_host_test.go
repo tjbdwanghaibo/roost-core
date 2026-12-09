@@ -207,7 +207,7 @@ func TestViewHolderShapeIsValidated(t *testing.T) {
 		root := t.TempDir()
 		writeProjectFile(t, root, "go.mod", "module example.com/g\n\ngo 1.24\n")
 		writeProjectFile(t, root, "game/view/component_bag.go", tc.source)
-		writeProjectFile(t, root, "game/entities/player/player.go", "package player\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindPlayer = 1\n\n//roost:entity entityKind=EntityKindPlayer\ntype Player struct {\n\t*entity.EntityBase\n}\n")
+		writeProjectFile(t, root, "game/entities/player/player.go", "package player\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n//roost:entity id=1\ntype Player struct {\n\t*entity.EntityBase\n}\n")
 		if _, err := runEntities(t, root); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%q: err = %v, want %q", tc.source, err, tc.want)
 		}

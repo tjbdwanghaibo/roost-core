@@ -337,8 +337,8 @@ name := dao.GetName()`,
 roost add component <name> --entity <owner>
 roost add dao <name> --entity <owner>
 roost generate`,
-		Configuration: `高层 add 命令自动分配 ID，并更新 Entity 的 ComponentManager/DaoManager 与字段 tag。实体的分类（-category，缺省 other）和托管方式（-remote managed）写进它的每个 EntityID，roost generate 登记后不能改，在 add entity 时就定；之后要改走 roost id reassign。add component 按组件包写法（compose 附录 A2）生成 game/components/<包>/<包>.go（类型号常量与工厂登记、Component、宿主接口 Owner、NewComponent）与 game/view/component_<包>.go（组件接口 <X> 与 <X>Holder），实体结构体只挂 ` + "`<x> *<包>.Component` comp:\"<包>.CompType<X>\"" + `，实体包里不写组件文件与 I<X>Entity；组件包已存在时只挂字段（挂到第二个实体）。roost generate 生成 Entity wire 的 getter、view 访问器 <X>()、实体接口 view.<E>Entity 与 handler 用的窄接口 view.I<X>Entity。只有一个 Entity 时 Component 可省略 --entity；多个时拒绝猜测。底层 Entity marker 使用 //roost:entity entityKind=<const>，还可配置 businessPool=short|long、remote=managed、sync=true、syncNamespace、subjectPacker；service=<服务名> 声明归属服务（只在那个服务注册锁住它的 handler，别的服务经 rpc 写；未声明时任何带 Nest 的服务都能写），改了之后先 roost project sync 再 roost generate。`,
-		Example: `//roost:entity entityKind=EntityKindPlayer
+		Configuration: `高层 add 命令自动分配 ID，并更新 Entity 的 ComponentManager/DaoManager 与字段 tag。实体的分类（-category，缺省 other）和托管方式（-remote managed）写进它的每个 EntityID，roost generate 登记后不能改，在 add entity 时就定；之后要改走 roost id reassign。add component 按组件包写法（compose 附录 A2）生成 game/components/<包>/<包>.go（类型号常量与工厂登记、Component、宿主接口 Owner、NewComponent）与 game/view/component_<包>.go（组件接口 <X> 与 <X>Holder），实体结构体只挂 ` + "`<x> *<包>.Component` comp:\"<包>.CompType<X>\"" + `，实体包里不写组件文件与 I<X>Entity；组件包已存在时只挂字段（挂到第二个实体）。roost generate 生成 Entity wire 的 getter、view 访问器 <X>()、实体接口 view.<E>Entity 与 handler 用的窄接口 view.I<X>Entity。只有一个 Entity 时 Component 可省略 --entity；多个时拒绝猜测。底层 Entity marker 使用 //roost:entity id=<n>：id 就是实体的 Kind，只写在标记上，roost generate 按它在接线文件里声明常量 EntityKind<类型>，代码里引用这个常量、不自己声明。标记上还可配置 category=、businessPool=short|long、remote=managed、sync=true、syncNamespace、subjectPacker；service=<服务名> 声明归属服务（只在那个服务注册锁住它的 handler，别的服务经 rpc 写；未声明时任何带 Nest 的服务都能写），改了之后先 roost project sync 再 roost generate。`,
+		Example: `//roost:entity id=1
 type Player struct {
     *entity.EntityBase
     entity.ComponentManager
@@ -573,13 +573,14 @@ roost id check
 roost id entity <entity-id>
 roost id entity --unique <id> (--entity <Name> | --kind <n> --category <n> [--remote])
 roost id reassign <CompanionDao|Entity> [--kind <n>]`,
-		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 取实体 Kind 常量的值（与运行时注册的一致）以及标记上的 category 与 remote=managed，解码时也据此注明 kind 名。实体的 Kind、分类的低两位、Remote 位是存储身份，登记在 db/companion_manifest.json，登记后 roost generate 只核对不改；reassign 是改它们的唯一入口：伴生的清单与生成定义一起改（伴生在普通与托管之间切换也用它，换一个号），手写实体先改声明（常量、category=、remote=managed）再用它把登记改成当前声明；换号时旧号连同让出它的类型记进 retired，不再给任何类型，用旧号建出的 EntityID 不再指向这个类型；只改分类或托管方式时 Kind 不动。数据都不迁移。号的归属只看清单，一个号只有一个主；伴生换号以写清单为准，生成定义没写完时再跑同一条命令或 roost generate 补完。`,
+		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 取实体标记上的 id=（Kind）、category 与 remote=managed，解码时也据此注明 kind 名。实体的 Kind、分类的低两位、Remote 位是存储身份，登记在 db/companion_manifest.json，登记后 roost generate 只核对不改；reassign 是改它们的唯一入口：换 Kind 用 --kind <n>（伴生不写时取下一个空闲号），清单和标记上的 id= 一起改，常量由随后的 roost generate 重新生成；伴生在普通与托管之间切换也用它，换一个号；手写实体改分类或托管方式时先改标记上的 category= / remote=managed，再不带 --kind 运行，Kind 不动。换号时旧号连同让出它的类型记进 retired，不再给任何类型，用旧号建出的 EntityID 不再指向这个类型。数据都不迁移。号的归属只看清单，一个号只有一个主；换号以写清单为准，标记没写完时再跑同一条命令补完；换号后还没重新生成时，check 指出接线文件里的常量还是旧号。`,
 		Example: `roost id next -group game protocol
 roost id next entity
 roost id check
 roost id entity 9217029
 roost id entity --unique 9001 --entity Player
-roost id reassign PlayerInventory`,
+roost id reassign PlayerInventory
+roost id reassign Guild --kind 12`,
 	},
 	{
 		Name: "format", Aliases: []string{"fmt", "format-check"},

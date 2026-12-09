@@ -25,7 +25,7 @@ import (
 type Owned struct {
 	// Entity 是实体结构体名，例如 "Guild"。
 	Entity string
-	// Kind 是实体包里的 EntityKind 常量名（标记的 entityKind=，缺省 EntityKind<Entity>）。
+	// Kind 是实体包里的 EntityKind 常量名，固定是 EntityKind<Entity>（entity 生成器按标记的 id= 声明）。
 	Kind string
 	// CompanionOf 是同一工程中的主实体结构体名；空表示不声明伴生关系。
 	CompanionOf string
@@ -196,7 +196,7 @@ func scanFile(path string, all bool) ([]Owned, error) {
 			if !declared && !hasPreload {
 				if all {
 					if entityName := structAfter(structs, position.Line); entityName != "" {
-						out = append(out, Owned{Entity: entityName, Kind: kindName(params, entityName), Remote: remote, Shared: shared, CompanionOf: params["companionOf"],
+						out = append(out, Owned{Entity: entityName, Kind: kindName(entityName), Remote: remote, Shared: shared, CompanionOf: params["companionOf"],
 							NoPersist: noPersist, Dir: filepath.Dir(path), Position: where})
 					}
 				}
@@ -210,7 +210,7 @@ func scanFile(path string, all bool) ([]Owned, error) {
 			if entityName == "" {
 				return nil, fmt.Errorf("%s: //roost:entity marker is not followed by a struct declaration", where)
 			}
-			kind := kindName(params, entityName)
+			kind := kindName(entityName)
 			out = append(out, Owned{
 				Entity:      entityName,
 				Kind:        kind,
@@ -240,13 +240,8 @@ func structAfter(structs map[int]string, markerLine int) string {
 	return structs[markerLine+2]
 }
 
-// kindName 是实体包里的 EntityKind 常量名：标记的 entityKind=，缺省 EntityKind<Entity>。
-func kindName(params map[string]string, entityName string) string {
-	if kind := strings.TrimSpace(params["entityKind"]); kind != "" {
-		return kind
-	}
-	return "EntityKind" + entityName
-}
+// kindName 是实体包里的 EntityKind 常量名，entity 生成器在接线文件里声明它。
+func kindName(entityName string) string { return "EntityKind" + entityName }
 
 // preloadOrder 读 preload_order=：只能和本地实体上的 preload=startup 一起写，取值 0～MaxPreloadOrder 的整数。
 func preloadOrder(where string, params map[string]string, hasPreload, remote bool) (int, error) {

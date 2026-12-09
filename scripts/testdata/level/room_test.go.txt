@@ -14,7 +14,7 @@ import (
 func TestGeneratedLevelComponent(t *testing.T) {
 	flow.RegisterEntity()
 	flow.RegisterRoomNestHandlers()
-	id, err := entity.BuildEntityID(101, flow.RoomKind)
+	id, err := entity.BuildEntityID(101, flow.EntityKindRoom)
 	if err != nil {
 		t.Fatal(err)
 	}

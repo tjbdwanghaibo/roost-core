@@ -148,10 +148,10 @@ func registerAll() error {
 	// db/companion_manifest.json records them, and EntityIDs already stored
 	// have them. What the runtime puts there comes from the entity registry,
 	// which is complete only now, so each recorded type is checked here against
-	// an EntityID this process actually builds: a category registered by hand,
-	// or a category constant changed after roost generate, is caught at startup.
-	// The kinds are the recorded numbers themselves; the package of each entity
-	// pins its kind constant to that number at compile time.
+	// an EntityID this process actually builds: a category registered by hand
+	// that differs from the recorded one is caught at startup. The kinds are
+	// the recorded numbers themselves; each entity's kind constant is generated
+	// from the id= on its marker, which roost generate holds to the record.
 	for _, recorded := range []struct {
 		entity       string
 		kind         entity.EntityKind

@@ -200,7 +200,7 @@ WARN: <类型>.<字段>: store tag changed "旧值" -> "新值"
 ## 4. Entity：装配与执行策略
 
 ```go
-//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryPlayer businessPool=short
+//roost:entity id=1 category=entity.EntityCategoryPlayer businessPool=short
 type Player struct {
     *entity.EntityBase
     entity.ComponentManager
@@ -210,42 +210,42 @@ type Player struct {
 }
 ```
 
-这是结构示例。组件工厂、kind 常量和 import 由工程自己定义。新建实体、组件和 DAO 优先用 `roost add entity/component/dao`，它们会把接线一次做完。
+这是结构示例。组件工厂和 import 由工程自己定义。`id=` 是实体的 Kind，`roost generate` 按它在 `<实体>_gen_wire.go` 里声明常量 `EntityKind<类型>`（这里是 `EntityKindPlayer`），代码里引用这个常量，不自己声明。新建实体、组件和 DAO 优先用 `roost add entity/component/dao`，它们会把接线一次做完。
 
 ### Kind、分类、托管方式登记后不能改
 
-一个完整 EntityID（也就是文档 `_id`）里随实体类型定的有三样：Kind、分类的低两位（`category & 3`）、Remote 位（`remote=managed` 的实体为 1）。它们是存储身份：类型用某一组值建过实体之后，这组值变了，新建出的 EntityID 就和已经存下的对不上。`roost generate` 第一次见到一个实体时，把这三样登记进 `db/companion_manifest.json` 的 `entities`（`kind`、`category_bits`、`remote`）；之后每次 `roost generate` 和 `roost id check` 都拿当前声明对照登记。这个文件要提交。登记的范围是 `game` 下全部 `//roost:entity`，不只是 `game/entities/<包>`。
+一个完整 EntityID（也就是文档 `_id`）里随实体类型定的有三样：Kind、分类的低两位（`category & 3`）、Remote 位（`remote=managed` 的实体为 1）。它们是存储身份：类型用某一组值建过实体之后，这组值变了，新建出的 EntityID 就和已经存下的对不上。`roost generate` 第一次见到一个实体时，把这三样登记进 `db/companion_manifest.json` 的 `entities`（`kind`、`category_bits`、`remote`）；之后每次 `roost generate` 和 `roost id check` 都拿标记对照登记。这个文件要提交。登记的范围是 `game` 下全部 `//roost:entity`，不只是 `game/entities/<包>`。
 
-号的归属只看这份清单，一个号只有一个主：登记给某个伴生、登记给某个手写实体，或者是某个类型让出的。源码里的常量、标记上的 `id=`、伴生的生成定义都要与清单一致，不一致时要改的是它们。清单按结构体名登记，所以工程里实体的结构体名不能重复：两个包里同名、手写实体与 DAO 声明的伴生实体同名，生成都停下，指出两处声明。两个还没登记的实体写了同一个号也一样。
+号的归属只看这份清单，一个号只有一个主：登记给某个伴生、登记给某个手写实体，或者是某个类型让出的。源码里写着号的只有标记上的 `id=`（伴生的标记在生成定义里），它要与清单一致，不一致时要改的是它。清单按结构体名登记，所以工程里实体的结构体名不能重复：两个包里同名、手写实体与 DAO 声明的伴生实体同名，生成都停下，指出两处声明。两个还没登记的实体写了同一个号也一样。
 
 先说 Kind：
 
-- 常量的值与登记的号不同，生成停下。改到没人用的号上也一样：那样生成、编译、启动都正常，原来的 EntityID 却再也找不到这个类型。
+- 号只写在标记的 `id=` 上，必须写，取 1～255。常量 `EntityKind<类型>` 是生成的；实体包里再手写一个同名常量会重复声明，编译不过。旧写法 `entityKind=<常量>` 已经移除，标记上还带着它时生成停下并说明怎么改。
+- 标记上的 `id=` 与登记的号不同，生成停下。改到没人用的号上也一样：那样生成、编译、启动都正常，原来的 EntityID 却再也找不到这个类型。
 - 实体删掉后登记留着，它的号不再给别的类型。实体改名时，把清单 `entities` 里的名字一起改掉。
-- Kind 在每个构建目标上必须是同一个数。按系统、架构或构建标签分文件声明成不同的值会被拒绝。
-- 生成器按 Go 的常量规则读同包常量的值（字面量、类型转换、`iota`、算术与移位、对同包其他常量的引用，声明在前在后、在哪个文件都可以），`entity.EntityKind` 按它真实的无符号 8 位类型算。引用别的包的常量或函数、拿别的包的类型做运算、用到 `unsafe` 的常量读不出，这时要在标记上写 `id=<n>` 才能登记。
-- 标记上写了 `id=`，它就要等于常量的值。生成器读得出常量、两者又不同时，生成停下：运行时注册的是常量，`id=` 写的不是这个类型的号。
-- 生成器读源码只为第一次登记和提早报错，Kind 对不对由编译器把关。每个登记了的实体，`<实体>_gen_wire.go` 里有一行只在 Kind 常量等于登记的号时才编译得过的声明：值变了，工程在这个实体的包里编译失败，编译器报常量溢出，报错那一行的注释写明是哪个实体、登记的是几。这一行在实体自己的包里，导出的、未导出的、引用别的包的常量都核对得到，每个构建目标各核对一遍。Kind 因此必须是常量，不能是变量。
+- 别的包要用这个号时引用 `<实体包>.EntityKind<类型>`，不要另写一个数。因为包依赖方向引用不了、只能另写的地方，在实体包里加一行两个常量相减的编译期核对，让两边不一致时编译不过。
 
 分类和托管方式：
 
 - 标记上的 `category=` 换成低两位不同的分类，或者加上、去掉 `remote=managed`，生成停下。框架几个分类的低两位：Remote(1) 和 Other(5) 是 1，World(2) 是 2，PlayerScoped(3) 是 3，Player(4) 是 0。低两位不变的改动不影响 EntityID，不拦，例如把 Other(5) 换成业务自己排的锁档 9。
-- 分类必须是生成器读得出的：框架的分类常量（`entity.EntityCategoryWorld` 等），或实体包里自己声明的导出常量（按上面读 Kind 的规则求值，各构建目标必须是同一个数）。标记上不写 `category=`、分类靠手写 `MustRegisterEntityKindCategory` 注册的，或者写的是别的包的常量，生成停下并说明要怎么写。
+- 分类写成框架的分类常量（`entity.EntityCategoryWorld` 等）。自己定的分类直接写数字：`category=7`，取 1～254，生成代码里是 `entity.EntityCategory(7)`。实体包或别的包里声明的分类常量不认，登记要的是一个确定的数，这个数只在标记上写。标记上不写 `category=`、分类靠手写 `MustRegisterEntityKindCategory` 注册的，生成也停下并说明要怎么写。
 - 所以这两样在建实体的时候就定：`roost add entity <Name> -category world|player_scoped|player|other|remote`，托管实体用 `roost add entity <Name> -remote managed`（骨架直接写成 `category=entity.EntityCategoryRemote remote=managed` 和 `*entity.RemoteEntityBase`）。不带参数的骨架是 Other。`-template game` 建的 Player 在 `EntityCategoryPlayer`，World 在 `EntityCategoryWorld`，不用再改。`roost add mod`、`roost module add` 这些命令内部也会刷新生成物并登记，建完实体再去改标记，多半已经登记过了。
-- 生成的 `internal/registry/generated.go` 在全部注册完成后，对清单里登记了的每个实体用运行时建一个 EntityID，对照登记的分类位和 Remote 位，不一致时 `RegisterAll` 返回错误，进程不启动。手写注册改了分类、生成之后改了分类常量的值，都在这里拦住。本进程没有注册的 kind 不核对。
+- 生成的 `internal/registry/generated.go` 在全部注册完成后，对清单里登记了的每个实体用运行时建一个 EntityID，对照登记的分类位和 Remote 位，不一致时 `RegisterAll` 返回错误，进程不启动。手写注册改了分类，在这里拦住。本进程没有注册的 kind 不核对。
 
-确实要改时，先改声明，再运行 `roost id reassign <实体名>`，然后 `roost generate`：
+确实要改时用 `roost id reassign <实体名>`，然后 `roost generate`：
 
-- 换 Kind：先把常量改成新号（或用 `--kind <n>` 指明）。旧号连同让出它的类型记进清单的 `retired`，不再给任何类型，源码里别处写着这个号也一样；用旧号建出的 EntityID 不再指向这个类型。没有命令把让出的号交给别的类型，确认从没有用它建过实体时，手工把那一条从 `retired` 里删掉。
-- 只改分类或托管方式：Kind 不动，不让出号，登记改成当前声明。之后建出的 EntityID 与之前的不同。
+- 换 Kind：`roost id reassign <实体名> --kind <n>`。命令改清单，并把标记上的 `id=` 改成新号，常量由随后的 `roost generate` 重新生成。也可以先手改标记上的 `id=`，再不带 `--kind` 运行。旧号连同让出它的类型记进清单的 `retired`，不再给任何类型，源码里别处写着这个号也一样；用旧号建出的 EntityID 不再指向这个类型。没有命令把让出的号交给别的类型，确认从没有用它建过实体时，手工把那一条从 `retired` 里删掉。
+- 只改分类或托管方式：先改标记上的 `category=` / `remote=managed`，再不带 `--kind` 运行。Kind 不动，不让出号，登记改成标记现在写的。之后建出的 EntityID 与之前的不同。
+- 清单是提交点。标记所在的文件写不了（只读、没有权限）时什么都不改；清单写完而标记没写完时，`roost generate` 和 `roost id check` 会指出来，再跑同一条命令就补完。
+- 换号之后要重新生成。接线文件里的常量在 `roost generate` 之前还是旧号，这时编译出的进程仍按旧号注册；`roost id check` 和 `roost project doctor` 会指出哪个实体的常量落后于标记。
 - 两种情况下，已经存下的数据都不迁移。
 
 DAO 声明的伴生见[DAO 声明的伴生](../../docs/core/dao-entity-relations.md)。
 
 | 参数 / tag | 含义 |
 | --- | --- |
-| `id` / `entityKind` / `category` | 类型编号、kind 表达式、category 表达式；必须与注册的 kind/category 一致。三样连同 `remote=managed` 登记后不能改，见上文 |
-| `companionOf=Archive` | 可选，写当前工程 `game/entities/<包>` 中唯一的主实体结构体名。两种实体都要有可导出的类型和包内 kind 常量，不要求 Remote。它只声明类型对，不自动创建实例；任一端都不能是 `ownership=shared`。见下文“手写实体之间的显式伴生” |
+| `id` / `category` | 实体的 Kind（1～255，只写在这里）和分类（框架的分类常量，或自己定的分类的数字）。两样连同 `remote=managed` 登记后不能改，见上文 |
+| `companionOf=Archive` | 可选，写当前工程 `game/entities/<包>` 中唯一的主实体结构体名。两种实体的类型都要导出，不要求 Remote。它只声明类型对，不自动创建实例；任一端都不能是 `ownership=shared`。见下文“手写实体之间的显式伴生” |
 | `businessPool=short` | 默认短业务池；`long` 为长业务池。多目标里有 long 时整条消息走 long；io 不是业务池 |
 | `remote=managed` | Remote 托管，配套 `RemoteEntityBase`、Remote category 与运行时 Mod；普通实体用 `none` |
 | `noPersist=true` | 声明实体不持久；DAO 字段仍要逐项写清持久意图 |
@@ -340,7 +340,7 @@ ID 和 Kind：
 不走 DAO 声明、要自己控制创建时机时，用 `companionOf`。假设 `Archive` 和 `Journal` 是两个普通本地实体。只在 `Journal` 上写：
 
 ```go
-//roost:entity entityKind=EntityKindJournal companionOf=Archive
+//roost:entity id=12 companionOf=Archive
 ```
 
 `roost generate` 会在工程 `internal/registry` 的 `post` 阶段登记这对类型，此时两端的 kind 和 builder 已经注册完。生成代码不会让 `journal` 包导入 `archive` 包，所以主实体的业务方法仍然可以使用子包。

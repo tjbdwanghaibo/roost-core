@@ -47,7 +47,7 @@ def main():
             if target.exists():check.require(source.read_bytes()==target.read_bytes(),'changed generated fixture: '+source.name)
             else:shutil.copy2(source,target)
     entity=(project/'game/entities/world_tbs_owner/entity.go').read_text()
-    check.require('const EntityKindWorldTbsOwner entity.EntityKind = 3' in entity,'unexpected owner ID registration')
+    check.require('//roost:entity id=3 ' in entity,'unexpected owner ID registration')
     def inputs():
         for fixture in (repo/'scripts/testdata/worldtbs-owner').glob('*_test.go'):
             check.require(fixture.read_bytes()==(project/'game/handler'/fixture.name).read_bytes(),'base real fixture differs')

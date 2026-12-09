@@ -78,7 +78,7 @@ entity.MustRegisterEntityKindDefs(
 当 handler 需要先查外部服务再将结果写回内存实体时，通过 `return nest.Await(work, resume)` 拆分执行段：
 
 ```go
-//roost:nest target=PlayerKind durability=memory
+//roost:nest target=player durability=memory
 func ClaimRankReward(player *Player, seasonID int64) error {
     playerID := player.GUId()
     board := boardFor(seasonID)

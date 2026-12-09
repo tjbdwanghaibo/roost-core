@@ -62,10 +62,13 @@ var (
 	}
 	Entity = Spec{
 		Kind: "entity",
-		Keys: []string{"id", "entityKind", "category", "businessPool", "remote", "noPersist", "lifetime", "sync", "syncNamespace", "syncPacker", "subjectPacker", "service", "preload", "preload_order", "snapshots", "ownership", "companionOf"},
+		Keys: []string{"id", "category", "businessPool", "remote", "noPersist", "lifetime", "sync", "syncNamespace", "syncPacker", "subjectPacker", "service", "preload", "preload_order", "snapshots", "ownership", "companionOf"},
 		// Renamed: the value is the wire namespace every update
 		// of the subject carries, and "topic" suggested a bus that does not exist.
 		Renamed: map[string]string{"syncTopic": "syncNamespace"},
+		// 实体的 Kind 只写在 id= 上，常量由 entity 生成器按它声明。
+		Removed: map[string]string{"entityKind": "the kind of an entity is the id= on its marker, and the generated wiring declares the constant " +
+			"EntityKind<Type> from it; drop entityKind= and the constant you declared by hand, and refer to EntityKind<Type>"},
 	}
 	Mirror = Spec{Kind: "mirror", Keys: []string{"entityKind", "coll"}}
 	// Web: method / path / body are required; headers / compress / errors /

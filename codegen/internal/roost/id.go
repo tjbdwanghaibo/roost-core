@@ -15,41 +15,18 @@ import (
 
 var markerIDPattern = regexp.MustCompile(`//(?:roost|cube):(msg|push|entity|component|errcode)[^\n]*\b(id|kind|type|code)=([0-9]+)`)
 
-// entityMarkerLinePattern 取出每一行实体标记；entityKindRefPattern 取标记里 entityKind= 引用的本包常量名。
-var (
-	entityMarkerLinePattern = regexp.MustCompile(`//(?:roost|cube):entity\b[^\n]*`)
-	entityKindRefPattern    = regexp.MustCompile(`\bentityKind=([A-Za-z_][A-Za-z0-9_]*)(?:\s|$)`)
-)
-
-// IDEvidence 说明一个号的依据有多确定。
-type IDEvidence int
-
-const (
-	// EvidenceExact：号直接写在标记上，或 entityKind= 的常量在每个构建目标上都读出这同一个值。
-	EvidenceExact IDEvidence = iota
-	// EvidenceUnverified：号有依据，但不是每个构建目标都核对得了：实体标记上的 id= 而常量没有读出这个值，
-	// 或常量只在 Targets 列出的目标上读出它、别的目标读不出。它照样占号、照样查重。
-	EvidenceUnverified
-	// EvidencePerTarget：常量在不同构建目标上读出了不同的值，这是其中一个，Targets 列出取它的目标。
-	// Kind 不允许这样声明（verifyEntityKinds 拒绝），这里照样登记每个取值，报错时好列出来，分号也避开它们。
-	EvidencePerTarget
-	// EvidenceReserved：清单里留着的号，不是当前源码里的一处声明。两种：登记给手写实体的号（声明还在时
-	// 源码里那一处另算，声明删了号也留着），和经 roost id reassign 让出的号。它们占号，不再分给新的类型，
-	// 但不参与查重；谁能用、谁不能用由 verifyEntityKinds 对照清单判断。
-	EvidenceReserved
-)
-
+// IDUse 是一个被占着的号。Reserved 表示它不是当前源码里的一处声明，而是清单里留着的号：登记给手写实体的
+// （声明还在时源码里那一处另算，声明删了号也留着），和经 roost id reassign 让出的。它们占号，不再分给新的类型，
+// 但不参与查重；谁能用、谁不能用由 verifyEntityKinds 对照清单判断。
 type IDUse struct {
 	Kind     string
 	ID       int64
 	File     string
-	Evidence IDEvidence
-	Targets  []string
+	Reserved bool
 }
 
 func ScanIDs(root string) ([]IDUse, error) {
 	var uses []IDUse
-	constsByDir := map[string]map[string]constReading{}
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -68,28 +45,10 @@ func ScanIDs(root string) ([]IDUse, error) {
 		if err != nil {
 			return err
 		}
-		// 实体标记占的号由 entityMarkerKinds 给出：注册用的是 entityKind= 常量的值，id= 只是把这个值写给扫描看。
-		for _, line := range entityMarkerLinePattern.FindAll(raw, -1) {
-			rel, _ := filepath.Rel(root, path)
-			for _, use := range entityMarkerKinds(line, func() map[string]constReading {
-				dir := filepath.Dir(path)
-				consts, ok := constsByDir[dir]
-				if !ok {
-					consts = integerConsts(dir)
-					constsByDir[dir] = consts
-				}
-				return consts
-			}) {
-				use.File = filepath.ToSlash(rel)
-				uses = append(uses, use)
-			}
-		}
 		for _, match := range markerIDPattern.FindAllSubmatch(raw, -1) {
 			id, _ := strconv.ParseInt(string(match[3]), 10, 64)
 			kind := string(match[1])
-			if kind == "entity" {
-				continue
-			}
+			// 实体的 Kind 就是标记上的 id=，源码里只有这一处写着它。
 			if kind == "msg" || kind == "push" {
 				kind = "protocol"
 			}
@@ -132,10 +91,10 @@ func ScanIDs(root string) ([]IDUse, error) {
 		}
 	}
 	for _, record := range companions.Entities {
-		uses = append(uses, IDUse{Kind: "entity", ID: record.Kind, File: companionManifestPath, Evidence: EvidenceReserved})
+		uses = append(uses, IDUse{Kind: "entity", ID: record.Kind, File: companionManifestPath, Reserved: true})
 	}
 	for _, retired := range companions.Retired {
-		uses = append(uses, IDUse{Kind: "entity", ID: retired.Kind, File: companionManifestPath, Evidence: EvidenceReserved})
+		uses = append(uses, IDUse{Kind: "entity", ID: retired.Kind, File: companionManifestPath, Reserved: true})
 	}
 	sort.Slice(uses, func(i, j int) bool {
 		if uses[i].Kind == uses[j].Kind {
@@ -146,45 +105,6 @@ func ScanIDs(root string) ([]IDUse, error) {
 	return uses, err
 }
 
-// entityMarkerKinds 给出一行 //roost:entity 标记占的 Kind，每个号带着依据的确定程度（File 由调用方填）。
-// 标记只写 id= 时就是那个数。写了 entityKind=<本包常量> 时以常量为准，consts 给出它在各构建目标上读到的值：
-// 每个目标都读出同一个值，就是这个值；各目标不同，每个取值各算一个；有目标读不出，读到的那个值只算未核对。
-// id= 与常量读到的值对不上时另算一个未核对的号：它占着号、参与查重，但运行时注册的不是它。
-func entityMarkerKinds(line []byte, consts func() map[string]constReading) []IDUse {
-	declared, hasID := int64(0), false
-	if match := markerIDPattern.FindSubmatch(line); match != nil && string(match[1]) == "entity" {
-		declared, _ = strconv.ParseInt(string(match[3]), 10, 64)
-		hasID = true
-	}
-	ref := entityKindRefPattern.FindSubmatch(line)
-	if ref == nil {
-		if !hasID {
-			return nil
-		}
-		return []IDUse{{Kind: "entity", ID: declared}}
-	}
-	reading := consts()[string(ref[1])]
-	evidence := EvidencePerTarget
-	if _, exact := reading.exact(); exact {
-		evidence = EvidenceExact
-	} else if len(reading.Values) == 1 {
-		evidence = EvidenceUnverified
-	}
-	var uses []IDUse
-	for _, value := range reading.Values {
-		use := IDUse{Kind: "entity", ID: value.Value, Evidence: evidence}
-		if evidence != EvidenceExact {
-			use.Targets = value.Targets
-		}
-		uses = append(uses, use)
-		hasID = hasID && declared != value.Value
-	}
-	if hasID {
-		uses = append(uses, IDUse{Kind: "entity", ID: declared, Evidence: EvidenceUnverified})
-	}
-	return uses
-}
-
 func CheckIDs(root string, m Manifest) error {
 	uses, err := ScanIDs(root)
 	if err != nil {
@@ -193,7 +113,7 @@ func CheckIDs(root string, m Manifest) error {
 	seen := map[string]IDUse{}
 	var joined error
 	for _, use := range uses {
-		if use.Evidence == EvidenceReserved {
+		if use.Reserved {
 			continue
 		}
 		key := fmt.Sprintf("%s:%d", use.Kind, use.ID)
@@ -235,6 +155,45 @@ func CheckIDs(root string, m Manifest) error {
 		}
 	}
 	return joined
+}
+
+// CheckGeneratedKinds 核对每个实体接线文件里的 Kind 常量还是它标记上的号。常量是 roost generate 按标记写的，
+// roost id reassign 改了标记之后、重新生成之前两者不同，这时编译出的进程仍按让出的旧号注册。
+// roost generate 不调它：那些文件正要被它重写。还没生成过接线文件的实体不算错。
+func CheckGeneratedKinds(root string) error {
+	declared, err := projectEntityKinds(root)
+	if err != nil {
+		return err
+	}
+	var joined error
+	for _, kind := range declared {
+		if !kind.hasKind {
+			continue
+		}
+		constant := regexp.MustCompile(`(?m)^const EntityKind` + regexp.QuoteMeta(kind.name) + `\s+\S+\s*=\s*([0-9]+)\s*$`)
+		dir := filepath.Dir(filepath.Join(root, filepath.FromSlash(kind.file)))
+		wires, _ := filepath.Glob(filepath.Join(dir, "*_gen_wire.go"))
+		for _, wire := range wires {
+			raw, err := os.ReadFile(wire)
+			if err != nil {
+				continue
+			}
+			match := constant.FindSubmatch(raw)
+			if match == nil {
+				continue
+			}
+			if generated, _ := strconv.ParseInt(string(match[1]), 10, 64); generated != kind.kind {
+				joined = errors.Join(joined, fmt.Errorf("entity %s: its marker in %s says id=%d, but the generated %s still declares EntityKind%s = %d, so a build made now registers the type under %d. Run `roost generate`",
+					kind.name, kind.file, kind.kind, filepath.Base(wire), kind.name, generated, generated))
+			}
+		}
+	}
+	return joined
+}
+
+// checkIDsAndWiring 是 roost id check 做的全部检查：声明与清单（CheckIDs），再加上生成的 Kind 常量（CheckGeneratedKinds）。
+func checkIDsAndWiring(root string, m Manifest) error {
+	return errors.Join(CheckIDs(root, m), CheckGeneratedKinds(root))
 }
 
 func idInConfiguredSpace(space IDSpace, id int64) bool {

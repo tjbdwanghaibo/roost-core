@@ -10,7 +10,7 @@
 //
 // The generator scans for struct types annotated with the marker comment:
 //
-//	//roost:entity entityKind=EntityKindPlayer
+//	//roost:entity id=1 category=entity.EntityCategoryPlayer
 //	type Player struct { ... }
 //
 // And produces a <entity>_gen_wire.go file containing:
@@ -40,7 +40,7 @@ func run(args []string, stdout io.Writer) error {
 	output := flags.String("output", "", "output file (default: <entity>_gen_wire.go)")
 	force := flags.Bool("force", false, "force regeneration even if unchanged")
 	selfSync := flags.String("self-sync", "", "access.player.self_sync: the entity (struct name) that syncs to its own player; defaults its marker to sync=true and generates its packer when subjectPacker= is absent")
-	kinds := flags.String("kinds", "", "the project's kind ledger (db/companion_manifest.json): the wiring of every entity it records gets a compile-time check that the entity's kind constant still equals the recorded number")
+	kinds := flags.String("kinds", "", "the project's kind ledger (db/companion_manifest.json): wiring is generated only for an entity it records, and only while the id= on the entity's marker is the recorded kind")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -228,10 +228,15 @@ func run(args []string, stdout io.Writer) error {
 				outFile = filepath.Join(dir, fmt.Sprintf("%s_gen_wire.go", toSnake(ent.Name)))
 			}
 
-			// 给了清单，就不给没登记的实体生成注册：没有登记的号，它的 Kind 没有东西钉住。
-			// roost generate 在这一步之前登记全部实体，走到这里说明登记那一步没认出这个标记。
-			if ent.RecordedKind = recorded[ent.Name]; recorded != nil && ent.RecordedKind == 0 {
-				return fmt.Errorf("entity %s (%s) is not recorded in %s, so nothing fixes the kind its EntityIDs carry; run roost generate, which records every entity before generating its wiring", ent.Name, dir, *kinds)
+			// 给了清单，接线里的 Kind 常量就只按登记的号生成：没登记的实体不生成（roost generate 在这一步之前登记
+			// 全部实体，走到这里说明登记那一步没认出这个标记），标记上的号与登记的不同也不生成。
+			if recorded != nil {
+				switch kind := recorded[ent.Name]; {
+				case kind == 0:
+					return fmt.Errorf("entity %s (%s) is not recorded in %s, so nothing fixes the kind its EntityIDs carry; run roost generate, which records every entity before generating its wiring", ent.Name, dir, *kinds)
+				case kind != ent.Kind:
+					return fmt.Errorf("entity %s (%s) is recorded with kind %d in %s, but its //roost:entity marker now says id=%d. A kind is part of every EntityID built for the type, so it does not change: restore the marker, or move the type on purpose with roost id reassign %s --kind %d", ent.Name, dir, kind, *kinds, ent.Kind, ent.Name, ent.Kind)
+				}
 			}
 			changed, err := generateInPackage(ent, siblings, pkg, outFile, *force)
 			if err != nil {

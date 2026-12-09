@@ -9,6 +9,15 @@ import (
 
 var registerPlayerEntityOnce sync.Once
 
+// EntityKindPlayer is the kind of Player: the id= on its //roost:entity marker.
+// Every EntityID built for the type carries this number, so it never changes
+// once the type has been used. The marker is the only place the number is
+// written; this constant is generated from it. To move the type to another
+// kind on purpose, run roost id reassign and roost generate (EntityIDs built
+// with the old kind then stop resolving to the type, and stored data is not
+// migrated).
+const EntityKindPlayer entity.EntityKind = 231
+
 // RegisterEntity registers every entity generated in this package
 // (Player). It is the package's single registry entry point;
 // each entity keeps its own once-guarded registration below.
@@ -22,8 +31,8 @@ func RegisterEntity() {
 func registerPlayerEntity() {
 	registerPlayerEntityOnce.Do(func() {
 		entity.RegisterEntityBuilder(&entity.EntityBuilderParam{
-			Category: entity.MustEntityCategoryOfKind(PlayerKind),
-			Kind:     PlayerKind,
+			Category: entity.MustEntityCategoryOfKind(EntityKindPlayer),
+			Kind:     EntityKindPlayer,
 			Builder: func(param *entity.EntityCreateParam) (entity.IThreadSafeEntity, error) {
 				return NewPlayer(param)
 			},
@@ -37,7 +46,7 @@ func registerPlayerEntity() {
 
 func NewPlayer(param *entity.EntityCreateParam) (*Player, error) {
 	e := &Player{}
-	if err := param.NormalizeID(PlayerKind); err != nil {
+	if err := param.NormalizeID(EntityKindPlayer); err != nil {
 		return nil, err
 	}
 
@@ -45,7 +54,7 @@ func NewPlayer(param *entity.EntityCreateParam) (*Player, error) {
 	e.EntityBase = entity.NewEntityBaseWithMutex(param.Id, param.Category, true, param.Mutex, param.Kind)
 	e.EntityBase.SetHooks(e.generatedOnClear, e.generatedOnDestroy)
 	// 实体事件：Publish 经这里按 (kind, 事件类型) 找 init 里登记的监听（<实体>_event_gen.go）。
-	e.EntityBase.SetEventDispatch(func(ev any) error { return entity.DispatchEvent(PlayerKind, e, ev) })
+	e.EntityBase.SetEventDispatch(func(ev any) error { return entity.DispatchEvent(EntityKindPlayer, e, ev) })
 
 	return e, nil
 }

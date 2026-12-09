@@ -6,10 +6,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
 )
 
-const (
-	EntityKindGuild    entity.EntityKind = 201
-	GuildDAOCollection                   = "guilds"
-)
+const GuildDAOCollection = "guilds"
 
 func init() {
 	entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: EntityKindGuild, Category: 6, RemotePolicy: entity.RemotePolicyManaged})
@@ -43,7 +40,7 @@ func (d *GuildDAO) AcceptMutation(mutation dataengine.Mutation) error {
 	return d.tracker.AcceptVersion(mutation.ExpectedVersion, mutation.NextVersion)
 }
 
-//roost:entity entityKind=EntityKindGuild remote=managed
+//roost:entity id=201 remote=managed
 type Guild struct {
 	*entity.RemoteEntityBase
 	entity.DaoManager

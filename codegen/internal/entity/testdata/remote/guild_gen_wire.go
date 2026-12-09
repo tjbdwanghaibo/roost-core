@@ -11,6 +11,15 @@ import (
 
 var registerGuildEntityOnce sync.Once
 
+// EntityKindGuild is the kind of Guild: the id= on its //roost:entity marker.
+// Every EntityID built for the type carries this number, so it never changes
+// once the type has been used. The marker is the only place the number is
+// written; this constant is generated from it. To move the type to another
+// kind on purpose, run roost id reassign and roost generate (EntityIDs built
+// with the old kind then stop resolving to the type, and stored data is not
+// migrated).
+const EntityKindGuild entity.EntityKind = 201
+
 // RegisterEntity registers every entity generated in this package
 // (Guild). It is the package's single registry entry point;
 // each entity keeps its own once-guarded registration below.
@@ -36,7 +45,6 @@ func registerGuildEntity() {
 			RemotePolicy: entity.RemotePolicyManaged,
 			Lifetime:     entity.EntityLifetimeRemoteManaged,
 		})
-		entity.RegisterRemoteDAOViews(NewGuildDAO(), EntityKindGuild)
 		entity.MustRegisterRemoteSnapshotDecoder(
 			entity.RemoteSnapshotSchema(EntityKindGuild, entity.RemoteSnapshotScope(GuildDAOCollection)),
 			func(data []byte) (any, error) {
@@ -51,6 +59,8 @@ func registerGuildEntity() {
 				return dao, nil
 			},
 		)
+		// 普通 Entity 与 managed Entity 使用相同的字段视图声明和身份。
+		entity.RegisterRemoteDAOViews(NewGuildDAO(), EntityKindGuild)
 	})
 }
 
@@ -132,6 +142,11 @@ func (e *Guild) BuildRemoteCommitLocked(lease entity.RemoteWriteLease, outcome e
 	}
 	if commit.Delete {
 		if e.dao != nil {
+			// 删除覆盖本事务先前的 setter / 首次初始化。认领已登记的 DAO 变化，
+			// 避免同一 DAO 再作为本地 mutation 跟在 Remote tombstone 后面写回。
+			if outcome.PersistChanges != nil {
+				_, _ = outcome.PersistChanges.RemotePersistChangeFor(e.dao)
+			}
 			commit.Deletes = append(commit.Deletes, entity.RemoteDataDelete{
 				Database: e.dao.DbName(), DatabaseScope: uint8(dataengine.ResolveDatabaseScope(e.dao)),
 				Collection: e.dao.CollName(), ID: e.dao.Id(),
