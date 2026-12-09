@@ -572,15 +572,19 @@ roost config check --service game --production --file configs/service/config.gam
 roost id check
 roost id entity <entity-id>
 roost id entity --unique <id> (--entity <Name> | --kind <n> --category <n> [--remote])
-roost id reassign <CompanionDao|Entity> [--kind <n>]`,
-		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 取实体标记上的 id=（Kind）、category 与 remote=managed，解码时也据此注明 kind 名。实体的 Kind、分类的低两位、Remote 位是存储身份，登记在 db/companion_manifest.json，登记后 roost generate 只核对不改；reassign 是改它们的唯一入口：换 Kind 用 --kind <n>（伴生不写时取下一个空闲号），清单和标记上的 id= 一起改，常量由随后的 roost generate 重新生成；伴生在普通与托管之间切换也用它，换一个号；手写实体改分类或托管方式时先改标记上的 category= / remote=managed，再不带 --kind 运行，Kind 不动。换号时旧号连同让出它的类型记进 retired，不再给任何类型，用旧号建出的 EntityID 不再指向这个类型。数据都不迁移。号的归属只看清单，一个号只有一个主；换号以写清单为准，标记没写完时再跑同一条命令补完；换号后还没重新生成时，check 指出接线文件里的常量还是旧号。`,
+roost id reassign <CompanionDao|Entity> [--kind <n>]
+roost id rename <OldName> <NewName>
+roost id release <kind>`,
+		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 取实体标记上的 id=（Kind）、category 与 remote=managed，解码时也据此注明 kind 名。实体的 Kind、分类的低两位、Remote 位是存储身份，登记在 db/companion_manifest.json，登记后 roost generate 只核对不改；reassign 是改它们的唯一入口：换 Kind 用 --kind <n>（伴生不写时取下一个空闲号），清单和标记上的 id= 一起改，常量由随后的 roost generate 重新生成；伴生在普通与托管之间切换也用它，换一个号；手写实体改分类或托管方式时先改标记上的 category= / remote=managed，再不带 --kind 运行，Kind 不动。换号时旧号连同让出它的类型记进 retired，不再给任何类型，用旧号建出的 EntityID 不再指向这个类型。数据都不迁移。号的归属只看清单，一个号只有一个主；rename 在实体或伴生 DAO 改名之后把登记挪到新名字下（先改源码里的名字），号不动；不执行它，改了名的伴生会被当成新类型另分一个号，旧数据读不到且没有报错。release 放出一个没有类型在用的号（让出的、已删类型留下的），号下有没有数据由执行的人确认。清单只由 roost generate 和这三条命令写，不要手改，也不要手改已登记标记上的 id=：手改检测不了。换号以写清单为准，标记没写完时再跑同一条命令补完；换号后还没重新生成时，check 指出接线文件里的常量还是旧号。`,
 		Example: `roost id next -group game protocol
 roost id next entity
 roost id check
 roost id entity 9217029
 roost id entity --unique 9001 --entity Player
 roost id reassign PlayerInventory
-roost id reassign Guild --kind 12`,
+roost id reassign Guild --kind 12
+roost id rename Guild Clan
+roost id release 3`,
 	},
 	{
 		Name: "format", Aliases: []string{"fmt", "format-check"},

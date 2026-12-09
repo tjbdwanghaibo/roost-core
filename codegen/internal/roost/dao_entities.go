@@ -63,6 +63,8 @@ func (r *retiredKind) UnmarshalJSON(raw []byte) error {
 // 声明删掉后登记留着，让出的号留在 Retired 里并记着是谁让出的，都不再给别的类型，后加的类型读不到旧类型的实体。
 // 源码里写着号的只有标记上的 id=（伴生的在生成定义里），它要与清单一致，不一致时改的是它，不是清单。
 type companionManifest struct {
+	// Notice 是写给打开这个文件的人看的一句话：不要手改，用哪几条命令改。读取时不看它。
+	Notice   string                         `json:"notice,omitempty"`
 	Version  int                            `json:"version"`
 	Kinds    map[string]companionAllocation `json:"kinds"`
 	Entities map[string]entityRecord        `json:"entities,omitempty"`
@@ -126,7 +128,7 @@ func readCompanionManifest(root string) (companionManifest, error) {
 	}
 	// 一个号只有一个主。generate 和 roost id reassign 写出的清单都满足这一条，不满足说明文件被手改过，
 	// 或者出自还不登记手写实体的生成器；这里不猜哪一边建过 EntityID。
-	edited := "roost generate and roost id reassign never write this, so the file was edited by hand or comes from an older generator. Decide which of the two built EntityIDs with that kind and correct this file"
+	edited := "roost never writes this, so the file was edited by hand or comes from an older generator. Restore it from version control; a kind that really has no owner left is freed with `roost id release <kind>`"
 	for kind, name := range recorded {
 		if companion, clash := used[kind]; clash {
 			return m, fmt.Errorf("%s: kind %d is recorded for both entity %s and companion %s; a kind has one owner. %s", companionManifestPath, kind, name, companion, edited)
@@ -508,8 +510,8 @@ func storedCompanionKindClash(uses []IDUse, plan declaredCompanion) error {
 	if len(others) == 0 {
 		return nil
 	}
-	return fmt.Errorf("companion %s kind %d in %s is also declared by %s. EntityIDs already built for %s carry kind %d, so generate does not change it, and no command hands the number to another type. Give the other declaration a free kind (roost id next entity). If it is the other declaration that built EntityIDs with kind %d and %s never did, move the companion with `roost id reassign %s` and then remove kind %d from \"retired\" in %s by hand",
-		plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), plan.dao.Name, plan.allocation.Kind, plan.allocation.Kind, plan.dao.Name, plan.dao.Name, plan.allocation.Kind, companionManifestPath)
+	return fmt.Errorf("companion %s kind %d in %s is also declared by %s. EntityIDs already built for %s carry kind %d, so generate does not change it, and the number is not handed to another type. Give the other declaration a free kind (roost id next entity). If it is the other declaration that built EntityIDs with kind %d and %s never did, move the companion with `roost id reassign %s` and then free the number with `roost id release %d`",
+		plan.dao.Name, plan.allocation.Kind, companionManifestPath, strings.Join(others, ", "), plan.dao.Name, plan.allocation.Kind, plan.allocation.Kind, plan.dao.Name, plan.dao.Name, plan.allocation.Kind)
 }
 
 // KindReassignment 是一次 roost id reassign 的结果。

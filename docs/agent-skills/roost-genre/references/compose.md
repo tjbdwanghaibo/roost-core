@@ -588,7 +588,7 @@ client_export:
 | 一份可以领的东西 | `mailbox`、`purchase` | 领取账本；恰好一次 |
 | 两个玩家之间的关系 | `friends` | 两个 Player 同一笔多实体事务 |
 | 多人共用的对象 | `room`、`team` | 独立实体；成员引用与对象同事务；重连代际 |
-| 跟着 Player 走、但要自己的集合和 Entity 身份的数据（或要随主体跨进程托管） | 框架的 DAO 声明伴生，没有模块样板 | 父 DAO 字段写 `entity:"companion"`（或 `,remote=managed`），`roost generate` 自动装配；handler 里 `entity.GetCompanion`；`db/companion_manifest.json` 要提交；见 `roost help companion` 与 [DAO 声明的伴生](../../../core/dao-entity-relations.md) |
+| 跟着 Player 走、但要自己的集合和 Entity 身份的数据（或要随主体跨进程托管） | 框架的 DAO 声明伴生，没有模块样板 | 父 DAO 字段写 `entity:"companion"`（或 `,remote=managed`），`roost generate` 自动装配；handler 里 `entity.GetCompanion`；`db/companion_manifest.json` 要提交、不手改，伴生 DAO 改名先 `roost id rename <旧名> <新名>` 再生成（否则被当成新伴生另分号，旧数据读不到且不报错）；见 `roost help companion` 与 [DAO 声明的伴生](../../../core/dao-entity-relations.md) |
 | 跨进程、要补偿的流程 | `alliance` | 单写者服务 + Mirror + 路由 Saga |
 | 到点要发生的事 | `turn`、`activity` | 实体的持久定时器；超时推进幂等 |
 | 进入游戏时顺带做的事 | `enter` 的联动（`modules/*/with/enter`） | 事务外的 `OnEntered` 可重试；必须成功的监听事务内的 `event.EnterFirst` |
@@ -682,7 +682,7 @@ client_export:
 
 **随时间恢复的数值**（体力、冷却）：不用定时器逐点加。状态里存“上次结算后的值”和“下一点恢复的时刻”，每次写入前按 `nowUnixMilli` 结算。两个字段都同步给客户端，由客户端推算当前值与倒计时，这条约定写进 CLIENT 文档。
 
-**不挂在玩家身上的状态**（房间、公会、全服对象）用独立实体：`"$ROOST" add entity <Name>` + `add dao <Name> --entity <Name>`。多人争用的对象建的时候加 `-category world`（`entity.EntityCategoryWorld`，锁序低于 Player），Remote 托管实体加 `-remote managed`。分类和托管方式写进这个类型的每个 EntityID，`roost generate` 登记后不能改（`roost add mod`、`roost module add` 内部也会登记），不要建完再改标记；确实要改时改声明后运行 `roost id reassign <Name>`，数据不迁移。全服一份的东西先看[附录 A3](#a3-进程内的全局逻辑manager还是挂在-world-上)。
+**不挂在玩家身上的状态**（房间、公会、全服对象）用独立实体：`"$ROOST" add entity <Name>` + `add dao <Name> --entity <Name>`。多人争用的对象建的时候加 `-category world`（`entity.EntityCategoryWorld`，锁序低于 Player），Remote 托管实体加 `-remote managed`。分类和托管方式写进这个类型的每个 EntityID，`roost generate` 登记后不能改（`roost add mod`、`roost module add` 内部也会登记），不要建完再改标记；确实要改时改声明后运行 `roost id reassign <Name>`，数据不迁移。实体的 Kind 只写在标记的 `id=` 上，常量 `EntityKind<Name>` 是生成的，不手写；`db/companion_manifest.json` 和已登记标记上的 `id=` 都不手改（手改检测不了，旧 EntityID 会指错类型）：换号 `roost id reassign <Name> --kind <n>`，实体改名 `roost id rename <旧名> <新名>`，放出没人用的号 `roost id release <kind>`，之后 `roost generate` 再 `roost id check`，规则见 [TAGS §4 的硬性规则](../../../../codegen/docs/TAGS.zh-CN.md#实体身份的硬性规则)。全服一份的东西先看[附录 A3](#a3-进程内的全局逻辑manager还是挂在-world-上)。
 
 不要做的事：
 - 不改带 `_gen` 的文件。

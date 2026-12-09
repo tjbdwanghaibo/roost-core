@@ -2436,7 +2436,11 @@ roost id next -group game protocol
 roost id check
 roost id entity 9217029                          # 完整 EntityID ↔ 唯一号 / kind / category，见 §4
 roost id reassign PlayerInventory                # 改清单里登记的伴生或手写实体的身份（Kind、分类位、Remote 位）；旧身份下的数据不迁移
+roost id rename PlayerInventory PlayerBag        # 实体或伴生 DAO 在源码里改名之后，把登记挪到新名字下，号不动
+roost id release 7                               # 放出一个没有类型在用的号（让出的、已删类型留下的）；号下有没有数据由执行的人确认
 ```
+
+实体身份清单 `db/companion_manifest.json` 只由 `roost generate` 和上面三条命令写，不手改。规则见[标签手册第 4 节的硬性规则](TAGS.zh-CN.md#实体身份的硬性规则)。
 
 ## 13. servicerpc：接口先行的跨进程服务
 

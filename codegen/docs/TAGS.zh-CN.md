@@ -212,6 +212,28 @@ type Player struct {
 
 这是结构示例。组件工厂和 import 由工程自己定义。`id=` 是实体的 Kind，`roost generate` 按它在 `<实体>_gen_wire.go` 里声明常量 `EntityKind<类型>`（这里是 `EntityKindPlayer`），代码里引用这个常量，不自己声明。新建实体、组件和 DAO 优先用 `roost add entity/component/dao`，它们会把接线一次做完。
 
+### 实体身份的硬性规则
+
+EntityID 里的 Kind、分类位、Remote 位是存储身份。下面几件事生成器检测不了，也不去检测：做错了，生成、编译、启动都正常，已经存下的 EntityID 却指到别的类型上，或者再也找不到自己的类型。所以它们是规则，不是建议，照着做：
+
+1. **不手改 `db/companion_manifest.json`。** 这个文件只由 `roost generate` 和 `roost id reassign / rename / release` 写。它必须提交；评审时看到这个文件有改动，就要能对上这几条命令里的一条。
+2. **不手改已登记实体标记上的 `id=`。** 换号用 `roost id reassign <名字> --kind <n>`，命令会同时改清单和标记。
+3. **不手写 `EntityKind<类型>` 常量，也不在别处另写这个号。** 常量在 `_gen_wire.go` 里，由生成器按标记写；别的包引用 `<实体包>.EntityKind<类型>`。因为包依赖方向引用不了、只能另写一个数的地方，在实体包里加一行编译期核对：`const _ = uint8(EntityKindX-other.Kind) + uint8(other.Kind-EntityKindX)`。
+4. **实体或伴生 DAO 改名，先执行 `roost id rename <旧名> <新名>` 再生成。** 清单按名字登记，改了名的类型在生成器看来是“旧的删了、来了个新的”：伴生会被另分一个号，旧数据读不到，而且没有任何报错。
+5. **放出一个号只用 `roost id release <kind>`，并且只在确认这个号下没有数据时执行。** 号下面还有没有 EntityID，框架不知道。
+6. **换号、改名、放号之后都要 `roost generate`，再 `roost id check`。** 没有重新生成就编译，进程用的还是旧号。CI 里跑 `roost generate --check` 和 `roost id check`。
+7. **不经生成器注册的实体不在保护之内。** 手写 `RegisterEntityBuilder`、写在 `game` 目录之外的实体，号由自己保证不变、不重。
+
+| 要做的事 | 命令 |
+| --- | --- |
+| 查一个空闲的号 | `roost id next entity` |
+| 换 Kind | `roost id reassign <名字> --kind <n>` |
+| 改分类或托管方式 | 改标记上的 `category=` / `remote=managed`，再 `roost id reassign <名字>` |
+| 实体或伴生 DAO 改名 | 先在源码里改名，再 `roost id rename <旧名> <新名>` |
+| 放出让出的号、已删类型留下的号 | `roost id release <kind>` |
+| 核对 | `roost id check`（`roost project doctor` 里也有） |
+| 撤销上面任何一步 | 从版本控制恢复清单和被改的源文件 |
+
 ### Kind、分类、托管方式登记后不能改
 
 一个完整 EntityID（也就是文档 `_id`）里随实体类型定的有三样：Kind、分类的低两位（`category & 3`）、Remote 位（`remote=managed` 的实体为 1）。它们是存储身份：类型用某一组值建过实体之后，这组值变了，新建出的 EntityID 就和已经存下的对不上。`roost generate` 第一次见到一个实体时，把这三样登记进 `db/companion_manifest.json` 的 `entities`（`kind`、`category_bits`、`remote`）；之后每次 `roost generate` 和 `roost id check` 都拿标记对照登记。这个文件要提交。登记的范围是 `game` 下全部 `//roost:entity`，不只是 `game/entities/<包>`。
@@ -222,7 +244,7 @@ type Player struct {
 
 - 号只写在标记的 `id=` 上，必须写，取 1～255。常量 `EntityKind<类型>` 是生成的；实体包里再手写一个同名常量会重复声明，编译不过。旧写法 `entityKind=<常量>` 已经移除，标记上还带着它时生成停下并说明怎么改。
 - 标记上的 `id=` 与登记的号不同，生成停下。改到没人用的号上也一样：那样生成、编译、启动都正常，原来的 EntityID 却再也找不到这个类型。
-- 实体删掉后登记留着，它的号不再给别的类型。实体改名时，把清单 `entities` 里的名字一起改掉。
+- 实体删掉后登记留着，它的号不再给别的类型；确认这个号下没有数据、要拿回来用时，`roost id release <kind>`。实体改名时，先改结构体名，再运行 `roost id rename <旧名> <新名>`，号不动。
 - 别的包要用这个号时引用 `<实体包>.EntityKind<类型>`，不要另写一个数。因为包依赖方向引用不了、只能另写的地方，在实体包里加一行两个常量相减的编译期核对，让两边不一致时编译不过。
 
 分类和托管方式：
@@ -234,7 +256,7 @@ type Player struct {
 
 确实要改时用 `roost id reassign <实体名>`，然后 `roost generate`：
 
-- 换 Kind：`roost id reassign <实体名> --kind <n>`。命令改清单，并把标记上的 `id=` 改成新号，常量由随后的 `roost generate` 重新生成。也可以先手改标记上的 `id=`，再不带 `--kind` 运行。旧号连同让出它的类型记进清单的 `retired`，不再给任何类型，源码里别处写着这个号也一样；用旧号建出的 EntityID 不再指向这个类型。没有命令把让出的号交给别的类型，确认从没有用它建过实体时，手工把那一条从 `retired` 里删掉。
+- 换 Kind：`roost id reassign <实体名> --kind <n>`。命令改清单，并把标记上的 `id=` 改成新号，常量由随后的 `roost generate` 重新生成。也可以先手改标记上的 `id=`，再不带 `--kind` 运行。旧号连同让出它的类型记进清单的 `retired`，不再给任何类型，源码里别处写着这个号也一样；用旧号建出的 EntityID 不再指向这个类型。让出的号不会自动交给别的类型；确认从没有用它建过实体时，用 `roost id release <kind>` 放出来。
 - 只改分类或托管方式：先改标记上的 `category=` / `remote=managed`，再不带 `--kind` 运行。Kind 不动，不让出号，登记改成标记现在写的。之后建出的 EntityID 与之前的不同。
 - 清单是提交点。标记所在的文件写不了（只读、没有权限）时什么都不改；清单写完而标记没写完时，`roost generate` 和 `roost id check` 会指出来，再跑同一条命令就补完。
 - 换号之后要重新生成。接线文件里的常量在 `roost generate` 之前还是旧号，这时编译出的进程仍按旧号注册；`roost id check` 和 `roost project doctor` 会指出哪个实体的常量落后于标记。

@@ -86,11 +86,11 @@ func verifyEntityKinds(root string, ledger companionManifest) (map[string]entity
 		case known:
 			joined = errors.Join(joined, identityBitsMismatch("entity "+e.name, e.file, "category="+e.category, e.name, recorded.CategoryBits, recorded.Remote, bits, remote))
 		case recordedTo[kind] != "":
-			joined = errors.Join(joined, fmt.Errorf("entity %s (%s) declares kind %d, which %s records for %s. A recorded kind is never handed to another type, even after that type is removed: EntityIDs built for it are still around. Give %s a free kind (roost id next entity); if %s is %s renamed, rename the entry under \"entities\" in %s",
-				e.name, e.file, kind, companionManifestPath, recordedTo[kind], e.name, e.name, recordedTo[kind], companionManifestPath))
+			joined = errors.Join(joined, fmt.Errorf("entity %s (%s) declares kind %d, which %s records for %s. A recorded kind is never handed to another type, even after that type is removed: EntityIDs built for it are still around. Give %s a free kind (roost id next entity); if %s is %s renamed, run `roost id rename %s %s`",
+				e.name, e.file, kind, companionManifestPath, recordedTo[kind], e.name, e.name, recordedTo[kind], recordedTo[kind], e.name))
 		case retiredOwner(ledger, kind) != "":
-			joined = errors.Join(joined, fmt.Errorf("entity %s (%s) declares kind %d, which is retired in %s: %s gave it up through roost id reassign and EntityIDs built with it are still around. Give %s a free kind (roost id next entity). No command hands a retired kind to another type; if no EntityID was ever built with kind %d, remove its entry from \"retired\" in %s by hand",
-				e.name, e.file, kind, companionManifestPath, retiredOwner(ledger, kind), e.name, kind, companionManifestPath))
+			joined = errors.Join(joined, fmt.Errorf("entity %s (%s) declares kind %d, which is retired in %s: %s gave it up through roost id reassign and EntityIDs built with it are still around. Give %s a free kind (roost id next entity). If no EntityID was ever built with kind %d, `roost id release %d` frees it",
+				e.name, e.file, kind, companionManifestPath, retiredOwner(ledger, kind), e.name, kind, kind))
 		case companionOn[kind] != "":
 			// 与清单里的伴生同号：不登记，由 generateDAOEntities 说明撞号。
 		case freshOn[kind].name != "":
@@ -138,6 +138,7 @@ func recordEntityKinds(root string) error {
 
 func writeCompanionManifest(root string, ledger companionManifest) error {
 	sort.Slice(ledger.Retired, func(i, j int) bool { return ledger.Retired[i].Kind < ledger.Retired[j].Kind })
+	ledger.Notice = companionManifestNotice
 	body, err := json.MarshalIndent(ledger, "", "  ")
 	if err != nil {
 		return err

@@ -351,12 +351,13 @@ func TestDeclaredCompanionKindNeverSharesItsPrincipalsKind(t *testing.T) {
 		t.Fatalf("after roost id reassign the generated definition says id=%d, the manifest records %d", got, renumbered)
 	}
 	err = Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "retired") || !strings.Contains(err.Error(), "PlayerInventory gave it up") || !strings.Contains(err.Error(), "by hand") {
+	if err == nil || !strings.Contains(err.Error(), "retired") || !strings.Contains(err.Error(), "PlayerInventory gave it up") || !strings.Contains(err.Error(), fmt.Sprintf("roost id release %d", principal)) {
 		t.Fatalf("generate with Player on the kind PlayerInventory gave up: %v", err)
 	}
-	// 确认伴生从没用这个号建过实体的人，自己把它从 retired 里删掉，主实体才登记得上。
-	allocations.Retired = nil
-	writeLedger()
+	// 确认伴生从没用这个号建过实体的人，明确执行 roost id release 把它放出来，主实体才登记得上。
+	if err := runID([]string{"release", strconv.FormatInt(principal, 10), "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("roost id release %d: %v", principal, err)
+	}
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatalf("generate after the reassignment: %v", err)
 	}
@@ -712,7 +713,7 @@ func TestGenerateRefusesAChangedHandwrittenEntityKind(t *testing.T) {
 }
 
 // 删掉的手写实体，号留在清单里：新类型拿不到它，roost id next 也跳过它。
-// 实体改名在清单里把名字改掉，是一处看得见的手工修改；不靠“旧名字不见了、新名字用同一个号”去猜。
+// 实体改名用 roost id rename 把登记挪到新名字下，是一次明确的操作；不靠“旧名字不见了、新名字用同一个号”去猜。
 func TestRecordedKindOfARemovedEntityIsNotReused(t *testing.T) {
 	root := declaredCompanionProject(t, false)
 	if _, err := Add(root, AddOptions{Kind: "entity", Name: "Guild"}); err != nil {
@@ -751,14 +752,19 @@ func TestRecordedKindOfARemovedEntityIsNotReused(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = Generate(root, GenerateOptions{Stdout: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "Guild") || !strings.Contains(err.Error(), fmt.Sprintf("kind %d", guild)) {
+	if err == nil || !strings.Contains(err.Error(), "Guild") || !strings.Contains(err.Error(), fmt.Sprintf("kind %d", guild)) || !strings.Contains(err.Error(), "roost id rename Guild Team") {
 		t.Fatalf("generate with Team on the kind recorded for the removed Guild: %v", err)
 	}
 
-	// Team 就是改了名的 Guild：把清单里的名字改掉。
-	rewriteProjectFile(t, root, companionManifestPath, `"Guild": {`, `"Team": {`)
+	// Team 就是改了名的 Guild：用命令把登记挪过去。
+	if err := runID([]string{"rename", "Guild", "Team", "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("roost id rename Guild Team: %v", err)
+	}
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
 		t.Fatalf("generate after renaming the entry to Team: %v", err)
+	}
+	if kinds := recordedEntityKinds(t, root); kinds["Team"] != guild || kinds["Guild"] != 0 {
+		t.Fatalf("after roost id rename the ledger records %v, want Team on %d and no Guild", kinds, guild)
 	}
 }
 
@@ -1924,5 +1930,298 @@ func TestFrameworkCategoryUnderAnImportAliasBuilds(t *testing.T) {
 	build.Env = generatedProjectGoEnv()
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build of the generated project: %v\n%s", err, output)
+	}
+}
+
+// 清单不靠手改维护：roost 每次写它都在开头留一句话，说明不要手改、用哪几条命令改。
+func TestTheLedgerSaysNotToEditItByHand(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	ledger := readProjectFile(t, root, companionManifestPath)
+	for _, want := range []string{`"notice": "Written by roost; do not edit by hand.`, "roost id reassign / rename / release"} {
+		if !strings.Contains(ledger, want) {
+			t.Fatalf("%s should carry %q:\n%s", companionManifestPath, want, ledger)
+		}
+	}
+	// 没有这句话的清单（早先写出的）照常读，下一次写的时候补上。
+	stripped := regexp.MustCompile(`(?m)^\s*"notice": "[^"]*",\n`).ReplaceAllString(ledger, "")
+	if stripped == ledger {
+		t.Fatal("fixture: no notice line to strip")
+	}
+	if err := os.WriteFile(filepath.Join(root, companionManifestPath), []byte(stripped), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate with a ledger that has no notice: %v", err)
+	}
+	if got := readProjectFile(t, root, companionManifestPath); got != ledger {
+		t.Fatalf("generate should put the notice back and change nothing else:\n%s", got)
+	}
+}
+
+// 手写实体改名：源码里先把结构体改名，再用 roost id rename 把登记挪到新名字下。号不动，
+// 它名下伴生记着的主实体名、它让出过的号记着的名字都跟着改。源码不是这次改名之后的样子时命令拒绝，清单不动。
+func TestRoostIDRenameMovesAHandwrittenEntityRecord(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the generated project against the local checkout")
+	}
+	root := declaredCompanionProject(t, false)
+	principalKind(t, root, 4)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runID([]string{"reassign", "Player", "--kind", "9", "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	companion := companionKind(t, root)
+	rename := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := runID(append(append([]string{"rename"}, args...), "--root", root), &out, io.Discard)
+		return out.String(), err
+	}
+	manifest := readProjectFile(t, root, companionManifestPath)
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"the struct is not renamed yet":    {[]string{"Player", "Hero"}, "still declared"},
+		"a name nothing is recorded under": {[]string{"Ghost", "Hero"}, "records no companion DAO or entity named Ghost"},
+		"a name already recorded":          {[]string{"Player", "PlayerInventory"}, "already records"},
+		"one name only":                    {[]string{"Player"}, "usage"},
+	} {
+		out, err := rename(c.args...)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("roost id rename with %s = %v, want an error naming %q\n%s", name, err, c.want, out)
+		}
+		if got := readProjectFile(t, root, companionManifestPath); got != manifest {
+			t.Fatalf("a refused roost id rename (%s) rewrote the ledger:\n%s", name, got)
+		}
+	}
+
+	// 把包里的类型名改掉（包名、目录不动）。
+	entries, err := os.ReadDir(filepath.Join(root, "game/entities/player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	word := regexp.MustCompile(`\bPlayer\b`)
+	for _, entry := range entries {
+		rel := "game/entities/player/" + entry.Name()
+		if strings.Contains(entry.Name(), "_gen") {
+			if err := os.Remove(filepath.Join(root, rel)); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(root, rel), []byte(word.ReplaceAllString(readProjectFile(t, root, rel), "Hero")), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 没执行改名命令：新名字占着登记给旧名字的号，generate 停下并给出命令。
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err == nil || !strings.Contains(err.Error(), "roost id rename Player Hero") {
+		t.Fatalf("generate after renaming the struct without the command: %v", err)
+	}
+	// 改名的同时又改了号：改名保持号不变，拒绝。
+	rewriteProjectFile(t, root, "game/entities/player/entity.go", "//roost:entity id=9 ", "//roost:entity id=30 ")
+	if _, err := rename("Player", "Hero"); err == nil || !strings.Contains(err.Error(), "a rename keeps the kind") {
+		t.Fatalf("roost id rename with the marker moved to another kind: %v", err)
+	}
+	rewriteProjectFile(t, root, "game/entities/player/entity.go", "//roost:entity id=30 ", "//roost:entity id=9 ")
+
+	out, err := rename("Player", "Hero")
+	if err != nil || !strings.Contains(out, "Player -> Hero: kind 9 stays with the type") || !strings.Contains(out, "roost generate") {
+		t.Fatalf("roost id rename Player Hero: %v\n%s", err, out)
+	}
+	ledger, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, old := ledger.Entities["Player"]; old || ledger.Entities["Hero"].Kind != 9 || ledger.Kinds["PlayerInventory"].Principal != "Hero" || ledger.Kinds["PlayerInventory"].Kind != companion ||
+		len(ledger.Retired) != 1 || ledger.Retired[0] != (retiredKind{Kind: 4, Owner: "Hero"}) {
+		t.Fatalf("after roost id rename: entities %v, PlayerInventory %+v, retired %v", ledger.Entities, ledger.Kinds["PlayerInventory"], ledger.Retired)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the rename: %v", err)
+	}
+	if err := runID([]string{"check", "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("roost id check after the rename: %v", err)
+	}
+	useLocalRoostCore(t, root)
+	build := exec.Command("go", "build", "./internal/registry", "./game/entities/...")
+	build.Dir = root
+	build.Env = generatedProjectGoEnv()
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build after the rename: %v\n%s", err, output)
+	}
+}
+
+// 伴生 DAO 改名：不执行命令的话，新名字在生成器看来是一个新伴生，会另分一个号，旧号下的数据就读不到了，
+// 而且生成、编译、启动都正常。所以 DAO 改名之后先执行 roost id rename，再生成：号不动，旧的生成定义删掉。
+func TestRoostIDRenameKeepsTheKindOfARenamedCompanionDAO(t *testing.T) {
+	root := declaredCompanionProject(t, false)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	before := companionKind(t, root)
+	const oldDefinition = "game/entities/playerinventory/entity_declared.go"
+	if _, err := os.Stat(filepath.Join(root, oldDefinition)); err != nil {
+		t.Fatal(err)
+	}
+	rename := func() (string, error) {
+		var out bytes.Buffer
+		err := runID([]string{"rename", "PlayerInventory", "PlayerBag", "--root", root}, &out, io.Discard)
+		return out.String(), err
+	}
+	manifest := readProjectFile(t, root, companionManifestPath)
+	if _, err := rename(); err == nil || !strings.Contains(err.Error(), "db/def still declares PlayerInventory") {
+		t.Fatalf("roost id rename before the DAO is renamed in db/def: %v", err)
+	}
+	if got := readProjectFile(t, root, companionManifestPath); got != manifest {
+		t.Fatalf("the refused rename rewrote the ledger:\n%s", got)
+	}
+	defs := readProjectFile(t, root, "db/def/player.go")
+	if err := os.WriteFile(filepath.Join(root, "db/def/player.go"), []byte(strings.ReplaceAll(defs, "PlayerInventory", "PlayerBag")), 0644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := rename()
+	if err != nil || !strings.Contains(out, fmt.Sprintf("PlayerInventory -> PlayerBag: kind %d stays with the type", before)) ||
+		!strings.Contains(out, "Removed the generated definition "+oldDefinition) || !strings.Contains(out, "game/entities/playerbag") {
+		t.Fatalf("roost id rename PlayerInventory PlayerBag: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, oldDefinition)); !os.IsNotExist(err) {
+		t.Fatalf("the old generated definition is still there (stat: %v)", err)
+	}
+	ledger, err := readCompanionManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, has := ledger.Kinds["PlayerBag"]
+	if _, old := ledger.Kinds["PlayerInventory"]; old || !has || moved.Kind != before || moved.Entity != "PlayerBag" || moved.File != "game/entities/playerbag/entity_declared.go" || moved.Principal != "Player" {
+		t.Fatalf("after roost id rename the ledger records %+v", ledger.Kinds)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the rename: %v", err)
+	}
+	if got := markerKind(t, root, "game/entities/playerbag/entity_declared.go"); got != before {
+		t.Fatalf("the renamed companion is generated with id=%d, want the kind %d it always had", got, before)
+	}
+	if after, err := readCompanionManifest(root); err != nil || len(after.Kinds) != 1 || after.Kinds["PlayerBag"].Kind != before || len(after.Retired) != 0 {
+		t.Fatalf("generate after the rename changed the ledger: %+v %v", after, err)
+	}
+	if testing.Short() {
+		return
+	}
+	// 旧包里没有手写文件时，生成的接线随旧定义一起清掉，工程直接编译得过。
+	if left, _ := filepath.Glob(filepath.Join(root, "game/entities/playerinventory/*.go")); len(left) != 0 {
+		t.Fatalf("generated files of the old companion package are left behind: %v", left)
+	}
+	useLocalRoostCore(t, root)
+	build := exec.Command("go", "build", "./internal/registry", "./game/entities/...")
+	build.Dir = root
+	build.Env = generatedProjectGoEnv()
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build after the rename: %v\n%s", err, output)
+	}
+}
+
+// roost id release 把一个没有类型在用的号放出来：换号让出的，或者登记给已经删掉的实体 / 伴生的。
+// 还有类型声明着的号不放。放出来的号之后可以分给别的类型，命令把后果写明。
+func TestRoostIDReleaseFreesAKindNothingUses(t *testing.T) {
+	root := guildProject(t)
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := func(kind int64) (string, error) {
+		var out bytes.Buffer
+		err := runID([]string{"release", strconv.FormatInt(kind, 10), "--root", root}, &out, io.Discard)
+		return out.String(), err
+	}
+	kinds := recordedEntityKinds(t, root)
+	player, guild, companion := kinds["Player"], kinds["Guild"], companionKind(t, root)
+	manifest := readProjectFile(t, root, companionManifestPath)
+	for name, c := range map[string]struct {
+		kind int64
+		want string
+	}{
+		"an entity still declared":        {player, "still declared"},
+		"a companion still declared":      {companion, "db/def still declares"},
+		"a kind the ledger does not hold": {200, "holds no kind 200"},
+	} {
+		if out, err := release(c.kind); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("roost id release of %s = %v, want an error naming %q\n%s", name, err, c.want, out)
+		}
+		if got := readProjectFile(t, root, companionManifestPath); got != manifest {
+			t.Fatalf("a refused roost id release (%s) rewrote the ledger:\n%s", name, got)
+		}
+	}
+	if err := runID([]string{"release", "zero", "--root", root}, io.Discard, io.Discard); err == nil {
+		t.Fatal("roost id release accepted a kind that is not a number")
+	}
+
+	// 换号让出的号。
+	if err := runID([]string{"reassign", "Guild", "--kind", "40", "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := NextID(root, m, "entity", ""); err != nil || next == guild {
+		t.Fatalf("roost id next entity = %d, %v: the retired kind %d was handed out", next, err, guild)
+	}
+	out, err := release(guild)
+	if err != nil || !strings.Contains(out, fmt.Sprintf("kind %d is free again (it was retired by Guild)", guild)) || !strings.Contains(out, "read as whichever type takes the number next") {
+		t.Fatalf("roost id release of the retired kind %d: %v\n%s", guild, err, out)
+	}
+	if retired := retiredKinds(t, root); len(retired) != 0 {
+		t.Fatalf("after roost id release the ledger still retires %v", retired)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 删掉的手写实体留下的登记。
+	if err := os.RemoveAll(filepath.Join(root, "game/entities/guild")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after removing Guild: %v", err)
+	}
+	out, err = release(40)
+	if err != nil || !strings.Contains(out, "it was recorded for the removed entity Guild") {
+		t.Fatalf("roost id release of the kind of the removed Guild: %v\n%s", err, out)
+	}
+	if got := recordedEntityKinds(t, root); got["Guild"] != 0 {
+		t.Fatalf("after roost id release the ledger still records Guild: %v", got)
+	}
+
+	// 撤掉的伴生声明留下的登记。
+	defs := readProjectFile(t, root, "db/def/player.go")
+	defs = strings.Replace(defs, "; Inventory *PlayerInventory `entity:\"companion\"`", "", 1)
+	if err := os.WriteFile(filepath.Join(root, "db/def/player.go"), []byte(defs), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after removing the companion declaration: %v", err)
+	}
+	if got := companionKind(t, root); got != companion {
+		t.Fatalf("removing the declaration dropped the companion kind %d (now %d)", companion, got)
+	}
+	out, err = release(companion)
+	if err != nil || !strings.Contains(out, "it was recorded for the removed companion PlayerInventory") {
+		t.Fatalf("roost id release of the kind of the removed companion: %v\n%s", err, out)
+	}
+	if got := companionKind(t, root); got != 0 {
+		t.Fatalf("after roost id release the ledger still records PlayerInventory on %d", got)
+	}
+	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+		t.Fatalf("generate after the releases: %v", err)
+	}
+	if err := runID([]string{"check", "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("roost id check after the releases: %v", err)
 	}
 }

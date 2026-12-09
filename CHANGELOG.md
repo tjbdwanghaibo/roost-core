@@ -11,6 +11,11 @@
   - `roost id entity --entity <Name>` 按名字换算取标记上的 `id=`，与运行时注册的是同一个数。
   - `roost generate` 不再按构建目标读常量的值，“各构建目标上的 Kind 不同”“常量读不出”这两类报错随之消失。**升级后第一次 `roost generate` 会改写各实体的 `_gen_wire.go`、伴生的 `entity_declared.go` 和 `internal/registry/generated.go`，请一起提交。**见[标签手册第 4 节](codegen/docs/TAGS.zh-CN.md#4-entity装配与执行策略)。
 
+- **新命令 `roost id rename` 与 `roost id release`，实体身份清单不再靠手改维护**：实体改名、放出一个号这两件事生成器检测不了（改了名的类型和“删一个、加一个”在源码里一样，号下面有没有数据只有人知道），所以不做检测，由人明确执行命令。
+  - `roost id rename <旧名> <新名>`：实体或伴生 DAO 在源码里改名之后，把登记挪到新名字下，号不动；主实体改名时它名下伴生记着的主实体名一起改，伴生 DAO 改名时删掉旧的生成定义。以前伴生 DAO 改名会被当成新类型另分一个号，旧数据读不到且没有报错。
+  - `roost id release <kind>`：放出一个没有类型在用的号，换号让出的，或登记给已经删掉的实体 / 伴生的。还有类型声明着的号不放。
+  - `db/companion_manifest.json` 开头多一个 `notice` 字段，写明不要手改；`roost add entity` 的骨架注释、报错文本里原来“手工改清单”的说法都换成了这两条命令。规则汇总在[标签手册第 4 节的硬性规则](codegen/docs/TAGS.zh-CN.md#实体身份的硬性规则)。**升级后第一次 `roost generate` 会给清单加上 `notice`，请提交。**
+
 - **实体 Kind 的归属只看清单**：`db/companion_manifest.json` 里一个号只有一个主，登记给伴生、登记给手写实体，或者是某个类型让出的；同一个号出现两次的清单不再读取。
   - `roost id reassign` 让出的旧号一律进 `retired`，并记下是谁让出的（`{"kind": 1, "owner": "BagDao"}`，只记了号的旧清单照常读）。以前源码里别处的标记写着这个号时不退役，一个过时的 `id=` 就能让旧号空出来，分给下一个新类型。
   - 换号先确认标记所在的文件写得了，再原子替换清单，最后改标记。文件写不了时什么都不改；清单写完而标记没写完时，`roost generate` 和 `roost id check` 会指出来，再跑同一条命令补完。换了号还没重新生成时，`roost id check` 与 `roost project doctor` 指出接线文件里的常量还是旧号。

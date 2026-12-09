@@ -83,7 +83,7 @@ ref := entity.RemoteViewRef{
 执行 `roost generate` 后，框架会维护以下产物：
 - `game/entities/<子实体包>/entity_declared.go` 及对应的工厂、生命周期与视图接线（普通伴生基于 `EntityBase`，`managed` 伴生基于 `RemoteEntityBase`）；手写业务逻辑仍放在同包 `business.go`，接口放 `game/view`。
 - `internal/registry` 中的统一注册代码。每个实体的 Kind 常量 `EntityKind<类型>` 生成在它的 `<实体>_gen_wire.go` 里，取值就是标记上的 `id=`；伴生的标记在生成定义里，号来自清单。
-- `db/companion_manifest.json`：工程里全部实体身份的登记，每个实体记 Kind、分类位（`category_bits`）和 Remote 位（`remote`）。`kinds` 是伴生，`entities` 是手写实体，`retired` 是用 `roost id reassign` 换号时让出的旧号和让出它的类型。一个号在这三处里只出现一次，出现两次的清单是手改出来的，哪条命令都先报它。只记了 Kind 的旧清单，下一次 `roost generate` 按当前声明补上另外两样。**该文件必须纳入版本控制，切勿手工删除重算**——声明撤销后它占过的号、换号让出的旧号都永久保留，不再给别的类型，避免历史数据串号。
+- `db/companion_manifest.json`：工程里全部实体身份的登记，每个实体记 Kind、分类位（`category_bits`）和 Remote 位（`remote`）。`kinds` 是伴生，`entities` 是手写实体，`retired` 是用 `roost id reassign` 换号时让出的旧号和让出它的类型。文件开头的 `notice` 是写给人看的一句话：不要手改。一个号在这三处里只出现一次，出现两次的清单是手改出来的，哪条命令都先报它。只记了 Kind 的旧清单，下一次 `roost generate` 按当前声明补上另外两样。**该文件必须纳入版本控制，切勿手工删除重算**——声明撤销后它占过的号、换号让出的旧号都永久保留，不再给别的类型，避免历史数据串号。
 
 如果撤销某个伴生声明，重新生成会自动清理框架托管的生成文件和多余装配，同时保留 manifest 中的历史编号、手写业务代码、连接配置以及数据库中的存量数据。生成校验支持 `--dry-run`（临时副本试跑）与 `--check`（含 `configs/service/*.yaml` 自动补段一致性检查）。
 
@@ -96,7 +96,11 @@ ref := entity.RemoteViewRef{
 - 清单是提交点。命令先确认生成定义写得了，再整份替换清单，最后改定义；定义写不了（只读、没有权限）时什么都不改。清单写完而定义没写完时，定义上留着的是这个伴生自己让出的号，`roost id check` 会指出来，再跑同一条命令或 `roost generate` 就补完。定义上是别的号，那是手改，照旧拒绝。
 - 要撤销换号，从版本控制恢复清单和生成定义。
 
-没有命令把让出的号交给别的类型。旧版本留下的清单里，伴生当初被分到了主实体一直在用的号上，这种情况给伴生换号之后，主实体仍然用不了那个号；确认伴生从没有用它建过实体，手工把那一条从 `retired` 里删掉，主实体才登记得上。
+伴生 DAO 改名（`PlayerInventory` 改成 `PlayerBag`）时，先在 `db/def` 里改名，再运行 `roost id rename PlayerInventory PlayerBag`，然后 `roost generate`。清单按 DAO 名登记，不执行这条命令的话，新名字会被当成一个新伴生另分一个号：生成、编译、启动都正常，旧号下的数据却读不到了，这一点生成器检测不了。命令保持号不变，删掉旧的生成定义；旧实体包里手写的文件要自己挪到新包。主实体改名同样用这条命令，它名下伴生记着的主实体名一起改。
+
+让出的号、撤销声明后留下的号都不会自动交给别的类型。确认这个号下没有数据时，用 `roost id release <kind>` 放出来；还有类型声明着的号放不了。旧版本留下的清单里，伴生当初被分到了主实体一直在用的号上：给伴生换号之后，对那个号执行 `roost id release`，主实体才登记得上。
+
+这些操作都不要靠手改清单完成，完整的规则见[标签手册第 4 节的硬性规则](../../codegen/docs/TAGS.zh-CN.md#实体身份的硬性规则)。
 
 ## 4. 生命周期与删档语义
 

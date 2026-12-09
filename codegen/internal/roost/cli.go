@@ -544,13 +544,18 @@ func runIDReassign(args []string, stdout, stderr io.Writer) error {
 
 func runID(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: roost id <next|check|entity|reassign>")
+		return errors.New("usage: roost id <next|check|entity|reassign|rename|release>")
 	}
 	if args[0] == "entity" {
 		return runIDEntity(args[1:], stdout, stderr)
 	}
-	if args[0] == "reassign" {
+	switch args[0] {
+	case "reassign":
 		return runIDReassign(args[1:], stdout, stderr)
+	case "rename":
+		return runIDRename(args[1:], stdout, stderr)
+	case "release":
+		return runIDRelease(args[1:], stdout, stderr)
 	}
 	fs := flag.NewFlagSet("id "+args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)

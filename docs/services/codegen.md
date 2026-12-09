@@ -86,7 +86,7 @@ roost project doctor
 在主实体的 DAO 中，可通过 `entity:"companion"` 标记声明归属于该主实体的伴生实体，生成器会将其投影为标准实体定义（`game/entities/<pkg>/entity_declared.go`），复用后续的 entity、nest 与 registry 生成链路：
 
 - **实体身份登记（`db/companion_manifest.json`）**：一个 EntityID 里随类型定的有 Kind、分类的低两位、Remote 位，三样都是存储身份，工程里全部实体的这三样都登记在这个文件里：`kinds` 是伴生的分配，`entities` 是手写实体，`retired` 是换号让出的旧号和让出它的类型。号的归属只看这个文件，一个号只有一个主。分类或托管方式（`remote=managed`）登记后改了，`roost generate` 与 `roost id check` 同样停下；生成的 registry 在启动注册完成后再用运行时建出的 EntityID 对照一遍。建实体时用 `roost add entity <Name> -category <c>` / `-remote managed` 定下这两样。声明移除后登记保留，这些号都不再给别的类型，防止新加类型误读旧数据。
-- **登记后只核对、不改写**：新出现的伴生自动分到空闲 Kind，新出现的手写实体按标记上的 `id=` 登记。之后 `roost generate` 与 `roost id check` 拿标记对照登记：手写实体的 `id=` 变了、占了登记给别的类型或已让出的号，或伴生与别的声明撞号，生成都停下说明，清单和生成定义不改。号在源码里只写标记这一处，实体包里的常量 `EntityKind<类型>` 由生成器按它声明，手写代码不声明。换号是显式操作：`roost id reassign <伴生 DAO 名或实体名> [--kind <n>]`，让出的旧号一律退役，用旧号建出的 EntityID 不再指向这个类型，旧号下的数据不迁移（见[标签手册第 4 节](../../codegen/docs/TAGS.zh-CN.md#4-entity装配与执行策略)与 [DAO 声明的伴生](../core/dao-entity-relations.md)）。
+- **登记后只核对、不改写**：新出现的伴生自动分到空闲 Kind，新出现的手写实体按标记上的 `id=` 登记。之后 `roost generate` 与 `roost id check` 拿标记对照登记：手写实体的 `id=` 变了、占了登记给别的类型或已让出的号，或伴生与别的声明撞号，生成都停下说明，清单和生成定义不改。号在源码里只写标记这一处，实体包里的常量 `EntityKind<类型>` 由生成器按它声明，手写代码不声明。清单不手改：改名用 `roost id rename`，放出没人用的号用 `roost id release`，这两件事生成器检测不了，只能由人明确执行。换号是显式操作：`roost id reassign <伴生 DAO 名或实体名> [--kind <n>]`，让出的旧号一律退役，用旧号建出的 EntityID 不再指向这个类型，旧号下的数据不迁移（见[标签手册第 4 节](../../codegen/docs/TAGS.zh-CN.md#4-entity装配与执行策略)与 [DAO 声明的伴生](../core/dao-entity-relations.md)）。
 - **约束**：声明伴生实体需要工程启用 `dao`、`entity` 与 `nest` 特性；主实体必须是持久化、非共享且自身非伴生的实体；若主实体为 `managed`（Remote 托管），伴生实体也必须声明 `remote=managed` 以跟随同一所有权。
 
 ### 4.3 `roost generate --check`（含服务 YAML 校验）

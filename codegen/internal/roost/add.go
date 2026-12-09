@@ -470,7 +470,7 @@ func addArtifact(root string, m Manifest, o AddOptions) ([]string, error) {
 			"// category is this kind's lock rank, acquired lowest first. Other is the safe\n// default: holding it permits acquiring nothing further.\n//\n"+
 			"// The kind, the category and remote=managed are part of every EntityID built\n// for this type (the category as its low two bits, remote=managed as the Remote\n// bit). roost generate records them in db/companion_manifest.json and refuses\n// a later change, so choose them when the entity is added:\n//\n"+
 			"//\troost add entity <Name> -category world|player_scoped|player|other\n//\troost add entity <Name> -remote managed\n//\n"+
-			"// To change them afterwards, run roost id reassign <Name> (--kind <n> for the\n// kind; for the category or remote=managed edit the marker first); data stored\n// under the old EntityIDs is not migrated.\n//\n"+
+			"// To change them afterwards, run roost id reassign <Name> (--kind <n> for the\n// kind; for the category or remote=managed edit the marker first); data stored\n// under the old EntityIDs is not migrated. Never edit id= or\n// db/companion_manifest.json by hand: nothing can tell a hand edit from a real\n// change. After renaming this struct run roost id rename <Old> <New>.\n//\n"+
 			"// A Remote-owned kind (remote=managed, written from several processes) is\n// category=entity.EntityCategoryRemote with remote=managed on this marker, and\n// embeds *entity.RemoteEntityBase. The service running Nest also needs the Remote\n// runtime: roost add mod remote_entity -service <service>.\n"+
 			"//roost:entity id=%d %s\ntype %s struct {\n\t%s\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n", snake, pascal, o.ID, identity, pascal, base)
 	case "component":

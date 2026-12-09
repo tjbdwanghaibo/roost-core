@@ -168,6 +168,8 @@ type HeroDao struct {
 | `roost id next <kind> [--group <g>]` / `roost id check` | 从 `roost.yaml` 的 ID 空间分配下一个空闲编号，或校验编号冲突与越界 |
 | `roost id entity <entity-id>` / `--unique <id> (--entity <Name> \| --kind <n> --category <n> [--remote])` | 在完整 `EntityID`（Mongo 文档 `_id`、日志里的 `entity=`）与原始唯一 ID / kind / category 之间双向换算；按名字换算取实体标记上的 `id=`、`category=` 与 `remote=managed` |
 | `roost id reassign <CompanionDao\|Entity> [--kind <n>]` | 改 `db/companion_manifest.json` 里登记的实体身份（Kind、分类位、Remote 位），是改已登记身份的唯一入口。换 Kind 用 `--kind <n>`（伴生不写时取下一个空闲号），清单和标记上的 `id=` 一起改，常量由随后的 `roost generate` 重新生成；手写实体改分类或托管方式时先改标记，再不带 `--kind` 运行，Kind 不动。让出的旧号连同让出它的类型记进 `retired`，不再给任何类型。换号以写清单为准，标记所在的文件写不了时什么都不改，没写完时再跑同一条命令补完。用旧号建出的 EntityID 不再指向它，数据不迁移；`roost generate` 自己从不改已登记的号 |
+| `roost id rename <旧名> <新名>` | 实体或伴生 DAO 在源码里改名之后，把清单里的登记挪到新名字下，Kind、分类位、Remote 位都不动。清单按名字登记，不执行它时改了名的伴生会被当成新类型另分一个号，旧数据读不到且没有报错 |
+| `roost id release <kind>` | 放出清单里一个没有类型在用的号：换号让出的，或登记给已经删掉的实体 / 伴生的。还有类型声明着的号不放。号下有没有数据框架不知道，由执行的人确认 |
 | `roost framework verify` | 校验框架发布清单 `ci/framework-release.yaml` 并产出 `framework-lock.json` |
 | `roost framework verify-dao-sync --previous <old> --current <new>` | 调用 `protoc` 校验候选 `dao_sync.proto` 相对上一发布版的前向兼容性（拒绝删字段、改号、改类型或破坏 `reserved`） |
 | `roost format check` | 检查工程内 Go 源码是否符合 `gofmt` 格式 |
