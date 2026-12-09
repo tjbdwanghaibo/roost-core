@@ -1,0 +1,148 @@
+== EntityKindPet ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+
+business constant = 4
+$ /workspace/work/dec9/roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/private/EntityKindPet/db/gen_databases.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/pet/pet_gen_wire.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/pet/lifecycle_gen.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+
+$ /workspace/work/dec9/roost id check [exit 0]
+IDs are valid
+
+$ /workspace/work/dec9/roost id entity --unique 9001 --entity Pet [exit 1]
+2026/12/09 01:01:17 entity Pet does not have one kind on every build target: 4 from id= on the marker (its kind constant could not be read as that value); pass --kind <n> --category <n> for the build you mean
+
+$ go test -count=1 -v -run ^TestReviewPet$ ./internal/registry [exit 0]
+=== RUN   TestReviewPet
+    review_pet_test.go:8: kind=4 id=9217041 builder=example.com/review/game/entities/pet.registerPetEntity.func1.1
+    review_pet_test.go:6: kind=5 absent
+--- PASS: TestReviewPet (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s
+
+business constant = 5
+$ /workspace/work/dec9/roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/private/EntityKindPet/db/gen_databases.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/pet/pet_gen_wire.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/pet/lifecycle_gen.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/private/EntityKindPet/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+
+$ /workspace/work/dec9/roost id check [exit 0]
+IDs are valid
+
+$ /workspace/work/dec9/roost id entity --unique 9001 --entity Pet [exit 1]
+2026/12/09 01:01:20 entity Pet does not have one kind on every build target: 4 from id= on the marker (its kind constant could not be read as that value); pass --kind <n> --category <n> for the build you mean
+
+$ go test -count=1 -v -run ^TestReviewPet$ ./internal/registry [exit 1]
+# example.com/review/internal/registry
+internal/registry/generated.go:137:15: invalid argument: index 1 out of bounds [0:1]
+FAIL	example.com/review/internal/registry [build failed]
+FAIL
+
+== petKind ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+
+business constant = 4
+$ /workspace/work/dec9/roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/private/petKind/db/gen_databases.go
+unchanged: /workspace/work/dec9/private/petKind/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/private/petKind/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/private/petKind/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/bag/lifecycle_gen.go
+generated: /workspace/work/dec9/private/petKind/game/entities/pet/pet_gen_wire.go
+generated: /workspace/work/dec9/private/petKind/game/entities/pet/lifecycle_gen.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (4 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+
+$ /workspace/work/dec9/roost id check [exit 0]
+IDs are valid
+
+$ /workspace/work/dec9/roost id entity --unique 9001 --entity Pet [exit 1]
+2026/12/09 01:01:20 entity Pet does not have one kind on every build target: 4 from id= on the marker (its kind constant could not be read as that value); pass --kind <n> --category <n> for the build you mean
+
+$ go test -count=1 -v -run ^TestReviewPet$ ./internal/registry [exit 0]
+=== RUN   TestReviewPet
+    review_pet_test.go:8: kind=4 id=9217041 builder=example.com/review/game/entities/pet.registerPetEntity.func1.1
+    review_pet_test.go:6: kind=5 absent
+--- PASS: TestReviewPet (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+
+business constant = 5
+$ /workspace/work/dec9/roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/private/petKind/db/gen_databases.go
+unchanged: /workspace/work/dec9/private/petKind/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/private/petKind/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/private/petKind/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/pet/pet_gen_wire.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/pet/lifecycle_gen.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/private/petKind/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+
+$ /workspace/work/dec9/roost id check [exit 0]
+IDs are valid
+
+$ /workspace/work/dec9/roost id entity --unique 9001 --entity Pet [exit 1]
+2026/12/09 01:01:22 entity Pet does not have one kind on every build target: 4 from id= on the marker (its kind constant could not be read as that value); pass --kind <n> --category <n> for the build you mean
+
+$ go test -count=1 -v -run ^TestReviewPet$ ./internal/registry [exit 0]
+=== RUN   TestReviewPet
+    review_pet_test.go:6: kind=4 absent
+    review_pet_test.go:8: kind=5 id=9217045 builder=example.com/review/game/entities/pet.registerPetEntity.func1.1
+--- PASS: TestReviewPet (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s

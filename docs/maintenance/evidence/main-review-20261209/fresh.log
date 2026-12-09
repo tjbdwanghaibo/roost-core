@@ -1,0 +1,61 @@
+== dec8d ==
+$ /workspace/work/dec8d/roost generate [exit 0]
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/fresh-dec8d/db/gen_databases.go
+unchanged: /workspace/work/dec9/fresh-dec8d/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/fresh-dec8d/db/gen_bag_dao.go
+==> entity
+generated: /workspace/work/dec9/fresh-dec8d/game/entities/bag/bag_gen_wire.go
+generated: /workspace/work/dec9/fresh-dec8d/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/fresh-dec8d/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/fresh-dec8d/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source /workspace/work/dec8d/src; published core compatibility not verified
+
+$ /workspace/work/dec8d/roost id check [exit 0]
+IDs are valid
+
+$ go test -count=1 -v -run ^TestReviewEntityID$ ./internal/registry [exit 0]
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.006s
+
+ledger {'version': 1, 'kinds': {'BagDao': {'kind': 1, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go'}}}
+== dec9 ==
+$ /workspace/work/dec9/roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/fresh-dec9/db/gen_databases.go
+unchanged: /workspace/work/dec9/fresh-dec9/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/fresh-dec9/db/gen_bag_dao.go
+==> entity
+generated: /workspace/work/dec9/fresh-dec9/game/entities/bag/bag_gen_wire.go
+generated: /workspace/work/dec9/fresh-dec9/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/fresh-dec9/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/fresh-dec9/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+
+$ /workspace/work/dec9/roost id check [exit 0]
+IDs are valid
+
+$ go test -count=1 -v -run ^TestReviewEntityID$ ./internal/registry [exit 0]
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s
+
+ledger {'version': 1, 'kinds': {'BagDao': {'kind': 1, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}}

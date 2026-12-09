@@ -1,0 +1,27 @@
+package registry_test
+
+import (
+	"example.com/review/internal/registry"
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"reflect"
+	"runtime"
+	"testing"
+)
+
+func TestReviewPet(t *testing.T) {
+	if err := registry.RegisterAll(); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []entity.EntityKind{4, 5} {
+		b := entity.GetEntityBuilderParam(k)
+		if b == nil {
+			t.Logf("kind=%d absent", k)
+			continue
+		}
+		id, err := entity.BuildEntityID(9001, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("kind=%d id=%d builder=%s", k, id, runtime.FuncForPC(reflect.ValueOf(b.Builder).Pointer()).Name())
+	}
+}

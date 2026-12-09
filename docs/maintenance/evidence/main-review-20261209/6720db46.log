@@ -1,0 +1,283 @@
+
+== history ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/history/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/history/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/history/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/history/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/history/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/history/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/history/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id check [exit 0]
+IDs are valid
+$ go test -count=1 -v -run '^TestReviewSavedKind$' ./internal/registry [exit 0]
+=== RUN   TestReviewSavedKind
+    review_lookup_test.go:18: current Bag ID=9217029; lookup id=9217029 kind=1 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+--- PASS: TestReviewSavedKind (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s
+ledger sha256 a5866aa315be3849b9bc5a701f1ff607ae1476ab287840b79b1ad91e9dbdb0ed
+$ roost generate [exit 1]
+==> entity-kinds
+2026/12/09 01:00:24 generator entity-kinds: entity Player is recorded with kind 2 in db/companion_manifest.json, but game/entities/player/entity.go now declares kind 1. A kind is part of every EntityID built for the type, so it does not change: restore it. To move the type on purpose, run `roost id reassign Player --kind 1` (EntityIDs built with kind 2 then stop resolving to Player and stored data is not migrated)
+ledger sha256 a5866aa315be3849b9bc5a701f1ff607ae1476ab287840b79b1ad91e9dbdb0ed
+ledger {"entities": {"Player": {"category_bits": 1, "kind": 2, "remote": false}}, "kinds": {"BagDao": {"category_bits": 1, "entity": "Bag", "file": "game/entities/bag/entity_declared.go", "kind": 1, "principal": "Player", "remote": false}}, "version": 1}
+Bag source: const EntityKindBag entity.EntityKind = 1
+
+== unsigned ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/unsigned/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/unsigned/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/unsigned/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/unsigned/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/unsigned/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/unsigned/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/unsigned/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id check [exit 0]
+IDs are valid
+$ roost id entity --unique 9001 --entity Player [exit 0]
+entity_id: 9217033
+unique_id: 9001
+kind: 2
+category: 5 (stored bits 1)
+remote: false
+$ go test -count=1 -v -run '^TestReviewEntityID$' ./internal/registry [exit 0]
+=== RUN   TestReviewEntityID
+    review_id_test.go:12: runtime Player kind=2 EntityID=9217033
+--- PASS: TestReviewEntityID (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s
+
+== variant ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+$ roost generate [exit 1]
+==> entity-kinds
+2026/12/09 01:00:26 generator entity-kinds: entity Player (game/entities/player/entity.go): its kind constant is not the same number on every build target (1 on windows/amd64, windows/386; 2 on linux/amd64, linux/386). A kind is part of every EntityID and all targets share the stored data; declare one number for all of them
+$ roost id entity --unique 9001 --entity Player [exit 1]
+2026/12/09 01:00:26 entity Player does not have one kind on every build target: 1 on windows/amd64, windows/386; 2 on linux/amd64, linux/386; pass --kind <n> --category <n> for the build you mean
+
+== readonly ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/readonly/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/readonly/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/readonly/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/readonly/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/readonly/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/readonly/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/readonly/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id reassign BagDao --kind 3 [exit 1]
+2026/12/09 01:00:26 open /workspace/work/dec9/probes-dec9/readonly/game/entities/bag/entity_declared.go: permission denied
+ledger {"entities": {"Player": {"category_bits": 1, "kind": 2, "remote": false}}, "kinds": {"BagDao": {"entity": "Bag", "file": "game/entities/bag/entity_declared.go", "kind": 3, "principal": "Player"}}, "retired": [1], "version": 1}
+Bag source: const EntityKindBag entity.EntityKind = 1
+$ roost id reassign BagDao --kind 3 [exit 1]
+2026/12/09 01:00:26 entity kind 3 is taken, retired, or the kind BagDao already has
+$ roost generate [exit 1]
+==> entity-kinds
+==> dao-entities
+2026/12/09 01:00:26 generator dao-entities: game/entities/bag/entity_declared.go: generated kind disagrees with db/companion_manifest.json; stored identity cannot be renumbered
+ledger {"entities": {"Player": {"category_bits": 1, "kind": 2, "remote": false}}, "kinds": {"BagDao": {"entity": "Bag", "file": "game/entities/bag/entity_declared.go", "kind": 3, "principal": "Player"}}, "retired": [1], "version": 1}
+Bag source: const EntityKindBag entity.EntityKind = 1
+
+== control ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id reassign BagDao --kind 3 [exit 0]
+BagDao: kind 1 -> 3 (db/companion_manifest.json and its generated definition)
+EntityIDs built with kind 1 no longer resolve to BagDao, and data stored under them is not migrated.
+Kind 1 stays retired in db/companion_manifest.json: it is not handed to another type.
+The category bits and the Remote bit of BagDao are recorded from its DAO declaration by the next roost generate.
+Run roost generate.
+ledger {"entities": {"Player": {"category_bits": 1, "kind": 2, "remote": false}}, "kinds": {"BagDao": {"entity": "Bag", "file": "game/entities/bag/entity_declared.go", "kind": 3, "principal": "Player"}}, "retired": [1], "version": 1}
+Bag source: const EntityKindBag entity.EntityKind = 3
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id next entity [exit 0]
+4
+$ roost add entity Pet [exit 0]
+created/updated: game/entities/pet/entity.go
+next: roost project next
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/control/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/bag/lifecycle_gen.go
+generated: /workspace/work/dec9/probes-dec9/control/game/view/entity_pet.go
+generated: /workspace/work/dec9/probes-dec9/control/game/entities/pet/pet_gen_wire.go
+generated: /workspace/work/dec9/probes-dec9/control/game/entities/pet/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/control/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (4 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id check [exit 0]
+IDs are valid
+$ go test -count=1 -v -run '^TestReviewSavedKind$' ./internal/registry [exit 1]
+=== RUN   TestReviewSavedKind
+    review_lookup_test.go:17: missing builder
+--- FAIL: TestReviewSavedKind (0.00s)
+FAIL
+FAIL	example.com/review/internal/registry	0.004s
+FAIL
+
+== stale ==
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec9/src [exit 0]
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id reassign BagDao --kind 3 [exit 0]
+BagDao: kind 1 -> 3 (db/companion_manifest.json and its generated definition)
+EntityIDs built with kind 1 no longer resolve to BagDao, and data stored under them is not migrated.
+The category bits and the Remote bit of BagDao are recorded from its DAO declaration by the next roost generate.
+Run roost generate.
+ledger {"entities": {"Player": {"category_bits": 1, "kind": 2, "remote": false}}, "kinds": {"BagDao": {"entity": "Bag", "file": "game/entities/bag/entity_declared.go", "kind": 3, "principal": "Player"}}, "version": 1}
+Bag source: const EntityKindBag entity.EntityKind = 3
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/bag/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (3 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id next entity [exit 0]
+1
+$ roost add entity Pet [exit 0]
+created/updated: game/entities/pet/entity.go
+next: roost project next
+$ roost generate [exit 0]
+==> entity-kinds
+==> dao-entities
+==> module-service
+==> dao
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_databases.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_player_dao.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/db/gen_bag_dao.go
+==> entity
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/bag/bag_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/bag/lifecycle_gen.go
+generated: /workspace/work/dec9/probes-dec9/stale/game/view/entity_pet.go
+generated: /workspace/work/dec9/probes-dec9/stale/game/entities/pet/pet_gen_wire.go
+generated: /workspace/work/dec9/probes-dec9/stale/game/entities/pet/lifecycle_gen.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/player/player_gen_wire.go
+unchanged: /workspace/work/dec9/probes-dec9/stale/game/entities/player/lifecycle_gen.go
+==> nest
+all files up to date
+==> endpoint
+==> registry
+generated: internal/registry/generated.go (4 registrations)
+core replaced by local source /workspace/work/dec9/src; published core compatibility not verified
+$ roost id check [exit 0]
+IDs are valid
+$ go test -count=1 -v -run '^TestReviewSavedKind$' ./internal/registry [exit 0]
+=== RUN   TestReviewSavedKind
+    review_lookup_test.go:18: current Bag ID=9217037; lookup id=9217029 kind=1 builder=example.com/review/game/entities/pet.registerPetEntity.func1.1
+--- PASS: TestReviewSavedKind (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s

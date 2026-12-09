@@ -1,0 +1,99 @@
+
+== dec8d/unit ==
+--- PASS: TestDemoCellPlayerKeepsItsPublishedEntityKind (12.87s)
+--- PASS: TestDeclaredCompanionKindsRemainReserved (0.12s)
+--- PASS: TestDeclaredCompanionManifestCannotSilentlyRenumberKind (0.06s)
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant (0.14s)
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference (0.07s)
+--- PASS: TestDeclaredCompanionKindSkipsEveryPerTargetPrincipalKind (0.14s)
+--- PASS: TestDuplicateEntityKindsFailTheBuild (5.03s)
+--- PASS: TestStoredCompanionKindSurvivesAPrincipalKindThatDiffersAcrossTargets (0.07s)
+--- PASS: TestStoredCompanionKindSurvivesAnIDMarkerThatHoldsOnOneTargetOnly (0.07s)
+--- PASS: TestStoredCompanionKindSurvivesAPrincipalKindThatCannotBeReadOnEveryTarget (0.06s)
+--- PASS: TestPrincipalKindOperandsAreNotCombinedAcrossTargets (0.14s)
+--- PASS: TestGenerateNeverRewritesAStoredCompanionKind (0.06s)
+--- PASS: TestCompanionKindSkipsAPrincipalKindThatDependsOnTheKindType (0.06s)
+--- PASS: TestRoostIDReassignRetiresTheOldKind (0.14s)
+--- PASS: TestNormalizeNextIDArgsAcceptsFlagsBeforeOrAfterKind (0.00s)
+--- PASS: TestRoostIDEntityLayoutMatchesTheFramework (0.00s)
+--- PASS: TestIntegerConstsAreReadPerBuildTarget (0.00s)
+--- PASS: TestIntegerConstsReportTargetsTheyCannotRead (0.00s)
+--- PASS: TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates (0.00s)
+--- PASS: TestIntegerConstsDoNotGuessImportedTypes (0.00s)
+--- PASS: TestKindTypeMatchesTheFramework (0.00s)
+--- PASS: TestRoostIDEntityByNameUsesTheKindTheRuntimeRegisters (0.01s)
+--- PASS: TestModuleStubKindsRecogniseOnlyUntouchedGeneratedStubs (0.00s)
+--- PASS: TestRoostIDEntityConvertsBothWays (0.03s)
+--- PASS: TestARouteRPCNeedsAnOwnerThatOwnsARemoteKind (0.36s)
+--- PASS: TestAddRefusesEachInvalidKindParameter (0.40s)
+--- PASS: TestOwnedRemoteKindIsForeignToEveryOtherRemoteEntityService (17.92s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	36.974s
+
+== dec8d/packages ==
+ok  	github.com/tjbdwanghaibo/roost-core/framework/entity	1.900s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/registry	0.010s
+
+== dec9/unit ==
+--- PASS: TestDemoCellPlayerKeepsItsPublishedEntityKind (12.60s)
+--- PASS: TestDeclaredCompanionKindsRemainReserved (0.11s)
+--- PASS: TestDeclaredCompanionManifestCannotSilentlyRenumberKind (0.07s)
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByConstant (0.13s)
+--- PASS: TestDeclaredCompanionKindSkipsPrincipalKindDeclaredByForwardReference (0.06s)
+--- PASS: TestDuplicateEntityKindsFailTheBuild (4.32s)
+--- PASS: TestStoredCompanionKindSurvivesAPrincipalKindThatCannotBeReadOnEveryTarget (0.07s)
+--- PASS: TestPrincipalKindOperandsAreNotCombinedAcrossTargets (0.12s)
+--- PASS: TestGenerateNeverRewritesAStoredCompanionKind (0.07s)
+--- PASS: TestCompanionKindSkipsAPrincipalKindThatDependsOnTheKindType (0.06s)
+--- PASS: TestSavedEntityIDKeepsItsBuilderAcrossGenerate (5.31s)
+--- PASS: TestRoostIDReassignRetiresTheOldKind (0.17s)
+--- PASS: TestGenerateRefusesAChangedHandwrittenEntityKind (0.15s)
+--- PASS: TestRecordedKindOfARemovedEntityIsNotReused (0.19s)
+--- PASS: TestGenerateRefusesAKindThatDiffersAcrossBuildTargets (0.02s)
+--- PASS: TestGenerateNeedsANumberForAKindItCannotRead (0.07s)
+--- PASS: TestRegistryFailsToBuildWhenAKindLeavesItsRecordedNumber (1.40s)
+--- PASS: TestRoostIDReassignMovesAHandwrittenEntityKind (0.13s)
+--- PASS: TestGenerateRecordsCategoryBitsAndRemoteBit (0.15s)
+--- PASS: TestGenerateRefusesAChangedEntityCategory (0.18s)
+--- PASS: TestGenerateRefusesAChangedRemoteBit (0.16s)
+--- PASS: TestGenerateReadsACategoryDeclaredInTheEntityPackage (0.14s)
+--- PASS: TestGenerateNeedsACategoryItCanRead (0.01s)
+--- PASS: TestGenerateRefusesACompanionThatChangesItsRemoteBit (0.15s)
+--- PASS: TestGenerateFillsInIdentityBitsMissingFromAnOlderLedger (0.17s)
+--- PASS: TestRoostIDReassignRecordsAChangedCategory (0.15s)
+--- PASS: TestRegistryRefusesToStartWhenAnEntityIDWouldChange (2.89s)
+--- PASS: TestAddEntityTakesItsCategoryAndRemotePolicy (0.09s)
+--- PASS: TestNormalizeNextIDArgsAcceptsFlagsBeforeOrAfterKind (0.00s)
+--- PASS: TestRoostIDEntityLayoutMatchesTheFramework (0.00s)
+--- PASS: TestIntegerConstsAreReadPerBuildTarget (0.00s)
+--- PASS: TestIntegerConstsReportTargetsTheyCannotRead (0.00s)
+--- PASS: TestRoostIDCheckCountsEveryPerTargetKindValue (0.00s)
+--- PASS: TestIntegerConstsDoNotGuessImportedTypes (0.00s)
+--- PASS: TestKindTypeMatchesTheFramework (0.00s)
+--- PASS: TestRoostIDEntityByNameUsesTheKindTheRuntimeRegisters (0.02s)
+--- PASS: TestCategoryConstantsMatchTheFramework (0.00s)
+--- PASS: TestModuleStubKindsRecogniseOnlyUntouchedGeneratedStubs (0.00s)
+--- PASS: TestRoostIDEntityConvertsBothWays (0.04s)
+--- PASS: TestAddEntityScaffoldsTheOtherCategoryInsteadOfMintingOne (0.04s)
+--- PASS: TestARouteRPCNeedsAnOwnerThatOwnsARemoteKind (0.33s)
+--- PASS: TestAddRefusesEachInvalidKindParameter (0.42s)
+--- PASS: TestOwnedRemoteKindIsForeignToEveryOtherRemoteEntityService (37.05s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	66.232s
+
+== dec9/packages ==
+ok  	github.com/tjbdwanghaibo/roost-core/framework/entity	1.909s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/registry	0.013s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver	1.053s
+
+== dec9/template ==
+--- PASS: TestGameTemplateScaffoldsWorldAndPlayer (0.11s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	0.113s
+
+== dec9/connect ==
+--- PASS: TestInitialConnectRetriesTransientErrorsUntilReady (0.00s)
+--- PASS: TestInitialConnectDoesNotRetryPermanentErrors (0.00s)
+--- PASS: TestInitialConnectStopsAtWindowAndReturnsLastError (0.00s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver	0.005s
