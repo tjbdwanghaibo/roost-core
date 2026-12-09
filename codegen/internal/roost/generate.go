@@ -119,8 +119,9 @@ func generatorsFor(m Manifest, force bool) []generator {
 			}
 			return protocol.Run(forceArg(args, force), w)
 		}},
-		{Feature: "entity", Name: "entity", Prefixes: []string{"db/def/", "game/entities/", "game/components/", "game/view/"}, Run: func(root string, w io.Writer) error {
-			args := []string{"-dir", under(root, "game")}
+		{Feature: "entity", Name: "entity", Prefixes: []string{"db/def/", "game/entities/", "game/components/", "game/view/", companionManifestPath}, Run: func(root string, w io.Writer) error {
+			// -kinds：前两步已经把每个实体的 Kind 登记进清单，接线按登记的号生成编译期核对。
+			args := []string{"-dir", under(root, "game"), "-kinds", under(root, companionManifestPath)}
 			if selfSyncEnabled(m) {
 				// access.player.self_sync：Player 缺省 sync=true，没写 subjectPacker= 时生成默认 packer。
 				args = append(args, "-self-sync", selfSyncEntityName)

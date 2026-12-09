@@ -355,6 +355,20 @@ import (
 )
 
 var register{{.Entity.Name}}EntityOnce sync.Once
+{{- if .Entity.RecordedKind}}
+
+// db/companion_manifest.json records kind {{.Entity.RecordedKind}} for {{.Entity.Name}}. Every EntityID
+// built for the type carries that number, so it never changes. The declaration
+// below compiles only while {{.Entity.EntityKind}} is a constant equal to {{.Entity.RecordedKind}}, on every
+// target the project is built for and however the constant is declared.
+//
+// If it does not compile (the compiler reports a constant that overflows, or a
+// value that is not constant), restore the constant. To move the type to
+// another kind on purpose, run roost id reassign and roost generate; EntityIDs
+// built with the old kind then stop resolving to the type and stored data is
+// not migrated.
+const _ = uint8(({{.Entity.EntityKind}})-{{.Entity.RecordedKind}}) + uint8({{.Entity.RecordedKind}}-({{.Entity.EntityKind}})) // {{.Entity.Name}} is recorded with kind {{.Entity.RecordedKind}}
+{{- end}}
 {{if .Primary}}
 // RegisterEntity registers every entity generated in this package
 // ({{join .Siblings ", "}}). It is the package's single registry entry point;

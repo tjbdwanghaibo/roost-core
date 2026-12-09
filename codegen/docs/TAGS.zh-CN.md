@@ -214,7 +214,9 @@ type Player struct {
 
 ### Kind、分类、托管方式登记后不能改
 
-一个完整 EntityID（也就是文档 `_id`）里随实体类型定的有三样：Kind、分类的低两位（`category & 3`）、Remote 位（`remote=managed` 的实体为 1）。它们是存储身份：类型用某一组值建过实体之后，这组值变了，新建出的 EntityID 就和已经存下的对不上。`roost generate` 第一次见到一个实体时，把这三样登记进 `db/companion_manifest.json` 的 `entities`（`kind`、`category_bits`、`remote`）；之后每次 `roost generate` 和 `roost id check` 都拿当前声明对照登记。这个文件要提交。
+一个完整 EntityID（也就是文档 `_id`）里随实体类型定的有三样：Kind、分类的低两位（`category & 3`）、Remote 位（`remote=managed` 的实体为 1）。它们是存储身份：类型用某一组值建过实体之后，这组值变了，新建出的 EntityID 就和已经存下的对不上。`roost generate` 第一次见到一个实体时，把这三样登记进 `db/companion_manifest.json` 的 `entities`（`kind`、`category_bits`、`remote`）；之后每次 `roost generate` 和 `roost id check` 都拿当前声明对照登记。这个文件要提交。登记的范围是 `game` 下全部 `//roost:entity`，不只是 `game/entities/<包>`。
+
+号的归属只看这份清单，一个号只有一个主：登记给某个伴生、登记给某个手写实体，或者是某个类型让出的。源码里的常量、标记上的 `id=`、伴生的生成定义都要与清单一致，不一致时要改的是它们。清单按结构体名登记，所以工程里实体的结构体名不能重复：两个包里同名、手写实体与 DAO 声明的伴生实体同名，生成都停下，指出两处声明。两个还没登记的实体写了同一个号也一样。
 
 先说 Kind：
 
@@ -222,7 +224,8 @@ type Player struct {
 - 实体删掉后登记留着，它的号不再给别的类型。实体改名时，把清单 `entities` 里的名字一起改掉。
 - Kind 在每个构建目标上必须是同一个数。按系统、架构或构建标签分文件声明成不同的值会被拒绝。
 - 生成器按 Go 的常量规则读同包常量的值（字面量、类型转换、`iota`、算术与移位、对同包其他常量的引用，声明在前在后、在哪个文件都可以），`entity.EntityKind` 按它真实的无符号 8 位类型算。引用别的包的常量或函数、拿别的包的类型做运算、用到 `unsafe` 的常量读不出，这时要在标记上写 `id=<n>` 才能登记。
-- 生成的 `internal/registry/generated.go` 里另有一段编译期核对：每个实体的 Kind 常量与登记的号逐个比对，值变了工程编译失败（编译器报下标越界或常量溢出，报错那一行的注释写明是哪个实体、登记的是几）。生成器读不出的常量靠这一段把关。未导出的常量名、带包名的 `entityKind=` 在那里引用不到，只有生成时的核对。
+- 标记上写了 `id=`，它就要等于常量的值。生成器读得出常量、两者又不同时，生成停下：运行时注册的是常量，`id=` 写的不是这个类型的号。
+- 生成器读源码只为第一次登记和提早报错，Kind 对不对由编译器把关。每个登记了的实体，`<实体>_gen_wire.go` 里有一行只在 Kind 常量等于登记的号时才编译得过的声明：值变了，工程在这个实体的包里编译失败，编译器报常量溢出，报错那一行的注释写明是哪个实体、登记的是几。这一行在实体自己的包里，导出的、未导出的、引用别的包的常量都核对得到，每个构建目标各核对一遍。Kind 因此必须是常量，不能是变量。
 
 分类和托管方式：
 
@@ -233,7 +236,7 @@ type Player struct {
 
 确实要改时，先改声明，再运行 `roost id reassign <实体名>`，然后 `roost generate`：
 
-- 换 Kind：先把常量改成新号（或用 `--kind <n>` 指明）。旧号记进清单的 `retired`，不再给别的类型；用旧号建出的 EntityID 不再指向这个类型。
+- 换 Kind：先把常量改成新号（或用 `--kind <n>` 指明）。旧号连同让出它的类型记进清单的 `retired`，不再给任何类型，源码里别处写着这个号也一样；用旧号建出的 EntityID 不再指向这个类型。没有命令把让出的号交给别的类型，确认从没有用它建过实体时，手工把那一条从 `retired` 里删掉。
 - 只改分类或托管方式：Kind 不动，不让出号，登记改成当前声明。之后建出的 EntityID 与之前的不同。
 - 两种情况下，已经存下的数据都不迁移。
 
@@ -320,7 +323,7 @@ type PlayerActivity struct {
 ID 和 Kind：
 
 - 两种伴生都沿用主 Entity 的 UniqueID，靠各自的 Kind 得到不同的完整 EntityID。用 `entity.CompanionID(principalID, childKind)` 算地址，Mirror 直接用这个完整地址。
-- Kind 从工程的 `ids.entity` 范围里分配，保存在 `db/companion_manifest.json` 的 `kinds`。删掉声明也保留占号，`roost id next/check` 和新增类型共用这份占号。这个文件必须提交，不能删掉重新分号。清单里已有的号 `roost generate` 不改，撞号时停下说明；确实要换号用 `roost id reassign <伴生 DAO 名>`，让出的旧号留在清单的 `retired` 里不再分配。
+- Kind 从工程的 `ids.entity` 范围里分配，保存在 `db/companion_manifest.json` 的 `kinds`。删掉声明也保留占号，`roost id next/check` 和新增类型共用这份占号。这个文件必须提交，不能删掉重新分号。清单里已有的号 `roost generate` 不改，撞号时停下说明；确实要换号用 `roost id reassign <伴生 DAO 名>`，让出的旧号连同伴生的名字留在清单的 `retired` 里，不再给任何类型。
 
 `remoteview` 写在主 DAO 或目标 DAO 的真实数据字段上，就会生成对应的 Mirror 能力。生成器按所属服务推导 Remote / Mirror 的运行时和接线，但服务依赖仍要自己配好并启动。它不产生新的权威 Entity，也不会把普通本地 Entity 变成 managed。
 

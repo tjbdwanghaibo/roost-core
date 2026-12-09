@@ -573,7 +573,7 @@ roost id check
 roost id entity <entity-id>
 roost id entity --unique <id> (--entity <Name> | --kind <n> --category <n> [--remote])
 roost id reassign <CompanionDao|Entity> [--kind <n>]`,
-		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 取实体 Kind 常量的值（与运行时注册的一致）以及标记上的 category 与 remote=managed，解码时也据此注明 kind 名。实体的 Kind、分类的低两位、Remote 位是存储身份，登记在 db/companion_manifest.json，登记后 roost generate 只核对不改；reassign 是改它们的唯一入口：伴生的清单与生成定义一起改（伴生在普通与托管之间切换也用它，换一个号），手写实体先改声明（常量、category=、remote=managed）再用它把登记改成当前声明；换号时旧号记进 retired 不再分配，用旧号建出的 EntityID 不再指向这个类型；只改分类或托管方式时 Kind 不动。数据都不迁移。`,
+		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 取实体 Kind 常量的值（与运行时注册的一致）以及标记上的 category 与 remote=managed，解码时也据此注明 kind 名。实体的 Kind、分类的低两位、Remote 位是存储身份，登记在 db/companion_manifest.json，登记后 roost generate 只核对不改；reassign 是改它们的唯一入口：伴生的清单与生成定义一起改（伴生在普通与托管之间切换也用它，换一个号），手写实体先改声明（常量、category=、remote=managed）再用它把登记改成当前声明；换号时旧号连同让出它的类型记进 retired，不再给任何类型，用旧号建出的 EntityID 不再指向这个类型；只改分类或托管方式时 Kind 不动。数据都不迁移。号的归属只看清单，一个号只有一个主；伴生换号以写清单为准，生成定义没写完时再跑同一条命令或 roost generate 补完。`,
 		Example: `roost id next -group game protocol
 roost id next entity
 roost id check

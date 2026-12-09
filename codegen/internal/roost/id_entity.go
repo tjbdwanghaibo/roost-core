@@ -202,18 +202,34 @@ func (k projectEntityKind) registeredKind() (int64, error) {
 var entityMarkerPattern = regexp.MustCompile(`//roost:entity\b([^\n]*)\n(?:\s*//[^\n]*\n)*\s*type\s+([A-Za-z_][A-Za-z0-9_]*)`)
 var markerParamPattern = regexp.MustCompile(`\b(category|remote)=([^\s]+)`)
 
-// projectEntityKinds 扫描 game/entities/*/*.go 的 //roost:entity 标记。
+// projectEntityKinds 扫描 game 下全部非测试 Go 文件的 //roost:entity 标记，范围与 entity 生成器处理的一致：
+// 它给哪个标记生成注册，哪个标记的身份就要登记。只看 game/entities/<包> 的话，写在别处的实体照样注册，
+// 却不受登记约束，可以拿到别的类型留下的号。
 func projectEntityKinds(root string) ([]projectEntityKind, error) {
-	paths, err := filepath.Glob(filepath.Join(root, "game", "entities", "*", "*.go"))
+	var paths []string
+	gameDir := filepath.Join(root, "game")
+	err := filepath.WalkDir(gameDir, func(path string, entry os.DirEntry, walkErr error) error {
+		switch {
+		case walkErr != nil:
+			if os.IsNotExist(walkErr) && path == gameDir {
+				return filepath.SkipAll
+			}
+			return walkErr
+		case entry.IsDir():
+			if name := entry.Name(); path != gameDir && (name == "testdata" || name == "vendor") {
+				return filepath.SkipDir
+			}
+		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
+			paths = append(paths, path)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	var kinds []projectEntityKind
 	constsByDir := map[string]map[string]constReading{}
 	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
@@ -356,7 +372,7 @@ func runIDEntity(args []string, stdout, stderr io.Writer) error {
 			parts.remote = parts.remote || known.managed
 		}
 		if !matched {
-			return fmt.Errorf("entity %s has no //roost:entity marker under game/entities", toPascal(*entityName))
+			return fmt.Errorf("entity %s has no //roost:entity marker under game", toPascal(*entityName))
 		}
 	}
 	id, err := encodeEntityID(parts)

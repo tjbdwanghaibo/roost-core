@@ -20,8 +20,11 @@ var markerRe = marker.Regexp("entity", `\s+(.+)`)
 
 // EntityDef holds parsed entity definition.
 type EntityDef struct {
-	Name              string // struct name, e.g. "Player"
-	EntityKind        string // concrete entity kind constant, e.g. "EntityKindPlayer"
+	Name       string // struct name, e.g. "Player"
+	EntityKind string // concrete entity kind constant, e.g. "EntityKindPlayer"
+	// RecordedKind 是 roost 工程的清单登记给这个实体的 Kind，没有清单或没登记时为 0。
+	// 它不来自标记，由 run 按 -kinds 填；有它时接线里多一行编译期核对，把常量钉在这个号上。
+	RecordedKind      int64
 	Category          string // optional category constant expression from the marker
 	CompanionOf       string // 主实体结构体名；配对由工程总 registry 登记，子实体包不导入主实体包
 	DeclaredCompanion bool   // DAO 声明生成的固定关系，不生成手工创建/挂接 helper。

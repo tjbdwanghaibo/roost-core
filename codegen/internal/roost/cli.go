@@ -510,11 +510,14 @@ func runIDReassign(args []string, stdout, stderr io.Writer) error {
 	if moved.Companion {
 		where += " and its generated definition"
 	}
+	if moved.Finished {
+		fmt.Fprintf(stdout, "%s: %s already records kind %d; its generated definition was still on kind %d from a roost id reassign that did not finish, and is rewritten now.\nRun roost generate.\n",
+			moved.Name, companionManifestPath, moved.Assigned, moved.Previous)
+		return nil
+	}
 	if moved.Assigned != moved.Previous {
 		fmt.Fprintf(stdout, "%s: kind %d -> %d (%s)\n", moved.Name, moved.Previous, moved.Assigned, where)
 		fmt.Fprintf(stdout, "EntityIDs built with kind %d no longer resolve to %s, and data stored under them is not migrated.\n", moved.Previous, moved.Name)
-	}
-	if moved.Retired {
 		fmt.Fprintf(stdout, "Kind %d stays retired in %s: it is not handed to another type.\n", moved.Previous, companionManifestPath)
 	}
 	if moved.Companion {

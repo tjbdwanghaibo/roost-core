@@ -1646,7 +1646,7 @@ DAO 必须实现 codegen 生成的标准方法，尤其是 `PrepareMutation(nest
 DAO 已经表达了从属关系时，在父 DAO 的字段上写 `entity:"companion"` 或 `entity:"companion,remote=managed"`，字段类型指向另一个有独立集合的 `//roost:dao`。`roost generate` 会：
 
 - 为每个被引用的 DAO 生成一个伴生 Entity：`game/entities/<包>/entity_declared.go` 是生成的骨架，业务方法写在同包的 `business.go` 里。
-- 从工程的 `ids.entity` 范围分配 Kind，记在 `db/companion_manifest.json`（手写实体的 Kind 也登记在这个文件里）。这个文件要提交，删掉声明也保留占号。清单里已有的号生成时不改，撞号时停下说明；换号用 `roost id reassign <伴生 DAO 名> [--kind <n>]`。
+- 从工程的 `ids.entity` 范围分配 Kind，记在 `db/companion_manifest.json`（手写实体的 Kind 也登记在这个文件里）。这个文件要提交，删掉声明也保留占号。清单里一个号只有一个主，已有的号生成时不改，撞号时停下说明；换号用 `roost id reassign <伴生 DAO 名> [--kind <n>]`，让出的旧号留在 `retired` 里，不再给任何类型。
 - 登记关系和生命周期，并按声明给服务推导需要的 Remote / Mirror 模块。
 
 关系字段不写 `store`、`dao`、`bson` 或 `remoteview`。普通伴生随主实体创建、恢复和挂接，managed 伴生在进入 Nest handler 之前由 I/O 阶段准备，业务不调用 Create / Attach。`--dry-run` 在临时副本里检查声明带来的变化，`--check` 检查是否已经收敛。
