@@ -77,6 +77,7 @@ func purgeRetired(c *conn) {
 	c.mu.Lock()
 	if c.deliveryQ != nil {
 		c.discardDeliveryLocked()
+		c.discardFrameDLLocked()
 	}
 	c.mu.Unlock()
 }
@@ -90,6 +91,7 @@ func (r *room) releaseSeatLocked(slot uint32, account string) {
 func (r *room) restartHostLocked(c *conn, now time.Time) {
 	// A replaced or reconnected host is another game process. It gets no authority simply by
 	// presenting the same account. Even returning during grace needs the checkpoint/tail proof.
+	r.pauseFrameForRecoveryLocked()
 	r.host, r.phase, r.aloneSince = nil, phaseMigrating, time.Time{}
 	r.epoch++
 	r.changeGen++

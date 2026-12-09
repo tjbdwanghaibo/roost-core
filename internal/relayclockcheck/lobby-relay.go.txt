@@ -1,0 +1,92 @@
+// Disposable real Lobby + Relay data plane; used only on a private loopback listener.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/wsconn"
+	l "github.com/tjbdwanghaibo/roost-core/service/lobby"
+	r "github.com/tjbdwanghaibo/roost-core/service/relay"
+	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
+	"net"
+	"net/http/httptest"
+	"os"
+	"time"
+)
+
+type auth struct{}
+
+func (auth) ValidateGameToken(_ context.Context, s, game string) (string, error) {
+	if game == "fps" && (s == "a" || s == "b" || s == "w" || s == "legacy") {
+		return s, nil
+	}
+	return "", l.ErrUnauthorized
+}
+
+type ads struct{ ad l.Relay }
+
+func (a ads) Relays(context.Context) ([]l.Relay, error) { return []l.Relay{a.ad}, nil }
+
+type cmds struct{}
+
+func (cmds) Publish(string, []byte) error { return errors.New("not used") }
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ws, e := wsconn.Listen("127.0.0.1:0", wsconn.Config{Path: "/relay", MaxMessageBytes: 512 << 10, HandshakeTimeout: 4 * time.Second})
+	must(e)
+	tcp, e := net.Listen("tcp4", "127.0.0.1:0")
+	must(e)
+	key := make([]byte, 32)
+	rand.Read(key)
+	p := wire.FrameClockPolicy{Hz: 60, Inputs: []uint32{1001}, Latest: []uint32{1002}}
+	pf := wire.FrameClockPolicy{Hz: 30, Inputs: []uint32{1001}}
+	dp := map[uint32]uint32{2000: 1 << wire.DeliveryIntent, 2001: 1<<wire.DeliveryLatest | 1<<wire.DeliveryDelta, 2002: 1 << wire.DeliveryEvent}
+	ad := l.Relay{Instance: "loop", BootID: "fc-integration", TCPAddr: tcp.Addr().String(), WSAddr: "ws://" + ws.Addr().String() + "/relay", FramePolicies: map[string]l.FramePolicyAd{"fast": {Hz: 60, Digest: p.Digest()}, "strict-fc": {Hz: 30, Digest: pf.Digest()}}, FrameSessionPairs: map[string][]string{"strict-fc": {"battle"}}, DeliveryProfiles: []string{"session"}, DeliveryPolicies: map[string]string{"battle": delivery.PolicyDigest(dp)}}
+	modes := map[string]l.ModeRule{"strict": {Delivery: "session", Policy: "battle"}}
+	fr := map[string]string{"fast": "fast"}
+	if len(os.Args) > 1 {
+		fr["strict"] = "strict-fc"
+	}
+	rooms, e := l.NewMemoryRooms(5*time.Minute, nil)
+	must(e)
+	hub, e := l.New(l.Config{Games: map[string]l.GameRule{"fps": {MaxMembers: 5, FramePolicies: fr, Modes: modes}}, Rooms: rooms, Tokens: auth{}, Relays: ads{ad}, Commands: cmds{}, Subject: "fc", RelayTokenKey: key})
+	must(e)
+	http := httptest.NewServer(hub.Handler(nil))
+	defer http.Close()
+	rs, e := r.NewServer(r.Config{TokenKey: key, Instance: ad.Instance, FramePolicies: map[string]wire.FrameClockPolicy{"fast": p, "strict-fc": pf}, DeliveryBootID: ad.BootID, DeliveryPolicies: map[string]map[uint32]uint32{"battle": dp}}, r.ReporterFunc(func(report r.Report) {
+		b, e := json.Marshal(report)
+		must(e)
+		must(hub.HandleRelayEventData(context.Background(), b))
+	}), r.AdmissionFunc(func(ctx context.Context, q r.AdmitRequest) error {
+		a := hub.VerifyRelayConnection(ctx, l.RelayVerifyRequest{Room: q.Room, Account: q.Account, Relay: q.Relay, Create: q.Create, BootID: q.BootID, Generation: q.Generation, Incarnation: q.Incarnation, Delivery: q.Delivery, Policy: q.Policy, FramePolicy: q.FramePolicy, FrameDigest: q.FrameDigest, PolicyDigest: q.PolicyDigest})
+		if !a.OK || a.PolicyDigest != q.PolicyDigest {
+			return fmt.Errorf("%w: %s", r.ErrAdmissionDenied, a.Reason)
+		}
+		return nil
+	}))
+	must(e)
+	d := make(chan error, 3)
+	go func() { d <- rs.Run(ctx) }()
+	go func() { d <- rs.Serve(tcp) }()
+	go func() { d <- rs.Serve(ws) }()
+	must(json.NewEncoder(os.Stdout).Encode(map[string]string{"url": http.URL}))
+	bufio.NewScanner(os.Stdin).Scan()
+	stop, done := context.WithTimeout(context.Background(), 3*time.Second)
+	must(rs.Shutdown(stop))
+	done()
+	cancel()
+	for range 3 {
+		must(<-d)
+	}
+}

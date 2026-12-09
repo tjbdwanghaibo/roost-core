@@ -96,7 +96,13 @@ type gameConfig struct {
 	MaxMembers int `config:"max_members" required:"true" min:"1" max:"1024" help:"这个游戏的房间人数上限（含房主）"`
 	// 匿名展开使 games.<game> 与其 modes.<mode> 使用相同字段，但不把 mode 规则暴露给玩家修改。
 	ModeConfig
-	Modes map[string]ModeConfig `config:"modes" help:"按玩法完整覆盖缺省交付规则，玩法名不分大小写；未列出的玩法用游戏默认规则，旧房仍按建房时的规则"`
+	Modes map[string]gameModeConfig `config:"modes" help:"按玩法完整覆盖缺省交付规则，玩法名不分大小写；未列出的玩法用游戏默认规则，旧房仍按建房时的规则"`
+}
+
+// 帧时钟按 mode 单独启用；不提供游戏级通配或全局开关。
+type gameModeConfig struct {
+	ModeConfig
+	FramePolicy string `config:"frame_policy" help:"本玩法要求的 FC1 策略名（relay.frame_policies 的键），缺省不使用帧时钟"`
 }
 
 // ModeConfig 是玩法交付规则的配置结构。
@@ -121,6 +127,12 @@ func (g gameConfig) rule() domain.GameRule {
 		rule.Modes = make(map[string]domain.ModeRule, len(g.Modes))
 		for name, m := range g.Modes {
 			rule.Modes[name] = m.rule()
+			if m.FramePolicy != "" {
+				if rule.FramePolicies == nil {
+					rule.FramePolicies = make(map[string]string)
+				}
+				rule.FramePolicies[name] = m.FramePolicy
+			}
 		}
 	}
 	return rule

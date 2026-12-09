@@ -36,7 +36,7 @@ flowchart TD
 | [大厅服 lobby](lobby.md) | 无玩法房间的创建、列表检索、准入校验与转发令牌签发 |
 | [转发服 relay](relay.md) | 房主与成员间的数据帧转发、心跳检测以及房主掉线后的自动交接 |
 | [房主中转与成员定向中继](relay-routing-modes.md) | 房主管房下的消息选路、普通房定向中继边界以及可选 SH1 定向短头按连接协商与接入（性能数据见 [Relay 百人房性能对照](../performance/relay-routing-short-header.md)） |
-| [可选房间时钟与同房按数据类型选路（设计）](relay-optional-frame-sync.md) | 区分房间 60 Hz 能力、按帧输入、最新姿态、权威事件与正文编码；非默认，附[无增量同载荷实测](../performance/relay-absolute-pose.md) |
+| [可选的 30/60 Hz 房间时钟 FC1](relay-optional-frame-sync.md) | 普通房与 DL1 session 的显式接入、消息选路、重连及校准；对照[同载荷实测](../performance/relay-absolute-pose.md)。 |
 | [普通房主制 Relay：成员重连与换主](relay-hosted-recovery.md) | 成员可见快照与候选本地的连续结果；缺少结果时从最近可用状态继续，不承诺零丢失 |
 | [Relay DL1 交付](relay-delivery.md) | 可选的会话/可接管房：广播、逐席操作、状态覆盖与慢席隔离；[SDK 接入](relay-delivery-examples.md) · [故障验收与上线边界](relay-delivery-acceptance.md) |
 

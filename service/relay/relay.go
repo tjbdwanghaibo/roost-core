@@ -68,6 +68,8 @@ type Config struct {
 	ShortHeader bool
 	// DL1 is opt-in. Policies are immutable for a running server: policy → business message → (1 << DL1 kind).
 	DeliveryPolicies map[string]map[uint32]uint32
+	// FramePolicies 仅用于带 FC1 协商及签名摘要的房间。普通票不启动时钟。
+	FramePolicies map[string]wire.FrameClockPolicy
 	// DeliveryRoomBytesPerSecond 是每个 DL1 房间新发玩法的扇出 RS 字节上限；突发量为一秒。
 	// 严格事件包含离线席义务；恢复既有债务不再扣费。不改变 rt1 或房间社交通道限额。
 	DeliveryRoomBytesPerSecond int
@@ -179,6 +181,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("relay: send_queue_bytes %d must hold a you_are_host with a full snapshot plus a full frame (%d)",
 			c.SendQueueBytes, c.SnapshotMaxBytes+c.MaxPayloadBytes+2*wire.HeaderSize+youAreHostOverhead)
 	}
+	if err := validateFramePolicies(c); err != nil {
+		return err
+	}
 	return c.validateDeliveryQueue()
 }
 
@@ -254,15 +259,18 @@ type Admission interface {
 // AdmitRequest 是一次验权的内容。Create 为 true 表示 relay 上还没有这个房间、这条连接拿的是 host 令牌，
 // 要用它建房：lobby 额外核对账号是房间记录里的房主。
 type AdmitRequest struct {
-	Room        string
-	Account     string
-	Relay       string
-	Create      bool
-	Delivery    string
-	Policy      string
-	Incarnation string
-	Generation  uint64
-	BootID      string
+	Room         string
+	Account      string
+	Relay        string
+	Create       bool
+	Delivery     string
+	Policy       string
+	Incarnation  string
+	Generation   uint64
+	BootID       string
+	FramePolicy  string
+	FrameDigest  string
+	PolicyDigest string // combined rt3 also binds the exact DL1 permission table
 }
 
 // AdmissionFunc 把函数当 Admission 用。
@@ -278,11 +286,13 @@ var ErrStopped = errors.New("relay: server stopped")
 
 // Server 是一个 relay 实例：持有本实例上的全部房间与连接。
 type Server struct {
-	config    Config
-	dlMetrics deliveryMetrics
-	report    Reporter
-	admission Admission
-	now       func() time.Time
+	config          Config
+	dlMetrics       deliveryMetrics
+	frameRules      map[string]*frameRules
+	deliveryDigests map[string]string
+	report          Reporter
+	admission       Admission
+	now             func() time.Time
 
 	mu        sync.Mutex
 	stopping  bool
@@ -315,8 +325,16 @@ func NewServer(config Config, report Reporter, admission Admission) (*Server, er
 		config.DeliveryBootID = rand.Text()
 	}
 	config.DeliveryPolicies = clonePolicies(config.DeliveryPolicies)
+	config.FramePolicies = cloneFramePolicies(config.FramePolicies)
+	var digests map[string]string
+	if len(config.FramePolicies) > 0 {
+		digests = make(map[string]string, len(config.DeliveryPolicies))
+		for name, mask := range config.DeliveryPolicies {
+			digests[name] = delivery.PolicyDigest(mask)
+		}
+	}
 	stopped, stop := context.WithCancel(context.Background())
-	return &Server{config: config, report: report, admission: admission, now: time.Now, stopped: stopped, stop: stop,
+	return &Server{config: config, deliveryDigests: digests, frameRules: compileFrameRules(config.FramePolicies), report: report, admission: admission, now: time.Now, stopped: stopped, stop: stop,
 		rooms: map[string]*room{}, opening: map[string]chan struct{}{}, closed: map[string]time.Time{}, listeners: map[net.Listener]struct{}{}, conns: map[*conn]struct{}{}}, nil
 }
 
@@ -324,6 +342,7 @@ func NewServer(config Config, report Reporter, admission Admission) (*Server, er
 func (s *Server) Config() Config {
 	c := s.config
 	c.DeliveryPolicies = clonePolicies(c.DeliveryPolicies)
+	c.FramePolicies = cloneFramePolicies(c.FramePolicies)
 	return c
 }
 
@@ -531,7 +550,7 @@ func (s *Server) checkWithLobby(claims token.Claims, fence *admissionFence) wire
 	restore := claims.Delivery == "recoverable" && claims.Generation > 1
 	create := r == nil && !restore
 	switch {
-	case !s.supportsDelivery(claims) || (r != nil && !r.matchesDelivery(claims)):
+	case !s.supportsFrame(claims) || !s.supportsDelivery(claims) || (r != nil && (!r.matchesFrame(claims) || !r.matchesDelivery(claims))):
 		return wire.RelayReasonLobbyRejected
 	case r == nil && ((closed && now.Before(until)) || (!restore && claims.Role != token.RoleHost)):
 		return wire.RelayReasonRoomNotFound
@@ -545,7 +564,10 @@ func (s *Server) checkWithLobby(claims token.Claims, fence *admissionFence) wire
 	}
 	ctx, cancel := context.WithTimeout(s.stopped, s.config.AdmitTimeout)
 	defer cancel()
-	req := AdmitRequest{Room: claims.Room, Account: claims.Account, Relay: s.config.Instance, Create: create}
+	req := AdmitRequest{Room: claims.Room, Account: claims.Account, Relay: s.config.Instance, Create: create, FramePolicy: claims.FramePolicy, FrameDigest: claims.FrameDigest, PolicyDigest: claims.PolicyDigest}
+	if claims.FramePolicy != "" {
+		req.BootID = s.config.DeliveryBootID
+	}
 	if claims.Delivery != "" {
 		req.Delivery, req.Policy, req.Incarnation, req.Generation, req.BootID = claims.Delivery, claims.Policy, claims.Incarnation, claims.Generation, s.config.DeliveryBootID
 	}
@@ -611,7 +633,11 @@ func (s *Server) LeaveBoundSeq(room, account, incarnation string, generation uin
 	}
 	d := r.delivery
 	if d == nil {
-		if incarnation != "" || generation != 0 || bootID != "" || leaveSeq != 0 {
+		wantBoot := ""
+		if r.clock != nil {
+			wantBoot = s.config.DeliveryBootID
+		}
+		if incarnation != "" || generation != 0 || bootID != wantBoot || leaveSeq != 0 {
 			return
 		}
 	} else if incarnation != d.incarnation || generation != d.generation || bootID != s.config.DeliveryBootID || leaveSeq == 0 {

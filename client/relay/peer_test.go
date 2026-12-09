@@ -52,6 +52,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/redis/redistest"
 	"github.com/tjbdwanghaibo/roost-core/service/lobby"
 	relaysvc "github.com/tjbdwanghaibo/roost-core/service/relay"
+	"github.com/tjbdwanghaibo/roost-core/service/relay/delivery"
 )
 
 // TestMain：设了 ROOST_RELAYPEER_SERVE=1 时本测试二进制不跑用例，只当 C# / TS 测试的对端进程。
@@ -112,6 +113,9 @@ const (
 
 // peerConfig 是对端的设置。
 type peerConfig struct {
+	// Rule 可为实际的 HTTP/TCP SDK 测试配置玩法策略；nil 仍是原普通房。
+	Rule              *lobby.GameRule
+	FrameSessionPairs map[string][]string // 本测试显式提供的组合能力广告
 	// RedisAddr 是房间目录的 Redis；空时用内存目录。
 	RedisAddr string
 	// WebSocket 为 true 时 relay 另开 WebSocket 监听（路径 /relay），lobby 的 transport=ws 拿到它的 ws:// 地址。
@@ -122,10 +126,11 @@ type peerConfig struct {
 
 // testPeer 是起好的对端。
 type testPeer struct {
-	LobbyURL string // lobby 的 HTTP 根地址
-	RelayTCP string // relay 的 TCP 地址
-	RelayWS  string // relay 的 WebSocket URL；没开时为空
-	Backend  string // 房间目录：redis 或 memory
+	frameSessionPairs map[string][]string
+	LobbyURL          string // lobby 的 HTTP 根地址
+	RelayTCP          string // relay 的 TCP 地址
+	RelayWS           string // relay 的 WebSocket URL；没开时为空
+	Backend           string // 房间目录：redis 或 memory
 
 	relay   *relaysvc.Server
 	lobby   *lobby.Service
@@ -141,7 +146,7 @@ type identity struct{ account, game string }
 
 // startTestPeer 起 relay、lobby 与 HTTP 服务。失败时已经起的部分都关掉。
 func startTestPeer(cfg peerConfig) (_ *testPeer, err error) {
-	p := &testPeer{tokens: map[string]identity{}}
+	p := &testPeer{tokens: map[string]identity{}, frameSessionPairs: cfg.FrameSessionPairs}
 	defer func() {
 		if err != nil {
 			_ = p.Close(context.Background())
@@ -156,8 +161,12 @@ func startTestPeer(cfg peerConfig) (_ *testPeer, err error) {
 	if err != nil {
 		return nil, err
 	}
+	rule := lobby.GameRule{MaxMembers: peerMaxMembers}
+	if cfg.Rule != nil {
+		rule = *cfg.Rule
+	}
 	p.lobby, err = lobby.New(lobby.Config{
-		Games:         map[string]lobby.GameRule{peerGame: {MaxMembers: peerMaxMembers}},
+		Games:         map[string]lobby.GameRule{peerGame: rule},
 		Rooms:         rooms,
 		Tokens:        p,
 		Relays:        peerRelays{p},
@@ -312,7 +321,8 @@ func (p *testPeer) admit(ctx context.Context, request relaysvc.AdmitRequest) err
 	case "down":
 		return errors.New("relaypeer: lobby verification injected as unavailable")
 	}
-	data, err := json.Marshal(lobby.RelayVerifyRequest{Room: request.Room, Account: request.Account, Relay: request.Relay, Create: request.Create})
+	data, err := json.Marshal(lobby.RelayVerifyRequest{Room: request.Room, Account: request.Account, Relay: request.Relay, Create: request.Create,
+		Delivery: request.Delivery, Policy: request.Policy, Incarnation: request.Incarnation, Generation: request.Generation, BootID: request.BootID, FramePolicy: request.FramePolicy, FrameDigest: request.FrameDigest, PolicyDigest: request.PolicyDigest})
 	if err != nil {
 		return err
 	}
@@ -322,6 +332,9 @@ func (p *testPeer) admit(ctx context.Context, request relaysvc.AdmitRequest) err
 	}
 	switch {
 	case reply.OK:
+		if request.FramePolicy != "" && request.Delivery != "" && (request.PolicyDigest == "" || reply.PolicyDigest != request.PolicyDigest) {
+			return fmt.Errorf("%w: lobby did not confirm the joint session policy", relaysvc.ErrAdmissionDenied)
+		}
 		return nil
 	case reply.Reason == lobby.VerifyUnavailable || reply.Reason == "":
 		return fmt.Errorf("relaypeer: the lobby could not verify the connection (%q)", reply.Reason)
@@ -362,8 +375,27 @@ func (p *testPeer) serveAdmission(w http.ResponseWriter, r *http.Request) {
 type peerRelays struct{ p *testPeer }
 
 func (r peerRelays) Relays(context.Context) ([]lobby.Relay, error) {
-	ad := lobby.Relay{Instance: instance, TCPAddr: r.p.RelayTCP, WSAddr: r.p.RelayWS, Rooms: r.p.relay.Stats().Rooms, RoomsKnown: true}
-	if cfg := r.p.relay.Config(); cfg.ShortHeader {
+	ad := lobby.Relay{FrameSessionPairs: r.p.frameSessionPairs, Instance: instance, TCPAddr: r.p.RelayTCP, WSAddr: r.p.RelayWS, Rooms: r.p.relay.Stats().Rooms, RoomsKnown: true}
+	cfg := r.p.relay.Config()
+	if len(cfg.FramePolicies) > 0 {
+		ad.BootID = cfg.DeliveryBootID
+		ad.FramePolicies = make(map[string]lobby.FramePolicyAd)
+		for name, p := range cfg.FramePolicies {
+			ad.FramePolicies[name] = lobby.FramePolicyAd{Hz: p.Hz, Digest: p.Digest()}
+		}
+	}
+	if len(cfg.DeliveryPolicies) > 0 {
+		ad.BootID = cfg.DeliveryBootID
+		ad.DeliveryProfiles = []string{"session"}
+		if cfg.DeliveryStore != nil {
+			ad.DeliveryProfiles = append(ad.DeliveryProfiles, "recoverable")
+		}
+		ad.DeliveryPolicies = make(map[string]string)
+		for name, p := range cfg.DeliveryPolicies {
+			ad.DeliveryPolicies[name] = delivery.PolicyDigest(p)
+		}
+	}
+	if cfg.ShortHeader {
 		ad.ShortHeader, ad.BootID = true, cfg.DeliveryBootID // 与真实 registry 的普通房能力广告一致
 	}
 	return []lobby.Relay{ad}, nil

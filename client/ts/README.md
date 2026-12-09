@@ -413,9 +413,84 @@ const client = new RelayClient(lobby, { game: "party", compressor: zstdCompresso
 
 deflate 和 zstd 在真实状态上的耗时与大小差距没有测过。要不要换，先量一下自己的状态再决定。
 
+### 普通房的 FC1 帧时钟（显式启用）
+
+房间玩法在服务端登记 `frame_policy`、30/60 Hz 和消息号。建房/加入和 `RelayClient` 两处都传同名 `framePolicy`。可以另在 `RelayClient` 传 `frameHz`、`frameDigest` 锁定预期的档位和摘要（64 个小写十六进制字符）。SDK 核对票据后才发送 `FC1\n` + `rt3.`；重连也会重新带策略向 Lobby 要票并校验原摘要和频率。普通 `rt1`、传统 DL1 `rt2` 不变，不从 FC1 回退。本例是只启用 FC1 的普通房；`sendRoom` / `sendGame` 的用法不适用于下文的联合房。
+
+```ts
+import { ALL, LobbyClient, RelayClient } from "@roost/client/relay";
+const framePolicy = "arena60";                      // 例子：与服务端实际配置一致
+const lobby = new LobbyClient(lobbyUrl, gameToken);
+const relay = new RelayClient(lobby, {game, framePolicy});
+relay.onClockBegin(b => gameState.begin(b));          // 接收起点，不是已恢复的世界
+relay.onClockFrame(f => gameState.recordThenStep(f)); // 先留输入，再依次处理每一拍，空拍也算一拍
+relay.onClockCheckpoint(k => gameState.correctThenReplay(k));
+relay.onRejected(r => gameState.noteRefusal(r));      // 包含被拒操作码、原因和序号/游标
+relay.onRoom(f => gameState.readPresentation(f));
+relay.onGame(f => gameState.readOrdinaryEvent(f));
+const ticket = await lobby.createRoom({game, mode, framePolicy}); // 加入：lobby.joinRoom(roomId,{game,framePolicy})
+await relay.connect(ticket);                          // 各回调必须在此之前安装，同包的首帧不会等 await 返回
+const seq = relay.submitFrameInput(inputId, inputBytes); // 返回席位序号或 undefined；写出不是准入/执行回执
+relay.sendRoom(ALL, latestId, completePoseBytes);     // 登记的 latest：常规 Room，不占帧输入桶
+relay.sendGame(targetSlot, eventId, eventBytes);      // 两份 FC1 清单以外的普通 Game 消息
+```
+
+- 每个新 socket 在 Welcome 后自动发一次冷同步 `0/0`。`Begin` 开一段新的接收边界；同一时间线的 `Cut` 从 `baseFrame + 1` 严格连续，已排序的输入在 `inputs` 中，以 `(slot, seq, msg, body)` 表示。`clockProgress.receivedThrough` 是接收水位，**不是已应用游标**。重放尾和直播无缝衔接，线上没有“重放结束”标志。所有回调同步按包序调用；若业务处理是异步的，把三种事件放进同一条有界业务队列，不要让异步 Key 和 Cut 各自前进。
+- `onClockCheckpoint({timeline,frame:K,body,receivedThrough:H})` 给的是该时间线 **第 K 拍末尾** 的全量，不是第 H 拍的世界。业务解码并恢复 K，逐拍重放留存的 K+1…H（含空拍），全部成功才提交当前世界；少了一拍不能跳过。SDK 不代解释玩法、不自动标记 Applied/Ready。
+- 房主只在自己实际应用到的 `(timeline,K)` 调 `publishClockCheckpoint(timeline,K,gameBytes)`。显式热同步 `requestClockSync(timeline,appliedFrame)` 只传业务确实持有的状态；没有就 `requestClockSync()`。`Begin + Rejected{ClockSync,StaleSeq}` 表示历史不足，`clockProgress.waitingForBaseline` 为 true，等待新的 Begin/Key，或稍后显式请求。如果初次订阅被限流，`onRejected` 也会收到通知，需要在稍后重试；不要逐拍轮询。
+
+[可运行的计数器接入示例](demo/frame-clock-counter.mjs) 实现了上文 `gameState` 的核心逻辑，保留 120 拍、真正应用输入和校准后重放，不假定 SDK 理解姿态。构建 SDK 后，在可访问实际 Lobby 的页面或 Node 中：
+
+```js
+import { openCounterRoom } from "./demo/frame-clock-counter.mjs";
+const room = await openCounterRoom({lobbyUrl,gameToken,game,mode,framePolicy:"arena60",inputId:101,latestId:201,eventId:301});
+// 第二个账号传同样参数，另加 roomId: room.roomId。消息号要换成实际配置。
+room.add(3); room.sendLatest(opaquePoseBytes); room.sendEvent(0,opaqueEventBytes);
+// 等到 room.world() 显示输入已进入世界后，由房主 room.publish() 发校准；业务自己决定发送频率。
+```
+
+### 联合房：FC1 帧输入 + DL1 会话交付
+
+在建房、加入和客户端三处同时指定 `delivery: "session"`（客户端放在 `delivery.policy`）和 `framePolicy`。首帧是 `FC1\nDL1\nrt3.…`，两个换行都是 LF。SDK 校验房间、交付策略、`incarnation`、`generation === 1n`，以及帧策略、频率、摘要；自动重连和手动 `rejoin()` 都带两种策略续票并锁定两套身份。相同房间不能换成仅 FC1、仅 DL1、普通房或另一实例，也不能用倒退的 Welcome 任期。**`recoverable` + FC1 不支持**：要跨 relay 接管请单用下节的 `recoverable`（`DL1\nrt2.…`）。
+
+```ts
+import { LobbyClient, RelayClient } from "@roost/client/relay";
+const lobby = new LobbyClient(lobbyUrl, gameToken);
+const req = {game, framePolicy: "arena60", delivery: "session" as const};
+const relay: RelayClient = new RelayClient(lobby, {
+  game, framePolicy: req.framePolicy, reconnect: {maxAttempts: 3},
+  delivery: {
+    policy: req.delivery,
+    applyEvent: (m, signal) => ledger.applyEvent(m, signal), // 返回真正应用完成的 Promise，之后才 ACK
+    applyState: (m, signal) => presentation.applyState(m, signal),
+    restoreCheckpoint: (m, signal) => ledger.restore(m, signal),
+    replayHostEvent: (m, signal) => ledger.replay(m, signal),
+    onReceipt(m, signal) {
+      if (!signal.aborted && relay.hostRole === "candidate" && m.meta.stream === "authority" && m.meta.code === "caught_up") {
+        relay.delivery?.ready(m.meta.epoch ?? 0n, m.meta.cursor ?? 0n);
+      }
+    },
+  },
+});
+relay.onClockBegin(b => frameWorld.begin(b));
+relay.onClockFrame(f => frameWorld.recordThenStep(f));
+relay.onClockCheckpoint(k => frameWorld.correctThenReplay(k)); // 在 K 校准，再重放 K+1…H
+relay.onRejected(r => frameWorld.noteRefusal(r));
+const ticket = await lobby.createRoom({...req, mode}); // 加入：lobby.joinRoom(roomId, req)
+await relay.connect(ticket);
+relay.submitFrameInput(inputId, inputBytes);           // 只有离散输入进 Cut
+const d = relay.delivery!;                            // 本连接、本任期的句柄
+if (relay.isHost) {
+  d.commitEvent({request: stableRequestId, stream: "score", msg: eventId}, eventBytes);
+  d.publishLatest({key: "pose", msg: latestId, version}, completePoseBytes);
+}
+```
+
+联合房不给业务留裸 `sendGame` / `sendRoom`、原始交付或时钟控制帧、旧快照或 `hostReady()` 旁路。`Begin` 只重开 FC 接收边界；Key 可以早于已收到的 Cut，拒绝仍通过 `onRejected` 上报。二者都不推进 DL1 业务游标：候选必须等待 DL1 检查点和连续权威尾部恢复后，按 `caught_up` 发 `ready`；`HostChanged` 才授予发布权。反过来，业务 ACK / Ready 也不能充当帧世界的基线。
+
 ### 交付扩展 DL1（显式启用）
 
-普通房仍发原 `rt1.`，不启用下述逻辑。对注册了交付策略的游戏，在 Lobby **和** RelayClient 两端显式选同一个 `session` / `recoverable`。建房用 `createRoom({game, mode, delivery})`，加入用 `joinRoom(id, {game, delivery})`。票据包含 `delivery`、`incarnation`、`generation: bigint`。SDK 在开 WebSocket 前核对票据，首帧为 `DL1\n` 加 `rt2.` 原文；重连重新取票，不降级。
+未启用 FC1 或 DL1 的普通房仍发原 `rt1.`，不启用下述逻辑。对注册了交付策略的游戏，在 Lobby **和** RelayClient 两端显式选同一个 `session` / `recoverable`。建房用 `createRoom({game, mode, delivery})`，加入用 `joinRoom(id, {game, delivery})`。票据包含 `delivery`、`incarnation`、`generation: bigint`。不带帧策略时，SDK 在开 WebSocket 前核对票据，首帧为 `DL1\n` 加 `rt2.` 原文；重连重新取票，不降级。
 
 ```ts
 import { LobbyClient, RelayClient, type DeliveryOptions } from "@roost/client/relay";

@@ -41,6 +41,9 @@ export const RelayOp = {
   DeliveryDown: 71,
   DeliveryChunkDown: 72,
   ShortHeaderAccept: 73,
+  ClockBegin: 74,
+  ClockCut: 75,
+  ClockKey: 76,
   /** 房主 → relay：转交给 seq 上的在线成员，载荷是交接数据。 */
   Transfer: 80,
   /** 任何人 → relay：离开房间，relay 回 Closed{left} 后断开。 */
@@ -59,6 +62,9 @@ export const RelayOp = {
   DeliveryUp: 86,
   DeliveryChunkUp: 87,
   ShortHeaderOffer: 88,
+  ClockInput: 89,
+  ClockPublish: 90,
+  ClockSync: 91,
 } as const;
 
 /** Successors 里槽位个数的上限。 */

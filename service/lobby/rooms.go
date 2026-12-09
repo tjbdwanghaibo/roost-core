@@ -19,9 +19,10 @@ import (
 
 // CreateRequest 是 POST /rooms 的请求体。
 type CreateRequest struct {
-	Delivery string `json:"delivery,omitempty"`
-	Game     string `json:"game"`
-	Mode     string `json:"mode"`
+	FramePolicy string `json:"frame_policy,omitempty"`
+	Delivery    string `json:"delivery,omitempty"`
+	Game        string `json:"game"`
+	Mode        string `json:"mode"`
 	// MaxMembers 含房主；0 取 lobby.games.<game>.max_members，不能超过它。
 	MaxMembers int    `json:"max_members"`
 	Name       string `json:"name"`
@@ -34,10 +35,11 @@ type CreateRequest struct {
 
 // JoinRequest 是 POST /rooms/{id}/join 的请求体。
 type JoinRequest struct {
-	Delivery  string    `json:"delivery,omitempty"`
-	Game      string    `json:"game"`
-	Password  string    `json:"password,omitempty"`
-	Transport Transport `json:"transport,omitempty"`
+	FramePolicy string    `json:"frame_policy,omitempty"`
+	Delivery    string    `json:"delivery,omitempty"`
+	Game        string    `json:"game"`
+	Password    string    `json:"password,omitempty"`
+	Transport   Transport `json:"transport,omitempty"`
 }
 
 // LeaveRequest 是 POST /rooms/{id}/leave 的请求体。
@@ -82,6 +84,10 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 		return Ticket{}, err
 	}
 	delivery := rule.modeRule(req.Mode)
+	frame := rule.framePolicy(req.Mode)
+	if req.FramePolicy != frame || !allowedFrameDelivery(frame, delivery.Delivery) {
+		return Ticket{}, ErrFrameMismatch
+	}
 	if req.Delivery != delivery.Delivery {
 		return Ticket{}, ErrDeliveryMismatch
 	}
@@ -104,7 +110,7 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 	if err != nil {
 		return Ticket{}, err
 	}
-	relay, ok := snapshot.pick(ctx, transport, delivery.Delivery, delivery.Policy, "", nil)
+	relay, ok := snapshot.withFrame(frame, nil, delivery.Delivery, delivery.Policy).pick(ctx, transport, delivery.Delivery, delivery.Policy, "", nil)
 	if !ok {
 		return Ticket{}, fmt.Errorf("%w for transport %s", ErrNoRelay, transport)
 	}
@@ -114,6 +120,10 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 		Game: req.Game, Mode: req.Mode, Name: req.Name, MaxMembers: req.MaxMembers, State: StateOpen,
 		Attrs: req.Attrs, Host: account, Relay: relay.roomRoute(), CreatedAtUnix: now.Unix(),
 		Members: []Member{{Account: account, ReservedUntilUnix: s.reservedUntil(now)}},
+	}
+	if frame != "" {
+		p := relay.FramePolicies[frame]
+		room.FramePolicy, room.FrameHz, room.FrameDigest = frame, p.Hz, p.Digest
 	}
 	if delivery.Delivery != "" {
 		room.Delivery, room.Policy = delivery.Delivery, delivery.Policy
@@ -189,13 +199,16 @@ func (s *Service) JoinRoom(ctx context.Context, gameToken, roomID string, req Jo
 		return Ticket{}, err
 	}
 	// 未启用短头的普通房不读发现服务；非空声明走扩展房路由，不允许降级。
-	if req.Delivery != "" {
+	if req.Delivery != "" || req.FramePolicy != "" {
 		return s.joinDelivery(ctx, account, roomID, req, transport)
 	}
 	now := s.cfg.Now()
 	room, err := s.cfg.Rooms.Update(ctx, roomID, func(room *Room) (bool, error) {
 		if room.Game != req.Game || room.gone(now) {
 			return false, ErrRoomMissing
+		}
+		if room.FramePolicy != req.FramePolicy {
+			return false, ErrFrameMismatch
 		}
 		if room.Delivery != req.Delivery {
 			return false, ErrDeliveryMismatch
@@ -342,15 +355,21 @@ func (s *Service) ticket(room Room, account string, transport Transport, now tim
 		role = token.RoleHost
 	}
 	expiresAt := now.Add(s.cfg.RelayTokenTTL)
-	signed, err := token.Sign(s.cfg.RelayTokenKey, token.Claims{
+	claims := token.Claims{
 		Relay: room.Relay.Instance, Room: room.ID, Account: account, Role: role,
 		MaxMembers: room.MaxMembers, ExpiresAt: expiresAt,
 		Delivery: room.Delivery, Policy: room.Policy, Incarnation: room.Incarnation, Generation: room.Generation,
-	})
+		FramePolicy: room.FramePolicy, FrameDigest: room.FrameDigest,
+	}
+	if room.Delivery != "" && room.FramePolicy != "" {
+		claims.PolicyDigest, claims.BootID = room.PolicyDigest, room.Relay.BootID
+	}
+	signed, err := token.Sign(s.cfg.RelayTokenKey, claims)
 	if err != nil {
 		return Ticket{}, err
 	}
-	return Ticket{ShortHeader: room.Delivery == "" && shortHeader, Room: room.View(), RelayAddr: room.Relay.Addr(transport), Token: signed, ExpiresAt: expiresAt.Unix(),
+	return Ticket{FramePolicy: room.FramePolicy, FrameHz: room.FrameHz, FrameDigest: room.FrameDigest,
+		ShortHeader: room.Delivery == "" && room.FramePolicy == "" && shortHeader, Room: room.View(), RelayAddr: room.Relay.Addr(transport), Token: signed, ExpiresAt: expiresAt.Unix(),
 		Delivery: room.Delivery, Incarnation: room.Incarnation, Generation: room.Generation}, nil
 }
 
@@ -427,6 +446,8 @@ func errorStatus(err error) (int, string) {
 		return 409, "room_full"
 	case errors.Is(err, ErrRoomStarted):
 		return 409, "room_started"
+	case errors.Is(err, ErrFrameMismatch):
+		return 409, "frame_policy_mismatch"
 	case errors.Is(err, ErrDeliveryMismatch):
 		return 409, "delivery_mismatch"
 	case errors.Is(err, ErrLeavePending):

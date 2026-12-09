@@ -30,6 +30,7 @@ type conn struct {
 	slot    uint32
 
 	frames, roomFrames, roomBytes bucket
+	fc                            *frameConnection // 仅协商 FC1 时分配；发布后由 room.mu 保护
 
 	assembly       wire.DeliveryAssembler // 一条连接一个上行组装器，仅读循环访问，绝不转移给重连席位
 	assembling     bool
@@ -86,19 +87,20 @@ func (c *conn) readToken() (token.Claims, wire.RelayReason) {
 	if first[0] != 'R' { // 令牌始终是 RS；不能为一个完整的四字节短帧再等十二字节
 		return token.Claims{}, wire.RelayReasonProtocol
 	}
-	p, err := wire.ReadRelay(c.reader, token.MaxBytes+len(deliveryHello))
+	p, err := wire.ReadRelay(c.reader, token.MaxBytes+len(frameHello)+len(deliveryHello))
 	if err != nil {
 		return token.Claims{}, readFailure(err)
 	}
 	if p.RelayChannel() != wire.RelayNone || p.MsgID != 0 {
 		return token.Claims{}, wire.RelayReasonProtocol
 	}
-	signed, negotiated := strings.CutPrefix(string(p.Payload), deliveryHello)
-	if !negotiated && len(signed) > token.MaxBytes {
+	hello, fc := strings.CutPrefix(string(p.Payload), frameHello)
+	signed, negotiated := strings.CutPrefix(hello, deliveryHello)
+	if len(signed) > token.MaxBytes {
 		return token.Claims{}, wire.RelayReasonFrameTooBig
 	}
 	claims, err := token.Verify(cfg.TokenKey, signed, cfg.Instance, c.server.now())
-	if err != nil || negotiated != strings.HasPrefix(signed, token.DeliveryVersion+".") || negotiated != (claims.Delivery != "") {
+	if err != nil || fc != (claims.FramePolicy != "") || negotiated != (claims.Delivery != "") {
 		return token.Claims{}, wire.RelayReasonTokenRejected
 	}
 	c.mu.Lock()
@@ -108,6 +110,9 @@ func (c *conn) readToken() (token.Claims, wire.RelayReason) {
 		return token.Claims{}, reason
 	}
 	c.account, c.claims = claims.Account, claims
+	if fc {
+		c.fc = newFrameConnection()
+	}
 	if negotiated {
 		c.deliveryQ = new(deliveryQueue)
 	}
@@ -125,7 +130,7 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 		if err != nil {
 			return readFailure(err)
 		}
-		if c.claims.Delivery != "" { // 慢席的终帧在写线程排队期间也不再处理后续上行
+		if c.claims.Delivery != "" || c.fc != nil { // 慢席的终帧在写线程排队期间也不再处理后续上行
 			c.mu.Lock()
 			closing, reason := c.closing, c.reason
 			c.mu.Unlock()
@@ -143,6 +148,16 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 		}
 		if p == nil { // 超大的快照或转交：载荷已丢掉、已回 Rejected{too_big}，连接保留
 			continue
+		}
+		if r != nil && r.clock != nil {
+			ch := p.RelayChannel()
+			if r.delivery != nil && (ch == wire.RelayGame || ch == wire.RelayRoom) {
+				// Combined sessions have no raw data lane, even for an unregistered ID.
+				return wire.RelayReasonProtocol
+			}
+			if r.frameData(c, p) {
+				continue
+			}
 		}
 		switch p.RelayChannel() {
 		case wire.RelayGame:
@@ -201,6 +216,19 @@ func (c *conn) readFrame() (*wire.Packet, error) {
 	if int(h.PayloadSize) > limit {
 		return nil, wire.ErrPacketTooBig
 	}
+	if h.RelayChannel() == wire.RelayControl {
+		switch h.MsgID {
+		case frameBegin, frameCut, frameKey:
+			return nil, wire.ErrInvalidPacket
+		case frameInput, frameCheckpoint, frameSync:
+			if c.fc == nil || h.Seq != 0 || h.PayloadSize < 16 || (h.MsgID == frameSync && h.PayloadSize != 16) {
+				return nil, wire.ErrInvalidPacket
+			}
+			if (h.MsgID == frameInput && h.PayloadSize > 16+frameInputBytes) || (h.MsgID == frameCheckpoint && int(h.PayloadSize)-16 > min(frameKeyBytes, cfg.SnapshotMaxBytes)) {
+				return nil, c.discardOversizedFrame(h)
+			}
+		}
+	}
 	return wire.ReadRelay(c.reader, limit)
 }
 
@@ -235,6 +263,13 @@ func stateFrameHardLimit(cfg Config) int { return 2*cfg.SnapshotMaxBytes + 8 }
 // （都在 room 里核对）；前台上报只检查格式、转给房主；不认识的操作码丢弃，留给以后的协议扩展。
 func (c *conn) control(r *room, p *wire.Packet) wire.RelayReason {
 	switch p.MsgID {
+	case frameInput, frameCheckpoint, frameSync:
+		if c.fc == nil || r == nil || r.clock == nil || p.Seq != 0 {
+			return wire.RelayReasonProtocol
+		}
+		return r.frameControl(c, p)
+	case frameBegin, frameCut, frameKey:
+		return wire.RelayReasonProtocol // 下行控制帧不能冒充上行
 	case wire.RelayOpShortOffer, wire.RelayOpShortAccept:
 		if !c.server.config.ShortHeader || r.delivery != nil {
 			return wire.RelayReasonNone // 与旧服务一样忽略扩展；DL1 不参与
@@ -457,7 +492,7 @@ func (c *conn) enqueueFrame(data []byte, class deliveryClass) bool {
 		c.signal()
 		return ok
 	}
-	if c.queuedFrames+1 > cfg.SendQueueFrames || c.queuedBytes+len(data) > cfg.SendQueueBytes {
+	if c.queuedFrames+1 > cfg.SendQueueFrames || c.queuedBytes+len(data) > cfg.SendQueueBytes || !c.reserveFrameQueueLocked(len(data)) {
 		c.closing, c.reason = true, wire.RelayReasonSlowConsumer
 		c.mu.Unlock()
 		_ = c.netConn.Close()
@@ -487,6 +522,7 @@ func (c *conn) finish(reason wire.RelayReason, notify bool) {
 		}
 		// 不给已顶号、离开或被踢的连接排空私密积压。已提交给 writer 的部分无法收回。
 		c.discardDeliveryLocked()
+		c.discardFrameDLLocked()
 		c.deliveryQ.notifyClose = notify
 	} else if notify {
 		data, err := wire.EncodeRelay([]*wire.Packet{{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpClosed, Payload: []byte{byte(reason)}}}, 1)
@@ -528,6 +564,7 @@ func (c *conn) signal() {
 func (c *conn) writeLoop() {
 	defer close(c.writerDone)
 	defer c.netConn.Close()
+	defer c.releaseUnwrittenFrameQueue()
 	cfg := c.server.config
 	for {
 		c.mu.Lock()
@@ -540,11 +577,24 @@ func (c *conn) writeLoop() {
 		}
 		var batch [][]byte
 		var charged deliveryUsage
+		var frameCharge frameQueueCharge
+		var clockBatch bool
 		dl := c.deliveryQ != nil
 		if dl {
 			batch, charged = c.takeDeliveryLocked(time.Now())
+			if len(batch) == 0 && !c.closing && c.fc != nil {
+				if c.fc.dlSlow {
+					// All previously admitted strict, role/recovery and control work has drained.
+					c.closing, c.reason, c.deliveryQ.notifyClose = true, wire.RelayReasonSlowConsumer, true
+					batch, charged = c.takeDeliveryLocked(time.Now())
+				} else {
+					batch, charged, frameCharge = c.takeFrameDLLocked()
+					clockBatch = len(batch) != 0
+				}
+			}
 		} else {
 			batch, c.queue = c.queue, nil
+			frameCharge = c.detachFrameChargeLocked()
 		}
 		closing := c.closing
 		c.mu.Unlock()
@@ -566,12 +616,19 @@ func (c *conn) writeLoop() {
 		if dl {
 			var written int64
 			written, err = writeDeliveryBatch(c.netConn, batch)
-			c.server.dlMetrics.fanoutBytes.Add(written)
+			if !clockBatch {
+				c.server.dlMetrics.fanoutBytes.Add(written)
+			}
 		} else {
 			buffers := net.Buffers(batch)
 			_, err = buffers.WriteTo(c.netConn)
 		}
 		c.mu.Lock()
+		frameCharge.release()
+		if clockBatch {
+			c.fc.dlUsed.frames--
+			c.fc.dlUsed.bytes -= size
+		}
 		c.queuedFrames -= len(batch)
 		c.queuedBytes -= size
 		if dl {

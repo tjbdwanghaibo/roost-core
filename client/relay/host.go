@@ -72,8 +72,8 @@ type HostEvent struct {
 // RejectCode 是 Rejected 的原因：wire.RelayRejectTooBig、TooSoon、StaleSeq、BadTarget、NotHost、StaleEpoch。
 type RejectCode = wire.RelayRejectCode
 
-// Rejected 是 relay 拒收了自己发的快照或转交（连接保留）。Op 是被拒的操作码（wire.RelayOpSnapshot 或
-// wire.RelayOpTransfer），Seq 是被拒快照的 seq（转交为 0）。
+// Rejected 表示操作未被接纳，但连接仍在。Op 是被拒的操作码；Seq 为快照序号（转交为 0），
+// 对 FC1 则为输入序号或有关的帧游标。
 type Rejected struct {
 	Op   uint32
 	Code RejectCode
@@ -272,7 +272,7 @@ func (c *Client) OnHostChanged(fn func(HostEvent)) { c.mu.Lock(); c.h.hostChange
 // OnHostResumed 注册“房主在宽限期内回来了、仍是原来的房主”的回调（只有成员收到）。
 func (c *Client) OnHostResumed(fn func(HostEvent)) { c.mu.Lock(); c.h.hostResumed = fn; c.mu.Unlock() }
 
-// OnRejected 注册“relay 拒收了自己发的快照或转交”的回调（连接保留）。
+// OnRejected 注册 relay 拒收快照、转交或 FC1 操作的回调（连接保留）。FC1 的 Op 为 89/90/91；Seq 为被拒输入序号或帧游标。
 func (c *Client) OnRejected(fn func(Rejected)) { c.mu.Lock(); c.h.rejected = fn; c.mu.Unlock() }
 
 // OnMemberPresence 注册“成员上报了前台 / 后台”的回调（只有房主收到；换 host 后新房主收到各成员重发的状态）。
@@ -732,10 +732,19 @@ var hostControlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.
 		}
 		return wire.RelayReasonNone, nil
 	},
-	wire.RelayOpRejected: func(_ *Client, h handlers, f Frame) (wire.RelayReason, error) {
+	wire.RelayOpRejected: func(c *Client, h handlers, f Frame) (wire.RelayReason, error) {
 		rejected, err := wire.DecodeRelayRejected(f.Payload)
 		if err != nil {
 			return wire.RelayReasonProtocol, err
+		}
+		if frameOperation(rejected.Op) {
+			c.mu.Lock()
+			if rejected.Op < FrameOpInput || c.current == nil || c.current.fc == nil || f.Slot != 0 || f.Flags != 0 || rejected.Code < wire.RelayRejectTooBig || rejected.Code > wire.RelayRejectStaleEpoch {
+				c.mu.Unlock()
+				return wire.RelayReasonProtocol, fmt.Errorf("%w: unexpected FC1 rejection", wire.ErrInvalidPacket)
+			}
+			c.current.fc.rejected(rejected)
+			c.mu.Unlock()
 		}
 		if h.rejected != nil {
 			h.rejected(Rejected(rejected))

@@ -33,6 +33,15 @@ type deliveryContext struct {
 }
 
 func (t Ticket) deliveryContext(want DeliveryPolicy) (deliveryContext, error) {
+	prefix := "rt1."
+	if want != DeliveryLegacy {
+		prefix = "rt2."
+	}
+	return t.deliveryClaims(want, prefix)
+}
+
+// FC1 只在已验证显式能力的分支选择 rt3；普通 rt1 和 DL1 的身份检查不降级。
+func (t Ticket) deliveryClaims(want DeliveryPolicy, tokenPrefix string) (deliveryContext, error) {
 	if err := want.validate(); err != nil {
 		return deliveryContext{}, err
 	}
@@ -43,17 +52,23 @@ func (t Ticket) deliveryContext(want DeliveryPolicy) (deliveryContext, error) {
 		return deliveryContext{}, ErrDeliveryTicket
 	}
 	if want == DeliveryLegacy {
-		if !strings.HasPrefix(t.Token, "rt1.") || t.Generation != "" || t.Incarnation != "" {
+		if !strings.HasPrefix(t.Token, tokenPrefix) || t.Generation != "" || t.Incarnation != "" {
 			return deliveryContext{}, ErrDeliveryTicket
 		}
 		return deliveryContext{}, nil
 	}
 	gen, err := strconv.ParseUint(t.Generation, 10, 64)
 	if err != nil || gen == 0 || want == DeliverySession && gen != 1 || strconv.FormatUint(gen, 10) != t.Generation || t.Incarnation == "" || t.Room.ID == "" ||
-		!strings.HasPrefix(t.Token, "rt2.") || len(t.Token) == len("rt2.") || strings.ContainsAny(t.Token, "\r\n") {
+		!strings.HasPrefix(t.Token, tokenPrefix) || len(t.Token) == len(tokenPrefix) || strings.ContainsAny(t.Token, "\r\n") {
 		return deliveryContext{}, ErrDeliveryTicket
 	}
 	return deliveryContext{want, t.Room.ID, t.Incarnation, gen}, nil
+}
+
+// Raw Game is unavailable on DL1. Only the joint protocol also forbids raw Room;
+// an existing rt2 session keeps its original room channel. Check both directions.
+func (s *session) blocksRawData(ch wire.RelayChannel) bool {
+	return s.dl.policy != DeliveryLegacy && (ch == wire.RelayGame || (s.fc != nil && ch == wire.RelayRoom))
 }
 
 func (d deliveryContext) sameRoom(p deliveryContext) bool {

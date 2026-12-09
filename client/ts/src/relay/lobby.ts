@@ -1,6 +1,7 @@
 // lobby 的 HTTP 客户端（docs/networking/lobby.md §2）。全部 JSON，每个请求带 Authorization: Bearer gt2...（游戏账号 token），
 // 请求里的 game 必须等于 token 里的游戏。浏览器跨域调用要 lobby 的 cors_origins 放行游戏页面的 Origin。
 
+import { FrameTicketError, checkFrameRequest, checkFrameTicket, type FrameHz, type FrameIdentity } from "./frame-policy.js";
 import { parseDeliveryUint64 } from "./delivery-codec.js";
 
 export type DeliveryPolicy = "session" | "recoverable";
@@ -13,7 +14,7 @@ export type Transport = "tcp" | "ws";
 export type RoomState = "open" | "started";
 
 /** lobby 返回的房间。 */
-export interface Room extends Partial<DeliveryIdentity> {
+export interface Room extends Partial<DeliveryIdentity>, Partial<FrameIdentity> {
   id: string;
   game: string;
   mode: string;
@@ -32,7 +33,7 @@ export interface Room extends Partial<DeliveryIdentity> {
 }
 
 /** 建房、加入的答复：房间、relay 地址与 relay 令牌（寿命很短，缺省 30s，只用来建立连接）。 */
-export interface Ticket extends Partial<DeliveryIdentity> {
+export interface Ticket extends Partial<DeliveryIdentity>, Partial<FrameIdentity> {
   /** This ordinary-room endpoint advertises the optional short-header handshake. */
   shortHeader?: boolean;
   room: Room;
@@ -43,6 +44,8 @@ export interface Ticket extends Partial<DeliveryIdentity> {
 }
 
 export interface CreateRoomRequest {
+  /** Explicit FC1 policy name from the game's server configuration. */
+  framePolicy?: string;
   /** Explicitly request a DL1 room. Omit for the legacy wire. */
   delivery?: DeliveryPolicy;
   game: string;
@@ -59,6 +62,8 @@ export interface CreateRoomRequest {
 
 /** 加入请求。对已在房间里的人是幂等的（不再查密码、人数和“已开始”），断线重连就走这一条。 */
 export interface JoinRoomRequest {
+  /** Must match the room, including when renewing a ticket. */
+  framePolicy?: string;
   /** Must match the requested room; there is no silent fallback. */
   delivery?: DeliveryPolicy;
   game: string;
@@ -88,6 +93,7 @@ export type LobbyErrorCode =
   | "room_started"
   | "transport_unavailable"
   | "delivery_mismatch"
+  | "frame_policy_mismatch"
   | "recovery_only"
   | "too_large"
   | "no_relay"
@@ -114,7 +120,13 @@ export class LobbyError extends Error {
 export type GameTokenSource = string | (() => string | Promise<string>);
 
 interface DeliveryJSON { delivery?: DeliveryPolicy | ""; generation?: string; incarnation?: string }
-interface RoomJSON extends DeliveryJSON {
+interface FrameJSON { frame_policy?: string; frame_hz?: FrameHz; frame_digest?: string }
+function frameFields(json: FrameJSON): Partial<FrameIdentity> {
+  return { ...(json.frame_policy === undefined ? {} : {framePolicy: json.frame_policy}),
+    ...(json.frame_hz === undefined ? {} : {frameHz: json.frame_hz}),
+    ...(json.frame_digest === undefined ? {} : {frameDigest: json.frame_digest}) };
+}
+interface RoomJSON extends DeliveryJSON, FrameJSON {
   id: string;
   game: string;
   mode: string;
@@ -129,7 +141,7 @@ interface RoomJSON extends DeliveryJSON {
   created_at_unix: number;
 }
 
-interface TicketJSON extends DeliveryJSON {
+interface TicketJSON extends DeliveryJSON, FrameJSON {
   short_header?: boolean;
   room: RoomJSON;
   relay_addr?: string;
@@ -146,7 +158,7 @@ function deliveryFields(json: DeliveryJSON): Partial<DeliveryIdentity> {
 }
 function room(json: RoomJSON): Room {
   return {
-    ...deliveryFields(json),
+    ...deliveryFields(json), ...frameFields(json),
     id: json.id,
     game: json.game,
     mode: json.mode,
@@ -162,22 +174,38 @@ function room(json: RoomJSON): Room {
   };
 }
 
-function ticket(json: TicketJSON, requested: DeliveryPolicy | undefined): Ticket {
+function ticket(json: TicketJSON, requested: DeliveryPolicy | undefined, framePolicy: string | undefined, joinedRoom?: string): Ticket {
+  // Validate the wire fields before conversion: deliveryFields deliberately omits identity on legacy rooms.
+  // A malformed joint identity is terminal during automatic rejoin, just like a changed digest.
+  if (framePolicy !== undefined) {
+    if (!json?.room || typeof json.room.id !== "string" || !json.room.id || (joinedRoom !== undefined && json.room.id !== joinedRoom)) {
+      throw new FrameTicketError("wrong FC1 room");
+    }
+    for (const v of [json, json.room]) {
+      if ((v.delivery !== undefined && (v.delivery || undefined) !== requested) ||
+          (v.incarnation !== undefined && (!requested || typeof v.incarnation !== "string" || !v.incarnation || v.incarnation !== json.incarnation)) ||
+          (v.generation !== undefined && (!requested || v.generation !== "1"))) throw new FrameTicketError("invalid FC1 delivery identity");
+    }
+  }
   const r = room(json.room);
+  const fc = checkFrameTicket(framePolicy, {token: json.token, ...frameFields(json)}, r);
   const fields = deliveryFields(json);
   if (fields.delivery !== requested || (r.delivery !== undefined && r.delivery !== requested)) {
+    if (fc) throw new FrameTicketError("ticket delivery policy does not match requested FC1 mode");
     throw new Error("lobby: delivery negotiation mismatch");
   }
+  if (fc && (!r.id || (!requested && (r.incarnation !== undefined || r.generation !== undefined)))) throw new FrameTicketError("invalid FC1 room identity");
   let identity: Partial<DeliveryIdentity> = {};
   if (requested) {
     const generation = fields.generation, incarnation = fields.incarnation;
-    if (!generation || typeof incarnation !== "string" || !incarnation || !json.token?.startsWith("rt2.") ||
+    if (!generation || typeof incarnation !== "string" || !incarnation || (!fc && !json.token?.startsWith("rt2.")) || (fc && generation !== 1n) ||
         (r.generation !== undefined && r.generation !== generation) || (r.incarnation !== undefined && r.incarnation !== incarnation)) {
+      if (fc) throw new FrameTicketError("invalid FC1+DL1 session ticket identity");
       throw new Error("lobby: invalid DL1 ticket identity");
     }
     identity = { delivery: requested, generation, incarnation };
-  } else if (!json.token?.startsWith("rt1.") || json.generation !== undefined || json.incarnation !== undefined) throw new Error("lobby: invalid legacy ticket");
-  return { room: r, ...identity, ...(!requested && json.short_header === true ? { shortHeader: true } : {}), relayAddr: json.relay_addr ?? "", token: json.token ?? "", expiresAt: json.expires_at ?? 0 };
+  } else if ((!fc && !json.token?.startsWith("rt1.")) || json.generation !== undefined || json.incarnation !== undefined) throw new Error("lobby: invalid legacy ticket");
+  return { room: r, ...identity, ...fc, ...(!requested && !fc && json.short_header === true ? { shortHeader: true } : {}), relayAddr: json.relay_addr ?? "", token: json.token ?? "", expiresAt: json.expires_at ?? 0 };
 }
 
 export class LobbyClient {
@@ -198,6 +226,7 @@ export class LobbyClient {
 
   /** 建房，调用者是房主。拿到的 Ticket 交给 RelayClient.connect。 */
   async createRoom(req: CreateRoomRequest): Promise<Ticket> {
+    checkFrameRequest(req.framePolicy, req.delivery);
     return ticket(
       await this.call<TicketJSON>("POST", "/rooms", {
         game: req.game,
@@ -206,9 +235,10 @@ export class LobbyClient {
         name: req.name,
         password: req.password,
         attrs: req.attrs,
+        frame_policy: req.framePolicy,
         delivery: req.delivery,
         transport: req.transport ?? "ws",
-      }), req.delivery,
+      }), req.delivery, req.framePolicy,
     );
   }
 
@@ -222,13 +252,15 @@ export class LobbyClient {
 
   /** 加入房间，或给已在房间里的人（含房主）重新签一张 relay 令牌。 */
   async joinRoom(roomId: string, req: JoinRoomRequest): Promise<Ticket> {
+    checkFrameRequest(req.framePolicy, req.delivery);
     return ticket(
       await this.call<TicketJSON>("POST", `/rooms/${encodeURIComponent(roomId)}/join`, {
         game: req.game,
         password: req.password,
+        frame_policy: req.framePolicy,
         delivery: req.delivery,
         transport: req.transport ?? "ws",
-      }), req.delivery,
+      }), req.delivery, req.framePolicy, roomId,
     );
   }
 

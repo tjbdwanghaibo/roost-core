@@ -30,6 +30,9 @@ var ruleNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 // ValidateDelivery 也供 wiring 的配置检查使用。旧房不隐式注册规则；新房不得从 mode、attrs 或 HTTP 请求推断权限。
 func (r GameRule) ValidateDelivery() error {
+	if err := r.validateFrames(); err != nil {
+		return err
+	}
 	for mode, override := range r.Modes {
 		if !ruleNamePattern.MatchString(mode) {
 			return fmt.Errorf("mode name %q must be 1..64 lowercase letters, digits, _ or - (mode rules match the requested mode ignoring case)", mode)
@@ -71,8 +74,11 @@ func (r ModeRule) validate() error {
 
 // liveRoute 只认当前进程（实例名不够）。同进程地址变化不改变写者；一个客户端缺少某种 transport 也不能驱逐活跃写者。
 func (r Room) liveRoute(relays []Relay) (Relay, bool) {
+	if r.FramePolicy != "" && r.Delivery != "" && (r.PolicyDigest == "" || r.Generation != 1 || r.Incarnation == "" || !allowedFrameDelivery(r.FramePolicy, r.Delivery)) {
+		return Relay{}, false // 缺失冻结摘要不是建房时的通配符；组合 session 不迁移。
+	}
 	for _, ad := range relays {
-		if !r.RouteLost && ad.Instance == r.Relay.Instance && ad.BootID == r.Relay.BootID && ad.supports(r.Delivery, r.Policy, r.PolicyDigest) {
+		if !r.RouteLost && ad.Instance == r.Relay.Instance && ad.BootID == r.Relay.BootID && ad.supports(r.Delivery, r.Policy, r.PolicyDigest) && ad.supportsFrame(r.FramePolicy, &FramePolicyAd{Hz: r.FrameHz, Digest: r.FrameDigest}, r.Delivery, r.Policy) {
 			return ad, true
 		}
 	}
@@ -101,6 +107,9 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 		if !found || base.Game != req.Game || base.gone(s.cfg.Now()) {
 			return Ticket{}, ErrRoomMissing
 		}
+		if req.FramePolicy != base.FramePolicy || !allowedFrameDelivery(base.FramePolicy, base.Delivery) {
+			return Ticket{}, ErrFrameMismatch
+		}
 		if req.Delivery != base.Delivery {
 			return Ticket{}, ErrDeliveryMismatch
 		}
@@ -114,12 +123,16 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 		var hasReplacement bool
 		if !baseLive && base.Delivery == DeliveryRecoverable {
 			// 仅重选时读负载，不在可重试的房间 CAS 中做 Redis I/O。
-			replacement, hasReplacement = snapshot.pick(ctx, transport, base.Delivery, base.Policy, base.PolicyDigest, &base.Relay)
+			eligible := snapshot.withFrame(base.FramePolicy, &FramePolicyAd{Hz: base.FrameHz, Digest: base.FrameDigest}, base.Delivery, base.Policy)
+			replacement, hasReplacement = eligible.pick(ctx, transport, base.Delivery, base.Policy, base.PolicyDigest, &base.Relay)
 		}
 		now := s.cfg.Now()
 		room, err := s.cfg.Rooms.Update(ctx, id, func(r *Room) (bool, error) {
 			if r.Game != req.Game || r.gone(now) || r.Incarnation != base.Incarnation {
 				return false, ErrRoomMissing
+			}
+			if r.FramePolicy != base.FramePolicy || r.FrameDigest != base.FrameDigest || r.FrameHz != base.FrameHz || r.Delivery != base.Delivery || r.Policy != base.Policy || r.PolicyDigest != base.PolicyDigest || r.Relay.BootID != base.Relay.BootID {
+				return false, errRouteChanged
 			}
 			if r.Generation != base.Generation {
 				return false, errRouteChanged
@@ -128,7 +141,7 @@ func (s *Service) joinDelivery(ctx context.Context, account, id string, req Join
 				return false, ErrKicked
 			}
 			ad, live := r.liveRoute(ads)
-			if !live && r.Delivery == DeliverySession {
+			if !live && r.Delivery != DeliveryRecoverable {
 				// 会话房不换 relay。先按进房规则核对调用者：没资格的请求照常被拒，不能借“查不到 relay”改动房间。
 				if _, err := s.reserve(r, account, req.Password, now); err != nil {
 					return false, err

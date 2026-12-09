@@ -2,6 +2,8 @@
 // （RelayClient）；契约见 docs/networking/lobby.md、docs/networking/relay.md，帧格式与 Go 的 client/wire 相同（client/spec/relay-packets.json）。
 export * from "./codec.js";
 export * from "./lobby.js";
+export { FrameTicketError, type FrameIdentity, type FrameHz } from "./frame-policy.js";
+export type { ClockCursor, ClockBegin, ClockFrame, ClockCheckpoint, ClockInput, ClockProgress } from "./frame-clock.js";
 export * from "./delivery-outbox.js";
 export { DeliveryKind, encodeDelivery, decodeDelivery } from "./delivery-codec.js";
 export { DELIVERY_CHUNK_HEADER, DELIVERY_BASELINE_MAX, DeliveryChunkReader, encodeDeliveryChunks } from "./delivery-chunks.js";
