@@ -27,6 +27,7 @@ import (
 //     只许字母数字、下划线、连字符，1～64 个字符；
 //   - tcp_addr 是 host:port，ws_addr 是完整的 ws:// 或 wss:// URL（含路径）；没有开某种接入就不写那个字段；
 //   - short_header 为 true 且带 boot_id 表示本进程显式提供普通房短头协商；缺省不支持，和 DL1 及验权独立；
+//   - frame_policies 为该进程实际启用的 FC1 策略名 → {hz,digest}；没有 boot_id 或不完整的条目不能用于帧房；
 //   - 房间数只从 Redis 按实例与本次 etcd 租约读取；旧广告的 rooms 即使存在也忽略。
 type Relay struct {
 	ShortHeader      bool     `json:"short_header,omitempty"`
@@ -38,7 +39,10 @@ type Relay struct {
 	BootID           string   `json:"boot_id,omitempty"`
 	DeliveryProfiles []string `json:"delivery_profiles,omitempty"`
 	// 名称 → Relay 实际启用的有序消息规则表的 SHA-256（64 个小写十六进制字符）。
-	DeliveryPolicies map[string]string `json:"delivery_policies,omitempty"`
+	DeliveryPolicies map[string]string        `json:"delivery_policies,omitempty"`
+	FramePolicies    map[string]FramePolicyAd `json:"frame_policies,omitempty"`
+	// 只有验证过 lane 互斥、支持联合握手的进程才广播：帧策略名 → 兼容的 DL1 session 策略名。
+	FrameSessionPairs map[string][]string `json:"frame_session_pairs,omitempty"`
 }
 
 // Addr 是这个实例给 transport 的地址；没有时为空。
@@ -220,5 +224,8 @@ func (r Relay) lessLoadedThan(other Relay) bool {
 // roomRoute 只保留路由，即使 RoomStore 不经 JSON（如内存目录）也不把排名样本固化在房间里。
 func (r Relay) roomRoute() Relay {
 	r.Rooms, r.RoomsKnown = 0, false
+	// 只在 Room 顶层冻结所选 FC1 策略，不把整台 Relay 的帧表写到每个房间。
+	r.FramePolicies = nil
+	r.FrameSessionPairs = nil
 	return r
 }

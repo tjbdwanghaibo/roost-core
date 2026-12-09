@@ -5,6 +5,7 @@ import {
   DEFAULT_MAX_PAYLOAD,
   MAX_PING_BYTES,
   RelayChannel,
+  RejectCode,
   RelayOp,
   RelayProtocolError,
   RelayReason,
@@ -34,6 +35,8 @@ import { MAX_STATE_BYTES, defaultCompressor, packState, unpackState, type Compre
 import { DeliveryBacklogError, DeliveryConnection, type DeliveryOptions, type RelayDelivery } from "./delivery.js";
 import { DELIVERY_BASELINE_MAX, DELIVERY_CHUNK_HEADER, DELIVERY_CHUNK_TIMEOUT_MS, DeliveryChunkReader, encodeDeliveryChunks } from "./delivery-chunks.js";
 import { DeliveryKind, decodeDelivery, encodeDelivery } from "./delivery-codec.js";
+import { ClockSubscription, clockOp, type ClockBegin, type ClockFrame, type ClockCheckpoint, type ClockProgress } from "./frame-clock.js";
+import { FrameTicketError, checkFrameRequest, checkFrameTicket, type FrameIdentity } from "./frame-policy.js";
 import type { DeliveryIdentity, DeliveryPolicy, LobbyClient } from "./lobby.js";
 import { LobbyError } from "./lobby.js";
 
@@ -50,12 +53,14 @@ export interface ReconnectPolicy {
   maxBackoffMs?: number;
 }
 
-export interface RelayConnectTicket extends Partial<DeliveryIdentity> {
+export interface RelayConnectTicket extends Partial<DeliveryIdentity>, Partial<FrameIdentity> {
   shortHeader?: boolean;
-  room: { id: string } & Partial<DeliveryIdentity>;
+  room: { id: string } & Partial<DeliveryIdentity> & Partial<FrameIdentity>;
   relayAddr: string; token: string;
 }
-export interface RelayClientOptions {
+export interface RelayClientOptions extends Partial<FrameIdentity> {
+  // framePolicy is the explicit FC1 opt-in. frameHz / frameDigest optionally pin the initial contract;
+  // rejoin always pins the contract accepted on the first socket.
   /** Opt in to directed short headers on advertised ordinary-room sockets; defaults to false. */
   shortHeader?: boolean;
   /** Explicit opt-in, also required on lobby create/join. No silent fallback to rt1. */
@@ -219,6 +224,7 @@ class Session {
   closedReason = RelayReason.None;
   lastReceive = now();
   ended = false;
+  protocolError?: Error;
   timer: ReturnType<typeof setInterval> | undefined;
   /** 当前的帧处理：握手阶段等 Welcome，进房后交给 RelayClient。 */
   onFrame: (frame: RelayFrame) => void = () => {};
@@ -247,6 +253,7 @@ class Session {
     private readonly canOffer: boolean,
     readonly delivery?: DeliveryIdentity,
     readonly chunks?: DeliveryChunkReader,
+    readonly clock?: ClockSubscription,
   ) {
     this.reader = new RelayFrameStream(readLimit, dataLimit, () => this.shortActive);
   }
@@ -293,6 +300,7 @@ class Session {
 
   end(reason: RelayReason, error?: Error, closeSocket = false): void {
     if (this.ended) return;
+    if (reason === RelayReason.Protocol) this.protocolError = error ?? new RelayProtocolError("invalid relay stream");
     this.ended = true; // invalidate even if a WebSocket adapter fires onclose synchronously
     if (closeSocket) {
       try { this.ws.close(); } catch { /* already closed */ }
@@ -307,6 +315,9 @@ class Session {
 const DEFAULT_DELIVERY_FRAME = 64 * 1024;
 /** relay 在 snapshot_max_bytes 之外给一份基线的元数据留的字节数。 */
 const DELIVERY_ENVELOPE_ALLOWANCE = 8192;
+// Joint rooms expose no raw application lane. Only ordinary room management has a public control path;
+// Clock/DL1 writes, and the term-checked empty Transfer, use their private encoders.
+const JOINT_PUBLIC_CONTROLS = new Set<number>([RelayOp.Kick, RelayOp.Mute, RelayOp.Ping, RelayOp.Leave, RelayOp.Successors, RelayOp.Presence]);
 
 function now(): number {
   return globalThis.performance ? globalThis.performance.now() : Date.now();
@@ -380,8 +391,13 @@ const builtinControl: Record<number, (client: RelayClient, frame: RelayFrame, se
     client["handlers"].memberPresence?.(presence);
     return RelayReason.None;
   },
-  [RelayOp.Rejected]: (client, frame) => {
-    client["handlers"].rejected?.(decodeRejected(frame.payload));
+  [RelayOp.Rejected]: (client, frame, session) => {
+    const r = decodeRejected(frame.payload);
+    if (clockOp(r.op)) {
+      if (!session.clock || frame.slot !== 0 || r.op < RelayOp.ClockInput) throw new RelayProtocolError("unexpected FC1 rejection");
+      session.clock.rejected(r);
+    }
+    client["handlers"].rejected?.(r);
     return RelayReason.None;
   },
   [RelayOp.Closed]: (_client, frame) => {
@@ -414,17 +430,22 @@ const builtinControl: Record<number, (client: RelayClient, frame: RelayFrame, se
 export class RelayClient {
   private readonly deliveryState?: DeliveryConnection;
   private readonly deliveryPolicy?: DeliveryPolicy;
+  private readonly framePins: Partial<FrameIdentity>;
+  private lastFrameIdentity?: FrameIdentity;
   /** 一份基线（Latest / Checkpoint 的整份 DL1 正文）的上限，收发两向都用。 */
   private readonly baselineLimit: number;
   /** 一个 DL1 帧的载荷上限；超过它的基线分片发送。 */
   private readonly deliveryFrameLimit: number;
   private lastIdentity?: DeliveryIdentity;
-  private readonly opts: Required<Omit<RelayClientOptions, "delivery" | "password" | "reconnect" | "compressor" | "snapshot">> & {
+  private readonly opts: Required<Omit<RelayClientOptions, keyof FrameIdentity | "delivery" | "password" | "reconnect" | "compressor" | "snapshot">> & {
     password?: string;
     reconnect: Required<ReconnectPolicy>;
     snapshot?: SnapshotOptions;
   };
   private readonly handlers: {
+    clockBegin?: Handler<ClockBegin>;
+    clockFrame?: Handler<ClockFrame>;
+    clockKey?: Handler<ClockCheckpoint>;
     game?: Handler<RelayFrame>;
     room?: Handler<RelayFrame>;
     memberJoined?: Handler<Member>;
@@ -478,6 +499,9 @@ export class RelayClient {
     private readonly lobby: LobbyClient | undefined,
     options: RelayClientOptions,
   ) {
+    checkFrameRequest(options.framePolicy, options.delivery?.policy);
+    if ((options.frameHz !== undefined || options.frameDigest !== undefined) && !options.framePolicy) throw new FrameTicketError("frame pins require a framePolicy");
+    this.framePins = {framePolicy:options.framePolicy, frameHz:options.frameHz, frameDigest:options.frameDigest};
     const pingIntervalMs = options.pingIntervalMs ?? 10_000;
     let readTimeoutMs = options.readTimeoutMs ?? 30_000;
     if (readTimeoutMs <= pingIntervalMs) readTimeoutMs = 3 * pingIntervalMs;
@@ -561,6 +585,31 @@ export class RelayClient {
 
   /** A capability for the live socket and host term. Capture before awaiting gameplay work. */
   get delivery(): RelayDelivery | undefined { return this.deliveryState?.handle(); }
+
+  /** FC1: register before connect. All clock callbacks run synchronously in the order received. */
+  onClockBegin(fn: Handler<ClockBegin>): void { this.handlers.clockBegin = fn; }
+  onClockFrame(fn: Handler<ClockFrame>): void { this.handlers.clockFrame = fn; }
+  onClockCheckpoint(fn: Handler<ClockCheckpoint>): void { this.handlers.clockKey = fn; }
+  /** Transport watermark, NOT an application-applied cursor. Undefined before Begin and between sockets. */
+  get clockProgress(): ClockProgress | undefined { return this.current?.clock?.progress(); }
+  /** Returns the submitted own sequence (not an acceptance receipt); undefined when not subscribed/writable. */
+  submitFrameInput(msg: number, body: Uint8Array): number | undefined {
+    const s = this.current;
+    return s?.clock?.submit(msg, body, (op,p) => this.sendClock(s,op,p));
+  }
+  /** Publish the opaque world AS OF (timeline, frame), not a world projected to the current cut. Only the stable host may publish. */
+  publishClockCheckpoint(timeline: bigint, frame: bigint, body: Uint8Array): boolean {
+    const s = this.current;
+    return !!(s?.clock && this.isHost && !this.hostChanging && s.clock.publish(timeline,frame,body,(op,p) => this.sendClock(s,op,p)));
+  }
+  /** Cold sync by default. Only send a nonzero cursor for a world your game actually has at that exact timeline/frame. */
+  requestClockSync(timeline = 0n, cursor = 0n): boolean {
+    const s = this.current;
+    return !!s?.clock?.sync(timeline,cursor,(op,p) => this.sendClock(s,op,p));
+  }
+  private sendClock(s: Session, msgId: number, payload: Uint8Array): boolean {
+    return s.send(encodeFrame({channel:RelayChannel.Control,slot:0,msgId,payload},this.opts.maxPayloadBytes));
+  }
 
   /** 游戏通道：房主收到成员的帧（slot 是成员槽位），成员收到房主的帧（slot 是房主槽位）。 */
   onGame(fn: Handler<RelayFrame>): void {
@@ -864,10 +913,12 @@ export class RelayClient {
   send(frame: RelayFrame): boolean {
     // Guard the actual uint32 written by RS, including aliases such as 2**32 + 88.
     const id = frame.msgId >>> 0;
+    if (frame.channel === RelayChannel.Control && clockOp(id)) return false;
     if (frame.channel === RelayChannel.Control && [RelayOp.ShortHeaderOffer, RelayOp.ShortHeaderAccept, RelayOp.DeliveryUp,
       RelayOp.DeliveryDown, RelayOp.DeliveryChunkUp, RelayOp.DeliveryChunkDown].some(op => op === id)) return false;
-    if (this.deliveryState && (frame.channel === RelayChannel.Game || (frame.channel === RelayChannel.Control &&
-        (frame.msgId === RelayOp.HostReady || frame.msgId === RelayOp.Snapshot || frame.msgId === RelayOp.Transfer)))) return false;
+    if (this.deliveryState && this.framePins.framePolicy && (frame.channel !== RelayChannel.Control || !JOINT_PUBLIC_CONTROLS.has(id))) return false;
+    if (this.deliveryState && (frame.channel === RelayChannel.Game ||
+        (frame.channel === RelayChannel.Control && (id === RelayOp.HostReady || id === RelayOp.Snapshot || id === RelayOp.Transfer)))) return false;
     const s = this.current;
     const data = encodeRelay(frame, this.opts.maxPayloadBytes, s?.shortActive === true);
     return s?.send(data) ?? false;
@@ -940,6 +991,7 @@ export class RelayClient {
 
   /** YouAreHost：成为候选，解压状态交给游戏，游戏接手后回 HostReady。 */
   private takeOver(session: Session, info: YouAreHost): void {
+    if (session.clock && session.delivery && info.state.length) throw new RelayProtocolError("legacy handoff state in FC1+DL1 host offer");
     this.stage = "candidate";
     this.epochValue = info.epoch;
     this.deliveryState?.beginRecovery(info.epoch);
@@ -1050,6 +1102,7 @@ export class RelayClient {
     this.roomId = roomId;
     this.finished = new Promise((resolve) => (this.finish = resolve));
     this.attach(session);
+    if (session.clock && session.protocolError) throw session.protocolError; // malformed suffix in the same binary message as Begin
   }
 
   /** 把进房的连接接到本客户端：处理积压的帧、开心跳、接上结束处理。 */
@@ -1059,6 +1112,7 @@ export class RelayClient {
       catch (e) { this.running = false; session.abort(RelayReason.Protocol); throw e; }
     }
     this.lastIdentity = session.delivery;
+    this.lastFrameIdentity = session.clock?.identity;
     this.current = session;
     this.welcomed(session.welcome);
     const pending = session.pending;
@@ -1082,6 +1136,20 @@ export class RelayClient {
   private dispatch(session: Session, frame: RelayFrame): void {
     if (session !== this.current || session.ended) return;
     try {
+      if (frame.channel === RelayChannel.Control && clockOp(frame.msgId)) {
+        const fc = session.clock;
+        if (!fc || frame.slot !== 0) throw new RelayProtocolError("unexpected FC1 frame");
+        // Decode regardless of handler presence: checking continuity cannot be optional.
+        switch (frame.msgId) {
+          case RelayOp.ClockBegin: { const b = fc.begin(frame.payload); this.handlers.clockBegin?.(b); break; }
+          case RelayOp.ClockCut: { const f = fc.cut(frame.payload); this.handlers.clockFrame?.(f); break; }
+          case RelayOp.ClockKey: { const k = fc.key(frame.payload); this.handlers.clockKey?.(k); break; }
+          default: throw new RelayProtocolError("unexpected FC1 uplink from relay");
+        }
+        this.handlers.control.get(frame.msgId)?.(frame);
+        return;
+      }
+      if (session.clock && frame.channel === RelayChannel.Control && frame.msgId === RelayOp.Welcome) throw new RelayProtocolError("duplicate FC1 Welcome");
       if (frame.channel === RelayChannel.Control && (frame.msgId === RelayOp.DeliveryChunkUp || frame.msgId === RelayOp.DeliveryChunkDown)) {
         if (!session.chunks || frame.msgId !== RelayOp.DeliveryChunkDown || frame.slot !== 0 || frame.payload.length > this.opts.maxPayloadBytes) throw new RelayProtocolError("unexpected DL1 chunk frame");
         const first = !session.chunks.incomplete;
@@ -1106,7 +1174,9 @@ export class RelayClient {
         this.deliveryState!.receive(message, frame.payload.length);
         return;
       }
-      if (session.delivery && frame.channel === RelayChannel.Game) throw new RelayProtocolError("legacy game frame in DL1 room");
+      if (session.delivery && (frame.channel === RelayChannel.Game || (session.clock && frame.channel === RelayChannel.Room))) {
+        throw new RelayProtocolError("legacy gameplay data lane in negotiated delivery room");
+      }
       if (session.delivery && frame.channel === RelayChannel.Control) {
         if (frame.msgId === RelayOp.Welcome) throw new RelayProtocolError("unexpected second welcome");
         if (frame.msgId >= RelayOp.YouAreMember && frame.msgId <= RelayOp.HostResumed) {
@@ -1234,36 +1304,52 @@ export class RelayClient {
 
   private async rejoinOnce(): Promise<Session> {
     if (!this.lobby || !this.roomId) throw new Error("relay: rejoin needs a lobby and a room from an earlier connect");
-    const ticket = await this.lobby.joinRoom(this.roomId, { game: this.opts.game, password: this.opts.password, transport: "ws", delivery: this.deliveryPolicy });
+    const ticket = await this.lobby.joinRoom(this.roomId, { game: this.opts.game, password: this.opts.password, transport: "ws", delivery: this.deliveryPolicy, framePolicy: this.framePins.framePolicy });
     return this.dialTicket(ticket, true);
   }
 
   private dialTicket(t: RelayConnectTicket, rejoin: boolean): Promise<Session> {
     if (t.delivery !== this.deliveryPolicy || (t.room.delivery !== undefined && t.room.delivery !== t.delivery) ||
         (rejoin && t.room.id !== this.roomId)) throw new DeliveryTicketError("DL1 ticket/room policy mismatch");
+    const fc = checkFrameTicket(this.framePins.framePolicy, t, t.room);
+    // Supplying a freshly obtained joint ticket directly for this room is a reconnect as well:
+    // it must not silently trade either identity for a different one.
+    const renew = rejoin || (!!fc && !!t.delivery && !!this.lastIdentity && t.room.id === this.roomId);
+    if (fc) {
+      const p = renew ? this.lastFrameIdentity : this.framePins;
+      if (typeof t.room.id !== "string" || !t.room.id || (p?.frameDigest !== undefined && p.frameDigest !== fc.frameDigest) || (p?.frameHz !== undefined && p.frameHz !== fc.frameHz)) {
+        throw new FrameTicketError("room identity or pinned clock contract mismatch");
+      }
+      if (!t.delivery) {
+        if (t.incarnation !== undefined || t.generation !== undefined || t.room.incarnation !== undefined || t.room.generation !== undefined) throw new FrameTicketError("unexpected DL1 identity on ordinary FC1 ticket");
+        return this.dial(t.relayAddr, `FC1\n${t.token}`, undefined, 0n, false, fc);
+      }
+      // Combined rt3 is still subject to EVERY DL1 seat/room/epoch check below, including on rejoin.
+      if (t.delivery !== "session") throw new FrameTicketError("unsupported FC1 delivery policy");
+    }
     if (!t.delivery) {
       if (!/^rt1\.[\x21-\x7e]+$/.test(t.token) || t.incarnation !== undefined || t.generation !== undefined) throw new DeliveryTicketError("invalid legacy ticket");
       return this.dial(t.relayAddr, t.token, undefined, 0n, this.opts.shortHeader && t.shortHeader === true);
     }
-    if (!t.room.id || !/^rt2\.[\x21-\x7e]+$/.test(t.token) || !t.incarnation || typeof t.incarnation !== "string" ||
+    if (!t.room.id || (!fc && !/^rt2\.[\x21-\x7e]+$/.test(t.token)) || !t.incarnation || typeof t.incarnation !== "string" ||
         typeof t.generation !== "bigint" || t.generation < 1n || t.generation > 0xffffffffffffffffn ||
         (t.delivery === "session" && t.generation !== 1n) || // 会话房不随 relay 接管，代次只有 1
         (t.room.incarnation !== undefined && t.room.incarnation !== t.incarnation) || (t.room.generation !== undefined && t.room.generation !== t.generation)) {
       throw new DeliveryTicketError("invalid DL1 ticket");
     }
     const p = this.lastIdentity;
-    if (p && ((rejoin && t.incarnation !== p.incarnation) || (t.incarnation === p.incarnation && t.room.id === this.roomId &&
+    if (p && ((renew && t.incarnation !== p.incarnation) || (t.incarnation === p.incarnation && t.room.id === this.roomId &&
         (t.generation < p.generation || (t.delivery === "session" && t.generation !== p.generation)))) ) {
       throw new DeliveryTicketError("DL1 room identity or takeover generation changed unexpectedly");
     }
     // 同一个房间（策略、房间号、incarnation 都没变）重新连上时，Welcome 里的任期不能比上次见到的小。
     const sameRoom = !!p && p.delivery === t.delivery && p.incarnation === t.incarnation && t.room.id === this.roomId;
-    return this.dial(t.relayAddr, `DL1\n${t.token}`, {delivery:t.delivery, generation:t.generation, incarnation:t.incarnation},
-      sameRoom ? this.epochValue : 0n);
+    return this.dial(t.relayAddr, `${fc ? "FC1\n" : ""}DL1\n${t.token}`, {delivery:t.delivery, generation:t.generation, incarnation:t.incarnation},
+      sameRoom ? this.epochValue : 0n, false, fc);
   }
 
   /** 开 WebSocket、首帧发令牌、等第一帧：Welcome 就进房成功，Closed 就是 relay 拒绝。relay 总是先发 Welcome。 */
-  private dial(url: string, token: string, identity?: DeliveryIdentity, minEpoch = 0n, canOffer = false): Promise<Session> {
+  private dial(url: string, token: string, identity?: DeliveryIdentity, minEpoch = 0n, canOffer = false, frameIdentity?: FrameIdentity): Promise<Session> {
     if (!/^wss?:\/\//.test(url)) {
       return Promise.reject(new Error(`relay: ${url} is not a ws:// or wss:// URL (ask the lobby for transport ws)`));
     }
@@ -1277,8 +1363,15 @@ export class RelayClient {
       }
       ws.binaryType = "arraybuffer";
       const session = new Session(ws, this.readLimit, this.opts.maxPayloadBytes, canOffer, identity,
-        identity ? new DeliveryChunkReader(this.baselineLimit) : undefined);
-      let settled = false;
+        identity ? new DeliveryChunkReader(this.baselineLimit) : undefined,
+        frameIdentity ? new ClockSubscription(frameIdentity,this.opts.maxPayloadBytes,this.opts.snapshotMaxBytes) : undefined);
+      let settled = false, waitingClock = false, pendingBytes = 0;
+      const retain = (frame: RelayFrame) => {
+        if (session.clock && (session.pending.length >= 512 || (pendingBytes += 16 + frame.payload.length) > 4 * 1024 * 1024)) {
+          throw new RelayProtocolError("FC1 handshake backlog exceeded");
+        }
+        session.pending.push(frame);
+      };
       const fail = (error: Error) => {
         if (settled) return;
         settled = true;
@@ -1288,14 +1381,36 @@ export class RelayClient {
       };
       const timer = setTimeout(() => fail(new Error(`relay: connecting to ${url} timed out`)), this.opts.connectTimeoutMs);
       session.onEnd = (reason, error) => fail(error ?? new Error(`relay: connection closed before welcome (${RelayReason[reason]})`));
+      const accepted = () => {
+        settled = true;
+        clearTimeout(timer);
+        session.onEnd = (reason, error) => { session.earlyEnd = { reason, error }; };
+        resolve(session);
+      };
       session.onFrame = (frame) => {
         if (settled) {
-          session.pending.push(frame); // Welcome 之后同一批到的帧，attach 时处理
+          retain(frame); // Welcome 之后同一批到的帧，attach 时处理
           return;
         }
         if (frame.channel === RelayChannel.Control && frame.msgId === RelayOp.Closed && frame.payload.length === 1) {
           fail(new RelayClosedError(frame.payload[0] as RelayReason));
           return;
+        }
+        if (waitingClock) {
+          // Prove FC1 capability before resolving connect; keep ordinary member/role/room frames in arrival order.
+          if (frame.channel === RelayChannel.Control && frame.msgId === RelayOp.ClockBegin && frame.slot === 0) {
+            session.clock!.inspectBegin(frame.payload); retain(frame); accepted(); return;
+          }
+          if (frame.channel === RelayChannel.Control && frame.msgId === RelayOp.Rejected && frame.slot === 0) {
+            const r = decodeRejected(frame.payload);
+            if (r.op === RelayOp.ClockSync) {
+              // Cold sync may legitimately be rate-limited before Begin. Other refusals are not a usable negotiation.
+              if (r.code !== RejectCode.TooSoon) { fail(new FrameTicketError(`relay rejected cold subscribe (code ${r.code})`)); return; }
+              retain(frame); accepted(); return;
+            }
+          }
+          if (frame.channel === RelayChannel.Control && (clockOp(frame.msgId) || frame.msgId === RelayOp.Welcome)) throw new RelayProtocolError("FC1 expected Begin after Welcome");
+          retain(frame); return;
         }
         if (frame.channel !== RelayChannel.Control || frame.msgId !== RelayOp.Welcome) {
           fail(new RelayProtocolError("first relay frame is not a welcome"));
@@ -1312,13 +1427,11 @@ export class RelayClient {
           fail(new DeliveryTicketError("invalid DL1 Welcome slot or regressed epoch"));
           return;
         }
-        settled = true;
-        clearTimeout(timer);
-        // Welcome 之后、attach 之前连接就断了：记下来，attach 时补报。
-        session.onEnd = (reason, error) => {
-          session.earlyEnd = { reason, error };
-        };
-        resolve(session);
+        if (session.clock) {
+          if (!session.welcome.slot) { fail(new FrameTicketError("invalid FC1 Welcome slot")); return; }
+          waitingClock = true;
+          session.clock.sync(0n,0n,(op,p) => this.sendClock(session,op,p));
+        } else { accepted(); }
       };
       ws.onopen = () => {
         session.send(encodeToken(token));
@@ -1366,7 +1479,7 @@ function retryableReason(reason: RelayReason): boolean {
  * lobby 的 4xx（含被踢的 403 kicked）、relay 的终止性 Closed（含 lobby_rejected）与票据身份不符不值得。
  */
 function retryableError(error: unknown): boolean {
-  if (error instanceof DeliveryTicketError) return false;
+  if (error instanceof DeliveryTicketError || error instanceof FrameTicketError) return false;
   if (error instanceof LobbyError) return error.temporary;
   if (error instanceof RelayClosedError) {
     return retryableReason(error.reason) || error.reason === RelayReason.TokenRejected || error.reason === RelayReason.LobbyUnavailable;

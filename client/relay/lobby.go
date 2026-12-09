@@ -44,6 +44,9 @@ const (
 
 // Room 是 lobby 返回的房间（docs/networking/lobby.md §2 的 room）。
 type Room struct {
+	FramePolicy string         `json:"frame_policy,omitempty"`
+	FrameDigest string         `json:"frame_digest,omitempty"`
+	FrameHz     int            `json:"frame_hz,omitempty"`
 	Delivery    DeliveryPolicy `json:"delivery,omitempty"`
 	Incarnation string         `json:"incarnation,omitempty"`
 	Generation  string         `json:"generation,omitempty"`
@@ -64,6 +67,9 @@ type Room struct {
 
 // Ticket 是建房、加入的答复：房间、relay 地址与 relay 令牌。令牌寿命很短（缺省 30s），只用来建立连接。
 type Ticket struct {
+	FramePolicy string `json:"frame_policy,omitempty"`
+	FrameDigest string `json:"frame_digest,omitempty"`
+	FrameHz     int    `json:"frame_hz,omitempty"`
 	// ShortHeader 是该票据的普通房短头能力广告；缺失等同 false，不在重连间继承。
 	ShortHeader bool           `json:"short_header,omitempty"`
 	Delivery    DeliveryPolicy `json:"delivery,omitempty"`
@@ -77,23 +83,25 @@ type Ticket struct {
 
 // CreateRoomRequest 是 POST /rooms 的请求，调用者成为房主。
 type CreateRoomRequest struct {
-	Delivery   DeliveryPolicy  `json:"delivery,omitempty"`
-	Game       string          `json:"game"`
-	Mode       string          `json:"mode"`
-	MaxMembers int             `json:"max_members,omitempty"` // 含房主；0 取 lobby 对这个游戏的上限
-	Name       string          `json:"name,omitempty"`
-	Password   string          `json:"password,omitempty"`
-	Attrs      json.RawMessage `json:"attrs,omitempty"` // 不超过 1KB
-	Transport  Transport       `json:"transport,omitempty"`
+	FramePolicy string          `json:"frame_policy,omitempty"`
+	Delivery    DeliveryPolicy  `json:"delivery,omitempty"`
+	Game        string          `json:"game"`
+	Mode        string          `json:"mode"`
+	MaxMembers  int             `json:"max_members,omitempty"` // 含房主；0 取 lobby 对这个游戏的上限
+	Name        string          `json:"name,omitempty"`
+	Password    string          `json:"password,omitempty"`
+	Attrs       json.RawMessage `json:"attrs,omitempty"` // 不超过 1KB
+	Transport   Transport       `json:"transport,omitempty"`
 }
 
 // JoinRoomRequest 是 POST /rooms/{id}/join 的请求。对已在房间里的人是幂等的（不再查密码、人数和“已开始”），
 // 断线重连就走这一条。
 type JoinRoomRequest struct {
-	Delivery  DeliveryPolicy `json:"delivery,omitempty"`
-	Game      string         `json:"game"`
-	Password  string         `json:"password,omitempty"`
-	Transport Transport      `json:"transport,omitempty"`
+	FramePolicy string         `json:"frame_policy,omitempty"`
+	Delivery    DeliveryPolicy `json:"delivery,omitempty"`
+	Game        string         `json:"game"`
+	Password    string         `json:"password,omitempty"`
+	Transport   Transport      `json:"transport,omitempty"`
 }
 
 // SetRoomStateRequest 是 POST /rooms/{id}/state 的请求，只有当前房主能调；State 与 Attrs 至少写一个。
@@ -109,6 +117,7 @@ type SetRoomStateRequest struct {
 //
 // 拿到的是 *LobbyError，Status 与 Message 用 errors.As 取。
 var (
+	ErrFrameMismatch        = errors.New("lobby: frame_policy_mismatch")
 	ErrBadRequest           = errors.New("lobby: bad_request")           // 400 参数不合法
 	ErrUnauthorized         = errors.New("lobby: unauthorized")          // 401 token 无效、过期、游戏不符、账号被封
 	ErrGameNotServed        = errors.New("lobby: game_not_served")       // 403 游戏不在 lobby.games 里
@@ -125,7 +134,7 @@ var (
 )
 
 var lobbyErrors = map[string]error{
-	"bad_request": ErrBadRequest, "unauthorized": ErrUnauthorized, "game_not_served": ErrGameNotServed,
+	"frame_policy_mismatch": ErrFrameMismatch, "bad_request": ErrBadRequest, "unauthorized": ErrUnauthorized, "game_not_served": ErrGameNotServed,
 	"not_host": ErrNotHost, "wrong_password": ErrWrongPassword, "kicked": ErrKicked, "room_not_found": ErrRoomNotFound,
 	"room_full": ErrRoomFull, "room_started": ErrRoomStarted, "transport_unavailable": ErrTransportUnavailable,
 	"too_large": ErrTooLarge, "no_relay": ErrNoRelay, "unavailable": ErrUnavailable,
@@ -185,13 +194,16 @@ func NewLobby(baseURL string, token GameTokenSource, httpClient *http.Client) *L
 // CreateRoom 建房，调用者是房主。拿到的 Ticket 交给 Client.Connect。
 func (l *Lobby) CreateRoom(ctx context.Context, req CreateRoomRequest) (Ticket, error) {
 	var ticket Ticket
+	if err := checkFrameRequest(req.FramePolicy, req.Delivery); err != nil {
+		return Ticket{}, err
+	}
 	if err := req.Delivery.validate(); err != nil {
 		return Ticket{}, err
 	}
 	if err := l.call(ctx, http.MethodPost, "/rooms", req, &ticket); err != nil {
 		return Ticket{}, err
 	}
-	if _, err := ticket.deliveryContext(req.Delivery); err != nil {
+	if _, _, err := ticket.contexts(req.Delivery, req.FramePolicy); err != nil {
 		return Ticket{}, err
 	}
 	return ticket, nil
@@ -214,16 +226,19 @@ func (l *Lobby) ListRooms(ctx context.Context, game, mode string, limit int) ([]
 // JoinRoom 加入房间，或给已在房间里的人（含房主）重新签一张 relay 令牌。
 func (l *Lobby) JoinRoom(ctx context.Context, roomID string, req JoinRoomRequest) (Ticket, error) {
 	var ticket Ticket
+	if err := checkFrameRequest(req.FramePolicy, req.Delivery); err != nil {
+		return Ticket{}, err
+	}
 	if err := req.Delivery.validate(); err != nil {
 		return Ticket{}, err
 	}
 	if err := l.call(ctx, http.MethodPost, "/rooms/"+url.PathEscape(roomID)+"/join", req, &ticket); err != nil {
 		return Ticket{}, err
 	}
-	if _, err := ticket.deliveryContext(req.Delivery); err != nil {
+	if _, _, err := ticket.contexts(req.Delivery, req.FramePolicy); err != nil {
 		return Ticket{}, err
 	}
-	if req.Delivery != DeliveryLegacy && ticket.Room.ID != roomID {
+	if (req.Delivery != DeliveryLegacy || req.FramePolicy != "") && ticket.Room.ID != roomID {
 		return Ticket{}, ErrDeliveryTicket
 	}
 	return ticket, nil

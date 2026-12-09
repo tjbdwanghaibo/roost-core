@@ -124,6 +124,11 @@ type Options struct {
 	ShortHeader bool
 	// Delivery must match the requested Lobby policy and ticket; no automatic downgrade.
 	Delivery DeliveryPolicy
+	// FramePolicy 必须显式匹配大厅为房间冻结的 FC1 策略名；空串保留原协议。
+	FramePolicy string
+	// FrameDigest / FrameHz 可选：连入前固定预期的策略摘要和频率；rejoin 总是固定上次的实际值。
+	FrameDigest string
+	FrameHz     int
 	// DeliveryBaselineMaxBytes bounds the entire reassembled Latest/Checkpoint envelope.
 	// Larger values do not raise the 384 KiB protocol cap.
 	// 缺省是 relay 重组基线的预算：SnapshotMaxBytes + 8192（不超过协议上限），所以 SnapshotMaxBytes 与 relay 的
@@ -221,6 +226,9 @@ func (o Options) withDefaults() Options {
 
 // handlers 是回调。由 Client.mu 保护，调用时先在锁内取出、锁外调用。
 type handlers struct {
+	frameBegin               func(FrameBegin)
+	frameCut                 func(FrameCut)
+	frameCheckpoint          func(FrameCheckpoint)
 	delivery                 func(*Delivery, wire.DeliveryMessage) bool
 	game, room               func(Frame)
 	memberJoined, memberLeft func(Member)
@@ -238,6 +246,7 @@ type handlers struct {
 
 // session 是一条已进房的 relay 连接。
 type session struct {
+	fc           *frameSession          // 本连接的 FC1 状态；发布后可变字段由 Client.mu 保护
 	shortOffered bool                   // 本 socket 上已写出 Offer；发布 session 后只读
 	shortActive  atomic.Bool            // 仅本 socket 的读循环可在有效 Accept 后置位
 	dl           deliveryContext        // immutable, authenticated by the token handshake
@@ -265,6 +274,7 @@ type Client struct {
 	running bool // 有连接，或正在重连
 	roomID  string
 	current *session
+	frameID frameIdentity // 最近一次成功连接的身份；rejoin 时拒绝更换摘要或频率
 	role    Welcome       // 当前角色：Welcome 给出，换 host 的控制帧更新（host.go）
 	host    hostState     // 候选、快照 seq 与时刻
 	dl      deliveryState // protected by mu; no payload or token retained
@@ -381,6 +391,10 @@ func (c *Client) start(roomID string, sess *session) error {
 		return ErrClosed
 	}
 	c.roomID, c.current = roomID, sess
+	c.frameID = frameIdentity{}
+	if sess.fc != nil {
+		c.frameID = sess.fc.id
+	}
 	c.installDeliveryLocked(sess)
 	c.setWelcomeLocked(sess.welcome)
 	done := make(chan struct{})
@@ -514,13 +528,16 @@ func (c *Client) Send(f Frame) error {
 	if sess == nil {
 		return ErrNotConnected
 	}
+	if f.Channel == wire.RelayControl && frameOperation(f.MsgID) {
+		return ErrFrameMode
+	}
 	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpShortOffer || f.MsgID == wire.RelayOpShortAccept) {
 		return fmt.Errorf("%w: short-header negotiation is managed by the SDK", wire.ErrInvalidPacket)
 	}
 	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryUp || f.MsgID == wire.RelayOpDeliveryDown || f.MsgID == wire.RelayOpDeliveryChunkUp || f.MsgID == wire.RelayOpDeliveryChunkDown) {
 		return ErrDeliveryMode // use the checked, session-bound API, never a raw ACK/Ready
 	}
-	if sess.dl.policy != DeliveryLegacy && (f.Channel == wire.RelayGame || f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpHostReady || f.MsgID == wire.RelayOpSnapshot)) {
+	if sess.blocksRawData(f.Channel) || sess.dl.policy != DeliveryLegacy && f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpHostReady || f.MsgID == wire.RelayOpSnapshot) {
 		return ErrDeliveryMode
 	}
 	// 在本 socket 的写顺序里选编码；并发 Send 不会把一份早先选好 RS 的小帧排到短帧后面。
@@ -561,7 +578,7 @@ func encodeSessionFrame(f Frame, maxPayload int, short bool) ([]byte, error) {
 	return wire.EncodeRelay([]*wire.Packet{p}, maxPayload)
 }
 
-// encodeToken 编令牌首帧：message_id=0、flags=0（不是 relay 通道帧），载荷是 rt1 令牌原文。
+// encodeToken 编令牌首帧：message_id=0、flags=0（不是 relay 通道帧），前缀与令牌版本由 dial 核定。
 func encodeToken(relayToken string) ([]byte, error) {
 	return wire.EncodeRelay([]*wire.Packet{{Payload: []byte(relayToken)}}, max(len(relayToken), 1))
 }
@@ -584,26 +601,32 @@ func (c *Client) writeLocked(sess *session, data []byte) error {
 	return nil
 }
 
-// dial 拨号、发令牌首帧（message_id=0、flags=0，载荷是 rt1 令牌原文）、等第一帧：Welcome 就进房成功，
-// Closed 就是 relay 拒绝（*ClosedError）。relay 总是先发 Welcome，之后才有别的帧。
+// dial 只按显式匹配的票据构造握手。旧房等 Welcome；FC1 还要收到对冷启动 Sync 的明确回答。
+// Closed 表示 relay 拒绝（*ClosedError）。
 func (c *Client) dial(ctx context.Context, ticket Ticket, rejoin bool) (*session, error) {
 	addr := ticket.RelayAddr
 	if addr == "" || strings.Contains(addr, "://") {
 		return nil, fmt.Errorf("relay: %q is not a TCP address (the Go SDK connects over TCP; ask the lobby for transport %q)", addr, TransportTCP)
 	}
-	dl, err := ticket.deliveryContext(c.opts.Delivery)
+	dl, fc, err := ticket.contexts(c.opts.Delivery, c.opts.FramePolicy)
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
-	prev, lastEpoch := c.dl.context, c.role.Epoch
+	prev, lastEpoch, oldFC := c.dl.context, c.role.Epoch, c.frameID
 	c.mu.Unlock()
+	if c.opts.FrameDigest != "" && fc.digest != c.opts.FrameDigest || c.opts.FrameHz != 0 && fc.hz != c.opts.FrameHz || rejoin && fc != oldFC {
+		return nil, ErrFrameTicket
+	}
 	if !dl.canReplace(prev, rejoin) {
 		return nil, ErrDeliveryTicket
 	}
 	relayToken := ticket.Token
 	if dl.policy != DeliveryLegacy {
 		relayToken = "DL1\n" + relayToken
+	}
+	if fc.name != "" {
+		relayToken = "FC1\n" + relayToken
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.opts.ConnectTimeout)
 	defer cancel()
@@ -621,7 +644,15 @@ func (c *Client) dial(ctx context.Context, ticket Ticket, rejoin bool) (*session
 			sess.dl = dl
 		}
 	}
-	if err == nil && dl.policy == DeliveryLegacy && c.opts.ShortHeader && ticket.ShortHeader {
+	if err == nil && fc.name != "" {
+		if sess.welcome.Slot == 0 {
+			err = ErrFrameTicket
+		} else {
+			sess.fc = &frameSession{id: fc}
+			err = c.handshakeFrameClock(sess)
+		}
+	}
+	if err == nil && dl.policy == DeliveryLegacy && fc.name == "" && c.opts.ShortHeader && ticket.ShortHeader {
 		// Welcome 已解码；在任何 Send、心跳、回调可见这条连接之前写一次 RS Offer。
 		// 不在握手里等 Accept：老 relay 可忽略未知控制帧，首条业务帧仍能走 RS。
 		err = wire.WriteRelay(netConn, []*wire.Packet{{Flags: wire.FlagRelayControl, MsgID: wire.RelayOpShortOffer, Payload: []byte{1}}}, c.frameLimit)
@@ -732,7 +763,7 @@ func (c *Client) serve(sess *session) (wire.RelayReason, error) {
 	defer sess.netConn.Close()
 	for {
 		_ = sess.netConn.SetReadDeadline(time.Now().Add(c.opts.ReadTimeout))
-		p, err := sess.readPacket(c.opts.MaxPayloadBytes, c.frameLimit)
+		p, err := sess.nextPacket(c.opts.MaxPayloadBytes, c.frameLimit)
 		if err != nil {
 			if errors.Is(err, wire.ErrInvalidPacket) || errors.Is(err, wire.ErrPacketTooBig) {
 				return wire.RelayReasonProtocol, err
@@ -744,6 +775,12 @@ func (c *Client) serve(sess *session) (wire.RelayReason, error) {
 				return wire.RelayReasonProtocol, fmt.Errorf("%w: unexpected short-header negotiation", wire.ErrInvalidPacket)
 			}
 			sess.shortActive.Store(true) // 只改读到有效 Accept 的 socket；协商帧永不进入业务回调
+			continue
+		}
+		if p.RelayChannel() == wire.RelayControl && frameOperation(p.MsgID) {
+			if err := c.receiveFrame(sess, p); err != nil {
+				return wire.RelayReasonProtocol, err
+			}
 			continue
 		}
 		if reason, err := c.dispatch(p); reason != wire.RelayReasonNone {
@@ -821,12 +858,12 @@ func (c *Client) dispatch(p *wire.Packet) (wire.RelayReason, error) {
 	c.mu.Lock()
 	h := c.h
 	user := c.h.control[p.MsgID]
-	extended := c.current != nil && c.current.dl.policy != DeliveryLegacy
+	blockedData := c.current != nil && c.current.blocksRawData(f.Channel)
 	c.mu.Unlock()
 	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryDown || f.MsgID == wire.RelayOpDeliveryChunkDown) {
 		return c.receiveDelivery(h.delivery, f)
 	}
-	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryUp || f.MsgID == wire.RelayOpDeliveryChunkUp) || extended && f.Channel == wire.RelayGame {
+	if f.Channel == wire.RelayControl && (f.MsgID == wire.RelayOpDeliveryUp || f.MsgID == wire.RelayOpDeliveryChunkUp) || blockedData {
 		return wire.RelayReasonProtocol, ErrDeliveryMode
 	}
 	switch f.Channel {
@@ -862,7 +899,7 @@ var controlHandlers = map[uint32]func(c *Client, h handlers, f Frame) (wire.Rela
 			return wire.RelayReasonProtocol, err
 		}
 		c.mu.Lock()
-		if c.current != nil && c.current.dl.policy != DeliveryLegacy { // Welcome is a handshake frame, not a new identity mid-session.
+		if c.current != nil && (c.current.dl.policy != DeliveryLegacy || c.current.fc != nil) { // Welcome is a handshake frame, not a new identity mid-session.
 			c.mu.Unlock()
 			return wire.RelayReasonProtocol, ErrDeliveryTicket
 		}
@@ -966,7 +1003,7 @@ func (c *Client) rejoin(ctx context.Context) (*session, error) {
 	if c.lobby == nil || room == "" {
 		return nil, errors.New("relay: rejoin needs a lobby and a room from an earlier Connect")
 	}
-	ticket, err := c.lobby.JoinRoom(ctx, room, JoinRoomRequest{Game: c.opts.Game, Password: c.opts.Password, Transport: TransportTCP, Delivery: c.opts.Delivery})
+	ticket, err := c.lobby.JoinRoom(ctx, room, JoinRoomRequest{Game: c.opts.Game, Password: c.opts.Password, Transport: TransportTCP, Delivery: c.opts.Delivery, FramePolicy: c.opts.FramePolicy})
 	if err != nil {
 		return nil, err
 	}
@@ -977,7 +1014,7 @@ func (c *Client) rejoin(ctx context.Context) (*session, error) {
 // 被拒、被踢、满员）与 relay 的终止性 Closed 不值得。令牌被拒也再试一次：每次尝试都拿新令牌。relay 向 lobby 验权：
 // lobby 不让进（lobby_rejected）不再试；lobby 暂时不可用（lobby_unavailable）按退避再试。
 func retryableError(err error) bool {
-	if errors.Is(err, ErrDeliveryTicket) {
+	if errors.Is(err, ErrDeliveryTicket) || errors.Is(err, ErrFrameTicket) {
 		return false
 	}
 	var lobbyErr *LobbyError

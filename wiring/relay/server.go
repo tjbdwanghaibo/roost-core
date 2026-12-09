@@ -213,20 +213,24 @@ func (r natsReporter) Report(report domain.Report) {
 
 // verifyRequest / verifyReply 是向 lobby 验权的请求与答复（service/lobby.RelayVerifyRequest / RelayVerifyReply 的 JSON）。
 type verifyRequest struct {
-	Room        string `json:"room"`
-	Account     string `json:"account"`
-	Relay       string `json:"relay"`
-	Create      bool   `json:"create,omitempty"`
-	Delivery    string `json:"delivery,omitempty"`
-	Policy      string `json:"policy,omitempty"`
-	Incarnation string `json:"incarnation,omitempty"`
-	Generation  uint64 `json:"generation,string,omitempty"`
-	BootID      string `json:"boot_id,omitempty"`
+	PolicyDigest string `json:"policy_digest,omitempty"`
+	FramePolicy  string `json:"frame_policy,omitempty"`
+	FrameDigest  string `json:"frame_digest,omitempty"`
+	Room         string `json:"room"`
+	Account      string `json:"account"`
+	Relay        string `json:"relay"`
+	Create       bool   `json:"create,omitempty"`
+	Delivery     string `json:"delivery,omitempty"`
+	Policy       string `json:"policy,omitempty"`
+	Incarnation  string `json:"incarnation,omitempty"`
+	Generation   uint64 `json:"generation,string,omitempty"`
+	BootID       string `json:"boot_id,omitempty"`
 }
 
 type verifyReply struct {
-	OK     bool   `json:"ok"`
-	Reason string `json:"reason,omitempty"`
+	PolicyDigest string `json:"policy_digest,omitempty"`
+	OK           bool   `json:"ok"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // verifyUnavailable 与 service/lobby.VerifyUnavailable 同值：lobby 自己出了错，按不可用处理（不是拒绝）。
@@ -242,7 +246,8 @@ type natsAdmission struct {
 
 func (a natsAdmission) Admit(ctx context.Context, request domain.AdmitRequest) error {
 	data, err := json.Marshal(verifyRequest{Room: request.Room, Account: request.Account, Relay: request.Relay, Create: request.Create,
-		Delivery: request.Delivery, Policy: request.Policy, Incarnation: request.Incarnation, Generation: request.Generation, BootID: request.BootID})
+		Delivery: request.Delivery, Policy: request.Policy, Incarnation: request.Incarnation, Generation: request.Generation, BootID: request.BootID,
+		FramePolicy: request.FramePolicy, FrameDigest: request.FrameDigest, PolicyDigest: request.PolicyDigest})
 	if err != nil {
 		return err
 	}
@@ -256,6 +261,9 @@ func (a natsAdmission) Admit(ctx context.Context, request domain.AdmitRequest) e
 	}
 	switch {
 	case reply.OK:
+		if request.FramePolicy != "" && request.Delivery != "" && (request.PolicyDigest == "" || reply.PolicyDigest != request.PolicyDigest) {
+			return fmt.Errorf("%w: lobby did not confirm the joint session policy", domain.ErrAdmissionDenied)
+		}
 		return nil
 	case reply.Reason == verifyUnavailable || reply.Reason == "":
 		return fmt.Errorf("relay: the lobby could not verify the connection (%q)", reply.Reason)
@@ -263,15 +271,23 @@ func (a natsAdmission) Admit(ctx context.Context, request domain.AdmitRequest) e
 	return fmt.Errorf("%w: %s", domain.ErrAdmissionDenied, reply.Reason)
 }
 
+// FramePolicyAd 是本进程实际上线的帧时钟频率与消息策略摘要。
+type FramePolicyAd struct {
+	Hz     int    `json:"hz"`
+	Digest string `json:"digest"`
+}
+
 // Advertisement 是 relay 实例在 etcd 里的广播（service/lobby.Relay 的 JSON）。
 type Advertisement struct {
-	ShortHeader      bool              `json:"short_header,omitempty"`
-	Instance         string            `json:"instance"`
-	TCPAddr          string            `json:"tcp_addr,omitempty"`
-	WSAddr           string            `json:"ws_addr,omitempty"`
-	DeliveryProfiles []string          `json:"delivery_profiles,omitempty"`
-	DeliveryPolicies map[string]string `json:"delivery_policies,omitempty"` // 策略名 → 实际生效的规则摘要
-	BootID           string            `json:"boot_id,omitempty"`
+	FrameSessionPairs map[string][]string      `json:"frame_session_pairs,omitempty"`
+	FramePolicies     map[string]FramePolicyAd `json:"frame_policies,omitempty"`
+	ShortHeader       bool                     `json:"short_header,omitempty"`
+	Instance          string                   `json:"instance"`
+	TCPAddr           string                   `json:"tcp_addr,omitempty"`
+	WSAddr            string                   `json:"ws_addr,omitempty"`
+	DeliveryProfiles  []string                 `json:"delivery_profiles,omitempty"`
+	DeliveryPolicies  map[string]string        `json:"delivery_policies,omitempty"` // 策略名 → 实际生效的规则摘要
+	BootID            string                   `json:"boot_id,omitempty"`
 }
 
 // 每秒写一次绝对数；连续错过三次刷新后，读端应将负载看作未知，而不是零。

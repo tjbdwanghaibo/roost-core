@@ -41,6 +41,7 @@ type room struct {
 	maxMembers int
 	opened     Report        // 建房时的心跳，admit 在放锁之后发出
 	delivery   *roomDelivery // immutable pointer after publication; nil for the legacy protocol
+	clock      *frameClock   // immutable pointer, nil unless FC1; fields under mu
 	stage      *effects      // under mu: DL1 publishes effects only after the durable fence
 
 	mu       sync.Mutex
@@ -97,9 +98,18 @@ func newRoom(s *Server, claims token.Claims, host *conn, now time.Time) *room {
 		members: map[uint32]*conn{firstSlot: host}, seats: map[string]uint32{claims.Account: firstSlot}, nextSlot: firstSlot + 1,
 		muted: map[string]bool{}, kicked: map[string]bool{}, aloneSince: now}
 	host.slot = firstSlot
+	if claims.FramePolicy != "" {
+		r.clock = newFrameClock(s.frameRules[claims.FramePolicy], time.Now())
+		host.bindFrameQueue(&r.clock.queue)
+	}
 	host.setIdleLimit(s.config.HostIdleTimeout)
 	host.enqueueControl(wire.RelayOpWelcome, firstSlot, wire.EncodeRelayWelcome(wire.RelayWelcome{Host: true, HostSlot: firstSlot, Epoch: r.epoch}))
 	r.opened = r.reportLocked(EventHeartbeat)
+	if r.clock != nil {
+		r.mu.Lock()
+		r.armFrameClockLocked()
+		r.mu.Unlock()
+	}
 	return r
 }
 
@@ -141,7 +151,7 @@ func (r *room) isKicked(account string) bool {
 // join 让一条已验签、已验权的连接进入已建成的房间。返回非 RelayReasonNone 时连接没有进房。
 func (r *room) join(claims token.Claims, c *conn, now time.Time, fence admissionFence) wire.RelayReason {
 	reason := wire.RelayReasonNone
-	if !r.matchesDelivery(claims) {
+	if !r.matchesFrame(claims) || !r.matchesDelivery(claims) {
 		return wire.RelayReasonLobbyRejected
 	}
 	if !r.do(func(eff *effects) {
@@ -219,6 +229,9 @@ func (r *room) joinLocked(account string, c *conn, now time.Time, eff *effects) 
 		return wire.RelayReasonRoomFull
 	}
 	if !seated {
+		if r.clock != nil && r.nextSlot > frameMaxLifetimeSlots {
+			return wire.RelayReasonRoomFull
+		}
 		slot = r.nextSlot
 		r.nextSlot++
 		r.seats[account] = slot
@@ -244,6 +257,9 @@ func (r *room) joinedLocked(c *conn, now time.Time, eff *effects) {
 // welcomeLocked 告诉刚进房的连接它的槽位与角色、当前房主的槽位（选人阶段为 0）与此刻的 epoch（选人阶段是已经加过 1 的
 // 新一轮，与 host_changing 相同）；被禁言的账号再告诉它一次禁言状态。
 func (r *room) welcomeLocked(c *conn) {
+	if r.clock != nil {
+		c.bindFrameQueue(&r.clock.queue)
+	}
 	hostSlot := r.hostSlot
 	if r.phase == phaseMigrating {
 		hostSlot = 0
@@ -303,6 +319,7 @@ func (r *room) connGoneLocked(c *conn, reason wire.RelayReason, eff *effects) {
 //   - 断线（读写出错、心跳超时、超限被断开）：没有在线成员就关房；否则进宽限期，期间同一账号重连回来仍是房主，
 //     期满再换 host。
 func (r *room) hostLostLocked(c *conn, reason wire.RelayReason, eff *effects) {
+	r.pauseFrameForRecoveryLocked()
 	delete(r.members, c.slot)
 	r.host = nil
 	now := r.server.now()
@@ -332,6 +349,7 @@ func (r *room) hostLostLocked(c *conn, reason wire.RelayReason, eff *effects) {
 // startMigrationLocked 开始换 host：epoch 加 1、进入选人阶段；旧房主的连接还在（主动转交）就降为成员
 // 并收到 you_are_member；然后把 you_are_host 发给目标（主动转交）或按候选顺序选出的人。选不出人就关房。
 func (r *room) startMigrationLocked(old *conn, target uint32, handoff []byte, hasHandoff bool, now time.Time, eff *effects) {
+	r.pauseFrameForRecoveryLocked()
 	r.stopTimerLocked()
 	r.phase = phaseMigrating
 	r.epoch++
@@ -476,7 +494,12 @@ func (r *room) hostReady(c *conn, epoch uint64) {
 	if r.delivery != nil {
 		return
 	} // legacy readiness proves neither checkpoint nor tail
-	r.do(func(eff *effects) { r.hostReadyLocked(c, epoch, eff) })
+	r.do(func(eff *effects) {
+		if r.clock != nil && r.deferFrameHandoffLocked(c, epoch) {
+			return
+		}
+		r.hostReadyLocked(c, epoch, eff)
+	})
 }
 
 func (r *room) hostReadyLocked(c *conn, epoch uint64, eff *effects) {
@@ -492,6 +515,9 @@ func (r *room) hostReadyLocked(c *conn, epoch uint64, eff *effects) {
 	changed := wire.EncodeRelayHostChanged(wire.RelayHostChanged{Epoch: r.epoch, Account: c.account})
 	for _, m := range r.members {
 		r.controlLocked(m, wire.RelayOpHostChanged, c.slot, changed)
+	}
+	if r.clock != nil {
+		r.resetFrameTermLocked()
 	}
 	r.updateAloneLocked(r.server.now())
 	report := r.reportLocked(EventHostChanged)
@@ -640,6 +666,9 @@ func (r *room) closeLocked(reason wire.RelayReason, eff *effects) {
 		return
 	}
 	r.closed = true
+	if r.clock != nil {
+		r.clock.stop()
+	}
 	r.stopTimerLocked()
 	report := r.reportLocked(EventClosed)
 	report.Online, report.Reason = nil, reason.String()
@@ -851,6 +880,9 @@ func (r *room) reportLocked(event string) Report {
 		online = append(online, r.members[slot].account)
 	}
 	report := Report{Type: event, Room: r.id, Relay: r.server.config.Instance, Seq: r.seq, Online: online, Host: r.hostAccount, Epoch: r.hostEpoch}
+	if r.clock != nil {
+		report.BootID = r.server.config.DeliveryBootID
+	}
 	if d := r.delivery; d != nil {
 		report.Generation, report.Incarnation, report.BootID = d.generation, d.incarnation, r.server.config.DeliveryBootID
 		report.LeaveSeq = r.leaveSeq

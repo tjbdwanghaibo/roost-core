@@ -113,6 +113,8 @@ type GameRule struct {
 	RecoveryWindow time.Duration
 	// Modes 按玩法覆盖整款游戏的交付规则，席位上限仍取游戏级别。键只收小写，按请求里 mode 的小写形式查找。
 	Modes map[string]ModeRule
+	// FramePolicies 按小写玩法名显式启用 FC1；未列出的玩法没有帧授权。
+	FramePolicies map[string]string
 }
 
 // ModeRule 是 lobby.games.<game>.modes.<mode> 的完整覆盖（不继承默认规则的部分字段）。
@@ -219,6 +221,9 @@ type Room struct {
 	// Relay 是当前代次的 relay 实例、boot 与对外地址。
 	Relay Relay `json:"relay"`
 	// 以下为建房时冻结的权限和实例身份；只能由路由 CAS 提高 Generation。
+	FramePolicy            string        `json:"frame_policy,omitempty"`
+	FrameHz                int           `json:"frame_hz,omitempty"`
+	FrameDigest            string        `json:"frame_digest,omitempty"`
 	Delivery               string        `json:"delivery,omitempty"`
 	Policy                 string        `json:"policy,omitempty"`
 	PolicyDigest           string        `json:"policy_digest,omitempty"`
@@ -281,6 +286,7 @@ type RoomView struct {
 	MaxMembers    int             `json:"max_members"`
 	Members       int             `json:"members"`
 	HasPassword   bool            `json:"has_password"`
+	FramePolicy   string          `json:"frame_policy,omitempty"`
 	Delivery      string          `json:"delivery,omitempty"`
 	State         RoomState       `json:"state"`
 	Host          string          `json:"host"`
@@ -291,6 +297,9 @@ type RoomView struct {
 
 // Ticket 是建房、加入、离开、改状态的统一答复。离开与改状态只返回房间信息。
 type Ticket struct {
+	FramePolicy string `json:"frame_policy,omitempty"`
+	FrameHz     int    `json:"frame_hz,omitempty"`
+	FrameDigest string `json:"frame_digest,omitempty"`
 	// ShortHeader 只是普通房本次连接可以尝试协商短头的提示，不是授权，也不是协商成功。
 	ShortHeader bool     `json:"short_header,omitempty"`
 	Room        RoomView `json:"room"`
@@ -308,7 +317,7 @@ func (r Room) View() RoomView {
 	return RoomView{
 		ID: r.ID, Game: r.Game, Mode: r.Mode, Name: r.Name, MaxMembers: r.MaxMembers, Members: r.occupiedSeats(),
 		HasPassword: r.PasswordHash != "", State: r.State, Host: r.Host, HostEpoch: r.HostEpoch, Attrs: r.Attrs,
-		CreatedAtUnix: r.CreatedAtUnix, Delivery: r.Delivery,
+		CreatedAtUnix: r.CreatedAtUnix, Delivery: r.Delivery, FramePolicy: r.FramePolicy,
 	}
 }
 

@@ -111,7 +111,7 @@ func (s *Server) admitDelivery(claims token.Claims, c *conn, fence admissionFenc
 				return nil, wire.RelayReasonShutdown
 			}
 		}
-		if fence.room != nil || s.now().Before(s.closed[claims.Room]) || (claims.Generation == 1 && claims.Role != token.RoleHost) || !s.supportsDelivery(claims) {
+		if fence.room != nil || s.now().Before(s.closed[claims.Room]) || (claims.Generation == 1 && claims.Role != token.RoleHost) || !s.supportsDelivery(claims) || !s.supportsFrame(claims) {
 			s.mu.Unlock()
 			return nil, wire.RelayReasonRoomNotFound
 		}
@@ -121,6 +121,9 @@ func (s *Server) admitDelivery(claims token.Claims, c *conn, fence admissionFenc
 		d := &roomDelivery{mode: claims.Delivery, policy: claims.Policy, policyDigest: delivery.PolicyDigest(s.config.DeliveryPolicies[claims.Policy]), incarnation: claims.Incarnation, generation: claims.Generation, ledger: delivery.NewLedger()}
 		r := &room{server: s, delivery: d, id: claims.Room, maxMembers: claims.MaxMembers, members: make(map[uint32]*conn), seats: make(map[string]uint32),
 			kicked: make(map[string]bool), muted: make(map[string]bool)}
+		if claims.FramePolicy != "" {
+			r.clock = newFrameClock(s.frameRules[claims.FramePolicy], time.Now())
+		}
 		// Even a timer expiring during the first store call cannot race publication.
 		d.tx.Lock()
 		e := effects{}
@@ -138,6 +141,11 @@ func (s *Server) admitDelivery(claims token.Claims, c *conn, fence admissionFenc
 		if reason == wire.RelayReasonNone {
 			for _, fn := range e.publish {
 				fn()
+			}
+			if r.clock != nil {
+				r.mu.Lock()
+				r.armFrameClockLocked()
+				r.mu.Unlock()
 			}
 		} else {
 			r.mu.Lock()
@@ -284,6 +292,9 @@ func (r *room) doDelivery(fn func(*effects)) bool {
 		r.mu.Lock()
 		r.closed = true
 		r.stopTimerLocked()
+		if r.clock != nil {
+			r.clock.stop()
+		}
 		for _, member := range r.members {
 			e.retired = append(e.retired, member)
 		}

@@ -41,6 +41,7 @@ const ServiceName app.ServiceName = "relay"
 type config struct {
 	app.ServiceIdentity
 	Relay struct {
+		FrameClockConfig
 		Instance       string        `config:"instance" example:"relay-1" help:"本实例名：令牌里的 relay 实例、etcd 广播键与命令主题的最后一段都是它；字母、数字、_、-，1～64 个字符。不写取 <server_type>-<sid>"`
 		Listen         string        `config:"listen" listen:"always" required:"true" example:":7100" help:"TCP 监听地址"`
 		AdvertiseAddr  string        `config:"advertise_addr" required:"true" example:"10.0.0.5:7100" help:"客户端连 TCP 用的 host:port，经 etcd 广播给 lobby；生产环境不要写回环地址"`
@@ -139,7 +140,7 @@ func (m *Mod) Init(cfg *viper.Viper) error {
 	if err != nil {
 		return fmt.Errorf("relay mod: relay.token_key_env: %w", err)
 	}
-	m.domain = domain.Config{Instance: instance, TokenKey: key, ShortHeader: c.ShortHeader, DeliveryPolicies: m.settings.policies, DeliveryRoomBytesPerSecond: c.DeliveryRoomBytesPerSecond,
+	m.domain = domain.Config{Instance: instance, TokenKey: key, ShortHeader: c.ShortHeader, FramePolicies: c.framePolicies, DeliveryPolicies: m.settings.policies, DeliveryRoomBytesPerSecond: c.DeliveryRoomBytesPerSecond,
 		MaxPayloadBytes: c.MaxPayloadBytes, FramesPerSecond: c.FramesPerSecond,
 		RoomFramesPerSecond: c.RoomFramesPerSecond, RoomBytesPerSecond: c.RoomBytesPerSecond,
 		SendQueueFrames: c.SendQueueFrames, SendQueueBytes: c.SendQueueBytes,
@@ -194,9 +195,16 @@ func (m *Mod) Provide(r *app.Registry) error {
 	}
 	active := server.Config()
 	advert := Advertisement{Instance: active.Instance, TCPAddr: c.AdvertiseAddr, ShortHeader: active.ShortHeader}
-	if active.ShortHeader || len(active.DeliveryPolicies) != 0 {
+	if active.ShortHeader || len(active.DeliveryPolicies) != 0 || len(active.FramePolicies) != 0 {
 		// BootID 由 NewServer 随机产生；绝不能从配置复用，或在租约续订时更换。
 		advert.BootID = active.DeliveryBootID
+	}
+	if len(active.FramePolicies) != 0 {
+		advert.FrameSessionPairs = sessionFramePairs(active.FramePolicies, active.DeliveryPolicies)
+		advert.FramePolicies = make(map[string]FramePolicyAd, len(active.FramePolicies))
+		for name, p := range active.FramePolicies {
+			advert.FramePolicies[name] = FramePolicyAd{Hz: p.Hz, Digest: p.Digest()}
+		}
 	}
 	if len(active.DeliveryPolicies) != 0 {
 		advert.DeliveryProfiles = []string{"session"}

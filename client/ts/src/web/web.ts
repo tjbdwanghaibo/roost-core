@@ -510,12 +510,14 @@ export class WebHost {
   async create(req: CreateRoomRequest): Promise<Welcome> {
     const policy = this.options.relay.delivery?.policy;
     if (req.delivery !== undefined && req.delivery !== policy) throw new Error("relay: WebHost/create delivery mismatch");
-    return this.enter(await this.options.lobby.createRoom({ ...req, delivery: policy, transport: "ws" }));
+    const framePolicy = this.options.relay.framePolicy;
+    if (req.framePolicy !== undefined && req.framePolicy !== framePolicy) throw new Error("relay: WebHost/create frame policy mismatch");
+    return this.enter(await this.options.lobby.createRoom({ ...req, delivery: policy, framePolicy, transport: "ws" }));
   }
 
   /** 加入房间（或用 join 的幂等性重新拿令牌回到房间）。 */
   async join(roomId: string, password?: string): Promise<Welcome> {
-    return this.enter(await this.options.lobby.joinRoom(roomId, { game: this.options.relay.game, password, transport: "ws", delivery: this.options.relay.delivery?.policy }));
+    return this.enter(await this.options.lobby.joinRoom(roomId, { game: this.options.relay.game, password, transport: "ws", delivery: this.options.relay.delivery?.policy, framePolicy: this.options.relay.framePolicy }));
   }
 
   /**

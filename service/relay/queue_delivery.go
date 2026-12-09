@@ -214,6 +214,11 @@ func (c *conn) pushDeliveryLocked(f deliveryFrame, now time.Time) bool {
 		if f.class != deliveryLossy && q.used[deliveryLossy].frames != 0 && !c.fitsDeliveryLocked(f.class, frames, bytes) {
 			c.trimDeliveryLocked(func(d *deliveryFrame) bool { return d.class == deliveryLossy })
 		}
+		if f.class != deliveryLossy && c.fc != nil && len(c.fc.dlPending) != 0 && !c.fitsDeliveryLocked(f.class, frames, bytes) {
+			// This lane is not in q.pending: evict its backlog, never an already
+			// queued strict event or restore page, and drain DL1 before retiring the seat.
+			c.retireFrameLaneLocked()
+		}
 		if !c.fitsDeliveryLocked(f.class, frames, bytes) {
 			c.server.dlMetrics.queueRefused.Add(1)
 			if f.class != deliveryLossy {
@@ -299,6 +304,7 @@ func (c *conn) revokeDelivery(group string) {
 	c.rightsRevision.Add(1)
 	if group == "" {
 		c.discardDeliveryLocked()
+		c.discardFrameDLLocked()
 		return
 	}
 	c.trimDeliveryLocked(func(f *deliveryFrame) bool { return f.scope.group == group })

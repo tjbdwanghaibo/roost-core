@@ -86,6 +86,9 @@ type RelayCommand struct {
 
 func (r Room) leaveCommand(account string) RelayCommand {
 	cmd := RelayCommand{Type: CommandLeave, Room: r.ID, Account: account}
+	if r.FramePolicy != "" {
+		cmd.BootID = r.Relay.BootID
+	}
 	if r.Delivery != "" {
 		// 每次只投递队首，后一笔不会因前一条消息丢失而跳号。持久化先于投递。
 		if len(r.Leaving) != 0 {
@@ -124,6 +127,9 @@ func (r *Room) ackLeaves(watermark, reportSeq uint64) {
 // 新旧协议不能互认。扩展房只接受冻结的房间实例、代次、启动身份全部相符的消息。
 func (r Room) matchesWriter(incarnation string, generation uint64, bootID string) bool {
 	if r.Delivery == "" {
+		if r.FramePolicy != "" {
+			return !r.RouteLost && incarnation == "" && generation == 0 && bootID != "" && bootID == r.Relay.BootID
+		}
 		return incarnation == "" && generation == 0 && bootID == ""
 	}
 	return !r.RouteLost && incarnation != "" && generation != 0 && bootID != "" && r.Incarnation == incarnation && r.Generation == generation && r.Relay.BootID == bootID
@@ -159,7 +165,7 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 	// 失去发现租约的旧进程即使继续发送递增心跳，也不能替不可达的房间无限续期。
 	// 发现快照先于 CAS；之后若已有接管，新代次检查仍拒绝它。
 	var ads []Relay
-	if event.Generation != 0 && !lostWriter {
+	if (event.Generation != 0 || event.BootID != "") && !lostWriter {
 		var err error
 		ads, err = s.relayAds(ctx)
 		if err != nil {
@@ -173,13 +179,13 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 		if room.gone(now) || room.Relay.Instance != event.Relay || !room.matchesWriter(event.Incarnation, event.Generation, event.BootID) {
 			return false, nil
 		}
-		if room.Delivery != "" && !lostWriter {
+		if (room.Delivery != "" || room.FramePolicy != "") && !lostWriter {
 			if _, live := room.liveRoute(ads); !live {
 				return false, nil
 			}
 		}
 		fresh := event.Seq > room.RelaySeq
-		if room.Delivery != "" && !fresh && (event.Seq == 0 || event.Type == EventClosed) {
+		if (room.Delivery != "" || room.FramePolicy != "") && !fresh && (event.Seq == 0 || event.Type == EventClosed) {
 			return false, nil
 		}
 		if event.Type == EventClosed {
@@ -332,22 +338,27 @@ func VerifySubject(subject string) string { return subject + ".verify" }
 
 // RelayVerifyRequest 是 relay 发来的验权请求。Create 为 true 表示 relay 上还没有这个房间、要用这条连接建房。
 type RelayVerifyRequest struct {
-	Room        string `json:"room"`
-	Account     string `json:"account"`
-	Relay       string `json:"relay"`
-	Create      bool   `json:"create,omitempty"`
-	Delivery    string `json:"delivery,omitempty"`
-	Policy      string `json:"policy,omitempty"`
-	Incarnation string `json:"incarnation,omitempty"`
-	Generation  uint64 `json:"generation,string,omitempty"`
-	BootID      string `json:"boot_id,omitempty"`
+	PolicyDigest string `json:"policy_digest,omitempty"` // 只用于 FC1+DL1；传统 rt2 的请求保持原样。
+	FramePolicy  string `json:"frame_policy,omitempty"`
+	FrameDigest  string `json:"frame_digest,omitempty"`
+	Room         string `json:"room"`
+	Account      string `json:"account"`
+	Relay        string `json:"relay"`
+	Create       bool   `json:"create,omitempty"`
+	Delivery     string `json:"delivery,omitempty"`
+	Policy       string `json:"policy,omitempty"`
+	Incarnation  string `json:"incarnation,omitempty"`
+	Generation   uint64 `json:"generation,string,omitempty"`
+	BootID       string `json:"boot_id,omitempty"`
 }
 
 // RelayVerifyReply 是验权的答复。OK 为 false 时 Reason 是下面的 Verify* 之一；VerifyUnavailable 表示 lobby 这一次
 // 答不了（Redis 或发现不可达，或这个 relay 的广告这一次没读到），relay 按 lobby 不可用处理，客户端会重试。
 type RelayVerifyReply struct {
-	OK     bool   `json:"ok"`
-	Reason string `json:"reason,omitempty"`
+	// 组合票必须收到已核对的 DL1 摘要回执，不能把旧 Lobby 忽略 FC 字段的普通 OK 当作放行。
+	PolicyDigest string `json:"policy_digest,omitempty"`
+	OK           bool   `json:"ok"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // 验权拒绝的原因（RelayVerifyReply.Reason）。
@@ -368,7 +379,7 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 		return RelayVerifyReply{Reason: VerifyBadRequest}
 	}
 	var ads []Relay
-	if req.Generation != 0 {
+	if req.Generation != 0 || req.FramePolicy != "" {
 		var err error
 		ads, err = s.relayAds(ctx)
 		if err != nil {
@@ -376,6 +387,7 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 		}
 	}
 	room, found, err := s.cfg.Rooms.Get(ctx, req.Room)
+	joint := room.FramePolicy != "" && room.Delivery != ""
 	now := s.cfg.Now()
 	switch {
 	case err != nil:
@@ -383,6 +395,10 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 		return RelayVerifyReply{Reason: VerifyUnavailable}
 	case !found || room.gone(now):
 		return RelayVerifyReply{Reason: VerifyRoomNotFound}
+	case room.FramePolicy != req.FramePolicy || room.FrameDigest != req.FrameDigest || !allowedFrameDelivery(room.FramePolicy, room.Delivery):
+		return RelayVerifyReply{Reason: VerifyWrongRelay}
+	case (joint && (req.PolicyDigest == "" || req.PolicyDigest != room.PolicyDigest)) || (!joint && req.PolicyDigest != ""):
+		return RelayVerifyReply{Reason: VerifyWrongRelay}
 	case room.Relay.Instance != req.Relay || !room.matchesWriter(req.Incarnation, req.Generation, req.BootID) || room.Delivery != req.Delivery || room.Policy != req.Policy:
 		return RelayVerifyReply{Reason: VerifyWrongRelay}
 	case room.kicked(req.Account):
@@ -404,7 +420,7 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 	if i < 0 || (room.Generation > 1 && room.RelaySeq == 0 && !room.Members[i].Connected && req.Account != room.Host) {
 		return RelayVerifyReply{Reason: VerifyNotMember}
 	}
-	if room.Delivery != "" {
+	if room.Delivery != "" || room.FramePolicy != "" {
 		if _, live := room.liveRoute(ads); !live {
 			// 走到这里，发请求的就是房间记录里的那个进程（实例名、启动身份、代次都核对过）。发现快照里完全没有这个
 			// 实例名，只说明这一次没读到它的广告（租约抖动、发现延迟），和 join 一样不当成进程换了：答 unavailable，
@@ -415,7 +431,7 @@ func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequ
 			return RelayVerifyReply{Reason: VerifyWrongRelay}
 		}
 	}
-	return RelayVerifyReply{OK: true}
+	return RelayVerifyReply{OK: true, PolicyDigest: req.PolicyDigest}
 }
 
 // HandleRelayVerifyData 解码一条验权请求并返回编码好的答复（NATS 回调直接调它）。

@@ -323,6 +323,29 @@ lobby 答非 200 时返回 `*LobbyError{Status, Code, Message}`。用 `errors.Is
 
 可以在回调里调 Send、Kick、Close，但不能在回调里等 `Done()`。
 
+## 可选 FC1 时钟：普通房或 DL1 session 联合房
+
+建房、加入和 `Options.FramePolicy` 都填服务端登记的策略名，如 `duel_60`。请求只声明名字；票据平铺返回 `frame_policy`、`frame_hz`、`frame_digest`。若游戏发布时已知策略，`Options.FrameHz` / `FrameDigest` 可以额外固定这两项；同一房间重连总是固定它们。SDK 不解析游戏消息白名单，不把通道权限从名字或摘要推导出来。FC1 只接受 `rt3`，不降级为 rt1 或 rt2，也不协商 SH1。
+
+**联合房必须同时声明两项。** 在 `CreateRoomRequest`、`JoinRoomRequest` 和 `Options` 中都设置 `FramePolicy: "duel_60", Delivery: relay.DeliverySession`。SDK 写出的首帧是 `FC1\nDL1\n` 加原票（普通 FC1 只有 `FC1\n`）。重连重新向 Lobby 用同一组合取票：房号、incarnation、session 的 generation 1 以及策略名、摘要、频率必须匹配。SDK 核对公开字段；启动身份、签名、两套服务端策略的绑定由 Relay 和 Lobby 核验。`DeliveryRecoverable` 不能与 FC1 组合；没有 FC1 的 rt2 房不变。
+
+联合房只把输入交给 `SubmitFrameInput`：不能用裸 `SendGame` 或 `SendRoom` 发状态和事件。先取 `d, err := c.Delivery()` 并检查错误，全量/差量和权威事件仍通过 `d.PublishLatest`、`d.PublishDelta`、`d.CommitEvent` 等 DL1 接口传递。收到严格事件时，只有应用成功并从 `OnDelivery` 返回 `true`，才会推进该流的应用游标并发送 ACK。FC1 的 Begin、Cut、Checkpoint 既不能推进也不能重置这个游标，不能满足 DL1 的候选 Ready。重连后重新获取 `Delivery` 句柄；同一房间 incarnation、同一席位的已应用进度仍用于 DL1 Resume。
+
+```go
+c := relay.NewClient(lobby, relay.Options{Game: game, FramePolicy: "duel_60", MaxPayloadBytes: 64 << 10})
+c.OnFrameBegin(onBegin)           // FrameBegin{Timeline, BaseFrame, Hz, NextOwnSeq, LastRequest}
+c.OnFrameCut(onCut)               // FrameCut{Timeline, Frame, Inputs: []FrameInput{Slot, Seq, MsgID, Body}}
+c.OnFrameCheckpoint(onCheckpoint) // FrameCheckpoint{Timeline, Frame, Body, ReceivedThrough}
+c.OnRejected(onRejected)          // Rejected{Op, Code, Seq}，89 输入、90 全量、91 同步
+welcome, err := c.Connect(ctx, ticket)
+```
+
+- **开始与重连。** 请先注册回调。`Connect` / `Rejoin` 在 Welcome 后自动发一次冷启动 `Sync(0,0)`；合法 Begin 或针对这次 Sync 的明确拒绝才证明对端支持 FC1。回调在连接安装后由读循环依次调用，可能与 `Connect` 的返回并发；自动重连的 `OnReconnected` 在新连接的首个时钟回调之前。新连接不沿用旧时间线、已收帧或序号；新 Begin 以 relay 给出的 `NextOwnSeq` 为准。同步被拒不等于连接断开，也不等于已经有可模拟的世界。
+- **输入。** `seq, err := c.SubmitFrameInput(msgID, body)` 在 socket 写顺序中分配 `uint32` 序号；要防止异步工作跨时间线提交，可用 `c.SendFrameInput(timeline, seq, msgID, body)` 显式绑定。只有服务器将输入列入 Cut 才说明它被封帧；本地写成功不是接纳。超出 TCP 额度、过了时间线或序号、未知消息等会返回本地错误、断线或由服务器回 `OnRejected`；不自动重发。普通房的 Latest 走原 `SendRoom`，不把它当成 Cut 内的输入。
+- **接收顺序。** Begin 表示新边界，并不表示应用已有 `BaseFrame` 的状态。随后可有该边界的全量，以及从 `BaseFrame+1` 开始无孔的 Cut（含空帧）。每条 Cut 中按 `(Slot, Seq)` 升序应用；时间线错、漏帧、乱序或畸形包通过 `OnDisconnected` 报协议错误。回调可 `Send`，不要阻塞读循环。`FrameProgress()` 返回的是接收水位，**不是**游戏应用水位。
+- **校准与重放。** 当前房主可 `c.SendFrameCheckpoint(timeline, K, bytes)` 发布 K 帧末尾的完整业务状态。直播时 K 可能落后于 `ReceivedThrough`：应用保留近期输入，先将世界恢复至 K，再重放 K+1…`ReceivedThrough`；不可把 K 的状态直接当作当前世界。SDK 不替应用解释快照、应用输入或确认模拟成功。缺状态/尾部时暂停模拟，用 `c.SyncFrames(timeline, appliedCursor)` 请求恢复（只传与已保存世界一致的游标），也可 `SyncFrames(0,0)` 冷启动。若历史不足，Begin 后的 `Rejected{Op:91, Code:StaleSeq}` 表示等候全量；收到新 Begin + Checkpoint 和连续尾部再继续。房主可在等待时发布自己确实持有的边界全量。
+- **宽度和限制。** 时间线、帧号、游标都是 `uint64`（TS 为 `bigint`），不要经 JS `number`、浮点 JSON 中转。槽、输入序号、消息号均为 `uint32`。输入正文最多 1 KiB，全量正文最多 64 KiB，且连同 16 字节 FC 头不得超过 `MaxPayloadBytes`；将它设置为实际 relay 的单包上限。`SnapshotMaxBytes` 也是发送全量的上限。
+
 ## 扩展控制帧
 
 `OnControl(op, fn)` 接收任意控制帧操作码。内置处理过的操作码处理完也会交给它。不认识、也没注册回调的控制帧会被丢弃。发控制帧用 `SendControl`。
