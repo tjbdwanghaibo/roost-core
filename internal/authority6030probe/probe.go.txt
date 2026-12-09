@@ -1,0 +1,147 @@
+// Independent feasibility probe: native CPU PhysX plus committed RP4/Chunk codec, not the physicsroom service.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	c "github.com/tjbdwanghaibo/roost-core/framework/sync/chunksync"
+	p "github.com/tjbdwanghaibo/roost-core/gameplay/physics"
+	x "github.com/tjbdwanghaibo/roost-core/infra/physics/physx"
+	"math"
+	"os"
+	"sort"
+	"strconv"
+	"time"
+)
+
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func metric(v []float64) map[string]float64 {
+	u := append([]float64(nil), v...)
+	sort.Float64s(u)
+	get := func(p float64) float64 { return u[int(math.Ceil(float64(len(u))*p))-1] }
+	return map[string]float64{"p50": get(.5), "p95": get(.95), "p99": get(.99), "max": get(1)}
+}
+func ms(t time.Duration) float64 { return float64(t) / 1e6 }
+func run(groups int) map[string]any {
+	const ticks = 600
+	w, err := x.New(-9.81, 1)
+	must(err)
+	defer w.Close()
+	actors := groups * 20
+	var ids []uint64
+	dyn, stat := 0, 0
+	for g := 0; g < groups; g++ {
+		for _, b := range p.CrowdScene() {
+			b.ID += uint64(g * 100000)
+			b.Position[0] += float32((g % 2) * 1000)
+			b.Position[2] += float32((g / 2) * 1000)
+			must(w.Add(b))
+			if b.MotionType() != x.Static {
+				dyn++
+			} else {
+				stat++
+			}
+		}
+		for i := 0; i < 20; i++ {
+			ids = append(ids, uint64(g*100000+51+i))
+		}
+	}
+	vis := make([]map[uint64]bool, actors)
+	cur := make([]c.Cursor, actors)
+	rx := make([]c.Replica, actors)
+	eachBytes := make([]int, actors)
+	layout := p.QuantizedLayout()
+	var repCost, work, steps, late, rxGap []float64
+	var sumVis, total, workOver, missByTick int
+	var latest []x.State
+	start := time.Now().Add(100 * time.Millisecond)
+	lastRx := start
+	for k := 1; k <= ticks; k++ {
+		deadline := start.Add(time.Second * time.Duration(k) / 60)
+		time.Sleep(time.Until(deadline))
+		begin := time.Now()
+		var cmds []x.Command
+		for g := 0; g < groups; g++ {
+			cs := p.CrowdCommands(uint64(k))
+			for i := 0; i < 20; i++ {
+				angle := float64(i)*2*math.Pi/20 + float64(k)/180
+				cs = append(cs, x.Command{ID: uint64(51 + i), Acceleration: x.Vec3{float32(8 * math.Cos(angle)), 0, float32(8 * math.Sin(angle))}})
+			}
+			for _, cmd := range cs {
+				cmd.ID += uint64(g * 100000)
+				cmds = append(cmds, cmd)
+			}
+		}
+		t := time.Now()
+		latest, err = w.Step(float32(1.0/60), cmds)
+		must(err)
+		if len(latest) != dyn {
+			panic("count mismatch")
+		}
+		steps = append(steps, ms(time.Since(t)))
+		if k%2 == 0 {
+			t = time.Now()
+			sf, e := p.NewQuantizedSpatialFrame(p.Frame{Epoch: 1, Tick: uint64(k), States: latest}, 10)
+			must(e)
+			for i, id := range ids {
+				snap, next, e := sf.Visible(id, 12, 2, vis[i])
+				must(e)
+				vis[i] = next
+				sumVis += len(snap.Objects)
+				z, e := cur[i].PlanFields(snap, layout)
+				must(e)
+				must(rx[i].ApplyFields(z.Data, layout))
+				must(cur[i].Commit(z))
+				if rx[i].Tick != uint64(k) || len(rx[i].Objects) != len(snap.Objects) {
+					panic("noncontiguous replica")
+				}
+				if k == ticks {
+					for _, o := range snap.Objects {
+						if !bytes.Equal(o.Data, rx[i].Objects[o.ID].Data) {
+							panic("payload mismatch")
+						}
+					}
+				}
+				total += len(z.Data)
+				eachBytes[i] += len(z.Data)
+			}
+			end := time.Now()
+			repCost = append(repCost, ms(end.Sub(t)))
+			rxGap = append(rxGap, ms(end.Sub(lastRx)))
+			lastRx = end
+		}
+		cost := time.Since(begin)
+		over := time.Since(deadline)
+		work = append(work, ms(cost))
+		late = append(late, ms(over))
+		if cost > time.Second/60 {
+			workOver++
+		}
+		if over > time.Second/60 {
+			missByTick++
+		}
+	}
+	dt := time.Since(start).Seconds()
+	for _, r := range rx {
+		if r.Sequence != ticks/2 {
+			panic("wrong logical fresh count")
+		}
+	}
+	return map[string]any{"groups": groups, "observers": actors, "dynamic": dyn, "static": stat, "steps": ticks, "snapshotsPerObserver": ticks / 2, "elapsedSec": dt, "effectivePhysicsHz": ticks / dt, "effectiveLocalReplicaHz": (ticks / 2) / dt, "averageVisible": float64(sumVis) / (actorsF(actors) * ticks / 2), "chunkTotalBytes": total, "avgKBpsPerObserver": float64(total) / dt / float64(actors) / 1000, "stepMs": metric(steps), "replicationWorkMs": metric(repCost), "entireTickWorkMs": metric(work), "deadlineToFinishedMs": metric(late), "localApplyGapMs": metric(rxGap), "workLongerThanTick": workOver, "finishMoreThanOneTickLate": missByTick, "flatTerrainOffsetM": 1000, "replicasChecked": actors, "ticksPerSecondTarget": 60, "publishEveryNthTick": 2}
+}
+func actorsF(n int) float64 { return float64(n) }
+func main() {
+	n, e := strconv.Atoi(os.Args[1])
+	must(e)
+	if n != 1 && n != 4 {
+		panic("groups must be 1 or 4")
+	}
+	data, e := json.MarshalIndent(run(n), "", "  ")
+	must(e)
+	fmt.Println(string(data))
+}

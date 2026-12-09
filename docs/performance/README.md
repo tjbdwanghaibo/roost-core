@@ -30,6 +30,7 @@
 | DataEngine 持久化路径 | [DataEngine 递归持久化与落库路径](dataengine-persist-paths.md) | 路径补丁使本机 Mongo 积压追平提速 4.7～31.2×，数字短键缩减完整 BSON 载荷 35.6%；普通小标量 Nest 端到端受持久等待主导。 |
 | game-demo World 与 Saga | [game-demo：World 写入与 Saga 首次投递等待](demo-world-saga.md) | 100 人同秒/分批全通过（P95 29.41s / 24.45s），拆解首投等待分布与共享 World 5 个 `pipelined + async` handler 写语义。 |
 | 普通怪巡逻决策 | [普通怪单次巡逻决定](monster-patrol.md) | 组件直接调用 `Decide` 比旧动作包装每次少 40 次分配（94 vs 134 allocs/op），单次耗时中位数 12.18µs vs 14.55µs。 |
+| FPS 权威判定与 60/30 Hz | [大地图、子弹与场景 Trace](fps-authority-60-30.md) | 区分无刚体的命中查询、服务器模拟步和客户端有效同步；附 PhysX 本地副本对照，不代表联网成绩。 |
 | 多刚体角色复制带宽 | [多刚体角色的复制带宽](physics-rig.md) | 20 Rig × 8 刚体 × 20 观察者，RP4/RC2 字段增量将每客户端载荷从 24.47 KB/s 降至 11.50 KB/s（−53.0%）。 |
 | WorldTBS 回合战斗 | [WorldTBS 性能](world-tbs.md) | 128 部队攻城与远区并发：`DirectSiegeCommit` 提升吞吐约 26%、远区 p95 降 32～37µs，附 GC 相位与分配预算说明。 |
 

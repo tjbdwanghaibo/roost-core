@@ -1,0 +1,50 @@
+{
+  "averageVisible": 13.019333333333334,
+  "avgKBpsPerObserver": 13.876728529460117,
+  "chunkTotalBytes": 2775755,
+  "deadlineToFinishedMs": {
+    "max": 22.524084,
+    "p50": 1.216584,
+    "p95": 1.929042,
+    "p99": 6.532584
+  },
+  "dynamic": 71,
+  "effectiveLocalReplicaHz": 29.995576402370062,
+  "effectivePhysicsHz": 59.991152804740125,
+  "elapsedSec": 10.00147475,
+  "entireTickWorkMs": {
+    "max": 16.498417,
+    "p50": 0.326458,
+    "p95": 0.938541,
+    "p99": 2.029791
+  },
+  "finishMoreThanOneTickLate": 2,
+  "flatTerrainOffsetM": 1000,
+  "groups": 1,
+  "localApplyGapMs": {
+    "max": 55.0225,
+    "p50": 33.349958,
+    "p95": 34.461792,
+    "p99": 38.495875
+  },
+  "observers": 20,
+  "publishEveryNthTick": 2,
+  "replicasChecked": 20,
+  "replicationWorkMs": {
+    "max": 1.673708,
+    "p50": 0.301416,
+    "p95": 0.698,
+    "p99": 1.412625
+  },
+  "snapshotsPerObserver": 300,
+  "static": 43,
+  "stepMs": {
+    "max": 16.485375,
+    "p50": 0.216,
+    "p95": 0.484625,
+    "p99": 1.401375
+  },
+  "steps": 600,
+  "ticksPerSecondTarget": 60,
+  "workLongerThanTick": 0
+}
