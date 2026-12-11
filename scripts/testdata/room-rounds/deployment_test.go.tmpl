@@ -1,0 +1,183 @@
+package handler
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/spf13/viper"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/bus"
+	fetcd "github.com/tjbdwanghaibo/roost-core/infra/network/etcd"
+	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
+	"github.com/tjbdwanghaibo/roost-core/infra/physics/physx"
+	"github.com/tjbdwanghaibo/roost-core/scripts/testdata/jolt-room-owner/observation"
+	"github.com/tjbdwanghaibo/roost-core/service/lobby"
+	rooms "github.com/tjbdwanghaibo/roost-core/service/physicsroom"
+	ketcd "github.com/tjbdwanghaibo/roost-core/wiring/etcd"
+	klobby "github.com/tjbdwanghaibo/roost-core/wiring/lobby"
+	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
+	knats "github.com/tjbdwanghaibo/roost-core/wiring/nats"
+	kredis "github.com/tjbdwanghaibo/roost-core/wiring/redis"
+	krelay "github.com/tjbdwanghaibo/roost-core/wiring/relay"
+	run "github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
+)
+
+const (
+	hostPlayer  int64 = 90101
+	guestPlayer int64 = 90102
+	physxSID    int32 = 7801
+	joltSID     int32 = 7803
+)
+
+type deployment struct {
+	catalog *run.Registry
+	owners  map[string]rooms.Rooms
+}
+
+// 身份目录只提供两条已认证映射。没有 account 登录服务；验证不使用公开 Lobby HTTP 创建房间。
+type denyPublicLogin struct{}
+
+func (denyPublicLogin) ValidateGameToken(context.Context, string, string) (string, error) {
+	return "", lobby.ErrUnauthorized
+}
+func fixtureAccount(_ context.Context, game string, player int64) (string, error) {
+	if game == "rounds" {
+		switch player {
+		case hostPlayer:
+			return "ac-cobalt", nil
+		case guestPlayer:
+			return "ac-jade", nil
+		}
+	}
+	return "", run.ErrMember
+}
+func checked(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func waitUntil(t *testing.T, label string, f func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	for !f() {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("%s: %v", label, ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+func startService(t *testing.T, reg *app.Registry, s app.Service) {
+	t.Helper()
+	checked(t, s.Init(reg))
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx) }()
+	t.Cleanup(func() {
+		stop()
+		deadline, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(s.Name(), err)
+			}
+		case <-deadline.Done():
+			t.Error(s.Name(), deadline.Err())
+		}
+		if err := s.Shutdown(deadline); err != nil {
+			t.Error(s.Name(), err)
+		}
+	})
+}
+
+func startDeployment(t *testing.T) deployment {
+	t.Helper()
+	cfg := viper.New()
+	prefix := "/room-rounds/relays/"
+	subject := "rounds.lobby"
+	for _, k := range []string{"NATS", "REDIS", "ETCD", "RELAY"} {
+		if os.Getenv("ROOM_ROUNDS_"+k) == "" {
+			t.Fatalf("missing private %s endpoint: use scripts/test-room-rounds.sh", k)
+		}
+	}
+	t.Setenv("ROOM_ROUNDS_TOKEN_KEY", rand.Text())
+	cfg.Set("sid", 9)
+	cfg.Set("server_type", "relay")
+	cfg.Set("nats.url", os.Getenv("ROOM_ROUNDS_NATS"))
+	cfg.Set("nats.prefix", "room-rounds")
+	cfg.Set("redis.addr", os.Getenv("ROOM_ROUNDS_REDIS"))
+	cfg.Set("etcd.endpoints", []string{os.Getenv("ROOM_ROUNDS_ETCD")})
+	cfg.Set("relay.managed_rooms", true)
+	cfg.Set("relay.listen", os.Getenv("ROOM_ROUNDS_RELAY"))
+	cfg.Set("relay.advertise_addr", os.Getenv("ROOM_ROUNDS_RELAY"))
+	cfg.Set("relay.registry_prefix", prefix)
+	cfg.Set("lobby.listen", "127.0.0.1:0")
+	cfg.Set("lobby.key_prefix", "rounds:{roomround}:lobby")
+	cfg.Set("lobby.relay_registry_prefix", prefix)
+	cfg.Set("lobby.games.rounds.max_members", 2)
+	for _, k := range []string{"relay", "lobby"} {
+		cfg.Set(k+".token_key_env", "ROOM_ROUNDS_TOKEN_KEY")
+		cfg.Set(k+".subject", subject)
+	}
+	reg := app.NewRegistry(cfg)
+	for _, mod := range []app.Mod{kredis.NewRedisMod(), knats.NewNatsMod(nil), ketcd.NewEtcdMod(), krelay.NewMod(), klobby.NewMod(denyPublicLogin{})} {
+		checked(t, mod.Init(cfg))
+		t.Cleanup(mod.Stop)
+		checked(t, mod.Provide(reg))
+		checked(t, mod.Start())
+	}
+	lserver, rserver := klobby.NewServer(), krelay.NewServer()
+	startService(t, reg, lserver)
+	startService(t, reg, rserver)
+	directory := lobby.EtcdRelays{Client: app.MustLookup[fetcd.IEtcd](reg, mods.ModEtcd), Prefix: prefix}
+	waitUntil(t, "Lobby subscription and managed Relay advertisement", func() bool {
+		a, e := directory.Relays(t.Context())
+		return e == nil && len(a) == 1 && a[0].ManagedBoot != "" && lserver.Addr() != ""
+	})
+	flush, cancelFlush := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancelFlush()
+	checked(t, app.MustLookup[fnats.RawClient](reg, mods.ModNatsRaw).FlushContext(flush))
+	rb, e := run.NewRelay(app.MustLookup[*klobby.Lobby](reg, klobby.CapabilityName).Service, fixtureAccount, run.RelayConfig{Mode: "relay", Game: "rounds", LobbyMode: "duel", Transport: lobby.TransportTCP, Timeout: 4 * time.Second, Lifetime: time.Minute})
+	checked(t, e)
+	b := app.MustLookup[bus.IBus](reg, mods.ModBus)
+	backends := map[string]run.Backend{"relay": rb}
+	owners := map[string]rooms.Rooms{}
+	for _, mode := range []string{"physx", "jolt"} {
+		pc := run.PhysicsConfig{Mode: mode, OwnerSID: physxSID, Timeout: 2 * time.Second, OpenWindow: 8 * time.Second, Lifetime: time.Minute, SlotBodies: map[int32]uint64{1: 41, 2: 42}, Scene: rooms.Spec{Players: []uint64{41, 42}, Bodies: []physx.Body{
+			{ID: 11, Shape: physx.Box, Position: physx.Vec3{0, -.5, 0}, Dimensions: physx.Vec3{15, .5, 15}},
+			{ID: 41, Shape: physx.Sphere, Position: physx.Vec3{0, .5, 0}, Dimensions: physx.Vec3{.5}, Mass: 1},
+			{ID: 42, Shape: physx.Sphere, Position: physx.Vec3{0, .5, 3}, Dimensions: physx.Vec3{.5}, Mass: 1},
+		}}}
+		if mode == "jolt" {
+			pc.OwnerSID = joltSID
+			pc.Scene = rooms.Spec{Play: observation.Play}
+			pc.SlotBodies = map[int32]uint64{1: observation.FirstBody, 2: observation.FirstBody + 1}
+		}
+		backend, e := run.NewPhysics(b, pc)
+		checked(t, e)
+		backends[mode] = backend
+		owner, e := rooms.NewOwnerClient(b, pc.OwnerSID, pc.Timeout)
+		checked(t, e)
+		owners[mode] = owner
+		waitUntil(t, mode+" Describe via fixed owner SID", func() bool { id, e := owner.Describe(t.Context()); return e == nil && id != "" })
+	}
+	catalog, e := run.NewRegistry(backends)
+	checked(t, e)
+	return deployment{catalog, owners}
+}
+
+// 负例只认请求语义拒绝；连接失败、超时、取消或 RPC 反序列化失败均不算通过。
+func requireRoomMissing(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, rooms.ErrMissing) {
+		t.Fatalf("expected missing/stale owner world, got %v", err)
+	}
+}

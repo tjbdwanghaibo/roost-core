@@ -1,0 +1,146 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	apperrors "example.com/room-rounds/internal/errors"
+	gp "github.com/tjbdwanghaibo/roost-core/gameplay/physics"
+	"github.com/tjbdwanghaibo/roost-core/infra/physics/physx"
+	"github.com/tjbdwanghaibo/roost-core/scripts/testdata/jolt-room-owner/observation"
+	rooms "github.com/tjbdwanghaibo/roost-core/service/physicsroom"
+	run "github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
+)
+
+type roomPosition struct {
+	tick, applied uint64
+	x, y          float64
+}
+
+type reader struct {
+	owner     rooms.Rooms
+	m         rooms.Member
+	body, ack uint64
+	replica   gp.RoomReplica
+}
+
+func (r *reader) sample(t *testing.T, ctx context.Context) roomPosition {
+	t.Helper()
+	for ctx.Err() == nil {
+		v, e := r.owner.Poll(ctx, r.m, r.ack)
+		checked(t, e)
+		if len(v.Payload) == 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Millisecond):
+			}
+			continue
+		}
+		if v.Sequence != r.ack+1 || v.Room != r.m.Room {
+			t.Fatalf("wrong delivery sequence/epoch: got %d want %d", v.Sequence, r.ack+1)
+		}
+		r.ack = v.Sequence
+		if r.m.Play != "" {
+			tick, p, err := observation.Read(v.Payload, r.body)
+			checked(t, err)
+			return roomPosition{tick: tick, applied: p.GetAppliedInput(), x: float64(p.GetX()), y: float64(p.GetY())}
+		}
+		checked(t, r.replica.Apply(v.Payload))
+		s, ok := r.replica.States[r.body]
+		if !ok || r.replica.Epoch != r.m.Room.Epoch {
+			t.Fatal("PhysX frame is missing this epoch's controlled body")
+		}
+		return roomPosition{tick: r.replica.Tick, x: float64(s.Position[0])}
+	}
+	t.Fatalf("timed out awaiting native frame: %v", ctx.Err())
+	return roomPosition{}
+}
+
+// 用生产 PhysicsRoute + 生产生成模块 ActivePhysicsRun 从服务端授权取 owner Ref/body；客户端只能获得公开描述。
+// 这里 stop 在可信 Game→owner RPC，不伪造 PB 玩家连接或置入 Rooms.Member。
+func exercisePhysics(t *testing.T, d deployment, mode string, round uint64, seats [2]seatSession, admissions [2]string, active run.ActiveRun) func(*testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	owner := d.owners[mode]
+	resolve := d.catalog.PhysicsRoute(active)
+	var readers [2]reader
+	for i, s := range seats {
+		var public struct {
+			Mode string `json:"mode"`
+			Slot int    `json:"slot"`
+			Body uint64 `json:"body,string"`
+			Play string `json:"play"`
+		}
+		dec := json.NewDecoder(bytes.NewBufferString(admissions[i]))
+		dec.DisallowUnknownFields()
+		checked(t, dec.Decode(&public))
+		routed, ref, body, e := resolve(ctx, s.b)
+		checked(t, e)
+		want := uint64(41 + i)
+		play := ""
+		if mode == "jolt" {
+			want, play = observation.FirstBody+uint64(i), observation.Play
+		}
+		if body != want || public.Body != body || public.Slot != i+1 || public.Mode != mode || public.Play != play || ref.ID == "" || ref.Epoch == 0 {
+			t.Fatalf("wrong seat or world descriptor for %s seat %d", mode, i+1)
+		}
+		m, e := routed.Join(ctx, ref, s.b, body)
+		checked(t, e)
+		if m.Room != ref || m.PlayerID != s.b.PlayerID || m.Play != play || m.Token == "" || m.InputGeneration == 0 {
+			t.Fatal("owner returned wrong membership")
+		}
+		readers[i] = reader{owner: routed, m: m, body: body}
+	}
+	if readers[0].m.Room != readers[1].m.Room || readers[0].m.Token == readers[1].m.Token {
+		t.Fatal("not two distinct members in one world")
+	}
+	// 先取无输入帧，再提交相反方向的输入；不能只看到时钟推进、非空 buffer 或一次 RPC 成功就算通过。
+	var initial [2]roomPosition
+	for i := range readers {
+		initial[i] = readers[i].sample(t, ctx)
+	}
+	for i := range readers {
+		dx := float32(1 - 2*i)
+		in := rooms.Input{Sequence: 1, Acceleration: physx.Vec3{10 * dx, 0, 0}}
+		if mode == "jolt" {
+			in = rooms.Input{Sequence: 1, Play: rooms.PlayInput{X: dx}}
+		}
+		checked(t, readers[i].owner.Submit(ctx, readers[i].m, in))
+	}
+	for i := range readers {
+		r := &readers[i]
+		for {
+			p := r.sample(t, ctx)
+			sampled := r.replica.Ack.Generation == r.m.InputGeneration && r.replica.Ack.Sequence == 1
+			if mode == "jolt" {
+				// Input was consumed by a successful SDK step. The same body must
+				// both fall under gravity and move in the submitted X direction.
+				sampled = initial[i].applied == 0 && p.applied == 1 && p.y < initial[i].y-.01
+			}
+			if p.tick > initial[i].tick && (p.x-initial[i].x)*float64(1-2*i) > .01 && sampled {
+				t.Logf("round %d %s seat %d body %d: authoritative tick %d→%d, x %.3f→%.3f", round, mode, i+1, r.body, initial[i].tick, p.tick, initial[i].x, p.x)
+				break
+			}
+		}
+	}
+	return func(t *testing.T) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		for i, r := range readers {
+			if _, _, _, err := resolve(ctx, seats[i].b); !errors.Is(err, apperrors.ErrRoomInvalid) && !errors.Is(err, apperrors.ErrRoomNotMember) && !errors.Is(err, apperrors.ErrRoomStaleEpoch) {
+				t.Fatalf("old game binding still resolves to a world or failed for a transport reason: %v", err)
+			}
+			_, e := owner.Join(ctx, r.m.Room, seats[i].b, r.body)
+			requireRoomMissing(t, e)
+			_, e = owner.Poll(ctx, r.m, r.ack)
+			requireRoomMissing(t, e)
+			requireRoomMissing(t, owner.Submit(ctx, r.m, rooms.Input{Sequence: 2}))
+		}
+	}
+}

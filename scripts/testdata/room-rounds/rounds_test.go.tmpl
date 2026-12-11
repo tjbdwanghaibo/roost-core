@@ -1,0 +1,173 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+
+	"example.com/room-rounds/game/controllers"
+	"example.com/room-rounds/game/managers"
+	logic "example.com/room-rounds/game/modules/room"
+	"example.com/room-rounds/game/view"
+	apperrors "example.com/room-rounds/internal/errors"
+	"example.com/room-rounds/protocol/pb"
+	"github.com/spf13/viper"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/playeraccess"
+)
+
+// 这里只替代 Game transport 的活连接表，没有另写 Presence 或业务席位解析器。
+type liveBindings struct{ entries sync.Map }
+
+func (l *liveBindings) ConnectionActive(id int64, nonce string) bool {
+	n, ok := l.entries.Load(id)
+	return ok && n == nonce
+}
+func (*liveBindings) OnSessionClosed(func(gateway.TCPSessionClosed)) func() { return func() {} }
+
+type seatSession struct {
+	b     gateway.Binding
+	epoch uint64
+}
+
+func (s seatSession) ConnectionID() string { return s.b.ConnectionNonce }
+func (s seatSession) Principal() gateway.Principal {
+	return gateway.Principal{PlayerID: s.b.PlayerID, SessionID: s.b.SessionID}
+}
+func (s seatSession) Reply(context.Context, any) error { return nil }
+func (s seatSession) Close(error) error                { return nil }
+func (s seatSession) player() *playeraccess.Context {
+	return &playeraccess.Context{PlayerID: s.b.PlayerID, Session: s}
+}
+
+// 用两条服务端固定 Gate binding 代替登录。此处 nonce 既是 Join 的连接身份也是后续查席的身份。
+func enter(t *testing.T, f *roomFixture, live *liveBindings, player int64) seatSession {
+	t.Helper()
+	b := gateway.Binding{PlayerID: player, SessionID: fmt.Sprintf("authenticated-%d", player), ConnectionNonce: fmt.Sprintf("%032x", player), BindID: fmt.Sprintf("%032x", player+0x10000), Gate: gateway.ProcessIdentity{ServerID: 1, Incarnation: "0123456789abcdef"}, Game: gateway.ProcessIdentity{ServerID: 2, Incarnation: "1123456789abcdef"}}
+	checked(t, b.Validate())
+	live.entries.Store(player, b.ConnectionNonce)
+	s, e := f.joins.Sync_RoomJoin(t.Context(), f.id, player, b.ConnectionNonce)
+	checked(t, e)
+	return seatSession{b, s.Epoch}
+}
+
+// 只建一次业务 Room、入座一次。每种后端连续两局，共六次 Start/Finish。
+// 不通过后端直接开房/建票；数据面必须使用正运行的这轮业务授权结果。
+func TestBusinessRoomRounds(t *testing.T) {
+	d := startDeployment(t)
+	f := newRoomFixture(t, 2, RegisterRoomRunNestHandlersOn)
+	reg := app.NewRegistry(viper.New())
+	checked(t, reg.Register("nest", f.engine))
+	checked(t, d.catalog.Register(reg))
+	live := &liveBindings{}
+	checked(t, reg.Register("access.player.tcp", live))
+	presence := managers.NewRoomPresence()
+	checked(t, presence.Start(reg))
+	t.Cleanup(presence.Stop)
+	seats := [2]seatSession{enter(t, f, live, hostPlayer), enter(t, f, live, guestPlayer)}
+	id := f.value.UniqueID()
+	endpoints, err := controllers.FromRegistry(reg)
+	checked(t, err)
+	var round uint64
+	var previous logic.RunInfo
+	var stale func(*testing.T)
+	for _, mode := range []string{"relay", "physx", "jolt"} {
+		if !t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			access := func(seat seatSession, r uint64) (string, error) {
+				return logic.AccessRun(ctx, reg, id, seat.b.PlayerID, seat.epoch, seat.b.ConnectionNonce, r)
+			}
+			for leg := 0; leg < 2; leg++ {
+				round++
+				host := seats[0]
+				// 收到下一轮 Start 不会沿用上一轮 readiness。
+				if _, err := logic.StartRun(ctx, reg, id, hostPlayer, host.epoch, host.b.ConnectionNonce, round, mode); !errors.Is(err, apperrors.ErrRoomInvalid) {
+					t.Fatalf("start before ready: %v", err)
+				}
+				for _, s := range seats {
+					v, e := endpoints.HandleRoomReady(s.player(), &pb.RoomReadyRequest{RoomID: id, Epoch: s.epoch, Round: round - 1, Ready: true})
+					checked(t, e)
+					if v.Code != 0 {
+						t.Fatalf("Ready: %d %s", v.Code, v.Reason)
+					}
+				}
+				started, err := endpoints.HandleRoomStart(host.player(), &pb.RoomStartRequest{RoomID: id, Epoch: host.epoch, Round: round, Mode: mode})
+				checked(t, err)
+				if started.Code != 0 || started.Round != round || started.State != view.RoomRunning {
+					t.Fatalf("Start: %+v", started)
+				}
+				// 玩家应答不带私有 Key；结算宿主从持久状态读当前轮次而不是从 PB 取凭证。
+				info, err := logic.RecoverRun(ctx, reg, id, round)
+				checked(t, err)
+				if info.Round != round || info.Key == "" || info.Key == previous.Key || info.Mode != mode || info.State != view.RoomRunning {
+					t.Fatalf("wrong run: round=%d mode=%s state=%d", info.Round, info.Mode, info.State)
+				}
+				if previous.Round != 0 {
+					if _, err := access(host, previous.Round); !errors.Is(err, apperrors.ErrRoomInvalid) {
+						t.Fatalf("old business access in next run: %v", err)
+					}
+					if err := logic.FinishRun(ctx, reg, id, previous.Round, previous.Key); !errors.Is(err, apperrors.ErrRoomInvalid) {
+						t.Fatalf("late Finish in next run: %v", err)
+					}
+					stale(t) // 上一轮真实票 / member，在新轮已运行时仍须拒绝。
+				}
+				// 物理输入本身不带轮次，同一连接不可被重定向到下一轮。重连仅换代际，不重新入座。
+				if mode != "relay" && (previous.Mode == "physx" || previous.Mode == "jolt") {
+					for i, s := range seats {
+						if _, e := access(s, round); !errors.Is(e, apperrors.ErrRoomStaleEpoch) {
+							t.Fatalf("old game connection selected new physical run: %v", e)
+						}
+						b := s.b
+						b.ConnectionNonce = fmt.Sprintf("%016x%016x", round, b.PlayerID)
+						b.BindID = fmt.Sprintf("%016x%016x", round, b.PlayerID+0x10000)
+						b.SessionID = fmt.Sprintf("authenticated-%d-%d", b.PlayerID, round)
+						live.entries.Store(b.PlayerID, b.ConnectionNonce)
+						snap, e := f.reconnects.Sync_RoomReconnect(ctx, f.id, b.PlayerID, s.epoch, b.ConnectionNonce)
+						checked(t, e)
+						seats[i] = seatSession{b, snap.Epoch}
+					}
+					host = seats[0]
+				}
+				var admissions [2]string
+				for i, s := range seats {
+					a, e := endpoints.HandleRoomAccess(s.player(), &pb.RoomAccessRequest{RoomID: id, Epoch: s.epoch, Round: round})
+					checked(t, e)
+					if a.Code != 0 {
+						t.Fatalf("Access: %d %s", a.Code, a.Reason)
+					}
+					admissions[i] = a.Admission
+					if admissions[i] == "" {
+						t.Fatal("no admission")
+					}
+				}
+				if mode == "relay" {
+					stale = exerciseRelay(t, round, admissions)
+				} else {
+					stale = exercisePhysics(t, d, mode, round, seats, admissions, logic.ActivePhysicsRun(reg))
+				}
+				checked(t, logic.FinishRun(ctx, reg, id, round, info.Key))
+				if _, e := access(host, round); !errors.Is(e, apperrors.ErrRoomInvalid) {
+					t.Fatalf("Access after Finish: %v", e)
+				}
+				v := f.view(t, hostPlayer, host.b.ConnectionNonce)
+				if v.Round != round || v.RunState != view.RoomWaiting || v.HostID != hostPlayer || len(v.Seats) != len(seats) {
+					t.Fatalf("wrong waiting room after Finish: round=%d state=%d host=%d seats=%d", v.Round, v.RunState, v.HostID, len(v.Seats))
+				}
+				// 结算不换人、不换业务席位；两名玩家仍在线，只清准备。仅比较人数会漏掉互换席号。
+				for i, seat := range v.Seats {
+					if seat.PlayerID != seats[i].b.PlayerID || seat.Slot != int32(i+1) || !seat.Connected || seat.Ready {
+						t.Fatalf("round %d after Finish: want player %d at slot %d online and unready; got player=%d slot=%d online=%t ready=%t", round, seats[i].b.PlayerID, i+1, seat.PlayerID, seat.Slot, seat.Connected, seat.Ready)
+					}
+				}
+				stale(t)
+				previous = info
+				t.Logf("room %d round %d %s: Finish returned to same two unready seats; prior data-plane access denied", id, round, mode)
+			}
+		}) {
+			return
+		}
+	}
+}

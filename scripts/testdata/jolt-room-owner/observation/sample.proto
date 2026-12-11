@@ -1,0 +1,17 @@
+syntax = "proto2";
+package roomfixture;
+option go_package = "github.com/tjbdwanghaibo/roost-core/scripts/testdata/jolt-room-owner/observation";
+
+// Test-only observation of two native rigid bodies. Metres, Y up.
+message Body {
+  required uint64 id = 1;
+  required float x = 2;
+  required float y = 3;
+  required float z = 4;
+  required uint64 applied_input = 5;
+}
+message Sample {
+  required uint64 completed_steps = 1;
+  required uint64 recipient = 2;
+  repeated Body bodies = 3;
+}

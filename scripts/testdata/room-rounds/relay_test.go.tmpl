@@ -1,0 +1,77 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	sdk "github.com/tjbdwanghaibo/roost-core/client/relay"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+)
+
+// 两个真实 SDK 的 TCP 连接。票就用 Access 的原始 JSON，不从内部计划签第二份票，也不修改地址。
+func exerciseRelay(t *testing.T, round uint64, admissions [2]string) func(*testing.T) {
+	t.Helper()
+	var tickets [2]sdk.Ticket
+	var clients [2]*sdk.Client
+	var welcomes [2]sdk.Welcome
+	var inbox [2]chan sdk.Frame
+	for i, data := range admissions {
+		checked(t, json.Unmarshal([]byte(data), &tickets[i]))
+		if tickets[i].Token == "" || tickets[i].Room.ID == "" {
+			t.Fatal("missing Relay ticket")
+		}
+		q := make(chan sdk.Frame, 4)
+		inbox[i] = q
+		c := sdk.NewClient(nil, sdk.Options{ConnectTimeout: 2 * time.Second})
+		clients[i] = c
+		t.Cleanup(func() { _ = c.Close() })
+		c.OnGame(func(f sdk.Frame) { q <- f })
+		var e error
+		welcomes[i], e = c.Connect(t.Context(), tickets[i])
+		checked(t, e)
+	}
+	if tickets[0].Room.ID != tickets[1].Room.ID || tickets[0].Token == tickets[1].Token || !welcomes[0].Host || welcomes[1].Host || welcomes[0].Slot == welcomes[1].Slot {
+		t.Fatal("tickets did not authenticate two distinct roles in one Relay room")
+	}
+	for _, source := range []int{1, 0} {
+		dest := 1 - source
+		id := uint32(9020 + source)
+		payload := fmt.Sprintf("round=%d sender=%d", round, source)
+		checked(t, clients[source].SendGame(welcomes[dest].Slot, id, []byte(payload)))
+		select {
+		case f := <-inbox[dest]:
+			if f.Channel != wire.RelayGame || f.MsgID != id || f.Slot != welcomes[source].Slot || string(f.Payload) != payload {
+				t.Fatalf("unexpected relay frame %+v", f)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no Relay frame %d -> %d", source, dest)
+		}
+	}
+	t.Logf("round %d: Relay SDK host slot %d ↔ member slot %d, both TCP payloads matched", round, welcomes[0].Slot, welcomes[1].Slot)
+	return func(t *testing.T) {
+		t.Helper()
+		for i, ticket := range tickets {
+			select {
+			case <-clients[i].Done():
+			case <-time.After(2 * time.Second):
+				t.Fatal("Finish did not close the old active Relay socket")
+			}
+			if time.Now().Unix() >= ticket.ExpiresAt {
+				t.Fatal("old ticket already expired; cannot establish early revocation")
+			}
+			c := sdk.NewClient(nil, sdk.Options{})
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			_, err := c.Connect(ctx, ticket)
+			cancel()
+			_ = c.Close()
+			var closed *sdk.ClosedError
+			if !errors.As(err, &closed) || (closed.Reason != wire.RelayReasonRoomNotFound && closed.Reason != wire.RelayReasonRoomClosed && closed.Reason != wire.RelayReasonLobbyRejected) {
+				t.Fatalf("old unexpired Relay ticket: expected explicit room rejection, got %v", err)
+			}
+		}
+	}
+}
