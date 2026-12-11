@@ -124,6 +124,31 @@ func TestFrameAdmissionFreezesPolicyAndBoot(t *testing.T) {
 	})
 }
 
+func TestFrameManagedModeIsNotSilentlyDowngraded(t *testing.T) {
+	backends(t, time.Minute, func(t *testing.T, h *harness) {
+		r := configureFrames(h)
+		r.ManagedBoot = "managed-boot"
+		h.svc.cfg.Commands = &managedCommands{}
+		h.svc.cfg.Relays = fakeRelays{r}
+		spec := ManagedSpec{ID: "plan", Game: "party", Mode: "duel", Host: "acc-host", Accounts: []string{"acc-host"}, UntilUnix: h.clock.Now().Add(time.Minute).Unix()}
+		if err := h.svc.OpenManaged(t.Context(), spec); !errors.Is(err, ErrFrameMismatch) {
+			t.Fatalf("managed FC mode opened without policy: %v", err)
+		}
+		spec.Mode = "practice"
+		if err := h.svc.OpenManaged(t.Context(), spec); err != nil {
+			t.Fatal(err)
+		}
+		ticket, err := h.svc.ManagedTicket(t.Context(), spec, spec.Host)
+		if err != nil || !strings.HasPrefix(ticket.Token, "rt1.") {
+			t.Fatalf("old managed route: %v", err)
+		}
+		q := RelayVerifyRequest{Room: ticket.Room.ID, Account: spec.Host, Relay: r.Instance, BootID: r.ManagedBoot, FramePolicy: frameTestPolicy, FrameDigest: r.FramePolicies[frameTestPolicy].Digest}
+		if reply := h.svc.VerifyRelayConnection(t.Context(), q); reply.OK || reply.Reason != VerifyWrongRelay {
+			t.Fatalf("FC admission to managed room: %+v", reply)
+		}
+	})
+}
+
 func TestFrameDiscoveryAndMixedRuleFailClosed(t *testing.T) {
 	backends(t, time.Minute, func(t *testing.T, h *harness) {
 		r := configureFrames(h)

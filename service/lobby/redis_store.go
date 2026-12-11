@@ -77,7 +77,7 @@ func (r *RedisRooms) writer(deadline int64) (*versionstore.RedisStore[string, Ro
 }
 
 func (r *RedisRooms) Create(ctx context.Context, room Room) (bool, error) {
-	writer, err := r.writer(room.RecoveryUntilUnixMilli)
+	writer, err := r.writer(room.storageDeadline())
 	if err != nil {
 		return false, err
 	}
@@ -108,8 +108,8 @@ func (r *RedisRooms) Update(ctx context.Context, id string, mutate func(*Room) (
 			if err != nil || !save {
 				return current, false, err
 			}
-			if next.RecoveryUntilUnixMilli != deadline {
-				deadline = next.RecoveryUntilUnixMilli
+			if next.storageDeadline() != deadline {
+				deadline = next.storageDeadline()
 				return current, false, errRecoveryExpiryChanged
 			}
 			return next, true, nil

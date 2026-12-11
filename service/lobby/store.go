@@ -74,9 +74,18 @@ func (m *MemoryRooms) live(id string) (memoryRoom, bool) {
 	return entry, ok
 }
 
+// storageDeadline 是固定截止键的 GC 时间。托管计划用整秒授权，额外一秒防止 Redis PX
+// 向下取整过早回收 tombstone；生效的授权期限不延长。
+func (r Room) storageDeadline() int64 {
+	if r.ManagedUntilUnix != 0 {
+		return time.Unix(r.ManagedUntilUnix+1, 0).UnixMilli()
+	}
+	return r.RecoveryUntilUnixMilli
+}
+
 func (m *MemoryRooms) deadline(room Room) time.Time {
-	if room.Delivery == DeliveryRecoverable {
-		return time.UnixMilli(room.RecoveryUntilUnixMilli)
+	if deadline := room.storageDeadline(); deadline != 0 {
+		return time.UnixMilli(deadline)
 	}
 	return m.now().Add(m.ttl)
 }

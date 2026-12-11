@@ -30,6 +30,8 @@ import (
 //   - frame_policies 为该进程实际启用的 FC1 策略名 → {hz,digest}；没有 boot_id 或不完整的条目不能用于帧房；
 //   - 房间数只从 Redis 按实例与本次 etcd 租约读取；旧广告的 rooms 即使存在也忽略。
 type Relay struct {
+	// 非空表示该进程实现托管房的绝对期限、入席 fence 和有回执的关房命令。
+	ManagedBoot      string   `json:"managed_boot,omitempty"`
 	ShortHeader      bool     `json:"short_header,omitempty"`
 	Instance         string   `json:"instance"`
 	TCPAddr          string   `json:"tcp_addr,omitempty"`

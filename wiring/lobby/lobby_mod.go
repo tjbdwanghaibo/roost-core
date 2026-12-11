@@ -32,6 +32,10 @@ import (
 const CapabilityName app.ModName = "service.lobby"
 
 // Lobby 是 Mod 装配好的大厅：服务本体与 Server 要用的监听设置。
+// 可信 Game 可在同一进程依赖 CapabilityName，用 app.Lookup[*Lobby] 取得 Service 的
+// OpenManaged / ManagedTicket / EndManaged。不要给它们加玩家 HTTP 路由；账号取自已认证的
+// Game 会话，计划 ID、固定名单和期限来自持久开局记录。至少一个 Relay 启用 relay.managed_rooms；
+// 目录共享 Redis key_prefix，并运行 NewServer() 的报告/验权订阅。NATS 命令/回执主题限可信服务。
 type Lobby struct {
 	Service     *domain.Service
 	Listen      string

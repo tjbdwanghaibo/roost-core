@@ -142,6 +142,9 @@ func (s *Service) CreateRoom(ctx context.Context, gameToken string, req CreateRe
 		if room.ID, err = s.cfg.NewID(); err != nil {
 			return Ticket{}, fmt.Errorf("lobby: room id: %w", err)
 		}
+		if strings.HasPrefix(room.ID, token.ManagedPrefix) {
+			return Ticket{}, fmt.Errorf("lobby: public allocator returned a reserved room ID")
+		}
 		room.PasswordHash = passwordHash(room.ID, req.Password)
 		created, err := s.cfg.Rooms.Create(ctx, room)
 		if err != nil {
@@ -355,6 +358,9 @@ func (s *Service) ticket(room Room, account string, transport Transport, now tim
 		role = token.RoleHost
 	}
 	expiresAt := now.Add(s.cfg.RelayTokenTTL)
+	if room.ManagedUntilUnix != 0 && expiresAt.Unix() > room.ManagedUntilUnix {
+		expiresAt = time.Unix(room.ManagedUntilUnix, 0)
+	}
 	claims := token.Claims{
 		Relay: room.Relay.Instance, Room: room.ID, Account: account, Role: role,
 		MaxMembers: room.MaxMembers, ExpiresAt: expiresAt,

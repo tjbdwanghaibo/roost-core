@@ -95,7 +95,13 @@ func (s *Server) Init(r *app.Registry) error {
 		OnError: func(err error) {
 			slog.Warn("relay: lobby command subscription", "subject", rt.commandSubject, "err", err)
 		}},
-		func(msg *fnats.Msg) { handleCommand(rt.server, msg.Data) })
+		func(msg *fnats.Msg) {
+			if ack := handleCommand(rt.server, msg.Data); ack && msg.Reply != "" {
+				if err := rt.nats.PublishOnce(msg.Reply, msg.Data); err != nil {
+					slog.Warn("relay: managed stop acknowledgement not delivered", "err", err)
+				}
+			}
+		})
 	if err != nil {
 		s.closeListeners()
 		return fmt.Errorf("relay server: subscribe %s: %w", rt.commandSubject, err)
@@ -180,18 +186,21 @@ type command struct {
 const commandLeave = "leave"
 
 // handleCommand 处理一条 lobby 命令。解不开、类型不认识的命令记日志后丢弃：命令是尽力而为的，房间状态以 relay 为准。
-func handleCommand(server *domain.Server, data []byte) {
+func handleCommand(server *domain.Server, data []byte) bool {
 	var cmd command
 	if err := json.Unmarshal(data, &cmd); err != nil {
 		slog.Warn("relay: unreadable lobby command", "err", err)
-		return
+		return false
 	}
 	switch cmd.Type {
+	case "end_managed":
+		return server.EndManaged(cmd.Room, cmd.BootID)
 	case commandLeave:
 		server.LeaveBoundSeq(cmd.Room, cmd.Account, cmd.Incarnation, cmd.Generation, cmd.BootID, cmd.LeaveSeq)
 	default:
 		slog.Warn("relay: unknown lobby command", "type", cmd.Type)
 	}
+	return false
 }
 
 // natsReporter 把房间报告编码成 JSON 发到 <subject>.events。发不出去只记日志：报告是尽力而为的（service/relay 的 report.go）。
@@ -281,6 +290,7 @@ type FramePolicyAd struct {
 type Advertisement struct {
 	FrameSessionPairs map[string][]string      `json:"frame_session_pairs,omitempty"`
 	FramePolicies     map[string]FramePolicyAd `json:"frame_policies,omitempty"`
+	ManagedBoot       string                   `json:"managed_boot,omitempty"`
 	ShortHeader       bool                     `json:"short_header,omitempty"`
 	Instance          string                   `json:"instance"`
 	TCPAddr           string                   `json:"tcp_addr,omitempty"`

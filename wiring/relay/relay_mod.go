@@ -55,7 +55,8 @@ type config struct {
 		WSAdvertiseAddr  string   `config:"ws_advertise_addr" example:"wss://relay1.example.com/relay" help:"客户端连 WebSocket 用的完整 ws:// 或 wss:// URL（含路径），经 etcd 广播给 lobby；开了 ws_listen 就必填。wss 由前置负载均衡终结"`
 		WSAllowedOrigins []string `config:"ws_allowed_origins" example:"https://play.example.com" help:"允许的游戏页面 Origin（不带 Origin 的原生客户端总是放行）；空表示拒绝所有浏览器页面，写法见 infra/network/wsconn"`
 
-		ShortHeader bool `config:"short_header" help:"仅本实例显式设为 true 才向普通房提供可选短头协商；默认关闭，不改变 DL1 或入场验权"`
+		ManagedRooms bool `config:"managed_rooms" help:"允许可信 Game 的固定名单托管房分配到本进程；默认关闭，普通房和 DL1 不变"`
+		ShortHeader  bool `config:"short_header" help:"仅本实例显式设为 true 才向普通房提供可选短头协商；默认关闭，不改变 DL1 或入场验权"`
 
 		DeliveryPolicies           map[string]map[string][]string `config:"delivery_policies" help:"DL1 白名单；不写或空表保持原协议。按策略名、业务消息号列出允许的语义，如 party_v1: {'42': [intent, event]}；可用 intent、event、latest、delta、transient。非空启用 session，策略名须与 lobby 一致"`
 		DeliveryRoomBytesPerSecond int                            `config:"delivery_room_bytes_per_second" default:"8388608" min:"1" example:"8388608" help:"每个 DL1 房每秒允许新发的扇出 RS 字节，突发额度为一秒；严格操作连离线义务一起预留。超额明确 busy，已欠的补发不二次扣费；不影响原协议"`
@@ -195,6 +196,9 @@ func (m *Mod) Provide(r *app.Registry) error {
 	}
 	active := server.Config()
 	advert := Advertisement{Instance: active.Instance, TCPAddr: c.AdvertiseAddr, ShortHeader: active.ShortHeader}
+	if c.ManagedRooms {
+		advert.ManagedBoot = active.DeliveryBootID
+	}
 	if active.ShortHeader || len(active.DeliveryPolicies) != 0 || len(active.FramePolicies) != 0 {
 		// BootID 由 NewServer 随机产生；绝不能从配置复用，或在租约续订时更换。
 		advert.BootID = active.DeliveryBootID

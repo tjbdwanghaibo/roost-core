@@ -79,8 +79,10 @@ type room struct {
 	// waitUntil：可接管房没有候选可选时等后来席位的截止时间（awaitCandidateLocked）；新房主就绪后清零。
 	waitUntil time.Time
 
-	timer    *time.Timer // 宽限期或 host_ready 期限
-	timerGen uint64      // 计时器代次：停掉或重排后，已经在路上的旧回调看到代次不符就什么也不做
+	managedUntil int64       // 托管房绝对截止；与短期票据过期、迁主宽限期互相独立
+	managedTimer *time.Timer // 即使双方一直发送消息，也在计划到时关闭所有 socket
+	timer        *time.Timer // 宽限期或 host_ready 期限
+	timerGen     uint64      // 计时器代次：停掉或重排后，已经在路上的旧回调看到代次不符就什么也不做
 }
 
 // snapshot 是房主推来的最新快照：relay 只存不解，换 host 时交给新房主。
@@ -92,8 +94,8 @@ type snapshot struct {
 	epoch uint64    // 收到时的 host_epoch：最小间隔只在同一个房主的快照之间算
 }
 
-func newRoom(s *Server, claims token.Claims, host *conn, now time.Time) *room {
-	r := &room{server: s, id: claims.Room, maxMembers: claims.MaxMembers,
+func newRoom(s *Server, claims token.Claims, host *conn, now time.Time, managedUntil int64) *room {
+	r := &room{server: s, id: claims.Room, maxMembers: claims.MaxMembers, managedUntil: managedUntil,
 		hostAccount: claims.Account, hostSlot: firstSlot, host: host,
 		members: map[uint32]*conn{firstSlot: host}, seats: map[string]uint32{claims.Account: firstSlot}, nextSlot: firstSlot + 1,
 		muted: map[string]bool{}, kicked: map[string]bool{}, aloneSince: now}
@@ -108,6 +110,11 @@ func newRoom(s *Server, claims token.Claims, host *conn, now time.Time) *room {
 	if r.clock != nil {
 		r.mu.Lock()
 		r.armFrameClockLocked()
+		r.mu.Unlock()
+	}
+	if managedUntil != 0 {
+		r.mu.Lock()
+		r.managedTimer = time.AfterFunc(time.Unix(managedUntil, 0).Sub(s.now()), func() { r.close(wire.RelayReasonRoomClosed) })
 		r.mu.Unlock()
 	}
 	return r
@@ -669,13 +676,23 @@ func (r *room) closeLocked(reason wire.RelayReason, eff *effects) {
 	if r.clock != nil {
 		r.clock.stop()
 	}
+	if r.managedTimer != nil {
+		r.managedTimer.Stop()
+	}
 	r.stopTimerLocked()
 	report := r.reportLocked(EventClosed)
 	report.Online, report.Reason = nil, reason.String()
 	eff.report(report)
 	eff.shutdown = reason == wire.RelayReasonShutdown
 	for _, c := range r.members {
-		r.retireLocked(c, reason)
+		if r.managedUntil != 0 {
+			// 结束回执不能早于 socket 停服。不要等慢连接把旧玩法队列排空；
+			// 已在其他终止路径中的连接也必须打断其 writer。
+			_ = c.netConn.Close()
+			c.finish(reason, false)
+		} else {
+			r.retireLocked(c, reason)
+		}
 	}
 	clear(r.members)
 	r.host, r.candidate, r.snapshot, r.handoff = nil, nil, snapshot{}, nil
@@ -880,7 +897,7 @@ func (r *room) reportLocked(event string) Report {
 		online = append(online, r.members[slot].account)
 	}
 	report := Report{Type: event, Room: r.id, Relay: r.server.config.Instance, Seq: r.seq, Online: online, Host: r.hostAccount, Epoch: r.hostEpoch}
-	if r.clock != nil {
+	if r.managedUntil != 0 || r.clock != nil {
 		report.BootID = r.server.config.DeliveryBootID
 	}
 	if d := r.delivery; d != nil {

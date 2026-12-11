@@ -212,6 +212,10 @@ type Room struct {
 	State      RoomState `json:"state"`
 	// Closed：relay 报告房间已关闭（或房主在 relay 建房前离开）。不再出现在列表里、不能加入，记录随 TTL 消失。
 	Closed bool `json:"closed,omitempty"`
+	// 托管计划：ID 是私有目录键，非客户端 wire 房号。截止时间不随心跳延长。
+	ManagedDigest    string `json:"managed_digest,omitempty"`
+	ManagedUntilUnix int64  `json:"managed_until,omitempty"`
+	ManagedStopped   bool   `json:"managed_stopped,omitempty"` // 原进程已确认停服，或尚未分配 Relay
 	// PasswordHash 是 sha256(房间号 + "\n" + 密码) 的十六进制；空表示没有密码。
 	PasswordHash string          `json:"password_hash,omitempty"`
 	Attrs        json.RawMessage `json:"attrs,omitempty"`
@@ -337,7 +341,7 @@ func (r Room) occupiedSeats() int {
 
 // listable 报告房间能不能出现在列表里：可加入、未满、relay 已报告房主连上、没关。
 func (r Room) listable() bool {
-	return !r.Closed && !r.RouteLost && r.State == StateOpen && r.RelaySeq > 0 && r.occupiedSeats() < r.MaxMembers
+	return r.ManagedUntilUnix == 0 && !r.Closed && !r.RouteLost && r.State == StateOpen && r.RelaySeq > 0 && r.occupiedSeats() < r.MaxMembers
 }
 
 // gone 报告房间对客户端与 relay 来说已经不在：已关闭，或最后一条 relay 报告（没有报告过就是建房）之后过了 room TTL。
@@ -347,7 +351,8 @@ func (r Room) gone(now time.Time) bool {
 	if r.Delivery == DeliveryRecoverable {
 		deadline = r.RecoveryUntilUnixMilli
 	}
-	return r.Closed || now.UnixMilli() >= deadline
+	// 即使知道私有目录键，公共 join、leave、state 和普通 rt1 验权也看不见托管记录。
+	return r.ManagedUntilUnix != 0 || r.Closed || now.UnixMilli() >= deadline
 }
 
 // keepAlive 把寿命延长到 now 起一个 room TTL：只在建房与接受 relay 报告时调用。

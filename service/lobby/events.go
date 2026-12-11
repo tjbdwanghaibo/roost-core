@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/tjbdwanghaibo/roost-core/service/relay/token"
 )
 
 // relay ↔ lobby 的 NATS 契约。<subject> 是 lobby.subject（relay 侧配置同一个值）。
@@ -33,6 +35,8 @@ const (
 
 	// CommandLeave 让 relay 把 Account 从 Room 里移出（等同于他自己发 leave / 断开）；是房主时 relay 走换 host。
 	CommandLeave = "leave"
+	// CommandEndManaged 必须经 request/reply 送达原进程；回执原样返回已执行的命令。
+	CommandEndManaged = "end_managed"
 
 	// ReasonKicked 是 member_left 报告里“被房主踢出”的原因（relay 的 wire.RelayReasonKicked 的名字）。
 	ReasonKicked = "kicked"
@@ -160,6 +164,9 @@ func (s *Service) HandleRelayEvent(ctx context.Context, event RoomEvent) error {
 	}
 	if event.Room == "" || event.Relay == "" {
 		return fmt.Errorf("%w: relay event without room or relay", ErrBadRequest)
+	}
+	if key, until, ok := token.ManagedRoom(event.Room); ok {
+		return s.managedEvent(ctx, key, until, event)
 	}
 	lostWriter := event.Type == EventClosed && (event.Reason == "shutdown" || event.Reason == ReasonRouteLost)
 	// 失去发现租约的旧进程即使继续发送递增心跳，也不能替不可达的房间无限续期。
@@ -377,6 +384,9 @@ const (
 func (s *Service) VerifyRelayConnection(ctx context.Context, req RelayVerifyRequest) RelayVerifyReply {
 	if req.Room == "" || req.Account == "" || req.Relay == "" {
 		return RelayVerifyReply{Reason: VerifyBadRequest}
+	}
+	if key, until, ok := token.ManagedRoom(req.Room); ok {
+		return s.verifyManaged(ctx, key, until, req)
 	}
 	var ads []Relay
 	if req.Generation != 0 || req.FramePolicy != "" {

@@ -565,7 +565,7 @@ func (s *Server) checkWithLobby(claims token.Claims, fence *admissionFence) wire
 	ctx, cancel := context.WithTimeout(s.stopped, s.config.AdmitTimeout)
 	defer cancel()
 	req := AdmitRequest{Room: claims.Room, Account: claims.Account, Relay: s.config.Instance, Create: create, FramePolicy: claims.FramePolicy, FrameDigest: claims.FrameDigest, PolicyDigest: claims.PolicyDigest}
-	if claims.FramePolicy != "" {
+	if _, _, managed := token.ManagedRoom(claims.Room); managed || claims.FramePolicy != "" {
 		req.BootID = s.config.DeliveryBootID
 	}
 	if claims.Delivery != "" {
@@ -589,11 +589,17 @@ func (s *Server) admit(claims token.Claims, c *conn, fence admissionFence) (*roo
 	if claims.Delivery != "" {
 		return s.admitDelivery(claims, c, fence)
 	}
-	now := s.now()
 	s.mu.Lock()
+	now := s.now()
 	if s.stopping {
 		s.mu.Unlock()
 		return nil, wire.RelayReasonShutdown
+	}
+	// End 和 admission 使用同一把锁。即使验权 OK 之后在队列里等到了计划过期，也不能建房。
+	_, managedUntil, managed := token.ManagedRoom(claims.Room)
+	if managed && now.Unix() >= managedUntil {
+		s.mu.Unlock()
+		return nil, wire.RelayReasonRoomNotFound
 	}
 	r := s.rooms[claims.Room]
 	if r == nil {
@@ -601,7 +607,7 @@ func (s *Server) admit(claims token.Claims, c *conn, fence admissionFence) (*roo
 			s.mu.Unlock()
 			return nil, wire.RelayReasonRoomNotFound
 		}
-		r = newRoom(s, claims, c, now)
+		r = newRoom(s, claims, c, now, managedUntil)
 		s.rooms[claims.Room] = r
 		s.mu.Unlock()
 		s.report.Report(r.opened)
@@ -646,12 +652,35 @@ func (s *Server) LeaveBoundSeq(room, account, incarnation string, generation uin
 	r.remove(account, leaveSeq)
 }
 
+// EndManaged 的成功回执表示转发已停止、旧验权不能再建房。即使本地从未见过该房间，
+// 也必须设置 fence：Host 的验权可能已经获准，但还没进入 admit 的临界区。
+func (s *Server) EndManaged(id, boot string) bool {
+	_, until, ok := token.ManagedRoom(id)
+	if !ok || boot != s.config.DeliveryBootID {
+		return false
+	}
+	s.mu.Lock()
+	r := s.rooms[id]
+	if deadline := time.Unix(until, 0); s.now().Before(deadline) {
+		s.closed[id] = deadline
+	}
+	s.mu.Unlock()
+	if r != nil {
+		r.close(wire.RelayReasonRoomClosed)
+	}
+	return true
+}
+
 // forgetRoom 在房间关闭后把它从表里摘掉，并记下房间号，挡住还没过期的 host 令牌重建同一个房间。
 func (s *Server) forgetRoom(r *room) {
 	s.mu.Lock()
 	if s.rooms[r.id] == r {
 		delete(s.rooms, r.id)
 	}
-	s.closed[r.id] = s.now().Add(s.config.ClosedRoomRetention)
+	deadline := s.now().Add(s.config.ClosedRoomRetention)
+	if r.managedUntil != 0 && deadline.Unix() < r.managedUntil {
+		deadline = time.Unix(r.managedUntil, 0)
+	}
+	s.closed[r.id] = deadline
 	s.mu.Unlock()
 }

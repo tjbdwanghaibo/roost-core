@@ -139,6 +139,10 @@ func (c *conn) readLoop(r *room) wire.RelayReason {
 			}
 		}
 		now := time.Now()
+		if r != nil && r.managedUntil != 0 && c.server.now().Unix() >= r.managedUntil {
+			r.close(wire.RelayReasonRoomClosed)
+			return wire.RelayReasonRoomClosed
+		}
 		if reason := c.expireAssembly(r, c.server.now()); reason != wire.RelayReasonNone {
 			return reason
 		}
