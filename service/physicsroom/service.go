@@ -7,10 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/framework/sync/chunksync"
@@ -45,9 +48,12 @@ type room struct {
 	ref         Ref
 	spec        Spec
 	world       *physx.World
+	play        PlayWorld // 与 world 互斥；发布后在 mu 下执行玩法操作。
+	interval    time.Duration
+	ctx         context.Context
 	cancel      context.CancelFunc
 	done        chan struct{}
-	stopped     bool
+	stopped     atomic.Bool
 	members     map[int64]*memberState
 	latest      *gamephysics.SpatialFrame
 	rigs        *gamephysics.RigIndex
@@ -110,7 +116,7 @@ func New(cfg Config) (*Service, error) {
 		return nil, ErrRequestInvalid
 	case cfg.MaxFrameBytes < 256 || cfg.MaxFrameBytes > chunksync.MaxPayload:
 		return nil, ErrRequestInvalid
-	case cfg.Commit == nil,
+	case cfg.Commit == nil && cfg.OpenPlay == nil,
 		cfg.InputTTL <= 0 || cfg.InputTTL > time.Second,
 		cfg.MemberTTL < cfg.InputTTL || cfg.MemberTTL > time.Minute,
 		cfg.MaxLifetime < time.Second || cfg.MaxLifetime > 24*time.Hour,
@@ -123,10 +129,19 @@ func New(cfg Config) (*Service, error) {
 		return nil, ErrRequestInvalid
 	}
 
-	if physx.Version() == "unavailable" {
+	if cfg.OpenPlay == nil && physx.Version() == "unavailable" {
 		return nil, physx.ErrUnavailable
 	}
-	return &Service{instance: token(), cfg: cfg, rooms: make(map[string]*room), retired: make(map[string]retiredRoom), metrics: servicemetrics.Wrap(cfg.Metrics)}, nil
+	return &Service{instance: fencedInstancePrefix + token(), cfg: cfg, rooms: make(map[string]*room), retired: make(map[string]retiredRoom), metrics: servicemetrics.Wrap(cfg.Metrics)}, nil
+}
+
+const fencedInstancePrefix = "f1-"
+
+// SupportsFencedCreate 识别支持 Spec 绝对截止的 owner。旧 owner 的 Instance 是纯十六进制随机串；
+// 新调用者必须在 Plan 时拒绝旧 owner，否则旧 wire 解码器忽略新字段，悄悄失去防迟到围栏。
+// 原有调用者始终把 Describe 的整个字符串当成不透明的代际，无需理解前缀。
+func SupportsFencedCreate(instance string) bool {
+	return strings.HasPrefix(instance, fencedInstancePrefix)
 }
 
 // Describe 返回 owner 进程代际，调用方保留在 Create 请求中，超时重试不重新获取。
@@ -157,27 +172,55 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Ref, error) {
 	if err := ctx.Err(); err != nil {
 		return Ref{}, err
 	}
-	if spec.Instance != s.instance || spec.ID == "" || len(spec.ID) > 128 || len(spec.Bodies) == 0 || len(spec.Bodies) > s.cfg.MaxBodies || spec.LifetimeSeconds <= 0 || spec.LifetimeSeconds > int64(s.cfg.MaxLifetime/time.Second) {
+	if spec.Instance != s.instance || spec.ID == "" || len(spec.ID) > 128 {
 		return Ref{}, ErrRequestInvalid
 	}
-	if err := gamephysics.ValidateMechanisms(spec.Bodies, spec.Motions, spec.Joints); err != nil {
-		return Ref{}, err
+	fenced := spec.CreateBeforeUnixMilli != 0 || spec.UntilUnixMilli != 0
+	if fenced && (spec.CreateBeforeUnixMilli <= 0 || spec.UntilUnixMilli <= spec.CreateBeforeUnixMilli) {
+		return Ref{}, ErrRequestInvalid
 	}
-	rigs, err := gamephysics.NewRigIndex(spec.Bodies, spec.Rigs)
-	if err != nil {
-		return Ref{}, err
-	}
-	for _, player := range spec.Players {
-		if rigs.Root(player) != player {
-			return Ref{}, ErrRequestInvalid
+	// 过窗的未建房也必须能收尾（例如此前因本 owner 人数/寿命/场景校验失败）。
+	// 在任何场景校验和 native 分配前询问准入锁；另一个正在开房的调用会在同一把锁内复核绝对截止。
+	if fenced && time.Now().UnixMilli() >= spec.CreateBeforeUnixMilli {
+		s.mu.Lock()
+		absent := s.rooms[spec.ID] == nil
+		s.mu.Unlock()
+		if absent {
+			return Ref{}, ErrCreateExpired
 		}
 	}
-	// 编译流程与后台模拟都只持有自己的定义，调用方建房后修改切片不会改变房间。
-	spec = cloneSpec(spec)
-	// 流程在准入锁之外校验与编译：它只读 spec，编译一份 256KiB 以内的定义不该挡住别的房间。
-	levelFlow, err := newFlow(spec, s.cfg.Actions)
-	if err != nil {
-		return Ref{}, err
+	if spec.LifetimeSeconds <= 0 || spec.LifetimeSeconds > int64(s.cfg.MaxLifetime/time.Second) {
+		return Ref{}, ErrRequestInvalid
+	}
+	var rigs *gamephysics.RigIndex
+	var levelFlow *flow
+	var err error
+	if spec.Play != "" {
+		if err = s.validatePlaySpec(spec); err != nil {
+			return Ref{}, err
+		}
+		spec = cloneSpec(spec)
+	} else {
+		if s.cfg.Commit == nil || len(spec.Seats) != 0 || len(spec.Bodies) == 0 || len(spec.Bodies) > s.cfg.MaxBodies {
+			return Ref{}, ErrRequestInvalid
+		}
+		spec.Seats = nil // 空扩展在线上会省略；本地重试空 map 和旧 wire 的 nil 必须等价。
+		if err = gamephysics.ValidateMechanisms(spec.Bodies, spec.Motions, spec.Joints); err != nil {
+			return Ref{}, err
+		}
+		if rigs, err = gamephysics.NewRigIndex(spec.Bodies, spec.Rigs); err != nil {
+			return Ref{}, err
+		}
+		for _, player := range spec.Players {
+			if rigs.Root(player) != player {
+				return Ref{}, ErrRequestInvalid
+			}
+		}
+		// 在准入锁之外编译流程，且只引用房间自己的定义。
+		spec = cloneSpec(spec)
+		if levelFlow, err = newFlow(spec, s.cfg.Actions); err != nil {
+			return Ref{}, err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -188,15 +231,24 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Ref, error) {
 		if !reflect.DeepEqual(r.spec, spec) {
 			return Ref{}, ErrRequestInvalid
 		}
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if r.stopped {
+		// 不能持有全局准入锁等待正在 Step 的玩法，否则慢房间会阻塞其他房间和 Shutdown。
+		if r.isStopped() {
 			return Ref{}, ErrStopping
 		}
 		s.metrics.Replayed("create")
 		return r.ref, nil
 	}
 	now := time.Now()
+	if fenced {
+		// 在查活房之后、分配任何世界之前检查。远端请求即便早就出队，也不能在锁上等过了期限再发布。
+		if now.UnixMilli() >= spec.CreateBeforeUnixMilli {
+			return Ref{}, ErrCreateExpired
+		}
+		// 从本次准入开始，墓碑要覆盖最后一次合法的新建；不接受超长的未来截止。
+		if time.UnixMilli(spec.CreateBeforeUnixMilli).After(now.Add(s.cfg.MaxLifetime)) {
+			return Ref{}, ErrRequestInvalid
+		}
+	}
 	for id, until := range s.retired {
 		if now.After(until.until) {
 			delete(s.retired, id)
@@ -212,24 +264,63 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Ref, error) {
 		s.metrics.Refused("create", "capacity")
 		return Ref{}, ErrCapacity
 	}
-	w, err := physx.New(-9.81, 1)
+	ref := Ref{ID: spec.ID, Epoch: epoch()}
+	r := &room{ref: ref, spec: spec, done: make(chan struct{}), members: make(map[int64]*memberState), rigs: rigs, flow: levelFlow}
+	if spec.Play != "" {
+		err = s.openPlay(r)
+	} else {
+		err = s.openPhysX(r)
+	}
 	if err != nil {
 		return Ref{}, err
+	}
+	lifetime := time.Duration(spec.LifetimeSeconds) * time.Second
+	if fenced {
+		// 工厂/原生分配本身可能很慢。未发布的世界只归此处，不能启动 Run 或触发 Closed。
+		now = time.Now()
+		if now.UnixMilli() >= spec.CreateBeforeUnixMilli {
+			if r.play != nil {
+				r.play.Close()
+			} else {
+				r.world.Close()
+			}
+			return Ref{}, ErrCreateExpired
+		}
+		deadline := time.UnixMilli(spec.UntilUnixMilli)
+		if relative := now.Add(lifetime); relative.Before(deadline) {
+			deadline = relative
+		}
+		r.ctx, r.cancel = context.WithDeadline(context.Background(), deadline)
+	} else {
+		r.ctx, r.cancel = context.WithTimeout(context.Background(), lifetime)
+	}
+	s.rooms[ref.ID] = r
+	s.metrics.Accepted("create")
+	s.metrics.Depth("rooms", int64(len(s.rooms)))
+	go s.run(r.ctx, r)
+	return ref, nil
+}
+
+func (s *Service) openPhysX(r *room) error {
+	spec := r.spec
+	w, err := physx.New(-9.81, 1)
+	if err != nil {
+		return err
 	}
 	for _, b := range spec.Bodies {
 		if b.ID >= 1<<63 {
 			w.Close()
-			return Ref{}, ErrRequestInvalid
+			return ErrRequestInvalid
 		}
 		if err = w.Add(b); err != nil {
 			w.Close()
-			return Ref{}, err
+			return err
 		}
 	}
 	for _, j := range spec.Joints {
 		if err = w.AddJoint(j); err != nil {
 			w.Close()
-			return Ref{}, err
+			return err
 		}
 	}
 	dynamic := 0
@@ -245,42 +336,33 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Ref, error) {
 	jointBytes := 4 + jointCapacity*(gamephysics.JointRelationBytes+8)
 	if jointCapacity > gamephysics.MaxJointRelations || gamephysics.RoomHeaderBytes+bodyBytes+jointBytes > s.cfg.MaxFrameBytes {
 		w.Close()
-		return Ref{}, ErrCapacity
+		return ErrCapacity
 	}
-	ref := Ref{ID: spec.ID, Epoch: epoch()}
-	initial, err := gamephysics.NewQuantizedSpatialFrameWithRigs(gamephysics.InitialFrame(ref.Epoch, spec.Bodies), 10, rigs)
+	initial := gamephysics.InitialFrame(r.ref.Epoch, spec.Bodies)
+	r.latest, err = gamephysics.NewQuantizedSpatialFrameWithRigs(initial, 10, r.rigs)
 	if err != nil {
 		w.Close()
-		return Ref{}, err
+		return err
 	}
-	runCtx, cancel := context.WithTimeout(context.Background(), time.Duration(spec.LifetimeSeconds)*time.Second)
-	r := &room{
-		ref: ref, spec: spec, world: w, cancel: cancel, done: make(chan struct{}),
-		members: make(map[int64]*memberState), latest: initial, rigs: rigs, dynamic: make(map[uint64]bool),
-		grabs: make(map[uint64]uint64), grabIntents: make(map[uint64]grabIntent), brokenGrabs: make(map[uint64]bool),
-		flow: levelFlow,
-	}
+	r.world = w
+	r.dynamic = make(map[uint64]bool)
+	r.grabs, r.grabIntents, r.brokenGrabs = make(map[uint64]uint64), make(map[uint64]grabIntent), make(map[uint64]bool)
 	r.joints, _, err = r.sampleJoints()
 	if err != nil {
-		cancel()
 		w.Close()
-		return Ref{}, err
+		return err
 	}
-	if levelFlow != nil {
-		levelFlow.instance = LevelInstance(ref)
+	if r.flow != nil {
+		r.flow.instance = LevelInstance(r.ref)
 	}
 	for _, b := range spec.Bodies {
 		if b.MotionType() == physx.Dynamic {
 			r.dynamic[b.ID] = true
 		}
 	}
-	r.replication = gamephysics.NewReplicationSceneWithRigs(spec.Bodies, spec.Motions, rigs)
-	r.viewFrame = r.replication.Frame(gamephysics.InitialFrame(ref.Epoch, spec.Bodies).States)
-	s.rooms[ref.ID] = r
-	s.metrics.Accepted("create")
-	s.metrics.Depth("rooms", int64(len(s.rooms)))
-	go s.run(runCtx, r)
-	return ref, nil
+	r.replication = gamephysics.NewReplicationSceneWithRigs(spec.Bodies, spec.Motions, r.rigs)
+	r.viewFrame = r.replication.Frame(initial.States)
+	return nil
 }
 
 func cloneSpec(spec Spec) Spec {
@@ -301,6 +383,7 @@ func cloneSpec(spec Spec) Spec {
 		spec.Spawns[i].Positions = slices.Clone(spec.Spawns[i].Positions)
 	}
 	spec.Flow = slices.Clone(spec.Flow)
+	spec.Seats = maps.Clone(spec.Seats)
 	return spec
 }
 func (s *Service) lookup(ref Ref) (*room, error) {
@@ -318,7 +401,12 @@ func (s *Service) lookup(ref Ref) (*room, error) {
 func (s *Service) run(ctx context.Context, r *room) {
 	defer func() {
 		r.mu.Lock()
-		r.stopped = true
+		r.stopped.Store(true)
+		if r.play != nil {
+			for _, v := range r.members {
+				r.removeMember(v)
+			}
+		}
 		r.members = nil
 		r.mu.Unlock()
 		if r.flow != nil {
@@ -329,7 +417,11 @@ func (s *Service) run(ctx context.Context, r *room) {
 				slog.Warn("physicsroom: business actions never dispatched before room end", "room", r.ref.ID, "epoch", r.ref.Epoch, "count", left)
 			}
 		}
-		r.world.Close()
+		if r.play != nil {
+			r.play.Close()
+		} else {
+			r.world.Close()
+		}
 		if s.cfg.Closed != nil {
 			s.cfg.Closed(r.ref)
 		}
@@ -343,10 +435,27 @@ func (s *Service) run(ctx context.Context, r *room) {
 		close(r.done)
 	}()
 	defer r.cancel()
+	var err error
+	if r.play != nil {
+		err = s.runPlay(ctx, r)
+	} else {
+		err = s.runPhysX(ctx, r)
+	}
+	if err != nil && ctx.Err() == nil {
+		reason := "room_failed"
+		if errors.Is(err, ErrLevel) {
+			reason = "level_failed"
+		}
+		s.metrics.Dropped(reason, 1)
+		slog.Error("physicsroom: simulation or commit failed", "room", r.ref.ID, "epoch", r.ref.Epoch, "reason", reason, "error", err)
+	}
+}
+
+func (s *Service) runPhysX(ctx context.Context, r *room) error {
 	sampled := make(map[uint64]uint64)
 	generations := make(map[uint64]uint64)
 	active := make(map[uint64]bool)
-	err := gamephysics.Run(ctx, r.world, gamephysics.RunConfig{Epoch: r.ref.Epoch, Step: 20 * time.Millisecond, BeforeStep: func(uint64) error {
+	return gamephysics.Run(ctx, r.world, gamephysics.RunConfig{Epoch: r.ref.Epoch, Step: 20 * time.Millisecond, BeforeStep: func(uint64) error {
 		if r.flow != nil {
 			if err := s.runActions(r); err != nil {
 				return err
@@ -359,11 +468,8 @@ func (s *Service) run(ctx context.Context, r *room) {
 		now := time.Now()
 		clear(active)
 		out := gamephysics.AppendMotionCommands(make([]physx.Command, 0, len(r.spec.Motions)+len(r.members)), r.spec.Bodies, r.spec.Motions, tick)
-		for player, m := range r.members {
-			if now.Sub(m.seenAt) > s.cfg.MemberTTL {
-				delete(r.members, player)
-				r.memberChanged(m.body, false)
-				s.metrics.Dropped("member_expired", 1)
+		for _, m := range r.members {
+			if s.expireMember(r, m, now) {
 				continue
 			}
 			if !m.inputAt.IsZero() && now.Sub(m.inputAt) <= s.cfg.InputTTL {
@@ -436,14 +542,6 @@ func (s *Service) run(ctx context.Context, r *room) {
 		r.mu.Unlock()
 		return nil
 	})
-	if err != nil && ctx.Err() == nil {
-		reason := "room_failed"
-		if errors.Is(err, ErrLevel) {
-			reason = "level_failed"
-		}
-		s.metrics.Dropped(reason, 1)
-		slog.Error("physicsroom: simulation or commit failed", "room", r.ref.ID, "epoch", r.ref.Epoch, "reason", reason, "error", err)
-	}
 }
 func (s *Service) Join(ctx context.Context, ref Ref, binding gateway.Binding, bodyID uint64) (Member, error) {
 	if err := ctx.Err(); err != nil {
@@ -458,28 +556,44 @@ func (s *Service) Join(ctx context.Context, ref Ref, binding gateway.Binding, bo
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.stopped {
+	if r.isStopped() {
 		return Member{}, ErrStopping
 	}
-	if old := r.members[binding.PlayerID]; old != nil {
+	old := r.members[binding.PlayerID]
+	if old != nil && r.play != nil && s.expireMember(r, old, time.Now()) {
+		old = nil
+	}
+	if old != nil {
 		if old.binding != binding || old.body != bodyID {
 			return Member{}, ErrMember
 		}
 		old.seenAt = time.Now()
 		return old.member, nil
 	}
-	if !r.dynamic[bodyID] || r.rigs.Root(bodyID) != bodyID {
-		return Member{}, ErrRequestInvalid
-	}
-	for _, m := range r.members {
-		if r.rigs.Root(m.body) == r.rigs.Root(bodyID) {
+	if r.play != nil {
+		seat, ok := r.spec.Seats[binding.PlayerID]
+		if !ok || seat != bodyID {
 			return Member{}, ErrMember
+		}
+	} else {
+		if !r.dynamic[bodyID] || r.rigs.Root(bodyID) != bodyID {
+			return Member{}, ErrRequestInvalid
+		}
+		for _, m := range r.members {
+			if r.rigs.Root(m.body) == r.rigs.Root(bodyID) {
+				return Member{}, ErrMember
+			}
 		}
 	}
 	if len(r.members) >= s.cfg.MaxPlayers {
 		return Member{}, ErrCapacity
 	}
-	m := Member{InputGeneration: epoch(), Room: ref, PlayerID: binding.PlayerID, Token: token()}
+	if r.play != nil {
+		if err = r.play.Join(bodyID); err != nil {
+			return Member{}, err
+		}
+	}
+	m := Member{InputGeneration: epoch(), Room: ref, PlayerID: binding.PlayerID, Token: token(), Play: r.spec.Play}
 	r.members[m.PlayerID] = &memberState{member: m, binding: binding, body: bodyID, seenAt: time.Now()}
 	r.memberChanged(bodyID, true)
 	s.metrics.Accepted("join")
@@ -492,12 +606,33 @@ func (r *room) memberChanged(body uint64, join bool) {
 		r.memberFacts = append(r.memberFacts, memberFact{body: body, join: join})
 	}
 }
-func (r *room) member(m Member) (*memberState, error) {
-	if r.stopped {
+
+// isStopped 同时覆盖 Destroy/Shutdown 已发出取消、但慢玩法调用尚未退出的窗口。
+func (r *room) isStopped() bool { return r.stopped.Load() || (r.ctx != nil && r.ctx.Err() != nil) }
+
+func (r *room) removeMember(v *memberState) {
+	delete(r.members, v.member.PlayerID)
+	if r.play != nil {
+		r.play.Leave(v.body)
+	}
+	r.memberChanged(v.body, false)
+}
+
+func (s *Service) expireMember(r *room, v *memberState, now time.Time) bool {
+	if now.Sub(v.seenAt) <= s.cfg.MemberTTL {
+		return false
+	}
+	r.removeMember(v)
+	s.metrics.Dropped("member_expired", 1)
+	return true
+}
+
+func (s *Service) member(r *room, m Member) (*memberState, error) {
+	if r.isStopped() {
 		return nil, ErrStopping
 	}
 	v := r.members[m.PlayerID]
-	if v == nil || v.member != m {
+	if v == nil || v.member != m || (r.play != nil && s.expireMember(r, v, time.Now())) {
 		return nil, ErrMember
 	}
 	return v, nil
@@ -519,9 +654,16 @@ func (s *Service) Submit(ctx context.Context, m Member, in Input) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	v, err := r.member(m)
+	v, err := s.member(r, m)
 	if err != nil {
 		return err
+	}
+	if r.play != nil {
+		if in.GrabTarget != 0 || in.Jump || in.Acceleration != (physx.Vec3{}) || in.Sequence > math.MaxInt64 || !(math.Hypot(float64(in.Play.X), float64(in.Play.Z)) <= 1.00001) {
+			return ErrRequestInvalid
+		}
+	} else if !in.Play.IsZero() {
+		return ErrRequestInvalid
 	}
 	if in.Sequence == v.input.Sequence {
 		if in != v.input {
@@ -532,17 +674,23 @@ func (s *Service) Submit(ctx context.Context, m Member, in Input) error {
 	if in.Sequence < v.input.Sequence {
 		return ErrSequence
 	}
-	if time.Since(v.jumpAt) > s.cfg.InputTTL {
-		v.jumpPending = false
-	}
-	if v.input.GrabTarget != in.GrabTarget {
-		v.grabVersion++
+	if r.play != nil {
+		if err = r.play.Submit(v.body, in.Sequence, in.Play); err != nil {
+			return err // 失败不推进序号、邮箱和租期。
+		}
+	} else {
+		if time.Since(v.jumpAt) > s.cfg.InputTTL {
+			v.jumpPending = false
+		}
+		if v.input.GrabTarget != in.GrabTarget {
+			v.grabVersion++
+		}
+		if in.Jump {
+			v.jumpPending = true
+			v.jumpAt = time.Now()
+		}
 	}
 	v.input = in
-	if in.Jump {
-		v.jumpPending = true
-		v.jumpAt = time.Now()
-	}
 	v.inputAt = time.Now()
 	v.seenAt = v.inputAt
 	s.metrics.Accepted("input")
@@ -560,13 +708,15 @@ func (s *Service) Poll(ctx context.Context, m Member, ack uint64) (Delivery, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	v, err := r.member(m)
+	v, err := s.member(r, m)
 	if err != nil {
 		return Delivery{}, err
 	}
-	if v.pending != nil && ack == v.sequence+1 {
-		if err = v.cursor.Commit(v.pending); err != nil {
-			return Delivery{}, err
+	if v.pendingPayload != nil && ack == v.sequence+1 {
+		if v.pending != nil { // 只有 PhysX 有需要提交的差量游标；玩法帧总是完整基线。
+			if err = v.cursor.Commit(v.pending); err != nil {
+				return Delivery{}, err
+			}
 		}
 		metrics.ObserveHistogram("physics.room.ack_wait", nil, time.Since(v.sentAt))
 		metrics.IncCounter("physics.room.ack.total", nil, 1)
@@ -586,62 +736,19 @@ func (s *Service) Poll(ctx context.Context, m Member, ack uint64) (Delivery, err
 		return Delivery{}, ErrSequence
 	}
 	v.seenAt = time.Now()
-	replay := v.pending != nil
-	if v.pending == nil {
+	replay := v.pendingPayload != nil
+	if !replay {
 		if time.Since(v.sentAt) < 50*time.Millisecond {
 			return Delivery{Room: r.ref, Sequence: v.sequence}, nil
 		}
-		snapshot, visible, err := r.latest.VisibleInto(r.visibleObjects, v.spareVisible, v.body, s.cfg.Radius, s.cfg.Margin, v.visible)
+		if r.play != nil {
+			err = s.planPlayFrame(r, v)
+		} else {
+			err = s.planPhysXFrame(r, v)
+		}
 		if err != nil {
 			return Delivery{}, err
 		}
-		// 备用 map 交给规划后即归本次结果所有；失败时随结果丢弃，下次重新分配。
-		v.spareVisible = nil
-		view, err := r.viewFrame.PlanInto(r.viewObjects, v.spareView, snapshot, v.body, r.committedGrabs, v.view, s.cfg.Replication)
-		v.spareView = nil
-		if err != nil {
-			return Delivery{}, err
-		}
-		p, err := v.cursor.PlanFields(view.Snapshot, gamephysics.QuantizedLayout())
-		clear(snapshot.Objects) // 释放对载荷的引用，容量留给下一次 Poll。
-		clear(view.Snapshot.Objects)
-		r.visibleObjects, r.viewObjects = snapshot.Objects[:0], view.Snapshot.Objects[:0]
-		if err != nil {
-			return Delivery{}, err
-		}
-		for class, count := range view.Samples {
-			metrics.IncCounter("physics.room.view_changes.total", metrics.Labels{"class": class}, int64(count))
-		}
-		for class, count := range view.Deferred {
-			metrics.IncCounter("physics.room.view_deferred.total", metrics.Labels{"class": class}, int64(count))
-		}
-		recordFrame(p.Data)
-		var own gamephysics.InputAck
-		if state, ok := r.viewFrame.State(v.body); ok && state.InputGeneration == v.member.InputGeneration {
-			own = gamephysics.InputAck{Sequence: state.InputSequence, Generation: state.InputGeneration, Active: state.InputActive}
-		}
-		previousJoints := v.joints
-		if p.Data[3] == 1 { // Chunk 全量基线也必须重置关系账本。
-			previousJoints = nil
-		}
-		jointDelta, nextJoints, err := gamephysics.PlanJointRelations(r.joints, visible, previousJoints)
-		if err != nil {
-			return Delivery{}, err
-		}
-		payload, err := gamephysics.RoomPayload(p.Data, own, jointDelta)
-		if err != nil {
-			return Delivery{}, err
-		}
-		if len(payload) > s.cfg.MaxFrameBytes {
-			return Delivery{}, ErrCapacity
-		}
-		v.pending, v.pendingPayload = p, payload
-		v.nextView, v.nextJoints = view.Entries, nextJoints
-		// 流程视图搭这一帧走：成员还没确认过当前版本就带上，和帧一起冻结，确认后才算送达。
-		if r.levelRevision > v.levelRevision {
-			v.pendingLevel, v.pendingLevelRevision = r.levelView, r.levelRevision
-		}
-		v.nextVisible = visible
 		v.sentAt = time.Now()
 	}
 	kind := "new"
@@ -651,6 +758,62 @@ func (s *Service) Poll(ctx context.Context, m Member, ack uint64) (Delivery, err
 	metrics.IncCounter("physics.room.payload_bytes.total", metrics.Labels{"kind": kind}, int64(len(v.pendingPayload)))
 	return Delivery{Room: r.ref, Sequence: v.sequence + 1, Payload: slices.Clone(v.pendingPayload), Level: slices.Clone(v.pendingLevel)}, nil
 }
+
+func (s *Service) planPhysXFrame(r *room, v *memberState) error {
+	snapshot, visible, err := r.latest.VisibleInto(r.visibleObjects, v.spareVisible, v.body, s.cfg.Radius, s.cfg.Margin, v.visible)
+	if err != nil {
+		return err
+	}
+	// 备用 map 交给规划后即归本次结果所有；失败时随结果丢弃，下次重新分配。
+	v.spareVisible = nil
+	view, err := r.viewFrame.PlanInto(r.viewObjects, v.spareView, snapshot, v.body, r.committedGrabs, v.view, s.cfg.Replication)
+	v.spareView = nil
+	if err != nil {
+		return err
+	}
+	p, err := v.cursor.PlanFields(view.Snapshot, gamephysics.QuantizedLayout())
+	clear(snapshot.Objects) // 释放对载荷的引用，容量留给下一次 Poll。
+	clear(view.Snapshot.Objects)
+	r.visibleObjects, r.viewObjects = snapshot.Objects[:0], view.Snapshot.Objects[:0]
+	if err != nil {
+		return err
+	}
+	for class, count := range view.Samples {
+		metrics.IncCounter("physics.room.view_changes.total", metrics.Labels{"class": class}, int64(count))
+	}
+	for class, count := range view.Deferred {
+		metrics.IncCounter("physics.room.view_deferred.total", metrics.Labels{"class": class}, int64(count))
+	}
+	recordFrame(p.Data)
+	var own gamephysics.InputAck
+	if state, ok := r.viewFrame.State(v.body); ok && state.InputGeneration == v.member.InputGeneration {
+		own = gamephysics.InputAck{Sequence: state.InputSequence, Generation: state.InputGeneration, Active: state.InputActive}
+	}
+	previousJoints := v.joints
+	if p.Data[3] == 1 { // Chunk 全量基线也必须重置关系账本。
+		previousJoints = nil
+	}
+	jointDelta, nextJoints, err := gamephysics.PlanJointRelations(r.joints, visible, previousJoints)
+	if err != nil {
+		return err
+	}
+	payload, err := gamephysics.RoomPayload(p.Data, own, jointDelta)
+	if err != nil {
+		return err
+	}
+	if len(payload) > s.cfg.MaxFrameBytes {
+		return ErrCapacity
+	}
+	v.pending, v.pendingPayload = p, payload
+	v.nextView, v.nextJoints = view.Entries, nextJoints
+	// 流程视图搭这一帧走：成员还没确认过当前版本就带上，和帧一起冻结，确认后才算送达。
+	if r.levelRevision > v.levelRevision {
+		v.pendingLevel, v.pendingLevelRevision = r.levelView, r.levelRevision
+	}
+	v.nextVisible = visible
+	return nil
+}
+
 func (s *Service) Leave(ctx context.Context, m Member) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -664,12 +827,11 @@ func (s *Service) Leave(ctx context.Context, m Member) error {
 	if r.members[m.PlayerID] == nil {
 		return nil
 	}
-	v, err := r.member(m)
+	v, err := s.member(r, m)
 	if err != nil {
 		return err
 	}
-	delete(r.members, m.PlayerID)
-	r.memberChanged(v.body, false)
+	r.removeMember(v)
 	return nil
 }
 func (s *Service) Destroy(ctx context.Context, ref Ref) error {
@@ -691,10 +853,7 @@ func (s *Service) Destroy(ctx context.Context, ref Ref) error {
 		}
 		return err
 	}
-	r.mu.Lock()
-	r.stopped = true
 	r.cancel()
-	r.mu.Unlock()
 	select {
 	case <-r.done:
 		return nil
@@ -716,10 +875,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 	for _, r := range rooms {
-		r.mu.Lock()
-		r.stopped = true
 		r.cancel()
-		r.mu.Unlock()
 	}
 	for _, r := range rooms {
 		select {

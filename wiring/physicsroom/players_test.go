@@ -24,12 +24,12 @@ func TestRoomInputProtobuf(t *testing.T) {
 	payload = protowire.AppendVarint(payload, 1)
 	payload = protowire.AppendTag(payload, 5, protowire.VarintType)
 	payload = protowire.AppendVarint(payload, 3)
-	got, err := decodeInput(payload)
+	got, err := decodeInput(payload, false)
 	if err != nil || got.Sequence != 300 || got.Acceleration[0] != -10 || !got.Jump || got.GrabTarget != 3 {
 		t.Fatalf("input=%+v err=%v", got, err)
 	}
 	for _, bad := range [][]byte{nil, {8}, {8, 0}, {8, 1, 8, 2}, {8, 1, 32, 2}, {8, 1, 21, 0}, {8, 1, 18, 0}, {8, 1, 40, 1, 40, 2}, {8, 1, 45, 0, 0, 0, 0}, {8, 1, 48, 0}} {
-		if _, err := decodeInput(bad); err == nil {
+		if _, err := decodeInput(bad, false); err == nil {
 			t.Fatalf("invalid protobuf accepted: %x", bad)
 		}
 	}
@@ -40,11 +40,12 @@ type fakeRooms struct {
 	domain.Rooms
 	joins, submits, leaves atomic.Int64
 	pollErr                atomic.Pointer[error]
+	play                   string // Join 回执中的玩法键；留空为物理房间。
 }
 
 func (f *fakeRooms) Join(_ context.Context, room domain.Ref, binding gateway.Binding, _ uint64) (domain.Member, error) {
 	f.joins.Add(1)
-	return domain.Member{Room: room, PlayerID: binding.PlayerID, Token: "token", InputGeneration: 9}, nil
+	return domain.Member{Room: room, PlayerID: binding.PlayerID, Token: "token", InputGeneration: 9, Play: f.play}, nil
 }
 func (f *fakeRooms) Submit(context.Context, domain.Member, domain.Input) error {
 	f.submits.Add(1)
@@ -361,7 +362,10 @@ type recordingGame struct {
 
 var errPushFailed = errors.New("push failed")
 
-func (g *recordingGame) PushBound(_ context.Context, _ gateway.Binding, id uint32, kind wire.PayloadKind, payload []byte) error {
+func (g *recordingGame) PushBound(_ context.Context, binding gateway.Binding, id uint32, kind wire.PayloadKind, payload []byte) error {
+	if binding != g.binding {
+		return gateway.ErrBindingStale
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.failLevel && id == 4 {

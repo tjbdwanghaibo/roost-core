@@ -15,7 +15,7 @@ type Pusher interface {
 	PushBound(ctx context.Context, binding gateway.Binding, messageID uint32, kind wire.PayloadKind, payload []byte) error
 }
 
-// Relay 在 Game 侧运行，Binding 必须来自已认证连接且与 Join 相同。
+// Relay 在 Game 侧按旧物理协议推送 Sync 帧，Binding 必须来自已认证连接且与 Join 相同。
 // 每成员只能运行一个 Relay。PushBound 成功表示可靠出站准入，不是客户端收包确认。
 // 任何出站失败立即结束本轮订阅；重连必须 Leave/Join，不能沿用旧 Cursor。
 //
@@ -23,16 +23,17 @@ type Pusher interface {
 // 排在同一次 Delivery 的帧之前；两者都推出去才确认这次 Delivery，任何一个失败都由服务端原样重发。
 // 为 0 时不推送流程状态。
 func Relay(ctx context.Context, rooms domain.Rooms, game Pusher, binding gateway.Binding, member domain.Member, messageID, levelMessageID uint32) error {
+	return relay(ctx, rooms, game, binding, member, messageID, levelMessageID, wire.PayloadSync)
+}
+
+// 帧字节属于 owner；两个协议只在 Gate 的载荷类型上不同，共用 Poll、出站成功后的 ack 和退出时的 Leave。
+func relay(ctx context.Context, rooms domain.Rooms, game Pusher, binding gateway.Binding, member domain.Member, messageID, levelMessageID uint32, frameKind wire.PayloadKind) error {
 	if rooms == nil || game == nil || messageID == 0 || messageID == levelMessageID || binding.Validate() != nil || member.PlayerID != binding.PlayerID {
 		return domain.ErrRequestInvalid
 	}
 	timer := time.NewTimer(50 * time.Millisecond)
 	defer timer.Stop()
-	defer func() {
-		leaveCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = rooms.Leave(leaveCtx, member)
-	}()
+	defer leaveMember(rooms, member)
 	var ack uint64
 	for {
 		select {
@@ -60,7 +61,7 @@ func Relay(ctx context.Context, rooms domain.Rooms, game Pusher, binding gateway
 			err = game.PushBound(sendCtx, binding, levelMessageID, wire.PayloadProtobuf, frame.Level)
 		}
 		if err == nil {
-			err = game.PushBound(sendCtx, binding, messageID, wire.PayloadSync, frame.Payload)
+			err = game.PushBound(sendCtx, binding, messageID, frameKind, frame.Payload)
 		}
 		cancel()
 		if err != nil {
@@ -71,4 +72,11 @@ func Relay(ctx context.Context, rooms domain.Rooms, game Pusher, binding gateway
 			slog.Debug("physics room chunk queued to gate", "player", binding.PlayerID, "sequence", ack, "bytes", len(frame.Payload))
 		}
 	}
+}
+
+// 清理已取得的成员，不继承断开连接或关闭入口时已经取消的上下文。
+func leaveMember(rooms domain.Rooms, member domain.Member) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = rooms.Leave(ctx, member)
 }
