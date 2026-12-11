@@ -4,7 +4,6 @@ package fpsroom
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena"
 	"github.com/tjbdwanghaibo/roost-core/gameplay/fpsrep"
+	"github.com/tjbdwanghaibo/roost-core/infra/base/fixedstep"
 )
 
 const handshakeTimeout = 3 * time.Second
@@ -269,11 +269,6 @@ func (s *Server) writePeer(c net.Conn, p *peer) {
 	}
 }
 
-// deadline 用单调时钟从同一原点计算，60 步恰好一秒。落后时逐步追赶，不伪造 tick、不丢物理步。
-func deadline(start time.Time, n uint64) time.Time {
-	return start.Add(time.Duration(n/fpsarena.SimHz)*time.Second + time.Duration(n%fpsarena.SimHz)*time.Second/fpsarena.SimHz)
-}
-
 // admit 只在物理步之间运行；座席确认与读取该席已接纳序号是同一个 owner 操作。
 func (s *Server) admit(r join) {
 	p := r.peer
@@ -291,64 +286,15 @@ func (s *Server) admit(r join) {
 	r.reply <- admission{accepted: true, watermark: s.world.LastAcceptedSeq(p.seat)}
 }
 func (s *Server) simulate(ctx context.Context) error {
-gate:
-	for s.cfg.Start != nil {
-		select {
-		case <-ctx.Done():
-			return nil
-		case r := <-s.joins:
-			s.admit(r)
-		case <-s.cfg.Start:
-			break gate
-		}
+	if !s.awaitWorldStart(ctx) {
+		return nil
 	}
-	start := time.Now()
-	timer := time.NewTimer(time.Hour)
-	defer timer.Stop()
-	first := s.world.Snapshot().Tick
-	for n := uint64(1); ; n++ {
-		if ctx.Err() != nil {
-			return nil
-		}
-		until := deadline(start, n)
-		for wait := time.Until(until); wait > 0; wait = time.Until(until) {
-			timer.Reset(wait)
-			select {
-			case <-ctx.Done():
-				return nil
-			case r := <-s.joins:
-				s.admit(r)
-			case <-timer.C:
-			}
-		}
-		// 超期追赶时也给一次握手机会；不能靠入场请求饿死物理步。
-		select {
-		case r := <-s.joins:
-			s.admit(r)
-		default:
-		}
-		s.drain()
-		if h := s.cfg.BeforeStep; h != nil {
-			h(first+n, s.world)
-		}
-		stamp := time.Now().UnixNano()
-		snap := s.world.Step()
-		if snap.Tick != first+n {
-			return fmt.Errorf("fpsroom: expected tick %d, got %d", first+n, snap.Tick)
-		}
-		if h := s.cfg.OnSnapshot; h != nil {
-			h(snap)
-		}
-		var idx *fpsrep.Index
-		if snap.Tick%2 == 0 {
-			var e error
-			idx, e = fpsrep.Build(snap)
-			if e != nil {
-				return e
-			}
-		}
-		s.publish(snap.Events, stamp, idx)
+	clock, err := fixedstep.New(fpsarena.SimHz)
+	if err != nil {
+		return err
 	}
+	initial := s.world.Snapshot()
+	return clock.Run(ctx, initial.Tick, s.onWorldTick)
 }
 func (s *Server) drain() {
 	s.mu.Lock()

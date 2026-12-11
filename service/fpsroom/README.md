@@ -2,6 +2,12 @@
 
 适用于本机集成、单区服务验证及受控可信网络。`Config.Tokens` 是进程启动时复制的 **token → Player.ID** 一对一表，它不是账户、TLS、凭据轮换或公网接入方案。示例只监听回环；不要在不可信网络上明文发送这个 bearer token。房间没有持久化、迁移或跨机时钟同步。
 
+## 世界时钟与回调
+
+[core 固定步时钟](../../infra/base/fixedstep/clock.go)只等固定单调截止点、检查取消并在当前 owner 上调用 [FPS 每拍回调](world_tick.go)；同一世界不并发执行回调。一个可复用的 `time.Timer` 负责唤醒，不按通知条数推进。每次 `onWorldTick` 依次调用 `processJoins`（拍首 FIFO 队列快照）、`advanceWorld`（输入和一步模拟）、`finishWorldTick`（快照回调、偶数拍发布）。网络写不在 owner 回调内。
+
+尚未打开 `Config.Start` 时仍可立即握手。开局后，拍首处理当时已排队的 join，而不是每来一个 join 就唤醒并重设定时器；新到请求留到下一拍。正常空载下可能多等接近 16.7 ms，这不是过载时的延迟保证。
+
 ## 启动与接入
 
 以下为返回 `error` 的 Go 函数中的接线片段；`room`、`arena`、`rep` 分别是 `service/fpsroom`、`gameplay/fpsarena`、`gameplay/fpsrep` 的导入别名。

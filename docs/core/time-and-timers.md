@@ -8,6 +8,7 @@
 | --- | --- | --- | --- | --- |
 | **系统 / 单调时钟** | 真实系统时间（`time.Now` / `SystemNow`） | 不持久，不受 `time.logic_offset` 影响 | 租约续期、网络超时、重试、WAL、日志、驱动冷却与停机预算 | `time.Now`、`SystemNow` |
 | **业务时钟与业务日** | 真实时间 + `time.logic_offset`（运行中受高水位约束不倒退） | 高水位持久化；跨天按 `time.business_timezone` 计算 | 活动窗口、冷却判定、每日/每周重置、道具过期、测试快进 | Nest 内读 `fctx.Now()`；服务 goroutine 读 `app.BusinessClock(r)`、`app.BusinessCalendar(r)` |
+| **固定步世界时钟** | 本机单调时钟，从创建时的原点排拍 | 不持久；迟醒时逐步追赶，不跳过逻辑步 | 有独立 owner、每步必须有序执行的权威模拟 | [`infra/base/fixedstep`](../../infra/base/fixedstep/clock.go) |
 | **持久实体定时器** | 业务时钟（毫秒对齐），不跟时间域变速 | 期限与参数随实体 DAO 落盘；离线/停服到期在下次加载后补触发一次 | 建造完成、行军到达、长时 Buff 到期写档、准点零点活动 | `roost add timer`、`framework/nest/entitytimer`、`infra/base/timer` |
 | **实体心跳** | 调度按真实时间（10 个固定档位）；`Beat.Now` / `Elapsed` 按业务时钟或时间域 | 纯内存不持久，掉拍跳过不追帧，加载后由组件按状态重启 | 在线移动、AI 决策、周期回复/伤害、场景逻辑帧、动作与 Buff 推进 | `roost add heartbeat`、`gameplay/heartbeat` |
 | **场景时间域** | 业务时间的分段线性映射（倍率 `[0, 100]`） | 锚点与倍率按业务需求选 `nopersist,sync` 或持久化 | 副本 2 倍速、瞄准慢放、技能时停 | `roost add timedomain`、`gameplay/timedomain` |
@@ -40,6 +41,12 @@
 ### 1.2 业务高水位
 
 App 负责管理业务时间及其持久化高水位，运行中业务时间严格禁止倒退。`time.logic_offset` 保存完整 `time.Duration`（不截断为整秒）；测试环境允许初始负偏移，**生产环境必须为 0**，重启后同样受持久高水位约束。
+
+### 1.3 固定步世界时钟：在已有 owner 上执行
+
+`fixedstep.New(hz)` 建立一局的本地时钟（整数步/秒）；`clock.Run(ctx, lastTick, onTick)` **阻塞当前 owner**，从 `lastTick+1` 起串行调用 `onTick(tick, due)`。`due` 是计划时刻，不是实际执行时刻；第 `hz` 步恰好排在 `clock.Origin()` 后一秒。回调或启动工作慢时依次追赶已到期的步，不合并或跳拍。取消会唤醒等待，在两拍之间退出，不打断正在执行的回调；回调返回错误即终止。若每步持续超预算，本机时钟不能替业务消除积压。
+
+时钟不新建 goroutine，不管理连接、房间或队列。调用方复用已有 owner 的生命周期，且回调不得等待网络 I/O。它是可选能力，不替换按通知推进的 Nest Ticker 或会跳过过期轮次的实体心跳。首个使用者 [FPS 房间](../../service/fpsroom/server.go) 以 60 Hz 驱动[原有的 join、推进和发布回调](../../service/fpsroom/world_tick.go)；30 Hz 状态发布、重连和关房策略都不属于时钟。
 
 ## 2. 业务时区与业务日
 

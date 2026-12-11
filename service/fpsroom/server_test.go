@@ -316,9 +316,6 @@ func TestCancelUnblocksPartialHandshakeAndRead(t *testing.T) {
 }
 
 func TestLateOwnerDoesNotSkipSteps(t *testing.T) {
-	if got := deadline(time.Unix(0, 0), 60); got.UnixNano() != int64(time.Second) {
-		t.Fatal(got)
-	}
 	start := make(chan struct{})
 	cfg := config()
 	cfg.Start = start
