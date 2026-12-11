@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/tjbdwanghaibo/roost-core/infra/network/bus"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/bus/orderedpush"
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 	"github.com/tjbdwanghaibo/roost-core/internal/operation"
 )
 
 type GateDependencies struct {
+	Routes       *RouteOptions
 	Client       fnats.RawClient
 	QueueFactory ReliableQueueFactory
 	Ready        func() bool
@@ -25,14 +27,18 @@ type GateDependencies struct {
 }
 
 type gateConnection struct {
-	binding    Binding
-	session    ConnectionSession
-	receiverID uint64
-	active     bool
-	lease      time.Time
-	renewing   bool
-	lastOut    uint64
-	changed    chan struct{}
+	routes          *bindingRoutes // 延迟分配；所有访问由 Gate.mu 保护。
+	binding         Binding
+	session         ConnectionSession
+	receiverID      uint64
+	active          bool
+	lease           time.Time
+	renewing        bool
+	lastOut         uint64 // Gate 已连续准入的前缀
+	publishOutbound bool   // Bind 选定，Activate 确认
+	publishedOut    uint64 // 最近一次 Renew 返回的 Game 成功发布水位
+	outCheckpoint   orderedpush.Checkpoint
+	changed         chan struct{} // 仅有 Forward 等待水位时分配
 }
 
 type gateControl struct {
@@ -43,34 +49,37 @@ type gateControl struct {
 // Gate 只拥有连接、身份和有界网络等待，不执行业务 Nest 或访问 Entity。
 // TCPServer 注入 Forward 与握手钩子；Game 的统一出站在此按完整代次和连续序号准入。
 type Gate struct {
-	gameRequests     map[ProcessIdentity]int
-	broadcasts       map[broadcastKey]*broadcastRecord
-	broadcastSlots   chan struct{}
-	broadcastWait    drainGroup
-	config           Config
-	identity         ProcessIdentity
-	deps             GateDependencies
-	codec            bus.MessagePackCodec
-	queue            ReliableQueue
-	mu               sync.Mutex
-	started, closing bool
-	healthy          atomic.Bool
-	connections      map[string]*gateConnection
-	receivers        map[uint64]*gateConnection
-	nextReceiver     uint64
-	subscriptions    []fnats.DrainSubscription
-	forwardSlots     chan struct{}
-	gameSlots        map[ProcessIdentity]chan struct{}
-	residentBytes    int64
-	residentRequests int
-	forwards         drainGroup
-	controls         chan gateControl
-	controlWait      drainGroup
-	ctx              context.Context
-	cancel           context.CancelFunc
-	sweepDone        chan struct{}
-	stopSerial       operation.Serial
-	controlsClosed   bool
+	routes                              *routeCatalog
+	fpsWriterBudget                     atomic.Pointer[fpsWriterBudget] // only for opt-in reserved FPS rooms
+	routeInFlight, routeControlInFlight int
+	gameRequests                        map[ProcessIdentity]int
+	broadcasts                          map[broadcastKey]*broadcastRecord
+	broadcastSlots                      chan struct{}
+	broadcastWait                       drainGroup
+	config                              Config
+	identity                            ProcessIdentity
+	deps                                GateDependencies
+	codec                               bus.MessagePackCodec
+	queue                               ReliableQueue
+	mu                                  sync.Mutex
+	started, closing                    bool
+	healthy                             atomic.Bool
+	connections                         map[string]*gateConnection
+	receivers                           map[uint64]*gateConnection
+	nextReceiver                        uint64
+	subscriptions                       []fnats.DrainSubscription
+	forwardSlots                        chan struct{}
+	gameSlots                           map[ProcessIdentity]chan struct{}
+	residentBytes                       int64
+	residentRequests                    int
+	forwards                            drainGroup
+	controls                            chan gateControl
+	controlWait                         drainGroup
+	ctx                                 context.Context
+	cancel                              context.CancelFunc
+	sweepDone                           chan struct{}
+	stopSerial                          operation.Serial
+	controlsClosed                      bool
 }
 
 func NewGate(config Config, identity ProcessIdentity, deps GateDependencies) (*Gate, error) {
@@ -83,8 +92,12 @@ func NewGate(config Config, identity ProcessIdentity, deps GateDependencies) (*G
 	if err := checkChannelSize(config, deps.Client); err != nil {
 		return nil, err
 	}
+	routes, err := freezeRoutes(deps.Routes, config)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	gate := &Gate{config: config, identity: identity, deps: deps, ctx: ctx, cancel: cancel, connections: make(map[string]*gateConnection), receivers: make(map[uint64]*gateConnection), gameSlots: make(map[ProcessIdentity]chan struct{}), forwardSlots: make(chan struct{}, config.ForwardWorkers), controls: make(chan gateControl, config.MaxBindings), sweepDone: make(chan struct{})}
+	gate := &Gate{routes: routes, config: config, identity: identity, deps: deps, ctx: ctx, cancel: cancel, connections: make(map[string]*gateConnection), receivers: make(map[uint64]*gateConnection), gameSlots: make(map[ProcessIdentity]chan struct{}), forwardSlots: make(chan struct{}, config.ForwardWorkers), controls: make(chan gateControl, config.MaxBindings), sweepDone: make(chan struct{})}
 	queue, err := deps.QueueFactory(config.Outbound, gate.writeOutbound, gate.outboundFailed)
 	if err != nil {
 		cancel()
@@ -121,6 +134,12 @@ func (gate *Gate) Start() error {
 		handler fnats.MsgHandler
 	}{{"outbound", gate.receiveOutbound}, {"close", gate.receiveClose}} {
 		sub, err := gate.deps.Client.SubscribeBounded(channelFilter(gate.config, "gate", gate.identity, "game", channel.name), fnats.PendingLimits{Messages: gate.config.SubscriptionMessages, Bytes: gate.config.SubscriptionBytes, OnError: func(err error) {
+			if channel.name == "outbound" && errors.Is(err, fnats.ErrSubscriptionDropped) {
+				// NATS 丢了部分数据，订阅仍可继续工作。单向按缺口/续租水位裁决；旧模式缺 ACK 由 Game 退役。
+				// 回调没有丢包的 binding 身份，不能据此把别的正常空闲连接也踢掉。
+				observeFailure("gate", "outbound_slow_consumer")
+				return
+			}
 			if gate.healthy.Swap(false) {
 				slog.Warn("gate fenced after NATS subscription failure", "channel", channel.name, "err", err)
 			}
@@ -199,7 +218,7 @@ func (gate *Gate) BeforeACK(ctx context.Context, session ConnectionSession, tick
 		return ErrAdmissionFull
 	}
 	gate.nextReceiver++
-	connection := &gateConnection{binding: binding, session: session, receiverID: gate.nextReceiver, changed: make(chan struct{})}
+	connection := &gateConnection{binding: binding, session: session, receiverID: gate.nextReceiver}
 	gate.forwards.Add(1)
 	gate.connections[session.ConnectionID()] = connection
 	gate.receivers[connection.receiverID] = connection
@@ -210,7 +229,7 @@ func (gate *Gate) BeforeACK(ctx context.Context, session ConnectionSession, tick
 		gate.closeConnection(connection, err)
 		return err
 	}
-	result, err := gate.control(ctx, binding, Bind, ticket, admission, session.Generation())
+	result, err := gate.control(ctx, ControlRequest{Binding: binding, Operation: Bind, Ticket: ticket, Admission: admission, Generation: session.Generation(), PublishOutbound: true})
 	if err != nil {
 		gate.closeConnection(connection, err)
 		return err
@@ -232,6 +251,7 @@ func (gate *Gate) BeforeACK(ctx context.Context, session ConnectionSession, tick
 		return ErrDraining
 	}
 	connection.binding = result.Binding
+	connection.publishOutbound = result.PublishOutbound
 	connection.lease = time.Unix(0, result.LeaseUntilUnixNano)
 	gate.mu.Unlock()
 	return nil
@@ -245,11 +265,11 @@ func (gate *Gate) AfterACK(ctx context.Context, session ConnectionSession) error
 	}
 	// 握手已保证 AuthACK 先于后续出站帧交付。先准备接收出站，再允许 Game 主动发送。
 	connection.active = true
-	binding := connection.binding
+	request := ControlRequest{Binding: connection.binding, Operation: Activate, PublishOutbound: connection.publishOutbound}
 	gate.forwards.Add(1)
 	gate.mu.Unlock()
 	defer gate.forwards.Done()
-	result, err := gate.control(ctx, binding, Activate, "", 0, 0)
+	result, err := gate.control(ctx, request)
 	if err != nil {
 		gate.closeConnection(connection, err)
 		return err
@@ -273,12 +293,13 @@ func (gate *Gate) Closed(session ConnectionSession) {
 }
 
 // control 发一次控制请求；ticket、admission 与 generation 只有 Bind 携带。
-func (gate *Gate) control(ctx context.Context, binding Binding, operation ControlOperation, ticket string, admission, generation uint64) (ControlResponse, error) {
+func (gate *Gate) control(ctx context.Context, request ControlRequest) (ControlResponse, error) {
+	binding, operation := request.Binding, request.Operation
 	budget, err := BudgetFromContext(ctx)
 	if err != nil {
 		return ControlResponse{}, err
 	}
-	request := ControlRequest{Version: InternalVersion, Binding: binding, Operation: operation, Ticket: ticket, Budget: budget, Admission: admission, Generation: generation}
+	request.Version, request.Budget = InternalVersion, budget
 	data, err := gate.codec.Marshal(request)
 	if err != nil {
 		return ControlResponse{}, err
@@ -305,6 +326,9 @@ func (gate *Gate) control(ctx context.Context, binding Binding, operation Contro
 	if result.Version != InternalVersion || result.Outcome != Completed {
 		return result, fmt.Errorf("%w: control outcome %d: %s", ErrBindingStale, result.Outcome, result.Reason)
 	}
+	if operation == Activate && result.PublishOutbound != request.PublishOutbound {
+		return result, ErrBindingStale
+	}
 	if operation != Bind && result.Binding != binding {
 		return result, ErrBindingStale
 	}
@@ -321,8 +345,10 @@ func (gate *Gate) closeConnection(connection *gateConnection, reason error) {
 		return
 	}
 	delete(gate.receivers, connection.receiverID)
-	delete(gate.connections, connection.binding.ConnectionNonce)
-	close(connection.changed)
+	if gate.connections[connection.binding.ConnectionNonce] == connection {
+		delete(gate.connections, connection.binding.ConnectionNonce)
+	}
+	connection.notifyOutboundLocked()
 	// Closed 钩子快速返回，控制消息只入有界网络队列。迟到 Unbind 匹配完整旧身份。
 	if !gate.controlsClosed && connection.binding.BindID != "" {
 		select {
@@ -359,7 +385,7 @@ func (gate *Gate) controlWorker() {
 			}
 		}
 		if err == nil {
-			result, err = gate.control(ctx, job.binding, job.operation, "", 0, 0)
+			result, err = gate.control(ctx, ControlRequest{Binding: job.binding, Operation: job.operation})
 		}
 		cancel()
 		if job.operation == Renew {
@@ -368,7 +394,10 @@ func (gate *Gate) controlWorker() {
 			if connection != nil && connection.binding == job.binding {
 				connection.renewing = false
 				if err == nil {
-					connection.lease = time.Unix(0, result.LeaseUntilUnixNano)
+					err = connection.renewOutboundLocked(result, time.Now(), gate.config.Outbound.MaxAge)
+				}
+				if err != nil {
+					connection.active = false
 				}
 			} else {
 				connection = nil
@@ -390,24 +419,41 @@ func (gate *Gate) sweep() {
 			return
 		case <-ticker.C:
 			gate.mu.Lock()
-			var closeList []*gateConnection
+			type pendingClose struct {
+				conn *gateConnection
+				err  error
+			}
+			var closeList []pendingClose
+			now := time.Now()
 			for _, connection := range gate.connections {
 				if !gate.ready() || (!connection.lease.IsZero() && time.Until(connection.lease) <= gate.config.ClockSkew) {
-					closeList = append(closeList, connection)
+					closeList = append(closeList, pendingClose{connection, ErrBindingStale})
 					continue
+				}
+				if connection.missingOutboundLocked(now, gate.config.Outbound.MaxAge) {
+					connection.active = false
+					closeList = append(closeList, pendingClose{connection, errMissingOutbound})
+					continue
+				}
+				if connection.routes != nil {
+					for _, st := range connection.routes.groups {
+						if st.stream != nil && gate.expired(st.stream) {
+							gate.retireLocked(connection, st, "expired")
+						}
+					}
 				}
 				if !gate.closing && connection.active && !connection.renewing && time.Until(connection.lease) <= gate.config.Lease-gate.config.RenewInterval {
 					select {
 					case gate.controls <- gateControl{connection.binding, Renew}:
 						connection.renewing = true
 					default:
-						closeList = append(closeList, connection)
+						closeList = append(closeList, pendingClose{connection, ErrAdmissionFull})
 					}
 				}
 			}
 			gate.mu.Unlock()
-			for _, connection := range closeList {
-				gate.closeConnection(connection, ErrBindingStale)
+			for _, pending := range closeList {
+				gate.closeConnection(pending.conn, pending.err)
 			}
 		}
 	}

@@ -29,6 +29,12 @@ func (gate *Gate) Forward(parent context.Context, session Session, messageID, se
 	}
 	ctx, cancel := context.WithTimeout(parent, gate.config.RequestTimeout)
 	defer cancel()
+	if msg, reserved := gate.routeMessage(messageID); reserved {
+		if err := gate.forwardRoute(ctx, connectionSession, msg, sequence, kind, payload); err != nil {
+			observeFailure("gate", "route_ingress")
+		}
+		return nil, nil // 通知的拒绝不是大厅分发失败；不回退 Game，也不主动断开连接。
+	}
 	// 编码后核对并按实际大小结算；先保守预留身份开销。
 	admission, err := gate.admitForward(connectionSession.ConnectionID(), int64(len(payload))+1024)
 	if err != nil {
@@ -166,6 +172,9 @@ func (gate *Gate) awaitForwardOutbound(ctx context.Context, connection *gateConn
 		if connection.lastOut >= outSeq {
 			gate.mu.Unlock()
 			return nil
+		}
+		if connection.changed == nil {
+			connection.changed = make(chan struct{})
 		}
 		changed := connection.changed
 		gate.mu.Unlock()

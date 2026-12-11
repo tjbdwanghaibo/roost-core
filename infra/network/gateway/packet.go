@@ -144,12 +144,19 @@ type ControlRequest struct {
 	// Generation 只用于 Bind：客户端在认证帧里带来的连接代号（ConnectionSession.Generation，wire.EncodeAuth），0 表示
 	// 没带。Game 只在同一 SessionID 的已有绑定来自另一个 Gate 实例时用它判新旧，见 bindingTable.finish。
 	Generation uint64
+	// PublishOutbound：Bind 提议单向下行，Activate 确认协商结果。v3 旧端忽略未知字段；
+	// 缺字段即逐包 ACK，不通过收到的第一帧来猜模式。
+	PublishOutbound bool `msgpack:",omitempty"`
 }
 
 type ControlResponse struct {
 	ExecutionResult
 	Binding            Binding
 	LeaseUntilUnixNano int64
+	PublishOutbound    bool `msgpack:",omitempty"`
+	// 仅单向下行的 Renew 报告：此绑定在 Game 本地 PublishOnce 成功的连续水位。
+	// 与 Forward 完成时的入队水位 OutSeq 不同；两者都不是 socket 写入回执。
+	PublishedOutSeq uint64 `msgpack:",omitempty"`
 }
 
 type ForwardRequest struct {
@@ -227,7 +234,7 @@ func (request ControlRequest) Validate() error {
 			return ErrInvalidRequest
 		}
 		return binding.validateConnection()
-	} else if request.Ticket != "" || request.Admission != 0 || request.Generation != 0 {
+	} else if request.Ticket != "" || request.Admission != 0 || request.Generation != 0 || (request.PublishOutbound && request.Operation != Activate) {
 		return ErrInvalidRequest
 	}
 	return binding.Validate()
@@ -241,6 +248,13 @@ func (request ForwardRequest) Validate(maxPayload int) error {
 }
 
 func (packet OutboundPacket) Validate(maxPayload int) error {
+	if err := packet.validateBody(maxPayload); err != nil {
+		return err
+	}
+	return packet.Binding.Validate()
+}
+
+func (packet OutboundPacket) validateBody(maxPayload int) error {
 	if packet.Version != InternalVersion || packet.OutSeq == 0 || packet.MessageID == 0 || maxPayload <= 0 || len(packet.Payload) > maxPayload || packet.Kind > wire.PayloadLockstep {
 		return ErrInvalidRequest
 	}
@@ -250,7 +264,7 @@ func (packet OutboundPacket) Validate(maxPayload int) error {
 	if packet.Push && packet.Sequence != 0 {
 		return ErrInvalidRequest
 	}
-	return packet.Binding.Validate()
+	return nil
 }
 
 func (audience Audience) Validate(maxPlayers int) error {

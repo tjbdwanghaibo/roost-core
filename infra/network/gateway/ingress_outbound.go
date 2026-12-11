@@ -66,6 +66,18 @@ func (game *GameIngress) sendOutbound(ctx context.Context, receiverID uint64, da
 	if err != nil {
 		return err
 	}
+	if resource.record.publishOutbound {
+		if err := sendCtx.Err(); err != nil {
+			return err
+		}
+		if err := game.deps.Client.PublishOnce(subject, data); err != nil {
+			return err // 不重投；队列 OnError 只退役此 receiver。
+		}
+		// 同一 receiver 只有一个顺序发送者。即使确认续租先到 Gate，也绝不报告仅入队的序号。
+		resource.record.publishedOutSeq.Store(packet.OutSeq)
+		return nil
+	}
+	// 旧 Gate 没在 Bind 提议单向下行，仍要求它的逐包准入回执。
 	response, err := game.deps.Client.RequestContext(sendCtx, subject, data)
 	if err != nil {
 		return err

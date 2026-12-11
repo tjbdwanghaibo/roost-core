@@ -31,6 +31,7 @@ type Options struct {
 	RegisterDiscovery bool
 	AdvertiseAddr     string
 	Config            gateway.Config
+	Routes            *gateway.RouteOptions // 可选；只安装在 Gate，不改变 Game 的 dispatcher。
 	TCP               gateway.TCPConfig
 	Authenticator     gateway.Authenticator
 	ResolveGame       func(context.Context, int32) (gateway.ProcessIdentity, error)
@@ -212,7 +213,7 @@ func (mod *GateMod) Provide(registry *app.Registry) error {
 		mod.options.ResolveGame = FixedGameResolver(deps.discovery, deps.gameService)
 	}
 	mod.connections = deps
-	runtime, err := gateway.NewGate(mod.options.Config, deps.identity, gateway.GateDependencies{Client: deps.client, QueueFactory: AsyncQueueFactory, Ready: deps.ready, ResolveGame: mod.options.ResolveGame, Matches: deps.matches})
+	runtime, err := gateway.NewGate(mod.options.Config, deps.identity, gateway.GateDependencies{Routes: mod.options.Routes, Client: deps.client, QueueFactory: AsyncQueueFactory, Ready: deps.ready, ResolveGame: mod.options.ResolveGame, Matches: deps.matches})
 	if err != nil {
 		return err
 	}

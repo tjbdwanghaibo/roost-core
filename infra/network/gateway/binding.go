@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,18 +35,20 @@ const (
 )
 
 type bindingRecord struct {
-	identity      Binding
-	ticketHash    [32]byte
-	state         bindingState
-	leaseUntil    time.Time
-	terminalUntil time.Time
-	ready         chan struct{}
-	result        ControlResponse
-	receiverID    uint64
-	admission     uint64    // Bind 带来的接受序号（ControlRequest.Admission），只与同一 Gate 实例的记录比较
-	generation    uint64    // Bind 带来的客户端连接代号（ControlRequest.Generation，0 为没带），只与另一个 Gate 实例的记录比较
-	arrived       time.Time // Bind 到达 Game 的时刻（receiveControl 收下请求时），跨 Gate 判新旧时与已有绑定的确认时刻比较
-	confirmedAt   time.Time // finish 确认这条绑定的时刻
+	identity        Binding
+	publishOutbound bool          // Bind 时冻结；同一代次永不切换。
+	publishedOutSeq atomic.Uint64 // 唯一写者为本 binding 的有序出站 worker；Renew 只读。
+	ticketHash      [32]byte
+	state           bindingState
+	leaseUntil      time.Time
+	terminalUntil   time.Time
+	ready           chan struct{}
+	result          ControlResponse
+	receiverID      uint64
+	admission       uint64    // Bind 带来的接受序号（ControlRequest.Admission），只与同一 Gate 实例的记录比较
+	generation      uint64    // Bind 带来的客户端连接代号（ControlRequest.Generation，0 为没带），只与另一个 Gate 实例的记录比较
+	arrived         time.Time // Bind 到达 Game 的时刻（receiveControl 收下请求时），跨 Gate 判新旧时与已有绑定的确认时刻比较
+	confirmedAt     time.Time // finish 确认这条绑定的时刻
 	// confirmSeq 是本 Game 进程按确认先后分配的序号（从 1 起严格递增，不复用）。SessionID 的当前绑定总是被最后确认的
 	// 那条，所以它的 confirmSeq 一定大于此前任何一条；receiverID 按 Bind 到达先后分配，跨 Gate“后完成者胜出”时
 	// 较早到达的 Bind 可以后确认，receiverID 不能当新旧顺序用。
@@ -94,7 +97,7 @@ func (table *bindingTable) reserve(request ControlRequest, arrived time.Time) (r
 	if prior := table.byConnection[key]; prior != nil {
 		want := prior.identity
 		want.BindID = ""
-		if want != request.Binding || prior.ticketHash != hash || prior.admission != request.Admission || prior.generation != request.Generation {
+		if want != request.Binding || prior.ticketHash != hash || prior.admission != request.Admission || prior.generation != request.Generation || prior.publishOutbound != request.PublishOutbound {
 			return nil, false, ErrBindingStale
 		}
 		if prior.state == bindingClosed {
@@ -115,7 +118,7 @@ func (table *bindingTable) reserve(request ControlRequest, arrived time.Time) (r
 	table.nextReceiver++
 	identity := request.Binding
 	identity.BindID = newBindingToken()
-	record = &bindingRecord{identity: identity, ticketHash: hash, state: bindingPending, leaseUntil: time.Now().Add(table.config.RequestTimeout), ready: make(chan struct{}), receiverID: table.nextReceiver, admission: request.Admission, generation: request.Generation, arrived: arrived}
+	record = &bindingRecord{identity: identity, publishOutbound: request.PublishOutbound, ticketHash: hash, state: bindingPending, leaseUntil: time.Now().Add(table.config.RequestTimeout), ready: make(chan struct{}), receiverID: table.nextReceiver, admission: request.Admission, generation: request.Generation, arrived: arrived}
 	table.byConnection[key] = record
 	table.byReceiver[record.receiverID] = record
 	table.active++
@@ -172,7 +175,7 @@ func (table *bindingTable) finish(record *bindingRecord, accepted bool) (previou
 		table.closeLocked(previous)
 	}
 	table.bySession[record.identity.SessionID] = record
-	record.result = ControlResponse{ExecutionResult: ExecutionResult{Version: InternalVersion, Outcome: Completed}, Binding: record.identity, LeaseUntilUnixNano: record.leaseUntil.UnixNano()}
+	record.result = ControlResponse{ExecutionResult: ExecutionResult{Version: InternalVersion, Outcome: Completed}, Binding: record.identity, LeaseUntilUnixNano: record.leaseUntil.UnixNano(), PublishOutbound: record.publishOutbound}
 	close(record.ready)
 	return previous, record.result
 }
@@ -231,6 +234,9 @@ func (table *bindingTable) control(request ControlRequest) (*bindingRecord, Cont
 	}
 	switch request.Operation {
 	case Activate:
+		if record.publishOutbound != request.PublishOutbound {
+			return nil, ControlResponse{}, ErrBindingStale
+		}
 		if table.closing {
 			return nil, ControlResponse{}, ErrDraining
 		}
@@ -253,7 +259,11 @@ func (table *bindingTable) control(request ControlRequest) (*bindingRecord, Cont
 	}
 	record.leaseUntil = time.Now().Add(table.config.Lease)
 	record.result.LeaseUntilUnixNano = record.leaseUntil.UnixNano()
-	return record, record.result, nil
+	result := record.result
+	if request.Operation == Renew && record.publishOutbound {
+		result.PublishedOutSeq = record.publishedOutSeq.Load()
+	}
+	return record, result, nil
 }
 
 func (table *bindingTable) closeLocked(record *bindingRecord) bool {

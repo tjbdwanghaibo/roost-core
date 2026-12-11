@@ -2,70 +2,110 @@ package gateway
 
 import (
 	"context"
+	"errors"
+	"time"
 
+	"github.com/tjbdwanghaibo/roost-core/infra/network/bus/orderedpush"
 	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
 )
+
+var errMissingOutbound = errors.New("gateway: published outbound prefix did not arrive")
+
+// 同一绑定的 Renew 最多一个在途，水位不可倒退，也不能在 Renew 偷换 Bind 选定的模式。
+func (c *gateConnection) renewOutboundLocked(result ControlResponse, now time.Time, grace time.Duration) error {
+	if result.PublishOutbound != c.publishOutbound || result.PublishedOutSeq < c.publishedOut || (!c.publishOutbound && result.PublishedOutSeq != 0) {
+		return ErrBindingStale
+	}
+	c.publishedOut = result.PublishedOutSeq
+	if c.missingOutboundLocked(now, grace) {
+		return errMissingOutbound
+	}
+	c.lease = time.Unix(0, result.LeaseUntilUnixNano)
+	return nil
+}
+
+// 只有可信 Renew 的水位领先才启动宽限；绝不把 socket 安静、或 Game 仅入队当作丢尾。
+// 由同一 Gate.mu 下的 Renew 和现有 sweep 调用，不为每个连接起定时器。
+func (c *gateConnection) missingOutboundLocked(now time.Time, grace time.Duration) bool {
+	return c.lastOut < c.publishedOut && c.outCheckpoint.Behind(c.lastOut, c.publishedOut, now, grace)
+}
+
+func (c *gateConnection) notifyOutboundLocked() {
+	if c.changed != nil {
+		close(c.changed)
+		c.changed = nil
+	}
+}
 
 func (gate *Gate) receiveOutbound(msg *fnats.Msg) {
 	if msg == nil || len(msg.Data) > gate.config.Outbound.MaxPacketBytes {
 		return
 	}
 	var packet OutboundPacket
-	if gate.codec.Unmarshal(msg.Data, &packet) != nil || packet.Validate(gate.config.MaxPayloadBytes) != nil {
+	if gate.codec.Unmarshal(msg.Data, &packet) != nil || packet.Version != InternalVersion || packet.Binding.Validate() != nil {
 		return
 	}
 	subject, err := ChannelSubject(gate.config.Namespace, "gate", gate.identity, "game", packet.Binding.Game, "outbound")
-	if err != nil || subject != msg.Subject || packet.Binding.Gate != gate.identity || !replyMatches(gate.config.Namespace, "game", packet.Binding.Game, msg.Reply) {
+	oneWay := msg.Reply == ""
+	if err != nil || subject != msg.Subject || packet.Binding.Gate != gate.identity || (!oneWay && !replyMatches(gate.config.Namespace, "game", packet.Binding.Game, msg.Reply)) {
 		return
 	}
-	result := ExecutionResult{Version: InternalVersion, Outcome: NotAdmitted, Reason: "inactive binding"}
-	ctx, cancel, err := packet.Budget.Context(gate.ctx, gate.config.Outbound.MaxAge, gate.config.ClockSkew)
-	if err != nil {
-		gate.replyExecution(msg.Reply, result)
-		return
-	}
-	defer cancel()
 	gate.mu.Lock()
 	connection := gate.connections[packet.Binding.ConnectionNonce]
-	if connection == nil || connection.binding != packet.Binding || !connection.active || !gate.ready() {
-		gate.mu.Unlock()
-		gate.replyExecution(msg.Reply, result)
-		return
-	}
-	if packet.OutSeq <= connection.lastOut {
-		// 重复仅确认已准入的前缀；不再写一次 socket。
-		result = ExecutionResult{Version: InternalVersion, Outcome: Completed, OutSeq: packet.OutSeq}
-		gate.mu.Unlock()
-		gate.replyExecution(msg.Reply, result)
-		return
-	}
-	if packet.OutSeq != connection.lastOut+1 {
-		gate.mu.Unlock()
-		gate.closeConnection(connection, ErrBindingStale)
-		gate.replyExecution(msg.Reply, result)
-		return
-	}
-	err = gate.queue.Enqueue(ctx, connection.receiverID, msg.Data)
-	if err == nil {
-		connection.lastOut = packet.OutSeq
-		close(connection.changed)
-		connection.changed = make(chan struct{})
-		result = ExecutionResult{Version: InternalVersion, Outcome: Completed, OutSeq: packet.OutSeq}
+	result := ExecutionResult{Version: InternalVersion, Outcome: NotAdmitted, Reason: "inactive binding or delivery mode"}
+	if connection != nil && connection.binding == packet.Binding && connection.active && connection.publishOutbound == oneWay && gate.ready() {
+		err = gate.admitOutboundLocked(connection, packet, msg.Data)
+		if err == nil {
+			result = ExecutionResult{Version: InternalVersion, Outcome: Completed, OutSeq: packet.OutSeq}
+		} else {
+			connection.active = false // 锁外清理之前也不允许后继越过缺口。
+			result.Reason = "outbound refused"
+		}
 	}
 	gate.mu.Unlock()
 	if err != nil {
 		gate.closeConnection(connection, err)
 	}
-	gate.replyExecution(msg.Reply, result)
-}
-func (gate *Gate) replyExecution(reply string, result ExecutionResult) {
 	observeResult("gate", "outbound", result.Outcome)
+	if oneWay {
+		return // 单向投递永不发业务包回执。
+	}
 	if data, err := gate.codec.Marshal(result); err == nil {
-		if gate.deps.Client.PublishOnce(reply, data) != nil {
+		if gate.deps.Client.PublishOnce(msg.Reply, data) != nil {
 			observeFailure("gate", "reply")
 		}
 	}
 }
+
+// 先匹配完整身份与冻结的模式，再检查一个连续前缀。重复（包括迟到过期的重复）不回放；
+// 只有下一帧还在预算内且进入本地有界队列才前移水位，拒绝/过期不允许跳过继续写。
+func (gate *Gate) admitOutboundLocked(c *gateConnection, p OutboundPacket, data []byte) error {
+	switch orderedpush.Classify(c.lastOut, p.OutSeq) {
+	case orderedpush.Duplicate:
+		return nil
+	case orderedpush.Next:
+	default:
+		return errMissingOutbound
+	}
+	if err := p.validateBody(gate.config.MaxPayloadBytes); err != nil {
+		return err
+	}
+	if _, reserved := gate.routeMessage(p.MessageID); reserved {
+		return ErrInvalidRequest
+	}
+	ctx, cancel, err := p.Budget.Context(gate.ctx, gate.config.Outbound.MaxAge, gate.config.ClockSkew)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	if err := gate.queue.Enqueue(ctx, c.receiverID, data); err != nil {
+		return err
+	}
+	c.lastOut = p.OutSeq
+	c.notifyOutboundLocked()
+	return nil
+}
+
 func (gate *Gate) writeOutbound(ctx context.Context, receiverID uint64, data []byte) error {
 	gate.mu.Lock()
 	connection := gate.receivers[receiverID]

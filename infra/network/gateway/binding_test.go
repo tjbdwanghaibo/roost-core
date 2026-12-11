@@ -337,6 +337,10 @@ func TestGateForwardExposesTheBoundConnectionIdentity(t *testing.T) {
 // configure 改 Gate 的玩家接入配置（例如打开 WebSocket 监听、缩短空闲超时）。
 func startStandaloneGate(t *testing.T, broker *loopbackBroker, identity, game ProcessIdentity, auth Authenticator, configure ...func(*TCPConfig)) *TCPServer {
 	t.Helper()
+	return startStandaloneRoutedGate(t, broker, identity, game, auth, nil, configure...)
+}
+func startStandaloneRoutedGate(t *testing.T, broker *loopbackBroker, identity, game ProcessIdentity, auth Authenticator, routes *RouteOptions, configure ...func(*TCPConfig)) *TCPServer {
+	t.Helper()
 	config := DefaultConfig()
 	config.Namespace = standaloneTestNamespace
 	inbox, err := InboxPrefix(config.Namespace, "gate", identity)
@@ -344,7 +348,7 @@ func startStandaloneGate(t *testing.T, broker *loopbackBroker, identity, game Pr
 		t.Fatal(err)
 	}
 	gate, err := NewGate(config, identity, GateDependencies{
-		Client: broker.client(inbox), QueueFactory: serialTestQueueFactory, Ready: func() bool { return true },
+		Routes: routes, Client: broker.client(inbox), QueueFactory: serialTestQueueFactory, Ready: func() bool { return true },
 		ResolveGame: func(context.Context, int32) (ProcessIdentity, error) { return game, nil },
 		Matches:     func(context.Context, string, ProcessIdentity) (bool, error) { return true, nil },
 	})

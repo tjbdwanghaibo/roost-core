@@ -34,11 +34,19 @@ type gateHarness struct {
 
 func realGateHarness(t *testing.T, dispatch gateway.TCPDispatch, configure ...func(*gateway.GameDependencies)) *gateHarness {
 	t.Helper()
+	return realGateHarnessWith(t, dispatch, nil, nil, configure...)
+}
+
+func realGateHarnessWith(t *testing.T, dispatch gateway.TCPDispatch, config func(*gateway.Config), gateDeps func(*gateway.GateDependencies), configure ...func(*gateway.GameDependencies)) *gateHarness {
+	t.Helper()
 	url := os.Getenv("ROOST_DATAENGINE_IT_NATS_URL")
 	if url == "" {
 		t.Skip("private NATS URL not configured")
 	}
 	cfg := gateway.DefaultConfig()
+	if config != nil {
+		config(&cfg)
+	}
 	cfg.Namespace = fmt.Sprintf("roost.gate.test.n%d", time.Now().UnixNano())
 	gateID := gateway.ProcessIdentity{ServerID: 11, Incarnation: "gate000000000001"}
 	gameID := gateway.ProcessIdentity{ServerID: 22, Incarnation: "game000000000001"}
@@ -53,6 +61,9 @@ func realGateHarness(t *testing.T, dispatch gateway.TCPDispatch, configure ...fu
 	}
 	h := &gateHarness{config: cfg, gateClient: client("gate", gateID), gameClient: client("game", gameID)}
 	auth := gateway.AuthenticatorFunc(func(ctx context.Context, ticket string, _ net.Addr) (gateway.Principal, error) {
+		if ticket == "companion" {
+			return gateway.Principal{PlayerID: 124, ServerID: 22, SessionID: "companion"}, nil
+		}
 		if ticket != "ticket" {
 			return gateway.Principal{}, gateway.ErrUnauthenticated
 		}
@@ -79,7 +90,11 @@ func realGateHarness(t *testing.T, dispatch gateway.TCPDispatch, configure ...fu
 	if err = h.game.Start(); err != nil {
 		t.Fatal(err)
 	}
-	h.gate, err = gateway.NewGate(cfg, gateID, gateway.GateDependencies{Client: h.gateClient, QueueFactory: gatewiring.AsyncQueueFactory, Ready: func() bool { return true }, ResolveGame: func(context.Context, int32) (gateway.ProcessIdentity, error) { return gameID, nil }, Matches: match})
+	gd := gateway.GateDependencies{Client: h.gateClient, QueueFactory: gatewiring.AsyncQueueFactory, Ready: func() bool { return true }, ResolveGame: func(context.Context, int32) (gateway.ProcessIdentity, error) { return gameID, nil }, Matches: match}
+	if gateDeps != nil {
+		gateDeps(&gd)
+	}
+	h.gate, err = gateway.NewGate(cfg, gateID, gd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +137,8 @@ func realGateHarness(t *testing.T, dispatch gateway.TCPDispatch, configure ...fu
 	})
 	return h
 }
-func (h *gateHarness) connect(t *testing.T) net.Conn {
+func (h *gateHarness) connect(t *testing.T) net.Conn { t.Helper(); return h.connectTicket(t, "ticket") }
+func (h *gateHarness) connectTicket(t *testing.T, ticket string) net.Conn {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", h.server.Addr().String(), time.Second)
 	if err != nil {
@@ -130,7 +146,7 @@ func (h *gateHarness) connect(t *testing.T) net.Conn {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-	if err = wire.Write(conn, []*wire.Packet{{MsgID: 0, Seq: 1, Payload: []byte("ticket")}}, 8192); err != nil {
+	if err = wire.Write(conn, []*wire.Packet{{MsgID: 0, Seq: 1, Payload: []byte(ticket)}}, 8192); err != nil {
 		t.Fatal(err)
 	}
 	ack, err := wire.Read(conn, 8192)
@@ -294,15 +310,10 @@ func TestRealGateBroadcastDedupeAndSequenceGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	subject, _ := gateway.ChannelSubject(cfg.Namespace, "gate", binding.Gate, "game", binding.Game, "outbound")
-	data, err = h.gameClient.RequestContext(ctx, subject, data)
-	if err != nil {
+	if err = h.gameClient.PublishOnce(subject, data); err != nil {
 		t.Fatal(err)
 	}
-	var admission gateway.ExecutionResult
-	if err = (bus.MessagePackCodec{}).Unmarshal(data, &admission); err != nil || admission.Outcome != gateway.NotAdmitted {
-		t.Fatalf("gap admission=%+v err=%v", admission, err)
-	}
-	if _, err = wire.Read(conn, 1<<20); err == nil {
+	if _, err = wire.Read(conn, 1<<20); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("sequence gap continued socket stream")
 	}
 }

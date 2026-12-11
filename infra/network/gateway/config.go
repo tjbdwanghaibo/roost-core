@@ -124,7 +124,8 @@ func (config Config) Validate() error {
 }
 
 // ReliableQueue 是对既有 AsyncTransport 的接线契约；gateway 不复制队列状态机。
-// Enqueue nil 仅表示本地准入。下游发送必须得到 Gate 准入 ACK，异步失败终止对应绑定。
+// Enqueue nil 仅表示本地准入。同一 receiver 串行发送，失败不再发后继且只退役该绑定。
+// 新协议不逐包等 Gate ACK；Gate 按连续序号与续租发布水位检测缺失。
 type ReliableQueue interface {
 	Register(uint64, int64) error
 	Enqueue(context.Context, uint64, []byte) error

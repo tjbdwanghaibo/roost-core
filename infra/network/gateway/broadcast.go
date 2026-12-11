@@ -35,6 +35,10 @@ func (gate *Gate) receiveBroadcast(role string, msg *fnats.Msg) {
 	if err != nil || subject != msg.Subject || !replyMatches(gate.config.Namespace, role, request.Source, msg.Reply) {
 		return
 	}
+	if _, reserved := gate.routeMessage(request.MessageID); reserved {
+		gate.replyBroadcast(msg.Reply, BroadcastResponse{ExecutionResult: ExecutionResult{Version: InternalVersion, Outcome: NotAdmitted, Reason: "reserved route message"}})
+		return
+	}
 	ctx, cancel, err := request.Budget.Context(gate.ctx, gate.config.RequestTimeout, gate.config.ClockSkew)
 	if err != nil {
 		return

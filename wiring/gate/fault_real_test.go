@@ -32,10 +32,30 @@ func (client *lostOutboundACK) RequestContext(ctx context.Context, subject strin
 	}
 	return result, err
 }
+
+// Model the Bind capability sent by an older Gate; omission is the real
+// backward-compatible wire representation. The new default has no outbound ACK.
+type legacyBindOffer struct{ fnats.RawClient }
+
+func (l legacyBindOffer) RequestContext(ctx context.Context, subject string, data []byte) ([]byte, error) {
+	if strings.HasSuffix(subject, ".control") {
+		var r gateway.ControlRequest
+		codec := bus.MessagePackCodec{}
+		if e := codec.Unmarshal(data, &r); e == nil && r.Operation == gateway.Bind {
+			r.PublishOutbound = false
+			var e error
+			data, e = codec.Marshal(r)
+			if e != nil {
+				return nil, e
+			}
+		}
+	}
+	return l.RawClient.RequestContext(ctx, subject, data)
+}
 func TestRealGateLostOutboundACKClosesLifetimeWithoutReplay(t *testing.T) {
 	closed := make(chan uint64, 1)
 	var loss *lostOutboundACK
-	h := realGateHarness(t, nil, func(deps *gateway.GameDependencies) {
+	h := realGateHarnessWith(t, nil, nil, func(g *gateway.GateDependencies) { g.Client = legacyBindOffer{g.Client} }, func(deps *gateway.GameDependencies) {
 		loss = &lostOutboundACK{RawClient: deps.Client}
 		deps.Client = loss
 		deps.OnClosed = func(_ gateway.Binding, id uint64) { closed <- id }

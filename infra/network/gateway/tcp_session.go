@@ -31,6 +31,7 @@ type tcpSession struct {
 	closeOnce       sync.Once
 	closeErr        error
 	serverSequence  atomic.Uint32
+	routeWriter     atomic.Bool // 开启受控流后，Game、流与控制共用本连接 writeLoop。
 	// cancel ends the connection's context. Close calls it so a tcpSession that
 	// is closed from outside — replaced by a new login, CloseSessions — stops
 	// the request its connection is still running instead of only its socket.
@@ -47,13 +48,14 @@ type tcpSession struct {
 	// 读循环直写快路径的那一帧不经过队列，不计入。
 	// queuedBytes 同时记在全进程预算 budget 上：两者在 queueMu 下同增同减，writeLoop 退出时把剩下的一次归还并置
 	// released，之后不再入队、不再扣减，所以每个字节恰好归还一次。
-	queueMu        sync.Mutex
-	queue          []outboundFrame
-	queuedFrames   int
-	queuedBytes    int64
-	maxQueuedBytes int64
-	budget         *outboundBudget
-	released       bool
+	queueMu         sync.Mutex
+	budgetedStreams map[*routeStream]int64 // queueMu; includes writer batch, across replacement grants
+	queue           []outboundFrame
+	queuedFrames    int
+	queuedBytes     int64
+	maxQueuedBytes  int64
+	budget          *outboundBudget
+	released        bool
 	// writing 表示有人正在按队列顺序写 socket：writeLoop 写一批，或读循环走直写快路径。
 	writing bool
 	wake    chan struct{}
@@ -68,11 +70,18 @@ type tcpSession struct {
 // outboundFrame 是一帧已校验、调用方字节已复制的出站帧。服务推送的序号不在入队时分配，
 // 由 writeLoop 在写出时分配。Dual 跨通道可能乱序抵达；序号只标识推送，不充当跨通道屏障。
 type outboundFrame struct {
-	bulk      bool // 恢复/快照使用独立有序通道；纯 TCP/WebSocket 仍按单流写出。
-	flags     byte
-	messageID uint32
-	sequence  uint32
-	payload   []byte
+	route            bool // 路由包的 payload 是 Gate 独占的编码结果。
+	routeEntries     int
+	routeBytes       int64
+	routeGlobalBytes int64
+	routeStream      *routeStream
+	routeValid       func() bool     // writer 取得写权后、发包前校验；失效是丢弃而不是 socket 错误。
+	writeCtx         context.Context // 非空时沿用独立 Gate 的已分配发送预算。
+	bulk             bool            // 恢复/快照使用独立有序通道；纯 TCP/WebSocket 仍按单流写出。
+	flags            byte
+	messageID        uint32
+	sequence         uint32
+	payload          []byte
 	// written 非 nil 时，writeLoop 写完（或连接失败）后把结果送回等待的入队方。
 	written chan error
 }
@@ -104,9 +113,12 @@ func (budget *outboundBudget) reserve(bytes int64) bool {
 	if budget == nil {
 		return true
 	}
+	return budget.reserveUnder(bytes, budget.limit)
+}
+func (budget *outboundBudget) reserveUnder(bytes, limit int64) bool {
 	for {
 		used := budget.used.Load()
-		if bytes > budget.limit-used {
+		if bytes > limit-used {
 			return false
 		}
 		if budget.used.CompareAndSwap(used, used+bytes) {
@@ -191,10 +203,22 @@ func (session *tcpSession) WritePacket(ctx context.Context, messageID, sequence 
 	if messageID == 0 || kind > wire.PayloadLockstep || (!push && (kind != wire.PayloadProtobuf || sequence == 0)) {
 		return ErrInvalidRequest
 	}
+	var flags byte
 	if push {
-		return session.writeFrame(ctx, flagServerPush|byte(kind)<<1, messageID, 0, payload)
+		flags = flagServerPush | byte(kind)<<1
+		sequence = 0
 	}
-	return session.writeFrame(ctx, 0, messageID, sequence, payload)
+	if session.routeWriter.Load() {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		written, err := session.enqueue(ctx, outboundFrame{flags: flags, messageID: messageID, sequence: sequence, payload: payload, writeCtx: ctx}, enqueueAwait)
+		if err != nil {
+			return err
+		}
+		return session.awaitWritten(ctx, written)
+	}
+	return session.writeFrame(ctx, flags, messageID, sequence, payload)
 }
 
 // Reply 是业务可见的回包入口（异步任务也可能调用）：与推送一样只入队，返回 nil 表示本连接已准入，
@@ -344,7 +368,7 @@ func (session *tcpSession) withdraw(written <-chan error) bool {
 // 直写期间到达的推送照常入队，排在回包之后。
 func (session *tcpSession) writeQueued(ctx context.Context, flags byte, messageID, sequence uint32, payload []byte) error {
 	session.queueMu.Lock()
-	direct := !session.writing && len(session.queue) == 0 && !session.closed.Load()
+	direct := !session.routeWriter.Load() && !session.writing && len(session.queue) == 0 && !session.closed.Load()
 	if direct {
 		session.writing = true
 	}
@@ -390,7 +414,7 @@ func (session *tcpSession) enqueue(ctx context.Context, next outboundFrame, mode
 	if session.closed.Load() || session.wake == nil {
 		return nil, fmt.Errorf("%w: %w", errConnectionBroken, ErrSessionClosed)
 	}
-	if len(next.payload) > 0 {
+	if len(next.payload) > 0 && !next.route {
 		next.payload = append([]byte(nil), next.payload...)
 	}
 	if mode != enqueueAdmit {
@@ -403,6 +427,20 @@ func (session *tcpSession) enqueue(ctx context.Context, next outboundFrame, mode
 		session.queueMu.Unlock()
 		return nil, fmt.Errorf("%w: %w", errConnectionBroken, ErrSessionClosed)
 	}
+	if next.route {
+		// 路由控制仍与数据同序；数据最多占一半队列，控制也不能占满大厅的容量。
+		entries, bytes := next.routeEntries, next.routeBytes
+		if entries == 0 {
+			entries, bytes = 3*outboundQueueFrames/4, 3*session.maxQueuedBytes/4
+		}
+		stream := next.routeStream
+		// 一个组在还有其他组工作时也不能独占整条路由队列；一份最大基线仍可单独准入。
+		streamFull := stream != nil && (stream.queuedFrames >= max(1, entries/2) || stream.queuedBytes+size > max(size, bytes/2))
+		if streamFull || session.queuedFrames >= entries || session.queuedBytes+size > bytes {
+			session.queueMu.Unlock()
+			return nil, ErrAdmissionFull
+		}
+	}
 	if session.queuedFrames >= outboundQueueFrames || session.queuedBytes+size > session.maxQueuedBytes {
 		session.queueMu.Unlock()
 		return nil, session.overflow()
@@ -410,10 +448,34 @@ func (session *tcpSession) enqueue(ctx context.Context, next outboundFrame, mode
 	// 每连接上限先于预算：停读连接到了自己的上限照常被关闭，而不是因预算被拒后继续占着额度。
 	if mode == enqueueReadLoop {
 		session.budget.charge(size)
+	} else if next.route && session.budget != nil {
+		limit := min(session.budget.limit, next.routeGlobalBytes) / 2
+		if next.routeEntries == 0 {
+			limit += limit / 2
+		}
+		if !session.budget.reserveUnder(size, limit) {
+			session.queueMu.Unlock()
+			return nil, ErrResidentBudgetExhausted
+		}
 	} else if !session.budget.reserve(size) {
 		session.queueMu.Unlock()
 		metrics.IncCounter("player_tcp_outbound_budget_exhausted_total", nil, 1)
 		return nil, fmt.Errorf("%w: frame of %d bytes, %d of %d resident", ErrResidentBudgetExhausted, size, session.budget.resident(), session.budget.limit)
+	}
+	if stream := next.routeStream; stream != nil {
+		if b := stream.writerBudget; b != nil {
+			if !b.take(stream.grant, size) {
+				session.budget.release(size)
+				session.queueMu.Unlock()
+				return nil, ErrAdmissionFull
+			}
+			if session.budgetedStreams == nil {
+				session.budgetedStreams = make(map[*routeStream]int64)
+			}
+			session.budgetedStreams[stream] += size
+		}
+		stream.queuedFrames++
+		stream.queuedBytes += size
 	}
 	session.queue = append(session.queue, next)
 	session.queuedFrames++
@@ -431,6 +493,17 @@ func (session *tcpSession) enqueue(ctx context.Context, next outboundFrame, mode
 // 写出扣减只发生在 writeLoop 自己退出之前，撤回只找得到还在队列里的帧（releaseOutbound 清空了队列）。
 func (session *tcpSession) dequeuedLocked(next outboundFrame) {
 	size := int64(len(next.payload)) + headerSize
+	if stream := next.routeStream; stream != nil {
+		if b := stream.writerBudget; b != nil {
+			b.give(stream.grant, size)
+			session.budgetedStreams[stream] -= size
+			if session.budgetedStreams[stream] == 0 {
+				delete(session.budgetedStreams, stream)
+			}
+		}
+		stream.queuedFrames--
+		stream.queuedBytes -= size
+	}
 	session.queuedFrames--
 	session.queuedBytes -= size
 	session.budget.release(size)
@@ -441,6 +514,10 @@ func (session *tcpSession) dequeuedLocked(next outboundFrame) {
 func (session *tcpSession) releaseOutbound() {
 	session.queueMu.Lock()
 	session.released = true
+	for stream, size := range session.budgetedStreams {
+		stream.writerBudget.give(stream.grant, size)
+	}
+	session.budgetedStreams = nil
 	session.budget.release(session.queuedBytes)
 	session.queuedBytes, session.queuedFrames = 0, 0
 	session.queue = nil
@@ -475,7 +552,7 @@ func (session *tcpSession) writeLoop() {
 		session.writing = true
 		session.queueMu.Unlock()
 		for index, next := range batch {
-			err := session.writeFrameLane(context.Background(), next.flags, next.messageID, next.sequence, next.payload, next.bulk)
+			err := session.writeFrameChecked(next.writeCtx, next.flags, next.messageID, next.sequence, next.payload, next.bulk, next.routeValid)
 			session.queueMu.Lock()
 			session.dequeuedLocked(next)
 			session.queueMu.Unlock()
@@ -510,11 +587,18 @@ func (session *tcpSession) writeFrame(ctx context.Context, flags byte, messageID
 	return session.writeFrameLane(ctx, flags, messageID, sequence, payload, false)
 }
 
-func (session *tcpSession) writeFrameLane(ctx context.Context, flags byte, messageID, sequence uint32, payload []byte, bulk bool) (result error) {
+func (session *tcpSession) writeFrameLane(ctx context.Context, flags byte, messageID, sequence uint32, payload []byte, bulk bool) error {
+	return session.writeFrameChecked(ctx, flags, messageID, sequence, payload, bulk, nil)
+}
+func (session *tcpSession) writeFrameChecked(ctx context.Context, flags byte, messageID, sequence uint32, payload []byte, bulk bool, valid func() bool) (result error) {
 	var written int64
+	var discarded bool
 	if session.writeTrace != nil {
 		started := time.Now()
 		defer func() {
+			if discarded {
+				return
+			}
 			completed := time.Now()
 			session.writeTrace.record(TCPWriteEvent{At: completed.UnixNano(), CompletedAt: completed, Connection: session.nonce,
 				PlayerID: session.principal.PlayerID, MessageID: messageID, Sequence: sequence,
@@ -536,6 +620,10 @@ func (session *tcpSession) writeFrameLane(ctx context.Context, flags byte, messa
 	}
 	session.writeMu.Lock()
 	defer session.writeMu.Unlock()
+	if valid != nil && !valid() {
+		discarded = true
+		return nil
+	} // 已获唯一物理写权；撤销后即使从队列取走也不写。
 	if progress := session.writeProgress; progress != nil {
 		progress.started.Store(time.Now().UnixNano())
 		progress.completed.Store(0)
