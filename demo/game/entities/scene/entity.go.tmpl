@@ -22,8 +22,6 @@ import (
 	sceneruntime "{{MODULE}}/game/scene/runtime"
 )
 
-const EntityKindScene entity.EntityKind = 3
-
 // SyncNamespaceScene is the routing key every update of the replicated scene
 // (its time domain) carries on the wire.
 const SyncNamespaceScene = "scene"
@@ -72,7 +70,7 @@ const MaxTimeRate = 4
 // Category: rank 2, the same rank as World — a scene is world-scoped and is
 // locked before any Player in a transaction that touches both.
 //
-//roost:entity id=3 entityKind=EntityKindScene category=entity.EntityCategoryWorld noPersist=true lifetime=runtime_rebuild sync=true syncNamespace="scene" subjectPacker=NewSceneSyncPacker
+//roost:entity id=3 category=entity.EntityCategoryWorld noPersist=true lifetime=runtime_rebuild sync=true syncNamespace="scene" subjectPacker=NewSceneSyncPacker
 type Scene struct {
 	*entity.EntityBase
 	entity.ComponentManager

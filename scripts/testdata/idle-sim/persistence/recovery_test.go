@@ -168,7 +168,7 @@ type idleBarrier struct {
 
 func idleRuntimeState(t *testing.T, h *idleRuntime) (*playerentity.Player, idle.State) {
 	t.Helper()
-	e, err := h.access.Get(context.Background(), h.playerID, entity.EntityCategoryOther)
+	e, err := h.access.Get(context.Background(), h.playerID, entity.EntityCategoryPlayer)
 	if err != nil {
 		t.Fatal(err)
 	}

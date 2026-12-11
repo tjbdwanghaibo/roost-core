@@ -1,37 +1,71 @@
 package registry
 
 import (
-	"go/ast"
-	"go/token"
-	"path"
+	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
-
-	"github.com/tjbdwanghaibo/roost-core/codegen/internal/entityowner"
+	"sort"
 )
 
-// entityKind 是一个实体的 Kind 常量：所在包的 import 路径与常量名。
-type entityKind struct{ path, name string }
+// KindLedgerPath 是工程里登记实体身份（Kind、分类位、Remote 位）的清单，相对工程根。它由 roost generate 维护。
+const KindLedgerPath = "db/companion_manifest.json"
 
-// entityKinds 列出 game/entities 下全部实体的 Kind 常量，供总装配生成“Kind 不得重复”的编译期检查。
+// recordedIdentity 是清单里登记给一个实体的身份：Kind，以及它的 EntityID 里的分类位（分类 & 3）和 Remote 位。
+type recordedIdentity struct {
+	Entity       string
+	Kind         int64
+	CategoryBits int64
+	Remote       bool
+}
+
+// recordedIdentities 读清单里登记了分类位和 Remote 位的实体，按 Kind 排序：手写实体在 entities 下，
+// DAO 声明的伴生在 kinds 下。只有 Kind 的旧登记不列，等 roost generate 补上。没有清单的工程返回空表。
 //
-// 分号器（roost id、DAO 伴生分号）靠扫描标记与源码推算已占用的号，推不出的写法（前向引用、按平台声明的常量……）
-// 会让两个实体拿到同一个号。Kind 的真实取值只有编译器知道，所以把判重交给编译器：常量名原样列进 switch 的 case。
-// 未导出或带包名的常量名在总装配包里引用不到，不列入；它们的重复仍由启动注册报出。
-func entityKinds(root, module string) ([]entityKind, error) {
-	entities, err := entityowner.Entities(filepath.Join(root, "game"))
+// 这两位由注册表决定（分类可能是手写注册的，分类常量可能在生成之后改了值），总装配在全部注册完成后
+// 用运行时建一个 EntityID 对照。对照时用的是登记的号本身，不引用实体的常量：常量已经被实体包里的
+// 编译期核对钉在这个号上（codegen/internal/entity 的接线），这样未导出的、带包名的常量也都核对得到。
+//
+// Kind 本身不在总装配里核对。清单里一个号只有一个主，每个实体的常量又钉在自己登记的号上，
+// 两个实体同号、常量离开登记的号，都在实体包里编译不过。
+func recordedIdentities(root string) ([]recordedIdentity, error) {
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(KindLedgerPath)))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	var kinds []entityKind
-	for _, e := range entities { // Entities 已按包路径、结构体名排序。
-		if !token.IsIdentifier(e.Kind) || !ast.IsExported(e.Kind) {
-			continue
-		}
-		rel, err := filepath.Rel(root, e.Dir)
-		if err != nil {
-			return nil, err
-		}
-		kinds = append(kinds, entityKind{path.Join(module, filepath.ToSlash(rel)), e.Kind})
+	type record struct {
+		Kind         int64  `json:"kind"`
+		Entity       string `json:"entity"`
+		CategoryBits *int64 `json:"category_bits"`
+		Remote       *bool  `json:"remote"`
 	}
-	return kinds, nil
+	var ledger struct {
+		Kinds    map[string]record `json:"kinds"`
+		Entities map[string]record `json:"entities"`
+	}
+	if err := json.Unmarshal(raw, &ledger); err != nil {
+		return nil, fmt.Errorf("%s: %w", KindLedgerPath, err)
+	}
+	var identities []recordedIdentity
+	add := func(entity string, r record) {
+		if r.CategoryBits != nil && r.Remote != nil {
+			identities = append(identities, recordedIdentity{Entity: entity, Kind: r.Kind, CategoryBits: *r.CategoryBits, Remote: *r.Remote})
+		}
+	}
+	for name, r := range ledger.Entities {
+		add(name, r)
+	}
+	for _, r := range ledger.Kinds {
+		add(r.Entity, r)
+	}
+	sort.Slice(identities, func(i, j int) bool {
+		if identities[i].Kind != identities[j].Kind {
+			return identities[i].Kind < identities[j].Kind
+		}
+		return identities[i].Entity < identities[j].Entity
+	})
+	return identities, nil
 }

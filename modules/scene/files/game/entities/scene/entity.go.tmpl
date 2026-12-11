@@ -13,9 +13,7 @@ import (
 	gamescene "{{MODULE}}/game/modules/scene"
 )
 
-const EntityKindScene entity.EntityKind = {{ID:entity:Scene}}
-
-//roost:entity id={{ID:entity:Scene}} entityKind=EntityKindScene category=entity.EntityCategoryWorld noPersist=true lifetime=runtime_rebuild sync=true subjectPacker=NewSceneSyncPacker service={{GAME_SERVICE}}
+//roost:entity id={{ID:entity:Scene}} category=entity.EntityCategoryWorld noPersist=true lifetime=runtime_rebuild sync=true subjectPacker=NewSceneSyncPacker service={{GAME_SERVICE}}
 type Scene struct {
 	*entity.EntityBase
 	entity.ComponentManager

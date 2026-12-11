@@ -12,7 +12,9 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/heartbeat"
 )
 
-const EntityKindCellPlayer entity.EntityKind = {{ID:entity:CellPlayer}}
+// cellworldhost 按 CellPlayer 的 Kind 算实体 ID，却不能 import 本包，它那边另写着这个号。
+// 这一行只在两边相等时编译得过：给 CellPlayer 换号（roost id reassign）之后要把 cellworldhost.CellPlayerKind 一起改。
+const _ = uint8(EntityKindCellPlayer-cellworldhost.CellPlayerKind) + uint8(cellworldhost.CellPlayerKind-EntityKindCellPlayer)
 
 // ICellPlayerEntity is the lock-safe business view used by Nest handlers.
 type ICellPlayerEntity interface{ entity.IThreadSafeEntity }
@@ -28,7 +30,7 @@ type ICellPlayerEntity interface{ entity.IThreadSafeEntity }
 //
 // Category：Other（与工程里走格的怪物同档），在 Scene（World）之后加锁——Node 的 handler 一律先锁 Scene、再锁角色。
 //
-//roost:entity id={{ID:entity:CellPlayer}} entityKind=EntityKindCellPlayer category=entity.EntityCategoryOther noPersist=true lifetime=ephemeral service={{GAME_SERVICE}}
+//roost:entity id={{ID:entity:CellPlayer}} category=entity.EntityCategoryOther noPersist=true lifetime=ephemeral service={{GAME_SERVICE}}
 type CellPlayer struct {
 	*entity.EntityBase
 	entity.ComponentManager

@@ -3,7 +3,6 @@ package registry
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"path"
 	"path/filepath"
 
@@ -27,8 +26,8 @@ func companionPairs(root, module string) ([]companionPair, error) {
 		byName[e.Entity] = append(byName[e.Entity], e)
 	}
 	ref := func(e entityowner.Owned) (companionType, error) {
-		if !ast.IsExported(e.Entity) || !token.IsIdentifier(e.Kind) || !ast.IsExported(e.Kind) {
-			return companionType{}, fmt.Errorf("%s: companionOf registration requires exported entity and package-local kind names (got %s, %s)", e.Position, e.Entity, e.Kind)
+		if !ast.IsExported(e.Entity) {
+			return companionType{}, fmt.Errorf("%s: companionOf registration requires an exported entity type (got %s)", e.Position, e.Entity)
 		}
 		rel, err := filepath.Rel(root, e.Dir)
 		if err != nil {

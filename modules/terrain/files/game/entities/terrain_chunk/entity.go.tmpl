@@ -11,9 +11,7 @@ import (
 	gamescene "{{MODULE}}/game/modules/scene"
 )
 
-const EntityKindTerrainChunk entity.EntityKind = {{ID:entity:TerrainChunk}}
-
-//roost:entity id={{ID:entity:TerrainChunk}} entityKind=EntityKindTerrainChunk category=entity.EntityCategoryWorld sync=true syncNamespace="terrain" subjectPacker=NewTerrainChunkSyncPacker service={{GAME_SERVICE}}
+//roost:entity id={{ID:entity:TerrainChunk}} category=entity.EntityCategoryWorld sync=true syncNamespace="terrain" subjectPacker=NewTerrainChunkSyncPacker service={{GAME_SERVICE}}
 type TerrainChunk struct {
 	*entity.EntityBase
 	entity.ComponentManager

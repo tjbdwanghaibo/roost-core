@@ -138,17 +138,17 @@ func TestSelfSyncCheckNamesTheFix(t *testing.T) {
 	write(selfSyncProtocolPath, renderSelfSyncProtocolDef(m))
 
 	// 只建了实体、还没有 DAO：默认 packer 没东西可发。
-	entity("//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryOther", "")
+	entity("//roost:entity id=1 category=entity.EntityCategoryOther", "")
 	if _, err := checkSelfSync(root, m); err == nil || !strings.Contains(err.Error(), "roost add dao Player --entity Player") || !strings.Contains(err.Error(), selfSyncDocumentURL) {
 		t.Fatalf("Player without a DAO: %v", err)
 	}
 	// 显式 sync=false 与开关矛盾。
-	entity("//roost:entity id=1 entityKind=EntityKindPlayer sync=false", oneDao)
+	entity("//roost:entity id=1 sync=false", oneDao)
 	if _, err := checkSelfSync(root, m); err == nil || !strings.Contains(err.Error(), "drop sync=false") {
 		t.Fatalf("sync=false: %v", err)
 	}
 	// 标记不写 sync / subjectPacker、DAO 没有 sync 字段：就绪，默认 packer，带警告。
-	entity("//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryOther", oneDao)
+	entity("//roost:entity id=1 category=entity.EntityCategoryOther", oneDao)
 	status, err := checkSelfSync(root, m)
 	if err != nil {
 		t.Fatalf("a bare marker with one DAO refused: %v", err)
@@ -171,17 +171,17 @@ func TestSelfSyncCheckNamesTheFix(t *testing.T) {
 		t.Fatalf("with sync fields: status=%+v err=%v", status, err)
 	}
 	// 业务自己的 packer。
-	entity(`//roost:entity id=1 entityKind=EntityKindPlayer sync=true syncNamespace="player" subjectPacker=NewPlayerSyncPacker`, oneDao+"\tbag *db.PlayerDao `dao:\"bag\"`\n")
+	entity(`//roost:entity id=1 sync=true syncNamespace="player" subjectPacker=NewPlayerSyncPacker`, oneDao+"\tbag *db.PlayerDao `dao:\"bag\"`\n")
 	if status, err := checkSelfSync(root, m); err != nil || status.packer != "NewPlayerSyncPacker" || status.warning != "" {
 		t.Fatalf("custom packer: status=%+v err=%v", status, err)
 	}
 	// 多个 DAO 而没写 packer：默认 packer 只发一个 DAO，说出怎么写自己的。
-	entity("//roost:entity id=1 entityKind=EntityKindPlayer", oneDao+"\tbag *db.PlayerDao `dao:\"bag\"`\n")
+	entity("//roost:entity id=1", oneDao+"\tbag *db.PlayerDao `dao:\"bag\"`\n")
 	if _, err := checkSelfSync(root, m); err == nil || !strings.Contains(err.Error(), "subjectPacker=NewPlayerSyncPacker") {
 		t.Fatalf("two DAOs without a packer: %v", err)
 	}
 	// 推送编号缺失。
-	entity("//roost:entity id=1 entityKind=EntityKindPlayer", oneDao)
+	entity("//roost:entity id=1", oneDao)
 	if err := os.Remove(filepath.Join(root, filepath.FromSlash(selfSyncProtocolPath))); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestSelfSyncCheckNamesTheFix(t *testing.T) {
 	access := m.Access["player"]
 	access.SelfSync = false
 	m.Access["player"] = access
-	entity("//roost:entity id=1 entityKind=EntityKindPlayer sync=false", "")
+	entity("//roost:entity id=1 sync=false", "")
 	if _, err := checkSelfSync(root, m); err != nil {
 		t.Fatalf("self_sync off still checked: %v", err)
 	}
@@ -858,7 +858,7 @@ func TestSyncGroupsCheckNamesTheFix(t *testing.T) {
 	}
 	write("go.mod", "module example.com/planet\n\ngo 1.24\n")
 	write("db/player_dao_gen.go", "package db\n\ntype PlayerDao struct{}\n\nfunc PlayerDaoSyncFields() []int { return nil }\n")
-	write("game/entities/player/entity.go", "package player\n\nimport db \"example.com/planet/db\"\n\n//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryOther\ntype Player struct {\n\tdao *db.PlayerDao `dao:\"player\"`\n}\n")
+	write("game/entities/player/entity.go", "package player\n\nimport db \"example.com/planet/db\"\n\n//roost:entity id=1 category=entity.EntityCategoryOther\ntype Player struct {\n\tdao *db.PlayerDao `dao:\"player\"`\n}\n")
 	write(selfSyncProtocolPath, renderSelfSyncProtocolDef(m))
 	if _, err := checkSelfSync(root, m); err == nil || !strings.Contains(err.Error(), "roost add entity PartyRoom") {
 		t.Fatalf("missing group entity: %v", err)
@@ -867,12 +867,12 @@ func TestSyncGroupsCheckNamesTheFix(t *testing.T) {
 		t.Helper()
 		write("game/entities/party_room/entity.go", "package party_room\n\n"+marker+"\ntype PartyRoom struct{}\n")
 	}
-	room("//roost:entity id=2 entityKind=EntityKindPartyRoom category=entity.EntityCategoryWorld")
+	room("//roost:entity id=2 category=entity.EntityCategoryWorld")
 	_, err := checkSelfSync(root, m)
 	if err == nil || !strings.Contains(err.Error(), "sync=true") || !strings.Contains(err.Error(), "sync_group.go is missing") {
 		t.Fatalf("group entity without sync and declaration: %v", err)
 	}
-	room("//roost:entity id=2 entityKind=EntityKindPartyRoom category=entity.EntityCategoryWorld sync=true syncNamespace=party_room subjectPacker=NewBoardPacker")
+	room("//roost:entity id=2 category=entity.EntityCategoryWorld sync=true syncNamespace=party_room subjectPacker=NewBoardPacker")
 	write("game/entities/party_room/sync_group.go", renderSyncGroupDecl("party_room"))
 	if _, err := checkSelfSync(root, m); err != nil {
 		t.Fatalf("ready group refused: %v", err)

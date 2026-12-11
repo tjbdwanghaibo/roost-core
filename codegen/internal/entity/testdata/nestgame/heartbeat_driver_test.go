@@ -228,11 +228,11 @@ func runHeartbeatDriverCheck(t *testing.T, firstUnique int64, delivery string) b
 	access := entity.NewManagerAccess(entity.NewEntityManager())
 	units := make([]*Unit, 64)
 	for i := range units {
-		id, err := entity.BuildEntityID(firstUnique+int64(i)+1, kindUnit)
+		id, err := entity.BuildEntityID(firstUnique+int64(i)+1, EntityKindUnit)
 		if err != nil {
 			t.Fatal(err)
 		}
-		v, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: kindUnit, Id: id})
+		v, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: EntityKindUnit, Id: id})
 		if err != nil {
 			t.Fatal(err)
 		}

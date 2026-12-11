@@ -49,15 +49,14 @@ func writeSyncMarkerSource(t *testing.T, dir, name, body string) {
 
 func TestGeneratedSyncBlockOnlyNamesFieldsCoreHas(t *testing.T) {
 	for name, marker := range map[string]string{
-		"current spelling": "//roost:entity entityKind=EntityKindAvatar sync=true syncNamespace=\"avatar\" subjectPacker=AvatarPacker",
-		"no packer":        "//roost:entity entityKind=EntityKindAvatar sync=true syncNamespace=\"avatar\"",
+		"current spelling": "//roost:entity id=141 sync=true syncNamespace=\"avatar\" subjectPacker=AvatarPacker",
+		"no packer":        "//roost:entity id=141 sync=true syncNamespace=\"avatar\"",
 	} {
 		dir := t.TempDir()
 		writeSyncMarkerSource(t, dir, "avatar.go", `package avatar
 
 import "github.com/tjbdwanghaibo/roost-core/framework/entity"
 
-const EntityKindAvatar entity.EntityKind = 141
 const SyncNamespaceAvatar = "avatar"
 
 func AvatarPacker(entity.IThreadSafeEntity) entity.SubjectSyncPacker { return nil }
@@ -102,11 +101,9 @@ func TestRetiredPackerMarkerIsRefused(t *testing.T) {
 
 import "github.com/tjbdwanghaibo/roost-core/framework/entity"
 
-const EntityKindAvatar entity.EntityKind = 141
-
 func AvatarPacker(entity.IThreadSafeEntity) entity.SubjectSyncPacker { return nil }
 
-//roost:entity entityKind=EntityKindAvatar sync=true syncPacker=AvatarPacker
+//roost:entity id=141 sync=true syncPacker=AvatarPacker
 type Avatar struct {
 	*entity.EntityBase
 	entity.ComponentManager
@@ -130,11 +127,9 @@ func TestPackerWithoutSyncIsRefused(t *testing.T) {
 
 import "github.com/tjbdwanghaibo/roost-core/framework/entity"
 
-const EntityKindAvatar entity.EntityKind = 141
-
 func AvatarPacker(entity.IThreadSafeEntity) entity.SubjectSyncPacker { return nil }
 
-//roost:entity entityKind=EntityKindAvatar subjectPacker=AvatarPacker
+//roost:entity id=141 subjectPacker=AvatarPacker
 type Avatar struct {
 	*entity.EntityBase
 	entity.ComponentManager
@@ -170,8 +165,6 @@ import (
 	db "example.com/planet/db"
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
-
-const EntityKindPlayer entity.EntityKind = 1
 
 func CustomPacker(entity.IThreadSafeEntity) entity.SubjectSyncPacker { return nil }
 
@@ -210,7 +203,7 @@ type Player struct {
 	}
 
 	// 只开开关：标记没写 sync / subjectPacker，DAO 还没有 sync 字段。
-	write("game/entities/player/entity.go", entitySource("//roost:entity id=1 entityKind=EntityKindPlayer", oneDao))
+	write("game/entities/player/entity.go", entitySource("//roost:entity id=1", oneDao))
 	out, err := run("-self-sync", "Player")
 	if err != nil {
 		t.Fatalf("self_sync with a bare marker: %v\n%s", err, out)
@@ -252,7 +245,7 @@ type Player struct {
 	}
 
 	// 业务写了 subjectPacker=（不必再写 sync=true）：用它，生成的那份删掉。
-	write("game/entities/player/entity.go", entitySource("//roost:entity id=1 entityKind=EntityKindPlayer subjectPacker=CustomPacker", oneDao))
+	write("game/entities/player/entity.go", entitySource("//roost:entity id=1 subjectPacker=CustomPacker", oneDao))
 	if out, err = run("-self-sync", "Player"); err != nil {
 		t.Fatalf("custom packer: %v\n%s", err, out)
 	}
@@ -264,7 +257,7 @@ type Player struct {
 	}
 
 	// 再删掉 subjectPacker=：生成的那份回来。
-	write("game/entities/player/entity.go", entitySource("//roost:entity id=1 entityKind=EntityKindPlayer", oneDao))
+	write("game/entities/player/entity.go", entitySource("//roost:entity id=1", oneDao))
 	if out, err = run("-self-sync", "Player"); err != nil || !exists(packerPath) {
 		t.Fatalf("back to the default packer: err=%v exists=%v\n%s", err, exists(packerPath), out)
 	}
@@ -299,10 +292,10 @@ type Player struct {
 	for name, test := range map[string]struct {
 		marker, fields, flag, want string
 	}{
-		"sync=false":    {"//roost:entity id=1 entityKind=EntityKindPlayer sync=false", oneDao, "Player", "drop sync=false"},
-		"no DAO":        {"//roost:entity id=1 entityKind=EntityKindPlayer", "", "Player", "roost add dao Player --entity Player"},
-		"two DAOs":      {"//roost:entity id=1 entityKind=EntityKindPlayer", oneDao + "\n\tbag *db.PlayerDao `dao:\"bag\"`", "Player", "subjectPacker=NewPlayerSyncPacker"},
-		"absent entity": {"//roost:entity id=1 entityKind=EntityKindPlayer", oneDao, "Hero", "no //roost:entity struct named Hero"},
+		"sync=false":    {"//roost:entity id=1 sync=false", oneDao, "Player", "drop sync=false"},
+		"no DAO":        {"//roost:entity id=1", "", "Player", "roost add dao Player --entity Player"},
+		"two DAOs":      {"//roost:entity id=1", oneDao + "\n\tbag *db.PlayerDao `dao:\"bag\"`", "Player", "subjectPacker=NewPlayerSyncPacker"},
+		"absent entity": {"//roost:entity id=1", oneDao, "Hero", "no //roost:entity struct named Hero"},
 	} {
 		write("game/entities/player/entity.go", entitySource(test.marker, test.fields))
 		if _, err := run("-self-sync", test.flag); err == nil || !strings.Contains(err.Error(), test.want) {

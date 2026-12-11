@@ -17,13 +17,12 @@
 ```bash
 bash "$CORE/scripts/testdata/genre-common/modules.sh" add "$ROOST" wallet   # = roost module add + 核对已登记
 "$ROOST" add timer --entity Player
-"$ROOST" add entity Tile
+"$ROOST" add entity Tile -category world   # 多人争用的世界对象，锁序低于 Player
 "$ROOST" add dao Tile --entity Tile
 dao_add Player db/def/player.go "BuildingLevel int64 building_level" \
   "ResearchLevel int64 research_level" "PendingResearch int64 pending_research" \
   "PendingBuild int64 pending_build" "Marches int64 marches" "ArrivedX int64 arrived_x"
 dao_add Tile db/def/tile.go "OwnerID int64 owner_id"
-world game/entities/tile/entity.go
 F="$CORE/scripts/testdata/slg"
 cp "$F/timer_handlers.go.txt" game/entities/player/timer_handlers.go
 cp "$F/tasks.go.txt"          game/handler/slg_tasks.go
@@ -43,10 +42,10 @@ bash "$CORE/scripts/testdata/genre-common/modules.sh" verify "$ROOST" "$CORE" "$
 ```bash
 bash "$CORE/scripts/testdata/genre-common/modules.sh" add "$ROOST" wallet
 "$ROOST" add timer --entity Player
-"$ROOST" add entity Tile
+"$ROOST" add entity Tile -category world   # 多人争用的世界对象，锁序低于 Player
 "$ROOST" add dao Tile --entity Tile
 "$ROOST" add mod remote_entity -service game
-"$ROOST" add entity AllianceAuthority
+"$ROOST" add entity AllianceAuthority -remote managed   # Remote 托管实体，建的时候定；add dao 随之不写 dbscope=sid
 "$ROOST" add dao AllianceAuthority --entity AllianceAuthority
 # 原服奖励的永久到账回执手写在 Player 上：SLGReceipts（SLG §2）
 dao_add Player db/def/player.go "BuildingLevel int64 building_level" \
@@ -55,10 +54,7 @@ dao_add Player db/def/player.go "BuildingLevel int64 building_level" \
   "HomeSID int32 home_sid" "SLGReceipts string slg_receipts"
 dao_add Tile db/def/tile.go "OwnerID int64 owner_id"
 dao_add AllianceAuthority db/def/alliance_authority.go "State string state"
-perl -pi -e 's/dbscope=sid/dbscope=global/' db/def/alliance_authority.go   # Remote 托管要 global
-world game/entities/tile/entity.go
-perl -pi -e 's/category=entity\.EntityCategoryOther/category=entity.EntityCategoryRemote remote=managed/; s/\*entity\.EntityBase/*entity.RemoteEntityBase/' \
-  game/entities/alliance_authority/entity.go
+! grep -q 'dbscope=sid' db/def/alliance_authority.go   # Remote 托管要各服共用，add dao 给托管实体写的骨架不带 dbscope=sid
 F="$CORE/scripts/testdata/slg"
 cp "$F/timer_handlers.go.txt"     game/entities/player/timer_handlers.go
 cp "$F/tasks.go.txt"              game/handler/slg_tasks.go

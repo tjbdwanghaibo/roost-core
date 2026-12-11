@@ -45,7 +45,8 @@ modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add timer --entity Player >> "$review_root/generate.log" 2>&1
 for name in Scene Trade Monster; do
-  "$review_root/roost" add entity "$name" >> "$review_root/generate.log" 2>&1
+  # 场景、交易、怪物是世界对象，锁序低于 Player；分类写进 EntityID，登记后不能改，建实体时就定。
+  "$review_root/roost" add entity "$name" -category world >> "$review_root/generate.log" 2>&1
   "$review_root/roost" add dao "$name" --entity "$name" >> "$review_root/generate.log" 2>&1
 done
 python3 - "$project_root" <<'DEFS'
@@ -65,8 +66,7 @@ for name, fields in {
  end=text.index('\n}', text.index(marker))
  p.write_text(text[:end]+'\n'+''.join(f'{field} int64 `store:"{field.lower()}" dao:"nosync"`\n' for field in fields)+text[end:])
 for name in ('scene', 'trade', 'monster'):
- p=root/f'game/entities/{name}/entity.go'
- p.write_text(p.read_text().replace('category=entity.EntityCategoryOther','category=entity.EntityCategoryWorld'))
+ assert 'category=entity.EntityCategoryWorld' in (root/f'game/entities/{name}/entity.go').read_text(), name
 # 追加在模块自带的表后面（模块场景用自己的表，工程行不影响它们）：3001 是交易与掉落的材料道具，单种上限 1000
 # （与 handler 的 mmoItemLimit 一致）；201 号永久任务“击杀 1 只怪”（事件 mmo.kill）奖 5 金币。
 for name, lines in {

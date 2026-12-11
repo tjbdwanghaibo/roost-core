@@ -8,11 +8,8 @@ import (
 
 var _ clientsync.SyncPacker
 
-// Entity category constants
-const (
-	EntityCategoryPlayer entity.EntityCategory = 1
-	EntityKindPlayer     entity.EntityKind     = 1
-)
+// Entity category constant
+const EntityCategoryPlayer entity.EntityCategory = 1
 
 var _ = registerEntityKinds()
 
@@ -100,7 +97,7 @@ func init() {
 
 // --- Entity definition (手写) ---
 
-//roost:entity entityKind=EntityKindPlayer sync=true syncNamespace="player" subjectPacker=clientsync.PlayerSubjectPacker
+//roost:entity id=1 sync=true syncNamespace="player" subjectPacker=clientsync.PlayerSubjectPacker
 type Player struct {
 	*entity.EntityBase
 	entity.ComponentManager

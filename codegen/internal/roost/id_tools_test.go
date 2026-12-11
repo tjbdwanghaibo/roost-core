@@ -107,6 +107,13 @@ func TestRoostIDEntityConvertsBothWays(t *testing.T) {
 	if got := run("entity", want); !strings.Contains(got, "unique_id: 7") || !strings.Contains(got, "remote: true") {
 		t.Errorf("remote decode:\n%s", got)
 	}
+	// 按数字换算时分类的范围与标记上能写的一致：0 没有分类，255 是框架的 Unknown，都建不出 EntityID。
+	for _, category := range []string{"0", "255"} {
+		err := runID([]string{"entity", "--unique", "7", "--kind", "3", "--category", category, "--root", target}, new(bytes.Buffer), new(bytes.Buffer))
+		if err == nil || !strings.Contains(err.Error(), "outside 1..254") {
+			t.Errorf("encode with --category %s = %v, want it refused as outside 1..254", category, err)
+		}
+	}
 }
 
 // 换算命令里的位布局是 framework/entity/idgen.go 的副本（生成器不 import 运行时）：直接读那份源码的常量比对，
@@ -220,85 +227,6 @@ func TestComponentIDsInComponentPackagesShareTheIDSpace(t *testing.T) {
 	}
 }
 
-// 常量按构建目标分别求值：一个目标上的值只由这个目标会编译的文件算出。
-// 两个目标各有自己的 platformBase 时，引用它的常量得到两个值而不是四种组合；
-// anchor + bias 在两个目标上凑出同一个数时，它就是唯一的值。
-func TestIntegerConstsAreReadPerBuildTarget(t *testing.T) {
-	dir := t.TempDir()
-	files := map[string]string{
-		"a.go":         "package p\n\ntype K uint8\n\nconst KindA K = baseA + 1\nconst baseA = baseB * 2\n\nconst (\n\tfirst K = iota + 10\n\tsecond\n)\n",
-		"b.go":         "package p\n\nimport \"example.com/other\"\n\nconst baseB = 3\nconst KindOther K = K(platformBase) + 1\nconst imported K = K(other.Limit)\nconst shifted = 1 << 3\nconst sum = anchor + bias\nconst converted = other.Kind(5)\n",
-		"k_linux.go":   "package p\n\nconst KindPlatform K = 1\nconst platformBase = 20\nconst anchor = 0\nconst bias = 2\n",
-		"k_windows.go": "package p\n\nconst KindPlatform K = 2\nconst platformBase = 30\nconst anchor = 1\nconst bias = 1\n",
-		"k_other.go":   "//go:build !linux && !windows\n\npackage p\n\nconst KindPlatform K = 1\nconst platformBase = 20\nconst anchor = 2\nconst bias = 0\n",
-		"k_test.go":    "package p\n\nconst KindPlatform K = 99\n",
-		"scratch.go":   "//go:build ignore\n\npackage p\n\nconst KindA K = 77\n",
-	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := integerConsts(dir)
-	want := map[string][]int64{
-		"KindA": {7}, "baseA": {6}, "baseB": {3}, "first": {10}, "second": {11}, "shifted": {8}, "converted": {5},
-		"KindPlatform": {1, 2}, "platformBase": {20, 30}, "KindOther": {21, 31}, "sum": {2},
-	}
-	for name, values := range want {
-		var read []int64
-		for _, value := range got[name].Values {
-			read = append(read, value.Value)
-		}
-		if sprintInt64s(read) != sprintInt64s(values) || len(got[name].Unread) > 0 {
-			t.Errorf("%s = %v (unread on %v), want %v", name, read, got[name].Unread, values)
-		}
-	}
-	if value, exact := got["sum"].exact(); !exact || value != 2 {
-		t.Errorf("sum is 2 on every target, got %+v", got["sum"])
-	}
-	if _, exact := got["KindPlatform"].exact(); exact {
-		t.Errorf("KindPlatform differs across targets, got %+v", got["KindPlatform"])
-	}
-	for _, value := range got["KindPlatform"].Values {
-		on := strings.Join(value.Targets, " ")
-		if (value.Value == 2) != strings.Contains(on, "windows/") || (value.Value == 1) != strings.Contains(on, "linux/") {
-			t.Errorf("KindPlatform = %d is attributed to %v", value.Value, value.Targets)
-		}
-	}
-	// 引用别的包的常量读不出：没有值，并且记下读不出的目标，不能当成“没有这个常量”。
-	if reading := got["imported"]; len(reading.Values) > 0 || len(reading.Unread) == 0 {
-		t.Errorf("imported = %+v, but its value cannot be read without loading the other package", reading)
-	}
-}
-
-// 一个目标上读不出时，别的目标上读到的值不算“每个目标都是它”。
-func TestIntegerConstsReportTargetsTheyCannotRead(t *testing.T) {
-	dir := t.TempDir()
-	files := map[string]string{
-		"k_linux.go":   "package p\n\nimport \"example.com/other\"\n\nconst Kind = other.Base + 1\n",
-		"k_windows.go": "package p\n\nconst Kind = 1\n",
-		"sized.go":     "package p\n\nconst wide = 4 << (^uint(0) >> 63)\n",
-	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := integerConsts(dir)
-	kind := got["Kind"]
-	if _, exact := kind.exact(); exact || len(kind.Values) != 1 || kind.Values[0].Value != 1 || !strings.Contains(strings.Join(kind.Unread, " "), "linux/") {
-		t.Errorf("Kind = %+v, want 1 on windows and unread on linux", kind)
-	}
-	// 不带任何构建约束的常量也可能随字长变。
-	var wide []int64
-	for _, value := range got["wide"].Values {
-		wide = append(wide, value.Value)
-	}
-	if sprintInt64s(wide) != "4,8" {
-		t.Errorf("wide = %v, want 4 on 32-bit targets and 8 on 64-bit targets", wide)
-	}
-}
-
 func sprintInt64s(values []int64) string {
 	parts := make([]string, len(values))
 	for i, v := range values {
@@ -307,69 +235,7 @@ func sprintInt64s(values []int64) string {
 	return strings.Join(parts, ",")
 }
 
-// 按构建目标取值不同的两个 Kind 常量可以在不同目标上取到同一个数，这不算重复（是否真重复由各目标的编译检查）；
-// 其中一个取值与写死的号相同才报重复。
-func TestRoostIDCheckTreatsPerTargetKindValuesAsAlternates(t *testing.T) {
-	root := t.TempDir()
-	write := func(rel, body string) {
-		t.Helper()
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("a/a.go", "package a\n\n//roost:entity entityKind=KindA\ntype A struct{}\n")
-	write("a/k_linux.go", "package a\n\nconst KindA = 1\n")
-	write("a/k_windows.go", "package a\n\nconst KindA = 2\n")
-	write("b/b.go", "package b\n\n//roost:entity entityKind=KindB\ntype B struct{}\n")
-	write("b/k_linux.go", "package b\n\nconst KindB = 2\n")
-	write("b/k_windows.go", "package b\n\nconst KindB = 1\n")
-	m := Manifest{IDs: map[string]IDSpace{"entity": {Min: 1, Max: 100}}}
-	if err := CheckIDs(root, m); err != nil {
-		t.Fatalf("kinds that only meet across build targets were reported: %v", err)
-	}
-	next, err := NextID(root, m, "entity", "")
-	if err != nil || next != 3 {
-		t.Fatalf("next entity id = %d, %v; 1 and 2 are both taken on some target", next, err)
-	}
-	write("c/c.go", "package c\n\n//roost:entity id=2\ntype C struct{}\n")
-	if err := CheckIDs(root, m); err == nil || !strings.Contains(err.Error(), "duplicate entity id 2") {
-		t.Fatalf("a fixed kind equal to a per-target value must be reported: %v", err)
-	}
-}
-
-// 生成器不加载别的包。roost-core 的 entity.EntityKind 是已知的无符号 8 位，按真实类型算；
-// 其余导入的类型不知道底层是什么，只能当转换的目标或常量的类型，拿它的值做运算的结果一律读不出。
-func TestIntegerConstsDoNotGuessImportedTypes(t *testing.T) {
-	dir := t.TempDir()
-	body := "package p\n\nimport (\n\t\"example.com/other\"\n\t\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n)\n\n" +
-		"const complement entity.EntityKind = 2 + (^entity.EntityKind(0) >> 8)\n" +
-		"const next = complement + 1\n" +
-		"const held other.T = 5\n" +
-		"const copied = held\n" +
-		"const divided = other.T(4) / 8 * 8\n" +
-		"const added = held + 1\n" +
-		"const viaLocal = ^local(0)\n\ntype local other.T\n"
-	if err := os.WriteFile(filepath.Join(dir, "k.go"), []byte(body), 0644); err != nil {
-		t.Fatal(err)
-	}
-	got := integerConsts(dir)
-	for name, want := range map[string]int64{"complement": 2, "next": 3, "held": 5, "copied": 5} {
-		if value, exact := got[name].exact(); !exact || value != want {
-			t.Errorf("%s = %+v, want %d on every target", name, got[name], want)
-		}
-	}
-	for _, name := range []string{"divided", "added", "viaLocal"} {
-		if reading := got[name]; len(reading.Values) > 0 || len(reading.Unread) == 0 {
-			t.Errorf("%s = %+v, but an operation on a type from another package cannot be evaluated without loading it", name, reading)
-		}
-	}
-}
-
-// 生成器把 entity.EntityKind 当无符号 8 位求值，框架改了底层类型这里就红。
+// 生成器按无符号 8 位收实体的 Kind（标记上的 id= 只能是 1..255），框架改了底层类型这里就红。
 func TestKindTypeMatchesTheFramework(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", "..", "framework", "entity", "entity_kind.go"), nil, 0)
 	if err != nil {
@@ -386,7 +252,7 @@ func TestKindTypeMatchesTheFramework(t *testing.T) {
 				continue
 			}
 			if ident, ok := typ.Type.(*ast.Ident); !ok || ident.Name != "uint8" {
-				t.Fatalf("framework declares EntityKind as %v; the ID scan evaluates it as uint8", typ.Type)
+				t.Fatalf("framework declares EntityKind as %v; the generators accept kinds as uint8", typ.Type)
 			}
 			return
 		}
@@ -394,9 +260,9 @@ func TestKindTypeMatchesTheFramework(t *testing.T) {
 	t.Fatal("framework/entity/entity_kind.go no longer declares EntityKind")
 }
 
-// 按实体名换算完整 EntityID 用的 Kind 要和运行时注册的一致：读的是 entityKind= 常量，不是标记上的 id=。
-// 常量在每个构建目标上都是同一个值时用它（没写 id= 也一样）；各目标不同就说明各是多少并要求 --kind，不能挑一个算出来。
-func TestRoostIDEntityByNameUsesTheKindTheRuntimeRegisters(t *testing.T) {
+// 按实体名换算完整 EntityID 用的 Kind 就是标记上的 id=：源码里只有这一处写着它，接线里注册用的常量也按它生成。
+// 标记上没写 id= 时说明原因，不猜一个号。
+func TestRoostIDEntityByNameUsesTheKindOnTheMarker(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "planet")
 	if _, _, err := NewProject(NewOptions{Name: "planet", Module: "example.com/planet", Out: target, Features: []string{"entity", "dao"}}); err != nil {
 		t.Fatal(err)
@@ -404,13 +270,14 @@ func TestRoostIDEntityByNameUsesTheKindTheRuntimeRegisters(t *testing.T) {
 	if _, err := Add(target, AddOptions{Kind: "entity", Name: "Player"}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(target, "game/entities/player/entity.go")
-	rewrite := func(marker, decl string) {
+	source := readProjectFile(t, target, "game/entities/player/entity.go")
+	if strings.Contains(source, "entityKind=") || strings.Contains(source, "entity.EntityKind =") {
+		t.Fatalf("the entity scaffold writes the kind somewhere besides id= on the marker:\n%s", source)
+	}
+	rewrite := func(marker string) {
 		t.Helper()
-		source := readProjectFile(t, target, "game/entities/player/entity.go")
-		source = regexp.MustCompile(`//roost:entity (id=[0-9]+ )?`).ReplaceAllString(source, marker)
-		source = regexp.MustCompile(`(?m)^const EntityKindPlayer entity\.EntityKind = [^\n]+\n`).ReplaceAllString(source, decl)
-		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		rewritten := regexp.MustCompile(`//roost:entity (id=[0-9]+ )?`).ReplaceAllString(source, marker)
+		if err := os.WriteFile(filepath.Join(target, "game/entities/player/entity.go"), []byte(rewritten), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -419,28 +286,78 @@ func TestRoostIDEntityByNameUsesTheKindTheRuntimeRegisters(t *testing.T) {
 		err := runID([]string{"entity", "--unique", "9001", "--entity", "Player", "--root", target}, &stdout, &stderr)
 		return stdout.String(), err
 	}
-
-	rewrite("//roost:entity ", "const EntityKindPlayer entity.EntityKind = 2\n")
+	rewrite("//roost:entity id=2 ")
 	if got, err := encode(); err != nil || !strings.Contains(got, "kind: 2\n") || !strings.Contains(got, "entity_id: 9217033") {
-		t.Fatalf("kind read from the constant alone: %v\n%s", err, got)
+		t.Fatalf("kind read from id= on the marker: %v\n%s", err, got)
 	}
-	// 标记上的 id= 过时了：运行时注册的是常量的 2。
-	rewrite("//roost:entity id=1 ", "const EntityKindPlayer entity.EntityKind = 2\n")
-	if got, err := encode(); err != nil || !strings.Contains(got, "entity_id: 9217033") {
-		t.Fatalf("a stale id= must not win over the constant: %v\n%s", err, got)
+	rewrite("//roost:entity ")
+	if got, err := encode(); err == nil || !strings.Contains(err.Error(), "has no id=") {
+		t.Fatalf("a marker without id= has no kind to encode with: %v\n%s", err, got)
 	}
-	rewrite("//roost:entity id=1 ", "")
-	for name, value := range map[string]string{"kind_linux.go": "2", "kind_windows.go": "1", "kind_other.go": "2"} {
-		body := "package player\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindPlayer entity.EntityKind = " + value + "\n"
-		if name == "kind_other.go" {
-			body = "//go:build !linux && !windows\n\n" + body
+}
+
+// 生成器把框架的分类常量按固定取值、entity.EntityCategory 按无符号 8 位读，用来算 EntityID 的分类位。
+// 框架改了这些常量或底层类型，这里就红。
+func TestCategoryConstantsMatchTheFramework(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "framework", "entity")
+	values := map[string]int64{}
+	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "category_order.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
 		}
-		if err := os.WriteFile(filepath.Join(filepath.Dir(path), name), []byte(body), 0644); err != nil {
-			t.Fatal(err)
+		for _, spec := range gen.Specs {
+			value := spec.(*ast.ValueSpec)
+			if len(value.Names) != 1 || len(value.Values) != 1 {
+				continue
+			}
+			// 框架的写法是字面量，或 EntityCategoryRemote + n。
+			switch expr := value.Values[0].(type) {
+			case *ast.BasicLit:
+				if v, err := strconv.ParseInt(expr.Value, 0, 64); err == nil {
+					values[value.Names[0].Name] = v
+				}
+			case *ast.BinaryExpr:
+				base, isIdent := expr.X.(*ast.Ident)
+				offset, isLit := expr.Y.(*ast.BasicLit)
+				if isIdent && isLit && expr.Op == token.ADD {
+					if v, err := strconv.ParseInt(offset.Value, 0, 64); err == nil {
+						if from, known := values[base.Name]; known {
+							values[value.Names[0].Name] = from + v
+						}
+					}
+				}
+			}
 		}
 	}
-	got, err := encode()
-	if err == nil || !strings.Contains(err.Error(), "--kind") || !strings.Contains(err.Error(), "windows/") || !strings.Contains(err.Error(), "linux/") {
-		t.Fatalf("a kind that differs across build targets must be reported, not picked: %v\n%s", err, got)
+	for name, want := range frameworkCategories {
+		if got, ok := values[name]; !ok || got != want {
+			t.Errorf("%s: framework declares %d (found=%t), the generator evaluates it as %d", name, got, ok, want)
+		}
 	}
+	kinds, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "entity_kind.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range kinds.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			typ := spec.(*ast.TypeSpec)
+			if typ.Name.Name != "EntityCategory" {
+				continue
+			}
+			if ident, ok := typ.Type.(*ast.Ident); !ok || ident.Name != "uint8" {
+				t.Fatalf("framework declares EntityCategory as %v; the generator evaluates it as uint8", typ.Type)
+			}
+			return
+		}
+	}
+	t.Fatal("framework/entity/entity_kind.go no longer declares EntityCategory")
 }

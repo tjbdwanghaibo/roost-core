@@ -202,7 +202,7 @@ func chessFacts(t *testing.T, h *chessRuntime) chessBarrier {
 	m, s := chessRuntimeState(t, h)
 	b := chessBarrier{State: s.Encode(), Timer: m.Dao().GetChessWakeTimer()}
 	for i, id := range h.ids {
-		v, e := h.access.Get(context.Background(), id, entity.EntityCategoryOther)
+		v, e := h.access.Get(context.Background(), id, entity.EntityCategoryPlayer)
 		if e != nil {
 			t.Fatal(e)
 		}

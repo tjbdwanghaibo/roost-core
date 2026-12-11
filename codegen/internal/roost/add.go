@@ -46,6 +46,10 @@ type AddOptions struct {
 	// EntityService 是 roost add rpc -entity-service：拥有者是带 Nest 的实体服务，骨架写成带 RequestID 的写契约。
 	EntityService bool
 	ID            int64
+	// Category / Remote 是 roost add entity 的 -category 与 -remote：实体的分类（world | player_scoped | player |
+	// other | remote，缺省 other）和托管方式（managed）。两样都写进这个类型的每个 EntityID，roost generate
+	// 登记之后不能再改，所以在建实体的时候定。
+	Category, Remote string
 	// Warnings receives what the command could not do but did not fail for,
 	// such as a k8s Secret example it cannot recognise.
 	// nil means os.Stderr, so nothing is skipped silently.
@@ -452,9 +456,23 @@ func addArtifact(root string, m Manifest, o AddOptions) ([]string, error) {
 		// the implicit "that line must run before any RegisterEntity" ordering.
 		// Other is the safe default; a scaffold must never mint a per-entity
 		// "= 1", which is the rank reserved for remote-managed kinds.
+		// The category and remote=managed end up in every EntityID of the kind
+		// and are locked once roost generate has recorded them, so the command
+		// takes them (-category, -remote) instead of leaving them to a later edit.
 		// 实体包里不声明 I<X>Entity（compose 附录 A2）：handler 的参数是 roost generate 写的 game/view 接口——
 		// 实体总接口 view.<E>Entity 与组件窄接口 view.I<X>Entity。
-		body = fmt.Sprintf("package %s\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKind%s entity.EntityKind = %d\n\n// category is this kind's lock rank, acquired lowest first. Other is the safe\n// default: holding it permits acquiring nothing further. Move the kind to\n// EntityCategoryWorld / PlayerScoped / Player once its ordering is known.\n//\n// To make the kind Remote-owned (remote=managed, written from several\n// processes) change three things together: category=entity.EntityCategoryRemote,\n// remote=managed on this marker, and the embedded EntityBase field below\n// becomes *entity.RemoteEntityBase. The service running Nest also needs the Remote\n// runtime: roost add mod remote_entity -service <service>.\n//roost:entity id=%d entityKind=EntityKind%s category=entity.EntityCategoryOther\ntype %s struct {\n\t*entity.EntityBase\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n", snake, pascal, o.ID, o.ID, pascal, pascal)
+		identity, base, err := entityScaffoldIdentity(o.Category, o.Remote)
+		if err != nil {
+			return nil, err
+		}
+		body = fmt.Sprintf("package %s\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n"+
+			"// id is this entity's kind. roost generate declares the constant EntityKind%s\n// from it in the generated wiring; the marker is the only place the number is\n// written.\n//\n"+
+			"// category is this kind's lock rank, acquired lowest first. Other is the safe\n// default: holding it permits acquiring nothing further.\n//\n"+
+			"// The kind, the category and remote=managed are part of every EntityID built\n// for this type (the category as its low two bits, remote=managed as the Remote\n// bit). roost generate records them in db/companion_manifest.json and refuses\n// a later change, so choose them when the entity is added:\n//\n"+
+			"//\troost add entity <Name> -category world|player_scoped|player|other\n//\troost add entity <Name> -remote managed\n//\n"+
+			"// To change them afterwards, run roost id reassign <Name> (--kind <n> for the\n// kind; for the category or remote=managed edit the marker first); data stored\n// under the old EntityIDs is not migrated. Never edit id= or\n// db/companion_manifest.json by hand: nothing can tell a hand edit from a real\n// change. After renaming this struct run roost id rename <Old> <New>.\n//\n"+
+			"// A Remote-owned kind (remote=managed, written from several processes) is\n// category=entity.EntityCategoryRemote with remote=managed on this marker, and\n// embeds *entity.RemoteEntityBase. The service running Nest also needs the Remote\n// runtime: roost add mod remote_entity -service <service>.\n"+
+			"//roost:entity id=%d %s\ntype %s struct {\n\t%s\n\tentity.ComponentManager\n\tentity.DaoManager\n}\n", snake, pascal, o.ID, identity, pascal, base)
 	case "component":
 		return addEntityComponent(root, m, o)
 	case "handler":

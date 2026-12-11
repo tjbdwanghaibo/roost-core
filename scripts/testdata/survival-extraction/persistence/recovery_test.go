@@ -212,7 +212,7 @@ func survivalFacts(t *testing.T, h *survivalRuntime) survivalBarrier {
 	m, s := survivalRuntimeState(t, h)
 	b := survivalBarrier{State: s.Encode(), Timer: m.Dao().GetSurvivalWakeTimer()}
 	for i, id := range h.ids {
-		v, e := h.access.Get(context.Background(), id, entity.EntityCategoryOther)
+		v, e := h.access.Get(context.Background(), id, entity.EntityCategoryPlayer)
 		if e != nil {
 			t.Fatal(e)
 		}

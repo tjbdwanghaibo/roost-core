@@ -47,14 +47,14 @@ flowchart LR
 ```bash
 roost project new card-rpg-practice -module example.com/card-rpg-practice -template game
 roost module add enter wallet bag stamina gacha task
-roost add entity CardRun    && roost add dao CardRun --entity CardRun
+roost add entity CardRun -category world && roost add dao CardRun --entity CardRun
 roost add timer --entity CardRun
 roost add attribute HeroStats
 ```
 
 关键工程配置：
 - `db/def/player.go` 末尾追加 ``State string `store:"state" dao:"nosync"` `` 存卡牌存档；`db/def/card_run.go` 追加 `State` 与 ``TurnTimer int64 `store:"turn_timer" dao:"nosync"` ``。
-- `game/entities/card_run/entity.go` 将 `category` 改为 `entity.EntityCategoryWorld`，使开局与领奖的多实体事务始终先锁 `CardRun` 再锁 `Player`。
+- `CardRun` 建的时候用 `-category world` 放进 `entity.EntityCategoryWorld`，使开局与领奖的多实体事务始终先锁 `CardRun` 再锁 `Player`。分类写进 EntityID，登记后不能改，所以在 `roost add entity` 时定。
 - 在 `configs/table/` 的模块表后追加业务数据行：`item.csv` 追加钻石（2001）、尘（2002）与英雄道具（2101～2106），`gacha_pool.csv` / `gacha_drop.csv` 配置卡池与保底，`task.csv` 配置首胜永久任务（101，`card.won`）。
 - **锁目标接口命名**：Nest 生成器根据参数类型名包含 `Entity` 自动推断锁目标；卡牌 handler 使用生成的 `view.PlayerEntity` 与自定义的 `ICardRunEntity`（若不按此命名需显式写 `targets=...`，否则 `roost generate` 会报 `found no entity parameter`）。
 

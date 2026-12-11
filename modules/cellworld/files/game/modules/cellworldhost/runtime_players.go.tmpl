@@ -31,7 +31,9 @@ func ConnectionSession(unique int64, s gateway.Session) (cellworld.BaseSession, 
 // Pass the generated player.EntityKindPlayer; its category need not match the demo's.
 type PlayerIDs struct{ BaseKind entity.EntityKind }
 
-const cellPlayerKind entity.EntityKind = {{ID:entity:CellPlayer}}
+// CellPlayerKind 是 CellPlayer 的 Kind。本包不能 import game/entities/cell_player（那个包 import 本包），
+// 所以这里是装模块时写下的同一个数；cell_player 包里有一行编译期核对，两边不一致时编译不过。
+const CellPlayerKind entity.EntityKind = {{ID:entity:CellPlayer}}
 
 func (p PlayerIDs) Base(unique int64) (int64, error) { return entity.BuildEntityID(unique, p.BaseKind) }
 
@@ -45,12 +47,12 @@ func (p PlayerIDs) Actor(base int64) (int64, error) {
 	if !canonical(base, p.BaseKind) {
 		return 0, fmt.Errorf("cellworld: invalid Base ID %d", base)
 	}
-	return entity.BuildEntityID(entity.GetUniqueIDFromEntityID(base), cellPlayerKind)
+	return entity.BuildEntityID(entity.GetUniqueIDFromEntityID(base), CellPlayerKind)
 }
 
 // FromActor is the NodeConfig.PlayerEntity callback. Never treat an NPC or malformed ID as a Player.
 func (p PlayerIDs) FromActor(actor int64) int64 {
-	if !canonical(actor, cellPlayerKind) {
+	if !canonical(actor, CellPlayerKind) {
 		return 0
 	}
 	id, _ := p.Base(entity.GetUniqueIDFromEntityID(actor))
@@ -60,10 +62,10 @@ func (p PlayerIDs) FromActor(actor int64) int64 {
 // CreatePlayer is called under the Node's Nest transaction. Create joins the transaction;
 // no out-of-band allocation, lifecycle load, or second heartbeat is involved.
 func CreatePlayer(access *entity.ManagerAccess, id int64, kind cellworld.EntityKind) (cellworld.Actor, error) {
-	if access == nil || kind != cellworld.KindPlayer || !canonical(id, cellPlayerKind) {
+	if access == nil || kind != cellworld.KindPlayer || !canonical(id, CellPlayerKind) {
 		return nil, fmt.Errorf("cellworld: invalid player factory request kind=%v id=%d", kind, id)
 	}
-	e, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Id: id, Kind: cellPlayerKind, Category: entity.EntityCategoryOther, Param: CellMode{}})
+	e, err := access.Create(&entity.EntityCreateParam{IsCreate: true, Id: id, Kind: CellPlayerKind, Category: entity.EntityCategoryOther, Param: CellMode{}})
 	if err != nil {
 		return nil, err
 	}

@@ -4,9 +4,28 @@
 
 ## [Unreleased]
 
-- **DAO 声明的伴生：已分配的 Kind 不再被 `roost generate` 改写**：清单里的伴生号是存储身份，用它建出的 EntityID 已经在数据库里。以前伴生与主实体同号时生成器会给伴生改分一个号；主实体若是后来才改到这个号上的，旧 EntityID 就指到了主实体的类型上，新版本照常编译和启动。现在 `roost generate` 只给新出现的伴生分号，已有的号撞了就停下说明依据，清单和生成定义都不动。换号用新命令 `roost id reassign <伴生 DAO 名> [--kind <n>]`：清单和生成定义一起改，让出的旧号记进清单的 `retired`，以后不分给别的类型；用旧号建出的 EntityID 不再指向这个伴生，数据不迁移。见 [DAO 声明的伴生](docs/core/dao-entity-relations.md)。
-- **主实体 Kind 按构建目标读取**：`entityKind=` 引用的同包常量按构建目标分别求值。文件名后缀和 `//go:build` 约束里出现的系统、架构、自定义标签各算一种构建配置，每种配置只看它会编译的文件，表达式按 Go 的常量规则算（前向引用、跨文件引用、移位都读得出），不同目标的操作数不会互相组合。`entity.EntityKind` 按真实的无符号 8 位类型计算，`^entity.EntityKind(0) >> 8` 这类写法的结果与编译器一致；值要靠别的包的类型做运算才能得出的常量算读不出，不猜。各目标取值不同时每个取值都算已占用，不会出现本机能编、换个目标就报 `duplicate case` 的新分配。两个按目标取值的 Kind 只在不同目标上相等时，`roost id check` 不报重复。
-- **`roost id entity --entity <Name>` 与运行时一致**：按名字换算原先只读标记上的 `id=`，常量的值与它不同时算出的 EntityID 对不上运行时，只写 `entityKind=` 的实体报找不到。现在取 Kind 常量的值；各构建目标取值不同或读不出时报错并列出各目标的值，用 `--kind` 指明。
+- **实体的 Kind 只写在标记的 `id=` 上，常量 `EntityKind<类型>` 由生成器产出**：以前一个实体的号写两处，标记上的 `id=` 和实体包里手写的常量（标记再用 `entityKind=` 指过去），生成器要读懂常量才知道号是几，两处还可能不一致。现在源码里只有标记这一处：`//roost:entity id=3 category=...`，`roost generate` 按它在 `<实体>_gen_wire.go` 里声明 `const EntityKind<类型> entity.EntityKind = 3`。
+  - **不兼容**：`//roost:entity` 上的 `entityKind=` 已移除，`id=` 必须写（1～255）。已有工程升级时，每个实体删掉标记上的 `entityKind=` 和手写的 Kind 常量；常量原来不叫 `EntityKind<类型>` 的，把引用处改成这个名字。标记还带着 `entityKind=` 时生成停下并说明怎么改，手写常量没删时编译报重复声明。`//roost:mirror entityKind=...` 不变，它引用的就是生成的常量。
+  - 自己定的分类在标记上直接写数字（`category=7`，生成代码里是 `entity.EntityCategory(7)`）；框架的分类常量照旧。实体包或别的包里声明的分类常量不再接受。
+  - `roost id reassign <实体名> --kind <n>` 对手写实体和伴生一样用：改清单，并把标记上的 `id=` 改成新号，常量由随后的 `roost generate` 重新生成。只改分类或托管方式时先改标记，再不带 `--kind` 运行。
+  - `roost id entity --entity <Name>` 按名字换算取标记上的 `id=`，与运行时注册的是同一个数。
+  - `roost generate` 不再按构建目标读常量的值，“各构建目标上的 Kind 不同”“常量读不出”这两类报错随之消失。**升级后第一次 `roost generate` 会改写各实体的 `_gen_wire.go`、伴生的 `entity_declared.go` 和 `internal/registry/generated.go`，请一起提交。**见[标签手册第 4 节](codegen/docs/TAGS.zh-CN.md#4-entity装配与执行策略)。
+
+- **新命令 `roost id rename` 与 `roost id release`，实体身份清单不再靠手改维护**：实体改名、放出一个号这两件事生成器检测不了（改了名的类型和“删一个、加一个”在源码里一样，号下面有没有数据只有人知道），所以不做检测，由人明确执行命令。
+  - `roost id rename <旧名> <新名>`：实体或伴生 DAO 在源码里改名之后，把登记挪到新名字下，号不动；主实体改名时它名下伴生记着的主实体名一起改，伴生 DAO 改名时删掉旧的生成定义。以前伴生 DAO 改名会被当成新类型另分一个号，旧数据读不到且没有报错。
+  - `roost id release <kind>`：放出一个没有类型在用的号，换号让出的，或登记给已经删掉的实体 / 伴生的。还有类型声明着的号不放。
+  - `db/companion_manifest.json` 开头多一个 `notice` 字段，写明不要手改；`roost add entity` 的骨架注释、报错文本里原来“手工改清单”的说法都换成了这两条命令。规则汇总在[标签手册第 4 节的硬性规则](codegen/docs/TAGS.zh-CN.md#实体身份的硬性规则)。**升级后第一次 `roost generate` 会给清单加上 `notice`，请提交。**
+
+- **实体 Kind 的归属只看清单**：`db/companion_manifest.json` 里一个号只有一个主，登记给伴生、登记给手写实体，或者是某个类型让出的；同一个号出现两次的清单不再读取。
+  - `roost id reassign` 让出的旧号一律进 `retired`，并记下是谁让出的（`{"kind": 1, "owner": "BagDao"}`，只记了号的旧清单照常读）。以前源码里别处的标记写着这个号时不退役，一个过时的 `id=` 就能让旧号空出来，分给下一个新类型。
+  - 换号先确认标记所在的文件写得了，再原子替换清单，最后改标记。文件写不了时什么都不改；清单写完而标记没写完时，`roost generate` 和 `roost id check` 会指出来，再跑同一条命令补完。换了号还没重新生成时，`roost id check` 与 `roost project doctor` 指出接线文件里的常量还是旧号。
+  - 身份登记的范围从 `game/entities/<包>` 扩到 `game` 下全部 `//roost:entity`，与生成注册的范围一致；没登记的实体、标记上的号与登记不同的实体不生成接线。见 [DAO 声明的伴生](docs/core/dao-entity-relations.md)。
+
+- **`-template game` 的 Player 放进 Player 档，World 放进 World 档**：以前两个骨架都是 Other。分类是 EntityID 的低两位，登记后要改只能跑 `roost id reassign`，所以模板一开始就按用途定：World 先于 Player 取锁，伴生实体和其余 Other 档的实体排在 Player 之后。新建工程里 Player 的 EntityID 低两位从 1 变成 0，World 从 1 变成 2；已有工程不受影响，它们的登记保持原样。按 Other 档取 Player 的代码（例如 `access.Get(ctx, id, entity.EntityCategoryOther)`）在新工程里要写 `entity.EntityCategoryPlayer`。标记写法见 [TAGS §4](codegen/docs/TAGS.zh-CN.md)。
+
+- **实体的分类和托管方式登记后不能改，建实体时用 `roost add entity -category` / `-remote` 定下**：EntityID 的低两位是类型的分类（`category & 3`），最高一位是 Remote 位（`remote=managed`）。`roost generate` 把这两样和 Kind 一起登记进 `db/companion_manifest.json`（`category_bits`、`remote`），之后标记上的分类换成低两位不同的、加上或去掉 `remote=managed`、DAO 声明的伴生在 `companion` 与 `companion,remote=managed` 之间切换，`roost generate` 与 `roost id check` 都停下。分类写框架的分类常量，自己定的分类写数字；标记上不写 `category=` 的实体不再接受。生成的 registry 在启动注册完成后，再对每个登记的实体用运行时建一个 EntityID 对照，不一致不启动。`roost add entity` 新增 `-category world|player_scoped|player|other|remote` 与 `-remote managed`，骨架直接写成最终的分类；确实要改时改标记后运行 `roost id reassign <实体名>`，数据不迁移。**已有工程里建完实体又改过分类的，升级后第一次 `roost generate` 按当前声明登记，不受影响。**见[标签手册第 4 节](codegen/docs/TAGS.zh-CN.md#4-entity装配与执行策略)。
+- **实体 Kind 登记后不能改**：Kind 写进每个 EntityID，是存储身份。`roost generate` 现在把工程里全部实体的 Kind 登记进 `db/companion_manifest.json`（手写实体在 `entities`，DAO 声明的伴生在 `kinds`），之后只核对、不改写。手写实体标记上的 `id=` 变了就停下，改到没人用的号上也一样；删掉的实体号不再给别的类型。**升级后第一次 `roost generate` 会改写这个文件，请提交它。**见[标签手册第 4 节](codegen/docs/TAGS.zh-CN.md#4-entity装配与执行策略)。
+- **伴生的 Kind 不再被 `roost generate` 改写，换号用 `roost id reassign`**：以前伴生与主实体同号时生成器会给伴生改分一个号；主实体若是后来才改到这个号上的，旧 EntityID 就指到了主实体的类型上，新版本照常编译和启动。现在已有的号撞了就停下说明依据，清单和生成定义都不动。换号用新命令 `roost id reassign <伴生 DAO 名或实体名> [--kind <n>]`：让出的旧号记进清单的 `retired`，以后不给别的类型；用旧号建出的 EntityID 不再指向这个类型，数据不迁移。见 [DAO 声明的伴生](docs/core/dao-entity-relations.md)。
 - **副本查看器（Unity）支持 64 位席位 ID**：宿主一直按 `int64` 收发角色 ID，查看器的回执、帧成员和校验原先用 32 位整数，大于 2,147,483,647 的合法 ID 读不出来。现在全部用 `long`。只在 .NET 下核对了类型和 JSON 读取，没有在 Unity Editor 里跑。
 - **查看器工程重复准备**：`viewer.sh` 这一次不带资产（如 `DUNGEON_NO_ASSET=1`）时，会清掉上一次拷进工程的模型、战斗包、动作和贴图，无资产对照不再读到旧的龙。
 - **离线资产工具接受相对的 Blender 路径**：`--blender ./path/to/blender` 和相对的 `BLENDER_BIN` 原先报找不到文件，因为工具先切到临时目录再启动 Blender。

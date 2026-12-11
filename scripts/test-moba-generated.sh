@@ -48,11 +48,11 @@ export ROOST_MOBA_DB="roost_moba_it_${PPID}_$$"
 genre_modules=(wallet)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1
-"$review_root/roost" add entity MatchResult >> "$review_root/generate.log" 2>&1
+"$review_root/roost" add entity MatchResult -category world >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add dao MatchResult --entity MatchResult >> "$review_root/generate.log" 2>&1
-"$review_root/roost" add entity BattleRound >> "$review_root/generate.log" 2>&1
+"$review_root/roost" add entity BattleRound -category world >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add dao BattleRound --entity BattleRound >> "$review_root/generate.log" 2>&1
-"$review_root/roost" add entity BattleDirectory >> "$review_root/generate.log" 2>&1
+"$review_root/roost" add entity BattleDirectory -category world >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add dao BattleDirectory --entity BattleDirectory >> "$review_root/generate.log" 2>&1
 # DAO 定义与实体注解是业务文件；只修改它们，生成组件、访问器与 Sender 由 CLI 生成。
 # 字段追加在各 DAO 末尾（PlayerDao 在 wallet 的 Wallet / WalletLedger 之后）；金币在 wallet 里，不再手写 Gold。
@@ -74,10 +74,9 @@ for name, fields in {
  text=text[:end]+'\n'+''.join(f'\t{field} {typ} `store:"{field.lower()}" dao:"nosync"`\n' for field, typ in fields)+text[end:]
  assert 'db=main' in text, p  # 骨架写逻辑库 main；本次运行的唯一物理库由测试夹具的映射给出
  p.write_text(text)
-# 结算记录、对局与比赛目录被多名玩家共同引用，是世界对象，锁序低于 Player。
+# 结算记录、对局与比赛目录被多名玩家共同引用，是世界对象，锁序低于 Player：建实体时已用 -category world 定下。
 for name in ('match_result', 'battle_round', 'battle_directory'):
- p=root/'game/entities'/name/'entity.go'
- p.write_text(p.read_text().replace('category=entity.EntityCategoryOther','category=entity.EntityCategoryWorld'))
+ assert 'category=entity.EntityCategoryWorld' in (root/'game/entities'/name/'entity.go').read_text(), name
 DEFS
 mkdir -p game/modules/moba loadtest protocol/def
 cp "$repo_root/scripts/testdata/moba/result_protocol.go.txt" protocol/def/result.go

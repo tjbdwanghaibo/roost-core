@@ -73,7 +73,7 @@ roost project next [--workflow first-business|player-tcp]
 roost project doctor --workflow first-business
 roost project upgrade [--root dir] [--dry-run] [--skip-deps] [-core version]
 make project-upgrade`,
-		Configuration: `-module 必填，防止项目意外使用框架作者的仓库命名空间。默认 -out=<name>、-services=game、features=protocol,config,entity,nest,dao,errcode；不传 -mods 时启用除 saga 外的生产基础 Mod，新手建议显式使用 -mods configdata。-template game 是可选的起步形态：只有第一个业务 Service，带 nest 运行时、Player 与 World 两个 Entity 及其 lifecycle；World 是进程内单例（game/entities/world/singleton.go 的 EnsureWorld，Service.Init 里确保存在；每个实体包的 lifecycle_gen.go 由 roost generate 产出）。它缺省不托管任何框架服务：roost module add 装的模块用到哪个（chat、rank、mail、account……）就在同一个安装事务里声明哪个（services.<name>.framework 并加进业务 Service 的 uses），-recipe 也只带它的模块用到的。-framework 让 -template game 一开始就托管指定的框架服务：all 是 account、activity、chat、global、mail、match、platform、rank、session 九个全部，或逗号分隔列出其中几个；每个作为独立子命令托管，第一个业务 Service 通过 services.<name>.uses 拿到它们的 ClientMod 与类型化访问器。托管服务的协作者（身份校验、投递、频道策略……）在 services/<name>/collaborators.go 里，默认全部拒绝，需要项目自己实现（接管它的模块会替换掉）。-framework 只对 -template game（含 -recipe）有效。-template lobby 不带业务服务，只托管 account、lobby、relay 与独立的 rank（开房间联机，roost help lobby）。-template game-demo 托管全部九个框架服务（demo 都在用），并在 game 之上再生成一套可运行的完整游戏 demo：登录、背包与经验、升级发奖励邮件、匹配、聊天、副本、送礼 saga、地图与服务端权威同步、lockstep 战斗、GM 运维面和机器人压测（逐项说明见本仓 demo/WALKTHROUGH.md）；最小的写入链路是 Player 的 Profile / Bag 组件与 PlayerDao 持久化字段、一个 //roost:nest rollback=undo 的加道具 Nest 事务和 player TCP 接入与对应协议 / 端点。组件方法、DAO 字段、handler、协议定义和 auth.go 都是业务文件：生成一次，之后 sync / upgrade 不再改写，直接在上面改。其中 game-demo 的 auth.go 只认 session:<id>:<token> 并通过 account 校验，普通接入骨架默认拒绝；上线前须实现身份协作者。demo 源码在本仓 demo/ 目录，按生成后的路径原样存放。project next 根据项目真实文件计算进度，只给一个当前动作，不会替业务决定字段或生成 preset；默认先完成 first-business，再进入可选 player-tcp。项目声明位于 roost.yaml。sync 在同级临时副本完成全部生成和所有权预检后提交；失败回滚已写文件，并拒绝覆盖提交期间发生的并发修改。upgrade 只覆盖 codegen 受控文件，以及应用配置里未手改、随 Mod 计划刷新的生成 shutdown: 块；project diff 与 upgrade --dry-run 会列出这些文件（生成器输出用 roost generate --check 检查）。`,
+		Configuration: `-module 必填，防止项目意外使用框架作者的仓库命名空间。默认 -out=<name>、-services=game、features=protocol,config,entity,nest,dao,errcode；不传 -mods 时启用除 saga 外的生产基础 Mod，新手建议显式使用 -mods configdata。-template game 是可选的起步形态：只有第一个业务 Service，带 nest 运行时、Player 与 World 两个 Entity 及其 lifecycle（Player 在 entity.EntityCategoryPlayer，World 在 entity.EntityCategoryWorld，分类写进 EntityID、登记后不能改）；World 是进程内单例（game/entities/world/singleton.go 的 EnsureWorld，Service.Init 里确保存在；每个实体包的 lifecycle_gen.go 由 roost generate 产出）。它缺省不托管任何框架服务：roost module add 装的模块用到哪个（chat、rank、mail、account……）就在同一个安装事务里声明哪个（services.<name>.framework 并加进业务 Service 的 uses），-recipe 也只带它的模块用到的。-framework 让 -template game 一开始就托管指定的框架服务：all 是 account、activity、chat、global、mail、match、platform、rank、session 九个全部，或逗号分隔列出其中几个；每个作为独立子命令托管，第一个业务 Service 通过 services.<name>.uses 拿到它们的 ClientMod 与类型化访问器。托管服务的协作者（身份校验、投递、频道策略……）在 services/<name>/collaborators.go 里，默认全部拒绝，需要项目自己实现（接管它的模块会替换掉）。-framework 只对 -template game（含 -recipe）有效。-template lobby 不带业务服务，只托管 account、lobby、relay 与独立的 rank（开房间联机，roost help lobby）。-template game-demo 托管全部九个框架服务（demo 都在用），并在 game 之上再生成一套可运行的完整游戏 demo：登录、背包与经验、升级发奖励邮件、匹配、聊天、副本、送礼 saga、地图与服务端权威同步、lockstep 战斗、GM 运维面和机器人压测（逐项说明见本仓 demo/WALKTHROUGH.md）；最小的写入链路是 Player 的 Profile / Bag 组件与 PlayerDao 持久化字段、一个 //roost:nest rollback=undo 的加道具 Nest 事务和 player TCP 接入与对应协议 / 端点。组件方法、DAO 字段、handler、协议定义和 auth.go 都是业务文件：生成一次，之后 sync / upgrade 不再改写，直接在上面改。其中 game-demo 的 auth.go 只认 session:<id>:<token> 并通过 account 校验，普通接入骨架默认拒绝；上线前须实现身份协作者。demo 源码在本仓 demo/ 目录，按生成后的路径原样存放。project next 根据项目真实文件计算进度，只给一个当前动作，不会替业务决定字段或生成 preset；默认先完成 first-business，再进入可选 player-tcp。项目声明位于 roost.yaml。sync 在同级临时副本完成全部生成和所有权预检后提交；失败回滚已写文件，并拒绝覆盖提交期间发生的并发修改。upgrade 只覆盖 codegen 受控文件，以及应用配置里未手改、随 Mod 计划刷新的生成 shutdown: 块；project diff 与 upgrade --dry-run 会列出这些文件（生成器输出用 roost generate --check 检查）。`,
 		Example: `roost project new planet -module example.com/planet
 cd planet
 roost project next
@@ -333,12 +333,12 @@ name := dao.GetName()`,
 	{
 		Name: "entity", Aliases: []string{"entities"},
 		Summary: "生成 Entity 工厂、组件/DAO 装配、Snapshot 和生命周期 hook",
-		Usage: `roost add entity <name>
+		Usage: `roost add entity <name> [-category world|player_scoped|player|other|remote] [-remote managed]
 roost add component <name> --entity <owner>
 roost add dao <name> --entity <owner>
 roost generate`,
-		Configuration: `高层 add 命令自动分配 ID，并更新 Entity 的 ComponentManager/DaoManager 与字段 tag。add component 按组件包写法（compose 附录 A2）生成 game/components/<包>/<包>.go（类型号常量与工厂登记、Component、宿主接口 Owner、NewComponent）与 game/view/component_<包>.go（组件接口 <X> 与 <X>Holder），实体结构体只挂 ` + "`<x> *<包>.Component` comp:\"<包>.CompType<X>\"" + `，实体包里不写组件文件与 I<X>Entity；组件包已存在时只挂字段（挂到第二个实体）。roost generate 生成 Entity wire 的 getter、view 访问器 <X>()、实体接口 view.<E>Entity 与 handler 用的窄接口 view.I<X>Entity。只有一个 Entity 时 Component 可省略 --entity；多个时拒绝猜测。底层 Entity marker 使用 //roost:entity entityKind=<const>，还可配置 businessPool=short|long、remote=managed、sync=true、syncNamespace、subjectPacker；service=<服务名> 声明归属服务（只在那个服务注册锁住它的 handler，别的服务经 rpc 写；未声明时任何带 Nest 的服务都能写），改了之后先 roost project sync 再 roost generate。`,
-		Example: `//roost:entity entityKind=EntityKindPlayer
+		Configuration: `高层 add 命令自动分配 ID，并更新 Entity 的 ComponentManager/DaoManager 与字段 tag。实体的分类（-category，缺省 other）和托管方式（-remote managed）写进它的每个 EntityID，roost generate 登记后不能改，在 add entity 时就定；之后要改走 roost id reassign。add component 按组件包写法（compose 附录 A2）生成 game/components/<包>/<包>.go（类型号常量与工厂登记、Component、宿主接口 Owner、NewComponent）与 game/view/component_<包>.go（组件接口 <X> 与 <X>Holder），实体结构体只挂 ` + "`<x> *<包>.Component` comp:\"<包>.CompType<X>\"" + `，实体包里不写组件文件与 I<X>Entity；组件包已存在时只挂字段（挂到第二个实体）。roost generate 生成 Entity wire 的 getter、view 访问器 <X>()、实体接口 view.<E>Entity 与 handler 用的窄接口 view.I<X>Entity。只有一个 Entity 时 Component 可省略 --entity；多个时拒绝猜测。底层 Entity marker 使用 //roost:entity id=<n>：id 就是实体的 Kind，只写在标记上，roost generate 按它在接线文件里声明常量 EntityKind<类型>，代码里引用这个常量、不自己声明。标记上还可配置 category=、businessPool=short|long、remote=managed、sync=true、syncNamespace、subjectPacker；service=<服务名> 声明归属服务（只在那个服务注册锁住它的 handler，别的服务经 rpc 写；未声明时任何带 Nest 的服务都能写），改了之后先 roost project sync 再 roost generate。`,
+		Example: `//roost:entity id=1
 type Player struct {
     *entity.EntityBase
     entity.ComponentManager
@@ -571,13 +571,20 @@ roost config check --service game --production --file configs/service/config.gam
 		Usage: `roost id next <kind> [--group group]
 roost id check
 roost id entity <entity-id>
-roost id entity --unique <id> (--entity <Name> | --kind <n> --category <n> [--remote])`,
-		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 从工程的 //roost:entity 标记取 kind、category 与 remote=managed，解码时也据此注明 kind 名。`,
+roost id entity --unique <id> (--entity <Name> | --kind <n> --category <n> [--remote])
+roost id reassign <CompanionDao|Entity> [--kind <n>]
+roost id rename <OldName> <NewName>
+roost id release <kind>`,
+		Configuration: `编号范围位于 roost.yaml 的 ids。kind 可使用 protocol、entity、component、errcode；protocol 可按 group 划分范围。entity 子命令在完整 EntityID（DAO 文档的 _id、日志里的 entity=）与唯一号（玩家 ID）、kind、category 之间双向换算：布局 [remote(1)][unique(52)][kind(8)][category 低 2 位]；--entity 取实体标记上的 id=（Kind）、category 与 remote=managed，解码时也据此注明 kind 名。实体的 Kind、分类的低两位、Remote 位是存储身份，登记在 db/companion_manifest.json，登记后 roost generate 只核对不改；reassign 是改它们的唯一入口：换 Kind 用 --kind <n>（伴生不写时取下一个空闲号），清单和标记上的 id= 一起改，常量由随后的 roost generate 重新生成；伴生在普通与托管之间切换也用它，换一个号；手写实体改分类或托管方式时先改标记上的 category= / remote=managed，再不带 --kind 运行，Kind 不动。换号时旧号连同让出它的类型记进 retired，不再给任何类型，用旧号建出的 EntityID 不再指向这个类型。数据都不迁移。号的归属只看清单，一个号只有一个主；rename 在实体或伴生 DAO 改名之后把登记挪到新名字下（先改源码里的名字），号不动；不执行它，改了名的伴生会被当成新类型另分一个号，旧数据读不到且没有报错。release 放出一个没有类型在用的号（让出的、已删类型留下的），号下有没有数据由执行的人确认。清单只由 roost generate 和这三条命令写，不要手改，也不要手改已登记标记上的 id=：手改检测不了。换号以写清单为准，标记没写完时再跑同一条命令补完；换号后还没重新生成时，check 指出接线文件里的常量还是旧号。`,
 		Example: `roost id next -group game protocol
 roost id next entity
 roost id check
 roost id entity 9217029
-roost id entity --unique 9001 --entity Player`,
+roost id entity --unique 9001 --entity Player
+roost id reassign PlayerInventory
+roost id reassign Guild --kind 12
+roost id rename Guild Clan
+roost id release 3`,
 	},
 	{
 		Name: "format", Aliases: []string{"fmt", "format-check"},

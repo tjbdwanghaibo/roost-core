@@ -10,13 +10,11 @@ import (
 	"{{MODULE}}/game/modules/cellworldhost"
 )
 
-const EntityKindCellRegion entity.EntityKind = {{ID:entity:CellRegion}}
-
 type ICellRegionEntity interface{ entity.IThreadSafeEntity }
 
 // CellRegion has no collection. Nest locks this region before a CellPlayer.
 //
-//roost:entity id={{ID:entity:CellRegion}} entityKind=EntityKindCellRegion category=entity.EntityCategoryWorld noPersist=true lifetime=ephemeral service={{GAME_SERVICE}}
+//roost:entity id={{ID:entity:CellRegion}} category=entity.EntityCategoryWorld noPersist=true lifetime=ephemeral service={{GAME_SERVICE}}
 type CellRegion struct {
 	*entity.EntityBase
 	entity.ComponentManager

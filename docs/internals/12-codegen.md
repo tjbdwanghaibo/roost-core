@@ -61,7 +61,7 @@ flowchart TB
 ### DAO 与声明式伴生实体（`entity:"companion"`）
 
 - **关系解析与校验**：[codegen/internal/dao/entity_relations.go](../../codegen/internal/dao/entity_relations.go) 解析 DAO 字段上的 `entity:"companion"` 与 `entity:"companion,remote=managed"` 标签，强制校验：必须引用同包导出 `*DAOType`、不得携带 `dao`/`store`/`bson`/`remoteview` 标签、主/伴生 DAO 均须落库且使用独立集合、禁止自引用/链式伴生/多主归属。
-- **投影生成实体骨架**：[codegen/internal/roost/dao_entities.go](../../codegen/internal/roost/dao_entities.go) 的 `dao-entities` 步骤在 `dao`/`entity`/`nest`/`registry` 之前运行，将关系投影为 `game/entities/<pkg>/entity_declared.go`（同包手写 `business.go` 不受影响），并在 `db/companion_manifest.json` 持久化 Kind 分配号（**已移除声明的 Kind 号永久保留**，防止后续新类型误读旧实体数据）。若主实体是 `RemotePolicyManaged`，伴生关系必须声明 `remote=managed`。
+- **投影生成实体骨架**：[codegen/internal/roost/dao_entities.go](../../codegen/internal/roost/dao_entities.go) 的 `dao-entities` 步骤在 `dao`/`entity`/`nest`/`registry` 之前运行，将关系投影为 `game/entities/<pkg>/entity_declared.go`（同包手写 `business.go` 不受影响），并在 `db/companion_manifest.json` 持久化 Kind 分配号（**已移除声明的 Kind 号永久保留**，防止后续新类型误读旧实体数据）。它前面的 `entity-kinds` 步骤（[entity_kinds.go](../../codegen/internal/roost/entity_kinds.go)）把手写实体的 Kind、分类位、Remote 位登记进同一个文件并对照核对，值变了就停下。号的归属只看这个文件；实体的号在源码里只写一处，标记上的 `id=`；后面的 `entity` 步骤带着清单（`-kinds`）生成接线，在接线文件里按标记声明常量 `EntityKind<类型>`，没登记的实体、标记上的号与登记不同的实体都不生成。若主实体是 `RemotePolicyManaged`，伴生关系必须声明 `remote=managed`。
 - **总装配层伴生注册**：[codegen/internal/registry/companions.go](../../codegen/internal/registry/companions.go) 在 `registry` 阶段汇总 `companionOf` 与 DAO 声明伴生，生成 `entity.RegisterCompanionKind` 及 `entity.RegisterDeclaredCompanion` 调用；生成期直接拒绝任意一端为 `ownership=shared` 的共享 Remote kind 或跨服务归属不兼容的配对。
 - **DAO 切片安全与同步/持久约束**：字节切片字段提供整体读 `Get<Field>All()`，map 的切片值收发均做副本隔离，生成期直接拒绝未受支持的引用形状；默认 DAO 同步编码为 PB 递归增量，本地 DAO 缺省 `dbscope=sid`（支持 `dbscope=boot`）。
 

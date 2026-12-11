@@ -36,7 +36,7 @@ flowchart LR
 | 玩家金币 | `wallet` 模块（`PlayerDao.Wallet`） | 建造、研究、抢地扣费与取消退款走 `Wallet().Add`，由业务事实防重 |
 | 建造 / 研究 / 行军队列与期限 | `Player` + 持久实体定时器（`roost add timer`） | 扣费、待建节点与定时器期限在同一事务提交，无独立内存调度器 |
 | 跨服活动永久到账回执 | `PlayerDao.SLGReceipts`（`dao:"nosync"`） | 长期幂等记录活动身份 → 金额，不依赖 `wallet` 短期 128 条回执窗口 |
-| 大地图地块归属 | 独立 `Tile` Entity（`EntityCategoryWorld`） | 锁档低于 `Player`（`EntityCategoryOther`），多人并发抢同一地块绝不死锁 |
+| 大地图地块归属 | 独立 `Tile` Entity（`EntityCategoryWorld`） | 锁档低于 `Player`（`EntityCategoryPlayer`），多人并发抢同一地块绝不死锁 |
 | 跨服联盟权威 | `AllianceAuthority`（`remote=managed`、`dbscope=global`） | 靠 Remote owner / lease / fence 控制唯一写者；各 game 侧只读 Mirror |
 | 战争迷雾与联盟视野 | `policy.Interest` + Block AOI + Profile 白名单 | 空间与关系来源按对象归并，最后一个来源撤销才退订；AOI 仅作派生索引 |
 | 赛季活动进度与派奖协调 | `service/activity` 协调器 + 原服义务账本 | 协调器管阶段与投递令牌；原服持久化义务清单，再异步安全到账 |
@@ -49,16 +49,16 @@ flowchart LR
 roost project new slg-practice -module example.com/slg-practice -template game
 roost module add wallet
 roost add timer --entity Player
-roost add entity Tile && roost add dao Tile --entity Tile
+roost add entity Tile -category world && roost add dao Tile --entity Tile
 # 需要跨服联盟权威时再添加 Remote 托管实体
 roost add mod remote_entity -service game
-roost add entity AllianceAuthority && roost add dao AllianceAuthority --entity AllianceAuthority
+roost add entity AllianceAuthority -remote managed && roost add dao AllianceAuthority --entity AllianceAuthority
 ```
 
 关键工程配置：
 - `db/def/player.go` 在 `PlayerDao` 末尾追加建造/研究/行军队列字段及永久到账回执 ``SLGReceipts string `store:"slg_receipts" dao:"nosync"` ``（金币归 `wallet`，不另建字段）。
-- `game/entities/tile/entity.go` 将 `category` 改为 `entity.EntityCategoryWorld`，使抢地多实体事务固定先锁 `Tile` 再锁 `Player`（锁档顺序见 [category_order.go](../../framework/entity/category_order.go)）。
-- `game/entities/alliance_authority/entity.go` 声明 `category=entity.EntityCategoryRemote remote=managed` 并嵌入 `*entity.RemoteEntityBase`，`db/def/alliance_authority.go` 必须将 `dbscope=sid` 改为 `dbscope=global`（Remote 实体不能挂本地实体定时器）。
+- `Tile` 建的时候用 `-category world` 放进 `entity.EntityCategoryWorld`，使抢地多实体事务固定先锁 `Tile` 再锁 `Player`（锁档顺序见 [category_order.go](../../framework/entity/category_order.go)）。
+- `AllianceAuthority` 建的时候用 `-remote managed`：`game/entities/alliance_authority/entity.go` 声明 `category=entity.EntityCategoryRemote remote=managed` 并嵌入 `*entity.RemoteEntityBase`，随后 `roost add dao` 给它写的 `db/def/alliance_authority.go` 不带 `dbscope=sid`，各服共用一个库（Remote 实体不能挂本地实体定时器）。分类和托管方式写进 EntityID，登记后不能改，所以在 `roost add entity` 时定。
 
 ### 建造、研究与抢地事务
 

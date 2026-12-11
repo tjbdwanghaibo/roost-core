@@ -120,8 +120,6 @@ dao_add() {
   for s in "$@"; do read -r n ty k tag <<<"$s"; ins+=$'\t'"$n $ty \`store:\"$k\" dao:\"${tag:-nosync}\"\`"$'\n'; done
   T="$t" INS="$ins" perl -0pi -e 's/(type $ENV{T}Dao struct \{\n)/$1$ENV{INS}/ or die "no $ENV{T}Dao in $ARGV\n"' "$f"
 }
-# world <entity.go...>：多人争用的对象放进 World 锁档（锁序低于 Player）
-world() { perl -pi -e 's/category=entity\.EntityCategoryOther/category=entity.EntityCategoryWorld/' "$@"; }
 # fix_mod <夹具工程名> <文件...>：夹具 import 写死 example.com/<genre>-practice，换成自己的 module
 fix_mod() { local from=$1; shift; FROM="example.com/$from" TO="$MOD" perl -pi -e 's#\Q$ENV{FROM}\E(?=[/"])#$ENV{TO}#g' "$@"; }
 
@@ -130,12 +128,12 @@ cd "$DIR"
 ```
 
 - `-template game` 只有 game 一个业务服务，带 Player 与 World 两个实体，缺省不托管框架服务。模块用到哪个托管服务，就在安装时声明哪个。各纵切夹具不经生成的访问器调托管服务，所以不需要 `-framework`。
-- 三个 helper 只改业务文件。`dao_add` 每项的第四个词是 dao 标签，缺省 `nosync`（只落库，账本、回执、种子用它）；要给客户端看的字段显式写 `persist,sync` 或 `nopersist,sync`。组件、访问器、Sender 由 `roost generate` 生成，不要手改。
+- 两个 helper 只改业务文件。实体的分类和托管方式不用 helper 改：它们写进 EntityID，`roost generate`（`roost add mod`、`modules.sh add` 内部也会跑）登记后不能改，在 `add entity` 时用 `-category world|player_scoped|player` 或 `-remote managed` 定下；多人争用的对象用 `-category world`（锁序低于 Player）。`dao_add` 每项的第四个词是 dao 标签，缺省 `nosync`（只落库，账本、回执、种子用它）；要给客户端看的字段显式写 `persist,sync` 或 `nopersist,sync`。组件、访问器、Sender 由 `roost generate` 生成，不要手改。
 - 用 `-practice` 原名（如 `MOD=example.com/slg-practice`）时 `fix_mod` 是空操作；用自定 module 名时必须做。`$CORE` 只读，夹具只从它拷出。
 
 ### 3.3 公共顺序
 
-`modules.sh add` 装模块 → `add entity <X>` + `add dao <X> --entity <X>` → `add timer --entity <X>`（需要持久期限时）→ `dao_add` 填字段 → `world` 改锁档 → 拷 `$CORE/scripts/testdata/<genre>/*.go.txt` → `fix_mod` → `gofmt -w` → 装公共 Robot（`python3 "$CORE/scripts/testdata/robot-common/install.py" "$CORE" "$DIR" <genre>`）→ `roost generate` → 跑场景 → `modules.sh verify`。
+`modules.sh add` 装模块 → `add entity <X> [-category world | -remote managed]` + `add dao <X> --entity <X>` → `add timer --entity <X>`（需要持久期限时）→ `dao_add` 填字段 → 拷 `$CORE/scripts/testdata/<genre>/*.go.txt` → `fix_mod` → `gofmt -w` → 装公共 Robot（`python3 "$CORE/scripts/testdata/robot-common/install.py" "$CORE" "$DIR" <genre>`）→ `roost generate` → 跑场景 → `modules.sh verify`。
 
 `modules.sh` 指 `$CORE/scripts/testdata/genre-common/modules.sh`，用法见各篇 reference。
 
@@ -223,7 +221,7 @@ cd "$CORE" && ROOST_<GENRE>_KEEP=1 bash scripts/test-<genre>-generated.sh   # �
 | 派对房间 `project sync` 报 `framework resolution failed ... go mod tidy: exit status 1`（`cannot find module providing package <module>/game/modules/partymatch`） | `game/modules/partymatch/backfill.go` 与 handler 测试要在 `project sync` 之前就位并 `fix_mod`，顺序见 [references/party-room.md](references/party-room.md) 第 2 节 |
 | `roost add handler <name> --entity X` 报 `handler requires --component <name>` | 纯 DAO 的多实体 handler 手写：文件放 `game/handler/`，加 `//roost:nest`，再 `roost generate` |
 | 锁接口类型名不含 `Entity`，又没写 `target=` / `targets=` | `generate` 报 `//roost:nest found no entity parameter`；把接口名改成 `IXxxEntity` |
-| 多实体事务锁序 | 争用对象（Tile、Room、Match…）改 `EntityCategoryWorld`，Player 保持 Other（取值即锁序，`framework/entity/category_order.go`） |
+| 多实体事务锁序 | 争用对象（Tile、Room、Match…）建的时候用 `-category world` 放进 `EntityCategoryWorld`；`game` 模板的 Player 已在 `EntityCategoryPlayer`、World 已在 `EntityCategoryWorld`（取值即锁序，`framework/entity/category_order.go`） |
 | 夹具 import 写死 `example.com/<genre>-practice` | 用 §3.2 的 `fix_mod`，或直接用 `-practice` 原名 |
 | `project doctor` 退出 1 | 见 §3.4：只有用 `-framework` 带上、又没有模块接管的托管服务，报 collaborators 拒绝桩 FAIL 是预期 |
 | 去掉 `timers` 条目后生成部分不自动删除 | 手工删 `game/entities/<entity>/<component>_component_gen.go`、`db/def/<entity>_<component>_node_gen.go`、`game/handler/tick_<entity>_<component>_gen.go`（及其 `_test.go`），再删 DAO 定义里的节点 map 与种子两个字段、`entity.go` 里的组件字段 |

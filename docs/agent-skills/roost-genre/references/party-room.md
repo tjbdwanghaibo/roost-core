@@ -29,14 +29,14 @@
 ```bash
 F="$CORE/scripts/testdata/party-room"
 bash "$CORE/scripts/testdata/genre-common/modules.sh" add "$ROOST" wallet enter
-"$ROOST" add entity PartyRoom
+"$ROOST" add entity PartyRoom -category world   # World 锁档，建实体时定
 "$ROOST" add dao PartyRoom --entity PartyRoom
 "$ROOST" add heartbeat --entity PartyRoom
 "$ROOST" add timer --entity PartyRoom
 dao_add Player db/def/player.go "Matches int64 matches"
 dao_add PartyRoom db/def/party_room.go "State string state" "WakeTimer int64 wake_timer" "Board string board nopersist,sync"
-# World 锁档 + 房间作为 Entity Sync subject，用业务打包器只同步 Board
-perl -pi -e 's/category=entity\.EntityCategoryOther/category=entity.EntityCategoryWorld sync=true syncNamespace=party_room subjectPacker=NewPartyRoomBoardPacker/' \
+# 房间作为 Entity Sync subject，用业务打包器只同步 Board
+perl -pi -e 's/category=entity\.EntityCategoryWorld$/category=entity.EntityCategoryWorld sync=true syncNamespace=party_room subjectPacker=NewPartyRoomBoardPacker/' \
   game/entities/party_room/entity.go
 grep -q 'subjectPacker=NewPartyRoomBoardPacker' game/entities/party_room/entity.go
 mkdir -p game/modules/partyroom game/modules/partymatch

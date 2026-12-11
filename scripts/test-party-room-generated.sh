@@ -46,7 +46,8 @@ export ROOST_PARTY_ROOM_DB="roost_party_room_it_${PPID}_$$"
 genre_modules=(wallet enter)
 modules_sh="$repo_root/scripts/testdata/genre-common/modules.sh"
 bash "$modules_sh" add "$review_root/roost" "${genre_modules[@]}" >> "$review_root/generate.log" 2>&1
-"$review_root/roost" add entity PartyRoom >> "$review_root/generate.log" 2>&1
+# PartyRoom 放在 World 锁档；分类写进 EntityID，登记后不能改，建实体时就定。
+"$review_root/roost" add entity PartyRoom -category world >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add dao PartyRoom --entity PartyRoom >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add heartbeat --entity PartyRoom >> "$review_root/generate.log" 2>&1
 "$review_root/roost" add timer --entity PartyRoom >> "$review_root/generate.log" 2>&1
@@ -74,9 +75,9 @@ for name, fields in {
 # 房间是 Entity Sync 的 subject：sync=true，用业务自己的 packer（只同步 Board 视图）。
 p = root / 'game/entities/party_room/entity.go'
 text = p.read_text()
-assert 'category=entity.EntityCategoryOther' in text, p
-p.write_text(text.replace('category=entity.EntityCategoryOther',
-    'category=entity.EntityCategoryWorld sync=true syncNamespace=party_room subjectPacker=NewPartyRoomBoardPacker'))
+assert 'category=entity.EntityCategoryWorld\n' in text, p
+p.write_text(text.replace('category=entity.EntityCategoryWorld\n',
+    'category=entity.EntityCategoryWorld sync=true syncNamespace=party_room subjectPacker=NewPartyRoomBoardPacker\n'))
 DEFS
 mkdir -p game/modules/partyroom
 for name in rules state backfill; do cp "$repo_root/scripts/testdata/party-room/$name.go.txt" "game/modules/partyroom/$name.go"; done

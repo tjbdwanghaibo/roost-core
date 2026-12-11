@@ -1061,6 +1061,10 @@ func scaffoldDemoTemplate(root string, m Manifest, gameService string) ([]string
 		if writeErr != nil {
 			return created, fmt.Errorf("template %s: write %s (%s): %w", demoTemplateName, step.write, step.why, writeErr)
 		}
+		// 覆盖骨架的实体文件带着 demo 自己定的分类；之前的刷新若已按骨架缺省登记，这里跟着改。
+		if adoptErr := adoptAuthoredEntityIdentity(root, m, written); adoptErr != nil {
+			return created, fmt.Errorf("template %s: write %s (%s): %w", demoTemplateName, step.write, step.why, adoptErr)
+		}
 		created = append(created, written)
 	}
 	if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {

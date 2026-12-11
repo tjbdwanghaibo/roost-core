@@ -51,13 +51,13 @@ flowchart TB
 roost project new mmorpg-practice -module example.com/mmorpg-practice -template game
 roost module add wallet bag task
 roost add timer --entity Player
-roost add entity Scene   && roost add dao Scene   --entity Scene
-roost add entity Trade   && roost add dao Trade   --entity Trade
-roost add entity Monster && roost add dao Monster --entity Monster
+roost add entity Scene -category world && roost add dao Scene   --entity Scene
+roost add entity Trade -category world && roost add dao Trade   --entity Trade
+roost add entity Monster -category world && roost add dao Monster --entity Monster
 ```
 
 接入关键点：
-- 将 `Scene`、`Trade`、`Monster` 的实体注解改为 `category=entity.EntityCategoryWorld`，保证其锁档低于 `Player`，多人同时抢怪、交易或切图时按固定顺序加锁，不会交叉死锁。
+- `Scene`、`Trade`、`Monster` 建的时候用 `-category world` 放进 `entity.EntityCategoryWorld`（分类写进 EntityID，登记后不能改），保证其锁档低于 `Player`，多人同时抢怪、交易或切图时按固定顺序加锁，不会交叉死锁。
 - `bag` 与 `task` 强依赖配置表（`configs/table/item.csv`、`task.csv`），在模块自带表后追加业务行（例如材料道具 `3001` 与击杀任务 `201,mmo.kill,...`），且启动进程前必须装载工程 `configs/data`，否则加物品或领任务会被拒绝。
 - **模块 vs 手写分工**：`wallet`（金币）、`bag`（材料与掉落）、`task`（击杀任务与发奖）直接复用；两人同事务队伍、持久化副本 `Scene`、带掉落归属的 `Monster`、三实体托管 `Trade` 及冷却/Buff 战斗规则由业务手写（默认 `monster` 模块不持久化、`team` 模块走 Remote，按项目复杂度自行取舍）。
 

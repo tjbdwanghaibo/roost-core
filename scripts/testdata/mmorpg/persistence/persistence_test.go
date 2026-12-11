@@ -373,7 +373,7 @@ func TestMMORPGRealPersistenceAcrossProcesses(t *testing.T) {
 			t.Fatal(err)
 		}
 		// 冷加载时 Host 把存量 Buff 期限报告给驱动索引。到这里投递循环还没启动，直接读 DAO 不会与 Tick 并发。
-		seller, err := h.access.Get(ctx, a, entity.EntityCategoryOther)
+		seller, err := h.access.Get(ctx, a, entity.EntityCategoryPlayer)
 		if err != nil {
 			t.Fatal(err)
 		}

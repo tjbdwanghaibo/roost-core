@@ -35,7 +35,7 @@ const EntityKindPlayer entity.EntityKind = 2
 
 type IPlayerEntity interface{ entity.IThreadSafeEntity }
 
-//roost:entity id=2 entityKind=EntityKindPlayer category=entity.EntityCategoryPlayer
+//roost:entity id=2 category=entity.EntityCategoryPlayer
 type Player struct {
 	*entity.EntityBase
 }
@@ -82,7 +82,7 @@ func readOwned(t *testing.T, root, rel string) string {
 // 声明了 service= 的 kind 的 handler 只在归属服务的引擎实例上注册：不进包级 RegisterNestHandlers，
 // 改由 ownership_gen.go 的 Mod 在 alliance 进程的 Provide 里注册；未声明归属的 handler 照旧全局注册。
 func TestOwnedKindHandlersRegisterOnlyOnTheOwningService(t *testing.T) {
-	root := ownedProject(t, "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance")
+	root := ownedProject(t, "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed service=alliance")
 	if err := Run([]string{"-dir", filepath.Join(root, "game")}, io.Discard); err != nil {
 		t.Fatalf("nest: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestOwnedKindHandlersRegisterOnlyOnTheOwningService(t *testing.T) {
 
 // 一个 handler 锁住两个归属不同服务的 kind：没有任何进程能执行它，生成期拒绝。
 func TestHandlerAcrossTwoOwningServicesIsRejected(t *testing.T) {
-	root := ownedProject(t, "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance")
+	root := ownedProject(t, "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed service=alliance")
 	playerFile := filepath.Join(root, "game", "entities", "player", "entity.go")
 	raw := strings.Replace(readOwned(t, root, "game/entities/player/entity.go"), "category=entity.EntityCategoryPlayer", "category=entity.EntityCategoryPlayer service=game", 1)
 	if err := os.WriteFile(playerFile, []byte(raw), 0o644); err != nil {
@@ -144,7 +144,7 @@ func TestHandlerAcrossTwoOwningServicesIsRejected(t *testing.T) {
 // 本服务登记路由的 kind 与起服预加载的 kind 来自同一次归属扫描：RouteKinds 是
 // 本服务拥有的 Remote 托管 kind，PreloadKinds 是其中声明了 preload=startup 的。没写 preload= 的 kind 不预加载。
 func TestRouteAndPreloadKindsComeFromTheOwnershipScan(t *testing.T) {
-	root := ownedProject(t, "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance preload=startup")
+	root := ownedProject(t, "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed service=alliance preload=startup")
 	if err := Run([]string{"-dir", filepath.Join(root, "game")}, io.Discard); err != nil {
 		t.Fatalf("nest: %v", err)
 	}
@@ -177,10 +177,10 @@ func TestRouteAndPreloadKindsComeFromTheOwnershipScan(t *testing.T) {
 // “持久所有权记录的 owner 是本 sid 的实体”）、不分批；本地实体可以写，preload_order= 只跟 preload=startup 一起、
 // 取 0～1000 的整数；不落库的实体没有可预加载的东西。取值只有 startup。
 func TestPreloadMarkerRules(t *testing.T) {
-	const owned = "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance"
+	const owned = "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed service=alliance"
 	for name, tc := range map[string]struct{ guild, player, want string }{
 		"remote entity without service": {
-			guild: "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed preload=startup",
+			guild: "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed preload=startup",
 			want:  "preload=startup on a remote=managed entity needs service=<name>",
 		},
 		"unknown policy": {
@@ -246,7 +246,7 @@ func TestPreloadMarkerRules(t *testing.T) {
 // 为 ""），LocalPreloadKinds(service) 给归属 service 的加上没有归属的；去掉标记后文件删除。preload_order 不在这里
 // （实体生成器写进 LoadPriority）。
 func TestLocalPreloadKindsAreGenerated(t *testing.T) {
-	root := ownedProject(t, "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance")
+	root := ownedProject(t, "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed service=alliance")
 	playerFile := filepath.Join(root, "game", "entities", "player", "entity.go")
 	original := readOwned(t, root, "game/entities/player/entity.go")
 	raw := strings.Replace(original, "category=entity.EntityCategoryPlayer", "category=entity.EntityCategoryPlayer preload=startup preload_order=2", 1)
@@ -277,7 +277,7 @@ func TestLocalPreloadKindsAreGenerated(t *testing.T) {
 func TestResidentLifetimeImpliesStartupPreload(t *testing.T) {
 	for _, marker := range []string{"lifetime=resident preload_order=3", "lifetime=resident preload=startup"} {
 		t.Run(marker, func(t *testing.T) {
-			root := ownedProject(t, "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance")
+			root := ownedProject(t, "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed service=alliance")
 			playerFile := filepath.Join(root, "game", "entities", "player", "entity.go")
 			raw := strings.Replace(readOwned(t, root, "game/entities/player/entity.go"), "category=entity.EntityCategoryPlayer", "category=entity.EntityCategoryPlayer "+marker, 1)
 			if err := os.WriteFile(playerFile, []byte(raw), 0o644); err != nil {
@@ -298,7 +298,7 @@ func TestResidentLifetimeImpliesStartupPreload(t *testing.T) {
 // IChatEntity（Guild 与 Clan 挂，同属 alliance）、IBagEntity（Guild 与 Player 挂，归属不同）。
 func viewOwnedProject(t *testing.T) string {
 	t.Helper()
-	root := ownedProject(t, "//roost:entity id=1 entityKind=EntityKindGuild category=entity.EntityCategoryRemote remote=managed service=alliance")
+	root := ownedProject(t, "//roost:entity id=1 category=entity.EntityCategoryRemote remote=managed service=alliance")
 	files := map[string]string{
 		"game/entities/clan/entity.go": `package clan
 
@@ -306,7 +306,7 @@ import "github.com/tjbdwanghaibo/roost-core/framework/entity"
 
 const EntityKindClan entity.EntityKind = 3
 
-//roost:entity id=3 entityKind=EntityKindClan category=entity.EntityCategoryPlayer service=alliance
+//roost:entity id=3 category=entity.EntityCategoryPlayer service=alliance
 type Clan struct {
 	*entity.EntityBase
 }

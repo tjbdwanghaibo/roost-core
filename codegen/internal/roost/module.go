@@ -420,7 +420,7 @@ func VerifyModules(ctx context.Context, root string, names []string, stderr io.W
 	}{
 		{"go build ./...", func() ([]byte, error) { return runModuleTool(ctx, root, "go", "build", "-mod=mod", "./...") }},
 		{"go vet ./...", func() ([]byte, error) { return runModuleTool(ctx, root, "go", "vet", "-mod=mod", "./...") }},
-		{"roost id check", func() ([]byte, error) { return nil, CheckIDs(root, manifest) }},
+		{"roost id check", func() ([]byte, error) { return nil, checkIDsAndWiring(root, manifest) }},
 		{"roost generate --check", func() ([]byte, error) {
 			var out bytes.Buffer
 			return out.Bytes(), generate(ctx, root, GenerateOptions{Check: true, Stdout: &out})

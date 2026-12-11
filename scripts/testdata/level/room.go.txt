@@ -8,7 +8,6 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/gameplay/level"
 )
 
-const RoomKind entity.EntityKind = 237
 const LevelDaoCollection = level.CollectionName
 const CompTypeLevel entity.ComponentType = 1
 
@@ -18,7 +17,7 @@ type LevelDao struct{ *level.LevelDAO }
 func NewLevelDao() *LevelDao { return &LevelDao{level.NewTransientLevelDAO(0)} }
 
 func init() {
-	entity.MustRegisterEntityKindCategory(RoomKind, entity.EntityCategoryWorld)
+	entity.MustRegisterEntityKindCategory(EntityKindRoom, entity.EntityCategoryWorld)
 	entity.RegisterComponentFactory(CompTypeLevel, func(owner any, _ *entity.EntityCreateParam) (entity.ComponentInterfaceBase, error) {
 		room := owner.(*Room)
 		p, err := level.Compile(level.Definition{Version: 1, Name: "timed_room", Revision: 1, TimeDomain: "tick", Initial: []string{"play"}, Stages: []level.StageDefinition{{ID: "play", Triggers: []level.TriggerDefinition{
@@ -32,7 +31,7 @@ func init() {
 	})
 }
 
-//roost:entity entityKind=RoomKind noPersist=true
+//roost:entity id=237 noPersist=true
 type Room struct {
 	*entity.EntityBase
 	entity.ComponentManager
@@ -41,7 +40,7 @@ type Room struct {
 	flow  *level.LevelComponent `comp:"CompTypeLevel"`
 }
 
-//roost:nest target=RoomKind rollback=undo durability=memory
+//roost:nest target=EntityKindRoom rollback=undo durability=memory
 func Open(room *Room, instance string, epoch uint64) error {
 	if err := room.flow.Initialize(instance, epoch, 0); err != nil {
 		return err
@@ -51,7 +50,7 @@ func Open(room *Room, instance string, epoch uint64) error {
 
 // Advance 只能由服务器模拟循环投递，tick 不是客户端自由填写的协议字段。
 //
-//roost:nest target=RoomKind rollback=undo durability=memory
+//roost:nest target=EntityKindRoom rollback=undo durability=memory
 func Advance(room *Room, tick uint64, fail bool) error {
 	if err := room.flow.AdvanceTick(tick); err != nil {
 		return err
@@ -62,15 +61,15 @@ func Advance(room *Room, tick uint64, fail bool) error {
 	return nil
 }
 
-//roost:nest target=RoomKind rollback=undo durability=memory
+//roost:nest target=EntityKindRoom rollback=undo durability=memory
 func Read(room *Room) (dto.ReadResult, error) {
 	return dto.ReadResult{room.flow.Project(), room.flow.PendingActions()}, nil
 }
 
-//roost:nest target=RoomKind rollback=undo durability=memory
+//roost:nest target=EntityKindRoom rollback=undo durability=memory
 func Complete(room *Room, receipt level.Receipt, tick int64) error {
 	return room.flow.Complete(receipt, tick)
 }
 
-//roost:nest target=RoomKind rollback=undo durability=memory
+//roost:nest target=EntityKindRoom rollback=undo durability=memory
 func Close(room *Room, tick int64) error { return room.flow.Close(tick) }

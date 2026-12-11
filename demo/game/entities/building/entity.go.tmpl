@@ -10,7 +10,6 @@ import (
 )
 
 // EntityKindBuilding 是建筑的 kind（不复用已删实体的号：5 是旧 Guild、8 是旧 AllianceShard）。
-const EntityKindBuilding entity.EntityKind = 13
 
 // SyncNamespaceBuilding 是建筑的同步命名空间（实体标记 syncNamespace="building"），客户端按它分流。
 const SyncNamespaceBuilding = "building"
@@ -35,7 +34,7 @@ type IBuildingEntity interface{ entity.IThreadSafeEntity }
 //
 // 只归锚点所在格的进程写；首版只在不分区的普通场景放置（分区场景不支持直接本地放置）。
 //
-//roost:entity id=13 entityKind=EntityKindBuilding category=entity.EntityCategoryWorld sync=true syncNamespace="building" subjectPacker=NewBuildingSyncPacker
+//roost:entity id=13 category=entity.EntityCategoryWorld sync=true syncNamespace="building" subjectPacker=NewBuildingSyncPacker
 type Building struct {
 	*entity.EntityBase
 	entity.ComponentManager

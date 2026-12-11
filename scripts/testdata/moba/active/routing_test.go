@@ -242,7 +242,7 @@ func runMOBARoutingChild(t *testing.T, role string) {
 				if m.SID != sid {
 					continue
 				}
-				v, err := h.access.Get(c.Context(), m.PlayerID, entity.EntityCategoryOther)
+				v, err := h.access.Get(c.Context(), m.PlayerID, entity.EntityCategoryPlayer)
 				if err != nil {
 					return nil, err
 				}

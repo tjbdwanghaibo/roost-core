@@ -458,11 +458,11 @@ func TestNestGameLoad(t *testing.T) {
 	access := entity.NewManagerAccess(entity.NewEntityManager())
 	units := make([]*Unit, c.Entities)
 	for i := range units {
-		id, e := entity.BuildEntityID(int64(i+1), kindUnit)
+		id, e := entity.BuildEntityID(int64(i+1), EntityKindUnit)
 		if e != nil {
 			t.Fatal(e)
 		}
-		v, e := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: kindUnit, Id: id})
+		v, e := access.Create(&entity.EntityCreateParam{IsCreate: true, Kind: EntityKindUnit, Id: id})
 		if e != nil {
 			t.Fatal(e)
 		}

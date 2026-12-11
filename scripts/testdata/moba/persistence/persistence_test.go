@@ -158,11 +158,11 @@ func TestMOBARealSettlementAcrossProcesses(t *testing.T) {
 // assertSettled 核对一局已结算且只结算一次：结算身份、摘要与终态在 MatchResult，奖励与战绩在双方 Player。
 func assertSettled(ctx context.Context, t *testing.T, access *entity.ManagerAccess, a, b, r int64, digest string) {
 	t.Helper()
-	winner, err := access.Get(ctx, a, entity.EntityCategoryOther)
+	winner, err := access.Get(ctx, a, entity.EntityCategoryPlayer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	loser, err := access.Get(ctx, b, entity.EntityCategoryOther)
+	loser, err := access.Get(ctx, b, entity.EntityCategoryPlayer)
 	if err != nil {
 		t.Fatal(err)
 	}

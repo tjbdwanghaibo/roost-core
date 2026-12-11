@@ -7,8 +7,6 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindAlliance entity.EntityKind = {{ID:entity:Alliance}}
-
 // Alliance is one alliance, owned by the alliance service.
 //
 // remote=managed, but never shared: every alliance belongs to one alliance
@@ -34,7 +32,7 @@ const EntityKindAlliance entity.EntityKind = {{ID:entity:Alliance}}
 // alliances are few and stay loaded. A kind without it (the
 // AllianceMember) is loaded on its first request.
 //
-//roost:entity id={{ID:entity:Alliance}} entityKind=EntityKindAlliance category=entity.EntityCategoryRemote remote=managed service=alliance preload=startup
+//roost:entity id={{ID:entity:Alliance}} category=entity.EntityCategoryRemote remote=managed service=alliance preload=startup
 type Alliance struct {
 	*entity.RemoteEntityBase
 	entity.ComponentManager

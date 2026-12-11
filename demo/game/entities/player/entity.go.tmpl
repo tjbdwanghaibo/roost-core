@@ -7,8 +7,6 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindPlayer entity.EntityKind = 1
-
 // SyncNamespacePlayer is the routing key every update of a replicated Player carries on the wire.
 // The marker below repeats the literal because a marker is not Go: syncNamespace
 // takes a topic name or a package-qualified constant, and a bare identifier
@@ -72,7 +70,7 @@ func (player *Player) PublishSyncDirty() {
 // deliberate — a transaction that changed three fields should produce one
 // delta, not three.
 //
-//roost:entity id=1 entityKind=EntityKindPlayer category=entity.EntityCategoryPlayer sync=true syncNamespace="player" subjectPacker=NewPlayerSyncPacker
+//roost:entity id=1 category=entity.EntityCategoryPlayer sync=true syncNamespace="player" subjectPacker=NewPlayerSyncPacker
 type Player struct {
 	*entity.EntityBase
 	entity.ComponentManager

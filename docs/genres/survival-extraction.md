@@ -18,7 +18,7 @@ ROOST_SURVIVAL_EXTRACTION_KEEP=1 bash scripts/test-survival-extraction-generated
 flowchart LR
     C[已鉴权玩家请求\n+ Session ConnectionKey] --> S[生成 Sender]
     S --> Q{跨经济域?}
-    Q -->|入场 / 兑付| M[Nest 同时锁 Room + Player\nWorld 锁档先于 Other]
+    Q -->|入场 / 兑付| M[Nest 同时锁 Room + Player\nWorld 锁档先于 Player]
     Q -->|局内移动 / 采集 / 制作 / 撤离| R[Nest 锁 Room\nroom 身份围栏 + 物资守恒校验]
     M --> P[Player Entity\nenter / wallet 金币 / bag 药水]
     M --> R

@@ -7,8 +7,6 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindAllianceMember entity.EntityKind = {{ID:entity:AllianceMember}}
-
 // AllianceMember is one player's alliance guard, owned by the alliance
 // service: its unique id is the player's. It is not preloaded (one per
 // player who ever joined): an instance loads it on the first request routed
@@ -30,7 +28,7 @@ const EntityKindAllianceMember entity.EntityKind = {{ID:entity:AllianceMember}}
 // document and nothing else (no _remote_entity_snapshots document, no L2
 // entry, no broadcast).
 //
-//roost:entity id={{ID:entity:AllianceMember}} entityKind=EntityKindAllianceMember category=entity.EntityCategoryRemote remote=managed service=alliance snapshots=none
+//roost:entity id={{ID:entity:AllianceMember}} category=entity.EntityCategoryRemote remote=managed service=alliance snapshots=none
 type AllianceMember struct {
 	*entity.RemoteEntityBase
 	entity.ComponentManager

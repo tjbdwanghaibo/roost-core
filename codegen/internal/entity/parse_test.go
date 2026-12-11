@@ -147,8 +147,8 @@ func TestGenerateRemoteManagedV2Participant(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Replace(string(source),
-		"//roost:entity entityKind=EntityKindPlayer sync=true",
-		"//roost:entity entityKind=EntityKindPlayer remote=managed sync=true", 1)
+		"//roost:entity id=1 sync=true",
+		"//roost:entity id=1 remote=managed sync=true", 1)
 	text = strings.Replace(text, "*entity.EntityBase", "*entity.RemoteEntityBase", 1)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "player.go"), []byte(text), 0644); err != nil {

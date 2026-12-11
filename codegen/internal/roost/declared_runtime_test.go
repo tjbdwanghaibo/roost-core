@@ -34,8 +34,7 @@ import (
     "example.com/declaredruntime/db"
     "github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
-const EntityKindPlayer entity.EntityKind = 1
-//roost:entity entityKind=EntityKindPlayer category=entity.EntityCategoryOther
+//roost:entity id=1 category=entity.EntityCategoryOther
 type Player struct {
     *entity.EntityBase
     entity.DaoManager

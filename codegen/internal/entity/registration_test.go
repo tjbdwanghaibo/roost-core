@@ -24,7 +24,7 @@ func TestGenerateGivesEachEntityInAPackageDistinctRegistrationSymbols(t *testing
 	npc := strings.NewReplacer(
 		"Player", "Npc", "player", "npc",
 		"EntityCategory = 1", "EntityCategory = 2",
-		"EntityKind     = 1", "EntityKind     = 2",
+		"//roost:entity id=1", "//roost:entity id=2",
 		"CompTypeBag    entity.ComponentType = 1", "CompTypeBag    entity.ComponentType = 11",
 		"CompTypeBattle entity.ComponentType = 2", "CompTypeBattle entity.ComponentType = 12",
 		"MailDao", "NpcMailDao", `"mails"`, `"npc_mails"`,
@@ -146,7 +146,7 @@ func TestGeneratedBusinessPoolRegistration(t *testing.T) {
 	for _, pool := range []string{"short", "long", "invalid"} {
 		t.Run(pool, func(t *testing.T) {
 			dir := t.TempDir()
-			source := strings.Replace(string(raw), "//roost:entity entityKind=EntityKindPlayer", "//roost:entity entityKind=EntityKindPlayer businessPool="+pool, 1)
+			source := strings.Replace(string(raw), "//roost:entity id=1", "//roost:entity id=1 businessPool="+pool, 1)
 			if err := os.WriteFile(filepath.Join(dir, "player.go"), []byte(source), 0600); err != nil {
 				t.Fatal(err)
 			}

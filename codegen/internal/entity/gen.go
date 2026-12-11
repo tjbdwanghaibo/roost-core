@@ -355,6 +355,15 @@ import (
 )
 
 var register{{.Entity.Name}}EntityOnce sync.Once
+
+// {{.Entity.EntityKind}} is the kind of {{.Entity.Name}}: the id= on its //roost:entity marker.
+// Every EntityID built for the type carries this number, so it never changes
+// once the type has been used. The marker is the only place the number is
+// written; this constant is generated from it. To move the type to another
+// kind on purpose, run roost id reassign and roost generate (EntityIDs built
+// with the old kind then stop resolving to the type, and stored data is not
+// migrated).
+const {{.Entity.EntityKind}} entity.EntityKind = {{.Entity.Kind}}
 {{if .Primary}}
 // RegisterEntity registers every entity generated in this package
 // ({{join .Siblings ", "}}). It is the package's single registry entry point;

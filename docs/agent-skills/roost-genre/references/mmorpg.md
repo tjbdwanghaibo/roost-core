@@ -40,7 +40,7 @@ handler 收 `view.PlayerEntity`，在同一笔事务里调这些模块。队伍�
 bash "$CORE/scripts/testdata/genre-common/modules.sh" add "$ROOST" wallet bag task
 "$ROOST" add timer --entity Player
 for e in Scene Trade Monster; do
-  "$ROOST" add entity "$e"
+  "$ROOST" add entity "$e" -category world   # 世界对象，锁序低于 Player
   "$ROOST" add dao "$e" --entity "$e"
 done
 # dao_i64 <实体> <文件> 字段...：全部 int64，store 键取字段名小写（与 scripts/test-mmorpg-generated.sh 一致）
@@ -50,7 +50,6 @@ dao_i64 Player db/def/player.go PartyID SceneID SceneVersion TradeSeq TradeBuyer
 dao_i64 Scene db/def/scene.go Occupants InstanceComplete
 dao_i64 Trade db/def/trade.go Status SellerID BuyerID Price Count Deadline SellerConfirmed BuyerConfirmed
 dao_i64 Monster db/def/monster.go HP SceneID LootOwner LootTaken
-world game/entities/scene/entity.go game/entities/trade/entity.go game/entities/monster/entity.go
 # 材料道具 3001（单种上限 1000）与击杀任务 201（事件 mmo.kill，奖 5 金币）追加在模块自带的表后面
 printf '%s\n' '3001,MMO 材料,1000' >> configs/table/item.csv
 printf '%s\n' '201,mmo.kill,permanent,1,0,coins,0,5,false,,0,' >> configs/table/task.csv

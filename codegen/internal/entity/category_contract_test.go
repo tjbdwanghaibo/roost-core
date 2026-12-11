@@ -19,8 +19,8 @@ func TestGeneratedWiringImportsEveryPackageItQualifies(t *testing.T) {
 	// A category constant that lives in a business package, imported by the
 	// source file and used only inside the category expression.
 	body := strings.Replace(string(source),
-		"//roost:entity entityKind=EntityKindPlayer",
-		"//roost:entity entityKind=EntityKindPlayer category=view.EntityCategoryPlayer", 1)
+		"//roost:entity id=1",
+		"//roost:entity id=1 category=view.EntityCategoryPlayer", 1)
 	if body == string(source) {
 		t.Fatal("fixture marker not found")
 	}
@@ -103,8 +103,8 @@ func TestEntityMarkerCategoryIsGeneratedDirectly(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := strings.Replace(string(source),
-		"//roost:entity entityKind=EntityKindPlayer",
-		"//roost:entity entityKind=EntityKindPlayer category=entity.EntityCategoryPlayer", 1)
+		"//roost:entity id=1",
+		"//roost:entity id=1 category=entity.EntityCategoryPlayer", 1)
 	if body == string(source) {
 		t.Fatal("fixture marker not found; the replacement above did nothing")
 	}
@@ -163,15 +163,16 @@ func TestEntityMarkerWithoutCategoryKeepsTheRuntimeLookup(t *testing.T) {
 	}
 }
 
-// A category= value has to look like a category constant expression, so a typo
-// fails the generator instead of the consumer's compiler.
+// A category= value is a category constant expression or the number of a
+// category of the project's own, so a typo fails the generator instead of the
+// consumer's compiler.
 func TestEntityMarkerRefusesAMalformedCategory(t *testing.T) {
-	for _, bad := range []string{"1", "\"player\"", "entity.", "Player Category"} {
+	for _, bad := range []string{"0", "255", "007", "1.5", "\"player\"", "entity.", "Player Category"} {
 		if err := validateMarkerValues(map[string]string{"category": bad}); err == nil {
 			t.Errorf("category=%q was accepted", bad)
 		}
 	}
-	for _, good := range []string{"entity.EntityCategoryOther", "view.EntityCategoryPlayer", "EntityCategoryWorld"} {
+	for _, good := range []string{"entity.EntityCategoryOther", "view.EntityCategoryPlayer", "EntityCategoryWorld", "1", "7", "254"} {
 		if err := validateMarkerValues(map[string]string{"category": good}); err != nil {
 			t.Errorf("category=%q must be accepted: %v", good, err)
 		}

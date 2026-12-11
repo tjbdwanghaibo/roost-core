@@ -14,18 +14,17 @@ var loadClockOrigin = time.Now()
 func loadTimestamp(t time.Time) int64 { return int64(t.Sub(loadClockOrigin)) }
 func loadTime(ns int64) time.Time     { return loadClockOrigin.Add(time.Duration(ns)) }
 
-// 独立生成模块使用的 kind，不写入其他压测的进程级注册表。
-const kindUnit entity.EntityKind = 194
+// Unit 的 kind（标记上的 id=194）只给这个独立生成的模块用，不写入其他压测的进程级注册表。
 const componentHeartbeat entity.ComponentType = 1
 
 func init() {
-	entity.MustRegisterEntityKindCategory(kindUnit, entity.EntityCategory(4))
+	entity.MustRegisterEntityKindCategory(EntityKindUnit, entity.EntityCategory(4))
 	entity.RegisterComponentFactory(componentHeartbeat, func(owner any, _ *entity.EntityCreateParam) (entity.ComponentInterfaceBase, error) {
 		return &HeartbeatComponent{unit: owner.(*Unit)}, nil
 	})
 }
 
-//roost:entity entityKind=kindUnit
+//roost:entity id=194
 type Unit struct {
 	*entity.EntityBase
 	entity.ComponentManager

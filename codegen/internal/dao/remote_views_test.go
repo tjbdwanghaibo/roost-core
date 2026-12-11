@@ -99,9 +99,9 @@ import (
 )
 func TestOldViewSchemaRejected(t *testing.T){
  alliance.RegisterEntity()
- oldSchema:=entity.RemoteSnapshotSchema(alliance.Kind,entity.RemoteSnapshotScope(%q))
+ oldSchema:=entity.RemoteSnapshotSchema(alliance.EntityKindAlliance,entity.RemoteSnapshotScope(%q))
  current:=db.AlliancePublicSnapshot{}
- if current.RemoteSchema(alliance.Kind)==oldSchema {t.Fatal("field change kept old schema")}
+ if current.RemoteSchema(alliance.EntityKindAlliance)==oldSchema {t.Fatal("field change kept old schema")}
  if current.RemoteScope()!=uint64(entity.RemoteSnapshotScope("remoteview:alliances:public")){t.Fatal("field change altered scope")}
  _,err:=entity.DecodeRemoteSnapshot(entity.RemoteSnapshotEnvelope{Schema:oldSchema})
  if !errors.Is(err,entity.ErrRemoteSnapshotDecoderMissing){t.Fatalf("old schema accepted: %%v",err)}

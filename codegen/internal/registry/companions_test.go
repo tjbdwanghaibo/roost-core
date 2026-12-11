@@ -16,7 +16,6 @@ func TestCompanionPairValidation(t *testing.T) {
 		{"cycle", "companionOf=Journal", "companionOf=Archive", "", "itself a companion"},
 		{"chain", "companionOf=Third", "companionOf=Archive", "Third", "itself a companion"},
 		{"different services", "service=auth", "service=game companionOf=Archive", "", "incompatible service owners"},
-		{"foreign kind expr", "entityKind=ids.Kind", "companionOf=Archive", "", "package-local kind"},
 		// 共享 kind 运行期 RegisterCompanionKind 一定拒绝：生成期就要报出是哪一端，不能编译通过后起服才失败。
 		{"shared principal", "remote=managed ownership=shared", "companionOf=Archive", "", "Archive is ownership=shared"},
 		{"shared companion", "", "remote=managed ownership=shared companionOf=Archive", "", "Journal is ownership=shared"},
@@ -45,44 +44,38 @@ func TestCompanionPairValidation(t *testing.T) {
 	}
 }
 
-// 总装配把每个实体的 Kind 常量列成一个 switch case，重复的取值由编译器拒绝（工程级的先红后绿在
-// codegen/internal/roost 的 TestDuplicateEntityKindsFailTheBuild）。这里只管清单本身：缺省常量名与显式常量名都列入，
-// 总装配包引用不到的（未导出、带包名）不列，没有实体的工程不生成这段。
-func TestAggregateListsEveryReferableEntityKind(t *testing.T) {
+// 清单登记了分类位和 Remote 位的实体列进总装配的启动核对：全部注册完成后用运行时建一个 EntityID 对照。
+// 对照用的是登记的号本身，总装配不必为此导入实体包；只有 Kind 的旧登记（这里的 Bag）不列，等 roost generate 补上。
+func TestAggregateChecksRecordedIdentityBitsByKindNumber(t *testing.T) {
 	root := writeProject(t, map[string]string{
-		"game/entities/player/entity.go": "package player\n//roost:entity\ntype Player struct{}\n",
-		"game/entities/bag/entity.go":    "package bag\n//roost:entity entityKind=KindOfBag\ntype Bag struct{}\n",
-		"game/entities/unit/entity.go":   "package unit\n//roost:entity entityKind=kindUnit\ntype Unit struct{}\n",
-		"game/entities/mirror/entity.go": "package mirror\n//roost:entity entityKind=ids.Kind\ntype Mirror struct{}\n",
-		"game/components/x/component.go": "package x\n",
+		"game/entities/player/entity.go": "package player\n//roost:entity id=2\ntype Player struct{}\n",
+		"game/entities/bag/entity.go":    "package bag\n//roost:entity id=4\ntype Bag struct{}\n",
+		"game/entities/unit/entity.go":   "package unit\n//roost:entity id=7\ntype Unit struct{}\n",
+		KindLedgerPath:                   `{"version":1,"kinds":{"BagDao":{"kind":4,"principal":"Player","entity":"Bag","file":"game/entities/bag/entity_declared.go"},"MailDao":{"kind":9,"principal":"Player","entity":"Mail","file":"game/entities/mail/entity_declared.go","category_bits":1,"remote":true}},"entities":{"Player":{"kind":2,"category_bits":0,"remote":false},"Unit":{"kind":7,"category_bits":2,"remote":false}}}`,
 	})
-	kinds, err := entityKinds(root, "example.com/p")
+	identities, err := recordedIdentities(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	generated, err := renderAggregate("example.com/p", nil, nil, kinds)
+	generated, err := renderAggregate("example.com/p", nil, nil, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := string(generated)
-	if !strings.Contains(body, "switch entity.EntityKind(0) {\n\tcase bag.KindOfBag:\n\tcase player.EntityKindPlayer:\n\t}") {
-		t.Fatalf("the aggregate does not list exactly the two referable kinds:\n%s", body)
+	if !strings.Contains(body, "\t\t{\"Player\", 2, 0, false},\n\t\t{\"Unit\", 7, 2, false},\n\t\t{\"Mail\", 9, 1, true},\n") || !strings.Contains(body, "entity.BuildEntityID(1, recorded.kind)") {
+		t.Errorf("the aggregate does not check the recorded category bits and Remote bit of Player, Unit and Mail at startup, in kind order:\n%s", body)
 	}
-	for _, imported := range []string{`bag "example.com/p/game/entities/bag"`, `player "example.com/p/game/entities/player"`} {
-		if !strings.Contains(body, imported) {
-			t.Errorf("the aggregate does not import %s:\n%s", imported, body)
-		}
+	if strings.Contains(body, `{"Bag", `) {
+		t.Errorf("the aggregate checks identity bits the ledger does not record:\n%s", body)
 	}
-	for _, skipped := range []string{"entities/unit", "entities/mirror"} {
-		if strings.Contains(body, skipped) {
-			t.Errorf("the aggregate imports %s for a kind it cannot name:\n%s", skipped, body)
-		}
+	if strings.Contains(body, "game/entities/") {
+		t.Errorf("the aggregate imports an entity package only to check its identity:\n%s", body)
 	}
 	empty, err := render("example.com/p", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(empty), "switch") {
-		t.Fatalf("a project without entities got a kind switch:\n%s", empty)
+	if strings.Contains(string(empty), "BuildEntityID") {
+		t.Fatalf("a project without a ledger got an identity check:\n%s", empty)
 	}
 }

@@ -173,7 +173,7 @@ func mergeProof(owner int64) casual.SignedReward {
 }
 func mergeRuntimeState(t *testing.T, h *mergeRuntime) (*playerentity.Player, casual.State) {
 	t.Helper()
-	e, err := h.access.Get(context.Background(), h.playerID, entity.EntityCategoryOther)
+	e, err := h.access.Get(context.Background(), h.playerID, entity.EntityCategoryPlayer)
 	if err != nil {
 		t.Fatal(err)
 	}

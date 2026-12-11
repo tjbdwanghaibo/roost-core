@@ -5,13 +5,11 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindWorldTbsOwner entity.EntityKind = {{ID:entity:WorldTbsOwner}}
-
 // WorldTbsOwner is a local persistent unit, not a Player or a remote lease.
 // Its full Entity ID is its WorldTBS Unit.ID. Service logic allocates uniqueIDs;
 // the generated lifecycle loads/creates owners, never resurrects old battles.
 //
-//roost:entity id={{ID:entity:WorldTbsOwner}} entityKind=EntityKindWorldTbsOwner category=entity.EntityCategoryWorld service={{GAME_SERVICE}}
+//roost:entity id={{ID:entity:WorldTbsOwner}} category=entity.EntityCategoryWorld service={{GAME_SERVICE}}
 type WorldTbsOwner struct {
 	*entity.EntityBase
 	entity.ComponentManager

@@ -15,14 +15,18 @@ import (
 	"strings"
 )
 
-// Marker format: //roost:entity entityKind=EntityKindPlayer
+// Marker format: //roost:entity id=1 category=entity.EntityCategoryPlayer
 var markerRe = marker.Regexp("entity", `\s+(.+)`)
 
 // EntityDef holds parsed entity definition.
 type EntityDef struct {
-	Name              string // struct name, e.g. "Player"
-	EntityKind        string // concrete entity kind constant, e.g. "EntityKindPlayer"
-	Category          string // optional category constant expression from the marker
+	Name string // struct name, e.g. "Player"
+	// Kind 是标记上的 id=：这个实体的 EntityKind 取值，写进它的每个 EntityID。号只在标记上写这一处，
+	// 接线文件按它声明常量 EntityKind，名字固定是 EntityKind<Name>，手写代码和别的生成物都引用这个常量。
+	Kind       int64
+	EntityKind string
+	// Category 是写进生成代码的分类表达式：标记上的分类常量，或按标记上的数字写成的 entity.EntityCategory(n)。
+	Category          string
 	CompanionOf       string // 主实体结构体名；配对由工程总 registry 登记，子实体包不导入主实体包
 	DeclaredCompanion bool   // DAO 声明生成的固定关系，不生成手工创建/挂接 helper。
 	BusinessPool      string
@@ -277,19 +281,21 @@ func extractEntities(fset *token.FileSet, f *ast.File, content []byte, filePath 
 					m.attached = true
 					ent := EntityDef{
 						Name:              typeSpec.Name.Name,
-						EntityKind:        m.params["entityKind"],
+						EntityKind:        "EntityKind" + typeSpec.Name.Name,
 						CompanionOf:       m.params["companionOf"],
 						DeclaredCompanion: filepath.Base(filePath) == "entity_declared.go",
-						Category:          strings.TrimSpace(m.params["category"]),
+						Category:          categoryExpression(m.params["category"], frameworkEntityName(f)),
 						SourceFile:        filePath,
 						ExistingMethods:   methods[typeSpec.Name.Name],
-					}
-					if ent.EntityKind == "" {
-						ent.EntityKind = "EntityKind" + ent.Name
 					}
 					if err := validateMarkerValues(m.params); err != nil {
 						return nil, fmt.Errorf("%s:%d: //roost:entity %w", filePath, m.line, err)
 					}
+					kind, err := markerKind(m.params)
+					if err != nil {
+						return nil, fmt.Errorf("%s:%d: //roost:entity on %s: %w", filePath, m.line, ent.Name, err)
+					}
+					ent.Kind = kind
 					ent.RemotePolicy = parseRemoteParam(m.params["remote"])
 					ent.NoSnapshots = m.params["snapshots"] == "none"
 					ent.SharedOwnership = m.params["ownership"] == "shared"
@@ -402,7 +408,7 @@ func validateMarkerValues(params map[string]string) error {
 		}
 	}
 	if v, ok := params["category"]; ok && !validCategoryParam(v) {
-		return fmt.Errorf(`category=%q is not a category constant expression (e.g. entity.EntityCategoryOther, view.EntityCategoryPlayer, EntityCategoryWorld)`, v)
+		return fmt.Errorf(`category=%q is neither a category constant (e.g. entity.EntityCategoryOther) nor the number of a category of your own (1..254)`, v)
 	}
 	if v, ok := params["syncNamespace"]; ok {
 		if err := validateSyncNamespaceParam(v); err != nil {
@@ -793,14 +799,29 @@ func parseRemoteParam(v string) string {
 	}
 }
 
-// validCategoryParam accepts an exported identifier, optionally package
-// qualified. The value is pasted into generated Go, so a literal, a quoted
-// string or a stray space has to fail here rather than in the consumer's
-// compiler — which is the whole point of moving the category into the marker.
+// markerKind 读标记上的 id=：实体的 Kind。它必须写，而且是 1..255 的十进制数（EntityKind 是 uint8，0 不是合法的 kind）。
+func markerKind(params map[string]string) (int64, error) {
+	raw, ok := params["id"]
+	if !ok {
+		return 0, errors.New("the marker has no id=. The id is the entity's kind, the number every EntityID built for the type carries; write id=<n> (roost id next entity gives a free one)")
+	}
+	kind, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || kind < 1 || kind > 255 {
+		return 0, fmt.Errorf("id=%q is not an entity kind (a decimal number in 1..255)", raw)
+	}
+	return kind, nil
+}
+
+// validCategoryParam 接受两种写法：导出的常量名（可带包名），或一个 1..254 的十进制数（自己定的分类）。
+// 值会原样写进生成的 Go 代码，带引号的串、带空格的表达式要在这里拦下，不留给使用方的编译器。
 func validCategoryParam(v string) bool {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return false
+	}
+	if c := v[0]; c >= '0' && c <= '9' {
+		n, err := strconv.ParseUint(v, 10, 8)
+		return err == nil && n >= 1 && n <= 254 && strconv.FormatUint(n, 10) == v
 	}
 	name := v
 	if idx := strings.Index(v, "."); idx >= 0 {
@@ -815,6 +836,34 @@ func validCategoryParam(v string) bool {
 	}
 	first := name[0]
 	return first >= 'A' && first <= 'Z'
+}
+
+// categoryExpression 把标记上的 category= 换成生成代码里的表达式：数字写成 entity.EntityCategory(n)，
+// 框架的分类常量写成 entity.<名字>。framework 是实体源文件给 framework/entity 起的名字，接线文件里固定叫 entity，
+// 源文件用别名导入时要换过来；别的写法原样用。
+func categoryExpression(v, framework string) string {
+	v = strings.TrimSpace(v)
+	if v != "" && v[0] >= '0' && v[0] <= '9' {
+		return "entity.EntityCategory(" + v + ")"
+	}
+	if q := qualifier(v); q != "" && q == framework {
+		return "entity" + v[len(q):]
+	}
+	return v
+}
+
+// frameworkEntityName 给出一个源文件里 roost-core 的 framework/entity 包叫什么；没有导入它时返回空。
+func frameworkEntityName(f *ast.File) string {
+	for _, spec := range f.Imports {
+		if path, err := strconv.Unquote(spec.Path.Value); err != nil || path != "github.com/tjbdwanghaibo/roost-core/framework/entity" {
+			continue
+		}
+		if spec.Name != nil {
+			return spec.Name.Name
+		}
+		return "entity"
+	}
+	return ""
 }
 
 func isGoIdent(s string) bool {

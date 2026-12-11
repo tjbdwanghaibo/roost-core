@@ -67,7 +67,7 @@ roost() { "$work_dir/roost" "$@"; }
 cd "$work_dir/$project"
 printf '\nreplace github.com/tjbdwanghaibo/roost-core => %s\n' "$repo_dir" >>go.mod
 { roost add entity player && roost module add enter rehome gm; } >>"$out/generate.log" 2>&1 || drill_fail "install enter rehome gm (see $out/generate.log)"
-drill_edit -E 's#^(//roost:entity id=1 entityKind=EntityKindPlayer .*)$#\1 preload=startup#' game/entities/player/entity.go
+drill_edit -E 's#^(//roost:entity id=1 .*)$#\1 preload=startup#' game/entities/player/entity.go
 grep -q '^//roost:entity id=1 .* preload=startup$' game/entities/player/entity.go || drill_fail "Player annotation not changed"
 { roost project sync && roost generate; } >>"$out/generate.log" 2>&1 || drill_fail "project sync / generate (see $out/generate.log)"
 grep -q 'NewLocalPreloadMod(registry.LocalPreloadKinds("game")' internal/bootstrap/generated.go || drill_fail "the game bootstrap does not install the preload mod"

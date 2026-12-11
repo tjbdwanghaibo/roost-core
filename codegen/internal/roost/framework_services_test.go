@@ -330,6 +330,24 @@ func TestGameTemplateScaffoldsWorldAndPlayer(t *testing.T) {
 	if !strings.Contains(string(playerEntity), "PlayerDao") {
 		t.Errorf("the Player entity does not hold its DAO:\n%s", playerEntity)
 	}
+	// 分类是 EntityID 的一部分，登记后改不了，所以模板一开始就按用途定：Player 在 Player 档，World 在 World 档
+	// （World 先于 Player 取锁）。登记的是 ID 的低两位：Player(4) 是 0，World(2) 是 2。
+	worldEntity, _ := os.ReadFile(filepath.Join(root, "game", "entities", "world", "entity.go"))
+	for name, expected := range map[string]struct {
+		source []byte
+		marker string
+		bits   int64
+	}{
+		"Player": {playerEntity, "category=entity.EntityCategoryPlayer", 0},
+		"World":  {worldEntity, "category=entity.EntityCategoryWorld", 2},
+	} {
+		if !strings.Contains(string(expected.source), expected.marker+"\n") {
+			t.Errorf("the template %s is not declared with %s:\n%s", name, expected.marker, expected.source)
+		}
+		if _, bits, remote, ok := entityIdentity(t, root, name); !ok || bits != expected.bits || remote {
+			t.Errorf("the template records %s with category bits %d, remote %v (recorded %v); want bits %d without the Remote bit", name, bits, remote, ok, expected.bits)
+		}
+	}
 	// 旧的步骤（先 -template game、再 add dao Player --entity Player）照旧能跑：DAO 已接在 Player 上时什么都不改。
 	var warnings bytes.Buffer
 	if files, err := Add(root, AddOptions{Kind: "dao", Name: "Player", Entity: "Player", Warnings: &warnings}); err != nil || len(files) != 0 {

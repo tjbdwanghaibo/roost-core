@@ -9,7 +9,6 @@ import (
 )
 
 // EntityKindTerrainCellEditor 是分区场景里玩家在一个格上的地形编辑账本的 kind。
-const EntityKindTerrainCellEditor entity.EntityKind = 14
 
 // ITerrainCellEditorEntity is the lock-safe business view used by Nest handlers.
 type ITerrainCellEditorEntity interface{ entity.IThreadSafeEntity }
@@ -25,7 +24,7 @@ type ITerrainCellEditorEntity interface{ entity.IThreadSafeEntity }
 //
 // Category：PlayerScoped（排在 World 之后取锁）：一笔事务先锁块与建筑（World），再锁账本。
 //
-//roost:entity id=14 entityKind=EntityKindTerrainCellEditor category=entity.EntityCategoryPlayerScoped
+//roost:entity id=14 category=entity.EntityCategoryPlayerScoped
 type TerrainCellEditor struct {
 	*entity.EntityBase
 	entity.ComponentManager

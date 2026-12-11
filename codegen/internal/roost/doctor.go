@@ -111,7 +111,7 @@ func DoctorWithOptions(ctx context.Context, root string, options DoctorOptions, 
 	if item, ok := checkMergeReadiness(ctx, root, goAvailable); ok {
 		report.Items = append(report.Items, item)
 	}
-	if err := CheckIDs(root, m); err != nil {
+	if err := checkIDsAndWiring(root, m); err != nil {
 		report.Items = append(report.Items, CheckItem{Name: "ids", Status: StatusFail, Detail: err.Error()})
 	} else {
 		report.Items = append(report.Items, CheckItem{Name: "ids", Status: StatusOK, Detail: "no conflicts"})

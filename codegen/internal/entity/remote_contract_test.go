@@ -48,9 +48,9 @@ func TestRemoteManagedEntityRejectsServerScopedDao(t *testing.T) {
 		for _, imp := range imports {
 			b.WriteString("\t\"" + imp + "\"\n")
 		}
-		b.WriteString("\t\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n)\n\nconst EntityKindGuild entity.EntityKind = 5\n\n")
+		b.WriteString("\t\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n)\n\n")
 		base := "*entity.EntityBase"
-		marker := "//roost:entity entityKind=EntityKindGuild"
+		marker := "//roost:entity id=5"
 		if remote != "" {
 			base = "*entity.RemoteEntityBase"
 			marker += " remote=" + remote
@@ -274,8 +274,8 @@ func TestOwnershipSharedDeclaresASharedKind(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	source := "package inbox\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindInbox entity.EntityKind = 241\n\n" +
-		"//roost:entity entityKind=EntityKindInbox category=entity.EntityCategoryRemote remote=managed ownership=shared\ntype Inbox struct {\n\t*entity.RemoteEntityBase\n\tentity.DaoManager\n}\n"
+	source := "package inbox\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n" +
+		"//roost:entity id=241 category=entity.EntityCategoryRemote remote=managed ownership=shared\ntype Inbox struct {\n\t*entity.RemoteEntityBase\n\tentity.DaoManager\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "inbox.go"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestMirrorOfASnapshotlessKindIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("owner/member.go", "package owner\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\nconst EntityKindMember entity.EntityKind = 240\n\n//roost:entity entityKind=EntityKindMember remote=managed snapshots=none\ntype Member struct {\n\t*entity.RemoteEntityBase\n\tentity.DaoManager\n}\n")
+	write("owner/member.go", "package owner\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n\n//roost:entity id=240 remote=managed snapshots=none\ntype Member struct {\n\t*entity.RemoteEntityBase\n\tentity.DaoManager\n}\n")
 	write("reader/member_view.go", "package reader\n\nimport owner \"example.com/game/owner\"\n\nvar _ = owner.EntityKindMember\n\n//roost:mirror entityKind=owner.EntityKindMember coll=members\ntype MemberView struct {\n\tAllianceID int64 `bson:\"alliance_id\"`\n}\n")
 	err := rejectMirrorsOfSnapshotlessKinds([]string{filepath.Join(root, "owner"), filepath.Join(root, "reader")})
 	if err == nil || !strings.Contains(err.Error(), "//roost:mirror MemberView reads owner.EntityKindMember, whose entity Member declares snapshots=none") {
@@ -331,8 +331,8 @@ func TestLocalPreloadNeedsServerScopedDaos(t *testing.T) {
 	const daoSid = "package db\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/dataengine\"\n\ntype PlayerDao struct{}\n\nfunc (d *PlayerDao) DbScope() dataengine.DatabaseScope { return dataengine.DatabaseServer }\n"
 	const daoGlobal = "package db\n\nimport \"github.com/tjbdwanghaibo/roost-core/framework/dataengine\"\n\ntype PlayerDao struct{}\n\nfunc (d *PlayerDao) DbScope() dataengine.DatabaseScope { return dataengine.DatabaseGlobal }\n"
 	entitySource := func(marker string) string {
-		return "package player\n\nimport (\n\t\"example.com/game/db\"\n\t\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n)\n\nconst EntityKindPlayer entity.EntityKind = 5\n\n" +
-			"//roost:entity entityKind=EntityKindPlayer" + marker + "\ntype Player struct {\n\t*entity.EntityBase\n\tentity.DaoManager\n\tdao *db.PlayerDao `dao:\"player\"`\n}\n"
+		return "package player\n\nimport (\n\t\"example.com/game/db\"\n\t\"github.com/tjbdwanghaibo/roost-core/framework/entity\"\n)\n\n" +
+			"//roost:entity id=5" + marker + "\ntype Player struct {\n\t*entity.EntityBase\n\tentity.DaoManager\n\tdao *db.PlayerDao `dao:\"player\"`\n}\n"
 	}
 	for _, tc := range []struct {
 		name, dao, marker string

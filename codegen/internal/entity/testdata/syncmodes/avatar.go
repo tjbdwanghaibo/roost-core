@@ -5,11 +5,9 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 )
 
-const EntityKindAvatar entity.EntityKind = 191
-
 func init() { entity.MustRegisterEntityKindCategory(EntityKindAvatar, entity.EntityCategory(4)) }
 
-//roost:entity entityKind=EntityKindAvatar sync=true syncNamespace="avatar" subjectPacker=AvatarPacker
+//roost:entity id=191 sync=true syncNamespace="avatar" subjectPacker=AvatarPacker
 type Avatar struct {
 	*entity.EntityBase
 	entity.DaoManager

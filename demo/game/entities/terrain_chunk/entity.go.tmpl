@@ -10,7 +10,6 @@ import (
 )
 
 // EntityKindTerrainChunk 不复用已删实体的号（5 是旧 Guild、8 是旧 AllianceShard）。
-const EntityKindTerrainChunk entity.EntityKind = 11
 
 // ITerrainChunkEntity is the lock-safe business view used by Nest handlers.
 type ITerrainChunkEntity interface{ entity.IThreadSafeEntity }
@@ -33,7 +32,7 @@ type ITerrainChunkEntity interface{ entity.IThreadSafeEntity }
 // game 服务的地形同步（internal/service/<game>/terrain_sync.go）登记为 subject、放进地形 Interest；客户端用生成的
 // ApplySyncTerrainChunkDao 应用，按 Version 重建这块的 mesh。
 //
-//roost:entity id=11 entityKind=EntityKindTerrainChunk category=entity.EntityCategoryWorld sync=true syncNamespace="terrain" subjectPacker=NewTerrainChunkSyncPacker
+//roost:entity id=11 category=entity.EntityCategoryWorld sync=true syncNamespace="terrain" subjectPacker=NewTerrainChunkSyncPacker
 type TerrainChunk struct {
 	*entity.EntityBase
 	entity.ComponentManager

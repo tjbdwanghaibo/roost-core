@@ -39,7 +39,7 @@ func setup(t *testing.T) *alliance.Alliance {
 		handler.RegisterHandlerNestHandlers()
 		entity.MustRegisterEntityKindDefs(entity.EntityKindDef{Kind: 238, Category: entity.EntityCategoryOther})
 	})
-	e, err := alliance.NewAlliance(&entity.EntityCreateParam{UniqueID: 101, Kind: alliance.Kind, IsCreate: true})
+	e, err := alliance.NewAlliance(&entity.EntityCreateParam{UniqueID: 101, Kind: alliance.EntityKindAlliance, IsCreate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestGeneratedRemoteDeleteClaimsPendingDAOChanges(t *testing.T) {
 			baseVersion := uint64(1)
 			if fresh {
 				var err error
-				e, err = alliance.NewAlliance(&entity.EntityCreateParam{UniqueID: 102, Kind: alliance.Kind, IsCreate: true})
+				e, err = alliance.NewAlliance(&entity.EntityCreateParam{UniqueID: 102, Kind: alliance.EntityKindAlliance, IsCreate: true})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -289,7 +289,7 @@ func TestGeneratedViewThroughNest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.Shutdown(context.Background())
-	ret, err := sender.NewNestSender(engine).Sync_ReadAlliance(context.Background(), id, requests.AllianceRead{AllianceViewRef: entity.RemoteViewRef{EntityID: e.ID(), Kind: alliance.Kind, Version: record.StateVersion, RouteEpoch: record.RouteEpoch}})
+	ret, err := sender.NewNestSender(engine).Sync_ReadAlliance(context.Background(), id, requests.AllianceRead{AllianceViewRef: entity.RemoteViewRef{EntityID: e.ID(), Kind: alliance.EntityKindAlliance, Version: record.StateVersion, RouteEpoch: record.RouteEpoch}})
 	if err != nil || ret != 8 {
 		t.Fatalf("result=%d err=%v", ret, err)
 	}
