@@ -17,6 +17,7 @@ type Update struct {
 	Epoch, Tick uint64
 	Objects     map[uint64]fpsrep.Sample
 	Events      []fpsarena.Event
+	Shots       []fpsarena.Shot // 仅显式协商的表现流；普通 Dial 为空
 	// WireBytes 是本次 Read 的整个下行应用帧（4 字节长度、类型、时间戳、复制负载及事件）。不含握手、上行或 TCP/IP 头。
 	WireBytes int
 	// SourceUnixNano 在该权威步 World.Step 之前采集，包含模拟、投影、排队、编码及传输延迟；只能在同一时钟域比较。
@@ -41,6 +42,7 @@ func (w Welcome) NextInputSeq() (uint32, bool) {
 type Client struct {
 	conn           net.Conn
 	hello          Welcome
+	graphics       bool
 	stopWatch      func() bool
 	readMu, sendMu sync.Mutex
 	dec            fpsrep.Decoder
@@ -48,6 +50,14 @@ type Client struct {
 
 // Dial 等待服务端确认并登记座席，不等待 Start 或首个更新。ctx 的生命周期覆盖整个连接。
 func Dial(ctx context.Context, addr, token string) (*Client, error) {
+	return dial(ctx, addr, token, false)
+}
+
+// DialWithShots 明确请求权威发射表现；旧服不支持时握手失败，不重试或降级。
+func DialWithShots(ctx context.Context, addr, token string) (*Client, error) {
+	return dial(ctx, addr, token, true)
+}
+func dial(ctx context.Context, addr, token string, graphics bool) (*Client, error) {
 	if !validToken(token) {
 		return nil, errors.New("fpsroom: invalid token length")
 	}
@@ -55,7 +65,7 @@ func Dial(ctx context.Context, addr, token string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{conn: nc}
+	c := &Client{conn: nc, graphics: graphics}
 	c.stopWatch = context.AfterFunc(ctx, func() { nc.Close() })
 	ok := false
 	defer func() {
@@ -66,12 +76,16 @@ func Dial(ctx context.Context, addr, token string) (*Client, error) {
 	if err = nc.SetDeadline(time.Now().Add(handshakeTimeout)); err != nil {
 		return nil, err
 	}
-	b := frame(hello, len(token))
+	hk, wk := hello, welcome
+	if graphics {
+		hk, wk = shotHello, shotWelcome
+	}
+	b := frame(hk, len(token))
 	copy(b[5:], token)
 	if err = writeAll(nc, b); err != nil {
 		return nil, err
 	}
-	p, err := readFrame(nc, welcome, 20)
+	p, err := readFrame(nc, wk, 20)
 	if err != nil {
 		return nil, err
 	}
@@ -104,9 +118,21 @@ func (c *Client) Read() (Update, error) {
 	return u, err
 }
 func (c *Client) read() (Update, error) {
-	p, err := readFrame(c.conn, updateMsg, maxUpdate)
+	kind := updateMsg
+	if c.graphics {
+		kind = shotUpdate
+	}
+	p, err := readFrame(c.conn, kind, maxUpdate)
 	if err != nil {
 		return Update{}, err
+	}
+	wireBytes := len(p) + 5
+	var shots []fpsarena.Shot
+	if c.graphics {
+		p, shots, err = splitShots(p)
+		if err != nil {
+			return Update{}, err
+		}
 	}
 	stamp, rep, ev, err := parseUpdate(p, c.hello.Seat)
 	if err != nil {
@@ -125,7 +151,12 @@ func (c *Client) read() (Update, error) {
 			return Update{}, errWire
 		}
 	}
-	return Update{Epoch: c.dec.Epoch, Tick: t, SourceUnixNano: stamp, WireBytes: len(p) + 5, Events: ev, Objects: maps.Clone(c.dec.Objects)}, nil
+	for _, v := range shots {
+		if v.Tick < t-1 || v.Tick > t || c.dec.Objects[v.Actor].Kind != fpsarena.Player {
+			return Update{}, errWire
+		}
+	}
+	return Update{Epoch: c.dec.Epoch, Tick: t, SourceUnixNano: stamp, WireBytes: wireBytes, Events: ev, Shots: shots, Objects: maps.Clone(c.dec.Objects)}, nil
 }
 
 // Send 只提交此连接座席的意图；写入成功不是权威世界接受/命中的回执。

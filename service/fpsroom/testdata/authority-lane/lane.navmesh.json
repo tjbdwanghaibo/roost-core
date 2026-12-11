@@ -1,0 +1,8 @@
+{
+  "format":"roost.navmesh","version":1,"units":"m","up":"Y","agentTypeId":0,"unityVersion":"authority-lane / authored static contract fixture","agentRadius":0.32,"agentHeight":1.8,
+  "areas":[{"id":0,"cost":1}],"portals":[],
+  "polygons":[
+    {"id":21,"area":0,"vertices":[{"x":-18,"y":0,"z":-8},{"x":-1.5,"y":0,"z":-8},{"x":-1.5,"y":0,"z":8},{"x":-18,"y":0,"z":8}]},
+    {"id":42,"area":0,"vertices":[{"x":1.5,"y":0,"z":-8},{"x":18,"y":0,"z":-8},{"x":18,"y":0,"z":8},{"x":1.5,"y":0,"z":8}]}
+  ]
+}

@@ -248,7 +248,7 @@ func TestBoundedSlowReaderReconnectsWithNewBaseline(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		f.publish(nil, time.Now().UnixNano(), idx)
+		f.publishStep(nil, time.Now().UnixNano(), idx, nil, nil)
 		u := read(t, fast)
 		if u.Tick != snap.Tick || len(u.Objects) != 1 {
 			t.Fatalf("healthy seat failed at %d", u.Tick)

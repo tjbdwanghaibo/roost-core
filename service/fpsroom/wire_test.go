@@ -23,7 +23,7 @@ func TestFrameBoundsAndFixedInputSchema(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	out, e := parseInput(p)
+	out, e := parseInput(p, false)
 	if e != nil || in != out {
 		t.Fatalf("round trip: %+v %v", out, e)
 	}
@@ -32,16 +32,16 @@ func TestFrameBoundsAndFixedInputSchema(t *testing.T) {
 			t.Fatal("invalid header or truncation accepted")
 		}
 	}
-	if _, e = parseInput(append(p, 0)); e == nil {
+	if _, e = parseInput(append(p, 0), false); e == nil {
 		t.Fatal("unexpected client field accepted")
 	}
 	p[4] = 255
-	if _, e = parseInput(p); e == nil {
+	if _, e = parseInput(p, false); e == nil {
 		t.Fatal("unknown action accepted")
 	}
 	p[4] = 0
 	be.PutUint64(p[13:], math.Float64bits(math.NaN()))
-	if _, e = parseInput(p); e == nil {
+	if _, e = parseInput(p, false); e == nil {
 		t.Fatal("non-finite motion accepted")
 	}
 	if _, e = inputFrame(fpsarena.Input{Aim: fpsarena.Vec3{X: math.Inf(1)}}); e == nil {
@@ -89,7 +89,7 @@ func TestWriteDeadlineWithoutOwnerIO(t *testing.T) {
 	defer b.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	p := &peer{seat: 1, ctx: ctx, cancel: cancel, out: make(chan publication, 1)}
+	p := &peer{id: 1, view: 1, ctx: ctx, cancel: cancel, out: make(chan publication, 1)}
 	p.out <- publication{index: idx, source: time.Now().UnixNano()}
 	done := make(chan struct{})
 	go func() { s.writePeer(a, p); close(done) }()

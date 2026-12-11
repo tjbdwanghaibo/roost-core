@@ -15,6 +15,7 @@ import (
 
 	arena "github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena"
 	rep "github.com/tjbdwanghaibo/roost-core/gameplay/fpsrep"
+	"github.com/tjbdwanghaibo/roost-core/infra/base/worker"
 	room "github.com/tjbdwanghaibo/roost-core/service/fpsroom"
 )
 
@@ -64,6 +65,28 @@ type seatResult struct {
 	first, last                             time.Time
 	gaps, ages, lateness                    []float64
 	err                                     error
+}
+
+type benchJob func()
+
+func (benchJob) OnRelease() {}
+func (j benchJob) run()     { j() }
+
+// 池会隔离 panic；有返回值的任务必须先把异常交还调用方，不能丢失完成通知。
+func catchBenchPanic(where string, err *error) {
+	if v := recover(); v != nil {
+		*err = fmt.Errorf("fpsarenacheck: %s panic: %v", where, v)
+	}
+}
+
+// 每个已准入的 reader 恰好交回一项结果；中途 panic 的半份报告不能算作成功样本。
+func seatReader(seat int, res chan<- seatResult, read func(*seatResult)) benchJob {
+	return func() {
+		r := seatResult{seat: seat}
+		defer func() { res <- r }()
+		defer catchBenchPanic("seat reader", &r.err)
+		read(&r)
+	}
 }
 
 func ms(d time.Duration) float64 { return float64(d) / 1e6 }
@@ -146,16 +169,23 @@ func Run(parent context.Context, players, seconds int, layout string, mode rep.M
 	if err != nil {
 		return out, err
 	}
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(ctx, ln) }()
-	ended := false
-	defer func() {
+	// 固定 worker 只跑 Serve。会阻塞的 I/O 走 TryGo，每席一个 reader，单席代理至多再用两个任务。
+	pool := worker.NewPool(worker.PoolConfig{Name: "fpsarenacheck.io", WorkerNum: 1, QueueCap: 1}, benchJob.run)
+	pool.Start()
+	stop := func() {
 		cancel()
 		ln.Close()
-		if !ended {
-			<-done
-		}
-	}()
+		pool.Stop()
+	}
+	defer stop()
+	var listenErr error // only read after Stop joins Serve
+	if err := pool.TryDispatch(0, func() {
+		defer cancel() // a failed Serve must also interrupt Dial and the socket readers
+		defer catchBenchPanic("Serve", &listenErr)
+		listenErr = srv.Serve(ctx, ln)
+	}); err != nil {
+		return out, err
+	}
 	clients := make([]*room.Client, 0, players)
 	defer func() {
 		for _, c := range clients {
@@ -165,11 +195,10 @@ func Run(parent context.Context, players, seconds int, layout string, mode rep.M
 	for i := 1; i <= players; i++ {
 		addr := ln.Addr().String()
 		if i == 1 && seatOneKiBps > 0 {
-			a, stop, e := limitedDownlink(ctx, addr, seatOneKiBps)
+			a, e := limitedDownlink(ctx, pool, addr, seatOneKiBps)
 			if e != nil {
 				return out, e
 			}
-			defer stop()
 			addr = a
 		}
 		c, e := room.Dial(ctx, addr, fmt.Sprintf("local-check-%d", i))
@@ -180,9 +209,8 @@ func Run(parent context.Context, players, seconds int, layout string, mode rep.M
 	}
 	res := make(chan seatResult, players)
 	for j, c := range clients {
-		go func(seat int, c *room.Client) {
-			r := seatResult{seat: seat}
-			defer func() { res <- r }()
+		reader := seatReader(j+1, res, func(r *seatResult) {
+			seat := r.seat
 			for {
 				u, e := c.Read()
 				applied := time.Now()
@@ -257,7 +285,10 @@ func Run(parent context.Context, players, seconds int, layout string, mode rep.M
 					return
 				}
 			}
-		}(j+1, c)
+		})
+		if err := pool.TryGo(reader, benchJob.run); err != nil {
+			return out, err
+		}
 	}
 	origin := time.Now()
 	scheduleOrigin.Store(&origin)
@@ -304,14 +335,12 @@ func Run(parent context.Context, players, seconds int, layout string, mode rep.M
 		ages = append(ages, r.ages...)
 		lateness = append(lateness, r.lateness...)
 	}
-	cancel()
-	listenErr := <-done
-	ended = true
-	if firstErr != nil {
-		return out, firstErr
-	}
+	stop()
 	if listenErr != nil && listenErr != context.Canceled {
 		return out, listenErr
+	}
+	if firstErr != nil {
+		return out, firstErr
 	}
 	if submitErr != nil {
 		return out, submitErr
