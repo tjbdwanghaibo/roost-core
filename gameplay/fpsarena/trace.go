@@ -79,10 +79,12 @@ type node struct {
 	left, right, begin, end int
 }
 type scene struct {
-	items      []surface
-	faces      []triangle
-	tree       []node
-	elevations [terrainN + 1][terrainN + 1]float64
+	items        []surface
+	faces        []triangle
+	tree         []node
+	elevations   [terrainN + 1][terrainN + 1]float64
+	imported     bool // exported solids, never the legacy terrain heightfield
+	importedGate *box // exact immutable geometry; closed/open comes from the queried entity view
 }
 
 func (s *scene) addBox(b box) {
@@ -174,16 +176,31 @@ func shape(e Entity) (box, bool) {
 	case Player:
 		return around(add(e.Pos, Vec3{Y: 0.9}), Vec3{0.32, 0.9, 0.32}), e.HP > 0
 	case Crate:
+		if e.Flags&DynamicWallFlag != 0 {
+			return around(e.Pos, DynamicWallHalfSize()), e.HP > 0
+		}
 		return around(e.Pos, Vec3{0.8, 0.75, 0.8}), true
 	case Glass:
 		return around(e.Pos, Vec3{0.94, 0.8, 0.025}), e.HP > 0
 	case Door:
-		if e.Flags&1 != 0 {
-			return around(e.Pos, Vec3{0.09, 1.4, 0.99}), true
-		}
-		return around(e.Pos, Vec3{0.99, 1.4, 0.09}), true
+		return around(e.Pos, DynamicDoorHalfSize(e.Flags&1 != 0)), true
 	}
 	return box{}, false
+}
+
+// Imported doors are removed, not swung. Looking up the immutable box by ID
+// keeps its real extents for current and historical views without a wire change.
+func (s *scene) shape(e Entity) (box, bool) {
+	if s.imported {
+		if s.importedGate != nil && e.Kind == Door && e.ID == ImportedGateID {
+			return *s.importedGate, e.Flags&1 == 0
+		}
+		if e.Kind == Player {
+			// The foot is an authored contact coordinate, not (y+.9)-.9.
+			return box{add(e.Pos, Vec3{X: -.32, Z: -.32}), add(e.Pos, Vec3{.32, bodyHeight, .32})}, e.HP > 0
+		}
+	}
+	return shape(e)
 }
 
 // Complete authority view, never an AOI subscription. Actors and doors/windows all come from the same slice/tick.
@@ -194,7 +211,7 @@ func (s *scene) trace(o, d Vec3, entities []Entity, ignore uint64, mesh bool) hi
 		if e.ID == ignore {
 			continue
 		}
-		b, ok := shape(e)
+		b, ok := s.shape(e)
 		if !ok {
 			continue
 		}

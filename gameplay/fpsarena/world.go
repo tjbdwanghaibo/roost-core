@@ -8,10 +8,16 @@ import (
 )
 
 type Scenario struct {
-	Players   int
-	Layout    string
-	Epoch     uint64
-	TraceMode string
+	Imported        *ImportedLevel `json:"-"` // uses the level's roster and collision scene, not Players or the legacy stations
+	Players         int
+	Layout          string
+	Epoch           uint64
+	TraceMode       string
+	AllowSprint     bool `json:",omitempty"` // opt-in manual movement modifier; never changes route or NPC speeds
+	TraversalCourse bool // opt-in fixed outdoor obstacles; legacy scene remains unchanged
+	NPCBattle       bool `json:",omitempty"` // fixed roster; ignores Players and spawns in S01
+	NPCComplex      bool `json:",omitempty"` // opt-in Switchyard overlay; requires NPCBattle
+	NPCDynamic      bool `json:",omitempty"` // opt-in authoritative Switchyard door and wall; requires NPCComplex
 }
 
 const (
@@ -22,6 +28,7 @@ const (
 	perTickInputs   = 4
 	sequenceWindow  = 4096
 	moveSpeed       = 6.0
+	sprintSpeed     = 9.0
 	eyeHeight       = 1.55
 	boltSpeed       = 120.0
 	boltLifetime    = 90
@@ -41,8 +48,10 @@ type seatState struct {
 	seq                    uint32
 	submissions            int
 	move                   Vec3
+	sprint                 bool // held only with the latest accepted nonzero manual axes
 	validUntil, nextAction uint64
 	action                 Input
+	jump                   bool // an accepted edge for the next step, never a held intent
 	bolts                  int
 }
 type projectile struct {
@@ -60,28 +69,84 @@ type historic struct {
 type World struct {
 	epoch, tick uint64
 	mesh        bool
+	allowSprint bool
 	scene       *scene
 	seats       []seatState
-	states      []Entity     // ascending ID: seats, then persistent props
-	bolts       []projectile // increasing IDs; deletion is stable
+	nav         navSystem
+	yardNav     *yardNavigator // lazy, only used by opt-in Switchyard A*
+	dynamic     *DynamicStats  // per-world; nil outside NPCDynamic
+	battle      *npcBattle     // nil in every legacy scenario
+	imported    *importedRoom  // nil outside the opt-in imported level
+	states      []Entity       // ascending ID: seats, then persistent props
+	bolts       []projectile   // increasing IDs; deletion is stable
 	nextBolt    uint64
 	history     [lagTicks + 1]historic
 	sampled     []Entity
 	events      []Event
+	shotSink    *[]ExecutedShot // only set during the single-owner StepWithShots call
 	hotUntil    map[Pair]uint64
 }
 
 func NewWorld(cfg Scenario) (*World, error) {
-	if cfg.Players < 1 || cfg.Players > maxPlayers || (cfg.Layout != "" && cfg.Layout != "spread" && cfg.Layout != "hotspot") || (cfg.TraceMode != "" && cfg.TraceMode != "proxy" && cfg.TraceMode != "mesh") {
+	if (cfg.NPCComplex && !cfg.NPCBattle) || (cfg.NPCDynamic && !cfg.NPCComplex) {
+		return nil, errScenario
+	}
+	limit := maxPlayers
+	if cfg.Imported != nil {
+		if cfg.NPCBattle || cfg.TraversalCourse || cfg.Imported.scene == nil {
+			return nil, errScenario
+		}
+		cfg.Players, limit = len(cfg.Imported.spawns), ImportedSeats
+	} else if cfg.NPCBattle {
+		cfg.Players = battleSeats
+	}
+	if cfg.Players < 1 || cfg.Players > limit || (cfg.Layout != "" && cfg.Layout != "spread" && cfg.Layout != "hotspot") || (cfg.TraceMode != "" && cfg.TraceMode != "proxy" && cfg.TraceMode != "mesh") {
 		return nil, errScenario
 	}
 	if cfg.Epoch == 0 {
 		cfg.Epoch = 1
 	}
 	n := cfg.Players
-	w := &World{epoch: cfg.Epoch, mesh: cfg.TraceMode == "mesh", scene: sharedScene(), seats: make([]seatState, n), nextBolt: 10000, hotUntil: make(map[Pair]uint64)}
+	w := &World{epoch: cfg.Epoch, mesh: cfg.TraceMode == "mesh", allowSprint: cfg.AllowSprint, seats: make([]seatState, n), nextBolt: 10000, hotUntil: make(map[Pair]uint64)}
+	if cfg.Imported != nil {
+		w.initImported(cfg.Imported)
+		w.record()
+		return w, nil
+	}
+	switch {
+	case cfg.NPCComplex && cfg.TraversalCourse:
+		w.scene = sharedComplexTraversalScene()
+	case cfg.NPCComplex:
+		w.scene = sharedComplexScene()
+	case cfg.TraversalCourse:
+		w.scene = sharedTraversalScene()
+	default:
+		w.scene = sharedScene()
+	}
+	w.states = make([]Entity, n, n+3*len(sites))
+	// 道具先就位，让新战区的出生占位检查读到实际形状。
+	for g := range sites {
+		w.states = append(w.states, roomProps(g)...)
+	}
+	if cfg.NPCDynamic {
+		w.initDynamicMap()
+	}
+	if cfg.NPCBattle {
+		w.battle = &npcBattle{complex: cfg.NPCComplex}
+		if !w.initNPCBattle() {
+			return nil, errScenario
+		}
+	} else {
+		w.initLegacySeats(n, cfg.Layout)
+	}
+	w.record()
+	return w, nil
+}
+
+func (w *World) initLegacySeats(n int, layout string) {
+	at := 0
 	groups := (n + 15) / 16
-	if cfg.Layout == "hotspot" {
+	if layout == "hotspot" {
 		groups = 1
 	}
 	for g := 0; g < groups; g++ {
@@ -91,62 +156,135 @@ func NewWorld(cfg Scenario) (*World, error) {
 		}
 		for i := 0; i < size; i++ {
 			p := spreadSpawn(g, i)
-			if cfg.Layout == "hotspot" {
+			if layout == "hotspot" {
 				p = hotSpawn(i, n)
 			}
 			p.Y = w.scene.ground(p.X, p.Z)
-			w.states = append(w.states, Entity{ID: uint64(len(w.states) + 1), Kind: Player, Pos: p, HP: 100})
+			w.states[at] = Entity{ID: uint64(at + 1), Kind: Player, Pos: p, HP: 100}
+			at++
 		}
 	}
-	// 环境按固定 site 顺序实例化；布局改变玩家密度，绝不改变地图或道具基数。
-	for g := range sites {
-		w.states = append(w.states, roomProps(g)...)
-	}
-	w.record()
-	return w, nil
 }
 func validAxis(v float64) bool { return v >= -1 && v <= 1 } // also rejects NaN and infinities
 // MoveX/Z are normalized world axes, not a displacement. The latest accepted
 // movement is held for at most 12 steps; send zeros to stop. One sequence stream
 // per authenticated seat and epoch; no wrap within an epoch. Duplicate last seq is an idempotent no-op.
 func (w *World) Submit(seat uint64, in Input) error {
+	_, err := w.SubmitClassified(seat, in)
+	return err
+}
+
+// SubmitClassified applies Submit's rules exactly once, returning the actual
+// outcome alongside the original error (including nil for an idempotent replay).
+// Keep short-circuit order: a dead seat with malformed input, for example,
+// is not necessarily rejected by a death check.
+func (w *World) SubmitClassified(seat uint64, in Input) (InputOutcome, error) {
 	if seat == 0 || seat > uint64(len(w.seats)) || in.Seq == 0 || !validAxis(in.MoveX) || !validAxis(in.MoveZ) || !validAxis(in.Aim.X) || !validAxis(in.Aim.Y) || !validAxis(in.Aim.Z) {
-		return errInput
+		return InputInvalidSeatSeqAxes, errInput
+	}
+	if in.Sprint {
+		if !w.allowSprint || in.Navigate {
+			return InputInvalidSprint, errInput
+		}
+		if w.states[seat-1].HP <= 0 {
+			return InputDeadAtApply, errInput
+		}
+	}
+	if in.Navigate {
+		// The destination is a player centre; the whole body must fit inside the map.
+		switch {
+		case w.imported != nil:
+			return InputInvalidNavigation, errInput
+		case w.states[seat-1].HP <= 0:
+			return InputDeadAtApply, errInput
+		case in.MoveX != 0 || in.MoveZ != 0 || !navBounds.contains(Vec3{X: in.GoalX, Z: in.GoalZ}):
+			return InputInvalidNavigation, errInput
+		}
+	} else if in.GoalX != 0 || in.GoalZ != 0 {
+		return InputUnexpectedGoal, errInput
 	}
 	if in.Action != "" && in.Action != "fire" && in.Action != "bolt" && in.Action != "use" {
-		return errInput
+		return InputUnknownAction, errInput
 	}
 	if in.Action != "" && dot(in.Aim, in.Aim) < 1e-12 {
-		return errInput
+		return InputEmptyAim, errInput
 	}
 	s := &w.seats[seat-1]
 	if in.Seq == s.seq {
-		return nil
+		return InputDuplicate, nil
 	}
-	if in.Seq < s.seq || in.Seq-s.seq > sequenceWindow {
-		return errSequence
+	if w.battle != nil && seat <= battleObservers && in.Action != "" {
+		return InputObserverAction, errInput
+	}
+	if (w.battle != nil || w.imported != nil) && w.states[seat-1].HP <= 0 {
+		return InputDeadAtApply, errInput // cannot queue an input for the next life
+	}
+	if in.Seq < s.seq {
+		return InputStaleSequence, errSequence
+	}
+	if in.Seq-s.seq > sequenceWindow {
+		return InputSequenceAhead, errSequence
 	}
 	// An action accepted now runs on tick+1. Validate before mutating any intent or sequence.
-	if in.SeenTick > w.tick || (in.SeenTick != 0 && w.tick+1-in.SeenTick > lagTicks) {
-		return errTime
+	if in.SeenTick > w.tick {
+		return InputSeenTickFuture, errTime
 	}
-	if s.submissions >= perTickInputs || (in.Action != "" && (s.action.Action != "" || w.tick+1 < s.nextAction || (in.Action == "bolt" && s.bolts >= maxBoltsPerSeat))) {
-		return errRate
+	if in.SeenTick != 0 && w.tick+1-in.SeenTick > lagTicks {
+		return InputSeenTickExpired, errTime
+	}
+	if s.submissions >= perTickInputs {
+		return InputTickBudget, errRate
+	}
+	if in.Action != "" {
+		switch {
+		case s.action.Action != "":
+			return InputActionPending, errRate
+		case w.tick+1 < s.nextAction:
+			return InputActionCooldown, errRate
+		case in.Action == "bolt" && s.bolts >= maxBoltsPerSeat:
+			return InputBoltLimit, errRate
+		}
+	}
+	if !w.navCanAccept(seat, in) {
+		return InputNavigationRate, errRate
 	}
 	m := Vec3{X: in.MoveX, Z: in.MoveZ}
 	if d := dot(m, m); d > 1 {
 		m = mul(m, 1/math.Sqrt(d))
 	}
 	s.move = m
+	s.sprint = in.Sprint && (m.X != 0 || m.Z != 0)
 	s.validUntil = w.tick + intentTicks
 	s.seq = in.Seq
 	s.submissions++
+	s.jump = s.jump || (in.Jump && w.states[seat-1].HP > 0)
+	if w.imported == nil {
+		w.navInput(seat, in)
+	} // imported navigation is supplied by its room owner
 	if in.Action != "" {
 		in.Aim = mul(in.Aim, 1/math.Sqrt(dot(in.Aim, in.Aim)))
 		s.action = in
 		s.nextAction = w.tick + 1 + cooldownTicks
 	}
-	return nil
+	return InputAccepted, nil
+}
+
+// CancelSeatTraversal drops jump/navigation and opt-in manual movement on the serialized owner
+// (for instance at a seat handoff), not the epoch, accepted sequence, or weapons.
+// A jump already in the air is physical state: it must finish under gravity,
+// rather than freezing the avatar or teleporting it to the ground.
+func (w *World) CancelSeatTraversal(seat uint64) {
+	if seat == 0 || seat > uint64(len(w.seats)) {
+		return
+	}
+	s := &w.seats[seat-1]
+	s.jump = false
+	if w.allowSprint {
+		s.move, s.sprint, s.validUntil = Vec3{}, false, 0
+	}
+	if w.imported == nil {
+		w.navCancel(seat)
+	}
 }
 
 // LastAcceptedSeq is the authenticated seat's accepted input watermark in this world epoch.
@@ -173,10 +311,19 @@ func (w *World) entity(id uint64) *Entity {
 	return nil
 }
 func (w *World) walk(e *Entity, d Vec3) {
+	if w.imported != nil {
+		w.importedWalk(e, d)
+		return
+	}
 	p := add(e.Pos, d)
 	p.X = max(-mapHalf+0.32, min(mapHalf-0.32, p.X))
 	p.Z = max(-mapHalf+0.32, min(mapHalf-0.32, p.Z))
-	p.Y = w.scene.ground(p.X, p.Z)
+	floor := w.scene.ground(p.X, p.Z)
+	if e.Flags&PlayerAirborne == 0 && e.Pos.Y == w.scene.ground(e.Pos.X, e.Pos.Z) {
+		p.Y = floor // legacy slope following, only for feet already on the terrain
+	} else {
+		p.Y = max(p.Y, floor) // never snap a descending body or a crate rider downwards
+	}
 	candidate := *e
 	candidate.Pos = p
 	b, _ := shape(candidate)
@@ -214,6 +361,11 @@ func (w *World) impact(actor uint64, seq uint32, h hit) {
 	}
 	e := w.entity(h.id)
 	switch e.Kind {
+	case Crate:
+		if w.dynamic != nil && e.ID == DynamicWallID && e.Flags&DynamicWallFlag != 0 {
+			w.hitDynamicWall(actor, seq, e)
+			return
+		}
 	case Glass:
 		if e.HP > 0 {
 			e.HP = 0
@@ -222,10 +374,20 @@ func (w *World) impact(actor uint64, seq uint32, h hit) {
 			return
 		}
 	case Player:
+		if w.battle != nil && (actor <= battleObservers || e.ID <= battleObservers) {
+			return // observer immunity in both directions, including at the damage boundary
+		}
 		if e.HP > 0 {
 			e.HP = max(int16(0), e.HP-20)
 			if e.HP == 0 {
 				e.Vel = Vec3{}
+				e.Flags &^= PlayerAirborne
+				w.CancelSeatTraversal(e.ID)
+				if w.battle != nil {
+					w.battle.respawnAt[e.ID-1] = w.tick + battleRespawnTicks
+				} else if w.imported != nil {
+					w.imported.respawnAt[e.ID-1] = w.tick + importedRespawnTicks
+				}
 			}
 			w.emit(actor, e.ID, seq, "hit")
 			return
@@ -241,13 +403,22 @@ func (w *World) toggle(e *Entity) bool {
 	}
 	next.Pos = add(next.Pos, shift)
 	next.Flags ^= 1
+	dynamicDoor := w.dynamic != nil && e.ID == DynamicDoorID
 	leaf, _ := shape(next)
 	for _, p := range w.states[:len(w.seats)] {
-		if b, on := shape(p); on && leaf.overlaps(b) {
+		if b, on := shape(p); on && (leaf.overlaps(b) || (dynamicDoor && dynamicDoorSweeps(b))) {
 			return false
 		}
 	}
 	*e = next
+	if dynamicDoor {
+		w.dynamic.Revision++
+		if e.Flags&1 != 0 {
+			w.dynamic.DoorOpens++
+		} else {
+			w.dynamic.DoorCloses++
+		}
+	}
 	return true
 }
 func (w *World) act(actor uint64, in Input) {
@@ -267,12 +438,22 @@ func (w *World) act(actor uint64, in Input) {
 		return
 	}
 	o := add(shooter.Pos, Vec3{Y: eyeHeight})
+	view = w.combatBodies(view)
 	switch in.Action {
 	case "fire":
-		w.impact(actor, in.Seq, w.scene.trace(o, mul(in.Aim, 160), view, actor, w.mesh))
+		d := mul(in.Aim, 160)
+		h := w.scene.trace(o, d, view, actor, w.mesh)
+		if w.shotSink != nil {
+			w.collectShot(actor, in.Seq, ShotFire, o, d, h, MaxFireSegment/160)
+		}
+		w.impact(actor, in.Seq, h)
 	case "use":
+		if w.dynamic != nil {
+			// Earlier uses in this tick may have moved the actual leaf out of reach.
+			view = w.combatBodies(w.states)
+		}
 		h := w.scene.trace(o, mul(in.Aim, 3.5), view, actor, w.mesh)
-		if h.kind == Door && w.toggle(w.entity(h.id)) {
+		if h.kind == Door && w.imported == nil && w.toggle(w.entity(h.id)) {
 			w.emit(actor, h.id, in.Seq, "door")
 		} else if h.ok && h.id == 0 {
 			w.emit(actor, 0, in.Seq, "blocked") // actual static obstruction, actor only
@@ -289,7 +470,11 @@ func (w *World) advanceBolts() {
 	live := w.bolts[:0]
 	for _, p := range w.bolts {
 		d := mul(p.entity.Vel, 1.0/SimHz)
-		h := w.scene.trace(p.entity.Pos, d, w.states, p.actor, w.mesh)
+		h := w.scene.trace(p.entity.Pos, d, w.combatBodies(w.states), p.actor, w.mesh)
+		if w.shotSink != nil && p.expires == w.tick+boltLifetime {
+			// Only the actual first sweep, after all actions and earlier bolts; never cast ahead.
+			w.collectShot(p.actor, p.seq, ShotBolt, p.entity.Pos, d, h, 1)
+		}
 		if h.ok {
 			w.impact(p.actor, p.seq, h)
 		} else if w.tick+1 < p.expires {
@@ -304,25 +489,21 @@ func (w *World) advanceBolts() {
 func (w *World) Step() Snapshot {
 	w.tick++
 	w.events = w.events[:0]
+	w.navTick()
+	if w.yardNav != nil {
+		w.yardNav.advance(w)
+	}
 	for k, t := range w.hotUntil {
 		if w.tick >= t {
 			delete(w.hotUntil, k)
 		}
 	}
-	for i := range w.seats {
-		s := &w.seats[i]
-		e := &w.states[i]
-		old := e.Pos
-		if e.HP > 0 && w.tick <= s.validUntil {
-			d := mul(s.move, moveSpeed/SimHz)
-			if d.X != 0 {
-				w.walk(e, Vec3{X: d.X})
-			}
-			if d.Z != 0 {
-				w.walk(e, Vec3{Z: d.Z})
-			}
+	if w.imported != nil && w.imported.boundary != nil {
+		w.imported.boundary.moveSeats(w)
+	} else {
+		for i := range w.seats {
+			w.movePlayer(&w.states[i], &w.seats[i])
 		}
-		e.Vel = mul(sub(e.Pos, old), SimHz)
 	}
 	w.sampled = append(w.sampled[:0], w.states...)
 	for i := range w.seats {
@@ -334,6 +515,11 @@ func (w *World) Step() Snapshot {
 		s.submissions = 0
 	}
 	w.advanceBolts()
+	if w.battle != nil {
+		w.respawnNPCs()
+	} else if w.imported != nil {
+		w.respawnImported()
+	}
 	w.record()
 	return w.Snapshot()
 }

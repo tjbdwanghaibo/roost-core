@@ -45,6 +45,9 @@ func buildScene() *scene {
 
 // Piecewise-linear floor with the same diagonal as the two queried triangles per cell.
 func (s *scene) ground(x, z float64) float64 {
+	if s.imported {
+		return math.Inf(-1)
+	} // only exported solid faces can support an imported actor
 	fx, fz := (x+mapHalf)/cellMetres, (z+mapHalf)/cellMetres
 	ix, iz := min(terrainN-1, max(0, int(fx))), min(terrainN-1, max(0, int(fz)))
 	u, v := fx-float64(ix), fz-float64(iz)
