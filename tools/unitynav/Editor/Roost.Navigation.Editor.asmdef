@@ -1,0 +1,9 @@
+{
+  "name": "Roost.Navigation.Editor",
+  "rootNamespace": "Roost.Navigation.EditorTools",
+  "includePlatforms": ["Editor"],
+  "autoReferenced": true,
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "noEngineReferences": false
+}

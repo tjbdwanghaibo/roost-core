@@ -1,0 +1,12 @@
+{
+  "name": "com.roost.navmesh-export",
+  "version": "0.2.0",
+  "displayName": "Roost NavMesh Export (Editor)",
+  "description": "Export baked navigation or explicit build geometry for Roost's standalone queries and server-side Recast rebuilds. Editor only.",
+  "unity": "6000.3",
+  "dependencies": {
+    "com.unity.modules.ai": "1.0.0",
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0"
+  }
+}
