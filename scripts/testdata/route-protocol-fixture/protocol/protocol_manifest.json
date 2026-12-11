@@ -1,0 +1,185 @@
+{
+  "package": "roost.protocol",
+  "structs": [
+    {
+      "name": "RouteClosedPush",
+      "group": "session_route",
+      "source_kind": "common",
+      "source_file": "session_route.go"
+    },
+    {
+      "name": "RouteEnvelope",
+      "group": "session_route",
+      "source_kind": "common",
+      "source_file": "session_route.go"
+    },
+    {
+      "name": "RouteFenceControl",
+      "group": "session_route",
+      "source_kind": "common",
+      "source_file": "session_route.go"
+    }
+  ],
+  "messages": [
+    {
+      "name": "RouteReuseFenceAck",
+      "mode": "psh",
+      "req": "RouteFenceControl",
+      "req_id": 19772,
+      "group": "game",
+      "source_file": "session_route.go",
+      "source_interface": "RouteControls"
+    },
+    {
+      "name": "FPSStreamReady",
+      "mode": "psh",
+      "req": "RouteEnvelope",
+      "req_id": 19773,
+      "group": "game",
+      "source_file": "session_route.go",
+      "source_interface": "SessionRouteProtocol"
+    },
+    {
+      "name": "FPSInput",
+      "mode": "psh",
+      "req": "RouteEnvelope",
+      "req_id": 19774,
+      "group": "game",
+      "source_file": "session_route.go",
+      "source_interface": "SessionRouteProtocol"
+    }
+  ],
+  "pushes": [
+    {
+      "name": "RouteClosed",
+      "mode": "ntf",
+      "msg": "RouteClosedPush",
+      "msg_id": 19770,
+      "group": "game",
+      "source_file": "session_route.go",
+      "source_interface": "RouteControls"
+    },
+    {
+      "name": "RouteReuseFence",
+      "mode": "ntf",
+      "msg": "RouteFenceControl",
+      "msg_id": 19771,
+      "group": "game",
+      "source_file": "session_route.go",
+      "source_interface": "RouteControls"
+    },
+    {
+      "name": "FPSFrame",
+      "mode": "ntf",
+      "msg": "RouteEnvelope",
+      "msg_id": 19775,
+      "group": "game",
+      "source_file": "session_route.go",
+      "source_interface": "SessionRouteProtocol"
+    },
+    {
+      "name": "FPSFrameShots",
+      "mode": "ntf",
+      "msg": "RouteEnvelope",
+      "msg_id": 19776,
+      "group": "game",
+      "source_file": "session_route.go",
+      "source_interface": "SessionRouteProtocol"
+    }
+  ],
+  "session_route": {
+    "group": "fps.play/v1",
+    "id_group": "game",
+    "owner": "fps",
+    "lane": "reliable-ordered",
+    "first_frame": "full",
+    "max_frame_body": 1048576,
+    "profile": "fps.play/v1@85487e2f5af611c0e4da7503537ddfefcf3b003c3cfb3f223213282d36e712d5",
+    "messages": [
+      {
+        "name": "RouteClosed",
+        "id": 19770,
+        "direction": "downlink",
+        "mode": "push",
+        "phase": "control",
+        "outer": "pb",
+        "pb_type": "RouteClosedPush",
+        "format": "pb:1=group,2=tag14,3=admission,4=reason",
+        "min_body": 0,
+        "max_body": 4096
+      },
+      {
+        "name": "RouteReuseFence",
+        "id": 19771,
+        "direction": "downlink",
+        "mode": "push",
+        "phase": "control",
+        "outer": "pb",
+        "pb_type": "RouteFenceControl",
+        "format": "pb:1=tag14,2=nonce",
+        "min_body": 0,
+        "max_body": 4096
+      },
+      {
+        "name": "RouteReuseFenceAck",
+        "id": 19772,
+        "direction": "uplink",
+        "mode": "notify",
+        "phase": "control",
+        "outer": "pb",
+        "pb_type": "RouteFenceControl",
+        "format": "pb:1=tag14,2=nonce",
+        "min_body": 0,
+        "max_body": 4096
+      },
+      {
+        "name": "FPSStreamReady",
+        "id": 19773,
+        "direction": "uplink",
+        "mode": "notify",
+        "phase": "ready",
+        "outer": "route-envelope-pb",
+        "pb_type": "RouteEnvelope",
+        "format": "empty",
+        "min_body": 0,
+        "max_body": 0
+      },
+      {
+        "name": "FPSInput",
+        "id": 19774,
+        "direction": "uplink",
+        "mode": "notify",
+        "phase": "input",
+        "outer": "route-envelope-pb",
+        "pb_type": "RouteEnvelope",
+        "format": "fps-input-0x13",
+        "min_body": 53,
+        "max_body": 53
+      },
+      {
+        "name": "FPSFrame",
+        "id": 19775,
+        "direction": "downlink",
+        "mode": "push",
+        "phase": "frame",
+        "outer": "route-envelope-pb",
+        "pb_type": "RouteEnvelope",
+        "format": "fps-update-0x14",
+        "min_body": 1,
+        "max_body": 1048576
+      },
+      {
+        "name": "FPSFrameShots",
+        "id": 19776,
+        "direction": "downlink",
+        "mode": "push",
+        "phase": "frame",
+        "outer": "route-envelope-pb",
+        "pb_type": "RouteEnvelope",
+        "format": "fps-update-0x17",
+        "min_body": 1,
+        "max_body": 1048576
+      }
+    ]
+  }
+}

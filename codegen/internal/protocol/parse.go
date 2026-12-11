@@ -66,7 +66,7 @@ func parseDefDir(dir string) (*Definitions, error) {
 			return fmt.Errorf("parse %s: %w", path, err)
 		}
 		// refuse a misspelt option instead of using the default.
-		if err := marker.CheckFile(fset, f, marker.Proto, marker.Protocol, marker.Msg, marker.View); err != nil {
+		if err := marker.CheckFile(fset, f, marker.Proto, routeProtocolSpec, routeMessageSpec, marker.View); err != nil {
 			return err
 		}
 		sourceFile, err := filepath.Rel(dir, path)
@@ -134,6 +134,9 @@ func parseDefDir(dir string) (*Definitions, error) {
 	if err := validateDefinitions(defs); err != nil {
 		return nil, err
 	}
+	if err := validateSessionRoute(defs); err != nil {
+		return nil, err
+	}
 	return defs, nil
 }
 
@@ -193,6 +196,7 @@ func extractInterfaceProtocolMarkers(pf parsedFile, defs *Definitions, msgIDs ma
 			sourceInterface := typeSpec.Name.Name
 			group := pf.sourceGroup
 			handler := ""
+			var route *sessionRoute
 			if params := protocolInterfaceParams(genDecl, typeSpec); params != nil {
 				if v := strings.TrimSpace(params["group"]); v != "" {
 					group = v
@@ -202,6 +206,11 @@ func extractInterfaceProtocolMarkers(pf parsedFile, defs *Definitions, msgIDs ma
 				} else {
 					handler = v
 				}
+				r, err := defs.declareRoute(params, group, handler)
+				if err != nil {
+					return fmt.Errorf("%s: %s: %w", pf.sourceFile, sourceInterface, err)
+				}
+				route = r
 			}
 			for _, field := range iface.Methods.List {
 				if len(field.Names) == 0 || field.Doc == nil {
@@ -217,9 +226,13 @@ func extractInterfaceProtocolMarkers(pf parsedFile, defs *Definitions, msgIDs ma
 					if m == nil {
 						continue
 					}
-					proto, err := methodMarkerToProtocol(methodName, fn, parseKV(m[1]), handler)
+					params := parseKV(m[1])
+					proto, err := methodMarkerToProtocol(methodName, fn, params, handler)
 					if err != nil {
 						return err
+					}
+					if err := route.addMessage(proto, params); err != nil {
+						return fmt.Errorf("%s: %s.%s: %w", pf.sourceFile, sourceInterface, methodName, err)
 					}
 					switch proto.mode {
 					case protocolModeReqResp, protocolModePush:

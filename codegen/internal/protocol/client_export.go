@@ -18,6 +18,9 @@ type ClientMessage struct {
 	Direction string `json:"direction"`
 	ID        uint32 `json:"id"`
 	Type      string `json:"type"`
+	// 非空时此号专属 Gate 控制或玩法流，不能按普通 Game RPC 派发。
+	SessionRoute        string `json:"session_route,omitempty"`
+	SessionRouteProfile string `json:"session_route_profile,omitempty"`
 }
 
 // 客户端消息的方向：请求（客户端发）、应答（服务端回）、推送（服务端主动发）。
@@ -64,6 +67,13 @@ func ExportClientIDs(defDir, namespace string) (ClientIDs, error) {
 	for _, push := range defs.Pushes {
 		messages = append(messages, ClientMessage{Name: pushName(push), Direction: DirectionPush, ID: push.MsgID, Type: push.Msg})
 	}
+	if r := defs.SessionRoute; r != nil {
+		for i := range messages {
+			if group := r.lookup(messages[i].ID); group != nil {
+				messages[i].SessionRoute, messages[i].SessionRouteProfile = group.Group, group.Profile
+			}
+		}
+	}
 	order := map[string]int{DirectionRequest: 0, DirectionResponse: 1, DirectionPush: 2}
 	sort.SliceStable(messages, func(i, j int) bool {
 		if messages[i].ID != messages[j].ID {
@@ -90,5 +100,12 @@ func generateTSIDs(defs *Definitions) []byte {
 		fmt.Fprintf(&b, "  Push%s: %d,\n", pushName(push), push.MsgID)
 	}
 	b.WriteString("} as const;\n")
+	if route := defs.SessionRoute; route != nil {
+		fmt.Fprint(&b, "\nexport const SessionRouteProfiles = {\n")
+		for _, g := range route.Groups {
+			fmt.Fprintf(&b, "  %q: %q,\n", g.Group, g.Profile)
+		}
+		fmt.Fprint(&b, "} as const;\n")
+	}
 	return b.Bytes()
 }

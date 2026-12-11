@@ -8,6 +8,7 @@ type Definitions struct {
 	Structs      []StructDef
 	Messages     []MsgDef
 	Pushes       []PushDef
+	SessionRoute *routeDirectory
 }
 
 type EnumDef struct {

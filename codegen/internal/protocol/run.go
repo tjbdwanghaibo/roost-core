@@ -91,6 +91,9 @@ func Run(args []string, stdout io.Writer) error {
 		_, _ = fmt.Fprintf(stdout, "no protocol structs found in %s\n", *defDir)
 		return nil
 	}
+	if err := checkSessionRouteUpgrade(*manifestFile, defs); err != nil {
+		return err
+	}
 	projectInfo, err := project.Discover(*defDir)
 	if err != nil {
 		return fmt.Errorf("discover target module: %w", err)

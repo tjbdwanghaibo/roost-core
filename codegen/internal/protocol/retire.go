@@ -106,7 +106,7 @@ func isProtocolManifest(raw []byte) bool {
 	}
 	for key := range fields {
 		switch key {
-		case "package", "structs", "messages", "pushes":
+		case "package", "structs", "messages", "pushes", "session_route", "other_session_routes":
 		default:
 			return false
 		}

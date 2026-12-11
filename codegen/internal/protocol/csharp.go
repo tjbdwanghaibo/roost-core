@@ -56,6 +56,14 @@ func generateCSharpIDsIn(defs *Definitions, namespace string) ([]byte, error) {
 	for _, push := range defs.Pushes {
 		fmt.Fprintf(&b, "        public const uint Push%s = %d;\n", pushName(push), push.MsgID)
 	}
-	fmt.Fprintf(&b, "    }\n}\n")
+	fmt.Fprint(&b, "    }\n")
+	if route := defs.SessionRoute; route != nil {
+		fmt.Fprint(&b, "\n    public static class SessionRouteProfiles\n    {\n        public static string ForGroup(string group)\n        {\n            switch (group)\n            {\n")
+		for _, g := range route.Groups {
+			fmt.Fprintf(&b, "                case %q: return %q;\n", g.Group, g.Profile)
+		}
+		fmt.Fprint(&b, "                default: return string.Empty;\n            }\n        }\n    }\n")
+	}
+	fmt.Fprint(&b, "}\n")
 	return b.Bytes(), nil
 }

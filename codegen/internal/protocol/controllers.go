@@ -478,6 +478,7 @@ func NewControllerGroupFile(imports []GoImport, decls string) ([]byte, error) {
 //
 // 全部内容先算好再写，任何一处要报错时什么都不写。
 func generateControllers(root string, defs *Definitions, stdout io.Writer) error {
+	defs = defs.gameOnly()
 	groups := make(map[string][]MsgDef)
 	for _, msg := range defs.Messages {
 		if msg.Handler != "" {
