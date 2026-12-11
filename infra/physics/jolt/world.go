@@ -62,6 +62,7 @@ type handle struct {
 // Only the cgo build provides an implementation. The stub cannot construct a world.
 type nativeWorld interface {
 	add(Body) (uint32, error)
+	remove(uint32) int
 	move(uint32, Pose, float32)
 	force(uint32, Vec3)
 	point(uint32, uint32, bool, Vec3, Vec3) error
@@ -201,6 +202,31 @@ func (w *World) Add(b Body) error {
 		s.bodies[b.ID] = handle{id, b.Motion}
 	}
 	return err
+}
+
+// RemoveBodies destroys the bodies and all their incident constraints, leaving surviving bodies' velocities untouched.
+// All IDs are checked before changing the world; removing a missing or repeated ID is an error.
+func (w *World) RemoveBodies(ids []uint64) error {
+	s, err := w.lock()
+	if err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	if len(ids) > len(s.bodies) {
+		return ErrNotFound
+	}
+	seen := make(map[uint64]bool, len(ids))
+	for _, id := range ids {
+		if _, ok := s.bodies[id]; !ok || seen[id] {
+			return ErrNotFound
+		}
+		seen[id] = true
+	}
+	for _, id := range ids {
+		s.constraints -= s.native.remove(s.bodies[id].id)
+		delete(s.bodies, id)
+	}
+	return nil
 }
 
 // MoveKinematic sets velocity to reach target in dt seconds. Issue a target each tick

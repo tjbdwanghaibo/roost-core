@@ -53,6 +53,8 @@ func (s sdkWorld) add(b Body) (uint32, error) {
 	return uint32(id), nativeStatus("add", rc)
 }
 
+func (s sdkWorld) remove(id uint32) int { return int(C.rj_remove(s.w, C.uint32_t(id))) }
+
 func (s sdkWorld) move(id uint32, p Pose, dt float32) {
 	C.rj_move(s.w, C.uint32_t(id), toPose(p), C.float(dt))
 }

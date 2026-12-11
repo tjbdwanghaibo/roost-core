@@ -18,6 +18,8 @@ enum { RJ_OK = 0, RJ_CAPACITY = -1, RJ_FAILURE = -2 };
 rj_world *rj_open(rj_vec gravity, int workers, int max_bodies);
 void rj_close(rj_world *w);
 int rj_add(rj_world *w, int motion, int shape, rj_pose p, rj_vec size, float mass, uint32_t *id);
+/* Removes constraints incident on the body, removes and destroys it. Returns number of constraints removed. */
+int rj_remove(rj_world *w, uint32_t id);
 void rj_move(rj_world *w, uint32_t id, rj_pose p, float dt);
 void rj_force(rj_world *w, uint32_t id, rj_vec force);
 int rj_point(rj_world *w, uint32_t a, uint32_t b, int local, rj_vec anchor_a, rj_vec anchor_b);
