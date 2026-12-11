@@ -1,0 +1,28 @@
+package handler
+
+import (
+	"errors"
+	"testing"
+
+	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
+)
+
+// 使用实际 matchroom 的 RoomJoining 监听，而不是模拟一个 false；拒绝发生在分配席位或推进代际之前。
+func TestWithRoomMatchroomInviteCannotBypassRoster(t *testing.T) {
+	f := matchedRoom(t)
+	h := f.join(t, 101)
+	before := f.document(t)
+	var offer view.RoomOffer
+	var err error
+	f.locked(t, func() {
+		offer, err = f.value.Room().Invite(101, h.Epoch, "connection-101", 999)
+		if err == nil {
+			_, err = f.value.Room().Accept(999, "outside", offer)
+		}
+	})
+	if !errors.Is(err, apperrors.ErrRoomNotMember) {
+		t.Fatal(err)
+	}
+	f.unchanged(t, before)
+}

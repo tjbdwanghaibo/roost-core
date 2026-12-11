@@ -107,6 +107,38 @@ func (w *presenceWorld) none(t *testing.T) {
 	}
 }
 
+// 即使业务席位已删，同一连接上迟到的物理输入也不能被送进另一个世界。
+func TestRoomPresencePhysicalSelectionSurvivesSeatRemoval(t *testing.T) {
+	w := newPresenceWorld(t)
+	p := w.presence
+	k := presenceKey{101, "a"}
+	w.conns.active[k] = true
+	p.Track(1, 101, "a", 1)
+	if err := p.selectRun(1, 101, "a", 1, 1, "one"); err != nil {
+		t.Fatal(err)
+	}
+	p.Forget(1, 101, 1)
+	p.Track(2, 101, "a", 1)
+	if err := p.selectRun(2, 101, "a", 1, 1, "two"); err == nil {
+		t.Fatal("same connection switched worlds after leaving")
+	}
+	if _, _, _, _, err := p.selectedRun(101, "a"); err == nil {
+		t.Fatal("gone seat still resolves")
+	}
+	p.ForgetRoom(2)
+	// 没有活席位，也没有送达关闭通知；补扫仍必须回收已断连接的围栏。
+	w.conns.mu.Lock()
+	delete(w.conns.active, k)
+	w.conns.mu.Unlock()
+	p.Sweep()
+	p.mu.Lock()
+	_, leak := p.selections[k]
+	p.mu.Unlock()
+	if leak {
+		t.Fatal("closed connection's selection was not collected")
+	}
+}
+
 // 一条连接坐在两间房：它关了，两间房各断线一次，带各自登记的代际；ForgetRoom / Forget 撤掉的不再断线；
 // 在线的连接补扫不碰。
 func TestRoomPresenceDisconnectsEveryRoomOfAClosedConnection(t *testing.T) {

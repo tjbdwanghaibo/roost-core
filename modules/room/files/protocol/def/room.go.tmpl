@@ -4,16 +4,22 @@ package protocoldef
 
 // RoomInfo 是成员才能读取的快照；Epoch 仅属于请求者，其他成员不暴露代际。
 type RoomInfo struct {
-	RoomID   int64      `pb:"1"`
-	Capacity int32      `pb:"2"`
-	HostID   int64      `pb:"3"`
-	Epoch    uint64     `pb:"4"`
-	Seats    []RoomSeat `pb:"5"`
+	RoomID     int64      `pb:"1"`
+	Capacity   int32      `pb:"2"`
+	HostID     int64      `pb:"3"`
+	Epoch      uint64     `pb:"4"`
+	Seats      []RoomSeat `pb:"5"`
+	InviteOnly bool       `pb:"6"`
+	Round      uint64     `pb:"7"`
+	RunState   int32      `pb:"8"`
+	RunMode    string     `pb:"9"`
 }
 type RoomSeat struct {
-	PlayerID  int64 `pb:"1"`
-	Slot      int32 `pb:"2"`
-	Connected bool  `pb:"3"`
+	PlayerID  int64  `pb:"1"`
+	Slot      int32  `pb:"2"`
+	Connected bool   `pb:"3"`
+	Ready     bool   `pb:"4"`
+	KickRef   string `pb:"5"`
 }
 
 type RoomJoinRequest struct {
@@ -62,6 +68,86 @@ type RoomCloseResponse struct {
 	Reason string `pb:"2"`
 }
 
+type RoomInvitation struct {
+	RoomID  int64  `pb:"1"`
+	From    int64  `pb:"2"`
+	Token   string `pb:"3"`
+	Expires int64  `pb:"4"` // Unix 毫秒
+}
+type RoomInviteRequest struct {
+	RoomID   int64  `pb:"1"`
+	Epoch    uint64 `pb:"2"`
+	TargetID int64  `pb:"3"`
+}
+type RoomInviteResponse struct {
+	Code   int32  `pb:"1"`
+	Reason string `pb:"2"`
+}
+type RoomInvitesRequest struct{}
+type RoomInvitesResponse struct {
+	Code    int32            `pb:"1"`
+	Reason  string           `pb:"2"`
+	Invites []RoomInvitation `pb:"3"`
+}
+type RoomAcceptRequest struct {
+	RoomID int64  `pb:"1"`
+	Token  string `pb:"2"`
+}
+type RoomAcceptResponse struct {
+	Code   int32     `pb:"1"`
+	Reason string    `pb:"2"`
+	Info   *RoomInfo `pb:"3"`
+}
+type RoomKickRequest struct {
+	RoomID   int64  `pb:"1"`
+	Epoch    uint64 `pb:"2"`
+	TargetID int64  `pb:"3"`
+	KickRef  string `pb:"4"`
+}
+type RoomKickResponse struct {
+	Code   int32  `pb:"1"`
+	Reason string `pb:"2"`
+}
+type RoomReadyRequest struct {
+	RoomID int64  `pb:"1"`
+	Epoch  uint64 `pb:"2"`
+	Ready  bool   `pb:"3"`
+	Round  uint64 `pb:"4"`
+}
+type RoomReadyResponse struct {
+	Code   int32  `pb:"1"`
+	Reason string `pb:"2"`
+}
+
+// Round 是要启动的绝对轮次。首次为 1，结束后用 RoomView.Round+1。
+type RoomStartRequest struct {
+	RoomID int64  `pb:"1"`
+	Epoch  uint64 `pb:"2"`
+	Round  uint64 `pb:"3"`
+	Mode   string `pb:"4"`
+}
+type RoomStartResponse struct {
+	Code   int32  `pb:"1"`
+	Reason string `pb:"2"`
+	Round  uint64 `pb:"3"`
+	State  int32  `pb:"4"`
+}
+type RoomAccessRequest struct {
+	RoomID int64  `pb:"1"`
+	Epoch  uint64 `pb:"2"`
+	Round  uint64 `pb:"3"`
+	// 仅会话路由玩法使用：清单版本/摘要，以及恢复基线时要条件替换的冷路径入席标识。
+	// 不接受玩家自报的目标服务、连接身份、席位或授权号。
+	RouteProfile     string `pb:"4"`
+	ReplaceAdmission string `pb:"5"`
+}
+type RoomAccessResponse struct {
+	Code   int32  `pb:"1"`
+	Reason string `pb:"2"`
+	// 只给当前连接；Relay 的个人票不能广播。
+	Admission string `pb:"3"`
+}
+
 //roost:protocol group=game handler=room
 type RoomProtocol interface {
 	//roost:msg id={{ID:protocol:RoomJoin}}
@@ -74,4 +160,18 @@ type RoomProtocol interface {
 	RoomView(RoomViewRequest) RoomViewResponse
 	//roost:msg id={{ID:protocol:RoomClose}}
 	RoomClose(RoomCloseRequest) RoomCloseResponse
+	//roost:msg id={{ID:protocol:RoomInvite}}
+	RoomInvite(RoomInviteRequest) RoomInviteResponse
+	//roost:msg id={{ID:protocol:RoomInvites}}
+	RoomInvites(RoomInvitesRequest) RoomInvitesResponse
+	//roost:msg id={{ID:protocol:RoomAccept}}
+	RoomAccept(RoomAcceptRequest) RoomAcceptResponse
+	//roost:msg id={{ID:protocol:RoomKick}}
+	RoomKick(RoomKickRequest) RoomKickResponse
+	//roost:msg id={{ID:protocol:RoomReady}}
+	RoomReady(RoomReadyRequest) RoomReadyResponse
+	//roost:msg id={{ID:protocol:RoomStart}}
+	RoomStart(RoomStartRequest) RoomStartResponse
+	//roost:msg id={{ID:protocol:RoomAccess}}
+	RoomAccess(RoomAccessRequest) RoomAccessResponse
 }

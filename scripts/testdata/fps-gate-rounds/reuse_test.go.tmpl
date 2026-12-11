@@ -1,0 +1,20 @@
+package handler
+
+import (
+ "errors"
+ "testing"
+ "example.com/fps-gate-rounds/protocol/msgid"
+ "github.com/tjbdwanghaibo/roost-core/client/wire/sessroute"
+ sdk "github.com/tjbdwanghaibo/roost-core/client/wire/sessroute/gateclient"
+ "github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena"
+ "github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+)
+
+// 单号池迫使第二局在真实 Game 的同一条 RoomAccess 外链上走 Fence。若 Game 在原 RPC 里阻塞等 ACK，
+// Gate 的读循环无法处理 ACK，本测试在超时前不会得到第二局基线。
+func TestGeneratedGateFPSReuse(t *testing.T){
+ f:=taggedFabric(t,1);s:=f.open(t,"first");seat:=join(t,s);s.bound=f.binding(t,"first");oldRun:=startRound(t,s,seat.Epoch,1,"alpha");a:=s.access(t,seat.Epoch,1);s.deadline(t);s.move(t,a,f.owners[0],1,s.frame(t,a,f.owners[0]));oldFrame:=f.owners[0].lastFrame();finishRound(t,s,oldRun)
+ newRun:=startRound(t,s,seat.Epoch,2,"bravo");s.expectFence=true;seq,e:=s.Access(sdk.AccessRequest{RequestID:msgid.MsgRoomAccess,ResponseID:msgid.MsgRoomAccess,RoomID:roomID,Epoch:seat.Epoch,Round:2,FrameMode:sessroute.FrameNormal});ck(t,e);s.deadline(t)
+ var acked,pending bool;for !acked||!pending{ev:=s.next(t);switch ev.Kind{case sdk.Rejected:if ev.Seq!=seq||pending{t.Fatal("unexpected duplicate/access response")};pending=true;case sdk.Fenced:if acked{t.Fatal("duplicate reuse fence")};acked=true;default:t.Fatal("unexpected event while fencing",ev.Kind)}};s.expectFence=false
+ b:=s.access(t,seat.Epoch,2);if b.Admission().RouteTag!=1||a.Admission().RouteTag!=1||b.Admission().AdmissionID==a.Admission().AdmissionID||b.Admission().WorldEpoch==a.Admission().WorldEpoch{t.Fatal("not a true tag recycle into another world")};s.deadline(t);base:=s.frame(t,b,f.owners[1]);if _,e=a.Submit(fpsarena.Input{Action:"fire"});!errors.Is(e,sdk.ErrStale){t.Fatal("retired handle reached new seat",e)};if e=f.owners[0].node.Push(t.Context(),oldFrame);e!=nil&&!errors.Is(e,gateway.ErrBindingStale){t.Fatal("unexpected local result for late A frame",e)};s.move(t,b,f.owners[1],1,base);if f.owners[1].readCount()!=1||f.gameCount(msgid.MsgRouteReuseFenceAck)!=0{t.Fatal("duplicated input or forwarded fence to Game")};checkBag(t,s,f.roundLab,9);finishRound(t,s,newRun);t.Log("same TCP, tag 1 A -> one Gate fence + SDK ack -> tag 1 B; stale A handle/frame rejected, B authority changed, Game bag unaffected")
+}

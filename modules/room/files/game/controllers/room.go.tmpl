@@ -1,16 +1,52 @@
 package controllers
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
 	"github.com/tjbdwanghaibo/roost-core/infra/base/errcode"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/playeraccess"
+	boxentity "{{MODULE}}/game/entities/room_inbox"
 	syncsender "{{MODULE}}/game/handler/syncsender"
 	roomlogic "{{MODULE}}/game/modules/room"
 	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
 	"{{MODULE}}/protocol/pb"
 )
+
+func (c *Controller) HandleRoomStart(ctx *playeraccess.Context, req *pb.RoomStartRequest) (*pb.RoomStartResponse, error) {
+	if ctx == nil || req == nil || ctx.PlayerID <= 0 {
+		return nil, fmt.Errorf("room start: authenticated player required")
+	}
+	out := &pb.RoomStartResponse{}
+	conn, err := roomlogic.ConnectionKey(ctx.Session)
+	if err == nil {
+		var r roomlogic.RunInfo
+		r, err = roomlogic.StartRun(ctx.Context(), c.Registry(), req.RoomID, ctx.PlayerID, req.Epoch, conn, req.Round, req.Mode)
+		out.Round, out.State = r.Round, r.State
+	}
+	if err != nil {
+		out.Code, out.Reason = errcode.ClientError(err)
+	}
+	return out, nil
+}
+
+func (c *Controller) HandleRoomAccess(ctx *playeraccess.Context, req *pb.RoomAccessRequest) (*pb.RoomAccessResponse, error) {
+	if ctx == nil || req == nil || ctx.PlayerID <= 0 {
+		return nil, fmt.Errorf("room access: authenticated player required")
+	}
+	out := &pb.RoomAccessResponse{}
+	conn, err := roomlogic.ConnectionKey(ctx.Session)
+	if err == nil {
+		out.Admission, err = roomlogic.AccessRunSession(ctx.Context(), c.Registry(), req.RoomID, ctx.PlayerID, req.Epoch, conn, req.Round, ctx.Session, req.RouteProfile, req.ReplaceAdmission)
+	}
+	if err != nil {
+		out.Code, out.Reason = errcode.ClientError(err)
+	}
+	return out, nil
+}
 
 // HandleRoomClose 只把认证会话的玩家号交给 Nest；PB 没有可伪造的操作者字段。
 //
@@ -42,11 +78,146 @@ func (controller *Controller) HandleRoomClose(ctx *playeraccess.Context, req *pb
 }
 
 func roomInfo(roomID int64, snapshot view.RoomSnapshot) *pb.RoomInfo {
-	out := &pb.RoomInfo{RoomID: roomID, Capacity: snapshot.Capacity, HostID: snapshot.HostID, Epoch: snapshot.Epoch}
+	out := &pb.RoomInfo{RoomID: roomID, Capacity: snapshot.Capacity, HostID: snapshot.HostID, Epoch: snapshot.Epoch,
+		InviteOnly: snapshot.InviteOnly, Round: snapshot.Round, RunState: snapshot.RunState, RunMode: snapshot.RunMode}
 	for _, seat := range snapshot.Seats {
-		out.Seats = append(out.Seats, pb.RoomSeat{PlayerID: seat.PlayerID, Slot: seat.Slot, Connected: seat.Connected})
+		out.Seats = append(out.Seats, pb.RoomSeat{PlayerID: seat.PlayerID, Slot: seat.Slot, Connected: seat.Connected, Ready: seat.Ready, KickRef: seat.KickRef})
 	}
 	return out
+}
+
+func seatCommand(ctx *playeraccess.Context, roomID int64) (int64, string, error) {
+	conn, err := roomlogic.ConnectionKey(ctx.Session)
+	if err != nil {
+		return 0, "", err
+	}
+	id, err := roomlogic.EntityID(roomID)
+	return id, conn, err
+}
+
+func seatResult(ctx *playeraccess.Context, op string, err error) (int32, string) {
+	if err == nil {
+		return 0, ""
+	}
+	code, reason := errcode.ClientError(err)
+	if code == errcode.CodeInternal {
+		slog.ErrorContext(ctx.Context(), "room command failed", "op", op, "player_id", ctx.PlayerID, "err", err)
+	}
+	return code, reason
+}
+
+// 本服收件箱只由已通过房主预检的发送方按需创建；查询空箱、接受不存在的邀请均不建箱。
+func (c *Controller) roomBox(ctx *playeraccess.Context, playerID int64, create bool) (int64, error) {
+	if _, err := entity.BuildEntityID(playerID, boxentity.EntityKindRoomInbox); err != nil || playerID <= 0 {
+		return 0, apperrors.ErrRoomInvalid
+	}
+	l, err := boxentity.LifecycleFromRegistry(c.registry)
+	if err != nil {
+		return 0, err
+	}
+	if create {
+		b, _, err := l.GetOrCreate(ctx.Context(), playerID)
+		if err != nil {
+			return 0, err
+		}
+		return b.ID(), nil
+	}
+	b, err := l.Get(ctx.Context(), playerID)
+	if errors.Is(err, boxentity.ErrNotFound) || errors.Is(err, entity.ErrAuthorityEntityNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return b.ID(), nil
+}
+
+func (c *Controller) HandleRoomInvite(ctx *playeraccess.Context, req *pb.RoomInviteRequest) (*pb.RoomInviteResponse, error) {
+	if ctx == nil || ctx.PlayerID <= 0 || req == nil {
+		return nil, fmt.Errorf("room invite: authenticated context and request required")
+	}
+	id, conn, err := seatCommand(ctx, req.RoomID)
+	s := syncsender.NewRoomSeatsSender(c.nestClient)
+	if err == nil {
+		err = s.Sync_RoomInviteCheck(ctx.Context(), id, ctx.PlayerID, req.Epoch, conn, req.TargetID)
+	}
+	if err == nil {
+		var box int64
+		box, err = c.roomBox(ctx, req.TargetID, true)
+		if err == nil {
+			err = s.MultiSync_RoomInvite(ctx.Context(), id, box, ctx.PlayerID, req.Epoch, conn)
+		}
+	}
+	out := &pb.RoomInviteResponse{}
+	out.Code, out.Reason = seatResult(ctx, "invite", err)
+	return out, nil
+}
+
+func (c *Controller) HandleRoomInvites(ctx *playeraccess.Context, req *pb.RoomInvitesRequest) (*pb.RoomInvitesResponse, error) {
+	if ctx == nil || ctx.PlayerID <= 0 || req == nil {
+		return nil, fmt.Errorf("room invites: authenticated context and request required")
+	}
+	out := &pb.RoomInvitesResponse{}
+	_, err := roomlogic.ConnectionKey(ctx.Session)
+	if err == nil {
+		var box int64
+		box, err = c.roomBox(ctx, ctx.PlayerID, false)
+		if err == nil && box != 0 {
+			out.Invites, err = syncsender.NewRoomSeatsSender(c.nestClient).Sync_RoomInvites(ctx.Context(), box)
+		}
+	}
+	out.Code, out.Reason = seatResult(ctx, "invites", err)
+	return out, nil
+}
+
+func (c *Controller) HandleRoomAccept(ctx *playeraccess.Context, req *pb.RoomAcceptRequest) (*pb.RoomAcceptResponse, error) {
+	if ctx == nil || ctx.PlayerID <= 0 || req == nil {
+		return nil, fmt.Errorf("room accept: authenticated context and request required")
+	}
+	out := &pb.RoomAcceptResponse{}
+	id, conn, err := seatCommand(ctx, req.RoomID)
+	if err == nil {
+		var box int64
+		box, err = c.roomBox(ctx, ctx.PlayerID, false)
+		if err == nil && box == 0 {
+			err = apperrors.ErrRoomInviteRequired
+		}
+		if err == nil {
+			var snap view.RoomSnapshot
+			snap, err = syncsender.NewRoomSeatsSender(c.nestClient).MultiSync_RoomAccept(ctx.Context(), id, box, ctx.PlayerID, conn, req.Token)
+			if err == nil {
+				out.Info = roomInfo(req.RoomID, snap)
+			}
+		}
+	}
+	out.Code, out.Reason = seatResult(ctx, "accept", err)
+	return out, nil
+}
+
+func (c *Controller) HandleRoomKick(ctx *playeraccess.Context, req *pb.RoomKickRequest) (*pb.RoomKickResponse, error) {
+	if ctx == nil || ctx.PlayerID <= 0 || req == nil {
+		return nil, fmt.Errorf("room kick: authenticated context and request required")
+	}
+	id, conn, err := seatCommand(ctx, req.RoomID)
+	if err == nil {
+		err = syncsender.NewRoomSeatsSender(c.nestClient).Sync_RoomKick(ctx.Context(), id, ctx.PlayerID, req.Epoch, conn, req.TargetID, req.KickRef)
+	}
+	out := &pb.RoomKickResponse{}
+	out.Code, out.Reason = seatResult(ctx, "kick", err)
+	return out, nil
+}
+
+func (c *Controller) HandleRoomReady(ctx *playeraccess.Context, req *pb.RoomReadyRequest) (*pb.RoomReadyResponse, error) {
+	if ctx == nil || ctx.PlayerID <= 0 || req == nil {
+		return nil, fmt.Errorf("room ready: authenticated context and request required")
+	}
+	id, conn, err := seatCommand(ctx, req.RoomID)
+	if err == nil {
+		err = syncsender.NewRoomReadySender(c.nestClient).Sync_RoomReady(ctx.Context(), id, ctx.PlayerID, req.Epoch, conn, req.Round, req.Ready)
+	}
+	out := &pb.RoomReadyResponse{}
+	out.Code, out.Reason = seatResult(ctx, "ready", err)
+	return out, nil
 }
 
 // HandleRoomJoin 只把认证会话的玩家号交给 Nest；PB 没有可伪造的操作者字段。

@@ -259,6 +259,9 @@ func printModulePlan(stdout io.Writer, plan ModulePlan) {
 			fmt.Fprintf(stdout, "  file:      %s\n", file)
 		}
 	}
+	for _, note := range plan.GlueNotes {
+		fmt.Fprintf(stdout, "note: %s\n", note)
+	}
 	if plan.Applied {
 		fmt.Fprintln(stdout, "next: roost module verify")
 	}

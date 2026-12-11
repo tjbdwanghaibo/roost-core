@@ -1,0 +1,165 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"example.com/fps-gate-rounds/protocol/msgid"
+	"github.com/tjbdwanghaibo/roost-core/client/wire/sessroute"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	"github.com/tjbdwanghaibo/roost-core/service/fpsroom"
+	"github.com/tjbdwanghaibo/roost-core/service/fpsroom/managed"
+	"github.com/tjbdwanghaibo/roost-core/wiring/fpsroute"
+	"github.com/tjbdwanghaibo/roost-core/wiring/fpsroute/routetest"
+	"github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
+)
+
+// Audit wraps actual owner ingress. Nil from Input is only enqueue, never used
+// as proof of simulation. The client checks a changed authoritative pose and
+// the digest of a frame body captured at this owner *before* its NATS push.
+type ownerAudit struct {
+	managed.Owner
+	node       *fpsroute.Node
+	gateClient managed.Owner // real Gate -> this owner via its authenticated fabric lane
+	loads      atomic.Int32
+	omitNext   atomic.Bool // controlled loss before publishing one assigned sequence; no duplicate or fabricated TCP frame
+	omitted    atomic.Uint64
+	mu         sync.Mutex
+	frames     map[[32]byte]managed.Grant
+	inputs     [][]byte
+	last       managed.Frame
+}
+
+func (o *ownerAudit) Input(ctx context.Context, g managed.Grant, b []byte) error {
+	if err := o.Owner.Input(ctx, g, b); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.inputs = append(o.inputs, bytes.Clone(b))
+	return nil
+}
+func (o *ownerAudit) push(ctx context.Context, f managed.Frame) error {
+	o.mu.Lock()
+	o.frames[sha256.Sum256(f.Body)] = f.Grant
+	o.last = f
+	o.last.Body = bytes.Clone(f.Body)
+	o.mu.Unlock()
+	if o.omitNext.CompareAndSwap(true,false) { o.omitted.Store(f.Seq); return nil }
+	return o.node.Push(ctx, f)
+}
+func (o *ownerAudit) lastFrame() managed.Frame { o.mu.Lock(); defer o.mu.Unlock(); return o.last }
+func (o *ownerAudit) readCount() int           { o.mu.Lock(); defer o.mu.Unlock(); return len(o.inputs) }
+func (o *ownerAudit) inputAt(i int) []byte {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if i < 0 || i >= len(o.inputs) {
+		return nil
+	}
+	return o.inputs[i]
+}
+func (o *ownerAudit) source(body []byte) (managed.Grant, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	g, ok := o.frames[sha256.Sum256(body)]
+	return g, ok
+}
+
+type fabric struct {
+	*roundLab
+	owners [2]*ownerAudit
+	cat    *sessroute.Catalog
+	gameNode *fpsroute.Node
+}
+
+func newFabric(t *testing.T) *fabric { return taggedFabric(t,0) }
+func taggedFabric(t *testing.T,maxTag uint16) *fabric {return configuredFabric(t,maxTag,false)}
+func configuredFabric(t *testing.T,maxTag uint16,budgeted bool) *fabric {
+	t.Helper()
+	l := newLab(t)
+	dir, e := msgid.FreezeSessionRoutes()
+	ck(t, e)
+	spec, ok := dir.Group(sessroute.Group)
+	if !ok {
+		t.Fatal("missing generated FPS profile")
+	}
+	raw, e := os.ReadFile("../../protocol/protocol_manifest.json")
+	ck(t, e)
+	project, e := sessroute.ReadFPSManifest(raw)
+	ck(t, e)
+	cat := project.FPS
+	if cat.Profile() != spec.Profile || cat.IDs() != sessroute.DefaultIDs() || project.AccessRequest != msgid.MsgRoomAccess || project.AccessResponse != msgid.MsgRoomAccess {
+		t.Fatal("mismatched profile or integration allocation")
+	}
+	f := &fabric{roundLab: l, cat: cat}
+	l.cfg.MaxPayloadBytes = sessroute.EnvelopeSize(sessroute.MaxTag, cat.FrameLimit())
+	l.cfg.Outbound.MaxPacketBytes = 2 << 20
+	l.cfg.Outbound.PerSessionBytes = 3 << 20
+	if budgeted { // Only this generated-consumer verification uses a larger explicit writer envelope.
+		l.cfg.Outbound.PerSessionBytes=4*(cat.FrameLimit()+32)
+		l.tcpMax=uint32(l.cfg.Outbound.PerSessionBytes)
+	}
+	ck(t, dir.CheckPayloadBudget(l.cfg.MaxPayloadBytes))
+	peers := []fpsroute.Peer{{Role: fpsroute.Game, Process: l.gameID}, {Role: fpsroute.Gate, Process: l.gateID}, {Role: fpsroute.FPS, Process: gateway.ProcessIdentity{ServerID: 701, Incarnation: "fpsA000000000001"}}, {Role: fpsroute.FPS, Process: gateway.ProcessIdentity{ServerID: 702, Incarnation: "fpsB000000000001"}}}
+	var cfgs []fpsroute.Config
+	for _, p := range peers {
+		cfg := fpsroute.Config{Local: p, Namespace: "check.fps", Catalog: cat, Timeout: 2 * time.Second}
+		for _, other := range peers {
+			if other.Role != p.Role {
+				cfg.Peers = append(cfg.Peers, other)
+			}
+		}
+		if budgeted {cfg.Capacity=&fpsroute.CapacityProfile{Rooms:1,SeatsPerRoom:1,Overlap:2,BudgetBytes:1<<30}}
+		cfgs = append(cfgs, cfg)
+	}
+	ck(t,fpsroute.ValidateCapacityDeployment(cfgs...))
+	broker := routetest.Start(t, cfgs...)
+	var nodes []*fpsroute.Node
+	for _, cfg := range cfgs {
+		n, e := fpsroute.New(broker.Connect(t, cfg.Local), cfg)
+		ck(t, e)
+		nodes = append(nodes, n)
+		boundedStop(t, n.Close)
+	}
+	f.gameNode=nodes[0]
+	read := func(name string) []byte {
+		b, e := os.ReadFile(filepath.Join(os.Getenv("FPS_ROUNDS_MAP"), name))
+		ck(t, e)
+		return b
+	}
+	geo, nav := read("lane.navsource.json"), read("lane.navmesh.json")
+	var dep roomrun.Config
+	for i := range f.owners {
+		own := &ownerAudit{node: nodes[i+2], frames: make(map[[32]byte]managed.Grant)}
+		id := peers[i+2].Process
+		own.gateClient, e = nodes[1].Owner(id)
+		ck(t, e)
+		host, e := managed.New(managed.Config{Instance: id.Incarnation, Profile: cat.Profile(), Push: own.push, LoadMap: func(ctx context.Context, s managed.Spec) (*fpsroom.AuthorityMap, error) {
+			own.loads.Add(1)
+			return fpsroom.LoadAuthorityMap(ctx, fpsroom.AuthorityMapConfig{Collision: bytes.NewReader(geo), StaticMesh: bytes.NewReader(nav), GateID: "lane-shutter", Players: []fpsarena.Vec3{{X: -17.4}, {X: 8}}, NPCs: []fpsarena.Vec3{{X: 3, Z: 4}}})
+		}})
+		ck(t, e)
+		boundedStop(t, host.Close)
+		own.Owner = host
+		f.owners[i] = own
+		ck(t, own.node.Start(t.Context(), fpsroute.Handlers{Owner: own}))
+		remote, e := nodes[0].Owner(id)
+		ck(t, e)
+		dep.FPS = append(dep.FPS, roomrun.FPSDeployment{Owner: remote, Gates: nodes[0].Gates(), Config: roomrun.FPSConfig{Mode: []string{"alpha", "bravo"}[i], OwnerSID: id.ServerID, Profile: cat.Profile(), MinPlayers: 1, SlotSeats: map[int32]uint64{1: 1}, Timeout: 2 * time.Second, OpenWindow: 8 * time.Second, Lifetime: time.Minute}})
+	}
+	catalog, e := dep.Build(nil, nil, nil)
+	ck(t, e)
+	ck(t, catalog.Register(l.reg))
+	ck(t, nodes[0].Start(t.Context(), fpsroute.Handlers{}))
+	l.start(t, func(d *gateway.GateDependencies) { d.Routes = nodes[1].RouteOptions(); d.Routes.MaxTag=maxTag })
+	ck(t, nodes[1].Start(t.Context(), fpsroute.Handlers{Gate: l.gate,PlayerTCP:l.tcp}))
+	return f
+}

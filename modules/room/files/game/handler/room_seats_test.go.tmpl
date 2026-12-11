@@ -1,0 +1,124 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	sender "{{MODULE}}/game/handler/syncsender"
+	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
+)
+
+func TestRoomSeatsReadySetReplayDisconnectAndReconnect(t *testing.T) {
+	ctx := context.Background()
+	f := newRoomFixture(t, 2)
+	h, b := f.join(t, 101), f.join(t, 102)
+	ready := sender.NewRoomReadySender(f.engine)
+	set := func(epoch uint64, conn string, state bool) error {
+		return ready.Sync_RoomReady(ctx, f.id, 102, epoch, conn, 0, state)
+	}
+	if err := set(b.Epoch, "connection-102", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(b.Epoch, "connection-102", true); err != nil || !f.view(t, 101).Seats[1].Ready || h.Seats[0].Ready {
+		t.Fatal("not an idempotent set", err)
+	}
+	if err := set(b.Epoch, "connection-102", false); err != nil || f.view(t, 101).Seats[1].Ready {
+		t.Fatal("explicit unready", err)
+	}
+	if err := set(b.Epoch, "connection-102", true); err != nil {
+		t.Fatal(err)
+	}
+	// 冷加载后即使保存的嵌套位是 true，离线席位也不显示准备，重连清除代际旧值。
+	raw := f.document(t)
+	restored := newRoomFixture(t, 0)
+	var restoreErr error
+	restored.locked(t, func() { restoreErr = restored.value.Dao().Unmarshal(raw) })
+	if restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if got := restored.view(t, 101); got.Seats[1].Connected || got.Seats[1].Ready {
+		t.Fatal(got)
+	}
+	if back, err := restored.reconnects.Sync_RoomReconnect(ctx, restored.id, 102, b.Epoch, "restored"); err != nil || back.Seats[1].Ready {
+		t.Fatal(back, err)
+	}
+	if changed, err := f.disconnects.Sync_RoomDisconnect(ctx, f.id, 102, b.Epoch); err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	if f.view(t, 101).Seats[1].Ready || set(b.Epoch, "connection-102", true) == nil {
+		t.Fatal("offline ready")
+	}
+	back, err := f.reconnects.Sync_RoomReconnect(ctx, f.id, 102, b.Epoch, "new")
+	if err != nil || back.Seats[1].Ready {
+		t.Fatal(back, err)
+	}
+	if set(b.Epoch, "connection-102", true) == nil || set(back.Epoch, "new", true) != nil {
+		t.Fatal("ready ignored generation")
+	}
+	another, err := f.reconnects.Sync_RoomReconnect(ctx, f.id, 102, back.Epoch, "newer")
+	if err != nil || another.Seats[1].Ready {
+		t.Fatal("online connection change carried ready", another, err)
+	}
+}
+
+// 通过真实的 Nest 轮次事务逐段冻结；这里检查各阶段的席位边界，不调后端。
+func TestRoomSeatsFreezeAndWaitingRoundFences(t *testing.T) {
+	ctx := context.Background()
+	f := newRoomFixture(t, 3, RegisterRoomRunNestHandlersOn)
+	h := f.join(t, 101)
+	b := f.join(t, 102)
+	ref := f.view(t, 101).Seats[1].KickRef
+	s := sender.NewRoomSeatsSender(f.engine)
+	r := sender.NewRoomReadySender(f.engine)
+	if err := r.Sync_RoomReady(ctx, f.id, 101, h.Epoch, "connection-101", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Sync_RoomReady(ctx, f.id, 102, b.Epoch, "connection-102", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	run := sender.NewRoomRunSender(f.engine)
+	cmd := view.RoomRunCommand{PlayerID: 101, Epoch: h.Epoch, Connection: "connection-101", Mode: "raid", Round: 1, Key: "seats-key", Route: "seats-route", Plan: "seats-plan"}
+	apply := func(op string) view.RoomRunRecord {
+		t.Helper()
+		cmd.Op = op
+		v, err := run.Sync_RoomRun(ctx, f.id, cmd)
+		if err != nil {
+			t.Fatal(op, err)
+		}
+		return v
+	}
+	roster := apply("start-check")
+	cmd.Seats, cmd.HostID = roster.Seats, roster.HostID
+	for _, op := range []string{"freeze", "opened", "ending"} {
+		phase := apply(op).State
+		if v := f.join(t, 101); v.Round != 1 || v.RunState != phase || v.RunMode != "raid" || v.Epoch != h.Epoch {
+			t.Fatal("same-connection Join didn't restore snapshot", v)
+		}
+		_, j := f.joins.Sync_RoomJoin(ctx, f.id, 103, "outsider")
+		var accept error
+		f.locked(t, func() {
+			_, accept = f.value.Room().Accept(103, "outsider", view.RoomOffer{RoomID: f.value.UniqueID(), To: 103, From: 101, Issued: b.Epoch})
+		})
+		for _, err := range []error{j, accept, f.leaves.Sync_RoomLeave(ctx, f.id, 102, b.Epoch, "connection-102"), f.closes.Sync_RoomClose(ctx, f.id, 101, h.Epoch, "connection-101"), s.Sync_RoomInviteCheck(ctx, f.id, 101, h.Epoch, "connection-101", 103), s.Sync_RoomKick(ctx, f.id, 101, h.Epoch, "connection-101", 102, ref), r.Sync_RoomReady(ctx, f.id, 101, h.Epoch, "connection-101", 1, true)} {
+			if !errors.Is(err, apperrors.ErrRoomNotWaiting) {
+				t.Fatalf("phase %d: %v", phase, err)
+			}
+		}
+	}
+	if ok, err := f.disconnects.Sync_RoomDisconnect(ctx, f.id, 101, h.Epoch); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	back, err := f.reconnects.Sync_RoomReconnect(ctx, f.id, 101, h.Epoch, "next")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply("ended")
+	if s.Sync_RoomKick(ctx, f.id, 101, back.Epoch, "next", 102, ref) == nil || r.Sync_RoomReady(ctx, f.id, 102, b.Epoch, "connection-102", 0, true) == nil || f.view(t, 101, "next").Seats[1].Ready {
+		t.Fatal("late kick/ready touched next waiting round")
+	}
+	if err := r.Sync_RoomReady(ctx, f.id, 102, b.Epoch, "connection-102", 1, true); err != nil {
+		t.Fatal(err)
+	}
+}

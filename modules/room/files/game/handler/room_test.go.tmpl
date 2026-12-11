@@ -83,7 +83,7 @@ func newRoomFixture(t *testing.T, capacity int32, registrations ...func(*nest.Ne
 	f := &roomFixture{value: built.(*room.Room), id: id, commit: &roomCommitter{}}
 	f.engine = nest.NewEngine(nest.NestOptionWithGetter(roomGetter{id: built}), nest.NestOptionWithTransactionCommitter(f.commit),
 		nest.NestOptionWithWorkerPools(nest.WorkerPoolConfig{Workers: 2, QueueCap: 64}, nest.WorkerPoolConfig{}, nest.WorkerPoolConfig{}))
-	for _, register := range []func(*nest.NestMgr) error{RegisterRoomOpenNestHandlersOn, RegisterRoomJoinNestHandlersOn, RegisterRoomViewNestHandlersOn, RegisterRoomLeaveNestHandlersOn, RegisterRoomReconnectNestHandlersOn, RegisterRoomDisconnectNestHandlersOn, RegisterRoomCloseNestHandlersOn} {
+	for _, register := range []func(*nest.NestMgr) error{RegisterRoomOpenNestHandlersOn, RegisterRoomJoinNestHandlersOn, RegisterRoomViewNestHandlersOn, RegisterRoomLeaveNestHandlersOn, RegisterRoomReconnectNestHandlersOn, RegisterRoomDisconnectNestHandlersOn, RegisterRoomCloseNestHandlersOn, RegisterRoomSeatsNestHandlersOn, RegisterRoomReadyNestHandlersOn} {
 		if err := register(f.engine); err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +207,10 @@ func TestRoomJoinHasStableSeatsHostAndReplay(t *testing.T) {
 	if a.Epoch != 1 || b.Epoch != 2 || replay.Epoch != 1 || replay.HostID != 101 || replay.Capacity != 4 {
 		t.Fatalf("%+v %+v %+v", a, b, replay)
 	}
-	if want := []view.RoomSeatSnapshot{{PlayerID: 101, Slot: 1, Connected: true}, {PlayerID: 102, Slot: 2, Connected: true}}; !reflect.DeepEqual(replay.Seats, want) {
+	if len(replay.Seats) != 2 || replay.Seats[1].KickRef == "" || b.Seats[1].KickRef != "" {
+		t.Fatalf("only the host should see the other seat's kick reference: %+v %+v", replay.Seats, b.Seats)
+	}
+	if want := []view.RoomSeatSnapshot{{PlayerID: 101, Slot: 1, Connected: true}, {PlayerID: 102, Slot: 2, Connected: true, KickRef: replay.Seats[1].KickRef}}; !reflect.DeepEqual(replay.Seats, want) {
 		t.Fatalf("seats=%+v", replay.Seats)
 	}
 }
@@ -578,7 +581,7 @@ func TestRoomOnlineStateIsNotCarriedAcrossAReload(t *testing.T) {
 }
 
 // 在线标记与座位一起回滚：离开、重连在提交阶段被拒时，在线状态回到操作之前（nopersist 字段同样登记逆操作）。
-// 断线只改不落库的在线标记，没有要提交的持久事实，所以不经提交、直接生效。
+// 对尚未准备的席位，断线只改不落库的在线标记；此时没有要提交的持久事实。
 func TestRoomRejectedCommitsRestoreOnlineState(t *testing.T) {
 	f := newRoomFixture(t, 2)
 	f.join(t, 101)

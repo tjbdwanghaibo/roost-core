@@ -40,7 +40,7 @@ import (
 //   - 进程重启：在线状态不落库（RoomDao.Online 是 nopersist），房间在新进程里装载时全部席位都是断线，成员用
 //     RoomReconnect 重新上线并重新登记。登记表本身也只在内存里，重启后是空的，不需要恢复。
 //
-// 断线只改在线标记（nopersist），失败不丢座位；失败的留着下一轮再试，连续 maxDisconnectFailures 次失败（房间删了、
+// 断线清在线标记（nopersist）与当前准备位，不释放持久席位；失败的留着下一轮再试，连续 maxDisconnectFailures 次失败（房间删了、
 // 一直装不上）就放弃这一条并记 Warn。停机时不再处理：在线状态不落库，下次装载本来就是全断线。
 //
 // 并发安全。由 manager（game/managers/room_presence.go）创建、启停，并以 PresenceCapability 发布（给诊断与测试取）；
@@ -115,6 +115,8 @@ func afterCommit(fn func()) {
 
 // Presence 是本进程的席位连接登记表与断线的后台执行。用 NewPresence 构造、Start 启动、Close 停止。
 type Presence struct {
+	// ReleaseRouted 仅在 Start 前装配。已确认断开的连接在后台精确撤销专属数据路由，不阻塞 socket。
+	ReleaseRouted func(context.Context,int64,string)error
 	client nest.Client
 	conns  Connections
 	sweep  time.Duration
@@ -123,13 +125,14 @@ type Presence struct {
 	// now 是墓碑计时用的时钟；缺省 time.Now，测试可以换。
 	now func() time.Time
 
-	mu      sync.Mutex
-	seats   map[seatKey]*presenceSeat           // 席位 -> 登记（含墓碑）
-	byRoom  map[int64]map[int64]struct{}        // 房间号 -> 有登记（含墓碑）的玩家
-	byConn  map[presenceKey]map[int64]struct{}  // 连接 -> 用它坐着的房间（只含活登记）
-	closed  map[int64]time.Time                 // 关了的房间号 -> 关的时刻
-	pending map[presenceKey]struct{}            // 要检查、断线的连接
-	wake    chan struct{}
+	mu         sync.Mutex
+	seats      map[seatKey]*presenceSeat          // 席位 -> 登记（含墓碑）
+	byRoom     map[int64]map[int64]struct{}       // 房间号 -> 有登记（含墓碑）的玩家
+	byConn     map[presenceKey]map[int64]struct{} // 连接 -> 用它坐着的房间（只含活登记）
+	selections map[presenceKey]physicalSelection  // 连接选局不因退席/关业务房而清除，只随连接结束回收。
+	closed     map[int64]time.Time                // 关了的房间号 -> 关的时刻
+	pending    map[presenceKey]struct{}           // 要检查、断线的连接
+	wake       chan struct{}
 
 	cancel      context.CancelFunc
 	done        chan struct{}
@@ -151,7 +154,7 @@ func NewPresence(client nest.Client, conns Connections, sweep time.Duration) (*P
 	return &Presence{
 		client: client, conns: conns, sweep: sweep, disconnect: Disconnect, now: time.Now,
 		seats: map[seatKey]*presenceSeat{}, byRoom: map[int64]map[int64]struct{}{}, byConn: map[presenceKey]map[int64]struct{}{},
-		closed: map[int64]time.Time{}, pending: map[presenceKey]struct{}{}, wake: make(chan struct{}, 1),
+		selections: map[presenceKey]physicalSelection{}, closed: map[int64]time.Time{}, pending: map[presenceKey]struct{}{}, wake: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -330,6 +333,7 @@ func (p *Presence) closedEvent(event gateway.TCPSessionClosed) {
 	key := presenceKey{playerID: event.PlayerID, connection: event.ConnectionID}
 	p.mu.Lock()
 	_, tracked := p.byConn[key]
+	delete(p.selections, key)
 	p.mu.Unlock()
 	if tracked {
 		p.markPending(key)
@@ -372,10 +376,16 @@ func (p *Presence) sweepInactive() {
 	for key := range p.byConn {
 		keys = append(keys, key)
 	}
+	for key := range p.selections {
+		if _, ok := p.byConn[key]; !ok {
+			keys = append(keys, key)
+		}
+	}
 	p.mu.Unlock()
 	for _, key := range keys {
 		if !p.conns.ConnectionActive(key.playerID, key.connection) {
 			p.mu.Lock()
+			delete(p.selections, key)
 			if _, tracked := p.byConn[key]; tracked {
 				p.pending[key] = struct{}{}
 			}
@@ -405,7 +415,10 @@ func (p *Presence) drain(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		var routeErr error
+		if p.ReleaseRouted != nil { routeErr = p.ReleaseRouted(ctx,item.key.playerID,item.key.connection) }
 		_, err := p.disconnect(ctx, p.client, item.roomID, item.key.playerID, item.epoch)
+		if err == nil { err = routeErr }
 		seat := seatKey{roomID: item.roomID, playerID: item.key.playerID}
 		p.mu.Lock()
 		current := p.seats[seat]

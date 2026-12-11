@@ -45,6 +45,8 @@ type ModulePlan struct {
 	Modules           []ModulePlanItem `json:"modules"`
 	// Glue 是这次要写的联动文件：两个模块都装着（其中至少一个是这次装的）时，把一方接到另一方的登记点上。
 	Glue []ModuleGlueItem `json:"glue"`
+	// GlueNotes 说明因已装模块版本不同而未自动接入的联动；它们不是待写文件。
+	GlueNotes []string `json:"glue_notes,omitempty"`
 	// Applied 为 true 表示这份计划已经执行（roost module add 的输出）。
 	Applied bool `json:"applied"`
 }
@@ -345,7 +347,7 @@ func planModules(root string, manifest Manifest, catalog map[string]ModuleSpec, 
 		}
 		plan.Modules = append(plan.Modules, item)
 	}
-	if plan.Glue, err = planModuleGlue(root, manifest, catalog, service, plan.Modules, names); err != nil {
+	if plan.Glue, plan.GlueNotes, err = planModuleGlue(root, manifest, catalog, service, plan.Modules, names); err != nil {
 		return ModulePlan{}, err
 	}
 	return plan, nil
@@ -358,9 +360,9 @@ func planModules(root string, manifest Manifest, catalog map[string]ModuleSpec, 
 //
 // 例外是使用者在命令里同时点名了这一对（roost module add task bag）：这一对缺登记、或登记的文件不在了
 // （合并时漏带），就补写缺的这组联动。点名就是明确要求，没点名的照旧不动；补写只写联动自己的文件，
-// 已在的文件内容不同照样拒绝。两边（及 requires）都必须是当前目录这一版装的：联动按当前版本的接口写，
-// 套在别的版本装的模块上可能编译不过，这时报错，由使用者决定先升级模块还是不要这组联动。
-func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpec, service string, items []ModulePlanItem, names []string) ([]ModuleGlueItem, error) {
+// 已在的文件内容不同照样拒绝。联动按当前目录的接口写：有参与方（含 requires）已装的是别的版本时，
+// 自动接入只提示、不写；显式点名这对模块要求接入则在计划阶段拒绝，不能留下编译不过的文件。
+func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpec, service string, items []ModulePlanItem, names []string) ([]ModuleGlueItem, []string, error) {
 	named := map[string]bool{}
 	for _, name := range names {
 		named[toSnake(name)] = true
@@ -378,6 +380,7 @@ func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpe
 		installing[item.Name] = item.Status == moduleStatusInstall
 	}
 	glue := []ModuleGlueItem{}
+	var notes []string
 	for _, owner := range sortedModuleNames(catalog) {
 		spec := catalog[owner]
 		if !present[owner] {
@@ -394,16 +397,27 @@ func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpe
 				continue
 			}
 			recorded, done := manifest.Modules[owner].With[other]
+			explicit := named[owner] && named[other]
 			if !anyInstalling {
-				if !named[owner] || !named[other] || (done && len(missingProjectFiles(root, recorded)) == 0) {
+				if !explicit || (done && len(missingProjectFiles(root, recorded)) == 0) {
 					continue
 				}
-				for _, name := range needed {
-					if manifest.Modules[name].Digest != catalog[name].Digest {
-						return nil, fmt.Errorf("module %s with %s: %s was installed from another version of the module catalog; the glue is written against the current version, so upgrade the module first or leave this glue out", owner, other, name)
-					}
-				}
 			} else if done {
+				continue
+			}
+			var differentVersion string
+			for _, name := range needed {
+				if installed, ok := manifest.Modules[name]; ok && installed.Digest != catalog[name].Digest {
+					differentVersion = name
+					break
+				}
+			}
+			if differentVersion != "" {
+				reason := fmt.Sprintf("%s was installed from another version of the module catalog", differentVersion)
+				if explicit {
+					return nil, nil, fmt.Errorf("module %s with %s: %s; the glue is written against the current version, so upgrade the module first or leave this glue out", owner, other, reason)
+				}
+				notes = append(notes, fmt.Sprintf("glue %s with %s: not added because %s; upgrade it before adding this glue", owner, other, reason))
 				continue
 			}
 			with := spec.With[other]
@@ -414,20 +428,20 @@ func planModuleGlue(root string, manifest Manifest, catalog map[string]ModuleSpe
 					continue
 				}
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				body, err := renderModuleFile(manifest, service, spec, path.Join("with", other), rel, item.ids)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				if !bytes.Equal(current, body) {
-					return nil, fmt.Errorf("module %s with %s: %s already exists and is not this glue file; the installer does not overwrite business files (rename or remove it)", owner, other, rel)
+					return nil, nil, fmt.Errorf("module %s with %s: %s already exists and is not this glue file; the installer does not overwrite business files (rename or remove it)", owner, other, rel)
 				}
 			}
 			glue = append(glue, item)
 		}
 	}
-	return glue, nil
+	return glue, notes, nil
 }
 
 // checkModuleNeeds 检查不能自动补齐的前提。可代办的 Mod 复用 roost add mod，列入可审阅的前置命令。

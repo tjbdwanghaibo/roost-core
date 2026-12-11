@@ -1,0 +1,350 @@
+package handler
+
+import (
+	"bytes"
+	"errors"
+	"net"
+	"io"
+	"syscall"
+	"slices"
+	"testing"
+	"time"
+
+	apperrors "example.com/fps-gate-rounds/internal/errors"
+	logic "example.com/fps-gate-rounds/game/modules/room"
+	"example.com/fps-gate-rounds/game/view"
+	"example.com/fps-gate-rounds/protocol/msgid"
+	"example.com/fps-gate-rounds/protocol/pb"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"github.com/tjbdwanghaibo/roost-core/client/wire/sessroute"
+	sdk "github.com/tjbdwanghaibo/roost-core/client/wire/sessroute/gateclient"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	"github.com/tjbdwanghaibo/roost-core/service/fpsroom/managed"
+)
+
+// Capture the bytes actually delivered by TCP, not an estimate based on schema.
+// This client is read and written sequentially by the test; Open owns Close.
+type tap struct {
+	net.Conn
+	in, out bytes.Buffer
+	readAt  int64
+}
+
+func (c *tap) Read(p []byte) (int, error) {
+	n, e := c.Conn.Read(p)
+	c.readAt = time.Now().UnixNano()
+	c.in.Write(p[:n])
+	return n, e
+}
+func (c *tap) Write(p []byte) (int, error) { n, e := c.Conn.Write(p); c.out.Write(p[:n]); return n, e }
+
+type gateSeat struct {
+	*sdk.Client
+	c                 *tap
+	lab               *fabric
+	totalIn, totalOut int
+	bound             gateway.Binding
+	closed            int
+	expectFence bool
+	last              *wire.Packet
+}
+
+func (f *fabric) open(t *testing.T, ticket string) *gateSeat {
+	t.Helper()
+	conn, e := net.DialTimeout("tcp", f.tcp.Addr().String(), 2*time.Second)
+	ck(t, e)
+	c := &tap{Conn: conn}
+	s, e := sdk.Open(t.Context(), c, ticket, 0, sdk.Config{Catalog: f.cat, MaxPayload: f.cfg.MaxPayloadBytes, Timeout: 4 * time.Second})
+	ck(t, e)
+	t.Cleanup(func() { _ = s.Close() })
+	r := &gateSeat{Client: s, c: c, lab: f, totalIn: c.in.Len()}
+	c.in.Reset()
+	return r
+}
+func (s *gateSeat) next(t *testing.T) sdk.Event {
+	t.Helper()
+	ev, e := s.Read()
+	ck(t, e)
+	n := s.c.in.Len()
+	p, e := wire.Read(&s.c.in, s.lab.cfg.MaxPayloadBytes)
+	ck(t, e)
+	s.last = p
+	s.totalIn += n
+	if s.c.in.Len() != 0 || n != ev.WireBytes || p.MsgID != ev.MsgID {
+		t.Fatal("SDK did not consume exactly one captured RS packet")
+	}
+	switch ev.Kind {
+	case sdk.Rejected:
+		var pending *sdk.AccessError
+		if s.expectFence && errors.As(ev.Fault,&pending) && pending.Code==apperrors.ErrRoomRouteFencePending.Code(){break}
+		t.Fatalf("SDK rejected %d (seq %d): %v", ev.MsgID, ev.Seq, ev.Fault)
+	case sdk.Ignored:
+		t.Fatalf("unexpected stale/ignored packet id=%d", ev.MsgID)
+	case sdk.Fenced:
+		if s.expectFence {break}
+		t.Fatal("unexpected short-tag reuse fence in two rounds")
+	case sdk.Closed:
+		s.closed++
+	}
+	return ev
+}
+func (s *gateSeat) deadline(t *testing.T) {
+	t.Helper()
+	ck(t, s.c.SetReadDeadline(time.Now().Add(5*time.Second)))
+}
+func (s *gateSeat) request(t *testing.T, id uint32, b []byte) []byte {
+	t.Helper()
+	n, e := s.Game(id, b)
+	ck(t, e)
+	s.deadline(t)
+	for {
+		ev := s.next(t)
+		if ev.Kind == sdk.FrameReceived || ev.Kind == sdk.Closed {
+			continue
+		}
+		if ev.Kind != sdk.GamePacket || ev.MsgID != id || n != ev.Seq || ev.Game.Flags != 0 {
+			t.Fatalf("wrong fixed PB response: %+v", ev)
+		}
+		return ev.Game.Payload
+	}
+}
+func (s *gateSeat) access(t *testing.T, epoch, round uint64) *sdk.Handle {
+	t.Helper()
+	return s.accessOrReplace(t, epoch, round, "")
+}
+func (s *gateSeat) accessOrReplace(t *testing.T, epoch, round uint64, replace string) *sdk.Handle {
+	t.Helper()
+	n, e := s.Access(sdk.AccessRequest{RequestID: msgid.MsgRoomAccess, ResponseID: msgid.MsgRoomAccess, RoomID: roomID, Epoch: epoch, Round: round, FrameMode: sessroute.FrameNormal, ReplaceAdmission: replace})
+	ck(t, e)
+	s.deadline(t)
+	for {
+		ev := s.next(t)
+		if ev.Kind == sdk.FrameReceived || ev.Kind == sdk.Closed {
+			continue
+		}
+		if ev.Kind != sdk.Installed || ev.Seq != n || ev.MsgID != msgid.MsgRoomAccess {
+			t.Fatalf("wrong Access result: %+v", ev)
+		}
+		return ev.Handle
+	}
+}
+func (s *gateSeat) frame(t *testing.T, h *sdk.Handle, owner *ownerAudit) *sdk.Frame {
+	t.Helper()
+	ev := s.next(t)
+	a := h.Admission()
+	if ev.Kind != sdk.FrameReceived || ev.Handle != h || ev.MsgID != msgid.MsgFPSFrame || ev.Frame.WorldEpoch != a.WorldEpoch || ev.Frame.Objects[a.Seat].Kind != fpsarena.Player {
+		t.Fatalf("wrong FPS push for round %d, got %s %d", a.Round, ev.Kind, ev.MsgID)
+	}
+	tag, body, e := sessroute.Decode(s.last.Payload)
+	ck(t, e)
+	grant, ok := owner.source(body)
+	if !ok || grant.Binding != s.bound || grant.Ref.Epoch != a.WorldEpoch || grant.Seat != a.Seat || tag != a.RouteTag {
+		t.Fatal("TCP frame did not originate in the intended owner/world/seat/binding")
+	}
+	return ev.Frame
+}
+func (s *gateSeat) move(t *testing.T, h *sdk.Handle, o *ownerAudit, seq uint32, baseline *sdk.Frame) {
+	t.Helper()
+	a := h.Admission()
+	direction := 1.
+	if seq == 2 {
+		direction = -1
+	}
+	v := fpsarena.Input{MoveZ: direction * .5}
+	next, e := h.Submit(v)
+	ck(t, e)
+	if next != seq {
+		t.Fatalf("SDK input %d, want %d", next, seq)
+	}
+	s.deadline(t)
+	for {
+		u := s.frame(t, h, o)
+		entity := u.Objects[a.Seat]
+		if entity.Vel.Z*direction > 0 && (entity.Pos.Z-baseline.Objects[a.Seat].Pos.Z)*direction > 0 {
+			break
+		}
+	}
+	v.Seq = seq
+	body, e := sdk.InputBody(v)
+	ck(t, e)
+	if !bytes.Equal(o.inputAt(o.readCount()-1), body) {
+		t.Fatal("owner did not receive input confirmed by changed authoritative position")
+	}
+}
+
+// Nearest-rank quantiles, same machine/clock; one active player, no capacity claim.
+func (s *gateSeat) sample(t *testing.T, label string, h *sdk.Handle, o *ownerAudit) {
+	t.Helper()
+	const n = 100
+	var ages []time.Duration
+	var body, payload, rs int
+	for range n {
+		s.deadline(t)
+		f := s.frame(t, h, o)
+		age := time.Duration(s.c.readAt - f.SourceUnixNano)
+		if age < 0 {
+			t.Fatal("negative clock-domain sample")
+		}
+		ages = append(ages, age)
+		body += f.BodyBytes
+		payload += f.PayloadBytes
+		rs += f.WireBytes
+	}
+	slices.Sort(ages)
+	t.Logf("%s loopback functional sample (not capacity): owner SourceUnixNano -> last client TCP read; frames=%d P50=%s P99=%s; downlink body / routed PB / RS socket bytes = %d / %d / %d", label, n, ages[49], ages[98], body, payload, rs)
+}
+func (s *gateSeat) wireStats(t *testing.T, wantInputs int) {
+	t.Helper()
+	n := 0
+	s.totalOut = s.c.out.Len()
+	for s.c.out.Len() > 0 {
+		p, e := wire.Read(&s.c.out, s.lab.cfg.MaxPayloadBytes)
+		ck(t, e)
+		switch p.MsgID {
+		case msgid.MsgRouteReuseFenceAck:
+			t.Fatal("unexpected fence ACK")
+		case msgid.MsgFPSInput:
+			tag, b, e := sessroute.Decode(p.Payload)
+			ck(t, e)
+			if tag > 127 || len(b) != 53 || len(p.Payload) != 57 || p.Flags != 0 {
+				t.Fatal("incorrect observed input envelope")
+			}
+			n++
+		}
+	}
+	if n != wantInputs {
+		t.Fatalf("sent %d FPS inputs, want %d", n, wantInputs)
+	}
+	t.Logf("TCP connection application bytes (incl RS headers/auth/controls/Game): wrote=%d read=%d; %d inputs: body=53, payload=57, socket=73; zero reuse fence/ACK", s.totalOut, s.totalIn, n)
+}
+func startRound(t *testing.T, s *gateSeat, epoch, round uint64, mode string) logic.RunInfo {
+	t.Helper()
+	r := rpc(t, s, msgid.MsgRoomReady, &pb.RoomReadyRequest{RoomID: roomID, Epoch: epoch, Round: round - 1, Ready: true}, pb.MarshalRoomReadyRequest, pb.UnmarshalRoomReadyResponse)
+	if r.Code != 0 {
+		t.Fatalf("Ready: %+v", r)
+	}
+	v := rpc(t, s, msgid.MsgRoomStart, &pb.RoomStartRequest{RoomID: roomID, Epoch: epoch, Round: round, Mode: mode}, pb.MarshalRoomStartRequest, pb.UnmarshalRoomStartResponse)
+	if v.Code != 0 || v.State != view.RoomRunning || v.Round != round {
+		t.Fatalf("Start: %+v", v)
+	}
+	info, e := logic.RecoverRun(t.Context(), s.lab.reg, roomID, round)
+	ck(t, e)
+	if info.Round != round || info.Mode != mode || info.Key == "" {
+		t.Fatal("no committed run")
+	}
+	return info
+}
+func finishRound(t *testing.T, s *gateSeat, info logic.RunInfo) {
+	t.Helper()
+	ck(t, logic.FinishRun(t.Context(), s.lab.reg, roomID, info.Round, info.Key))
+	v := rpc(t, s, msgid.MsgRoomView, &pb.RoomViewRequest{RoomID: roomID}, pb.MarshalRoomViewRequest, pb.UnmarshalRoomViewResponse)
+	if v.Code != 0 || v.Info == nil || v.Info.RunState != view.RoomWaiting || v.Info.Round != info.Round || len(v.Info.Seats) != 1 || v.Info.Seats[0].Ready || !v.Info.Seats[0].Connected || v.Info.Seats[0].PlayerID != playerID || v.Info.Seats[0].Slot != 1 {
+		t.Fatalf("Finish: not same Waiting room with unready online seat: %+v", v)
+	}
+}
+func TestGeneratedGateFPSRounds(t *testing.T) {verifyGateFPSRounds(t,newFabric(t))}
+func TestGeneratedGateFPSReservedRounds(t *testing.T) {verifyGateFPSRounds(t,configuredFabric(t,0,true))}
+func verifyGateFPSRounds(t *testing.T,f *fabric) {
+	s := f.open(t, "first")
+	business := join(t, s)
+	s.bound = f.binding(t, "first")
+	checkBag(t, s, f.roundLab, 9)
+	var old *sdk.Handle
+	for i, mode := range []string{"alpha", "bravo"} {
+		round := uint64(i + 1)
+		owner := f.owners[i]
+		run := startRound(t, s, business.Epoch, round, mode)
+		h := s.access(t, business.Epoch, round)
+		a := h.Admission()
+		if a.RouteTag != uint16(round) || a.Seat != 1 || a.LastAcceptedSeq != 0 || a.Round != round {
+			t.Fatal("bad initial admission", a)
+		}
+		s.deadline(t)
+		base := s.frame(t, h, owner)
+		s.move(t, h, owner, 1, base)
+		if h != s.access(t, business.Epoch, round) {
+			t.Fatal("repeated Access replaced a healthy handle")
+		}
+		checkBag(t, s, f.roundLab, int64(8-i))
+		if owner.readCount() != 1 || owner.loads.Load() != 1 {
+			t.Fatal("replayed world or forwarded input", mode)
+		}
+		if i == 0 {
+			s.sample(t, "connection 1 / owner A", h, owner)
+			finishRound(t, s, run)
+			old = h
+			t.Log("round 1 (A): tag 1; baseline decoded; input seq=1 changed authoritative position; Finish committed Waiting")
+			continue
+		}
+		if !bytes.Equal(f.owners[0].inputAt(0), owner.inputAt(0)) || old.Admission().WorldEpoch == a.WorldEpoch || s.closed != 1 {
+			t.Fatal("rounds did not switch worlds on the same connection")
+		}
+		if _, e := old.Submit(fpsarena.Input{}); !errors.Is(e, sdk.ErrStale) {
+			t.Fatal("old A handle still usable after B baseline", e)
+		}
+		t.Log("round 2 (B): same TCP binding, tag 2; identical 53 bytes changed B's authoritative position; fixed bag stayed on Game")
+		before := owner.lastFrame()
+		if before.Grant.Binding != s.bound {
+			t.Fatal("missing old B frame")
+		}
+		// Omit exactly one already sequenced ordinary update, then let the real owner
+		// publish subsequent frames to the real Gate. Do not close from the client:
+		// consume any prior buffered frames until the *peer* closes the physical TCP.
+		owner.omitNext.Store(true)
+		ck(t,s.c.SetReadDeadline(time.Now().Add(4*time.Second)))
+		for { _,err:=wire.Read(s.c,f.cfg.MaxPayloadBytes); if err==nil {continue}; if !errors.Is(err,io.EOF)&&!errors.Is(err,io.ErrUnexpectedEOF)&&!errors.Is(err,syscall.ECONNRESET){t.Fatalf("no Gate-initiated TCP close on gap: %v",err)};break }
+		if owner.omitted.Load()<=1 {t.Fatal("no specific delta omitted")}; t.Logf("controlled missing state seq=%d: observed physical Gate disconnect before client Close",owner.omitted.Load())
+		ck(t, s.Close())
+		s.wireStats(t, 2)
+		again := f.open(t, "second")
+		state := reconnect(t, again, business.Epoch)
+		again.bound = f.binding(t, "second")
+		if again.bound.BindID == s.bound.BindID || again.bound.ConnectionNonce == s.bound.ConnectionNonce || state.Round != round || state.RunState != view.RoomRunning {
+			t.Fatal("did not reconnect to active B from a fresh binding")
+		}
+		back := again.access(t, state.Epoch, round)
+		ad := back.Admission()
+		if ad.RouteTag != 1 || ad.AdmissionID == a.AdmissionID || ad.WorldEpoch != a.WorldEpoch || ad.Seat != a.Seat || ad.LastAcceptedSeq != 1 {
+			t.Fatalf("relogin lost world/seat/watermark or reused admission: old epoch=%d new=%+v", a.WorldEpoch, ad)
+		}
+		again.deadline(t)
+		fresh := again.frame(t, back, owner)
+		if fresh.Tick <= base.Tick {
+			t.Fatal("world clock reset across login")
+		}
+		if _, e := h.Submit(fpsarena.Input{}); !errors.Is(e, sdk.ErrStale) {
+			t.Fatal("closed binding SDK still submits", e)
+		}
+		if e := owner.node.Push(t.Context(), before); e!=nil && !errors.Is(e, gateway.ErrBindingStale) && !errors.Is(e,managed.ErrGrant) {
+			t.Fatalf("unexpected local result for fenced old frame: %v", e)
+		}
+		if e := owner.gateClient.Input(t.Context(), before.Grant, owner.inputAt(0)); !errors.Is(e, managed.ErrGrant) {
+			t.Fatalf("late genuine input for old binding not rejected by B: %v", e)
+		}
+		again.move(t, back, owner, 2, fresh)
+		again.sample(t, "connection 2 / owner B", back, owner)
+		checkBag(t, again, f.roundLab, 6)
+		recovered := again.accessOrReplace(t, state.Epoch, round, ad.AdmissionID)
+		ra := recovered.Admission()
+		if ra.AdmissionID == ad.AdmissionID || ra.RouteTag == ad.RouteTag || ra.LastAcceptedSeq != 2 || ra.WorldEpoch != ad.WorldEpoch || ra.Seat != ad.Seat {
+			t.Fatal("conditional rebaseline lost identity/watermark or did not replace stream", ra)
+		}
+		again.deadline(t)
+		_ = again.frame(t, recovered, owner)
+		if again.accessOrReplace(t, state.Epoch, round, ad.AdmissionID) != recovered {
+			t.Fatal("replayed recovery replaced the healthy successor")
+		}
+		finishRound(t, again, run)
+		again.wireStats(t, 1)
+		if owner.loads.Load() != 1 || owner.readCount() != 2 || f.owners[0].readCount() != 1 || again.closed != 2 {
+			t.Fatal("reopened world, unexpected owner input count, or missing close")
+		}
+		t.Logf("relogin B: same epoch %d / seat 1, later full baseline tick %d, new tag 1; authority watermark=1, accepted new seq=2; old frame never reached the new handle and old input rejected; conditional same-socket rebaseline water=2; replay retained the healthy successor", ad.WorldEpoch, fresh.Tick)
+	}
+	for _, id := range []uint32{msgid.MsgFPSInput, msgid.MsgFPSStreamReady, msgid.MsgRouteReuseFenceAck} {
+		if f.gameCount(id) != 0 {
+			t.Fatal("routed data fell back to fixed Game", id)
+		}
+	}
+}

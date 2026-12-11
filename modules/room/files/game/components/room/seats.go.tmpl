@@ -1,0 +1,105 @@
+package room
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strconv"
+
+	"{{MODULE}}/db"
+	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
+)
+
+func (c *Component) waitingHost(id int64, epoch uint64, conn string) error {
+	if _, err := c.Authorize(id, epoch, conn); err != nil {
+		return err
+	}
+	d := c.owner.Dao()
+	if d.GetHostID() != id {
+		return apperrors.ErrRoomNotHost
+	}
+	if d.GetRunState() != 0 {
+		return apperrors.ErrRoomNotWaiting
+	}
+	return nil
+}
+
+// Invite 不占座。handler 同事务把签发条件记入本人收件箱；不经控制器转投，回包丢失也能查到。
+func (c *Component) Invite(id int64, epoch uint64, conn string, to int64) (view.RoomOffer, error) {
+	if err := c.waitingHost(id, epoch, conn); err != nil {
+		return view.RoomOffer{}, err
+	}
+	d := c.owner.Dao()
+	if _, seated := d.GetSeats(to); to <= 0 || seated {
+		return view.RoomOffer{}, apperrors.ErrRoomInvalid
+	}
+	return view.RoomOffer{RoomID: c.owner.UniqueID(), To: to, From: id, Term: d.GetHostTerm(), Issued: d.GetEpochSeed()}, nil
+}
+
+// Accept 只收 handler 从已锁定的收件箱核对 token 和时效后取出的事实。名单、满员与普通 Join 共走 admit。
+func (c *Component) Accept(id int64, conn string, offer view.RoomOffer) (RoomSnapshot, error) {
+	if id <= 0 || !ValidConnection(conn) {
+		return RoomSnapshot{}, apperrors.ErrRoomInvalid
+	}
+	if err := c.checkOpen(); err != nil {
+		return RoomSnapshot{}, err
+	}
+	d := c.owner.Dao()
+	if d.GetRunState() != 0 {
+		return RoomSnapshot{}, apperrors.ErrRoomNotWaiting
+	}
+	barrier, kicked := d.GetKicked(id)
+	if offer.RoomID != c.owner.UniqueID() || offer.To != id || offer.From != d.GetHostID() || offer.From <= 0 || offer.Term != d.GetHostTerm() || offer.Issued < barrier {
+		return RoomSnapshot{}, apperrors.ErrRoomInviteRequired
+	}
+	if _, seated := d.GetSeats(id); seated {
+		return RoomSnapshot{}, apperrors.ErrRoomInvalid
+	}
+	snapshot, err := c.admit(id, conn)
+	if err == nil && kicked {
+		d.DelKicked(id)
+	}
+	return snapshot, err
+}
+
+// kickRef 是宿主给房主的目标席位版本，不泄露能用于重连的 epoch。换代后须重读快照再踢。
+func kickRef(round uint64, seat *db.RoomSeat) string {
+	sum := sha256.Sum256([]byte(strconv.FormatUint(round, 10) + ":" + strconv.FormatUint(seat.GetEpoch(), 10) + ":" + seat.GetConnection()))
+	return hex.EncodeToString(sum[:])
+}
+
+func (c *Component) Kick(id int64, epoch uint64, conn string, to int64, ref string) (uint64, error) {
+	if err := c.waitingHost(id, epoch, conn); err != nil {
+		return 0, err
+	}
+	if to <= 0 || to == id {
+		return 0, apperrors.ErrRoomInvalid
+	}
+	d := c.owner.Dao()
+	seat, ok := d.GetSeats(to)
+	if !ok {
+		return 0, apperrors.ErrRoomNotMember
+	}
+	if ref != kickRef(d.GetRound(), seat) {
+		return 0, apperrors.ErrRoomStaleEpoch
+	}
+	removed := seat.GetEpoch()
+	d.SetKicked(to, d.GetEpochSeed())
+	d.DelSeats(to)
+	d.DelOnline(to)
+	return removed, nil
+}
+
+func (c *Component) SetReady(id int64, epoch uint64, conn string, round uint64, ready bool) error {
+	seat, err := c.Authorize(id, epoch, conn)
+	if err != nil {
+		return err
+	}
+	if c.owner.Dao().GetRunState() != 0 || c.owner.Dao().GetRound() != round {
+		return apperrors.ErrRoomNotWaiting
+	}
+	if seat.GetReady() != ready {
+		seat.SetReady(ready)
+	}
+	return nil
+}

@@ -9,5 +9,11 @@ var (
 	ErrRoomFull       = errcode.Define({{ID:errcode:room_full}}, "room_full", "room is full")
 	ErrRoomNotMember  = errcode.Define({{ID:errcode:room_not_member}}, "room_not_member", "player is not in this room")
 	ErrRoomStaleEpoch = errcode.Define({{ID:errcode:room_stale_epoch}}, "room_stale_epoch", "room connection generation changed")
-	ErrRoomNotHost    = errcode.Define({{ID:errcode:room_not_host}}, "room_not_host", "only the host can close this room")
+	ErrRoomNotHost    = errcode.Define({{ID:errcode:room_not_host}}, "room_not_host", "only the host can perform this operation")
+	ErrRoomInviteRequired = errcode.Define({{ID:errcode:room_invite_required}}, "room_invite_required", "a current invitation is required")
+	ErrRoomNotWaiting = errcode.Define({{ID:errcode:room_not_waiting}}, "room_not_waiting", "room is not waiting")
+	// 准入尚未交付；旧短号的有序 Fence/Ack 完成后重试同一轮 Access，不重开房。
+	ErrRoomRouteFencePending = errcode.Define({{ID:errcode:room_route_fence_pending}}, "room_route_fence_pending", "session route reuse fence pending")
+	ErrRoomNodeCapacity = errcode.Define({{ID:errcode:room_node_capacity}}, "room_node_capacity", "insufficient reserved room capacity")
+	ErrRoomInboxFull = errcode.Define({{ID:errcode:room_inbox_full}}, "room_inbox_full", "invite inbox is full")
 )

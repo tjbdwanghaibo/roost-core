@@ -1,0 +1,8 @@
+package handler
+
+import "{{MODULE}}/game/view"
+
+//roost:nest rollback=undo
+func handlerRoomReady(target view.IRoomEntity, playerID int64, epoch uint64, connection string, round uint64, ready bool) error {
+	return target.Room().SetReady(playerID, epoch, connection, round, ready)
+}

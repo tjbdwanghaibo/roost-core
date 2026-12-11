@@ -55,6 +55,17 @@ const MaxSeats int32 = 64
 // Open 只供服务端：uniqueID 的分配和开房权限由调用方负责。重复初始化相同规则不重置已开房间，
 // 初始化后崩溃可以重试；已关闭的 ID 永不再开。
 func (component *Component) Open(capacity int32) error {
+	return component.open(capacity, 0)
+}
+
+func (component *Component) OpenInviteOnly(capacity int32, hostID int64) error {
+	if hostID <= 0 {
+		return apperrors.ErrRoomInvalid
+	}
+	return component.open(capacity, hostID)
+}
+
+func (component *Component) open(capacity int32, hostID int64) error {
 	if capacity < 1 || capacity > MaxSeats {
 		return apperrors.ErrRoomInvalid
 	}
@@ -62,11 +73,15 @@ func (component *Component) Open(capacity int32) error {
 	if dao.GetClosed() {
 		return apperrors.ErrRoomClosed
 	}
-	if dao.GetCapacity() != 0 && dao.GetCapacity() != capacity {
+	if dao.GetCapacity() != 0 && (dao.GetCapacity() != capacity || dao.GetInitialHost() != hostID) {
 		return apperrors.ErrRoomInvalid
 	}
 	if dao.GetCapacity() == 0 {
 		dao.SetCapacity(capacity)
+		if hostID != 0 {
+			dao.SetInitialHost(hostID)
+			dao.SetHostID(hostID)
+		}
 	}
 	return nil
 }
@@ -91,16 +106,28 @@ func (component *Component) Join(playerID int64, connection string) (RoomSnapsho
 	if err := component.checkOpen(); err != nil {
 		return RoomSnapshot{}, err
 	}
-	// 入房的拦截事件（matchroom 在这里校验名单）：在 Room 上发布，第一个拒绝原样返回，什么都不写。
-	if err := component.owner.Publish(event.RoomJoining{PlayerID: playerID}); err != nil {
-		return RoomSnapshot{}, err
-	}
 	dao := component.owner.Dao()
 	if seat, exists := dao.GetSeats(playerID); exists {
 		if seat.GetConnection() != connection {
 			return RoomSnapshot{}, apperrors.ErrRoomStaleEpoch
 		}
 		return component.Snapshot(playerID), nil
+	}
+	if dao.GetRunState() != 0 {
+		return RoomSnapshot{}, apperrors.ErrRoomNotWaiting
+	}
+	_, kicked := dao.GetKicked(playerID)
+	if kicked || (dao.GetInitialHost() != 0 && !(dao.SeatsLen() == 0 && playerID == dao.GetInitialHost())) {
+		return RoomSnapshot{}, apperrors.ErrRoomInviteRequired
+	}
+	return component.admit(playerID, connection)
+}
+
+// admit 是普通 Join 和通过邀请接受共用的唯一新增席位路径。它不重放已有席位。
+func (component *Component) admit(playerID int64, connection string) (RoomSnapshot, error) {
+	dao := component.owner.Dao()
+	if err := component.owner.Publish(event.RoomJoining{PlayerID: playerID}); err != nil {
+		return RoomSnapshot{}, err
 	}
 	if dao.SeatsLen() >= int(dao.GetCapacity()) {
 		return RoomSnapshot{}, apperrors.ErrRoomFull
@@ -166,6 +193,7 @@ func (component *Component) Reconnect(playerID int64, expectedEpoch uint64, conn
 	if err != nil {
 		return RoomSnapshot{}, err
 	}
+	seat.SetReady(false)
 	seat.SetEpoch(next)
 	seat.SetConnection(connection)
 	dao.SetOnline(playerID, connection)
@@ -218,8 +246,12 @@ func (component *Component) Authorize(playerID int64, epoch uint64, connection s
 // Disconnect 是服务端断线回调入口。接入层在成功 Join/Reconnect 后捕获该 Epoch；
 // 旧连接迟到的关闭事件返回 false，不影响新连接，也不踢出座位或转移房主。
 func (component *Component) Disconnect(playerID int64, epoch uint64) bool {
-	if _, err := component.Member(playerID, epoch); err != nil || !component.Connected(playerID) {
+	seat, err := component.Member(playerID, epoch)
+	if err != nil || !component.Connected(playerID) {
 		return false
+	}
+	if seat.GetReady() {
+		seat.SetReady(false)
 	}
 	component.owner.Dao().DelOnline(playerID)
 	return true
@@ -232,6 +264,9 @@ func (component *Component) Leave(playerID int64, epoch uint64, connection strin
 		return apperrors.ErrRoomInvalid
 	}
 	dao := component.owner.Dao()
+	if dao.GetRunState() != 0 {
+		return apperrors.ErrRoomNotWaiting
+	}
 	if _, exists := dao.GetSeats(playerID); !exists {
 		return nil
 	}
@@ -257,6 +292,7 @@ func (component *Component) Leave(playerID int64, epoch uint64, connection strin
 			return true
 		})
 		dao.SetHostID(hostID)
+		dao.SetHostTerm(dao.GetHostTerm() + 1)
 	}
 	return nil
 }
@@ -272,6 +308,9 @@ func (component *Component) Close(playerID int64, epoch uint64, connection strin
 	dao := component.owner.Dao()
 	if dao.GetHostID() != playerID {
 		return apperrors.ErrRoomNotHost
+	}
+	if dao.GetRunState() != 0 {
+		return apperrors.ErrRoomNotWaiting
 	}
 	for _, seat := range component.Snapshot(playerID).Seats {
 		dao.DelSeats(seat.PlayerID)
@@ -299,13 +338,19 @@ func (component *Component) View(playerID int64, connection string) (RoomSnapsho
 // Snapshot 是不做成员检查的值快照（View 先检查再调用它）；Epoch 只填给 playerID 自己。
 func (component *Component) Snapshot(playerID int64) RoomSnapshot {
 	dao := component.owner.Dao()
-	out := RoomSnapshot{Capacity: dao.GetCapacity(), HostID: dao.GetHostID(), Closed: dao.GetClosed()}
+	out := RoomSnapshot{Capacity: dao.GetCapacity(), HostID: dao.GetHostID(), Closed: dao.GetClosed(), InviteOnly: dao.GetInitialHost() != 0,
+		Round: dao.GetRound(), RunState: dao.GetRunState(), RunMode: dao.GetRunMode()}
 	if seat, exists := dao.GetSeats(playerID); exists {
 		out.Epoch = seat.GetEpoch()
 	}
 	dao.RangeSeats(func(id int64, seat *db.RoomSeat) bool {
 		online, ok := dao.GetOnline(id)
-		out.Seats = append(out.Seats, SeatSnapshot{PlayerID: id, Slot: seat.GetSlot(), Connected: ok && online == seat.GetConnection()})
+		connected := ok && online == seat.GetConnection()
+		s := SeatSnapshot{PlayerID: id, Slot: seat.GetSlot(), Connected: connected, Ready: connected && seat.GetReady()}
+		if playerID == out.HostID && id != playerID {
+			s.KickRef = kickRef(out.Round, seat)
+		}
+		out.Seats = append(out.Seats, s)
 		return true
 	})
 	slices.SortFunc(out.Seats, func(a, b SeatSnapshot) int { return int(a.Slot) - int(b.Slot) })

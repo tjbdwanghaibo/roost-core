@@ -17,6 +17,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/network/playeraccess"
 	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
 	roomentity "{{MODULE}}/game/entities/room"
+	inboxentity "{{MODULE}}/game/entities/room_inbox"
 	"{{MODULE}}/game/handler"
 	roomlogic "{{MODULE}}/game/modules/room"
 	"{{MODULE}}/protocol/pb"
@@ -41,9 +42,10 @@ func newRoomEndpointFixture(t *testing.T) *roomEndpointFixture {
 func newRoomEndpointFixtureWith(t *testing.T, committer nest.TransactionCommitter) *roomEndpointFixture {
 	t.Helper()
 	roomentity.RegisterEntity()
+	inboxentity.RegisterEntity()
 	access := entity.NewManagerAccess(entity.NewEntityManager())
 	engine := nest.NewEngine(nest.NestOptionWithGetter(access), nest.NestOptionWithTransactionCommitter(committer), nest.NestOptionWithWorkerPools(nest.WorkerPoolConfig{Workers: 2, QueueCap: 64}, nest.WorkerPoolConfig{}, nest.WorkerPoolConfig{}))
-	for _, register := range []func(*nest.NestMgr) error{handler.RegisterRoomOpenNestHandlersOn, handler.RegisterRoomJoinNestHandlersOn, handler.RegisterRoomViewNestHandlersOn, handler.RegisterRoomLeaveNestHandlersOn, handler.RegisterRoomReconnectNestHandlersOn, handler.RegisterRoomDisconnectNestHandlersOn, handler.RegisterRoomCloseNestHandlersOn} {
+	for _, register := range []func(*nest.NestMgr) error{handler.RegisterRoomOpenNestHandlersOn, handler.RegisterRoomJoinNestHandlersOn, handler.RegisterRoomViewNestHandlersOn, handler.RegisterRoomLeaveNestHandlersOn, handler.RegisterRoomReconnectNestHandlersOn, handler.RegisterRoomDisconnectNestHandlersOn, handler.RegisterRoomCloseNestHandlersOn, handler.RegisterRoomSeatsNestHandlersOn, handler.RegisterRoomReadyNestHandlersOn} {
 		if err := register(engine); err != nil {
 			t.Fatal(err)
 		}
@@ -154,6 +156,221 @@ func TestRoomPBPreservesSnapshotAndInvalidRequestsFailClosed(t *testing.T) {
 	}
 	if _, err := f.controller.HandleRoomJoin(roomContext(201, "d"), nil); err == nil {
 		t.Fatal("nil request accepted")
+	}
+}
+
+// seatEndpoints 走认证控制器、生成的 Sender、实际实体锁与事务；不会把客户端请求当成已签发邀请。
+type seatEndpoints struct {
+	*roomEndpointFixture
+	t  *testing.T
+	id int64
+}
+
+func (s seatEndpoints) join(id int64, conn string) *pb.RoomJoinResponse {
+	s.t.Helper()
+	r, e := s.controller.HandleRoomJoin(roomContext(id, conn), &pb.RoomJoinRequest{RoomID: s.id})
+	if e != nil {
+		s.t.Fatal(e)
+	}
+	return r
+}
+func (s seatEndpoints) view(id int64, conn string) *pb.RoomInfo {
+	s.t.Helper()
+	r, e := s.controller.HandleRoomView(roomContext(id, conn), &pb.RoomViewRequest{RoomID: s.id})
+	if e != nil || r.Code != 0 {
+		s.t.Fatal(r, e)
+	}
+	return r.Info
+}
+func (s seatEndpoints) invite(host int64, conn string, epoch uint64, to int64) int32 {
+	s.t.Helper()
+	r, e := s.controller.HandleRoomInvite(roomContext(host, conn), &pb.RoomInviteRequest{RoomID: s.id, Epoch: epoch, TargetID: to})
+	if e != nil {
+		s.t.Fatal(e)
+	}
+	return r.Code
+}
+func (s seatEndpoints) notes(id int64) []pb.RoomInvitation {
+	s.t.Helper()
+	r, e := s.controller.HandleRoomInvites(roomContext(id, "inbox"), &pb.RoomInvitesRequest{})
+	if e != nil || r.Code != 0 {
+		s.t.Fatal(r, e)
+	}
+	return r.Invites
+}
+func (s seatEndpoints) accept(id int64, conn, token string) *pb.RoomAcceptResponse {
+	s.t.Helper()
+	r, e := s.controller.HandleRoomAccept(roomContext(id, conn), &pb.RoomAcceptRequest{RoomID: s.id, Token: token})
+	if e != nil {
+		s.t.Fatal(e)
+	}
+	return r
+}
+func (s seatEndpoints) kick(host int64, conn string, epoch uint64, to int64, ref string) int32 {
+	s.t.Helper()
+	r, e := s.controller.HandleRoomKick(roomContext(host, conn), &pb.RoomKickRequest{RoomID: s.id, Epoch: epoch, TargetID: to, KickRef: ref})
+	if e != nil {
+		s.t.Fatal(e)
+	}
+	return r.Code
+}
+
+func TestRoomSeatsDesignatedHostAndPersonalInbox(t *testing.T) {
+	s := seatEndpoints{newRoomEndpointFixture(t), t, 82201}
+	ctx := context.Background()
+	if err := roomlogic.OpenInviteOnly(ctx, s.registry, s.id, 2, 11); err != nil {
+		t.Fatal(err)
+	}
+	if s.join(12, "b").Code == 0 || roomlogic.Open(ctx, s.registry, s.id, 2) == nil || roomlogic.OpenInviteOnly(ctx, s.registry, s.id, 2, 12) == nil {
+		t.Fatal("first join or repeated open stole the room")
+	}
+	h := s.join(11, "a").Info
+	if h == nil || !h.InviteOnly || h.HostID != 11 {
+		t.Fatal(h)
+	}
+	if s.invite(12, "b", h.Epoch, 99) == 0 || s.invite(11, "other", h.Epoch, 99) == 0 || s.access.Manager().Len() != 1 {
+		t.Fatal("unauthorized creation of inbox")
+	}
+	if s.invite(11, "a", h.Epoch, 12) != 0 || len(s.view(11, "a").Seats) != 1 || s.join(12, "b").Code == 0 {
+		t.Fatal("invite took a seat or became implicit admission")
+	}
+	n := s.notes(12)
+	if len(n) != 1 || n[0].RoomID != s.id || n[0].From != 11 || n[0].Token == "" || len(s.notes(13)) != 0 {
+		t.Fatal(n)
+	}
+	if s.accept(13, "c", n[0].Token).Code == 0 || s.accept(12, "b", "wrong").Code == 0 {
+		t.Fatal("accepted another player's or a wrong token")
+	}
+	a := s.accept(12, "b", n[0].Token)
+	if a.Code != 0 || len(a.Info.Seats) != 2 || a.Info.Seats[1].Ready || a.Info.Seats[0].KickRef != "" || len(s.notes(12)) != 0 {
+		t.Fatal(a)
+	}
+	// PB 保留非零 Round，控制器不可丢掉它、把下一轮请求当成本轮的准备。
+	raw, err := pb.MarshalRoomReadyRequest(&pb.RoomReadyRequest{RoomID: s.id, Epoch: a.Info.Epoch, Ready: true, Round: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := pb.UnmarshalRoomReadyRequest(raw)
+	if err != nil || req.Round != 1 {
+		t.Fatal(req, err)
+	}
+	denied, err := s.controller.HandleRoomReady(roomContext(12, "b"), req)
+	if err != nil || denied.Code == 0 {
+		t.Fatal(denied, err)
+	}
+	req.Round = 0
+	ok, err := s.controller.HandleRoomReady(roomContext(12, "b"), req)
+	if err != nil || ok.Code != 0 || !s.view(11, "a").Seats[1].Ready {
+		t.Fatal(ok, err)
+	}
+	if s.accept(12, "late", n[0].Token).Code == 0 || s.join(12, "b").Info.Epoch != a.Info.Epoch {
+		t.Fatal("consumed invitation reused or same-connection Join failed to recover reply")
+	}
+}
+
+func TestRoomSeatsKickNeedsFreshOfferAndActualRemovedEpoch(t *testing.T) {
+	s := seatEndpoints{newRoomEndpointFixture(t), t, 82202}
+	conns, presence := startRoomPresence(t, s.roomEndpointFixture)
+	for _, v := range []struct {
+		id int64
+		c  string
+	}{{11, "a"}, {12, "old"}, {12, "new"}} {
+		conns.open(v.id, v.c)
+	}
+	if e := roomlogic.Open(context.Background(), s.registry, s.id, 2); e != nil {
+		t.Fatal(e)
+	}
+	h := s.join(11, "a").Info
+	if s.invite(11, "a", h.Epoch, 12) != 0 {
+		t.Fatal("invite")
+	}
+	old := s.notes(12)[0].Token
+	b := s.join(12, "old").Info
+	ref := s.view(11, "a").Seats[1].KickRef
+	if ref == "" || s.kick(12, "old", b.Epoch, 11, ref) == 0 || s.kick(11, "a", h.Epoch, 11, ref) == 0 || s.kick(11, "a", h.Epoch, 12, ref) != 0 || presence.Tracked() != 1 {
+		t.Fatal("host fence or committed kick cleanup failed")
+	}
+	if s.join(12, "new").Code == 0 || s.accept(12, "old", old).Code == 0 {
+		t.Fatal("ordinary public join or pre-kick invite admitted a kicked member")
+	}
+	if s.invite(11, "a", h.Epoch, 12) != 0 || s.join(12, "new").Code == 0 {
+		t.Fatal("reinvite lifted ban before acceptance")
+	}
+	fresh := s.notes(12)[0].Token
+	if old == fresh || s.accept(12, "old", old).Code == 0 {
+		t.Fatal("stale token")
+	}
+	a := s.accept(12, "new", fresh)
+	if a.Code != 0 || a.Info.Epoch <= b.Epoch || presence.Tracked() != 2 {
+		t.Fatal(a, presence.Tracked())
+	}
+	if s.kick(11, "a", h.Epoch, 12, ref) == 0 || s.join(12, "old").Code == 0 {
+		t.Fatal("old kick or connection touched new seat")
+	}
+	presence.Forget(s.id, 12, b.Epoch)
+	if presence.Tracked() != 2 {
+		t.Fatal("late cleanup retired replacement registration")
+	}
+	conns.close(12, "old")
+	conns.close(12, "new")
+	roomSeatGoesOffline(t, s.roomEndpointFixture, presence, s.id, 11, "a", 12)
+}
+
+func TestRoomSeatsFullAndCommitFailureDoNotConsumeOffer(t *testing.T) {
+	commit := &seatCommitter{}
+	s := seatEndpoints{newRoomEndpointFixtureWith(t, commit), t, 82203}
+	if err := roomlogic.Open(context.Background(), s.registry, s.id, 2); err != nil {
+		t.Fatal(err)
+	}
+	h := s.join(11, "a").Info
+	b := s.join(13, "c").Info
+	if s.invite(11, "a", h.Epoch, 12) != 0 {
+		t.Fatal("invite")
+	}
+	token := s.notes(12)[0].Token
+	if s.accept(12, "b", token).Code == 0 || s.notes(12)[0].Token != token {
+		t.Fatal("full room consumed or honored invite")
+	}
+	r, e := s.controller.HandleRoomLeave(roomContext(13, "c"), &pb.RoomLeaveRequest{RoomID: s.id, Epoch: b.Epoch})
+	if e != nil || r.Code != 0 {
+		t.Fatal(r, e)
+	}
+	commit.reject.Store(true)
+	if s.accept(12, "b", token).Code == 0 || len(s.view(11, "a").Seats) != 1 || s.notes(12)[0].Token != token {
+		t.Fatal("reject failed to roll back both entities")
+	}
+	commit.reject.Store(false)
+	if s.accept(12, "b", token).Code != 0 {
+		t.Fatal("cannot retry after rejection")
+	}
+}
+
+type seatCommitter struct{ reject atomic.Bool }
+
+func (c *seatCommitter) Commit(context.Context, dataengine.CommitRecord) error {
+	if c.reject.Load() {
+		return errors.New("injected seats commit failure")
+	}
+	return nil
+}
+
+func TestRoomSeatsTransferredHostInvalidatesPriorOffer(t *testing.T) {
+	s := seatEndpoints{newRoomEndpointFixture(t), t, 82204}
+	if e := roomlogic.Open(context.Background(), s.registry, s.id, 3); e != nil {
+		t.Fatal(e)
+	}
+	h := s.join(11, "a").Info
+	s.join(12, "b")
+	if s.invite(11, "a", h.Epoch, 13) != 0 {
+		t.Fatal("invite")
+	}
+	old := s.notes(13)[0].Token
+	r, e := s.controller.HandleRoomLeave(roomContext(11, "a"), &pb.RoomLeaveRequest{RoomID: s.id, Epoch: h.Epoch})
+	if e != nil || r.Code != 0 {
+		t.Fatal(r, e)
+	}
+	if s.accept(13, "c", old).Code == 0 {
+		t.Fatal("departed host's invitation admitted player")
 	}
 }
 

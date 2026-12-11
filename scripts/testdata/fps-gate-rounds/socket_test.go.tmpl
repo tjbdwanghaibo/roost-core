@@ -1,0 +1,158 @@
+package handler
+
+import (
+	"bytes"
+	"net"
+	"testing"
+	"time"
+
+	"example.com/fps-gate-rounds/protocol/msgid"
+	"example.com/fps-gate-rounds/protocol/pb"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"github.com/tjbdwanghaibo/roost-core/framework/nest/nesttest"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+)
+
+type socketSeat struct {
+	net.Conn
+	seq    uint32
+	onPush func(*wire.Packet)
+	tx, rx int
+}
+
+func (s *socketSeat) send(t *testing.T, id uint32, payload []byte) uint32 {
+	t.Helper()
+	s.seq++
+	ck(t, s.SetWriteDeadline(time.Now().Add(4*time.Second)))
+	c := &countWriter{Conn: s.Conn}
+	ck(t, wire.Write(c, []*wire.Packet{{MsgID: id, Seq: s.seq, Payload: payload}}, wire.DefaultMaxPayload))
+	if c.n != wire.HeaderSize+len(payload) {
+		t.Fatalf("short socket write: %d", c.n)
+	}
+	s.tx += c.n
+	return s.seq
+}
+
+type countWriter struct {
+	net.Conn
+	n int
+}
+
+func (w *countWriter) Write(p []byte) (int, error) { n, e := w.Conn.Write(p); w.n += n; return n, e }
+
+type countReader struct {
+	net.Conn
+	n int
+}
+
+func (r *countReader) Read(p []byte) (int, error) { n, e := r.Conn.Read(p); r.n += n; return n, e }
+func (s *socketSeat) read(t *testing.T) *wire.Packet {
+	t.Helper()
+	r := &countReader{Conn: s.Conn}
+	p, e := wire.Read(r, wire.DefaultMaxPayload)
+	ck(t, e)
+	if r.n != wire.HeaderSize+len(p.Payload) {
+		t.Fatalf("unexpected socket read: %d", r.n)
+	}
+	s.rx += r.n
+	return p
+}
+func (s *socketSeat) request(t *testing.T, id uint32, body []byte) []byte {
+	t.Helper()
+	seq := s.send(t, id, body)
+	ck(t, s.SetReadDeadline(time.Now().Add(5*time.Second)))
+	for {
+		p := s.read(t)
+		if p.Flags == wire.FlagPush && s.onPush != nil {
+			s.onPush(p)
+			continue
+		}
+		if p.Flags != 0 || p.MsgID != id || p.Seq != seq {
+			t.Fatalf("want PB response id=%d seq=%d; got flags=%d id=%d seq=%d", id, seq, p.Flags, p.MsgID, p.Seq)
+		}
+		return p.Payload
+	}
+}
+
+type lobbyRPC interface {
+	request(*testing.T, uint32, []byte) []byte
+}
+
+func rpc[Q, R any](t *testing.T, s lobbyRPC, id uint32, q *Q, encode func(*Q) ([]byte, error), decode func([]byte) (*R, error)) *R {
+	t.Helper()
+	b, e := encode(q)
+	ck(t, e)
+	r, e := decode(s.request(t, id, b))
+	ck(t, e)
+	return r
+}
+func (l *roundLab) login(t *testing.T, ticket string) *socketSeat {
+	t.Helper()
+	c, e := net.DialTimeout("tcp", l.tcp.Addr().String(), 2*time.Second)
+	ck(t, e)
+	t.Cleanup(func() { _ = c.Close() })
+	s := &socketSeat{Conn: c}
+	if resp := s.request(t, 0, []byte(ticket)); len(resp) != 0 {
+		t.Fatalf("unexpected auth body (%d B)", len(resp))
+	}
+	return s
+}
+func join(t *testing.T, s lobbyRPC) *pb.RoomInfo {
+	t.Helper()
+	r := rpc(t, s, msgid.MsgRoomJoin, &pb.RoomJoinRequest{RoomID: roomID}, pb.MarshalRoomJoinRequest, pb.UnmarshalRoomJoinResponse)
+	if r.Code != 0 || r.Info == nil || len(r.Info.Seats) != 1 || r.Info.Seats[0].PlayerID != playerID || r.Info.Seats[0].Slot != 1 || r.Info.Epoch == 0 {
+		t.Fatalf("room join: %+v", r)
+	}
+	return r.Info
+}
+func reconnect(t *testing.T, s lobbyRPC, epoch uint64) *pb.RoomInfo {
+	t.Helper()
+	r := rpc(t, s, msgid.MsgRoomReconnect, &pb.RoomReconnectRequest{RoomID: roomID, Epoch: epoch}, pb.MarshalRoomReconnectRequest, pb.UnmarshalRoomReconnectResponse)
+	if r.Code != 0 || r.Info == nil || r.Info.Epoch <= epoch || len(r.Info.Seats) != 1 || r.Info.Seats[0].PlayerID != playerID || r.Info.Seats[0].Slot != 1 || !r.Info.Seats[0].Connected {
+		t.Fatalf("room reconnect: %+v", r)
+	}
+	return r.Info
+}
+func (l *roundLab) binding(t *testing.T, ticket string) gateway.Binding {
+	t.Helper()
+	b, _, ok := l.game.SessionReceiver("session-" + ticket)
+	if !ok || b.PlayerID != playerID || b.Game != l.gameID || b.Gate != l.gateID {
+		t.Fatal("not active on fixed Game")
+	}
+	return b
+}
+func checkBag(t *testing.T, s lobbyRPC, l *roundLab, left int64) {
+	t.Helper()
+	before := l.gameCount(msgid.MsgBagDiscard)
+	q, e := pb.MarshalBagDiscardRequest(&pb.BagDiscardRequest{ItemID: 1001, Count: 1})
+	ck(t, e)
+	body := s.request(t, msgid.MsgBagDiscard, q)
+	expected, e := pb.MarshalBagDiscardResponse(&pb.BagDiscardResponse{ItemID: 1001, Left: left})
+	ck(t, e)
+	if !bytes.Equal(body, expected) {
+		r, e := pb.UnmarshalBagDiscardResponse(body)
+		t.Fatalf("fixed bag response differs from generated PB: %+v %v, want %d", r, e, left)
+	}
+	var held int64
+	ck(t, nesttest.With(t.Context(), l.engine, l.gamePlayer, func() { held = l.gamePlayer.Bag().Count(1001) }))
+	if held != left || l.gameCount(msgid.MsgBagDiscard) != before+1 {
+		t.Fatalf("fixed Game bag dispatch or authoritative count: held=%d want=%d", held, left)
+	}
+}
+func TestGeneratedGateGameReconnect(t *testing.T) {
+	l := newLab(t)
+	l.start(t, nil)
+	s := l.login(t, "first")
+	info := join(t, s)
+	checkBag(t, s, l, 9)
+	old := l.binding(t, "first")
+	ck(t, s.Close())
+	next := l.login(t, "second")
+	re := reconnect(t, next, info.Epoch)
+	b := l.binding(t, "second")
+	if b.ConnectionNonce == old.ConnectionNonce || b.BindID == old.BindID || b.SessionID == old.SessionID {
+		t.Fatal("did not establish new binding")
+	}
+	checkBag(t, next, l, 8)
+	t.Logf("loopback TCP/NATS generated Game: same room %d/slot 1, seat epoch %d -> %d, bag DAO 10 -> 9 -> 8; no FPS claims in this test", roomID, info.Epoch, re.Epoch)
+}

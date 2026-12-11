@@ -40,9 +40,23 @@ func TestModuleOwnedEntityInstallIsTransactional(t *testing.T) {
 	if moduleProjectDigest(t, root) != before {
 		t.Fatal("plan changed the project")
 	}
-	if len(plan.Modules) != 1 || plan.Modules[0].IDs["entity"]["Room"] != 4 || contains(plan.Modules[0].Files, "game/entities/room/lifecycle_gen.go") {
+	if len(plan.Modules) != 1 {
 		t.Fatalf("plan=%+v", plan)
 	}
+	// Room keeps the first available kind after Arena; RoomInbox needs its own kind,
+	// definitions and generated lifecycle. Neither lifecycle belongs to the module.
+	checkRoomEntities := func(kinds map[string]int64, files []string) {
+		t.Helper()
+		if len(kinds) != 2 || kinds["Room"] != 4 || kinds["RoomInbox"] != 5 {
+			t.Fatalf("entity IDs=%v; want Room=4, RoomInbox=5", kinds)
+		}
+		for _, pkg := range []string{"room", "room_inbox"} {
+			if !contains(files, "db/def/"+pkg+".go") || !contains(files, "game/entities/"+pkg+"/entity.go") || contains(files, "game/entities/"+pkg+"/lifecycle_gen.go") {
+				t.Fatalf("incorrect ownership for %s: %v", pkg, files)
+			}
+		}
+	}
+	checkRoomEntities(plan.Modules[0].IDs["entity"], plan.Modules[0].Files)
 	if len(plan.Prerequisites) != 0 {
 		t.Fatalf("owned entity leaked into prerequisites: %v", plan.Prerequisites)
 	}
@@ -52,7 +66,8 @@ func TestModuleOwnedEntityInstallIsTransactional(t *testing.T) {
 		t.Fatal(err)
 	}
 	owned := manifest.Modules["room"]
-	if owned.IDs["entity"]["Room"] != 4 || owned.Service != "game" || contains(owned.Files, "game/entities/room/lifecycle_gen.go") {
+	checkRoomEntities(owned.IDs["entity"], owned.Files)
+	if owned.Service != "game" {
 		t.Fatalf("ownership=%+v", owned)
 	}
 	if err := checkEntityOwnersBeforeGenerate(root, manifest); err != nil {
@@ -61,9 +76,11 @@ func TestModuleOwnedEntityInstallIsTransactional(t *testing.T) {
 	if err := diffManifest(root, manifest, false, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if report, err := VerifyModules(context.Background(), root, []string{"room"}, nil); err != nil || len(report.Modules) != 1 || report.Modules[0].Passed != 34 {
+	report, err := VerifyModules(context.Background(), root, []string{"room"}, nil)
+	if err != nil {
 		t.Fatalf("verify: %v %+v", err, report)
 	}
+	checkTaskModuleRows(t, report, map[string]int{"room": 44})
 	// 模块源码已经归业务所有，重复安装不能覆盖。
 	component := filepath.Join(root, "game/components/room/room.go")
 	raw, err := os.ReadFile(component)

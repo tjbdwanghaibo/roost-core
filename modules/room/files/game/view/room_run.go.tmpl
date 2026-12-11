@@ -1,0 +1,33 @@
+package view
+
+// RoomRunCommand 仅供可信 Nest 调用方；不是客户端协议。计划和后端回执不放入公开 RoomInfo。
+type RoomRunCommand struct {
+	Op                     string
+	PlayerID               int64
+	Epoch                  uint64
+	Connection             string
+	Round                  uint64
+	Mode, Key, Plan, Route string
+	HostID                 int64
+	Seats                  []RoomRunSeat
+}
+
+type RoomRunSeat struct {
+	PlayerID int64
+	Slot     int32
+}
+
+type RoomRunRecord struct {
+	State                  int32
+	Round                  uint64
+	Mode, Key, Plan, Route string
+	HostID                 int64
+	Seats                  []RoomRunSeat
+}
+
+const (
+	RoomWaiting int32 = iota
+	RoomStarting
+	RoomRunning
+	RoomEnding
+)

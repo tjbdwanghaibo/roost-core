@@ -1,0 +1,129 @@
+package room
+
+import (
+	"math"
+	"slices"
+
+	db "{{MODULE}}/db"
+	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
+)
+
+// RunAction 只在 Room 的锁内接收/推进事实，不调用后端。等待中的门槛在建计划前检查一次，
+// 在真正封存计划的事务中再按完整名单检查一次；并发 Start 只认首次已提交的计划。
+func (c *Component) RunAction(q view.RoomRunCommand) (view.RoomRunRecord, error) {
+	var none view.RoomRunRecord
+	d := c.owner.Dao()
+	invalid := apperrors.ErrRoomInvalid
+	if q.Round == 0 || q.Round > math.MaxInt64 {
+		return none, invalid
+	}
+	state, current := d.GetRunState(), d.GetRound()
+	record := func() view.RoomRunRecord {
+		r := view.RoomRunRecord{State: d.GetRunState(), Round: d.GetRound(), Mode: d.GetRunMode(), Key: d.GetRunNonce(), Plan: d.GetRunPlan(), Route: d.GetRunRoute(), HostID: d.GetHostID()}
+		d.RangeSeats(func(id int64, s *db.RoomSeat) bool {
+			r.Seats = append(r.Seats, view.RoomRunSeat{PlayerID: id, Slot: s.GetSlot()})
+			return true
+		})
+		slices.SortFunc(r.Seats, func(a, b view.RoomRunSeat) int { return int(a.Slot) - int(b.Slot) })
+		return r
+	}
+	if err := c.checkOpen(); err != nil {
+		return none, err
+	}
+	switch q.Op {
+	case "start-check", "freeze":
+		if _, err := c.Authorize(q.PlayerID, q.Epoch, q.Connection); err != nil {
+			return none, err
+		}
+		if q.PlayerID != d.GetHostID() {
+			return none, apperrors.ErrRoomNotHost
+		}
+		if q.Mode == "" || len(q.Mode) > 128 {
+			return none, invalid
+		}
+		if state != view.RoomWaiting {
+			if q.Round != current || q.Mode != d.GetRunMode() || state == view.RoomEnding {
+				return none, invalid
+			}
+			return record(), nil
+		}
+		if current >= math.MaxInt64 || q.Round != current+1 {
+			return none, invalid
+		}
+		r := record()
+		if len(r.Seats) == 0 {
+			return none, invalid
+		}
+		for _, s := range r.Seats {
+			seat, _ := d.GetSeats(s.PlayerID)
+			if !seat.GetReady() || !c.Connected(s.PlayerID) {
+				return none, invalid
+			}
+		}
+		if q.Op == "start-check" {
+			return r, nil
+		}
+		if q.HostID != r.HostID || !slices.Equal(q.Seats, r.Seats) || q.Key == "" || len(q.Key) > 128 || len(q.Plan) == 0 || len(q.Plan) > 1<<20 {
+			return none, invalid
+		}
+		d.SetRound(q.Round)
+		d.SetRunMode(q.Mode)
+		d.SetRunNonce(q.Key)
+		d.SetRunPlan(q.Plan)
+		d.SetRunRoute("")
+		d.SetRunState(view.RoomStarting)
+	case "access":
+		if _, err := c.Authorize(q.PlayerID, q.Epoch, q.Connection); err != nil {
+			return none, err
+		}
+		if q.Round != current || state != view.RoomRunning || (q.Key != "" && q.Key != d.GetRunNonce()) {
+			return none, invalid
+		}
+	case "recover": // 受信业务在重启、超时后按原轮次读取；不重新计划或分配房间。
+		if current != q.Round || state == view.RoomWaiting {
+			return none, invalid
+		}
+	case "opened", "ending", "ended":
+		if current != q.Round || q.Key == "" || q.Key != d.GetRunNonce() {
+			return none, invalid
+		}
+		switch q.Op {
+		case "opened":
+			if len(q.Route) == 0 || len(q.Route) > 1<<20 {
+				return none, invalid
+			}
+			if state == view.RoomRunning && d.GetRunRoute() == q.Route {
+				return record(), nil
+			}
+			if state != view.RoomStarting {
+				return none, invalid
+			}
+			d.SetRunRoute(q.Route)
+			d.SetRunState(view.RoomRunning)
+		case "ending":
+			if state == view.RoomWaiting || state == view.RoomEnding {
+				return record(), nil
+			}
+			if state != view.RoomStarting && state != view.RoomRunning {
+				return none, invalid
+			}
+			d.SetRunState(view.RoomEnding)
+		case "ended":
+			if state == view.RoomWaiting {
+				return record(), nil
+			}
+			if state != view.RoomEnding {
+				return none, invalid
+			}
+			d.RangeSeats(func(_ int64, s *db.RoomSeat) bool { s.SetReady(false); return true })
+			d.SetRunState(view.RoomWaiting)
+			d.SetRunPlan("")
+			d.SetRunRoute("")
+			d.SetRunMode("") // 保留 round/key，允许本轮结束重放，不污染下一轮。
+		}
+	default:
+		return none, invalid
+	}
+	return record(), nil
+}

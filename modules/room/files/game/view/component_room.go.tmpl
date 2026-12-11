@@ -7,6 +7,12 @@ import (
 // Room 是 Room 上 Room 组件对 game/ 下其它包公开的方法（实现在 game/components/room，语义见那里）；只在宿主被 Nest 锁住期间调用。
 type Room interface {
 	Open(capacity int32) error
+	OpenInviteOnly(capacity int32, hostID int64) error
+	Invite(playerID int64, epoch uint64, connection string, targetID int64) (RoomOffer, error)
+	Accept(playerID int64, connection string, offer RoomOffer) (RoomSnapshot, error)
+	Kick(playerID int64, epoch uint64, connection string, targetID int64, kickRef string) (uint64, error)
+	SetReady(playerID int64, epoch uint64, connection string, round uint64, ready bool) error
+	RunAction(cmd RoomRunCommand) (RoomRunRecord, error)
 	Join(playerID int64, connection string) (RoomSnapshot, error)
 	Reconnect(playerID int64, expectedEpoch uint64, connection string) (RoomSnapshot, error)
 	Member(playerID int64, epoch uint64) (*db.RoomSeat, error)
@@ -19,16 +25,26 @@ type Room interface {
 	Snapshot(playerID int64) RoomSnapshot
 }
 
+// RoomOffer 是收件箱和房间之间传递的受信签发事实，不从客户端反序列化。
+type RoomOffer struct {
+	RoomID, To, From int64
+	Term, Issued     uint64
+}
+
 // RoomHolder 是“带有 Room 组件”的小接口：实体接口（entity_<实体>.go，生成）嵌入它。
 type RoomHolder interface{ Room() Room }
 
 // RoomSnapshot 是脱离实体的值快照，可以在解锁后编码；Epoch 只返回给当前玩家的当前连接；连接 nonce 永不进入公开快照。
 type RoomSnapshot struct {
-	Capacity int32
-	HostID   int64
-	Closed   bool
-	Epoch    uint64
-	Seats    []RoomSeatSnapshot
+	Capacity   int32
+	InviteOnly bool
+	Round      uint64
+	RunState   int32
+	RunMode    string
+	HostID     int64
+	Closed     bool
+	Epoch      uint64
+	Seats      []RoomSeatSnapshot
 }
 
 type RoomSeatSnapshot struct {
@@ -36,4 +52,6 @@ type RoomSeatSnapshot struct {
 	Slot     int32
 	// Connected 是这个席位现在在不在线（本进程里认下的连接还没断）；不落库，房间在新进程里装载时全是 false。
 	Connected bool
+	Ready     bool
+	KickRef   string // 只给当前房主，阻挡迟到的踢人命令；不是连接 nonce 或重连代际。
 }

@@ -1,0 +1,227 @@
+package room
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"time"
+
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	gatewiring "github.com/tjbdwanghaibo/roost-core/wiring/gate"
+
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	run "github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
+	sender "{{MODULE}}/game/handler/syncsender"
+	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
+)
+
+// RunInfo 是可信业务侧的局代际；对客户端只返回轮次/阶段，不公开内部计划、地址凭据或 Key。
+type RunInfo struct {
+	Round     uint64
+	State     int32
+	Mode, Key string
+}
+type runCoordinator struct {
+	id      int64
+	catalog *run.Registry
+	calls   *sender.RoomRunSender
+}
+
+func newRunCoordinator(r *app.Registry, roomID int64) (runCoordinator, error) {
+	var c runCoordinator
+	id, err := EntityID(roomID)
+	if err != nil {
+		return c, err
+	}
+	if r == nil {
+		return c, errors.New("room: registry missing")
+	}
+	backends, ok := app.Lookup[*run.Registry](r, run.Capability)
+	if !ok || backends == nil {
+		return c, errors.New("room: roomrun.backends is not configured")
+	}
+	n, ok := app.Lookup[nest.Client](r, app.ModName("nest"))
+	if !ok || n == nil {
+		return c, errors.New("room: nest missing")
+	}
+	return runCoordinator{id, backends, sender.NewRoomRunSender(n)}, nil
+}
+func (c runCoordinator) act(ctx context.Context, q view.RoomRunCommand) (view.RoomRunRecord, error) {
+	return c.calls.Sync_RoomRun(ctx, c.id, q)
+}
+func runInfo(r view.RoomRunRecord) RunInfo {
+	return RunInfo{Round: r.Round, State: r.State, Mode: r.Mode, Key: r.Key}
+}
+
+// StartRun 用请求的绝对轮次做 CAS。只允许房主。计划中的 owner、场景、房主和名单在第一次 Open 前一起严格提交。
+// Plan 只能读；并发计划即便不同，也一律使用 freeze 实际返回的胜出记录，而不是本地候选。
+func StartRun(ctx context.Context, registry *app.Registry, roomID, playerID int64, epoch uint64, connection string, round uint64, mode string) (RunInfo, error) {
+	var zero RunInfo
+	c, err := newRunCoordinator(registry, roomID)
+	if err != nil {
+		return zero, err
+	}
+	b, ok := c.catalog.Lookup(mode)
+	if !ok {
+		return zero, apperrors.ErrRoomInvalid
+	}
+	q := view.RoomRunCommand{Op: "start-check", PlayerID: playerID, Epoch: epoch, Connection: connection, Round: round, Mode: mode}
+	r, err := c.act(ctx, q)
+	if err != nil {
+		return zero, err
+	}
+	if r.State == view.RoomWaiting {
+		key := rand.Text()
+		req := run.Request{Key: key, Mode: mode, HostID: r.HostID}
+		for _, s := range r.Seats {
+			req.Seats = append(req.Seats, run.Seat{PlayerID: s.PlayerID, Slot: s.Slot})
+		}
+		plan, err := b.Plan(ctx, req)
+		if err != nil {
+			return zero, err
+		}
+		q.Op = "freeze"
+		q.HostID = r.HostID
+		q.Seats = r.Seats
+		q.Plan = plan
+		q.Key = key
+		r, err = c.act(ctx, q)
+		if err != nil {
+			return zero, err
+		}
+	}
+	return c.open(ctx, b, r)
+}
+func (c runCoordinator) open(ctx context.Context, b run.Backend, r view.RoomRunRecord) (RunInfo, error) {
+	if r.State == view.RoomRunning {
+		return runInfo(r), nil
+	}
+	if r.State != view.RoomStarting {
+		return RunInfo{}, apperrors.ErrRoomInvalid
+	}
+	route, err := b.Open(ctx, r.Plan)
+	// 保留原计划给同轮重试或显式 Finish，不将超时/未知结果伪报为容量不足。
+	if errors.Is(err, run.ErrNodeCapacity) {return runInfo(r),apperrors.ErrRoomNodeCapacity}
+	if err != nil {
+		return runInfo(r), err
+	}
+	next, err := c.act(ctx, view.RoomRunCommand{Op: "opened", Round: r.Round, Key: r.Key, Route: route})
+	if err != nil {
+		return runInfo(r), err
+	}
+	return runInfo(next), nil
+}
+
+// AccessRun 每次核验本人的连接代际；发票/查路由后再次查同一轮，结束竞态中不返回迟到的票。
+func AccessRun(ctx context.Context, registry *app.Registry, roomID, playerID int64, epoch uint64, connection string, round uint64) (string, error) {
+	return AccessRunSession(ctx, registry, roomID, playerID, epoch, connection, round, nil, "", "")
+}
+
+// AccessRunSession 只对已登记为 BoundBackend 的玩法从本 Game 的真实认证会话取得 Binding。
+// 对原 PhysX/Jolt/Relay 不要求 GameIngress 能力，不改变已有准入和选局语义。
+func AccessRunSession(ctx context.Context, registry *app.Registry, roomID, playerID int64, epoch uint64, connection string, round uint64, session gateway.Session, profile, replace string) (string, error) {
+	c, err := newRunCoordinator(registry, roomID)
+	if err != nil {
+		return "", err
+	}
+	q := view.RoomRunCommand{Op: "access", PlayerID: playerID, Epoch: epoch, Connection: connection, Round: round}
+	r, err := c.act(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	b, ok := c.catalog.Lookup(r.Mode)
+	if !ok {
+		return "", apperrors.ErrRoomInvalid
+	}
+	var data string
+	var bound run.BoundAccess
+	routed, isRouted := b.(run.BoundBackend)
+	if isRouted {
+		ingress, found := app.Lookup[run.BindingLookup](registry, gatewiring.GameIngressName)
+		if !found { return "", run.ErrInvalid }
+		binding, e := run.ResolveAccessBinding(ingress, session, playerID, connection)
+		if e != nil { return "", e }
+		bound = run.BoundAccess{Binding: binding, Round: round, SeatEpoch: epoch, Profile: profile, ReplaceAdmission: replace}
+		data, err = routed.AccessBinding(ctx, r.Plan, r.Route, bound)
+		if errors.Is(err, gateway.ErrRouteFencePending) { return "", apperrors.ErrRoomRouteFencePending }
+	} else {
+		if profile != "" || replace != "" { return "", run.ErrInvalid }
+		data, err = b.Access(ctx, r.Plan, r.Route, playerID)
+	}
+	if err != nil { return "", err }
+	q.Key = r.Key
+	if _, err = c.act(ctx, q); err != nil {
+		if isRouted {
+			// 只在确定本轮已结束/换代时清理；数据库超时是未知，不把并发成功的同一授权误撤。
+			if errors.Is(err, apperrors.ErrRoomInvalid) || errors.Is(err, apperrors.ErrRoomStaleEpoch) || errors.Is(err, apperrors.ErrRoomNotMember) {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+				err = errors.Join(err, routed.AbortAccess(cleanup, r.Plan, r.Route, bound, data)); cancel()
+			}
+		}
+		return "", err
+	}
+	if _, physical := b.(*run.Physics); physical {
+		p := PresenceFromRegistry(registry)
+		if p == nil {
+			return "", errors.New("room: physical admission requires Room Presence on this Game")
+		}
+		if err = p.selectRun(roomID, playerID, connection, epoch, round, r.Key); err != nil {
+			return "", err
+		}
+	}
+	return data, nil
+}
+
+// FinishRun 只给可信玩法结算/房间宿主，不是玩家协议。先停止新 Access，确认后端关停后才清准备并回等待房。
+// End 或严格提交结果未知时留在 Ending；重试同一个 round/key。上一局的迟到回执不能关闭下一局。
+func FinishRun(ctx context.Context, registry *app.Registry, roomID int64, round uint64, nonce string) error {
+	c, err := newRunCoordinator(registry, roomID)
+	if err != nil {
+		return err
+	}
+	r, err := c.act(ctx, view.RoomRunCommand{Op: "ending", Round: round, Key: nonce})
+	if err != nil {
+		return err
+	}
+	if r.State == view.RoomWaiting {
+		return nil
+	}
+	return c.finish(ctx, r)
+}
+func (c runCoordinator) finish(ctx context.Context, r view.RoomRunRecord) error {
+	b, ok := c.catalog.Lookup(r.Mode)
+	if !ok {
+		return apperrors.ErrRoomInvalid
+	}
+	if err := b.End(ctx, r.Plan, r.Route); err != nil {
+		return err
+	}
+	_, err := c.act(ctx, view.RoomRunCommand{Op: "ended", Round: r.Round, Key: r.Key})
+	return err
+}
+
+// RecoverRun 由可信业务按持久 roomID/round 恢复 Starting 或 Ending；不改 owner、不再次运行 Plan。
+// Running 只读当前代际。没有全服扫描器；由业务生命周期或运维重试触发。
+func RecoverRun(ctx context.Context, registry *app.Registry, roomID int64, round uint64) (RunInfo, error) {
+	c, err := newRunCoordinator(registry, roomID)
+	if err != nil {
+		return RunInfo{}, err
+	}
+	r, err := c.act(ctx, view.RoomRunCommand{Op: "recover", Round: round})
+	if err != nil {
+		return RunInfo{}, err
+	}
+	if r.State == view.RoomEnding {
+		if err = c.finish(ctx, r); err != nil {
+			return runInfo(r), err
+		}
+		return RunInfo{Round: r.Round, State: view.RoomWaiting, Key: r.Key}, nil
+	}
+	b, ok := c.catalog.Lookup(r.Mode)
+	if !ok {
+		return runInfo(r), apperrors.ErrRoomInvalid
+	}
+	return c.open(ctx, b, r)
+}

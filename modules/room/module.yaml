@@ -1,18 +1,25 @@
 name: room
-summary: 持久化房间：有限座位、进出、房主交接、重连代际；服务端开房，客户端只能操作自己的席位
+summary: 持久业务房：邀请、踢人、准备；按冻结名单进入 Relay、PhysX、Jolt 或可选的 Gate FPS 权威房，结束后原房再玩
 needs:
   mods: [nest, manager]
   features: [protocol, entity, dao, errcode]
 access:
   transport: tcp
-entities: [Room]
+entities: [Room, RoomInbox]
 entity: Room
 component: Room
 component_package: game/components/room
 managers: [NewRoomPresence]
-protocols: [RoomJoin, RoomReconnect, RoomLeave, RoomView, RoomClose]
-errcodes: [room_invalid, room_unopened, room_closed, room_full, room_not_member, room_stale_epoch, room_not_host]
+protocols: [RoomJoin, RoomReconnect, RoomLeave, RoomView, RoomClose, RoomInvite, RoomInvites, RoomAccept, RoomKick, RoomReady, RoomStart, RoomAccess]
+errcodes: [room_invalid, room_unopened, room_closed, room_full, room_not_member, room_stale_epoch, room_not_host, room_invite_required, room_not_waiting, room_inbox_full, room_route_fence_pending, room_node_capacity]
 verify:
   packages: [./game/handler, ./game/controllers, ./game/modules/room, ./game/managers]
   run: ^TestRoom
-  pass: 34
+  pass: 44
+with:
+  matchroom:
+    summary: 真实匹配名单同样约束受邀玩家，占座前拒绝名单外的邀请接受
+    verify:
+      packages: [./game/handler]
+      run: ^TestWithRoomMatchroom
+      pass: 1

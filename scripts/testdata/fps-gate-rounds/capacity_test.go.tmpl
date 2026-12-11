@@ -1,0 +1,23 @@
+package handler
+
+import (
+ "testing"
+ "time"
+ apperrors "example.com/fps-gate-rounds/internal/errors"
+ "example.com/fps-gate-rounds/game/view"
+ "example.com/fps-gate-rounds/protocol/msgid"
+ "example.com/fps-gate-rounds/protocol/pb"
+ logic "example.com/fps-gate-rounds/game/modules/room"
+ "github.com/tjbdwanghaibo/roost-core/service/fpsroom/managed"
+ "github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+)
+
+// Occupy the only Gate slot with owner B. A real RoomStart on owner A must return the stable
+// generated business code without loading its map. Retrying the same committed plan after B End is safe.
+func TestGeneratedGateFPSRoomCapacityCode(t *testing.T){
+ f:=configuredFabric(t,0,true);s:=f.open(t,"first");business:=join(t,s)
+ id:=gateway.ProcessIdentity{ServerID:702,Incarnation:"fpsB000000000001"};b,err:=f.gameNode.Owner(id);ck(t,err);now:=time.Now();hold:=managed.Spec{Instance:id.Incarnation,ID:"hold-one-slot",Profile:f.cat.Profile(),Seats:map[int64]uint64{playerID:1},CreateBeforeUnixMilli:now.Add(8*time.Second).UnixMilli(),UntilUnixMilli:now.Add(time.Minute).UnixMilli()};ref,err:=b.Open(t.Context(),hold);ck(t,err)
+ ready:=rpc(t,s,msgid.MsgRoomReady,&pb.RoomReadyRequest{RoomID:roomID,Epoch:business.Epoch,Round:0,Ready:true},pb.MarshalRoomReadyRequest,pb.UnmarshalRoomReadyResponse);if ready.Code!=0{t.Fatal(ready)}
+ start:=func()*pb.RoomStartResponse{return rpc(t,s,msgid.MsgRoomStart,&pb.RoomStartRequest{RoomID:roomID,Epoch:business.Epoch,Round:1,Mode:"alpha"},pb.MarshalRoomStartRequest,pb.UnmarshalRoomStartResponse)}
+ denied:=start();if denied.Code!=apperrors.ErrRoomNodeCapacity.Code()||denied.State!=view.RoomStarting||f.owners[0].loads.Load()!=0{t.Fatalf("not an explicit pre-load refusal: %+v",denied)};ck(t,b.End(t.Context(),hold,ref));ok:=start();if ok.Code!=0||ok.State!=view.RoomRunning||f.owners[0].loads.Load()!=1{t.Fatalf("retry of same frozen round failed: %+v",ok)};info,err:=logic.RecoverRun(t.Context(),f.reg,roomID,1);ck(t,err);finishRound(t,s,info)
+}

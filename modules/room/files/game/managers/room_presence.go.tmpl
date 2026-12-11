@@ -10,6 +10,7 @@ import (
 
 	"github.com/tjbdwanghaibo/roost-core/framework/app"
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	run "github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
 )
 
 // 这个文件是 room 模块的 manager：房间的断线订阅。安装 room 时，安装器在本目录 managers.go 的
@@ -52,6 +53,7 @@ func (m *roomPresence) Start(registry *app.Registry) error {
 	if err := registry.Register(gameroom.PresenceCapability, presence); err != nil {
 		return fmt.Errorf("room presence: %w", err)
 	}
+	if catalog, ok := app.Lookup[*run.Registry](registry, run.Capability); ok && catalog != nil { presence.ReleaseRouted = catalog.ReleaseFPSConnection }
 	presence.Start()
 	m.presence = presence
 	return nil

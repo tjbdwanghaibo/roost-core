@@ -1,0 +1,73 @@
+package room
+
+import (
+	"context"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	run "github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
+	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
+)
+
+type physicalSelection struct {
+	id           int64
+	epoch, round uint64
+	key          string
+}
+
+// 旧物理输入没有业务局号。一个 Game 连接只能选择一局；换局需换连接并用 RoomReconnect 接管同一业务席位。
+// 不从客户端 RoomInput 取房号，也不扫描全服。Presence 只是索引，使用时仍核验实体内的轮次/成员/连接。
+func (p *Presence) selectRun(id, player int64, conn string, epoch, round uint64, key string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.seats[seatKey{id, player}]
+	if !s.live() || s.connection != conn || s.epoch != epoch {
+		return apperrors.ErrRoomStaleEpoch
+	}
+	connection := presenceKey{player, conn}
+	selection := physicalSelection{id, epoch, round, key}
+	if prev, ok := p.selections[connection]; ok && prev != selection {
+		return apperrors.ErrRoomStaleEpoch
+	}
+	p.selections[connection] = selection
+	return nil
+}
+func (p *Presence) selectedRun(player int64, conn string) (id int64, epoch, round uint64, key string, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	v, ok := p.selections[presenceKey{player, conn}]
+	if !ok {
+		return 0, 0, 0, "", apperrors.ErrRoomNotMember
+	}
+	s := p.seats[seatKey{v.id, player}]
+	if !s.live() || s.connection != conn || s.epoch != v.epoch {
+		return 0, 0, 0, "", apperrors.ErrRoomStaleEpoch
+	}
+	return v.id, v.epoch, v.round, v.key, nil
+}
+
+// ActivePhysicsRun 传给 backends.PhysicsRoute(...)，或固定 owner 的 PhysicsSeat。使用处理 RoomAccess 的业务 Game 注册表。
+func ActivePhysicsRun(registry *app.Registry) run.ActiveRun {
+	return func(ctx context.Context, b gateway.Binding) (string, string, string, error) {
+		if b.Validate() != nil {
+			return "", "", "", apperrors.ErrRoomInvalid
+		}
+		p := PresenceFromRegistry(registry)
+		if p == nil {
+			return "", "", "", apperrors.ErrRoomNotMember
+		}
+		id, epoch, n, key, err := p.selectedRun(b.PlayerID, b.ConnectionNonce)
+		if err != nil {
+			return "", "", "", err
+		}
+		c, err := newRunCoordinator(registry, id)
+		if err != nil {
+			return "", "", "", err
+		}
+		r, err := c.act(ctx, view.RoomRunCommand{Op: "access", PlayerID: b.PlayerID, Epoch: epoch, Connection: b.ConnectionNonce, Round: n, Key: key})
+		if err != nil {
+			return "", "", "", err
+		}
+		return r.Mode, r.Plan, r.Route, nil
+	}
+}

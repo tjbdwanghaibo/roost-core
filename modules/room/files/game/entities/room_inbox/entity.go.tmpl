@@ -1,0 +1,16 @@
+package room_inbox
+
+import (
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"{{MODULE}}/db"
+)
+
+// RoomInbox 是本服按玩家号取的持久收件箱；离线仍可投递。与 Room 同属一个业务服务。
+//
+//roost:entity id={{ID:entity:RoomInbox}} category=entity.EntityCategoryWorld service={{GAME_SERVICE}}
+type RoomInbox struct {
+	*entity.EntityBase
+	entity.ComponentManager
+	entity.DaoManager
+	dao *db.RoomInboxDao `dao:"room_inbox"`
+}

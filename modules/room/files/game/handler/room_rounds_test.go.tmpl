@@ -1,0 +1,244 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/spf13/viper"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	run "github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
+	sender "{{MODULE}}/game/handler/syncsender"
+	logic "{{MODULE}}/game/modules/room"
+	"{{MODULE}}/game/view"
+)
+
+// 后端替身只注入丢回包和可观察的副作用；房间本身使用实际生成的 DAO、Nest 与 Sender。
+type roomRoundProbe struct {
+	plans, opens, ends int
+	lastPlan           string
+	failOpen, failEnd  bool
+	beforePlan         func()
+	afterAccess        func()
+}
+
+func (p *roomRoundProbe) Plan(_ context.Context, r run.Request) (string, error) {
+	p.plans++
+	if p.beforePlan != nil {
+		p.beforePlan()
+	}
+	return r.Key, nil
+}
+func (p *roomRoundProbe) Open(_ context.Context, plan string) (string, error) {
+	p.opens++
+	p.lastPlan = plan
+	if p.failOpen {
+		p.failOpen = false
+		return "", errors.New("simulated lost open reply")
+	}
+	return "route:" + plan, nil
+}
+func (p *roomRoundProbe) Access(_ context.Context, plan, route string, id int64) (string, error) {
+	if p.afterAccess != nil {
+		p.afterAccess()
+	}
+	return "private-admission", nil
+}
+func (p *roomRoundProbe) End(_ context.Context, plan, route string) error {
+	p.ends++
+	if p.failEnd {
+		p.failEnd = false
+		return errors.New("simulated lost close reply")
+	}
+	return nil
+}
+func roomRoundEnv(t *testing.T) (*roomFixture, *app.Registry, *roomRoundProbe, view.RoomSnapshot) {
+	t.Helper()
+	f := newRoomFixture(t, 2, RegisterRoomRunNestHandlersOn)
+	a := f.join(t, 101)
+	f.join(t, 102)
+	r := app.NewRegistry(viper.New())
+	if e := r.Register(app.ModName("nest"), f.engine); e != nil {
+		t.Fatal(e)
+	}
+	p := &roomRoundProbe{}
+	m, e := run.NewRegistry(map[string]run.Backend{"raid": p})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = r.Register(run.Capability, m); e != nil {
+		t.Fatal(e)
+	}
+	return f, r, p, a
+}
+func roomRoundReady(f *roomFixture, t *testing.T) {
+	t.Helper()
+	ready := sender.NewRoomReadySender(f.engine)
+	for _, id := range []int64{101, 102} {
+		v := f.view(t, id)
+		if e := ready.Sync_RoomReady(context.Background(), f.id, id, v.Epoch, fmt.Sprintf("connection-%d", id), v.Round, true); e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
+func TestRoomRoundsRecoverAndRejectStaleAccess(t *testing.T) {
+	ctx := context.Background()
+	f, reg, p, a := roomRoundEnv(t)
+	id := f.value.UniqueID()
+	start := func(n uint64) (logic.RunInfo, error) {
+		return logic.StartRun(ctx, reg, id, 101, a.Epoch, "connection-101", n, "raid")
+	}
+	if _, err := start(1); err == nil || p.plans != 0 {
+		t.Fatal("unready start")
+	}
+	roomRoundReady(f, t)
+	if _, err := logic.StartRun(ctx, reg, id, 102, 2, "connection-102", 1, "raid"); err == nil || p.plans != 0 {
+		t.Fatal("nonhost start")
+	}
+	p.failOpen = true
+	r, err := start(1)
+	if err == nil || r.State != view.RoomStarting || r.Key == "" {
+		t.Fatalf("unknown open: %+v %v", r, err)
+	}
+	oldKey := r.Key
+	r, err = logic.RecoverRun(ctx, reg, id, 1)
+	if err != nil || r.State != view.RoomRunning || r.Key != oldKey || p.plans != 1 || p.opens != 2 || p.lastPlan != oldKey {
+		t.Fatalf("recover changed plan: %+v %v", r, err)
+	}
+	if _, err = start(1); err != nil || p.opens != 2 {
+		t.Fatal("replayed start reopened room", err)
+	}
+	if s, e := logic.AccessRun(ctx, reg, id, 102, 2, "other", 1); e == nil || s != "" {
+		t.Fatal("stale connection got ticket")
+	}
+	if s, e := logic.AccessRun(ctx, reg, id, 102, 2, "connection-102", 1); e != nil || s != "private-admission" {
+		t.Fatal(s, e)
+	}
+	p.failEnd = true
+	if err = logic.FinishRun(ctx, reg, id, 1, oldKey); err == nil {
+		t.Fatal("unknown end must not unlock")
+	}
+	if _, err = logic.AccessRun(ctx, reg, id, 102, 2, "connection-102", 1); err == nil {
+		t.Fatal("ending still grants entry")
+	}
+	if r, err = logic.RecoverRun(ctx, reg, id, 1); err != nil || r.State != view.RoomWaiting {
+		t.Fatal(r, err)
+	}
+	if _, err = start(1); err == nil {
+		t.Fatal("stale start created next round")
+	}
+	if _, err = start(2); err == nil {
+		t.Fatal("ready flags survived finish")
+	}
+	roomRoundReady(f, t)
+	r, err = start(2)
+	if err != nil || r.Key == oldKey || p.plans != 2 {
+		t.Fatal(r, err)
+	}
+	if err = logic.FinishRun(ctx, reg, id, 1, oldKey); err == nil || p.ends != 2 {
+		t.Fatal("stale finish touched next run")
+	}
+	p.afterAccess = func() {
+		if e := logic.FinishRun(ctx, reg, id, 2, r.Key); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if s, e := logic.AccessRun(ctx, reg, id, 101, a.Epoch, "connection-101", 2); e == nil || s != "" {
+		t.Fatal("released ticket after concurrent end")
+	}
+}
+
+func TestRoomRoundsRecheckRosterBeforeSideEffects(t *testing.T) {
+	ctx := context.Background()
+	f, reg, p, a := roomRoundEnv(t)
+	id := f.value.UniqueID()
+	roomRoundReady(f, t)
+	p.beforePlan = func() { f.leave(t, 102, 2) }
+	if _, err := logic.StartRun(ctx, reg, id, 101, a.Epoch, "connection-101", 1, "raid"); err == nil || p.opens != 0 {
+		t.Fatal("old roster created backend")
+	}
+	f.join(t, 102)
+	roomRoundReady(f, t)
+	p.beforePlan = func() { f.commit.reject.Store(true) }
+	if _, err := logic.StartRun(ctx, reg, id, 101, a.Epoch, "connection-101", 1, "raid"); err == nil || p.opens != 0 {
+		t.Fatal("backend opened before durable freeze")
+	}
+	f.commit.reject.Store(false)
+	if v := f.view(t, 101); v.RunState != view.RoomWaiting || v.Round != 0 {
+		t.Fatalf("failed freeze survived: %+v", v)
+	}
+}
+
+// 有限屏障而不是靠 sleep 猜竞态：让两个 Start 都在本地拿到独立候选计划，再放行。
+type roomRacingBackend struct {
+	mu      sync.Mutex
+	keys    map[string]bool
+	planned chan struct{}
+	proceed chan struct{}
+}
+
+func (p *roomRacingBackend) Plan(_ context.Context, r run.Request) (string, error) {
+	p.planned <- struct{}{}
+	<-p.proceed
+	return r.Key, nil
+}
+func (p *roomRacingBackend) Open(_ context.Context, plan string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.keys[plan] = true
+	return plan, nil
+}
+func (p *roomRacingBackend) End(context.Context, string, string) error { return nil }
+func (p *roomRacingBackend) Access(context.Context, string, string, int64) (string, error) {
+	return "", nil
+}
+func TestRoomRoundsConcurrentStartCommitsOnePlan(t *testing.T) {
+	f := newRoomFixture(t, 2, RegisterRoomRunNestHandlersOn)
+	a := f.join(t, 101)
+	f.join(t, 102)
+	roomRoundReady(f, t)
+	id := f.value.UniqueID()
+	r := app.NewRegistry(viper.New())
+	if e := r.Register(app.ModName("nest"), f.engine); e != nil {
+		t.Fatal(e)
+	}
+	p := &roomRacingBackend{keys: map[string]bool{}, planned: make(chan struct{}, 2), proceed: make(chan struct{})}
+	b, e := run.NewRegistry(map[string]run.Backend{"raid": p})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = r.Register(run.Capability, b); e != nil {
+		t.Fatal(e)
+	}
+	type result struct {
+		i logic.RunInfo
+		e error
+	}
+	out := make(chan result, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			v, e := logic.StartRun(context.Background(), r, id, 101, a.Epoch, "connection-101", 1, "raid")
+			out <- result{v, e}
+		}()
+	}
+	allow := sync.OnceFunc(func() { close(p.proceed) })
+	defer allow()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-p.planned:
+		case v := <-out:
+			t.Fatalf("start did not reach planning: %+v", v)
+		case <-time.After(4 * time.Second):
+			t.Fatal("start check blocked")
+		}
+	}
+	allow()
+	x, y := <-out, <-out
+	if x.e != nil || y.e != nil || x.i.Key == "" || x.i != y.i || len(p.keys) != 1 {
+		t.Fatalf("concurrent start: %+v %+v; plans opened=%v", x, y, p.keys)
+	}
+}

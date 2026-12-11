@@ -31,6 +31,18 @@ func EntityID(roomID int64) (int64, error) {
 // Open 接收服务端分配且不复用的 uniqueID。GetOrCreate + 幂等初始化允许在丢回包后重试；
 // 初始化失败时不销毁共享实体，后续相同请求可以补齐。存储错误原样返回，不能当作“尚未创建”。
 func Open(ctx context.Context, registry *app.Registry, uniqueID int64, capacity int32) error {
+	return open(ctx, registry, uniqueID, capacity, 0)
+}
+
+// OpenInviteOnly 由可信服务指定首位房主。普通玩家在房主首入前也不能抢座或成为房主。
+func OpenInviteOnly(ctx context.Context, registry *app.Registry, uniqueID int64, capacity int32, hostID int64) error {
+	if hostID <= 0 {
+		return apperrors.ErrRoomInvalid
+	}
+	return open(ctx, registry, uniqueID, capacity, hostID)
+}
+
+func open(ctx context.Context, registry *app.Registry, uniqueID int64, capacity int32, hostID int64) error {
 	id, err := EntityID(uniqueID)
 	if err != nil {
 		return err
@@ -52,7 +64,11 @@ func Open(ctx context.Context, registry *app.Registry, uniqueID int64, capacity 
 	if _, _, err := rooms.GetOrCreate(ctx, uniqueID); err != nil {
 		return err
 	}
-	err = syncsender.NewRoomOpenSender(client).Sync_RoomOpen(ctx, id, capacity)
+	if hostID == 0 {
+		err = syncsender.NewRoomOpenSender(client).Sync_RoomOpen(ctx, id, capacity)
+	} else {
+		err = syncsender.NewRoomSeatsSender(client).Sync_RoomOpenInviteOnly(ctx, id, capacity, hostID)
+	}
 	if err == nil {
 		slog.DebugContext(ctx, "room: open completed", "room_id", uniqueID, "capacity", capacity)
 	}
@@ -60,7 +76,7 @@ func Open(ctx context.Context, registry *app.Registry, uniqueID int64, capacity 
 }
 
 // Disconnect 由接入层在关闭连接时调；epoch 必须是该连接最后成功 Join/Reconnect 得到的值。
-// 断线只改在线标记；踢出、掉线保留时长、按房间广播等策略由上层玩法组合。
+// 断线清准备，但不释放席位；掉线保留时长、按房间广播等策略由上层玩法组合。
 func Disconnect(ctx context.Context, client nest.Client, roomID, playerID int64, epoch uint64) (bool, error) {
 	id, err := EntityID(roomID)
 	if err != nil {

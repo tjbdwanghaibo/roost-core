@@ -1,0 +1,16 @@
+package dbdef
+
+// 同一个房间对同一人只留最新一份；不向其它玩家同步。
+//
+//roost:dao coll=room_inbox db=main dbscope=sid
+type RoomInboxDao struct {
+	Offers map[int64]*RoomInboxOffer `dao:"nosync,map=fast" store:"1"`
+}
+
+type RoomInboxOffer struct {
+	From    int64  `store:"1"`
+	Term    uint64 `store:"2"`
+	Issued  uint64 `store:"3"`
+	Token   string `store:"4"`
+	Expires int64  `store:"5"`
+}

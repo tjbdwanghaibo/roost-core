@@ -1,0 +1,10 @@
+package handler
+
+import "{{MODULE}}/game/view"
+
+// 每个阶段各自提交；读取或写入此事实时绝不在 Nest 内等待后端建房、销房或领票。
+//
+//roost:nest rollback=undo durability=strict
+func handlerRoomRun(target view.IRoomEntity, command view.RoomRunCommand) (view.RoomRunRecord, error) {
+	return target.Room().RunAction(command)
+}

@@ -1,0 +1,96 @@
+package handler
+
+import (
+	"cmp"
+	"crypto/rand"
+	"slices"
+	"time"
+
+	"{{MODULE}}/db"
+	roomlogic "{{MODULE}}/game/modules/room"
+	"{{MODULE}}/game/view"
+	apperrors "{{MODULE}}/internal/errors"
+	"{{MODULE}}/protocol/pb"
+)
+
+//roost:nest rollback=undo
+func handlerRoomOpenInviteOnly(target view.IRoomEntity, capacity int32, hostID int64) error {
+	return target.Room().OpenInviteOnly(capacity, hostID)
+}
+
+// 新收件箱的生命周期在锁外确保。先核对房主，陌生人不能用任意玩家号触发建箱；最终签发仍在双锁下重查。
+//
+//roost:nest durability=memory
+func handlerRoomInviteCheck(target view.IRoomEntity, playerID int64, epoch uint64, connection string, to int64) error {
+	_, err := target.Room().Invite(playerID, epoch, connection, to)
+	return err
+}
+
+//roost:nest rollback=undo
+func handlerRoomInvite(target view.IRoomEntity, box view.RoomInboxEntity, playerID int64, epoch uint64, connection string, nowUnixMilli int64) error {
+	offer, err := target.Room().Invite(playerID, epoch, connection, box.UniqueID())
+	if err != nil {
+		return err
+	}
+	d := box.Dao()
+	var expired []int64
+	d.RangeOffers(func(id int64, note *db.RoomInboxOffer) bool {
+		if note.GetExpires() <= nowUnixMilli {
+			expired = append(expired, id)
+		}
+		return true
+	})
+	for _, id := range expired {
+		d.DelOffers(id)
+	}
+	if _, replacing := d.GetOffers(offer.RoomID); !replacing && d.OffersLen() >= 128 {
+		return apperrors.ErrRoomInboxFull
+	}
+	note := &db.RoomInboxOffer{}
+	note.SetFrom(offer.From)
+	note.SetTerm(offer.Term)
+	note.SetIssued(offer.Issued)
+	note.SetToken(rand.Text())
+	note.SetExpires(nowUnixMilli + int64(24*time.Hour/time.Millisecond))
+	d.SetOffers(offer.RoomID, note)
+	return nil
+}
+
+//roost:nest durability=memory
+func handlerRoomInvites(box view.RoomInboxEntity, nowUnixMilli int64) []pb.RoomInvitation {
+	var notes []pb.RoomInvitation
+	box.Dao().RangeOffers(func(id int64, note *db.RoomInboxOffer) bool {
+		if note.GetExpires() > nowUnixMilli {
+			notes = append(notes, pb.RoomInvitation{RoomID: id, From: note.GetFrom(), Token: note.GetToken(), Expires: note.GetExpires()})
+		}
+		return true
+	})
+	slices.SortFunc(notes, func(a, b pb.RoomInvitation) int { return cmp.Compare(a.RoomID, b.RoomID) })
+	return notes
+}
+
+// 消息只可接受自己收件箱里的当前邀请。校验、占座、消耗是同一笔事务；满员或监听拒绝不丢邀请。
+//
+//roost:nest rollback=undo
+func handlerRoomAccept(target view.IRoomEntity, box view.RoomInboxEntity, playerID int64, connection string, token string, nowUnixMilli int64) (view.RoomSnapshot, error) {
+	id := target.UniqueID()
+	note, ok := box.Dao().GetOffers(id)
+	if box.UniqueID() != playerID || !ok || token == "" || note.GetToken() != token || note.GetExpires() <= nowUnixMilli {
+		return view.RoomSnapshot{}, apperrors.ErrRoomInviteRequired
+	}
+	s, err := target.Room().Accept(playerID, connection, view.RoomOffer{RoomID: id, To: box.UniqueID(), From: note.GetFrom(), Term: note.GetTerm(), Issued: note.GetIssued()})
+	if err == nil {
+		box.Dao().DelOffers(id)
+		roomlogic.TrackCommitted(id, playerID, connection, s.Epoch)
+	}
+	return s, err
+}
+
+//roost:nest rollback=undo
+func handlerRoomKick(target view.IRoomEntity, playerID int64, epoch uint64, connection string, targetID int64, kickRef string) error {
+	removed, err := target.Room().Kick(playerID, epoch, connection, targetID, kickRef)
+	if err == nil {
+		roomlogic.ForgetCommitted(target.UniqueID(), targetID, removed)
+	}
+	return err
+}

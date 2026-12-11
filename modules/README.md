@@ -99,7 +99,7 @@ roost module verify                # 模块自带场景 + build / vet / id check
 
 | 模块 | 做什么 | 依赖 | 追加的状态 |
 | --- | --- | --- | --- |
-| [room](room/README.md) | 房间。自带 Room Entity、DAO 与 lifecycle。1～64 席，加入、退出、房主交接、重连代际、关闭。服务端开房，客户端只能操作自己的当前连接。连接关了，房间自己把席位标成断线。在线状态不落库：重启后全部断线，成员重连恢复。玩法命令用 `Room().Authorize` 做身份围栏，检查代际、连接和在线 | 无。玩家 TCP 接入与 manager Mod 安装时代办，鉴权与启用配置仍归工程 | `RoomDao`（只落库，在线标记 `Online` 不落库，成员读 PB 快照） |
+| [room](room/README.md) | 持久业务房。1～64 席，公开或邀请制、踢人、准备、房主交接和重连；可按冻结名单启动 Relay/PhysX/Jolt，结束后原房再玩。服务端开房，客户端只能操作自己的当前连接。连接关了，房间自己把席位标成断线。在线状态不落库：重启后全部断线，成员重连恢复。玩法命令用 `Room().Authorize` 做身份围栏，检查代际、连接和在线 | 无。玩家 TCP 接入与 manager Mod 安装时代办，鉴权与启用配置仍归工程 | `RoomDao`、本服个人 `RoomInboxDao`（在线标记不落库；成员读 PB 快照，不见后端计划） |
 | [turn](turn/README.md) | 固定名单的顺序回合。命令序号与重放、持久超时，离线不追帧。PB 查询。没有默认的伤害和胜负规则 | room | `RoomDao.Turn` 与实体定时器节点（只落库） |
 | [matchroom](matchroom/README.md) | 把 MatchID 幂等移交到 Room。固定准入名单，掉线保座 | room、Mongo | `RoomDao.Matchroom`、持久房号映射 |
 | [matchmaking](matchmaking/README.md) | 匹配。单人或整队，按服分池。持久意图、取消竞态、结果补查、组队冻结 | team、matchroom、托管的 match | `PlayerDao.Matchmaking` |

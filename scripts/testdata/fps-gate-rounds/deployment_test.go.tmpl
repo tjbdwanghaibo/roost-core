@@ -1,0 +1,178 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"example.com/fps-gate-rounds/game/entities/player"
+	roomentity "example.com/fps-gate-rounds/game/entities/room"
+	syncsender "example.com/fps-gate-rounds/game/handler/syncsender"
+	"example.com/fps-gate-rounds/game/managers"
+	generated "example.com/fps-gate-rounds/internal/access/player"
+	"github.com/spf13/viper"
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	fnats "github.com/tjbdwanghaibo/roost-core/infra/network/nats"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/playeraccess"
+	gatewiring "github.com/tjbdwanghaibo/roost-core/wiring/gate"
+)
+
+const playerID int64 = 95001
+const roomID int64 = 74001
+
+func ck(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func boundedStop(t *testing.T, stop func(context.Context) error) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if e := stop(ctx); e != nil {
+			t.Error(e)
+		}
+	})
+}
+
+type roundLab struct {
+	cfg              gateway.Config
+	tcpMax           uint32 // optional test writer envelope, independent of fixed Game RPC budget
+	reg              *app.Registry
+	gameID, gateID   gateway.ProcessIdentity
+	game             *gateway.GameIngress
+	gate             *gateway.Gate
+	tcp              *gateway.TCPServer
+	gameRaw, gateRaw fnats.RawClient
+	gamePlayer       *player.Player
+	engine           *nest.NestMgr
+	ids              map[string]map[int32]gateway.ProcessIdentity // fixture's fixed deployment directory, frozen before Start
+	mu               sync.Mutex
+	calls            map[uint32]int
+}
+
+func newLab(t *testing.T) *roundLab {
+	t.Helper()
+	l := &roundLab{cfg: gateway.DefaultConfig(), reg: app.NewRegistry(viper.New()), gateID: gateway.ProcessIdentity{ServerID: 11, Incarnation: "gate000000000001"}, gameID: gateway.ProcessIdentity{ServerID: 22, Incarnation: "game000000000001"}, calls: make(map[uint32]int)}
+	l.cfg.Namespace = fmt.Sprintf("fps.rounds.n%d", time.Now().UnixNano())
+	l.cfg.ControlWorkers = 4
+	l.cfg.ForwardWorkers = 4
+	l.cfg.PerGameInFlight = 4
+	l.ids = map[string]map[int32]gateway.ProcessIdentity{"gate": {11: l.gateID}, "game": {22: l.gameID}}
+	l.gameRaw = l.raw(t, "game", l.gameID)
+	l.gateRaw = l.raw(t, "gate", l.gateID)
+	roomentity.RegisterEntity()
+	player.RegisterEntity()
+	RegisterBagDiscardNestHandlers()
+	RegisterBagGrantNestHandlers()
+	bagTestLoadItems(t, bagTestItems())
+	build := func(uid int64, kind entity.EntityKind) entity.IThreadSafeEntity {
+		id, e := entity.BuildEntityID(uid, kind)
+		ck(t, e)
+		v, e := entity.BuildEntity(&entity.EntityCreateParam{IsCreate: true, Id: id, Kind: kind})
+		ck(t, e)
+		return v
+	}
+	room := build(roomID, roomentity.EntityKindRoom)
+	l.gamePlayer = build(playerID, player.EntityKindPlayer).(*player.Player)
+	l.engine = nest.NewEngine(nest.NestOptionWithGetter(roomGetter{room.ID(): room, l.gamePlayer.ID(): l.gamePlayer}), nest.NestOptionWithTransactionCommitter(&roomCommitter{}), nest.NestOptionWithWorkerPools(nest.WorkerPoolConfig{Workers: 3, QueueCap: 64}, nest.WorkerPoolConfig{}, nest.WorkerPoolConfig{}))
+	for _, add := range []func(*nest.NestMgr) error{RegisterRoomOpenNestHandlersOn, RegisterRoomJoinNestHandlersOn, RegisterRoomReadyNestHandlersOn, RegisterRoomRunNestHandlersOn, RegisterRoomViewNestHandlersOn, RegisterRoomReconnectNestHandlersOn, RegisterRoomDisconnectNestHandlersOn} {
+		ck(t, add(l.engine))
+	}
+	ck(t, l.engine.Start())
+	boundedStop(t, l.engine.Shutdown)
+	ck(t, l.reg.Register("nest", l.engine))
+	ck(t, syncsender.NewRoomOpenSender(l.engine).Sync_RoomOpen(t.Context(), room.ID(), 2))
+	n, e := syncsender.NewBagGrantSender(l.engine).Sync_BagGrant(t.Context(), l.gamePlayer.ID(), 1001, 10)
+	ck(t, e)
+	if n != 10 {
+		t.Fatal("seeded bag", n)
+	}
+	return l
+}
+func (l *roundLab) raw(t *testing.T, role string, id gateway.ProcessIdentity) fnats.RawClient {
+	t.Helper()
+	u, e := url.Parse(os.Getenv("FPS_ROUNDS_PRIVATE_NATS"))
+	ck(t, e)
+	if u.Scheme != "nats" || u.Hostname() != "127.0.0.1" || u.Port() == "" {
+		t.Fatal("use scripts/test-fps-gate-rounds.sh (private NATS required)")
+	}
+	c, e := driver.NewClient(fnats.DefaultConfig(u.String()), driver.ClientOptions{ReconnectBufferBytes: -1})
+	ck(t, e)
+	t.Cleanup(c.Close)
+	p, e := gateway.InboxPrefix(l.cfg.Namespace, role, id)
+	ck(t, e)
+	raw, e := c.ForInbox(p)
+	ck(t, e)
+	return raw
+}
+func (l *roundLab) matches(_ context.Context, role string, id gateway.ProcessIdentity) (bool, error) {
+	return l.ids[role][id.ServerID] == id, nil
+}
+func (l *roundLab) start(t *testing.T, tune func(*gateway.GateDependencies)) {
+	t.Helper()
+	p := playeraccess.NewProtocolRegistry()
+	ck(t, generated.RegisterPlayerProtocols(p, l.reg))
+	ck(t, p.Seal())
+	// Tickets and the fixed authority directory are fixture inputs, not an accounts or singleton test.
+	auth := gateway.AuthenticatorFunc(func(_ context.Context, ticket string, _ net.Addr) (gateway.Principal, error) {
+		if ticket != "first" && ticket != "second" {
+			return gateway.Principal{}, gateway.ErrUnauthenticated
+		}
+		return gateway.Principal{PlayerID: playerID, ServerID: l.gameID.ServerID, SessionID: "session-" + ticket}, nil
+	})
+	ready := func() bool { return true }
+	var e error
+	l.game, e = gateway.NewGameIngress(l.cfg, l.gameID, gateway.GameDependencies{Client: l.gameRaw, QueueFactory: gatewiring.AsyncQueueFactory, Ready: ready, Matches: l.matches, Authenticator: auth, Encoder: p.Encode, Dispatch: func(ctx context.Context, s gateway.Session, id, seq uint32, k wire.PayloadKind, b []byte) (any, error) {
+		l.mu.Lock()
+		l.calls[id]++
+		l.mu.Unlock()
+		return p.DispatchPayload(ctx, s, id, seq, k, b)
+	}})
+	ck(t, e)
+	ck(t, l.reg.Register(gatewiring.GameIngressName, l.game))
+	ck(t, l.reg.Register("access.player.tcp", l.game))
+	ck(t, l.game.Start())
+	boundedStop(t, l.game.Stop)
+	pres := managers.NewRoomPresence()
+	ck(t, pres.Start(l.reg))
+	t.Cleanup(pres.Stop)
+	deps := gateway.GateDependencies{Client: l.gateRaw, QueueFactory: gatewiring.AsyncQueueFactory, Ready: ready, Matches: l.matches, ResolveGame: func(_ context.Context, sid int32) (gateway.ProcessIdentity, error) {
+		if sid != l.gameID.ServerID {
+			return gateway.ProcessIdentity{}, gateway.ErrBindingStale
+		}
+		return l.gameID, nil
+	}}
+	if tune != nil {
+		tune(&deps)
+	}
+	l.gate, e = gateway.NewGate(l.cfg, l.gateID, deps)
+	ck(t, e)
+	ck(t, l.gate.Start())
+	boundedStop(t, l.gate.Stop)
+	cfg := gateway.DefaultTCPConfig()
+	cfg.Addr = "127.0.0.1:0"
+	cfg.MaxPayloadBytes = max(uint32(l.cfg.MaxPayloadBytes),l.tcpMax)
+	l.tcp, e = gateway.NewTCPServer(cfg, l.gate.Forward, auth)
+	ck(t, e)
+	ck(t, l.tcp.ConnectHandshake(l.gate))
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	ck(t, l.gameRaw.FlushContext(ctx))
+	ck(t, l.gateRaw.FlushContext(ctx))
+	ck(t, l.tcp.Start())
+	boundedStop(t, l.tcp.Stop)
+}
+func (l *roundLab) gameCount(id uint32) int { l.mu.Lock(); defer l.mu.Unlock(); return l.calls[id] }
