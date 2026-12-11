@@ -115,7 +115,7 @@ func TestRealRawSlowConsumerAndCloseWaitForActualCallback(t *testing.T) {
 	rawTestFlush(t, client)
 	select {
 	case err := <-faults:
-		if !errors.Is(err, gonats.ErrSlowConsumer) {
+		if !errors.Is(err, gonats.ErrSlowConsumer) || !errors.Is(err, fnats.ErrSubscriptionDropped) {
 			t.Fatalf("fault=%v", err)
 		}
 	case <-time.After(time.Second):

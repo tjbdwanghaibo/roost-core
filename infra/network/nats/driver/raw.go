@@ -144,6 +144,9 @@ func (state *natsLifecycleState) rawError(sub *gonats.Subscription, err error) {
 	owned := state.raw[sub]
 	state.rawMu.Unlock()
 	if owned != nil && owned.onError != nil {
+		if errors.Is(err, gonats.ErrSlowConsumer) {
+			err = errors.Join(fnats.ErrSubscriptionDropped, err) // preserve driver-specific errors.Is too
+		}
 		// 观察回调与普通消息回调使用相同 panic 隔离边界。
 		invokeNatsHandler(func(*fnats.Msg) { owned.onError(err) }, nil)
 	}

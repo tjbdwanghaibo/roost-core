@@ -3,10 +3,13 @@ package nats
 import "errors"
 
 var (
-	ErrTimeout      = errors.New("nats: request timeout")
-	ErrNoResponders = errors.New("nats: no responders")
-	ErrClosed       = errors.New("nats: connection closed")
-	ErrCancelled    = errors.New("nats: request cancelled")
+	// ErrSubscriptionDropped identifies a bounded Core subscription overflow; the
+	// notification does not identify the binding or how many messages were lost.
+	ErrSubscriptionDropped = errors.New("nats: bounded subscription dropped delivery")
+	ErrTimeout             = errors.New("nats: request timeout")
+	ErrNoResponders        = errors.New("nats: no responders")
+	ErrClosed              = errors.New("nats: connection closed")
+	ErrCancelled           = errors.New("nats: request cancelled")
 )
 
 type permanentError struct{ err error }
