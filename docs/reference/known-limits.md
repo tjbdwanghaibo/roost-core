@@ -1,10 +1,10 @@
-# Roost v1.63.0 已知限制与验证边界
+# Roost v1.64.0 已知限制与验证边界
 
-本文面向使用和运维 Roost `v1.63.0` 的服务端、客户端与运维工程师，集中说明当前源码明确生效的兼容性约束、运行时边界、能力限制及版本验证范围。能力全貌见 [能力清单](capabilities.md)，版本变动摘要见 [CHANGELOG](../../CHANGELOG.md)。
+本文面向使用和运维 Roost `v1.64.0` 的服务端、客户端与运维工程师，集中说明当前源码明确生效的兼容性约束、运行时边界、能力限制及版本验证范围。能力全貌见 [能力清单](capabilities.md)，版本变动摘要见 [CHANGELOG](../../CHANGELOG.md)。
 
 ## 1. 版本兼容性与升级边界
 
-- **最低 core 版本与整套对齐**：`v1.63.0` CLI 生成工程要求的最低 core 为 `v1.63.0`，不承诺新旧 CLI、core、多语言 SDK、原生插件与存储格式混搭。若旧工程暂不升级，需同时将 `roost.yaml` 的 `versions.core`、生成 Makefile 的 `CORE_VERSION`、CI 中使用的 `roost` CLI 及各端 SDK / Native 插件固定在 `v1.62.0`。新旧服务端应隔离存储与消息命名空间，新版开始写入后不保证可无损回读或倒灌回旧版。
+- **最低 core 版本与整套对齐**：`v1.64.0` CLI 生成工程要求的最低 core 为 `v1.64.0`，不承诺新旧 CLI、core、多语言 SDK、原生插件与存储格式混搭。若旧工程暂不升级，需同时将 `roost.yaml` 的 `versions.core`、生成 Makefile 的 `CORE_VERSION`、CI 中使用的 `roost` CLI 及各端 SDK / Native 插件固定在 `v1.63.0`。新旧服务端应隔离存储与消息命名空间，新版开始写入后不保证可无损回读或倒灌回旧版。
 - **旧标签与旧目录布局拒绝**：早期工程若仍在 DAO 声明中使用旧 `bson` 标签（须改写为 `store:`），或沿用早期 `game/controllers/player/` 分层子目录布局（现行生成器要求单包 `game/controllers`），生成器会直接拒绝而不提供自动迁移。
 - **事务升级与非验证路径**：`roost project upgrade` 会在暂存副本中核验 Go 实际解析到的 core 版本，确认满足要求后才提交改动；代理尚未同步目标版本时会退出并保持原工程不变。普通 `roost project sync` 不是事务升级（依赖解析失败前模板文件可能已写入），`--skip-deps` 跳过依赖解析，两者均不构成已发布版本验证。
 - **Go 公开结构体与可比较性**：
@@ -23,13 +23,18 @@
 - **原生库 ABI 与 WebGL 路线**：C++ / Native 客户端 C ABI 仍为 `2`，但新增符号要求同步更新原生动态库、头文件以及 .NET / Unity / Unreal 绑定，禁止旧库配新绑定或反之。Unity WebGL 继续走托管浏览器 WebSocket 路线，不依赖原生 Dual 插件；C++ 客户端不支持 WebSocket 与 TLS。
 - **有界出站队列与慢消费者语义**：
   - 嵌入 TCP 与独立 Gate 均采用单连接有界异步出站队列。单连接队列满、写超时、帧超龄（独立 Gate `outbound.max_age`）或序号不连续时，接入层会直接关闭该慢消费者连接，由客户端重连后重新获取全量同步或执行追帧。
+  - 独立 Gate 与新 Game 协商后，Game 下行改为单向有序发布、不逐包等回执。NATS 丢了末尾几帧时，Gate 最迟要到下一次续期（默认 5s）再加 `outbound.max_age` 才发现并断开，期间客户端可能停在旧状态；任一端是旧版时仍逐包回执。详见 [独立 Gate 实现契约](../networking/gateway-implementation.md#46-单向下行与丢尾检测)。
   - 嵌入 TCP 另有全进程驻留预算 `player_access.tcp.outbound.resident_bytes`；该全局预算耗尽时返回 `gateway.ErrResidentBudgetExhausted` 而非立即断开单连接，由调用方按背压重试（`self_sync` 视作可重试退避）。详见 [Gate 与 Game 接入](../networking/gateway.md)。
+
+- **Gate 会话路由只能手工装配**：会话路由（`wiring/gate.Options.Routes`）要在业务里手工装配，`roost add gate` 生成的 Gate 不带；只支持原 TCP 与 WebSocket 连接，Dual / KCP 连接装路由返回 `ErrRouteUnsupported`。会话路由协议的改号检查只比对上一次生成的 `protocol_manifest.json`，更早停用过的号要工程自己保留。详见 [会话路由](../networking/gateway-implementation.md#11-会话路由) 与 [会话路由协议](../../codegen/docs/TAGS.zh-CN.md#会话路由协议)。
+- **NATS 首连重试不可配置**：首次连接遇到网络错误或无可用节点时每 500ms 重试，窗口 30s，都是常量，也不接受 context；服务启动和离线工具（sidmerge 等）在 NATS 不可达时最多等约 30s 才报错。`accountctl population -mode live` 不受影响：等不到连接时在线数报未知。详见 [NATS 驱动](../../infra/network/nats/driver/README.md)。
 
 ## 3. 开房间（Lobby / Relay）与 DL1 可靠交付
 
 - **普通房主制 Relay 为尽力恢复**：普通房（含 Go 侧可选辅助包 `client/relay/besteffort`）不保证零丢失，也不跨 Relay 进程持久化（Relay 进程崩溃即丢失房间）。成员重连由房主单发当前可见玩法快照；房主断线换主时，候选加载 Relay 留存的最近快照，并仅能补放自己本地收到、且属于同一玩法历史与来源任期的连续关键结果，遇缺号即停。详见 [普通房主制尽力恢复](../networking/relay-hosted-recovery.md)。
 - **普通房定向短头 SH1 默认关闭**：`relay.short_header` 与三端客户端短头开关均为显式 opt-in，按连接、按方向协商，支持与未开启短头的旧客户端同房混连；短头仅作用于普通房非零槽位的定向数据帧（正文上限 64 KiB），控制帧、广播帧、超出范围的帧以及 DL1 房仍使用标准 RS 帧头。详见 [房主中转与成员定向中继](../networking/relay-routing-modes.md)。
 - **可选 Relay 房间时钟 FC1 边界**：FC1（30/60 Hz 离散输入封帧）默认关闭，可单独用于普通房或与 DL1 `session` 房组合，**不支持与 `recoverable` DL1 组合**；热历史仅保留 120 个 Cut（30 Hz 约 4 s / 60 Hz 约 2 s），Key 正文上限 64 KiB，慢消费者将断开或重取基线，且当前仅提供 Go 与 TypeScript 客户端支持（无 C#/Unity/C++ FC1 API）。详见 [可选 Relay 房间时钟 FC1](../networking/relay-optional-frame-sync.md)。
+- **托管房（固定名单房间）**：只有同进程的 Go 入口（`*Lobby.Service` 的 `OpenManaged / ManagedTicket / EndManaged`），没有 HTTP；只走普通房转发，玩法配了 DL1 或 FC1 时 `OpenManaged` 直接拒绝。托管房与带房间时钟的普通房都固定在原 Relay 进程上，Relay 崩溃即丢失、不迁移；之后 `EndManaged` 仍会写下关闭标记，但在结束时刻之前每次都因拿不到回执而返回错误（按代码整理，未经测试验证）。到期或被结束时 Relay 直接关 socket，客户端不一定先收到 `Closed`。详见 [Lobby 手册 §7](../networking/lobby.md#7-托管房可信服务开的固定名单房间)。
 - **DL1 扩展房升级与镜像格式**：
   - DL1 可靠交付扩展房（`service/relay/delivery`）要求 Relay、Lobby 以及 Go / TypeScript / C# 三端 SDK 同步升级。
   - 可接管房的 JetStream 账本镜像格式标记为 `DLJ2`，**不再读取早期开发版镜像**；升级前已存在的可接管房不能在新版 Relay 上恢复。
@@ -68,7 +73,7 @@
   - `durability=async` 仅保证本地 WAL 追加确认，**不等同 WAL `fsync` 完成，也不等同 Mongo 投影可见**；`durability=pipelined` 在实体锁外等待 WAL `fsync` 确认后才放行回复、`AfterCommit` 与 Sync（同样不等同 Mongo 投影完成）。
   - 实体删档后同 ID 不可随意重建；运行期禁止手工修改 MongoDB 权威集合，Schema 调整与批量改档必须先停写并通过离线迁移工具执行。
   - `mongo.database_prefix` 不记录在 WAL `databases.json` 中，不可在存量数据库上原地切换；修改库名映射或前缀必须严格执行“停写 → 确认 WAL 排空 → 离线迁库 → 修改配置重启”。详见 [DataEngine 持久化](../core/dataengine.md) 与 [玩家迁移与合服](../operations/player-migration.md)。
-  - **新区服状态存储仅适用于新部署**：标准 `account` 装配将区服卡/首次开服日/租约端点存入 etcd、在线/注册/角色统计存入 Redis，不导入旧版 Redis `:srv:*` / `:presence`，无双写或后备回读，新旧写者严禁共用 `account.key_prefix`。详见 [区服状态运维手册](../operations/server-state-storage.md)。
+  - **新区服状态存储仅适用于新部署**：标准 `account` 装配将区服卡/首次开服日/租约端点存入 etcd、在线/注册/角色统计存入 Redis，不导入旧版 Redis `:srv:*` / `:presence`，无双写或后备回读，新旧写者严禁共用 `account.key_prefix`。首次开服日只能经 accountctl 与 Accounts 的 `GetServer` / `ListServers` 读到，Portal 响应和 game 模板里没有出口。详见 [区服状态运维手册](../operations/server-state-storage.md)。
 - **Remote Entity 与 Mirror**：跨进程 Remote 写调用返回超时或结果未知错误时，禁止盲目重试，业务须结合幂等键回查权威实体状态。Mirror 仅提供最终一致的只读快照，不保证线性一致，也不充当权限过滤机制。详见 [Remote 与 Mirror](../core/remote-mirror.md)。
 - **实体身份与 Kind 清单不可原地修改**：实体的 `Kind`、分类位与 `Remote` 位在身份清单登记后不得原地篡改或手改生成代码；重命名、释放或伴生换号须显式通过 `roost id rename` / `release` / `reassign` 维护。详见 [Codegen 参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)。
 - **Saga 回执保护、升级与查询**：
@@ -88,23 +93,23 @@
   - 停机排空阶段若任意 `closer` 返回错误或发生 panic，`Session.Close` 会保留该会话的占用登记不清除、不重试部分执行的 `closer`，并向 App 返回 `app.ErrDrainIncomplete`。详见 [worldtbs_owner 模块说明](../../modules/worldtbs_owner/README.md)。
 - **PhysX 物理房间（RP4 / Level schema 3 / ABI 4）**：
   - 帧协议 RP4、关卡格式 Level schema 3 与 Native ABI 4 均不向后兼容；任一项升级都必须同步重建原生 PhysX 动态库、Go 服务、关卡文件与客户端代码。
-  - UGC 关卡仅支持受限的基础几何体、固定轨迹与多刚体分组描述；**不包含实时网格碰撞烘焙、Raycast、碰撞业务事件、运行期增删刚体、整场物理回滚或跨机物理接管**。物理房间仅驻留内存，owner 重启后旧房间实例与保留记录全部失效。详见 [物理房间手册](../services/physics-room.md)。
-- **单区权威 FPS 房与 FPSR v1 复制**：`service/fpsroom` + `gameplay/fpsrep` + `wiring/fpsroute` 提供 60 Hz 单区权威模拟与 30/10/2 Hz 分档字段增量复制，仅适用于可靠有序的 TCP 连接（不用于裸 UDP 或 Dual/KCP 多 lane）；不包含跨进程分区、视线遮挡剔除、自动客户端渲染/预测或公网容量承诺。详见 [FPSR v1 复制协议](../../gameplay/fpsrep/README.md) 与 [大地图 FPS 权威评估](../performance/fps-authority-60-30.md)。
-- **地面导航资产与分块重烘（`gameplay/navasset` / `gameplay/navmanager` / `tools/navrecast`）**：`roost.navmesh` v1 仅表达静态凸多边形地面与显式有向门（台阶差上限 0.60 m），不支持 OffMeshConnection、跳跃、梯子或实时帧耗时保证；`roost-navbake` 的 Detour tile 缓存仅限同一可执行构建在服务器内存内复用，禁止来自外部、网络或跨版本磁盘缓存。详见 [navasset README](../../gameplay/navasset/README.md) 与 [roost-navbake README](../../tools/navrecast/README.md)。
-- **可选 Jolt 权威副本（`service/dungeon`，`-tags jolt`）**：独立于 `service/physicsroom` 与 `modules/dungeon`，仅作为进程内、宿主驱动的固定步长物理战斗实例，不内置网络端点、房间发现、持久化、跨服迁移或物理回滚；未编译原生 Jolt 支持时调用 `CreateDungeon` 显式返回 `jolt.ErrUnavailable`。详见 [Jolt 权威副本](../services/jolt-dungeon.md) 与 [service/dungeon README](../../service/dungeon/README.md)。
+  - UGC 关卡仅支持受限的基础几何体、固定轨迹与多刚体分组描述；**不包含实时网格碰撞烘焙、Raycast、碰撞业务事件、运行期增删刚体、整场物理回滚或跨机物理接管**。物理房间仅驻留内存，owner 重启后旧房间实例与保留记录全部失效；玩法房间（`Spec.Play`）同样只在 owner 内存里，不经 Nest、不落库，每次 Poll 发完整基线，没有增量和 AOI 裁剪。详见 [物理房间手册](../services/physics-room.md)。
+- **单区权威 FPS 房与 FPSR v1 复制**：`service/fpsroom` + `gameplay/fpsrep` + `wiring/fpsroute` 提供 60 Hz 单区权威模拟与 30/10/2 Hz 分档字段增量复制，仅适用于可靠有序的 TCP 连接（不用于裸 UDP 或 Dual/KCP 多 lane）；不包含跨进程分区、视线遮挡剔除、自动客户端渲染/预测或公网容量承诺。`wiring/fpsroute`、`service/fpsroom` 是库，没有服务进程入口、配置键和生成模板，要在业务里手工装配；启用 reserved 容量档时，`node.Start` 必须在 Gate 接受第一个绑定之前完成（让 Gate 的 Ready 在此之前为 false）。`gameplay/fpsnpc` 只是固定脚本的基准 NPC，不是通用战术 AI。详见 [FPSR v1 复制协议](../../gameplay/fpsrep/README.md)、[FPS 进程传输](../../wiring/fpsroute/README.md) 与 [大地图 FPS 权威评估](../performance/fps-authority-60-30.md)。
+- **地面导航资产与分块重烘（`gameplay/navasset` / `gameplay/navmanager` / `tools/navrecast`）**：`roost.navmesh` v1 仅表达静态凸多边形地面与显式有向门（台阶差上限 0.60 m），不支持 OffMeshConnection、跳跃、梯子或实时帧耗时保证；`roost-navbake` 的 Detour tile 缓存仅限同一可执行构建在服务器内存内复用，禁止来自外部、网络或跨版本磁盘缓存。Unity 导出包（`tools/unitynav`）的 C# 代码没有自动化测试，导出参数的其余上下限由 `navbake.Read` 统一检查。详见 [navasset README](../../gameplay/navasset/README.md)、[navbake README](../../gameplay/navbake/README.md) 与 [roost-navbake README](../../tools/navrecast/README.md)。
+- **可选 Jolt 权威副本（`service/dungeon`，`-tags jolt`）**：独立于 `service/physicsroom` 与 `modules/dungeon`，仅作为进程内、宿主驱动的固定步长物理战斗实例，不内置网络端点、房间发现、持久化、跨服迁移或物理回滚；未编译原生 Jolt 支持时调用 `CreateDungeon` 显式返回 `jolt.ErrUnavailable`。运行期删刚体（`RemoveBodies`）与 Tick 共用实例锁，只能在两次 Tick 之间调用，从 Tick 钩子里调用会永久阻塞；校验通过后原生删除仍失败时，本批可能只生效一部分，副本按 tick 失败停机。详见 [Jolt 权威副本](../services/jolt-dungeon.md) 与 [service/dungeon README](../../service/dungeon/README.md)。
 
-## 7. v1.63.0 验证边界与未实测项
+## 7. v1.64.0 验证边界与未实测项
 
 ### 已验证范围
 
-- **核心框架与并发回归**：`go build` / `go vet` / `go test`（含受影响核心包 `-race`），覆盖 App、Nest、DataEngine、EntitySync、Lockstep、Remote、Saga、CellWorld、WorldTBS 与 13 个领域服务。
-- **代码生成器与业务模块**：`roost` CLI 脚手架、全量模块安装校验（56 个业务模块与 3 套配方）、`game-demo` 模板以及 13 类玩法端到端生成工程回归。
-- **本机隔离集群演练**：本机私有三节点 NATS JetStream、MongoDB 副本集、Redis 与 etcd 环境下的 WAL 恢复、Saga 故障、合服/换服、DL1 真实回环 TCP 与杀死 Relay 进程后的同房接管演练。
-- **接入层与多语言 SDK**：玩家 Gate（TCP / WebSocket / Dual）本机链路回归（覆盖 Go、C++、带原生插件的 .NET 与 Unity 绑定），以及 Go / C# / TypeScript / C++ SDK 单元测试。
+- **发版门禁**：`go generate` 不改动源码树，`go build` / `go vet` / `go mod tidy` 干净，全量 `go test`（含根包分层与覆盖门禁），C# 与 TypeScript 客户端 SDK 测试。
+- **代码生成器与业务模块**：`roost` CLI、全量模块安装校验（含 room、login 新增用例），以及 20 个生成工程脚本的离线模式回归（含 WorldTBS owner）。
+- **本版新增能力的定向回归**：区服状态与人数统计（etcd / Redis 的集成用例需真实依赖，按各自 README 运行）、Relay 短头 / Redis 房间数 / FC1 / 托管房、独立 Gate 单向下行与会话路由、FPS 权威房与 fpsroute（私有 nats-server 的集成用例）、导航资产与 navtool edit、Jolt 运行期删刚体（`-tags jolt`，本机构建原生库）。
 
 ### 未实测项（上线前须按目标环境补测）
 
 - **Unity Editor 与移动真机切网**：未在 Unity Editor 交互环境及真实移动设备（iOS / Android 蜂窝网与 Wi-Fi 切换）上实测 Gate Dual 切网续传、客户端配置表加载与各引擎目标版本矩阵。
+- **本版未重跑的真实依赖演练**：v1.63.0 做过的本机私有三节点 NATS JetStream、MongoDB 副本集、Redis 与 etcd 环境下的 WAL 恢复、Saga 故障、合服换服与 DL1 杀进程接管演练，本版没有重跑；Relay / Lobby / FPS 的真实回环套件（`relayloadinterop`、`scripts/test-room-rounds.sh`、`scripts/fpsgatebench`）与 `navintegration` 重烘测试也没有在发版时运行。
 - **百席弱网 Lockstep 正式成绩**：Linux 百席 Lockstep 夹具（`scripts/qa/lockstep100`）仅完成单元测试、离线逐席裁定回归与交叉编译验证，**未产出新一轮百席弱网实测成绩**。
 - **真实公开消费端解析**：仓内的生成与构建测试用本检出的源码。经 Go 模块代理拉取本版的消费路径不在仓内门禁里，要在外部工程以 `GOWORK=off`、无本地 `replace` 单独验证拉取、生成与构建。
 - **Windows 与跨平台发布工件**：Windows 仅作为 CLI / 客户端构建验证目标而非服务端运行平台；Windows 与跨平台原生发布工件由正式发布工作流覆盖，未在当前开发机全矩阵实测。
