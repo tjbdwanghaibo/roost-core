@@ -201,8 +201,10 @@ func TestCoreContractsDoNotLinkDrivers(t *testing.T) {
 		if filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		if moduleLayer(path) == "wiring" {
-			// Assembly links drivers. That is what it is for.
+		if layer := moduleLayer(path); layer == "wiring" || layer == "scripts" {
+			// Assembly links drivers. That is what it is for. Acceptance and
+			// benchmark commands under scripts/ assemble a runtime the same way;
+			// moduleLayer keeps core and wiring from importing them.
 			return nil
 		}
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
