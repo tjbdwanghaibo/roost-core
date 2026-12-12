@@ -12,8 +12,9 @@ type PlayRequest struct {
 	B      int32  `pb:"7"`
 }
 type PlayResponse struct {
-	Code int32  `pb:"1"`
-	Seq  uint64 `pb:"2"`
+	Code       int32  `pb:"1"`
+	Seq        uint64 `pb:"2"`
+	ReportJSON string `pb:"3"` // 已结算的公开投影；只在 report 请求成功时填充。
 }
 type PlayProtocol interface {
 	//roost:msg id=15011 tags=local

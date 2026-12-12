@@ -21,9 +21,10 @@ import (
 // 就失败，要么登记运行，要么写明跳过理由（需要外部依赖的示例才允许跳过）。
 
 // exampleRuns 是全部可运行示例（相对仓库根，含 main 的目录）→ 跳过理由；空串表示必须运行。
-// 目前六个示例都只用进程内或回环资源，没有一个需要外部依赖。
+// 示例都只用进程内或回环资源，没有一个需要外部依赖；常驻服务类示例不会自行退出，只能登记跳过理由并写明由谁覆盖。
 var exampleRuns = map[string]string{
 	"examples/configgen":                   "",
+	"examples/genrecheck/reportplayer":     "常驻本机 HTTP 回放服务，不会自行退出；路由与真实战报由同目录 main_test.go 覆盖，scripts/test-genre-priorities.sh 一并跑",
 	"examples/lubanreal":                   "",
 	"examples/robotdemo":                   "", // 自带回环 TCP echo 服务器，不连外部服务
 	"gameplay/skill/examples/combat":       "",

@@ -1,0 +1,118 @@
+package cardrpg
+
+import (
+	"encoding/json"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestCardRPGReportProduction(t *testing.T) {
+	r := DemoRules()
+	r.Stages[0].HP = 90
+	var team [6]Unit
+	for i, h := range r.Heroes[:3] {
+		team[i] = Unit{HP: h.HP, MaxHP: h.HP, Attack: h.Attack, Armor: h.Armor, Speed: h.Speed, Mana: 3}
+	}
+	const now int64 = 1800000000000
+	b, err := NewBattle(21, 9002, 1, 1, r, team, 71, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := b.Encode()
+	if err := b.AutoFinish(now); err != nil {
+		t.Fatal(err)
+	}
+	if b.State.Status != "won" || b.Report.Result != b.State.Status || b.State.Actions > MaxActions || b.Report.Validate() != nil {
+		t.Fatal("automatic outcome does not match its report", b.State.Status, b.State.Actions)
+	}
+	// Drive the existing one-turn entry independently. Verify each whole action's absolute
+	// public board, including poison before the attack and replacement enemies on wave change.
+	manual, err := DecodeBattle(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := map[int]battlereport.Unit{}
+	for _, u := range b.Report.Initial {
+		board[u.ID] = u
+	}
+	event := 0
+	kinds := map[string]int{}
+	for _, l := range b.Log {
+		if err := manual.Apply(l.Command, l.At); err != nil {
+			t.Fatal(err)
+		}
+		start := event
+		for event < len(b.Report.Events) && b.Report.Events[event].Step == manual.State.Actions {
+			e := b.Report.Events[event]
+			kinds[e.Kind]++
+			for _, u := range e.Updates {
+				board[u.ID] = u
+			}
+			event++
+		}
+		if event == start {
+			t.Fatal("step without a public action", manual.State.Actions)
+		}
+		for i := range manual.State.Units {
+			if board[i+1] != manual.publicUnit(i) {
+				t.Fatal("report diverged from turn resolution", manual.State.Actions, i)
+			}
+		}
+	}
+	if event != len(b.Report.Events) || manual.State != b.State || kinds["wave"] != 1 || kinds["poison"] == 0 || kinds["burst"] == 0 {
+		t.Fatal("missing public combat facts", kinds)
+	}
+	completed := b.Encode()
+	if err := b.AutoFinish(now + 1); err != nil || b.Encode() != completed {
+		t.Fatal("finish retry advanced the run", err)
+	}
+	reloaded, err := DecodeBattle(completed)
+	if err != nil || !reflect.DeepEqual(reloaded.Report, b.Report) {
+		t.Fatal("cold read changed report", err)
+	}
+	reloaded.Report.Events[0].Kind = "invented"
+	if _, err := DecodeBattle(reloaded.Encode()); err == nil {
+		t.Fatal("tampered report accepted")
+	}
+	// A stalemate cannot make either the transaction or its checkpoint grow forever.
+	stalled := r
+	stalled.Stages[0].HP, stalled.Stages[0].Attack = 1000, 1
+	for i := 0; i < 3; i++ {
+		team[i].HP, team[i].MaxHP, team[i].Attack, team[i].Armor = 2000, 2000, 1, 200
+	}
+	timed, err := NewBattle(21, 9003, 2, 1, stalled, team, 71, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := timed.AutoFinish(now + TurnMillis); err != nil || timed.Report.Result != "lost" || timed.State.Actions != MaxActions || timed.Log[0].Command.Kind != "timeout" {
+		t.Fatal("late automatic run failed to stop at action cap", err)
+	}
+	if _, err := DecodeBattle(timed.Encode()); err != nil {
+		t.Fatal("maximum duration checkpoint failed", err)
+	}
+	if _, _, err := ReadCommittedReport(reloaded.Encode(), b.OwnerID, b.RunID); err == nil {
+		t.Fatal("read accepted a changed payload")
+	}
+	published, ok, err := ReadCommittedReport(completed, b.OwnerID, b.RunID)
+	if err != nil || !ok || !reflect.DeepEqual(published, b.Report) {
+		t.Fatal("committed playback differs", err)
+	}
+	raw, err := json.Marshal(published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"InitialSeed", "RNG", "Rules", "BattleKey", "Command", "Log", "Power"} {
+		if strings.Contains(string(raw), private) {
+			t.Fatal("private field in report", private)
+		}
+	}
+	if out := os.Getenv("ROOST_REPORT_OUT"); out != "" {
+		if err := os.WriteFile(filepath.Join(out, "card-rpg.json"), append(raw, '\n'), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

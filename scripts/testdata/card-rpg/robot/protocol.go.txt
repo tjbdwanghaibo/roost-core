@@ -9,8 +9,9 @@ type PlayRequest struct {
 	RoomID int64  `pb:"4"`
 }
 type PlayResponse struct {
-	Code int32  `pb:"1"`
-	Seq  uint64 `pb:"2"`
+	Code       int32  `pb:"1"`
+	Seq        uint64 `pb:"2"`
+	ReportJSON string `pb:"3"` // Only an authorized terminal report, never the private Run DAO.
 }
 type PlayProtocol interface {
 	//roost:msg id=15011 tags=local

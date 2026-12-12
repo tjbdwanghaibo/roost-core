@@ -3,13 +3,10 @@ package cardrpg
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	generated "example.com/card-rpg-practice/configs/generated"
-	"github.com/tjbdwanghaibo/roost-core/framework/configdata"
 	"io"
 )
 
@@ -50,6 +47,7 @@ type StageRule struct {
 	HP, Attack              int64
 	Energy, Gold, FirstGold int64
 }
+
 // 抽卡价格与保底在 gacha 的卡池表里，不在这里（抽卡交给 gacha 模块）。
 type Rules struct {
 	Version string
@@ -108,25 +106,4 @@ func encode(v any) string {
 		panic(err)
 	}
 	return string(raw)
-}
-
-// 进程启动加载业务表；端点捕获一份 Snapshot，得到 Rules 后再传内部 Sender，公网请求不携带 Rules。
-// 卡牌规则与工程生成的表（道具、卡池、掉落、任务）登记在同一个 Registry、从同一个目录装载：configdata 的装载
-// 会发布成进程的缺省配置，两份 Store 各自装载会互相覆盖，gacha / bag / task 读到的就不是这一代表。
-func OpenCatalog(dir string) (*configdata.Store, error) {
-	registry := configdata.NewRegistry()
-	if err := generated.RegisterGeneratedConfigData(registry); err != nil {
-		return nil, err
-	}
-	configdata.MustRegisterObject(registry, configdata.ObjectDef[Rules]{Name: "card_rules", File: "cards.json", Validate: func(_ *configdata.BuildContext, r Rules) error { return r.Validate() }})
-	store := configdata.NewStore(registry, dir)
-	_, err := store.Load(context.Background())
-	return store, err
-}
-func CaptureRules(snapshot *configdata.Snapshot) (Rules, error) {
-	r, ok := configdata.ObjectFrom[Rules](snapshot, "card_rules")
-	if !ok {
-		return Rules{}, ErrRule
-	}
-	return r, r.Validate()
 }

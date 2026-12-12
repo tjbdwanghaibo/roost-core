@@ -1,14 +1,16 @@
 package robotaccess
 
 import (
-	domain "GENRE_MODULE/game/modules/cardrpg"
 	sender "GENRE_MODULE/game/handler/syncsender"
+	domain "GENRE_MODULE/game/modules/cardrpg"
 	"GENRE_MODULE/protocol/msgid"
 	"GENRE_MODULE/protocol/pb"
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/tjbdwanghaibo/roost-core/client/wire"
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
 )
 
@@ -23,7 +25,20 @@ func Dispatch(engine *nest.NestMgr, rules domain.Rules) gateway.TCPDispatch {
 		if err != nil {
 			return nil, err
 		}
+		response := &pb.PlayResponse{Seq: request.Seq}
 		switch request.Kind {
+		case "auto-finish", "report":
+			var r battlereport.Report
+			if request.Kind == "auto-finish" {
+				r, err = business.Sync_CardAutoFinish(ctx, request.RoomID, session.Principal().PlayerID)
+			} else {
+				r, err = business.Sync_CardReport(ctx, request.RoomID, session.Principal().PlayerID)
+			}
+			if err == nil {
+				var raw []byte
+				raw, err = json.Marshal(r)
+				response.ReportJSON = string(raw)
+			}
 		case "draw":
 			// 抽卡的请求身份是 gacha 的请求键；协议的 Seq 换成键，同一个 Seq 重发得到同一份回执。
 			_, err = business.Sync_CardDraw(ctx, session.Principal().PlayerID, fmt.Sprintf("draw-%d", request.Seq), int(request.Count))
@@ -36,7 +51,6 @@ func Dispatch(engine *nest.NestMgr, rules domain.Rules) gateway.TCPDispatch {
 		default:
 			err = gateway.ErrInvalidRequest
 		}
-		response := &pb.PlayResponse{Seq: request.Seq}
 		if err != nil {
 			response.Code = 1
 		}

@@ -1,8 +1,8 @@
 package handler
 
 import (
-	domain "GENRE_MODULE/game/modules/cardrpg"
 	sender "GENRE_MODULE/game/handler/syncsender"
+	domain "GENRE_MODULE/game/modules/cardrpg"
 	"GENRE_MODULE/game/modules/robotaccess"
 	bots "GENRE_MODULE/loadtest"
 	"GENRE_MODULE/protocol/pb"
@@ -94,11 +94,23 @@ func TestCardRPGRobotBusiness(t *testing.T) {
 	if robotDecode(t, f.engine, f.runs[0], f.runs[0].Dao().GetState, domain.DecodeBattle).State.Status != "won" {
 		t.Fatal("battle not won")
 	}
+	report := pb.PlayRequest{Kind: "report", RoomID: f.runs[0].ID()}
+	run("outsider", []bots.Step{{Request: report, WantCode: 1}})
+	run("owner", []bots.Step{{Request: report}, {Request: report, Reconnect: true}})
 	claim := pb.PlayRequest{Kind: "claim", RoomID: f.runs[0].ID()}
 	run("outsider", []bots.Step{{Request: claim, WantCode: 1}})
 	run("owner", []bots.Step{{Request: claim}, {Request: claim, Reconnect: true}})
 	if p := robotDecode(t, f.engine, f.players[0], f.players[0].Dao().GetState, domain.DecodeProfile); p.Wins != 1 || p.ActiveRun != 0 || robotRead(t, f.engine, f.players[0], func() int64 { return f.players[0].Dao().GetWallet().GetCoins() }) != 86 {
 		t.Fatal("battle reward duplicated or missing")
 	}
-
+	// One client command finishes the second run; reconnect reads the committed result.
+	start.Seq, start.RoomID = 2, f.runs[1].ID()
+	auto := pb.PlayRequest{Kind: "auto-finish", RoomID: start.RoomID}
+	report.RoomID, claim.RoomID = start.RoomID, start.RoomID
+	run("owner", []bots.Step{{Request: start}, {Request: report, WantCode: 1}})
+	run("outsider", []bots.Step{{Request: auto, WantCode: 1}})
+	run("owner", []bots.Step{{Request: auto}, {Request: report, Reconnect: true}, {Request: auto}, {Request: claim}, {Request: claim}})
+	if p := robotDecode(t, f.engine, f.players[0], f.players[0].Dao().GetState, domain.DecodeProfile); p.Wins != 2 || p.ActiveRun != 0 || robotRead(t, f.engine, f.players[0], func() int64 { return f.players[0].Dao().GetWallet().GetCoins() }) != 89 {
+		t.Fatal("automatic second clear paid twice or not at all")
+	}
 }

@@ -1,0 +1,26 @@
+package cardrpg
+
+import (
+	"context"
+	generated "example.com/card-rpg-practice/configs/generated"
+	"github.com/tjbdwanghaibo/roost-core/framework/configdata"
+)
+
+// 卡牌规则与生成的道具/卡池/掉落/任务表共用一个 Store，端点只捕获同代快照。
+func OpenCatalog(dir string) (*configdata.Store, error) {
+	registry := configdata.NewRegistry()
+	if err := generated.RegisterGeneratedConfigData(registry); err != nil {
+		return nil, err
+	}
+	configdata.MustRegisterObject(registry, configdata.ObjectDef[Rules]{Name: "card_rules", File: "cards.json", Validate: func(_ *configdata.BuildContext, r Rules) error { return r.Validate() }})
+	store := configdata.NewStore(registry, dir)
+	_, err := store.Load(context.Background())
+	return store, err
+}
+func CaptureRules(snapshot *configdata.Snapshot) (Rules, error) {
+	r, ok := configdata.ObjectFrom[Rules](snapshot, "card_rules")
+	if !ok {
+		return Rules{}, ErrRule
+	}
+	return r, r.Validate()
+}

@@ -1,6 +1,10 @@
 package autochess
 
-import "sort"
+import (
+	"fmt"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
+	"sort"
+)
 
 // Apply 在事务局部副本执行；失败不写 DAO。Seq 永久递增。调用方（Room 上的 handler）先经 room 核对 c.Epoch 是这名成员
 // 的当前代际、请求来自席位认下的连接；connected 是 room 报告的在线状态：断线的席位只能重放已有回执，不能下新命令。
@@ -126,6 +130,7 @@ func (s *State) Advance(now int64) error {
 	return s.Validate()
 }
 func (s *State) startBattle(now int64) {
+	s.Schema = 2
 	s.Phase = "battle"
 	s.Deadline = now + s.Rules.BattleMillis
 	s.Fights = nil
@@ -141,19 +146,39 @@ func (s *State) startBattle(now int64) {
 	}
 	for j := 0; j < len(alive); j += 2 {
 		a := alive[j]
-		f := Fight{A: a, B: -1, Winner: a}
+		f := Fight{A: a, B: -1, SeatHP: [2]int{s.Seats[a].HP, 0}}
 		copy(f.Boards[0][:], s.Seats[a].Units[:3])
 		if j+1 < len(alive) {
 			f.B = alive[j+1]
 			copy(f.Boards[1][:], s.Seats[f.B].Units[:3])
-			f.Winner, f.Damage = Resolve(s.Rules, f)
+			f.SeatHP[1] = s.Seats[f.B].HP
 		}
+		f.Winner, f.Damage, f.Report = resolveFight(s.Rules, f, s.reportID(s.Round, f))
+		f.ReportHash = reportHash(f.Report)
 		s.Fights = append(s.Fights, f)
 	}
 }
 
 // 位置从前排到后排；同 tick 同时攻击，最多 32 tick，余血相同时为平局。纯函数可从冻结编队重放。
 func Resolve(r Rules, f Fight) (int, int) {
+	w, damage, _ := resolveFight(r, f, "")
+	return w, damage
+}
+
+func (s State) reportID(round int, f Fight) string {
+	return fmt.Sprintf("chess:%d:%d:%d:%d", s.RoomID, round, f.A, f.B)
+}
+
+// 一份战报对应一场配对。1..6 是冻结的场上格子；7/8 是该场两名棋手的生命。
+// tick 中先合计双方攻击再同时扣血，不把集火伪装成逐个出手。
+func resolveFight(r Rules, f Fight, id string) (int, int, battlereport.Report) {
+	report := battlereport.Report{ID: id}
+	var pieces [2][3]battlereport.Unit
+	for side, seat := range []int{f.A, f.B} {
+		if seat >= 0 {
+			report.Initial = append(report.Initial, battlereport.Unit{ID: 7 + side, Pos: 6 + side, HP: int64(f.SeatHP[side]), MaxHP: 6})
+		}
+	}
 	hp := [2][3]int{}
 	attack := [2][3]int{}
 	for side, b := range f.Boards {
@@ -167,6 +192,10 @@ func Resolve(r Rules, f Fight) (int, int) {
 				}
 				hp[side][j] = r.Units[u.Kind-1].HP * star
 				attack[side][j] = r.Units[u.Kind-1].Attack * star
+				pos := side*3 + j
+				piece := battlereport.Unit{ID: pos + 1, Pos: pos, HP: int64(hp[side][j]), MaxHP: int64(hp[side][j])}
+				pieces[side][j] = piece
+				report.Initial = append(report.Initial, piece)
 			}
 		}
 	}
@@ -186,8 +215,14 @@ func Resolve(r Rules, f Fight) (int, int) {
 		if first[0] < 0 || first[1] < 0 {
 			break
 		}
-		hp[0][first[0]] -= damage[1]
-		hp[1][first[1]] -= damage[0]
+		event := battlereport.Event{Kind: "clash", Step: tick + 1}
+		for side, j := range first {
+			hp[side][j] = max(0, hp[side][j]-damage[1-side])
+			piece := &pieces[side][j]
+			piece.HP = int64(hp[side][j])
+			event.Updates = append(event.Updates, *piece)
+		}
+		report.Events = append(report.Events, event)
 	}
 	sum := [2]int{}
 	for side := range hp {
@@ -197,13 +232,27 @@ func Resolve(r Rules, f Fight) (int, int) {
 			}
 		}
 	}
-	if sum[0] == sum[1] {
-		return -1, 1
+	winner, damage := -1, 1
+	report.Result = "draw"
+	switch {
+	case f.B < 0:
+		winner, damage, report.Result = f.A, 0, "bye"
+	case sum[0] > sum[1]:
+		winner, damage, report.Result = f.A, 3, "left-won"
+	case sum[1] > sum[0]:
+		winner, damage, report.Result = f.B, 3, "right-won"
 	}
-	if sum[0] > sum[1] {
-		return f.A, 3
+	settled := battlereport.Event{Kind: "settle", Step: len(report.Events) + 1}
+	for side, seat := range []int{f.A, f.B} {
+		if seat < 0 || seat == winner {
+			continue
+		}
+		u := report.Initial[side]
+		u.HP = int64(max(0, f.SeatHP[side]-damage))
+		settled.Updates = append(settled.Updates, u)
 	}
-	return f.B, 3
+	report.Events = append(report.Events, settled)
+	return winner, damage, report
 }
 func (s *State) settle(now int64) {
 	for _, f := range s.Fights {

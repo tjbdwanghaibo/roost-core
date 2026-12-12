@@ -1,0 +1,23 @@
+package cardrpg
+
+import attr "example.com/card-rpg-practice/game/modules/gameplay/attribute"
+
+// TeamUnits freezes derived attributes at admission, outside the combat loop.
+func (p Profile) TeamUnits(r Rules) ([6]Unit, error) {
+	var units [6]Unit
+	if !p.validTeam(p.Team) || r.Validate() != nil {
+		return units, ErrRule
+	}
+	for i, id := range p.Team {
+		c := p.card(id)
+		base := r.Heroes[c.Template-1]
+		profile := &attr.HeroStats{}
+		profile.SetHP(base.HP + c.Level*10 + c.Stars*5)
+		profile.SetAttack(base.Attack + c.Level*2 + c.Stars*3 + c.Gear*4)
+		profile.SetArmor(base.Armor + c.Gear*2)
+		profile.SetSpeed(base.Speed)
+		profile.Update()
+		units[i] = Unit{HP: profile.HP, MaxHP: profile.HP, Attack: profile.Attack, Armor: profile.Armor, Speed: profile.Speed, Mana: 3, Power: profile.Power}
+	}
+	return units, nil
+}

@@ -1,14 +1,16 @@
 package robotaccess
 
 import (
-	domain "GENRE_MODULE/game/modules/autochess"
 	sender "GENRE_MODULE/game/handler/syncsender"
+	domain "GENRE_MODULE/game/modules/autochess"
 	roomlogic "GENRE_MODULE/game/modules/room"
 	"GENRE_MODULE/protocol/msgid"
 	"GENRE_MODULE/protocol/pb"
 	"context"
+	"encoding/json"
 	"github.com/tjbdwanghaibo/roost-core/client/wire"
 	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
 	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
 )
 
@@ -27,9 +29,18 @@ func Dispatch(engine *nest.NestMgr) gateway.TCPDispatch {
 			return nil, err
 		}
 		player := session.Principal().PlayerID
+		response := &pb.PlayResponse{Seq: request.Seq}
 		connection, err := roomlogic.ConnectionKey(session)
 		if err == nil {
 			switch request.Kind {
+			case "report":
+				var r battlereport.Report
+				r, err = business.Sync_ChessReport(ctx, request.RoomID, player, connection, int(request.Round), int(request.A))
+				if err == nil {
+					var raw []byte
+					raw, err = json.Marshal(r)
+					response.ReportJSON = string(raw)
+				}
 			case "claim":
 				_, err = business.MultiSync_ChessClaim(ctx, player, request.RoomID)
 			case "reconnect":
@@ -39,7 +50,6 @@ func Dispatch(engine *nest.NestMgr) gateway.TCPDispatch {
 				_, err = business.Sync_ChessCommand(ctx, request.RoomID, player, connection, command)
 			}
 		}
-		response := &pb.PlayResponse{Seq: request.Seq}
 		if err != nil {
 			response.Code = 1
 		}

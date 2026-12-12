@@ -23,6 +23,9 @@ func (c *TimerComponent) registerTimerHandlers(h *entitytimer.Handlers) {
 		if s.Deadline != f.Param1 || s.Deadline != f.Deadline.UnixMilli() {
 			panic(chess.ErrRule)
 		}
+		if s.Schema == 1 {
+			s.RoomID = c.owner.ID()
+		}
 		if e = s.Advance(f.Now.UnixMilli()); e != nil {
 			panic(e)
 		}

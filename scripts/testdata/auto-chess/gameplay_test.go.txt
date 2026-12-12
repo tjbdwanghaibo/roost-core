@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	matchentity "example.com/auto-chess-practice/game/entities/room"
 	playerentity "example.com/auto-chess-practice/game/entities/player"
+	matchentity "example.com/auto-chess-practice/game/entities/room"
 	sender "example.com/auto-chess-practice/game/handler/syncsender"
 	chess "example.com/auto-chess-practice/game/modules/autochess"
 	apperrors "example.com/auto-chess-practice/internal/errors"
@@ -17,6 +17,7 @@ import (
 	"github.com/tjbdwanghaibo/roost-core/infra/base/fctx"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -208,6 +209,40 @@ func (f *chessFixture) step(t *testing.T) {
 	}
 	waitChess(t, func() bool { after := f.view(t, 0); return after.Phase != v.Phase || after.Round != v.Round })
 }
+func TestAutoChessRoomReportAuthorityAndSettlement(t *testing.T) {
+	f := newChessFixture(t)
+	ctx := context.Background()
+	s := sender.NewAutoChessSender(f.engine)
+	for i := 0; i < 2; i++ {
+		f.do(t, i, "buy", 0, 0)
+		f.do(t, i, "move", 3, 0)
+	}
+	f.step(t)
+	read := func(player int64, conn string, round int) error {
+		_, err := s.Sync_ChessReport(ctx, f.match.ID(), player, conn, round, 0)
+		return err
+	}
+	if read(f.ids[0], f.conns[0], 1) == nil {
+		t.Fatal("unreleased settlement exposed")
+	}
+	f.step(t)
+	if read(999999, f.conns[0], 1) == nil || read(f.ids[0], "stale-connection", 1) == nil || read(f.ids[0], f.conns[0], 2) == nil {
+		t.Fatal("unbound room/connection/round")
+	}
+	r, err := s.Sync_ChessReport(ctx, f.match.ID(), f.ids[0], f.conns[0], 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r, f.state(t).Fights[0].Report) || len(r.Events) < 2 {
+		t.Fatal("reader did not receive the committed fight")
+	}
+	before := f.match.Dao().GetChessState()
+	r2, err := s.Sync_ChessReport(ctx, f.match.ID(), f.ids[1], f.conns[1], 1, 0)
+	if err != nil || !reflect.DeepEqual(r, r2) || before != f.match.Dao().GetChessState() {
+		t.Fatal("second reader changed the match", err)
+	}
+}
+
 func TestAutoChessSharedPoolConcurrentPurchaseAndRetry(t *testing.T) {
 	f := newChessFixture(t)
 	var wg sync.WaitGroup

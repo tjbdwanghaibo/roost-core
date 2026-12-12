@@ -1,0 +1,709 @@
+{
+  "conditions": {
+    "arch": "arm64",
+    "checkout_head": "402b4fa7dd21df6f66e03355476b15b287e69ce3",
+    "cpu": "Apple M5",
+    "go_version": "go1.27.3",
+    "gomaxprocs": 10,
+    "heroes_per_team": 5,
+    "inputs_per_seat_per_scene": 500,
+    "limits": "synthetic short fixed formations, one process and room; no Gate Dual, weak network, production auth, skill content, crowds, long match or capacity conclusion",
+    "live_window": "per-seat elapsed wall time from first loop iteration through final observed state check; counts all delta frames consumed in this interval",
+    "load": "closed loop: at most 1 fresh input outstanding per seat; each success requires an observed movement or hit + mana change",
+    "logical_cpus": 10,
+    "network": "IPv4 TCP loopback; 10 independent connections; TCP_NODELAY; Go server + clients in one process",
+    "os": "darwin",
+    "os_version": "26.5.2",
+    "practice_creatures": 10,
+    "quantiles": "nearest rank; input clock immediately before client Write to completed Receiver.Receive applying matching state",
+    "rooms": 1,
+    "teams": 2,
+    "tick_hz": 50,
+    "tick_scope": "owner wall time: apply pending intents, project, encode, write 10 peers; excludes wait for ticker",
+    "wire": "RF v2, private example components, uint32 big-endian TCP length; one Write per server frame; excludes IP/TCP/link bytes"
+  },
+  "scenes": [
+    {
+      "scene": "three_lane",
+      "seats": [
+        {
+          "seat": 1,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000245292,
+          "live_bytes_per_s": 7273.321591240024,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.913958,
+            "p99_ms": 21.1275
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 2,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000232916,
+          "live_bytes_per_s": 7273.330592493172,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.912,
+            "p99_ms": 21.14725
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 3,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000235542,
+          "live_bytes_per_s": 7273.328682561545,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.899583,
+            "p99_ms": 21.137667
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 4,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000239916,
+          "live_bytes_per_s": 7273.325501283904,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.907792,
+            "p99_ms": 21.178
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 5,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000258791,
+          "live_bytes_per_s": 7273.311773237289,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.8985,
+            "p99_ms": 21.157666
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 6,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000252541,
+          "live_bytes_per_s": 7273.316318942349,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.91925,
+            "p99_ms": 21.190375
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 7,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000272209,
+          "live_bytes_per_s": 7273.302014173202,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.918542,
+            "p99_ms": 21.180542
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 8,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000254084,
+          "live_bytes_per_s": 7273.315196698157,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.904875,
+            "p99_ms": 21.160459
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 9,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.000239542,
+          "live_bytes_per_s": 7273.325773299762,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.909875,
+            "p99_ms": 21.165667
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 10,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 233,
+            "max_single_write_bytes": 233
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 72735,
+            "max_single_write_bytes": 200
+          },
+          "live_window_s": 10.00027525,
+          "live_bytes_per_s": 7273.299802422938,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.905541,
+            "p99_ms": 21.212417
+          },
+          "hit_samples": 125,
+          "move_samples": 375,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 234,
+            "max_single_write_bytes": 234
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 215,
+            "max_single_write_bytes": 200
+          },
+          "replayed_cast_no_second_effect": true
+        }
+      ],
+      "owner_tick_including_writes": {
+        "samples": 500,
+        "p95_ms": 0.474,
+        "p99_ms": 0.791
+      }
+    },
+    {
+      "scene": "ten_hero_fight",
+      "seats": [
+        {
+          "seat": 1,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000377083,
+          "live_bytes_per_s": 11736.957419288547,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.952583,
+            "p99_ms": 22.130458
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 2,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000363875,
+          "live_bytes_per_s": 11736.97292089784,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.974042,
+            "p99_ms": 22.068667
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 3,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000366459,
+          "live_bytes_per_s": 11736.969888175174,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.967875,
+            "p99_ms": 21.974208
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 4,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000425584,
+          "live_bytes_per_s": 11736.900496293918,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.968375,
+            "p99_ms": 21.967125
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 5,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000422333,
+          "live_bytes_per_s": 11736.90431179913,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.966834,
+            "p99_ms": 21.963917
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 6,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000408458,
+          "live_bytes_per_s": 11736.920596088716,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.963917,
+            "p99_ms": 21.964958
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 7,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000383708,
+          "live_bytes_per_s": 11736.949643852606,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.950042,
+            "p99_ms": 21.951083
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 8,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.0003925,
+          "live_bytes_per_s": 11736.939325131489,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.978334,
+            "p99_ms": 21.951375
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 9,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000412541,
+          "live_bytes_per_s": 11736.915804101727,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.978209,
+            "p99_ms": 21.954416
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        },
+        {
+          "seat": 10,
+          "initial_full": {
+            "frames": 1,
+            "bytes": 173,
+            "max_single_write_bytes": 173
+          },
+          "live_delta": {
+            "frames": 500,
+            "bytes": 117374,
+            "max_single_write_bytes": 235
+          },
+          "live_window_s": 10.000435625,
+          "live_bytes_per_s": 11736.888711785494,
+          "input_to_client_applied": {
+            "samples": 500,
+            "p95_ms": 20.966417,
+            "p99_ms": 21.962792
+          },
+          "hit_samples": 500,
+          "move_samples": 0,
+          "reconnect_full": {
+            "frames": 1,
+            "bytes": 174,
+            "max_single_write_bytes": 174
+          },
+          "reconnect_following_delta": {
+            "frames": 2,
+            "bytes": 250,
+            "max_single_write_bytes": 235
+          },
+          "replayed_cast_no_second_effect": true
+        }
+      ],
+      "owner_tick_including_writes": {
+        "samples": 500,
+        "p95_ms": 0.377625,
+        "p99_ms": 0.782917
+      }
+    }
+  ],
+  "schema": "moba-ds-loopback/1",
+  "started_utc": "2026-12-11T14:54:07.734192Z"
+}

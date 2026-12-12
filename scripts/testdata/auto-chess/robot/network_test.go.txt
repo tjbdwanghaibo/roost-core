@@ -109,6 +109,10 @@ func TestAutoChessRobotBusiness(t *testing.T) {
 	if terminal.Phase != "done" {
 		t.Fatal("ranked match did not finish")
 	}
+	report := pb.PlayRequest{Kind: "report", Round: int32(terminal.Round), RoomID: f.match.ID(), A: 0}
+	take, _ = takeover()
+	run("outsider", []bots.Step{{Request: report, WantCode: 1}})
+	run("owner", []bots.Step{{Request: take}, {Request: report}, {Request: report}})
 	claim := pb.PlayRequest{Kind: "claim", RoomID: f.match.ID()}
 	for i := range f.ids {
 		run(fmt.Sprintf("seat-%d", i), []bots.Step{{Request: claim}, {Request: claim, Reconnect: true}})

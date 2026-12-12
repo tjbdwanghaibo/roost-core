@@ -1,0 +1,115 @@
+package autochess
+
+import (
+	"encoding/json"
+	"fmt"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestAutoChessReportProduction(t *testing.T) {
+	r := DemoRules()
+	// A durable frontline exercises all 32 simultaneous ticks, not a fabricated event stream.
+	for k := range r.Units {
+		r.Units[k].HP = 100
+		r.Units[k].Attack = k + 1
+	}
+	ids := [Seats]int64{11, 12, 13, 14, 15, 16, 17, 18}
+	s, err := New(ids, r, fmt.Sprintf("%064x", 17), 1800000000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.RoomID = 9001
+	for i := 0; i < 2; i++ {
+		for seq, c := range []Command{{Kind: "buy", A: 0}, {Kind: "move", A: 3, B: 0}} {
+			c.Seq, c.Epoch, c.Round = uint64(seq+1), 1, 1
+			if _, _, err := s.Apply(ids[i], c, true, s.LastAt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.Advance(s.Deadline); err != nil {
+		t.Fatal(err)
+	}
+	fight := s.Fights[0]
+	report := fight.Report
+	if err := report.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Events) != 33 || report.Events[0].Kind != "clash" || len(report.Events[0].Updates) != 2 {
+		t.Fatal("missing simultaneous combat ticks")
+	}
+	board := map[int]battlereport.Unit{}
+	for _, u := range report.Initial {
+		board[u.ID] = u
+	}
+	for i, e := range report.Events {
+		if e.Step != i+1 {
+			t.Fatal("skipped/reordered tick", i, e.Step)
+		}
+		if i < 32 {
+			if e.Kind != "clash" || len(e.Updates) != 2 {
+				t.Fatal("not a simultaneous tick", i)
+			}
+			for side, u := range e.Updates {
+				j := 1 + side*3
+				amount := r.Units[fight.Boards[1-side][0].Kind-1].Attack
+				if u.ID != j || u.HP != max(0, board[j].HP-int64(amount)) {
+					t.Fatal("HP diverged from frozen board attack", i, u)
+				}
+			}
+		}
+		for _, u := range e.Updates {
+			board[u.ID] = u
+		}
+	}
+	result, win := "draw", -1
+	if board[1].HP > board[4].HP {
+		result, win = "left-won", fight.A
+	}
+	if board[1].HP < board[4].HP {
+		result, win = "right-won", fight.B
+	}
+	if result != report.Result || win != fight.Winner {
+		t.Fatal("terminal winner mismatch", result, win)
+	}
+	if err := s.Advance(s.Deadline); err != nil {
+		t.Fatal(err)
+	}
+	if board[7].HP != int64(s.Seats[fight.A].HP) || board[8].HP != int64(s.Seats[fight.B].HP) {
+		t.Fatal("report and settled seat damage differ")
+	}
+	reloaded, err := Decode(s.Encode())
+	if err != nil || !reflect.DeepEqual(reloaded.Fights[0].Report, report) {
+		t.Fatal("cold read changed report", err)
+	}
+	reloaded.Fights[0].Report.Events[0].Updates[0].HP++
+	if _, err := Decode(reloaded.Encode()); err == nil {
+		t.Fatal("tampered report accepted")
+	}
+	if _, err := ReadCompletedReport(reloaded.Encode(), s.RoomID, 1, 0); err == nil {
+		t.Fatal("read accepted a changed payload")
+	}
+	published, err := ReadCompletedReport(s.Encode(), s.RoomID, 1, 0)
+	if err != nil || !reflect.DeepEqual(published, report) {
+		t.Fatal("committed playback differs", err)
+	}
+	raw, err := json.Marshal(published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"Seed", "Pool", "Shop", "Receipts", s.Seed} {
+		if strings.Contains(string(raw), private) {
+			t.Fatal("private field in report", private)
+		}
+	}
+	if out := os.Getenv("ROOST_REPORT_OUT"); out != "" {
+		if err := os.WriteFile(filepath.Join(out, "auto-chess.json"), append(raw, '\n'), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

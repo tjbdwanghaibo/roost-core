@@ -1,8 +1,8 @@
 # 卡牌 RPG 实战指南
 
-卡牌 RPG（角色收集养成 + 编队回合制 PvE）后端的核心需求是：高度可复用的商业化外围系统（建档、货币、背包、体力、抽卡保底、任务）、一次配置热更不破坏进行中战斗的快照冻结，以及服务器权威回合战斗与离线安全托管。本指南说明如何组合 Roost 现成业务模块与独立战斗实体落地整套链路。
+本篇讲角色收集型卡牌 RPG：**收集养成 → 编队 → 闯关 → 奖励回流养成**。战斗分两种：全自动闯关把决策放在战前，开局后由服务器演算整场，客户端播战报；逐回合手动则把决策留在战中，服务器只裁决已经选定的动作。两种都由服务器认定胜负，都不靠客户端播完动画来发奖。
 
-快速生成并保留一套可编译的卡牌 RPG 示例工程：
+现有可运行示例是**单人三卡编队，对战每波三名敌方单位**，不是多人联机。示例保留逐回合下令和单步托管，并提供整局自动推进、终态战报读取及[公开战报参考回放台](../../examples/genrecheck/README.md)。生成并保留示例工程：
 
 ```bash
 ROOST_CARD_RPG_KEEP=1 bash scripts/test-card-rpg-generated.sh
@@ -12,7 +12,43 @@ ROOST_CARD_RPG_KEEP=1 bash scripts/test-card-rpg-generated.sh
 
 ## 1. 架构与领域建模
 
-卡牌 RPG 采用**服务器权威回合制**：`Player` 持有跨局的资产、卡库、编队与账本；每场 PvE 战斗拆为同一原服上的独立 `CardRun` 实体（锁档低于 `Player`），开局时把养成属性与当期配置冻结进 `CardRun`，战斗期间局外再升级/换装不影响进行中的对局。
+### 共用主线：哪些变化留在玩家档，哪些只属于这一局？
+
+| 环节 | Core 与示例的实现 | 业务要定的规则 |
+| --- | --- | --- |
+| 收集与养成 | [`gacha`](../../modules/gacha/README.md)处理抽取、保底和回执，配合 `wallet`、`bag` 扣费与发道具；示例的 [`Profile.Collect` / `Manage`](../../scripts/testdata/card-rpg/profile.go.txt)处理入卡库、重复转碎片、升级和编队。 | 抽中某个模板，不等于一定新增一张实例。示例一模板一卡；允许两张同名卡分开养成时，升级、装备与上阵要指向具体实例。 |
+| 编队与入场 | [`CardStart`](../../scripts/testdata/card-rpg/handlers.go.txt)在同一事务核对关卡、扣体力、保存 `RunID`，把三张卡的开战属性和当期 `Rules` 固定在 `CardRun`。同一次开局重试返回原局，不再扣体力。 | 局外换装、升星或配置热更不改这局。若两种模式共存，在首次入场时也固定模式；不能靠重新提交开局请求从不利的手动局换成自动战果。 |
+| 战后回流 | `CardClaim` 核对所有者和已记录终态，把战绩、星级、首通、资产和领奖标记一起提交；胜利才发放相应奖励。 | 客户端报“胜利”、跳过动画或回看，都不能改变收益。扫荡是凭既有通关记录直接结算的局外操作，不等于把一场自动战斗播快。 |
+
+### 技能系统：手动和自动只换选招者，不换结算规则
+
+用一个选择看边界：轮到治疗者，玩家可以治疗队友，也可以冒险打敌人；自动模式则由 AI 选招。无论谁选，**同一开战状态、同一技能、同一目标、同一随机状态，应产生同样的消耗、效果和行动顺序**。不要给 AI 另写一套简化伤害公式。
+
+| 环节 | Roost Core 可以怎么接 | 卡牌业务要决定什么 |
+| --- | --- | --- |
+| 技能从哪里来 | 若需要配置化主动技、被动技，可用 `roost module add skillbook`。[技能目录](../../modules/skillbook/README.md)在启动时将内嵌 JSON 编译成只读 `Program`；[`LookupProgram` / `Resolver`](../../modules/skillbook/files/game/modules/skillbook/skillbook.go.tmpl)用于查找、恢复。 | 目录里有技能不等于每张卡都能用。由卡牌模板、实例等级、突破等确定可用技能和数值，开局冻结装配与规则版本。`skillbook` 不是玩家的已学技能表，也不会因数值表热更而替换已编译程序。 |
+| 这一手是否合法 | 现有 [`Battle.automatic` 与 `step`](../../scripts/testdata/card-rpg/battle.go.txt)已让手动、AI 与托管共用校验：治疗须选存活友方且法力足够，爆发须选存活敌方。扩展配置化方案时，由 `CardRun` 提供宿主（Host，即唯一能修改本局状态的接口），调用 [`Runtime.Activate`](../../gameplay/skill/runtime.go)执行主动技。 | 校验当前行动者、技能是否装配、目标、资源和行动序号；相同指令重试不能再扣法力。技能按“角色行动”或“整轮结束”减少冷却，要明确，不要用客户端动画用时推进。 |
+| 效果与连锁怎样排序 | 普攻与爆发可直接复用 [`ResolveDamage`](../../gameplay/skill/combat/damage.go)。配置化方案可用[被动触发](../../gameplay/skill/runtime_proc.go)和[状态/叠层机制](../skill/skill-casting-and-combat.md)，由宿主记录实际目标、护盾吸收、血量变化和死亡。 | 例如示例先结算行动者身上的毒，若因此倒下，这一手就不再执行。增加受击反击或击杀追击时，须定义触发先后、目标已死如何处理以及连锁上限。全自动战报和手动单步回应都从**已提交的同一份结果**生成，不让客户端重算。 |
+
+**接入与验收边界。** 当前 `CardRun` 把普攻、爆发、治疗、防护等规则直接写在回合代码里，没有安装完整 Skill Runtime。如果改用 Runtime，需将[运行时检查点](../../gameplay/skill/runtime_checkpoint.go)、本局单位状态与行动回执一起保存和回滚，恢复时使用相同玩法摘要的技能程序。建议用同一个冻结局面分别让玩家和 AI 选择同一治疗，对比目标、法力、血量和事件顺序；再验证旧命令重放不重复治疗、中毒先致死时不触发本次技能。示例已有的护盾、法力、中毒和治疗用例见[卡牌业务回归](../../scripts/testdata/card-rpg/gameplay_test.go.txt)。
+
+### 路线 A：战前编队，全自动闯关（可运行基线）
+
+玩家点“挑战”后不再选技能或目标。服务器从同一份冻结阵容、规则和本局种子出发，由双方 AI 选行动，推进到胜、负或规定的终止条件。示例 [`AutoFinish`](../../scripts/testdata/card-rpg/battle.go.txt) 在已有 `CardRun` 上调用相同的选招与回合结算代码，直到终态或动作上限。刚开局调用就是整场自动；从中途调用则只接管剩余回合，不洗掉先前动作。若正式玩法不允许中途切换模式，应在开局记录并校验模式。
+
+同一次演算产出**终态和可播战报**。例如治疗者出手时，记录实际目标、治疗量与结算后血量，客户端不再根据“谁血最少”重新选人。战报可按波次或回合分段交付：开场阵容、已确认的技能与效果事件、末尾战果。快进、跳过和重连只改变播放位置；若运行尚未结束，就查询同一局的进度，不另开一局。示例的 `auto` 是一次指令、只替当前角色选一招；`TurnLog` 保存命令和时刻，不是这样的客户端战报。整场自动使用单独的 [`CardAutoFinish` / `CardReport`](../../scripts/testdata/card-rpg/handlers.go.txt)：限定本局主人、结算后只读重试；领奖仍走 `CardClaim`。战报来自同一演算中的实际目标和状态变化，不交出 RNG 或私有账本。[复验入口](../../examples/genrecheck/README.md)用真实报告通过 HTTP 分页恢复，核对每一步及终态；未接正式引擎动画或线上观战。
+
+### 路线 B：逐回合手动，服务器裁决到下一个决策点（已有示例）
+
+玩家可能选择“治疗低血队友”，也可能选择“爆发抢先击败敌人”，这会改变后续行动。因此不能在开战时先算好整场再等玩家点按钮。客户端从 `BattleView` 读当前行动者、法力、血量、`NextSeq` 和期限，只上送本轮动作和目标。[`CardTurn` / `CardEnemy`](../../scripts/testdata/card-rpg/handlers.go.txt)区分本人指令和服务端敌方行动；服务器按阵营、存活、消耗、序号与期限裁决。客户端可以播放**已经确认**的这一步，下一次可选什么以新视图为准。
+
+断线后读回同一 `RunID` 的权威视图。上一手回包丢失时，同序号同内容重试不会再施法或重置期限；同序号换目标应被拒绝。若已由[回合定时器](../../scripts/testdata/card-rpg/timer_handlers.go.txt)托管，就展示托管后的状态，而不是让玩家补选过期回合。实体离线后冷加载只补当前到期的一步，这和路线 A 主动算到终局不同。
+
+**验收不要混用：** 两条路线都应验证同一次入场只扣一次体力、开战后升级不改变本局、重复领奖不增发。全自动另验断线或跳过播放后，取回的仍是同一战报和终态；手动另验治疗与攻击能走出不同结果、超时与玩家指令竞争同一行动时只能生效一个。可从[现有业务回归](../../scripts/testdata/card-rpg/gameplay_test.go.txt)查看快照隔离、动作重试、超时及领奖的覆盖；这些不是整场战报播放验收。
+
+### 现有示例：单人逐回合 `CardRun`
+
+`Player` 持有跨局资产、卡库和编队；独立的 `CardRun` 在同一原服推进这场战斗。下图为现有示例的装配，全自动路线不需要等待玩家逐回合的操作期限。
 
 ```mermaid
 flowchart LR
@@ -69,7 +105,7 @@ func handlerCardStart(player view.PlayerEntity, run ICardRunEntity, seq uint64, 
 func handlerCardClaim(player view.PlayerEntity, run ICardRunEntity, nowUnixMilli int64) (cardrpg.ProfileView, error)
 ```
 
-### 抽卡、养成与开局调用链路
+### 共用的抽卡与开局，以及示例中的逐回合调用
 
 `nowUnixMilli` 由生成代码从 `fctx.NowMilli()` 自动注入，调用方无需传业务时间；配置规则由服务端捕获快照按值传入，绝不取自公网请求：
 
@@ -93,7 +129,8 @@ func drawTrainAndStart(ctx context.Context, client nest.Client, catalog *configd
 	return s.MultiSync_CardStart(ctx, playerEntityID, candidateRunID, runSeq, 1, rules)
 }
 
-// 回合推进与多实体领奖：公网入口仅收本方动作，敌方回合由内部入口推进
+// 示例逐手提交：这里每次选择 auto，只托管当前一手，不是整场预演或客户端战报协议。
+// 公网入口仅收本方动作，敌方回合由内部入口推进，终态再走多实体领奖。
 func playAndClaim(ctx context.Context, client nest.Client, playerEntityID, runID int64) (cardrpg.ProfileView, error) {
 	s := syncsender.NewCardRpgSender(client)
 	view, err := s.Sync_CardBattle(ctx, runID, playerEntityID)
@@ -122,7 +159,7 @@ func playAndClaim(ctx context.Context, client nest.Client, playerEntityID, runID
 | 4 | `game/entities/player/card_rpg.go`（[源](../../scripts/testdata/card-rpg/enter_first.go.txt)） | `event.EnterFirst` 建档初始化初始卡组与私有战斗密钥 |
 | 5 | `game/handler/card_rpg.go` & `timer_handlers.go`（[handlers](../../scripts/testdata/card-rpg/handlers.go.txt) / [timer](../../scripts/testdata/card-rpg/timer_handlers.go.txt)） | `view.PlayerEntity` / `ICardRunEntity` 事务与回合定时器替换 |
 
-### 回合推进与托管流程
+### 手动路线的回合推进与超时托管
 
 ```mermaid
 sequenceDiagram
@@ -140,7 +177,7 @@ sequenceDiagram
     N->>R: 自动托管一回合，排下一回合期限
 ```
 
-- **伤害结算为何不接 Skill Runtime**：普攻与爆发直接复用纯函数 [`combat.ResolveDamage`](../../gameplay/skill/combat/damage.go)（定点护甲/暴击/护盾/血量管线），其余回合状态全部留在 `CardRun` DAO 内，从而天然纳入 Nest undo 回滚域。`gameplay/skill` 的 Runtime 状态不在 DAO 回滚范围内，handler 失败不会自动回退其冷却与账本（详见 [战斗与空间](../gameplay/combat-and-space.md)）。
+- **现有示例如何回滚一次施法**：普攻与爆发在本地战斗数据上调用 [`combat.ResolveDamage`](../../gameplay/skill/combat/damage.go)（定点护甲/暴击/护盾/血量管线），再把本次行动后的状态写回 `CardRun` DAO，纳入 Nest 的事务回滚。`gameplay/skill` 的 Runtime 状态不在 DAO 回滚范围内，handler 失败不会自动回退其冷却与账本（详见 [战斗与空间](../gameplay/combat-and-space.md)）。
 - **重连与隐私裁剪**：重连调用只读接口（`durability=memory`）获取 `ProfileView` / `BattleView`，显式裁剪战斗私钥、RNG 状态、完整配置与内部操作账本；不要给 `State` 加同步标记。
 
 ## 3. 一致性、容灾与扩展要点
@@ -161,7 +198,7 @@ sequenceDiagram
 - **外围商业化与跨服**：充值发货（参考 [purchase](../../modules/purchase/README.md)）、邮件补偿（参考 [mailbox](../../modules/mailbox/README.md)）、赛季活动与排行、跨服 PvP（参考 [Saga](../core/saga.md)）、以及完整的 Skill Host 需按需接入。
 - **公网协议与压测**：正式客户端协议、公网账号认证、`id-gen` 接线及目标负载下的吞吐/延迟压测需在上线前补齐。
 
-## 5. 运行端到端示例
+## 5. 运行示例（逐回合、自动接管与终态战报）
 
 默认离线模式（无外部依赖，验证配置热更、生成属性、6 大模块联动事务、并发抽卡/开局/领奖、undo 回滚、Robot TCP 闭环及全部模块自检）：
 

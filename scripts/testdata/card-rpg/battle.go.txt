@@ -3,7 +3,8 @@ package cardrpg
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	attr "example.com/card-rpg-practice/game/modules/gameplay/attribute"
+	"fmt"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
 	"github.com/tjbdwanghaibo/roost-core/gameplay/skill/combat"
 	"reflect"
 	"sort"
@@ -45,31 +46,15 @@ type Battle struct {
 	State          BattleState
 	Log            []TurnLog
 	Claimed        bool
+	Report         battlereport.Report
+	ReportHash     string `json:",omitempty"`
 }
 
-func (p Profile) TeamUnits(r Rules) ([6]Unit, error) {
-	var units [6]Unit
-	if !p.validTeam(p.Team) || r.Validate() != nil {
-		return units, ErrRule
-	}
-	for i, id := range p.Team {
-		c := p.card(id)
-		base := r.Heroes[c.Template-1]
-		profile := &attr.HeroStats{}
-		profile.SetHP(base.HP + c.Level*10 + c.Stars*5)
-		profile.SetAttack(base.Attack + c.Level*2 + c.Stars*3 + c.Gear*4)
-		profile.SetArmor(base.Armor + c.Gear*2)
-		profile.SetSpeed(base.Speed)
-		profile.Update()
-		units[i] = Unit{HP: profile.HP, MaxHP: profile.HP, Attack: profile.Attack, Armor: profile.Armor, Speed: profile.Speed, Mana: 3, Power: profile.Power}
-	}
-	return units, nil
-}
 func NewBattle(ownerID, runID int64, seq uint64, stage int, r Rules, initial [6]Unit, seed uint64, now int64) (Battle, error) {
 	if ownerID <= 0 || runID <= 0 || seq == 0 || stage < 1 || stage > 3 || r.Validate() != nil || seed == 0 || !ValidTime(now) {
 		return Battle{}, ErrRule
 	}
-	b := Battle{Schema: 1, OwnerID: ownerID, RunID: runID, AdmissionSeq: seq, Stage: stage, Rules: r, ConfigHash: r.Hash(), Initial: initial, InitialSeed: seed, StartedAt: now}
+	b := Battle{Schema: 2, OwnerID: ownerID, RunID: runID, AdmissionSeq: seq, Stage: stage, Rules: r, ConfigHash: r.Hash(), Initial: initial, InitialSeed: seed, StartedAt: now}
 	for _, u := range initial[:3] {
 		if u.HP != u.MaxHP || u.HP < 1 || u.HP > 2000 || u.Attack < 1 || u.Attack > 200 || u.Armor < 0 || u.Armor > 200 || u.Speed < 1 || u.Speed > 100 || u.Mana != 3 || u.Poison != 0 || u.Shield != 0 {
 			return Battle{}, ErrRule
@@ -78,6 +63,10 @@ func NewBattle(ownerID, runID int64, seq uint64, stage int, r Rules, initial [6]
 	b.State = BattleState{Units: initial, RNG: seed, Status: "running", Wave: 1, Round: 1, Deadline: now + TurnMillis}
 	b.spawn()
 	b.order()
+	b.Report = battlereport.Report{ID: fmt.Sprintf("card:%d", runID), Result: "running"}
+	for i := range b.State.Units {
+		b.Report.Initial = append(b.Report.Initial, b.publicUnit(i))
+	}
 	return b, nil
 }
 func (b *Battle) spawn() {
@@ -115,7 +104,7 @@ func DecodeBattle(raw string) (Battle, error) {
 	if err := StrictJSON(raw, &b); err != nil {
 		return b, err
 	}
-	if b.Schema != 1 || b.ConfigHash != b.Rules.Hash() || len(b.Log) > MaxActions {
+	if (b.Schema != 1 && b.Schema != 2) || b.ConfigHash != b.Rules.Hash() || len(b.Log) > MaxActions {
 		return b, ErrRule
 	}
 	replay, err := NewBattle(b.OwnerID, b.RunID, b.AdmissionSeq, b.Stage, b.Rules, b.Initial, b.InitialSeed, b.StartedAt)
@@ -130,7 +119,71 @@ func DecodeBattle(raw string) (Battle, error) {
 	if !reflect.DeepEqual(replay.State, b.State) || b.Claimed && b.State.Status == "running" {
 		return b, ErrRule
 	}
+	if b.Schema == 1 { // 升级旧日志：复用上面的完整性重放，不另跑一遍。
+		b.Schema, b.Report, b.ReportHash = 2, replay.Report, replay.ReportHash
+	} else if !reflect.DeepEqual(replay.Report, b.Report) || b.ReportHash != replay.ReportHash {
+		return b, ErrRule
+	}
 	return b, nil
+}
+
+func reportHash(r battlereport.Report) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(encode(r))))
+}
+
+// Confirm the public payload in the very step that commits the terminal state.
+func (b *Battle) sealReport() error {
+	b.Report.Result = b.State.Status
+	if err := b.Report.Validate(); err != nil {
+		return err
+	}
+	b.ReportHash = reportHash(b.Report)
+	return nil
+}
+
+// ReadCommittedReport is only for server-owned DAO data. A report read never
+// calls step, selects a target, advances RNG or replays the private command log.
+// A valid, unfinished run has no released report (complete=false).
+func ReadCommittedReport(raw string, owner, run int64) (r battlereport.Report, complete bool, err error) {
+	var b Battle
+	if err = StrictJSON(raw, &b); err != nil {
+		return r, false, err
+	}
+	if b.OwnerID != owner || b.RunID != run || owner <= 0 || run <= 0 {
+		return r, false, ErrRule
+	}
+	if b.State.Status == "running" && (b.Schema == 1 || b.Schema == 2) {
+		return r, false, nil
+	}
+	if b.Schema != 2 || (b.State.Status != "won" && b.State.Status != "lost" && b.State.Status != "retreated") || b.Report.ID != fmt.Sprintf("card:%d", run) || b.Report.Result != b.State.Status || b.Report.Validate() != nil || b.ReportHash != reportHash(b.Report) {
+		return r, false, ErrRule
+	}
+	return b.Report, true, nil
+}
+
+func (b *Battle) publicUnit(i int) battlereport.Unit {
+	u := b.State.Units[i]
+	return battlereport.Unit{ID: i + 1, Pos: i, HP: u.HP, MaxHP: u.MaxHP, Mana: u.Mana, Shield: u.Shield, Poison: u.Poison}
+}
+
+// Automatic finish is one bounded transaction on the existing run. Its log uses
+// ordinary auto/enemy/timeout commands; neither reward nor RNG is restarted.
+func (b *Battle) AutoFinish(now int64) error {
+	for n := len(b.Log); b.State.Status == "running" && n < MaxActions; n++ {
+		c := TurnCommand{Seq: b.NextSeq(), Kind: "enemy"}
+		if now >= b.State.Deadline {
+			c.Kind = "timeout"
+		} else if b.CurrentActor() < 3 {
+			c.Kind, c.ActorID = "auto", b.OwnerID
+		}
+		if err := b.Apply(c, now); err != nil {
+			return err
+		}
+	}
+	if b.State.Status == "running" {
+		return ErrRule
+	}
+	return b.Report.Validate()
 }
 
 // Apply 以事务局部副本执行；序号和业务命令是永久身份，重放不重复 RNG / 伤害，服务器时间不属于客户端身份。
@@ -182,7 +235,8 @@ func (b *Battle) step(c TurnCommand, now int64) error {
 			b.State.Status = "retreated"
 			b.Log = append(b.Log, TurnLog{c, now})
 			b.State.Actions++
-			return nil
+			b.Report.Events = append(b.Report.Events, battlereport.Event{Step: b.State.Actions, Kind: "retreat"})
+			return b.sealReport()
 		}
 		if actor >= 3 || now >= b.State.Deadline {
 			return ErrRule
@@ -222,9 +276,11 @@ func (b *Battle) step(c TurnCommand, now int64) error {
 	default:
 		return ErrRule
 	}
+	step := b.State.Actions + 1
 	if source.Poison > 0 {
 		source.HP = max(int64(0), source.HP-3)
 		source.Poison--
+		b.Report.Events = append(b.Report.Events, battlereport.Event{Step: step, Kind: "poison", Target: actor + 1, Updates: []battlereport.Unit{b.publicUnit(actor)}})
 	}
 	if source.HP > 0 {
 		switch kind {
@@ -255,6 +311,11 @@ func (b *Battle) step(c TurnCommand, now int64) error {
 				victim.Poison = 2
 			}
 		}
+		ev := battlereport.Event{Step: step, Kind: kind, Actor: actor + 1, Target: target + 1, Updates: []battlereport.Unit{b.publicUnit(actor)}}
+		if actor != target {
+			ev.Updates = append(ev.Updates, b.publicUnit(target))
+		}
+		b.Report.Events = append(b.Report.Events, ev)
 	}
 	b.Log = append(b.Log, TurnLog{c, now})
 	b.State.Actions++
@@ -275,6 +336,11 @@ func (b *Battle) step(c TurnCommand, now int64) error {
 			b.State.Round++
 			b.spawn()
 			b.order()
+			ev := battlereport.Event{Step: step, Kind: "wave"}
+			for i := 3; i < 6; i++ {
+				ev.Updates = append(ev.Updates, b.publicUnit(i))
+			}
+			b.Report.Events = append(b.Report.Events, ev)
 		}
 	}
 	if b.State.Status == "running" && b.State.Actions >= MaxActions {
@@ -295,6 +361,8 @@ func (b *Battle) step(c TurnCommand, now int64) error {
 			}
 		}
 		b.State.Deadline = now + TurnMillis
+	} else {
+		return b.sealReport()
 	}
 	return nil
 }

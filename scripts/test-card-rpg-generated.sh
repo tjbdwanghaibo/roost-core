@@ -9,6 +9,11 @@
 # ROOST_DATAENGINE_IT_MONGO_URI）时追加：子进程提交（业务命令缺省 async）后、WAL 记录未投影时被父进程 SIGKILL，新进程
 # 冷加载、由驱动投递一次过期回合、续战领奖，再由第三个进程冷加载核对并重试。使用本次唯一库，成功后删除。
 set -euo pipefail
+# Optional export of the approved rule run; resolve the caller's directory before changing cwd.
+if [[ -n "${ROOST_REPORT_OUT:-}" ]]; then
+  ROOST_REPORT_OUT="$(cd -- "$ROOST_REPORT_OUT" && pwd -P)"
+  export ROOST_REPORT_OUT
+fi
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 review_root="${ROOST_GENRE_OUTPUT:-$(mktemp -d "${TMPDIR:-/tmp}/roost-card-rpg.XXXXXX")}"
 mkdir -p "$review_root"
@@ -84,7 +89,7 @@ for name, lines in rows.items():
 DEFS
 fixture="$repo_root/scripts/testdata/card-rpg"
 mkdir -p game/modules/cardrpg
-for name in catalog profile battle; do cp "$fixture/$name.go.txt" "game/modules/cardrpg/$name.go"; done
+for name in catalog catalog_store profile team battle report_test; do cp "$fixture/$name.go.txt" "game/modules/cardrpg/$name.go"; done
 cp "$fixture/catalog_test.go.txt" game/modules/cardrpg/catalog_test.go
 cp "$fixture/attributes.go.txt" game/modules/gameplay/attribute/hero_stats.go
 cp "$fixture/timer_handlers.go.txt" game/entities/card_run/timer_handlers.go
@@ -95,10 +100,10 @@ gofmt -w db/def/*.go game/modules/cardrpg/*.go game/modules/gameplay/attribute/h
 python3 "$repo_root/scripts/testdata/robot-common/install.py" "$repo_root" "$project_root" card-rpg
 "$review_root/roost" generate >> "$review_root/generate.log" 2>&1
 go test -mod=mod -race -count=1 -timeout 2m -v -run '^TestCardRPG' ./game/modules/cardrpg ./game/handler | tee "$review_root/test.log"
-# 17 条场景（含业务 Robot）必须都实际执行并通过：-run 写错或用例被跳过时 go test 仍会 ok。
+# 19 条场景（含业务 Robot）必须都实际执行并通过：-run 写错或用例被跳过时 go test 仍会 ok。
 passed="$(grep -c '^--- PASS: TestCardRPG' "$review_root/test.log" || true)"
-if [[ "$passed" != 17 ]] || grep -q '^--- SKIP' "$review_root/test.log"; then
-  echo "expected 17 passing TestCardRPG scenarios, got $passed" >&2
+if [[ "$passed" != 19 ]] || grep -q '^--- SKIP' "$review_root/test.log"; then
+  echo "expected 19 passing TestCardRPG scenarios, got $passed" >&2
   exit 1
 fi
 go build -mod=mod -p 2 ./...

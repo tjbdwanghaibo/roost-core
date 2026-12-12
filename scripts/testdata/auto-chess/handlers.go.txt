@@ -7,6 +7,7 @@ import (
 	"example.com/auto-chess-practice/game/view"
 	apperrors "example.com/auto-chess-practice/internal/errors"
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
 	"time"
 )
 
@@ -55,6 +56,7 @@ func handlerChessInit(m IChessMatchEntity, ids [chess.Seats]int64, r chess.Rules
 	if e != nil {
 		return e
 	}
+	s.RoomID = m.ID()
 	return saveChess(m, s)
 }
 
@@ -91,6 +93,9 @@ func handlerChessCommand(m IChessMatchEntity, playerID int64, connection string,
 	if e := chessMember(m, playerID, c.Epoch, connection, replay); e != nil {
 		return chess.Receipt{}, e
 	}
+	if s.Schema == 1 {
+		s.RoomID = m.ID()
+	}
 	r, changed, e := s.Apply(playerID, c, m.Room().Connected(playerID), nowUnixMilli)
 	if e != nil {
 		return r, e
@@ -115,6 +120,17 @@ func handlerChessView(m IChessMatchEntity, playerID int64, connection string) (c
 		return chess.View{}, e
 	}
 	return s.View(playerID, snapshot.Epoch, m.Room().Connected)
+}
+
+// ChessReport 只释放已结算的最近一轮；开战时虽已冻结结果，不向客户端泄露尚未公布的结算。
+// round/pair 绑定具体配对，不把切到下一轮后的晚到请求解释为请求新战报。
+//
+//roost:nest rollback=undo durability=memory
+func handlerChessReport(m IChessMatchEntity, playerID int64, connection string, round, pair int) (battlereport.Report, error) {
+	if _, err := m.Room().View(playerID, connection); err != nil {
+		return battlereport.Report{}, err
+	}
+	return chess.ReadCompletedReport(m.Dao().GetChessState(), m.ID(), round, pair)
 }
 
 // 当前代际、当前连接可以查旧代际的回执，但不能把旧命令换成新 Seq 重做。

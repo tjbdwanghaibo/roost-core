@@ -1,0 +1,375 @@
+{
+  "all_input_to_delta_applied": {
+    "n": 1056,
+    "p50_us": 616.792,
+    "p95_us": 2012.917,
+    "p99_us": 2476.5,
+    "max_us": 2585.042
+  },
+  "cast_coverage": [
+    {
+      "caster": 1,
+      "damaged_units": [
+        3,
+        4
+      ],
+      "delta_applied_by": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "spectator_received_units": [
+        3
+      ]
+    },
+    {
+      "caster": 2,
+      "damaged_units": [
+        3,
+        4
+      ],
+      "delta_applied_by": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "spectator_received_units": [
+        3
+      ]
+    },
+    {
+      "caster": 3,
+      "damaged_units": [
+        1,
+        2
+      ],
+      "delta_applied_by": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "spectator_received_units": []
+    },
+    {
+      "caster": 4,
+      "damaged_units": [
+        1,
+        2
+      ],
+      "delta_applied_by": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "spectator_received_units": []
+    }
+  ],
+  "core": [
+    "gameplay/skill.Parse+Compile+Runtime.Activate+MemoryHost (circle + faction tag + true damage)",
+    "infra/base/spatial.BlockIndex.QueryRect + WithinDistance (AOI); application spectator ACL"
+  ],
+  "host": {
+    "arch": "arm64",
+    "go": "go1.27.3",
+    "gomaxprocs": 10,
+    "os": "darwin"
+  },
+  "measurement": "Combat JSON frames read on each client incl LF + caster acknowledgements; average over common first write to last frame read; peak max bytes in a sliding 1 s. Delta latencies: input Write start to visible HP applied, nearest-rank. Join, fences, preflight, reconnect and TCP/IP headers excluded.",
+  "preflight": "Same input resent: one authority resolution. Seat 6 cast out of range: no damage. Spectator cast rejected. After recovery, stale input sequence still rejected.",
+  "reconnect": "3 fresh TCP dials/seat; full frame only; bytes incl LF; latency dial start to permitted snapshot applied; not merged into steady traffic",
+  "reconnect_by_seat": [
+    {
+      "seat": 1,
+      "visible_units": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "full_bytes_each": [
+        121,
+        121,
+        121
+      ],
+      "dial_to_full_applied": {
+        "n": 3,
+        "p50_us": 177.375,
+        "p95_us": 262.25,
+        "p99_us": 262.25,
+        "max_us": 262.25
+      }
+    },
+    {
+      "seat": 2,
+      "visible_units": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "full_bytes_each": [
+        121,
+        121,
+        121
+      ],
+      "dial_to_full_applied": {
+        "n": 3,
+        "p50_us": 158.458,
+        "p95_us": 177.917,
+        "p99_us": 177.917,
+        "max_us": 177.917
+      }
+    },
+    {
+      "seat": 3,
+      "visible_units": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "full_bytes_each": [
+        121,
+        121,
+        121
+      ],
+      "dial_to_full_applied": {
+        "n": 3,
+        "p50_us": 157.208,
+        "p95_us": 157.75,
+        "p99_us": 157.75,
+        "max_us": 157.75
+      }
+    },
+    {
+      "seat": 4,
+      "visible_units": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "full_bytes_each": [
+        121,
+        121,
+        121
+      ],
+      "dial_to_full_applied": {
+        "n": 3,
+        "p50_us": 139.666,
+        "p95_us": 156.875,
+        "p99_us": 156.875,
+        "max_us": 156.875
+      }
+    },
+    {
+      "seat": 5,
+      "visible_units": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "full_bytes_each": [
+        121,
+        121,
+        121
+      ],
+      "dial_to_full_applied": {
+        "n": 3,
+        "p50_us": 142.875,
+        "p95_us": 147.583,
+        "p99_us": 147.583,
+        "max_us": 147.583
+      }
+    },
+    {
+      "seat": 6,
+      "visible_units": [
+        6
+      ],
+      "full_bytes_each": [
+        45,
+        45,
+        45
+      ],
+      "dial_to_full_applied": {
+        "n": 3,
+        "p50_us": 127.333,
+        "p95_us": 129.917,
+        "p99_us": 129.917,
+        "max_us": 129.917
+      }
+    },
+    {
+      "seat": 7,
+      "visible_units": [
+        3
+      ],
+      "full_bytes_each": [
+        45,
+        45,
+        45
+      ],
+      "dial_to_full_applied": {
+        "n": 3,
+        "p50_us": 123.208,
+        "p95_us": 142.958,
+        "p99_us": 142.958,
+        "max_us": 142.958
+      }
+    }
+  ],
+  "schema": "mmofight-loopback-v1",
+  "steady_by_seat": [
+    {
+      "seat": 1,
+      "app_down_bytes": 22752,
+      "avg_app_down_Bps": 9661.451962798405,
+      "peak_sliding_1s_app_down_Bps": 9954,
+      "max_app_frame_bytes": 102,
+      "ack_frames": 48,
+      "input_to_delta_applied": {
+        "n": 192,
+        "p50_us": 586.25,
+        "p95_us": 1956.708,
+        "p99_us": 2401.166,
+        "max_us": 2521.667
+      }
+    },
+    {
+      "seat": 2,
+      "app_down_bytes": 22752,
+      "avg_app_down_Bps": 9661.451962798405,
+      "peak_sliding_1s_app_down_Bps": 9954,
+      "max_app_frame_bytes": 102,
+      "ack_frames": 48,
+      "input_to_delta_applied": {
+        "n": 192,
+        "p50_us": 612.584,
+        "p95_us": 1994.708,
+        "p99_us": 2419.791,
+        "max_us": 2537.625
+      }
+    },
+    {
+      "seat": 3,
+      "app_down_bytes": 22752,
+      "avg_app_down_Bps": 9661.451962798405,
+      "peak_sliding_1s_app_down_Bps": 9954,
+      "max_app_frame_bytes": 102,
+      "ack_frames": 48,
+      "input_to_delta_applied": {
+        "n": 192,
+        "p50_us": 616.042,
+        "p95_us": 2006.25,
+        "p99_us": 2484.333,
+        "max_us": 2549.709
+      }
+    },
+    {
+      "seat": 4,
+      "app_down_bytes": 22752,
+      "avg_app_down_Bps": 9661.451962798405,
+      "peak_sliding_1s_app_down_Bps": 9954,
+      "max_app_frame_bytes": 102,
+      "ack_frames": 48,
+      "input_to_delta_applied": {
+        "n": 192,
+        "p50_us": 645.667,
+        "p95_us": 2017.333,
+        "p99_us": 2522.167,
+        "max_us": 2563
+      }
+    },
+    {
+      "seat": 5,
+      "app_down_bytes": 19584,
+      "avg_app_down_Bps": 8316.186499623944,
+      "peak_sliding_1s_app_down_Bps": 8568,
+      "max_app_frame_bytes": 102,
+      "ack_frames": 0,
+      "input_to_delta_applied": {
+        "n": 192,
+        "p50_us": 632.875,
+        "p95_us": 2025.042,
+        "p99_us": 2520.042,
+        "max_us": 2585.042
+      }
+    },
+    {
+      "seat": 6,
+      "app_down_bytes": 0,
+      "avg_app_down_Bps": 0,
+      "peak_sliding_1s_app_down_Bps": 0,
+      "max_app_frame_bytes": 0,
+      "ack_frames": 0,
+      "input_to_delta_applied": {
+        "n": 0
+      }
+    },
+    {
+      "seat": 7,
+      "app_down_bytes": 7968,
+      "avg_app_down_Bps": 3383.5464679842516,
+      "peak_sliding_1s_app_down_Bps": 3486,
+      "max_app_frame_bytes": 83,
+      "ack_frames": 0,
+      "input_to_delta_applied": {
+        "n": 96,
+        "p50_us": 604.583,
+        "p95_us": 2093.833,
+        "p99_us": 2526.208,
+        "max_us": 2526.208
+      }
+    }
+  ],
+  "transport": "same-process TCP4 loopback; JSON lines; one connection per seat; no Gate/Robot/Nest/persistence",
+  "workload": {
+    "accepted_casts": 192,
+    "active_inputs_from": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "authority": "one serialized room, one simulation tick per input, fixed positions",
+    "blue": [
+      3,
+      4,
+      5
+    ],
+    "connected_players": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "elapsed_s": 2.354925542,
+    "period_ms": 50,
+    "red": [
+      1,
+      2,
+      6
+    ],
+    "rounds": 48,
+    "spectator": 7
+  }
+}

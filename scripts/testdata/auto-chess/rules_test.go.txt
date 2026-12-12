@@ -80,7 +80,7 @@ func TestAutoChessCombatReplayOddByeAndElimination(t *testing.T) {
 func TestAutoChessStrictDecodeAndBoundedRecovery(t *testing.T) {
 	s := testState(t)
 	raw := s.Encode()
-	for _, bad := range []string{raw + "{}", strings.Replace(raw, "\"Schema\":1", "\"Schema\":2", 1), strings.Repeat("x", 256*1024+1)} {
+	for _, bad := range []string{raw + "{}", strings.Replace(raw, "\"Schema\":2", "\"Schema\":9", 1), strings.Repeat("x", 256*1024+1)} {
 		if _, e := Decode(bad); e == nil {
 			t.Fatal("bad state accepted")
 		}

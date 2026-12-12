@@ -9,6 +9,11 @@
 # ROOST_DATAENGINE_IT_MONGO_URI）时追加：子进程提交（业务命令缺省 async）后、WAL 记录未投影时被父进程 SIGKILL，新进程
 # 冷加载、由驱动投递循环续完整局、八人领奖，再由第三个进程冷加载核对并重试。使用本次唯一库，成功后删除。
 set -euo pipefail
+# Optional export of the approved rule run; resolve the caller's directory before changing cwd.
+if [[ -n "${ROOST_REPORT_OUT:-}" ]]; then
+  ROOST_REPORT_OUT="$(cd -- "$ROOST_REPORT_OUT" && pwd -P)"
+  export ROOST_REPORT_OUT
+fi
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 review_root="${ROOST_GENRE_OUTPUT:-$(mktemp -d "${TMPDIR:-/tmp}/roost-auto-chess.XXXXXX")}"
 mkdir -p "$review_root"
@@ -65,7 +70,7 @@ p.write_text(text[:end] + '\n' + fields + text[end:])
 DEFS
 fixture="$repo_root/scripts/testdata/auto-chess"
 mkdir -p game/modules/autochess
-for name in rules state match; do cp "$fixture/$name.go.txt" "game/modules/autochess/$name.go"; done
+for name in rules state match report_test; do cp "$fixture/$name.go.txt" "game/modules/autochess/$name.go"; done
 cp "$fixture/rules_test.go.txt" game/modules/autochess/rules_test.go
 cp "$fixture/timer_handlers.go.txt" game/entities/room/timer_handlers.go
 cp "$fixture/room_roster.go.txt" game/entities/room/chess.go
@@ -75,10 +80,10 @@ gofmt -w db/def/room.go game/modules/autochess/*.go game/entities/room/*.go game
 python3 "$repo_root/scripts/testdata/robot-common/install.py" "$repo_root" "$project_root" auto-chess
 "$review_root/roost" generate >> "$review_root/generate.log" 2>&1
 go test -mod=mod -race -count=1 -timeout 2m -v -run '^TestAutoChess' ./game/modules/autochess ./game/handler | tee "$review_root/test.log"
-# 13 条场景（含业务 Robot）必须都实际执行并通过：-run 写错或用例被跳过时 go test 仍会 ok。
+# 15 条场景（含业务 Robot）必须都实际执行并通过：-run 写错或用例被跳过时 go test 仍会 ok。
 passed="$(grep -c '^--- PASS: TestAutoChess' "$review_root/test.log" || true)"
-if [[ "$passed" != 13 ]] || grep -q '^--- SKIP' "$review_root/test.log"; then
-  echo "expected 13 passing TestAutoChess scenarios, got $passed" >&2
+if [[ "$passed" != 15 ]] || grep -q '^--- SKIP' "$review_root/test.log"; then
+  echo "expected 15 passing TestAutoChess scenarios, got $passed" >&2
   exit 1
 fi
 go build -mod=mod -p 2 ./...

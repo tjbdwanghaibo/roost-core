@@ -252,7 +252,7 @@ sync:
 
 - **嵌入 TCP**：`PushSync*` / `PushLockstep*` 写入单连接有界出站队列；读太慢的连接直接关闭，不会拖慢同 tick 其他玩家。
 - **独立 Gate**：经 Game 有序出站口与 NATS 转发到 Gate；Game 侧仅做本地准入，不随客户端物理链路放慢（见[网关设计](../networking/gateway.md)）。
-- **独立 Gate 的玩家 Dual 入口**：客户端与 Gate 之间可选 TCP、KCP/UDP 或 Hybrid。Hybrid 可在可用的 TCP 上接管；双方协商 RM01 后，新路径及时到达原 Gate 也可保留原 Session、Binding 和在途请求。这只改变玩家连接，**不会**让 Game 经 NATS 获得客户端写出回执，也不替换 MOBA 房间直连的 KCP。见 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)。
+- **独立 Gate 的玩家 Dual 入口**：客户端与 Gate 之间可选 TCP、KCP/UDP 或 Hybrid。Hybrid 可在可用的 TCP 上接管；双方协商 RM01 后，新路径及时到达原 Gate 也可保留原 Session、Binding 和在途请求。这只改变玩家连接，**不会**让 Game 经 NATS 获得客户端写出回执，也不会把现有的 MOBA 房间 KCP 直连测试变成 Gate Dual 的 5v5 端到端验收。见 [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md)。
 
 全进程出站驻留预算（嵌入 TCP 与独立 Gate 各有一份）耗尽时推送被拒但不关连接，Sync 下轮从被拒会话继续重试。若 Manager 编码失败（如单实体超帧上限），框架会通过 `selfsync.DisconnectLostPlayer` 主动断开该玩家（计 `player.sync.session_lost_disconnect.total{reason}`），客户端重连后从新 epoch 全量恢复。遇到基线缺口或 epoch 切换，客户端必须等待全量恢复，禁止在错基线上继续 apply delta。
 

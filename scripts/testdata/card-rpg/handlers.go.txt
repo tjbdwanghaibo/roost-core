@@ -6,6 +6,7 @@ import (
 	"example.com/card-rpg-practice/game/modules/cardrpg"
 	"example.com/card-rpg-practice/game/view"
 	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
 	"time"
 )
 
@@ -211,6 +212,37 @@ func handlerCardEnemy(run ICardRunEntity, expected uint64, nowUnixMilli int64) (
 		}
 	}
 	return b.View(), nil
+}
+
+// CardAutoFinish takes over the remaining turns of this owner's existing run. A
+// terminal retry is read-only; payouts still go through the existing CardClaim.
+//
+//roost:nest rollback=undo
+func handlerCardAutoFinish(run ICardRunEntity, actorID int64, nowUnixMilli int64) (battlereport.Report, error) {
+	raw := run.Dao().GetState()
+	if r, complete, err := cardrpg.ReadCommittedReport(raw, actorID, run.ID()); err != nil || complete {
+		return r, err
+	}
+	b, err := cardrpg.DecodeBattle(raw)
+	if err != nil {
+		return battlereport.Report{}, err
+	}
+	if err := b.AutoFinish(nowUnixMilli); err != nil {
+		return battlereport.Report{}, err
+	}
+	if err := saveCardBattle(run, b); err != nil {
+		return battlereport.Report{}, err
+	}
+	return b.Report, nil
+}
+
+//roost:nest rollback=undo durability=memory
+func handlerCardReport(run ICardRunEntity, actorID int64) (battlereport.Report, error) {
+	r, complete, err := cardrpg.ReadCommittedReport(run.Dao().GetState(), actorID, run.ID())
+	if err == nil && !complete {
+		err = cardrpg.ErrRule
+	}
+	return r, err
 }
 
 // 同一 Run 与 Player 的奖励（金币经 wallet、尘经 bag）、首通、星级、任务事件（task 的 card.won）和领奖事实同事务，
