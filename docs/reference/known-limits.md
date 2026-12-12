@@ -33,7 +33,7 @@
 
 - **普通房主制 Relay 为尽力恢复**：普通房（含 Go 侧可选辅助包 `client/relay/besteffort`）不保证零丢失，也不跨 Relay 进程持久化（Relay 进程崩溃即丢失房间）。成员重连由房主单发当前可见玩法快照；房主断线换主时，候选加载 Relay 留存的最近快照，并仅能补放自己本地收到、且属于同一玩法历史与来源任期的连续关键结果，遇缺号即停。详见 [普通房主制尽力恢复](../networking/relay-hosted-recovery.md)。
 - **普通房定向短头 SH1 默认关闭**：`relay.short_header` 与三端客户端短头开关均为显式 opt-in，按连接、按方向协商，支持与未开启短头的旧客户端同房混连；短头仅作用于普通房非零槽位的定向数据帧（正文上限 64 KiB），控制帧、广播帧、超出范围的帧以及 DL1 房仍使用标准 RS 帧头。详见 [房主中转与成员定向中继](../networking/relay-routing-modes.md)。
-- **可选 Relay 房间时钟 FC1 边界**：FC1（30/60 Hz 离散输入封帧）默认关闭，可单独用于普通房或与 DL1 `session` 房组合，**不支持与 `recoverable` DL1 组合**；热历史仅保留 120 个 Cut（30 Hz 约 4 s / 60 Hz 约 2 s），Key 正文上限 64 KiB，慢消费者将断开或重取基线，且当前仅提供 Go 与 TypeScript 客户端支持（无 C#/Unity/C++ FC1 API）。详见 [可选 Relay 房间时钟 FC1](../networking/relay-optional-frame-sync.md)。
+- **可选 Relay 房间时钟 FC1 边界**：FC1（30/60 Hz 离散输入封帧）默认关闭，可单独用于普通房或与 DL1 `session` 房组合，**不支持与 `recoverable` DL1 组合**；热历史仅保留 120 个 Cut（30 Hz 约 4 s / 60 Hz 约 2 s），Key 正文上限 64 KiB，慢消费者将断开或重取基线；全房下行队列共用 8 MiB / 32768 帧额度，被卡住的成员占满后，碰上额度的健康成员也会按慢消费者断开，且当前仅提供 Go 与 TypeScript 客户端支持（无 C#/Unity/C++ FC1 API）。详见 [可选 Relay 房间时钟 FC1](../networking/relay-optional-frame-sync.md)。
 - **托管房（固定名单房间）**：只有同进程的 Go 入口（`*Lobby.Service` 的 `OpenManaged / ManagedTicket / EndManaged`），没有 HTTP；只走普通房转发，玩法配了 DL1 或 FC1 时 `OpenManaged` 直接拒绝。托管房与带房间时钟的普通房都固定在原 Relay 进程上，Relay 崩溃即丢失、不迁移；之后 `EndManaged` 仍会写下关闭标记，但在结束时刻之前每次都因拿不到回执而返回错误（按代码整理，未经测试验证）。到期或被结束时 Relay 直接关 socket，客户端不一定先收到 `Closed`。详见 [Lobby 手册 §7](../networking/lobby.md#7-托管房可信服务开的固定名单房间)。
 - **DL1 扩展房升级与镜像格式**：
   - DL1 可靠交付扩展房（`service/relay/delivery`）要求 Relay、Lobby 以及 Go / TypeScript / C# 三端 SDK 同步升级。
