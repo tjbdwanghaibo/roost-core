@@ -135,6 +135,77 @@ func TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure(t *testing.T
 	}
 }
 
+// 三个卡住的成员把全房额度占满时，碰上额度的健康成员（自己队列为空）不能被当成慢消费者断开；
+// 让位的是占得最多的卡住成员，健康成员这一帧照常入队，其余卡住成员不受牵连。
+func TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember(t *testing.T) {
+	q := new(frameQueueBudget)
+	cfg := Config{SendQueueBytes: 8 << 20, SendQueueFrames: 128}
+	stuckA, _ := frameTestConn(t, cfg, 1)
+	stuckB, _ := frameTestConn(t, cfg, 2)
+	stuckC, _ := frameTestConn(t, cfg, 3)
+	healthy, _ := frameTestConn(t, cfg, 4)
+	for _, c := range []*conn{stuckA, stuckB, stuckC, healthy} {
+		c.bindFrameQueue(q)
+	}
+	// 没有 writer 在跑：三个成员的帧都积在各自队列里，合计正好占满全房字节额度。
+	const mib = 1 << 20
+	for c, n := range map[*conn]int{stuckA: 4, stuckB: 3, stuckC: 1} {
+		for range n {
+			if !c.enqueueFrame(make([]byte, mib), deliveryControl) {
+				t.Fatalf("slot %d: filling enqueue refused", c.slot)
+			}
+		}
+	}
+	if !healthy.enqueueFrame(make([]byte, 1024), deliveryControl) {
+		t.Fatalf("healthy member with an empty queue was cut as %v", healthy.closeReason())
+	}
+	if got := stuckA.closeReason(); got != wire.RelayReasonSlowConsumer {
+		t.Fatalf("largest holder close reason = %v, want slow consumer", got)
+	}
+	for _, c := range []*conn{stuckB, stuckC, healthy} {
+		c.mu.Lock()
+		closing := c.closing
+		c.mu.Unlock()
+		if closing {
+			t.Fatalf("slot %d was cut although the largest holder already made room", c.slot)
+		}
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.bytes != 4*mib+1024 || q.frames != 5 {
+		t.Fatalf("room charge after eviction = %d bytes / %d frames", q.bytes, q.frames)
+	}
+}
+
+// 请求者自己就是占得最多的那个时，仍按慢消费者断开它自己，不拿别人让位。
+func TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost(t *testing.T) {
+	q := new(frameQueueBudget)
+	cfg := Config{SendQueueBytes: 8 << 20, SendQueueFrames: 128}
+	big, _ := frameTestConn(t, cfg, 1)
+	small, _ := frameTestConn(t, cfg, 2)
+	big.bindFrameQueue(q)
+	small.bindFrameQueue(q)
+	const mib = 1 << 20
+	for range 6 {
+		if !big.enqueueFrame(make([]byte, mib), deliveryControl) {
+			t.Fatal("filling enqueue refused")
+		}
+	}
+	for range 2 {
+		if !small.enqueueFrame(make([]byte, mib), deliveryControl) {
+			t.Fatal("filling enqueue refused")
+		}
+	}
+	if big.enqueueFrame([]byte{1}, deliveryControl) || big.closeReason() != wire.RelayReasonSlowConsumer {
+		t.Fatal("the largest holder made a smaller member yield")
+	}
+	small.mu.Lock()
+	defer small.mu.Unlock()
+	if small.closing {
+		t.Fatal("smaller member was cut for the largest holder's frame")
+	}
+}
+
 func TestFC1ReplayBudgetRefusesBeforePartialReplay(t *testing.T) {
 	now := time.Now()
 	f := newFrameClock(&frameRules{hz: 60}, now)

@@ -49,6 +49,61 @@ func fcPipeRejected(t *testing.T, peer net.Conn, op uint32, seq uint64, code wir
 	}
 }
 
+// 组合会话（DL1 + FC1）里碰上全房额度的健康成员也不停自己的 FC 流：占得最多的会话停掉 FC 流让位，
+// 它已接纳的 DL 工作照常排空后再按慢消费者断开；普通会话的卡住成员占得少，不受牵连。
+func TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane(t *testing.T) {
+	q := new(frameQueueBudget)
+	cfg := Config{SendQueueFrames: 128, SendQueueBytes: 8 << 20}
+	session := func(slot uint32) *conn {
+		c, _ := frameTestConn(t, cfg, slot)
+		c.claims.Delivery = "session"
+		c.deliveryQ = new(deliveryQueue)
+		c.bindFrameQueue(q)
+		return c
+	}
+	_, laneBytes := session(99).frameDLLimits()
+	stuckSession, healthy := session(1), session(2)
+	if !stuckSession.enqueueClock(frameRS(frameCut, make([]byte, laneBytes-wire.HeaderSize))) {
+		t.Fatal("filling FC item refused")
+	}
+	const each = 1<<20 - 4<<10
+	var plain []*conn
+	for slot := uint32(3); slot < 10; slot++ {
+		c, _ := frameTestConn(t, cfg, slot)
+		c.bindFrameQueue(q)
+		if !c.enqueueFrame(make([]byte, each), deliveryControl) {
+			t.Fatal("filling enqueue refused")
+		}
+		plain = append(plain, c)
+	}
+	q.mu.Lock()
+	free := frameRoomQueueBytes - q.bytes
+	q.mu.Unlock()
+	item := frameRS(frameCut, make([]byte, free+1024))
+	if !healthy.enqueueClock(item) {
+		t.Fatal("healthy session's FC lane was retired although another session held more")
+	}
+	stuckSession.mu.Lock()
+	retired := stuckSession.fc.dlSlow && len(stuckSession.fc.dlPending) == 0
+	stuckSession.mu.Unlock()
+	if !retired {
+		t.Fatal("largest holder kept its FC lane")
+	}
+	for _, c := range plain {
+		c.mu.Lock()
+		closing := c.closing
+		c.mu.Unlock()
+		if closing {
+			t.Fatalf("slot %d was cut although the largest holder already made room", c.slot)
+		}
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.bytes != 7*each+len(item) || q.frames != 8 {
+		t.Fatalf("room charge after eviction = %d bytes / %d frames", q.bytes, q.frames)
+	}
+}
+
 func TestFC1SessionOrderedBeginRejectIncludingOversize(t *testing.T) {
 	c, peer, b := fcSessionPipe(t, Config{})
 	f := newFrameClock(&frameRules{hz: 30}, time.Now())

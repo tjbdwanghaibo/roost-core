@@ -16,12 +16,29 @@ func (c *conn) enqueueClock(data []byte) bool {
 		return c.enqueueFrame(data, deliveryControl)
 	}
 	c.mu.Lock()
-	if c.closing || c.deliveryQ == nil || c.fc == nil || c.fc.dlSlow || c.fc.charge.room == nil {
-		c.mu.Unlock()
-		return false
-	}
-	frames, size := c.frameDLLimits()
-	if c.fc.dlUsed.frames >= frames || len(data) > size-c.fc.dlUsed.bytes || !c.fitsDeliveryLocked(deliveryLossy, 1, len(data)) || !c.reserveFrameQueueLocked(len(data)) {
+	for {
+		if c.closing || c.deliveryQ == nil || c.fc == nil || c.fc.dlSlow || c.fc.charge.room == nil {
+			c.mu.Unlock()
+			return false
+		}
+		frames, size := c.frameDLLimits()
+		ownFull := c.fc.dlUsed.frames >= frames || len(data) > size-c.fc.dlUsed.bytes || !c.fitsDeliveryLocked(deliveryLossy, 1, len(data))
+		if !ownFull && c.reserveFrameQueueLocked(len(data)) {
+			break
+		}
+		if !ownFull {
+			// 全房额度满而自己放得下：占得更多的同房连接先让位（见 evictLargerFrameQueueHolder）。
+			c.mu.Unlock()
+			evicted := c.evictLargerFrameQueueHolder()
+			c.mu.Lock()
+			if evicted {
+				continue
+			}
+			if c.closing || c.fc == nil || c.fc.dlSlow {
+				c.mu.Unlock()
+				return false
+			}
+		}
 		// Stop the FC stream, not its DL1 writer. Already admitted strict obligations,
 		// recovery callbacks and control packets still precede the explicit disconnect.
 		c.retireFrameLaneLocked()

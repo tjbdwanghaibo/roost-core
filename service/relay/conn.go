@@ -485,18 +485,35 @@ func (c *conn) enqueue(data []byte) { c.enqueueFrame(data, deliveryLossy) }
 func (c *conn) enqueueFrame(data []byte, class deliveryClass) bool {
 	cfg := c.server.config
 	c.mu.Lock()
-	if c.closing {
-		c.mu.Unlock()
-		return false
-	}
-	if c.deliveryQ != nil {
-		// 普通房间社交帧无保证，不允许占控制、玩法操作或末状态的保留额度。
-		ok := c.pushDeliveryLocked(deliveryFrame{data: data, class: class}, time.Now())
-		c.mu.Unlock()
-		c.signal()
-		return ok
-	}
-	if c.queuedFrames+1 > cfg.SendQueueFrames || c.queuedBytes+len(data) > cfg.SendQueueBytes || !c.reserveFrameQueueLocked(len(data)) {
+	for {
+		if c.closing {
+			c.mu.Unlock()
+			return false
+		}
+		if c.deliveryQ != nil {
+			// 普通房间社交帧无保证，不允许占控制、玩法操作或末状态的保留额度。
+			ok := c.pushDeliveryLocked(deliveryFrame{data: data, class: class}, time.Now())
+			c.mu.Unlock()
+			c.signal()
+			return ok
+		}
+		ownFull := c.queuedFrames+1 > cfg.SendQueueFrames || c.queuedBytes+len(data) > cfg.SendQueueBytes
+		if !ownFull && c.reserveFrameQueueLocked(len(data)) {
+			break
+		}
+		if !ownFull {
+			// 自己的队列放得下、只是全房额度满了：先让占得更多的同房连接让位再重试。
+			c.mu.Unlock()
+			evicted := c.evictLargerFrameQueueHolder()
+			c.mu.Lock()
+			if evicted {
+				continue
+			}
+			if c.closing {
+				c.mu.Unlock()
+				return false
+			}
+		}
 		c.closing, c.reason = true, wire.RelayReasonSlowConsumer
 		c.mu.Unlock()
 		_ = c.netConn.Close()
