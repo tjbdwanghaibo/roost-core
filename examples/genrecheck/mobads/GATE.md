@@ -1,14 +1,28 @@
 # MOBA DS 经独立 Gate 的十席复测
 
-> **这是归档数据，不能在本仓复跑。** 产生这些数字的房间、客户端和测量代码没有放进本仓库；[`gate-result.json`](gate-result.json) 的 `source_sha256` 列出的 `room.go`、`tcp.go`、`*_test.go` 等文件只用来标识当时的源码版本，树里没有这些文件。本目录只保留说明和逐席原始数据，供对照数字时引用。
+> 下面的表格来自归档的 [`gate-result.json`](gate-result.json)，`source_sha256` 标识当时测量所用的 `room.go`、`tcp.go`、`*_test.go` 版本。房间、客户端和测量代码现在都在本目录，可以按“独立复跑”一节重新跑；新结果写进本轮输出目录，数字会随机器负载变化，不覆盖归档数据。
 
 本专项只换接入路径。直连与 Gate 两组使用相同的 10 名英雄、10 个陪练单位、固定站位、50 Hz 房间、服务端视野裁剪、伤害函数和 RF v2 状态帧。它验证的是 **DS 状态同步**，不是另一套 5v5 Lockstep 测试，也不连接任何线上或预发布环境。
 
 ## 归档数据与实验拓扑
 
-本目录归档了本说明与同目录的 [逐席原始数据 `gate-result.json`](gate-result.json)（不包含离线压测脚本）。JSON 中 `direct.scenes` 为同轮直连结果，`via_gate[].measurement.seats` 为独立 Gate 逐席结果，`source_sha256` 记录测量时所用源码摘要。
+本目录包含可运行的 MOBA DS 示例和此前归档的[逐席原始数据 `gate-result.json`](gate-result.json)。JSON 中 `direct.scenes` 为同轮直连结果，`via_gate[].measurement.seats` 为独立 Gate 逐席结果，`source_sha256` 记录测量时所用源码摘要。
 
 测量在同一台主机（macOS arm64、Go 1.27.3、NATS 2.14.5）上顺序完成，每场约 10 秒：先运行房间直连对照组，再分别为普通对线与十人团战拉起本次专用的回环 NATS、Account、Game 与 Gate，由第五个负载客户端进程建立十条独立 Dual Hybrid 会话。Account 使用正式 `Login → CreateRole → SelectRole` 签发角色会话，Gate 与 Game 分别经 `AccountAuthenticator → Accounts RPC` 复验；账号存储、渠道身份与服务发现均使用隔离的内存测试配置，仅验证本地链路行为，不代表线上登录或生产部署容量。
+
+## 独立复跑
+
+在仓库根目录运行以下命令。需要 Git、与根 `go.mod` 匹配的 Go 工具链、Python 3 和 PATH 中的 `nats-server`；不需要预先启动任何服务，也不需要线上账号。Go 依赖已缓存时可设置 `GOPROXY=off` 离线运行。
+
+```sh
+bash scripts/test-moba-ds-gate.sh
+```
+
+运行器会打印本轮私有输出目录。成功时 `comparison.json` 是本轮通过校验的直连和 Gate 结果，不覆盖已归档的 `gate-result.json`。不要分享目录里的角色票据和进程日志。只想复核历史数据时，不需要 Go 或 NATS：
+
+```sh
+python3 -B examples/genrecheck/mobads/check_gate.py examples/genrecheck/mobads/gate-result.json
+```
 
 ## 对比结果（同机同轮直连与 Gate 对照）
 
