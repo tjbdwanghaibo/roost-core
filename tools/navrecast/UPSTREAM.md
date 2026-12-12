@@ -2,8 +2,8 @@
 
 `vendor/recastnavigation/` 内的 **26 个文件**逐字节取自 [recastnavigation/recastnavigation](https://github.com/recastnavigation/recastnavigation) 的官方发布标签 [v1.6.0](https://github.com/recastnavigation/recastnavigation/releases/tag/v1.6.0)，未改变源代码或授权声明。
 
-- 附注标签 Git 对象（SHA-1）：`b4554541b658630816dba41466eb1cefb624519e`
-- 标签所指提交：[`6dc1667f580357e8a2154c28b7867bea7e8ad3a7`](https://github.com/recastnavigation/recastnavigation/tree/6dc1667f580357e8a2154c28b7867bea7e8ad3a7)
+- 附注标签 Git 对象（SHA-1）：b4554541b658630816dba41466eb1cefb624519e
+- 标签所指提交：[6dc1667f580357e8a2154c28b7867bea7e8ad3a7](https://github.com/recastnavigation/recastnavigation/tree/6dc1667f580357e8a2154c28b7867bea7e8ad3a7)
 - 所选文件内容清单的 SHA-256：`2ca10b18be55b8098a5ad5751585c2918712364e3cee167175d36969d40c70a9`
 - 原始授权：[License.txt](vendor/recastnavigation/License.txt)（zlib）。
 

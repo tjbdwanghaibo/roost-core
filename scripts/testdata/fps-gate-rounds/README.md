@@ -1,6 +1,6 @@
 # Generated Room + Gate TCP + FPS owners A/B
 
-从仓库根运行 `scripts/test-fps-gate-rounds.sh`。需要 Go、本机模块缓存、protoc、Python 3、nats-server；`MESHY_WORK` 指向私有可写目录。脚本不读共享 broker 地址，不访问 Unity 或已运行的集群，不下载依赖。它从本检出构建 `roost`，生成新的消费者，安装 Room/Bag，按实际 `protocol_manifest.json` 协商 FPS 契约。生成工程、二进制、构建信息和 `check.log` 均留在脚本打印的运行目录。
+从仓库根目录运行 `scripts/test-fps-gate-rounds.sh`。需要 Go、本机模块缓存、protoc、Python 3 和 `nats-server`；输出默认写入 `ROOST_FPS_ROUNDS_OUTPUT_PARENT`（未设时为 `${TMPDIR:-/tmp}`）下新建的临时目录。脚本不读共享 broker 地址，不访问 Unity 或已运行的集群，不下载依赖。它从本检出构建 `roost`，生成新的消费者，安装 Room/Bag，按实际 `protocol_manifest.json` 协商 FPS 契约。生成工程、二进制、构建信息和 `check.log` 均留在脚本打印的运行目录。
 
 **哪一条是全链：** `TestGeneratedGateFPSRounds`。Go Gate SDK 与 Gate 是真实 TCP；Gate 与 GameIngress 经一个新启的普通 NATS，Game/Gate/A/B 的路由适配器经另一个带逐角色 ACL 的新 NATS。Gate、GameIngress 和两个独立 FPS Host 是同一测试进程内的实例；没有把同机角色叫作跨机服务。票据与部署目录为固定测试输入；Room 与 Player 是生成的实体、真实 Nest handler 和内存测试提交器，不证明 Mongo 落盘。每局加载独立的 authority-lane fixture 与导航，`FinishRun` 由可信测试宿主结算。
 
@@ -10,7 +10,7 @@
 
 **采样口径：** `check.log` 给每条 FPS 客户端连接实际写入与读出的应用字节（含认证、控制及 RS 16 B 头，不含 TCP/IP 头或重传）。每条连接另取 100 个连续、已解码且对上 owner 输出的普通帧；记录同机 `SourceUnixNano` 至本帧最后一次 `net.Conn.Read` 返回的时间，P50/P99 用最近秩。只是单玩家功能样本，不是吞吐、容量、多机尾延迟或 Unity 成绩。
 
-一次完整运行（`fps-gate-rounds.qYLcj1`，两项 PASS，零跳过）：
+一次本机完整参考运行（两项 PASS，零跳过）：
 
 | 连接 | 客户端写 / 读 B（整个连接） | 采样流 | 帧数 | P50 / P99 | 100 帧合计 body / routed PB / RS B |
 |---|---:|---|---:|---:|---:|

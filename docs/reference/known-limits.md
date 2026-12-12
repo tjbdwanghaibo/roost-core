@@ -29,6 +29,7 @@
 
 - **普通房主制 Relay 为尽力恢复**：普通房（含 Go 侧可选辅助包 `client/relay/besteffort`）不保证零丢失，也不跨 Relay 进程持久化（Relay 进程崩溃即丢失房间）。成员重连由房主单发当前可见玩法快照；房主断线换主时，候选加载 Relay 留存的最近快照，并仅能补放自己本地收到、且属于同一玩法历史与来源任期的连续关键结果，遇缺号即停。详见 [普通房主制尽力恢复](../networking/relay-hosted-recovery.md)。
 - **普通房定向短头 SH1 默认关闭**：`relay.short_header` 与三端客户端短头开关均为显式 opt-in，按连接、按方向协商，支持与未开启短头的旧客户端同房混连；短头仅作用于普通房非零槽位的定向数据帧（正文上限 64 KiB），控制帧、广播帧、超出范围的帧以及 DL1 房仍使用标准 RS 帧头。详见 [房主中转与成员定向中继](../networking/relay-routing-modes.md)。
+- **可选 Relay 房间时钟 FC1 边界**：FC1（30/60 Hz 离散输入封帧）默认关闭，可单独用于普通房或与 DL1 `session` 房组合，**不支持与 `recoverable` DL1 组合**；热历史仅保留 120 个 Cut（30 Hz 约 4 s / 60 Hz 约 2 s），Key 正文上限 64 KiB，慢消费者将断开或重取基线，且当前仅提供 Go 与 TypeScript 客户端支持（无 C#/Unity/C++ FC1 API）。详见 [可选 Relay 房间时钟 FC1](../networking/relay-optional-frame-sync.md)。
 - **DL1 扩展房升级与镜像格式**：
   - DL1 可靠交付扩展房（`service/relay/delivery`）要求 Relay、Lobby 以及 Go / TypeScript / C# 三端 SDK 同步升级。
   - 可接管房的 JetStream 账本镜像格式标记为 `DLJ2`，**不再读取早期开发版镜像**；升级前已存在的可接管房不能在新版 Relay 上恢复。
@@ -69,12 +70,13 @@
   - `mongo.database_prefix` 不记录在 WAL `databases.json` 中，不可在存量数据库上原地切换；修改库名映射或前缀必须严格执行“停写 → 确认 WAL 排空 → 离线迁库 → 修改配置重启”。详见 [DataEngine 持久化](../core/dataengine.md) 与 [玩家迁移与合服](../operations/player-migration.md)。
   - **新区服状态存储仅适用于新部署**：标准 `account` 装配将区服卡/首次开服日/租约端点存入 etcd、在线/注册/角色统计存入 Redis，不导入旧版 Redis `:srv:*` / `:presence`，无双写或后备回读，新旧写者严禁共用 `account.key_prefix`。详见 [区服状态运维手册](../operations/server-state-storage.md)。
 - **Remote Entity 与 Mirror**：跨进程 Remote 写调用返回超时或结果未知错误时，禁止盲目重试，业务须结合幂等键回查权威实体状态。Mirror 仅提供最终一致的只读快照，不保证线性一致，也不充当权限过滤机制。详见 [Remote 与 Mirror](../core/remote-mirror.md)。
+- **实体身份与 Kind 清单不可原地修改**：实体的 `Kind`、分类位与 `Remote` 位在身份清单登记后不得原地篡改或手改生成代码；重命名、释放或伴生换号须显式通过 `roost id rename` / `release` / `reassign` 维护。详见 [Codegen 参考](../../codegen/docs/CODEGEN_REFERENCE.zh-CN.md)。
 - **Saga 回执保护、升级与查询**：
   - 若一笔操作可能已生效，但现有记录无法证明它仍处于去重回执保护窗口内，协调器会停止派发并转入 `ManualRequired` 等待人工对账；此时 `Resume` 与 `Compensate` 均会拒绝执行并返回 `saga.ErrReceiptsExpired`，无法通过换代或延长截止时间绕过。
   - 升级 Saga 协调器或步骤消费者前，必须先停止旧派发、排清在途并核对 TTL 索引后再启用新版本，**禁止新旧执行者在同一个流上混跑**。
   - 冷副本 `List` 已保证翻页期间记录变动不会导致同一 ID 重复占位，但仍不提供跨页一致性快照。详见 [Saga 契约参考](../core/saga-reference.md)。
 
-## 6. WorldTBS 与物理房间
+## 6. WorldTBS、物理房间、FPS 权威房与导航
 
 - **WorldTBS 不跨重启续战**：
   - `v1.63.0` 已移除 `FileStore`、`OpenFileStore`、`PendingPlans()` 与旧文件账本恢复机制，新版 `SnapshotStore` 契约要求实现 `Finish`。
@@ -87,6 +89,8 @@
 - **PhysX 物理房间（RP4 / Level schema 3 / ABI 4）**：
   - 帧协议 RP4、关卡格式 Level schema 3 与 Native ABI 4 均不向后兼容；任一项升级都必须同步重建原生 PhysX 动态库、Go 服务、关卡文件与客户端代码。
   - UGC 关卡仅支持受限的基础几何体、固定轨迹与多刚体分组描述；**不包含实时网格碰撞烘焙、Raycast、碰撞业务事件、运行期增删刚体、整场物理回滚或跨机物理接管**。物理房间仅驻留内存，owner 重启后旧房间实例与保留记录全部失效。详见 [物理房间手册](../services/physics-room.md)。
+- **单区权威 FPS 房与 FPSR v1 复制**：`service/fpsroom` + `gameplay/fpsrep` + `wiring/fpsroute` 提供 60 Hz 单区权威模拟与 30/10/2 Hz 分档字段增量复制，仅适用于可靠有序的 TCP 连接（不用于裸 UDP 或 Dual/KCP 多 lane）；不包含跨进程分区、视线遮挡剔除、自动客户端渲染/预测或公网容量承诺。详见 [FPSR v1 复制协议](../../gameplay/fpsrep/README.md) 与 [大地图 FPS 权威评估](../performance/fps-authority-60-30.md)。
+- **地面导航资产与分块重烘（`gameplay/navasset` / `gameplay/navmanager` / `tools/navrecast`）**：`roost.navmesh` v1 仅表达静态凸多边形地面与显式有向门（台阶差上限 0.60 m），不支持 OffMeshConnection、跳跃、梯子或实时帧耗时保证；`roost-navbake` 的 Detour tile 缓存仅限同一可执行构建在服务器内存内复用，禁止来自外部、网络或跨版本磁盘缓存。详见 [navasset README](../../gameplay/navasset/README.md) 与 [roost-navbake README](../../tools/navrecast/README.md)。
 - **可选 Jolt 权威副本（`service/dungeon`，`-tags jolt`）**：独立于 `service/physicsroom` 与 `modules/dungeon`，仅作为进程内、宿主驱动的固定步长物理战斗实例，不内置网络端点、房间发现、持久化、跨服迁移或物理回滚；未编译原生 Jolt 支持时调用 `CreateDungeon` 显式返回 `jolt.ErrUnavailable`。详见 [Jolt 权威副本](../services/jolt-dungeon.md) 与 [service/dungeon README](../../service/dungeon/README.md)。
 
 ## 7. v1.63.0 验证边界与未实测项

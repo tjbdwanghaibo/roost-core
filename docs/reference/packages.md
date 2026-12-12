@@ -1,6 +1,6 @@
 # 全包源码索引
 
-本文索引 `roost-core` 中全部包含 Go 源码的包目录（共 252 个，排除 `testdata/`、`docs/` 与隐藏目录），用于快速定位包职责和对应设计/实现文档。能力矩阵与运行时边界分别见 [能力清单](capabilities.md) 与 [已知限制与验证边界](known-limits.md)。
+本文索引 `roost-core` 中全部包含 Go 源码的包目录（共 272 个，排除 `testdata/`、`docs/` 与隐藏目录），用于快速定位包职责和对应设计/实现文档。能力矩阵与运行时边界分别见 [能力清单](capabilities.md) 与 [已知限制与验证边界](known-limits.md)。
 
 ## 目录分工
 
@@ -68,6 +68,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [infra/base/errcode](../../infra/base/errcode) | 全工程结构化错误码定义与查询 | [观测、安全与运维](../internals/11-observability.md) |
 | [infra/base/fctx](../../infra/base/fctx) | 携带请求、实体与追踪元数据的框架上下文 | [Nest 调度与实体](../internals/02-nest-entity.md) |
 | [infra/base/featureflag](../../infra/base/featureflag) | 功能开关判断辅助 | [配置、数据表与热更](../internals/07-config.md) |
+| [infra/base/fixedstep](../../infra/base/fixedstep) | 在调用者 owner 线程驱动的固定步长节拍时钟（不自建协程、不跳帧） | [时间与定时器](../core/time-and-timers.md) |
 | [infra/base/goroutine](../../infra/base/goroutine) | 带 panic 恢复与生命周期追踪的协程包装 | [Nest 调度与实体](../internals/02-nest-entity.md) |
 | [infra/base/index](../../infra/base/index) | 通用内存索引结构 | [其他包与公共基础设施](../internals/14-foundation.md) |
 | [infra/base/lifecycle](../../infra/base/lifecycle) | 启动与停机生命周期钩子编排 | [App 与生命周期](../internals/01-app-lifecycle.md) |
@@ -79,6 +80,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [infra/base/timer](../../infra/base/timer) | 由宿主驱动的无锁最小堆定时器调度器 | [时间与定时器](../internals/10-time.md) |
 | [infra/base/worker](../../infra/base/worker) | 有界任务队列与工作池实现 | [Nest 调度与实体](../internals/02-nest-entity.md) |
 | [infra/network/bus](../../infra/network/bus) | 服务间消息总线、去重收件箱、死信队列与 JetStream RPC | [Remote Entity 与 Mirror](../internals/05-remote-mirror.md) |
+| [infra/network/bus/orderedpush](../../infra/network/bus/orderedpush) | Core NATS 有序单向推送流序号判定与丢尾检测纯逻辑原语 | [Gate 会话路由 SDK](../../client/wire/sessroute/README.md) |
 | [infra/network/dualconn](../../infra/network/dualconn) | Gate Dual Wire v4 传输：TCP 与 KCP/UDP 共享会话、双通道（Realtime/Bulk）与无感接管 | [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md) |
 | [infra/network/dualconn/internal/kcp](../../infra/network/dualconn/internal/kcp) | `dualconn` 专用的单 owner 有界 KCP 协议核心（基于 kcp-go v5.6.72 固定封装） | [KCP 核心边界](../../infra/network/dualconn/internal/kcp/README.md) |
 | [infra/network/etcd](../../infra/network/etcd) | etcd 服务发现、租约与 KV 抽象接口 | [其他包与公共基础设施](../internals/14-foundation.md) |
@@ -121,10 +123,16 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [gameplay/attribute](../../gameplay/attribute) | 整数属性 ID、分层容器、派生公式与快照基座 | [游戏技能、战斗与空间](../internals/08-skill.md) |
 | [gameplay/battleasset](../../gameplay/battleasset) | 离线骨骼动作战斗球代理（v1）加载、校验与相对运动扫掠判定 | [离线骨骼提取工具](../../tools/battleasset/README.md) |
 | [gameplay/cellworld](../../gameplay/cellworld) | 固定网格分区大世界：Cell/Ghost 权威、跨格交接、共享写授权与容错恢复 | [CellWorld](../../gameplay/cellworld/README.md) |
+| [gameplay/fpsarena](../../gameplay/fpsarena) | 单区权威 FPS 战斗世界：BVH 几何查询、历史回溯 Trace、飞行弹体与可变掩体 | [大地图 FPS 权威评估](../performance/fps-authority-60-30.md) |
+| [gameplay/fpsnpc](../../gameplay/fpsnpc) | 基于导航与场地状态的权威 FPS 场景 NPC 意图生成器 | [大地图 FPS 权威评估](../performance/fps-authority-60-30.md) |
+| [gameplay/fpsrep](../../gameplay/fpsrep) | FPSR v1 可靠连接采样复制：64 m 空间 AOI、分档字段增量与 CRC-32C 链式校验 | [FPSR v1 复制协议](../../gameplay/fpsrep/README.md) |
 | [gameplay/heartbeat](../../gameplay/heartbeat) | 按实体 50ms～60s 十档心跳驱动与批处理投递 | [时间与定时器](../internals/10-time.md) |
 | [gameplay/heartbeat/internal/bench](../../gameplay/heartbeat/internal/bench) | 心跳时间轮与最小堆调度性能对照基准 | [时间与定时器](../internals/10-time.md) |
 | [gameplay/level](../../gameplay/level) | 配置驱动的多阶段关卡组件：事件/条件/动作、变量作用域与结算回执 | [通用关卡组件](../gameplay/level-component.md) |
 | [gameplay/movement](../../gameplay/movement) | 实体地图坐标、朝向、寻路路径与跟随移动推进 | [时间与定时器](../internals/10-time.md) |
+| [gameplay/navasset](../../gameplay/navasset) | `roost.navmesh` v1 静态烘焙地面加载校验、三维 BVH、有向门寻路与逐 tick 行走判定 | [navasset README](../../gameplay/navasset/README.md) |
+| [gameplay/navbake](../../gameplay/navbake) | 经 `roost-navbake` 外部进程执行分块地面导航烘焙、tile 缓存管理与增量更新 | [roost-navbake README](../../tools/navrecast/README.md) |
+| [gameplay/navmanager](../../gameplay/navmanager) | 按帧固定不可变导航快照、有界异步寻路/重烘池与 CAS 冲突检测 | [navmanager README](../../gameplay/navmanager/README.md) |
 | [gameplay/physics](../../gameplay/physics) | 固定步长物理世界封装、多刚体角色与状态提交交接 | [Chunk 同步与原生 PhysX](../gameplay/chunk-physics.md) |
 | [gameplay/regionsummary](../../gameplay/regionsummary) | 普通地图远景缩放区域层：公开地标明细与区域计数聚合 | [普通地图的区域层](../gameplay/region-summary.md) |
 | [gameplay/skill](../../gameplay/skill) | 技能 JSON 编译器、确定性执行运行时、被动派发与衍生物管理 | [游戏技能、战斗与空间](../internals/08-skill.md) |
@@ -153,6 +161,8 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [service/chat](../../service/chat) | 世界/私聊等频道消息发布、历史存储与系统公告 | [Service 领域能力](../internals/09-services.md) |
 | [service/directory](../../service/directory) | 两阶段全局唯一名字预留、提交与释放目录 | [Service 领域能力](../internals/09-services.md) |
 | [service/dungeon](../../service/dungeon) | 可选进程内固定步长 Jolt 权威战斗实例管理（`-tags jolt`） | [Jolt 权威副本](../services/jolt-dungeon.md) · [建场契约](../../service/dungeon/README.md) |
+| [service/fpsroom](../../service/fpsroom) | 60 Hz 单区权威 FPS 房间宿主与 30 Hz 分档复制发布循环 | [service/fpsroom README](../../service/fpsroom/README.md) |
+| [service/fpsroom/managed](../../service/fpsroom/managed) | 托管多局 FPS 权威世界与有界席位/输入/输出生命周期管理 | [service/fpsroom README](../../service/fpsroom/README.md) |
 | [service/global](../../service/global) | 区服与全局实例的静态路由绑定与迁移协调 | [Service 领域能力](../internals/09-services.md) |
 | [service/lobby](../../service/lobby) | 开房间大厅服务：HTTP 建房/列房/入房、Relay 分配与房间令牌签发 | [大厅服 Lobby](../networking/lobby.md) |
 | [service/mail](../../service/mail) | 邮箱信封、三段式幂等领取与全服/分服广播邮件 | [Service 领域能力](../internals/09-services.md) |
@@ -181,6 +191,8 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [wiring/entitytimer](../../wiring/entitytimer) | 实体持久定时器驱动接入 App Mod | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/etcd](../../wiring/etcd) | etcd 客户端、服务注册发现与单实例锁后端 Mod | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/examples/split](../../wiring/examples/split) | 多进程拆分部署的 Wiring 接线示例 | [Service 领域能力](../internals/09-services.md) |
+| [wiring/fpsroute](../../wiring/fpsroute) | 将 FPS 托管权威世界与 Gate 会话路由及 NATS 有序推送接线装配 | [wiring/fpsroute README](../../wiring/fpsroute/README.md) |
+| [wiring/fpsroute/routetest](../../wiring/fpsroute/routetest) | 带逐角色 ACL 的私有回环 `nats-server` 集成测试辅助（仅测试用） | [wiring/fpsroute README](../../wiring/fpsroute/README.md) |
 | [wiring/gate](../../wiring/gate) | 独立 Gate 服务 Mod（TCP/WS/Dual）与 Game Ingress 传输装配 | [Gate 与 Game 接入](../networking/gateway.md) |
 | [wiring/global](../../wiring/global) | Global 托管服务与客户端 Wiring Mod | [Service 领域能力](../internals/09-services.md) |
 | [wiring/heartbeat](../../wiring/heartbeat) | 实体心跳驱动接入 App Mod | [Wiring 装配](../internals/13-wiring.md) |
@@ -206,6 +218,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [wiring/redis](../../wiring/redis) | Redis 连接与健康检查 Mod | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/relay](../../wiring/relay) | Relay 转发服接入 App Mod | [转发服 Relay](../networking/relay.md) |
 | [wiring/remoteentity](../../wiring/remoteentity) | Remote Entity 与 Mirror 装配、路由种类与归属守卫 Mod | [Wiring 装配](../internals/13-wiring.md) |
+| [wiring/roomrun](../../wiring/roomrun) | 将业务 Room 生命周期与 Lobby/Relay、PhysX/Jolt 及 FPS 后端绑定运行的装配层 | [wiring/roomrun README](../../wiring/roomrun/README.md) |
 | [wiring/saga](../../wiring/saga) | Saga 协调器、步骤运行时与 Mongo 事务期限探针 Mod | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/selfsync](../../wiring/selfsync) | 玩家自身视图同步、连接推送拒收处理与滞留监测 Mod | [Wiring 装配](../internals/13-wiring.md) |
 | [wiring/session](../../wiring/session) | Session 托管服务与客户端 Wiring Mod | [Service 领域能力](../internals/09-services.md) |
@@ -219,7 +232,9 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | 包路径 | 职责说明 | 相关文档 |
 | --- | --- | --- |
 | [cmd/glsvet](../../cmd/glsvet) | 面向 Roost 工程的静态规则检查器（锁域、时间、并发等） | [Codegen 与工程工具](../internals/12-codegen.md) |
+| [cmd/fpsarena](../../cmd/fpsarena) | 独立回环 FPS 权威房演示与四种复制策略对比基准命令 | [大地图 FPS 权威评估](../performance/fps-authority-60-30.md) |
 | [cmd/mongocheck](../../cmd/mongocheck) | MongoDB 副本集版本与部署前提预检工具 | [DataEngine 手册](../core/dataengine.md) |
+| [cmd/navtool](../../cmd/navtool) | 离线导航包校验、走廊查询与调用 `roost-navbake` 局部重烘验证命令行 | [navasset README](../../gameplay/navasset/README.md) |
 | [cmd/walinspect](../../cmd/walinspect) | 停机 WAL 只读巡检、排空确认与隔离副本导出工具 | [DataEngine 手册](../core/dataengine.md) |
 | [cmd/worldtbs-replay](../../cmd/worldtbs-replay) | WorldTBS 跨区野战参考样例回放命令行 | [WorldTBS 参考战斗回放](../gameplay/world-tbs-replay.md) |
 | [codegen/cmd/attribute](../../codegen/cmd/attribute) | 独立属性 profile 代码生成命令 | [Codegen 与工程工具](../internals/12-codegen.md) |
@@ -260,6 +275,9 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [client/relay](../../client/relay) | 开房间场景 Go 客户端 SDK（Lobby HTTP 与 Relay TCP，支持普通房与可选 DL1 可靠交付） | [开房间 Go SDK](../../client/relay/README.md) |
 | [client/relay/besteffort](../../client/relay/besteffort) | 普通房主制 Relay 可选客户端辅助：按玩法历史与来源任期缓存连续关键结果以支撑换主尽力恢复 | [普通房主制尽力恢复](../networking/relay-hosted-recovery.md) |
 | [client/wire](../../client/wire) | 客户端 RS v2 线协议帧与连接代号信封 Go 实现 | [Sync、Lockstep 与客户端](../internals/04-sync.md) |
+| [client/wire/sessroute](../../client/wire/sessroute) | Gate 会话路由公共声明、PB 编解码、载荷预算与多组目录校验 | [Gate 会话路由 SDK](../../client/wire/sessroute/README.md) |
+| [client/wire/sessroute/cmd/routegate](../../client/wire/sessroute/cmd/routegate) | 经真实 Gate TCP 收发会话路由与 FPS 输入/帧的交互式验收命令行 | [Gate 会话路由 SDK](../../client/wire/sessroute/README.md) |
+| [client/wire/sessroute/gateclient](../../client/wire/sessroute/gateclient) | 基于 RS v2 TCP 的 Gate 会话路由与 FPS 句柄客户端 SDK | [Gate 会话路由 SDK](../../client/wire/sessroute/README.md) |
 | [robot](../../robot) | 机器人验收与压测框架顶层装配与拨号注册 | [Robot 指南](../genres/robot.md) |
 | [robot/action](../../robot/action) | 机器人可组合阻塞动作原语 | [Robot 指南](../genres/robot.md) |
 | [robot/loadtest](../../robot/loadtest) | 负载测试任务管理、历史记录与分位阈值裁决 | [Robot 指南](../genres/robot.md) |
@@ -276,6 +294,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [internal/companioncontract](../../internal/companioncontract) | 伴生实体创建、加载、删除与事务契约测试套件 | [Entity 伴生](../core/entity-companions.md) |
 | [internal/configfile](../../internal/configfile) | 服务配置文件读取与 `config.includes` 叠加层解析 | [配置、数据表与热更](../internals/07-config.md) |
 | [internal/configschema](../../internal/configschema) | 配置键结构声明、类型校验与生产门禁规则引擎 | [配置、数据表与热更](../internals/07-config.md) |
+| [internal/fpsarenacheck](../../internal/fpsarenacheck) | 80 席真实回环 TCP 下 FPS 复制字节、频率及时性与单席限带验收套件 | [大地图 FPS 权威评估](../performance/fps-authority-60-30.md) |
 | [internal/hoptrace](../../internal/hoptrace) | Saga 原生步骤关键路径逐跳耗时追踪辅助 | [其他包与公共基础设施](../internals/14-foundation.md) |
 | [internal/nativelockcontract](../../internal/nativelockcontract) | 原生实体与锁组公开 API 并发安全契约测试 | [Nest 调度与实体](../internals/02-nest-entity.md) |
 | [internal/operation](../../internal/operation) | 可取消且支持停机排空等待的在途调用追踪 | [其他包与公共基础设施](../internals/14-foundation.md) |
@@ -298,6 +317,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [examples/robotdemo](../../examples/robotdemo) | 机器人框架回环 TCP 端到端演示程序 | [Robot 指南](../genres/robot.md) |
 | [modules](../../modules) | 嵌入并导出 `roost module add` 全部 56 个业务模块与 3 个配方模板 | [业务模块目录](../../modules/README.md) |
 | [scripts/client/weaknet-bench](../../scripts/client/weaknet-bench) | 经真实 Gate 对照 TCP 与 Dual（Go 及 C ABI native）弱网延迟与恢复的基准程序 | [Gate TCP 与 Dual 弱网对照](../performance/gate-dual-weaknet.md) |
+| [scripts/fpsgatebench](../../scripts/fpsgatebench) | Crosscourt 双房共享节点（Owner/Gate/Game/NATS/100 玩家 + 100 NPC）本机回环压测工具 | [Crosscourt 压测 README](../../scripts/fpsgatebench/README.md) |
 | [scripts/jolt/dragon-drill](../../scripts/jolt/dragon-drill) | 固定步长 Jolt 龙尾扫尾与挡柱保护双场离线对照宿主 | [龙尾对照 README](../../scripts/jolt/dragon-drill/README.md) |
 | [scripts/jolt/dungeon-host](../../scripts/jolt/dungeon-host) | 供同机 Unity 客户端联机验证的单房五席 Go/Jolt 权威宿主 | [权威宿主 README](../../scripts/jolt/dungeon-host/README.md) |
 | [scripts/jolt/dungeon-host/encounter](../../scripts/jolt/dungeon-host/encounter) | `dungeon-host` 权威战斗房间状态机、席位管理与扫尾/攻击结算核心 | [权威宿主 README](../../scripts/jolt/dungeon-host/README.md) |

@@ -2,18 +2,13 @@
 
 本专项只换接入路径。直连与 Gate 两组使用相同的 10 名英雄、10 个陪练单位、固定站位、50 Hz 房间、服务端视野裁剪、伤害函数和 RF v2 状态帧。它验证的是 **DS 状态同步**，不是另一套 5v5 Lockstep 测试，也不连接任何线上或预发布环境。
 
-## 复跑入口
+## 归档数据与实验拓扑
 
-本次只归档本说明和同目录的 `gate-result.json`，不包含测试代码。下列命令用于具备对应测试夹具和脚本的工作树；只检出这次数据提交时，可以直接查看 JSON，无需运行脚本。JSON 中 `direct.scenes` 是同轮直连结果，`via_gate[].measurement.seats` 是 Gate 逐席结果，`source_sha256` 记录本次测量所用 Go 源文件的摘要。
+本目录归档了本说明与同目录的 [逐席原始数据 `gate-result.json`](gate-result.json)（不包含离线压测脚本）。JSON 中 `direct.scenes` 为同轮直连结果，`via_gate[].measurement.seats` 为独立 Gate 逐席结果，`source_sha256` 记录测量时所用源码摘要。
 
-```bash
-# 仓库根目录；Go 使用根模块的依赖，另需 python3 和 nats-server。
-bash scripts/test-moba-ds-gate.sh
-```
+测量在同一台主机（macOS arm64、Go 1.27.3、NATS 2.14.5）上顺序完成，每场约 10 秒：先运行房间直连对照组，再分别为普通对线与十人团战拉起本次专用的回环 NATS、Account、Game 与 Gate，由第五个负载客户端进程建立十条独立 Dual Hybrid 会话。Account 使用正式 `Login → CreateRole → SelectRole` 签发角色会话，Gate 与 Game 分别经 `AccountAuthenticator → Accounts RPC` 复验；账号存储、渠道身份与服务发现均使用隔离的内存测试配置，仅验证本地链路行为，不代表线上登录或生产部署容量。
 
-生成独立临时目录并从本检出编译一个带 `mobagate` 标签的测试二进制。先复跑房间直连，再分别为普通对线和十人团战启动本次运行专用的 NATS、Account、Game 和 Gate；第五个进程是负载客户端，建立十条独立 Hybrid 会话。Account 使用正式 `Login → CreateRole → SelectRole` 签发角色会话，Gate 和 Game 各经 `AccountAuthenticator → Accounts RPC` 复验。账号记录在本次运行的内存存储，渠道身份、名单和服务发现是本地测试配置，不是线上登录或生产部署验收。监听地址只用回环和系统分配的端口，测试结束停止子进程。`comparison.json` 是可留存的测量记录；不要分享临时目录内的 `setup.json` 或私有运行资料。普通 `go test ./genrecheck/mobads` 不会启动本专项。
-
-## 本次结果（同机重新测直连，不引用上一次的直连数值）
+## 对比结果（同机同轮直连与 Gate 对照）
 
 | 场景 | 接入路径 | 稳态每席下行 B/s | 最大应用帧 B | 每席 P95 ms | 每席 P99 ms | 重连全量 B/席 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -27,8 +22,6 @@ bash scripts/test-moba-ds-gate.sh
 **权限与重连对账。** 每场均有 5,000 个稳态样本：Gate 完成 5,040 次上行 RPC（20 次入场、5,000 次稳态操作、10 次重放、10 次新操作），Game 记录 5,010 次生效、10 次去重、0 次输入队列溢出。Account 验票成功 40 次（20 次会话 × 两端），拒绝 1 次未签发票据。客户端核对十席的全量、增量、私有字段、命中目标、扣血和耗蓝；初连和重连的所有会话均协商 Hybrid，观测到的主承载是 UDP/KCP，切换计数全为 0。未进行主动故障注入。
 
 断开十席后，先等 Game 确认旧连接全部退役（对线 33.19 ms / 团战 33.44 ms，含本地观测控制间隔），再重新拨号。**新拨号到权限内全量应用**：对线 5.01–6.36 ms、团战 6.21–6.73 ms（每席一次，不是 P99）；不含上述退役等待。未把全量和恢复后的增量混进稳态。
-
-[完整逐席 JSON，含同轮直连与五进程证据](gate-result.json)。只复核归档、不重新计时：`python3 -B examples/genrecheck/mobads/check_gate.py examples/genrecheck/mobads/gate-result.json`。本次使用 macOS arm64、Go 1.27.3、NATS 2.14.5；每场约 10 秒。一轮功能烟测与其他测试发生了时间重叠，未用其性能数字；表内仅取随后的顺序复测。
 
 ## 路径与口径
 

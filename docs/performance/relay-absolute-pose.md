@@ -40,6 +40,5 @@
 - 数据：[TUM RGB-D fr3/long_office_household](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/download#freiburg3_long_office_household)，Sturm 等，IROS 2012；[来源与 CC BY 4.0 许可](https://cvg.cit.tum.de/data/datasets/rgbd-dataset)。从实测动捕第 10–40 秒按目标频率重采样，位置线性插值、四元数最短弧插值；每条均为四字节序号＋七个独立绝对整数（毫米位置，方向分量步长 1/32767）。两条路线使用同一编码，业务正文均无跨样本依赖。三席拥有同一个预共享初态，只有 B 读到后续轨迹；初态不冒充真实网络传输。
 - 使用三个独立 SDK 和动态回环 WS。活动 30 秒，排空 2 秒；封帧组排空时钟仍工作。流量含真实 WS/Relay 包头与双向控制，不含 IP/TCP/TLS。接收者保持最新可显示状态，无预测/显示插值，在共同 240 Hz 网格与原始动捕比较。弱网是保序 TCP 用户态延迟：每段约 20±6 ms，B 上行自第 2 秒起每 4 秒一次约 90 ms 停滞；未模拟公网随机丢包。相位、接收人数、是否回显、是否空闲停帧都会改变比例。
 - 本地实例为两组使用相同 `RoomFramesPerSecond=90`，未修改生产源码默认值 30；两组 B 均有相同的标准控制保活。实例级实验值不是新房间能力的生产实现。少量样本不能用于宣称细小 CPU 差异显著、移动端耗电或多房吞吐上限。
-- 本轮原始证据保留在实验工作区 `internal/relayopaqueab/`（不随文档提交）。普通实服四场和服务封帧八场分开留档；后者的归档 SHA-256 为 `f73dc44e28795bae15a46b9041966bc7a88670ecde61c6785d6720ea9a3ff586`。复用的旧最新值原件留在 `internal/relaypose60ab/testdata/`。本文给出解读结论所需的版本、工况、正文校验与直接测量值，不要求生产代码依赖这些实验目录。
 
 如何让封帧仅用于需要共同顺序的消息、把可覆盖状态与权威结果分开，见[可选房间时钟与同房选路](../networking/relay-optional-frame-sync.md)。
