@@ -382,3 +382,54 @@ func TestCapacityControlDebtPreservesCleanup(t *testing.T) {
 		t.Fatal(st)
 	}
 }
+
+// refusingCapacityConnection 让 Publish 先返回 errs 里的错误，之后照常发出。
+type refusingCapacityConnection struct {
+	captureCapacityConnection
+	errs []error
+}
+
+func (c *refusingCapacityConnection) Publish(subject string, b []byte) error {
+	if len(c.errs) > 0 {
+		err := c.errs[0]
+		c.errs = c.errs[1:]
+		return err
+	}
+	return c.captureCapacityConnection.Publish(subject, b)
+}
+
+// nats.go 在把包写进缓冲之前就拒绝的 Publish 错误，证明包没有出去：信用要当场归还，
+// 不能记成等 ACK 的欠账；否则这一席这一局再也发不了，房间预算到进程重启都收不回。
+func TestCapacityPublishRefusedBeforeSendReturnsCredit(t *testing.T) {
+	for _, refused := range []error{nats.ErrReconnectBufExceeded, nats.ErrConnectionClosed, nats.ErrConnectionDraining, nats.ErrMaxPayload, nats.ErrBadSubject} {
+		t.Run(refused.Error(), func(t *testing.T) {
+			cfg := capacityConfig(t, capTestOwner, &CapacityProfile{Rooms: 1, SeatsPerRoom: 2, BudgetBytes: 1 << 30})
+			cfg.LegacyPushACK = true
+			n, capture := capacityNode(t, cfg)
+			conn := &refusingCapacityConnection{captureCapacityConnection: *capture, errs: []error{refused}}
+			n.nc = conn
+			s := capacitySpec(n, "A")
+			if err := n.capReserve(capTestGame, capTestOwner, s); err != nil {
+				t.Fatal(err)
+			}
+			g := capacityGrant(s, capTestGate, 21)
+			if err := n.Push(t.Context(), managed.Frame{Grant: g, Seq: 1, Body: []byte{1}}); !errors.Is(err, refused) {
+				t.Fatalf("Push = %v, want %v", err, refused)
+			}
+			if st := n.CapacityStats(); st.Debt != 0 || st.Outstanding != 0 {
+				t.Fatalf("a packet nats.go never buffered left debt behind: %+v", st)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- n.Push(ctx, managed.Frame{Grant: g, Seq: 2, Body: []byte{2}}) }()
+			select {
+			case <-conn.sent:
+			case err := <-done:
+				t.Fatalf("the seat lost its credit after a refused Publish: %v", err)
+			case <-time.After(time.Second):
+				t.Fatal("second push not sent")
+			}
+		})
+	}
+}

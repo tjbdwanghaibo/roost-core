@@ -418,9 +418,11 @@ func (n *Node) call(ctx context.Context, dst Peer, m method, key string, meta an
 		return ErrClosed
 	}
 	// A failed flush may already have exposed the packet to the transport. Only
-	// pre-Publish failures can return credit without a terminal ACK.
+	// failures that prove nothing was buffered can return credit without a
+	// terminal ACK.
 	attempted = true
 	if err := n.nc.Publish(n.cfg.subject(n.cfg.Local, dst, ch), p.encode()); err != nil {
+		attempted = !refusedBeforeSend(err)
 		return err
 	}
 	select {
@@ -522,4 +524,25 @@ func (n *Node) receive(l permission, m *nats.Msg) {
 	if n.ctx.Err() == nil && n.nc.IsConnected() {
 		_ = n.nc.Publish(n.cfg.subject(n.cfg.Local, l.src, ack(l.ch != "control")), r.encode())
 	}
+}
+
+// refusedBeforeSend reports a Publish error that nats.go returns before it
+// appends the packet to its write buffer (nats.go v1.53 Conn.publish): the
+// packet never left this process, so no ACK can ever settle it. Any other
+// error may follow a partial append and keeps the credit as debt.
+func refusedBeforeSend(err error) bool {
+	for _, refused := range []error{
+		nats.ErrInvalidConnection,
+		nats.ErrBadSubject,
+		nats.ErrHeadersNotSupported,
+		nats.ErrConnectionClosed,
+		nats.ErrConnectionDraining,
+		nats.ErrMaxPayload,
+		nats.ErrReconnectBufExceeded,
+	} {
+		if errors.Is(err, refused) {
+			return true
+		}
+	}
+	return false
 }

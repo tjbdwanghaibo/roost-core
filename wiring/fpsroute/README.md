@@ -64,7 +64,7 @@ nc, err := nats.Connect(url, nats.UserInfo(user, pass),
 
 **升级或回退：** 三类进程和 broker ACL 必须统一切换。先用 `ValidateCapacityDeployment` 检查整套配置，再从 `Permissions` 生成字面权限；不要同时开放两个版本来模拟协商。只有显式 `Config.LegacyPushACK=true` 才使用 `fpsr1` 的旧逐帧回执与欠账语义。新版没有 Gate→owner 的逐帧 `acki` 权限，版本不匹配不会降级。切换版本前结束/排空原代次的局，勿沿用旧凭证和授权。
 
-**选择容量档：** `Config.Capacity=nil` 不承诺部署预算；多房部署可显式启用 `CapacityProfile`。先检查整套拓扑和预算，再让 Game 在 Gate/owner 两侧预留冻结名单。默认模式下，owner 的本地在途槽覆盖整个 Publish 调用，必须匹配已 Prepare 的完整授权；没有远端 Push ACK 债务。Gate 仍由独立的订阅限额、有界回调和真实 player writer 占账，已 End 房的排队旧包不能借新房份额。上行/冷 RPC 仍可能有 ACK 债务。[用户接入、错误恢复和监控](../../wiring/fpsroute/capacity.go)。
+**选择容量档：** `Config.Capacity=nil` 不承诺部署预算；多房部署可显式启用 `CapacityProfile`。先检查整套拓扑和预算，再让 Game 在 Gate/owner 两侧预留冻结名单。默认模式下，owner 的本地在途槽覆盖整个 Publish 调用，必须匹配已 Prepare 的完整授权；没有远端 Push ACK 债务。Gate 仍由独立的订阅限额、有界回调和真实 player writer 占账，已 End 房的排队旧包不能借新房份额。上行/冷 RPC 仍可能有 ACK 债务：发出后既没等到回执、也没有迟到回执的信用一直记为欠账，不随时钟、过期或 `End` 清掉。数据信用欠账会让这一席（按房间和席位计，换新授权也一样）在这一局里再发不出输入，这一局在 Gate 上的预留也收不回；同一对端积满 8 笔冷控制欠账后，后续 `End` 等回收调用返回 `ErrCapacity`。只能等迟到回执或重启进程恢复，用 `CapacityStats` 的 `Debt` / `ControlDebt` 监控。`Publish` 在写进 NATS 缓冲之前就失败（连接已关闭、正在 drain、重连缓冲已满、包过大）时包没有发出，信用当场归还，不记欠账。[用户接入、错误恢复和监控](../../wiring/fpsroute/capacity.go)。
 
 本包只装配 Core NATS 数据/控制适配器；不监听玩家端口，不做登录、选房、Ready 状态机或协议解码。使用独立于玩家和普通业务 RPC 的部署命名空间与固定的进程代次。接线次序：`node, err := fpsroute.New(nc, cfg)`，创建客户端 / 本地业务对象，再 `node.Start(ctx, fpsroute.Handlers{...})`。`New` 不建网络连接；`nc` 由应用持有，`node.Close(ctx)` 不关闭它。
 
