@@ -6,7 +6,7 @@
 
 - macOS 或 Linux；Python 3.11+（标准库）、`ps`、当前 `go.mod` 所需的 Go 和模块、CMake 3.16+、C++17 编译器、Make；实际负载还需 PATH 中的 `nats-server`（支持 `--ports_file_dir`）。不使用现有 NATS 实例。
 - 唯一默认地图是仓库内的[共享 Crosscourt 夹具](../../testdata/fps/crosscourt/README.md)：`crosscourt.navsource.json`（碰撞/烘焙）和 `placements.json`（出生点/目标），不需要 Unity 工程、场景截图或已编译的 helper。需要对照自定义输入时才用 `--level DIR` 显式指定含同名文件的目录，勿与默认地图的结果混算。
-- 两个可执行文件均从同一检出的源码构建。以下使用单配置 Makefile 生成器；Recast/Detour 源码在 `tools/navrecast/vendor` 中。Go 依赖已缓存时可加 `GOPROXY=off`，不必另建 `GOCACHE`。
+- 两个可执行文件均从同一检出的源码构建。以下使用单配置 Makefile 生成器；Recast/Detour 源码在 `tools/navrecast/third_party` 中。Go 依赖已缓存时可加 `GOPROXY=off`，不必另建 `GOCACHE`。
 
 ```sh
 umask 077

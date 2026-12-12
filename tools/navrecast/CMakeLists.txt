@@ -3,7 +3,7 @@ project(roost_navrecast LANGUAGES CXX)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Debug or Release" FORCE)
 endif()
-set(U ${CMAKE_CURRENT_SOURCE_DIR}/vendor/recastnavigation)
+set(U ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recastnavigation)
 add_library(roost_recast STATIC
   ${U}/Recast/Source/Recast.cpp ${U}/Recast/Source/RecastAlloc.cpp
   ${U}/Recast/Source/RecastArea.cpp ${U}/Recast/Source/RecastAssert.cpp
