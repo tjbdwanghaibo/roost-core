@@ -1,0 +1,124 @@
+== packages ==
+ok  	github.com/tjbdwanghaibo/roost-core/framework/entity	2.933s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/registry	0.129s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/entity	11.841s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver	2.592s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/battlereport	0.049s
+ok  	github.com/tjbdwanghaibo/roost-core/client/wire/sessroute	0.145s
+ok  	github.com/tjbdwanghaibo/roost-core/service/relay	60.478s
+ok  	github.com/tjbdwanghaibo/roost-core/service/lobby	0.924s
+ok  	github.com/tjbdwanghaibo/roost-core/service/fpsroom	5.207s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/fpsroute	0.091s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/roomrun	0.165s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/physicsroom	1.463s
+ok  	github.com/tjbdwanghaibo/roost-core/service/dungeon	0.042s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navasset	0.899s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navmanager	0.020s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena	1.701s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/fpsrep	0.029s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/fpsnpc	5.590s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/gate	0.026s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/relay	4.135s
+== extra ==
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/bus/orderedpush	0.005s
+ok  	github.com/tjbdwanghaibo/roost-core/client/relay	9.946s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/protocol	2.879s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navbake	0.004s
+ok  	github.com/tjbdwanghaibo/roost-core/cmd/navtool	0.015s
+ok  	github.com/tjbdwanghaibo/roost-core/service/physicsroom	0.061s
+ok  	github.com/tjbdwanghaibo/roost-core/service/relay/token	0.006s
+== examples ==
+ok  	github.com/tjbdwanghaibo/roost-core/examples/genrecheck/mmofight	2.456s
+ok  	github.com/tjbdwanghaibo/roost-core/examples/genrecheck/mobads	22.739s
+ok  	github.com/tjbdwanghaibo/roost-core/examples/genrecheck/reportplayer	0.408s
+== rerun ==
+--- PASS: TestDemoCellPlayerKeepsItsPublishedEntityKind (18.49s)
+--- PASS: TestGenerateLocalCompanion (4.86s)
+--- PASS: TestGenerateRemoteCompanion (6.80s)
+--- PASS: TestGenerateDAODeclaredCompanions (5.26s)
+--- PASS: TestDeclaredCompanionKindsRemainReserved (0.20s)
+--- PASS: TestDeclaredCompanionManifestCannotSilentlyRenumberKind (0.11s)
+--- PASS: TestDeclaredCompanionKindNeverSharesItsPrincipalsKind (0.19s)
+--- PASS: TestGenerateNeverRewritesAStoredCompanionKind (0.11s)
+--- PASS: TestSavedEntityIDKeepsItsBuilderAcrossGenerate (5.50s)
+--- PASS: TestRoostIDReassignRetiresTheOldKind (0.23s)
+--- PASS: TestGenerateRefusesAChangedHandwrittenEntityKind (0.17s)
+--- PASS: TestRecordedKindOfARemovedEntityIsNotReused (0.25s)
+--- PASS: TestGenerateNeedsTheKindOnTheEntityMarker (0.13s)
+--- PASS: TestRoostIDReassignMovesAHandwrittenEntityKind (0.40s)
+--- PASS: TestGenerateRecordsCategoryBitsAndRemoteBit (0.25s)
+--- PASS: TestGenerateRecordsTheRemoteBitWhateverTheCaseOfManaged (0.43s)
+--- PASS: TestGenerateRefusesAChangedRemoteBit (0.29s)
+--- PASS: TestGenerateRefusesACompanionThatChangesItsRemoteBit (0.35s)
+--- PASS: TestRoostIDReassignRecordsAChangedCategory (0.21s)
+--- PASS: TestRegistryRefusesToStartWhenAnEntityIDWouldChange (3.20s)
+--- PASS: TestRoostIDReassignRetiresTheOldKindWhateverOtherMarkersSay (0.27s)
+--- PASS: TestRoostIDReassignKeepsTheLedgerAndTheDefinitionInStep (0.21s)
+--- PASS: TestGeneratedWiringDeclaresTheEntityKindConstant (1.27s)
+--- PASS: TestGenerateNamesBothDeclarationsThatShareAKindOrAName (0.11s)
+--- PASS: TestRoostIDCheckReportsWiringGeneratedBeforeAReassign (0.22s)
+--- PASS: TestRoostIDReassignRefusesAKindHeldByAnotherEntityInTheSameFile (0.39s)
+--- PASS: TestRoostIDReassignOfACompanionWithoutADefinitionChangesOnlyTheLedger (0.20s)
+--- PASS: TestRoostIDRenameMovesAHandwrittenEntityRecord (1.47s)
+--- PASS: TestRoostIDRenameKeepsTheKindOfARenamedCompanionDAO (2.39s)
+--- PASS: TestRoostIDReleaseFreesAKindNothingUses (0.37s)
+--- PASS: TestDAOSyncReleaseGeneratedVersions (0.07s)
+--- PASS: TestDAOSyncReleaseMapOfSliceWrappers (0.07s)
+--- PASS: TestDAOSyncReleasePolicy (0.05s)
+--- PASS: TestGeneratedDeclaredCompanionPersistence (7.53s)
+--- PASS: TestDeclaredRuntimeRetiresManagedCompanion (2.88s)
+--- PASS: TestDeclaredManagedCompanionCannotUpgradeSharedMirror (0.09s)
+--- PASS: TestReleaseWorkflowShellHasNoBareNegationsOrGlobs (0.00s)
+--- PASS: TestGenerateChangedCountsBothSidesOfARename (0.02s)
+--- PASS: TestNormalizeNextIDArgsAcceptsFlagsBeforeOrAfterKind (0.00s)
+--- PASS: TestRoostIDEntityLayoutMatchesTheFramework (0.00s)
+--- PASS: TestKindTypeMatchesTheFramework (0.00s)
+--- PASS: TestRoostIDEntityByNameUsesTheKindOnTheMarker (0.07s)
+--- PASS: TestModuleProfileWithoutNamingKeepsRenameProtocol (25.21s)
+--- PASS: TestModuleStubKindsRecogniseOnlyUntouchedGeneratedStubs (0.00s)
+--- PASS: TestFrameworkReleaseManifestStrictValidation (0.00s)
+--- PASS: TestSingletonReleaseIsPartOfTheGeneratedShutdownBlock (0.00s)
+--- PASS: TestShellScriptsRefuseAReleaseWithoutARecordedUnit (0.05s)
+--- PASS: TestRoostIDEntityConvertsBothWays (0.20s)
+--- PASS: TestShellReleaseSwitchRestoresCurrentAndUnitWhenTheUnitCannotBeInstalled (0.84s)
+--- PASS: TestDoctorCountsTheSingletonReleaseForAConfigThatTurnsItOn (1.11s)
+--- PASS: TestARouteRPCNeedsAnOwnerThatOwnsARemoteKind (0.97s)
+--- PASS: TestAddRefusesEachInvalidKindParameter (1.27s)
+--- PASS: TestShellReleaseSwitchStopsTheRunningProcessUnderItsOwnUnit (3.15s)
+--- PASS: TestOwnedRemoteKindIsForeignToEveryOtherRemoteEntityService (26.43s)
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	116.866s
+== node ==
+✔ out-of-order, duplicated pages and split steps never expose a partial board or an early result (2.120742ms)
+✔ A to B to A, stale generations and old report revisions do not touch new board (0.215694ms)
+✔ disconnect after receiving ahead of playback; restore board not receive cursor (0.265951ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 397.869175
+== ts ==
+✔ FC1 lobby negotiates by explicit policy only on create and join; parses immutable room/ticket identity (120.95961ms)
+✔ FC1 direct dial checks opt-in, token, pins and room before opening WebSocket; no implicit DL1 upgrade (77.352377ms)
+✔ FC1 receive fails closed on wrong direction/slot, timeline, gaps/duplicates, malformed entries and oversize; no partial callbacks (15.00788ms)
+✔ joint lobby and manual tickets require both identities; refuse recoverable + FC1 without a request or socket (4.848866ms)
+✔ joint takeover: new Begin/Key/tail do not restore DL1 or unlock Ready, and a DL1 grant does not reset FC1 (3.8803ms)
+✔ short header: RS Offer/Accept and logical frames match every shared vector; public codec remains RS (6.988611ms)
+✔ short header: stream boundaries across Accept, body and next header; sender switches only after complete Accept (11.46676ms)
+✔ short header: callbacks replying within one receive batch see the mode at that frame, not the mode at the end of the batch (0.409054ms)
+✔ short header: legacy socket remains RS without both opt-in and literal ticket capability; old server may ignore Offer (22.819438ms)
+✔ short header: unsolicited, wrong-direction, corrupt and repeated accepts cannot negotiate; raw control cannot forge (2.241678ms)
+✔ short header: bad/truncated vectors close without resync or callbacks; check declared limits before body (3.824706ms)
+✔ short header: dribbling bytes of an unfinished frame cannot renew the read deadline (107.456941ms)
+✔ short header: canonical width transitions, all flags and 65536 bound; over-cap, control, broadcast and DL1 stay RS (2.683803ms)
+✔ short header: rejoin uses the new ticket, Offer and Accept; stale callbacks and partial frames do not cross sockets (1.534756ms)
+ℹ tests 181
+ℹ suites 0
+ℹ pass 181
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34375.974212

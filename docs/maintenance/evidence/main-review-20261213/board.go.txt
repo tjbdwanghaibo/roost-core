@@ -1,0 +1,33 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+
+	br "github.com/tjbdwanghaibo/roost-core/gameplay/battlereport"
+)
+
+func main() {
+	for _, first := range []int{10, 1 << 53} {
+		a := br.Unit{ID: first, HP: 9, MaxHP: 10}
+		b := br.Unit{ID: first + 1, HP: 7, MaxHP: 10}
+		r := br.Report{ID: "game", Initial: []br.Unit{a, b}, Result: "done"}
+		b.HP = 3
+		r.Events = []br.Event{{Step: 1, Kind: "hit", Actor: a.ID, Target: b.ID, Updates: []br.Unit{b}}}
+		src, err := br.New(r)
+		if err != nil {
+			panic(err)
+		}
+		cp, err := src.Snapshot(0, 1)
+		if err != nil {
+			panic(err)
+		}
+		page, err := src.Page(0, 8, 1)
+		if err != nil {
+			panic(err)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode([]any{cp, page}); err != nil {
+			panic(err)
+		}
+	}
+}

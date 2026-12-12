@@ -1,0 +1,6 @@
+source [{"ID":"game","Revision":"adb4e8557a6a3936421dd8718c6e72f13c7a9e919cf7dd84d37da05de20504ca","BaseSeq":0,"Step":0,"Units":[{"ID":10,"HP":9,"MaxHP":10,"Mana":0,"Shield":0,"Poison":0,"Pos":0},{"ID":11,"HP":7,"MaxHP":10,"Mana":0,"Shield":0,"Poison":0,"Pos":0}]},{"ID":"game","Revision":"adb4e8557a6a3936421dd8718c6e72f13c7a9e919cf7dd84d37da05de20504ca","After":0,"Events":[{"Step":1,"Kind":"hit","Actor":10,"Target":11,"Updates":[{"ID":11,"HP":3,"MaxHP":10,"Mana":0,"Shield":0,"Poison":0,"Pos":0}]}],"StepEnd":true,"Result":"done"}]
+installed true units 2
+accepted true played true board [ [ 10, 9 ], [ 11, 3 ] ] result done
+source [{"ID":"game","Revision":"b7ae693656c71d7178e5335aa190b67d4b743e6257e7d7b4db9a791176d8132f","BaseSeq":0,"Step":0,"Units":[{"ID":9007199254740992,"HP":9,"MaxHP":10,"Mana":0,"Shield":0,"Poison":0,"Pos":0},{"ID":9007199254740993,"HP":7,"MaxHP":10,"Mana":0,"Shield":0,"Poison":0,"Pos":0}]},{"ID":"game","Revision":"b7ae693656c71d7178e5335aa190b67d4b743e6257e7d7b4db9a791176d8132f","After":0,"Events":[{"Step":1,"Kind":"hit","Actor":9007199254740992,"Target":9007199254740993,"Updates":[{"ID":9007199254740993,"HP":3,"MaxHP":10,"Mana":0,"Shield":0,"Poison":0,"Pos":0}]}],"StepEnd":true,"Result":"done"}]
+installed true units 1
+accepted true played true board [ [ 9007199254740992, 3 ] ] result done

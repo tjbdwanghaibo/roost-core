@@ -1,0 +1,220 @@
+## baseline
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec13/src exit 0
+$ go mod edit -require github.com/tjbdwanghaibo/roost-core@v1.64.0 exit 0
+$ /workspace/work/dec13/roost generate exit 1
+2026/12/12 16:15:58 DAO runtime entities: /workspace/work/dec13/p5/baseline/game/entities/bag/entity_declared.go:12: //roost:entity marker option "entityKind" was removed: the kind of an entity is the id= on its marker, and the generated wiring declares the constant EntityKind<Type> from it; drop entityKind= and the constant you declared by hand, and refer to EntityKind<Type>
+$ /workspace/work/dec13/roost generate exit 1
+2026/12/12 16:15:58 DAO runtime entities: /workspace/work/dec13/p5/baseline/game/entities/bag/entity_declared.go:12: //roost:entity marker option "entityKind" was removed: the kind of an entity is the id= on its marker, and the generated wiring declares the constant EntityKind<Type> from it; drop entityKind= and the constant you declared by hand, and refer to EntityKind<Type>
+$ /workspace/work/dec13/roost id check exit 1
+2026/12/12 16:15:58 DAO runtime entities: /workspace/work/dec13/p5/baseline/game/entities/bag/entity_declared.go:12: //roost:entity marker option "entityKind" was removed: the kind of an entity is the id= on its marker, and the generated wiring declares the constant EntityKind<Type> from it; drop entityKind= and the constant you declared by hand, and refer to EntityKind<Type>
+remove legacy generated definition only, keep ledger
+$ /workspace/work/dec13/roost generate exit 0
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 1, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': None}
+entity_declared.go //roost:entity id=1 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:10: kind=1 id=9217029 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:7: kind=3 absent
+    review_test.go:7: kind=4 absent
+    review_test.go:7: kind=5 absent
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+
+## stale
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec13/src exit 0
+$ go mod edit -require github.com/tjbdwanghaibo/roost-core@v1.64.0 exit 0
+$ /workspace/work/dec13/roost id reassign BagDao --kind 3 exit 0
+BagDao: kind 1 -> 3 (db/companion_manifest.json and the id= on its marker in game/entities/bag/entity_declared.go)
+EntityIDs built with kind 1 no longer resolve to BagDao, and data stored under them is not migrated.
+Kind 1 stays retired in db/companion_manifest.json: it is not handed to another type.
+The category bits and the Remote bit of BagDao are recorded from its DAO declaration by the next roost generate.
+Run roost generate.
+ledger {'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 3, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go'}}, 'retired': [{'kind': 1, 'owner': 'BagDao'}]}
+entity_declared.go //roost:entity id=3 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=1 category=entity.EntityCategoryOther
+$ /workspace/work/dec13/roost generate exit 0
+$ /workspace/work/dec13/roost id next entity exit 0
+4
+$ /workspace/work/dec13/roost add entity Pet exit 0
+created/updated: game/entities/pet/entity.go
+$ /workspace/work/dec13/roost generate exit 0
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'Pet': {'kind': 4, 'category_bits': 1, 'remote': False}, 'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 3, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': [{'kind': 1, 'owner': 'BagDao'}]}
+entity_declared.go //roost:entity id=3 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=4 category=entity.EntityCategoryOther
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:7: kind=1 absent
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:10: kind=3 id=9217037 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+    review_test.go:10: kind=4 id=9217041 builder=example.com/review/game/entities/pet.registerPetEntity.func1.1
+    review_test.go:7: kind=5 absent
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s
+
+## readonly
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec13/src exit 0
+$ go mod edit -require github.com/tjbdwanghaibo/roost-core@v1.64.0 exit 0
+$ /workspace/work/dec13/roost id reassign BagDao --kind 3 exit 1
+2026/12/12 16:16:02 game/entities/bag/entity_declared.go cannot be rewritten, so nothing was changed: open /workspace/work/dec13/p5/readonly/game/entities/bag/entity_declared.go: permission denied
+ledger {'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 1, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': None}
+entity_declared.go //roost:entity id=1 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ /workspace/work/dec13/roost id reassign BagDao --kind 3 exit 0
+BagDao: kind 1 -> 3 (db/companion_manifest.json and the id= on its marker in game/entities/bag/entity_declared.go)
+EntityIDs built with kind 1 no longer resolve to BagDao, and data stored under them is not migrated.
+Kind 1 stays retired in db/companion_manifest.json: it is not handed to another type.
+The category bits and the Remote bit of BagDao are recorded from its DAO declaration by the next roost generate.
+Run roost generate.
+ledger {'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 3, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go'}}, 'retired': [{'kind': 1, 'owner': 'BagDao'}]}
+entity_declared.go //roost:entity id=3 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ /workspace/work/dec13/roost generate exit 0
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 3, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': [{'kind': 1, 'owner': 'BagDao'}]}
+entity_declared.go //roost:entity id=3 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:7: kind=1 absent
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:10: kind=3 id=9217037 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+    review_test.go:7: kind=4 absent
+    review_test.go:7: kind=5 absent
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+
+## private
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec13/src exit 0
+$ go mod edit -require github.com/tjbdwanghaibo/roost-core@v1.64.0 exit 0
+$ /workspace/work/dec13/roost generate exit 1
+2026/12/12 16:16:04 DAO runtime entities: /workspace/work/dec13/p5/private/game/entities/pet/entity.go:33: //roost:entity marker option "entityKind" was removed: the kind of an entity is the id= on its marker, and the generated wiring declares the constant EntityKind<Type> from it; drop entityKind= and the constant you declared by hand, and refer to EntityKind<Type>
+$ /workspace/work/dec13/roost generate exit 0
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'Pet': {'kind': 4, 'category_bits': 1, 'remote': False}, 'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 3, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': [{'kind': 1, 'owner': 'BagDao'}]}
+entity_declared.go //roost:entity id=3 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=4 category=entity.EntityCategoryOther
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:7: kind=1 absent
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:10: kind=3 id=9217037 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+    review_test.go:10: kind=4 id=9217041 builder=example.com/review/game/entities/pet.registerPetEntity.func1.1
+    review_test.go:7: kind=5 absent
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+
+## names
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec13/src exit 0
+$ go mod edit -require github.com/tjbdwanghaibo/roost-core@v1.64.0 exit 0
+$ /workspace/work/dec13/roost add entity BagDao exit 0
+created/updated: game/entities/bag_dao/entity.go
+$ /workspace/work/dec13/roost generate exit 0
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'BagDao': {'kind': 3, 'category_bits': 1, 'remote': False}, 'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 1, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': None}
+entity_declared.go //roost:entity id=1 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=3 category=entity.EntityCategoryOther
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:10: kind=1 id=9217029 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:10: kind=3 id=9217037 builder=example.com/review/game/entities/bag_dao.registerBagDaoEntity.func1.1
+    review_test.go:7: kind=4 absent
+    review_test.go:7: kind=5 absent
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s
+$ /workspace/work/dec13/roost id reassign BagDao --kind 5 exit 0
+BagDao: kind 1 -> 5 (db/companion_manifest.json and the id= on its marker in game/entities/bag/entity_declared.go)
+EntityIDs built with kind 1 no longer resolve to BagDao, and data stored under them is not migrated.
+Kind 1 stays retired in db/companion_manifest.json: it is not handed to another type.
+The category bits and the Remote bit of BagDao are recorded from its DAO declaration by the next roost generate.
+Run roost generate.
+$ /workspace/work/dec13/roost generate exit 0
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'BagDao': {'kind': 3, 'category_bits': 1, 'remote': False}, 'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 5, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': [{'kind': 1, 'owner': 'BagDao'}]}
+entity_declared.go //roost:entity id=5 category=entity.EntityCategoryOther companionOf=Player
+entity.go //roost:entity id=3 category=entity.EntityCategoryOther
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:7: kind=1 absent
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:10: kind=3 id=9217037 builder=example.com/review/game/entities/bag_dao.registerBagDaoEntity.func1.1
+    review_test.go:7: kind=4 absent
+    review_test.go:10: kind=5 id=9217045 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.006s
+
+## filename
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec13/src exit 0
+$ go mod edit -require github.com/tjbdwanghaibo/roost-core@v1.64.0 exit 0
+$ /workspace/work/dec13/roost id release 4 exit 0
+kind 4 is free again (it was recorded for the removed entity Pet).
+EntityIDs built with kind 4 are read as whichever type takes the number next; roost cannot tell whether any are stored, and nothing is migrated or deleted.
+$ /workspace/work/dec13/roost generate exit 1
+2026/12/12 16:16:10 generator entity: entity Pet (/workspace/work/dec13/p5/filename/game/entities/pet) is not recorded in /workspace/work/dec13/p5/filename/db/companion_manifest.json, so nothing fixes the kind its EntityIDs carry; run roost generate, which records every entity before generating its wiring
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'BagDao': {'kind': 3, 'principal': 'Player', 'entity': 'Bag', 'file': 'game/entities/bag/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': [{'kind': 1, 'owner': 'BagDao'}]}
+entity_declared.go //roost:entity id=3 category=entity.EntityCategoryOther companionOf=Player
+entity_declared.go //roost:entity id=4 category=entity.EntityCategoryOther
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:7: kind=1 absent
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:10: kind=3 id=9217037 builder=example.com/review/game/entities/bag.registerBagEntity.func1.1
+    review_test.go:10: kind=4 id=9217041 builder=example.com/review/game/entities/pet.registerPetEntity.func1.1
+    review_test.go:7: kind=5 absent
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.005s
+$ /workspace/work/dec13/roost id next entity exit 0
+5
+
+## rename
+$ go mod edit -replace github.com/tjbdwanghaibo/roost-core=/workspace/work/dec13/src exit 0
+$ go mod edit -require github.com/tjbdwanghaibo/roost-core@v1.64.0 exit 0
+$ /workspace/work/dec13/roost id rename BagDao SatchelDao exit 0
+BagDao -> SatchelDao: kind 1 stays with the type (db/companion_manifest.json)
+Removed the generated definition game/entities/bag/entity_declared.go.
+The companion entity now lives in game/entities/satchel: move the hand-written files of game/entities/bag there and delete the old directory.
+Run roost generate.
+$ /workspace/work/dec13/roost generate exit 0
+removed orphan: /workspace/work/dec13/p5/rename/db/gen_bag_dao.go
+removed orphan: /workspace/work/dec13/p5/rename/game/entities/bag/bag_gen_wire.go
+removed orphan: /workspace/work/dec13/p5/rename/game/entities/bag/lifecycle_gen.go
+removed: /workspace/work/dec13/p5/rename/game/view/entity_bag.go
+$ /workspace/work/dec13/roost id check exit 0
+IDs are valid
+ledger {'entities': {'Player': {'kind': 2, 'category_bits': 1, 'remote': False}}, 'kinds': {'SatchelDao': {'kind': 1, 'principal': 'Player', 'entity': 'Satchel', 'file': 'game/entities/satchel/entity_declared.go', 'category_bits': 1, 'remote': False}}, 'retired': None}
+entity.go //roost:entity id=2 category=entity.EntityCategoryOther
+entity_declared.go //roost:entity id=1 category=entity.EntityCategoryOther companionOf=Player
+$ go test -count=1 -v -run ^TestBuilders$ ./internal/registry exit 0
+=== RUN   TestBuilders
+    review_test.go:10: kind=1 id=9217029 builder=example.com/review/game/entities/satchel.registerSatchelEntity.func1.1
+    review_test.go:10: kind=2 id=9217033 builder=example.com/review/game/entities/player.registerPlayerEntity.func1.1
+    review_test.go:7: kind=3 absent
+    review_test.go:7: kind=4 absent
+    review_test.go:7: kind=5 absent
+--- PASS: TestBuilders (0.00s)
+PASS
+ok  	example.com/review/internal/registry	0.004s

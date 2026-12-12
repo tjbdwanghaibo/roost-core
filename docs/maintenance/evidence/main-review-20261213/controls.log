@@ -1,0 +1,111 @@
+## active Pet in entity.go
+$ roost generate exit 0
+$ roost id check exit 0
+IDs are valid
+$ roost id entity --unique 9001 --entity Pet exit 0
+entity_id: 9217041
+unique_id: 9001
+kind: 4
+category: 5 (stored bits 1)
+remote: false
+$ roost id release 4 exit 1
+2026/12/12 16:17:31 kind 4 belongs to entity Pet, which is still declared in game/entities/pet/entity.go. A kind in use is not released; `roost id reassign Pet --kind <n>` moves the entity and retires 4
+$ roost generate exit 0
+$ roost id check exit 0
+IDs are valid
+## active Pet in entity_declared.go
+$ roost generate exit 0
+$ roost id check exit 0
+IDs are valid
+$ roost id entity --unique 9001 --entity Pet exit 0
+entity_id: 9217041
+unique_id: 9001
+kind: 4
+category: 5 (stored bits 1)
+remote: false
+$ roost id release 4 exit 0
+kind 4 is free again (it was recorded for the removed entity Pet).
+EntityIDs built with kind 4 are read as whichever type takes the number next; roost cannot tell whether any are stored, and nothing is migrated or deleted.
+$ roost generate exit 1
+2026/12/12 16:17:34 generator entity: entity Pet (/workspace/work/dec13/controls/entity_declared.go/game/entities/pet) is not recorded in /workspace/work/dec13/controls/entity_declared.go/db/companion_manifest.json, so nothing fixes the kind its EntityIDs carry; run roost generate, which records every entity before generating its wiring
+$ roost id check exit 0
+IDs are valid
+## entity Backpack
+$ roost add entity Backpack exit 0
+created/updated: game/entities/backpack/entity.go
+next: roost project next
+$ roost generate exit 0
+$ roost id check exit 0
+IDs are valid
+$ roost id entity --unique 9001 --entity Bag exit 0
+entity_id: 9217029
+unique_id: 9001
+kind: 1
+category: 5 (stored bits 1)
+remote: false
+$ roost id entity --unique 9001 --entity Backpack exit 0
+entity_id: 9217037
+unique_id: 9001
+kind: 3
+category: 5 (stored bits 1)
+remote: false
+$ roost id reassign Backpack --kind 5 exit 0
+Backpack: kind 3 -> 5 (db/companion_manifest.json and the id= on its marker in game/entities/backpack/entity.go)
+EntityIDs built with kind 3 no longer resolve to Backpack, and data stored under them is not migrated.
+Kind 3 stays retired in db/companion_manifest.json: it is not handed to another type.
+Run roost generate.
+$ roost generate exit 0
+$ roost id check exit 0
+IDs are valid
+$ roost id entity --unique 9001 --entity Bag exit 0
+entity_id: 9217029
+unique_id: 9001
+kind: 1
+category: 5 (stored bits 1)
+remote: false
+$ roost id entity --unique 9001 --entity Backpack exit 0
+entity_id: 9217045
+unique_id: 9001
+kind: 5
+category: 5 (stored bits 1)
+remote: false
+## entity BagDao
+$ roost add entity BagDao exit 0
+created/updated: game/entities/bag_dao/entity.go
+next: roost project next
+$ roost generate exit 0
+$ roost id check exit 0
+IDs are valid
+$ roost id entity --unique 9001 --entity Bag exit 0
+entity_id: 9217029
+unique_id: 9001
+kind: 1
+category: 5 (stored bits 1)
+remote: false
+$ roost id entity --unique 9001 --entity BagDao exit 0
+entity_id: 9217037
+unique_id: 9001
+kind: 3
+category: 5 (stored bits 1)
+remote: false
+$ roost id reassign BagDao --kind 5 exit 0
+BagDao: kind 1 -> 5 (db/companion_manifest.json and the id= on its marker in game/entities/bag/entity_declared.go)
+EntityIDs built with kind 1 no longer resolve to BagDao, and data stored under them is not migrated.
+Kind 1 stays retired in db/companion_manifest.json: it is not handed to another type.
+The category bits and the Remote bit of BagDao are recorded from its DAO declaration by the next roost generate.
+Run roost generate.
+$ roost generate exit 0
+$ roost id check exit 0
+IDs are valid
+$ roost id entity --unique 9001 --entity Bag exit 0
+entity_id: 9217045
+unique_id: 9001
+kind: 5
+category: 5 (stored bits 1)
+remote: false
+$ roost id entity --unique 9001 --entity BagDao exit 0
+entity_id: 9217037
+unique_id: 9001
+kind: 3
+category: 5 (stored bits 1)
+remote: false
