@@ -115,6 +115,9 @@ type frameSession struct {
 	seen                        map[uint32]uint32 // 本段连续 Cut 中各席最近一次输入；Begin 后可能重放，重新起算
 	lastKey                     uint64
 	haveKey                     bool
+	// racingBegin：上一条 Begin 是在 Sync 未回时收到的，且来自换期或 Key 唤醒的推送，
+	// 那条 Sync 的回复可能紧跟着再来一条同时间线 Begin。线上没有请求号，只能放行这一条。
+	racingBegin bool
 }
 
 // 下列回调与其他读回调同线程、按线上顺序调用，可立即调用 Send/Sync，不要等 Done。
@@ -373,9 +376,10 @@ func (f *frameSession) begin(p []byte) (FrameBegin, error) {
 		return FrameBegin{}, fmt.Errorf("%w: unexpected FC1 Begin", wire.ErrInvalidPacket)
 	}
 	b := FrameBegin{binary.BigEndian.Uint64(p), binary.BigEndian.Uint64(p[8:]), p[16], binary.BigEndian.Uint32(p[17:]), f.lastRequest}
-	if b.Timeline == 0 || int(b.Hz) != f.id.hz || b.NextOwnSeq == 0 || (b.Timeline == f.timeline && !f.syncing && !f.waiting) {
+	if b.Timeline == 0 || int(b.Hz) != f.id.hz || b.NextOwnSeq == 0 || (b.Timeline == f.timeline && !f.syncing && !f.waiting && !f.racingBegin) {
 		return FrameBegin{}, fmt.Errorf("%w: mismatched or unsolicited FC1 Begin", wire.ErrInvalidPacket)
 	}
+	f.racingBegin = f.syncing && (f.waiting || (f.timeline != 0 && f.timeline != b.Timeline))
 	f.timeline, f.base, f.through, f.next = b.Timeline, b.BaseFrame, b.BaseFrame, usableSeq(b.NextOwnSeq)
 	f.syncing, f.waiting, f.haveKey = false, false, false
 	f.seen = nil
@@ -447,6 +451,7 @@ func (f *frameSession) rejected(r wire.RelayRejected) {
 		if !f.syncing && r.Code == wire.RelayRejectStaleSeq {
 			f.waiting = true
 		}
+		f.racingBegin = false
 		f.syncing = false
 	}
 }

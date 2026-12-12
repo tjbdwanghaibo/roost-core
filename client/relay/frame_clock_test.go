@@ -341,3 +341,35 @@ func TestFC1RejoinResetsStateAndPinsTicket(t *testing.T) {
 		t.Fatalf("changed digest on rejoin: %v", e)
 	}
 }
+
+// 等全量（waiting）时应用显式重新 Sync，房主恰好先发了 Key：Relay 先推一条重放 Begin，
+// 随后对那条 Sync 再回一条同时间线的 Begin。线上没有请求号，第二条 Begin 是合法的竞争结果，
+// 不能当成协议错误断开；之后再来的同时间线 Begin 仍然非法。与 TS SDK 的规则一致。
+func TestFC1BeginRacingAnExplicitSyncWhileWaitingIsAccepted(t *testing.T) {
+	begin := func(timeline, base uint64) []byte {
+		p := make([]byte, 21)
+		binary.BigEndian.PutUint64(p, timeline)
+		binary.BigEndian.PutUint64(p[8:], base)
+		p[16] = 60
+		binary.BigEndian.PutUint32(p[17:], 1)
+		return p
+	}
+	f := &frameSession{id: frameIdentity{hz: 60}, requested: true, syncing: true}
+	if _, err := f.begin(begin(7, 40)); err != nil {
+		t.Fatal(err)
+	}
+	f.rejected(wire.RelayRejected{Op: FrameOpSync, Code: wire.RelayRejectStaleSeq})
+	if !f.waiting {
+		t.Fatal("Begin + Rejected{Sync, StaleSeq} must leave the seat waiting for a baseline")
+	}
+	f.syncing, f.lastRequest = true, FrameCursor{7, 40} // 应用按文档显式重试 Sync
+	if _, err := f.begin(begin(7, 48)); err != nil {
+		t.Fatal("checkpoint replay:", err)
+	}
+	if _, err := f.begin(begin(7, 48)); err != nil {
+		t.Fatal("the reply to the explicit Sync, racing the checkpoint replay:", err)
+	}
+	if _, err := f.begin(begin(7, 48)); err == nil {
+		t.Fatal("a further unsolicited same-timeline Begin was accepted")
+	}
+}
