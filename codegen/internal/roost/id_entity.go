@@ -218,7 +218,8 @@ func projectEntityKinds(root string) ([]projectEntityKind, error) {
 					kind.category = value
 					kind.categoryValue = markerCategory(value, raw)
 				case "remote":
-					kind.managed = value == "managed"
+					// 与实体生成器（codegen/internal/entity 的 parseRemoteParam）同一规则：不分大小写。
+					kind.managed = strings.EqualFold(strings.TrimSpace(value), "managed")
 				}
 			}
 			kinds = append(kinds, kind)

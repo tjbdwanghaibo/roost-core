@@ -1079,6 +1079,24 @@ func TestGenerateRefusesAChangedEntityCategory(t *testing.T) {
 	}
 }
 
+// 实体生成器不分大小写地认 remote=managed（Managed、MANAGED 都是托管）。登记清单时也要这么认，
+// 否则生成的注册带 Remote 位、清单却记成没有，进程启动时对不上，`roost id reassign` 也改不回来。
+func TestGenerateRecordsTheRemoteBitWhateverTheCaseOfManaged(t *testing.T) {
+	for _, spelling := range []string{"Managed", "MANAGED", "managed"} {
+		t.Run(spelling, func(t *testing.T) {
+			root := guildProject(t)
+			rewriteProjectFile(t, root, guildEntityFile, "category=entity.EntityCategoryOther", "category=entity.EntityCategoryRemote remote="+spelling)
+			rewriteProjectFile(t, root, guildEntityFile, "*entity.EntityBase", "*entity.RemoteEntityBase")
+			if err := Generate(root, GenerateOptions{Stdout: io.Discard}); err != nil {
+				t.Fatal(err)
+			}
+			if kind, bits, remote, ok := entityIdentity(t, root, "Guild"); !ok || kind == 0 || bits != 1 || !remote {
+				t.Fatalf("remote=%s recorded as kind=%d category_bits=%d remote=%t (recorded=%t), want the Remote bit", spelling, kind, bits, remote, ok)
+			}
+		})
+	}
+}
+
 // Remote 位随 remote=managed：登记之后加上或去掉它，EntityID 的最高一位就变了。
 func TestGenerateRefusesAChangedRemoteBit(t *testing.T) {
 	root := guildProject(t)
