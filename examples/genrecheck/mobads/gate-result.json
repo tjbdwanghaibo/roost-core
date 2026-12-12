@@ -1,0 +1,2372 @@
+{
+  "schema": "moba-ds-gate-comparison/1",
+  "started_utc": "2026-12-12T00:49:11Z",
+  "elapsed_seconds": 41.283,
+  "host": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
+  "go": "go1.27.3",
+  "nats": "nats-server: v2.14.5",
+  "head": "402b4fa7dd21df6f66e03355476b15b287e69ce3",
+  "source_sha256": {
+    "client_test.go": "70242714c3fb764e49248811c7cd25525a285c1aa943b94994dced7fee35e318",
+    "gate_account_service_test.go": "90e5dd87e5cfd7495af3f3ec7ee34fe0c9f618a8862d24329ada8634a762a7cc",
+    "gate_auth_test.go": "c0d23416bdb9c69738215cfde3c0903d767d06bf1821d23a54eca176d618ace7",
+    "gate_client_test.go": "b372d63fdfae21f319dd5077020b6d2f5512a59051c10409f940fa7ae67ac5bc",
+    "gate_measure_test.go": "4ca7531c4dc484e1a63772c1036568cc090a55f5249a1dcece3d0149be8f1295",
+    "gate_protocol_test.go": "ee6a6d372fd25b112aa36d8f9354d1c6232eedf3b031d4040a17231799f9072e",
+    "gate_roles_test.go": "8b74bf69fb094deff135f833a42dc30b4e8c191be8fb67085543d4e3b3c1bc78",
+    "gate_room_test.go": "56aa319d462369ab9a72bf2866b1b65261ed1f802666516144467f6d47fff50d",
+    "gate_room_unit_test.go": "22127cec99b088a6b2c716b40fda3111e5eff52df08a21329a42cf19b6c52c65",
+    "measure_test.go": "9bc69207d1db9512aab8ee7c130178bdd26500f7f3b06c7d9a4e8247aa725965",
+    "room.go": "1f852b378b883c02ae5c2337c552ff322b5ccadda3d5c0fac1ee6290df203e3b",
+    "tcp.go": "0492a9e12587b7b83b58ad0add5aae4148bbe7835af094e9eb01fb660cae5f2b"
+  },
+  "direct": {
+    "conditions": {
+      "arch": "arm64",
+      "checkout_head": "unavailable",
+      "cpu": "Apple M5",
+      "go_version": "go1.27.3",
+      "gomaxprocs": 10,
+      "heroes_per_team": 5,
+      "inputs_per_seat_per_scene": 500,
+      "limits": "synthetic short fixed formations, one process and room; no Gate Dual, weak network, production auth, skill content, crowds, long match or capacity conclusion",
+      "live_window": "per-seat elapsed wall time from first loop iteration through final observed state check; counts all delta frames consumed in this interval",
+      "load": "closed loop: at most 1 fresh input outstanding per seat; each success requires an observed movement or hit + mana change",
+      "logical_cpus": 10,
+      "network": "IPv4 TCP loopback; 10 independent connections; TCP_NODELAY; Go server + clients in one process",
+      "os": "darwin",
+      "os_version": "26.5.2",
+      "practice_creatures": 10,
+      "quantiles": "nearest rank; input clock immediately before client Write to completed Receiver.Receive applying matching state",
+      "rooms": 1,
+      "teams": 2,
+      "tick_hz": 50,
+      "tick_scope": "owner wall time: apply pending intents, project, encode, write 10 peers; excludes wait for ticker",
+      "wire": "RF v2, private example components, uint32 big-endian TCP length; one Write per server frame; excludes IP/TCP/link bytes"
+    },
+    "scenes": [
+      {
+        "scene": "three_lane",
+        "seats": [
+          {
+            "seat": 1,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001204084,
+            "live_bytes_per_s": 7272.624314942437,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.873375,
+              "p99_ms": 21.957416
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 2,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001191208,
+            "live_bytes_per_s": 7272.633678058163,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.836458,
+              "p99_ms": 21.933
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 3,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001126667,
+            "live_bytes_per_s": 7272.680611075397,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.844625,
+              "p99_ms": 21.834917
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 4,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001314833,
+            "live_bytes_per_s": 7272.543781944155,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.85175,
+              "p99_ms": 21.849167
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 5,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001244209,
+            "live_bytes_per_s": 7272.595137167698,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.852375,
+              "p99_ms": 21.755875
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 6,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001239709,
+            "live_bytes_per_s": 7272.598409429845,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.846083,
+              "p99_ms": 22.088708
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 7,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001303459,
+            "live_bytes_per_s": 7272.552052657399,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.899375,
+              "p99_ms": 22.366708
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 8,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001297833,
+            "live_bytes_per_s": 7272.556143664239,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.909916,
+              "p99_ms": 22.285083
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 9,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.001284083,
+            "live_bytes_per_s": 7272.5661421450495,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.874,
+              "p99_ms": 22.238708
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 10,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 233,
+              "max_single_write_bytes": 233
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 72735,
+              "max_single_write_bytes": 200
+            },
+            "live_window_s": 10.00136525,
+            "live_bytes_per_s": 7272.507120965311,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.892917,
+              "p99_ms": 22.049583
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 234,
+              "max_single_write_bytes": 234
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 215,
+              "max_single_write_bytes": 200
+            },
+            "replayed_cast_no_second_effect": true
+          }
+        ],
+        "owner_tick_including_writes": {
+          "samples": 500,
+          "p95_ms": 0.629,
+          "p99_ms": 1.09925
+        }
+      },
+      {
+        "scene": "ten_hero_fight",
+        "seats": [
+          {
+            "seat": 1,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001360584,
+            "live_bytes_per_s": 11735.803245387717,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.854375,
+              "p99_ms": 21.643459
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 2,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001350667,
+            "live_bytes_per_s": 11735.814882212047,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.852125,
+              "p99_ms": 21.6135
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 3,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001369792,
+            "live_bytes_per_s": 11735.792440540128,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.8765,
+              "p99_ms": 21.652958
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 4,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001367875,
+            "live_bytes_per_s": 11735.794689983844,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.852208,
+              "p99_ms": 21.603917
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 5,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001381709,
+            "live_bytes_per_s": 11735.778456928405,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.852458,
+              "p99_ms": 22.882042
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 6,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001423875,
+            "live_bytes_per_s": 11735.728978890018,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.866125,
+              "p99_ms": 22.856541
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 7,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.0014645,
+            "live_bytes_per_s": 11735.681309472227,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.881292,
+              "p99_ms": 22.822708
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 8,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.00146225,
+            "live_bytes_per_s": 11735.683949614468,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.882375,
+              "p99_ms": 22.782958
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 9,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001485916,
+            "live_bytes_per_s": 11735.656180071153,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.863667,
+              "p99_ms": 22.728375
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          },
+          {
+            "seat": 10,
+            "initial_full": {
+              "frames": 1,
+              "bytes": 173,
+              "max_single_write_bytes": 173
+            },
+            "live_delta": {
+              "frames": 500,
+              "bytes": 117374,
+              "max_single_write_bytes": 235
+            },
+            "live_window_s": 10.001620041,
+            "live_bytes_per_s": 11735.49880107868,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.881,
+              "p99_ms": 22.67025
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "reconnect_full": {
+              "frames": 1,
+              "bytes": 174,
+              "max_single_write_bytes": 174
+            },
+            "reconnect_following_delta": {
+              "frames": 2,
+              "bytes": 250,
+              "max_single_write_bytes": 235
+            },
+            "replayed_cast_no_second_effect": true
+          }
+        ],
+        "owner_tick_including_writes": {
+          "samples": 500,
+          "p95_ms": 0.678875,
+          "p99_ms": 0.836291
+        }
+      }
+    ],
+    "schema": "moba-ds-loopback/1",
+    "started_utc": "2026-12-12T00:49:11.609106Z"
+  },
+  "via_gate": [
+    {
+      "measurement": {
+        "conditions": {
+          "arch": "arm64",
+          "bytes": "downstream state pushes only: RF = payload length, RS = RF plus RS header; maximum is one frame on one seat, not a socket write or link burst; excludes control, KCP, encryption, retransmissions, TCP/IP, UDP/IP and NATS",
+          "go_version": "go1.27.3",
+          "gomaxprocs": 10,
+          "heroes_per_team": 5,
+          "inputs_per_seat": 500,
+          "limits": "single-host closed loop, short synthetic scene, no impairment injection or wire capture; not production load, cross-host latency, capacity or long-run percentiles",
+          "live_window": "first live iteration through last validated input; count every state delta consumed in that interval, including empty deltas; full frames separate",
+          "logical_cpus": 10,
+          "network": "loopback; 10 independent pinned-key Dual Hybrid sessions to Gate; NATS to Game; isolated local account service issues the fixture sessions",
+          "os": "darwin",
+          "path_observations": "client Dual Stats after dial, each RF apply and before close; switches is cumulative per transport session, including transparent failover; TCP/UDP observation counts are not byte or packet counts",
+          "practice_creatures": 10,
+          "quantiles": "nearest rank, per seat; immediately before Dual Conn.Write of encoded RS to completed Receiver.Receive for matching changed state, not transport/RPC ACK",
+          "reconnect": "all ten disconnect; new sockets, new Receivers, same tickets/room; one dial to full application measurement per seat, not included in live quantiles",
+          "rooms": 1,
+          "rs_header_bytes": 16,
+          "teams": 2,
+          "tick_hz": 50,
+          "workload": "one outstanding fresh intent per seat; same ordering, RF Receiver, authorization audit and applied movement/hit oracle as direct reference"
+        },
+        "invalid_ticket_rejected": true,
+        "scene": "three_lane",
+        "schema": "moba-ds-gate/1",
+        "seats": [
+          {
+            "seat": 1,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000532792,
+            "live_rf_bytes_per_s": 7073.123149657085,
+            "live_rs_bytes_per_s": 7873.080528567903,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.069959,
+              "p99_ms": 21.593083
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.91725,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 207,
+              "rs_bytes": 239,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 2,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000672417,
+            "live_rf_bytes_per_s": 7073.024397815349,
+            "live_rs_bytes_per_s": 7872.970608072263,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.072667,
+              "p99_ms": 21.653417
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.345083,
+            "reconnect_following_delta": {
+              "frames": 3,
+              "rf_bytes": 218,
+              "rs_bytes": 266,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 6,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 3,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000595334,
+            "live_rf_bytes_per_s": 7073.0789155636885,
+            "live_rs_bytes_per_s": 7873.0312916789,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.053875,
+              "p99_ms": 21.488792
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.050958,
+            "reconnect_following_delta": {
+              "frames": 3,
+              "rf_bytes": 218,
+              "rs_bytes": 266,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 6,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 4,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000529917,
+            "live_rf_bytes_per_s": 7073.125183072237,
+            "live_rs_bytes_per_s": 7873.082791958614,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.0525,
+              "p99_ms": 21.708625
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.876292,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 207,
+              "rs_bytes": 239,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 5,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000580292,
+            "live_rf_bytes_per_s": 7073.089554271637,
+            "live_rs_bytes_per_s": 7873.043133605391,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.095125,
+              "p99_ms": 21.519958
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.679167,
+            "reconnect_following_delta": {
+              "frames": 3,
+              "rf_bytes": 218,
+              "rs_bytes": 266,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 6,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 6,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000644459,
+            "live_rf_bytes_per_s": 7073.04417130264,
+            "live_rs_bytes_per_s": 7872.992617905045,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.1115,
+              "p99_ms": 21.796833
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.290083,
+            "reconnect_following_delta": {
+              "frames": 3,
+              "rf_bytes": 218,
+              "rs_bytes": 266,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 6,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 7,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000620375,
+            "live_rf_bytes_per_s": 7073.0612049654965,
+            "live_rs_bytes_per_s": 7873.011578044227,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.08425,
+              "p99_ms": 21.573375
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 6.360083,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 207,
+              "rs_bytes": 239,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 8,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000668,
+            "live_rf_bytes_per_s": 7073.027521761547,
+            "live_rs_bytes_per_s": 7872.9740853311005,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.045167,
+              "p99_ms": 21.69075
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.007459,
+            "reconnect_following_delta": {
+              "frames": 3,
+              "rf_bytes": 218,
+              "rs_bytes": 266,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 6,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 9,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000670625,
+            "live_rf_bytes_per_s": 7073.025665216327,
+            "live_rs_bytes_per_s": 7872.972018813988,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.079291,
+              "p99_ms": 21.47525
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 5.720833,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 207,
+              "rs_bytes": 239,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 10,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 229,
+              "rs_bytes": 245,
+              "max_rf_frame_bytes": 229,
+              "max_rs_frame_bytes": 245
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 70735,
+              "rs_bytes": 78735,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "live_window_s": 10.000691084,
+            "live_rf_bytes_per_s": 7073.011195513096,
+            "live_rs_bytes_per_s": 7872.955912613609,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.095084,
+              "p99_ms": 21.585083
+            },
+            "hit_samples": 125,
+            "move_samples": 375,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 230,
+              "rs_bytes": 246,
+              "max_rf_frame_bytes": 230,
+              "max_rs_frame_bytes": 246
+            },
+            "reconnect_dial_to_full_applied_ms": 6.343167,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 207,
+              "rs_bytes": 239,
+              "max_rf_frame_bytes": 196,
+              "max_rs_frame_bytes": 212
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          }
+        ],
+        "started_utc": "2026-12-12T00:49:31.940755Z",
+        "ten_seats_close_to_observed_retirement_ms": 33.193875
+      },
+      "gate": {
+        "after_stop_gauges": {
+          "Bindings": 0,
+          "ForwardRequests": 0,
+          "ForwardBytes": 0
+        },
+        "auth_accepted": 20,
+        "auth_rejected": 1,
+        "before_stop_gauges": {
+          "Bindings": 9,
+          "ForwardRequests": 0,
+          "ForwardBytes": 0
+        },
+        "channel_counters": {
+          "gate.channel.result_total:outbound:completed": 5063
+        },
+        "forward_rpc_calls": 5040,
+        "forward_rpc_errors": 0
+      },
+      "game": {
+        "after_stop_gauges": {
+          "Bindings": 0,
+          "ForwardRequests": 0,
+          "ControlRequests": 0,
+          "ControlBytes": 0,
+          "ForwardBytes": 0
+        },
+        "auth_accepted": 20,
+        "auth_rejected": 0,
+        "before_stop_gauges": {
+          "Bindings": 0,
+          "ForwardRequests": 0,
+          "ControlRequests": 0,
+          "ControlBytes": 0,
+          "ForwardBytes": 0
+        },
+        "channel_counters": {
+          "gate.channel.result_total:control:completed": 70,
+          "gate.channel.result_total:forward:completed": 5040
+        },
+        "outbound_publish_calls": 5072,
+        "outbound_publish_errors": 0,
+        "room": {
+          "joins": 20,
+          "repeated_joins": 0,
+          "reconnects": 10,
+          "scheduled": 5020,
+          "accepted": 5020,
+          "consumed": 5010,
+          "applied": 5010,
+          "dedup": 10,
+          "sequence_rejected": 0,
+          "abandoned_on_disconnect": 0,
+          "input_queue_overruns": 0,
+          "ticks": 507,
+          "full_enqueued": 20,
+          "delta_enqueued": 5052,
+          "owner_tick_including_push_admission": {
+            "samples": 507,
+            "p95_ms": 0.386208,
+            "p99_ms": 0.661625
+          }
+        }
+      },
+      "account": {
+        "validate_accepted": 40,
+        "validate_rejected": 1
+      },
+      "pids": {
+        "nats": 13248,
+        "account": 13249,
+        "game": 13250,
+        "gate": 13251,
+        "clients": 13252
+      },
+      "scene": "three_lane"
+    },
+    {
+      "measurement": {
+        "conditions": {
+          "arch": "arm64",
+          "bytes": "downstream state pushes only: RF = payload length, RS = RF plus RS header; maximum is one frame on one seat, not a socket write or link burst; excludes control, KCP, encryption, retransmissions, TCP/IP, UDP/IP and NATS",
+          "go_version": "go1.27.3",
+          "gomaxprocs": 10,
+          "heroes_per_team": 5,
+          "inputs_per_seat": 500,
+          "limits": "single-host closed loop, short synthetic scene, no impairment injection or wire capture; not production load, cross-host latency, capacity or long-run percentiles",
+          "live_window": "first live iteration through last validated input; count every state delta consumed in that interval, including empty deltas; full frames separate",
+          "logical_cpus": 10,
+          "network": "loopback; 10 independent pinned-key Dual Hybrid sessions to Gate; NATS to Game; isolated local account service issues the fixture sessions",
+          "os": "darwin",
+          "path_observations": "client Dual Stats after dial, each RF apply and before close; switches is cumulative per transport session, including transparent failover; TCP/UDP observation counts are not byte or packet counts",
+          "practice_creatures": 10,
+          "quantiles": "nearest rank, per seat; immediately before Dual Conn.Write of encoded RS to completed Receiver.Receive for matching changed state, not transport/RPC ACK",
+          "reconnect": "all ten disconnect; new sockets, new Receivers, same tickets/room; one dial to full application measurement per seat, not included in live quantiles",
+          "rooms": 1,
+          "rs_header_bytes": 16,
+          "teams": 2,
+          "tick_hz": 50,
+          "workload": "one outstanding fresh intent per seat; same ordering, RF Receiver, authorization audit and applied movement/hit oracle as direct reference"
+        },
+        "invalid_ticket_rejected": true,
+        "scene": "ten_hero_fight",
+        "schema": "moba-ds-gate/1",
+        "seats": [
+          {
+            "seat": 1,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.0015285,
+            "live_rf_bytes_per_s": 11535.636777918497,
+            "live_rs_bytes_per_s": 12335.514516606137,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.019,
+              "p99_ms": 21.684834
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.519792,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 2,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001451375,
+            "live_rf_bytes_per_s": 11535.725733606338,
+            "live_rs_bytes_per_s": 12335.609640455808,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 20.959833,
+              "p99_ms": 21.593917
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.20825,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 3,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001501667,
+            "live_rf_bytes_per_s": 11535.667726845164,
+            "live_rs_bytes_per_s": 12335.547611522485,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.061583,
+              "p99_ms": 21.511917
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.61825,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 4,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001454709,
+            "live_rf_bytes_per_s": 11535.72188815478,
+            "live_rs_bytes_per_s": 12335.605528361742,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.046125,
+              "p99_ms": 21.424208
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.234667,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 5,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001580208,
+            "live_rf_bytes_per_s": 11535.577138872053,
+            "live_rs_bytes_per_s": 12335.450742205356,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.019959,
+              "p99_ms": 21.55875
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.675834,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 6,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001471166,
+            "live_rf_bytes_per_s": 11535.70290660977,
+            "live_rs_bytes_per_s": 12335.585230641858,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.032125,
+              "p99_ms": 21.437417
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.659917,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 7,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.00137725,
+            "live_rf_bytes_per_s": 11535.811230398293,
+            "live_rs_bytes_per_s": 12335.701065570744,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.011667,
+              "p99_ms": 21.483042
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.729292,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 8,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001561959,
+            "live_rf_bytes_per_s": 11535.598186859164,
+            "live_rs_bytes_per_s": 12335.473249653844,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.039833,
+              "p99_ms": 21.464333
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.301959,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 9,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001559583,
+            "live_rf_bytes_per_s": 11535.600927289901,
+            "live_rs_bytes_per_s": 12335.47618010526,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.0525,
+              "p99_ms": 21.435542
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.267125,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          },
+          {
+            "seat": 10,
+            "initial_full": {
+              "frames": 1,
+              "rf_bytes": 169,
+              "rs_bytes": 185,
+              "max_rf_frame_bytes": 169,
+              "max_rs_frame_bytes": 185
+            },
+            "live_delta": {
+              "frames": 500,
+              "rf_bytes": 115374,
+              "rs_bytes": 123374,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "live_window_s": 10.001553292,
+            "live_rf_bytes_per_s": 11535.608183209388,
+            "live_rs_bytes_per_s": 12335.483939148118,
+            "input_to_client_applied": {
+              "samples": 500,
+              "p95_ms": 21.013083,
+              "p99_ms": 21.889041
+            },
+            "hit_samples": 500,
+            "move_samples": 0,
+            "initial_epoch": 1,
+            "reconnect_epoch": 2,
+            "reconnect_full": {
+              "frames": 1,
+              "rf_bytes": 170,
+              "rs_bytes": 186,
+              "max_rf_frame_bytes": 170,
+              "max_rs_frame_bytes": 186
+            },
+            "reconnect_dial_to_full_applied_ms": 6.67275,
+            "reconnect_following_delta": {
+              "frames": 2,
+              "rf_bytes": 242,
+              "rs_bytes": 274,
+              "max_rf_frame_bytes": 231,
+              "max_rs_frame_bytes": 247
+            },
+            "replayed_cast_no_second_effect": true,
+            "initial_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 503,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 502,
+              "kcp_retransmits": 0
+            },
+            "reconnect_session_path": {
+              "negotiated_mode": "hybrid",
+              "compact_kcp": true,
+              "kcp_migration_negotiated": true,
+              "first_active": "udp_kcp",
+              "last_active": "udp_kcp",
+              "udp_observations": 5,
+              "tcp_observations": 0,
+              "switches": 0,
+              "last_path_generation": 0,
+              "kcp_sent_segments": 4,
+              "kcp_retransmits": 0
+            }
+          }
+        ],
+        "started_utc": "2026-12-12T00:49:42.360995Z",
+        "ten_seats_close_to_observed_retirement_ms": 33.442708
+      },
+      "gate": {
+        "after_stop_gauges": {
+          "Bindings": 0,
+          "ForwardRequests": 0,
+          "ForwardBytes": 0
+        },
+        "auth_accepted": 20,
+        "auth_rejected": 1,
+        "before_stop_gauges": {
+          "Bindings": 7,
+          "ForwardRequests": 0,
+          "ForwardBytes": 0
+        },
+        "channel_counters": {
+          "gate.channel.result_total:outbound:completed": 5047
+        },
+        "forward_rpc_calls": 5040,
+        "forward_rpc_errors": 0
+      },
+      "game": {
+        "after_stop_gauges": {
+          "Bindings": 0,
+          "ForwardRequests": 0,
+          "ControlRequests": 0,
+          "ControlBytes": 0,
+          "ForwardBytes": 0
+        },
+        "auth_accepted": 20,
+        "auth_rejected": 0,
+        "before_stop_gauges": {
+          "Bindings": 0,
+          "ForwardRequests": 0,
+          "ControlRequests": 0,
+          "ControlBytes": 0,
+          "ForwardBytes": 0
+        },
+        "channel_counters": {
+          "gate.channel.result_total:control:completed": 70,
+          "gate.channel.result_total:forward:completed": 5040
+        },
+        "outbound_publish_calls": 5047,
+        "outbound_publish_errors": 0,
+        "room": {
+          "joins": 20,
+          "repeated_joins": 0,
+          "reconnects": 10,
+          "scheduled": 5020,
+          "accepted": 5020,
+          "consumed": 5010,
+          "applied": 5010,
+          "dedup": 10,
+          "sequence_rejected": 0,
+          "abandoned_on_disconnect": 0,
+          "input_queue_overruns": 0,
+          "ticks": 506,
+          "full_enqueued": 20,
+          "delta_enqueued": 5027,
+          "owner_tick_including_push_admission": {
+            "samples": 506,
+            "p95_ms": 0.600084,
+            "p99_ms": 0.895834
+          }
+        }
+      },
+      "account": {
+        "validate_accepted": 40,
+        "validate_rejected": 1
+      },
+      "pids": {
+        "nats": 13264,
+        "account": 13265,
+        "game": 13266,
+        "gate": 13267,
+        "clients": 13268
+      },
+      "scene": "ten_hero_fight"
+    }
+  ]
+}
