@@ -30,7 +30,7 @@ type Ticket[T any] struct { RequestID uint64; Done <-chan T }
 
 ## 构建操作和冲突
 
-**动态分块几何（优先使用）**：由后端全量构建一次 `state`，调用 `New(nil, Options{InitialBake: state})`。在 `BuildFunc` 中调用 `next, err := backend.Update(ctx, base.Bake(), change)`，返回 `Candidate{Bake: next}, err`。`change` 是调用者已准备好的不可变操作。State 是唯一权威来源，图只能取自 `state.Mesh()`；不要把 tile 缓存交给外部序列化，也不要独立发布几何。只复制 State/Mesh 的值头，共享底层的只读数据。一起传独立 Mesh 或非空 Source 会得 `ErrInvalidBake`，已绑定 Bake 的地图也不能退回单图模式。两个构建任务即使拿到同一版 State，仍只有一份包含几何、缓存、图的候选能赢得 CAS。
+**动态分块几何（优先使用）**：由后端（`Full` / `Update`、`Change` 与 `roost.navsource` 格式见 [navbake](../navbake/README.md)）全量构建一次 `state`，调用 `New(nil, Options{InitialBake: state})`。在 `BuildFunc` 中调用 `next, err := backend.Update(ctx, base.Bake(), change)`，返回 `Candidate{Bake: next}, err`。`change` 是调用者已准备好的不可变操作。State 是唯一权威来源，图只能取自 `state.Mesh()`；不要把 tile 缓存交给外部序列化，也不要独立发布几何。只复制 State/Mesh 的值头，共享底层的只读数据。一起传独立 Mesh 或非空 Source 会得 `ErrInvalidBake`，已绑定 Bake 的地图也不能退回单图模式。两个构建任务即使拿到同一版 State，仍只有一份包含几何、缓存、图的候选能赢得 CAS。
 
 CAS 检查的是预期快照，`IsSuccessorOf` 另外检查候选**确实由该版 State 直接更新而来**。旧候选即使配上新的预期快照重提也只会得到 `ErrInvalidBake`；复用当前 State、退回旧版或拿无父的 Full 覆盖已绑定 State 同样不行。一次操作中的多个变更应传给一次 `backend.Update(ctx, base.Bake(), changes...)`，不要先连做数次 Update 再提交孙辈。普通网格可显式采用第一份兼容 Bake 作为新权威源；在这次转换前没有可检查的几何父状态，因此调用者负责选对初始 State。从下一版起必须通过直接父状态校验。
 

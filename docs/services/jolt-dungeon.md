@@ -38,9 +38,17 @@ bash client/dungeon-viewer/viewer.sh play http://127.0.0.1:19120
 3. Go 的 `gameplay/battleasset` 校验包、插值并提供单次招式的命中账本。`infra/physics/jolt` 和 `service/dungeon` 不处理网格、贴图和 Unity 动画。限定力驱动的动态尾节会被柱阻挡；命中取 Jolt 步前步后的实际球心，而不是只测试动画目标。球扫近似离散子步间的弦，不是求解器内部曲线。
 4. Unity 渲染原装蒙皮龙，采样动画并接收权威状态。在线验证用 HTTP/JSON 和五个本地席位，监听限制在 loopback，仅用于验证；不是生产 Gate 协议。动画和 Jolt 实际姿态能否对齐，应分别检查未经物理覆盖的采样基准和碰撞后的显示结果。
 
+## 运行期删除刚体
+
+战斗中打碎的柱子、退场的召唤物可以在两次 Step 之间整批删掉，不用重建世界：
+
+- `jolt.World.RemoveBodies(ids)`：删掉刚体和以它为端点的全部点约束，存活刚体的速度不动。整批先校验，任一 ID 不存在或重复就返回 `jolt.ErrNotFound`，世界不变。删除后该应用 ID、刚体名额和约束预算立即可以再用。原生 SDK 若在删除中途出错，本批可能只生效了一部分，调用方应关闭这个世界。
+- `dungeon.Manager.RemoveBodies(ref, ids)`：在上面基础上同时裁掉接触采样清单和已发布帧里的对应键，时钟不动。校验失败返回 `dungeon.ErrInvalid`；校验通过后原生仍出错，实例按 tick 失败停止（`ErrStopped`）。
+- 两者都只能在两次 `Step` / `Tick` 之间调用。`dungeon` 的 `RemoveBodies` 与 `Tick` 共用实例锁，**从 Tick 钩子里调用会自锁**；应在 `Tick` 返回后调用。细节见[副本 API](../../service/dungeon/README.md)。
+
 ## 分层验收
 
-- **原生/副本：** 无标签时建场明确失败；原生模式检查独立世界、约束和力、接触与容量、代际销毁和关闭。可向不同副本分配不同 worker 数，但本示例不证明单房多核加速比。见[副本 API](../../service/dungeon/README.md)。
+- **原生/副本：** 无标签时建场明确失败；原生模式检查独立世界、约束和力、接触与容量、运行期删刚体、代际销毁和关闭。可向不同副本分配不同 worker 数，但本示例不证明单房多核加速比。见[副本 API](../../service/dungeon/README.md)。
 - **离线：** 同一龙、同一动作、同五个角色探针仅增减一根柱。空场应命中保护目标，柱场不应命中，至少一个其他目标仍被命中。还须有真实接触与相同尾节在两场的实测位置差。见[来源、许可、映射与复跑](../../scripts/jolt/testdata/dragon/README.md)和[双场宿主](../../scripts/jolt/dragon-drill/README.md)。
 - **联机：** `dungeon-host` 接收玩家意图，服务器推进时钟和物理、计算生命值；第六席被拒绝。五个探针、五个 HTTP 会话、一个 Unity 进程的五会话、五台机器真人联机是不同层级，不能互相替代。该演示不含跨机部署、容灾、房间发现、生产吞吐承诺或完整游戏内容。
 
