@@ -295,7 +295,7 @@ go run ./cmd/accountctl unban -account 17 -note "申诉通过"
 
 | 子命令（在 `-config` 之后） | 查什么，谁写入 |
 | --- | --- |
-| `population -game demo [-mode live\|periodic] [-sids 1000,1001]` | `demo` 换为实际游戏名。输出该游戏的注册数、每个**绑定服**角色数及每个**承载服**在线数；省略 sid 时用已登记清单。`live` 的注册/角色数当次读 Redis，在线按租约身份问 Game；`periodic` 是快照/心跳样本（默认） |
+| `population -game demo [-mode live\|periodic] [-sids 1000,1001]` | `demo` 换为实际游戏名。输出该游戏的注册数、每个**绑定服**角色数及每个**承载服**在线数；省略 sid 时用已登记清单。`live` 的注册/角色数当次读 Redis，在线按租约身份问 Game；`periodic` 是快照/心跳样本（默认）。`live` 连不上 NATS 时在线数按未知输出，注册数与角色数照常，命令在 `-timeout` 内结束 |
 | `refresh-population -game demo` | 立即刷新该游戏注册和绑定服角色的 Redis 周期快照，不代替 Game 的在线报告 |
 | `rebuild-population -writers-stopped` | **维护窗**内停所有相关写者及 Cluster 迁槽后，按现存有效身份/账号和角色/slot 重建统计索引；不会搬运旧区服卡或端点，不是业务在线时的刷新命令 |
 
@@ -471,6 +471,8 @@ login 和 enter 都装着时多三个联动文件。它们在玩家 TCP 接入�
 ```sh
 roost module verify login
 ```
+
+它跑模块装进工程的测试文件里名字匹配 `^(TestLogin|TestPopulationCommand|TestPresenceRuntime)` 的顶层用例，要求恰好 41 个通过、零跳过。`accountctl` 的人数命令，以及区服上报和实时在线取人数的接入层（嵌入 TCP 或独立 Gate 后的 Game Ingress）都在其中。
 
 默认用例是离线的：认证器/区服入口用 `account.Service` 加内存存储，独立 Gate 下的告知直接调用 `SessionActive`；不能把这些用例当作真实 etcd、Redis、NATS 或 Gate 演练。生成工程另有受 `integration` 标签保护的实时人数用例：在专用的测试 NATS 设置 `ROOST_DATAENGINE_IT_NATS_URL` 后，运行 `go test -count=1 -tags=integration -run '^TestLiveOnlineBeforeNextHeartbeat$' -v ./game/managers`。它在下一次心跳之前改变本机计数，用真实 NATS 检查 live/periodic 和换代；不填 URL 会跳过，不是通过该路径。
 

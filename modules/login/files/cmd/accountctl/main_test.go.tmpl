@@ -220,8 +220,12 @@ func TestLoginAccountctlRefusesBadArgumentsWithoutWriting(t *testing.T) {
 		t.Fatalf("the usage does not list the registered command: %v", err)
 	}
 	for label, register := range map[string]func(){
-		"a built-in name":  func() { registerCommand("show-server", "", func(context.Context, *svcaccount.Service, []string, io.Writer) error { return nil }) },
-		"a name twice":     func() { registerCommand("login-test-echo", "", func(context.Context, *svcaccount.Service, []string, io.Writer) error { return nil }) },
+		"a built-in name": func() {
+			registerCommand("show-server", "", func(context.Context, *svcaccount.Service, []string, io.Writer) error { return nil })
+		},
+		"a name twice": func() {
+			registerCommand("login-test-echo", "", func(context.Context, *svcaccount.Service, []string, io.Writer) error { return nil })
+		},
 		"no run function": func() { registerCommand("login-test-nil", "", nil) },
 	} {
 		func() {
@@ -299,16 +303,20 @@ func (listing loginCtlListing) ListServers(context.Context) ([]svcaccount.GameSe
 	return nil, listing.err
 }
 
-// 连接旗标是与 deploy/dev/run.sh 的约定：脚本在全部服务起来之后按 config.account.yaml 里的 Redis 与键前缀
-// 调 accountctl 登记本机的服。这里用脚本实际传的两种写法（单机、Cluster）来读，名字改了这一条就红。
+// 手工连接旗标：不用 -config 时，运维按 config.account.yaml 里的 Redis 与键前缀逐项传。deploy/dev/run.sh
+// 不走这条路，它传 -config configs/service/config.account.yaml（与 -config 读法见 population_test.go）。
+// 这里读单机、Cluster 两种写法，旗标名字改了这一条就红；-config 不能与连接旗标混用。
 // 什么都不带时的缺省值就是生成的开发配置里的值。
-func TestLoginAccountctlReadsTheConnectionFlagsTheDevScriptPasses(t *testing.T) {
+func TestLoginAccountctlReadsTheManualConnectionFlags(t *testing.T) {
+	if _, _, err := parseConnection([]string{"-config", "config.account.yaml", "-redis", "10.0.0.5:6380", "show-server", "-sid", "1000"}); err == nil || !strings.Contains(err.Error(), "-config cannot be combined with connection flags") {
+		t.Fatalf("-config mixed with -redis: %v, want a refusal", err)
+	}
 	single, command, err := parseConnection([]string{
 		"-redis", "10.0.0.5:6380", "-redis-password", "s3cret", "-redis-db", "3", "-prefix", "roost:mygame:account",
 		"upsert-server", "-sid", "1000",
 	})
 	if err != nil {
-		t.Fatalf("the single-node form the dev script passes: %v", err)
+		t.Fatalf("the single-node form: %v", err)
 	}
 	if single.redis.Addr != "10.0.0.5:6380" || single.redis.Password != "s3cret" || single.redis.DB != 3 || len(single.redis.ClusterAddrs) != 0 || single.prefix != "roost:mygame:account" {
 		t.Fatalf("connection = %+v with prefix %q", single.redis, single.prefix)
@@ -321,7 +329,7 @@ func TestLoginAccountctlReadsTheConnectionFlagsTheDevScriptPasses(t *testing.T) 
 		"upsert-server", "-sid", "1001",
 	})
 	if err != nil {
-		t.Fatalf("the cluster form the dev script passes: %v", err)
+		t.Fatalf("the cluster form: %v", err)
 	}
 	if strings.Join(cluster.redis.ClusterAddrs, "|") != "10.0.0.1:7000|10.0.0.2:7000" || cluster.redis.Password != "" || cluster.prefix != "roost:{mygame}:account" {
 		t.Fatalf("cluster connection = %+v with prefix %q", cluster.redis, cluster.prefix)

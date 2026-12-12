@@ -11,6 +11,13 @@
 //	go run ./cmd/accountctl revoke-game-tokens -account 17                 # 让账号号 17 所属的人此前签发的游戏账号 token（gt2）全部失效（所有游戏）
 //	go run ./cmd/accountctl ban -account 17 -note "外挂，工单 123"           # 封这个人：他在所有游戏的账号都登录不了
 //	go run ./cmd/accountctl unban -account 17 -note "申诉通过"
+//	go run ./cmd/accountctl -config configs/service/config.account.yaml population -game main             # 注册数、各服角色数与在线数（缺省 -mode periodic，读快照）
+//	go run ./cmd/accountctl -config configs/service/config.account.yaml population -game main -mode live  # 在线数现问各服进程（配置要有 nats.url 或 nats.url_env）；问不到的服记为未知
+//	go run ./cmd/accountctl -config configs/service/config.account.yaml refresh-population -game main     # 立即重算一次注册数 / 角色数快照（缺省时限 10m）
+//	go run ./cmd/accountctl -config configs/service/config.account.yaml rebuild-population -writers-stopped # 停写维护窗口里重建人口索引（缺省时限 1h）
+//
+// population、refresh-population、rebuild-population 在 population.go 里登记。population -mode live 只在
+// 命令时限内等 NATS：连不上时在线数按未知输出，注册数与角色数照常，命令不因此失败。
 //
 // 为什么要有它：account 里没有状态是 open 的服，新号进不了任何服（握手时建不出账号与玩家号的映射，
 // CreateRole 也一律拒绝），登录入口的区服清单也是空的；而登记区服（UpsertServer）改的是
@@ -35,7 +42,8 @@
 // 仅使用手工连接旗标时没有服务表；-service 要由运维核对，更新具名记录须再次写明。
 //
 // 旗标的名字与 roost-core demo 的同名命令相同：生成的 deploy/dev/run.sh 发现工程里有 cmd/accountctl 时，
-// 在全部服务起来之后用它们登记本机的服（upsert-server -sid $SID）。改旗标名字会让那一步失败。
+// 在全部服务起来之后用它登记本机的服（-config configs/service/config.account.yaml upsert-server -sid $SID）。
+// 改 -config、upsert-server 或 -sid 的名字会让那一步失败。
 //
 // revoke-game-tokens：调 account 的 RevokeGameTokens（总线接口上的同一个方法，这里在
 // 同一份存储上直接调），由账号号找到这个人的身份，把身份上的 token 代数加一：他在所有游戏里此前签发的游戏账号 token
@@ -537,10 +545,8 @@ func openService(target connection, gameService string) (*svcaccount.Service, fu
 	}
 	var live *cliLiveReader
 	closeStore := func() {
-		if live != nil && live.asm != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = live.asm.Close(ctx)
-			cancel()
+		if live != nil {
+			live.close()
 		}
 		_ = ec.Close()
 		_ = assembly.Close()
@@ -573,36 +579,81 @@ func openService(target connection, gameService string) (*svcaccount.Service, fu
 
 // 领域层只在 live 查询且实例持有租约时调用 ReadOnline；periodic 和所有写命令不拨 NATS。
 // 一个查询可能并行读多个 SID，它们共用一个连接。缺少本部署的地址时保持未知，绝不猜集群。
+//
+// 首连在后台进行：NATS 连不上时驱动会重试约 30s，比命令时限还长。每次 ReadOnline 只在自己的 ctx 内
+// 等连接，等不到就返回 ctx 错误（这个 SID 的在线数记为未知），注册数与角色数不受影响，命令照常输出。
 type cliLiveReader struct {
-	cfg    *viper.Viper
-	once   sync.Once
+	cfg *viper.Viper
+
+	mu    sync.Mutex
+	ready chan struct{} // 首连结束（成功或失败）时关闭；nil 表示还没开始拨
+
+	// 以下三项由首连的 goroutine 写，读之前先等 ready 关闭。
 	asm    *natsdriver.Assembly
 	reader svcaccount.LiveOnlineReader
 	err    error
 }
 
 func (r *cliLiveReader) ReadOnline(ctx context.Context, sid int32, owner string) (int, bool, error) {
-	r.once.Do(func() {
-		var explicit struct {
-			URL    string `config:"nats.url"`
-			URLEnv string `config:"nats.url_env"`
-		}
-		if r.err = app.LoadConfig(r.cfg, &explicit); r.err != nil {
-			return
-		}
-		if strings.TrimSpace(explicit.URL) == "" && strings.TrimSpace(explicit.URLEnv) == "" {
-			r.err = errors.New("live online: -config must specify nats.url or nats.url_env")
-			return
-		}
-		r.asm, r.err = kitnats.Connect(r.cfg)
-		if r.err == nil {
-			r.reader = kitaccount.NewLiveOnlineReader(r.asm.Client)
-		}
-	})
+	select {
+	case <-r.dial():
+	case <-ctx.Done():
+		return 0, false, ctx.Err()
+	}
 	if r.err != nil {
 		return 0, false, r.err
 	}
 	return r.reader.ReadOnline(ctx, sid, owner)
+}
+
+// dial 第一次调用时在后台开始首连，返回首连结束时关闭的通道。
+func (r *cliLiveReader) dial() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ready == nil {
+		r.ready = make(chan struct{})
+		go r.connect(r.ready)
+	}
+	return r.ready
+}
+
+func (r *cliLiveReader) connect(ready chan struct{}) {
+	defer close(ready)
+	var explicit struct {
+		URL    string `config:"nats.url"`
+		URLEnv string `config:"nats.url_env"`
+	}
+	if r.err = app.LoadConfig(r.cfg, &explicit); r.err != nil {
+		return
+	}
+	if strings.TrimSpace(explicit.URL) == "" && strings.TrimSpace(explicit.URLEnv) == "" {
+		r.err = errors.New("live online: -config must specify nats.url or nats.url_env")
+		return
+	}
+	r.asm, r.err = kitnats.Connect(r.cfg)
+	if r.err == nil {
+		r.reader = kitaccount.NewLiveOnlineReader(r.asm.Client)
+	}
+}
+
+// close 关掉已经建好的连接。首连还在重试时不等它：命令随即退出，连接随进程释放。
+func (r *cliLiveReader) close() {
+	r.mu.Lock()
+	ready := r.ready
+	r.mu.Unlock()
+	if ready == nil {
+		return
+	}
+	select {
+	case <-ready:
+	default:
+		return
+	}
+	if r.asm != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = r.asm.Close(ctx)
+		cancel()
+	}
 }
 
 func fail(err error) {

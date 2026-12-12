@@ -21,8 +21,8 @@ next:
   - "浏览器的 WebSocket 地址：game 配置写 login.presence.ws_addr（ws:// 或 wss:// 的完整 URL）；不写而本进程开着嵌入的 WebSocket 监听时取 ws://<addr 的主机>:<监听端口><路径>"
 verify:
   packages: [./game/modules/login, ./internal/access/player/tcp, ./cmd/accountctl, ./game/managers]
-  run: ^TestLogin
-  pass: 35
+  run: ^(TestLogin|TestPopulationCommand|TestPresenceRuntime)
+  pass: 41
 with:
   enter:
     summary: 进入前检查：会话记的承载服不是本服（或没有记）答 login_elsewhere，不加载也不创建 Player；用进服票据握手的会话先新建再进入（EnterGame 不代建，没建成答 enter_need_create）；会话激活之后把“能不能进、要不要先新建”推给客户端（EnterStatus），本服不该服务的会话推完断开

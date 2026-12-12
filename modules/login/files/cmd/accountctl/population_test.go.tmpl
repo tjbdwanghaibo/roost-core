@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/spf13/viper"
 	"github.com/tjbdwanghaibo/roost-core/infra/storage/versionstore"
 	svc "github.com/tjbdwanghaibo/roost-core/service/account"
 )
@@ -78,4 +80,61 @@ func TestPopulationCommandSeparatesAliasAndHostAndNeverRebuildsImplicitly(t *tes
 			t.Fatalf("bad arguments %q: %v", args, e)
 		}
 	}
+}
+
+// population -mode live：etcd 里有带 owner 的端点而 NATS 连不上时，驱动的首连会重试约 30s。命令仍要在
+// 自己的时限（缺省 10s）里结束：在线数按未知输出，注册数与角色数照常。这里拨的是一个刚关掉的本机端口。
+func TestPopulationCommandLiveWithUnreachableNATSReportsOnlineUnknown(t *testing.T) {
+	listener, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	closedAddr := listener.Addr().String()
+	if e := listener.Close(); e != nil {
+		t.Fatal(e)
+	}
+	natsCfg := viper.New()
+	natsCfg.Set("nats.url", "nats://"+closedAddr)
+	live := &cliLiveReader{cfg: natsCfg}
+	ctx := context.Background()
+	s := loginCtlAccountOn(t, versionstore.NewMemoryStore[int32, svc.GameServer](), nil, func(c *svc.Config) {
+		c.Roles = svc.NewMemoryRoles()
+		c.LiveOnline = live
+		c.Population = loginCtlPopulation{counts: svc.PopulationCounts{Registered: 5, RegisteredKnown: true, Roles: map[int32]int64{1: 3}, AsOfUnixMilli: 1}}
+	})
+	if _, e := s.UpsertServer(ctx, svc.GameServer{ID: 1}); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.ReportServerPresence(ctx, svc.ServerPresence{ServerID: 1, Addr: "h:42", Owner: "0123456789abcdef0123456789abcdef"}, 30); e != nil {
+		t.Fatal(e)
+	}
+	budget, cancel := context.WithTimeout(ctx, 10*time.Second) // 与命令的缺省 -timeout 相同
+	defer cancel()
+	var out bytes.Buffer
+	start := time.Now()
+	e = dispatch(budget, s, []string{"population", "-game", "main", "-mode", "live"}, &out)
+	elapsed := time.Since(start)
+	if e != nil || elapsed > 5*time.Second {
+		t.Fatalf("population -mode live with NATS unreachable: err %v after %v, want a result within the command budget", e, elapsed.Round(100*time.Millisecond))
+	}
+	var view svc.PopulationView
+	if e := json.Unmarshal(out.Bytes(), &view); e != nil {
+		t.Fatalf("printed %q: %v", out.String(), e)
+	}
+	if !view.RegisteredKnown || view.Registered != 5 || len(view.BoundRoles) != 1 || !view.BoundRoles[0].Known || view.BoundRoles[0].Count != 3 ||
+		len(view.Online) != 1 || view.Online[0].ServerID != 1 || view.Online[0].Known {
+		t.Fatalf("view = %+v, want registered and role counts known and online unknown", view)
+	}
+	live.close() // 首连仍在重试：不等它，也不阻塞。
+}
+
+// loginCtlPopulation 是只答 ReadPopulation 的注册数 / 角色数来源。
+type loginCtlPopulation struct{ counts svc.PopulationCounts }
+
+func (p loginCtlPopulation) ReadPopulation(context.Context, string, []int32, string) (svc.PopulationCounts, error) {
+	return p.counts, nil
+}
+
+func (p loginCtlPopulation) RefreshPopulation(context.Context, string, []int32) (svc.PopulationCounts, error) {
+	return p.counts, nil
 }
