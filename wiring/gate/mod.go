@@ -20,6 +20,10 @@ import (
 )
 
 const GateName app.ModName = "access.gate"
+
+// GatePlayerTCPName 登记 GateMod 的玩家 TCPServer（*gateway.TCPServer），它已与 GateName 登记的 Gate 握手绑定。
+// 启用 reserved 容量档的 FPS Gate 把这一对交给 fpsroute：Handlers{Gate: gate, PlayerTCP: tcp}。
+const GatePlayerTCPName app.ModName = "access.gate.player_tcp"
 const GameIngressName app.ModName = "access.game_ingress"
 const PlayerRuntimeName app.ModName = "access.player.runtime"
 
@@ -226,7 +230,7 @@ func (mod *GateMod) Provide(registry *app.Registry) error {
 	if err = server.ConnectHandshake(runtime); err != nil {
 		return err
 	}
-	return registry.Register(GateName, runtime)
+	return registry.RegisterBatch(app.Capability{Name: GateName, Value: runtime}, app.Capability{Name: GatePlayerTCPName, Value: server})
 }
 func (mod *GateMod) Start() error {
 	if mod.runtime == nil || mod.server == nil {

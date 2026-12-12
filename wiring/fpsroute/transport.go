@@ -153,8 +153,14 @@ func New(nc *nats.Conn, c Config) (*Node, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	if nc == nil || !nc.IsConnected() || c.Catalog == nil || c.Catalog.FrameLimit() <= 0 || c.Catalog.FrameLimit() > maxFrame || int64(c.Catalog.FrameLimit()+metaAllowance) > nc.MaxPayload() {
-		return nil, ErrConfig
+	if nc == nil || !nc.IsConnected() {
+		return nil, fmt.Errorf("%w: NATS connection is nil or not connected", ErrConfig)
+	}
+	if c.Catalog == nil || c.Catalog.FrameLimit() <= 0 || c.Catalog.FrameLimit() > maxFrame {
+		return nil, fmt.Errorf("%w: Catalog missing or its frame limit is outside 1..%d", ErrConfig, maxFrame)
+	}
+	if need := int64(c.Catalog.FrameLimit() + metaAllowance); need > nc.MaxPayload() {
+		return nil, fmt.Errorf("%w: broker max_payload %d is below frame limit plus metadata (%d)", ErrConfig, nc.MaxPayload(), need)
 	}
 	if c.Timeout == 0 {
 		c.Timeout = 3 * time.Second
@@ -164,8 +170,11 @@ func New(nc *nats.Conn, c Config) (*Node, error) {
 	}
 	// Large frames can flush under the NATS connection mutex. A minute-long default
 	// kernel write could otherwise hold every lane regardless of the RPC budget.
-	if nc.Opts.FlusherTimeout <= 0 || nc.Opts.FlusherTimeout > c.DataTimeout || nc.Opts.AllowReconnect && nc.Opts.ReconnectBufSize >= 0 {
-		return nil, ErrConfig
+	if nc.Opts.FlusherTimeout <= 0 || nc.Opts.FlusherTimeout > c.DataTimeout {
+		return nil, fmt.Errorf("%w: NATS FlusherTimeout must be in (0, DataTimeout=%v], got %v", ErrConfig, c.DataTimeout, nc.Opts.FlusherTimeout)
+	}
+	if nc.Opts.AllowReconnect && nc.Opts.ReconnectBufSize >= 0 {
+		return nil, fmt.Errorf("%w: NATS reconnect buffering must be off (nats.ReconnectBufSize(-1) or nats.NoReconnect())", ErrConfig)
 	}
 	c.Peers = slices.Clone(c.Peers)
 	n := &Node{nc: nc, cfg: c, known: map[Peer]bool{c.Local: true}, limit: int(min(nc.MaxPayload(), int64(max(maxCold, c.Catalog.FrameLimit()+metaAllowance)))), calls: map[uint64]pending{}, drained: make(chan struct{}), lifecycle: make(chan struct{}, 1)}

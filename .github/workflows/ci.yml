@@ -204,6 +204,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # wiring/fpsroute 的集成用例自起带逐进程 ACL 的私有 nats-server（routetest），用不了上面的 nats 服务容器；
+      # PATH 里没有 nats-server 时它们跳过。这里装上固定版本，下面再核对它们没有跳过。
+      - name: install nats-server for the fpsroute private-broker tests
+        run: |
+          go install github.com/nats-io/nats-server/v2@v2.14.5
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: integration-tagged service tests on Redis
         run: |
           set -o pipefail
@@ -219,6 +225,12 @@ jobs:
           if [ -n "$skipped" ]; then
             echo "these tests skipped because a Redis gate variable was unset — the job must run them:"
             echo "$skipped"
+            exit 1
+          fi
+      - name: no fpsroute broker test was skipped
+        run: |
+          if grep -q 'nats-server binary not on PATH' test.json; then
+            echo "wiring/fpsroute private-broker tests skipped: nats-server is not on PATH"
             exit 1
           fi
       - name: race on the Redis-backed service suites

@@ -31,9 +31,14 @@ type Broker struct {
 	users map[fpsroute.Peer]user
 }
 
-// Start needs an installed nats-server. Fail rather than silently replacing the broker with a mock.
+// Start needs nats-server on PATH. Without it the calling test is skipped, as the other
+// self-launched real-binary suites (etcd, mongod) do; it never substitutes a mock broker.
 func Start(t testing.TB, configs ...fpsroute.Config) *Broker {
 	t.Helper()
+	bin, err := exec.LookPath("nats-server")
+	if err != nil {
+		t.Skip("nats-server binary not on PATH; the private-ACL broker test is skipped (install nats-server to run it)")
+	}
 	dir := t.TempDir()
 	b := &Broker{users: map[fpsroute.Peer]user{}}
 	var users []user
@@ -67,7 +72,7 @@ func Start(t testing.TB, configs ...fpsroute.Config) *Broker {
 	if e = os.WriteFile(file, raw, 0600); e != nil {
 		t.Fatal(e)
 	}
-	cmd := exec.Command("nats-server", "-c", file, "--ports_file_dir", dir)
+	cmd := exec.Command(bin, "-c", file, "--ports_file_dir", dir)
 	if e = cmd.Start(); e != nil {
 		t.Fatal(e)
 	}
