@@ -1,8 +1,8 @@
 # Gate Dual 传输设计与接入
 
-**Gate Dual 是可选的玩家接入监听，不是 5v5 房间的传输。** 开启 Hybrid 后，同一条 Client ↔ Gate Session 管理 KCP/UDP 与 TCP：小消息优先 UDP，大块与恢复数据优先 TCP；如果既有 TCP 健康，它能接管 UDP 的未确认块，保留登录、Binding 与 Sync 订阅。实时与恢复消息各有一条独立有序通道（lane），仍共享物理带宽。
+**Gate Dual 是玩家到 Gate 的接入监听。MOBA Lockstep 5v5 推荐走这个入口；它不是房间内部的传输协议。** 开启 Hybrid 后，同一条 Client ↔ Gate Session 管理 KCP/UDP 与 TCP：小消息优先 UDP，大块与恢复数据优先 TCP；如果既有 TCP 健康，它能接管 UDP 的未确认块，保留登录、Binding 与 Sync 订阅。实时与恢复消息各有一条独立有序通道（lane），仍共享物理带宽。
 
-Gate 配置 X25519 私钥，客户端固定其公钥。双方在 RH04 握手中协商紧凑编码 RD05；只有 Hybrid 可再协商换网恢复 RM01。玩家接入没有 QUIC 监听。[5v5 示例](../genres/moba.md)继续使用房间 `nettransport.KCPTransport` 和三帧广播；房间框架另有 `nettransport.QUICTransport`，二者均不使用本页的 Gate 协议。
+Gate 配置 X25519 私钥，客户端固定其公钥。双方在 RH04 握手中协商紧凑编码 RD05；只有 Hybrid 可再协商换网恢复 RM01。玩家接入没有 QUIC 监听。[MOBA 手册](../genres/moba.md)区分推荐入口与已有测试：直连的 5v5 夹具使用房间 `nettransport.KCPTransport` 和三帧广播；房间框架另有 `nettransport.QUICTransport`，二者均不使用本页的 Gate 协议。
 
 ## 1. 设计目标与分层
 

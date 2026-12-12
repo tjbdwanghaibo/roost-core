@@ -145,7 +145,11 @@
 | `lobby` | 开房间大厅服：HTTP 建房/列房/入房、交付策略房（`session` / `recoverable`）配置与调度、选 Relay、签房间令牌 | `roost add lobby` 或 `project new -template lobby` | 玩家 HTTP 只管房间；大厅业务通过内部 RPC 调独立 Rank，无玩家榜单接口，无需 `game` 服务；选 Relay 依赖 etcd 秒级上报 | [Lobby 手册](../networking/lobby.md) |
 | `relay` | 房主作 Host 的透明帧转发服：普通房主制尽力恢复（`client/relay/besteffort`）、可选普通房定向短头 SH1（`relay.short_header` 按连接协商）与可选 DL1 可靠交付扩展房（`service/relay/delivery`、JetStream `DLJ2` 账本镜像跨 Relay 接管） | `roost add relay` 或 `project new -template lobby` | 不解析业务载荷；普通房进程崩溃即丢失；SH1 默认关闭且不用于广播/控制/DL1；DL1 扩展房须服务端与三端 SDK 同版升级；无按 IP 限流 | [Relay 手册](../networking/relay.md)、[路由与短头](../networking/relay-routing-modes.md)、[尽力恢复](../networking/relay-hosted-recovery.md)、[DL1 交付](../networking/relay-delivery.md) |
 | `service/dungeon` | 进程内、固定步长的 Jolt 权威战斗实例；可用骨骼动作离线驱动部位并据实测轨迹判定 | `service/dungeon.New`、`CreateDungeon`；原生启用 `-tags jolt` | 独立于 PhysX 和 `modules/dungeon`；不含生产房间发现、迁移与整场回滚 | [Jolt 接入与 Unity 验证](../services/jolt-dungeon.md) · [建场契约](../../service/dungeon/README.md) |
-| `physicsroom` | 固定 owner 瞬态物理房间，支持多刚体角色关节增量同步 | `wiring/physicsroom.NewMod`/`NewClientMod`（`-tags physx`） | 非托管列表服务；不支持跨机接管 | [物理房间手册](../services/physics-room.md) |
+| `physicsroom` | 固定 owner 瞬态房间：PhysX 多刚体增量同步，或 owner 登记的玩法世界（如 Jolt）；共用认证席位、Rooms RPC 和 Game 回推 | `wiring/physicsroom.NewMod`/`NewClientMod`；原生标签按 owner 选择 `physx` 或 `jolt` | 非托管列表服务；无跨机接管，不自动接业务结算 | [物理房间手册](../services/physics-room.md#玩法房间与开局期限) · [Jolt 接入](../services/jolt-rooms.md) |
+| `service/fpsroom` | 单区权威 FPS 房：60 Hz 单写者世界，即时命中最多回看 12 步，飞行弹体逐步扫掠，按席复制；`managed` 在一个进程内托管多局 | `fpsroom` 直连，或经 `wiring/fpsroute` 由 Gate 直达 owner | 可信网络、有序 TCP；不提供通用客户端预测或跨区无缝世界；无生成模板 | [FPS 房](../../service/fpsroom/README.md) |
+| `wiring/fpsroute` | Game、Gate、FPS owner 之间的受信 NATS 适配：控制走 RPC，状态帧单向有序发布；可选 `reserved` 容量档在开房前预留 Gate 与 owner 预算 | 协议声明会话路由组后，Game 装配 `fpsroute`；正式 Gate 用 `access.gate.player_tcp` | 发现缺帧即关闭该流，要重新授权并收新基线；容量档不是 RSS 上限或公网容量保证 | [fpsroute](../../wiring/fpsroute/README.md) · [会话路由](../networking/gateway-implementation.md#11-会话路由) |
+
+业务房与局内服务的组合：[`modules/room`](../../modules/room/README.md) 提供公开/邀请制等待房、踢人、准备与原房多局；[`wiring/roomrun`](../../wiring/roomrun/README.md) 把冻结的名单接到 Relay 托管房、固定 owner 的 PhysX 或 Jolt。后端确认结束后才回到等待，不提供自动胜负判定或跨机迁移。
 
 ## 10. 生成器与 CLI 命令（`codegen/cmd/roost`）
 
@@ -239,7 +243,7 @@
 | `matchmaking` | `team`、`matchroom` | 本服单人/整队匹配、持久意图、取消竞态与查询恢复，成局移交固定名单匹配房 | [README](../../modules/matchmaking/README.md) |
 | `matchroom` | `room` | 持久 MatchID 到 Room 的幂等移交，同事务校验固定匹配名单入房资格 | [README](../../modules/matchroom/README.md) |
 | `rehome` | — | 单个玩家跨 sid 换服（断线重连）：account 状态机、会话断开、交出实体、搬档与到达 | [README](../../modules/rehome/README.md) |
-| `room` | — | 1～64 席持久化房间：进出、房主交接、重连代际与断线感知，不含广播与回合逻辑 | [README](../../modules/room/README.md) |
+| `room` | — | 1～64 席公开或邀请制业务房：踢人、准备、房主交接、重连代际；开局经 `wiring/roomrun` 接 Relay / PhysX / Jolt，结束后原房再玩。不含广播、回合逻辑与自动结算 | [README](../../modules/room/README.md) |
 | `team` | `facebook` | 共享权威队伍：建队、跨服邀请、入队、离队与队长交接，队伍与玩家引用同事务更新 | [README](../../modules/team/README.md) |
 | `turn` | `room` | 房间内顺序回合：行动者轮转、命令序号去重与基于持久定时器的回合超时推进 | [README](../../modules/turn/README.md) |
 
