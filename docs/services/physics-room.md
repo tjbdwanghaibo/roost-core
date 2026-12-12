@@ -19,7 +19,7 @@
 
 RPC 的请求、响应和 handler 都从 `Rooms` 接口生成。生成的协议文件不要手改。普通服务的生成装配会随机挑一个实例，物理房间不能这样，所以装配里显式固定 owner SID。
 
-房间可以带一份关卡流程，包括区域触发、检查点、重生、终点和公开变量，见[关卡流程](#关卡流程区域检查点与重生)。不带流程的房间，行为和成本都不变。
+房间可以带一份关卡流程，包括区域触发、检查点、重生、终点和公开变量，见[关卡流程](#关卡流程区域检查点与重生)。不带流程的房间，行为和成本都不变。同一服务也能托管 owner 本机登记的非 PhysX 玩法，见[玩法房间与开局期限](#玩法房间与开局期限)。
 
 房间状态只存在内存里，进程退出，房间就结束。这份内存状态就是实时物理的权威状态。PhysX 的 Foundation 和 PxPhysics 全进程共享，每个房间有自己的 Scene 和一个 native worker。房间数上限由 `MaxRooms` 控制。
 
@@ -28,7 +28,7 @@ RPC 的请求、响应和 handler 都从 `Rooms` 接口生成。生成的协议�
 | 方法 | 作用与契约 |
 | --- | --- |
 | `Describe()` | 返回 owner 进程代际。调用方把它填进 `Spec.Instance`，同一个 Create 请求重试时保留原值。owner 重启后，带旧代际的请求会被拒绝，一次结果未知的重试不会变成新建房间。 |
-| `Create(Spec)` | 可信调用方提供全局唯一的房间 ID、静态和动态刚体、寿命秒数。同 ID 的房间还活着时，配置完全一致就返回原 `Ref`，不一致就拒绝。创建失败不占房间槽。返回的 `Ref` 带一个随机 `Epoch`。 |
+| `Create(Spec)` | 可信调用方提供全局唯一的房间 ID、静态和动态刚体、寿命秒数。同 ID 的房间还活着时，配置完全一致就返回原 `Ref`，不一致就拒绝。创建失败不占房间槽。返回的 `Ref` 带一个随机 `Epoch`。可选的玩法房间（`Play` / `Seats`）和绝对开局期限见[玩法房间与开局期限](#玩法房间与开局期限)。 |
 | `Join(Ref, Binding, bodyID)` | Game 从认证连接取得完整 `Binding`，指定这个玩家控制的动态刚体。一个房间里一个玩家只有一个成员，一个刚体只有一个控制者。相同绑定重试返回原令牌；换绑定必须先结束旧成员。`Ref` 代际不符直接拒绝。 |
 | `Submit(Member, Input)` | 校验令牌和序号。加速度必须是有限值，模长不超过 20。同序号同载荷算重试，不刷新控制有效期。服务端只保留最新一条输入；默认 250ms 没有新输入就停止施加加速度，已有速度由物理继续推进。 |
 | `Poll(Member, ack)` | 最多 20Hz 产生新帧，返回完整的 Chunk 包。`ack` 只确认此前发给这个成员的 pending 帧；RPC 响应丢了，再 Poll 会拿到同一帧。每个成员最多一个 pending 帧，大小不超过 `MaxFrameBytes`，慢接收者身后不会堆积历史快照。 |
@@ -113,6 +113,62 @@ physicsroom.Relay(ctx, rooms, gameIngress, binding, member, messageID, levelMess
 Relay 在可靠出站准入成功后，于下一次 Poll 时确认这一帧。PushBound 失败、RPC 失败或取消都会结束 Relay 并尝试 Leave。网络故障让 Leave 发不出去时，`MemberTTL` 到期会回收成员。重连会建立新的 Member 和新的基线，不能接着用旧 Cursor。出站的有界队列和慢连接关闭仍由 Gate 负责。
 
 自己写接线时，应用要在 `OnClosed` 里取消对应的 Relay，并且先完成旧成员的 Leave，再用新 Binding Join。
+
+## 玩法房间与开局期限
+
+同一个房间服务还能托管 owner 本机登记的非 PhysX 玩法（例如 Jolt 战斗），叫玩法房间。原有 PhysX 房间、`RoomInput` 输入和 RP4 帧协议都不变；不设下面这些字段的调用方行为也不变。这些能力都要业务自己装配，`roost module add room` 和生成工程不会替你打开。房间轮次的完整接线见 [roomrun](../../wiring/roomrun/README.md)。
+
+### 在 owner 上登记玩法
+
+`domain.Config.OpenPlay func(key string) (PlayWorld, error)` 按玩法键打开一个新实例，未知键返回错误。每次建房得到独立实例，由房间负责关闭。只配 `OpenPlay`、不配 `Commit` 的 owner 只能开玩法房间，不需要 `physx` 构建标签；两个都配、并用 `physx` 构建的 owner 两种房间都能开。示例 owner 见 `scripts/testdata/jolt-room-owner`。
+
+`domain.PlayWorld` 由玩法实现，owner 串行调用它的方法，玩法不能回调自己的房间：
+
+| 方法 | 契约 |
+| --- | --- |
+| `Interval()` | 固定步长，必须大于 0 |
+| `Join(seat)` / `Leave(seat)` | 入席、释放这次入席的输入状态。`Join` 出错时不能改状态，原请求可以重试 |
+| `Submit(seat, sequence, in)` | 收一条输入意图 `PlayInput{X, Z, Attack, Roll}`。出错时不能改状态 |
+| `Step(now)` | 按 `Interval` 推进一步。出错就停房，不发布这一步的部分状态 |
+| `Frame(seat)` | 返回这个席位当前的完整基线（不透明 PB），不能为空 |
+| `Close()` | 释放实例 |
+
+还可以实现 `ValidSeat(uint64) bool`，建房时先核对席位范围。玩法房间不走 Nest 提交，状态只在 owner 内存里。
+
+### 开玩法房间
+
+`Spec.Play` 写玩法键（最长 128 字节），`Spec.Seats` 写 `PlayerID → 席位号`：
+
+- 两项都由可信开房方给出，建房时冻结。客户端不能传玩法资源或构造器。
+- 玩法房间不能带 `Bodies`、`Motions`、`Joints`、`Rigs`、`Players`、`Regions`、`Spawns`、`DefaultSpawn`、`Flow`；PhysX 房间不能带 `Seats`。
+- 席位号非 0、不重复，人数不超过 `MaxPlayers`。
+- `Join(Ref, Binding, bodyID)` 的 `bodyID` 就是席位号，必须和 `Seats[Binding.PlayerID]` 一致，否则返回 `ErrMember`。返回的 `Member.Play` 是玩法键，PhysX 房间为空。
+- `Submit` 只看 `Input.Play` 和 `Sequence`（不超过 `MaxInt64`），方向 `(X, Z)` 长度不超过 1.00001；`Acceleration`、`Jump`、`GrabTarget` 必须为零。
+- `Poll` 每次给完整基线，最多 20Hz；同样冻结到 ack，回包丢了重发同一帧。超过 `MaxFrameBytes` 返回 `ErrCapacity`。
+- 步长比 `MemberTTL` 长时，owner 另按 `MemberTTL` 扫一遍，断线席位不用等下一步才释放。
+
+### 开局期限
+
+`Spec.CreateBeforeUnixMilli` 和 `Spec.UntilUnixMilli` 是一对可选的绝对期限（Unix 毫秒），两项都设或都不设：
+
+- `CreateBeforeUnixMilli` 是建房截止。过了截止，同 spec 重试只能拿到已有的房间 `Ref`，房间不在就返回 `ErrCreateExpired`（错误码 640108），不会再建。截止不能晚于现在加 `MaxLifetime`。
+- `UntilUnixMilli` 必须晚于建房截止。房间运行到它和 `LifetimeSeconds` 中更早的那个为止。
+- 旧 owner 的线上解码会忽略这两个字段，悄悄失去截止保护。用之前先用 `domain.SupportsFencedCreate(Describe 返回的 instance)` 确认 owner 支持，不支持就别往它上面开房。
+
+### 接入玩家连接
+
+`PlayerIngressConfig` 的相关字段：
+
+| 字段 | 作用 |
+| --- | --- |
+| `Seat` / `Route` | 二选一。`Seat` 用固定 owner；`Route` 是 `SeatRoute`，按已认证绑定从服务端开局记录取 owner 客户端、房间和席位，同一入口可以服务多个 owner。`Route` 一旦返回有效席位，这条连接就固定在那个 owner 上 |
+| `RouteDependencies` | 只给 `Route` 用：提供开局记录的部署 Mod 名 |
+| `Play` | 为 true 时主消息号 `InputMessageID` / `FrameMessageID` 只接玩法房间 |
+| `PlayInputMessageID` / `PlayFrameMessageID` | 混合入口：`Play` 为 false 时成对设置，主消息号仍接 PhysX，这一对接玩法房间 |
+
+玩法输入是 Protobuf：`uint64 sequence=1`（1..MaxInt64）、`float x=2`、`float z=3`、`bool attack=4`、`bool roll=5`。应答仍是 `RoomInputAck`（成员代际）。玩法帧用帧消息号原样推送 owner 编好的字节。Join 回来的成员类型必须和这条输入的消息号一致，对不上就归还成员并拒绝；已入席的连接错用另一类输入号时，这条输入被丢掉、不回应答，席位不受影响。所有消息号由业务分配，不能为 0，也不能重复。
+
+业务 Game 已有自己的协议分发时，在 `ProtocolRegistry.Seal` 之前调 `players.RegisterInputs(registry)`，把输入、玩法输入和内容消息号登记进同一个注册表，经过同一套鉴权和写闸门。出错就终止启动，丢掉这份没发布的注册表。它和把 `Dispatch` 直接当成 GameIngress 的 dispatcher 是两种装法，只能选一种。
 
 ## 默认预算
 
@@ -973,6 +1029,7 @@ type ActionHandler interface {
 - 物理房间只驻留内存，不提供经济事务、掉线恢复快照、跨机物理迁移或接管；owner 重启后旧 `Spec.Instance` 与房间 ID 保留记录均失效，调用方须重新 `Describe` 并用新房间 ID 建房。
 - 框架不提供多 owner 自动路由，Room Ref 到 owner SID 的映射由业务维护；`MaxRooms×MaxPlayers×MaxFrameBytes` 只是待确认载荷基数而非进程内存上限，上线前需结合 NATS 与 Gate 预算独立评估。
 - 业务 Commit 卡住不返回时，`Shutdown` 会超时并保留依赖与 native 资源，`Destroy` 超时只表示完成状态未知，房间仍在后台排空。
+- 玩法房间（`Spec.Play`）的状态只在 owner 内存里，不经 Nest 提交、不落库；每次 `Poll` 发完整基线，没有增量与 AOI 裁剪，帧大小受 `MaxFrameBytes` 限制。玩法与它的帧格式、输入消息号都要业务自己登记和分配，生成工程不带。
 
 ### 连接、同步与玩法
 

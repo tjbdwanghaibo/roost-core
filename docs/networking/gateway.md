@@ -257,7 +257,9 @@ Sync 保持原来的 profile/AOI/epoch/版本，以及 handler 完成后的 on_c
 
 Lockstep 房间的接入、退出、输入、校验、Tick、追帧仍走业务唯一的 Room owner。迟到的断线用 `lockstep.Match.DetachSession(player, session)` 条件解绑。不能在 NATS callback 里直接改 Room 或 Entity。两种 Lockstep 发送接口最终都经 TCP。
 
-PB、Sync、Lockstep 共用每个绑定的 OutSeq 和有界出站。Gate 检查序号是否连续，并复用唯一的 socket writer。按完整协议包发送，不按字节截断 Sync 帧。重复只确认已准入的前缀。出现缺口或持续发送失败就关闭连接，重连后恢复全量或追帧。
+PB、Sync、Lockstep 共用每个绑定的 OutSeq 和有界出站。Gate 检查序号是否连续，并复用唯一的 socket writer。按完整协议包发送，不按字节截断 Sync 帧。重复的包不重写。出现缺口或持续发送失败就关闭连接，重连后恢复全量或追帧。
+
+Game→Gate 默认单向发布：新 Gate 在 Bind 时提议，新 Game 接受后按序 `PublishOnce`，不再逐包等 Gate 的准入回执。末尾几帧丢了、后面又没有新帧时，Gate 用续期带回的发布水位发现，超过 `outbound.max_age` 仍没补齐就关连接。Gate 或 Game 任一端是旧版时，这条绑定保持逐包回执，内部协议版本仍是 3，可以滚动升级。细节见[实现契约的单向下行](gateway-implementation.md#46-单向下行与丢尾检测)。
 
 ### 广播
 
@@ -276,7 +278,7 @@ PB、Sync、Lockstep 共用每个绑定的 OutSeq 和有界出站。Gate 检查�
 | 接入 | 收不下时 |
 | --- | --- |
 | 嵌入 TCP | 出站队列满，或在 `write_timeout` 内写不出：接入层当场关闭该连接（见下面“嵌入 TCP 的出站”）。全进程驻留预算 `player_access.tcp.outbound.resident_bytes` 耗尽时不关连接，见下面的例外 |
-| 独立 Gate 的 Gate 侧 | 任何入队失败（每连接出站队列满，也包括 Gate 自己的 `outbound.resident_bytes` 耗尽）、帧超过 `outbound.max_age`、序号不连续、写 socket 时一帧写到一半写期限到期：关闭该连接。Lockstep 快照在慢链路上被断开就是最后一种，见 [Sync 指南](../core/sync.md)的“经嵌入 TCP 追帧：随链路放慢”一节 |
+| 独立 Gate 的 Gate 侧 | 任何入队失败（每连接出站队列满，也包括 Gate 自己的 `outbound.resident_bytes` 耗尽）、帧超过 `outbound.max_age`、序号不连续、续期水位显示丢尾且超过 `outbound.max_age` 没补齐、写 socket 时一帧写到一半写期限到期：关闭该连接。outbound 订阅因 NATS pending 超限丢消息时只计 `outbound_slow_consumer`，不整体摘掉 Gate，丢了包的连接按前面的缺口或丢尾规则关闭。Lockstep 快照在慢链路上被断开就是最后一种，见 [Sync 指南](../core/sync.md)的“经嵌入 TCP 追帧：随链路放慢”一节 |
 | Game Ingress（Game 侧可靠队列） | 异步发送失败、帧超过 `outbound.max_age`：退役绑定并通知 Gate 关闭连接。入队背压（这条绑定的队列满）只把错误交还推送方：Entity Sync 推送由推送方关闭该玩家的全部连接（`wiring/selfsync.PushPlayerFrame`，自身视图与 game-demo 场景共用）；PB 推送由业务按返回的错误处理 |
 
 例外是 Game 进程的驻留预算耗尽。这时不是哪条连接慢，所以不断开任何人：
@@ -304,6 +306,10 @@ Gate 先物理写出 AuthACK、准备好接收出站，才发 Activate。所以�
 关闭事件可能丢：队列满时丢最旧的。按连接维护在线状态的订阅方要用 `ConnectionActive` 定期补扫，并在登记之后立刻问一次，补上“关闭先于登记”的情形。
 
 `PlayerRuntime.SessionCount()` 统计连接，不是在线玩家数。同一 PlayerID 的两条连接可以算两条会话；标准 login 模块按承载服调用 `OnlinePlayerCount(sid)` 统计不同的已激活正 PlayerID，两条连接只占一人。未知不是实测零，不能退回连接数代替。
+
+### 会话路由（可选）
+
+会话路由让一条已绑定的连接和 Game 之外的受信进程（例如 FPS 权威世界）直接交换帧：Game 调 Gate 的 `InstallRoute` / `RevokeRoute` 发授权和撤销，owner 用 `DeliverRoute` 下发帧，客户端上行帧按授权转给 owner。它只能手工装配，在 Gate 设 `wiring/gate.Options.Routes`；`roost add gate` 生成的 Gate 不设它，也就没有会话路由。只支持原 TCP 和 WebSocket 连接。契约见[实现契约的会话路由](gateway-implementation.md#11-会话路由)，现成接线是 [wiring/fpsroute](../../wiring/fpsroute/README.md)。
 
 ### 嵌入 TCP 的出站
 
@@ -756,6 +762,7 @@ ROOST_GATE_REAL=1 ROOST_GATE_CPP=1 ROOST_PROTOBUF_PREFIX=<本机 protobuf 安装
 
 ### 出站与 WebSocket
 
+- 独立 Gate 的单向下行不逐包回执：NATS 上丢了末尾几帧时，最迟到下一次续期（默认 5s）再加 `outbound.max_age` 才发现并断开，期间客户端可能停在旧状态。
 - Gate 侧自身 `outbound.resident_bytes` 耗尽时会直接关闭连接（不适用 Game 侧“交还重试、不断开”的例外）；嵌入 TCP 的全进程驻留预算无 `max_age` 且无生产 Gauge，监控依赖 `player_tcp_outbound_budget_exhausted_total`，默认 256 MiB 须按业务负载演练验证。
 - `websocket.allowed_origins` 为空时拒绝全部带 `Origin` 的浏览器请求（含同源）；未配 `trusted_proxies` 时七层负载均衡后的全部连接按负载均衡单 IP 计限额；仅支持 `X-Forwarded-For`，不支持 `Forwarded`、`X-Real-IP` 及四层 PROXY protocol；进程内不终结 TLS，`wss` 由前置负载均衡负责。
 - WebSocket 读写期限在操作进行中到期会关闭整条连接，且服务端主动关闭不做关闭握手，浏览器统一看到关闭码 1006；WebGL 开启 `PumpDriven` 或 TS 页面在后台被冻结超过 `idle_timeout` 时会断线重连。C++ 玩家客户端不支持 WebSocket，使用原 TCP 或独立的 KCP Dual 监听。

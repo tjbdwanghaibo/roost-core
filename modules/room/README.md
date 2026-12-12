@@ -10,7 +10,7 @@ roost module add room
 
 业务服务要有 `nest` Mod。模块带客户端协议和一个后台 manager，工程里还没有玩家 TCP 接入或 manager Mod 时，安装器会代办骨架。鉴权和启用监听仍然由你在工程里配置。
 
-安装时分配实体号、组件号、消息号和错误码。模块自带 `Room` 实体，实体包的 `lifecycle_gen.go` 由 `roost generate` 产出。
+安装时分配实体号、组件号、消息号和错误码。模块自带两个实体：`Room` 是业务房间，`RoomInbox` 是按玩家号分开的邀请收件箱。实体包的 `lifecycle_gen.go` 由 `roost generate` 产出。
 
 **开房资源保护（可选）**：为 Gate FPS 选择 [`reserved` 节点容量档](../../wiring/fpsroute/capacity.go) 后，开房要取得各 Gate 与 owner 的预算；新生成工程用 `room_node_capacity` 向房主区分“节点容量不足”和“业务房满员”。原项目不自动切换，不更改同步频率。
 
@@ -51,7 +51,7 @@ err := room.Open(ctx, registry, uniqueID, capacity)
 | `RoomKick` | `RoomID, Epoch, TargetID, KickRef` | 房主按快照中的目标版本踢人，不能踢自己 |
 | `RoomReady` | `RoomID, Epoch, Ready, Round` | 本人在当前等待轮次幂等设置准备位，不是翻转开关 |
 | `RoomStart` | `RoomID, Epoch, Round, Mode` | 房主启动指定的**下一轮**；模式由服务端白名单决定 |
-| `RoomAccess` | `RoomID, Epoch, Round` | 当前在席连接领取本人在这一轮的 `Admission` JSON，不是全房广播 |
+| `RoomAccess` | `RoomID, Epoch, Round, RouteProfile, ReplaceAdmission` | 当前在席连接领取本人在这一轮的 `Admission` JSON，不是全房广播。后两项只给会话路由玩法（例如 FPS）用：`RouteProfile` 是客户端协议清单里的组摘要，`ReplaceAdmission` 是恢复基线时要替换的上一次授权标识；其他玩法必须留空，否则请求被拒 |
 
 所有应答都有 `Code` 和 `Reason`。`RoomJoin`、`RoomAccept`、`RoomReconnect`、`RoomView` 成功时还带 `Info`：
 
@@ -279,7 +279,7 @@ manager 订阅玩家接入层的连接关闭事件。登记过的连接关了，
 
 ## 数据
 
-模块自带实体 `Room`（`game/entities/room/entity.go`，类别是 World）和 `RoomDao`（`db/def/room.go`，集合 `room`）。
+模块自带实体 `Room`（`game/entities/room/entity.go`，类别是 World）和 `RoomDao`（`db/def/room.go`，集合 `room`），以及实体 `RoomInbox`（`game/entities/room_inbox/entity.go`，类别是 World）和 `RoomInboxDao`（`db/def/room_inbox.go`，集合 `room_inbox`，按服分库）。下表是 `RoomDao` 的字段。
 
 | 字段 | 内容 | 落库 |
 | --- | --- | --- |
@@ -292,6 +292,8 @@ manager 订阅玩家接入层的连接关闭事件。登记过的连接关了，
 | `Online` | 玩家号到在线的连接 | 否 |
 | `RunState, Round, RunMode` | 阶段、已接受的绝对轮次、玩法键 | 是 |
 | `RunPlan, RunRoute, RunNonce` | 只供可信服务端恢复与结算；不进成员快照 | 是 |
+
+`RoomInboxDao` 只有一个字段 `Offers`：房号到最后一份邀请 `RoomInboxOffer{From, Term, Issued, Token, Expires}`，落库、不同步。
 
 房间状态不走同步，所有字段都是 `nosync`。成员用 `RoomView` 读快照，`Connected` 由 `Online` 算出。连接标识不会出现在任何对外的快照里。
 
@@ -318,6 +320,8 @@ manager 订阅玩家接入层的连接关闭事件。登记过的连接关了，
 | `room_invite_required` | 需要当前房主的新邀请，或邀请无效 |
 | `room_inbox_full` | 收件人的本服邀请箱已满 |
 | `room_not_waiting` | 房间名单已冻结，或准备请求不属于当前等待轮次 |
+| `room_route_fence_pending` | 会话路由玩法的 `RoomAccess`：Gate 要先回收这条连接上被复用的旧短号，客户端回执还没到。保持连接继续读包，稍后用同一轮重发 `RoomAccess`，不要重开房 |
+| `room_node_capacity` | 开局时选用了预留容量档，Gate 或 owner 节点的预算不够。和业务房满员（`room_full`）不是一回事；原计划保留，可以同轮重试或收尾 |
 
 ## 日志
 
@@ -351,10 +355,13 @@ roost module verify room
 
 模块自带的用例使用真实的 Nest 引擎、生成的 Sender 和 lifecycle，存储提交器和玩家接入层使用内存模拟，不经过 Mongo、Redis、真实 TCP/Gate 和进程重启。
 
-在仓库根目录，可从新生成的工程复跑以下两项。需要本机 Go、protoc、Python 3、NATS、etcd 和 Jolt 原生桥。两项均使用本轮专用的回环服务；预先认证的测试绑定不代表已验某个线上渠道。
+在仓库根目录，可以从新生成的工程复跑开局纵切。需要本机 Go、protoc、Python 3、NATS、etcd、Redis、原生 PhysX 和 Jolt 原生桥，使用本轮专用的回环服务；预先认证的测试绑定不代表已验某个线上渠道。
 
-- `ROOST_JOLT_ENV=/path/to/jolt/env.sh bash scripts/test-room-rounds.sh`：另需 Redis、原生 PhysX。同一业务房完成 Relay、PhysX、Jolt 各两局；核对双向 TCP 消息或双方原生刚体位移，每局保留原人原席、清准备，旧票或旧成员失效。业务存储提交器为夹具。
-- `ROOST_JOLT_ENV=/path/to/jolt/env.sh bash scripts/test-jolt-room-recovery.sh`：另需 `mongod`、`mongosh`。确认 Running 记录已在 Mongo 后强制结束业务测试进程，重启同一数据目录的 Mongo，用空 WAL 在新进程冷加载。核对同一房主、两席、轮次、owner 与世界 Ref；重新入场可见原生 Jolt 刚体继续运动，收尾后回等待。此处 owner 保持存活，不是物理世界重建或多节点容灾；空 WAL 仅用来证明数据来自 Mongo，不是生产恢复步骤。
+```sh
+ROOST_JOLT_ENV=/path/to/jolt/env.sh bash scripts/test-room-rounds.sh
+```
+
+同一业务房完成 Relay、PhysX、Jolt 各两局；核对双向 TCP 消息或双方原生刚体位移，每局保留原人原席、清准备，旧票或旧成员失效。业务存储提交器是夹具，不经过 Mongo，也不演练进程重启恢复。
 
 要在真实的 account、match、Gate、NATS、Mongo 和文件 WAL 上验证名单入房、重连、关闭和进程重启恢复，可用回合 PvP 配方的脚本：
 

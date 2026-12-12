@@ -142,7 +142,7 @@ type HeroDao struct {
 | 生成器 | 输入标记 / 约定 | 产出 | 解决什么问题 |
 | --- | --- | --- | --- |
 | `dao` | `//roost:dao`、`//roost:redisdao` + 字段 `dao:"..."` tag | `gen_<name>_dao.go`、`gen_<name>_nested.go`、`gen_<name>_redis_dao.go` | 持久化 / 同步字段的 dirty 追踪、字段级 patch、事务回滚，全部经生成的 mutator 收口 |
-| `protocol` | `protocol/def` 下的 `//roost:proto` `//roost:protocol` `//roost:msg` 标记 | `.proto`、pb Go 代码、msgid、player_bind、协议 handler、robot 注册表、协议 manifest | 用 Go struct 单一来源维护协议，也支持从 `.proto` 反向生成 |
+| `protocol` | `protocol/def` 下的 `//roost:proto` `//roost:protocol` `//roost:msg` 标记 | `.proto`、pb Go 代码、msgid、player_bind、协议 handler、robot 注册表、协议 manifest | 用 Go struct 单一来源维护协议，也支持从 `.proto` 反向生成；Gate 会话路由协议的写法见[标记手册](docs/TAGS.zh-CN.md#会话路由协议) |
 | `entity` | `//roost:entity id=...` | `<entity>_gen_wire.go` | Entity 工厂、组件 / DAO 装配、hook 接线 |
 | `nest` | `//roost:nest [target=...] [sync] [rollback=state\|undo] [durability=memory\|async\|strict\|pipelined]` | `<source>_nest_gen.go`、`sender/`、`syncsender/`、`game/bootstrap/nest.go` | handler 的 invoke 包装、显式注册与可注入的类型化 Sender |
 | `tablegen` | `configs/schema` 下 `//roost:table`、`//roost:object` | Go 访问代码、CSV 模板、CSV→JSON 数据 | 配置表 schema、策划填表模板与运行时数据的一致性 |

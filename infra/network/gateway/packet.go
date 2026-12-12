@@ -16,6 +16,8 @@ import (
 // InternalVersion 是 Gate↔Game 内部协议版本，两端严格相等才处理。
 // 2：Bind 携带连接的接受序号（ControlRequest.Admission）。
 // 3：Bind 携带客户端的连接代号（ControlRequest.Generation）。
+// 版本 3 内的单向下行（ControlRequest/ControlResponse.PublishOutbound）是 Bind 协商的可选字段，不升版本；
+// 任一端不认识它时该绑定保持逐包准入回执。
 const InternalVersion uint16 = 3
 
 type ProcessIdentity struct {

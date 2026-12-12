@@ -404,7 +404,7 @@ func handlerTransfer(from view.IBagEntity, to view.IBagEntity, itemID int64) err
 		Name: "protocol", Aliases: []string{"proto", "protobuf"},
 		Summary:       "生成 Proto、PB Go、消息 ID、binding、handler、robot registry 和 manifest",
 		Usage:         `go run github.com/tjbdwanghaibo/roost-core/codegen/cmd/protocol@latest -def ./protocol/def -proto ./protocol/proto -pb ./protocol/pb -msgid ./protocol/msgid -bind ./protocol/player_bind -handlers ./internal/access/player/protocols_gen.go`,
-		Configuration: `文件使用 //roost:proto package=<proto-package> go_package=<go-import;alias>；接口使用 //roost:protocol group=<group> handler=<name>；方法使用 //roost:msg id=<id>。支持 request/response、client push、server notify 和反向 proto 导入。`,
+		Configuration: `文件使用 //roost:proto package=<proto-package> go_package=<go-import;alias>；接口使用 //roost:protocol group=<group> handler=<name>；方法使用 //roost:msg id=<id>。支持 request/response、client push、server notify 和反向 proto 导入。Gate 会话路由的协议另用 //roost:protocol 的 session_route / owner / first_frame 与 //roost:msg 的 phase / format / min_body / max_body 声明，生成 msgid.FreezeSessionRoutes 和 manifest 里的 session_route 段，写法见 https://github.com/tjbdwanghaibo/roost-core/blob/main/codegen/docs/TAGS.zh-CN.md#会话路由协议 。`,
 		Example: `//roost:protocol group=game handler=player
 type GameProtocol interface {
     //roost:msg id=10001

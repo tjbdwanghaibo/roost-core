@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// ProjectCatalog consumes protocol/manifest.json, not a hard-coded ID range.
+// ProjectCatalog consumes protocol/protocol_manifest.json, not a hard-coded ID range.
 // A request and response of the same Game RPC may share their number.
 type ProjectCatalog struct {
 	FPS                           *Catalog

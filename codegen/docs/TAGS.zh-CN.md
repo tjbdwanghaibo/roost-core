@@ -40,8 +40,8 @@
 | `//roost:endpoint` | 手写的 `Controller.Handle<Protocol>` 方法；持续生成同包的 dispatch 转交 | 必需 `nest=<Nest handler>`。可选 `target=<实体>`：handler 收的组件挂在多个实体上时，用它指定寻址哪个实体，对应 `roost add endpoint --target`。协议名由方法名推导 |
 | `//roost:nest` | 业务 handler 函数；生成分发包装、Sender | `target` 或 `targets`、`rollback`、`durability`、`completion`、`sync`。参数是挂在几种实体上的组件窄接口 `view.I<X>Entity`，而这些实体归属不同服务时，必须写 `target=<实体>` |
 | `//roost:proto` | 协议定义文件；指定 PB 包 | `package`、`go_package` |
-| `//roost:protocol` | 协议接口 | `group`、`handler`；`controller` / `domain` 是 handler 的替代拼写，推荐只写 `handler` |
-| `//roost:msg` | 协议接口方法 | `id`、`name`、`tags`、`handler`（也识别 `controller` / `domain`） |
+| `//roost:protocol` | 协议接口 | `group`、`handler`；`controller` / `domain` 是 handler 的替代拼写，推荐只写 `handler`。Gate 会话路由另有 `session_route`、`owner`、`first_frame`（见[会话路由协议](#会话路由协议)） |
+| `//roost:msg` | 协议接口方法 | `id`、`name`、`tags`、`handler`（也识别 `controller` / `domain`）。会话路由接口里另有 `phase`、`format`、`min_body`、`max_body` |
 | `//roost:view` | 协议 struct；覆盖协议分组 | `group` |
 | `//roost:table` | 配置表 schema struct | `name`、`file`、`json`、`key`、`side` |
 | `//roost:object` | 单例配置 schema struct | `name`、`file`、`json`、`side`、`layout` |
@@ -600,6 +600,78 @@ type PingResponse struct { ServerTime int64 `pb:"1"` }
 字段号和消息 ID 各自查重，不能随意重排。`tags=local` 是协议的分类元数据。
 
 方法的方向由签名决定：只有请求参数的方法是客户端推送，只有返回值的方法是服务端通知。
+
+### 会话路由协议
+
+Gate 会话路由让玩家连接和 Game 之外的受信进程直接交换帧（运行时契约见[独立 Gate 实现契约](../../docs/networking/gateway-implementation.md#11-会话路由)）。它用的消息号也写在 `protocol/def` 里，和普通 PB 一起分配、查重。只有写了 `session_route` 的接口才是路由协议，其他接口不受影响。
+
+```go
+//roost:protocol group=game session_route=gate-control/v1 owner=gate
+type RouteControls interface {
+    //roost:msg id=19770
+    RouteClosed() RouteClosedPush
+    //roost:msg id=19771
+    RouteReuseFence() RouteFenceControl
+    //roost:msg id=19772
+    RouteReuseFenceAck(RouteFenceControl)
+}
+
+//roost:protocol group=game session_route=fps.play/v1 owner=fps first_frame=full
+type SessionRouteProtocol interface {
+    //roost:msg id=19773 phase=ready format=empty min_body=0 max_body=0
+    FPSStreamReady(RouteEnvelope)
+    //roost:msg id=19774 phase=input format=fps-input-0x13 min_body=53 max_body=53
+    FPSInput(RouteEnvelope)
+    //roost:msg id=19775 phase=frame format=fps-update-0x14 min_body=1 max_body=1048576
+    FPSFrame() RouteEnvelope
+    //roost:msg id=19776 phase=frame format=fps-update-0x17 min_body=1 max_body=1048576
+    FPSFrameShots() RouteEnvelope
+}
+
+type RouteClosedPush struct {
+    Group       string `pb:"1"`
+    Tag         uint32 `pb:"2"`
+    AdmissionID string `pb:"3"`
+    Reason      string `pb:"4"`
+}
+type RouteFenceControl struct {
+    Tag   uint32 `pb:"1"`
+    Nonce string `pb:"2"`
+}
+type RouteEnvelope struct {
+    RouteTag uint32 `pb:"1"`
+    Body     []byte `pb:"2"`
+}
+```
+
+例子里的号码属于示例工程，不是框架保留号，按自己工程的分组分配。
+
+| 键 | 写在 | 含义 |
+| --- | --- | --- |
+| `session_route` | `//roost:protocol` | 组名加版本，例如 `fps.play/v1`。固定控制组 `gate-control/v1` 必须声明，而且只能一次 |
+| `owner` | `//roost:protocol` | 处理这组帧的角色。控制组写 `gate`；`fps.play/v1` 必须写 `fps` |
+| `first_frame` | `//roost:protocol` | 控制组不写，其他组必须写 `full`：第一帧是完整基线 |
+| `phase` | `//roost:msg` | `ready`（上行，`format=empty`，`max_body=0`）、`input`（上行）或 `frame`（下行，`max_body` 大于 0） |
+| `format` | `//roost:msg` | 帧体格式名，小写字母、数字和 `_.-` |
+| `min_body` / `max_body` | `//roost:msg` | 帧体字节数的范围，不含信封，0～1048576 |
+
+规则：
+
+- 路由接口不写 `handler`，方法只能单向：只有参数是上行，只有返回值是下行，不能是请求-应答。
+- 控制组固定是上面三个方法，不写 `phase` 等四个键，PB 形状也固定。
+- 其他组的消息 PB 固定是 `RouteTag uint32 pb:"1"` 加 `Body []byte pb:"2"`。每组正好一个 `ready`，至少一个 `frame`。
+- `fps.play/v1` 只能是上面四个方法，格式、方向和长度与示例一致，两种帧的 `max_body` 必须相同。
+- 路由消息名在全部协议里（包括普通协议）不能重名。
+- 没写 `session_route` 却写了另外六个键，生成时报错。
+
+生成物：
+
+- `msgid` 包照常有每条消息的 `Msg<Name>` 常量，另外生成 `SessionRouteDeclarations()` 和 `FreezeSessionRoutes(occupied ...uint32) (*sessroute.Directory, error)`。后者把本工程全部普通协议号当作已占用号交给 `sessroute.FreezeDirectory`，部署另外占的号从参数传入。
+- 路由消息不进 Game 的派发表、handler 存根和通用机器人注册。
+- `protocol/protocol_manifest.json` 里，`fps.play/v1` 组写在 `session_route`，其他组写在 `other_session_routes`。每组带完整的控制消息、`max_frame_body` 和 `profile` 摘要（`组名@sha256`）。Go 客户端用 `sessroute.ReadFPSManifest` 读它。
+- C# 和 TS 只输出摘要常量：C# 是 `SessionRouteProfiles.ForGroup(group)`，TS 是 `SessionRouteProfiles` 对象。不生成路由帧的编解码。客户端导出的消息清单里，路由消息多带 `session_route` 和 `session_route_profile` 两个字段。
+
+升级检查：生成前先读上一次生成的 `protocol/protocol_manifest.json` 当基线。一个号以前是普通协议、现在改成路由消息，或者以前属于某个路由组、现在换了组或换了名字，都直接报错，要求换新号。基线里没有的历史号码查不出来，停用过的号要自己保留。
 
 ### HTTP
 

@@ -21,6 +21,7 @@ flowchart TD
 | 隔离客户端长连接、支撑多 Game 进程与广播 | 独立 Gate 进程 | [Gate 与 Game 接入](gateway.md) · [独立 Gate：实现契约](gateway-implementation.md) |
 | 移动端玩家换网后，希望保留登录与在途请求 | Gate Dual Hybrid（TCP + KCP），两端协商 RM01，恢复回原 Gate | [Gate Dual 传输设计与接入](gateway-dual-transport.md) · [Gate 原生 KCP 基线与分玩法验收](kcp-native-room-lockstep.md) |
 | 排查高延迟、做客户端校时、插值与输入预测 | 延迟诊断 + 服务端时间估计 + 发送限流 | [网络体验优化](network-experience.md) |
+| 连接要和 Game 之外的受信进程（如 FPS 权威世界）直接交换高频帧 | 独立 Gate 会话路由（手工装配） | [会话路由](gateway-implementation.md#11-会话路由) · [wiring/fpsroute](../../wiring/fpsroute/README.md) |
 | 房主客户端承载逻辑，服务端只管建房与转发 | Lobby 大厅服 + Relay 转发服 | [大厅服 lobby](lobby.md) · [转发服 relay](relay.md) |
 
 ## 文档目录
@@ -29,7 +30,7 @@ flowchart TD
 | --- | --- |
 | [处理玩家协议](player-access.md) | 定义 PB 协议、在 Controller 中提取鉴权身份、调用 Nest 与启用 `self_sync` 推送 |
 | [Gate 与 Game 接入](gateway.md) | 嵌入 TCP 与独立 Gate 的接入步骤、协议分发链路及切换校验方法 |
-| [独立 Gate：实现契约](gateway-implementation.md) | 独立 Gate 的 Session Binding、NATS 内部通道、广播、资源上限与停机排空规则 |
+| [独立 Gate：实现契约](gateway-implementation.md) | 独立 Gate 的 Session Binding、NATS 内部通道、单向下行与丢尾检测、广播、资源上限、停机排空规则，以及可选的会话路由 |
 | [Gate Dual 传输设计与接入](gateway-dual-transport.md) | TCP 与原生 KCP、实时和大块分流、Hybrid 接管与 RM01 换网保留 Session 的条件 |
 | [Gate 原生 KCP 基线与分玩法验收](kcp-native-room-lockstep.md) | 原生 KCP 固定基线、旧调参接口移除迁移、开源参数辨析与 Room / Lockstep 验收方法 |
 | [网络体验：时间、调度、预测与诊断](network-experience.md) | 延迟分段诊断、服务端时钟估计、表现插值、单连接同步限速与客户端输入预测 |

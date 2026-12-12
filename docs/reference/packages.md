@@ -80,7 +80,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [infra/base/timer](../../infra/base/timer) | 由宿主驱动的无锁最小堆定时器调度器 | [时间与定时器](../internals/10-time.md) |
 | [infra/base/worker](../../infra/base/worker) | 有界任务队列与工作池实现 | [Nest 调度与实体](../internals/02-nest-entity.md) |
 | [infra/network/bus](../../infra/network/bus) | 服务间消息总线、去重收件箱、死信队列与 JetStream RPC | [Remote Entity 与 Mirror](../internals/05-remote-mirror.md) |
-| [infra/network/bus/orderedpush](../../infra/network/bus/orderedpush) | Core NATS 有序单向推送流序号判定与丢尾检测纯逻辑原语 | [Gate 会话路由 SDK](../../client/wire/sessroute/README.md) |
+| [infra/network/bus/orderedpush](../../infra/network/bus/orderedpush) | Core NATS 有序单向推送流序号判定与丢尾检测纯逻辑原语 | [独立 Gate 单向下行与丢尾检测](../networking/gateway-implementation.md#46-单向下行与丢尾检测) |
 | [infra/network/dualconn](../../infra/network/dualconn) | Gate Dual Wire v4 传输：TCP 与 KCP/UDP 共享会话、双通道（Realtime/Bulk）与无感接管 | [Gate Dual 传输设计与接入](../networking/gateway-dual-transport.md) |
 | [infra/network/dualconn/internal/kcp](../../infra/network/dualconn/internal/kcp) | `dualconn` 专用的单 owner 有界 KCP 协议核心（基于 kcp-go v5.6.72 固定封装） | [KCP 核心边界](../../infra/network/dualconn/internal/kcp/README.md) |
 | [infra/network/etcd](../../infra/network/etcd) | etcd 服务发现、租约与 KV 抽象接口 | [其他包与公共基础设施](../internals/14-foundation.md) |

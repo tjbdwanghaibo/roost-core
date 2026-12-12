@@ -1,6 +1,6 @@
 # 独立 Gate：实现契约
 
-独立 Gate 把客户端的 TCP、WebSocket 和可选 Dual（TCP + KCP/UDP）连接放在单独进程里，经 Core NATS 定向送到固定 Game。这篇说明它的内部架构与边界：多传输接入、绑定、内部通道、出站、广播、资源上限和停机规则。修改 `infra/network/gateway`、`infra/network/wsconn`、`infra/network/dualconn`、`wiring/gate`，调整资源上限或配置 NATS ACL 时读它。
+独立 Gate 把客户端的 TCP、WebSocket 和可选 Dual（TCP + KCP/UDP）连接放在单独进程里，经 Core NATS 定向送到固定 Game。这篇说明它的内部架构与边界：多传输接入、绑定、内部通道、出站、广播、资源上限、停机规则，以及可选的会话路由。修改 `infra/network/gateway`、`infra/network/wsconn`、`infra/network/dualconn`、`wiring/gate`，调整资源上限或配置 NATS ACL 时读它。
 
 只需把工程接成独立 Gate 部署时，读 [Gate 手册](gateway.md) 即可：
 
@@ -259,7 +259,7 @@ authorization { users: [
 | --- | --- | --- |
 | Bind / Activate | 进程身份、ConnectionNonce、可信认证证明、目标 Game；Bind 另带连接接受序号和客户端连接代号（没带为 0）；返回 BindID | 确认路由和绑定，控制重复和激活窗口；同一 Gate 内按接受先后、跨 Gate 按连接代号定同一 SessionID 的新旧 |
 | Forward | 完整绑定、RequestID、MsgID、外部 Seq、PayloadKind、期限、剩余预算、原字节 | Game 校验后走现有 ProtocolRegistry 和 Sender |
-| Outbound | 完整绑定、每绑定 OutSeq、response 或 push 类别、MsgID/Seq、PayloadKind、原字节 | Game 统一出站，Gate 把完整包入队并返回准入 ACK |
+| Outbound | 完整绑定、每绑定 OutSeq、response 或 push 类别、MsgID/Seq、PayloadKind、原字节 | Game 统一出站。默认单向发布，Gate 核对序号连续后入队，不回包；任一端是旧版时 Gate 入队后返回逐包准入回执，见 4.6 |
 | Broadcast | 来源进程和权限、BroadcastID、目标 Gate 代次、显式受众、MsgID、PB 字节、期限 | 每个 Gate 收一份广播，再按本地活动连接有界扇出；返回准入统计 |
 | Renew / Unbind / Close | 完整绑定、控制请求期限、明确原因 | 幂等清理、到期恢复，不影响新绑定 |
 
@@ -322,11 +322,12 @@ Game 的 OutSeq 不是 RS 外部序号。PB 响应沿用请求的 Seq，推送�
 
 出站队列复用 `nettransport.AsyncTransport` 的可靠队列、字节预算、最大年龄和失败回调。`wiring/gate.AsyncQueueFactory` 通过 `gateway.ReliableQueue` 接口把现有实现注入进来，并转换 SessionID。`gateway` 不反向 import framework，适配器自己不另持队列，也不复制容量和生命周期状态机。
 
-Game 本地队列准入成功后，Sync 可以按现有规则推进帧状态。后台发送必须拿到 Gate 有界队列的准入 ACK。NATS Publish 返回 nil 只说明本地发布调用成功，不能当成 Sync Push 已可靠送达。
+Game 本地队列准入成功后，Sync 可以按现有规则推进帧状态。后台发送器每条绑定只有一个，按 OutSeq 顺序把包发给 Gate：单向模式下 `PublishOnce` 成功就算发出，旧模式要等 Gate 的逐包准入回执。两种模式都不说明包已写进 socket，更不说明客户端已处理。丢包由 Gate 按 4.6 的规则发现并关闭连接，客户端重连后恢复全量或追帧。
 
 ### 4.4 发送失败
 
-- Game→Gate 的 ACK 丢了，包可能已经入队。框架不会自动重写这些包，而是关闭旧绑定，通过新 epoch 恢复。
+- Game 本地 `PublishOnce` 失败，或旧模式下 Gate 的准入回执丢失、超时：包可能已经入队，框架不重发，而是退役这条绑定，通过新 epoch 恢复。
+- 单向模式下包在 NATS 上丢了：Gate 见到序号缺口当场关连接；丢的是末尾几帧时，等续期带回的发布水位，超过 `outbound.max_age` 仍没补齐才关。
 - Gate 入队后 writer 失败、队列里的包过龄、进程退出时，通知 Game 关闭这个 lifetime。通知没送到，由租期和定时核对兜底。
 - 旧的失败回调不能关闭新的 lifetime。
 
@@ -339,6 +340,35 @@ Game 本地队列准入成功后，Sync 可以按现有规则推进帧状态。�
 on_change 的流程不变：setter 标脏 → handler 汇总变更 → Guard 内冻结 → 释放全部锁并满足提交水位 → 唤醒 Sync → 出站。
 
 20Hz 仍是兜底，不会因为有了 Gate 就改成每个 setter 发一次包。所有 NATS 和 socket 写等待都发生在 Guard 和 Nest 业务 worker 之外。
+
+### 4.6 单向下行与丢尾检测
+
+Game→Gate 的出站有两种模式，每条绑定在 Bind 时定下，之后不变：
+
+| 模式 | 什么时候用 | Game 怎么发 | Gate 怎么收 |
+| --- | --- | --- | --- |
+| 单向（默认） | Gate 和 Game 都是新版 | `PublishOnce`，不等回包 | 核对序号连续后入队，不回包 |
+| 逐包回执 | 任一端是旧版 | request/reply，等 Gate 的准入回执 | 入队后回 `Completed`，拒绝时回 `NotAdmitted` |
+
+协商过程：
+
+1. 新 Gate 在 Bind 里带 `PublishOutbound=true` 提议单向。
+2. 新 Game 接受，在 Bind 结果里带回 `PublishOutbound=true`。旧 Game 不认这个字段，结果里没有它，这条绑定就用逐包回执。
+3. 旧 Gate 不提议，新 Game 也用逐包回执。
+4. Activate 和之后的 Renew 都要带回 Bind 定下的模式，对不上就按旧绑定处理并关闭。不会根据收到的第一帧猜模式。
+
+字段带 `omitempty`，旧端忽略，所以内部协议版本 `InternalVersion` 仍是 3，新旧进程可以滚动混跑。
+
+单向模式下，Gate 用 [`infra/network/bus/orderedpush`](../../infra/network/bus/orderedpush) 判断每帧和发现丢尾：
+
+- **缺口**：`orderedpush.Classify` 判出序号跳号，当场关闭连接，不跳过缺的帧接着写。重复帧不重写。
+- **丢尾**：最后几帧丢了，后面又没有新帧，序号检查发现不了。Game 记下本绑定 `PublishOnce` 成功的连续水位（不是入队水位），在每次 Renew 结果里以 `PublishedOutSeq` 带回。Gate 拿它和自己已入队的序号比，落后就开始计时（`orderedpush.Checkpoint`），超过 `outbound.max_age` 仍没补齐就关闭连接。续期结果可能先于数据到达，所以给这段宽限；之后再来的更高水位不会延长同一缺口的期限。
+- 连接只是安静、Game 只是入队没发出去，都不会触发关闭。
+- 检测最迟在下一次续期（默认 `RenewInterval` 5s）之后，再加 `outbound.max_age` 和一次 sweep（不超过 1s）。
+
+Gate 的 outbound 订阅因 NATS pending 超限丢消息时，订阅仍可用，Gate 不再整体标为不健康，只计 `gate.channel.failure_total{role="gate",phase="outbound_slow_consumer"}`。回调拿不到丢的是哪条绑定，所以不据此踢掉别的连接；真正丢了包的绑定由上面的缺口或丢尾规则关闭。逐包回执模式下，丢了的包没有回执，由 Game 退役那条绑定。outbound 订阅的其他错误，以及 `close`、`broadcast` 订阅出错，仍会把 Gate 标为不健康。
+
+`orderedpush` 只是纯判定逻辑，不起协程、不依赖编解码。会话路由的下行帧（见 11 节）用同一套序号判定。
 
 ## 5. 广播
 
@@ -450,7 +480,7 @@ Tick 驱动放在业务 worker 和 Entity 锁之外。出站只在本地有界�
 | 上行 | 每连接在途 1 个，排队条目和字节；每 Gate 总额；每 Game 分额 | 有界拒绝；一个 Game 出故障不能占满其他 Game 的额度 |
 | 下行 | 每绑定和每进程的条目、驻留字节、在途字节、最大年龄 | 未准入时明确返回；准入之后失败就终止绑定，不静默丢包 |
 | 广播 | 发送侧和 Gate 的任务、字节、并发上限，快照目标数，有效去重记录数 | 部分成功和未知显式返回；单个慢连接被隔离，不重复放大广播，不无限驻留 payload |
-| NATS | server MaxPayload、客户端 pending 条目和字节、重连缓冲、inbox 数 | 启动时校验；slow consumer 或订阅丢包让该通道失败并恢复 |
+| NATS | server MaxPayload、客户端 pending 条目和字节、重连缓冲、inbox 数 | 启动时校验；outbound 订阅丢包只计 `outbound_slow_consumer`，丢了包的绑定按 4.6 关闭；其他订阅出错让 Gate 不健康 |
 | 控制面 | Bind / Renew / Close 专用的小额预算和超时 | 不和数据面无限争抢；耗尽时同样有界失败 |
 
 ### 7.2 包大小
@@ -542,13 +572,70 @@ ROOST_DATAENGINE_IT_NATS_URL=<私有 NATS 地址> go test -tags integration -cou
 | `TestRealGateLockstepCatchupOverASlowLinkDrill` | 除了 `ROOST_DATAENGINE_IT_NATS_URL`，还要设 `ROOST_DATAENGINE_IT_TOXIPROXY_URL` 和 `LS_DRILL_RATES`；这是测量，不是通过与否的断言 |
 | `TestRealGatePhysicsRoomRelay` | 除了 `ROOST_DATAENGINE_IT_NATS_URL`，还要加 build tag `physx` 并开启 cgo |
 
+## 11. 会话路由
+
+会话路由让一条已经绑定的玩家连接，和 Game 之外的一个受信进程（叫 owner，例如独立的 FPS 权威世界）直接交换高频帧，不经 Game 的业务 handler。Game 只负责发授权和撤销；帧在 Gate 和 owner 之间走。
+
+### 11.1 怎么接
+
+会话路由是可选的，只能手工装配：
+
+- 在 Gate 进程设 `wiring/gate.Options.Routes`（类型 `*gateway.RouteOptions`），或直接给 `gateway.GateDependencies.Routes`。不设就没有会话路由，Game 的 dispatcher 也不受影响。
+- `roost add gate` 生成的 Gate 不设它。要用就自己写 Gate 的接线。
+- 现成的接线是 [`wiring/fpsroute`](../../wiring/fpsroute/README.md)：Gate 用 `node.RouteOptions()`，Game 用 `node.Gates()` 安装和撤销授权，owner 用 `node.Push` 发帧。
+- 协议号来自工程的协议声明（`//roost:protocol session_route`，见[协议标签](../../codegen/docs/TAGS.zh-CN.md#会话路由协议)），生成的 `msgid.FreezeSessionRoutes()` 返回 `*sessroute.Directory`。
+
+`RouteOptions` 在 `NewGate` 时冻结：
+
+| 字段 | 说明 |
+| --- | --- |
+| `Catalog` / `Directory` | 路由目录，二选一。单 FPS 组用 `Catalog`，多组用 `Directory`。目录必须含 `RouteClosed` 控制号 |
+| `MaxTag` | 每条连接的短号上限，0 取 `sessroute.MaxTag`（16383） |
+| `ReadyTimeout` | 安装后多久内必须收到首帧，0 取 10s，超时退役这条路由 |
+| `Authorize` | 安装时的冷路径核对，例如 owner 实例和目录摘要是否登记过 |
+| `Forward` | 把客户端上行帧交给授权里的 owner；返回前要复制还要用的 body |
+
+`NewGate` 还会检查目录里最大的帧装得进 `MaxPayloadBytes`、单连接出站字节和一半驻留预算，装不下就启动失败。
+
+### 11.2 Gate 的三个入口
+
+这三个方法由 Gate 进程里的受信控制端调用（`wiring/fpsroute` 从认证过的 NATS 通道调），`source` 来自认证通道，不取报文自述。
+
+| 方法 | 谁调 | 做什么 |
+| --- | --- | --- |
+| `InstallRoute(ctx, source, grant, replaceGrantID, version)` | Game | 给一条完整绑定装授权，返回连接内的短号 tag。`source` 必须是 `grant.Binding.Game`。同组控制版本单调；同一 `GrantID` 只能续期（只改 `ExpiresUnixMilli`）。短号回绕复用时先给客户端写 `RouteReuseFence`，客户端回 `RouteReuseFenceAck` 之前返回 `ErrRouteFencePending`，Game 用同版本、同内容重试 |
+| `RevokeRoute(ctx, source, binding, group, grantID, version)` | Game | 精确撤销，给客户端发 `RouteClosed`。撤销可以先于安装到达，Gate 记下版本，挡住迟到的旧安装 |
+| `DeliverRoute(ctx, source, frame)` | owner | 下行帧。`source` 必须等于 `grant.Owner`。只确认进了 Gate 的有界出站，不等 socket |
+
+一条路由的顺序：
+
+1. Game 安装，拿到 tag 告诉客户端。
+2. 客户端发本组的 Ready。Ready 之前 owner 的帧一律拒收。
+3. owner 发第一帧，必须是基线（`Baseline`），序号为 1。之后序号逐一递增，用 `orderedpush.Classify` 判断。
+4. 收到基线之后，客户端的输入才转给 owner。
+
+### 11.3 出错怎么收尾
+
+- 下行帧跳号、首帧不是基线、长度超出声明范围：退役这条路由，给客户端发 `RouteClosed`（原因 `invalid-frame`）。重复帧拒收，不重写。
+- 下行入队失败（`outbound-capacity`）、上行执行槽满（`forward-capacity`）、`Forward` 出错（`owner-unavailable`）、授权过期或首帧超时（`expired`）：同样只退役这条路由。
+- 拒收或退役一条路由不关大厅连接，普通 PB 请求照常走。
+- 路由上行和普通转发共用执行槽和驻留上限，最多占 `ForwardWorkers` 的一半。
+
+需要“状态帧不能断”的组，调 `Gate.EnableStateStreamRecovery(group, silence)`。启用后，这个组的路由从 Ready 起超过 `silence` 没有新帧，或者下行出错（跳号、首帧不是基线、入队失败、过期），Gate 不再只发 `RouteClosed`，而是关闭整条物理连接，客户端用新连接恢复。撤销、替换、上行执行槽满和 `Forward` 出错仍只退役路由。Gate 侧的传输适配器发现某个状态帧已过期、到不了 Gate 准入点时，调 `DisconnectStateRoute` 封住连接。FPS 部署要用的容量预算由 `Gate.EnableFPSCapacity` 开启，详见 `wiring/fpsroute`。
+
+### 11.4 限制
+
+- 只在原 TCP 和 WebSocket 连接上可用。Dual/KCP 连接的跨 lane 投递没法用同一个 Fence 回执作证，安装返回 `ErrRouteUnsupported`。
+- 帧丢了不重放旧增量，只能重新授权、拿新基线。
+- Gate 只核对授权和序号，不解码帧内容，也不判断玩法是否合法。
+
 ## 限制
 
 ### 请求、出站与事务
 
 - 通道不保证 exactly-once；结果未知的 `Forward` 不会重发，非幂等 handler 须通过业务幂等 ID 与查询接口对账。外部 RS v2 无通用错误包，客户端不感知内部 `Unknown`。
 - 同一绑定的输出仅按入队先后排序，不保证业务响应一定早于该 handler 触发的 Sync；租期失效与绑定换代不会撤销已接纳的事务。
-- Game→Gate 的 ACK 丢失后不重放出站包，直接关闭旧绑定由客户端重连走全量或追帧恢复。
+- 出站包不重放：单向模式下 NATS 丢的包由 Gate 按序号缺口或续期水位发现后关闭连接，逐包回执模式下回执丢失由 Game 退役绑定，都靠客户端重连走全量或追帧恢复；单向模式的丢尾最迟要到下一次续期加 `outbound.max_age` 后才发现，期间客户端可能停在旧状态。
 - 跨机期限预算依赖有界时钟偏差，超出 `ClockSkew` 会导致剩余预算失真；`Lease` 15s 与 `RenewInterval` 5s 为默认配置而非实测恢复时间。
 
 ### 广播、Lockstep 与传输边界
@@ -559,5 +646,5 @@ ROOST_DATAENGINE_IT_NATS_URL=<私有 NATS 地址> go test -tags integration -cou
 
 ### 升级与安全
 
-- 内部 MessagePack 信封只认当前版本，不做新旧双读；升级时需同步更新两端与生成物，并先排空旧持久队列。
+- 内部 MessagePack 信封只认当前版本（`InternalVersion` 3），不做跨版本号双读；版本号变化时需同步更新两端与生成物，并先排空旧持久队列。版本 3 内新增的单向下行靠 Bind 协商，新旧 Gate/Game 混跑时那条绑定退回逐包回执。
 - 不开 NATS ACL 时，payload 自报的 GateID 与 subject 仅防误投不防内网进程冒充；文中 ACL 样例仅覆盖 Gate 通道，生产配置须补齐 Bus、Account RPC 等其余服务权限。
