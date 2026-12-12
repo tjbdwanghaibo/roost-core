@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [v1.64.0] - 2026-12-12
+
 - **区服目录改存 etcd，动态入口随实例租约（新部署）**：区服卡、清单索引、合服别名与运营标签写入 etcd 无租约键；Game 上报的 TCP / WS 入口写入带租约的键并带每次启动独有的 owner，正常停机按 owner 撤销，旧实例迟到的撤销摘不掉新入口。account owner 现在必须同时有 redis、etcd、nats。**不导入旧 Redis 区服与心跳数据，新旧版本不能共用 `account.key_prefix`。** 见 [区服状态运维手册](docs/operations/server-state-storage.md)。
 - **人数统计与按人数导量**：`Accounts.QueryPopulation` 给出游戏注册数、绑定服已建角数、承载服在线数，每项单独标明是否已知。`portal.population_mode` 选 `periodic`（缺省）或 `live`，`portal.recommendation` 选 `newest`（缺省）/ `least_online` / `fewest_registered_roles`，`portal.crowded_online_threshold` 为正时派生 `crowded` 标签；周期快照按 `account.population_refresh_interval`（缺省 30s）刷新，超过 3 倍间隔视为未知。`portal_rules.go` 归工程所有，已生成的工程要自己补 `recommendBy`。见 [portal 模块](modules/portal/README.md)。
 - **在线人数按承载服去重 PlayerID，区分 0 与未知**：上报的 `load` 改为已激活连接的去重 PlayerID 数，新增 `load_known`；没有计数能力或没有样本时为未知，地址和标签照常返回。见 [login 模块](modules/login/README.md)。
