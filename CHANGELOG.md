@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 - **FC1 全房下行额度占满时断开积压最多的成员**（2026-12-12）：之前碰上额度的连接直接按慢消费者断开，它自己的队列可能是空的，几个卡住的成员能让健康成员一起掉线。现在先让同房里还没写出的积压比它多的最大持有者让位，普通会话断开并丢掉积压，DL1 `session` 会话停掉 FC 流后按慢消费者断开；腾出额度后这一帧照常入队，没人比它积压得多时才断开它自己。见 [可选 Relay 房间时钟 FC1](docs/networking/relay-optional-frame-sync.md)。
+- **`ForInbox` 回信订阅溢出后可以重建**（2026-12-12）：回信订阅积压超过 4096 条或 16 MiB 后句柄永久失败，以前之后同一前缀的请求一直报错，account 的 `live` 在线数到重启前都是未知。现在再按同一前缀调用 `ForInbox` 会退订旧订阅并重建，`live` 在线数从下一次查询起恢复；Gate 在装配时取一次句柄，仍按 fail-stop 处理。见 [Gateway 实现](docs/networking/gateway-implementation.md#74-共享-nats-的回信订阅)。
 - **生成物要求的最低 core 提到 v1.64.0**（2026-12-12）：声明会话路由的协议生成代码 import v1.64.0 新增的 `client/wire/sessroute`，实体标记的新写法（`id=` 必写、Kind 常量由生成器写）v1.63.0 的 CLI 不认。`framework-compat` 的 minimum 组合同步钉到 v1.64.0。
 
 ## [v1.64.0] - 2026-12-12

@@ -192,7 +192,7 @@ default:
 
 `SubscribeBounded` 建的订阅有待处理上限（`fnats.PendingLimits` 的 `Messages` 和 `Bytes`）。回调处理不过来、积压超过上限时，nats.go 丢掉后来的消息，并通过异步错误回调报一次慢消费者。驱动把这个错误交给该订阅的 `PendingLimits.OnError`。
 
-只有建订阅时给了 `OnError` 的那个订阅会收到，别的订阅和普通的 `Subscribe` 都收不到。框架里用它的有 Gate 与 Game 之间的接入通道、Saga 的回信和查询、relay 的大厅命令，以及驱动自己的 `ForInbox` 回信通道。
+只有建订阅时给了 `OnError` 的那个订阅会收到，别的订阅和普通的 `Subscribe` 都收不到。框架里用它的有 Gate 与 Game 之间的接入通道、Saga 的回信和查询、relay 的大厅命令，以及驱动自己的 `ForInbox` 回信通道。`ForInbox` 的句柄收到这个错误后永久失败；再按同一前缀调用 `ForInbox` 会退订旧订阅并重建，已拿着旧句柄的调用方仍看到失败。
 
 收到的错误同时满足两个判断：
 

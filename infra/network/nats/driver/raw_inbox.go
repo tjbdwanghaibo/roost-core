@@ -16,6 +16,7 @@ const maxInboxPrefixes = 16
 // ForInbox 复用同一 NATS 连接，每个角色前缀只有一个有界回信订阅。
 // 请求只登记一个 waiter，回调只做表查找/非阻塞交付；取消移除 waiter，迟到回信丢弃。
 // 命名句柄归共享 Client 所有，连接关闭同时唤醒全部 waiter，不另建总线或重投。
+// 订阅积压溢出（4096 条或 16 MiB）时该句柄永久失败；再按同一前缀调用 ForInbox 会退订它并重建。
 func (client *Client) ForInbox(prefix string) (fnats.RawClient, error) {
 	if err := client.admit(); err != nil {
 		return nil, err
@@ -29,7 +30,13 @@ func (client *Client) ForInbox(prefix string) (fnats.RawClient, error) {
 		return nil, fnats.ErrClosed
 	}
 	if existing := client.state.inboxes[prefix]; existing != nil {
-		return existing, nil
+		if !existing.failed() {
+			return existing, nil
+		}
+		// 回信订阅积压溢出过：旧句柄保持失败，已拿着它的调用方（装配时只取一次的 Gate）仍按 fail-stop 处理；
+		// 缓存换成新订阅，之后按前缀取的调用方（每次查询都取的 account live 在线数）从下一次请求起恢复。
+		_ = existing.sub.Unsubscribe()
+		delete(client.state.inboxes, prefix)
 	}
 	if len(client.state.inboxes) >= maxInboxPrefixes {
 		return nil, errors.New("nats: raw inbox prefix capacity")
@@ -68,6 +75,11 @@ func (inbox *inboxClient) fail(err error) {
 		inbox.failure = err
 		close(inbox.done)
 	}
+}
+func (inbox *inboxClient) failed() bool {
+	inbox.mu.Lock()
+	defer inbox.mu.Unlock()
+	return inbox.failure != nil
 }
 func (inbox *inboxClient) receive(msg *fnats.Msg) {
 	inbox.mu.Lock()

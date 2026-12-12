@@ -277,6 +277,67 @@ func TestRealScopedInboxReusesSubscriptionAndCancelsOnlyItsWaiter(t *testing.T) 
 	}
 }
 
+// 回信订阅积压溢出过一次后，按同一前缀再取 ForInbox 得到的是重建的订阅，请求照常拿到回信；
+// 已经拿着旧句柄的调用方（装配时只取一次的 Gate）仍看到失败，不会被悄悄换成新订阅。
+func TestRealScopedInboxIsRebuiltAfterPendingOverflow(t *testing.T) {
+	client := rawTestClient(t)
+	prefix := fmt.Sprintf("roost.raw.overflow.n%d", time.Now().UnixNano())
+	scoped, err := client.ForInbox(prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawTestFlush(t, client)
+	inbox := scoped.(*inboxClient)
+	// 扣住回调：receive 要取 inbox.mu，这期间回信只能在订阅里积压。同一连接上 Flush 返回时，
+	// 之前发出的消息已全部投到本订阅，积压超过 4096 条后 nats.go 报慢消费者。
+	inbox.mu.Lock()
+	for range 5000 {
+		if err := client.PublishOnce(prefix+".flood", []byte{1}); err != nil {
+			inbox.mu.Unlock()
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	flushErr := client.FlushContext(ctx)
+	inbox.mu.Unlock()
+	if flushErr != nil {
+		t.Fatal(flushErr)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		inbox.mu.Lock()
+		failed := inbox.failure != nil
+		inbox.mu.Unlock()
+		if failed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("pending overflow did not fail the inbox")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	responder, err := client.SubscribeBounded(prefix+".request", fnats.PendingLimits{Messages: 64, Bytes: 1 << 20}, func(msg *fnats.Msg) { _ = client.PublishOnce(msg.Reply, msg.Data) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = responder.Unsubscribe() }()
+	rawTestFlush(t, client)
+	if _, err := scoped.RequestContext(ctx, prefix+".request", []byte("old")); err == nil {
+		t.Fatal("old handle recovered silently after overflow")
+	}
+	fresh, err := client.ForInbox(prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh == scoped {
+		t.Fatal("ForInbox kept returning the inbox that failed on overflow")
+	}
+	data, err := fresh.RequestContext(ctx, prefix+".request", []byte("after overflow"))
+	if err != nil || string(data) != "after overflow" {
+		t.Fatalf("rebuilt inbox request: %q %v", data, err)
+	}
+}
+
 // 真实 NATS 验收：排空被预算截断、硬关之后，nats.go 的排空协程会把状态翻回 DRAINING_PUBS、最长约 5s 内 IsConnected 为 true。
 // 就在这段窗口里把守卫表整张跑一遍：每个导出方法照样按驱动自己的已关闭状态回答（fnats.ErrClosed / nil / false），与 nats.go
 // 此刻报什么无关。需要 ROOST_DATAENGINE_IT_NATS_URL（scripts/mirror-local.sh 的私有环境）。
