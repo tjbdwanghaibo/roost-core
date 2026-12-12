@@ -107,7 +107,10 @@ type routeGroupState struct {
 	stream           *routeStream
 }
 type routeStream struct {
-	writerBudget       *fpsWriterBudget // immutable after Install; nil for original path
+	writerBudget *fpsWriterBudget // immutable after Install; nil for original path
+	// writerSeat 是 writerBudget 记账用的席位，安装时定下、之后不变。续期会改写 grant，
+	// 而 writer 只持 queueMu 记账，所以不能再从 grant 现算。
+	writerSeat         fpsWriteSeat
 	grant              RouteGrant
 	tag                uint16
 	fence              string
@@ -252,6 +255,7 @@ func (g *Gate) InstallRoute(ctx context.Context, source ProcessIdentity, grant R
 	stream := &routeStream{grant: grant, tag: tag}
 	if grant.Group == sessroute.Group {
 		stream.writerBudget = g.fpsWriterBudget.Load()
+		stream.writerSeat = keyForWrite(grant)
 	}
 	if reuse {
 		stream.fence = newBindingToken()

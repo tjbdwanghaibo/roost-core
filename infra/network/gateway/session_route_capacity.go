@@ -75,8 +75,7 @@ type fpsWriterBudget struct {
 func keyForWrite(g RouteGrant) fpsWriteSeat {
 	return fpsWriteSeat{fpsWriteRun{g.Binding.Game, g.Owner.Process, g.RunID}, g.Seat}
 }
-func (b *fpsWriterBudget) take(g RouteGrant, n int64) bool {
-	k := keyForWrite(g)
+func (b *fpsWriterBudget) take(k fpsWriteSeat, n int64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if n > b.perSeat-b.seats[k] {
@@ -86,8 +85,7 @@ func (b *fpsWriterBudget) take(g RouteGrant, n int64) bool {
 	b.runs[k.fpsWriteRun] += n
 	return true
 }
-func (b *fpsWriterBudget) give(g RouteGrant, n int64) {
-	k := keyForWrite(g)
+func (b *fpsWriterBudget) give(k fpsWriteSeat, n int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.seats[k] -= n

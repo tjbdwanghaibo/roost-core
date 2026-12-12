@@ -464,7 +464,7 @@ func (session *tcpSession) enqueue(ctx context.Context, next outboundFrame, mode
 	}
 	if stream := next.routeStream; stream != nil {
 		if b := stream.writerBudget; b != nil {
-			if !b.take(stream.grant, size) {
+			if !b.take(stream.writerSeat, size) {
 				session.budget.release(size)
 				session.queueMu.Unlock()
 				return nil, ErrAdmissionFull
@@ -495,7 +495,7 @@ func (session *tcpSession) dequeuedLocked(next outboundFrame) {
 	size := int64(len(next.payload)) + headerSize
 	if stream := next.routeStream; stream != nil {
 		if b := stream.writerBudget; b != nil {
-			b.give(stream.grant, size)
+			b.give(stream.writerSeat, size)
 			session.budgetedStreams[stream] -= size
 			if session.budgetedStreams[stream] == 0 {
 				delete(session.budgetedStreams, stream)
@@ -515,7 +515,7 @@ func (session *tcpSession) releaseOutbound() {
 	session.queueMu.Lock()
 	session.released = true
 	for stream, size := range session.budgetedStreams {
-		stream.writerBudget.give(stream.grant, size)
+		stream.writerBudget.give(stream.writerSeat, size)
 	}
 	session.budgetedStreams = nil
 	session.budget.release(session.queuedBytes)
