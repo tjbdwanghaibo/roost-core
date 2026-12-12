@@ -47,7 +47,7 @@ jobs:
         run: |
           version_args=()
           if [ "$SET" = minimum ]; then
-            version_args=(-roost-core-version v1.64.0)
+            version_args=(-roost-core-version v1.65.0)
           fi
           mods=configdata
           services=game
@@ -96,8 +96,8 @@ jobs:
           # Verify the generated Makefile invokes the generator at the pinned
           # core release rather than an older floor without codegen/cmd/roost:
           # run a real make target and check every generator invocation.
-          if make -n sync generate check-generated doctor id-check 2>/dev/null | grep 'cmd/roost@' | grep -v 'cmd/roost@v1.64.0 '; then
-            echo "::error::the generated Makefile runs a generator other than the pinned core v1.64.0"
+          if make -n sync generate check-generated doctor id-check 2>/dev/null | grep 'cmd/roost@' | grep -v 'cmd/roost@v1.65.0 '; then
+            echo "::error::the generated Makefile runs a generator other than the pinned core v1.65.0"
             exit 1
           fi
           make id-check
