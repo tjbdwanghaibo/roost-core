@@ -14,6 +14,16 @@
 - 收局时先 `Freeze`，得到所有仍待清理的完整 Grant（含等待 Ready、故障流、Gate 安装结果未知的预留）。清单在 owner 而非 Game 本地。向各自 Gate 确认销权后逐项 `Revoke`，最后 `End` 等待回收。超时按原键重试，不能因某个 Game 本地记录消失而声称撤干净。
 - `Stats()` 返回当前资源/墓碑用量、实际 `Push` 成功数及意外退出计数；不返回 token、Grant、名单或连接身份。`MaxRuns` 限制正在建、运行和排空的世界总数；`MaxRecords` 包含活局与局墓碑；`MaxGrants` 限制授权记录及绑定高水位。满时显式拒绝，不逐出仍可抗迟到操作的记录。使用完毕调用 `Close(ctx)`，超时可重试。进程重启不恢复进程内世界，不能复用旧 incarnation。
 
+`managed.Config` 的上限字段写 0 时取默认值；负数或不满足范围的值让 `managed.New` 返回 `ErrInvalid`：
+
+| 字段 | 零值时 | 范围 | 管什么 |
+| --- | --- | --- | --- |
+| `MaxRuns` | 16 | ≥ 1 | 同时在建、运行和排空的世界数 |
+| `MaxRecords` | `max(128, MaxRuns)` | ≥ `MaxRuns` | 活局记录加局墓碑 |
+| `MaxGrants` | 4096 | ≥ 1 | 授权记录及绑定高水位 |
+| `PushTimeout` | 1 s | (0, 10 s] | 每帧调用 `Push` 的期限，超时算这条席流失败 |
+| `Instance` | 随机生成 | 合法的进程代次 | 本 owner 的 incarnation |
+
 ## 世界时钟与回调
 
 [core 固定步时钟](../../infra/base/fixedstep/clock.go)只等固定单调截止点、检查取消并在当前 owner 上调用 [FPS 每拍回调](world_tick.go)；同一世界不并发执行回调。一个可复用的 `time.Timer` 负责唤醒，不按通知条数推进。每次 `onWorldTick` 依次调用 `processJoins`（拍首 FIFO 队列快照）、`advanceWorld`（输入、导航和一步模拟）、`finishWorldTick`（业务和观测 hook、偶数拍发布）。网络写与异步编码不在 owner 回调内。
@@ -111,6 +121,6 @@ dotnet build service/fpsroom/testdata/shotclient/ShotClient.csproj --artifacts-p
 FPSROOM_SHOT_CLIENT="$out/bin/ShotClient/debug/ShotClient.dll" go test -tags shotinterop -run TestCSharpMixedShotStreams ./service/fpsroom
 ```
 
-房间可选的 `Config.Navigation` 把[内部地图 manager](../../gameplay/navmanager/README.md) 的同一不可变快照传给本 tick 的 `Before`/`After`，不锁世界、不注册 core service。后台几何烘焙、CAS 冲突、旧路径拒绝及 60 Hz 复跑见 [navmanager](../../gameplay/navmanager/README.md)；缺省房间不创建导航 worker。
+房间可选的 `Config.Navigation` 把[内部地图 manager](../../gameplay/navmanager/README.md) 的同一不可变快照传给本 tick 的 `Before`/`After`，不锁世界、不注册 core service。后台几何烘焙、CAS 冲突和陈旧结果的处理见 [navmanager](../../gameplay/navmanager/README.md)；与 60 Hz 房间并行反复重烘的回归在 [navigation_rebake_integration_test.go](navigation_rebake_integration_test.go)，要 `navintegration` 标签和 `ROOST_NAVBAKE` 指向的烘焙程序。缺省房间不创建导航 worker。
 
 官测涵盖四种模式的真实 TCP 闸门、首帧及实读字节核对，私有奇步事件、重连权威水位和完整基线、旧会话隔离、取消解阻塞、过期追步、坏帧及写截止。慢读回归用**真实回环 TCP**、较小内核缓冲和放大的测试场景稳定制造背压；健康席位继续收包，不把此回归当作生产吞吐数据。

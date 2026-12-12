@@ -124,7 +124,7 @@ git ls-files '*.go' | grep -vE '(^|/)testdata/|(^|/)docs/' | xargs -n1 dirname |
 | [gameplay/battleasset](../../gameplay/battleasset) | 离线骨骼动作战斗球代理（v1）加载、校验与相对运动扫掠判定 | [离线骨骼提取工具](../../tools/battleasset/README.md) |
 | [gameplay/cellworld](../../gameplay/cellworld) | 固定网格分区大世界：Cell/Ghost 权威、跨格交接、共享写授权与容错恢复 | [CellWorld](../../gameplay/cellworld/README.md) |
 | [gameplay/fpsarena](../../gameplay/fpsarena) | 单区权威 FPS 战斗世界：BVH 几何查询、历史回溯 Trace、飞行弹体与可变掩体 | [大地图 FPS 权威评估](../performance/fps-authority-60-30.md) |
-| [gameplay/fpsnpc](../../gameplay/fpsnpc) | 基于导航与场地状态的权威 FPS 场景 NPC 意图生成器 | [大地图 FPS 权威评估](../performance/fps-authority-60-30.md) |
+| [gameplay/fpsnpc](../../gameplay/fpsnpc) | FPS 基准场景的固定脚本 NPC 意图生成器（不是通用战术 AI） | [README](../../gameplay/fpsnpc/README.md) |
 | [gameplay/fpsrep](../../gameplay/fpsrep) | FPSR v1 可靠连接采样复制：64 m 空间 AOI、分档字段增量与 CRC-32C 链式校验 | [FPSR v1 复制协议](../../gameplay/fpsrep/README.md) |
 | [gameplay/heartbeat](../../gameplay/heartbeat) | 按实体 50ms～60s 十档心跳驱动与批处理投递 | [时间与定时器](../internals/10-time.md) |
 | [gameplay/heartbeat/internal/bench](../../gameplay/heartbeat/internal/bench) | 心跳时间轮与最小堆调度性能对照基准 | [时间与定时器](../internals/10-time.md) |

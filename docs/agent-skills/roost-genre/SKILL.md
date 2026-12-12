@@ -207,7 +207,7 @@ cd "$CORE" && ROOST_<GENRE>_KEEP=1 bash scripts/test-<genre>-generated.sh   # �
 
 | 类型 | 结论 | 原因（出处） |
 | --- | --- | --- |
-| FPS / 动作射击 | 不建议 | 心跳最短 50ms（`docs/core/time-and-timers.md`），没有更高频的档位。这不是 Sync 的发送上限（on_change 在提交后汇总唤醒，`docs/core/sync.md`）。没有延迟补偿 / 命中回溯，没有通用客户端预测；接入层是可靠有序流 |
+| FPS / 动作射击 | 不出 demo；只有单区权威房零件 | 实体心跳最短 50ms（`docs/core/time-and-timers.md`），没有更高频的档位，FPS 战斗不能写在 Player / 场景实体上。这不是 Sync 的发送上限（on_change 在提交后汇总唤醒，`docs/core/sync.md`）。框架另有单区权威 FPS 房（`service/fpsroom/README.md`）：60 Hz 固定步；即时命中最多回看 12 个模拟步，射手、目标和动态掩体一起回看，飞行弹和交互用当前状态（`gameplay/fpsarena`）；FPSR v1 分档增量复制（`gameplay/fpsrep/README.md`）；经 Gate 接到多局 owner（`wiring/fpsroute/README.md`）；只走可靠有序的 TCP 连接。仍没有：跨进程分区、视线遮挡剔除、客户端预测与回滚、房间持久化与跨机接管、genre 模板与生成工程，接线全部手写 |
 | 无缝开放世界（多进程分区） | 固定分区可做，容量未达标 | 用 `cellworld` 模块（`modules/cellworld/README.md`，契约见 `gameplay/cellworld/README.md`）：固定网格、一个进程一个 Cell，Player 留在 Base 进程，跨格移动、跨 Cell 攻击、死亡奖励有正式路径。不支持动态拆格、一个进程多个 Cell、跨多个 Cell 的原子战斗结算。千人 / 50ms 状态同步目标在本机没有通过（`docs/performance/cellworld.md`），Linux、跨机、生产 Redis 高可用没有实跑。用户要做时如实说明，装模块；Player / 场景 / 怪物的接线照 game-demo 的 `game/entities/player/cell_base.go` 与 `internal/service/game/partition.go` 写，容量验收写进文档的限制 |
 | MOBA 状态同步 / RTS | 暂缓 | 阵营视野挂接几十个，必须用 ApplyAsync 并按自身密度压测（`docs/core/sync.md`）；没有纵切，没有容量数据。帧同步 MOBA 走 moba-lockstep |
 
