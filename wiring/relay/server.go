@@ -185,7 +185,8 @@ type command struct {
 // commandLeave 与 service/lobby.CommandLeave 同值。
 const commandLeave = "leave"
 
-// handleCommand 处理一条 lobby 命令。解不开、类型不认识的命令记日志后丢弃：命令是尽力而为的，房间状态以 relay 为准。
+// handleCommand 处理一条 lobby 命令。解不开、类型不认识的命令记日志后丢弃：leave 是尽力而为的，房间状态以 relay 为准。
+// 返回 true 表示要把命令原样回到回信主题；只有 end_managed 在本进程（boot_id 相符）执行完才返回 true。
 func handleCommand(server *domain.Server, data []byte) bool {
 	var cmd command
 	if err := json.Unmarshal(data, &cmd); err != nil {

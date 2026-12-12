@@ -225,6 +225,7 @@ const { roomGone } = await client.leave(); // 经 lobby 离开、close；房间�
 | `compressor` | `defaultCompressor()` | 快照与交接数据的压缩方式 |
 | `reconnect.maxAttempts` | 0 | 断线后自动重连的次数，0 不重连 |
 | `reconnect.minBackoffMs` / `reconnect.maxBackoffMs` | 500ms / 5s | 重连退避的范围 |
+| `shortHeader` | `false` | 普通房可选的定向短头，见下面的“普通房可选的定向短头（SH1）” |
 
 ### 帧
 
@@ -234,6 +235,25 @@ const { roomGone } = await client.leave(); // 经 lobby 离开、close；房间�
 - ticket 里的地址不是 `ws://` / `wss://` 时，`connect` 报错。
 
 收帧上限是 `max(maxPayloadBytes, snapshotMaxBytes + 64 KiB)`。`YouAreHost` 带着满额快照和成员名单，可以比 relay 的 `max_payload_bytes` 大，所以 `snapshotMaxBytes` 要等于 relay 的 `snapshot_max_bytes`（缺省 256 KiB）。
+
+### 普通房可选的定向短头（SH1）
+
+`shortHeader` 缺省为 `false`。服务端实例开了 `relay.short_header: true` 时，lobby 给普通房的建房或加入票据加上 `short_header: true`，`LobbyClient` 把它转成票据的 `shortHeader`。
+
+```ts
+const client = new RelayClient(lobby, { game: "party", shortHeader: true });
+await client.connect(await lobby.joinRoom(roomId, { game: "party" }));
+client.sendRoom(buddySlot, 7, ping); // 协商成功后，非零目标的小帧自动用短头
+```
+
+- 开关为 `true`、票据也带提示时，SDK 在收到 `Welcome` 后自动发一次 RS `Offer`（操作码 88）。两者缺一就不发。
+- `connect` 不等 `Accept`，等的时候照常用 RS 收发。
+- 收到本连接上有效的 `Accept`（操作码 73）后，非零目标的 Game / Room 帧自动用短头；广播（`ALL`）、控制帧和正文超过 65536 字节的帧仍用 RS。没请求就收到 `Accept`，或 `Accept` 格式不对，按协议错误断开这条连接。
+- 玩法照常调 `sendGame` / `sendRoom`，不用改。`send` 拒绝发两个协商码，返回 `false`。
+- 重连从 RS 重新开始，按新票据的提示再协商一次。
+- DL1 房间和 FC1 房间不协商短头，票据里也没有这个提示。
+
+协议细节、字节数对照见[定向短头 SH1](../../docs/networking/relay-routing-modes.md#在普通房启用短头-v1sh1)。
 
 ### 心跳
 

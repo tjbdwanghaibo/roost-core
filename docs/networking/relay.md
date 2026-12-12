@@ -134,12 +134,16 @@ WebSocket 接入（`relay.ws_listen`）的规则：
 | 68 `HostResumed` | relay → 成员：房主在宽限期内回来了 | 房主槽位 | `[epoch 8B]` |
 | 69 `Rejected` | relay → 发快照 / 转交的连接，连接保留 | 0 | `[被拒的操作码 1B][原因 1B][seq 8B]`；seq 是被拒快照的 seq，转交为 0。原因见下表 |
 | 70 `MemberPresence` | relay → 当前房主 | 上报的成员的槽位 | `[1 前台 / 0 后台]`，即成员 `Presence` 的载荷 |
+| 73 `ShortAccept` | relay → 发过 `ShortOffer` 的连接 | 0 | `[01]`；接受普通房定向短头。这一帧在发送队列里是切换边界，之后 relay 发给这条连接的定向数据帧可以用短头 |
 | 80 `Transfer` | 房主 → relay | 目标槽位 | `[epoch 8B][交接数据]`：epoch 是房主发起转交时的任期，不等于此刻的 epoch 时拒收（`Rejected{stale_epoch}`，见第 4A 节）；交接数据不透明，不超过 `snapshot_max_bytes` |
 | 81 `Leave` | 任何人 → relay | 0 | 无；relay 回 `Closed{left}` 后断开 |
 | 82 `Successors` | 房主 → relay | 0 | 槽位列表，每个 4B，至多 256 个 |
 | 83 `Snapshot` | 房主 → relay | 0 | `[seq 8B][快照字节]`；快照字节不超过 `snapshot_max_bytes` |
 | 84 `HostReady` | 新房主候选 → relay | 0 | `[epoch 8B]`，等于 `YouAreHost` 里的 epoch |
 | 85 `Presence` | 任何成员 → relay | 0 | `[1 前台 / 0 后台]`；别的长度或取值按协议错误断开（与 `Mute` 一致） |
+| 88 `ShortOffer` | 客户端 → relay，收到 `Welcome` 之后 | 0 | `[01]`；请求普通房定向短头，只在票据带 `short_header: true`、客户端也开了开关时发 |
+
+短头协商的两帧本身总是 RS 格式，规则和短头的编码见[定向短头 SH1](relay-routing-modes.md#在普通房启用短头-v1sh1)，金样是 `client/spec/relay-short-v1.json`。同一区间里，DL1 用 71、72、86、87，见 [DL1 线上格式](relay-delivery-wire.md)；房间时钟 FC1 用 74～76、89～91，见 [FC1](relay-optional-frame-sync.md#线上格式rs-控制通道外层-slot0整数大端)。
 
 `Rejected` 的原因码：
 
@@ -411,7 +415,8 @@ export function cursorOutput(host: RelayClient, target = ALL) {
 |---|---|---|
 | relay → lobby | NATS `<subject>.events` | 房间报告（JSON）。`service/relay.Report` 的字段名与 `service/lobby.RoomEvent` 一致 |
 | lobby → relay | NATS `<subject>.relay.<instance>` | 命令 `{"type":"leave","room","account"}`：把账号移出房间；活跃房的房主离开时按第 4A 节换主，不等于房主主动解散 |
-| relay → lobby | etcd `<registry_prefix><instance>` | `{"instance","tcp_addr","ws_addr"}`；开启普通房短头时另有 `short_header: true` 和 `boot_id`，仅作能力提示。挂在 relay 自己的租约上（`relay.registry_ttl`） |
+| lobby → relay（request） | NATS `<subject>.relay.<instance>` | 命令 `{"type":"end_managed","room","account":"","boot_id"}`：结束一局托管房（见下面“托管房”）。`boot_id` 是本进程时，断开这一局的所有连接，把命令原样回到回信主题；对不上不回 |
+| relay → lobby | etcd `<registry_prefix><instance>` | `{"instance","tcp_addr","ws_addr"}`；开启普通房短头时另有 `short_header: true` 和 `boot_id`，仅作能力提示；登记了交付策略、房间时钟策略或开了托管房时另有对应字段，见 [Lobby 手册 §5.1](lobby.md)。挂在 relay 自己的租约上（`relay.registry_ttl`） |
 | relay → lobby | Redis 房间数样本 | 定期刷新当前实例 `Stats().Rooms`；只匹配 etcd 当前实例名与租约，过期或旧代的样本不参与负载排名 |
 | relay → lobby | NATS request `<subject>.verify` | 验权（第 3 节第 2 步）：请求 `{"room","account","relay","create"}`，答复 `{"ok":true}` 或 `{"ok":false,"reason":...}`；lobby 用队列组 `lobby` 订阅，一个实例答复 |
 
@@ -445,6 +450,16 @@ Serve 开始后申请租约并登记地址和能力，租约丢了重新申请�
 
 实例名 `relay.instance` 不写时取 `<server_type>-<sid>`。只允许字母、数字、`_`、`-`，1～64 个字符。它是令牌里的 relay 实例，也是 etcd 键与命令主题的最后一段。
 
+### 托管房
+
+托管房是可信服务端经 lobby 的 Go 入口开的固定名单房间，谁能开、名单和结束规则见 [Lobby 手册 §7](lobby.md#7-托管房可信服务开的固定名单房间)。relay 一侧：
+
+- `relay.managed_rooms: true` 时才在广播里写 `managed_boot`，lobby 只把托管房分给这样的实例。缺省关闭，普通房和 DL1 不受影响。
+- 令牌是普通 `rt1`，房间号形如 `m1-<64 个十六进制字符>-<结束秒>`。验权请求另带本进程的 `boot_id`。
+- 房间按房间号里的结束秒关闭：到点直接关掉所有连接的 socket，即使一直有流量。为了不被慢连接拖住，不保证客户端先收到 `Closed`；房间报告的原因是 `room_closed`。过了结束秒也不能再建这个房间。
+- 收到 `end_managed` 时，先记住这个房间号直到结束秒，再断开这一局的所有连接，然后回执。所以回执到达时转发已经停止，已经验权通过、还没进房的房主也建不了房。
+- relay 进程崩溃时托管房随之丢失，不迁移。
+
 ## 6. 接线与配置
 
 装配就是“最短接法”里的那一行 `a.RegisterServer(relay.ServiceName, relay.NewServer(), relay.NewMod())`。各部分的职责：
@@ -469,6 +484,9 @@ relay:
   registry_prefix: /party/relays/        # 与 lobby.relay_registry_prefix 相同
   # instance、registry_ttl 与第 4 节的限额都有缺省值
   # short_header: true                    # 可选：普通房定向短头；客户端也需 opt-in 并在本连接完成协商
+  # managed_rooms: true                   # 可选：接受可信服务经 lobby 开的托管房，缺省关闭（第 5 节“托管房”）
+  # frame_policies:                       # 可选：房间时钟 FC1 策略，不写不启用；lobby 按玩法用 frame_policy 选用
+  #   duel60: {hz: 60, inputs: [1001], latest: [1002]}
   ws_listen: ":7101"                      # 可选：浏览器客户端
   ws_path: /relay                         # 缺省 /relay
   ws_advertise_addr: wss://relay1.example.com/relay   # 开了 ws_listen 就必填，经 etcd 广播为 ws_addr
@@ -487,6 +505,16 @@ WebSocket 的几项规则：
 - 单条消息上限取客户端可能发来的最大一帧，即 `service/relay.Config.MaxFrameBytes`，算法见第 4 节。
 - 升级请求的期限取 `auth_timeout`。
 - TLS（wss）由前置负载均衡终结。
+
+`frame_policies` 的每一条：
+
+| 键 | 说明 |
+|---|---|
+| `hz` | 必填，30 或 60 |
+| `inputs` | 必填，至少一个。封帧的离散输入消息号，非零 uint32 十进制 |
+| `latest` | 可选。走快通道、可覆盖的完整状态消息号，不能和 `inputs` 重叠 |
+
+策略名只许小写字母、数字、`_`、`-`，1～64 个字符。`inputs` 与 `latest` 合计最多 256 个、互不重复。写错了进程起不来，`--check-config` 也查得出。用法见 [FC1](relay-optional-frame-sync.md)。
 
 ## 限制
 
