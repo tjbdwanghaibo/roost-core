@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [v1.65.0] - 2026-12-13
+
 - **FC1 全房下行额度占满时断开积压最多的成员**（2026-12-12）：之前碰上额度的连接直接按慢消费者断开，它自己的队列可能是空的，几个卡住的成员能让健康成员一起掉线。现在先让同房里还没写出的积压比它多的最大持有者让位，普通会话断开并丢掉积压，DL1 `session` 会话停掉 FC 流后按慢消费者断开；腾出额度后这一帧照常入队，没人比它积压得多时才断开它自己。见 [可选 Relay 房间时钟 FC1](docs/networking/relay-optional-frame-sync.md)。
 - **`ForInbox` 回信订阅溢出后可以重建**（2026-12-12）：回信订阅积压超过 4096 条或 16 MiB 后句柄永久失败，以前之后同一前缀的请求一直报错，account 的 `live` 在线数到重启前都是未知。现在再按同一前缀调用 `ForInbox` 会退订旧订阅并重建，`live` 在线数从下一次查询起恢复；Gate 在装配时取一次句柄，仍按 fail-stop 处理。见 [Gateway 实现](docs/networking/gateway-implementation.md#74-共享-nats-的回信订阅)。
 - **战报分页回放 `gameplay/battlereport`，自走棋与卡牌 RPG 夹具产出终局战报**（2026-12-12）：`battlereport.New` 校验不可变报告，按报告 ID + 内容摘要辨认版本，`Page` / `Snapshot` 只在完整逻辑步边界分页和设检查点，可见事件上限由服务端传入。自走棋对阵演算和卡牌 RPG 自动推进的生成夹具输出战报，场景数分别为 15 和 19。`examples/genrecheck` 新增网页回放、MMORPG 范围团战和 MOBA DS 十席基线，`scripts/test-genre-priorities.sh` 一键复跑。见 [两类玩法基线](examples/genrecheck/README.md)。
