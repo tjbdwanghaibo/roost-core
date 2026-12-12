@@ -1,0 +1,20 @@
+Run directory: <tmp>/moba-ds-gate.dBAPvh
+Direct reference: 10 seats × 500 inputs in both scenes
+Gate Dual Hybrid: three lanes
+Gate Dual Hybrid: ten-hero fight
+three_lane paired gate minus direct p95_ms 0.486–0.776
+three_lane paired gate minus direct p99_ms 1.303–1.887
+three_lane initial_session_path switches 0 TCP observations 0
+three_lane reconnect_session_path switches 0 TCP observations 0
+three_lane fresh dial → full applied ms/seat (n=1 each) 7.63–9.08
+ten_hero_fight paired gate minus direct p95_ms 0.205–0.335
+ten_hero_fight paired gate minus direct p99_ms 0.286–0.755
+ten_hero_fight initial_session_path switches 0 TCP observations 0
+ten_hero_fight reconnect_session_path switches 0 TCP observations 0
+ten_hero_fight fresh dial → full applied ms/seat (n=1 each) 7.57–9.80
+scenario | path | B/s/seat | max app frame B | P95 ms | P99 ms | rejoin full B
+three_lane | direct | 7273 | 200 | 20.65–20.69 | 21.22–21.55 | 234
+three_lane | gate | 7858 | 212 | 21.18–21.44 | 22.66–23.11 | 246
+ten_hero_fight | direct | 11690 | 235 | 20.87–20.98 | 21.76–21.90 | 174
+ten_hero_fight | gate | 12297–12298 | 247 | 21.10–21.28 | 22.12–22.57 | 186
+PASS: ten-seat direct and independent Gate comparison; raw JSON: <tmp>/moba-ds-gate.dBAPvh/comparison.json

@@ -1,0 +1,38 @@
+PASS: 14 tiles, 4 rebuilt, 10 reused; 50 polygons, 114 directed portals after wall; 2 proper sub-edges verified in split-seam case
+=== RUN   TestRealBakePublicationOwnsAllHeaders
+--- PASS: TestRealBakePublicationOwnsAllHeaders (0.06s)
+=== RUN   TestIdentityAndImmutablePayload
+--- PASS: TestIdentityAndImmutablePayload (0.00s)
+=== RUN   TestTwoBuildersOneCASAndExplicitRebase
+--- PASS: TestTwoBuildersOneCASAndExplicitRebase (0.00s)
+=== RUN   TestInvalidInputsAndBuildErrorsNeverPublish
+--- PASS: TestInvalidInputsAndBuildErrorsNeverPublish (0.00s)
+=== RUN   TestSequenceLimits
+--- PASS: TestSequenceLimits (0.00s)
+=== RUN   TestPanicsCompleteTicketsAndFIFOConsumersSurvive
+--- PASS: TestPanicsCompleteTicketsAndFIFOConsumersSurvive (0.00s)
+=== RUN   TestCloseWithPanicOnEveryActiveCPUWorker
+--- PASS: TestCloseWithPanicOnEveryActiveCPUWorker (0.00s)
+=== RUN   TestParallelPinnedQueriesAndIndependentCAS
+--- PASS: TestParallelPinnedQueriesAndIndependentCAS (0.00s)
+=== RUN   TestBuildBackpressureCancellationAndUnobservedResults
+--- PASS: TestBuildBackpressureCancellationAndUnobservedResults (0.00s)
+=== RUN   TestConcurrentCloseCutoffCompletionAndActiveSearchCancellation
+--- PASS: TestConcurrentCloseCutoffCompletionAndActiveSearchCancellation (0.00s)
+=== RUN   TestCallerCancelsAnActiveRouteAndDoesNotStarveNext
+--- PASS: TestCallerCancelsAnActiveRouteAndDoesNotStarveNext (0.00s)
+=== RUN   TestConcurrentAdmissionsRaceClose
+--- PASS: TestConcurrentAdmissionsRaceClose (0.00s)
+=== RUN   TestUninitializedPin
+--- PASS: TestUninitializedPin (0.00s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navmanager	0.062s
+=== RUN   TestGeometryDeltaRebaseAndDirtyBounds
+--- PASS: TestGeometryDeltaRebaseAndDirtyBounds (0.00s)
+=== RUN   TestGeometrySourceFailures
+--- PASS: TestGeometrySourceFailures (0.00s)
+=== RUN   TestRealRecastConflictAndMerge
+    manager_integration_test.go:202: 100/100 pinned queries; revisions 1 -> 2 -> 3; one losing CAS, rebased both geometry changes, 16 full/partial route comparisons; dirty/reused 10/30
+--- PASS: TestRealRecastConflictAndMerge (0.06s)
+PASS
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navbake	0.062s

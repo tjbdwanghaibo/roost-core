@@ -1,0 +1,92 @@
+package relay
+
+import (
+	"bytes"
+	"io"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/tjbdwanghaibo/roost-core/client/wire"
+)
+
+func reviewWait(t *testing.T, ready func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for !ready() {
+		if time.Now().After(deadline) {
+			t.Fatal("missed synchronization point")
+		}
+		runtime.Gosched()
+	}
+}
+
+func TestReviewWriterReleasesDuringSelection(t *testing.T) {
+	for _, pending := range []int{0, 1} {
+		for _, during := range []bool{false, true} {
+			t.Run([]string{"empty/", "pending/"}[pending]+map[bool]string{false: "before", true: "during"}[during], func(t *testing.T) {
+				q := new(frameQueueBudget)
+				cfg := Config{SendQueueBytes: frameRoomQueueBytes, SendQueueFrames: 2048, WriteTimeout: 10 * time.Second}
+				sender, peer := frameTestConn(t, cfg, 1)
+				idle, _ := frameTestConn(t, cfg, 2)
+				healthy, _ := frameTestConn(t, cfg, 3)
+				for _, c := range []*conn{sender, idle, healthy} {
+					c.bindFrameQueue(q)
+				}
+				data := make([]byte, 8192)
+				if pending == 1 && !idle.enqueueClock(data) {
+					t.Fatal("pending rejected")
+				}
+				remain := pending * len(data)
+				for range (frameRoomQueueBytes - remain) / len(data) {
+					if !sender.enqueueClock(data) {
+						t.Fatal("fill rejected")
+					}
+				}
+				go sender.writeLoop()
+				defer func() { peer.Close(); sender.finish(wire.RelayReasonDisconnected, false); <-sender.writerDone }()
+				peer.SetReadDeadline(time.Now().Add(6 * time.Second))
+				if _, err := io.ReadFull(peer, make([]byte, 1)); err != nil {
+					t.Fatal(err)
+				}
+				drain := func() {
+					if _, err := io.CopyN(io.Discard, peer, int64(frameRoomQueueBytes-remain-1)); err != nil {
+						t.Fatal(err)
+					}
+					reviewWait(t, func() bool { q.mu.Lock(); defer q.mu.Unlock(); return q.bytes == remain && q.frames == pending })
+				}
+				if !during {
+					drain()
+				}
+				idle.mu.Lock()
+				locked := true
+				defer func() {
+					if locked {
+						idle.mu.Unlock()
+					}
+				}()
+				done := make(chan bool, 1)
+				go func() { done <- healthy.enqueueClock(make([]byte, 1024)) }()
+				if during {
+					buf := make([]byte, 1<<18)
+					reviewWait(t, func() bool {
+						return bytes.Contains(buf[:runtime.Stack(buf, true)], []byte(".evictLargerFrameQueueHolder("))
+					})
+					drain()
+				}
+				idle.mu.Unlock()
+				locked = false
+				ok := <-done
+				q.mu.Lock()
+				n, f := q.bytes, q.frames
+				q.mu.Unlock()
+				slow := healthy.closeReason() == wire.RelayReasonSlowConsumer
+				victim := idle.closeReason() == wire.RelayReasonSlowConsumer
+				t.Logf("after drain=%d bytes; accepted=%v requesterSlow=%v otherSlow=%v final bytes=%d frames=%d", remain, ok, slow, victim, n, f)
+				if !ok || slow || victim || n != remain+1024 || f != pending+1 {
+					t.Errorf("unexpected disconnect despite released room budget")
+				}
+			})
+		}
+	}
+}

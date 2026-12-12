@@ -1,0 +1,163 @@
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.01s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.01s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.01s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+=== RUN   TestReviewWriterReleasesDuringSelection
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/before
+    review_eviction_test.go:85: after drain=0 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=1024 frames=1
+=== RUN   TestReviewWriterReleasesDuringSelection/empty/during
+    review_eviction_test.go:85: after drain=0 bytes; accepted=false requesterSlow=true otherSlow=false final bytes=0 frames=0
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/before
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=false final bytes=9216 frames=2
+=== RUN   TestReviewWriterReleasesDuringSelection/pending/during
+    review_eviction_test.go:85: after drain=8192 bytes; accepted=true requesterSlow=false otherSlow=true final bytes=1024 frames=1
+    review_eviction_test.go:87: unexpected disconnect despite released room budget
+--- FAIL: TestReviewWriterReleasesDuringSelection (0.01s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/empty/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/empty/during (0.00s)
+    --- PASS: TestReviewWriterReleasesDuringSelection/pending/before (0.00s)
+    --- FAIL: TestReviewWriterReleasesDuringSelection/pending/during (0.00s)
+FAIL
+FAIL	github.com/tjbdwanghaibo/roost-core/service/relay	0.054s
+FAIL

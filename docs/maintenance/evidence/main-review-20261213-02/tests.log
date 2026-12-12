@@ -1,0 +1,327 @@
+main 2d708c6664a1684c75255dea7d80a7c83235b20d | selected output, see README.md
+
+[packages]
+ok  	github.com/tjbdwanghaibo/roost-core/service/account	0.117s
+ok  	github.com/tjbdwanghaibo/roost-core/service/relayload	0.046s
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/bus/orderedpush	0.005s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/relay	4.700s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/lobby	0.049s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/account	0.105s
+ok  	github.com/tjbdwanghaibo/roost-core/client/wire	0.016s
+ok  	github.com/tjbdwanghaibo/roost-core/client/wire/sessroute	0.008s
+?   	github.com/tjbdwanghaibo/roost-core/client/wire/sessroute/cmd/routegate	[no test files]
+ok  	github.com/tjbdwanghaibo/roost-core/client/wire/sessroute/gateclient	0.004s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/protocol	2.152s
+ok  	github.com/tjbdwanghaibo/roost-core/service/physicsroom	0.055s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navasset	0.335s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navmanager	0.010s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/navbake	0.003s
+ok  	github.com/tjbdwanghaibo/roost-core/cmd/navtool	0.062s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/fpsarena	0.997s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/fpsrep	0.060s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/fpsnpc	2.633s
+ok  	github.com/tjbdwanghaibo/roost-core/service/dungeon	0.007s
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/jolt/dungeon-host	0.115s
+?   	github.com/tjbdwanghaibo/roost-core/scripts/jolt/internal/roomhost	[no test files]
+
+[other]
+go: warning: "./tools/navrecast/..." matched no packages
+ok  	github.com/tjbdwanghaibo/roost-core/infra/base/fixedstep	0.003s
+ok  	github.com/tjbdwanghaibo/roost-core/service/lobby	0.787s
+ok  	github.com/tjbdwanghaibo/roost-core/service/fpsroom	5.182s
+ok  	github.com/tjbdwanghaibo/roost-core/service/fpsroom/managed	1.657s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/battlereport	0.002s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/registry	0.010s
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/entity	5.801s
+ok  	github.com/tjbdwanghaibo/roost-core/scripts/fpsgatebench	1.339s
+
+[root]
+--- PASS: TestCombatAndSkillDependencyBoundary (0.04s)
+--- PASS: TestCoreDependencyBoundary (0.36s)
+--- PASS: TestNoDirectoryIsDroppedFromTheModuleZip (0.03s)
+ok  	github.com/tjbdwanghaibo/roost-core	0.433s
+
+[cli]
+--- PASS: TestGeneratedMailboxCutoverAfterLoginPullFailure (8.29s)
+--- PASS: TestDoctorRelayLoadStore (0.08s)
+--- PASS: TestRelayLoadStoreClusterSeedSets (0.02s)
+--- PASS: TestGeneratedRelayRedisDeploymentAndBudget (0.02s)
+--- PASS: TestFrameworkMinimumVersionGuard (0.00s)
+--- PASS: TestModulePortalInstallsOnALobbyProjectWithoutGame (117.62s)
+--- PASS: TestModuleLoginReplacesTheAuthenticatorAndAccountStubs (146.37s)
+--- PASS: TestModulePortalInstallsOnTheHostedAccountService (172.06s)
+ok  	github.com/tjbdwanghaibo/roost-core/codegen/internal/roost	180.473s
+
+[dual]
+--- PASS: TestInvokeNatsHandlerContainsAndReportsPanic (0.00s)
+--- PASS: TestEveryExportedDriverMethodReportsErrClosedAfterClose (0.09s)
+--- PASS: TestACallAdmittedBeforeCloseFinishingAfterItReportsErrClosed (0.03s)
+--- PASS: TestCallsRacingCloseEitherCompleteOrReportErrClosed (0.01s)
+--- PASS: TestAssemblyTerminalCloseErrorIsReportedOnce (0.00s)
+--- PASS: TestAssemblyConcurrentCloseReportsTheTerminalErrorOnce (0.00s)
+--- PASS: TestRPCCallAsyncAfterAssemblyCloseReportsErrClosed (0.00s)
+--- PASS: TestInitialConnectRetriesTransientErrorsUntilReady (0.00s)
+--- PASS: TestInitialConnectDoesNotRetryPermanentErrors (0.00s)
+--- PASS: TestInitialConnectStopsAtWindowAndReturnsLastError (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver	1.139s
+--- PASS: TestFullAcceptQueueDoesNotStallUDPSessions (0.08s)
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/dualconn	14.695s
+
+[seats]
+ok  	github.com/tjbdwanghaibo/roost-core/service/fpsroom/managed	1.779s
+--- PASS: TestCapacityPublishRefusedBeforeSendReturnsCredit (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/fpsroute	0.083s
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/roomrun	0.089s
+--- SKIP: TestAcrossGatesTheCSharpClientThatAbandonsAHandshakeKeepsItsNewerConnection (0.00s)
+    --- SKIP: TestDualGateGameClients/NATIVE_GAME (0.00s)
+    --- SKIP: TestDualGateGameClients/UNITY_GAME (0.00s)
+    --- SKIP: TestDualGateNativeAndDotnet/NATIVE (0.00s)
+    --- SKIP: TestDualGateNativeAndDotnet/DOTNET (0.00s)
+    --- SKIP: TestDualGateNativeAndDotnet/LEGACY_NATIVE (0.00s)
+    --- SKIP: TestDualGateSDKRoaming/NATIVE (0.00s)
+    --- SKIP: TestDualGateSDKRoaming/DOTNET (0.00s)
+    --- SKIP: TestDualGateSDKRoaming/UNITY_GAME (0.00s)
+--- PASS: TestRecoverIsolatesReporterFailure (0.00s)
+--- PASS: TestOnlinePlayersEmbeddedTCPAndWebSocket (0.01s)
+--- PASS: TestOnlinePlayersStandaloneGate (0.01s)
+--- PASS: TestSessionRouteSlowStreamAndOwnerFailureLeaveOtherGroupAndLobbyAlive (0.00s)
+--- PASS: TestSessionRouteRejectsIncompatibleBudgetAndNonOrderedConnections (0.00s)
+--- PASS: TestSessionRouteReservedIDsRejectedAtGameEgress (0.00s)
+--- PASS: TestSessionRouteReadyTimeoutCannotBeRenewed (0.01s)
+--- PASS: TestSessionRouteTCPByteBoundaries (0.02s)
+--- PASS: TestSessionRouteRealTCPSharedTagsOrderedFenceAndOwnerSwitch (0.01s)
+--- PASS: TestSessionRouteTrustExpiryVersionGapAndRelogin (0.01s)
+--- PASS: TestFPSWriterCreditSurvivesDequeuedBatchAndRebind (0.00s)
+--- PASS: TestFPSWriterCreditDoesNotReadTheGrantARenewalRewrites (0.01s)
+--- SKIP: TestOutboundBudgetDrill (0.00s)
+--- SKIP: TestTheCSharpClientWorksOverWebSocket (0.00s)
+--- SKIP: TestTheTSClientWorksOverWebSocket (0.00s)
+--- SKIP: TestTheCSharpClientWorksOverWebSocketThroughAStandaloneGate (0.00s)
+--- SKIP: TestTheTSClientWorksOverWebSocketThroughAStandaloneGate (0.00s)
+--- SKIP: TestServeAWebSocketPlayerAccessForTheBrowserSmoke (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/gateway	15.268s
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestShortHeaderAcceptFIFO (0.00s)
+--- PASS: TestShortHeaderQueueLimit (0.00s)
+--- PASS: TestFC1ReportsAndDirectoryLeaveBindCurrentBoot (0.00s)
+--- PASS: TestRoomLifecycleAndReports (0.01s)
+--- PASS: TestShortHeaderMixedRoom (0.00s)
+--- PASS: TestShortHeaderNegotiationGates (0.00s)
+--- PASS: TestShortHeaderLimits (0.00s)
+--- PASS: TestShortHeaderSharesFrameRateWithRS (0.00s)
+--- PASS: TestShortHeaderTCPAndWebSocket (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/service/relay	21.037s
+--- PASS: TestSH1OptInAndDL1Exclusion (0.00s)
+--- PASS: TestSH1RejectBadNegotiation (0.00s)
+--- PASS: TestSH1RejectPrefixAndDeclaredSizeWithoutBody (0.00s)
+--- PASS: TestSH1AcceptBoundaryAndRSFallback (0.00s)
+--- PASS: TestSH1RealRSOnlyRelayIgnoresStaleAdvert (0.00s)
+--- PASS: TestSH1RealGoSDKMixedAndReconnect (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/client/relay	9.391s
+
+[fc]
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.01s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.01s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+--- PASS: TestFC1QueueRoomBoundIncludesInFlightAndReturnsOnWriterFailure (0.00s)
+--- PASS: TestFC1RoomQueueFullEvictsTheLargestHolderNotTheHealthyMember (0.00s)
+--- PASS: TestFC1RoomQueueFullCutsTheRequesterWhenItHoldsTheMost (0.00s)
+--- PASS: TestFC1SessionRoomQueueFullRetiresTheLargestHoldersLane (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/service/relay	0.079s
+
+[rounds]
+--- PASS: TestGeneratedGateFPSRoomCapacityCode (0.05s)
+--- PASS: TestGeneratedGateFPSReuse (0.18s)
+--- PASS: TestGeneratedGateFPSRounds (7.02s)
+--- PASS: TestGeneratedGateFPSReservedRounds (7.05s)
+    socket_test.go:157: loopback TCP/NATS generated Game: same room 74001/slot 1, seat epoch 1 -> 2, bag DAO 10 -> 9 -> 8; no FPS claims in this test
+--- PASS: TestGeneratedGateGameReconnect (0.04s)
+
+[inbox]
+--- PASS: TestRealScopedInboxReusesSubscriptionAndCancelsOnlyItsWaiter (0.01s)
+--- PASS: TestRealScopedInboxIsRebuiltAfterPendingOverflow (0.02s)
+--- PASS: TestRealScopedInboxReusesSubscriptionAndCancelsOnlyItsWaiter (0.01s)
+--- PASS: TestRealScopedInboxIsRebuiltAfterPendingOverflow (0.02s)
+--- PASS: TestRealScopedInboxReusesSubscriptionAndCancelsOnlyItsWaiter (0.01s)
+--- PASS: TestRealScopedInboxIsRebuiltAfterPendingOverflow (0.02s)
+--- PASS: TestRealScopedInboxReusesSubscriptionAndCancelsOnlyItsWaiter (0.01s)
+--- PASS: TestRealScopedInboxIsRebuiltAfterPendingOverflow (0.02s)
+--- PASS: TestRealScopedInboxReusesSubscriptionAndCancelsOnlyItsWaiter (0.01s)
+--- PASS: TestRealScopedInboxIsRebuiltAfterPendingOverflow (0.02s)
+ok  	github.com/tjbdwanghaibo/roost-core/infra/network/nats/driver	0.151s
+
+[account]
+--- PASS: TestRealEtcdServerFirstOpenDayLifecycle (2.77s)
+--- PASS: TestRealEtcdServerFirstOpenDayConcurrentClaim (1.04s)
+--- PASS: TestRealEtcdServerDirectorySurvivesLeaseExpiryAndNodeRestart (4.84s)
+--- PASS: TestPopulationQuerySeparatesModesAndDimensions (0.00s)
+--- PASS: TestLivePopulationFencesReplacedResponder (0.00s)
+--- PASS: TestSplitPresenceRealDatabases (4.14s)
+--- PASS: TestRedisPopulationFollowsWinningBindingsAndPublishedRoles (0.51s)
+--- PASS: TestRedisPopulationLostReplyAndWrongTypePreflight (0.07s)
+--- PASS: TestRedisPopulationLegacyFenceAndPrecision (0.10s)
+ok  	github.com/tjbdwanghaibo/roost-core/service/account	13.505s
+--- PASS: TestLoadExpiryAndLeaseIsolationOnRedis (0.31s)
+ok  	github.com/tjbdwanghaibo/roost-core/service/relayload	0.314s
+
+[managed]
+--- SKIP: TestRealRelayDeliveryDeployment (0.00s)
+--- PASS: TestRealRelayManagedLifecycle (0.83s)
+--- PASS: TestRealRelayReportsCommandsAndAdvertisement (7.60s)
+--- PASS: TestRealRelayHostChangeKickAndVerification (0.21s)
+--- PASS: TestRealRelayStartedRoomKeepsADroppedMembersSeat (0.47s)
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/relay	9.136s
+
+[placement]
+--- PASS: TestLeaseScopedRelayLoad (15.43s)
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/integration/relayloadinterop	15.436s
+
+[wiring]
+--- PASS: TestOffsetMovesMatchChatAndAccountBusinessTimesButNotRetentionOrSessions (0.02s)
+--- PASS: TestEveryClientModDependsOnTheNATSMod (0.00s)
+--- PASS: TestEveryDeclaredCapabilityIsPublished (0.01s)
+--- PASS: TestEveryPublishedCapabilityIsUsable (0.01s)
+--- PASS: TestEveryModWritesUnderItsConfiguredPrefix (0.01s)
+--- PASS: TestTheOwningModPublishesMailAsTheInterfaceOnly (0.00s)
+--- PASS: TestEveryOwningModPublishesTheInterfaceAndNotTheImplementation (0.01s)
+--- PASS: TestTheTwoMailModsCannotShareAProcess (0.00s)
+--- PASS: TestOnlyTheMailServerRegistersHandlers (0.00s)
+--- PASS: TestTheMailClientModRegistersNoHandlers (0.00s)
+--- PASS: TestTheNameTableAgreesWithEachGeneratedCapability (0.00s)
+--- PASS: TestEveryOwnerOnlyCapabilityIsThePublicNamePlusLocal (0.00s)
+--- PASS: TestTheOperatorSurfacesAreNotReachableThroughTheBusCapability (0.01s)
+--- PASS: TestTheOwnerOnlyCapabilityHoldsTheImplementation (0.01s)
+--- PASS: TestEveryServerServesInTheOwningProcess (0.01s)
+--- PASS: TestDirectoryRunsOnRedis (0.00s)
+--- PASS: TestADirectoryIsNotAMutexEvenOnRealRedis (0.01s)
+--- PASS: TestSessionRunsOnRedis (0.00s)
+--- PASS: TestSessionAllowsOneLiveRunPerOwnerOnRedis (0.00s)
+--- PASS: TestAccountRunsOnRedis (0.01s)
+--- PASS: TestAccountSlotExcludesAnAccountRacingItselfOnRedis (0.01s)
+--- PASS: TestAccountRoleTransferRunsOnRedis (0.05s)
+--- PASS: TestAccountTransferDeadlinesAndIndexOnRedis (0.02s)
+--- PASS: TestMatchRunsOnRedis (0.00s)
+--- PASS: TestMatchRetentionShrinksTheQueueKeyOnRedis (0.57s)
+--- PASS: TestMatchCommitAcrossPartitionsOnRedis (0.02s)
+--- PASS: TestMatchFlexibleGroupingOnRedis (0.01s)
+--- PASS: TestMatchBackfillWithTwoMatchersOnRedis (0.07s)
+    --- SKIP: TestMatchBackfillWithTwoMatchersOnRedis/cluster (0.00s)
+--- PASS: TestRankRunsOnRedis (0.00s)
+--- PASS: TestChatRunsOnRedis (0.00s)
+--- PASS: TestGlobalRunsOnRedis (0.00s)
+--- PASS: TestPlatformRunsOnRedis (0.00s)
+--- PASS: TestPlatformConcurrentCallbacksDeliverOnceOnRedis (0.01s)
+--- PASS: TestMailRunsOnRedis (0.00s)
+--- PASS: TestPerPackageKeyNamespacesDoNotCollide (0.01s)
+--- PASS: TestSessionAdmissionRecoveryRunsOnRedis (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/wiring/integration	0.885s
+
+[genres]
+--- PASS: TestAutoChessReportProduction (0.00s)
+ok  	command-line-arguments	0.004s
+--- PASS: TestCardRPGReportProduction (0.00s)
+ok  	command-line-arguments	0.005s
+ok  	github.com/tjbdwanghaibo/roost-core/gameplay/battlereport	0.003s
+✔ out-of-order, duplicated pages and split steps never expose a partial board or an early result (1.333143ms)
+✔ A to B to A, stale generations and old report revisions do not touch new board (0.16605ms)
+✔ disconnect after receiving ahead of playback; restore board not receive cursor (0.271207ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 139.126744
+    main_test.go:39: player integration: {"id":"chess:9001:1:0:1","events":33,"pages":5,"reconnectApplied":1,"checkpoint":0,"checkedLogicalSteps":33,"terminal":"right-won"}
+        {"id":"card:9002","events":37,"pages":5,"reconnectApplied":1,"checkpoint":0,"checkedLogicalSteps":32,"terminal":"won"}
+--- PASS: TestProducerExportsThroughRealPlayer (0.16s)
+--- PASS: TestReportRoundsTripPublicPages (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/examples/genrecheck/reportplayer	0.170s
+--- PASS: TestMMOFightLoopback (2.37s)
+ok  	github.com/tjbdwanghaibo/roost-core/examples/genrecheck/mmofight	2.371s
+--- PASS: TestTenSeatsLoopback (20.10s)
+--- PASS: TestFogEventAndRevocation (0.00s)
+--- PASS: TestUnknownTicketCannotJoin (0.00s)
+ok  	github.com/tjbdwanghaibo/roost-core/examples/genrecheck/mobads	20.100s
+
+[auto-chess]
+--- PASS: TestAutoChessReportProduction (0.18s)
+ok  	example.com/auto-chess-practice/game/modules/autochess	1.384s
+--- PASS: TestAutoChessRoomReportAuthorityAndSettlement (0.07s)
+ok  	example.com/auto-chess-practice/game/handler	6.967s
+IDs are valid
+generated files are up to date
+module verify: enter 29/29 skipped=0
+module verify: room 44/44 skipped=0
+module verify: wallet 17/17 skipped=0
+
+[card-rpg]
+--- PASS: TestCardRPGReportProduction (0.05s)
+ok  	example.com/card-rpg-practice/game/modules/cardrpg	1.106s
+--- PASS: TestCardRPGAutomaticReportOwnerAndClaimRetry (0.03s)
+ok  	example.com/card-rpg-practice/game/handler	1.997s
+IDs are valid
+generated files are up to date
+module verify: bag 20/20 skipped=0
+module verify: enter 29/29 skipped=0
+module verify: gacha 29/29 skipped=0
+module verify: rules 10/10 skipped=0
+module verify: stamina 26/26 skipped=0
+module verify: stamina+rules 2/2 skipped=0
+module verify: task 29/29 skipped=0
+module verify: task+bag 3/3 skipped=0
+module verify: task+stamina 3/3 skipped=0
+module verify: task+wallet 6/6 skipped=0
+module verify: wallet 17/17 skipped=0
+
+[path]
+test_relative_blender_path (test_cli.ContractTests.test_relative_blender_path) ... ok
+Ran 1 test in 0.101s
+OK
+
+[battleasset: full suite, selected error lines]
+FAIL: test_fbx (test_cli.ImportTests.test_fbx)
+AttributeError: 'Action' object has no attribute 'layers'
+Blender 4.3.2
+FAIL: test_glb (test_cli.ImportTests.test_glb)
+ValueError: 需要 Blender 5.2.x；其他 importer 版本未验证
+Blender 4.3.2
+FAIL: test_rejections (test_cli.ImportTests.test_rejections)
+Ran 5 tests in 37.314s
+FAILED (failures=3)

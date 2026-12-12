@@ -1,0 +1,12 @@
+{"ok":true,"profile":"session-fc30","gateOnApply":true,"clockCuts":8,"heldEventFramesAtLeast":4,"appliedEvents":2,"latestThenDelta":2,"observerSawPrivateEvent":0,"memberRejoinedSameSlot":true,"strictRestoreBeforeReady":true,"authorityTailReplayed":1,"newTermCalibrated":true}
+✔ internal/relayclockcheck/combined.mjs (330.366296ms)
+{"ok":true,"profile":"ordinary-60","legacy":"rt1","capability":"rt3","hostFrames":31,"memberFrames":31,"watcherBegins":2,"inputCut":1,"checkpointFrame":1,"sameInputOnThree":true,"absoluteNoAuthorEcho":true,"hostGamePreserved":true,"keyReplayOnRejoin":true}
+✔ internal/relayclockcheck/ordinary.mjs (763.407886ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1102.48466

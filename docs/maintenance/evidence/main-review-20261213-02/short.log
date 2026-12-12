@@ -1,0 +1,7 @@
+WIRE host   tcp1: 64-byte gameplay frame lengths observed up/down: [[68, 68], [68, 68]]
+WIRE old    tcp2: 64-byte gameplay frame lengths observed up/down: [[80, 80], [80, 80, 80]]
+WIRE ts     ws1: 64-byte gameplay frame lengths observed up/down: [[68], [68]]
+WIRE cs-tcp tcp3: 64-byte gameplay frame lengths observed up/down: [[68], [68, 68]]
+WIRE cs-ws  ws2: 64-byte gameplay frame lengths observed up/down: [[68, 68], [68]]
+WIRE ts     ws3: 64-byte gameplay frame lengths observed up/down: [[80, 68], [68]]
+INTEROP PASS — Go host, TS WS, C# TCP+WS, Go bd2c259b; exact wire and callback traces; TS reconnect RS→SH1.
