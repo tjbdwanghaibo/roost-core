@@ -1491,8 +1491,8 @@ World 还有一组持久定时器：`Timer` 组件，类型号 2006。目前只�
 ### 跑起来
 
 ```bash
-go run ./cmd/accountctl -redis 127.0.0.1:6379 upsert-server -sid 1000   # 环境准备时一次：account 得知道这台服
-make loadtest LOADTEST_COUNT=20                                           # 等价于下面这行
+go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid 1000   # 环境准备时一次：account 得知道这台服（make dev-run 已代做）
+make loadtest LOADTEST_COUNT=20                                                                 # 等价于下面这行
 go run ./cmd/loadtest -endpoint 127.0.0.1:7000 -count 20 -metrics-addr 127.0.0.1:9300 -account-nats nats://127.0.0.1:4222
 ```
 
@@ -1579,12 +1579,12 @@ threshold violated: p95 = 17.2s > max 16s (10 samples)
 `CreateRole` 会拒绝未知或未开放的服务器，所以环境准备时要先登记 1000 服：
 
 ```bash
-go run ./cmd/accountctl -redis 127.0.0.1:6379 upsert-server -sid 1000
+go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid 1000
 ```
 
-**`UpsertServer` 故意不在 account 的 RPC 接口上。** 登记和开关服务器改变的是所有玩家能登录什么，game 进程无权做。如果把它放在 Login 同一条总线上，任何能到达 account 的进程都能关服。所以 demo 给了操作员工具 `cmd/accountctl`：它用 Redis 凭据直接打开 account 服务自己的 store，写入服务器记录。
+**`UpsertServer` 故意不在 account 的 RPC 接口上。** 登记和开关服务器改变的是所有玩家能登录什么，game 进程无权做。如果把它放在 Login 同一条总线上，任何能到达 account 的进程都能关服。所以 demo 给了操作员工具 `cmd/accountctl`：它直接打开 account 服务自己的存储，把区服记录持久写进 etcd。账号、角色和人数仍在 Redis，所以它两样都要连。
 
-account 配成 Redis Cluster（`redis.cluster_addrs`）时，改用 `-redis-cluster <种子,种子,…>`。单机客户端只写得进槽恰好在所连节点上的键，其余的键会得到 `MOVED`。
+`-config` 读 account 进程用的同一份配置：etcd 与 Redis 的地址和凭据（含 `_env` 写法）、Redis Cluster、`account.key_prefix`、`time.business_timezone` 和 `account.services`。口令不用出现在命令行上。不带 `-config` 时可以改用手工连接旗标（`-etcd-endpoints`、`-etcd-username`、`-etcd-password`、`-redis`、`-redis-cluster`、`-redis-username`、`-redis-password`、`-redis-db`、`-prefix`），两种写法不能混用；什么都不带时用本机开发的缺省值。etcd 地址或前缀填错不一定报错，只是写进了另一套部署的键里，登记之后用 `show-server` 确认。
 
 ### loadtest 的代码结构
 
@@ -1746,15 +1746,17 @@ demo 只覆盖模块留给工程的渠道入口 `services/account/login_channels
 
 > **警告**：`demo` 渠道不是身份校验，任何人都能以任何账号登录。上线前要换成对平台的真实调用。它不看配置，哪份配置下都开着。装了 portal 之后，够得着入口的人都能用它；入口缺省只听 `127.0.0.1`。
 
-`cmd/accountctl` 的 `main.go` 是模块的，demo 没有覆盖。demo 多出来的命令经模块的 `registerCommand` 登记在 `cmd/accountctl/operator.go`。连接参数（`-redis`、`-redis-cluster`、`-redis-password`、`-redis-db`、`-prefix`）写在子命令之前。
+`cmd/accountctl` 的 `main.go` 是模块的，demo 没有覆盖。demo 多出来的命令经模块的 `registerCommand` 登记在 `cmd/accountctl/operator.go`。连接参数写在子命令之前：通常只写 `-config configs/service/config.account.yaml`，读 account 进程的 etcd、Redis 与 `account.key_prefix`；也可以改用手工连接旗标（见上文“登记服务器”），但不能和 `-config` 混用。命令时限用 `-timeout`：一般命令缺省 10s，`refresh-population` 缺省 10m，`rebuild-population` 缺省 1h。
 
 | 子命令 | 来源 | 作用 |
 | --- | --- | --- |
-| `upsert-server -sid N [-name NAME] [-status open\|maintenance\|full\|closed] [-region R] [-service GAME_SERVICE]` | 模块 | 登记或修改一个服。`-sid` 必填，`-region` 缺省为空 |
+| `upsert-server -sid N [-name NAME] [-status open\|maintenance\|full\|closed] [-region R] [-service GAME_SERVICE] [-tags a,b] [-first-opened-at RFC3339]` | 模块 | 登记或修改一个服。`-sid` 必填，`-region` 缺省为空；`-first-opened-at` 是实际首次开放的时刻（带时区、精确到秒） |
 | `show-server -sid N` | 模块 | 查看一个服 |
 | `list-servers` | 模块 | 列出全部服 |
 | `revoke-game-tokens -account ACCOUNT_ID` | 模块 | 吊销一个账号的游戏 token |
 | `ban -account ACCOUNT_ID -note TEXT` / `unban -account ACCOUNT_ID -note TEXT` | 模块 | 封禁 / 解封账号 |
+| `population -game GAME [-mode periodic\|live] [-sids 1000,1001]` | 模块 | 注册数、各服角色数与在线数。`-mode live` 现问各服进程，要用 `-config` 且其中写了 `nats.url` 或 `nats.url_env`；NATS 连不上时在线数输出为未知，其余照常 |
+| `refresh-population -game GAME` / `rebuild-population -writers-stopped` | 模块 | 立即重算人数快照 / 停写维护窗口里重建人数索引 |
 | `merge-server -from A -into B -note TEXT [-dry-run]` | demo | 记录一次合服 |
 | `unmerge-server -from A -note TEXT` | demo | 撤销合服记录 |
 | `show-role -player P` | demo | 查看一个角色的绑定，也用来查换服结果 |

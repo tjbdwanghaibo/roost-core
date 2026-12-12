@@ -229,10 +229,10 @@ sed -i '' 's#max_connections_per_ip: 128#max_connections_per_ip: 512#' configs/s
 account 还不知道这台服。准备环境时跑一次：
 
 ```bash
-go run ./cmd/accountctl -redis 127.0.0.1:6379 upsert-server -sid 1000
+go run ./cmd/accountctl -config configs/service/config.account.yaml upsert-server -sid 1000
 ```
 
-Redis Cluster 用 `-redis-cluster <种子,…>`。`make dev-run` 已经代为执行这一步。
+区服记录写在 etcd 里，`-config` 让它读 account 进程同一份配置里的 etcd、Redis（含 Cluster）和 `account.key_prefix`。`make dev-run` 已经代为执行这一步。
 
 ## 普通地图
 

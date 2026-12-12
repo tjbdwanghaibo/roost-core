@@ -5,6 +5,9 @@ import "errors"
 var (
 	// ErrSubscriptionDropped identifies a bounded Core subscription overflow; the
 	// notification does not identify the binding or how many messages were lost.
+	// Only the PendingLimits.OnError of that SubscribeBounded subscription receives
+	// it, and the subscription stays valid. The driver may join its own error (the
+	// nats.go slow-consumer error), so test with errors.Is, never ==.
 	ErrSubscriptionDropped = errors.New("nats: bounded subscription dropped delivery")
 	ErrTimeout             = errors.New("nats: request timeout")
 	ErrNoResponders        = errors.New("nats: no responders")

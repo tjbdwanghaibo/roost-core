@@ -27,6 +27,16 @@ err = asm.Close(ctx)
 
 启动时，`NewClient` / `Assemble` 只有在真正连上 NATS 后才成功返回。如果首次拨号或握手遇到网络错误，或所有配置地址都暂不可用，驱动每次失败后等 500 ms 再试。重试窗口从首次尝试算起为 30 秒，窗口结束不再发起新尝试；已开始的拨号仍有自己的超时。鉴权和协议错误立即返回，不等待这个窗口。`MaxReconnects` 和 `ReconnectWait` 仍只控制**连上后**的断线重连。
 
+30 秒窗口和 500 ms 间隔是常量，不能配置，首连也不接受 context。所以 NATS 不可达时：
+
+| 谁在连 | 表现 |
+| --- | --- |
+| 服务进程启动（`NatsMod`） | 最多等约 30 秒，然后启动失败 |
+| 离线工具：`wiring/sidmerge`（经 Wiring 的 `nats.Connect`）、demo 的 `cmd/loadtest`（直接 `Assemble`） | 同样最多等约 30 秒才拿到错误 |
+| login 模块的 `accountctl population -mode live` | 在后台首连，每个区服只在自己的读时限（300 ms，整批 2 秒）内等连接。等不到时在线数输出为未知（`known: false`），注册数和角色数照常，命令在 `-timeout` 内正常结束 |
+
+调用方需要更短的上限时，自己在 goroutine 里连、按自己的时限放弃等待，像 `accountctl` 那样。
+
 `Assemble` 连上之后在同一条连接上建好 JetStream 和 RPC。JetStream 初始化失败时，它会把连接关掉再返回错误。
 
 返回的 `Assembly` 有四个字段：
@@ -178,9 +188,26 @@ default:
 
 `ReadRange` 和 `Follow` 用 nats.go 的有序消费者和 `Messages().Next()`。回调在同一个 goroutine 里按顺序执行。断线、心跳丢失或选主之后，有序消费者从最后交付的序号之后重建，不跳号，不重复。`Follow` 自己还多守一道序号单调的检查。
 
+## 有界订阅的丢弃通知
+
+`SubscribeBounded` 建的订阅有待处理上限（`fnats.PendingLimits` 的 `Messages` 和 `Bytes`）。回调处理不过来、积压超过上限时，nats.go 丢掉后来的消息，并通过异步错误回调报一次慢消费者。驱动把这个错误交给该订阅的 `PendingLimits.OnError`。
+
+只有建订阅时给了 `OnError` 的那个订阅会收到，别的订阅和普通的 `Subscribe` 都收不到。框架里用它的有 Gate 与 Game 之间的接入通道、Saga 的回信和查询、relay 的大厅命令，以及驱动自己的 `ForInbox` 回信通道。
+
+收到的错误同时满足两个判断：
+
+| 判断 | 含义 |
+| --- | --- |
+| `errors.Is(err, fnats.ErrSubscriptionDropped)` | 这个订阅丢过消息。订阅本身仍然有效，之后的消息照常交付 |
+| `errors.Is(err, nats.ErrSlowConsumer)` | nats.go 的原始错误，驱动用 `errors.Join` 保留了它 |
+
+调用方按 `fnats.ErrSubscriptionDropped` 判断，不要用 `==`，也不要只认 nats.go 的错误：前者是 `fnats` 接口的契约，换驱动也成立。通知里没有丢了几条、丢的是哪个连接或玩家的消息，所以调用方只能按“这条链路有缺口”处理。例如 Gate 收到它只记一条指标，哪条玩家连接受影响由缺口和续租水位另行判定，不会因此把正常的连接一起断开。
+
+不是慢消费者的异步错误（例如权限被拒）原样交给 `OnError`，不带 `fnats.ErrSubscriptionDropped`。这类错误说明订阅已经不可靠，调用方一般要把这条链路标成故障。`OnError` 在 nats.go 的回调 goroutine 里执行，必须快速返回；它里面的 panic 会被驱动拦下并记日志。
+
 ## 测试
 
-关闭行为的用例不需要真实的 NATS，和包里的其他单元测试一起跑：
+关闭行为、首连重试和丢弃通知的用例不需要真实的 NATS，和包里的其他单元测试一起跑：
 
 ```sh
 GOWORK=off go test ./infra/network/nats/driver

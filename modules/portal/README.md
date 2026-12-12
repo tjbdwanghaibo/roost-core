@@ -231,6 +231,8 @@ go run ./cmd/playerprobe -addr 127.0.0.1:7000
 
 `role` 的字段：`player_id`、`serving_server_id`（现在承载它的服）、`created_at`、`last_login_at`（Unix 秒，还没进过是 0）。`transferring_to` 只在角色正在换服时有。角色名不在这里，名字是游戏服的数据。
 
+区服的首次开服日（区服记录的 `first_opened_at_unix`）不在这份清单里。要用它的工程经 account 的 `GetServer` / `ListServers` 自己读，见[开服日](../../docs/operations/server-state-storage.md#二逻辑服首次开服日)。
+
 几条规则：
 
 - `service` 必须是 `account.services` 里的 game 服务。写了 lobby、relay、不认识的名字，或者工程没有配置 `account.services`，都答 `portal_request_invalid`。

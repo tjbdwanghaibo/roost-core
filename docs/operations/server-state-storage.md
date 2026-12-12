@@ -74,6 +74,7 @@ go run ./cmd/accountctl -config configs/service/config.account.yaml show-server 
 - 仅登记 `open`、进程就绪或首个玩家登录都不会自动写入该字段；不传 `-first-opened-at` 时保留原值。
 - 可为尚未记录的旧卡显式补录一次（同一当地日期可幂等重放，不同日期会被拒绝且不可清空）；补录时须一并带上原有的名称、状态与区域，避免误改服务状态。维护后重开、合服及解合服均保留各自逻辑 SID 的开服日。
 - 已有部署应先升级所有会写区服卡的 `account` 进程与运维工具，再开始写入该字段；旧写者整条覆写旧结构可能丢失新字段，只兼容读取缺字段的旧卡，不支持新旧混写。
+- **读取出口有限**：目前只有两处读得到开服日——`accountctl show-server` / `list-servers` 的输出，以及 account 总线接口 `Accounts` 的 `GetServer` / `ListServers`（返回的区服记录带 `first_opened_at_unix`，未知时不含该键）。[Portal](../../modules/portal/README.md) 的区服清单响应不带它，生成的 game 模板里也没有读它的代码。客户端或玩法要按开服日计算（如开服天数、开服活动）时，由工程自己经 `Accounts` 读取后下发。
 
 ## 三、人数统计模式与运维命令
 
@@ -92,7 +93,7 @@ go run ./cmd/accountctl -config configs/service/config.account.yaml refresh-popu
 go run ./cmd/accountctl -config configs/service/config.account.yaml population -game demo -mode periodic -sids 1000
 ```
 
-- `population` 输出游戏注册数、选中绑定服的 `bound_roles` 与解析别名后的承载服 `online`；省略 `-sids` 则查询登记清单，共享承载服只询问一次。`live` 在线需依赖配置中的 NATS 连接与权限。
+- `population` 输出游戏注册数、选中绑定服的 `bound_roles` 与解析别名后的承载服 `online`；省略 `-sids` 则查询登记清单，共享承载服只询问一次。`live` 在线需依赖配置中的 NATS 连接与权限（`-config` 里写 `nats.url` 或 `nats.url_env`）。NATS 连不上时，在线数按未知（`known: false`）输出，注册数与角色数照常，命令在 `-timeout`（缺省 10s）内结束、不因此失败；NATS 驱动自己的首连重试（约 30s）在后台进行，不会拖住命令。
 - `refresh-population` 立即刷新注册/角色快照，不伪造在线心跳。
 - **统计基线就绪与重建**：`account` owner 就绪前会执行 `EnsurePopulationReady`。全新空命名空间会初始化为可信零；若已有业务数据但缺少可信基线或上次重建中断，owner 会拒绝就绪而不会默认认证为零。需要维护窗校准时，先停止**全部**账号、身份、角色与 slot 写者（含离线工具，Cluster 期间不迁槽），再执行：
 
