@@ -26,6 +26,7 @@ var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 var releaseVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
 
 // minimumVersions 是当前生成物要求的最低框架版本；latest 仍是默认策略。
+// v1.64.0：声明会话路由的协议生成代码 import 新增的 client/wire/sessroute；实体标记 id= 必写、Kind 常量由生成器写，v1.63.0 的 CLI 不认这种写法。
 // v1.63.0：独立 Gate 可选 player_access.gate.dual；锁步双通道使用显式 WithFlush 接线；WorldTBS 模块验证使用 FreshBattleUnits。v1.62.0 项目留版时继续使用同版 CLI。
 // v1.62.0：DAO 声明的伴生（entity:"companion"）生成的注册代码调用 entity.RegisterDeclaredCompanion，v1.61.1 没有这个接口。
 // v1.51.0：roost add gate 生成的独立 Gate（access.player.gate、accessplayertcp.NewGateMod、Game Ingress 接线）；随发版后提高。
@@ -76,7 +77,7 @@ var releaseVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`
 // wiring/selfsync、entitytimer）同样包含在内，不能接入更早的 core。
 // 此版本尚未发布时，验收用本地 source-head replace；发布后再验证真正的 minimum 下载。
 var minimumVersions = VersionSpec{
-	Core: "v1.63.0",
+	Core: "v1.64.0",
 }
 
 type Manifest struct {

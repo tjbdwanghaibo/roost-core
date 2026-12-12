@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **生成物要求的最低 core 提到 v1.64.0**（2026-12-12）：声明会话路由的协议生成代码 import v1.64.0 新增的 `client/wire/sessroute`，实体标记的新写法（`id=` 必写、Kind 常量由生成器写）v1.63.0 的 CLI 不认。`framework-compat` 的 minimum 组合同步钉到 v1.64.0。
+
 ## [v1.64.0] - 2026-12-12
 
 - **区服目录改存 etcd，动态入口随实例租约（新部署）**：区服卡、清单索引、合服别名与运营标签写入 etcd 无租约键；Game 上报的 TCP / WS 入口写入带租约的键并带每次启动独有的 owner，正常停机按 owner 撤销，旧实例迟到的撤销摘不掉新入口。account owner 现在必须同时有 redis、etcd、nats。**不导入旧 Redis 区服与心跳数据，新旧版本不能共用 `account.key_prefix`。** 见 [区服状态运维手册](docs/operations/server-state-storage.md)。
