@@ -62,7 +62,7 @@ type handle struct {
 // Only the cgo build provides an implementation. The stub cannot construct a world.
 type nativeWorld interface {
 	add(Body) (uint32, error)
-	remove(uint32) int
+	remove(uint32) (int, error)
 	move(uint32, Pose, float32)
 	force(uint32, Vec3)
 	point(uint32, uint32, bool, Vec3, Vec3) error
@@ -205,7 +205,9 @@ func (w *World) Add(b Body) error {
 }
 
 // RemoveBodies destroys the bodies and all their incident constraints, leaving surviving bodies' velocities untouched.
-// All IDs are checked before changing the world; removing a missing or repeated ID is an error.
+// All IDs are checked before changing the world; a missing or repeated ID returns ErrNotFound and changes nothing.
+// Call it between two Steps. Freed IDs, body slots and constraint budget can be reused at once.
+// A native SDK failure may leave the batch partly applied; Close the world after such an error.
 func (w *World) RemoveBodies(ids []uint64) error {
 	s, err := w.lock()
 	if err != nil {
@@ -223,7 +225,11 @@ func (w *World) RemoveBodies(ids []uint64) error {
 		seen[id] = true
 	}
 	for _, id := range ids {
-		s.constraints -= s.native.remove(s.bodies[id].id)
+		n, err := s.native.remove(s.bodies[id].id)
+		if err != nil {
+			return err
+		}
+		s.constraints -= n
 		delete(s.bodies, id)
 	}
 	return nil

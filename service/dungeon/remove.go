@@ -7,6 +7,9 @@ import (
 
 // RemoveBodies permanently removes a group of bodies, their constraints and their contact subscriptions
 // between two steps. Surviving dynamics and the tick clock continue in the same world.
+// The whole list is checked first (unknown or repeated IDs return ErrInvalid and change nothing).
+// It takes the instance execution lock: calling it from a Tick hook deadlocks.
+// If the native world still fails after that check, the instance stops like a failed tick (ErrStopped).
 func (m *Manager) RemoveBodies(ref Ref, ids []uint64) error {
 	d, err := m.lookup(ref)
 	if err != nil {
@@ -35,7 +38,10 @@ func (m *Manager) RemoveBodies(ref Ref, ids []uint64) error {
 		return fmt.Errorf("%w: world cannot remove bodies", ErrInvalid)
 	}
 	if err := native.RemoveBodies(ids); err != nil {
-		return err
+		// The world may be partly changed and no longer matches bodyIDs/pairs: fail-stop, keep the last frame.
+		d.failed = fmt.Errorf("%w after tick %d (remove): %w", ErrStopped, d.last.Tick, err)
+		d.closeWorld()
+		return d.failed
 	}
 	d.bodyIDs = slices.DeleteFunc(d.bodyIDs, func(id uint64) bool { return remove[id] })
 	d.pairs = slices.DeleteFunc(d.pairs, func(p Pair) bool { return remove[p.A] || remove[p.B] })

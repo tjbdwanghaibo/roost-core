@@ -1,5 +1,6 @@
-// Copy this file into an Editor/ folder. No runtime scripts, AI Navigation package
-// reference, third-party JSON library, reflection into Unity, or unsafe code required.
+// Part of the Editor-only UPM package com.roost.navmesh-export (see the package README).
+// No runtime scripts, AI Navigation package reference, third-party JSON library,
+// reflection into Unity, or unsafe code required.
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;

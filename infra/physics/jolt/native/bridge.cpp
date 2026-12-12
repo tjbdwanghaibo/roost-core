@@ -128,20 +128,26 @@ extern "C" int rj_add(rj_world *w, int motion, int shape, rj_pose p, rj_vec size
     } catch (...) { return RJ_FAILURE; }
 }
 
+// Returns the number of incident constraints removed, or RJ_FAILURE. The Go side
+// checks IDs first; an unknown body is skipped rather than handed to the SDK.
 extern "C" int rj_remove(rj_world *w, uint32_t id) {
-    BodyID body(id);
-    auto &constraints = w->constraints;
-    auto before = constraints.size();
-    constraints.erase(std::remove_if(constraints.begin(), constraints.end(), [&](auto &c) {
-        if (c->GetBody1()->GetID() != body && c->GetBody2()->GetID() != body) return false;
-        w->system.RemoveConstraint(c);
-        return true;
-    }), constraints.end());
-    auto &bi = w->system.GetBodyInterface();
-    bi.RemoveBody(body);
-    bi.DestroyBody(body);
-    w->bodies.erase(std::find(w->bodies.begin(), w->bodies.end(), body));
-    return static_cast<int>(before - constraints.size());
+    try {
+        BodyID body(id);
+        auto it = std::find(w->bodies.begin(), w->bodies.end(), body);
+        if (it == w->bodies.end()) return 0;
+        auto &constraints = w->constraints;
+        auto before = constraints.size();
+        constraints.erase(std::remove_if(constraints.begin(), constraints.end(), [&](auto &c) {
+            if (c->GetBody1()->GetID() != body && c->GetBody2()->GetID() != body) return false;
+            w->system.RemoveConstraint(c);
+            return true;
+        }), constraints.end());
+        auto &bi = w->system.GetBodyInterface();
+        bi.RemoveBody(body);
+        bi.DestroyBody(body);
+        w->bodies.erase(it);
+        return static_cast<int>(before - constraints.size());
+    } catch (...) { return RJ_FAILURE; }
 }
 extern "C" void rj_move(rj_world *w, uint32_t id, rj_pose p, float dt) {
     w->system.GetBodyInterface().MoveKinematic(BodyID(id), pos(p.pos), rot(p.rot), dt);

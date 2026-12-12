@@ -201,7 +201,7 @@ namespace Roost.Navigation.EditorTools
             for (int i = 0; i < NavMesh.GetSettingsCount(); ++i) known |= NavMesh.GetSettingsByIndex(i).agentTypeID == agentTypeId;
             Require(known, "unknown agent type " + agentTypeId);
             var s = NavMesh.GetSettingsByID(agentTypeId);
-            Require(Finite(s.agentHeight) && s.agentHeight > 0 && Finite(s.agentRadius) && s.agentRadius > 0 && Finite(s.agentClimb) && s.agentClimb >= 0 && s.agentClimb <= s.agentHeight && Finite(s.agentSlope) && s.agentSlope >= 0 && s.agentSlope < 90, "invalid agent dimensions, step or slope");
+            Require(Finite(s.agentHeight) && s.agentHeight > 0 && Finite(s.agentRadius) && s.agentRadius > 0 && Finite(s.agentClimb) && s.agentClimb >= 0 && s.agentClimb < s.agentHeight && Finite(s.agentSlope) && s.agentSlope >= 0 && s.agentSlope < 90, "invalid agent dimensions, step (must be below height) or slope");
             // Explicit overrides > project agent build overrides > conventional 3 voxels/radius,
             // 256 horizontal cells/tile. Unity does not expose separate vertical resolution here;
             // cellHeight is our rebaker setting (half cellSize by default), not recovered Unity data.

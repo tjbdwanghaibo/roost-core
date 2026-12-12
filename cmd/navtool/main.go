@@ -19,7 +19,7 @@ import (
 const usage = `navtool inspect MAP.nav.json
 navtool route MAP.nav.json -from X,Y,Z -to X,Y,Z [-vertical 0.5]
 navtool edit MAP.navsource.json -helper /abs/roost-navbake (-remove OBJECT_ID | -put OBJECT.json) -from X,Y,Z -to X,Y,Z [-vertical 0.5]
-Coordinates are world-space metres, Y-up. Exit: 0 success; 1 bad file/options; 3 no route/projection.`
+Coordinates are world-space metres, Y-up. Exit: 0 success; 1 bad file/options/bake; 3 no route/projection (edit: in any reported query).`
 
 func point(s string) (navasset.Vec3, error) {
 	fields := strings.Split(s, ",")
@@ -48,8 +48,12 @@ func run(args []string, out, diagnostic io.Writer) int {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "edit" {
-		if e := managedEdit(args[1:], out); e != nil {
+		complete, e := managedEdit(args[1:], out)
+		if e != nil {
 			return fail(e)
+		}
+		if !complete {
+			return 3
 		}
 		return 0
 	}
