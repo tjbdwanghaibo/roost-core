@@ -109,6 +109,13 @@ func command(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	return serve(ctx, a, ln)
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "physicsroom" {
+		if err := runRoomOwner(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := command(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	cancel()

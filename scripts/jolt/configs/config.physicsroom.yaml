@@ -1,0 +1,14 @@
+# 本机 Jolt owner 示例；Game 的固定 owner SID、NATS prefix 与这里对应。
+# 与其他 owner 并存时分配不同的 SID。同一部署的 owner 应共享单实例锁的命名空间。
+sid: 7803
+log:
+  level: info
+  file: false
+singleton:
+  enabled: true
+  key_prefix: /roost-physics-local/singleton
+nats:
+  url: nats://127.0.0.1:4222
+  prefix: roost-physics-local
+etcd:
+  endpoints: [127.0.0.1:2379]

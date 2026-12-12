@@ -149,7 +149,10 @@ func (a *arena) ended() bool {
 	}
 	return any
 }
-func (a *arena) join() (joinDTO, int) {
+func (a *arena) join() (joinDTO, int) { return a.joinSeat(0) }
+
+// HTTP 的 0 仍自动分座；Rooms 则只允许 Game 分配给该玩家的准确席号。
+func (a *arena) joinSeat(seat uint64) (joinDTO, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed || a.failure != nil {
@@ -167,7 +170,7 @@ func (a *arena) join() (joinDTO, int) {
 	var best *slot
 	for i := range a.slots {
 		s := &a.slots[i]
-		if s.token == "" && (best == nil || best.HP == 0 && s.HP > 0) {
+		if (seat == 0 || uint64(s.ID) == seat) && s.token == "" && (best == nil || best.HP == 0 && s.HP > 0) {
 			best = s
 		}
 	}
@@ -206,7 +209,10 @@ func (a *arena) clearSession(s *slot) {
 	s.inputUntil = 0
 	s.lastSeen = time.Time{}
 }
-func (a *arena) leave(token string) int {
+func (a *arena) leave(token string) int { return a.leaveSeat(token, true) }
+
+// Rooms 由 owner 决定房间寿命，单纯退到零人不重置战斗。
+func (a *arena) leaveSeat(token string, resetEmpty bool) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s, status := a.auth(token)
@@ -214,7 +220,7 @@ func (a *arena) leave(token string) int {
 		return status
 	}
 	a.clearSession(s)
-	if a.count() == 0 {
+	if resetEmpty && a.count() == 0 {
 		a.release()
 	}
 	return 200

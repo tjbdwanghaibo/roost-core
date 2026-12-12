@@ -23,7 +23,10 @@ if [[ ${3:-} == '--unity' || ${3:-} == '--play' ]]; then
   export DUNGEON_UNITY_PROJECT="$out/Unity" DUNGEON_FBX="$asset/Dragon.fbx" DUNGEON_ANIM_FBX="$asset/Dragon@TailSweep.fbx" DUNGEON_PACKAGE="$out/clip.json" DUNGEON_MAP="$asset/extract.fbx.json" DUNGEON_TEXTURE_DIR="$asset/red" DUNGEON_UNITY_CLIP=TailSweep
   viewer="$repo/client/dungeon-viewer/viewer.sh"
   bash "$viewer" prepare
-  "$out/dungeon-host" -clip "$out/clip.json" -scene "$asset/encounter.json" -listen 127.0.0.1:0 >"$out/host.log" 2>&1 &
+  scene="$asset/encounter.json"
+  # The single-swipe reference fixture is not guaranteed cover on subsequent recovery/attack cycles.
+  if [[ ${3:-} == '--play' ]]; then scene="$asset/encounter.play.json"; fi
+  "$out/dungeon-host" -clip "$out/clip.json" -scene "$scene" -listen 127.0.0.1:0 >"$out/host.log" 2>&1 &
   pid=$!
   cleanup(){ if kill -0 "$pid" 2>/dev/null; then kill -TERM "$pid" 2>/dev/null || true; fi; wait "$pid" 2>/dev/null || true; }
   trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM

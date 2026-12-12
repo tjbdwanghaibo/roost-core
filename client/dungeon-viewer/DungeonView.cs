@@ -32,6 +32,16 @@ namespace Roost.DungeonViewer
         Transform pillar;
         Renderer pillarRenderer;
         bool overlay = false, correct = true, batch, strict, sawContact, toggleTest, capture, saved;
+        bool restartWhenLeft;
+        bool SoloFinished => !batch && shown != null && shown.players.Length == 1 && (shown.bossHP == 0 || shown.players[0].hp == 0);
+
+        void RestartSolo()
+        {
+            if (ending >= 0 || !SoloFinished) return;
+            restartWhenLeft = true;
+            Finish(0, "Restarting solo encounter...");
+        }
+
         float skinDelta;
         TextMesh readout;
         double deadline, nextAttack;
@@ -243,6 +253,13 @@ namespace Roost.DungeonViewer
 
                     if (batch)
                         SmokeCode = ending;
+                    if (restartWhenLeft)
+                    {
+                        restartWhenLeft = false;
+                        // Leave must settle before rejoining: the last member retires the old Jolt world.
+                        if (ending == 0)
+                            UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+                    }
                 }
 
                 return;
@@ -251,6 +268,7 @@ namespace Roost.DungeonViewer
             double now = Time.realtimeSinceStartupAsDouble;
             if (!batch)
             {
+                if (SoloFinished && Input.GetKeyDown(KeyCode.R)) { RestartSolo(); return; }
                 if (Input.GetKeyDown(KeyCode.C))
                     ToggleOverlay();
                 if (Input.GetKeyDown(KeyCode.V))
@@ -308,6 +326,7 @@ namespace Roost.DungeonViewer
                     {
                         s.start = Wire.V(me.p);
                         s.hp0 = f.bossHP;
+                        if (!batch) Debug.Log($"DUNGEON_ENTER P{id} tick={f.tick} hp={me.hp} x={me.p[0]:F2} z={me.p[2]:F2}");
                     }
 
                     Wire.Need(s.f == null || f.tick >= s.f.tick, "Authority tick regressed");
@@ -483,7 +502,7 @@ namespace Roost.DungeonViewer
         {
             if (batch)
                 return;
-            GUILayout.BeginArea(new Rect(14, 14, 440, 240), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(14, 14, 455, 315), GUI.skin.box);
             GUILayout.Label("DUNGEON   /   LOCAL AUTHORITY");
             GUILayout.Label(status);
             GUILayout.Label(assetStatus);
@@ -493,6 +512,14 @@ namespace Roost.DungeonViewer
                 GUILayout.Label("Team:  " + string.Join("     ", shown.players.Select(p => "P" + p.id + (p.id == seats[0].net.Ticket.id ? " (you)" : "") + "  " + p.hp + " HP")));
             }
 
+            if (shown != null)
+            {
+                var own = Array.Find(shown.players, p => p.id == seats[0].net.Ticket.id);
+                if (own != null) GUILayout.Label($"P{own.id} position: X {own.p[0]:F2}   Z {own.p[2]:F2} m");
+                if (shown.bossHP == 0) GUILayout.Label("VICTORY - battle finished; simulation stopped.");
+                else if (own != null && own.hp == 0) GUILayout.Label("DEFEATED - movement disabled at 0 HP.");
+                if (SoloFinished && GUILayout.Button("R  /  Restart solo encounter at full HP")) RestartSolo();
+            }
             GUILayout.Label("WASD / arrows: move    Space: attack    Wheel: zoom");
             if (GUILayout.Button("C  ·  Actual collision spheres: " + (overlay ? "on" : "off")))
                 ToggleOverlay();

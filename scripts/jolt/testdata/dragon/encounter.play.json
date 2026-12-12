@@ -1,0 +1,7 @@
+{
+  "version":1,"tickHz":120,
+  "chain":["tailRoot","tail5","tail7","tail9","tail11","tail13","tailTip"],
+  "players":[{"id":1,"center":[2.15,0.55,-5.25],"radius":0.3},{"id":2,"center":[-0.3,0.68,-5.42],"radius":0.3},{"id":3,"center":[-1.6,0.70,-6.5],"radius":0.3},{"id":4,"center":[-1.8,1.05,-1.35],"radius":0.3},{"id":5,"center":[2.4,1.05,0.3],"radius":0.3}],
+  "protectedPlayer":1,"pillar":{"center":[1.44,1.35,-5.35],"halfExtents":[0.26,1.35,0.95]},
+  "drive":{"massKg":1,"kp":260,"kd":30,"maxForceN":420}
+}

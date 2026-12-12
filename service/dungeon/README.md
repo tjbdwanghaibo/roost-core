@@ -2,6 +2,8 @@
 
 一个 `Manager` 管理多个互相隔离的 Jolt 世界。它没有网络端点、持久层或后台时钟，不改用 PhysX，也不替代现有的 `service/physicsroom` 或持久化副本玩法。宿主负责准入、组织输入、调度 tick，服务负责原生世界和已发布帧。
 
+需要经 Game/Gate 接入时，使用[共用 Rooms 的 Jolt 适配](../../docs/services/jolt-rooms.md)。网络身份与房间寿命归 owner；此包仍然只管进程内的 Jolt 世界。
+
 ## 最小接入：五人队与一根可驱动的方柱
 
 以下为函数体片段（导入本包为 `dungeon` 以及 `infra/physics/jolt`，所在函数返回 `error`）：

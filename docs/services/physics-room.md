@@ -6,6 +6,8 @@
 
 下文的 `domain` 指 `service/physicsroom`，`physicsroom` 指 `wiring/physicsroom`。
 
+**可选 Jolt 玩法**：同一个 `Rooms` RPC、成员生命周期和 Game 回推也能承载 Jolt。下文是原 PhysX 模式的刚体、同步与提交流程；Jolt 不使用 RP4，其建房名单、输入和帧格式见 [Jolt 接入同一套 Rooms](jolt-rooms.md)。
+
 ## 调用链
 
 ```

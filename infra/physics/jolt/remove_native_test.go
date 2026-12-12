@@ -85,3 +85,62 @@ func TestSDKRemoveBodies(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRemoveBodiesReclaimsSDKCapacityAndIncidentConstraints(t *testing.T) {
+	w, err := New(Config{MaxBodies: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	add := func(id uint64, m Motion, x float32) {
+		t.Helper()
+		if e := w.Add(Body{ID: id, Motion: m, Shape: Sphere, Size: Vec3{.2, 0, 0}, Pose: Pose{Position: Vec3{x, 0, 0}}}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	add(101, Kinematic, 0)
+	add(102, Dynamic, 1)
+	add(103, Dynamic, 2)
+	if e := w.PointConstraint(101, 102, Vec3{.5, 0, 0}); e != nil {
+		t.Fatal(e)
+	}
+	if e := w.PointConstraint(102, 103, Vec3{1.5, 0, 0}); e != nil {
+		t.Fatal(e)
+	}
+	if e := w.RemoveBodies([]uint64{102, 104}); !errors.Is(e, ErrNotFound) {
+		t.Fatal(e)
+	}
+	if e := w.RemoveBodies([]uint64{102, 102}); !errors.Is(e, ErrNotFound) {
+		t.Fatal(e)
+	}
+	if _, e := w.Pose(102); e != nil {
+		t.Fatal("invalid batch removed a real body")
+	}
+	if e := w.RemoveBodies([]uint64{103}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := w.Pose(103); !errors.Is(e, ErrNotFound) {
+		t.Fatal("body still readable", e)
+	}
+	if _, e := w.InContact(102, 103); !errors.Is(e, ErrNotFound) {
+		t.Fatal("ghost contact", e)
+	}
+	if w.s.constraints != 1 {
+		t.Fatal("wrong number of surviving joints")
+	}
+	// Fill the SAME SDK world back to its native capacity. Merely hiding the old pose or
+	// filtering its contacts could not free an SDK slot or unlink the distal constraint.
+	add(104, Dynamic, 2)
+	if e := w.Step(1. / 60); e != nil {
+		t.Fatal(e)
+	}
+	if e := w.RemoveBodies([]uint64{102, 104}); e != nil {
+		t.Fatal(e)
+	}
+	if w.s.constraints != 0 {
+		t.Fatal("dangling joint")
+	}
+	if _, e := w.Pose(101); e != nil {
+		t.Fatal("root missing", e)
+	}
+}

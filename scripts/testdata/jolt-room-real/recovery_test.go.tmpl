@@ -1,0 +1,436 @@
+package handler
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"example.com/joltrecovery/db"
+	roomentity "example.com/joltrecovery/game/entities/room"
+	sender "example.com/joltrecovery/game/handler/syncsender"
+	"example.com/joltrecovery/game/managers"
+	room "example.com/joltrecovery/game/modules/room"
+	"example.com/joltrecovery/game/view"
+	apperrors "example.com/joltrecovery/internal/errors"
+	"github.com/spf13/viper"
+	"github.com/tjbdwanghaibo/roost-core/framework/app"
+	coredata "github.com/tjbdwanghaibo/roost-core/framework/dataengine"
+	"github.com/tjbdwanghaibo/roost-core/framework/dataengine/engine"
+	"github.com/tjbdwanghaibo/roost-core/framework/entity"
+	"github.com/tjbdwanghaibo/roost-core/framework/nest"
+	"github.com/tjbdwanghaibo/roost-core/framework/nestwal"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/bus"
+	"github.com/tjbdwanghaibo/roost-core/infra/network/gateway"
+	fmongo "github.com/tjbdwanghaibo/roost-core/infra/storage/mongo"
+	mongodriver "github.com/tjbdwanghaibo/roost-core/infra/storage/mongo/driver"
+	"github.com/tjbdwanghaibo/roost-core/scripts/testdata/jolt-room-owner/observation"
+	rooms "github.com/tjbdwanghaibo/roost-core/service/physicsroom"
+	"github.com/tjbdwanghaibo/roost-core/wiring/mods"
+	knats "github.com/tjbdwanghaibo/roost-core/wiring/nats"
+	run "github.com/tjbdwanghaibo/roost-core/wiring/roomrun"
+)
+
+const (
+	recoveryRoomID   int64 = 973001 // public uniqueID, not the full Room-kind Entity ID used by Senders
+	recoveryGameSID  int32 = 7802
+	recoveryOwnerSID int32 = 7803
+	recoveryDatabase       = "roost_jolt_recovery"
+)
+
+func requireRecovery(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type recoveryNoEffects struct{}
+
+func (recoveryNoEffects) Publish(context.Context, engine.OutboxItem) error {
+	return errors.New("unexpected effect in Room recovery workflow")
+}
+
+// Only the two already-authenticated Game connections are supplied by the test. Presence,
+// authorization, seat resolution, the freeze/commit path and the owner are the real implementations.
+// Deterministic fixture identities let us attempt the exact old connection after cold load.
+type recoveryBindings [2]gateway.Binding
+
+func newRecoveryBindings(gen int) (out recoveryBindings) {
+	for i := range out {
+		id := int64(973101 + i)
+		out[i] = gateway.Binding{PlayerID: id, SessionID: fmt.Sprintf("fixture-%d-%d", gen, id),
+			ConnectionNonce: fmt.Sprintf("%016x%016x", gen, id), BindID: fmt.Sprintf("%016x%016x", gen, id+100),
+			Gate: gateway.ProcessIdentity{ServerID: 1, Incarnation: "0000000000000001"},
+			Game: gateway.ProcessIdentity{ServerID: recoveryGameSID, Incarnation: fmt.Sprintf("%016x", gen)}}
+	}
+	return
+}
+func (b recoveryBindings) ConnectionActive(id int64, conn string) bool {
+	for _, s := range b {
+		if s.PlayerID == id && s.ConnectionNonce == conn {
+			return true
+		}
+	}
+	return false
+}
+func (recoveryBindings) OnSessionClosed(func(gateway.TCPSessionClosed)) func() { return func() {} }
+
+func recoveryRuntime(t *testing.T, ctx context.Context, uri, root, phase string) (*engine.Runtime, *entity.ManagerAccess, *nest.NestMgr) {
+	t.Helper()
+	roomentity.RegisterEntity()
+	client, err := mongodriver.NewClient(fmongo.DefaultConfig(uri), mongodriver.IndexMigrationPolicy{})
+	requireRecovery(t, err)
+	t.Cleanup(func() { requireRecovery(t, client.Close(context.Background())) })
+	requireRecovery(t, client.Ping(ctx))
+	dbs, _, err := coredata.NewDatabaseMap(coredata.DatabaseMapConfig{ServerID: recoveryGameSID, Declared: coredata.DeclaredDatabases(), Configured: map[string]string{db.DatabaseMain: recoveryDatabase}})
+	requireRecovery(t, err)
+	// The control DB uses the fixed name; the generated room DAO has dbscope=sid, so the
+	// production store itself appends _<Game SID> for that collection. Both live in private mongod.
+	store, err := engine.NewMongoStore(client, engine.MongoStoreConfig{DefaultDatabase: recoveryDatabase, Databases: dbs, ServerID: recoveryGameSID})
+	requireRecovery(t, err)
+	requireRecovery(t, store.EnsureInfrastructure(ctx))
+	// Mkdir, not MkdirAll: fail on any pre-existing WAL. Never remove/replay the seed WAL here.
+	// This isolates the Mongo proof; discarding a WAL is NOT a production restart procedure.
+	dir := filepath.Join(root, "wal-"+phase)
+	requireRecovery(t, os.Mkdir(dir, 0700))
+	wal, err := nestwal.Open(nestwal.DefaultOptions(dir))
+	requireRecovery(t, err)
+	projector, err := engine.NewProjector(wal, store, engine.ProjectorOptions{})
+	requireRecovery(t, err)
+	obs, err := engine.NewMongoOutboxStore(store)
+	requireRecovery(t, err)
+	outbox, err := engine.NewOutboxWorker(obs, recoveryNoEffects{}, engine.OutboxWorkerOptions{Owner: "room-recovery-" + phase})
+	requireRecovery(t, err)
+	access := entity.NewManagerAccess(entity.NewEntityManager())
+	rt, err := engine.NewRuntime(store, wal, projector, outbox, access, nil, nil, engine.PipelinedRuntimeConfig{})
+	requireRecovery(t, err)
+	requireRecovery(t, rt.Start(ctx))
+	opts := append(rt.NestOptions(), nest.NestOptionWithGetter(access), nest.NestOptionWithWorkerPools(nest.WorkerPoolConfig{Workers: 2, QueueCap: 64}, nest.WorkerPoolConfig{}, nest.WorkerPoolConfig{}))
+	n := nest.NewEngine(opts...)
+	for _, register := range []func(*nest.NestMgr) error{RegisterRoomOpenNestHandlersOn, RegisterRoomJoinNestHandlersOn, RegisterRoomReadyNestHandlersOn, RegisterRoomRunNestHandlersOn, RegisterRoomViewNestHandlersOn, RegisterRoomReconnectNestHandlersOn, RegisterRoomDisconnectNestHandlersOn} {
+		requireRecovery(t, register(n))
+	}
+	requireRecovery(t, n.Start())
+	t.Cleanup(func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := n.Shutdown(shutdown); err != nil {
+			t.Error(err)
+		}
+		if err := rt.Shutdown(shutdown); err != nil {
+			t.Error(err)
+		}
+	})
+	return rt, access, n
+}
+
+func recoveryDeployment(t *testing.T, ctx context.Context, endpoint string, n *nest.NestMgr, live recoveryBindings) (*app.Registry, *run.Registry) {
+	t.Helper()
+	cfg := viper.New()
+	cfg.Set("sid", recoveryGameSID)
+	cfg.Set("server_type", "game")
+	cfg.Set("nats.url", endpoint)
+	cfg.Set("nats.prefix", "jolt-recovery")
+	r := app.NewRegistry(cfg)
+	m := knats.NewNatsMod(nil)
+	requireRecovery(t, m.Init(cfg))
+	t.Cleanup(m.Stop)
+	requireRecovery(t, m.Provide(r))
+	requireRecovery(t, m.Start())
+	b := app.MustLookup[bus.IBus](r, mods.ModBus)
+	backend, err := run.NewPhysics(b, run.PhysicsConfig{Mode: "jolt", OwnerSID: recoveryOwnerSID, MinPlayers: 2, Timeout: 2 * time.Second, OpenWindow: 5 * time.Second, Lifetime: 5 * time.Minute, Scene: rooms.Spec{Play: observation.Play}, SlotBodies: map[int32]uint64{1: observation.FirstBody, 2: observation.FirstBody + 1}})
+	requireRecovery(t, err)
+	catalog, err := run.NewRegistry(map[string]run.Backend{"jolt": backend})
+	requireRecovery(t, err)
+	requireRecovery(t, catalog.Register(r))
+	requireRecovery(t, r.Register("nest", n))
+	requireRecovery(t, r.Register("access.player.tcp", live))
+	p := managers.NewRoomPresence()
+	requireRecovery(t, p.Start(r))
+	t.Cleanup(p.Stop)
+	owner, err := rooms.NewOwnerClient(b, recoveryOwnerSID, 2*time.Second)
+	requireRecovery(t, err)
+	ready, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for {
+		if instance, e := owner.Describe(ready); e == nil && rooms.SupportsFencedCreate(instance) {
+			break
+		}
+		select {
+		case <-ready.Done():
+			t.Fatal("fixed Jolt owner not ready")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return r, catalog
+}
+
+// Expected evidence, never input to Open, access routing, Join, or Finish. Hash the entire
+// frozen record (includes private nonce, plan and receipt), rather than writing those credentials.
+type recoveryFacts struct {
+	Record, Owner [32]byte
+	Ref           rooms.Ref
+	Epochs        [2]uint64
+	Tick          uint64
+	Height        [2]float32 // final SDK centre Y (m) observed separately by each seat
+}
+
+func recoveryDataPlane(t *testing.T, ctx context.Context, reg *app.Registry, catalog *run.Registry, live recoveryBindings, epochs [2]uint64, round uint64, expected *recoveryFacts) (facts recoveryFacts, owner rooms.Rooms, members [2]rooms.Member) {
+	t.Helper()
+	resolve := catalog.PhysicsRoute(room.ActivePhysicsRun(reg))
+	for i, s := range live {
+		admission, err := room.AccessRun(ctx, reg, recoveryRoomID, s.PlayerID, epochs[i], s.ConnectionNonce, round)
+		requireRecovery(t, err)
+		var public struct {
+			Mode, Play string
+			Slot       int
+			Body       uint64 `json:"body,string"`
+		}
+		requireRecovery(t, json.Unmarshal([]byte(admission), &public))
+		routed, ref, body, err := resolve(ctx, s)
+		requireRecovery(t, err)
+		instance, err := routed.Describe(ctx)
+		requireRecovery(t, err)
+		hash := sha256.Sum256([]byte(instance))
+		if public.Mode != "jolt" || public.Play != observation.Play || public.Slot != i+1 || public.Body != body || body != observation.FirstBody+uint64(i) || !rooms.SupportsFencedCreate(instance) || ref.ID == "" || ref.Epoch == 0 {
+			t.Fatal("wrong live owner or slot assignment")
+		}
+		if i > 0 && (ref != facts.Ref || hash != facts.Owner) || expected != nil && (ref != expected.Ref || hash != expected.Owner) {
+			t.Fatal("owner process or world Ref changed")
+		}
+		facts.Ref, facts.Owner, owner = ref, hash, routed
+		members[i], err = routed.Join(ctx, ref, s, body)
+		requireRecovery(t, err)
+		m := members[i]
+		if m.Room != ref || m.PlayerID != s.PlayerID || m.Play != observation.Play || m.Token == "" || m.InputGeneration == 0 {
+			t.Fatal("wrong physical membership")
+		}
+	}
+	if members[0].Token == members[1].Token {
+		t.Fatal("owner reused membership across seats")
+	}
+	read, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for i, member := range members {
+		var firstTick, ack uint64
+		var firstY float32
+		id := observation.FirstBody + uint64(i)
+		for {
+			d, err := owner.Poll(read, member, ack)
+			requireRecovery(t, err)
+			if d.Room != member.Room {
+				t.Fatal("delivery for a different Ref")
+			}
+			if len(d.Payload) > 0 {
+				if d.Sequence != ack+1 {
+					t.Fatal("non-contiguous owner delivery")
+				}
+				tick, body, err := observation.Read(d.Payload, id)
+				requireRecovery(t, err)
+				y := body.GetY()
+				if body.GetAppliedInput() != 0 {
+					t.Fatal("unexpected input in gravity-only recovery observation")
+				}
+				if expected != nil && (tick <= expected.Tick || y >= expected.Height[i]-.01) {
+					t.Fatal("native world did not continue falling across business restart")
+				}
+				if ack == 0 {
+					firstTick, firstY = tick, y
+				} else if tick > firstTick && y < firstY-.01 {
+					facts.Tick = max(facts.Tick, tick)
+					facts.Height[i] = y
+					t.Logf("body %d: SDK steps %d→%d, gravity y %.4f→%.4f m", id, firstTick, tick, firstY, y)
+					break
+				}
+				ack = d.Sequence
+			}
+			select {
+			case <-read.Done():
+				t.Fatal("no completed Jolt step with measurable native free fall")
+			case <-time.After(8 * time.Millisecond):
+			}
+		}
+	}
+	return
+}
+
+func assertRecoveryRoom(t *testing.T, v view.RoomSnapshot, bindings recoveryBindings, state int32, online, ready bool) {
+	t.Helper()
+	mode := "jolt"
+	if state == view.RoomWaiting {
+		mode = ""
+	}
+	if v.Closed || v.Capacity != 2 || v.HostID != bindings[0].PlayerID || v.Round != 1 || v.RunState != state || v.RunMode != mode || len(v.Seats) != 2 {
+		t.Fatal("room identity, host, round, state, mode or capacity changed")
+	}
+	for i, s := range v.Seats {
+		if s.Slot != int32(i+1) || s.PlayerID != bindings[i].PlayerID || s.Connected != online || s.Ready != ready {
+			t.Fatalf("seat %d: player=%d slot=%d online=%t ready=%t", i+1, s.PlayerID, s.Slot, s.Connected, s.Ready)
+		}
+	}
+}
+
+// Started twice by recovery_cluster.py: seed never returns once it publishes seed.ready.
+// The parent SIGKILLs seed, restarts mongod on its original dbpath, and leaves the transient
+// Jolt owner running. This does not claim to restore a lost native owner, or open player TCP.
+func TestJoltRoomMongoRecovery(t *testing.T) {
+	phase, root := os.Getenv("JOLT_RECOVERY_PHASE"), os.Getenv("JOLT_RECOVERY_ROOT")
+	if (phase != "seed" && phase != "recover") || !filepath.IsAbs(root) {
+		t.Fatal("use the isolated jolt-room recovery launcher")
+	}
+	privateURL := func(name, scheme string) string {
+		u, err := url.Parse(os.Getenv(name))
+		if err != nil || u.Scheme != scheme || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil || scheme == "mongodb" && u.Query().Get("replicaSet") == "" {
+			t.Fatalf("%s: private launcher endpoint required", name)
+		}
+		return u.String()
+	}
+	mongo, natsURL := privateURL("JOLT_RECOVERY_MONGO", "mongodb"), privateURL("JOLT_RECOVERY_NATS", "nats")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	rt, access, n := recoveryRuntime(t, ctx, mongo, root, phase)
+	old := newRecoveryBindings(1)
+	live := old
+	if phase == "recover" {
+		live = newRecoveryBindings(2)
+	}
+	reg, catalog := recoveryDeployment(t, ctx, natsURL, n, live)
+	id, err := entity.BuildEntityID(recoveryRoomID, roomentity.EntityKindRoom)
+	requireRecovery(t, err)
+	viewOf := func(b gateway.Binding) view.RoomSnapshot {
+		t.Helper()
+		v, e := sender.NewRoomViewSender(n).Sync_RoomView(ctx, id, b.PlayerID, b.ConnectionNonce)
+		requireRecovery(t, e)
+		return v
+	}
+	var epochs [2]uint64
+	if phase == "seed" {
+		_, err = access.Create(&entity.EntityCreateParam{IsCreate: true, Id: id, Kind: roomentity.EntityKindRoom})
+		requireRecovery(t, err)
+		requireRecovery(t, sender.NewRoomOpenSender(n).Sync_RoomOpen(ctx, id, 2))
+		for i, b := range live {
+			v, err := sender.NewRoomJoinSender(n).Sync_RoomJoin(ctx, id, b.PlayerID, b.ConnectionNonce)
+			requireRecovery(t, err)
+			epochs[i] = v.Epoch
+		}
+		for i, b := range live {
+			requireRecovery(t, sender.NewRoomReadySender(n).Sync_RoomReady(ctx, id, b.PlayerID, epochs[i], b.ConnectionNonce, 0, true))
+		}
+		_, err := room.StartRun(ctx, reg, recoveryRoomID, live[0].PlayerID, epochs[0], live[0].ConnectionNonce, 1, "jolt")
+		requireRecovery(t, err)
+	} else {
+		// Fail on a missing aggregate; neither GetOrCreate nor any seed action is allowed here.
+		if access.Manager().Get(id) != nil {
+			t.Fatal("room already resident before cold Get")
+		}
+		loaded, err := access.Get(ctx, id, entity.EntityCategoryWorld)
+		requireRecovery(t, err)
+		if loaded.ID() != id || loaded.UniqueID() != recoveryRoomID {
+			t.Fatal("cold-loaded wrong Room")
+		}
+	}
+	cold := phase == "recover"
+	v := viewOf(old[0])
+	assertRecoveryRoom(t, v, old, view.RoomRunning, !cold, !cold)
+	// Read the immutable record *before* RecoverRun: a Starting fixture cannot be silently
+	// fixed by RecoverRun opening an owner world. Only the committed Running case is accepted.
+	r, err := sender.NewRoomRunSender(n).Sync_RoomRun(ctx, id, view.RoomRunCommand{Op: "recover", Round: v.Round})
+	requireRecovery(t, err)
+	if r.State != view.RoomRunning || r.Key == "" || r.Plan == "" || r.Route == "" || len(r.Seats) != 2 {
+		t.Fatal("missing frozen Running record")
+	}
+	record, err := json.Marshal(r)
+	requireRecovery(t, err)
+	digest := sha256.Sum256(record)
+	info, err := room.RecoverRun(ctx, reg, recoveryRoomID, v.Round)
+	requireRecovery(t, err)
+	if info.Round != v.Round || info.Key != r.Key || info.State != view.RoomRunning || info.Mode != "jolt" {
+		t.Fatal("RecoverRun did not return the loaded Running generation")
+	}
+	path := filepath.Join(root, "expected.json")
+	var expected *recoveryFacts
+	if cold {
+		data, err := os.ReadFile(path)
+		requireRecovery(t, err)
+		expected = new(recoveryFacts)
+		requireRecovery(t, json.Unmarshal(data, expected))
+		if digest != expected.Record || expected.Tick == 0 {
+			t.Fatal("cold frozen record differs from seed")
+		}
+		for i, b := range old {
+			// Epoch is read from the loaded seat, NOT installed from the evidence file.
+			epochs[i] = viewOf(b).Epoch
+			if epochs[i] == 0 || epochs[i] != expected.Epochs[i] {
+				t.Fatal("cold seat epoch differs from seed")
+			}
+			a, err := room.AccessRun(ctx, reg, recoveryRoomID, b.PlayerID, epochs[i], b.ConnectionNonce, v.Round)
+			if a != "" || !errors.Is(err, apperrors.ErrRoomStaleEpoch) {
+				t.Fatal("old offline connection was not refused by Room authorization")
+			}
+		}
+		for i, b := range live {
+			back, err := sender.NewRoomReconnectSender(n).Sync_RoomReconnect(ctx, id, b.PlayerID, epochs[i], b.ConnectionNonce)
+			requireRecovery(t, err)
+			if back.Epoch <= epochs[i] {
+				t.Fatal("reconnect did not advance seat generation")
+			}
+			epochs[i] = back.Epoch
+		}
+		assertRecoveryRoom(t, viewOf(live[0]), live, view.RoomRunning, true, false)
+	}
+	facts, owner, members := recoveryDataPlane(t, ctx, reg, catalog, live, epochs, v.Round, expected)
+	if !cold {
+		// Free only the transient memberships, retaining both online business seats and the
+		// live Jolt Ref. No dependence on owner member expiry, even on a fast Mongo restart.
+		for _, m := range members {
+			requireRecovery(t, owner.Leave(ctx, m))
+		}
+		assertRecoveryRoom(t, viewOf(live[0]), live, view.RoomRunning, true, true)
+		requireRecovery(t, rt.Flush(ctx))
+		// Read the projected document from Mongo, not from the hot entity, before signalling.
+		docs, err := rt.Store.Load(ctx, coredata.LoadSpec{Database: db.DatabaseMain, Scope: coredata.DatabaseServer, Resource: db.RoomDaoCollection, Filter: map[string]any{"_id": id}})
+		requireRecovery(t, err)
+		if len(docs) != 1 || docs[0].Version == 0 {
+			t.Fatal("missing flushed Mongo Room document")
+		}
+		dao := db.NewRoomDao()
+		requireRecovery(t, dao.Unmarshal(docs[0].Data))
+		if dao.GetRunState() != r.State || dao.GetRound() != r.Round || dao.GetHostID() != r.HostID || dao.GetRunMode() != r.Mode || dao.GetRunNonce() != r.Key || dao.GetRunPlan() != r.Plan || dao.GetRunRoute() != r.Route || dao.OnlineLen() != 0 || dao.SeatsLen() != 2 {
+			t.Fatal("Mongo does not contain the frozen Running generation")
+		}
+		for i, b := range live {
+			s, ok := dao.GetSeats(b.PlayerID)
+			if !ok || !s.GetReady() || s.GetSlot() != int32(i+1) || s.GetConnection() != b.ConnectionNonce || s.GetEpoch() != epochs[i] {
+				t.Fatal("Mongo seat did not match live committed seat")
+			}
+		}
+		facts.Record, facts.Epochs = digest, epochs
+		data, err := json.Marshal(facts)
+		requireRecovery(t, err)
+		requireRecovery(t, os.WriteFile(path, data, 0600))
+		marker := filepath.Join(root, "seed.ready")
+		requireRecovery(t, os.WriteFile(marker+".tmp", []byte("ready\n"), 0600))
+		requireRecovery(t, os.Rename(marker+".tmp", marker))
+		select {} // only the launcher's SIGKILL may end the seed; never defer a clean shutdown
+	}
+	requireRecovery(t, room.FinishRun(ctx, reg, recoveryRoomID, info.Round, info.Key))
+	assertRecoveryRoom(t, viewOf(live[0]), live, view.RoomWaiting, true, false)
+	for i, b := range live {
+		a, err := room.AccessRun(ctx, reg, recoveryRoomID, b.PlayerID, epochs[i], b.ConnectionNonce, info.Round)
+		if a != "" || !errors.Is(err, apperrors.ErrRoomInvalid) {
+			t.Fatal("finished round still grants access or returned a transport error")
+		}
+		if _, err := owner.Poll(ctx, members[i], 0); !errors.Is(err, rooms.ErrMissing) {
+			t.Fatal("finished physics generation was not retired")
+		}
+	}
+	requireRecovery(t, rt.Flush(ctx))
+	t.Logf("PASS Mongo cold recovery: Running round %d, same host/two slots and fixed Jolt owner/Ref, old sessions refused, completed Jolt steps %d -> %d, native heights %v -> %v m, Finish waiting/unready", info.Round, expected.Tick, facts.Tick, expected.Height, facts.Height)
+}

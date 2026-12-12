@@ -2,6 +2,8 @@
 
 `service/dungeon` 提供可嵌入的进程内战斗实例。它既不是 `modules/dungeon` 的业务副本记录，也不替换 `service/physicsroom` 的 PhysX 后端。一个实例独占一个真实 Jolt 世界；宿主决定固定步长，成员与刚体清单在建场时确定。服务不隐式启动监听器或时钟，不要求所有构建启用 CGO。源码发布不包含预编译的原生库。
 
+**接入 Core 的联机房间：** 基础龙场可以作为现有 `physicsroom` 的玩法运行，复用 Gate、固定 owner、席位和回推；不使用下方为 Unity 试玩保留的 HTTP 入口。见 [Jolt 接入同一套 Rooms](jolt-rooms.md)。
+
 ## 最短复跑
 
 从 Core 根目录运行，两个路径都选在仓库外面；第二个输出目录必须尚不存在。初次构建要从官方仓库取固定提交，以后复用本地 SDK。离线提取机需 Blender 5.2；`--unity` 的展示机另需可工作的 Unity 6 编辑器（示例目标 6000.3.12f1）。
@@ -20,7 +22,7 @@ bash scripts/jolt/verify-dragon.sh /path/to/jolt-sdk /path/to/new-play --play
 bash scripts/jolt/build-native.sh /path/to/jolt-sdk
 source /path/to/jolt-sdk/env.sh
 S=scripts/jolt/testdata/dragon
-go run -tags=jolt ./scripts/jolt/dungeon-host -clip "$S/TailSweep.battle.json" -scene "$S/encounter.json" -listen 127.0.0.1:19120
+go run -tags=jolt ./scripts/jolt/dungeon-host -clip "$S/TailSweep.battle.json" -scene "$S/encounter.play.json" -listen 127.0.0.1:19120
 ```
 
 另开终端，用 `DUNGEON_UNITY_PROJECT` 指定一个新的本地路径（留给自己的可玩工程），第一次先 `prepare`，再 `play`。现有普通 Unity 工程不能被这个脚本覆盖。macOS 的 Unity/Bee 使用长度有限的本地域套接字；若 shell 的 `TMPDIR` 很长，可把 `DUNGEON_SHORT_TMP` 设为一个已有、可写的短临时目录（例如 `$(getconf DARWIN_USER_TEMP_DIR)`）。
@@ -30,6 +32,8 @@ export DUNGEON_UNITY_PROJECT=/path/to/DragonDungeonViewer
 bash client/dungeon-viewer/viewer.sh prepare
 bash client/dungeon-viewer/viewer.sh play http://127.0.0.1:19120
 ```
+
+**手动练习与单扫对照是两套站位。** `--play` 使用 `encounter.play.json`，保留相同的 Jolt 参数、柱子尺寸和原装动作，只移动了柱子和 P1 出生点。P1 在该点经历 128 次连续挥击不扣血；移走柱子则第一扫扣 12 HP。绕过柱端到龙尾一侧会再次受击。`encounter.json` 保留原先第一扫的对照基准，不保证后续扫尾安全。单人阵亡或击败 Boss 后权威 tick 停止，此时 C 仍可切换显示；按 R 或点重开按钮退席、以新实例满血再入场。
 
 ## 谁读取哪份资产
 
