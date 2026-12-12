@@ -3,6 +3,7 @@ package driver
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"syscall"
@@ -22,6 +23,8 @@ func TestInitialConnectRetriesTransientErrorsUntilReady(t *testing.T) {
 			fmt.Errorf("handshake: %w", &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}),
 			&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED},
 			fmt.Errorf("pool: %w", gonats.ErrNoServers),
+			io.EOF,              // 对端接受 TCP 后在发 INFO 前关闭（NATS 重启中、前置代理后端未就绪）
+			io.ErrUnexpectedEOF, // 读到一半连接被关
 		}
 		cfg, connected := fnats.DefaultConfig(initialTestURL), new(gonats.Conn)
 		calls, start := 0, time.Now()
@@ -38,7 +41,7 @@ func TestInitialConnectRetriesTransientErrorsUntilReady(t *testing.T) {
 			}
 			return connected, nil
 		})
-		if err != nil || c == nil || c.conn != connected || calls != 4 {
+		if err != nil || c == nil || c.conn != connected || calls != len(failures)+1 {
 			t.Fatalf("client=%v err=%v calls=%d", c, err, calls)
 		}
 	})

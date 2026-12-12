@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -98,8 +99,7 @@ func newClient(cfg *fnats.Config, extra ClientOptions, window time.Duration, dia
 			slog.Info("nats: connected", "url", RedactedURLs(cfg.URL))
 			return &Client{conn: conn, cfg: cfg, state: state}, nil
 		}
-		var netErr net.Error
-		if (!errors.As(err, &netErr) && !errors.Is(err, gonats.ErrNoServers)) || time.Until(deadline) <= initialConnectWait {
+		if !transientConnectError(err) || time.Until(deadline) <= initialConnectWait {
 			return nil, fmt.Errorf("nats: connect %s: %w", RedactedURLs(cfg.URL), err)
 		}
 		slog.Warn("nats: initial connect failed, retrying", "url", RedactedURLs(cfg.URL), "wait", initialConnectWait)
@@ -108,6 +108,14 @@ func newClient(cfg *fnats.Config, extra ClientOptions, window time.Duration, dia
 			return nil, fmt.Errorf("nats: connect %s: %w", RedactedURLs(cfg.URL), err)
 		}
 	}
+}
+
+// transientConnectError 判断首连失败是否值得在窗口内重试：网络错误、没有可用节点，
+// 以及对端接受 TCP 后在握手完成前关闭（nats.go 返回裸 io.EOF / io.ErrUnexpectedEOF，
+// 常见于 NATS 正在重启或前置代理的后端还没就绪）。鉴权、TLS 与协议错误立即返回。
+func transientConnectError(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) || errors.Is(err, gonats.ErrNoServers) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // closed 是驱动的已关闭判据：Close 已开始或排空已完成；nil Client 与没有连接的 Client 同样算已关闭。
